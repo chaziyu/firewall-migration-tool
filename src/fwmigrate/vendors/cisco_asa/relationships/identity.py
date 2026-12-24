@@ -45,7 +45,12 @@ def build_identity_relationships(config: Any, references: ASAReferenceIndex) -> 
                 issues.append(ASAReferenceIssue(ctx, kind, item.name, name, result.status, f"Unresolved {kind.value} reference", field))
             return result.target
         group = ref(ASAReferenceKind.AAA_SERVER_GROUP, getattr(item, "group_name", None) or getattr(item, "server_group", None), "aaa-server-group")
-        interface = ref(ASAReferenceKind.INTERFACE, getattr(item, "interface", None), "aaa-interface")
+        interface_name = getattr(item, "interface", None)
+        interface = (
+            None
+            if isinstance(interface_name, str) and interface_name.strip().lower() == "console"
+            else ref(ASAReferenceKind.INTERFACE, interface_name, "aaa-interface")
+        )
         acl = ref(ASAReferenceKind.ACL, getattr(item, "acl_reference", None), "aaa-acl")
         selector = getattr(item, "user_identity", None)
         user = None; user_group = None; status = None

@@ -4,7 +4,6 @@ import json
 import re
 from dataclasses import asdict
 
-from fwmigrate.extraction.sanitize import is_sensitive_key, sanitize_raw_text, sanitize_source_attributes
 from .contracts import CollectedSource, CollectionPart, CollectionStatus
 from .registry import collected_source_sanitizers
 
@@ -14,6 +13,8 @@ MAX_BYTES = 25_000_000
 
 
 def _unsafe_keys(value) -> bool:
+    from fwmigrate.extraction.sanitize import is_sensitive_key
+
     if isinstance(value, dict):
         return any(is_sensitive_key(str(key)) or _unsafe_keys(item) for key, item in value.items())
     if isinstance(value, list):
@@ -29,6 +30,8 @@ def sanitize_source(vendor_id: str, source_text: str) -> str:
 
 
 def make_snapshot(source: CollectedSource) -> dict:
+    from fwmigrate.extraction.sanitize import sanitize_raw_text, sanitize_source_attributes
+
     safe_text = sanitize_source(source.vendor_id, source.source_text)
     if len(safe_text.encode("utf-8")) > MAX_BYTES:
         raise ValueError("Collected source exceeds the snapshot size limit.")
@@ -80,6 +83,8 @@ def parse_snapshot(raw: bytes) -> CollectedSource:
             raise ValueError("Snapshot parts are invalid.")
         if any(not isinstance(warning, str) or len(warning) > 200 for warning in warnings):
             raise ValueError("Snapshot warnings are invalid.")
+        from fwmigrate.extraction.sanitize import sanitize_raw_text
+
         return CollectedSource(vendor, sanitize_source(vendor, source), name, method, status,
                                metadata, parsed_parts, tuple(sanitize_raw_text(warning) for warning in warnings))
     except (KeyError, TypeError, json.JSONDecodeError) as exc:

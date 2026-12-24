@@ -230,19 +230,53 @@ class CiscoASAParser(InterfaceEvaluator, ManagementEvaluator, RoutingEvaluator, 
             "sunrpc": "timeout_sunrpc", "h225": "timeout_h225", "h323": "timeout_h323",
             "sip": "timeout_sip", "sip_media": "timeout_sip_media", "sip-media": "timeout_sip_media",
         }
-        key = parts[1].lower() if len(parts) > 1 else ""
-        value = parts[2] if len(parts) > 2 else ""
-        if key not in fields:
-            item.requires_manual_review = True
-            item.review_reasons.append("Unsupported timeout domain")
-            return item
-        if len(parts) != 3 or not self._valid_timeout(value):
+        extra_domains = {
+            "sctp", "mgcp", "mgcp-pat", "sip-invite", "sip-disconnect",
+            "sip-provisional-media", "uauth", "tcp-proxy-reassembly",
+            "floating-conn", "conn-holddown", "igp",
+        }
+        tokens = parts[1:]
+        if not tokens:
             item.extraction_status = "PARSE_ERROR"
             item.requires_manual_review = True
             item.review_reasons.append("Malformed ASA timeout duration")
             self._record_diagnostic(line_number, line, "Malformed timeout duration", "timeout")
             return item
-        setattr(item, fields[key], value)
+
+        extra_timeouts: dict[str, str] = {}
+        idx = 0
+        while idx < len(tokens):
+            key = tokens[idx].lower()
+            if key == "igp" and idx + 1 < len(tokens) and tokens[idx + 1].lower() == "stale-route":
+                key = "igp stale-route"
+                idx += 1
+            if key not in fields and key not in extra_domains and key != "igp stale-route":
+                if idx == 0:
+                    item.requires_manual_review = True
+                    item.review_reasons.append("Unsupported timeout domain")
+                    return item
+                item.extraction_status = "PARSE_ERROR"
+                item.requires_manual_review = True
+                item.review_reasons.append("Malformed ASA timeout duration")
+                self._record_diagnostic(line_number, line, "Malformed timeout duration", "timeout")
+                return item
+            if idx + 1 >= len(tokens) or not self._valid_timeout(tokens[idx + 1]):
+                item.extraction_status = "PARSE_ERROR"
+                item.requires_manual_review = True
+                item.review_reasons.append("Malformed ASA timeout duration")
+                self._record_diagnostic(line_number, line, "Malformed timeout duration", "timeout")
+                return item
+            value = tokens[idx + 1]
+            if key in fields:
+                setattr(item, fields[key], value)
+            else:
+                extra_timeouts[key] = value
+            idx += 2
+            if key == "uauth" and idx < len(tokens) and tokens[idx].lower() in {"absolute", "inactivity"}:
+                extra_timeouts["uauth_mode"] = tokens[idx].lower()
+                idx += 1
+        if extra_timeouts:
+            item.source_attributes["extra_timeouts"] = extra_timeouts
         return item
 
 
@@ -456,7 +490,18 @@ class CiscoASAParser(InterfaceEvaluator, ManagementEvaluator, RoutingEvaluator, 
                 system.raw_lines.append(sanitize_raw_text(line))
                 i += 1
                 continue
+            serial_match = re.match(r"^:\s*Serial\s+Number:\s*(\S+)", line, re.IGNORECASE)
+            if serial_match:
+                if self.config.serial_number is None:
+                    self.config.serial_number = serial_match.group(1)
+                i += 1
+                continue
             if not line or line.startswith((":", "!")):
+                i += 1
+                continue
+            version_match = re.match(r"^ASA\s+Version\s+(\S+)", line, re.IGNORECASE)
+            if version_match:
+                self.config.version = version_match.group(1)
                 i += 1
                 continue
             if line.lower().startswith("hostname "):
@@ -651,12 +696,29 @@ class CiscoASAParser(InterfaceEvaluator, ManagementEvaluator, RoutingEvaluator, 
 
             match = re.match(r"^object\s+network\s+(\S+)", line, re.IGNORECASE)
             if match:
+                obj_name = match.group(1)
                 i += 1
                 block: List[str] = []
                 while i < len(lines) and bool(lines[i][:1].isspace()) and not lines[i].strip().startswith("!"):
                     block.append(lines[i].strip())
                     i += 1
-                obj = self._parse_network_object(match.group(1), block)
+                source_context = self._line_contexts.get(line_number)
+                nat_only_block = bool(block) and all(sub.lower().startswith("nat ") for sub in block)
+                existing = next(
+                    (
+                        item
+                        for item in self.config.network_objects
+                        if item.name == obj_name and item.source_context == source_context
+                    ),
+                    None,
+                ) if nat_only_block else None
+                if existing is not None:
+                    existing.nat_lines.extend(block)
+                    existing.raw_lines.extend(block)
+                    for nat_line in block:
+                        self._parse_nat_line(nat_line, line_number, owning_object=existing.name)
+                    continue
+                obj = self._parse_network_object(obj_name, block)
                 self.config.network_objects.append(self._with_source_context(obj, line_number))
                 if obj.extraction_status == "PARSE_ERROR":
                     self._record_diagnostic(
@@ -1061,20 +1123,7 @@ class CiscoASAParser(InterfaceEvaluator, ManagementEvaluator, RoutingEvaluator, 
                 continue
             self._record_unsupported(line_number, line, "No Cisco ASA extraction handler")
             i += 1
-        self._parse_source_only_records(lines)
-        handled_line_numbers = set()
-        in_webvpn = False
-        for handled_line_number, raw in enumerate(lines, start=1):
-            line = raw.strip().lower()
-            if line == "webvpn":
-                in_webvpn = True
-                handled_line_numbers.add(handled_line_number)
-            elif raw[:1].isspace() and in_webvpn:
-                handled_line_numbers.add(handled_line_number)
-            else:
-                in_webvpn = False
-                if line.startswith(("vpn-addr-assign ", "no vpn-addr-assign ", "privilege ")):
-                    handled_line_numbers.add(handled_line_number)
+        handled_line_numbers = self._parse_source_only_records(lines)
         self.config.unsupported_commands = [item for item in self.config.unsupported_commands
             if not (item.get("reason") == "No Cisco ASA extraction handler"
                     and item.get("line_number") in handled_line_numbers)]

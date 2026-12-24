@@ -5,9 +5,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from openpyxl import Workbook
 from openpyxl.writer.excel import ExcelWriter
 from openpyxl.drawing.spreadsheet_drawing import SpreadsheetDrawing
 from openpyxl.worksheet._writer import WorksheetWriter
+
+from .fast_xlsx import FastExcelWriter, FastStreamWorkbook
+
+
+def new_report_workbook(*, write_only: bool = True):
+    """Create a streaming FastStreamWorkbook or standard openpyxl Workbook."""
+    return FastStreamWorkbook() if write_only else Workbook(write_only=False)
 
 
 @contextmanager
@@ -21,25 +29,37 @@ def report_workbook(workbook):
     try:
         yield workbook
     finally:
-        for sheet in workbook.worksheets:
-            writer = getattr(sheet, "_writer", None)
-            if writer is None:
-                continue
-            if workbook.write_only and not sheet.closed:
-                with suppress(Exception):
-                    sheet.close()
+        if isinstance(workbook, FastStreamWorkbook):
             with suppress(Exception):
-                writer.close()
-            if isinstance(writer.out, str) and Path(writer.out).exists():
-                writer.cleanup()
-        workbook.close()
+                workbook.close()
+        else:
+            for sheet in workbook.worksheets:
+                writer = getattr(sheet, "_writer", None)
+                if writer is None:
+                    continue
+                if workbook.write_only and not sheet.closed:
+                    with suppress(Exception):
+                        sheet.close()
+                with suppress(Exception):
+                    writer.close()
+                if isinstance(writer.out, str) and Path(writer.out).exists():
+                    writer.cleanup()
+            workbook.close()
 
 
 def save_report_workbook(workbook, output):
     """Close the ZIP archive on failed saves without closing caller-owned output."""
     workbook.properties.modified = datetime.now(timezone.utc).replace(tzinfo=None)
-    with ZipFile(output, "w", ZIP_DEFLATED, allowZip64=True) as archive:
+    if isinstance(workbook, FastStreamWorkbook):
+        with ZipFile(output, "w", ZIP_DEFLATED, allowZip64=True, compresslevel=1) as archive:
+            _ReportFastExcelWriter(workbook, archive).save()
+        return
+    with ZipFile(output, "w", ZIP_DEFLATED, allowZip64=True, compresslevel=1) as archive:
         _ReportExcelWriter(workbook, archive).save()
+
+
+class _ReportFastExcelWriter(FastExcelWriter):
+    """Fast streaming OOXML writer bound to save_report_workbook."""
 
 
 class _ReportExcelWriter(ExcelWriter):

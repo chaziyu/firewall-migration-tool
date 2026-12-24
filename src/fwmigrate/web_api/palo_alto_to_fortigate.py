@@ -2,7 +2,6 @@
 import io
 import json
 import zipfile
-import yaml
 
 from flask import Response, jsonify, request, send_file
 
@@ -35,6 +34,8 @@ def register_palo_alto_to_fortigate_routes(app):
                 _require_complete_collection(entry)
                 if entry.source_digest != artifact["report"]["source_digest"]:
                     raise ValueError("Bundle source differs from the approved artifact")
+                import yaml
+
                 workbook, bundle = io.BytesIO(), io.BytesIO()
                 source_reporters.get("palo_alto").export_excel(entry.analysis, workbook, source_name=entry.source_name)
                 with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as archive:

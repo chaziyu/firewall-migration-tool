@@ -1,125 +1,264 @@
-import { restoreWorkspace, saveWorkspace } from '../../storage/workspaceStore'
-import type { SourceEvidence } from '../../storage/workspaceTypes'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Button } from '../../components/common/Button'
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { LoadingState } from '../../components/common/LoadingState'
-import { FileUpload } from './FileUpload'
-import { SourceReport } from '../report/SourceReport'
-import { downloadSourceWorkbook, importCollectionSnapshot, loadSourceVendors, previewSource } from './sourceApi'
-import type { MigrationPairOption, SourcePreviewData, SourceVendor, SourceVendorOption } from './types'
-import { SourceOverview } from './SourceOverview'
-import { VendorSelect } from './VendorSelect'
-import { LiveCollection, type CollectionResult } from './LiveCollection'
-import { MigrationWorkflow } from '../migration/MigrationWorkflow'
+import type { WorkspaceTopbarActions } from '../../components/layout/PageHeader'
+import type { WorkspaceMode } from '../../components/layout/Sidebar'
+import { useWorkspaceOptional } from '../../context/useWorkspace'
+import { restoreWorkspace, saveWorkspace } from '../../storage/workspaceStore'
 import { saveBlobWithFallback } from '../../utils/desktop'
-import { MigrationReview } from '../migration/MigrationReview'
-import { loadMigrationPairs } from '../migration/pairApi'
-import { MigrationPairWorkflow } from '../migration/MigrationPairWorkflow'
-import type { MigrationReviewTab } from '../migration/types'
-import type { MigrationStage, MigrationDecisionDocument } from '../migration/types'
+import { deleteTsfSession, fetchTsfProgress, uploadTsfArchive } from '../tsf/tsfApi'
+import type { TsfSessionInfo } from '../tsf/types'
+import { detectUploadKind } from './autoDetect'
+import type { CollectionResult } from './LiveCollection'
+import { downloadSourceWorkbook, loadSourceVendors, previewSource, rememberSourceDigest } from './sourceApi'
+import { SourceIntakeView } from './SourceIntakeView'
+import { WorkspaceRouter } from './WorkspaceRouter'
+import type { SourcePreviewData, SourceVendor, SourceVendorOption } from './types'
+import './SourceConfiguration.css'
 
-export type WorkflowView = 'report' | 'collect' | 'migration'
+export type WorkflowView = WorkspaceMode
 
-export function SourceConfiguration({ view, onViewChange, liveDeviceAccess }: {
-  view: WorkflowView
-  liveDeviceAccess: boolean
-  onViewChange: (view: WorkflowView) => void
+const VENDOR_LABELS: Record<string, string> = {
+  palo_alto: 'Palo Alto PAN-OS',
+  fortigate: 'FortiGate FortiOS',
+  checkpoint: 'Check Point',
+  cisco_asa: 'Cisco ASA',
+  juniper_srx: 'Juniper SRX',
+}
+
+export function SourceConfiguration({
+  view: viewProp,
+  liveDeviceAccess: liveDeviceAccessProp,
+  tsfMaxZipMb: tsfMaxZipMbProp,
+  maxUploadMb: maxUploadMbProp,
+  onViewChange,
+  onWorkspaceActionsChange,
+  onSidebarSlotChange,
+}: {
+  view?: WorkflowView
+  liveDeviceAccess?: boolean
+  tsfMaxZipMb?: number
+  maxUploadMb?: number
+  onViewChange?: (view: WorkflowView) => void
+  onWorkspaceActionsChange?: (actions: WorkspaceTopbarActions | null) => void
+  onSidebarSlotChange?: (slot: { content: ReactNode; widthPx?: number | null } | null) => void
 }) {
+  const workspace = useWorkspaceOptional()
+  const view = viewProp ?? workspace?.activeMode ?? 'report'
+  const liveDeviceAccess = liveDeviceAccessProp ?? workspace?.liveDeviceAccess ?? false
+  const tsfMaxZipMb = tsfMaxZipMbProp ?? workspace?.tsfMaxZipMb ?? 500
+  const maxUploadMb = maxUploadMbProp ?? workspace?.maxUploadMb ?? 500
+  const handleViewChange = onViewChange ?? workspace?.setActiveMode
+  const handleActionsChange = onWorkspaceActionsChange ?? workspace?.setWorkspaceActions
+  const handleSidebarSlotChange = onSidebarSlotChange ?? workspace?.setSidebarSlot
+
+  const maxConfigUploadBytes = maxUploadMb * 1024 * 1024
   const [vendor, setVendor] = useState<SourceVendor>('')
-  const [vendors, setVendors] = useState<SourceVendorOption[]>([])
-  const [vendorsLoading, setVendorsLoading] = useState(true)
-  const [vendorsError, setVendorsError] = useState<string | null>(null)
-  const [migrationPairs, setMigrationPairs] = useState<MigrationPairOption[]>([])
-  const [migrationPairsLoading, setMigrationPairsLoading] = useState(true)
-  const [migrationPairsError, setMigrationPairsError] = useState<string | null>(null)
-  const [migrationPairId, setMigrationPairId] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<SourcePreviewData | null>(null)
-  const previewId = useMemo(() => preview?.source_digest || (preview?.source_evidence ? JSON.stringify(preview.source_evidence) : ''), [preview])
-  const [decisionDocument, setDecisionDocument] = useState<MigrationDecisionDocument | null>(null)
-  const [targetSource, setTargetSource] = useState<SourceEvidence | null>(null)
+  const [tsfSession, setTsfSession] = useState<TsfSessionInfo | null>(null)
+  const [tsfProgress, setTsfProgress] = useState<{ progress: number; message: string } | null>(null)
+  const previewId = useMemo(
+    () => preview?.source_digest || (preview?.source_evidence ? JSON.stringify(preview.source_evidence) : ''),
+    [preview],
+  )
   const [workspaceReady, setWorkspaceReady] = useState(false)
-  const [targetDevice, setTargetDevice] = useState('')
   const [loading, setLoading] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [exportStatus, setExportStatus] = useState('')
   const [exportError, setExportError] = useState<string | null>(null)
-  // All ingestion paths use the vendor default, retaining deliberate choices per vendor.
   const [excelProfiles, setExcelProfiles] = useState<Record<string, 'fast' | 'full'>>({})
-  const excelProfile = excelProfiles[vendor] ?? (vendor === 'palo_alto' ? 'full' : 'fast')
-  const setExcelProfile = (profile: 'fast' | 'full') => setExcelProfiles((current) => ({ ...current, [vendor]: profile }))
-  const [ingestMode, setIngestMode] = useState<'config' | 'snapshot'>('config')
+  const excelProfile = excelProfiles[vendor] ?? 'fast'
+  const setExcelProfile = useCallback(
+    (profile: 'fast' | 'full') => setExcelProfiles((current) => ({ ...current, [vendor]: profile })),
+    [vendor],
+  )
   const [error, setError] = useState<string | null>(null)
-  const [migrationVisited, setMigrationVisited] = useState(false)
-  const [migrationView, setMigrationView] = useState<MigrationStage>('load')
-  const availableMigrationPairs = migrationPairs.filter((pair) => pair.source_vendor === vendor)
-  const preferredPairId = vendor === 'fortigate' ? 'fortigate_to_palo_alto' : 'palo_alto_to_fortigate'
-  const selectedMigrationPair = availableMigrationPairs.find((pair) => pair.pair_id === migrationPairId)
-    ?? availableMigrationPairs.find((pair) => pair.pair_id === preferredPairId)
-    ?? availableMigrationPairs[0]
-  const activeMigrationPairId = selectedMigrationPair?.pair_id ?? ''
-  const isPanosOfflinePair = vendor === 'palo_alto' && Boolean(selectedMigrationPair?.export_available)
-  const reviewContextKey = JSON.stringify([previewId, activeMigrationPairId, targetSource, targetDevice])
-  const [reviewTabState, setReviewTabState] = useState({ contextKey: reviewContextKey, tab: 'changes' as MigrationReviewTab })
-  const migrationReviewTab = reviewTabState.contextKey === reviewContextKey ? reviewTabState.tab : 'changes'
-  const setMigrationReviewTab = (tab: MigrationReviewTab) => setReviewTabState({ contextKey: reviewContextKey, tab })
-  const [workflowMode, setWorkflowMode] = useState<'offline' | 'destination'>('offline')
-  const offlineConversion = activeMigrationPairId !== 'fortigate_to_palo_alto' || workflowMode === 'offline'
-  const [generationRequest, setGenerationRequest] = useState(0)
-  const [requestedDecision, setRequestedDecision] = useState<{ key: string; request: number } | null>(null)
+  const [collectVendors, setCollectVendors] = useState<SourceVendorOption[] | null>(null)
+  const [collectVendorsError, setCollectVendorsError] = useState<string | null>(null)
+  const [collectVendorId, setCollectVendorId] = useState<SourceVendor>('')
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [chatOpen, setChatOpen] = useState(false)
   const analysisRequest = useRef(0)
   const exportRequest = useRef(0)
   const exportController = useRef<AbortController | null>(null)
-
-  if (view === 'migration' && !migrationVisited) setMigrationVisited(true)
-
-  useEffect(() => () => { analysisRequest.current++; exportRequest.current++; exportController.current?.abort() }, [])
+  const tsfSessionIdRef = useRef<string | null>(null)
 
   useEffect(() => {
-    loadSourceVendors()
-      .then((availableVendors) => {
-        setVendors(availableVendors)
-        setVendor((current) => current || availableVendors[0]?.vendor_id || '')
-      })
-      .catch((cause) => setVendorsError(cause instanceof Error ? cause.message : 'Could not load vendors'))
-      .finally(() => setVendorsLoading(false))
-  }, [])
+    tsfSessionIdRef.current = tsfSession?.sessionId ?? null
+  }, [tsfSession])
 
-  useEffect(() => {
-    loadMigrationPairs()
-      .then((available) => setMigrationPairs(available.filter((pair) => pair.export_available)))
-      .catch((cause) => setMigrationPairsError(cause instanceof Error ? cause.message : 'Could not load migration targets'))
-      .finally(() => setMigrationPairsLoading(false))
+  useEffect(() => () => {
+    analysisRequest.current++
+    exportRequest.current++
+    exportController.current?.abort()
+    if (tsfSessionIdRef.current) {
+      void deleteTsfSession(tsfSessionIdRef.current).catch(() => { })
+    }
   }, [])
 
   useEffect(() => {
     let active = true
-    restoreWorkspace().then((saved) => {
-      if (!active) return
-      if (saved.preview) { setPreview(saved.preview); setVendor(saved.preview.vendor || ''); setDecisionDocument(saved.decisionDocument); setTargetSource(saved.targetSource); setTargetDevice(saved.targetDevice); setMigrationPairId(saved.migrationPairId || ''); setWorkflowMode(saved.workflowMode ?? 'offline'); setMigrationView(saved.panosMigration?.stage ?? (saved.workflowMode === 'destination' && (!saved.migrationPairId || saved.migrationPairId === 'fortigate_to_palo_alto') ? 'load' : 'review')) }
-    }).catch((cause) => { if (active) setError(`Workspace restore failed: ${String(cause)}`) })
-      .finally(() => { if (active) setWorkspaceReady(true) })
+    restoreWorkspace()
+      .then((saved) => {
+        if (!active) return
+        if (
+          saved.preview
+          && (
+            saved.preview.vendor === 'fortigate'
+            || saved.preview.vendor === 'palo_alto'
+            || saved.preview.vendor === 'checkpoint'
+            || saved.preview.vendor === 'cisco_asa'
+            || saved.preview.vendor === 'juniper_srx'
+          )
+        ) {
+          if (typeof rememberSourceDigest === 'function') {
+            rememberSourceDigest(saved.preview.source_evidence, saved.preview.source_digest)
+          }
+          setPreview(saved.preview)
+          setVendor(saved.preview.vendor)
+        }
+      })
+      .catch((cause) => {
+        if (active) setError(`Workspace restore failed: ${String(cause)}`)
+      })
+      .finally(() => {
+        if (active) setWorkspaceReady(true)
+      })
     return () => { active = false }
   }, [])
 
   useEffect(() => {
-    if (workspaceReady && !migrationPairsLoading) void saveWorkspace({ preview, decisionDocument, targetSource, targetDevice, migrationPairId: activeMigrationPairId }).catch((cause) => setError(`Workspace save failed: ${String(cause)}`))
-  }, [workspaceReady, migrationPairsLoading, activeMigrationPairId, preview, decisionDocument, targetSource, targetDevice])
+    if (workspaceReady) {
+      void saveWorkspace({ preview }).catch((cause) => setError(`Workspace save failed: ${String(cause)}`))
+    }
+  }, [workspaceReady, preview])
+
+  const setWorkspaceMeta = workspace?.setWorkspaceMeta
+
+  useEffect(() => {
+    if (!setWorkspaceMeta) return
+    if (tsfSession) {
+      setWorkspaceMeta({
+        vendorLabel: 'Palo Alto TSF',
+        filename: tsfSession.filename,
+        activeSection: 'TSF Explorer',
+        reportSections: [{ label: 'TSF Explorer', count: tsfSession.totalFiles }],
+      })
+      return
+    }
+    if (!preview) {
+      setWorkspaceMeta(null)
+      return
+    }
+    if (view === 'migration') {
+      setWorkspaceMeta({
+        vendorLabel: VENDOR_LABELS[vendor] ?? 'Firewall',
+        filename: String(preview.source_evidence?.source_name || file?.name || 'config'),
+        activeSection: 'Convert Config',
+        reportSections: [],
+      })
+    }
+  }, [preview, tsfSession, view, vendor, file, setWorkspaceMeta])
+
+  useEffect(() => {
+    if (!liveDeviceAccess || view !== 'collect' || collectVendors !== null) return
+    let active = true
+    loadSourceVendors()
+      .then((sources) => {
+        if (!active) return
+        setCollectVendorsError(null)
+        const supported = sources.filter((item) => item.live_collection && item.collection?.connection_fields?.length)
+        setCollectVendors(supported)
+        setCollectVendorId((current) => (
+          supported.some((item) => item.vendor_id === current) ? current : (supported[0]?.vendor_id ?? '')
+        ))
+      })
+      .catch((cause) => {
+        if (active) setCollectVendorsError(cause instanceof Error ? cause.message : 'Could not load live collection vendors')
+      })
+    return () => { active = false }
+  }, [liveDeviceAccess, view, collectVendors])
+
+  const canSearch = Boolean(
+    preview?.source_evidence && (vendor === 'fortigate' || vendor === 'palo_alto'),
+  )
+
+  useEffect(() => {
+    if (!canSearch || typeof document === 'undefined') return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        setSearchOpen((current) => !current)
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [canSearch])
 
   async function analyse(sourceFile = file) {
     if (!sourceFile) return
+    const detected = detectUploadKind(sourceFile.name)
+    if (detected === 'unknown') {
+      setError(
+        'Unsupported file type. Upload a FortiGate (.conf, .cfg, .txt), Palo Alto PAN-OS (.xml), Check Point (initial, .json, .txt, .cfg), Cisco ASA (.cfg, .txt, .conf), Juniper SRX (.set, .txt, .conf), or Palo Alto TSF (.zip, .tgz, .tar.gz) archive.',
+      )
+      return
+    }
+
     const request = ++analysisRequest.current
     setLoading(true)
     setError(null)
+    if (detected === 'tsf') {
+      setTsfProgress({ progress: 0.02, message: 'Uploading TSF archive…' })
+      try {
+        const uploadRes = await uploadTsfArchive(sourceFile)
+        if (request !== analysisRequest.current) return
+        while (request === analysisRequest.current) {
+          const prog = await fetchTsfProgress(uploadRes.job_id)
+          if (request !== analysisRequest.current) return
+          if (prog.status === 'done') {
+            setTsfProgress(null)
+            setTsfSession({
+              sessionId: prog.session_id,
+              filename: prog.filename || sourceFile.name,
+              totalFiles: prog.total_files,
+              skippedCount: prog.skipped_count,
+            })
+            break
+          }
+          if (prog.status === 'error') {
+            throw new Error(prog.error || 'TSF extraction failed.')
+          }
+          setTsfProgress({
+            progress: prog.progress,
+            message: prog.message || 'Extracting TSF archive…',
+          })
+          await new Promise((resolve) => setTimeout(resolve, 400))
+        }
+      } catch (cause) {
+        if (request !== analysisRequest.current) return
+        setTsfProgress(null)
+        setError(cause instanceof Error ? cause.message : 'TSF upload failed')
+      } finally {
+        if (request === analysisRequest.current) setLoading(false)
+      }
+      return
+    }
+
+    setTsfProgress(null)
     try {
-      const result = await previewSource(sourceFile, vendor)
+      const result = await previewSource(sourceFile, 'auto')
       if (request !== analysisRequest.current) return
-      setPreview({ ...result, vendor: result.vendor || vendor, acquisition: 'Uploaded configuration' })
-      setMigrationView(offlineConversion ? 'review' : 'place')
-      setDecisionDocument(null)
-      setTargetSource(null)
-      setTargetDevice('')
+      const resolvedVendor = result.vendor || (
+        detected === 'palo_alto' ? 'palo_alto'
+          : detected === 'checkpoint' ? 'checkpoint'
+            : detected === 'juniper_srx' ? 'juniper_srx'
+              : detected === 'cisco_asa' ? 'cisco_asa'
+                : 'fortigate'
+      )
+      setVendor(resolvedVendor)
+      setPreview({ ...result, vendor: resolvedVendor, acquisition: 'Uploaded configuration' })
     } catch (cause) {
       if (request !== analysisRequest.current) return
       setError(cause instanceof Error ? cause.message : 'Analysis failed')
@@ -134,56 +273,45 @@ export function SourceConfiguration({ view, onViewChange, liveDeviceAccess }: {
     setExportStatus('')
     setExportError(null)
     setExporting(false)
+    setSearchOpen(false)
+    setChatOpen(false)
     exportRequest.current++
     analysisRequest.current++
+    if (tsfSessionIdRef.current) {
+      const sid = tsfSessionIdRef.current
+      tsfSessionIdRef.current = null
+      void deleteTsfSession(sid).catch(() => { })
+    }
+    setTsfSession(null)
+    setTsfProgress(null)
+    handleSidebarSlotChange?.(null)
     void saveWorkspace({ deterministicDraft: null, artifact: null }).catch((cause) => setError(String(cause)))
     setLoading(false)
-    setMigrationVisited(false)
-    setMigrationView('load')
-    setRequestedDecision(null)
     setPreview(null)
-    setDecisionDocument(null)
-    setTargetSource(null)
-    setTargetDevice('')
   }
 
-  function updateFile(nextFile: File | null) {
+  function updateFile(nextFile: File | null, openMigration = view === 'migration') {
     setFile(nextFile)
     clearAnalysis()
+    if (nextFile && openMigration) {
+      handleViewChange?.('migration')
+    }
     setError(null)
     if (nextFile) void analyse(nextFile)
   }
 
-  function changeVendor(nextVendor: SourceVendor) {
-    if (nextVendor === vendor) return
-    setVendor(nextVendor)
-    setMigrationPairId('')
-    setFile(null)
-    clearAnalysis()
+  function handleCollected(result: CollectionResult) {
+    const resolvedVendor = result.vendor_id || result.preview.vendor || collectVendorId || 'fortigate'
+    if (typeof rememberSourceDigest === 'function') {
+      rememberSourceDigest(result.preview.source_evidence, result.preview.source_digest)
+    }
     setError(null)
+    setVendor(resolvedVendor)
+    handleViewChange?.('report')
+    setPreview({ ...result.preview, vendor: resolvedVendor, acquisition: 'Live collection' })
   }
 
-  function changeMigrationPair(nextPairId: string) {
-    if (nextPairId === migrationPairId) return
-    setMigrationPairId(nextPairId)
-    if (nextPairId !== 'fortigate_to_palo_alto') setWorkflowMode('offline')
-    setMigrationView(preview ? 'review' : 'load')
-    setDecisionDocument(null)
-    setTargetSource(null)
-    setTargetDevice('')
-  }
-
-  function acceptCollection(result: CollectionResult) {
-    clearAnalysis()
-    setError(null)
-    const collectedVendor = result.vendor_id || result.collection.vendor || vendor
-    setVendor(collectedVendor)
-    setPreview({ ...result.preview, source_evidence: result.snapshot, vendor: collectedVendor, collection: result.collection, acquisition: 'Live collection' })
-    setFile(null)
-    onViewChange('report')
-  }
-
-  async function exportWorkbook() {
+  const exportWorkbook = useCallback(async () => {
     if (!previewId || !preview?.source_evidence) return
     const request = analysisRequest.current
     const exportId = ++exportRequest.current
@@ -197,112 +325,119 @@ export function SourceConfiguration({ view, onViewChange, liveDeviceAccess }: {
     try {
       const blob = await downloadSourceWorkbook(vendor, preview.source_evidence, excelProfile, controller.signal)
       if (!current()) return
-      const targetName = `${vendor}-source-report.xlsx`
+      const rawSource = String(preview.source_evidence.source_name || file?.name || '')
+      const stem = rawSource
+        .replace(/^.*[\\/]/, '')
+        .replace(/\.[^.]+$/, '')
+        .replace(/[^A-Za-z0-9._-]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+      const targetName = stem ? `${stem}-${vendor}-report.xlsx` : `${vendor}-source-report.xlsx`
       const result = await saveBlobWithFallback(blob, targetName)
       if (!current()) return
       if (result.status === 'cancelled') setExportStatus('Workbook export cancelled.')
-      else if (result.status === 'saved') setExportStatus(`${vendor} ${excelProfile.toUpperCase()} workbook saved: ${result.filename}.`)
+      else if (result.status === 'saved') setExportStatus(`${vendor} ${excelProfile.toUpperCase()} workbook saved: ${result.path || result.filename}.`)
       else setExportStatus(`${vendor} ${excelProfile.toUpperCase()} workbook ready. Download started: ${result.filename}.`)
     } catch (cause) {
       if (current() && !controller.signal.aborted) setExportError(cause instanceof Error ? cause.message : 'Workbook export failed')
     } finally {
-      if (current()) { setExporting(false); exportController.current = null }
+      if (current()) {
+        setExporting(false)
+        exportController.current = null
+      }
     }
-  }
+  }, [previewId, preview, vendor, excelProfile, file])
 
-  async function importSnapshot(file: File | undefined) {
-    if (!file) return
-    clearAnalysis()
-    const request = ++analysisRequest.current
-    setLoading(true)
-    setError(null)
-    try {
-      const result = await importCollectionSnapshot(file)
-      if (request !== analysisRequest.current) return
-      setVendor(result.vendor_id)
-      setFile(null)
-      setPreview({ ...result.preview, source_evidence: result.snapshot, vendor: result.vendor_id, collection: result.collection, acquisition: 'Imported collection snapshot' })
-    } catch (cause) {
-      if (request !== analysisRequest.current) return
-      setError(cause instanceof Error ? cause.message : 'Snapshot import failed')
-    } finally {
-      if (request === analysisRequest.current) setLoading(false)
+  useEffect(() => {
+    if (!handleActionsChange) return
+    if (!preview) {
+      handleActionsChange(null)
+      return
     }
-  }
+    handleActionsChange({
+      canSearch,
+      excelProfile,
+      exporting,
+      chatOpen,
+      onToggleChat: () => setChatOpen((current) => !current),
+      onOpenSearch: () => setSearchOpen(true),
+      onExcelProfileChange: setExcelProfile,
+      onExportExcel: () => void exportWorkbook(),
+    })
+  }, [
+    handleActionsChange,
+    preview,
+    canSearch,
+    excelProfile,
+    exporting,
+    chatOpen,
+    setExcelProfile,
+    exportWorkbook,
+  ])
 
-  const selectedVendor = vendors.find((item) => item.vendor_id === vendor)
+  useEffect(() => () => {
+    handleActionsChange?.(null)
+  }, [handleActionsChange])
 
   if (!workspaceReady) return <LoadingState label="Restoring browser workspace…" />
-  if (!liveDeviceAccess && view === 'collect') return <p role="status">Live device access is available only in the local application.</p>
-  return <main className="feature-content">
-    <section id="source-configuration" className="panel source-configuration" hidden={view !== 'collect' && Boolean(preview) && !(view === 'migration' && migrationView === 'load')} aria-labelledby="source-title">
-      <div className="source-panel-heading">
-        <h2 id="source-title"><span className="step-num">01</span> Source configuration</h2>
-      </div>
-      <div id="source-configuration-controls">
-          <div className={`source-vendor-grid${view === 'migration' ? ' with-target' : ''}`}>
-            <VendorSelect value={vendor} onChange={changeVendor} vendors={vendors} />
-            {view === 'migration' && <label className="field"><span>Target platform</span><span className="vendor-select-wrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8Zm-10 9 10 5 10-5M2 17l10 5 10-5" /></svg><select className="vendor-select" value={selectedMigrationPair?.pair_id || ''} disabled={migrationPairsLoading || availableMigrationPairs.length === 0} onChange={(event) => changeMigrationPair(event.target.value)}><option value="" disabled>Choose a target</option>{availableMigrationPairs.map((pair) => <option key={pair.pair_id} value={pair.pair_id}>{pair.display_name}</option>)}</select></span></label>}
-          </div>
-          {vendorsLoading && <LoadingState label="Loading vendors…" />}
-          {vendorsError && <ErrorBanner message={vendorsError} />}
-          {view === 'migration' && migrationPairsError && <ErrorBanner message={migrationPairsError} />}
-          {view === 'collect' ? <>{selectedVendor?.live_collection ? <LiveCollection key={vendor} vendor={selectedVendor} onCollected={acceptCollection} /> : !vendorsLoading && <p>Live collection is not available for this vendor.</p>}</> : <>
-            {!preview && <><div className="ingest-tabs" role="tablist" aria-label="Configuration source">
-              <button className={`ingest-tab-btn${ingestMode === 'config' ? ' active' : ''}`} role="tab" aria-selected={ingestMode === 'config'} type="button" onClick={() => setIngestMode('config')}>↑ Upload Config</button>
-              <button className={`ingest-tab-btn${ingestMode === 'snapshot' ? ' active' : ''}`} role="tab" aria-selected={ingestMode === 'snapshot'} type="button" onClick={() => setIngestMode('snapshot')}>▤ Upload Snapshot</button>
-            </div></>}
-            {ingestMode === 'config' ? selectedVendor && <FileUpload key={vendor} maxBytes={selectedVendor.max_source_bytes} file={file} onChange={updateFile} description={selectedVendor.display_name} accept={selectedVendor.file_extensions.join(',')}>
-              {loading ? <LoadingState label="Reading configuration and preparing the inventory…" /> : preview ? <span className="selected-file-success" role="status"><span aria-hidden="true">✓ </span>Configuration loaded</span> : error && <><ErrorBanner message={error} /><Button type="button" className="text-button" onClick={() => void analyse()}>Retry</Button></>}
-            </FileUpload> : !preview && <FileUpload key="snapshot" maxBytes={selectedVendor?.max_snapshot_bytes} file={null} onChange={(snapshot) => { if (snapshot) void importSnapshot(snapshot) }} accept=".json,application/json" disabled={loading} title="Drop your collection snapshot here" helpText="Import a previously collected, sanitized snapshot (.json)" />}
-            {preview && !file && <SourceOverview vendor={vendor} vendorName={selectedVendor?.display_name ?? ''} file={file} preview={preview} />}
-            {loading && (ingestMode !== 'config' || !file) && <LoadingState label="Reading configuration and preparing the inventory…" />}
-          </>}
-        </div>
-    </section>
 
-    <div className="workflow-panel" hidden={view !== 'report'}>
-      {preview && <SourceReport key={previewId} data={preview}
+  const vendorDisplay = VENDOR_LABELS[vendor] ?? 'Firewall'
+  const activeCollectVendor = collectVendors?.find((item) => item.vendor_id === collectVendorId) ?? collectVendors?.[0]
+  const showIntake = !preview && !tsfSession && (view === 'report' || view === 'collect' || view === 'migration')
+
+  return (
+    <main className="feature-content">
+      {showIntake && (
+        <SourceIntakeView
+          view={view}
+          file={file}
+          loading={loading}
+          error={error}
+          tsfProgress={tsfProgress}
+          maxUploadMb={maxUploadMb}
+          tsfMaxZipMb={tsfMaxZipMb}
+          maxConfigUploadBytes={maxConfigUploadBytes}
+          liveDeviceAccess={liveDeviceAccess}
+          collectVendors={collectVendors}
+          collectVendorsError={collectVendorsError}
+          activeCollectVendor={activeCollectVendor}
+          onSelectCollectVendor={setCollectVendorId}
+          onCollected={handleCollected}
+          onSelectFile={updateFile}
+          onRetry={() => void analyse()}
+          onSwitchView={(nextView) => handleViewChange?.(nextView)}
+        />
+      )}
+
+      <WorkspaceRouter
+        view={view}
+        preview={preview}
+        previewId={previewId}
+        vendor={vendor}
+        vendorDisplay={vendorDisplay}
+        filename={String(preview?.source_evidence?.source_name || file?.name || 'config')}
+        tsfSession={tsfSession}
+        liveDeviceAccess={liveDeviceAccess}
+        canSearch={canSearch}
+        searchOpen={searchOpen}
+        onCloseSearch={() => setSearchOpen(false)}
+        chatOpen={chatOpen}
+        onChatOpenChange={setChatOpen}
         excelProfile={excelProfile}
-        onExcelProfileChange={(value) => setExcelProfile(value)}
+        onExcelProfileChange={setExcelProfile}
         exporting={exporting}
         exportStatus={exportStatus}
+        onDismissExportStatus={() => setExportStatus('')}
         exportError={exportError}
-        onExport={() => void exportWorkbook()} />}
-    </div>
+        onExport={() => void exportWorkbook()}
+        onViewChange={(nextView) => handleViewChange?.(nextView)}
+        onOpenSanitized={(nextFile) => {
+          handleViewChange?.('report')
+          updateFile(nextFile, false)
+        }}
+        onSidebarSlotChange={handleSidebarSlotChange}
+      />
 
-    <div className="workflow-panel" hidden={view !== 'migration'}>
-      {view === 'migration' && selectedMigrationPair && <details className="panel" open={!offlineConversion} aria-label="Selected migration workflow limits">
-        <summary>{offlineConversion ? 'Workflow limits' : selectedMigrationPair.display_name}</summary>
-        <p>{selectedMigrationPair.mapping_workflow || 'Mapping assistance is not specified. Review target choices explicitly.'}</p>
-        <p>{selectedMigrationPair.destination_comparison || 'Destination comparison limits are not specified. Review target evidence before export.'}</p>
-        <p>{selectedMigrationPair.execution_mode || 'Execution capabilities are not specified.'}</p>
-        {!!selectedMigrationPair.activation_steps?.length && <ul>{selectedMigrationPair.activation_steps.map((step) => <li key={step}>{step}</li>)}</ul>}
-      </details>}
-      {preview?.source_evidence && previewId && migrationVisited && selectedMigrationPair && (vendor === 'fortigate' || isPanosOfflinePair) ? <>
-        {view === 'migration' && <div className="report-source-context"><strong>{selectedMigrationPair.display_name}</strong><span>{preview.source_evidence.source_name || file?.name || 'Loaded source configuration'}</span>{selectedMigrationPair.pair_id === 'fortigate_to_palo_alto' && <span>{targetDevice ? `Destination: ${targetDevice}` : 'Destination checks optional for offline export'}</span>}</div>}
-        {view === 'migration' && <nav className="migration-view-nav" aria-label="Migration workspace">
-          {(offlineConversion ? [['load', 'Source'], ['review', 'Review conversion'], ['export', 'Download']] as const : [['load', 'Source'], ['place', 'Target setup'], ['review', 'Review migration'], ['export', 'Download']] as const).map(([stage, label], index) =>
-            <button key={stage} type="button" aria-current={(migrationView === stage || (offlineConversion && stage === 'review' && migrationView === 'place')) ? 'step' : undefined} onClick={() => setMigrationView(stage)}>{index + 1}. {label}</button>)}
-        </nav>}
-        {view === 'migration' && ((vendor === 'fortigate' && selectedMigrationPair.pair_id !== 'fortigate_to_palo_alto') || isPanosOfflinePair) && <MigrationPairWorkflow pairId={selectedMigrationPair.pair_id} source={preview.source_evidence} sourceKey={previewId} stage={migrationView} onStageChange={setMigrationView} onReviewSource={() => onViewChange('report')} />}
-        {selectedMigrationPair.pair_id === 'fortigate_to_palo_alto' && <>
-          <section hidden={view !== 'migration' || migrationView === 'export'}>
-            <MigrationReview key={previewId} preview={preview} vendor={vendor} pairId={activeMigrationPairId} requestedDecision={requestedDecision}
-              stage={migrationView} onStageChange={setMigrationView} onWorkflowModeChange={setWorkflowMode} reviewTab={migrationReviewTab} onReviewTabChange={setMigrationReviewTab}
-              onApproved={() => { setGenerationRequest((value) => value + 1); setMigrationView('export') }}
-              onDecisionDocument={setDecisionDocument}
-              onContextChange={(nextSource, nextDevice) => { setTargetSource(nextSource); setTargetDevice(nextDevice) }} />
-          </section>
-        </>}
-      </> : !loading && !isPanosOfflinePair && <section className="panel"><h2>Migration source required</h2><p>Upload a supported source configuration above and choose an available migration target.</p><Button onClick={() => onViewChange('report')}>Open configuration report</Button></section>}
-        {migrationVisited && vendor === 'fortigate' && selectedMigrationPair?.pair_id === 'fortigate_to_palo_alto' && <div hidden={view === 'migration' && migrationView !== 'export'}>
-          <MigrationWorkflow key={previewId || 'uploaded-commands'}
-            preview={preview ?? {}} decisionDocument={decisionDocument}
-            targetSource={targetSource} targetDevice={targetDevice} generationRequest={generationRequest}
-            onReviewDecision={(key) => { setRequestedDecision({ key, request: Date.now() }); setMigrationView('place'); onViewChange('migration'); requestAnimationFrame(() => document.getElementById('migration-review-title')?.scrollIntoView({ block: 'start' })) }} />
-      </div>}
-    </div>
-    {error && !(file && !preview && ingestMode === 'config' && view !== 'collect') && <ErrorBanner message={error} />}
-  </main>
+      {error && preview && <ErrorBanner message={error} />}
+    </main>
+  )
 }

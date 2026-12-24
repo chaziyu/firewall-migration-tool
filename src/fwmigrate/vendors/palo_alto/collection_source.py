@@ -13,8 +13,6 @@ class PANOSCollectedSourceSanitizer:
             root = ET.fromstring(source_text)
         except ET.ParseError as exc:
             raise ValueError('Invalid PAN-OS XML source') from exc
-        original_xml = ET.tostring(root, encoding='unicode')
-        sanitize_panos_element(root)
+        changed = sanitize_panos_element(root)
         # Redact XML values before serialization so CLI patterns cannot corrupt markup.
-        sanitized_xml = ET.tostring(root, encoding='unicode')
-        return source_text if sanitized_xml == original_xml else sanitized_xml
+        return ET.tostring(root, encoding='unicode') if changed else source_text

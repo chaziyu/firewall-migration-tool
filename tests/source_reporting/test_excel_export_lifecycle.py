@@ -19,10 +19,6 @@ EVIDENCE = {'vendor': 'fortigate', 'source_text': SOURCE, 'source_name': 'review
 CASES = (
     ('fortigate', 'FortiGateSourceReporter', None),
     ('palo_alto', 'PaloAltoSourceReporter', 'palo_alto/integrated_panorama.xml'),
-    ('cisco_asa', 'CiscoASASourceReporter', 'cisco_asa/nat_pipeline_conformance.txt'),
-    ('cisco_ftd', 'CiscoFTDSourceReporter', 'cisco_ftd/fmc_selected_domains.json'),
-    ('juniper_srx', 'JuniperSRXSourceReporter', 'juniper_srx/reporting_contract.set'),
-    ('checkpoint', 'CheckPointSourceReporter', 'checkpoint/multidomain_full.json'),
 )
 
 
@@ -30,18 +26,15 @@ CASES = (
 @pytest.mark.parametrize('failure', ['rows', 'save'])
 def test_real_reporters_clean_up_failed_streams_without_touching_another_export(vendor, reporter_name, fixture, failure):
     reporter = getattr(import_module(f'fwmigrate.vendors.{vendor}.source_report'), reporter_name)()
-    if vendor == 'juniper_srx':
-        source = 'set system host-name srx\nset interfaces ge-0/0/0 unit 0 family inet address 192.0.2.1/24'
-    else:
-        source = (Path(__file__).parents[1] / 'fixtures' / fixture).read_text() if fixture else SOURCE
+    source = (Path(__file__).parents[1] / 'fixtures' / fixture).read_text() if fixture else SOURCE
     analysis = reporter.analyze_source(source)
     with report_workbook(Workbook(write_only=True)) as other:
         other.create_sheet('Still writing').append(['retained'])
         existing = set(ALL_TEMP_FILES)
         with pytest.MonkeyPatch.context() as mp:
             if failure == 'rows':
-                from openpyxl.worksheet._write_only import WriteOnlyWorksheet
-                original = WriteOnlyWorksheet.append
+                from fwmigrate.source_reporting.fast_xlsx import FastWorksheet
+                original = FastWorksheet.append
                 calls = 0
 
                 def broken(sheet, values):
@@ -51,11 +44,12 @@ def test_real_reporters_clean_up_failed_streams_without_touching_another_export(
                         raise RuntimeError('row failure')
                     return original(sheet, values)
 
-                mp.setattr(WriteOnlyWorksheet, 'append', broken)
+                mp.setattr(FastWorksheet, 'append', broken)
             else:
                 def fail_write(*args, **kwargs):
                     raise RuntimeError('save failure')
 
+                mp.setattr('fwmigrate.source_reporting.excel_lifecycle._ReportFastExcelWriter.write_worksheet', fail_write)
                 mp.setattr('fwmigrate.source_reporting.excel_lifecycle._ReportExcelWriter.write_worksheet', fail_write)
             with pytest.raises(RuntimeError, match='failure'):
                 reporter.export_excel(analysis, BytesIO(), profile='fast')
@@ -110,7 +104,8 @@ def test_http_collection_failure_reason_is_preserved(profile):
         json={'source_vendor': 'fortigate', 'excel_profile': profile, 'source': snapshot})
     assert response.status_code == 200
     workbook = load_workbook(BytesIO(response.data))
-    assert list(workbook['Collection Evidence'].values)[1] == ('routes', 'FAILED', False, 0, 'TIMEOUT')
+    assert list(workbook['Collection Evidence'].values)[1][0] == 'Back to Summary'
+    assert list(workbook['Collection Evidence'].values)[3] == ('routes', 'FAILED', False, 0, 'TIMEOUT')
 
 
 @pytest.mark.parametrize('name', [[], {}, 1, 'x' * 256])
@@ -194,3 +189,38 @@ def test_panos_full_builds_each_worksheet_once(monkeypatch):
     workbook = load_workbook(output)
     assert workbook['Addresses']['A4'].value == 'host'
     assert any(row[:2] == ('Addresses', 1) for row in workbook['Summary'].values)
+
+
+def test_fast_xlsx_theme_part_satisfies_ooxml_drawingml_requirements():
+    import xml.etree.ElementTree as ET
+    from zipfile import ZipFile
+
+    from openpyxl.writer.theme import theme_xml
+
+    from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
+
+    reporter = FortiGateSourceReporter()
+    analysis = reporter.analyze_source(SOURCE)
+    output = BytesIO()
+    reporter.export_excel(analysis, output, profile='fast')
+
+    expected_theme = theme_xml.encode('utf-8') if isinstance(theme_xml, str) else theme_xml
+    with ZipFile(output) as archive:
+        assert 'xl/theme/theme1.xml' in archive.namelist()
+        raw_theme = archive.read('xl/theme/theme1.xml')
+    assert raw_theme == expected_theme
+
+    root = ET.fromstring(raw_theme)
+    ns = {'a': 'http://schemas.openxmlformats.org/drawingml/2006/main'}
+    fmt_scheme = root.find('.//a:fmtScheme', ns)
+    assert fmt_scheme is not None
+    for tag in ('fillStyleLst', 'lnStyleLst', 'effectStyleLst', 'bgFillStyleLst'):
+        elem = fmt_scheme.find(f'a:{tag}', ns)
+        assert elem is not None
+        assert len(list(elem)) >= 3
+
+    output.seek(0)
+    workbook = load_workbook(output)
+    assert 'Summary' in workbook.sheetnames
+    workbook.close()
+

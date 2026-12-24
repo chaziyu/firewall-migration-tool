@@ -1,7 +1,7 @@
 import { postBlob, postJson } from '../../../api/client'
 import type { SourceEvidence } from '../../../storage/workspaceTypes'
 import type { SRXArtifact, SRXOptions, SRXReview } from './types'
-import type { DestinationEvidence } from '../components/DestinationSnapshot'
+import type { DestinationEvidence } from '../types'
 
 const prefix = '/api/migration/palo_alto_to_juniper_srx'
 const targetPayload = (target?: DestinationEvidence | null) => target ? { target_source: target.source, target_metadata: target.metadata } : {}

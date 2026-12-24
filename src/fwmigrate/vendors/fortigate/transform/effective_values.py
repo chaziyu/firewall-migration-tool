@@ -1,5 +1,6 @@
 """Version-verified effective values, separate from explicit FortiGate state."""
 from dataclasses import dataclass
+from typing import Any
 
 from .policies import effective_policy_action
 
@@ -66,6 +67,21 @@ def derive_effective_values(config, source_metadata=None):
     return tuple(result)
 
 
+_INDEX: tuple[Any, dict[tuple[Any, str, str, str], str | int]] | None = None
+
+
+def _get_index(values: Any) -> dict[tuple[Any, str, str, str], str | int]:
+    global _INDEX
+    if _INDEX is None or _INDEX[0] is not values:
+        index: dict[tuple[Any, str, str, str], str | int] = {}
+        for item in values:
+            index.setdefault((item.vdom, item.kind, item.name, item.field), item.value)
+        _INDEX = (values, index)
+    return _INDEX[1]
+
+
 def effective_value(derived, vdom, kind, name, field):
-    return next((item.value for item in getattr(derived, 'effective_values', ())
-        if (item.vdom, item.kind, item.name, item.field) == (vdom or 'root', kind, str(name), field)), None)
+    values = getattr(derived, 'effective_values', ())
+    if not values:
+        return None
+    return _get_index(values).get((vdom or 'root', kind, str(name), field))

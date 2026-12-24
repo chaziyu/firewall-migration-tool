@@ -1,4 +1,4 @@
-import type { DestinationEvidence } from '../components/DestinationSnapshot'
+import type { DestinationEvidence } from '../types'
 import { postBlob, postJson } from '../../../api/client'
 import type { SourceEvidence } from '../../../storage/workspaceTypes'
 import type { SrxArtifact, SrxOptions, SrxReview } from './types'

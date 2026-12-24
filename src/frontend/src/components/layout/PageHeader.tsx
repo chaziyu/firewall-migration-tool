@@ -1,35 +1,36 @@
-import { ThemeColorPicker } from './ThemeColorPicker'
-import { ZoomControl } from './ZoomControl'
 import { Button } from '../common/Button'
+import type { SidebarWorkspaceMeta } from './Sidebar'
+import styles from './Sidebar.module.css'
 
-export function PageHeader({ page, theme, collapsed = false, onCollapseClick, onMenuClick, onNewWorkspace, onToggleTheme }: {
+export type WorkspaceTopbarActions = {
+  canSearch: boolean
+  excelProfile: 'fast' | 'full'
+  exporting: boolean
+  chatOpen?: boolean
+  onToggleChat?: () => void
+  onOpenSearch: () => void
+  onExcelProfileChange: (profile: 'fast' | 'full') => void
+  onExportExcel: () => void
+}
+
+export function PageHeader({
+  page,
+  hasSidebar = false,
+  onMenuClick,
+  workspaceMeta,
+  workspaceActions,
+}: {
   page: { title: string; description: string }
-  theme: 'light' | 'dark'
-  collapsed?: boolean
-  onCollapseClick?: () => void
+  hasSidebar?: boolean
   onMenuClick?: () => void
-  onNewWorkspace: () => void
-  onToggleTheme: () => void
+  workspaceMeta?: SidebarWorkspaceMeta | null
+  workspaceActions?: WorkspaceTopbarActions | null
 }) {
+  const isEmptyLandingHeader = hasSidebar && !workspaceMeta
+
   return (
-    <header className="page-header">
+    <header className={`page-header fw-workspace-bar${isEmptyLandingHeader ? ' fw-workspace-bar-empty' : ''}`}>
       <div className="page-header-leading">
-        {onCollapseClick && (
-          <Button
-            variant="secondary"
-            className="sidebar-toggle sidebar-collapse-toggle"
-            type="button"
-            aria-expanded={!collapsed}
-            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            onClick={onCollapseClick}
-          >
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <rect x="3" y="4" width="18" height="16" rx="2" />
-              <path d="M9 4v16" />
-            </svg>
-          </Button>
-        )}
         {onMenuClick && (
           <Button
             variant="secondary"
@@ -39,25 +40,97 @@ export function PageHeader({ page, theme, collapsed = false, onCollapseClick, on
             title="Open navigation menu"
             onClick={onMenuClick}
           >
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M4 6h16M4 12h16M4 18h16" />
             </svg>
           </Button>
         )}
-        <div>
-          <h1>{page.title}</h1>
-          <span className="page-description">{page.description}</span>
+        <div className="fw-crumb-wrap">
+          {workspaceMeta ? (
+            <div className="fw-workspace-crumb" aria-label="Active workspace">
+              <span className="fw-crumb-section">{workspaceMeta.activeSection || 'Overview'}</span>
+              {workspaceMeta.filename && (
+                <span className="fw-workspace-file" title={workspaceMeta.filename}>
+                  {workspaceMeta.filename}
+                </span>
+              )}
+            </div>
+          ) : !hasSidebar ? (
+            <div className={styles.landingBrand}>
+              <span className={styles.landingBrandMark} aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M4 7h16m-4-4 4 4-4 4M20 17H4m4 4-4-4 4-4" />
+                </svg>
+              </span>
+              <h1>{page.title}</h1>
+            </div>
+          ) : null}
         </div>
       </div>
-      <div className="page-header-actions">
-        <ZoomControl />
-        <ThemeColorPicker theme={theme} />
-        <Button variant="secondary" className="new-workspace" type="button" onClick={() => {
-          if (window.confirm('Start a new workspace? This clears the current source from this window.')) onNewWorkspace()
-        }}><span aria-hidden="true">＋</span> New workspace</Button>
-        <Button variant="secondary" className="theme-toggle" type="button" onClick={onToggleTheme} aria-pressed={theme === 'dark'}>
-          <span aria-hidden="true">{theme === 'dark' ? '☼' : '☾'}</span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}
-        </Button>
+
+      <div className="page-header-actions fw-topbar-actions">
+        {workspaceMeta && workspaceActions && (
+          <>
+            {workspaceActions.canSearch && (
+              <Button
+                variant="secondary"
+                className="fw-topbar-btn fw-qs-trigger"
+                type="button"
+                title="Global Quick Search (Ctrl+K)"
+                onClick={workspaceActions.onOpenSearch}
+              >
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="m20 20-3.5-3.5" />
+                </svg>
+                <span>Search</span>
+                <kbd className="fw-kbd">Ctrl+K</kbd>
+              </Button>
+            )}
+            <div className="fw-topbar-excel-group">
+              <select
+                aria-label="Excel export profile"
+                className="fw-topbar-profile-select"
+                value={workspaceActions.excelProfile}
+                disabled={workspaceActions.exporting}
+                onChange={(event) => workspaceActions.onExcelProfileChange(event.target.value as 'fast' | 'full')}
+              >
+                <option value="fast">FAST</option>
+                <option value="full">FULL</option>
+              </select>
+              <Button
+                variant="secondary"
+                className="fw-topbar-btn fw-topbar-excel-btn"
+                type="button"
+                disabled={workspaceActions.exporting}
+                aria-busy={workspaceActions.exporting}
+                title="Export extracted configuration to Excel (.xlsx)"
+                onClick={workspaceActions.onExportExcel}
+              >
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 4v11m0 0-4-4m4 4 4-4M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2" />
+                </svg>
+                <span>{workspaceActions.exporting ? 'Exporting…' : 'Excel'}</span>
+              </Button>
+            </div>
+            {workspaceActions.onToggleChat && (
+              <Button
+                variant="secondary"
+                className={`fw-topbar-btn${workspaceActions.chatOpen ? ' active' : ''}`}
+                type="button"
+                aria-expanded={Boolean(workspaceActions.chatOpen)}
+                aria-label="Ask AI about this firewall config"
+                title="AI Config Assistant"
+                onClick={workspaceActions.onToggleChat}
+              >
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                </svg>
+                <span>AI</span>
+              </Button>
+            )}
+          </>
+        )}
       </div>
     </header>
   )

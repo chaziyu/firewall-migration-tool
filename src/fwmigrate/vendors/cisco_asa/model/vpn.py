@@ -134,6 +134,7 @@ class CiscoTrustpointRecord(BaseModel):
     requires_manual_review: bool = True
     review_reasons: List[str] = Field(default_factory=list)
     source_attributes: Dict[str, Any] = Field(default_factory=dict)
+    raw_extra: Dict[str, Any] = Field(default_factory=dict)
 
 
 class CiscoWebVPNConfig(CiscoSourceRecord):

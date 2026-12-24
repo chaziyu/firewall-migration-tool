@@ -8,7 +8,7 @@ import json
 from typing import Any, Iterator
 from fwmigrate.extraction.sanitize import sanitize_source_attributes
 
-from ....source_reporting.excel_lifecycle import report_workbook, save_report_workbook
+from ....source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
 from ....source_reporting.options import ExcelExportProfile
 from ....source_reporting.excel_style import append_report_row, excel_safe_value, finish_report_workbook, write_report_summary
 from ....source_reporting.collection_excel import collection_summary, write_collection_evidence
@@ -144,10 +144,8 @@ def export_ftd_excel(
     source_name: str | None = None, collection_status: str | None = None,
     collection_parts: Any = (), collection_warnings: Any = (),
 ) -> Any:
-    from openpyxl import Workbook
-
     profile = ExcelExportProfile(profile)
-    with report_workbook(Workbook(write_only=profile is ExcelExportProfile.FAST)) as workbook:
+    with report_workbook(new_report_workbook(write_only=profile is ExcelExportProfile.FAST)) as workbook:
         if not workbook.write_only:
             workbook.remove(workbook.active)
         config = result.config
@@ -345,7 +343,9 @@ def export_ftd_excel(
                          if item.source_attributes.get(key) is not None})
         write_report_summary(
             workbook["Summary"], title="Cisco FTD Configuration Report", profile=profile.value.upper(),
-            metadata=(("Hostname", None), ("FTD Version", config.version),
+            metadata=(("Hostname", None),
+                      ("Serial Number", getattr(config, "serial_number", None)),
+                      ("FTD Version", config.version),
                       ("Scopes", "\n".join(scopes) or None), ("Source File", source_name),
                       ("Input Source", config.input_source_type), ("Source Plane", config.source_plane)),
             validation=(("Errors", sum(issue.severity == "error" for issue in result.validation.issues)),

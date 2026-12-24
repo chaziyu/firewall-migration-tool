@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 import re
 from typing import Any, Dict
 
@@ -63,20 +64,25 @@ SENSITIVE_EXACT_KEYS = {
 REDACTED_PLACEHOLDER = "[REDACTED]"
 
 
+_SENSITIVE_EXACT_KEYS_NORM = frozenset(item.replace("_", "-") for item in SENSITIVE_EXACT_KEYS)
+_SENSITIVE_KEY_PREFIXES_NORM = tuple(prefix.replace("_", "-") for prefix in SENSITIVE_KEY_PREFIXES)
+_CAMEL_TO_KEBAB_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+
+
+@lru_cache(maxsize=4096)
 def is_sensitive_key(key: str) -> bool:
     """Check if a dictionary key name matches sensitive prefixes/names."""
-    k = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "-", key.strip()).lower().replace("_", "-")
-    if k in {"community-type", "vpn-community", "vpn-community-type", "key-length"}:
+    k = _CAMEL_TO_KEBAB_RE.sub("-", key.strip()).lower().replace("_", "-")
+    if k in {"community-type", "vpn-community", "vpn-community-type", "key-length", "password-date"}:
         return False
-    if k in {item.replace("_", "-") for item in SENSITIVE_EXACT_KEYS}:
+    if k in _SENSITIVE_EXACT_KEYS_NORM:
         return True
     if k.endswith(("-credential", "-credentials", "-credential-value", "-credentials-value",
                    "-connection-string", "-conn-string")):
         return True
     if k.startswith("private-key-") or k.startswith("sic-password-"):
         return True
-    for prefix in SENSITIVE_KEY_PREFIXES:
-        p = prefix.replace("_", "-")
+    for p in _SENSITIVE_KEY_PREFIXES_NORM:
         if k == p or k.startswith(f"{p}-") or k.startswith(f"{p}_") or k.endswith(f"-{p}") or k.endswith(f"_{p}"):
             return True
     return False
@@ -113,7 +119,7 @@ def sanitize_source_attributes(attrs: Dict[str, Any]) -> Dict[str, Any]:
 
 def sanitize_raw_text(text: str) -> str:
     """Sanitize secrets in raw command output, Gaia lines, or config text."""
-    if not text:
+    if not text or text.isspace():
         return text
 
     # ASA NTP authentication keys place the secret after a key ID and

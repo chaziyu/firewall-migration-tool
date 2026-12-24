@@ -1,6 +1,5 @@
 import type { SourceEvidence } from '../../../storage/workspaceTypes'
-import type { DestinationEvidence } from '../components/DestinationSnapshot'
-import type { MigrationStage } from '../types'
+import type { DestinationEvidence, MigrationStage } from '../types'
 
 export type FTDOptions = {
   source_scope: string

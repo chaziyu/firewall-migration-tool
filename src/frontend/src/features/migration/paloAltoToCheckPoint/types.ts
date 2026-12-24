@@ -1,6 +1,5 @@
 import type { SourceEvidence } from '../../../storage/workspaceTypes'
-import type { DestinationEvidence } from '../components/DestinationSnapshot'
-import type { MigrationStage } from '../types'
+import type { DestinationEvidence, MigrationStage } from '../types'
 
 export type CPOptions = {
   source_scope: string; target_mode: 'new' | 'existing'; management_target: string; management_domain: string

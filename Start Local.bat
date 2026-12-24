@@ -3,25 +3,55 @@ setlocal EnableExtensions
 cd /d "%~dp0"
 
 set "PYTHON=%~dp0.venv\Scripts\python.exe"
+set "UV_PYTHON_INSTALL_DIR=%~dp0.python"
+set "TOOLS_DIR=%~dp0.tools"
+set "UV_BIN="
 
-if not exist "%PYTHON%" (
-    echo Creating the Python environment...
-    python -m venv .venv
-    if errorlevel 1 (
-        echo Install Python 3.14 or newer and add it to PATH, then retry.
-        goto :failed
-    )
-    "%PYTHON%" -m pip install -e ".[collection]"
-    if errorlevel 1 goto :failed
+if exist "%PYTHON%" (
+    "%PYTHON%" -c "import sys, fwmigrate; assert sys.version_info >= (3, 14)" >nul 2>&1
+    if not errorlevel 1 goto :python_ready
+    echo Existing .venv is incompatible or incomplete. Rebuilding with Python 3.14...
+    rmdir /s /q "%~dp0.venv"
 )
 
-"%PYTHON%" -c "from fwmigrate.web import create_app; create_app()"
+where uv >nul 2>&1
+if not errorlevel 1 (
+    set "UV_BIN=uv"
+    goto :have_uv
+)
+
+if exist "%TOOLS_DIR%\uv.exe" (
+    set "UV_BIN=%TOOLS_DIR%\uv.exe"
+    goto :have_uv
+)
+
+echo Bootstrapping isolated uv into .tools\ ...
+if not exist "%TOOLS_DIR%" mkdir "%TOOLS_DIR%"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$env:UV_INSTALL_DIR='%TOOLS_DIR%'; $env:UV_NO_MODIFY_PATH='1'; irm https://astral.sh/uv/install.ps1 | iex"
 if errorlevel 1 (
-    echo Backend startup check failed. See the error above.
-    echo To install dependencies, run:
-    echo   .venv\Scripts\python.exe -m pip install -e ".[collection]"
+    echo Failed to download uv. Install Python 3.14 or uv manually, then retry.
     goto :failed
 )
+if not exist "%TOOLS_DIR%\uv.exe" (
+    echo uv.exe was not found in .tools\ after installation.
+    goto :failed
+)
+set "UV_BIN=%TOOLS_DIR%\uv.exe"
+
+:have_uv
+echo Ensuring isolated Python 3.14 runtime in .python\ ...
+"%UV_BIN%" python install 3.14
+if errorlevel 1 goto :failed
+
+echo Creating .venv with Python 3.14...
+"%UV_BIN%" venv .venv --python 3.14 --seed
+if errorlevel 1 goto :failed
+
+echo Installing backend dependencies into .venv...
+"%UV_BIN%" pip install --python "%PYTHON%" -e ".[collection]"
+if errorlevel 1 goto :failed
+
+:python_ready
 
 if exist "src\frontend\dist\index.html" goto :frontend_ready
 
@@ -59,12 +89,14 @@ if not exist "src\frontend\dist\index.html" (
 :frontend_ready
 echo Starting Firewall Migration Tool on http://127.0.0.1:5000/
 echo Press Ctrl+C in this window to stop the server.
-start "" /b powershell -NoProfile -WindowStyle Hidden -Command "$deadline = (Get-Date).AddSeconds(30); while ((Get-Date) -lt $deadline) { try { $c = [System.Net.Sockets.TcpClient]::new('127.0.0.1', 5000); $c.Close(); Start-Process 'http://127.0.0.1:5000/'; exit 0 } catch { Start-Sleep -Milliseconds 250 } }"
+start "" /b powershell -NoProfile -WindowStyle Hidden -Command "$deadline = (Get-Date).AddSeconds(30); while ((Get-Date) -lt $deadline) { try { $c = [System.Net.Sockets.TcpClient]::new('127.0.0.1', 5000); $c.Close(); Start-Process 'http://127.0.0.1:5000/'; exit 0 } catch { Start-Sleep -Milliseconds 100 } }"
 "%PYTHON%" -m fwmigrate.main serve --host 127.0.0.1 --port 5000
 if errorlevel 1 goto :failed
 exit /b 0
 
 :failed
 echo Local startup failed.
+echo If dependencies are missing, run:
+echo   .venv\Scripts\python.exe -m pip install -e ".[collection]"
 pause
 exit /b 1

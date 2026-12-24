@@ -1,0 +1,304 @@
+/* Slide-Over Object Inspector Drawer (Keeps Table 100% Width) */
+.source-report .validation-workspace.has-details {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.report-details {
+  position: sticky;
+  top: 130px;
+  box-sizing: border-box;
+  width: 100%;
+  max-height: calc(100dvh - 150px);
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-main);
+}
+
+.report-details[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.report-details .finding-inspector-header h3 {
+  font-size: 17px;
+}
+
+.report-detail-navigation {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.report-details .finding-details {
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+.report-detail-group {
+  margin: 0 0 20px;
+}
+
+.report-detail-group h4,
+.report-detail-group > summary {
+  margin: 0 0 10px;
+  color: var(--text-heading);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.report-details summary {
+  cursor: pointer;
+}
+
+.report-value-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.report-value-list li {
+  padding: 3px 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+
+.report-details.fw-inspector-drawer:not(.report-details-mobile) {
+  position: fixed;
+  top: 58px;
+  right: 18px;
+  bottom: 18px;
+  left: auto;
+  z-index: 35;
+  width: clamp(460px, 42vw, 620px);
+  max-width: calc(100vw - 36px);
+  max-height: calc(100dvh - 76px);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  box-shadow: var(--shadow-popover);
+}
+
+.fw-inspector-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--color-primary);
+  margin-bottom: 2px;
+}
+
+@media (max-width: 760px) {
+  .report-details-mobile {
+    position: fixed;
+    inset: auto 0 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: 90dvh;
+    margin: 0;
+    border-radius: 14px 14px 0 0;
+    padding: 18px;
+  }
+
+  .report-details-mobile::backdrop {
+    background: var(--backdrop);
+  }
+
+  body:has(.report-details-mobile[open]) {
+    overflow: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .report-details.fw-inspector-drawer[open]:not(.report-details-mobile) {
+    animation: fwDrawerSlideIn var(--duration-panel) var(--ease-out);
+  }
+
+  .report-details.fw-inspector-drawer.report-details-mobile[open] {
+    animation: fwDialogFadeIn var(--duration-base) var(--ease-out);
+  }
+}
+
+@keyframes fwDrawerSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes fwDialogFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.fw-drawer-title-block {
+  min-width: 0;
+}
+
+.fw-drawer-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.fw-drawer-nav-group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.report-details .fw-drawer-nav-group button {
+  width: auto;
+  height: var(--control-height-compact);
+  padding: 0 var(--space-2);
+  font-size: 12px;
+  line-height: 1;
+  color: var(--text-main);
+  background: var(--surface-muted);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.report-details .fw-drawer-nav-group button:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--line-strong);
+}
+
+.report-details .fw-drawer-nav-group button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.fw-drawer-key-hint {
+  margin-right: var(--space-1);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .fw-drawer-key-hint {
+    display: none;
+  }
+}
+
+.report-details .finding-details {
+  gap: 0;
+  margin: 0;
+}
+
+.report-details .report-detail-group {
+  margin: 0 0 var(--space-3);
+}
+
+.report-details .report-detail-group.fw-card {
+  padding: var(--space-3) var(--space-4);
+}
+
+.report-details .report-detail-group h4,
+.report-details .report-detail-group > summary {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-small);
+}
+
+.report-details .fw-kv-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 160px) minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-3);
+  padding: 6px 0;
+}
+
+.report-details .fw-kv-row-label {
+  max-width: none;
+  font-size: var(--font-size-small);
+}
+
+.report-details .fw-kv-row-val {
+  text-align: left;
+  font-size: var(--font-size-small);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.report-details .fw-kv-row:has(> .fw-kv-row-val > .report-nested) {
+  grid-template-columns: 1fr;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.report-details .fw-kv-row:has(> .fw-kv-row-val > .report-nested) > .fw-kv-row-label {
+  max-width: none;
+}
+
+.report-details .fw-kv-row:has(> .fw-kv-row-val > .report-nested) > .fw-kv-row-val {
+  width: 100%;
+  text-align: left;
+}
+
+.report-details .report-nested.fw-expander {
+  width: 100%;
+  text-align: left;
+  margin: 0;
+}
+
+.report-details .report-nested.fw-expander > summary {
+  padding: 6px 10px;
+  font-size: 12px;
+  text-align: left;
+}
+
+.report-details .report-nested .finding-nested {
+  padding: 8px 10px;
+  gap: 6px;
+  border-left: none;
+  border-top: 1px solid var(--line-divider);
+  text-align: left;
+}
+
+.report-details .report-nested .finding-nested > div {
+  display: grid;
+  grid-template-columns: minmax(110px, 40%) minmax(0, 1fr);
+  gap: 4px 12px;
+  align-items: baseline;
+  padding: 2px 0;
+}
+
+.report-details .report-nested .finding-nested dt,
+.report-details .report-nested .finding-nested dd {
+  margin: 0;
+  text-align: left;
+}
+
+.report-details .report-nested .finding-nested dd {
+  font-weight: 500;
+  color: var(--text-heading);
+}
+
+.report-details .fw-kv-row-val > .report-value-list {
+  justify-content: flex-start;
+  text-align: left;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

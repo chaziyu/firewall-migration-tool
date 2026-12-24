@@ -17,6 +17,7 @@ from .coverage import classify_cisco_asa_coverage
 from .derived import ASADerivedViews, build_asa_derived_views
 from .validation import ASAValidationResult, validate_asa_config
 from .section_scanner import scan_cisco_asa_sections
+from .transcript import clean_cisco_asa_transcript
 
 
 def _sanitize(value: Any) -> Any:
@@ -72,6 +73,7 @@ def extract_cisco_asa_source(
     text: str,
     zone_mapping: Optional[Dict[str, str]] = None,
 ) -> ASASourceResult:
+    text = clean_cisco_asa_transcript(text)
     sections = scan_cisco_asa_sections(text)
     classify_cisco_asa_coverage(sections)
     from .parser import CiscoASAParser

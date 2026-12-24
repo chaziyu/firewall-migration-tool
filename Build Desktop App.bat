@@ -3,17 +3,19 @@ setlocal EnableExtensions
 cd /d "%~dp0"
 
 set "MODE=%~1"
-if "%MODE%"=="" set "MODE=all"
+if "%MODE%"=="" set "MODE=installer"
 
-if /i not "%MODE%"=="all" if /i not "%MODE%"=="portable" if /i not "%MODE%"=="installer" (
-    echo Usage: %~nx0 [all^|portable^|installer]
-    echo   all       Build portable .exe and, if Inno Setup is installed, the Windows installer ^(default^)
-    echo   portable  Build only the standalone portable .exe ^(dist\FirewallMigrationTool.exe^)
-    echo   installer Build the --onedir app and Windows Setup installer ^(requires Inno Setup 6^)
+if /i not "%MODE%"=="installer" (
+    echo Usage: %~nx0 [installer]
+    echo   installer Build the --onedir app and Windows Setup installer ^(default; requires Inno Setup 6^)
     exit /b 1
 )
 
 set "PYTHON=%~dp0.venv\Scripts\python.exe"
+set "UV_PYTHON_INSTALL_DIR=%~dp0.python"
+set "TOOLS_DIR=%~dp0.tools"
+set "WEBVIEW2_DIR=%TOOLS_DIR%\webview2"
+set "UV_BIN="
 
 where node >nul 2>&1
 if errorlevel 1 (
@@ -26,21 +28,52 @@ if errorlevel 1 (
     goto :failed
 )
 
-if not exist "%PYTHON%" (
-    echo Creating the Python environment...
-    python -m venv .venv
-    if errorlevel 1 (
-        echo Install Python 3.14 or newer and add it to PATH, then retry.
-        goto :failed
-    )
+where uv >nul 2>&1
+if not errorlevel 1 (
+    set "UV_BIN=uv"
+    goto :uv_ready
+)
+if exist "%TOOLS_DIR%\uv.exe" (
+    set "UV_BIN=%TOOLS_DIR%\uv.exe"
+    goto :uv_ready
 )
 
-echo Installing/updating backend and desktop packaging dependencies...
-"%PYTHON%" -m pip install -e ".[collection]" pyinstaller pywebview
+echo Bootstrapping isolated uv into .tools\ ...
+if not exist "%TOOLS_DIR%" mkdir "%TOOLS_DIR%"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$env:UV_INSTALL_DIR='%TOOLS_DIR%'; $env:UV_NO_MODIFY_PATH='1'; irm https://astral.sh/uv/install.ps1 | iex"
+if errorlevel 1 (
+    echo Failed to download uv. Install uv manually, then retry.
+    goto :failed
+)
+if not exist "%TOOLS_DIR%\uv.exe" (
+    echo uv.exe was not found in .tools\ after installation.
+    goto :failed
+)
+set "UV_BIN=%TOOLS_DIR%\uv.exe"
+
+:uv_ready
+if exist "%PYTHON%" (
+    "%PYTHON%" -c "import sys; assert sys.version_info >= (3, 14)" >nul 2>&1
+    if not errorlevel 1 goto :python_ready
+    echo Existing .venv is incompatible or incomplete. Rebuilding with Python 3.14...
+    rmdir /s /q "%~dp0.venv"
+)
+
+echo Ensuring isolated Python 3.14 runtime in .python\ ...
+"%UV_BIN%" python install 3.14
+if errorlevel 1 goto :failed
+
+echo Creating .venv with Python 3.14...
+"%UV_BIN%" venv .venv --python 3.14
+if errorlevel 1 goto :failed
+
+:python_ready
+echo Installing/updating backend and desktop packaging dependencies via uv...
+"%UV_BIN%" pip install --python "%PYTHON%" -e ".[collection]" pyinstaller
 if errorlevel 1 goto :failed
 
 for /f "tokens=3 delims= " %%V in ('findstr /b /c:"version = " pyproject.toml') do set "APP_VERSION=%%~V"
-if "%APP_VERSION%"=="" set "APP_VERSION=0.2.1"
+if "%APP_VERSION%"=="" set "APP_VERSION=0.0.1"
 
 echo Building frontend production bundle...
 if exist "src\frontend\node_modules" (
@@ -57,21 +90,45 @@ if not exist "src\frontend\dist\index.html" (
     goto :failed
 )
 
-set "COMMON_PYINSTALLER_ARGS=--noconfirm --clean --windowed --noupx --name FirewallMigrationTool --icon "%~dp0scripts\assets\app.ico" --splash "%~dp0scripts\assets\splash.png" --specpath build --add-data "%~dp0src\frontend\dist;frontend_dist" --collect-submodules fwmigrate --collect-data tzdata --collect-all webview --exclude-module gunicorn --exclude-module pytest --exclude-module _pytest --exclude-module pip --exclude-module setuptools --exclude-module wheel --exclude-module webview.platforms.cocoa --exclude-module webview.platforms.gtk --exclude-module webview.platforms.qt --exclude-module webview.platforms.android --exclude-module webview.platforms.cef"
+set "PYTHON3T_DLL="
+set "EXTRA_PYINSTALLER_ARGS="
+for /f "usebackq delims=" %%D in (`call "%PYTHON%" -c "import pathlib, sys; p = pathlib.Path(sys.base_prefix) / 'abi3t-compat' / 'python3t.dll'; print(p if p.is_file() else '')"`) do set "PYTHON3T_DLL=%%D"
+if defined PYTHON3T_DLL (
+    set "EXTRA_PYINSTALLER_ARGS=--add-binary "%PYTHON3T_DLL%;.""
+)
 
-if /i "%MODE%"=="portable" goto :build_portable
-if /i "%MODE%"=="all" goto :build_portable
-goto :build_installer
+set "COMMON_PYINSTALLER_ARGS=--noconfirm --clean --windowed --noupx --name fwmigrate-server --icon "%~dp0scripts\assets\app.ico" --manifest "%~dp0scripts\assets\FirewallMigrationTool.manifest" --specpath build --distpath "%~dp0build\pyinstaller_dist" %EXTRA_PYINSTALLER_ARGS% --copy-metadata firewall-migration-tool --collect-submodules fwmigrate --collect-data fwmigrate --collect-data tzdata --exclude-module webview --exclude-module pythonnet --exclude-module clr_loader --exclude-module gunicorn --exclude-module pytest --exclude-module _pytest --exclude-module pip --exclude-module setuptools --exclude-module wheel --exclude-module fwmigrate.main --exclude-module tkinter --exclude-module unittest --exclude-module doctest --exclude-module pydoc --exclude-module pdb"
 
-:build_portable
-echo.
-echo Packaging standalone portable executable ^(version %APP_VERSION%^)...
-"%PYTHON%" -m PyInstaller --onefile %COMMON_PYINSTALLER_ARGS% scripts\desktop_launcher.py
+set "WEBVIEW2_INC=%WEBVIEW2_DIR%\build\native\include"
+set "WEBVIEW2_LIB=%WEBVIEW2_DIR%\build\native\x64\WebView2LoaderStatic.lib"
+if not exist "%WEBVIEW2_INC%\WebView2.h" goto :fetch_webview2
+if not exist "%WEBVIEW2_LIB%" goto :fetch_webview2
+goto :webview2_ready
+
+:fetch_webview2
+echo Fetching Microsoft.Web.WebView2 SDK into .tools\webview2\ ...
+if not exist "%WEBVIEW2_DIR%" mkdir "%WEBVIEW2_DIR%"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Invoke-WebRequest -Uri 'https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2903.40' -OutFile '%WEBVIEW2_DIR%\webview2.nupkg.zip'; Expand-Archive -Path '%WEBVIEW2_DIR%\webview2.nupkg.zip' -DestinationPath '%WEBVIEW2_DIR%' -Force; Remove-Item '%WEBVIEW2_DIR%\webview2.nupkg.zip' -Force"
 if errorlevel 1 goto :failed
-echo Portable build complete: "%~dp0dist\FirewallMigrationTool.exe"
-if /i "%MODE%"=="portable" exit /b 0
+if not exist "%WEBVIEW2_INC%\WebView2.h" goto :failed
+if not exist "%WEBVIEW2_LIB%" goto :failed
 
-:build_installer
+:webview2_ready
+set "VCVARS64="
+set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+if exist "%VSWHERE%" (
+    for /f "usebackq delims=" %%I in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do (
+        if exist "%%~I\VC\Auxiliary\Build\vcvars64.bat" set "VCVARS64=%%~I\VC\Auxiliary\Build\vcvars64.bat"
+    )
+)
+if not defined VCVARS64 (
+    where cl.exe >nul 2>&1
+    if errorlevel 1 (
+        echo MSVC C++ build tools ^(cl.exe / vcvars64.bat^) were not found.
+        goto :failed
+    )
+)
+
 set "ISCC="
 for %%P in (
     "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
@@ -93,15 +150,39 @@ if "%ISCC%"=="" (
     echo.
     echo Inno Setup 6 ^(ISCC.exe^) was not found.
     echo Install it with: winget install JRSoftware.InnoSetup
-    if /i "%MODE%"=="installer" goto :failed
-    echo Skipping Windows installer build ^(portable .exe is ready^).
-    exit /b 0
+    goto :failed
 )
 
 echo.
-echo Packaging --onedir bundle for installer ^(version %APP_VERSION%^)...
-"%PYTHON%" -m PyInstaller --onedir %COMMON_PYINSTALLER_ARGS% scripts\desktop_launcher.py
+echo Packaging headless PyInstaller backend ^(version %APP_VERSION%^)...
+"%PYTHON%" -m PyInstaller --onedir %COMMON_PYINSTALLER_ARGS% scripts\desktop_server.py
 if errorlevel 1 goto :failed
+
+echo.
+echo Staging desktop distribution directory...
+set "STAGE_DIR=%~dp0dist\FirewallMigrationTool"
+if exist "%STAGE_DIR%" rmdir /s /q "%STAGE_DIR%"
+mkdir "%STAGE_DIR%\backend"
+if errorlevel 1 goto :failed
+xcopy /E /I /Q /Y "%~dp0build\pyinstaller_dist\fwmigrate-server\*" "%STAGE_DIR%\backend\" >nul
+if errorlevel 1 goto :failed
+xcopy /E /I /Q /Y "%~dp0src\frontend\dist\*" "%STAGE_DIR%\frontend_dist\" >nul
+if errorlevel 1 goto :failed
+
+echo.
+echo Compiling native Win32 WebView2 launcher...
+set "NATIVE_OBJ_DIR=%~dp0build\native_launcher"
+if not exist "%NATIVE_OBJ_DIR%" mkdir "%NATIVE_OBJ_DIR%"
+if defined VCVARS64 (
+    call "%VCVARS64%" >nul
+    if errorlevel 1 goto :failed
+    cd /d "%~dp0"
+)
+rc.exe /nologo /fo "%NATIVE_OBJ_DIR%\resource.res" "%~dp0scripts\native_launcher\resource.rc"
+if errorlevel 1 goto :failed
+cl.exe /nologo /O2 /MT /EHsc /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /I "%WEBVIEW2_INC%" /Fo"%NATIVE_OBJ_DIR%\\" /Fe"%STAGE_DIR%\FirewallMigrationTool.exe" "%~dp0scripts\native_launcher\main.cpp" "%NATIVE_OBJ_DIR%\resource.res" /link /SUBSYSTEM:WINDOWS "%WEBVIEW2_LIB%" user32.lib gdi32.lib shell32.lib ole32.lib oleaut32.lib shlwapi.lib advapi32.lib crypt32.lib bcrypt.lib winhttp.lib
+if errorlevel 1 goto :failed
+cd /d "%~dp0"
 
 echo.
 echo Building Windows installer...
@@ -110,6 +191,16 @@ if errorlevel 1 goto :failed
 
 echo.
 echo Installer build complete: "%~dp0dist\FirewallMigrationTool-Setup-%APP_VERSION%.exe"
+call :write_checksums
+exit /b 0
+
+:write_checksums
+"%PYTHON%" -c "import hashlib, pathlib; dist = pathlib.Path('dist'); target = dist / 'FirewallMigrationTool-Setup-%APP_VERSION%.exe'; lines = [f'{hashlib.sha256(target.read_bytes()).hexdigest().lower()}  {target.name}'] if target.is_file() else []; (dist / 'SHA256SUMS.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8') if lines else None"
+if errorlevel 1 (
+    echo Warning: Failed to write dist\SHA256SUMS.txt
+) else (
+    echo Checksum manifest complete: "%~dp0dist\SHA256SUMS.txt"
+)
 exit /b 0
 
 :failed

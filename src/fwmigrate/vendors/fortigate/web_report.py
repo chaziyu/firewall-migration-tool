@@ -10,13 +10,24 @@ from .derived import DerivedViews
 from .model.source import FGConfig
 from .validation.index import ValidationIssueIndex
 from .validation.models import ValidationResult
-from .security.extraction import sanitize_source_attributes
-from .security.extraction import sanitize_source_value
+from .security.extraction import (
+    _FORTIOS_ENC_TOKEN_RE,
+    _FORTIOS_ENC_VALUE_RE,
+    _classify_source_key,
+    _normalize_source_key,
+    sanitize_source_attributes,
+    sanitize_source_value,
+)
 from .extraction.result import ExtractionResult
 from .extraction.coverage import (
     build_typed_source_inventory, build_typed_source_identity_index,
     find_typed_source_object, extraction_status, supports_path,
 )
+from ...source_reporting.lifecycle import (
+    build_fortigate_lifecycle_card,
+    evaluate_fortigate_lifecycle,
+)
+from .vpn_inspector import build_fortigate_vpn_inspector
 
 
 def _source_evidence(
@@ -65,23 +76,70 @@ def _source_evidence(
             {"extraction_coverage": coverage, "source_inventory": records})
 
 
+_PRIMITIVE_TYPES = (str, int, float, bool)
+
+
+def _sanitize_pre_sanitized_field(key: str, detail: Any) -> Any:
+    """Sanitize a field whose nested dict/BaseModel values were already sanitized by _source_details."""
+    norm_key = _normalize_source_key(key)
+    classification = _classify_source_key(norm_key)
+    if classification == 1:
+        return detail
+    if classification == 2:
+        return "[REDACTED]"
+    t = type(detail)
+    if t is str:
+        if _FORTIOS_ENC_VALUE_RE.match(detail):
+            return "[REDACTED]"
+        return detail
+    if t is list:
+        if (
+            len(detail) == 2
+            and detail[0] == "ENC"
+            and type(detail[1]) is str
+            and _FORTIOS_ENC_TOKEN_RE.match(detail[1])
+        ):
+            return "[REDACTED]"
+        return [
+            "[REDACTED]"
+            if (type(item) is str or isinstance(item, str)) and _FORTIOS_ENC_VALUE_RE.match(item)
+            else item
+            for item in detail
+        ]
+    if isinstance(detail, str) and _FORTIOS_ENC_VALUE_RE.match(detail):
+        return "[REDACTED]"
+    return detail
+
+
 def _source_details(value: Any) -> Any:
     """Retain explicit source detail and safe nested evidence without adding defaults."""
+    if value is None or type(value) in _PRIMITIVE_TYPES:
+        return value
     if isinstance(value, BaseModel):
         row = {}
+        fields_set = value.model_fields_set
         for name in type(value).model_fields:
             item = getattr(value, name)
             if name == "raw_extra":
                 row["additional_settings"] = _source_details(item)
             elif name == "explicit_fields":
                 row[name] = sorted(item)
-            elif isinstance(item, list) and not item and name not in value.model_fields_set:
+            elif type(item) is list and not item and name not in fields_set:
                 row[name] = None
             else:
-                row[name] = _source_details(item)
-        return sanitize_source_attributes(row)
-    if isinstance(value, dict):
-        return sanitize_source_attributes({key: _source_details(item) for key, item in value.items()})
+                detail = _source_details(item)
+                norm_name = _normalize_source_key(name)
+                row[norm_name] = _sanitize_pre_sanitized_field(norm_name, detail)
+        return row
+    t = type(value)
+    if t is dict:
+        row = {}
+        for key, item in value.items():
+            norm_key = _normalize_source_key(key)
+            row[norm_key] = _sanitize_pre_sanitized_field(norm_key, _source_details(item))
+        return row
+    if t is list or t is tuple:
+        return [_source_details(item) for item in value]
     if isinstance(value, (list, tuple)):
         return [_source_details(item) for item in value]
     if isinstance(value, (set, frozenset)):
@@ -137,8 +195,21 @@ def _object_counts(config: FGConfig) -> dict[str, int]:
         "session_helpers": len(config.session_helpers),
         "ssl_vpn_realms": len(config.ssl_vpn_realms),
         "ssl_vpn_clients": len(config.ssl_vpn_clients),
+        "ssl_vpn_host_check_software": len(config.ssl_vpn_host_check_software),
         "ssl_vpn_bookmarks": sum(len(owner.bookmarks) for owner in config.ssl_vpn_user_bookmarks + config.ssl_vpn_user_group_bookmarks),
         "nac_policies": len(config.nac_policies),
+        "profile_groups": len(config.profile_groups),
+        "address6_templates": len(config.address6_templates),
+        "ips_settings": len(config.ips_settings),
+        "kmip_servers": len(config.kmip_servers),
+        "kerberos_keytabs": len(config.kerberos_keytabs),
+        "router_settings": len(config.router_settings),
+        "sdn_proxies": len(config.sdn_proxies),
+        "on_demand_sniffers": len(config.on_demand_sniffers),
+        "affinity_interrupts": len(config.affinity_interrupts),
+        "serial_ports": len(config.serial_ports),
+        "firewall_regions": len(config.firewall_regions),
+        "vendor_macs": len(config.vendor_macs),
         "ip_pools": len(config.ip_pools) + len(config.ip_pools6),
         "vips": len(config.vips) + len(config.vips6),
         "vip_groups": len(config.vip_groups) + len(config.vip_groups6),
@@ -152,6 +223,74 @@ def _object_counts(config: FGConfig) -> dict[str, int]:
         "ipsec_policy_phase1": len(config.ipsec_policy_phase1),
         "ipsec_phase2": len(config.ipsec_phase2) + len(config.ipsec_policy_phase2),
         "ipsec_policy_phase2": len(config.ipsec_policy_phase2),
+        "system_global": len(config.system_global),
+        "system_dns": len(config.system_dns),
+        "system_ntp": len(config.system_ntp),
+        "ha_config": len(config.ha_config),
+        "snmp_sysinfo": len(config.snmp_sysinfo),
+        "snmp_communities": len(config.snmp_communities),
+        "snmp_users": len(config.snmp_users),
+        "fortiguard": len(config.fortiguard),
+        "router_bgp": len(config.router_bgp),
+        "router_ospf": len(config.router_ospf),
+        "router_ospf6": len(config.router_ospf6),
+        "router_rip": len(config.router_rip),
+        "policy_routes": len(config.policy_routes),
+        "prefix_lists": len(config.prefix_lists),
+        "route_maps": len(config.route_maps),
+        "aspath_lists": len(config.aspath_lists),
+        "community_lists": len(config.community_lists),
+        "router_multicast": len(config.router_multicast),
+        "system_ipam": len(config.system_ipam),
+        "fortiextenders": len(config.fortiextenders),
+        "proxy_policies": len(config.proxy_policies),
+        "auth_policies": len(config.auth_policies),
+        "traffic_shapers": len(config.traffic_shapers),
+        "ldb_monitors": len(config.ldb_monitors),
+        "virtual_servers": sum(1 for item in config.vips if item.type == "server-load-balance" or item.realservers),
+        "antivirus_profiles": len(config.antivirus_profiles),
+        "webfilter_profiles": len(config.webfilter_profiles),
+        "urlfilter_tables": len(config.urlfilter_tables),
+        "webfilter_local_categories": len(config.webfilter_local_categories),
+        "webfilter_local_ratings": len(config.webfilter_local_ratings),
+        "webfilter_overrides": len(config.webfilter_overrides),
+        "dnsfilter_profiles": len(config.dnsfilter_profiles),
+        "application_lists": len(config.application_lists),
+        "file_filter_profiles": len(config.file_filter_profiles),
+        "emailfilter_profiles": len(config.emailfilter_profiles),
+        "voip_profiles": len(config.voip_profiles),
+        "waf_profiles": len(config.waf_profiles),
+        "ssl_ssh_profiles": len(config.ssl_ssh_profiles),
+        "ldap_servers": len(config.ldap_servers),
+        "radius_servers": len(config.radius_servers),
+        "tacacs_servers": len(config.tacacs_servers),
+        "fsso_servers": len(config.fsso_servers),
+        "fsso_pollings": len(config.fsso_pollings),
+        "fortitokens": len(config.fortitokens),
+        "user_settings": len(config.user_settings),
+        "password_policies": len(config.password_policies),
+        "system_password_policies": len(config.system_password_policies),
+        "wireless_vaps": len(config.wireless_vaps),
+        "wireless_wtps": len(config.wireless_wtps),
+        "wtp_profiles": len(config.wtp_profiles),
+        "wids_profiles": len(config.wids_profiles),
+        "managed_switches": len(config.managed_switches),
+        "syslog_settings": len(config.syslog_settings),
+        "fortianalyzer_settings": len(config.fortianalyzer_settings),
+        "log_fortiguard_settings": len(config.log_fortiguard_settings),
+        "log_memory_settings": len(config.log_memory_settings),
+        "log_disk_settings": len(config.log_disk_settings),
+        "log_settings": len(config.log_settings),
+        "log_threat_weights": len(config.log_threat_weights),
+        "system_storages": len(config.system_storages),
+        "local_in_policies": len(config.local_in_policies),
+        "certificates": len(config.certificates),
+        "saml_servers": len(config.saml_servers),
+        "guest_users": len(config.guest_users),
+        "switch_port_policies": len(config.switch_port_policies),
+        "switch_lldp_profiles": len(config.switch_lldp_profiles),
+        "switch_qos_policies": len(config.switch_qos_policies),
+        "switch_vlan_policies": len(config.switch_vlan_policies),
     }
 
 
@@ -304,16 +443,32 @@ def build_web_report(
         )
 
     interfaces = []
+    _INTERFACE_EXTRA_FIELDS = (
+        "mtu", "tcp_mss", "distance", "priority", "ha_priority", "min_links",
+        "weight", "snmp_index", "link_up_delay", "link_down_delay",
+        "dhcp_renew_time", "defaultgw", "lacp_mode", "lacp_speed",
+        "aggregate_type", "management_ip", "dhcp_relay_ip",
+    )
     for item in config.interfaces:
         top = topology.get((item.vdom, item.name))
-        source = _source_rows((item,), ("alias", "description", "mode", "allowaccess", "vlanid", "vrf",
-                                       "secondary_ips", "members", "cli_scope", "cli_vdom", "unset_fields"))[0]
+        source = _source_rows((item,), (
+            "alias", "description", "mode", "dedicated_to", "mtu_override", "dhcp_relay_service",
+            "allowaccess", "vlanid", "vrf", "secondary_ips", "members", "ipv6",
+            "cli_scope", "cli_vdom", "unset_fields",
+        ))[0]
+        extra_settings = source.get("additional_settings") or {}
+        extra_projected = {
+            field: extra_settings.get(field)
+            for field in _INTERFACE_EXTRA_FIELDS
+        }
         interfaces.append(
             {
                 **source,
+                **extra_projected,
                 "name": item.name,
                 "vdom": item.vdom,
                 "ip": item.ip,
+                "ipv6_address": item.ipv6.ip6_address if item.ipv6 else None,
                 "type": item.type,
                 "kind": top.kind if top else None,
                 "role": item.role,
@@ -661,11 +816,10 @@ def build_web_report(
         for owner in owners for bookmark in owner.bookmarks
     ]
     nac_policies = [
-        {"name": item.name, "vdom": item.vdom, "category": item.category,
-         "description": item.description, "mac": item.mac, "host": item.host,
-         "os": item.os, "family": item.family, "firewall_address": item.firewall_address,
-         "user_group": item.user_group, "status": item.status,
-         "review": _review(_messages(issue_index, vdom=item.vdom, names=(item.name,), domains=("nac_policy",)))}
+        {
+            **_source_details(item),
+            "review": _review(_messages(issue_index, vdom=item.vdom, names=(item.name,), domains=("nac_policy",))),
+        }
         for item in config.nac_policies
     ]
 
@@ -719,9 +873,7 @@ def build_web_report(
              "tacacs_server", "authtimeout", "passwd_time", "passwd_policy", "email_to"),
         ),
         "administrators": [
-            {**item.model_dump(mode="json", include={"name", "accprofile", "vdoms", "trusthosts",
-                                                    "ip6_trusthosts", "remote_auth", "remote_group",
-                                                    "two_factor", "schedule", "comments"}),
+            {**{key: value for key, value in _source_details(item).items() if key != "cli_vdom"},
              "vdom": item.cli_vdom}
             for item in config.administrators
         ],
@@ -738,6 +890,131 @@ def build_web_report(
              "ipv6_split_tunneling_routing_address", "limit_user_logins", "forticlient_download",
              "host_check", "host_check_policy"),
         ),
+        "session_helpers": _source_rows(config.session_helpers, ("id", "name", "vdom", "protocol", "port")),
+        "ssl_vpn_clients": _source_rows(
+            config.ssl_vpn_clients,
+            ("name", "vdom", "interface", "server", "port", "user", "peer", "realm", "certificate",
+             "psk_configured", "source_ip", "ipv4_subnets", "ipv6_subnets", "distance", "priority",
+             "class_id", "status", "comment"),
+        ),
+        "ssl_vpn_host_check_software": _source_rows(
+            config.ssl_vpn_host_check_software,
+            ("name", "vdom", "os_type", "type", "version", "guid", "check_items"),
+        ),
+        "profile_groups": _source_rows(
+            config.profile_groups,
+            ("name", "vdom", "application_list", "av_profile", "ips_sensor", "webfilter_profile",
+             "dnsfilter_profile", "ssl_ssh_profile", "casb_profile", "cifs_profile",
+             "diameter_filter_profile", "dlp_profile", "emailfilter_profile", "file_filter_profile",
+             "icap_profile", "profile_protocol_options", "sctp_filter_profile", "ssh_filter_profile",
+             "ips_voip_filter", "videofilter_profile", "virtual_patch_profile", "voip_profile", "waf_profile"),
+        ),
+        "address6_templates": _source_rows(
+            config.address6_templates,
+            ("name", "vdom", "ip6", "subnet_segment_count", "fabric_object", "segments"),
+        ),
+        "ips_settings": _source_rows(config.ips_settings, ("vdom", "ips_packet_quota", "packet_log_history")),
+        "kmip_servers": _source_rows(
+            config.kmip_servers,
+            ("name", "vdom", "interface", "interface_select_method", "source_ip", "source_port",
+             "username", "password_configured", "ssl_min_proto_version", "server_identity_check", "server_list"),
+        ),
+        "kerberos_keytabs": _source_rows(
+            config.kerberos_keytabs,
+            ("name", "vdom", "principal", "ldap_server", "pac_data", "keytab_configured"),
+        ),
+        "router_settings": _source_rows(config.router_settings, ("vdom", "hostname", "show_filter")),
+        "sdn_proxies": _source_rows(
+            config.sdn_proxies,
+            ("name", "vdom", "type", "server", "server_port", "username", "password_configured"),
+        ),
+        "on_demand_sniffers": _source_rows(
+            config.on_demand_sniffers,
+            ("name", "vdom", "interface", "hosts", "ports", "protocols", "max_packet_count",
+             "non_ip_packet", "advanced_filter"),
+        ),
+        "affinity_interrupts": _source_rows(
+            config.affinity_interrupts,
+            ("id", "interrupt", "affinity_cpumask", "default_affinity_cpumask"),
+        ),
+        "serial_ports": _source_rows(config.serial_ports, ("name",)),
+        "firewall_regions": _source_rows(config.firewall_regions, ("id", "name", "city")),
+        "vendor_macs": _source_rows(config.vendor_macs, ("id", "name", "mac_number", "obsolete")),
+        "system_global": [_source_details(item) for item in config.system_global],
+        "system_dns": [_source_details(item) for item in config.system_dns],
+        "system_ntp": [_source_details(item) for item in config.system_ntp],
+        "ha_config": [_source_details(item) for item in config.ha_config],
+        "snmp_sysinfo": [_source_details(item) for item in config.snmp_sysinfo],
+        "snmp_communities": [_source_details(item) for item in config.snmp_communities],
+        "snmp_users": [_source_details(item) for item in config.snmp_users],
+        "fortiguard": [_source_details(item) for item in config.fortiguard],
+        "router_bgp": [_source_details(item) for item in config.router_bgp],
+        "router_ospf": [_source_details(item) for item in config.router_ospf],
+        "router_ospf6": [_source_details(item) for item in config.router_ospf6],
+        "router_rip": [_source_details(item) for item in config.router_rip],
+        "policy_routes": [_source_details(item) for item in config.policy_routes],
+        "prefix_lists": [_source_details(item) for item in config.prefix_lists],
+        "route_maps": [_source_details(item) for item in config.route_maps],
+        "aspath_lists": [_source_details(item) for item in config.aspath_lists],
+        "community_lists": [_source_details(item) for item in config.community_lists],
+        "router_multicast": [_source_details(item) for item in config.router_multicast],
+        "system_ipam": [_source_details(item) for item in config.system_ipam],
+        "fortiextenders": [_source_details(item) for item in config.fortiextenders],
+        "proxy_policies": [_source_details(item) for item in config.proxy_policies],
+        "auth_policies": [_source_details(item) for item in config.auth_policies],
+        "traffic_shapers": [_source_details(item) for item in config.traffic_shapers],
+        "ldb_monitors": [_source_details(item) for item in config.ldb_monitors],
+        "virtual_servers": _source_rows(
+            (item for item in config.vips if item.type == "server-load-balance" or item.realservers),
+            ("name", "vdom", "type", "status", "extip", "extintf", "extport", "server_type", "ldb_method", "monitor", "realservers", "comment"),
+        ),
+        "antivirus_profiles": [_source_details(item) for item in config.antivirus_profiles],
+        "webfilter_profiles": [_source_details(item) for item in config.webfilter_profiles],
+        "urlfilter_tables": [_source_details(item) for item in config.urlfilter_tables],
+        "webfilter_local_categories": [_source_details(item) for item in config.webfilter_local_categories],
+        "webfilter_local_ratings": [_source_details(item) for item in config.webfilter_local_ratings],
+        "webfilter_overrides": [_source_details(item) for item in config.webfilter_overrides],
+        "dnsfilter_profiles": [_source_details(item) for item in config.dnsfilter_profiles],
+        "application_lists": [_source_details(item) for item in config.application_lists],
+        "file_filter_profiles": [_source_details(item) for item in config.file_filter_profiles],
+        "emailfilter_profiles": [_source_details(item) for item in config.emailfilter_profiles],
+        "voip_profiles": [_source_details(item) for item in config.voip_profiles],
+        "waf_profiles": [_source_details(item) for item in config.waf_profiles],
+        "ssl_ssh_profiles": [_source_details(item) for item in config.ssl_ssh_profiles],
+        "ldap_servers": [_source_details(item) for item in config.ldap_servers],
+        "radius_servers": [_source_details(item) for item in config.radius_servers],
+        "tacacs_servers": [_source_details(item) for item in config.tacacs_servers],
+        "fsso_servers": [_source_details(item) for item in config.fsso_servers],
+        "fsso_pollings": [_source_details(item) for item in config.fsso_pollings],
+        "fortitokens": [_source_details(item) for item in config.fortitokens],
+        "user_settings": [_source_details(item) for item in config.user_settings],
+        "password_policies": [_source_details(item) for item in config.password_policies],
+        "system_password_policies": [_source_details(item) for item in config.system_password_policies],
+        "wireless_vaps": [_source_details(item) for item in config.wireless_vaps],
+        "wireless_wtps": [_source_details(item) for item in config.wireless_wtps],
+        "wtp_profiles": [_source_details(item) for item in config.wtp_profiles],
+        "wids_profiles": [_source_details(item) for item in config.wids_profiles],
+        "managed_switches": [_source_details(item) for item in config.managed_switches],
+        "syslog_settings": [_source_details(item) for item in config.syslog_settings],
+        "fortianalyzer_settings": [_source_details(item) for item in config.fortianalyzer_settings],
+        "log_fortiguard_settings": [_source_details(item) for item in config.log_fortiguard_settings],
+        "log_memory_settings": [_source_details(item) for item in config.log_memory_settings],
+        "log_disk_settings": [_source_details(item) for item in config.log_disk_settings],
+        "log_settings": [_source_details(item) for item in config.log_settings],
+        "log_threat_weights": [_source_details(item) for item in config.log_threat_weights],
+        "system_storages": [_source_details(item) for item in config.system_storages],
+        "local_in_policies": [_source_details(item) for item in config.local_in_policies],
+        "certificates": _source_rows(
+            config.certificates,
+            ("name", "store", "vdom", "ca_identifier", "comments", "source", "source_ip",
+             "range", "scep_url", "private_key_configured", "password_configured"),
+        ),
+        "saml_servers": [_source_details(item) for item in config.saml_servers],
+        "guest_users": [_source_details(item) for item in config.guest_users],
+        "switch_port_policies": [_source_details(item) for item in config.switch_port_policies],
+        "switch_lldp_profiles": [_source_details(item) for item in config.switch_lldp_profiles],
+        "switch_qos_policies": [_source_details(item) for item in config.switch_qos_policies],
+        "switch_vlan_policies": [_source_details(item) for item in config.switch_vlan_policies],
     }
 
     vdoms = sorted(
@@ -760,6 +1037,7 @@ def build_web_report(
                 vpn_phase2_rows,
                 policy_vpn_phase1_rows,
                 policy_vpn_phase2_rows,
+                nac_policies,
                 validation_rows,
                 unresolved,
                 *source_sections.values(),
@@ -774,10 +1052,29 @@ def build_web_report(
         if extracted is not None
         else ({}, {})
     )
+    meta = extracted.source_metadata if extracted is not None else None
+    source_meta_dict = (
+        {
+            "fortios_version": meta.fortios_version,
+            "hardware_model": meta.hardware_model,
+            "firmware_build": meta.firmware_build,
+            "serial_number": meta.serial_number,
+        }
+        if meta is not None
+        else {}
+    )
+    lifecycle_result = evaluate_fortigate_lifecycle(
+        meta.hardware_model if meta is not None else None,
+        meta.fortios_version if meta is not None else None,
+        serial_raw=meta.serial_number if meta is not None else None,
+        cache_only=True,
+    )
     return {
         "vendor": "fortigate",
         "summary": {
             **evidence_summary,
+            "source_metadata": source_meta_dict,
+            "lifecycle": build_fortigate_lifecycle_card(lifecycle_result),
             "top_level_sections": top_level_sections,
             "objects": _object_counts(config),
             "validation": {
@@ -808,6 +1105,7 @@ def build_web_report(
             "per_ip_shapers": per_ip_shapers,
             "nat": nat_rows,
             "routes": routes,
+            "vpn_inspector": build_fortigate_vpn_inspector(config, derived),
             "vpn_tunnels": vpn_tunnels,
             "vpn_phase2": vpn_phase2_rows,
             "policy_vpn_phase1": policy_vpn_phase1_rows,

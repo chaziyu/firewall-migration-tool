@@ -135,8 +135,10 @@ class VPNEvaluator:
                 record.raw_options.append(sanitize_raw_text(child))
                 record.review_reasons.append("Unsupported IKE policy child syntax")
 
-    def _parse_source_only_records(self, lines: List[str]) -> None:
+    def _parse_source_only_records(self, lines: List[str]) -> set[int]:
         """Capture ASA VPN, AAA, and MPF syntax without guessing target semantics."""
+        handled_line_numbers: set[int] = set()
+
         def block(start: int) -> tuple[List[str], int]:
             children: List[str] = []
             index = start + 1
@@ -145,13 +147,17 @@ class VPNEvaluator:
                 index += 1
             return children, index
 
+        def mark_handled(start: int, end: int) -> None:
+            handled_line_numbers.update(range(start + 1, end + 1))
+
         for index, raw in enumerate(lines):
             line = raw.strip()
             if not line or line.startswith(("!", ":")):
                 continue
             lower = line.lower()
-            children, _ = block(index)
+            children, block_end = block(index)
             if lower == "webvpn":
+                mark_handled(index, block_end)
                 context = self._line_contexts.get(index + 1)
                 item = next((record for record in self.config.webvpn_configs if record.source_context == context), None)
                 if item is None:
@@ -178,6 +184,7 @@ class VPNEvaluator:
                         item.raw_extra.setdefault("unmodeled_lines", []).append(safe)
                 continue
             elif lower.startswith(("vpn-addr-assign ", "no vpn-addr-assign ")):
+                mark_handled(index, index + 1)
                 parts = line.split()
                 negated = parts[0].lower() == "no"
                 offset = 1 if negated else 0
@@ -204,6 +211,7 @@ class VPNEvaluator:
             elif lower.startswith("privilege "):
                 match = re.fullmatch(r"privilege\s+(cmd|show|clear)\s+level\s+(\d+)\s+(?:mode\s+(\S+)\s+)?command\s+(.+)", line, re.I)
                 if match:
+                    mark_handled(index, index + 1)
                     form, level, mode_scope, command_text = match.groups()
                     level_value = int(level)
                     record = CiscoCommandPrivilege(
@@ -222,8 +230,10 @@ class VPNEvaluator:
                 continue
             elif (re.match(r"^track\s+\d+\s+", lower) or re.match(r"^sla\s+monitor\s+\d+\b", lower)
                   or re.match(r"^router\s+\S+", lower)):
+                mark_handled(index, block_end)
                 self._parse_routing_source_only(line, index, children)
             elif re.match(r"^crypto\s+ikev[12]\s+policy\s+\d+", lower):
+                mark_handled(index, block_end)
                 match = re.match(r"^crypto\s+(ikev[12])\s+policy\s+(\d+)", line, re.IGNORECASE)
                 self.config.ike_policies.append(self._with_source_context(CiscoIKEPolicy(
                     name=f"{match.group(1)}:{match.group(2)}", version=match.group(1),
@@ -233,6 +243,7 @@ class VPNEvaluator:
                 ), index + 1))
                 self._parse_ike_child(self.config.ike_policies[-1], children, index + 1)
             elif re.match(r"^crypto\s+ipsec\s+profile\s+\S+", lower):
+                mark_handled(index, block_end)
                 name = line.split()[3]
                 record = CiscoIPsecProfile(name=name, raw_lines=[sanitize_raw_text(line)], source_attributes={"raw_command": sanitize_raw_text(line)})
                 for child in children:
@@ -265,6 +276,7 @@ class VPNEvaluator:
                         record.review_reasons.append("Unsupported IPsec profile child syntax")
                 self.config.ipsec_profiles.append(self._with_source_context(record, index + 1))
             elif re.match(r"^crypto\s+ipsec\s+ikev2\s+ipsec-proposal\s+\S+", lower):
+                mark_handled(index, block_end)
                 match = re.match(r"^crypto\s+ipsec\s+ikev2\s+ipsec-proposal\s+(\S+)", line, re.I)
                 record = CiscoIKEv2Proposal(name=match.group(1), raw_lines=[sanitize_raw_text(line), *map(sanitize_raw_text, children)], source_attributes={"raw_command": line})
                 for child in children:
@@ -290,10 +302,12 @@ class VPNEvaluator:
                     record.review_reasons.append("Unsupported IKEv2 proposal child syntax")
                 self.config.ikev2_proposals.append(self._with_source_context(record, index + 1))
             elif re.match(r"^crypto\s+ca\s+trustpoint\s+\S+", lower):
+                mark_handled(index, block_end)
                 name = line.split()[3]
                 if name not in self.config.trustpoints:
                     self.config.trustpoints.append(name)
             elif re.match(r"^crypto\s+ipsec\s+(?:ikev[12]\s+)?transform-set\s+\S+", lower):
+                mark_handled(index, block_end)
                 match = re.match(r"^crypto\s+ipsec\s+(?:ikev[12]\s+)?transform-set\s+(\S+)\s*(.*)$", line, re.I)
                 values = match.group(2).split()
                 self.config.ipsec_transform_sets.append(self._with_source_context(CiscoIPsecTransformSet(
@@ -313,10 +327,13 @@ class VPNEvaluator:
                     record.extraction_status = "PARSE_ERROR"
                     record.requires_manual_review = True
             elif re.match(r"^crypto\s+dynamic-map\s+", lower):
+                mark_handled(index, index + 1)
                 self._parse_crypto_map_line(line, index + 1, True)
             elif lower.startswith("crypto map "):
+                mark_handled(index, index + 1)
                 self._parse_crypto_map_line(line, index + 1)
             elif lower.startswith("ip local pool "):
+                mark_handled(index, index + 1)
                 parts = line.split()
                 record = CiscoVPNAddressPool(name=parts[3] if len(parts) > 3 else "unknown", raw_line=sanitize_raw_text(line), raw_lines=[sanitize_raw_text(line)], source_attributes={"raw_command": line})
                 range_parts = parts[4].split("-", 1) if len(parts) > 4 else []
@@ -348,6 +365,7 @@ class VPNEvaluator:
                     self._record_diagnostic(index + 1, line, "Malformed VPN address pool range", "ip local pool", record.name)
                 self.config.vpn_address_pools.append(self._with_source_context(record, index + 1))
             elif lower.startswith("tunnel-group "):
+                mark_handled(index, block_end)
                 parts = line.split()
                 name = parts[1] if len(parts) > 1 else "unknown"
                 source_context = self._line_contexts.get(index + 1)
@@ -400,6 +418,7 @@ class VPNEvaluator:
                 if record.raw_lines:
                     record.extraction_status = "PARTIAL"
             elif lower.startswith("group-policy "):
+                mark_handled(index, block_end)
                 try:
                     parts = shlex.split(line)
                 except ValueError:
@@ -461,19 +480,27 @@ class VPNEvaluator:
                         record.extraction_status = "PARTIAL"
                 record.extraction_status = "PARTIAL"
             elif lower.startswith("aaa-server "):
+                mark_handled(index, block_end)
                 self._parse_aaa_server(line, children, index)
             elif lower.startswith(("aaa authentication ", "aaa authorization ", "aaa accounting ")):
+                mark_handled(index, index + 1)
                 self._parse_aaa_rule(line, index)
             elif lower.startswith("username "):
+                mark_handled(index, index + 1)
                 self._parse_local_username(line, index)
             elif lower.startswith("class-map") and not raw[:1].isspace():
+                mark_handled(index, block_end)
                 self.config.class_maps.append(self._with_source_context(self._parse_class_map_block(lines, index), index + 1))
             elif lower.startswith("policy-map") and not raw[:1].isspace():
+                mark_handled(index, block_end)
                 self.config.policy_maps.append(self._with_source_context(self._parse_policy_map_block(lines, index), index + 1))
             elif lower.startswith("tcp-map") and not raw[:1].isspace():
+                mark_handled(index, block_end)
                 self.config.tcp_maps.append(self._with_source_context(self._parse_tcp_map_block(lines, index), index + 1))
             elif lower.startswith("service-policy") and not raw[:1].isspace():
+                mark_handled(index, index + 1)
                 self.config.service_policies.append(self._with_source_context(self._parse_service_policy_line(line, index + 1), index + 1))
+        return handled_line_numbers
 
     def _parse_trustpoint_block(self, lines, i):
         from ..parser_mpf import _parse_trustpoint_block

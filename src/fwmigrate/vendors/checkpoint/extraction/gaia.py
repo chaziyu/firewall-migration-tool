@@ -4,7 +4,13 @@ from typing import Any, Iterable, Type
 
 from fwmigrate.extraction.sanitize import sanitize_raw_text, sanitize_source_attributes
 
-from ..gaia import evaluate_gaia_commands, parse_gaia
+from ..gaia import (
+    evaluate_gaia_commands,
+    evaluate_gaia_confd_initial,
+    parse_gaia,
+    parse_gaia_confd_initial,
+    sanitize_gaia_confd_text,
+)
 from ..model.common import CheckPointSourceObject
 from ..model.gaia import (
     CPGaiaDHCPServer, CPGaiaInterface, CPGaiaRBAUserAssignment, CPGaiaRBARole,
@@ -26,9 +32,14 @@ def extract_gaia_records(response: CheckPointResponse) -> Iterable[tuple[str, Ch
             }, 1)
         return
 
-    text = sanitize_raw_text(str(response.data.get("cli_text", "")))
-    tree = parse_gaia(text)
-    evaluations = evaluate_gaia_commands(tree)
+    if response.command == "gaia/confd-initial" or "confd_text" in response.data:
+        safe_confd = sanitize_gaia_confd_text(str(response.data.get("confd_text", "")))
+        doc = parse_gaia_confd_initial(safe_confd)
+        evaluations = evaluate_gaia_confd_initial(doc)
+    else:
+        text = sanitize_raw_text(str(response.data.get("cli_text", "")))
+        tree = parse_gaia(text)
+        evaluations = evaluate_gaia_commands(tree)
     for index, evaluation in enumerate(evaluations, 1):
         kind = evaluation.kind
         if kind == "unsupported":

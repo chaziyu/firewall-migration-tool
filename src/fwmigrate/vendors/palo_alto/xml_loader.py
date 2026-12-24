@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import re
 import xml.etree.ElementTree as ET
 
 from .source_model import PANSourceDocument
 
+_UNSAFE_XML_DECL_RE = re.compile(r"<!(?:doctype|entity)", re.IGNORECASE)
+
 
 def reject_unsafe_xml_declarations(content: str) -> None:
     """Reject DTD/entity declarations before handing customer XML to ElementTree."""
-    lowered = content.casefold()
-    if "<!doctype" in lowered or "<!entity" in lowered:
+    if _UNSAFE_XML_DECL_RE.search(content):
         raise ValueError("PAN-OS XML DTD/entity declarations are not supported.")
 
 
@@ -63,4 +65,5 @@ def load_pan_source(content: str) -> PANSourceDocument:
         root=root,
         hostname=hostname,
         source_version=root.get("version"),
+        detail_version=(root.get("detail-version") or "").strip() or None,
     )

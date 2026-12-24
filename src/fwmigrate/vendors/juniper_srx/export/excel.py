@@ -6,7 +6,7 @@ from typing import Any, Iterator
 
 from fwmigrate.extraction.models import ExtractionStatus
 from fwmigrate.extraction.sanitize import sanitize_raw_text, sanitize_source_attributes, sanitize_source_value
-from ....source_reporting.excel_lifecycle import report_workbook, save_report_workbook
+from ....source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
 from ....source_reporting.options import ExcelExportProfile
 from ....source_reporting.excel_style import append_report_row, finish_report_workbook, write_report_summary
 from ....source_reporting.collection_excel import collection_summary, write_collection_evidence
@@ -786,10 +786,8 @@ def export_juniper_excel(
     collection_parts: Any = None,
     collection_warnings: Any = None,
 ) -> Any:
-    from openpyxl import Workbook
-
     profile = ExcelExportProfile(profile)
-    with report_workbook(Workbook(write_only=profile is ExcelExportProfile.FAST)) as workbook:
+    with report_workbook(new_report_workbook(write_only=profile is ExcelExportProfile.FAST)) as workbook:
         if not workbook.write_only:
             workbook.remove(workbook.active)
         views = result.derived
@@ -891,7 +889,9 @@ def export_juniper_excel(
                 coverage.append(("Collection Warnings", " | ".join(sanitize_raw_text(str(item)) for item in warnings)))
         write_report_summary(
             workbook["Summary"], title="Juniper SRX Configuration Report", profile=profile.value.upper(),
-            metadata=(("Hostname", result.config.hostname), ("Version", None),
+            metadata=(("Hostname", result.config.hostname),
+                      ("Serial Number", getattr(result.config, "serial_number", None)),
+                      ("Version", None),
                       ("Scopes", "\n".join(f"{context.context_type}: {context.name}"
                                            for context in result.config.iter_contexts()) or None),
                       ("Source File", source_name), ("Source Format", result.source_format)),

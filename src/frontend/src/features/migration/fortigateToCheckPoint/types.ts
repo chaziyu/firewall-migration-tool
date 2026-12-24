@@ -1,5 +1,4 @@
-import type { MigrationCoverageReport } from '../components/MigrationCoverage'
-import type { DestinationEvidence } from '../components/DestinationSnapshot'
+import type { DestinationEvidence, MigrationCoverageReport } from '../types'
 import type { SourceEvidence } from '../../../storage/workspaceTypes'
 
 export type CheckPointOptions = {

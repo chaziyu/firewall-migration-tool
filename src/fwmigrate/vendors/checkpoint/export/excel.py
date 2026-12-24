@@ -9,7 +9,7 @@ from typing import Any, get_args
 from openpyxl.utils import get_column_letter
 
 from fwmigrate.extraction.sanitize import sanitize_source_attributes
-from ....source_reporting.excel_lifecycle import report_workbook, save_report_workbook
+from ....source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
 from ....source_reporting.options import ExcelExportProfile
 from ....source_reporting.excel_style import append_report_row, excel_safe_value, finish_report_workbook, write_report_summary
 from ....source_reporting.collection_excel import collection_summary, write_collection_evidence
@@ -150,10 +150,8 @@ def export_checkpoint_excel(
     source_name: str | None = None, collection_status: str | None = None,
     collection_parts: Any = (), collection_warnings: Any = (),
 ) -> Any:
-    from openpyxl import Workbook
-
     profile = ExcelExportProfile(profile)
-    with report_workbook(Workbook(write_only=profile is ExcelExportProfile.FAST)) as workbook:
+    with report_workbook(new_report_workbook(write_only=profile is ExcelExportProfile.FAST)) as workbook:
         if not workbook.write_only:
             workbook.remove(workbook.active)
         validation = CheckPointValidationIndex(result.validation.issues)
@@ -207,6 +205,7 @@ def export_checkpoint_excel(
         write_report_summary(
             workbook["Summary"], title="Check Point Configuration Report", profile=profile.value.upper(),
             metadata=(("Management Server", result.source_metadata.management_server),
+                      ("Serial Number", getattr(result.source_metadata, "serial_number", None)),
                       ("API Version", result.source_metadata.api_version),
                       ("Domain", result.scope.selected_domain), ("Package", result.scope.selected_package),
                       ("Access Layer", result.scope.selected_access_layer), ("Gateway", result.scope.selected_gateway),

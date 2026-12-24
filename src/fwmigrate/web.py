@@ -1,15 +1,17 @@
 import os
 import io
 import secrets
+import tempfile
 import uuid
 import logging
 
-from pydantic import ValidationError
-from flask import Flask, Request as FlaskRequest, jsonify, request
+from flask import Flask, Request as FlaskRequest, current_app, jsonify, request
 from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from fwmigrate.web_support.request_controls import register_request_controls
+from fwmigrate.web_support.analysis_cache import AnalysisCache, SealedSourceStore, cache_settings_from_app
+from fwmigrate.web_support.request_controls import live_device_access_allowed, register_request_controls
+from fwmigrate.web_support.request_source import SourceCacheExpiredError
 from fwmigrate.web_support.public_errors import safe_validation_message
 
 from fwmigrate.collection.builtin import register_builtin_collectors
@@ -29,6 +31,12 @@ from fwmigrate.web_api.palo_alto_to_cisco_asa import register_palo_alto_to_cisco
 from fwmigrate.web_api.palo_alto_to_checkpoint import register_palo_alto_to_checkpoint_routes
 from fwmigrate.web_api.palo_alto_to_cisco_ftd import register_palo_alto_to_cisco_ftd_routes
 from fwmigrate.web_api.source import register_source_routes
+from fwmigrate.web_api.diagnostics import register_diagnostic_routes
+from fwmigrate.web_api.sanitizer import register_sanitizer_routes
+from fwmigrate.web_api.simulators import register_simulator_routes
+from fwmigrate.web_api.tsf import register_tsf_routes
+from fwmigrate.web_api.update import register_update_routes
+from fwmigrate.web_api.chat import register_chat_routes
 from fwmigrate.web_support.frontend import register_frontend_routes
 
 register_builtin_collectors()
@@ -49,7 +57,16 @@ def classify_target_object_reuse(*args, **kwargs):
 
 
 class _MemoryOnlyUploadRequest(FlaskRequest):
-    """Keep bounded customer uploads in memory instead of Werkzeug temp files."""
+    """Keep bounded customer uploads in memory; spool TSF archives to disk."""
+
+    max_form_memory_size = MAX_BYTES + 1_000_000
+
+    @property
+    def max_content_length(self):
+        if self.path == '/api/tsf/upload':
+            tsf_max_mb = int(current_app.config.get('TSF_MAX_ZIP_MB', 500))
+            return tsf_max_mb * 1024 * 1024 + 5_000_000
+        return super().max_content_length
 
     def _get_file_stream(
         self,
@@ -58,14 +75,30 @@ class _MemoryOnlyUploadRequest(FlaskRequest):
         filename=None,
         content_length=None,
     ):
+        if self.path == '/api/tsf/upload' or (total_content_length or 0) > MAX_BYTES:
+            return tempfile.SpooledTemporaryFile(max_size=16 * 1024 * 1024)
         return io.BytesIO()
+
+
+class _LocalFlask(Flask):
+    """Route local loopback app.run() calls through the dual-stack HTTP/1.1 server."""
+
+    def run(self, host=None, port=None, debug=None, load_dotenv=True, **options):
+        resolved_host = host or '127.0.0.1'
+        resolved_port = int(port or 5000)
+        if not debug and not options and resolved_host in {'127.0.0.1', '::1', 'localhost'}:
+            from fwmigrate.web_support.local_server import run_local_server
+
+            run_local_server(self, host=resolved_host, port=resolved_port)
+            return
+        super().run(host=host, port=port, debug=debug, load_dotenv=load_dotenv, **options)
 
 
 def create_app(test_config=None):
     base_dir = os.path.dirname(os.path.abspath(__file__))
     frontend_dist = os.path.join(os.path.dirname(base_dir), 'frontend', 'dist')
 
-    app = Flask(__name__, static_folder=None)
+    app = _LocalFlask(__name__, static_folder=None)
     app.request_class = _MemoryOnlyUploadRequest
 
     app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 0
@@ -97,11 +130,45 @@ def create_app(test_config=None):
         render_host = os.environ.get('RENDER_EXTERNAL_HOSTNAME')
         if render_host:
             app.config['ALLOWED_HOSTS'].append(render_host.strip().lower())
-    app.config.setdefault('API_RATE_LIMIT_PER_MINUTE', int(os.environ.get('FWMIGRATE_API_RATE_LIMIT_PER_MINUTE', '30')))
-    app.config.setdefault('MAX_CONCURRENT_REQUESTS', int(os.environ.get('FWMIGRATE_MAX_CONCURRENT_REQUESTS', '2')))
-    app.config.setdefault('MAX_CONCURRENT_EXPORTS', int(os.environ.get('FWMIGRATE_MAX_CONCURRENT_EXPORTS', '2')))
-    app.config.setdefault('MAX_CONTENT_LENGTH', 2 * MAX_BYTES + 5_000_000)
+    is_local_mode = app.config['WEB_MODE'] == 'local'
+    app.config.setdefault(
+        'ALLOW_DEV_ORIGINS',
+        str(os.environ.get('FWMIGRATE_ALLOW_DEV_ORIGIN', '')).strip().lower() in {'1', 'true', 'yes', 'on'},
+    )
+    app.config.setdefault(
+        'API_RATE_LIMIT_PER_MINUTE',
+        int(os.environ.get('FWMIGRATE_API_RATE_LIMIT_PER_MINUTE', '300' if is_local_mode else '30')),
+    )
+    app.config.setdefault(
+        'MAX_CONCURRENT_REQUESTS',
+        int(os.environ.get('FWMIGRATE_MAX_CONCURRENT_REQUESTS', '6' if is_local_mode else '2')),
+    )
+    app.config.setdefault(
+        'MAX_CONCURRENT_EXPORTS',
+        int(os.environ.get('FWMIGRATE_MAX_CONCURRENT_EXPORTS', '3' if is_local_mode else '2')),
+    )
+    default_max_upload_mb = '500' if is_local_mode else '50'
+    app.config.setdefault('MAX_UPLOAD_MB', int(os.environ.get('FWMIGRATE_MAX_UPLOAD_MB', default_max_upload_mb)))
+    app.config.setdefault(
+        'MAX_SOURCE_BYTES',
+        app.config['MAX_UPLOAD_MB'] * 1024 * 1024 if is_local_mode else MAX_BYTES,
+    )
+    default_max_content_length = (
+        max(app.config['MAX_SOURCE_BYTES'], 2 * MAX_BYTES) + 5_000_000
+        if is_local_mode
+        else 2 * MAX_BYTES + 5_000_000
+    )
+    if app.config.get('MAX_CONTENT_LENGTH') is None:
+        app.config['MAX_CONTENT_LENGTH'] = default_max_content_length
+    default_tsf_max_mb = '500' if app.config['WEB_MODE'] == 'local' else '100'
+    app.config.setdefault('TSF_MAX_ZIP_MB', int(os.environ.get('FWMIGRATE_TSF_MAX_ZIP_MB', default_tsf_max_mb)))
+    app.config.setdefault('TSF_SESSION_TTL_HOURS', int(os.environ.get('FWMIGRATE_TSF_SESSION_TTL_HOURS', '6')))
+    if os.environ.get('TSF_SESSIONS_DIR'):
+        app.config.setdefault('TSF_SESSIONS_DIR', os.environ.get('TSF_SESSIONS_DIR'))
     register_request_controls(app)
+    cache_max, cache_ttl = cache_settings_from_app(app)
+    app.extensions['analysis_cache'] = AnalysisCache(max_entries=cache_max, ttl_seconds=cache_ttl)
+    app.extensions['sealed_source_store'] = SealedSourceStore(max_entries=cache_max, ttl_seconds=cache_ttl)
 
     require_web_auth = app.config.get('REQUIRE_WEB_AUTH')
     if require_web_auth is None:
@@ -154,23 +221,35 @@ def create_app(test_config=None):
             response.headers['Pragma'] = 'no-cache'
         return response
 
+    @app.errorhandler(SourceCacheExpiredError)
+    def _source_cache_expired(error):
+        return jsonify({
+            'success': False,
+            'error': safe_validation_message(error, 'Cached source expired; please re-send configuration.'),
+            'error_code': 'source_expired',
+        }), 410
+
     @app.errorhandler(ValueError)
     def _invalid_request(error):
         return jsonify({'success': False, 'error': safe_validation_message(error, 'Invalid request')}), 400
-
-    @app.errorhandler(ValidationError)
-    def _invalid_model(_error):
-        return jsonify({'success': False, 'error': 'Invalid configuration fields'}), 400
 
     @app.errorhandler(Exception)
     def _unexpected_error(error):
         if isinstance(error, HTTPException):
             return error
+        if type(error).__name__ == 'ValidationError' and type(error).__module__.startswith('pydantic'):
+            return jsonify({'success': False, 'error': 'Invalid configuration fields'}), 400
         _LOGGER.error('Request processing failed')
         return jsonify({'success': False, 'error': 'Request processing failed', 'error_code': 'internal_error'}), 500
 
     register_frontend_routes(app)
     register_source_routes(app, collector_registry=app.config.get('SOURCE_COLLECTOR_REGISTRY'))
+    register_diagnostic_routes(app)
+    register_sanitizer_routes(app)
+    register_simulator_routes(app)
+    register_tsf_routes(app)
+    register_update_routes(app)
+    register_chat_routes(app)
     register_migration_pair_routes(app)
     register_fortigate_to_juniper_srx_routes(app)
     register_fortigate_to_cisco_asa_routes(app)
@@ -186,5 +265,20 @@ def create_app(test_config=None):
         object_reuse_classifier=classify_target_object_reuse,
         uuid_factory=uuid.uuid4,
     )
+
+    @app.route('/api/session/reset', methods=['POST'])
+    def reset_local_session():
+        if not live_device_access_allowed(app):
+            return jsonify({'success': False, 'error': 'Session reset is only allowed in local/desktop mode.'}), 403
+        analysis_cache = app.extensions.get('analysis_cache')
+        if analysis_cache is not None:
+            analysis_cache.clear()
+        sealed_store = app.extensions.get('sealed_source_store')
+        if sealed_store is not None:
+            sealed_store.clear()
+        tsf_cleanup = app.extensions.get('tsf_cleanup_all')
+        if callable(tsf_cleanup):
+            tsf_cleanup()
+        return jsonify({'success': True})
 
     return app

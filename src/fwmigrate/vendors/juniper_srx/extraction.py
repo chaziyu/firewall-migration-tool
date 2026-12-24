@@ -261,7 +261,9 @@ def sanitize_junos_source_text(content: str) -> str:
     """Redact credential spans without rewriting source syntax or line numbers."""
     from .hierarchy_parser import hierarchy_commands, looks_hierarchical
     from .syntax import lex_junos
+    from .transcript import clean_junos_transcript
 
+    content = clean_junos_transcript(content)
     replacements = {}
     hierarchical = looks_hierarchical(content)
 

@@ -23,6 +23,8 @@ from .zone import CiscoTrafficZone
 
 class CiscoASAConfig(CiscoSourceModel):
     hostname: Optional[str] = None
+    serial_number: Optional[str] = None
+    version: Optional[str] = None
     interfaces: List[CiscoInterface] = Field(default_factory=list)
     traffic_zones: List[CiscoTrafficZone] = Field(default_factory=list)
     network_objects: List[CiscoNetworkObject] = Field(default_factory=list)

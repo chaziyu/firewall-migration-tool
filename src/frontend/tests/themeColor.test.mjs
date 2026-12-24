@@ -1,6 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildColorTheme, contrastRatio, hexToHsv, hsvToHex, normalizeHex } from '../src/styles/themeColor.ts'
+import { buildColorTheme, contrastRatio, DEFAULT_COLOR, hexToHsv, hsvToHex, normalizeHex } from '../src/styles/themeColor.ts'
+
+test('default workspace color matches the default blue primary theme', () => {
+  assert.equal(DEFAULT_COLOR, '#2563eb')
+})
 
 test('stored and typed colors accept only six-digit hex values', () => {
   assert.equal(normalizeHex('  #A0B1C2  '), '#a0b1c2')

@@ -1,22 +1,13 @@
 """Transport for reviewed PAN-OS to Cisco FTD offline artifacts."""
 
+from functools import lru_cache
 import io
 import json
 import zipfile
 
 from flask import Response, jsonify, request, send_file
-import yaml
 
 from fwmigrate.collection.snapshot import parse_snapshot
-from fwmigrate.conversion.palo_alto_to_cisco_ftd.application import (
-    approve_design,
-    build_artifact,
-    build_review,
-    export_decisions,
-    import_decisions,
-    source_scopes,
-    verify_export_artifact,
-)
 from fwmigrate.source_reporting import source_reporters
 from fwmigrate.web_support.artifact_signing import verify_envelope
 from fwmigrate.web_support.request_source import (
@@ -29,6 +20,13 @@ OPERATION_FILE = "cisco_fmc_operations.json"
 BINDINGS_FILE = "cisco_fmc_bindings.json"
 CURL_FILE = "cisco_fmc_curl.sh"
 INSTRUCTIONS_FILE = "ftd_application_instructions.txt"
+
+
+@lru_cache(maxsize=1)
+def _app():
+    import fwmigrate.conversion.palo_alto_to_cisco_ftd.application as mod
+
+    return mod
 
 
 def register_palo_alto_to_cisco_ftd_routes(app):
@@ -61,8 +59,8 @@ def register_palo_alto_to_cisco_ftd_routes(app):
             "target_metadata": payload.get("target_metadata"),
         }
 
-    def approved_artifact(payload, entry):
-        artifact = verify_export_artifact(verify_envelope(payload.get("artifact")))
+    def approved_artifact(app_mod, payload, entry):
+        artifact = app_mod.verify_export_artifact(verify_envelope(payload.get("artifact")))
         if artifact.get("source_digest") != entry.source_digest:
             raise ValueError("Cisco FTD artifact belongs to a different source")
         return artifact
@@ -71,6 +69,7 @@ def register_palo_alto_to_cisco_ftd_routes(app):
         return {key: value if value is not None else "" for key, value in review["options"].to_dict().items()}
 
     def handle(action):
+        app_mod = _app()
         payload = request.get_json(silent=True)
         try:
             if not isinstance(payload, dict):
@@ -79,7 +78,7 @@ def register_palo_alto_to_cisco_ftd_routes(app):
                 "artifact-preview", "fmc-operations", "bindings", "fmc-curl", "instructions", "bundle",
             }:
                 entry = source_entry(payload)
-                artifact = approved_artifact(payload, entry)
+                artifact = approved_artifact(app_mod, payload, entry)
                 if action == "artifact-preview":
                     return jsonify({
                         "success": True,
@@ -103,6 +102,8 @@ def register_palo_alto_to_cisco_ftd_routes(app):
                         mimetype=mimetype,
                         headers={"Content-Disposition": f'attachment; filename="{name}"'},
                     )
+                import yaml
+
                 bundle = io.BytesIO()
                 with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as archive:
                     for name in artifact["files"]:
@@ -114,7 +115,7 @@ def register_palo_alto_to_cisco_ftd_routes(app):
                     archive.writestr(
                         "migration_decisions.json",
                         json.dumps(
-                            export_decisions(artifact["source_digest"], artifact["options"]),
+                            app_mod.export_decisions(artifact["source_digest"], artifact["options"]),
                             ensure_ascii=False,
                             sort_keys=True,
                             indent=2,
@@ -137,7 +138,7 @@ def register_palo_alto_to_cisco_ftd_routes(app):
             if action == "decisions/import":
                 return jsonify({
                     "success": True,
-                    "options": import_decisions(payload.get("document"), entry.source_digest),
+                    "options": app_mod.import_decisions(payload.get("document"), entry.source_digest),
                 })
             options = payload.get("options", {})
             if not isinstance(options, dict):
@@ -145,16 +146,16 @@ def register_palo_alto_to_cisco_ftd_routes(app):
             if action == "decisions/export":
                 return jsonify({
                     "success": True,
-                    "document": export_decisions(entry.source_digest, options),
+                    "document": app_mod.export_decisions(entry.source_digest, options),
                 })
             destination = target_evidence(payload)
-            review = build_review(entry.analysis, options, entry.source_digest, **destination)
+            review = app_mod.build_review(entry.analysis, options, entry.source_digest, **destination)
             if action == "requirements":
                 return jsonify({
                     "success": True,
                     "source_digest": entry.source_digest,
                     "options": client_options(review),
-                    "source_scopes": source_scopes(entry.analysis),
+                    "source_scopes": app_mod.source_scopes(entry.analysis),
                     "requirements": review["requirements"],
                     "report": review["report"],
                 })
@@ -162,7 +163,7 @@ def register_palo_alto_to_cisco_ftd_routes(app):
                 return jsonify({
                     "success": True,
                     "source_digest": entry.source_digest,
-                    "source_scopes": source_scopes(entry.analysis),
+                    "source_scopes": app_mod.source_scopes(entry.analysis),
                     "options": client_options(review),
                     "draft": review["draft"],
                     "requirements": review["requirements"],
@@ -170,14 +171,14 @@ def register_palo_alto_to_cisco_ftd_routes(app):
                 })
             if action == "design/approve":
                 draft = verify_envelope(payload.get("draft"))
-                approval = approve_design(review, draft, payload.get("selected_items"))
+                approval = app_mod.approve_design(review, draft, payload.get("selected_items"))
                 return jsonify({
                     "success": True,
                     "approval": approval,
                 })
             if action == "build":
                 approval = verify_envelope(payload.get("approval"))
-                artifact = build_artifact(entry.analysis, options, entry.source_digest, approval, **destination)
+                artifact = app_mod.build_artifact(entry.analysis, options, entry.source_digest, approval, **destination)
                 return jsonify({
                     "success": True,
                     "artifact": artifact,

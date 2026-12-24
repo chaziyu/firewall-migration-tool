@@ -46,8 +46,12 @@ def test_palo_alto_source_preview_and_excel_are_registered():
     assert workbook.status_code == 200
     exported = load_workbook(io.BytesIO(workbook.data), read_only=True, data_only=True)
     assert "Interfaces" in exported.sheetnames
-    assert exported["Summary"]["B5"].value == "panos.xml"
-    assert {"PAN-OS Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"} <= set(exported.sheetnames)
+    assert any(
+        len(row) >= 3 and row[1] == "Source File" and row[2] == "panos.xml"
+        for row in exported["Summary"].iter_rows(values_only=True)
+    )
+    assert next(exported["Interfaces"].iter_rows(min_row=2, max_row=2, max_col=1, values_only=True))[0] == "Back to Summary"
+    assert {"PAN-OS Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"}.isdisjoint(exported.sheetnames)
 
 
 def test_palo_alto_reporter_keeps_source_result_native_and_scope_aware():

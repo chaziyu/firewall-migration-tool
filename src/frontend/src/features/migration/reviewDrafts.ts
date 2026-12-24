@@ -14,7 +14,7 @@ export function draftDependencies(rows: DraftRow[] | Map<string, DraftRow>, keys
   return [...result]
 }
 
-export function readyConfigurationKeys(rows: DraftRow[], approvedItems: string[] = []): string[] {
+function blockedDraftKeys(rows: DraftRow[], approvedItems: string[] = []): { blocked: Set<string>; approved: Set<string> } {
   const approved = new Set(approvedItems)
   const byKey = new Map(rows.map((row) => [draftRowKey(row), row]))
   const blocked = new Set<string>()
@@ -31,8 +31,19 @@ export function readyConfigurationKeys(rows: DraftRow[], approvedItems: string[]
     }
   }
   for (const key of blocked) for (const child of children.get(key) ?? []) blocked.add(child)
+  return { blocked, approved }
+}
+
+export function readyConfigurationKeys(rows: DraftRow[], approvedItems: string[] = []): string[] {
+  const { blocked, approved } = blockedDraftKeys(rows, approvedItems)
   return rows.filter((row) => !row.decision_key && !blocked.has(draftRowKey(row))
     && !row.approved && !approved.has(row.item_key || '')).map(draftRowKey)
+}
+
+export function readyDecisionKeys(rows: DraftRow[], approvedItems: string[] = []): string[] {
+  const { blocked, approved } = blockedDraftKeys(rows, approvedItems)
+  return rows.filter((row) => Boolean(row.decision_key) && !blocked.has(draftRowKey(row))
+    && !row.approved && !approved.has(row.decision_key || '')).map(draftRowKey)
 }
 
 export function portExceptionGroups(rows: DraftRow[]): Map<string, DraftRow[]> {

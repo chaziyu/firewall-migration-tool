@@ -1,5 +1,4 @@
-import type { MigrationCoverageReport } from '../components/MigrationCoverage'
-import type { DestinationEvidence } from '../components/DestinationSnapshot'
+import type { DestinationEvidence, MigrationCoverageReport } from '../types'
 
 export type AsaInterfaceMapping = { interface?: string; nameif?: string; security_level?: number }
 export type AsaOptions = {

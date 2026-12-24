@@ -110,18 +110,35 @@ def _packet_disjoint_test(source, derived=None):
             a_end < b_start or b_end < a_start for group_a in left for group_b in right
             for a_start, a_end in group_a for b_start, b_end in group_b)
 
+    vip_translation_cache = {}
+    vip_port_cache = {}
+
+    def get_vip_translation(vip):
+        key = id(vip)
+        cached = vip_translation_cache.get(key)
+        if cached is None:
+            cached = vip_translation(vip, derived)
+            vip_translation_cache[key] = cached
+        return cached
+
+    def get_vip_port_translation(vip):
+        key = id(vip)
+        if key not in vip_port_cache:
+            vip_port_cache[key] = vip_port_translation(vip, derived)
+        return vip_port_cache[key]
+
     def independent(first, second):
         # FortiGate VIP eligibility precedes policy matching. Consumer policy zones
         # and addresses alone cannot prove that an SNAT flow avoids the VIP.
         pair = [objects.get((rule.source_vdom or 'root', rule.source_name), ()) for rule in (first, second)]
         second_vip = pair[1][0][1] if len(pair[1]) == 1 and pair[1][0][0] == 'vips' else None
-        if second_vip is None or vip_translation(second_vip, derived)[2]:
+        if second_vip is None or get_vip_translation(second_vip)[2]:
             return False
         if first.source_kind == second.source_kind == 'vip':
             first_vip = pair[0][0][1] if len(pair[0]) == 1 and pair[0][0][0] == 'vips' else None
-            if first_vip is None or vip_translation(first_vip, derived)[2]:
+            if first_vip is None or get_vip_translation(first_vip)[2]:
                 return False
-            ports = [vip_port_translation(item, derived) for item in (first_vip, second_vip)]
+            ports = [get_vip_port_translation(item) for item in (first_vip, second_vip)]
             if all(ports) and ports[0][:2] != ports[1][:2]:
                 return True
             return False

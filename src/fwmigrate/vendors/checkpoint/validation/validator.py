@@ -38,6 +38,7 @@ def validate_checkpoint_config(
         _validate_vpn_topology(derived),
         _validate_vtis(config, derived),
         _validate_gaia(config, source_inventory),
+        _validate_gaia_confd_scope(collection),
         _validate_secret_safety(config, source_inventory),
         _validate_unsupported_selected_areas(collection, source_inventory),
     ):
@@ -410,6 +411,29 @@ def _dhcp_issues(server):
                     except (ValueError, TypeError):
                         result.append(_issue("gaia_dhcp_malformed", "gaia", "DHCP pool range is malformed or reversed.", source=pool, field=group_name))
     return result
+
+
+def _validate_gaia_confd_scope(collection):
+    has_confd = any(getattr(item, "command", None) == "gaia/confd-initial" for item in collection)
+    if not has_confd:
+        return []
+    has_management = any(
+        getattr(item, "source_plane", None) == "management"
+        and str(getattr(item, "command", "")).startswith("show-")
+        for item in collection
+    )
+    if has_management:
+        return []
+    return [
+        _issue(
+            "gaia_confd_os_only",
+            "scope",
+            "Source is a Check Point Gaia confd database (initial); only Gaia OS, interface, routing, and administration settings are present. Firewall security policies, NAT rules, objects, and VPN communities are not included in this file.",
+            severity="warning",
+            command="gaia/confd-initial",
+            field="scope",
+        )
+    ]
 
 
 def _validate_secret_safety(config, inventory):

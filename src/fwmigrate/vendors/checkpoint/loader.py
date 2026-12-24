@@ -15,6 +15,7 @@ from fwmigrate.vendors.checkpoint.models import (
     ScopeSelectionResult,
     RulebaseSafetyState,
 )
+from fwmigrate.vendors.checkpoint.gaia import is_gaia_confd_initial
 from fwmigrate.vendors.checkpoint.r81_commands import (
     R81_COMMAND_REGISTRY,
     canonical_r81_command,
@@ -50,7 +51,19 @@ def _validate_response_shape(response: CheckPointResponse) -> None:
 
 
 def load_checkpoint_input(content: str) -> Tuple[CheckPointExportBundle, ScopeSelectionResult]:
-    """Parse JSON string or Gaia CLI text into a validated CheckPointExportBundle and compute ScopeSelectionResult."""
+    """Parse JSON string, Gaia confd initial DB, or Gaia CLI text into a validated CheckPointExportBundle and compute ScopeSelectionResult."""
+    if is_gaia_confd_initial(content):
+        bundle = CheckPointExportBundle(
+            format="checkpoint-export-v1",
+            responses=[
+                CheckPointResponse(
+                    command="gaia/confd-initial",
+                    data={"confd_text": content},
+                )
+            ],
+        )
+        return bundle, ScopeSelectionResult()
+
     stripped = content.strip()
     if not stripped.startswith("{") and (stripped.startswith(("set ", "add ", "#", "show ", "create ")) or "\nset " in content or "\nadd " in content):
         bundle = CheckPointExportBundle(

@@ -237,7 +237,7 @@ class ExcelReportTest(unittest.TestCase):
         assert {"Summary", "Review Required"} <= set(fast.sheetnames)
 
         summary = fast["Summary"]
-        limitation = next(row[1] for row in summary if row[0].value == "Export Limitations")
+        limitation = next(row[2] for row in summary if len(row) >= 3 and row[1].value == "Export Limitations")
         assert "FAST export omits command-level Source Inventory" in limitation.value
         links = [
             cell.hyperlink.target
@@ -249,12 +249,12 @@ class ExcelReportTest(unittest.TestCase):
         assert links
         assert link_sheets <= set(fast.sheetnames)
         assert {"FortiGate Source Inventory", "Extraction Coverage"}.isdisjoint(link_sheets)
-        assert summary.sheet_view.showGridLines is False
+        assert summary.sheet_view.showGridLines is True
         assert summary.sheet_view.zoomScale == 90
-        for column, width in {"A": 38, "B": 32, "C": 28, "D": 32, "E": 28, "F": 32}.items():
+        for column, width in {"A": 30, "B": 36, "C": 54, "D": 16}.items():
             assert summary.column_dimensions[column].width == width
         assert limitation.alignment.wrap_text is True
-        assert summary.row_dimensions[limitation.row].height >= 60
+        assert summary.row_dimensions[limitation.row].height >= 45
         assert all(cell.value != "Workbook navigation" for row in summary for cell in row)
         assert list(full["FortiGate Source Inventory"].iter_rows(min_row=3, values_only=True))
         assert list(full["Extraction Coverage"].iter_rows(min_row=3, values_only=True))
@@ -1251,7 +1251,10 @@ end
         self.assertEqual(20, row[secondary.index("HA Priority")])
 
         summary = workbook["Summary"]
-        summary_values = {row[col]: row[col + 1] for row in summary.iter_rows(values_only=True) for col in (0, 2, 4)}
+        summary_values = {
+            **{row[0]: row[1] for row in summary.iter_rows(values_only=True) if len(row) >= 2 and row[0]},
+            **{row[1]: row[2] for row in summary.iter_rows(values_only=True) if len(row) >= 3 and row[1]},
+        }
         self.assertEqual("FG-TEST", summary_values["Hostname"])
         self.assertEqual("Yes", summary_values["IPv6 Explicit Configuration Present"])
         extracted = extract_fortigate_config(
@@ -1504,12 +1507,15 @@ end
         )
         summary = workbook["Summary"]
         summary_values = {
-            row[col]: row[col + 1] for row in summary.iter_rows(values_only=True) for col in (0, 2, 4)
+            row[1]: row[2] for row in summary.iter_rows(values_only=True) if len(row) >= 3 and row[1]
         }
         self.assertEqual("7.2.13", summary_values["FortiOS Version"])
 
         workbook = self._workbook("# no config version\n")
-        self.assertEqual("Not reported", workbook["Summary"]["D4"].value)
+        no_ver_values = {
+            row[1]: row[2] for row in workbook["Summary"].iter_rows(values_only=True) if len(row) >= 3 and row[1]
+        }
+        self.assertEqual("Not reported", no_ver_values["FortiOS Version"])
 
     def test_policy_order_action_origin_and_review_summary_are_traceable(self):
         workbook = self._workbook()

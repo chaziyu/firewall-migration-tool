@@ -224,7 +224,8 @@ def test_full_streaming_export_preserves_all_rows_layout_and_collection_evidence
                    for column, header in enumerate(headers, 1) if header in HIDDEN_COLUMNS_BY_DEFAULT.get(name, ()))
         assert all(cell.data_type != "f" for row in sheet for cell in row)
     assert workbook["PAN-OS Source Appendix"].max_row == 96 * 3 + 3
-    assert workbook["Collection Evidence"]["C2"].value is False
-    assert workbook["Collection Evidence"]["E3"].value == "Incomplete source"
+    assert workbook["Collection Evidence"]["A2"].value == "Back to Summary"
+    assert workbook["Collection Evidence"]["C4"].value is False
+    assert workbook["Collection Evidence"]["E5"].value == "Incomplete source"
     workbook.close()
     assert analysis.config.model_dump(mode="python") == before

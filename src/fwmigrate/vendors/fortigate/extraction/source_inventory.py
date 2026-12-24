@@ -5,7 +5,7 @@ from typing import Any
 
 from fwmigrate.extraction.sanitize import sanitize_raw_text
 
-from ..security.extraction import sanitize_source_value
+from ..security.extraction import _classify_source_key, _normalize_source_key, sanitize_source_value
 
 from ..nodes import (
     CommandNode,
@@ -148,13 +148,14 @@ def _make_record(
         object_name=object_name,
         parent_objects=parent_objects,
         values={
-            key: _safe_evidence_value(key, value)
+            key: "[REDACTED]" if source_path == "system snmp community" and key == "name"
+            else _safe_evidence_value(key, value)
             for key, value in settings.items()
         },
         explicit_fields=tuple(sorted(evaluation.explicit_fields)),
         unset_fields=tuple(sorted(evaluation.unset_fields)),
         commands=tuple(
-            _command_record(command)
+            _command_record(command, source_path=source_path)
             for command in commands
         ),
         start_line_number=start_line_number,
@@ -166,6 +167,8 @@ def _make_record(
 
 def _command_record(
     command: CommandNode | UnknownCommandNode,
+    *,
+    source_path: str = "",
 ) -> SourceCommandRecord:
     if isinstance(command, UnknownCommandNode):
         return SourceCommandRecord(
@@ -178,11 +181,19 @@ def _command_record(
     return SourceCommandRecord(
         operation=command.operation,
         key=command.key,
-        values=_safe_command_values(command.key, command.values),
+        values=("[REDACTED]",) if source_path == "system snmp community" and command.key == "name"
+        else _safe_command_values(command.key, command.values),
         line_number=command.line_number,
     )
 
 def _safe_command_values(key: str, values: list[str]) -> tuple[str, ...]:
+    classification = _classify_source_key(_normalize_source_key(key))
+    if classification == 1:
+        return tuple(values)
+    if classification == 2:
+        return ("[REDACTED]",)
+    if all(type(item) is str and "ENC" not in item for item in values):
+        return tuple(values)
     safe = sanitize_source_value(key, values)
     return (safe,) if isinstance(safe, str) else tuple(safe)
 
@@ -192,6 +203,13 @@ def _safe_evidence_value(key: str, value: Any) -> Any:
         return list(_safe_unknown_values(key.partition(":")[2], value))
     source_key = key.rsplit(":", 1)[-1]
     source_key = source_key.removeprefix("unparsed_").removeprefix("unsupported_append_")
+    classification = _classify_source_key(_normalize_source_key(source_key))
+    if classification == 1:
+        return value
+    if classification == 2:
+        return "[REDACTED]"
+    if type(value) is str and "ENC" not in value:
+        return value
     return sanitize_source_value(source_key, value)
 
 

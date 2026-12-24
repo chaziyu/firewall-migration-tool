@@ -1,6 +1,6 @@
 import { postBlob, postJson } from '../../../api/client'
 import type { SourceEvidence } from '../../../storage/workspaceTypes'
-import type { DestinationEvidence } from '../components/DestinationSnapshot'
+import type { DestinationEvidence } from '../types'
 import type { CPOptions, CPReview, CPArtifact } from './types'
 
 const prefix = '/api/migration/palo_alto_to_checkpoint'
