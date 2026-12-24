@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any
 from fwmigrate.analysis.traffic.checkpoint_route_lookup import configured_route_prefix, gateway_context
 
 from ..export.excel_schema import SOURCE_SHEETS
+from ..extraction.source_inventory import is_unsupported_inventory_item
 from ..relationships.references import CPResolvedReference, iter_rule_references
 
 if TYPE_CHECKING:
@@ -23,35 +24,6 @@ from .shared import ref_names as _section_ref_names
 from .shared import reference_fields as _section_reference_fields
 from .vpn import build_vpn_inspector_rows as _section_build_vpn_inspector_rows
 
-
-_PROMOTED_OR_TELEMETRY_INVENTORY_TYPES = frozenset({
-    "gaia-show-evidence",
-    "gaia-system",
-    "gaia-pwcontrol",
-    "gaia-dns",
-    "gaia-ntp",
-    "gaia-hosts",
-    "gaia-syslog",
-    "gaia-snmp",
-    "gaia-aaa",
-    "gaia-backup-scheduled",
-    "gaia-snapshot-scheduled",
-    "gaia-routing-options",
-    "backup-cpm-skipped-schema",
-    "backup-cpm-schema-coverage",
-    "backup-candidate-table-count",
-    "backup-candidate-security-record",
-    "backup-reference-coverage",
-    "backup-policy-placement-coverage",
-    "backup-policy-scope-coverage",
-    "backup-policy-domain-coverage",
-    "backup-native-evidence",
-    "backup-native-evidence-diagnostics",
-})
-
-
-def _is_unsupported_inventory_item(item: Any) -> bool:
-    return getattr(item, "object_type", None) not in _PROMOTED_OR_TELEMETRY_INVENTORY_TYPES
 
 
 def build_checkpoint_preview(
@@ -441,7 +413,7 @@ def build_checkpoint_preview(
     unsupported_inventory = [
         item
         for item in result.source_inventory
-        if _is_unsupported_inventory_item(item)
+        if is_unsupported_inventory_item(item)
     ]
     scopes = sorted(
         {

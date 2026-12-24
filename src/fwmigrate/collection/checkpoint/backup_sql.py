@@ -116,7 +116,7 @@ _FIELDS = {
     },
     "rulebaseaction_data": {"objid", "name", "displayname"},
     "dleobjectderef_data": {"objid", "checkpointobjid", "name", "cpmitype", "cpmitable", "fwset"},
-    "dbindexnetworkobject_data": {"objid", "ipaddr", "ipaddr6", "netmask", "netmask6"},
+    "dbindexnetworkobject_data": {"objid", "cpmitype", "ipaddr", "ipaddr6", "netmask", "netmask6"},
     "gatewayview_data": {"objid", "originalobjid", "versionname", "osname"},
     "port_data": {"objid", "ownerid", "startport", "endport"},
     "link_data": {"objid", "sourceobjectid", "destinationobjectid", "fieldpath", "linkschemaid", "broken"},
@@ -601,11 +601,77 @@ def _select_revisions(rows, totals, buckets):
     return active, summary
 
 
+def _reference_definition_evidence(rows, active):
+    """Explain same-scope address definition gaps without promoting excluded rows."""
+    references = Counter()
+    for rule in active.get("accessctrlrule_data", ()):
+        for field in ("srcs", "dsts"):
+            values = rule.get(field)
+            if isinstance(values, list):
+                for uid in values:
+                    if isinstance(uid, str) and _UUID.fullmatch(uid):
+                        references[(rule.get("domainid"), uid)] += 1
+    if not references:
+        return []
+    selected = defaultdict(list)
+    for row in active.get("dleobjectderef_data", ()):
+        for uid in {row.get("objid"), row.get("checkpointobjid")} - {None}:
+            key = (row.get("domainid"), uid)
+            if key in references:
+                selected[key].append(row)
+    # Only known same-domain identities referenced by selected rules are tracked.
+    network = {(row.get("domainid"), row.get("objid")): row
+               for row in active.get("dbindexnetworkobject_data", ())
+               if (row.get("domainid"), row.get("objid")) in references}
+    versions = {row["domainid"]: int(row["currentversion"]) for row in rows["domainversion"]}
+    excluded = defaultdict(Counter)
+    for row in rows.get("dleobjectderef_data", ()):
+        keys = {(row.get("domainid"), uid)
+                for uid in {row.get("objid"), row.get("checkpointobjid")} - {None}}
+        for key in keys:
+            if key not in references or selected.get(key):
+                continue
+            state = _revision_state(row, versions)
+            if state == "unpublished":
+                if row.get("dlesession") not in ("0", "-1"):
+                    state = "session-excluded"
+                else:
+                    state = "editing-excluded"
+            excluded[key][state] += 1
+    result = []
+    for key, count in references.items():
+        domain, uid = key
+        candidates = selected.get(key, ())
+        unclassified = candidates and all(not row.get("cpmitable") or not row.get("cpmitype")
+                                         for row in candidates)
+        if not unclassified and (candidates or not excluded.get(key)):
+            continue
+        evidence = {"type": "backup-reference-definition-evidence",
+                    "name": "Referenced address definition", "uid": uid, "domainid": domain,
+                    "reference_occurrences": count,
+                    "reason": "candidate-classification-unavailable" if unclassified else "definition-not-selected",
+                    "selected_definition_count": len(candidates),
+                    "excluded_revision_states": dict(excluded.get(key, {})),
+                    "candidate_network_index": key in network,
+                    "semantics": "candidate-evidence-not-a-resolved-definition"}
+        source_class = network.get(key, {}).get("cpmitype")
+        if isinstance(source_class, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", source_class):
+            evidence["candidate_network_class"] = source_class
+        result.append(evidence)
+        if len(result) >= 2048:
+            result.append({"type": "backup-reference-definition-evidence-overflow",
+                           "name": "Referenced address definition limit",
+                           "semantics": "additional-candidate-evidence-withheld"})
+            break
+    return result
+
+
 def read_management_bundle(stream: BinaryIO) -> tuple[list[dict], list[dict]]:
     """Scan a Check Point CPM dump once and return (table_summary, management_responses)."""
     coverage = {}
     rows, totals, buckets = _scan(stream, include_fwset=True, coverage=coverage)
     active, summary = _select_revisions(rows, totals, buckets)
+    summary.extend(_reference_definition_evidence(rows, active))
     summary.append({"type": "backup-cpm-schema-coverage", "name": "cpm",
                     "counts": {key: value for key, value in coverage.items() if key != "tables"},
                     "semantics": "schema-identifiers-and-counts-only"})
