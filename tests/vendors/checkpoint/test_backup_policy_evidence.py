@@ -289,7 +289,7 @@ def test_cpm_schema_coverage_counts_skipped_evidence_without_retaining_values():
     assert coverage["counts"]["unparsed_copy_rows"] == 2
     rows = [r for r in summary if r["type"] == "backup-cpm-skipped-schema"]
     skipped = next(r for r in rows if r["name"] == "dbindexport_data")
-    assert skipped["classification"] == "configuration-candidate" and skipped["table_skipped"]
+    assert skipped["classification"] == "internal-index" and skipped["table_skipped"]
     assert skipped["sensitive_column_count"] == 1 and "password" not in skipped["skipped_columns"]
     network = next(r for r in rows if r["name"] == "networkinterface_data")
     assert not network["table_skipped"]
