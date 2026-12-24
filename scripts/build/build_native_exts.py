@@ -233,10 +233,14 @@ def main(argv: list[str] | None = None) -> int:
         help="Optional fwmigrate package root for extension outputs (for isolated installs).",
     )
     parser.add_argument("--force", action="store_true", help="Recompile extensions even when fingerprints match.")
+    parser.add_argument("--extension", choices=[name for name, _ in _EXTENSIONS], action="append",
+                        help="Build only the selected extension(s); default builds all.")
     args = parser.parse_args(argv)
     obj_root = args.obj_dir if args.obj_dir.is_absolute() else (ROOT / args.obj_dir)
     output_root = args.output_root.resolve() if args.output_root else None
     for name, sources in _EXTENSIONS:
+        if args.extension and name not in args.extension:
+            continue
         out = build_extension(name, sources, obj_root=obj_root, output_root=output_root, force=args.force)
         try:
             display_path = out.relative_to(ROOT)
