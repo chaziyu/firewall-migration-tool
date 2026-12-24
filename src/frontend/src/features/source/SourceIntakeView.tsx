@@ -41,6 +41,9 @@ export type SourceIntakeViewProps = {
   tsfMaxZipMb: number
   maxConfigUploadBytes: number
   liveDeviceAccess: boolean
+  offlineBackupEnabled?: boolean
+  checkpointBackupMaxBytes?: number
+  fmcBackupMaxBytes?: number
   collectVendors: SourceVendorOption[] | null
   collectVendorsError: string | null
   activeCollectVendor: SourceVendorOption | undefined
@@ -70,6 +73,9 @@ export function SourceIntakeView({
   tsfMaxZipMb,
   maxConfigUploadBytes,
   liveDeviceAccess,
+  offlineBackupEnabled = liveDeviceAccess,
+  checkpointBackupMaxBytes,
+  fmcBackupMaxBytes,
   collectVendors,
   collectVendorsError,
   activeCollectVendor,
@@ -85,10 +91,11 @@ export function SourceIntakeView({
   const sourceGroup = useId()
   const checkpointGroup = useId()
   const browserRuntime = import.meta.env.VITE_BROWSER_RUNTIME === '1'
-  const fmcEnabled = liveDeviceAccess && !browserRuntime
-  const nativeFmcAvailable = liveDeviceAccess && Boolean(getDesktopApi()?.open_fmc_backup && onOpenNativeBackup)
-  const checkpointEnabled = liveDeviceAccess && !browserRuntime
-  const fmcLimit = FMC_BACKUP_MAX_BYTES
+  const fmcEnabled = offlineBackupEnabled
+  const nativeFmcAvailable = offlineBackupEnabled && Boolean(getDesktopApi()?.open_fmc_backup && onOpenNativeBackup)
+  const checkpointEnabled = offlineBackupEnabled
+  const fmcLimit = fmcBackupMaxBytes ?? FMC_BACKUP_MAX_BYTES
+  const cpLimit = checkpointBackupMaxBytes ?? Math.min(CHECKPOINT_BACKUP_MAX_BYTES, maxConfigUploadBytes)
   const tsfLimit = tsfMaxZipMb * 1024 * 1024
   const fileSelectionDisabled = browserRuntime ? backendStartupState === 'failed' : backendStartupState !== 'ready'
   const fortigatePairs = UNIFIED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'fortigate')
@@ -109,15 +116,15 @@ export function SourceIntakeView({
   const choice = choices.find(item => item.id === sourceChoice) ?? choices[0]
   const cpNative = choice.id === 'checkpoint' && checkpointEnabled && checkpointBackup
   const selectedLimit = choice.id === 'fmc_backup' ? fmcLimit : choice.id === 'tsf' ? tsfLimit
-    : cpNative ? Math.min(CHECKPOINT_BACKUP_MAX_BYTES, maxConfigUploadBytes) : maxConfigUploadBytes
+    : cpNative ? cpLimit : maxConfigUploadBytes
   const accept = cpNative ? '.zip,.tgz,.tar.gz' : choice.accept
-  const sourceTitle = choice.id === 'auto' ? (browserRuntime ? 'Choose a configuration file' : 'Drop a config file or backup archive here')
+  const sourceTitle = choice.id === 'auto' ? 'Drop a config file or backup archive here'
     : choice.id === 'fmc_backup' ? 'Drop FMC backup archive here'
     : choice.id === 'tsf' ? 'Drop PAN-OS technical support archive here'
     : cpNative ? 'Drop a Check Point native backup here' : 'Drop ' + choice.label + ' configuration here'
   const sourceHelp = choice.id === 'auto'
-    ? `Auto-detects vendor · Configs up to ${maxUploadMb} MB${browserRuntime ? '' : ` · TSF up to ${tsfMaxZipMb} MiB`}${fmcEnabled ? ' · FMC TAR up to 4 GiB' : ''}`
-    : choice.id === 'fmc_backup' ? '.tar · Up to 4 GiB'
+    ? `Auto-detects vendor · Configs up to ${maxUploadMb} MiB${browserRuntime ? '' : ` · TSF up to ${tsfMaxZipMb} MiB`}${checkpointEnabled ? ` · Check Point up to ${Math.floor(cpLimit / 1024 ** 2)} MiB` : ''}${fmcEnabled ? ` · FMC TAR up to ${fmcLimit / 1024 ** 3} GiB` : ''}`
+    : choice.id === 'fmc_backup' ? `.tar · Up to ${fmcLimit / 1024 ** 3} GiB`
     : cpNative ? `.zip · .tgz · .tar.gz · Up to ${Math.floor(selectedLimit / 1024 ** 2)} MiB`
     : `${choice.id === 'checkpoint' ? 'initial · .json · .txt · .cfg' : choice.formats} · Up to ${Math.floor(selectedLimit / 1024 ** 2)} MiB`
   function changeSource(next: ReadSourceChoice) {
@@ -158,7 +165,7 @@ export function SourceIntakeView({
     }
     return (
       <section key="report" id="source-configuration" className="source-configuration fw-landing-panel fw-panel-enter" aria-label="Source configuration">
-        <p className="fw-landing-desc">{browserRuntime ? 'Inspect and audit firewall configurations locally.' : 'Inspect and audit firewall configurations or archives.'}</p>
+        <p className="fw-landing-desc">{browserRuntime ? 'Inspect and audit firewall configurations or backup archives locally.' : 'Inspect and audit firewall configurations or archives.'}</p>
 
         {browserRuntime && backendStartupState === 'starting' && !loading && <p className="fw-landing-desc" role="status">Starting local runtime… You can select a file now.</p>}
         {backendStartupState !== 'ready' && !(browserRuntime && backendStartupState === 'starting') && (
@@ -211,14 +218,14 @@ export function SourceIntakeView({
           disabled={fileSelectionDisabled || loading}
           browserPicker
           onBrowse={choice.id === 'fmc_backup' && nativeFmcAvailable ? onOpenNativeBackup : undefined}
-          validateFile={selected => browserRuntime && ['tsf', 'fmc_backup'].includes(detectUploadKind(selected.name))
-            ? 'Backup archives require the desktop application. Choose an exported configuration file.'
+          validateFile={selected => browserRuntime && detectUploadKind(selected.name) === 'tsf' && !checkpointEnabled
+            ? 'Select Check Point native backup or use Local / Desktop for TSF.'
             : acceptsReadSourceFile(choice.id, selected.name, cpNative) ? null
             : 'This file does not match ' + choice.label + '. Select a supported format or use Auto Detect.'}
           maxBytes={selectedLimit}
           maxBytesForFile={choice.id === 'auto' ? selected =>
             detectUploadKind(selected.name) === 'fmc_backup' && fmcEnabled ? fmcLimit
-              : detectUploadKind(selected.name) === 'tsf' ? tsfLimit : maxConfigUploadBytes : undefined}
+              : detectUploadKind(selected.name) === 'tsf' ? Math.max(tsfLimit, checkpointEnabled ? cpLimit : 0) : maxConfigUploadBytes : undefined}
           file={file}
           onChange={nextFile => onSelectFile(nextFile, false, cpNative, readSourceVendor(choice.id))}
           title={sourceTitle}

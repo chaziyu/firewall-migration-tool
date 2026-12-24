@@ -198,23 +198,25 @@ def install(app):
                 raise ValueError()
             rows = store.rows(payload.get("ref"), field)
             total_unfiltered = len(rows)
-            if isinstance(search, str) and search.strip():
-                needle = search.strip().lower()
-                rows = [row for row in rows if _row_matches_search(row, needle)]
-            if isinstance(status_filter, str) and status_filter.strip() and status_filter.strip().lower() != "all":
-                target_status = status_filter.strip().lower()
-                rows = [row for row in rows if _row_matches_status(row, target_status)]
-            total = len(rows)
+            from fwmigrate.source_reporting.pagination import select_page
+
+            needle = search.strip().lower() if isinstance(search, str) else ""
+            target_status = status_filter.strip().lower() if isinstance(status_filter, str) else ""
+            if target_status == "all":
+                target_status = ""
+            predicate = (lambda row: (not needle or _row_matches_search(row, needle))
+                         and (not target_status or _row_matches_status(row, target_status))) if needle or target_status else None
+            max_count = PAGE_ROWS if limit is None else min(PAGE_ROWS, limit)
+            selected, total = select_page(rows, offset, max_count, predicate)
             if total == 0 and offset == 0:
                 return original_response({"success": True, "rows": [], "total": 0, "total_unfiltered": total_unfiltered})
             if offset >= total:
                 raise ValueError()
-            max_count = PAGE_ROWS if limit is None else min(PAGE_ROWS, limit)
-            count = min(max_count, total - offset)
+            count = len(selected)
             while True:
                 response = original_response({
                     "success": True,
-                    "rows": rows[offset:offset + count],
+                    "rows": selected[:count],
                     "total": total,
                     "total_unfiltered": total_unfiltered,
                 })

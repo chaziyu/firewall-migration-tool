@@ -12,6 +12,7 @@ import secrets
 import shutil
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 from fwmigrate.application.contracts import AnalysisResult
@@ -24,9 +25,11 @@ _TTL_SECONDS = 900
 
 
 class BackupWorkspace:
-    def __init__(self, ttl_seconds=_TTL_SECONDS):
+    def __init__(self, ttl_seconds=_TTL_SECONDS, *, threaded_expiry=True):
         self._lock = threading.RLock()
         self._ttl = ttl_seconds
+        self._threaded_expiry = threaded_expiry
+        self._deadline = None
         self._timer = None
         self._expiry_generation = 0
         self._directory = None
@@ -44,6 +47,7 @@ class BackupWorkspace:
 
     def _clear(self):
         self._expiry_generation += 1
+        self._deadline = None
         if self._timer is not None:
             self._timer.cancel()
             self._timer = None
@@ -69,6 +73,9 @@ class BackupWorkspace:
     def _refresh(self):
         if self._ttl is None:
             return
+        self._deadline = time.monotonic() + self._ttl
+        if not self._threaded_expiry:
+            return
         if self._timer is not None:
             self._timer.cancel()
         self._expiry_generation += 1
@@ -76,7 +83,17 @@ class BackupWorkspace:
         self._timer.daemon = True
         self._timer.start()
 
+    def expire_if_needed(self):
+        with self._lock:
+            if self._deadline is not None and time.monotonic() >= self._deadline:
+                self._clear()
+
+    def active_path(self):
+        self.expire_if_needed()
+        return str(self._path) if self._path is not None else None
+
     def _authorize(self, owner, token):
+        self.expire_if_needed()
         if not owner or not isinstance(token, str) or owner != self._owner or token != self._token:
             raise CollectionError("FMC backup workspace expired or unavailable. Upload the backup again.")
 

@@ -38,6 +38,7 @@ export function SourceConfiguration({
   const workspace = useWorkspaceOptional()
   const view = viewProp ?? workspace?.activeMode ?? 'report'
   const liveDeviceAccess = liveDeviceAccessProp ?? workspace?.liveDeviceAccess ?? false
+  const offlineBackupEnabled = workspace?.offlineBackupEnabled ?? liveDeviceAccess
   const backendStartupState = workspace?.backendStartupState ?? 'ready'
   const retryCapabilities = workspace?.retryCapabilities ?? (() => undefined)
   const tsfMaxZipMb = tsfMaxZipMbProp ?? workspace?.tsfMaxZipMb ?? 500
@@ -73,6 +74,7 @@ export function SourceConfiguration({
 
   const intake = useSourceIntake({
     liveDeviceAccess,
+    offlineBackupEnabled,
     view,
     onViewChange: handleViewChange,
     onClearExternal: clearExternal,
@@ -226,6 +228,9 @@ export function SourceConfiguration({
           backendStartupState={backendStartupState}
           onRetryBackend={retryCapabilities}
           liveDeviceAccess={liveDeviceAccess}
+          offlineBackupEnabled={offlineBackupEnabled}
+          checkpointBackupMaxBytes={workspace?.checkpointBackupMaxBytes}
+          fmcBackupMaxBytes={workspace?.fmcBackupMaxBytes}
           collectVendors={intake.collectVendors}
           collectVendorsError={intake.collectVendorsError}
           activeCollectVendor={activeCollectVendor}

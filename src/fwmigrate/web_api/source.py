@@ -34,7 +34,7 @@ from fwmigrate.source_reporting.options import ExcelReportLimitError
 from fwmigrate.web_support.public_errors import safe_validation_message
 from fwmigrate.web_support.reporting import ConfigurationDecodeError, SourceSizeError, _parse_bool
 from fwmigrate.web_support.downloads import artifact_response
-from fwmigrate.web_support.request_controls import limit_export_response, live_device_access_allowed
+from fwmigrate.web_support.request_controls import limit_export_response, live_device_access_allowed, offline_backup_access_allowed
 from fwmigrate.web_support.request_source import (
     SourceCacheExpiredError,
     _source_session_id,
@@ -82,9 +82,13 @@ def register_source_routes(app, collector_registry=None) -> None:
 
     @app.route("/api/capabilities", methods=["GET"])
     def capabilities():
+        from fwmigrate.collection.source_limits import CHECKPOINT_ARCHIVE_BYTES, FMC_ARCHIVE_BYTES
         return jsonify({
             "live_device_access": live_device_access_allowed(app),
-            "fmc_backup_enabled": live_device_access_allowed(app),
+            "fmc_backup_enabled": offline_backup_access_allowed(app),
+            "checkpoint_backup_enabled": offline_backup_access_allowed(app),
+            "checkpoint_backup_max_bytes": min(CHECKPOINT_ARCHIVE_BYTES, int(app.config["MAX_SOURCE_BYTES"])),
+            "fmc_backup_max_bytes": FMC_ARCHIVE_BYTES,
             "tsf_enabled": True,
             "tsf_max_zip_mb": int(app.config.get("TSF_MAX_ZIP_MB", 500)),
             "max_upload_mb": int(app.config.get("MAX_UPLOAD_MB", 500 if app.config.get("WEB_MODE") == "local" else 50)),
@@ -204,6 +208,8 @@ def register_source_routes(app, collector_registry=None) -> None:
             service = SourcePreviewService(_deps())
             if identity_request:
                 return jsonify(service.identity_references(entry, section, identity_id))
+            if 'page' in payload:
+                return jsonify(service.build_section_page(entry, section, payload['page']))
             return jsonify(service.build_section(entry, section))
         except (SourceSizeError, SourceCacheExpiredError):
             raise

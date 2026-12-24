@@ -17,6 +17,7 @@ import { LoadingState } from '../../../components/common/LoadingState'
 import type { ReportRow } from '../reportFormatting'
 import type { Finding } from '../types'
 import { ReportFilters } from './ReportFilters'
+import { PagedSection } from './PagedSection'
 
 interface SectionContentProps {
   interfaceLegend?: ReactNode
@@ -31,6 +32,8 @@ interface SectionContentProps {
   supportsSecurityAudit: boolean
   matchingSslToIpsecData: SslToIpsecResponse | null
   onSslToIpsecLoaded: (vdomKey: string, res: SslToIpsecResponse) => void
+  pagedSection?: boolean
+  onOpenFullSection?: () => void
   awaitingSection: boolean
   activeSectionError: Finding[] | string | undefined
   onRetrySection: () => void
@@ -86,6 +89,8 @@ export function SectionContent({
   supportsSecurityAudit,
   matchingSslToIpsecData,
   onSslToIpsecLoaded,
+  pagedSection,
+  onOpenFullSection,
   awaitingSection,
   activeSectionError,
   onRetrySection,
@@ -155,6 +160,10 @@ export function SectionContent({
       ) : activeObjectSection === 'sdwan' && data.vendor === 'fortigate' ? (
         <SdwanView key={data.source_digest} rows={subsectionRows} scope={effectiveScope} scopes={scopes} onScopeChange={onScopeChange}
           onOpenRouteLookup={onOpenRouteLookup} sourceEvidence={data.source_evidence} onNavigateObject={onNavigateObject} />
+      ) : pagedSection ? (
+        <PagedSection key={String(data.source_digest) + ':' + activeObjectSection}
+          data={data} section={activeObjectSection} onOpenFull={onOpenFullSection}
+          onNavigateObject={onNavigateObject} onOpenObjectAnalysis={onOpenObjectAnalysis} />
       ) : awaitingSection ? (
         <>
         {onOpenRouteLookup && <div className="report-toolbar"><button type="button" className="secondary-button button-compact" onClick={onOpenRouteLookup}>Route Lookup</button></div>}

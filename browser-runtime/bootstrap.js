@@ -114,6 +114,10 @@
           return;
         }
         if (data.type === 'failed') { failure(gen); return; }
+        if (data.type === 'archive-progress') {
+          if (pending.has(data.id)) dispatchEvent(new CustomEvent('fwmigrate-archive-progress', {detail: {stage: data.stage, fraction: data.fraction}}));
+          return;
+        }
         const stage = operations.get(data.id);
         operations.delete(data.id);
         writeMarker();
@@ -161,7 +165,21 @@
   );
 
   globalThis.fetch = async (input, init) => {
-    const request = new Request(input, init);
+    // Preserve File references before Request serializes a multipart or raw body.
+    const target = new URL(input instanceof Request ? input.url : input, location.href);
+    const mountable = target.origin === location.origin && (init?.method || 'GET').toUpperCase() === 'POST';
+    let mountedFile = null, form = null;
+    if (mountable && ['/api/fmc-backup/upload', '/api/checkpoint-backup/upload'].includes(target.pathname) && init?.body instanceof File) {
+      mountedFile = init.body;
+    } else if (mountable && target.pathname === '/api/preview' && init?.body instanceof FormData) {
+      const file = init.body.get('file');
+      if (file instanceof File) {
+        mountedFile = file;
+        form = {filename: file.name};
+        for (const [key, value] of init.body) if (typeof value === 'string') form[key] = value;
+      }
+    }
+    const request = new Request(input, mountedFile ? {...init, body: undefined} : init);
     const url = new URL(request.url);
     // Public CVE reference data only: fixed paths, no credentials, query, body or redirects.
     if (url.origin === 'https://security-cve-api.23120943.workers.dev') {
@@ -187,7 +205,16 @@
     try { await ready; } catch { return responseError('Local Python runtime is unavailable.'); }
     request.signal.throwIfAborted();
     if (failed || !worker) return responseError('Local Python runtime is unavailable.');
-    const body = await request.arrayBuffer();
+    // Keep non-mounted transport bounded before allocating the combined body.
+    if (!mountedFile && init?.body instanceof FormData) {
+      let fileBytes = 0;
+      for (const value of init.body.values()) if (value instanceof Blob) fileBytes += value.size;
+      if (fileBytes > 64 * 1024 * 1024) return responseError('Browser request exceeds 64 MiB.', 413);
+    }
+    if (!mountedFile && init?.body instanceof Blob && init.body.size > 64 * 1024 * 1024) {
+      return responseError('Browser request exceeds 64 MiB.', 413);
+    }
+    const body = mountedFile ? new ArrayBuffer(0) : await request.arrayBuffer();
     request.signal.throwIfAborted();
     if (body.byteLength > 64 * 1024 * 1024) {
       return responseError('Browser request exceeds 64 MiB. Use the desktop application.', 413);
@@ -201,7 +228,9 @@
         operations.delete(id);
         writeMarker();
         cleanup();
-        try { activeWorker.postMessage({type: 'cancel', id}); } catch {}
+        if (mountedFile || url.pathname === '/api/fmc-backup/select') {
+          globalThis.fwmigrateResetBrowserWorker();
+        } else { try { activeWorker.postMessage({type: 'cancel', id}); } catch {} }
         reject(new DOMException('Request aborted', 'AbortError'));
       };
       pending.set(id, {
@@ -214,7 +243,7 @@
         operations.set(id, stageOf(url.pathname));
         writeMarker();
         activeWorker.postMessage({id, path: url.pathname + url.search, method: request.method,
-          headers: [...request.headers], body}, [body]);
+          headers: [...request.headers], body, mountedFile, form}, [body]);
       } catch (error) {
         operations.delete(id);
         writeMarker();

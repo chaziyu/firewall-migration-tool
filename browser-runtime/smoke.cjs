@@ -56,6 +56,15 @@ const assert = require('node:assert/strict');
       const exposure = (await assessment.json()).exposure.map(row => ({
         interface: row.interface, severity: row.severity, targets: row.targets.length,
       })).sort((a,b) => a.interface.localeCompare(b.interface));
+      const previewPage = await fetch('/api/preview/section', {method: 'POST',
+        headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
+          source_vendor: 'fortigate', source_digest: data.source_digest,
+          evidence_id: data.evidence_id, section: 'addresses', page: {offset: 0, limit: 1, search: 'wasm-test'},
+        })});
+      if (!previewPage.ok || (await previewPage.json()).rows.length !== 1) throw new Error('Report page contract failed');
+      if (globalThis.fwmigrateBrowserDiagnostics().some(row => row.excelPackageLoaded)) {
+        throw new Error('Excel package was loaded before export');
+      }
       const exportResponse = await fetch('/api/extract/excel', {method: 'POST',
         headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
           source_vendor: 'fortigate', source_digest: data.source_digest,
@@ -63,6 +72,7 @@ const assert = require('node:assert/strict');
         })});
       if (!exportResponse.ok) throw new Error('Excel: ' + exportResponse.status);
       const bytes = new Uint8Array(await exportResponse.arrayBuffer());
+      if (!globalThis.fwmigrateBrowserDiagnostics().some(row => row.excelPackageLoaded)) throw new Error('Excel package did not load on export');
       const fullResponse = await fetch('/api/extract/excel', {method: 'POST',
         headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
           source_vendor: 'fortigate', source_digest: data.source_digest,
@@ -72,6 +82,11 @@ const assert = require('node:assert/strict');
       const fullBytes = new Uint8Array(await fullResponse.arrayBuffer());
       if (fullBytes[0] !== 80 || fullBytes[1] !== 75 || fullBytes[2] !== 3 || fullBytes[3] !== 4) {
         throw new Error('Full Excel ZIP signature missing');
+      }
+      for (const path of ['/api/fmc-backup/upload', '/api/checkpoint-backup/upload']) {
+        const invalid = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/octet-stream'},
+          body: new File(['invalid archive'], 'invalid.tar')});
+        if (invalid.status !== 400) throw new Error('Mounted invalid archive status: ' + invalid.status);
       }
       const denied = await fetch('/api/collection/test', {method: 'POST'});
       const ai = [];
@@ -88,7 +103,9 @@ const assert = require('node:assert/strict');
     });
     assert.equal(result.capabilities.live_device_access, false);
     assert.equal(result.capabilities.tsf_enabled, false);
-    assert.equal(result.capabilities.max_upload_mb, 16);
+    assert.equal(result.capabilities.max_upload_mb, 500);
+    assert.equal(result.capabilities.fmc_backup_enabled, true);
+    assert.equal(result.capabilities.checkpoint_backup_enabled, true);
     assert.equal(await page.getByRole('button', {name: 'Check update'}).count(), 0);
     assert.ok(result.vendors > 0);
     assert.deepEqual(result.excel, [80, 75, 3, 4]);
@@ -143,8 +160,9 @@ const assert = require('node:assert/strict');
         await drawer.waitFor({state:'detached'});
       }
     }
-    assert.equal(await strip.locator('input[value="fmc_backup"], input[value="tsf"]').count(), 0);
-    assert.ok(!(await page.locator('.dropzone').innerText()).includes('FMC TAR'));
+    assert.equal(await strip.locator('input[value="fmc_backup"]').count(), 1);
+    assert.equal(await strip.locator('input[value="tsf"]').count(), 0);
+    assert.ok((await page.locator('.dropzone').innerText()).includes('FMC TAR'));
     // Safari's system picker can disable unknown extensions when accept is set.
     // All static configuration choices must leave the picker unrestricted.
     for (const vendor of ['fortigate', 'palo_alto', 'checkpoint', 'cisco_asa', 'juniper_srx']) {

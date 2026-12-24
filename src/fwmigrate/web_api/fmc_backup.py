@@ -15,7 +15,7 @@ from fwmigrate.infrastructure.artifact_storage import (
 )
 from fwmigrate.source_reporting import ExcelExportProfile
 from fwmigrate.web_support.downloads import artifact_response
-from fwmigrate.web_support.request_controls import limit_export_response, live_device_access_allowed
+from fwmigrate.web_support.request_controls import limit_export_response, offline_backup_access_allowed
 from fwmigrate.web_support.request_source import _source_session_id, build_app_dependencies
 
 _LOGGER = logging.getLogger(__name__)
@@ -23,12 +23,12 @@ _LOGGER = logging.getLogger(__name__)
 
 def register_fmc_backup_routes(app):
     # Avoid importing FTD parsing and creating any workspace in hosted mode.
-    if app.config.get("WEB_MODE") == "local":
+    if app.config.get("WEB_MODE") == "local" or app.config.get("BROWSER_RUNTIME"):
         from fwmigrate.application.source.fmc_backup_workspace import BackupWorkspace
 
         from fwmigrate.application.source.fmc_backup_operation import BackupOperations
 
-        workspace = BackupWorkspace()
+        workspace = BackupWorkspace(threaded_expiry=not app.config.get('BROWSER_RUNTIME', False))
         operations = BackupOperations()
         app.extensions["fmc_backup_workspace"] = workspace
     else:
@@ -38,8 +38,8 @@ def register_fmc_backup_routes(app):
     def local_only(fn):
         @wraps(fn)
         def guarded(*args, **kwargs):
-            if workspace is None or not live_device_access_allowed(app):
-                return jsonify(success=False, error="FMC backup reading is available only in Local / Desktop mode."), 403
+            if workspace is None or not offline_backup_access_allowed(app):
+                return jsonify(success=False, error="FMC backup reading is available only in an offline processing runtime."), 403
             try:
                 return fn(*args, **kwargs)
             except CollectionError as exc:
@@ -62,6 +62,10 @@ def register_fmc_backup_routes(app):
         return data
 
     def operation():
+        progress = request.environ.get("fwmigrate.browser_progress")
+        if app.config.get("BROWSER_RUNTIME") and progress is not None:
+            from fwmigrate.application.source.fmc_backup_operation import BackupOperation
+            return BackupOperation(_source_session_id(), progress=progress)
         token = request.headers.get("X-FMC-Operation")
         if token is None:
             return None
@@ -113,6 +117,12 @@ def register_fmc_backup_routes(app):
     def upload():
         from fwmigrate.application.source.fmc_backup_workspace import MAX_ARCHIVE_BYTES
 
+        mounted = request.environ.get("fwmigrate.browser_mount") if app.config.get("BROWSER_RUNTIME") else None
+        if mounted:
+            workspace.expire_if_needed()
+            return jsonify(success=True, **workspace.stage_mounted(
+                _source_session_id(), mounted, max_bytes=MAX_ARCHIVE_BYTES,
+                operation=operation()))
         if request.mimetype != "application/octet-stream":
             return jsonify(success=False, error="A binary FMC TAR upload is required."), 415
         size = request.content_length
@@ -157,7 +167,13 @@ def register_fmc_backup_routes(app):
         if not is_supported_preview_section("cisco_ftd", section_name):
             raise CollectionError("Unsupported FMC backup preview section.")
         entry = workspace.analysis(_source_session_id(), data["backup_id"], data.get("backup_revision_token"))
-        return jsonify(SourcePreviewService(build_app_dependencies()).build_section(entry, section_name))
+        service = SourcePreviewService(build_app_dependencies())
+        if 'page' in data:
+            try:
+                return jsonify(service.build_section_page(entry, section_name, data['page']))
+            except ValueError as exc:
+                raise CollectionError(str(exc)) from None
+        return jsonify(service.build_section(entry, section_name))
 
     @app.post("/api/fmc-backup/excel")
     @local_only

@@ -234,7 +234,8 @@ def create_app(test_config=None):
         'MAX_CONCURRENT_EXPORTS',
         int(os.environ.get('FWMIGRATE_MAX_CONCURRENT_EXPORTS', '3' if is_local_mode else '2')),
     )
-    default_max_upload_mb = '500' if is_local_mode else '50'
+    from fwmigrate.collection.source_limits import DEFAULT_CONFIG_MIB
+    default_max_upload_mb = str(DEFAULT_CONFIG_MIB) if is_local_mode else '50'
     app.config.setdefault('MAX_UPLOAD_MB', int(os.environ.get('FWMIGRATE_MAX_UPLOAD_MB', default_max_upload_mb)))
     app.config.setdefault(
         'MAX_SOURCE_BYTES',
@@ -337,9 +338,8 @@ def create_app(test_config=None):
     is_browser_runtime = bool(app.config.get('BROWSER_RUNTIME', False))
     register_frontend_routes(app)
     register_source_routes(app, collector_registry=app.config.get('SOURCE_COLLECTOR_REGISTRY'))
-    if not is_browser_runtime:
-        register_fmc_backup_routes(app)
-        register_checkpoint_backup_routes(app)
+    register_fmc_backup_routes(app)
+    register_checkpoint_backup_routes(app)
     register_diagnostic_routes(app)
     register_sanitizer_routes(app)
     register_portable_cli_routes(app)

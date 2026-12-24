@@ -30,6 +30,11 @@ def live_device_access_allowed(app):
     )
 
 
+def offline_backup_access_allowed(app):
+    """Offline archive parsing is independent of device/network access."""
+    return bool(app.config.get('BROWSER_RUNTIME')) or live_device_access_allowed(app)
+
+
 class IPRateLimiter:
     """Fixed windows with bounded tracking; saturation fails closed for new IPs."""
 

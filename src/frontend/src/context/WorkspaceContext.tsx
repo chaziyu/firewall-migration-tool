@@ -40,9 +40,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [backendStartupState, setBackendStartupState] = useState<'starting' | 'ready' | 'failed'>('starting')
   const [capabilitiesAttempt, setCapabilitiesAttempt] = useState(0)
   const [liveDeviceAccess, setLiveDeviceAccess] = useState(false)
+  const [offlineBackupEnabled, setOfflineBackupEnabled] = useState(false)
+  const [checkpointBackupMaxBytes, setCheckpointBackupMaxBytes] = useState<number>()
+  const [fmcBackupMaxBytes, setFmcBackupMaxBytes] = useState<number>()
   const browserRuntime = import.meta.env.VITE_BROWSER_RUNTIME === '1'
   const [tsfMaxZipMb, setTsfMaxZipMb] = useState(browserRuntime ? 1 : 500)
-  const [maxUploadMb, setMaxUploadMb] = useState(browserRuntime ? 16 : 500)
+  const [maxUploadMb, setMaxUploadMb] = useState(500)
   const [workspaceMeta, setWorkspaceMeta] = useState<SidebarWorkspaceMeta | null>(null)
   const [workspaceActions, setWorkspaceActions] = useState<WorkspaceTopbarActions | null>(null)
   const [sidebarSlot, setSidebarSlot] = useState<SidebarSlot | null>(null)
@@ -103,6 +106,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         markStartupMilestone('capabilities_success')
         notifyDesktopBackendReady()
         setLiveDeviceAccess(capabilities.live_device_access === true)
+        setOfflineBackupEnabled(capabilities.fmc_backup_enabled === true && capabilities.checkpoint_backup_enabled === true)
+        if (typeof capabilities.checkpoint_backup_max_bytes === 'number') setCheckpointBackupMaxBytes(capabilities.checkpoint_backup_max_bytes)
+        if (typeof capabilities.fmc_backup_max_bytes === 'number') setFmcBackupMaxBytes(capabilities.fmc_backup_max_bytes)
         if (typeof capabilities.tsf_max_zip_mb === 'number' && capabilities.tsf_max_zip_mb > 0) {
           setTsfMaxZipMb(capabilities.tsf_max_zip_mb)
         }
@@ -215,6 +221,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       backendStartupState,
       retryCapabilities,
       liveDeviceAccess,
+      offlineBackupEnabled,
+      checkpointBackupMaxBytes,
+      fmcBackupMaxBytes,
       tsfMaxZipMb,
       maxUploadMb,
       workspaceMeta,
@@ -238,6 +247,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       backendStartupState,
       retryCapabilities,
       liveDeviceAccess,
+      offlineBackupEnabled,
+      checkpointBackupMaxBytes,
+      fmcBackupMaxBytes,
       tsfMaxZipMb,
       maxUploadMb,
       workspaceMeta,

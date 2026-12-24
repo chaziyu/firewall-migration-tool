@@ -106,7 +106,7 @@ def parse_sensor_dump(raw):
 
 def read_sensor_inventory(path, limits=BackupLimits()):
     try:
-        with tarfile.open(path, "r:", tarinfo=BackupTarInfo) as archive:
+        with tarfile.open(path, "r:", tarinfo=BackupTarInfo, stream=True) as archive:
             matches = [member for name, member in checked_members(archive, limits)
                        if member.isreg() and re.fullmatch(r"var/tmp/[^/]+/db\.sensor\.dump\.gz", name)]
             if len(matches) != 1 or matches[0].size > _MAX_DUMP:
