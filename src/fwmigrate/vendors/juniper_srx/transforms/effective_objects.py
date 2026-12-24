@@ -7,15 +7,13 @@ plain dictionaries and never replace or mutate explicit VendorConfig state.
 
 from __future__ import annotations
 
-from copy import deepcopy
 from typing import Any
 
-from ..activation import JunosActivationState
 from ..extraction import sanitize_tokens
-from ..group_resolver import resolve_group_commands
 from ..group_syntax import is_group_command
 from ..parser import JuniperSRXParser
 from ..tokenizer import JunosOperation
+from .resolution import JunosResolutionResult, resolve_junos_configuration
 
 
 def _scope(context) -> str:
@@ -26,14 +24,14 @@ def _context(config, context):
     return config.contexts.get(config.context_storage_key(context.name, context.context_type))
 
 
-def _effective_config(source_commands):
-    commands = deepcopy(list(source_commands))
-    if not commands:
+def _effective_config(explicit_config, source_commands,
+                      resolution: JunosResolutionResult | None = None):
+    if not source_commands and resolution is None:
         return None
-
-    activation = JunosActivationState()
-    activation.apply(deepcopy(commands))
-    resolved = resolve_group_commands(commands)
+    resolution = resolution or resolve_junos_configuration(source_commands)
+    if not resolution.requires_effective_evaluation:
+        return explicit_config
+    resolved = resolution.commands
     selected = []
     for command in resolved:
         if command.operation is not JunosOperation.SET or command.access_denied:
@@ -41,7 +39,7 @@ def _effective_config(source_commands):
         if is_group_command(command.tokens[1:]):
             continue
         path = tuple(command.target_path or command.tokens[1:])
-        if activation.is_inactive(path):
+        if resolution.is_inactive(path):
             continue
         safe = sanitize_tokens(command.tokens)
         selected.append((safe, command.line_number, command.source_order))
@@ -68,9 +66,10 @@ def _attributes(value: Any) -> dict[str, Any]:
     return dict(getattr(value, "__dict__", {}))
 
 
-def build_effective_object_views(explicit_config, source_commands=()) -> tuple[dict[str, Any], ...]:
+def build_effective_object_views(explicit_config, source_commands=(), *,
+                                 resolution: JunosResolutionResult | None = None) -> tuple[dict[str, Any], ...]:
     """Return typed effective-object rows, clearly separated from explicit source."""
-    effective = _effective_config(source_commands)
+    effective = _effective_config(explicit_config, source_commands, resolution)
     if effective is None:
         return ()
 

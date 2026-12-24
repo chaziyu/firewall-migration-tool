@@ -169,10 +169,13 @@ def _is_in_identifier_list_context(tokens: Sequence[str], idx: int) -> bool:
     return False
 
 
-def _is_ntp_key_id(tokens: Sequence[str], idx: int) -> bool:
-    lowered = [token.lower() for token in tokens]
+def _is_ntp_key_id(tokens: Sequence[str], idx: int, lowered: Sequence[str] | None = None,
+                   server_index: int = -1) -> bool:
+    if lowered is None:
+        lowered = [token.lower() for token in tokens]
+        server_index = lowered.index("server") if "server" in lowered else -1
     return (idx + 1 < len(tokens) and lowered[:3] == ["set", "system", "ntp"]
-            and "server" in lowered and idx > lowered.index("server") + 1
+            and server_index >= 0 and idx > server_index + 1
             and lowered[idx] == "key")
 
 
@@ -187,9 +190,15 @@ def sanitize_tokens(tokens: Sequence[str]) -> List[str]:
     skip_sub_keyword = False
     in_secret_bracket_list = False
     lowered_tokens = [token.lower() for token in tokens]
+    is_ntp_command = lowered_tokens[:3] == ["set", "system", "ntp"]
+    try:
+        ntp_server_index = lowered_tokens.index("server") if is_ntp_command else -1
+    except ValueError:
+        ntp_server_index = -1
+    has_ntp_authentication_key = is_ntp_command and "authentication-key" in lowered_tokens
 
     for i, token in enumerate(tokens):
-        token_lower = token.lower()
+        token_lower = lowered_tokens[i]
 
         if in_secret_bracket_list:
             if token == "]":
@@ -222,19 +231,19 @@ def sanitize_tokens(tokens: Sequence[str]) -> List[str]:
 
         sanitized.append(token)
 
-        prev_token_lower = tokens[i - 1].lower() if i > 0 else ""
+        prev_token_lower = lowered_tokens[i - 1] if i > 0 else ""
         if prev_token_lower in _DECLARATION_KEYWORDS or prev_token_lower in _FREE_TEXT_KEYS:
             continue
 
         if _is_in_identifier_list_context(tokens, i):
             continue
 
-        if _is_ntp_key_id(tokens, i):
+        if _is_ntp_key_id(tokens, i, lowered_tokens, ntp_server_index):
             continue
 
-        if token_lower == "authentication-key" and lowered_tokens[:3] == ["set", "system", "ntp"]:
+        if token_lower == "authentication-key" and is_ntp_command:
             continue
-        if token_lower == "value" and "authentication-key" in lowered_tokens and lowered_tokens[:3] == ["set", "system", "ntp"]:
+        if token_lower == "value" and has_ntp_authentication_key:
             redact_next = True
             continue
 

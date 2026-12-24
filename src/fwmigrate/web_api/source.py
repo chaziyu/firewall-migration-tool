@@ -242,16 +242,19 @@ def register_source_routes(app, collector_registry=None) -> None:
             entry = analyze_request_source({}, source_vendor, metrics=metrics, use_cache=True)
             analysis = entry.analysis
             preview_options = {'include_source_commands': False} if source_vendor == 'fortigate' else {}
-            defer_details = source_vendor in {'fortigate', 'palo_alto'} and _parse_bool(request.form.get('defer_details'))
+            defer_details = source_vendor in {'fortigate', 'palo_alto', 'juniper_srx'} and _parse_bool(request.form.get('defer_details'))
             if defer_details:
                 preview_options['defer_details'] = True
             report = _timed(metrics, 'web_preview_construction', lambda: normalize_web_report(reporter.build_preview(analysis, **preview_options), source_vendor, copy=False))
             if defer_details:
-                summary = report['summary']
-                report['deferred_sections'] = {
-                    'addresses': summary['objects']['addresses'],
-                    'source_inventory': summary['records'],
-                }
+                if source_vendor == 'juniper_srx':
+                    report['deferred_sections'] = report.pop('deferred_sections', {})
+                else:
+                    summary = report['summary']
+                    report['deferred_sections'] = {
+                        'addresses': summary['objects']['addresses'],
+                        'source_inventory': summary['records'],
+                    }
             response = {
                 'success': True,
                 **report,
@@ -285,11 +288,17 @@ def register_source_routes(app, collector_registry=None) -> None:
         if not isinstance(payload, dict):
             return jsonify({'error': 'Preview section request must be an object'}), 400
         vendor, section = payload.get('source_vendor'), payload.get('section')
-        if vendor not in ('fortigate', 'palo_alto') or section not in ('addresses', 'source_inventory', 'policies'):
+        if vendor == 'juniper_srx':
+            if section not in ('addresses', 'address_groups', 'source_inventory', 'policies',
+                               'effective_objects', 'inheritance', 'group_inheritance', 'detailed_provenance'):
+                return jsonify({'error': 'Unsupported preview section'}), 400
+        elif vendor not in ('fortigate', 'palo_alto') or section not in ('addresses', 'source_inventory', 'policies'):
             return jsonify({'error': 'Unsupported preview section'}), 400
         try:
             entry = analyze_request_source(payload, vendor, use_cache=True)
             reporter = source_reporters.get(vendor)
+            if vendor == 'juniper_srx':
+                return jsonify(reporter.build_preview(entry.analysis, detail_section=section))
             if section == 'policies':
                 report = normalize_web_report(
                     reporter.build_preview(

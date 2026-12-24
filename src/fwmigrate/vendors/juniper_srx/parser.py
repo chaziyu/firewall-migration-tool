@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from time import perf_counter
+
 from fwmigrate.extraction.models import ExtractionStatus
 from fwmigrate.vendors.juniper_srx.command_evaluator import JuniperCommandEvaluator
 from fwmigrate.vendors.juniper_srx.hierarchy_parser import (
@@ -21,22 +23,33 @@ from fwmigrate.vendors.juniper_srx.transcript import clean_junos_transcript
 class JuniperSRXParser:
     """Parse Junos source structure and delegate vendor semantics to the evaluator."""
 
-    def __init__(self, content: str) -> None:
+    def __init__(self, content: str, *, metrics=None) -> None:
         self.content = clean_junos_transcript(content)
+        self.metrics = metrics
         self.tokenizer = JuniperSetTokenizer()
         self.evaluator = JuniperCommandEvaluator()
         self.config = JuniperSRXConfig()
 
     def extract_source(self) -> JuniperSRXConfig:
         """Parse explicit Junos source state without entering the legacy IR path."""
+        started = perf_counter() if self.metrics is not None else None
         source_format = "junos_hierarchical" if looks_hierarchical(self.content) else "junos_display_set"
+        if self.metrics is not None:
+            self.metrics.add("juniper_format_detection", (perf_counter() - started) * 1000)
+            started = perf_counter()
         if source_format == "junos_hierarchical":
             commands = [self.tokenizer.command_from_tokens(
                 [command.operation, *(token.value for token in command.path)], command.line, source_order=index)
                 for index, command in enumerate(hierarchy_commands(self.content), 1)]
         else:
             commands = self.tokenizer.tokenize(self.content)
-        return self.evaluate_commands(commands, source_format=source_format)
+        if self.metrics is not None:
+            self.metrics.add("juniper_tokenization", (perf_counter() - started) * 1000)
+            started = perf_counter()
+        result = self.evaluate_commands(commands, source_format=source_format)
+        if self.metrics is not None:
+            self.metrics.add("juniper_command_evaluation", (perf_counter() - started) * 1000)
+        return result
 
     def evaluate_commands(self, commands: list[JunosCommand], *, source_format: str = "junos_display_set") -> JuniperSRXConfig:
         """Evaluate already-tokenized source without a lossy text round trip."""

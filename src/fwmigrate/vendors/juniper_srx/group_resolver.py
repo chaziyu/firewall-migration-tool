@@ -21,13 +21,9 @@ MAX_GROUP_EXPANSIONS = 10_000
 _APPLY = {"apply-groups", "apply-groups-except"}
 
 
-def _inactive_paths(commands: List[JunosCommand]) -> list[tuple[str, ...]]:
-    state = JunosActivationState()
-    state.apply(commands)
-    return [tuple(path) for path in state.inactive_paths]
-
-
-def _inactive(path: tuple[str, ...], paths: list[tuple[str, ...]]) -> bool:
+def _inactive(path: tuple[str, ...], paths, path_index=None) -> bool:
+    if path_index is not None:
+        return any(path[:size] in path_index for size in range(1, len(path) + 1))
     return any(path[:len(parent)] == parent for parent in paths)
 
 
@@ -35,17 +31,29 @@ def _context_prefix(path: tuple[str, ...]) -> tuple[str, ...]:
     return path[:2] if len(path) >= 2 and path[0].lower() in {"logical-systems", "tenants"} else ()
 
 
+def _command_path_index(commands: List[JunosCommand]) -> dict[tuple[str, ...], tuple[str, ...]]:
+    children: dict[tuple[str, ...], set[str]] = defaultdict(set)
+    for command in commands:
+        tokens = command.tokens[1:]
+        for offset, component in enumerate(tokens):
+            children[tuple(tokens[:offset])].add(component)
+    return {prefix: tuple(sorted(values)) for prefix, values in children.items()}
+
+
 def _render(path: tuple[str, ...], base: tuple[str, ...], target: tuple[str, ...],
-            commands: List[JunosCommand], application: JunosCommand | None = None) -> list[tuple[str, ...]]:
+            commands: List[JunosCommand], application: JunosCommand | None = None,
+            path_index=None) -> list[tuple[str, ...]]:
     """Render one relative path, expanding wildcards only to real targets."""
     values = [list(base)]
     for offset, component in enumerate(path):
         absolute = len(base) + offset
         if component == "<*>" and absolute >= len(target):
             prefix = tuple(base) + tuple(path[:offset])
-            candidates = sorted({c.tokens[absolute + 1] for c in commands
-                                 if len(c.tokens) > absolute + 1
-                                 and tuple(c.tokens[1:absolute + 1]) == prefix})
+            candidates = (path_index or {}).get(prefix)
+            if candidates is None:
+                candidates = tuple(sorted({c.tokens[absolute + 1] for c in commands
+                                           if len(c.tokens) > absolute + 1
+                                           and tuple(c.tokens[1:absolute + 1]) == prefix}))
             if not candidates:
                 return []
         elif component == "<*>":
@@ -102,12 +110,19 @@ def _record_non_effective_definition(application, name, path, source, status, re
     application.candidate_records.append(candidate.model_dump())
 
 
-def resolve_group_commands(commands: List[JunosCommand]) -> List[JunosCommand]:
+def resolve_group_commands(commands: List[JunosCommand], *, inactive_paths=None,
+                           inactive_path_index=None) -> List[JunosCommand]:
     groups: dict[tuple[tuple[str, ...], str], list[tuple[tuple[str, ...], JunosCommand]]] = defaultdict(list)
     inactive_groups: dict[tuple[tuple[str, ...], str], list[tuple[tuple[str, ...], JunosCommand]]] = defaultdict(list)
     nested: dict[tuple[tuple[str, ...], str], list[tuple[tuple[str, ...], str, bool, JunosCommand, int]]] = defaultdict(list)
     applications: list[tuple[tuple[str, ...], list[str], list[str], JunosCommand]] = []
-    inactive_paths = _inactive_paths(commands)
+    if inactive_paths is None:
+        state = JunosActivationState()
+        state.apply(commands)
+        inactive_paths = tuple(tuple(path) for path in state.inactive_paths)
+    if inactive_path_index is None:
+        inactive_path_index = frozenset(inactive_paths)
+    path_index = _command_path_index(commands)
 
     for command in commands:
         if command.operation != JunosOperation.SET:
@@ -120,7 +135,7 @@ def resolve_group_commands(commands: List[JunosCommand]) -> List[JunosCommand]:
             path = tuple(tokens[group_index + 2:])
             owner = _group_key(scope, group_name)
             marker = apply_group_index(path)
-            if marker is None and _inactive(tuple(tokens), inactive_paths):
+            if marker is None and _inactive(tuple(tokens), inactive_paths, inactive_path_index):
                 inactive_groups[owner].append((path, command))
             elif marker is None:
                 groups[owner].append((path, command))
@@ -175,7 +190,7 @@ def resolve_group_commands(commands: List[JunosCommand]) -> List[JunosCommand]:
         # Actual nested applications create a new point; no fabricated prefixes.
         for node_path, nested_name, excluded, source, nested_priority in sorted(
                 nested_refs, key=lambda item: item[3].line_number):
-            nested_points = _render(node_path, apply_at, target, commands, application)
+            nested_points = _render(node_path, apply_at, target, commands, application, path_index)
             for nested_at in nested_points:
                 if target and tuple(target[:len(nested_at)]) != nested_at:
                     continue
@@ -205,7 +220,7 @@ def resolve_group_commands(commands: List[JunosCommand]) -> List[JunosCommand]:
             relative_path = path
             if apply_at and tuple(path[:len(apply_at)]) == apply_at:
                 relative_path = path[len(apply_at):]
-            for rendered in _render(relative_path, apply_at, target, commands, application):
+            for rendered in _render(relative_path, apply_at, target, commands, application, path_index):
                 if target and tuple(target[:len(rendered)]) != rendered[:len(target)]:
                     continue
                 if len(inherited) >= MAX_GROUP_EXPANSIONS:
@@ -241,7 +256,7 @@ def resolve_group_commands(commands: List[JunosCommand]) -> List[JunosCommand]:
         application.hierarchy_depth = len(target)
         blocked = excluded_by_target[target]
         for list_priority, name in enumerate(names):
-            if _inactive(target + ("apply-groups", name), inactive_paths):
+            if _inactive(target + ("apply-groups", name), inactive_paths, inactive_path_index):
                 application.group_resolution = "GROUP_INACTIVE"
                 application.candidate_records.append(build_candidate(
                     name, "group", application, status=JuniperResolutionStatus.INACTIVE,
@@ -260,7 +275,7 @@ def resolve_group_commands(commands: List[JunosCommand]) -> List[JunosCommand]:
             owners = list(dict.fromkeys((_group_key(_context_prefix(target), name), _group_key((), name))))
             for owner in owners:
                 for path, source in sorted(inactive_groups.get(owner, []), key=lambda item: item[1].line_number):
-                    for rendered in _render(path, (), target, commands, application):
+                    for rendered in _render(path, (), target, commands, application, path_index):
                         _record_non_effective_definition(
                             application, name, rendered, source,
                             JuniperResolutionStatus.INACTIVE, "inactive", rendered,
@@ -271,7 +286,7 @@ def resolve_group_commands(commands: List[JunosCommand]) -> List[JunosCommand]:
             owners = list(dict.fromkeys((_group_key(_context_prefix(target), name), _group_key((), name))))
             for owner in owners:
                 for path, source in sorted(groups.get(owner, []), key=lambda item: item[1].line_number):
-                    rendered_paths = _render(path, (), target, commands)
+                    rendered_paths = _render(path, (), target, commands, path_index=path_index)
                     for rendered in rendered_paths:
                         _record_non_effective_definition(
                             application, name, rendered, source,

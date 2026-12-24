@@ -60,6 +60,10 @@ def build_candidate(value: Any, field: str, cmd, *, status=JuniperResolutionStat
 
 
 def _append(history: MutableMapping[str, list], field: str, candidate) -> None:
+    indexed_append = getattr(history, "append_candidate", None)
+    if indexed_append is not None:
+        indexed_append(field, candidate)
+        return
     entries = history.setdefault(field, [])
     identity = (candidate.field_key, candidate.value,
                 candidate.target_path, candidate.provenance.source_group_chain if candidate.provenance else ())
@@ -73,8 +77,10 @@ def _append(history: MutableMapping[str, list], field: str, candidate) -> None:
 def record_scalar_candidate(provenance: MutableMapping[str, JuniperEffectiveProvenance],
                             history: MutableMapping[str, list], field: str, value: Any,
                             cmd, context=None) -> JuniperEffectiveCandidate:
-    for previous in effective_candidates(history, field):
-        mark_candidate_shadowed(previous)
+    for previous in reversed(history.get(field, ())):
+        if previous.status is JuniperResolutionStatus.EFFECTIVE and previous.effective:
+            mark_candidate_shadowed(previous)
+            break
     candidate = _candidate(value, field, cmd, context=context)
     _append(history, field, candidate)
     provenance[field] = candidate.provenance
@@ -91,7 +97,9 @@ def record_list_candidate(history: MutableMapping[str, list], field: str, value:
 def record_member_candidate(history: MutableMapping[str, list], field: str, value: Any,
                             cmd, context=None) -> JuniperEffectiveCandidate:
     key = _semantic_key(value)
-    for previous in effective_candidates(history, field):
+    indexed_matches = getattr(history, "candidates_for_value", None)
+    candidates = indexed_matches(field, key) if indexed_matches is not None else effective_candidates(history, field)
+    for previous in candidates:
         if _semantic_key(previous.value) == key:
             mark_candidate_shadowed(previous)
     candidate = _candidate(value, field, cmd, context=context)

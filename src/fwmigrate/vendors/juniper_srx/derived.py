@@ -17,6 +17,7 @@ from .transforms import (
     build_vpn_graph,
 )
 from .transforms.effective_lookup import EffectiveJunosLookup
+from .transforms.resolution import resolve_junos_configuration
 
 
 @dataclass(frozen=True)
@@ -49,7 +50,8 @@ class JuniperDerivedViews:
 
 def build_juniper_derived_views(config: Any, source_commands=()) -> JuniperDerivedViews:
     """Resolve relationships from source state without changing ``config``."""
-    inheritance_view = build_inheritance_view(source_commands)
+    resolution = resolve_junos_configuration(source_commands)
+    inheritance_view = build_inheritance_view(source_commands, resolution=resolution)
     activation_statements = tuple({"context": item["context"], "target_path": item["path"],
                                    "origin": "activation"}
                                   for item in inheritance_view.get("inactive_hierarchies", ()))
@@ -77,7 +79,7 @@ def build_juniper_derived_views(config: Any, source_commands=()) -> JuniperDeriv
         nat_pool_usage=tuple(nat_pool_usage),
         policy_relationships=tuple(policy_views), vpn_graph=tuple(vpn_graph),
         secure_connect_graph=tuple(secure_connect), apbr_graph=tuple(apbr_graph),
-        effective_objects=build_effective_object_views(config, source_commands))
+        effective_objects=build_effective_object_views(config, source_commands, resolution=resolution))
 
 
 __all__ = ["JuniperDerivedViews", "build_juniper_derived_views"]

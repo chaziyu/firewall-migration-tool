@@ -27,6 +27,12 @@ type Finding = Record<string, unknown>
 const EMPTY_ROWS: Finding[] = []
 const EMPTY_TOPOLOGY_IDS = new Set<string>()
 const FETCHABLE_DEFERRED_SECTIONS = new Set(['addresses', 'source_inventory'])
+const isDeferredVendor = (vendor: string | undefined): vendor is 'fortigate' | 'palo_alto' | 'juniper_srx' =>
+  vendor === 'fortigate' || vendor === 'palo_alto' || vendor === 'juniper_srx'
+const canFetchDeferredSection = (vendor: string | undefined, key: string) => FETCHABLE_DEFERRED_SECTIONS.has(key)
+  || (vendor === 'juniper_srx' && (key === 'address_groups' || key === 'policies'
+    || key === 'effective_objects' || key === 'inheritance' || key === 'group_inheritance'
+    || key === 'detailed_provenance'))
 type OverviewMetric = { label: string; value: number | null; section?: string; objectSection?: string; tone?: string }
 const SORT_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
@@ -222,11 +228,11 @@ export function SourceReport({
     }
   }, [sourceIdentity, data.vendor])
   useEffect(() => {
-    if (!deferred || !sourceRequest.current.evidence || (data.vendor !== 'fortigate' && data.vendor !== 'palo_alto')) return
+    if (!deferred || !sourceRequest.current.evidence || !isDeferredVendor(data.vendor)) return
     const start = (key: string, priority: boolean) => {
-      if (!FETCHABLE_DEFERRED_SECTIONS.has(key) || sectionRequests.current.has(key) || sectionResults[key] !== undefined) return
+      if (!canFetchDeferredSection(data.vendor, key) || sectionRequests.current.has(key) || sectionResults[key] !== undefined) return
       const { evidence, vendor } = sourceRequest.current
-      if (!evidence || (vendor !== 'fortigate' && vendor !== 'palo_alto')) return
+      if (!evidence || !isDeferredVendor(vendor)) return
       const controller = new AbortController()
       sectionRequests.current.set(key, controller)
       if (priority) prioritySection.current = key
@@ -251,13 +257,13 @@ export function SourceReport({
       sectionRequests.current.delete(prioritySection.current)
       prioritySection.current = null
     }
-    if (FETCHABLE_DEFERRED_SECTIONS.has(activeObjectSection) && deferred[activeObjectSection] > 0 && sectionResults[activeObjectSection] === undefined) start(activeObjectSection, true)
+    if (canFetchDeferredSection(data.vendor, activeObjectSection) && deferred[activeObjectSection] > 0 && sectionResults[activeObjectSection] === undefined) start(activeObjectSection, true)
     let backgroundCount = [...sectionRequests.current.keys()].filter((key) => key !== prioritySection.current).length
     const activeGroup = sections.find((item) => item.label === activeSection)
     const backgroundOrder = [...(activeGroup?.subsections.map((item) => item.key) ?? []), ...Object.keys(deferred)]
     for (const key of backgroundOrder) {
       if (backgroundCount >= 2) break
-      if (!FETCHABLE_DEFERRED_SECTIONS.has(key) || key === activeObjectSection || deferred[key] <= 0 || sectionResults[key] !== undefined || sectionRequests.current.has(key)) continue
+      if (!canFetchDeferredSection(data.vendor, key) || key === activeObjectSection || deferred[key] <= 0 || sectionResults[key] !== undefined || sectionRequests.current.has(key)) continue
       start(key, false)
       backgroundCount++
     }

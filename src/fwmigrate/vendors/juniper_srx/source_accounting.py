@@ -62,8 +62,10 @@ def _account(commands: list[JunosCommand]) -> tuple[list[SourceSectionResult], l
                     for item in items]
         status = _section_status(statuses)
         commands_out = []
-        for item in items:
-            safe = item.to_sanitized_copy()
+        # Sanitize each command once and share that private safe projection among
+        # the inventory, source section, and unsupported finding rows.
+        safe_items = [item.to_sanitized_copy() for item in items]
+        for item, safe in zip(items, safe_items):
             command_status = item.extraction_status or (ExtractionStatus.EXTRACTED if item.consumed else ExtractionStatus.UNSUPPORTED)
             commands_out.append(SourceCommand(operation=item.operation.value if isinstance(item.operation, JunosOperation) else str(item.operation),
                                               key=" ".join(safe.tokens[1:3]), values=safe.tokens[3:], line_number=item.line_number,
@@ -78,7 +80,7 @@ def _account(commands: list[JunosCommand]) -> tuple[list[SourceSectionResult], l
             path=path, source_context=next((_context_label(i) for i in items if _context_label(i)), None),
             line_start=min(i.line_number for i in items), line_end=max(i.line_number for i in items),
             status=status, parser_handler=items[0].handler,
-            source_commands=[item.to_sanitized_copy().raw_sanitized for item in items],
+            source_commands=[item.raw_sanitized for item in safe_items],
             review_reasons=sorted({item.extraction_status.value for item in items
                                    if item.extraction_status in (ExtractionStatus.SOURCE_ONLY, ExtractionStatus.PARTIAL,
                                                                  ExtractionStatus.UNSUPPORTED, ExtractionStatus.PARSE_ERROR,

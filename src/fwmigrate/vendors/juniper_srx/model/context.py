@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 from typing import Any, Dict, List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 from .address import JuniperAddressBook
 from .administration import JuniperAccessProfile, JuniperChassisCluster, JuniperDHCPConfig, JuniperScheduler, JuniperSecurityFlowSettings, JuniperSyslogSettings
 from .application import JuniperApplication, JuniperApplicationSet
@@ -30,6 +30,7 @@ class JuniperZone(JuniperEffectiveModel):
 
 
 class JuniperContextConfig(BaseModel):
+    _policy_indexes: dict[str, dict[tuple[str, str, str | None, str | None], Any]] = PrivateAttr(default_factory=dict)
     name: str = "root"
     context_type: str = "root"  # root, logical-system, tenant
     interfaces: Dict[str, JuniperInterface] = Field(default_factory=dict)
