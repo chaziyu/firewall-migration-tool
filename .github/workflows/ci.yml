@@ -64,9 +64,9 @@ jobs:
           python -m pip install -e ".[dev,collection]"
           python scripts/build/build_native_exts.py --extension _checkpoint_native
           python -c "from fwmigrate.collection.checkpoint.backup_kernels import NATIVE; assert NATIVE is not None"
-          python -m pytest -q tests/vendors/checkpoint
+          python -m pytest -q tests/vendors/checkpoint tests/collection/test_snapshot_guards.py
       - name: Verify fallback without native kernel
         if: steps.changes.outputs.native == 'true'
         env:
           FWMIGRATE_NATIVE_MODE: off
-        run: python -m pytest -q tests/vendors/checkpoint -m "not parity"
+        run: python -m pytest -q tests/vendors/checkpoint tests/collection/test_snapshot_guards.py -m "not parity"
