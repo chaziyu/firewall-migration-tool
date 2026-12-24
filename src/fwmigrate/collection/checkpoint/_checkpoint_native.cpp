@@ -488,10 +488,37 @@ fail:
     return result;
 }
 
+// Exactly the necessary lexical interface-branch predicate used by Python.
+// This deliberately also sees quoted text: FWSET parsing, not this filter,
+// establishes direct ownership. Never skip a record on an inferred class.
+bool interface_branch(std::string_view raw) {
+    constexpr std::string_view marker = ":interfaces";
+    auto blank = [](char c) { return ws(c) || c == '\v' || c == '\f'; };
+    size_t pos = 0;
+    while (pos < raw.size()) {
+        const char* hit = static_cast<const char*>(std::memchr(
+            raw.data() + pos, ':', raw.size() - pos));
+        if (!hit) return false;
+        pos = static_cast<size_t>(hit - raw.data());
+        size_t next = pos + marker.size();
+        if (next <= raw.size() &&
+            (pos == 0 || blank(raw[pos - 1]) || raw[pos - 1] == '(' || raw[pos - 1] == ')') &&
+            equal_ci(raw.substr(pos, marker.size()), marker)) {
+            while (next < raw.size() && blank(raw[next])) ++next;
+            if (next < raw.size() && raw[next++] == '(') {
+                while (next < raw.size() && blank(raw[next])) ++next;
+                if (next == raw.size() || raw[next] != ')') return true;
+            }
+        }
+        ++pos;
+    }
+    return false;
+}
+
 // Scan a bounded raw byte chunk. Transfer only direct record boundary events,
 // not individual tokens or raw object text. Python owns buffering, budgets,
 // candidate parsing, diagnostics and reconciliation.
-PyObject* scan_interface_boundaries(PyObject*, PyObject* args) {
+PyObject* scan_interface_impl(PyObject* args, bool prefilter) {
     PyObject *chunk, *state, *previous;
     if (!PyArg_ParseTuple(args, "OOO", &chunk, &state, &previous)) return nullptr;
     char *data, *prev;
@@ -512,7 +539,9 @@ PyObject* scan_interface_boundaries(PyObject*, PyObject* args) {
     Owned events(PyList_New(0));
     if (!events) return nullptr;
     // Event kinds: 0 record start (inclusive), 1 record end (exclusive),
-    // 2 section start. Event count is inherently bounded by chunk length.
+    // 2 section start, 3 complete noncandidate record (no buffer needed).
+    // The original boundary API never emits kind 3.
+    Py_ssize_t record_start = -1;
     auto emit = [&](int kind, Py_ssize_t offset) {
         Owned event(Py_BuildValue("(in)", kind, offset));
         return event && PyList_Append(events.get(), event.get()) == 0;
@@ -549,14 +578,24 @@ PyObject* scan_interface_boundaries(PyObject*, PyObject* args) {
                 if (!emit(2, i)) return nullptr;
             } else if (section >= 0 && depth == section + 1) {
                 record = depth;
-                if (!emit(0, i)) return nullptr;
+                if (prefilter) record_start = i;
+                else if (!emit(0, i)) return nullptr;
             }
             pending = 0;
         } else if (c == ')') {
             pending = 0;
             if (depth <= 0) { invalid = true; break; }
             if (record == depth) {
-                if (!emit(1, i + 1)) return nullptr;
+                if (record_start >= 0) {
+                    const auto length = i + 1 - record_start;
+                    if (length <= 256 * 1024 && !interface_branch(std::string_view(
+                            data + record_start, static_cast<size_t>(length)))) {
+                        if (!emit(3, i + 1)) return nullptr;
+                    } else {
+                        if (!emit(0, record_start) || !emit(1, i + 1)) return nullptr;
+                    }
+                    record_start = -1;
+                } else if (!emit(1, i + 1)) return nullptr;
                 record = -1;
             }
             if (section == depth) section = -1;
@@ -564,8 +603,18 @@ PyObject* scan_interface_boundaries(PyObject*, PyObject* args) {
         } else if (pending && !blank(c)) pending = 0;
         ++i;
     }
+    // A partial record must still be buffered by Python for the next chunk.
+    if (!invalid && record_start >= 0 && !emit(0, record_start)) return nullptr;
     return Py_BuildValue("((iiiiii)Oi)", depth, section, pending, record,
                          quoted, escaped, events.get(), static_cast<int>(invalid));
+}
+
+PyObject* scan_interface_boundaries(PyObject*, PyObject* args) {
+    return scan_interface_impl(args, false);
+}
+
+PyObject* scan_interface_candidates(PyObject*, PyObject* args) {
+    return scan_interface_impl(args, true);
 }
 
 PyMethodDef methods[] = {
@@ -575,6 +624,7 @@ PyMethodDef methods[] = {
     {"scan_fields", scan_fields, METH_VARARGS, "Count structural fields and UID evidence."},
     {"scan_rule_lines", scan_rule_lines, METH_VARARGS, "Scan bounded candidate rule-order batches."},
     {"scan_interface_boundaries", scan_interface_boundaries, METH_VARARGS, "Scan bounded quote-aware native object boundaries."},
+    {"scan_interface_candidates", scan_interface_candidates, METH_VARARGS, "Skip complete records without a lexical interface branch."},
     {nullptr, nullptr, 0, nullptr},
 };
 PyModuleDef module = {PyModuleDef_HEAD_INIT, "_checkpoint_native", nullptr, -1, methods};
