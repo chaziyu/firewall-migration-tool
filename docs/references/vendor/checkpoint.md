@@ -2305,8 +2305,14 @@ source, destination, service, protected-scope and installation-target links
 are retained when present. Layer placement remains a candidate and package
 ownership is left unassigned when unverified. A rule's configured and
 effective enablement flags are retained separately. Threat exceptions retain
-their own rulebase and explicit references. Parent rule and profile attachment
-remain unassigned without evidence.
+their own rulebase and explicit references. An explicit threat rule
+`exceptions` UID is correlated with a uniquely matching selected
+`threatexceptionrulebase_data` identity in the same domain and reported
+as `backup-exception-rulebase-evidence`. Missing, ambiguous and other-domain
+targets retain distinct statuses. This is revision-selected candidate
+evidence, not verified installed policy; an empty rulebase is not a
+synthetic exception rule. Exception group/profile attachment and individual
+exception placement are not inferred.
 
 HTTPS Inspection rules retain actions, services, site categories, blades,
 certificate references, targets and negation flags. Section identifiers are
