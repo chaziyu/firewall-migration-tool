@@ -31,23 +31,16 @@ except ImportError:
 
 
 def _bind_local_server(wsgi_app: Any, port: int) -> _ThreadedWSGIServer:
-    candidates = (port,) if port > 0 else (5000, 5001, 5002, 5003, 5004, 5005, 0)
-    last_error: OSError | None = None
-    for candidate_port in candidates:
-        try:
-            server = _ThreadedWSGIServer(("127.0.0.1", candidate_port), _QuietWSGIRequestHandler)
-            server.set_app(wsgi_app)
-            return server
-        except OSError as exc:
-            last_error = exc
-    assert last_error is not None
-    raise last_error
+    server = _ThreadedWSGIServer(("127.0.0.1", port), _QuietWSGIRequestHandler)
+    server.set_app(wsgi_app)
+    return server
 
 
 def main(argv: list[str] | None = None) -> int:
     """Bind the loopback HTTP server immediately and initialize Flask in parallel."""
     parser = argparse.ArgumentParser(description="Run headless Firewall Migration Tool desktop backend.")
     parser.add_argument("--port", type=int, default=0, help="TCP port to bind on 127.0.0.1 (0 = auto).")
+    parser.add_argument("--browser-mode", action="store_true", help="Allow an external browser to use the loopback server.")
     parser.add_argument(
         "--ready-stdout",
         action="store_true",
@@ -59,7 +52,11 @@ def main(argv: list[str] | None = None) -> int:
 
     _configure_environment()
     dist_dir = Path(os.environ.get("FWMIGRATE_FRONTEND_DIST_DIR") or _resolve_frontend_dist())
-    desktop_token = os.environ.get("FWMIGRATE_DESKTOP_TOKEN") or None
+    desktop_token = os.environ.pop("FWMIGRATE_DESKTOP_TOKEN", None)
+    if not args.browser_mode and (
+        not desktop_token or len(desktop_token) != 64 or any(c not in "0123456789abcdef" for c in desktop_token)
+    ):
+        parser.error("The desktop server must be started by the native launcher.")
 
     flask_ready = threading.Event()
     flask_state: dict[str, Any] = {}
@@ -70,6 +67,7 @@ def main(argv: list[str] | None = None) -> int:
         flask_state,
         open_file_store=open_file_store,
         desktop_token=desktop_token,
+        require_desktop_token=not args.browser_mode,
     )
 
     def _boot_flask() -> None:

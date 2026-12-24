@@ -731,9 +731,11 @@ def test_lazy_wsgi_register_desktop_open_requires_token_and_streams(tmp_path: Pa
     assert replay_status == "404 Not Found"
 
 
-def test_desktop_server_emits_ready_and_serves_static_index(tmp_path: Path) -> None:
+@pytest.mark.parametrize("browser_mode", [False, True])
+def test_desktop_server_emits_ready_and_serves_static_index(tmp_path: Path, browser_mode: bool) -> None:
     import os
     import subprocess
+    import urllib.error
     import urllib.request
 
     dist_dir = tmp_path / "frontend_dist"
@@ -745,9 +747,15 @@ def test_desktop_server_emits_ready_and_serves_static_index(tmp_path: Path) -> N
     env["FWMIGRATE_FRONTEND_DIST_DIR"] = str(dist_dir)
     env["FWMIGRATE_WEB_MODE"] = "local"
     env["PYTHONPATH"] = str(repo_root / "src") + os.pathsep + str(repo_root)
+    desktop_token = "a" * 64
+    env["FWMIGRATE_DESKTOP_TOKEN"] = desktop_token
+    args = [sys.executable, str(repo_root / "scripts" / "desktop_server.py"), "--port", "0", "--ready-stdout"]
+    if browser_mode:
+        env.pop("FWMIGRATE_DESKTOP_TOKEN")
+        args.append("--browser-mode")
 
     proc = subprocess.Popen(
-        [sys.executable, str(repo_root / "scripts" / "desktop_server.py"), "--port", "0", "--ready-stdout"],
+        args,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -760,9 +768,21 @@ def test_desktop_server_emits_ready_and_serves_static_index(tmp_path: Path) -> N
         ready_line = proc.stdout.readline().strip()
         assert ready_line.startswith("READY http://127.0.0.1:")
         url = ready_line.split(" ", 1)[1]
-        with urllib.request.urlopen(url, timeout=5) as resp:
+        headers = {} if browser_mode else {"X-Desktop-Token": desktop_token}
+        if not browser_mode:
+            for path, method in (("", "GET"), ("api/update/install", "POST"), ("_desktop_open/register", "POST")):
+                for supplied in ({}, {"X-Desktop-Token": "wrong"}, {"X-Desktop-Token": "\u00e9"}):
+                    request = urllib.request.Request(url + path, headers=supplied, method=method)
+                    with pytest.raises(urllib.error.HTTPError) as error:
+                        urllib.request.urlopen(request, timeout=5)
+                    assert error.value.code == 403
+                    error.value.close()
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=5) as resp:
             assert resp.status == 200
             assert "desktop-ok" in resp.read().decode("utf-8")
+        request = urllib.request.Request(url + "api/capabilities", headers=headers)
+        with urllib.request.urlopen(request, timeout=5) as resp:
+            assert resp.status == 200
     finally:
         if proc.stdin is not None:
             proc.stdin.close()

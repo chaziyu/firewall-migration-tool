@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import {
   cellBadgeVariant,
@@ -54,20 +55,25 @@ export function SourceRowsTable({
   onSort?: (col: string) => void
   onSelect: (row: ReportRowRecord) => void
 }) {
-  const tableColumns: DataTableColumn<ReportRowRecord>[] = columns.map((key) => {
+  const hasSort = Boolean(onSort)
+  const estimatedWidths = useMemo(() => Object.fromEntries(columns.map((key) => {
+    const label = topology && key === 'name' ? 'Interface' : tableColumnLabel(key)
+    return [key, estimateColumnWidthPx(key, rows, {
+      label,
+      getValue: (row: ReportRowRecord) => (topology && key === 'name' ? row.display_name ?? row.name : row[key]),
+    })]
+  })), [columns, rows, topology])
+  const tableColumns = useMemo<DataTableColumn<ReportRowRecord>[]>(() => columns.map((key) => {
     const label = topology && key === 'name' ? 'Interface' : tableColumnLabel(key)
     const fullLabel = topology && key === 'name' ? 'Interface' : fieldLabel(key)
     return {
       key,
       label,
       headerTitle: fullLabel,
-      widthPx: estimateColumnWidthPx(key, rows, {
-        label,
-        getValue: (row) => (topology && key === 'name' ? row.display_name ?? row.name : row[key]),
-      }),
+      widthPx: estimatedWidths[key],
       widthKind: columnWidth(key),
       mono: isMonoColumn(key),
-      sortable: Boolean(onSort),
+      sortable: hasSort,
       cellText: (row) => cellSummary(topology && key === 'name' ? row.display_name ?? row.name : row[key]),
       cellTitle: (row, summaryText) => cellTooltip(topology && key === 'name' ? row.display_name ?? row.name : row[key], summaryText),
       isMuted: (row) => {
@@ -82,7 +88,7 @@ export function SourceRowsTable({
         return badgeVariant ? <span className={`fw-badge fw-badge-${badgeVariant}`}>{summaryText}</span> : summaryText
       },
     }
-  })
+  }), [columns, estimatedWidths, topology, hasSort])
 
   return (
     <DataTable
@@ -102,7 +108,7 @@ export function SourceRowsTable({
       ariaLabel="Source report rows"
       wrapClassName="report-table-wrap"
       tableClassName="report-table fw-table"
-      resetKey={columns}
+      resetKey={columns.join('|')}
     />
   )
 }

@@ -457,6 +457,33 @@ end
     assert (config.sdn_proxies[0].server, config.sdn_proxies[0].server_port) == ("proxy.example.test", 443)
 
 
+def test_repeated_ldap_edits_merge_in_order_and_keep_secret_presence_only():
+    analysis = _analysis('''config user ldap
+    edit "corp-ldap"
+        set server 192.0.2.10
+    next
+end
+config user ldap
+    edit "corp-ldap"
+        set password first-secret
+    next
+end
+config user ldap
+    edit "corp-ldap"
+        unset password
+        set port 636
+    next
+end
+''')
+
+    assert len(analysis.extracted.config.ldap_servers) == 1
+    ldap = analysis.extracted.config.ldap_servers[0]
+    assert ldap.server == "192.0.2.10"
+    assert ldap.port == 636
+    assert not ldap.password_configured
+    assert "first-secret" not in repr(analysis)
+
+
 def test_wifi_switch_and_nac_parity_fields_preserve_source_values_and_redact_secrets():
     analysis = _analysis('''config wireless-controller wtp-profile
     edit "FAP231F-custom"

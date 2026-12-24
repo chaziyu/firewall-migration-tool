@@ -1,6 +1,6 @@
 export type ReportRow = Record<string, unknown>
 
-const SENSITIVE_KEY = /raw_extra|password(?!_configured$)|secret(?!_configured$)|credential(?!_configured$)|token(?!_configured$)|private.?key(?!_configured$)|psk(?!_configured$)/i
+const SENSITIVE_KEY = /raw_extra|password(?!_configured$)|secret(?!_configured$)|credential(?!_configured$)|token(?!_configured$)|private.?key(?!_configured$)|pre.?shared.?key(?!_configured$)|psk(?!_configured$)/i
 const AUTHENTICATION_METADATA = new Set([
   'password_label', 'save_user_credentials', 'domain_credentials', 'user_credential_or_client_cert_required',
   'fortitoken', 'passwd_policy', 'passwd_time', 'password_policy', 'password_profile', 'admin_password_policy',
@@ -59,7 +59,26 @@ const reportSearchIndex = new WeakMap<ReportRow, string>()
 export function reportSearchText(row: ReportRow): string {
   const cached = reportSearchIndex.get(row)
   if (cached !== undefined) return cached
-  const text = JSON.stringify(row, (key, value) => (key && sensitiveKey(key, value) ? undefined : value)).toLowerCase()
+  const tokens: string[] = []
+  const pending: Array<{ value: unknown; key?: string }> = [{ value: row }]
+  while (pending.length) {
+    const { value, key } = pending.pop()!
+    if (key && sensitiveKey(key, value)) continue
+    if (value == null) continue
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+      tokens.push(String(value))
+    } else if (Array.isArray(value)) {
+      for (let i = value.length - 1; i >= 0; i--) pending.push({ value: value[i] })
+    } else if (typeof value === 'object') {
+      const entries = Object.entries(value)
+      for (let i = entries.length - 1; i >= 0; i--) {
+        const [name, item] = entries[i]
+        tokens.push(name)
+        pending.push({ value: item, key: name })
+      }
+    }
+  }
+  const text = tokens.join('\u0000').toLowerCase()
   reportSearchIndex.set(row, text)
   return text
 }
@@ -100,7 +119,7 @@ export function cellBadgeVariant(key: string, value: unknown): 'allow' | 'deny' 
   if (!val) return null
 
   if (col === 'action') {
-    if (val === 'accept' || val === 'allow' || val === 'pass' || val === 'exempt' || val === ' trust') return 'allow'
+    if (val === 'accept' || val === 'allow' || val === 'pass' || val === 'exempt' || val === 'trust') return 'allow'
     if (val === 'deny' || val === 'drop' || val === 'block' || val.startsWith('reset') || val === 'reject') return 'deny'
     if (val === 'alert' || val === 'warning' || val === 'monitor' || val === 'authenticate') return 'warn'
   }

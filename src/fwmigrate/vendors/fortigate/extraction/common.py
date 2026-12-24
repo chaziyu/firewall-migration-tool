@@ -33,6 +33,14 @@ def _model_fields(model_type: type[BaseModel]) -> frozenset[str]:
     return frozenset(model_type.model_fields)
 
 
+@cache
+def _nullable_model_fields(model_type: type[BaseModel]) -> frozenset[str]:
+    return frozenset(
+        name for name, field_info in model_type.model_fields.items()
+        if type(None) in get_args(field_info.annotation)
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class SectionEdit:
     """One edit block with its FortiGate source context."""
@@ -59,7 +67,7 @@ class SectionConfig:
 class CommandEvaluationCache:
     """Extraction-scoped cache for one parser node's primitive evaluation."""
 
-    _values: dict[tuple[str, str, int], CommandEvaluation] = field(
+    _values: dict[tuple[str, str, object], CommandEvaluation] = field(
         default_factory=dict,
     )
 
@@ -74,6 +82,15 @@ class CommandEvaluationCache:
         evaluation: CommandEvaluation,
     ) -> CommandEvaluation:
         self._values[(kind, section_path, id(node))] = evaluation
+        return evaluation
+
+    def get_sequence(self, kind: str, section_path: str, cache_key: tuple[int, ...]):
+        return self._values.get((kind, section_path, cache_key))
+
+    def put_sequence(
+        self, kind: str, section_path: str, cache_key: tuple[int, ...], evaluation: CommandEvaluation
+    ) -> CommandEvaluation:
+        self._values[(kind, section_path, cache_key)] = evaluation
         return evaluation
 
 
@@ -250,10 +267,14 @@ def evaluate_edit_sequence(
     edits = tuple(edits)
     if len(edits) == 1:
         return evaluate_edit(section_path, edits[0])
-    return _evaluate_section_commands(
-        section_path,
-        (command for edit in edits for command in edit.commands),
-    )
+    cache = _ACTIVE_EVALUATION_CACHE.get()
+    cache_key = tuple(id(edit) for edit in edits)
+    if cache is not None:
+        cached = cache.get_sequence("edit_seq", section_path, cache_key)
+        if cached is not None:
+            return cached
+    result = _evaluate_section_commands(section_path, [command for edit in edits for command in edit.commands])
+    return cache.put_sequence("edit_seq", section_path, cache_key, result) if cache is not None else result
 
 
 def iter_grouped_section_edits(
@@ -340,6 +361,7 @@ def source_model_kwargs(
     name: str | None = None,
     vdom: str | None | object = _UNSPECIFIED_VDOM,
     field_map: Mapping[str, str] | None = None,
+    secret_flags: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """
     Convert evaluated FortiGate source state into source-model kwargs.
@@ -373,13 +395,24 @@ def source_model_kwargs(
 
     raw_extra: dict[str, Any] = dict(evaluation.untyped_values)
 
+    for raw_key, flag_field in (secret_flags or {}).items():
+        values[flag_field] = (
+            any(key in evaluation.values or key in evaluation.untyped_values
+                for key in (raw_key, f"unparsed_{raw_key}", f"unsupported_append_{raw_key}"))
+            and raw_key not in evaluation.unset_fields
+        )
+        raw_extra.pop(raw_key, None)
+        raw_extra.pop(f"unparsed_{raw_key}", None)
+        raw_extra.pop(f"unsupported_append_{raw_key}", None)
+
     explicit_fields: set[str] = set()
     resolved_fields: dict[str, str] = {}
 
+    nullable_fields = _nullable_model_fields(model_type)
     for key in evaluation.untyped_values:
         if key.startswith("unparsed_"):
             target_key = _model_field_name(key.removeprefix("unparsed_"), field_map)
-            if target_key in model_fields and type(None) in get_args(model_type.model_fields[target_key].annotation):
+            if target_key in nullable_fields:
                 values[target_key] = None
 
     # --------------------------------------------------------------

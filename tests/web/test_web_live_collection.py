@@ -45,12 +45,16 @@ def test_asa_collection_snapshot_preview_and_excel(monkeypatch):
     payload = response.get_json()
     assert payload["collection"]["status"] == "SUCCESS"
     assert payload["snapshot"]
+    assert len(payload["source_digest"]) == 64
+    assert payload["preview"]["source_digest"] == payload["source_digest"]
     assert "do-not-save" not in str(payload)
     assert "do-not-persist" not in str(payload)
 
     imported = client.post("/api/collection/snapshot/import", data={"file": (io.BytesIO(json.dumps(payload["snapshot"]).encode()), "snapshot.json")})
     assert imported.status_code == 200
     assert imported.get_json()["snapshot"] == payload["snapshot"]
+    assert imported.get_json()["source_digest"] == payload["source_digest"]
+    assert imported.get_json()["preview"]["source_digest"] == payload["source_digest"]
     workbook = client.post("/api/extract/excel", json={"source_vendor": "cisco_asa", "source": payload["snapshot"]})
     assert workbook.status_code == 200
     assert "Interfaces" in load_workbook(io.BytesIO(workbook.data), read_only=True).sheetnames

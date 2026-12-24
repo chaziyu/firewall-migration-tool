@@ -26,6 +26,19 @@ import type {
 export { loadMigrationPairs } from '../migration/pairApi'
 
 const sourceDigestRegistry = new WeakMap<object, string>()
+const sourceEvidenceIds = new WeakMap<object, number>()
+let nextSourceEvidenceId = 1
+
+export function getEvidenceIdentity(evidence: SourceEvidence | null | undefined, digest?: string | null): string {
+  if (digest) return digest
+  if (!evidence || typeof evidence !== 'object') return ''
+  let id = sourceEvidenceIds.get(evidence)
+  if (id === undefined) {
+    id = nextSourceEvidenceId++
+    sourceEvidenceIds.set(evidence, id)
+  }
+  return `source-${id}`
+}
 
 export function rememberSourceDigest(source: SourceEvidence | null | undefined, digest: string | null | undefined): void {
   if (source && typeof source === 'object' && typeof digest === 'string' && /^[0-9a-f]{64}$/.test(digest)) {
@@ -46,10 +59,11 @@ async function postSourceJson<T>(
   vendor: SourceVendor,
   source: SourceEvidence,
   extra: Record<string, unknown> = {},
+  options: { signal?: AbortSignal } = {},
 ): Promise<T> {
   const digest = getSourceDigest(source)
   if (!digest) {
-    return postJson<T>(path, { source_vendor: vendor, source, ...extra })
+    return postJson<T>(path, { source_vendor: vendor, source, ...extra }, options.signal)
   }
   try {
     return await postJson<T>(path, {
@@ -57,11 +71,11 @@ async function postSourceJson<T>(
       source_digest: digest,
       ...(source.source_name ? { source_name: source.source_name } : {}),
       ...extra,
-    })
+    }, options.signal)
   } catch (error) {
     if (!isSourceExpiredError(error)) throw error
     sourceDigestRegistry.delete(source)
-    return postJson<T>(path, { source_vendor: vendor, source, ...extra })
+    return postJson<T>(path, { source_vendor: vendor, source, ...extra }, options.signal)
   }
 }
 
@@ -122,8 +136,8 @@ export function previewSource(file: File, vendor: SourceVendor) {
   })
 }
 
-export function fetchPreviewSection(vendor: SourceVendor, source: SourceEvidence, section: string) {
-  return postSourceJson<{ rows: Record<string, unknown>[] }>('/api/preview/section', vendor, source, { section })
+export function fetchPreviewSection(vendor: SourceVendor, source: SourceEvidence, section: string, options?: { signal?: AbortSignal }) {
+  return postSourceJson<{ rows: Record<string, unknown>[] }>('/api/preview/section', vendor, source, { section }, options)
 }
 
 export function downloadSourceWorkbook(vendor: SourceVendor, source: SourceEvidence, profile: 'fast' | 'full', signal?: AbortSignal) {
@@ -179,8 +193,9 @@ export function searchWhereUsed(
 export function fetchSecurityAudit(
   vendor: SourceVendor,
   source: SourceEvidence,
+  options?: { signal?: AbortSignal },
 ): Promise<SecurityAuditResponse> {
-  return postSourceJson<SecurityAuditResponse>('/api/source/audit', vendor, source)
+  return postSourceJson<SecurityAuditResponse>('/api/source/audit', vendor, source, {}, options)
 }
 
 export function probePublicExposure(

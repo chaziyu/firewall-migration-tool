@@ -54,6 +54,15 @@ test('interrupted response reads retain their original abort error', async (cont
   await assert.rejects(postJson('/api/migration/design/prepare', {}), (error) => error === interrupted)
 })
 
+test('JSON requests forward their abort signal to fetch', async (context) => {
+  const controller = new AbortController()
+  context.mock.method(globalThis, 'fetch', async (_url, init) => {
+    assert.equal(init.signal, controller.signal)
+    return new Response(JSON.stringify({ success: true }), { status: 200 })
+  })
+  await postJson('/api/preview/section', {}, controller.signal)
+})
+
 test('successful binary downloads do not require JSON parsing', async (context) => {
   const bytes = new Uint8Array([80, 75, 3, 4])
   context.mock.method(globalThis, 'fetch', async () => new Response(bytes, { status: 200, headers: { 'Content-Type': 'application/zip' } }))

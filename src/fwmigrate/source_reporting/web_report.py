@@ -3,13 +3,37 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 REPORT_SECTIONS = (
     "interfaces", "addresses", "address_groups", "services", "service_groups",
     "schedules", "policies", "nat", "routes", "vpn_tunnels", "vpn_phase2",
     "validation", "unresolved_references",
 )
+
+
+class WebReportEnvelope(TypedDict):
+    schema_version: int
+    vendor: str
+    summary: dict[str, Any]
+    sections: dict[str, Any]
+    source_digest: NotRequired[str]
+    deferred_sections: NotRequired[dict[str, int]]
+_SECTION_ALIASES = {
+    "interfaces": (("interface_topology",), ("interfaces",), ("relationships", "interfaces"), ("derived", "interfaces")),
+    "addresses": (("source", "addresses"), ("source", "network_objects"), ("source", "network_addresses")),
+    "address_groups": (("source", "address_groups"), ("source", "network_groups")),
+    "services": (("source", "services"), ("source", "service_objects"), ("source", "protocol_port_objects")),
+    "service_groups": (("source", "service_groups"), ("source", "port_object_groups")),
+    "schedules": (("source", "schedules"), ("source", "time_ranges")),
+    "policies": (("source", "acl_rules"), ("source", "access_control_policies"), ("relationships", "policies"), ("derived", "policy_traversal")),
+    "nat": (("source", "nat_rules"), ("derived", "nat"), ("relationships", "nat"), ("normalized_nat",)),
+    "routes": (("source", "routes"), ("source", "static_routes"), ("normalized_routes",), ("relationships", "routing")),
+    "vpn_tunnels": (("derived", "vpn"), ("vpn_relationships",), ("relationships", "vpn")),
+    "vpn_phase2": (("vpn_phase2",),),
+    "validation": (("validation",),),
+    "unresolved_references": (("unresolved_references",), ("derived", "unresolved_references"), ("relationships", "unresolved_references")),
+}
 
 
 def _nested(report: dict[str, Any], *path: str) -> Any:
@@ -21,7 +45,7 @@ def _nested(report: dict[str, Any], *path: str) -> Any:
     return value
 
 
-def normalize_web_report(report: dict[str, Any], vendor_id: str, *, copy: bool = True) -> dict[str, Any]:
+def normalize_web_report(report: dict[str, Any], vendor_id: str, *, copy: bool = True) -> WebReportEnvelope:
     """Add the shared UI shape. Owned HTTP reports may share read-only rows.
 
     With copy=False the caller owns the outer report. Detach the maps we
@@ -30,6 +54,8 @@ def normalize_web_report(report: dict[str, Any], vendor_id: str, *, copy: bool =
     if not isinstance(report, dict):
         raise TypeError("Source reporter previews must be objects")
     result = deepcopy(report) if copy else report
+    result.setdefault("schema_version", 2)
+    result.setdefault("vendor", vendor_id)
     summary = result.setdefault("summary", {})
     if not isinstance(summary, dict):
         raise TypeError("Source reporter summary must be an object")
@@ -40,26 +66,11 @@ def normalize_web_report(report: dict[str, Any], vendor_id: str, *, copy: bool =
         raise TypeError("Source reporter sections must be an object")
     if not copy:
         sections = result["sections"] = dict(sections)
-    aliases = {
-        "interfaces": (("interface_topology",), ("interfaces",), ("relationships", "interfaces"), ("derived", "interfaces")),
-        "addresses": (("source", "addresses"), ("source", "network_objects"), ("source", "network_addresses")),
-        "address_groups": (("source", "address_groups"), ("source", "network_groups")),
-        "services": (("source", "services"), ("source", "service_objects"), ("source", "protocol_port_objects")),
-        "service_groups": (("source", "service_groups"), ("source", "port_object_groups")),
-        "schedules": (("source", "schedules"), ("source", "time_ranges")),
-        "policies": (("source", "acl_rules"), ("source", "access_control_policies"), ("relationships", "policies"), ("derived", "policy_traversal")),
-        "nat": (("source", "nat_rules"), ("derived", "nat"), ("relationships", "nat"), ("normalized_nat",)),
-        "routes": (("source", "routes"), ("source", "static_routes"), ("normalized_routes",), ("relationships", "routing")),
-        "vpn_tunnels": (("derived", "vpn"), ("vpn_relationships",), ("relationships", "vpn")),
-        "vpn_phase2": (("vpn_phase2",),),
-        "validation": (("validation",),),
-        "unresolved_references": (("unresolved_references",), ("derived", "unresolved_references"), ("relationships", "unresolved_references")),
-    }
     for name in REPORT_SECTIONS:
         if name in sections:
             sections[name] = list(sections[name] or ())
             continue
-        for alias in aliases[name]:
+        for alias in _SECTION_ALIASES[name]:
             value = _nested(result, *alias)
             if isinstance(value, (list, tuple)):
                 sections[name] = list(value)

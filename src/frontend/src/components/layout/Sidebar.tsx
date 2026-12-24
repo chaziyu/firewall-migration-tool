@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Button } from '../common/Button'
 import { ThemeColorPicker } from './ThemeColorPicker'
+import { UpdateChecker } from './UpdateChecker'
 import { ZoomControl } from './ZoomControl'
 import styles from './Sidebar.module.css'
 
@@ -113,7 +114,7 @@ function renderSidebarBody({
   onToggleTheme?: () => void
 }) {
   const visibleSections = (workspaceMeta?.reportSections ?? []).filter(
-    (sec) => sec.count !== 0 || KEEP_ZERO_COUNT_SECTIONS.has(sec.label),
+    (sec) => sec.label !== 'Portable CLI' && (sec.count !== 0 || KEEP_ZERO_COUNT_SECTIONS.has(sec.label)),
   )
   const hasSections = visibleSections.length > 0
 
@@ -266,6 +267,7 @@ function renderSidebarBody({
           </div>
         )}
         <ZoomControl collapsed={collapsed} bindShortcuts={!isDrawer} className={styles.sidebarZoom} />
+        <UpdateChecker collapsed={collapsed} />
       </div>
     </>
   )

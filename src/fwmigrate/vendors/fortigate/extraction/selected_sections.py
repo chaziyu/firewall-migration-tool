@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Protocol
+from typing import TYPE_CHECKING
 
 from ..model.selected_sections import (
     FGNACPolicy, FGAddress6Template, FGAddress6TemplateSegment, FGAddress6TemplateValue,
@@ -40,28 +40,16 @@ from ..model.selected_sections import (
 )
 from ..nodes import CommandNode
 from .common import (
-    evaluate_config, evaluate_edit, get_child_config,
-    iter_section_configs, iter_section_edits, source_model_kwargs,
+    evaluate_config, evaluate_edit, evaluate_edit_sequence, get_child_config,
+    iter_grouped_section_edits, iter_section_configs, iter_section_edits, source_model_kwargs,
 )
 from .section_index import SectionIndex
 
-
-class Config(Protocol):
-    nac_policies: list[FGNACPolicy]
-    address6_templates: list[FGAddress6Template]
-    ips_settings: list[FGIPSSettings]
-    kmip_servers: list[FGKMIPServer]
-    kerberos_keytabs: list[FGKerberosKeytab]
-    router_settings: list[FGRouterSettings]
-    sdn_proxies: list[FGSDNProxy]
-    on_demand_sniffers: list[FGOnDemandSniffer]
-    affinity_interrupts: list[FGAffinityInterrupt]
-    serial_ports: list[FGSerialPort]
-    firewall_regions: list[FGFirewallRegion]
-    vendor_macs: list[FGVendorMAC]
+if TYPE_CHECKING:
+    from ..model.source import FGConfig
 
 
-def extract_selected_sections(tree: SectionIndex, config: Config) -> None:
+def extract_selected_sections(tree: SectionIndex, config: FGConfig) -> None:
     _simple_edits(tree, config, "user nac-policy", "nac_policies", FGNACPolicy)
     _extract_nac_settings(tree, config)
     _extract_address6_templates(tree, config)
@@ -182,8 +170,8 @@ def _assign_numeric_id(values, raw_name: str, field_name: str = "id") -> None:
 
 
 def _simple_edits(tree, config, path, destination, model_type, *, numeric_id=False, id_field: str = "name", field_map=None):
-    for source in iter_section_edits(tree, path):
-        evaluation = evaluate_edit(path, source.edit)
+    for source, edits in iter_grouped_section_edits(tree, path):
+        evaluation = evaluate_edit_sequence(path, edits)
         values = source_model_kwargs(
             evaluation, model_type=model_type,
             vdom=source.vdom if "vdom" in model_type.model_fields else None,
@@ -758,27 +746,24 @@ def _extract_ssl_ssh_profiles(tree, config):
 
 def _extract_ldap_servers(tree, config):
     path = "user ldap"
-    for source in iter_section_edits(tree, path):
-        evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGLDAPServer, name=source.edit.name, vdom=source.vdom)
-        values["password_configured"] = _secret_present(source.edit, "password")
-        values["raw_extra"].pop("password", None)
+    for source, edits in iter_grouped_section_edits(tree, path):
+        evaluation = evaluate_edit_sequence(path, edits)
+        values = source_model_kwargs(evaluation, model_type=FGLDAPServer, name=source.edit.name, vdom=source.vdom,
+                                     secret_flags={"password": "password_configured"})
         config.ldap_servers.append(FGLDAPServer(**values))
 
 
 def _extract_radius_servers(tree, config):
     path = "user radius"
-    for source in iter_section_edits(tree, path):
-        evaluation = evaluate_edit(path, source.edit)
+    for source, edits in iter_grouped_section_edits(tree, path):
+        evaluation = evaluate_edit_sequence(path, edits)
         values = source_model_kwargs(
             evaluation, model_type=FGRADIUSServer, name=source.edit.name, vdom=source.vdom,
             field_map={"class": "radius_class"},
+            secret_flags={"secret": "secret_configured", "secondary-secret": "secondary_secret_configured",
+                          "tertiary-secret": "tertiary_secret_configured"},
         )
-        values["secret_configured"] = _secret_present(source.edit, "secret")
-        values["secondary_secret_configured"] = _secret_present(source.edit, "secondary-secret")
-        values["tertiary_secret_configured"] = _secret_present(source.edit, "tertiary-secret")
-        for secret_key in ("secret", "secondary-secret", "tertiary-secret", "rsso-secret"):
-            values["raw_extra"].pop(secret_key, None)
+        values["raw_extra"].pop("rsso-secret", None)
         config.radius_servers.append(FGRADIUSServer(**values))
 
 

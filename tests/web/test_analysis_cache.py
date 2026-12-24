@@ -4,7 +4,7 @@ import pytest
 
 from fwmigrate.web import create_app, source_reporters
 from fwmigrate.web_support.analysis_cache import AnalysisCache, SealedSourceStore
-from fwmigrate.web_support.request_source import analyze_request_source
+from fwmigrate.web_support.request_source import analyze_request_source, cache_source_analysis, compute_source_digest
 from fwmigrate.collection.contracts import CollectedSource, CollectionPart, CollectionStatus
 from fwmigrate.collection.snapshot import make_snapshot
 
@@ -41,6 +41,29 @@ def test_analysis_cache_lru_ttl_and_thread_safety():
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(lambda idx: cache.put("fortigate", f"k{idx}", idx), range(50)))
     assert len(cache) <= 2
+
+
+def test_collected_source_analysis_can_be_reused_by_digest_but_asa_stays_uncached():
+    app = create_app({"TESTING": True, "WEB_MODE": "local"})
+    cache = AnalysisCache()
+    sealed = SealedSourceStore()
+    app.extensions["analysis_cache"] = cache
+    app.extensions["sealed_source_store"] = sealed
+    text = "config system global\nend\n"
+    digest = compute_source_digest(text, "fortigate")
+    analysis = {"analysis": "reused"}
+    with app.app_context():
+        cache_source_analysis("fortigate", digest, analysis, text)
+    assert cache.get("fortigate", digest) is analysis
+    assert sealed.get_text("fortigate", digest) == text
+    with app.test_request_context("/api/test", method="POST", json={"source_digest": digest}):
+        assert analyze_request_source({"source_digest": digest}, "fortigate").analysis is analysis
+
+    asa_digest = compute_source_digest(text, "cisco_asa", collection_snapshot=True)
+    with app.app_context():
+        cache_source_analysis("cisco_asa", asa_digest, analysis, text)
+    assert cache.get("cisco_asa", asa_digest) is None
+    assert sealed.get_text("cisco_asa", asa_digest) is None
 
 
 def test_sealed_source_store_compresses_and_obfuscates_plaintext():

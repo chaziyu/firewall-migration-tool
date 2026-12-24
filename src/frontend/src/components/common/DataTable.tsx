@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import styles from './DataTable.module.css'
 
 const DEFAULT_ROW_HEIGHT = 30
@@ -21,9 +21,10 @@ export type DataTableColumn<T> = {
   renderCell?: (row: T, index: number, text: string) => ReactNode
 }
 
-function useVirtualRows<T>(rows: T[], rowHeight: number, threshold: number, overscan: number, resetKey: unknown) {
+function useVirtualRows<T>(rows: T[], rowHeight: number, threshold: number, overscan: number, resetKey: unknown, wrapRows: boolean) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const rafRef = useRef<number | null>(null)
+  const [measuredRows, setMeasuredRows] = useState<{ rows: T[]; resetKey: unknown; heights: Map<number, number> }>({ rows, resetKey, heights: new Map() })
   const [scrollState, setScrollState] = useState({ scrollTop: 0, viewportHeight: 0 })
 
   useEffect(() => {
@@ -37,6 +38,19 @@ function useVirtualRows<T>(rows: T[], rowHeight: number, threshold: number, over
         : { scrollTop: 0, viewportHeight: nextHeight },
     )
   }, [rows, resetKey])
+
+  useEffect(() => {
+    const element = wrapRef.current
+    if (!element || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver((entries) => {
+      const nextHeight = Math.round(entries[0]?.contentRect.height ?? element.clientHeight)
+      setScrollState((current) => current.viewportHeight === nextHeight
+        ? current
+        : { ...current, viewportHeight: nextHeight })
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
 
   useEffect(() => () => {
     if (rafRef.current !== null && typeof cancelAnimationFrame === 'function') {
@@ -64,14 +78,41 @@ function useVirtualRows<T>(rows: T[], rowHeight: number, threshold: number, over
     }
   }
 
+  const rowHeights = measuredRows.rows === rows && Object.is(measuredRows.resetKey, resetKey) ? measuredRows.heights : null
+  const offsets = useMemo(() => {
+    const result = new Array<number>(rows.length + 1)
+    result[0] = 0
+    for (let i = 0; i < rows.length; i++) result[i + 1] = result[i] + (wrapRows ? rowHeights?.get(i) ?? rowHeight : rowHeight)
+    return result
+  }, [rows, rowHeight, wrapRows, rowHeights])
   const virtualize = rows.length > threshold
   const effectiveHeight =
     (scrollState?.viewportHeight ?? 0) > 0 ? scrollState.viewportHeight : DEFAULT_VIRTUAL_VIEWPORT_HEIGHT
   const scrollTop = scrollState?.scrollTop ?? 0
-  const startIndex = virtualize ? Math.max(0, Math.floor(scrollTop / rowHeight) - overscan) : 0
-  const endIndex = virtualize
-    ? Math.min(rows.length, Math.ceil((scrollTop + effectiveHeight) / rowHeight) + overscan)
-    : rows.length
+  const findIndexAtOffset = (offset: number) => {
+    let low = 0
+    let high = rows.length
+    while (low < high) {
+      const mid = (low + high) >>> 1
+      if (offsets[mid + 1] <= offset) low = mid + 1
+      else high = mid
+    }
+    return low
+  }
+  const startIndex = virtualize ? Math.max(0, findIndexAtOffset(scrollTop) - overscan) : 0
+  const endIndex = virtualize ? Math.min(rows.length, findIndexAtOffset(scrollTop + effectiveHeight) + overscan + 1) : rows.length
+  function measureRow(index: number, element: HTMLTableRowElement | null) {
+    if (!wrapRows || !element) return
+    const height = Math.ceil(element.getBoundingClientRect().height)
+    if (!height) return
+    setMeasuredRows((current) => {
+      const currentHeights = current.rows === rows && Object.is(current.resetKey, resetKey) ? current.heights : new Map<number, number>()
+      if (currentHeights.get(index) === height) return current
+      const heights = new Map(currentHeights)
+      heights.set(index, height)
+      return { rows, resetKey, heights }
+    })
+  }
 
   return {
     wrapRef,
@@ -79,8 +120,9 @@ function useVirtualRows<T>(rows: T[], rowHeight: number, threshold: number, over
     virtualize,
     startIndex,
     visibleRows: virtualize ? rows.slice(startIndex, endIndex) : rows,
-    topSpacerHeight: startIndex * rowHeight,
-    bottomSpacerHeight: (rows.length - endIndex) * rowHeight,
+    measureRow,
+    topSpacerHeight: offsets[startIndex],
+    bottomSpacerHeight: offsets[rows.length] - offsets[endIndex],
   }
 }
 
@@ -125,12 +167,13 @@ export function DataTable<T>({
   tableClassName?: string
   resetKey?: unknown
 }) {
-  const { wrapRef, onScroll, virtualize, startIndex, visibleRows, topSpacerHeight, bottomSpacerHeight } = useVirtualRows(
+  const { wrapRef, onScroll, startIndex, visibleRows, measureRow, topSpacerHeight, bottomSpacerHeight } = useVirtualRows(
     rows,
     rowHeight,
     virtualThreshold,
     virtualOverscan,
     resetKey,
+    wrapRows,
   )
   const [rawOverrides, setWidthOverrides] = useState<Record<string, number>>({})
   const widthOverrides = rawOverrides ?? {}
@@ -284,8 +327,8 @@ export function DataTable<T>({
             return (
               <tr
                 key={rowKey(row, rowIndex)}
+                ref={(element) => measureRow(rowIndex, element)}
                 className={trClasses || undefined}
-                style={virtualize && wrapRows ? { height: `${rowHeight}px` } : undefined}
                 onClick={onRowClick ? () => onRowClick(row, rowIndex) : undefined}
               >
                 {columns.map((col, colIndex) => {

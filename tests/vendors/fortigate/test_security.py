@@ -6,6 +6,32 @@ from openpyxl import load_workbook
 from fwmigrate.source_reporting import source_reporters
 from fwmigrate.web import create_app
 from fwmigrate.vendors.fortigate.security.extraction import sanitize_source_attributes, sanitize_source_value
+
+
+def test_source_key_classification_is_public_and_secret_flags_follow_final_state():
+    from fwmigrate.vendors.fortigate.security.extraction import SourceKeyClassification, classify_source_key
+    from fwmigrate.vendors.fortigate.command_evaluator import CommandEvaluation
+    from fwmigrate.vendors.fortigate.extraction.common import source_model_kwargs
+    from fwmigrate.vendors.fortigate.model.selected_sections import FGLDAPServer
+
+    assert classify_source_key("passwd-time") is SourceKeyClassification.SAFE
+    assert classify_source_key("password") is SourceKeyClassification.SENSITIVE
+    assert classify_source_key("vendor-option") is SourceKeyClassification.INSPECT_VALUE
+
+    for explicit, unset, untyped, expected in (
+        ({}, set(), {"password": "secret"}, True),
+        ({}, {"password"}, {}, False),
+        ({}, set(), {}, False),
+    ):
+        values = source_model_kwargs(
+            CommandEvaluation(explicit_fields=explicit, unset_fields=unset, untyped_values=untyped),
+            model_type=FGLDAPServer,
+            name="ldap",
+            secret_flags={"password": "password_configured"},
+        )
+        server = FGLDAPServer(**values)
+        assert server.password_configured is expected
+        assert "password" not in server.raw_extra
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter, FortiGateSourceResult
 from fwmigrate.source_reporting import ExcelExportProfile
 

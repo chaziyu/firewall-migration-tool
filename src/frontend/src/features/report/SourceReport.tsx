@@ -26,6 +26,7 @@ import { useWorkspaceOptional } from '../../context/useWorkspace'
 type Finding = Record<string, unknown>
 const EMPTY_ROWS: Finding[] = []
 type OverviewMetric = { label: string; value: number | null; section?: string; objectSection?: string; tone?: string }
+const SORT_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
 type SectionViewState = {
   search: string
@@ -73,8 +74,14 @@ export function SourceReport({
 }) {
   const workspace = useWorkspaceOptional()
   const setWorkspaceMeta = workspace?.setWorkspaceMeta
-  const [sectionResults, setSectionResults] = useState<Record<string, Finding[] | string>>({})
-  const sectionRequest = useRef<string | null>(null)
+  const [sectionState, setSectionState] = useState<{ evidence?: SourcePreviewData['source_evidence']; digest?: string; vendor?: string; results: Record<string, Finding[] | string> }>({ results: {} })
+  const sectionRequests = useRef(new Map<string, AbortController>())
+  const prioritySection = useRef<string | null>(null)
+  const sectionResults = useMemo(
+    () => sectionState.evidence === data.source_evidence && sectionState.digest === data.source_digest && sectionState.vendor === data.vendor
+      ? sectionState.results : {},
+    [sectionState, data.source_evidence, data.source_digest, data.vendor],
+  )
   const deferred = data.deferred_sections
   const sectionsData = useMemo(() => {
     const merged = { ...asRecord(data.sections) }
@@ -194,24 +201,56 @@ export function SourceReport({
   const awaitingSection = Boolean(deferred?.[activeObjectSection]) && !Array.isArray(sectionResults[activeObjectSection])
   const activeSectionError = sectionResults[activeObjectSection]
   useEffect(() => {
-    if (!deferred || !data.source_evidence || sectionRequest.current) return
-    const vendor = data.vendor
-    if (vendor !== 'fortigate' && vendor !== 'palo_alto') return
-    const waiting = Object.keys(deferred).filter((key) => deferred[key] > 0 && sectionResults[key] === undefined)
-    const next = waiting.includes(activeObjectSection) ? activeObjectSection : waiting[0]
-    if (!next) return
-    sectionRequest.current = next
-    void fetchPreviewSection(vendor, data.source_evidence, next).then(
-      ({ rows }) => {
-        sectionRequest.current = null
-        setSectionResults((current) => ({ ...current, [next]: rows }))
-      },
-      (error: unknown) => {
-        sectionRequest.current = null
-        setSectionResults((current) => ({ ...current, [next]: error instanceof Error ? error.message : 'Could not load report rows' }))
-      },
-    )
-  }, [activeObjectSection, data.source_evidence, data.vendor, deferred, sectionResults])
+    const requests = sectionRequests.current
+    for (const controller of requests.values()) controller.abort()
+    requests.clear()
+    prioritySection.current = null
+    return () => {
+      for (const controller of requests.values()) controller.abort()
+      requests.clear()
+    }
+  }, [data.source_evidence, data.source_digest, data.vendor])
+  useEffect(() => {
+    if (!deferred || !data.source_evidence || (data.vendor !== 'fortigate' && data.vendor !== 'palo_alto')) return
+    const start = (key: string, priority: boolean) => {
+      if (sectionRequests.current.has(key) || sectionResults[key] !== undefined) return
+      const vendor = data.vendor as 'fortigate' | 'palo_alto'
+      const evidence = data.source_evidence!
+      const controller = new AbortController()
+      sectionRequests.current.set(key, controller)
+      if (priority) prioritySection.current = key
+      void fetchPreviewSection(vendor, evidence, key, { signal: controller.signal }).then(
+        ({ rows }) => {
+          if (!controller.signal.aborted) setSectionState((current) => current.evidence === evidence && current.digest === data.source_digest && current.vendor === vendor
+            ? { ...current, results: { ...current.results, [key]: rows } }
+            : { evidence, digest: data.source_digest, vendor, results: { [key]: rows } })
+        },
+        (error: unknown) => {
+          if (!controller.signal.aborted) setSectionState((current) => current.evidence === evidence && current.digest === data.source_digest && current.vendor === vendor
+            ? { ...current, results: { ...current.results, [key]: error instanceof Error ? error.message : 'Could not load report rows' } }
+            : { evidence, digest: data.source_digest, vendor, results: { [key]: error instanceof Error ? error.message : 'Could not load report rows' } })
+        },
+      ).finally(() => {
+        if (sectionRequests.current.get(key) === controller) sectionRequests.current.delete(key)
+        if (prioritySection.current === key) prioritySection.current = null
+      })
+    }
+    if (prioritySection.current && prioritySection.current !== activeObjectSection) {
+      sectionRequests.current.get(prioritySection.current)?.abort()
+      sectionRequests.current.delete(prioritySection.current)
+      prioritySection.current = null
+    }
+    if (deferred[activeObjectSection] > 0 && sectionResults[activeObjectSection] === undefined) start(activeObjectSection, true)
+    let backgroundCount = [...sectionRequests.current.keys()].filter((key) => key !== prioritySection.current).length
+    const activeGroup = sections.find((item) => item.label === activeSection)
+    const backgroundOrder = [...(activeGroup?.subsections.map((item) => item.key) ?? []), ...Object.keys(deferred)]
+    for (const key of backgroundOrder) {
+      if (backgroundCount >= 2) break
+      if (key === activeObjectSection || deferred[key] <= 0 || sectionResults[key] !== undefined || sectionRequests.current.has(key)) continue
+      start(key, false)
+      backgroundCount++
+    }
+  }, [activeObjectSection, activeSection, data.source_evidence, data.source_digest, data.vendor, deferred, sectionResults, sections])
   const unifiedInterfaces = activeSection === 'Interfaces & Network' && activeObjectSection === 'interface_topology'
   const unifiedRows = useMemo(() => {
     const subsections = sections.find((item) => item.label === activeSection)?.subsections
@@ -225,12 +264,14 @@ export function SourceReport({
   const activeSubtype = subtypeTabs.some((item) => item.id === subtypeChoices[activeObjectSection]) ? subtypeChoices[activeObjectSection] : 'all'
   const scopes = useMemo(() => {
     const rowsForScope = activeSection === 'Diagnostics & Coverage'
-      ? subsectionRows
-      : (sections.find(({ label }) => label === activeSection)?.rows ?? EMPTY_ROWS)
+      ? [subsectionRows]
+      : sections.find(({ label }) => label === activeSection)?.subsections.map((item) => item.rows) ?? []
     const seen = new Set<string>()
-    for (const row of rowsForScope) {
-      const item = String(row.scope ?? row.vdom ?? '')
-      if (item) seen.add(item)
+    for (const sectionRows of rowsForScope) {
+      for (const row of sectionRows) {
+        const item = String(row.scope ?? row.vdom ?? '')
+        if (item) seen.add(item)
+      }
     }
     return [...seen].sort()
   }, [activeSection, sections, subsectionRows])
@@ -276,16 +317,17 @@ export function SourceReport({
       })
     }
     if (sortCol && columns.includes(sortCol)) {
-      rows = rows.slice().sort((a, b) => {
-        const av = a[sortCol] == null ? '' : String(a[sortCol])
-        const bv = b[sortCol] == null ? '' : String(b[sortCol])
-        const an = Number(av)
-        const bn = Number(bv)
-        if (!Number.isNaN(an) && !Number.isNaN(bn) && av !== '' && bv !== '') {
-          return sortAsc ? an - bn : bn - an
-        }
-        return sortAsc ? av.localeCompare(bv) : bv.localeCompare(av)
+      const direction = sortAsc ? 1 : -1
+      const keyed = rows.map((row) => {
+        const raw = row[sortCol]
+        const value = raw == null ? '' : typeof raw === 'object' ? cellSummary(raw) : String(raw)
+        const number = value === '' ? Number.NaN : Number(value)
+        return { row, value, number, isNumber: !Number.isNaN(number) }
       })
+      keyed.sort((a, b) => a.isNumber && b.isNumber
+        ? (a.number - b.number) * direction
+        : SORT_COLLATOR.compare(a.value, b.value) * direction)
+      rows = keyed.map(({ row }) => row)
     }
     return rows
   }, [subsectionRows, effectiveScope, activeObjectSection, activeSubtype, deferredSearch, searchCol, sortCol, sortAsc, columns, unifiedInterfaces])
@@ -313,11 +355,12 @@ export function SourceReport({
   const activeLifecycle = resolvedLifecycle ?? initialLifecycle
 
   useEffect(() => {
-    if (!supportsSecurityAudit || !data.source_evidence || !data.vendor) return
+    if (!supportsSecurityAudit || activeSection !== 'Security Audit' || !data.source_evidence || !data.vendor) return
     const vendor = data.vendor
     const evidence = data.source_evidence
+    const controller = new AbortController()
     let active = true
-    fetchSecurityAudit(vendor, evidence)
+    fetchSecurityAudit(vendor, evidence, { signal: controller.signal })
       .then((res) => {
         if (active) setAuditState({ vendor, sourceEvidence: evidence, data: res, error: null })
       })
@@ -331,11 +374,11 @@ export function SourceReport({
           })
         }
       })
-    return () => { active = false }
-  }, [supportsSecurityAudit, data.vendor, data.source_evidence])
+    return () => { active = false; controller.abort() }
+  }, [supportsSecurityAudit, activeSection, data.vendor, data.source_evidence])
   const reportTabs = useMemo(
     () => {
-      const hasSection = (label: string) => sections.some((item) => item.label === label && item.rows.length > 0)
+      const hasSection = (label: string) => sections.some((item) => item.label === label && item.subsections.some((part) => part.rows.length > 0))
       return [
         'Overview',
         ...(supportsSecurityAudit ? ['Security Audit'] : []),
@@ -348,7 +391,7 @@ export function SourceReport({
         ...(hasSection('Users & Auth') ? ['Users & Auth'] : []),
         ...(hasSection('WiFi & Switch') ? ['WiFi & Switch'] : []),
         ...(hasSection('System & Logs') ? ['System & Logs'] : []),
-        ...(sections.some((item) => item.label === 'Diagnostics & Coverage' && item.rows.length > 0) || validationRows.length > 0 ? ['Diagnostics & Coverage'] : []),
+        ...(sections.some((item) => item.label === 'Diagnostics & Coverage' && item.subsections.some((part) => part.rows.length > 0)) || validationRows.length > 0 ? ['Diagnostics & Coverage'] : []),
         ...(hasSection('Additional sections') ? ['Additional sections'] : []),
         ...(showPortableCliSection ? ['Portable CLI'] : []),
         ...(showConvertSection ? ['Convert / Migrate'] : []),
@@ -426,8 +469,8 @@ export function SourceReport({
     const label = COMPACT_TAB_LABELS[item] ?? subsectionLabel(item)
     return `${label} (${count})`
   }
-  const currentSelected = selectedRow && filteredRows.includes(selectedRow) ? selectedRow : null
-  const selectedIndex = currentSelected ? filteredRows.indexOf(currentSelected) : -1
+  const selectedIndex = selectedRow ? filteredRows.indexOf(selectedRow) : -1
+  const currentSelected = selectedIndex >= 0 ? selectedRow : null
   const exposureWarnings = useMemo(() => validationRows.filter((row) => row.domain === 'interface' && row.field === 'allowaccess'), [validationRows])
   const vendorDisplayName = VENDOR_DISPLAY_NAMES[String(data.vendor ?? '')] || String(data.vendor || 'Configuration')
   const systemItems = extendedSystemOverviewItems(data, auditData, activeLifecycle)
@@ -440,17 +483,23 @@ export function SourceReport({
   const legendItems = useMemo(() => sectionLegend(activeObjectSection, subsectionRows), [activeObjectSection, subsectionRows])
 
   const selectedReportRequest = workspace?.selectedReportSection ?? null
-  const [handledSectionSeq, setHandledSectionSeq] = useState(0)
-  if (selectedReportRequest && selectedReportRequest.seq !== handledSectionSeq) {
-    setHandledSectionSeq(selectedReportRequest.seq)
-    if (selectedReportRequest.section === 'Portable CLI' && onOpenPortableCli) {
-      queueMicrotask(() => onOpenPortableCli())
-    } else if (reportTabs.includes(selectedReportRequest.section)) {
-      if (!onSectionChange) setInternalActiveSection(selectedReportRequest.section)
-      else queueMicrotask(() => onSectionChange(selectedReportRequest.section))
-      setSelectedRow(null)
-    }
-  }
+  const lastHandledSeqRef = useRef(0)
+  useEffect(() => {
+    if (!selectedReportRequest || selectedReportRequest.seq === lastHandledSeqRef.current) return
+    lastHandledSeqRef.current = selectedReportRequest.seq
+    let active = true
+    queueMicrotask(() => {
+      if (!active) return
+      if (selectedReportRequest.section === 'Portable CLI' && onOpenPortableCli) {
+        onOpenPortableCli()
+      } else if (reportTabs.includes(selectedReportRequest.section)) {
+        if (onSectionChange) onSectionChange(selectedReportRequest.section)
+        else setInternalActiveSection(selectedReportRequest.section)
+        setSelectedRow(null)
+      }
+    })
+    return () => { active = false }
+  }, [selectedReportRequest, reportTabs, onOpenPortableCli, onSectionChange])
 
   useEffect(() => {
     if (!setWorkspaceMeta) return
@@ -898,10 +947,10 @@ export function SourceReport({
             typeof activeSectionError === 'string' ? (
               <>
                 <ErrorBanner message={activeSectionError} />
-                <button type="button" className="secondary-button" onClick={() => setSectionResults((current) => {
-                  const next = { ...current }
-                  delete next[activeObjectSection]
-                  return next
+                <button type="button" className="secondary-button" onClick={() => setSectionState((current) => {
+                  const results = { ...current.results }
+                  delete results[activeObjectSection]
+                  return { ...current, results }
                 })}>Retry</button>
               </>
             ) : <LoadingState label="Loading report rows…" />

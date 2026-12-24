@@ -152,6 +152,23 @@ end
     assert list(index.iter_edits("not registered")) == []
 
 
+def test_section_index_preserves_both_orders_for_mixed_children_and_edits():
+    tree = parse_fortigate_config("""config outer
+    config direct
+    end
+    edit object
+        config nested
+        end
+    next
+end
+""")
+
+    index = SectionIndex.build(tree)
+
+    assert [entry.source_path for entry in index.entries] == ["outer", "outer direct", "outer nested"]
+    assert [entry.source_path for entry in index.source_entries] == ["outer", "outer nested", "outer direct"]
+
+
 class SectionRegistryTest(unittest.TestCase):
     def test_public_registry_is_read_only(self):
         self.assertIsNotNone(get_section_spec("system interface"))

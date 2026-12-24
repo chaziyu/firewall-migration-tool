@@ -3,20 +3,22 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import * as presentation from '../src/features/report/reportPresentation.ts'
 import { createHookHarness, createSharedVite, loadSourceReport, nodes } from './testHelpers.mjs'
 
 const vite = createSharedVite()
 before(() => vite.beforeHook())
 after(() => vite.afterHook())
 
-test('Overview is available while deferred report sections load one at a time', async () => {
+test('Overview prefetches deferred sections while the active section remains available', async () => {
   const harness = createHookHarness()
   const requests = []
+  const audits = []
   const { SourceReport } = loadSourceReport(harness.hooks, { overrides: {
     '../source/sourceApi': {
-      fetchSecurityAudit: async () => null,
-      fetchPreviewSection: (_vendor, _source, section) =>
-        new Promise((resolve) => requests.push({ section, resolve })),
+      fetchSecurityAudit: async (...args) => { audits.push(args); return null },
+      fetchPreviewSection: (_vendor, _source, section, options) =>
+        new Promise((resolve) => requests.push({ section, resolve, signal: options?.signal })),
     },
     '../../components/common/LoadingState': { LoadingState: 'LoadingState' },
   } })
@@ -33,15 +35,73 @@ test('Overview is available while deferred report sections load one at a time', 
   }
 
   assert.equal(render('Overview').some((node) => node.type === 'LoadingState'), false)
-  assert.deepEqual(requests.map(({ section }) => section), ['addresses'])
+  assert.deepEqual(requests.map(({ section }) => section), ['addresses', 'source_inventory'])
+  assert.equal(audits.length, 0)
   assert.equal(render('Objects').some((node) => node.type === 'LoadingState'), true)
-  assert.equal(requests.length, 1)
+  assert.equal(requests.length, 2)
 
   requests[0].resolve({ rows: [{ name: 'address-1' }] })
   await Promise.resolve()
   const objects = render('Objects')
   assert.equal(objects.find((node) => node.type?.name === 'SourceRowsTable').props.rows[0].name, 'address-1')
-  assert.deepEqual(requests.map(({ section }) => section), ['addresses', 'source_inventory'])
+  assert.equal(requests.length, 2)
+})
+
+test('active deferred tabs get a priority slot and source changes abort stale requests', async () => {
+  const harness = createHookHarness()
+  const requests = []
+  const { SourceReport } = loadSourceReport(harness.hooks, { overrides: {
+    '../source/sourceApi': {
+      fetchSecurityAudit: async () => null,
+      fetchPreviewSection: (_vendor, _source, section, options) =>
+        new Promise((resolve) => requests.push({ section, resolve, signal: options?.signal })),
+    },
+    '../../components/common/LoadingState': { LoadingState: 'LoadingState' },
+  } })
+  const initial = { vendor: 'palo_alto', source_evidence: { source_name: 'first.xml' }, deferred_sections: { addresses: 1, source_inventory: 1, policies: 1, nat: 1 }, sections: { addresses: [], source_inventory: [], policies: [], nat: [] } }
+  const replacement = { ...initial, source_evidence: { source_name: 'second.xml' } }
+  function render(data) {
+    harness.resetCursor()
+    const tree = nodes(SourceReport({ data, activeSection: 'Policies & NAT', exportStatus: '' }))
+    harness.flushEffects()
+    return tree
+  }
+  render(initial)
+  assert.equal(requests.length, 3)
+  assert.deepEqual(requests.map(({ section }) => section), ['policies', 'nat', 'addresses'])
+  render(replacement)
+  assert.equal(requests.slice(0, 3).every(({ signal }) => signal.aborted), true)
+  requests[0].resolve({ rows: [{ name: 'stale-policy' }] })
+  await Promise.resolve()
+  const next = render(replacement)
+  assert.notEqual(next.find((node) => node.type?.name === 'SourceRowsTable')?.props.rows[0]?.name, 'stale-policy')
+  assert.ok(requests.length <= 6, 'priority plus background fetches stay within three concurrent requests')
+})
+
+test('CSV export neutralizes formula prefixes and report helpers keep sensitive values out of search', async () => {
+  const { csvEscape } = await import('../src/features/report/reportCsv.ts')
+  assert.equal(csvEscape('=CMD()'), "'=CMD()")
+  assert.equal(csvEscape('+1+1'), "'+1+1")
+  assert.equal(csvEscape('@SUM(A1)'), "'@SUM(A1)")
+  assert.equal(presentation.cellBadgeVariant('action', 'trust'), 'allow')
+  assert.equal(presentation.reportSearchText({ label: 'safe', password: 'secret-value' }).includes('secret-value'), false)
+  const rawSections = [{ name: 'rule-1' }]
+  const first = presentation.reportSections({ policies: rawSections })
+  const second = presentation.reportSections({ policies: rawSections })
+  assert.equal(first[0].subsections[0].rows, second[0].subsections[0].rows)
+})
+
+test('PAN-OS details use logical groups and omit sensitive fields', () => {
+  for (const [subsection, row, expectedGroup] of [
+    ['policies', { name: 'allow-web', source_addresses: ['any'], password: 'hidden' }, 'Source'],
+    ['nat', { name: 'snat', source_addresses: ['inside'], source_translation: 'dynamic-ip' }, 'Match Criteria'],
+    ['ike_gateways', { name: 'peer', peer_address: '192.0.2.1', pre_shared_key: 'hidden' }, 'IKE Gateway'],
+    ['interface_topology', { name: 'ethernet1/1', ip: '192.0.2.1/24' }, 'Addressing & Layer 2/3'],
+  ]) {
+    const groups = presentation.detailGroups(row, subsection, 'palo_alto')
+    assert.equal(groups.some((group) => group.title === expectedGroup), true)
+    assert.equal(groups.flatMap((group) => group.fields).some(([key]) => key.includes('password') || key.includes('pre_shared_key')), false)
+  }
 })
 
 test('topology rows render without load-more truncation, reset on filters, and keep full inspector values', () => {
@@ -123,10 +183,11 @@ test('Excel controls explain vendor evidence and retain progress and disabled st
 
 test('live collection snapshot is retained as report evidence for immediate Excel export', () => {
   const source = readFileSync(new URL('../src/features/source/SourceConfiguration.tsx', import.meta.url), 'utf8')
-  assert.match(source, /setPreview\(\{ \.\.\.result\.preview, source_evidence: result\.snapshot, vendor: resolvedVendor, acquisition: 'Live collection' \}\)/)
+  assert.match(source, /rememberSourceDigest\(evidence, result\.preview\.source_digest\)/)
+  assert.match(source, /setPreview\(\{ \.\.\.result\.preview, source_evidence: evidence, vendor: resolvedVendor, acquisition: 'Live collection' \}\)/)
 })
 
-test('report table keeps a stable scroll viewport and row details', () => {
+test('report table observes its viewport and keeps row details', () => {
   const originalWindow = globalThis.window
   const originalObserver = globalThis.ResizeObserver
   const listeners = []
@@ -140,7 +201,7 @@ test('report table keeps a stable scroll viewport and row details', () => {
     disconnect() {}
   }
   try {
-    const hooks = { useRef: () => ({ current: table }), useState: () => [undefined, () => {}], useEffect: (callback) => callback() }
+    const hooks = { useRef: (initial) => ({ current: initial ?? table }), useState: (initial) => [initial, () => {}], useMemo: (factory) => factory(), useEffect: (callback) => callback() }
     const exports = loadSourceReport(hooks, { extraExports: ['SourceRowsTable'] })
     const wrapper = exports.SourceRowsTable({ rows: [{ name: 'port1' }], columns: ['name'], onSelect(row) { selected = row } })
     const tree = typeof wrapper.type === 'function' ? wrapper.type(wrapper.props) : wrapper
@@ -150,7 +211,7 @@ test('report table keeps a stable scroll viewport and row details', () => {
     assert.equal(tableWrap.props.tabIndex, 0)
     assert.equal(tableWrap.props.style, undefined)
     assert.deepEqual(listeners, [], 'Table height does not listen for page scroll or resize')
-    assert.equal(observerCreated, false, 'Table height does not use ResizeObserver')
+    assert.equal(observerCreated, true, 'Table height tracks container resizing')
     const tableEl = rendered.find((node) => node.type === 'table')
     assert.equal(tableEl.props.style.width, '100%', 'Table stretches to fill container width when sidebar hides')
     assert.ok(String(tableEl.props.style.minWidth || '').endsWith('px'), 'Table keeps minWidth for horizontal scroll')
@@ -179,6 +240,7 @@ test('large report tables virtualize on initial mount before viewport measuremen
   const hooks = {
     useRef: (initial) => ({ current: initial }),
     useState: (initial) => [initial, () => {}],
+    useMemo: (factory) => factory(),
     useEffect: () => {},
   }
   const exports = loadSourceReport(hooks, { extraExports: ['SourceRowsTable'] })

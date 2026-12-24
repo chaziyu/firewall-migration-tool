@@ -228,4 +228,15 @@ test('Sidebar renders pre-upload Workspace Mode navigation when workspaceMeta is
     liveDeviceAccess: true,
   }))
   assert.ok(!localHtml.includes('Local mode only'))
+
+  const reportHtml = renderToStaticMarkup(createElement(Sidebar, {
+    collapsed: false,
+    workspaceMeta: { vendorLabel: 'FortiGate', filename: 'fw.conf', reportSections: [
+      { label: 'Overview', count: 1 },
+      { label: 'Portable CLI', count: 0 },
+    ] },
+    onSelectReportSection() { },
+  }))
+  assert.ok(reportHtml.includes('Overview'))
+  assert.ok(!reportHtml.includes('Portable CLI'))
 })

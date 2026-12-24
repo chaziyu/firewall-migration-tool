@@ -306,16 +306,16 @@ export function ConfigurationSanitizerPanel({
 
           <div className="fw-sanitizer-actions" style={{ marginTop: 12 }}>
             <Button type="button" variant="primary" onClick={() => void handleDownloadConfig()}>
-              Export Sanitized Config ({result.output_filename})
+              Export Sanitized Config
             </Button>
             {mapRows.length > 0 && (
               <Button type="button" variant="secondary" onClick={() => void handleDownloadMapJson()}>
-                Download Redaction Map (.json)
+                Download Redaction Map
               </Button>
             )}
             {onOpenSanitized && (
               <Button type="button" variant="secondary" onClick={handleOpenInInspector}>
-                Open Sanitized Config in Inspector
+                Open in Inspector
               </Button>
             )}
           </div>
