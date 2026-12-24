@@ -1,6 +1,6 @@
 # Experimental browser runtime
 
-An additional packaging target for the existing React/Vite frontend and Flask modular monolith, not a replacement for desktop or Docker. The [build script](build.py) pins the Pyodide version, packages Python source and JSON resources, and builds Vite at a relative base. Native C++ acceleration is disabled; existing Python fallbacks run in a dedicated worker. The tab-local Werkzeug client dispatches intercepted API requests to Flask without sending them to a remote migration server. Shared parsers, planners, approval checks and vendor semantics remain authoritative.
+Static Web is a packaging target for the shared React/Vite frontend and Flask modular monolith, alongside Windows Desktop. The [build script](build.py) pins the Pyodide version, packages Python source and JSON resources, and builds Vite at a relative base. Native C++ acceleration is disabled; existing Python fallbacks run in a dedicated worker. The tab-local Werkzeug client dispatches intercepted API requests to Flask without sending them to a remote migration server. Shared parsers, planners, approval checks and vendor semantics remain authoritative.
 
 ## Deployment and local build
 
