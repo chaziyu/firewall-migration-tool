@@ -101,7 +101,7 @@ class _RuleUIDScanner:
         if self.uids is None:
             return
         content = line.lstrip(b" \t")
-        if not content or content.startswith(b"#"):
+        if not content.strip() or content.startswith(b"#"):
             return
         rule = _RULE_HEADER.match(content)
         if self.rule_depth is None and not rule:
