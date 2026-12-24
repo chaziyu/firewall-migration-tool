@@ -602,9 +602,10 @@ def test_reference_definition_diagnostics_do_not_restore_excluded_objects():
     assert active["dleobjectderef_data"] == [unknown]
 
 
-def test_application_classification_keeps_services_and_extracts_scoped_categories():
+@pytest.mark.parametrize("native_class", ["appfw_category", "app_fw_category"])
+def test_application_classification_keeps_services_and_extracts_scoped_categories(native_class):
     app = {"objid": HOST_UID, "domainid": DOMAIN_LOCAL, "cpmitable": "appfw_objects",
-           "cpmitype": "appfw_category"}
+           "cpmitype": native_class}
     service = {"objid": SVC_UID, "domainid": DOMAIN_LOCAL, "cpmitable": "services", "cpmitype": "tcp"}
     index = _ObjectIndex([app, service], [], {}, app_rows=[app, service])
     assert index.resolve_ref(SVC_UID, DOMAIN_LOCAL)["type"] == "service-tcp"
@@ -617,12 +618,16 @@ def test_application_classification_keeps_services_and_extracts_scoped_categorie
     categories = next(r["data"]["objects"] for r in responses
                       if r["command"] == "show-application-site-categories")
     assert [c["uid"] for c in categories] == [HOST_UID]
+    assert categories[0]["type"] == "application-site-category"
+    assert categories[0]["backup-application-class"] == native_class
+    assert not any(r["command"] == "show-application-sites" for r in responses)
     profiles = next(r["data"]["objects"] for r in responses if r["command"] == "show-threat-profiles")
     assert profiles[0]["backup-profile-semantics"] == "candidate-identity-only"
     assert "settings" not in profiles[0]
 
 
-def test_cross_domain_application_candidates_preserve_owner_and_do_not_grant_visibility():
+@pytest.mark.parametrize("native_class", ["appfw_category", "app_fw_category"])
+def test_cross_domain_application_candidates_preserve_owner_and_do_not_grant_visibility(native_class):
     from fwmigrate.vendors.checkpoint.extraction.common import build_typed_object
     from fwmigrate.vendors.checkpoint.model.source import CPApplication, CPDomain, CheckPointConfig
     from fwmigrate.vendors.checkpoint.model.threat import CPHTTPSInspectionRule
@@ -634,7 +639,7 @@ def test_cross_domain_application_candidates_preserve_owner_and_do_not_grant_vis
     app_domain = "8bf4ac51-2df7-40e1-9bce-bedbedbedbed"
     other_domain = "40000000-0000-0000-0000-000000000002"
     app = {"objid": HOST_UID, "domainid": app_domain,
-           "cpmitable": "appfw_objects", "cpmitype": "appfw_category"}
+           "cpmitable": "appfw_objects", "cpmitype": native_class}
     domains = [{"objid": uid, "name": uid} for uid in (DOMAIN_LOCAL, app_domain, other_domain)]
     active = {
         "domainbase_data": domains,
@@ -654,6 +659,8 @@ def test_cross_domain_application_candidates_preserve_owner_and_do_not_grant_vis
                                              if r["command"] == "show-application-site-categories"))
     candidate = response.data["objects"][0]
     assert candidate["domain"]["uid"] == app_domain
+    assert candidate["type"] == "application-site-category"
+    assert candidate["backup-application-class"] == native_class
     assert candidate["backup-visibility"] == "cross-domain-candidate-only"
     assert {x["assignment-evidence"] for x in candidate["backup-cross-domain-references"]} == {
         "assignment-candidate", "no-explicit-assignment",
