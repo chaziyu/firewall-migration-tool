@@ -23,6 +23,8 @@ MAX_ROWS = 400_000
 MAX_INVENTORY = 15_000
 MAX_REFERENCES = 2048
 MAX_RETAINED_BYTES = 96 * 1024**2
+_COPY_BATCH_ROWS = 128
+_COPY_BATCH_BYTES = 512 * 1024
 MAX_SCHEMA_TABLE_BLOCKS = 1024
 MAX_SCHEMA_COLUMN_NAMES = 64
 MAX_SCHEMA_COLUMN_NAMES_TOTAL = 16_384
@@ -322,7 +324,12 @@ def _schema_coverage_row(name: str, raw_columns: bytes, wanted: set[str]) -> dic
             "rows": 0, "semantics": "schema-identifiers-and-counts-only"}
 
 
-def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | None = None):
+def _compact_delegated(field, raw):
+    return _compact(field, raw, json_refs=True)
+
+
+def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | None = None,
+          prune_historical: bool = False):
     rows = defaultdict(list)
     totals = Counter()
     buckets = defaultdict(Counter)
@@ -339,6 +346,42 @@ def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | Non
     retained = 0
     count = 0
     schema_row = None
+    native_batch = getattr(NATIVE, "compact_copy_rows", None)
+    batch = []
+    batch_bytes = 0
+    native_plan = []
+    versions = None
+    # Preserve the metadata used by revision counts and excluded-definition evidence.
+    historical_fields = _REV | {"editingsession", "objid", "checkpointobjid"}
+
+    def store(row):
+        if count_only:
+            buckets[selected][tuple(row.get(field) for field in _REVISION_BUCKET_FIELDS)] += 1
+        else:
+            if (versions is not None and selected not in {"domainversion", "linkschema"}
+                    and _revision_state(row, versions) != "candidate"):
+                # All fields have already been decoded and charged against the
+                # original retention budget. Only non-selected payload is dropped.
+                row = {key: value for key, value in row.items() if key in historical_fields}
+            rows[selected].append(row)
+
+    def flush():
+        nonlocal retained, batch_bytes
+        if not batch:
+            return
+        try:
+            compacted, charge = native_batch(batch, native_plan, len(columns), deref_meta,
+                                             MAX_RETAINED_BYTES - retained, _compact_delegated)
+        except UnicodeDecodeError:
+            raise
+        except ValueError as exc:
+            raise CollectionError(str(exc)) from exc
+        retained += charge
+        for row in compacted:
+            store(row)
+        batch.clear()
+        batch_bytes = 0
+
     if coverage is not None:
         coverage.update({"tables": [], "table_blocks": 0, "skipped_table_blocks": 0, "skipped_columns": 0,
                          "sensitive_columns": 0, "column_names_retained": 0, "omitted_table_blocks": 0,
@@ -351,6 +394,9 @@ def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | Non
         line = raw.rstrip(b"\r\n")
         if in_copy:
             if line == b"\\.":
+                flush()
+                if prune_historical and selected == "domainversion":
+                    versions = _domain_versions(rows)
                 in_copy = False
                 selected = None
                 deref_meta = None
@@ -378,13 +424,21 @@ def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | Non
                     if schema_row.get("column_count_unknown"):
                         coverage["unparsed_copy_rows"] += 1
             if in_copy and selected:
-                cells = line.split(b"\t")
-                if len(cells) != len(columns):
-                    raise CollectionError("Malformed Check Point COPY row.")
                 count += 1
                 if count > MAX_ROWS:
                     raise CollectionError("Check Point management dump has too many selected rows.")
                 totals[selected] += 1
+                if native_batch is not None:
+                    if batch and batch_bytes + len(line) > _COPY_BATCH_BYTES:
+                        flush()
+                    batch.append(line)
+                    batch_bytes += len(line)
+                    if len(batch) >= _COPY_BATCH_ROWS or batch_bytes >= _COPY_BATCH_BYTES:
+                        flush()
+                    continue
+                cells = line.split(b"\t")
+                if len(cells) != len(columns):
+                    raise CollectionError("Malformed Check Point COPY row.")
                 retain_fwset = False
                 if include_fwset and deref_meta is not None:
                     i_del, i_sess, i_tbl = deref_meta
@@ -403,10 +457,7 @@ def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | Non
                     field: _compact(field, cells[i], retain_fwset=retain_fwset, json_refs=json_table)
                     for i, field, _ in indexes
                 }
-                if count_only:
-                    buckets[selected][tuple(row.get(field) for field in _REVISION_BUCKET_FIELDS)] += 1
-                else:
-                    rows[selected].append(row)
+                store(row)
             continue
         if line.startswith(b"\\connect "):
             current_db = line.split(None, 1)[1].decode("utf-8", "replace")
@@ -457,6 +508,8 @@ def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | Non
             count_only = selected in _COUNT_ONLY
             indexes = [(i, col, 2 if col == "fwset" else 1 if json_table and col in _JSON_FIELDS else 0)
                        for i, col in enumerate(columns) if col in wanted]
+            native_plan = [(i, field, mode if mode else 3 if field in _ENUM_FIELDS else 4 if field == "comments" else 0)
+                           for i, field, mode in indexes]
             if name == "dleobjectderef_data" and include_fwset and "cpmitable" in columns:
                 deref_meta = (
                     columns.index("deleted"),
@@ -532,7 +585,7 @@ def _record(kind, row, **extra):
     }
 
 
-def _select_revisions(rows, totals, buckets):
+def _domain_versions(rows):
     versions = {}
     for row in rows["domainversion"]:
         domain = row.get("domainid")
@@ -545,7 +598,11 @@ def _select_revisions(rows, totals, buckets):
         versions[domain] = version
     if not versions:
         raise CollectionError("Check Point domain revisions are unavailable.")
+    return versions
 
+
+def _select_revisions(rows, totals, buckets):
+    versions = _domain_versions(rows)
     active = {}
     summary = []
     for table, total in sorted(totals.items()):
@@ -681,9 +738,13 @@ def _reference_definition_evidence(rows, active):
 def read_management_bundle(stream: BinaryIO) -> tuple[list[dict], list[dict]]:
     """Scan a Check Point CPM dump once and return (table_summary, management_responses)."""
     coverage = {}
-    rows, totals, buckets = _scan(stream, include_fwset=True, coverage=coverage)
+    rows, totals, buckets = _scan(stream, include_fwset=True, coverage=coverage, prune_historical=True)
     active, summary = _select_revisions(rows, totals, buckets)
     summary.extend(_reference_definition_evidence(rows, active))
+    # Selected dictionaries are shared with active; release historical rows
+    # and duplicate list references before constructing the management model.
+    rows.clear()
+    buckets.clear()
     summary.append({"type": "backup-cpm-schema-coverage", "name": "cpm",
                     "counts": {key: value for key, value in coverage.items() if key != "tables"},
                     "semantics": "schema-identifiers-and-counts-only"})
@@ -726,8 +787,10 @@ def read_management_bundle(stream: BinaryIO) -> tuple[list[dict], list[dict]]:
 
 def read_management_inventory(stream: BinaryIO) -> list[dict]:
     coverage = {}
-    rows, totals, buckets = _scan(stream, include_fwset=False, coverage=coverage)
+    rows, totals, buckets = _scan(stream, include_fwset=False, coverage=coverage, prune_historical=True)
     active, inventory = _select_revisions(rows, totals, buckets)
+    rows.clear()
+    buckets.clear()
     inventory.append({"type": "backup-cpm-schema-coverage", "name": "cpm",
                       "counts": {key: value for key, value in coverage.items() if key != "tables"},
                       "semantics": "schema-identifiers-and-counts-only"})
