@@ -286,6 +286,7 @@ class _ObjectIndex:
             "appfw_application": "application",
             "appfw_site": "application-site",
             "appfw_category": "application-site-category",
+            "app_fw_category": "application-site-category",
             "appfw_application_group": "application-site-group",
         }.get(source_class, "application")
 
