@@ -69,13 +69,13 @@
 - Backend: run relevant pytest suites, compileall and Ruff; include architecture checks for structural changes and native/fallback/parity checks when affected.
 - Frontend: run npm test, npm run lint and npm run build for frontend changes.
 - Documentation: run python -m scripts.audits.audit_documentation; for backend structure changes run python -m scripts.audits.audit_backend_structure.
-- Browser runtime: preserve the feature-branch Pages verification gate and use synthetic configurations; inspect build and deployment results separately. Chromium is the automated browser gate; validate Safari on physical iOS devices manually. Do not raise memory guards or remove verification to obtain a deployment pass.
+- Browser runtime: run relevant browser verification before merging changes and preserve the Pages deployment gate; use synthetic configurations; inspect build and deployment results separately. Chromium is the automated browser gate; validate Safari on physical iOS devices manually. Do not raise memory guards or remove verification to obtain a deployment pass.
 - Report only checks actually executed, their results, and remaining verification. Do not claim unmeasured performance gains or suppress failures to obtain a pass.
 
 ## Release Rules
 
 - Publish a desktop release or bump/push main only when explicitly requested. Follow the [desktop release procedure](docs/deployment/desktop_release.md).
-- Verify a unique version tag and clean local HEAD matching origin/main.
+- Verify a clean local HEAD matching origin/main. Require a unique version tag for normal releases; replace a disposable prototype tag only through the explicit local replacement option.
 - Keep signing keys, certificates and passwords outside the repository and build caches; stop publication when the required signing key is missing.
 - Never bypass signed manifests, native acceptance or configured release gates.
 
