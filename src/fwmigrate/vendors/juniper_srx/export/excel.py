@@ -12,7 +12,7 @@ from ....source_reporting.excel_style import append_report_row, finish_report_wo
 from ....source_reporting.collection_excel import collection_summary, write_collection_evidence
 
 from .excel_schema import SHEET_HEADERS, SHEET_ORDER
-from ..transforms.effective_state import effective_path_state
+from ..transforms.effective_state import EffectivePathStateIndex
 
 
 def _value(value: Any) -> Any:
@@ -199,9 +199,10 @@ def _native_sheet_rows(
         "UTM Policies",
         "UTM Profiles",
     ):
+        state_index = EffectivePathStateIndex(inheritance_view)
         for context in config.iter_contexts():
             scope = _context_scope(context)
-            state = lambda path: effective_path_state(inheritance_view, scope, path)
+            state = lambda path, _scope=scope: state_index.state(_scope, path)
             if sheet_name in ("Interface Addresses", "Interface Details"):
                 for interface in context.interfaces.values():
                     path = ("interfaces", interface.name)

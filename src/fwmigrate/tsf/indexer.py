@@ -11,6 +11,11 @@ from typing import Iterator
 
 from .file_preview import BINARY_EXTENSIONS
 
+try:
+    from . import _tsf_native
+except ImportError:  # pragma: no cover - pure-Python fallback when native extension is absent
+    _tsf_native = None
+
 TEXT_EXTENSIONS: frozenset[str] = frozenset({
     ".txt",
     ".log",
@@ -194,6 +199,17 @@ def search_content(
         return []
 
     q_lower = query.lower()
+    if _tsf_native is not None and q_lower.isascii():
+        raw_hits = _tsf_native.search_files(
+            [(e.rel_path, str(e.abs_path)) for e in candidates],
+            q_lower,
+            max_results,
+        )
+        return [
+            ContentMatch(rel_path=rel, line_number=ln, line_text=text)
+            for rel, ln, text in raw_hits
+        ]
+
     q_ascii = q_lower.encode("ascii") if q_lower.isascii() else None
     stop_event = threading.Event()
 
@@ -302,6 +318,8 @@ def _ensure_dir_ancestors(state: IndexState, rel_dir: str) -> None:
 
 
 def _is_binary(data: bytes) -> bool:
+    if _tsf_native is not None:
+        return bool(_tsf_native.is_binary(data))
     sample = data[:BINARY_DETECT_BYTES]
     if not sample:
         return False

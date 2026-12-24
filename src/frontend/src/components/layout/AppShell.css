@@ -3,19 +3,23 @@
   min-height: calc(100vh / var(--app-zoom, 1));
   width: 100%;
   display: flex;
+  overflow-x: clip;
 }
 
 .app-content {
   flex: 1 1 0%;
   min-width: 0;
+  overflow-x: clip;
 }
 
 .feature-content {
   width: 100%;
   max-width: var(--content-width);
+  min-width: 0;
   margin: 0 auto;
   padding: 0 var(--page-gutter) var(--space-8);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--panel-gap);
 }
@@ -35,6 +39,7 @@
   border-right: 1px solid var(--sidebar-line);
   transition: width 250ms ease, padding 250ms ease;
   overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .sidebar.collapsed {

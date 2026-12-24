@@ -11,9 +11,15 @@ from .nodes import (
 
 from .tokenizer import (
     FortiGateTokenizer,
+    TokenizerError,
     Token,
     TokenType,
 )
+
+try:
+    from . import _fortigate_native
+except ImportError:  # pragma: no cover - pure-Python fallback when native extension is absent
+    _fortigate_native = None
 
 _CONFIG = TokenType.CONFIG
 _EDIT = TokenType.EDIT
@@ -338,6 +344,19 @@ class FortiGateParser:
 def parse_fortigate_config(
     text: str,
 ) -> FortiGateConfigTree:
+    if _fortigate_native is not None and "\x0b" not in text and "\x0c" not in text:
+        return _fortigate_native.parse_fortigate_config(
+            text,
+            FortiGateConfigTree,
+            ConfigNode,
+            EditNode,
+            CommandNode,
+            UnknownCommandNode,
+            CommentNode,
+            TokenizerError,
+            ParserError,
+        )
+
     tokenizer = FortiGateTokenizer(text)
     parser = FortiGateParser(tokenizer)
 

@@ -8,7 +8,7 @@ from typing import Any
 
 from fwmigrate.extraction.sanitize import sanitize_source_attributes
 from .validation import JuniperValidationIssueIndex
-from .transforms.effective_state import effective_path_state
+from .transforms.effective_state import EffectivePathStateIndex
 
 
 def _project(value: Any) -> Any:
@@ -43,6 +43,7 @@ def build_juniper_preview(result: Any) -> dict[str, Any]:
     login_classes = [{"context": "root", "name": item.name, "settings": item.settings}
                      for item in config.login_classes.values()]
     idp_policies, idp_rules, utm_policies, utm_profiles = [], [], [], []
+    state_index = EffectivePathStateIndex(result.derived.inheritance_view)
     for context in config.iter_contexts():
         scope = context.name if context.context_type == "root" else f"{context.context_type} {context.name}"
         zone_by_interface = {name: zone.name for zone in context.zones.values() for name in zone.interfaces}
@@ -62,7 +63,7 @@ def build_juniper_preview(result: Any) -> dict[str, Any]:
                                               "INACTIVE" if unit is None and interface.disabled is True else
                                               "ACTIVE" if unit is None and interface.disabled is False else None),
                                    "scope": scope,
-                                   "effective_state": effective_path_state(result.derived.inheritance_view, scope, interface_path),
+                                   "effective_state": state_index.state(scope, interface_path),
                                    "provenance": _project(getattr(unit, "field_provenance", None) or interface.field_provenance)})
         for book in context.address_books.values():
             for item in book.addresses.values():
@@ -74,16 +75,16 @@ def build_juniper_preview(result: Any) -> dict[str, Any]:
                                   "wildcard": item.wildcard,
                                   "address_family": "IPv6" if ":" in (item.prefix or "") else "IPv4" if item.prefix else None,
                                   "associated_interface": item.zone, "scope": scope, "address_book": book.name,
-                                  "effective_state": effective_path_state(
-                                      result.derived.inheritance_view, scope,
+                                  "effective_state": state_index.state(
+                                      scope,
                                       ("security", "address-book", book.name, "address", item.name)),
                                   "provenance": _project(getattr(item, "provenance", None))})
             for item in book.address_sets.values():
                 address_groups.append({"name": item.name, "members": [member.name for member in item.members],
                                        "address_family": None, "exclude_members": [], "scope": scope,
                                        "address_book": book.name, "zone": item.zone,
-                                       "effective_state": effective_path_state(
-                                           result.derived.inheritance_view, scope,
+                                       "effective_state": state_index.state(
+                                           scope,
                                            ("security", "address-book", book.name, "address-set", item.name)),
                                        "provenance": _project(getattr(item, "provenance", None))})
         for item in context.applications.values():
@@ -92,20 +93,20 @@ def build_juniper_preview(result: Any) -> dict[str, Any]:
                 services.append({"name": item.name, "protocol": term.protocol,
                                  "port": term.destination_ports, "source_port": term.source_ports,
                                  "scope": scope, "term": getattr(term, "name", None),
-                                 "effective_state": effective_path_state(
-                                     result.derived.inheritance_view, scope,
+                                 "effective_state": state_index.state(
+                                     scope,
                                      ("applications", "application", item.name)),
                                  "provenance": _project(getattr(item, "provenance", None))})
         for item in context.application_sets.values():
             service_groups.append({"name": item.name, "members": item.applications, "scope": scope,
-                                   "effective_state": effective_path_state(
-                                       result.derived.inheritance_view, scope,
+                                   "effective_state": state_index.state(
+                                       scope,
                                        ("applications", "application-set", item.name)),
                                    "provenance": _project(getattr(item, "provenance", None))})
         schedules.extend({"name": item.name, "start_date": item.start_date, "stop_date": item.stop_date,
                           "daily": item.daily, "weekdays": item.weekdays, "exclusions": item.exclusions,
-                          "scope": scope, "effective_state": effective_path_state(
-                              result.derived.inheritance_view, scope, ("schedulers", "scheduler", item.name)),
+                          "scope": scope, "effective_state": state_index.state(
+                              scope, ("schedulers", "scheduler", item.name)),
                           "provenance": _project(getattr(item, "provenance", None))}
                          for item in context.schedulers.values())
         for index, item in enumerate((*context.policies, *context.global_policies), 1):
@@ -120,7 +121,7 @@ def build_juniper_preview(result: Any) -> dict[str, Any]:
                              "services": [*item.applications, *item.dynamic_applications], "schedule": item.scheduler_name,
                              "action": item.action, "policy_scope": item.policy_scope,
                              "scope": scope,
-                             "effective_state": effective_path_state(result.derived.inheritance_view, scope, policy_path),
+                             "effective_state": state_index.state(scope, policy_path),
                              "provenance": _project(getattr(item, "provenance", None))})
         for item in context.idp_policies.values():
             idp_policies.append({"context": scope, "name": item.name, "rulebases": list(item.rulebase),
@@ -156,7 +157,7 @@ def build_juniper_preview(result: Any) -> dict[str, Any]:
                                 "to_zones": list(rule_set.to_context.zones) if rule_set.to_context else [],
                                 "to_routing_instances": list(rule_set.to_context.routing_instances) if rule_set.to_context else [],
                                 "scope": scope, "rule_set": rule_set.name,
-                                "effective_state": effective_path_state(result.derived.inheritance_view, scope, nat_path),
+                                "effective_state": state_index.state(scope, nat_path),
                                 "provenance": _project(getattr(item, "provenance", None))})
         for item in context.routes:
             for hop in item.next_hops or (None,):
@@ -172,7 +173,7 @@ def build_juniper_preview(result: Any) -> dict[str, Any]:
                                "device": None, "distance": item.preference,
                                "status": "INACTIVE" if item.disabled is True else "ACTIVE" if item.disabled is False else None,
                                "routing_instance": item.routing_instance, "scope": scope,
-                               "effective_state": effective_path_state(result.derived.inheritance_view, scope, route_path),
+                               "effective_state": state_index.state(scope, route_path),
                                "provenance": _project(getattr(item, "provenance", None))})
         for item in context.vpn.ipsec_vpns.values():
             vpn_tunnels.append({"kind": "IPsec VPN", "name": item.name,
@@ -181,8 +182,8 @@ def build_juniper_preview(result: Any) -> dict[str, Any]:
                                 "topology": {"traffic_selectors": _project(item.traffic_selectors),
                                              "establish_tunnels": item.establish_tunnels},
                                 "scope": scope,
-                                "effective_state": effective_path_state(
-                                    result.derived.inheritance_view, scope,
+                                "effective_state": state_index.state(
+                                    scope,
                                     ("security", "ipsec", "vpn", item.name)),
                                 "provenance": _project(getattr(item, "provenance", None))})
     validation_rows = [{"severity": issue.severity, "domain": issue.category,
