@@ -307,6 +307,31 @@ const assert = require('node:assert/strict');
       assert.ok(geometry.actionsGap <= 2, 'Header actions must align right at ' + width + 'x' + height);
       assert.ok(!geometry.groupsOverlap, 'Header groups must not overlap at ' + width + 'x' + height);
       if (width >= 1366) assert.equal(geometry.mode, 'fit', 'Desktop primary table must own scrolling');
+      if (width <= 600) {
+        const header = page.locator('.page-header');
+        const mobileFile = header.locator('.fw-mobile-workspace-file');
+        assert.ok(await mobileFile.isVisible(), 'Mobile filename must remain visible');
+        assert.equal(await header.locator('.fw-workspace-crumb > .fw-workspace-file').isVisible(), false);
+        assert.equal(await header.locator('.fw-topbar-static-chat').isVisible(), false);
+        const trigger = header.getByRole('button', {name:'Excel export options'});
+        assert.ok(await trigger.isVisible());
+        const title = await header.locator('h1').boundingBox();
+        const icon = await trigger.boundingBox();
+        const filename = await mobileFile.boundingBox();
+        assert.ok(icon.height >= 44 && icon.width >= 44);
+        assert.ok(title.y < icon.y + icon.height && icon.y < title.y + title.height, 'Title and actions must share first row');
+        assert.ok(filename.y >= icon.y + icon.height - 1, 'Filename belongs on second row');
+        const profile = header.getByLabel('Excel export profile');
+        assert.equal(await profile.isVisible(), false);
+        await trigger.click();
+        assert.ok(await profile.isVisible());
+        const before = await profile.inputValue();
+        await profile.selectOption(before === 'fast' ? 'full' : 'fast');
+        assert.notEqual(await profile.inputValue(), before);
+        await profile.selectOption(before);
+        await page.keyboard.press('Escape');
+        assert.equal(await profile.isVisible(), false);
+      }
     }
     if (viewport) await page.setViewportSize(viewport);
     const cached = await page.evaluate(async () => {
