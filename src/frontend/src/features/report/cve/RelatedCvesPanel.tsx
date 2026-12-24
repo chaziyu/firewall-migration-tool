@@ -17,7 +17,7 @@ import {
 } from './cveFilters'
 import './RelatedCvesPanel.css'
 
-const MONITOR_HOME_URL = 'https://chaziyu.github.io/security-cve-monitor/'
+const MONITOR_HOME_URL = 'https://security-cve-monitor.23120943.workers.dev/'
 
 interface RelatedCvesPanelProps {
   data: SourcePreviewData
