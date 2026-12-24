@@ -1385,6 +1385,16 @@ def build_management_responses(
         }
         if profile:
             obj["profile"] = profile.get("name") or action_id
+        source_fields = {}
+        for field in ("enableeventapp", "enableforensics", "ipsrule", "packetcapture", "performanceoptimized"):
+            if (flag := _flag(rule_row.get(field))) is not None:
+                source_fields[field] = flag
+        if (rule_type := _number(rule_row.get("ruletype"))) is not None:
+            source_fields["ruletype"] = rule_type
+        if (exception_uid := _uid(rule_row.get("exceptions"))) is not None:
+            source_fields["exceptions"] = exception_uid
+        if source_fields:
+            obj["backup-threat-source-fields"] = source_fields
         for field, values in relations.items():
             obj[field] = [index.resolve_ref(uid, domain) for uid in values]
         return obj
