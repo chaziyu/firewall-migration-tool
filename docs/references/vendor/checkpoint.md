@@ -2431,11 +2431,15 @@ Native API v2 also projects and compacts allowlisted COPY fields in bounded
 batches (128 rows / 512 KiB, or one existing size-bounded large row) and
 accelerates the candidate rule-order state machine. Native API v3 adds
 quote-aware structural scanning of raw native object chunks, returning
-only direct record boundaries and section events. Python retains bounded
-object buffering, candidate prefilters, FWSET validation and scoped
-interface reconciliation. Older optional kernels use the Python structural
-fallback; the benchmark requires API v3 and reports interface scan time
-separately. JSON references and comment sanitization still use the Python
+direct record boundaries and section events. The refined v3 kernel also
+counts complete in-chunk records without a non-empty lexical interface
+branch without transferring their contents to Python. Cross-chunk and
+oversized records retain the existing bounded handling. Python retains
+candidate validation, FWSET interpretation and scoped reconciliation.
+Older optional kernels retain boundary-only acceleration or the Python
+structural fallback; the benchmark requires the refined API v3 prefilter
+and measures boundary/prefilter and candidate FWSET time separately.
+Use a forced rebuild after updating the native extension. JSON references and comment sanitization still use the Python
 implementations. Non-ASCII and
 large FWSET inputs use the streaming Python tokenizer. Exceptionally wide
 COPY schemas retain the Python row path. The extension is registered in
