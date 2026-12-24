@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from functools import lru_cache
 import re
 from typing import Any
 
@@ -27,7 +26,6 @@ class FWSETParseError(ValueError):
     """Raised when an FWSET payload exceeds bounds or has invalid nesting."""
 
 
-@lru_cache(maxsize=2048)
 def _is_sensitive_key(key: str) -> bool:
     norm = key.strip().lower().replace("-", "_")
     return norm in _SENSITIVE_FWSET_KEYS or any(
@@ -128,6 +126,13 @@ def parse_fwset(
     stack: list[dict[str, Any]] = [{"key": None, "tag": None, "attrs": {}, "items": [], "repeated": set()}]
     nodes = 1
     tokens = 0
+    sensitive_keys: dict[str, bool] = {}
+
+    def sensitive(key: str) -> bool:
+        # Scope the cache to one record so dynamic source keys cannot persist.
+        if key not in sensitive_keys:
+            sensitive_keys[key] = _is_sensitive_key(key)
+        return sensitive_keys[key]
 
     while pos < n:
         pos = _skip_ws(text, pos, n)
@@ -147,7 +152,7 @@ def parse_fwset(
             key = frame["key"]
             if key is None or key == "":
                 parent["items"].append(value)
-            elif _is_sensitive_key(key):
+            elif sensitive(key):
                 _add_attr(parent["attrs"], parent["repeated"], key, "[REDACTED]" if value is not None else None)
             else:
                 _add_attr(parent["attrs"], parent["repeated"], key, value)
@@ -162,7 +167,7 @@ def parse_fwset(
             pos = _skip_ws(text, pos, n)
             if pos >= n or text[pos] != "(":
                 # Bare :key without parenthesized value (rare, treat as boolean/flag)
-                if not _is_sensitive_key(key):
+                if not sensitive(key):
                     _add_attr(stack[-1]["attrs"], stack[-1]["repeated"], key, True)
                 continue
             pos += 1  # consume '('
