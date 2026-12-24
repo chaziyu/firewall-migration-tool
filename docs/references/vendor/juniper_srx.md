@@ -2423,3 +2423,64 @@ correctness
 -> traceability
 -> maintainability
 ```
+
+
+### Engineer-facing preview semantics
+
+The Juniper report keeps scoped source objects and cached effective-object
+inventory separate. Interface topology identifiers include the logical-system
+or tenant scope. The configured host-inbound service column uses resolved
+zone data and interface overrides; symbolic `all` and exclusions are retained.
+This is not proof of service availability or reachability. Ambiguous zone
+membership, unresolved groups and unsupported wildcard membership remain
+unverified. See the official Juniper
+[management access guide](https://supportportal.juniper.net/s/article/SRX-Getting-Started-Configure-Management-Access)
+and [zone system-services reference](https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/statement/security-edit-system-service-zone-host-inbound-traffic.html).
+NAT and policy type tabs filter existing rows without changing rule order.
+The inheritance detail endpoint presents statements, candidates, activation
+hierarchies and issues as separate records and counts actual rows.
+
+
+### Reference identity versus firmware compatibility
+
+A unique legacy zone-local address candidate is displayed as
+`RESOLVED_IN_SOURCE` in Reference Compatibility, using the native hierarchy.
+The dependency remains UNVERIFIED with no bound effective target; migration
+and packet evaluation must not treat it as proven effective. The
+[Security Director compatibility note](https://www.juniper.net/documentation/us/en/software/nm-apps23.1/junos-space-security-director/topics/concept/junos-space-nat-global-address-book-overview.html)
+documents removal in Junos 12.1. Unknown or older recorded releases remain
+unverified; the recorded version is not a live firmware observation.
+The partial catalog recognizes documented junos-mail and junos-dhcp-client
+identities only. Unknown predefined-looking applications are unverified, not
+missing custom applications; junos-rdp and junos-tcp-any still require evidence.
+Per-reference validation evidence remains available for review and export.
+
+
+### Preview performance (JP1–JP4)
+
+Deferred initial previews skip source-inventory projection and share identical
+source-section and review projections. Policy relationship construction runs
+once per context, with the compatibility view reusing its result. Selected
+application, IDP, UTM, firewall-filter, NAT-pool and DHCP-pool tables use
+dedicated section builders with typed-model counts; main NAT rules, routes and
+VPN inspector remain eager to preserve current consumers. The dependency
+accounting index retains duplicate occurrences and exact context/path boundaries.
+Full previews and Excel continue to use the same typed source analysis.
+Benchmark the candidate against the parent on the same source before accepting
+performance claims; no timing target is asserted by these changes.
+
+
+### JP5–JP7: semantic processing fast paths
+
+The evaluator directly dispatches audited exclusive hierarchy prefixes,
+retaining the original ordered chain for overlapping and unknown paths.
+No-group resolution skips group expansion; analysis-internal readers may
+borrow ordinary command records read-only while activation directives remain
+private. Full group resolution retains private copies. Simple configurations
+reuse their sanitized explicit model as effective state, build only the network
+projection needed for management access, and construct effective-object rows on
+demand. Complex group/activation inputs retain full effective evaluation and
+the existing eager effective inventory to avoid retaining a second large model.
+The HTTP effective-object section uses the existing bounded derived cache;
+full exports and configuration diff retain the tuple projection contract.
+Selective effective reevaluation is deferred pending benchmark evidence.

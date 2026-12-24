@@ -122,8 +122,6 @@ def resolve_group_commands(commands: List[JunosCommand], *, inactive_paths=None,
         inactive_paths = tuple(tuple(path) for path in state.inactive_paths)
     if inactive_path_index is None:
         inactive_path_index = frozenset(inactive_paths)
-    path_index = _command_path_index(commands)
-
     for command in commands:
         if command.operation != JunosOperation.SET:
             continue
@@ -161,6 +159,7 @@ def resolve_group_commands(commands: List[JunosCommand], *, inactive_paths=None,
         command.handler = "groups"
         command.extraction_status = ExtractionStatus.SOURCE_ONLY
 
+    path_index = _command_path_index(commands) if applications else {}
     inherited: list[JunosCommand] = []
 
     def emit_group(name: str, apply_at: tuple[str, ...], target: tuple[str, ...],

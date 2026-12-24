@@ -32,6 +32,22 @@ def _dependency_belongs_to_section(dependency: Any, section: SourceSectionResult
     return dependency_path == section_path or dependency_path.startswith(section_path + " ")
 
 
+def _account_unresolved_dependencies(sections, dependencies) -> None:
+    """Index exactly the path prefixes used by section accounting."""
+    counts: dict[tuple[str | None, str], int] = {}
+    for dependency in dependencies:
+        if dependency.result not in {"UNRESOLVED", "AMBIGUOUS", "UNVERIFIED", "VERSION_UNSUPPORTED"}:
+            continue
+        context = dependency.source_context or None
+        path = dependency.source_path or ""
+        for end in (*[index for index, char in enumerate(path) if char == " "], len(path)):
+            key = (context, path[:end])
+            counts[key] = counts.get(key, 0) + 1
+    for section in sections:
+        section.unresolved_dependencies = counts.get(
+            (section.source_context or None, _section_leaf_path(section.path)), 0)
+
+
 @dataclass(frozen=True)
 class JuniperSourceResult:
     config: Any
@@ -66,20 +82,7 @@ def extract_juniper_source(content: str, *, metrics=None) -> JuniperSourceResult
         metrics.set_metadata("parsed_command_count", len(parser.commands))
     sections, inventory, unsupported = timed("juniper_source_accounting", lambda: _account(parser.commands))
     derived = timed("juniper_derived_views", lambda: build_juniper_derived_views(config, source_commands=parser.commands))
-    unresolved_by_ctx: dict[str | None, list[str]] = {}
-    for dependency in derived.dependencies:
-        if dependency.result in {"UNRESOLVED", "AMBIGUOUS", "UNVERIFIED", "VERSION_UNSUPPORTED"}:
-            unresolved_by_ctx.setdefault(dependency.source_context or None, []).append(dependency.source_path or "")
-    for section in sections:
-        ctx_deps = unresolved_by_ctx.get(section.source_context or None)
-        if not ctx_deps:
-            section.unresolved_dependencies = 0
-            continue
-        section_path = _section_leaf_path(section.path)
-        prefix = section_path + " "
-        section.unresolved_dependencies = sum(
-            1 for dep_path in ctx_deps if dep_path == section_path or dep_path.startswith(prefix)
-        )
+    timed("juniper_dependency_accounting", lambda: _account_unresolved_dependencies(sections, derived.dependencies))
     validation = timed("juniper_validation", lambda: validate_juniper_config(config, derived))
     review = timed("juniper_review_projection", lambda: build_review_items(validation, sections, unsupported))
     if metrics is not None:

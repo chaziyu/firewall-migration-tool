@@ -8,7 +8,7 @@ PREDEFINED_APPLICATIONS = frozenset({
     "junos-radius", "junos-rsh", "junos-smb", "junos-smtp", "junos-snmp",
     "junos-ssh", "junos-sun-rpc", "junos-syslog", "junos-telnet", "junos-tftp",
     "junos-whois", "junos-ms-sql", "junos-netbios-session", "junos-smb-session",
-    "junos-sqlnet-v2",
+    "junos-sqlnet-v2", "junos-mail", "junos-dhcp-client",
 })
 
 PREDEFINED_APPLICATION_SETS = frozenset({
@@ -32,6 +32,16 @@ APPLICATION_CATALOG_METADATA = {
 # Juniper examples or predefined-app tables, but do not provide a complete,
 # platform-matched application signature catalog.
 VERIFIED_APPLICATION_IDENTITIES = {
+    "junos-mail": {
+        "reference": "https://www.juniper.net/documentation/us/en/software/junos/security-policies/topics/topic-map/security-policy-configuration.html",
+        "evidence": "documented security policy application identity",
+        "semantics": "identity-only",
+    },
+    "junos-dhcp-client": {
+        "reference": "https://www.juniper.net/documentation/us/en/software/nce/do-srx-ur/DO_SRX_UR.pdf#page=48",
+        "evidence": "SRX predefined application list",
+        "semantics": "identity-only",
+    },
     "junos-ms-sql": {
         "reference": "https://www.juniper.net/documentation/us/en/software/junos/security-policies/security-policies.pdf#page=80",
         "evidence": "predefined Microsoft application table",
@@ -69,8 +79,6 @@ UNVERIFIED_APPLICATION_EXAMPLES = (
     "junos-rdp",
     "junos-netbios-session",
     "junos-sqlnet-v2",
-    "junos-dhcp-client",
-    "junos-mail",
     "junos-smb-session",
     "junos-tcp-any",
 )

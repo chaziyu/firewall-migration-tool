@@ -36,6 +36,9 @@ class ResolvedAddressReference(BaseModel):
     candidate_target_paths: List[str] = Field(default_factory=list)
 
 
+LEGACY_ADDRESS_COMPATIBILITY_REASON = "Legacy zone-local address-book syntax is release-dependent; the source release is unknown."
+
+
 BUILTIN_ADDRESS_KEYWORDS = {
     "any": "any",
     "any-ipv4": "any-ipv4",
@@ -155,7 +158,7 @@ class JuniperReferenceResolver:
         if legacy is not None:
             legacy.is_unresolved = True
             legacy.resolution_status = "UNVERIFIED"
-            legacy.reason = "Legacy zone-local address-book syntax is release-dependent; the source release is unknown."
+            legacy.reason = LEGACY_ADDRESS_COMPATIBILITY_REASON
             legacy_path = self._address_candidate_path(legacy)
             legacy.candidate_target_paths = [legacy_path] if legacy_path else []
             return legacy
@@ -173,7 +176,7 @@ class JuniperReferenceResolver:
 
     def _address_candidate_path(self, result: ResolvedAddressReference) -> Optional[str]:
         source_book = self.context.address_books.get(result.address_book)
-        legacy_zone = (source_book.source_attributes.get("legacy_zone")
+        legacy_zone = (str(source_book.source_attributes.get("legacy_zone") or source_book.name.removeprefix("zone-local:"))
                        if source_book and source_book.source_attributes.get("legacy_zone_local") else None)
         if legacy_zone:
             kind = "address-set" if result.is_group else "address"
@@ -245,10 +248,10 @@ class JuniperReferenceResolver:
                 candidate_target_paths=[candidate_path] if candidate_path else [],
             )
 
-        if self._effective(("security", "address-book", book_name, "address", reference)):
+        if self._effective(address_path):
             return ResolvedAddressReference(
                 name=reference, original_name=reference, address_book=book_name,
-                candidate_target_paths=[f"security address-book {book_name} address {reference}"],
+                candidate_target_paths=[" ".join(address_path)],
             )
 
         # Check address-set
@@ -273,10 +276,10 @@ class JuniperReferenceResolver:
                 candidate_target_paths=[candidate_path] if candidate_path else [],
             )
 
-        if self._effective(("security", "address-book", book_name, "address-set", reference)):
+        if self._effective(set_path):
             return ResolvedAddressReference(
                 name=reference, original_name=reference, address_book=book_name, is_group=True,
-                candidate_target_paths=[f"security address-book {book_name} address-set {reference}"],
+                candidate_target_paths=[" ".join(set_path)],
             )
 
         return ResolvedAddressReference(
@@ -377,10 +380,6 @@ class JuniperReferenceResolver:
         if reference in PREDEFINED_APPLICATION_SETS:
             return False, True, reference
 
-        if reference.lower().startswith(("junos-", "junos:")):
-            self.unverified_applications.add(reference)
-            return False, False, None
-
         ctx_prefix = f"{self.context.name}__" if self.context.name != "root" else ""
 
         if (reference in self.context.applications and self._object_is_effective(self.context.applications[reference])
@@ -397,6 +396,8 @@ class JuniperReferenceResolver:
         if self._effective(("applications", "application-set", reference)):
             return False, True, f"{ctx_prefix}{reference}"
 
+        if reference.lower().startswith(("junos-", "junos:")):
+            self.unverified_applications.add(reference)
         return False, False, None
 
     def is_unverified_application(self, reference: str) -> bool:

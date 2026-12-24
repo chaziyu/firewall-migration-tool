@@ -49,6 +49,24 @@ from fwmigrate.vendors.juniper_srx.model import (
 from fwmigrate.vendors.juniper_srx.tokenizer import JunosCommand
 
 
+# Only audited, exclusive hierarchy prefixes use the direct path.
+# Overlapping system/access/routing-instances/services/chassis paths retain
+# the original order (DHCP may create a routing instance before returning False).
+_DIRECT_HANDLERS = {
+    ("interfaces",): (handle_interfaces_command,),
+    ("applications",): (handle_applications_command,),
+    ("vlans",): (handle_vlans_command,),
+    ("schedulers",): (handle_schedulers_command,),
+    ("security", "policies"): (handle_policies_command,),
+    ("security", "nat"): (handle_nat_command,),
+    ("security", "address-book"): (handle_address_book_command,),
+    ("security", "zones"): (handle_address_book_command, handle_zones_command),
+    ("security", "ike"): (handle_vpn_command,),
+    ("security", "ipsec"): (handle_vpn_command,),
+    ("routing-options",): (handle_routing_command,),
+}
+
+
 class JuniperCommandEvaluator:
     """Apply Junos command semantics without performing syntax parsing."""
 
@@ -109,7 +127,34 @@ class JuniperCommandEvaluator:
             )
             return True
 
-        handled = (
+        handled = self._dispatch_context(effective_cmd, context, config)
+
+        self._mirror_command_state(original_cmd, effective_cmd, config)
+
+        if handled and original_cmd.extraction_status == ExtractionStatus.EXTRACTED and original_cmd.remaining_tokens:
+            original_cmd.extraction_status = ExtractionStatus.PARTIAL
+            original_cmd.requires_manual_review = True
+
+        if not handled:
+            original_cmd.consumed = False
+            original_cmd.extraction_status = ExtractionStatus.UNSUPPORTED
+            config.unsupported_commands.append(original_cmd.to_sanitized_copy())
+
+        return handled
+
+    def _dispatch_context(self, effective_cmd, context, config) -> bool:
+        tokens = effective_cmd.tokens
+        if len(tokens) >= 2:
+            root = tokens[1].lower()
+            key = (root, tokens[2].lower()) if root == "security" and len(tokens) >= 3 else (root,)
+            candidates = _DIRECT_HANDLERS.get(key, ())
+            for handler in candidates:
+                if handler(effective_cmd, context):
+                    return True
+        return self._evaluate_context_fallback(effective_cmd, context, config)
+
+    def _evaluate_context_fallback(self, effective_cmd, context, config) -> bool:
+        return (
             handle_dhcp_command(effective_cmd, context)
             or handle_apbr_command(effective_cmd, context)
             or handle_remote_access_command(effective_cmd, context)
@@ -144,19 +189,6 @@ class JuniperCommandEvaluator:
             or handle_ssl_proxy_command(effective_cmd, context)
             or handle_security_intelligence_command(effective_cmd, context)
         )
-
-        self._mirror_command_state(original_cmd, effective_cmd, config)
-
-        if handled and original_cmd.extraction_status == ExtractionStatus.EXTRACTED and original_cmd.remaining_tokens:
-            original_cmd.extraction_status = ExtractionStatus.PARTIAL
-            original_cmd.requires_manual_review = True
-
-        if not handled:
-            original_cmd.consumed = False
-            original_cmd.extraction_status = ExtractionStatus.UNSUPPORTED
-            config.unsupported_commands.append(original_cmd.to_sanitized_copy())
-
-        return handled
 
     @staticmethod
     def _mirror_command_state(

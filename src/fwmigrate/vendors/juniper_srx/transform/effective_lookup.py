@@ -42,6 +42,11 @@ class EffectiveJunosLookup:
                 p_bucket = prefixes.setdefault(context, set())
                 for end in range(1, len(path) + 1):
                     p_bucket.add(path[:end])
+                # A terminal Junos list supplies a separate reference for each member.
+                if path[-1] == "]" and "[" in path:
+                    start = path.index("[")
+                    if "[" not in path[start + 1:] and "]" not in path[:-1]:
+                        p_bucket.update(path[:start] + (member,) for member in path[start + 1:-1])
 
     @staticmethod
     def _contains(prefix_set, *targets):

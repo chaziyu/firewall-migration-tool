@@ -67,13 +67,13 @@ set security policies from-zone trust to-zone untrust policy legacy-policy match
     assert result.is_unresolved is True
     assert result.resolution_status == "UNVERIFIED"
     assert result.candidate_target_paths == [
-        "security address-book zone-local:trust address legacy-web"
+        "security zones security-zone trust address-book address legacy-web"
     ]
     dependency = next(item for item in analysis.derived.dependencies
                       if item.source_object == "legacy-policy" and item.source_field == "source-address")
     assert dependency.result == "UNVERIFIED"
     assert dependency.candidate_target_paths == result.candidate_target_paths
-    assert any(issue.code == "UNVERIFIED_REFERENCE" and issue.reference == "legacy-web"
+    assert any(issue.code == "LEGACY_ADDRESS_BOOK_COMPATIBILITY" and issue.reference == "legacy-web"
                for issue in analysis.validation.issues)
 
 
@@ -90,7 +90,7 @@ set security policies from-zone trust to-zone untrust policy p match source-addr
     assert result.resolution_status == "AMBIGUOUS"
     assert result.is_unresolved is True
     assert result.candidate_target_paths == [
-        "security address-book zone-local:trust address duplicate",
+        "security zones security-zone trust address-book address duplicate",
         "security address-book modern-book address duplicate",
     ]
     issue = next(item for item in analysis.validation.issues if item.code == "AMBIGUOUS_REFERENCE")
@@ -118,7 +118,8 @@ def test_catalog_resolves_only_exact_verified_policy_application_identities():
     from fwmigrate.vendors.juniper_srx.builtin_applications import PREDEFINED_IDP_SERVICE_IDENTITIES
 
     resolver = JuniperReferenceResolver(extract_juniper_source("").config.get_context())
-    for name in ("junos-ms-sql", "junos-netbios-session", "junos-smb-session", "junos-sqlnet-v2"):
+    for name in ("junos-ms-sql", "junos-netbios-session", "junos-smb-session", "junos-sqlnet-v2",
+                 "junos-mail", "junos-dhcp-client"):
         assert resolver.resolve_application(name) == (True, False, name)
     assert resolver.resolve_application("JUNOS-MS-SQL")[2] is None
     assert resolver.resolve_application("junos-rdp")[2] is None
@@ -227,3 +228,48 @@ def test_catalog_preserves_incomplete_provider_and_parser_evidence():
     assert catalog.source_version == "unknown-release"
     assert catalog.platform == "unknown-platform"
     assert any("marked the catalog export incomplete" in item for item in catalog.completeness_reasons)
+
+
+def test_bracketed_applications_respect_inactive_policy():
+    source = """set security policies from-zone a to-zone b policy p match application [ junos-rdp junos-tcp-any ]
+deactivate security policies from-zone a to-zone b policy p
+"""
+    analysis = extract_juniper_source(source)
+    statuses = {edge.reference: edge.result for edge in analysis.derived.dependencies}
+    assert statuses["junos-rdp"] == statuses["junos-tcp-any"] == "INACTIVE_SOURCE"
+
+
+def test_legacy_reference_report_preserves_effective_gate():
+    from fwmigrate.vendors.juniper_srx.web_report import build_juniper_preview
+
+    source = """set security zones security-zone trust
+set security zones security-zone untrust
+set security zones security-zone trust address-book address legacy-web 192.0.2.44/32
+set security policies from-zone trust to-zone untrust policy p match source-address legacy-web
+set security policies from-zone trust to-zone untrust policy p match destination-address missing-web
+set security policies from-zone trust to-zone untrust policy p match application [ junos-mail junos-dhcp-client junos-rdp junos-tcp-any ]
+"""
+    analysis = extract_juniper_source(source)
+    sections = build_juniper_preview(analysis, defer_details=True)["sections"]
+    row = sections["juniper_reference_compatibility"][0]
+    assert row["scope"] == "root"
+    assert row["source_resolution"] == "RESOLVED_IN_SOURCE"
+    assert row["version_compatibility"] == "UNKNOWN"
+    assert row["resolution_status"] == "UNVERIFIED"
+    assert row["resolved_target"] == "security zones security-zone trust address-book address legacy-web"
+    refs = {row["reference"]: row for row in sections["unresolved_references"]}
+    assert "legacy-web" not in refs
+    assert "junos-mail" not in refs
+    assert "junos-dhcp-client" not in refs
+    assert refs["missing-web"]["resolution_status"] == "UNRESOLVED"
+    assert refs["junos-rdp"]["resolution_status"] == "UNVERIFIED"
+    assert refs["junos-tcp-any"]["severity"] == "warning"
+    versioned = extract_juniper_source("set version 21.4R3\n" + source)
+    issue = next(item for item in versioned.validation.issues if item.code == "LEGACY_ADDRESS_BOOK_COMPATIBILITY")
+    assert issue.version_compatibility == "UNSUPPORTED"
+
+
+def test_explicit_application_definition_before_unknown_catalog_fallback():
+    analysis = extract_juniper_source("set applications application junos-rdp protocol tcp\n")
+    resolver = JuniperReferenceResolver(analysis.config.get_context())
+    assert resolver.resolve_application("junos-rdp") == (True, False, "junos-rdp")

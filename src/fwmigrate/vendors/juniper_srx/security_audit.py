@@ -17,8 +17,6 @@ _JUNOS_SERVICE_PORT_MAP: dict[str, tuple[str, int]] = {
     "telnet": ("Telnet", 23),
     "http": ("HTTP", 80),
     "https": ("HTTPS", 443),
-    "snmp": ("SNMP", 161),
-    "netconf": ("NETCONF", 830),
 }
 
 

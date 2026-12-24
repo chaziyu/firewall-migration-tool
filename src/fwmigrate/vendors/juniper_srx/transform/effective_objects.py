@@ -73,26 +73,19 @@ def build_effective_object_views(explicit_config, source_commands=(), *,
     if effective is None:
         return ()
 
-    rows: list[dict[str, Any]] = []
+    return project_effective_objects(explicit_config, effective)
 
-    def add(context, object_type, name, value, explicit: bool, owner=None):
-        rows.append({
-            "context": _scope(context),
-            "object_type": object_type,
-            "name": name,
-            "owner": owner,
-            "source_presence": "EXPLICIT" if explicit else "INHERITED_ONLY",
-            "attributes": _attributes(value),
-        })
 
+def _iter_effective_objects(explicit_config, effective):
+    """Yield native object identities and references without dumping attributes."""
     for context in effective.iter_contexts():
         explicit_context = _context(explicit_config, context)
 
         for name, item in context.interfaces.items():
-            add(context, "interface", name, item,
+            yield (context, "interface", name, item,
                 bool(explicit_context and name in explicit_context.interfaces))
         for name, item in context.zones.items():
-            add(context, "security-zone", name, item,
+            yield (context, "security-zone", name, item,
                 bool(explicit_context and name in explicit_context.zones))
 
         for book_name, book in context.address_books.items():
@@ -101,20 +94,20 @@ def build_effective_object_views(explicit_config, source_commands=(), *,
                 if explicit_context else None
             )
             for name, item in book.addresses.items():
-                add(context, "address", name, item,
+                yield (context, "address", name, item,
                     bool(explicit_book and name in explicit_book.addresses), book_name)
             for name, item in book.address_sets.items():
-                add(context, "address-set", name, item,
+                yield (context, "address-set", name, item,
                     bool(explicit_book and name in explicit_book.address_sets), book_name)
 
         for name, item in context.applications.items():
-            add(context, "application", name, item,
+            yield (context, "application", name, item,
                 bool(explicit_context and name in explicit_context.applications))
         for name, item in context.application_sets.items():
-            add(context, "application-set", name, item,
+            yield (context, "application-set", name, item,
                 bool(explicit_context and name in explicit_context.application_sets))
         for name, item in context.schedulers.items():
-            add(context, "scheduler", name, item,
+            yield (context, "scheduler", name, item,
                 bool(explicit_context and name in explicit_context.schedulers))
 
         explicit_policy_keys = set()
@@ -125,7 +118,7 @@ def build_effective_object_views(explicit_config, source_commands=(), *,
             }
         for item in (*context.policies, *context.global_policies):
             key = (item.policy_scope, item.from_zone, item.to_zone, item.name)
-            add(context, "security-policy", item.name, item, key in explicit_policy_keys,
+            yield (context, "security-policy", item.name, item, key in explicit_policy_keys,
                 f"{item.from_zone or '*'}->{item.to_zone or '*'}")
 
         for nat_type, pools, rule_sets in (
@@ -145,12 +138,12 @@ def build_effective_object_views(explicit_config, source_commands=(), *,
                 else explicit_nat.static_rule_sets if explicit_nat else {}
             )
             for name, item in pools.items():
-                add(context, f"{nat_type}-nat-pool", name, item, name in explicit_pools)
+                yield (context, f"{nat_type}-nat-pool", name, item, name in explicit_pools)
             for set_name, rule_set in rule_sets.items():
                 explicit_set = explicit_sets.get(set_name)
                 explicit_rules = {rule.name for rule in explicit_set.rules} if explicit_set else set()
                 for rule in rule_set.rules:
-                    add(context, f"{nat_type}-nat-rule", rule.name, rule,
+                    yield (context, f"{nat_type}-nat-rule", rule.name, rule,
                         rule.name in explicit_rules, set_name)
 
         explicit_routes = {
@@ -159,7 +152,7 @@ def build_effective_object_views(explicit_config, source_commands=(), *,
         } if explicit_context else set()
         for item in context.routes:
             key = (item.routing_instance, item.rib, item.destination)
-            add(context, "static-route", item.destination, item, key in explicit_routes,
+            yield (context, "static-route", item.destination, item, key in explicit_routes,
                 item.routing_instance or item.rib)
 
         vpn_pairs = (
@@ -172,7 +165,7 @@ def build_effective_object_views(explicit_config, source_commands=(), *,
         )
         for object_type, values, explicit_values in vpn_pairs:
             for name, item in values.items():
-                add(context, object_type, name, item, name in explicit_values)
+                yield (context, object_type, name, item, name in explicit_values)
 
         profile_pairs = (
             ("utm-policy", context.utm_policies, explicit_context.utm_policies if explicit_context else {}),
@@ -184,6 +177,37 @@ def build_effective_object_views(explicit_config, source_commands=(), *,
         )
         for object_type, values, explicit_values in profile_pairs:
             for name, item in values.items():
-                add(context, object_type, name, item, name in explicit_values)
+                yield (context, object_type, name, item, name in explicit_values)
 
+
+
+def project_effective_objects(explicit_config, effective):
+    rows = []
+    for context, object_type, name, value, explicit, *owners in _iter_effective_objects(explicit_config, effective):
+        rows.append({
+            "context": _scope(context),
+            "object_type": object_type,
+            "name": name,
+            "owner": owners[0] if owners else None,
+            "source_presence": "EXPLICIT" if explicit else "INHERITED_ONLY",
+            "attributes": _attributes(value),
+        })
+    return tuple(rows)
+
+
+def effective_object_count(explicit_config) -> int:
+    return sum(1 for _ in _iter_effective_objects(explicit_config, explicit_config))
+
+
+def effective_network_rows(config):
+    """Only the interface/zone data needed by host-inbound reporting."""
+    rows = []
+    for context in config.iter_contexts():
+        scope = _scope(context)
+        for name, interface in context.interfaces.items():
+            rows.append({"context": scope, "object_type": "interface", "name": name,
+                         "attributes": {"units": dict.fromkeys(interface.units)}})
+        for name, zone in context.zones.items():
+            rows.append({"context": scope, "object_type": "security-zone", "name": name,
+                         "attributes": _attributes(zone)})
     return tuple(rows)
