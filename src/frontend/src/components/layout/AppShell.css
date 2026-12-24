@@ -666,10 +666,16 @@
   white-space: nowrap;
 }
 
-.fw-topbar-excel-group {
+.fw-topbar-excel-group,
+.fw-topbar-excel-controls {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+.page-header.fw-workspace-bar .fw-mobile-excel-trigger,
+.fw-mobile-workspace-file {
+  display: none;
 }
 
 .page-header.fw-workspace-bar .fw-topbar-profile-select {
@@ -789,16 +795,82 @@
 @media (max-width: 600px) {
   .app-layout { --page-gutter: 12px; }
   .page-header.fw-workspace-bar {
-    flex-wrap: wrap;
-    gap: 6px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 6px;
+    row-gap: 2px;
+    align-items: center;
   }
   .page-header.fw-workspace-bar .page-header-leading {
-    flex: 1 1 180px;
+    min-width: 0;
+    gap: 6px;
+  }
+  .page-header.fw-workspace-bar .fw-crumb-section {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 17px;
+  }
+  .fw-crumb-wrap, .fw-workspace-crumb { min-width: 0; }
+  .page-header.fw-workspace-bar .fw-workspace-crumb > .fw-workspace-file {
+    display: none;
+  }
+  .fw-mobile-workspace-file {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 0 2px 4px;
+    color: var(--text-muted);
+    font-size: 12px;
+  }
+  .fw-mobile-workspace-file svg { flex: none; }
+  .page-header:has(.fw-tool-result-header) .fw-mobile-workspace-file { display: none; }
+  .page-header:has(.fw-tool-result-header) {
+    grid-template-columns: minmax(0, 1fr);
   }
   .page-header.fw-workspace-bar .page-header-actions {
+    gap: 4px;
+    flex-wrap: wrap;
     max-width: 100%;
   }
-  .page-header.fw-workspace-bar .fw-kbd { display: none; }
+  .page-header.fw-workspace-bar :is(.sidebar-toggle, .fw-qs-trigger, .fw-mobile-excel-trigger, .fw-topbar-chat) {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+  .page-header.fw-workspace-bar :is(.sidebar-toggle, .fw-qs-trigger, .fw-mobile-excel-trigger, .fw-topbar-chat) > svg {
+    width: 18px;
+    height: 18px;
+    flex: none;
+  }
+  .page-header.fw-workspace-bar :is(.fw-qs-trigger, .fw-topbar-chat) > span:not(.fw-ai-status-spinner, .fw-ai-status-dot),
+  .page-header.fw-workspace-bar .fw-kbd,
+  .page-header.fw-workspace-bar .fw-topbar-static-chat {
+    display: none;
+  }
+  .fw-topbar-excel-group { position: relative; }
+  .page-header.fw-workspace-bar .fw-mobile-excel-trigger { display: inline-flex; }
+  .fw-topbar-excel-controls {
+    display: none;
+    position: absolute;
+    z-index: 30;
+    inset-inline-end: 0;
+    top: calc(100% + 4px);
+    width: max-content;
+    padding: 6px;
+    gap: 6px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    box-shadow: var(--shadow-panel);
+  }
+  .fw-topbar-excel-group[data-open="true"] .fw-topbar-excel-controls { display: inline-flex; }
+  .page-header.fw-workspace-bar .fw-topbar-profile-select { font-size: 16px; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

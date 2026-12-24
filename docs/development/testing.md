@@ -28,13 +28,13 @@ Frontend (from src/frontend): `npm test`, `npm run lint`, `npm run build`.
 | [Regression](../../.github/workflows/regression.yml) | Manual scoped backend, native parity, fallback, frontend, desktop, Docker and performance verification. |
 | [Desktop and Static Web Release](../../.github/workflows/release-desktop.yml) | Automatic release on main metadata changes for an unpublished version; manual build/publish also supported. |
 | [Build Static Web](../../.github/workflows/build-static-web.yml) | Standalone or reusable static ZIP build and browser checks. |
-| [GitHub Pages](../../.github/workflows/pages.yml) | Main-branch browser packaging, transport unit tests, review CSV component checks, Chromium/WebKit smoke tests and gated static deployment. |
+| [GitHub Pages](../../.github/workflows/pages.yml) | Main-branch browser packaging, transport unit tests, review CSV component checks, Chromium smoke tests and gated static deployment. |
 
 Workflow YAML is authoritative; historical CI descriptions are not current policy.
 
 ### Browser-runtime verification
 
-Follow the [browser runtime guide](../../browser-runtime/README.md) and use synthetic data only. The Pages gate exercises FortiGate preview, Excel export, migration preparation, generation and native PAN-OS download using 12,000 synthetic address objects in Chromium and Linux WebKit. Review CSV checks exercise filtered export and the planned/final download controls; the final browser download is conditional on available review rows. Browser tests verify that chat API routes return 403 and Ask AI displays only desktop/local hosting instructions without credential controls. Validate actual results in workflow logs, not merely a queued run or successful packaging. Linux WebKit is not a physical iOS memory test, and the fixture does not establish complete vendor-pair or production-configuration coverage. Keep frontend regression and documentation checks separate from deployment success.
+Follow the [browser runtime guide](../../browser-runtime/README.md) and use synthetic data only. The Pages gate exercises FortiGate preview, Excel export, migration preparation, generation and native PAN-OS download using 12,000 synthetic address objects in Chromium. Review CSV checks exercise filtered export and the planned/final download controls; the final browser download is conditional on available review rows. Browser tests verify that chat API routes return 403 and Ask AI displays only desktop/local hosting instructions without credential controls. Validate actual results in workflow logs, not merely a queued run or successful packaging. Safari on physical iPhone/iPad is tested manually; the Chromium fixture does not establish iOS memory stability or complete vendor-pair or production-configuration coverage. Keep frontend regression and documentation checks separate from deployment success.
 
 ## Baselines and benchmarks
 

@@ -205,7 +205,9 @@ export function SourceIntakeView({
         </div>}
         {!nativeArchiveName && <FileUpload
           key={choice.id + ':' + String(cpNative)}
-          accept={accept}
+          // Safari on iPadOS may disable proprietary extensions in the native picker.
+          // Keep the existing filename, size and content checks after selection.
+          accept={browserRuntime ? undefined : accept}
           disabled={fileSelectionDisabled || loading}
           browserPicker
           onBrowse={choice.id === 'fmc_backup' && nativeFmcAvailable ? onOpenNativeBackup : undefined}

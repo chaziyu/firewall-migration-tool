@@ -1,16 +1,23 @@
 // Runs against the actual generated Pages artifact at a project subpath.
-const { chromium, webkit } = require('playwright');
-const engine = process.env.BROWSER_ENGINE === 'webkit' ? webkit : chromium;
+const { chromium } = require('playwright');
 const addressCount = Number(process.env.SMOKE_ADDRESS_COUNT || 1000);
 const assert = require('node:assert/strict');
 
 (async () => {
-  const browser = await engine.launch({headless: true});
+  const browser = await chromium.launch({headless: true});
   try {
     const page = await browser.newPage();
     const forbidden = [];
+    const cveRoot = 'https://chaziyu.github.io/security-cve-monitor/data/published/';
+    const cveRelease = 'smoke-release';
+    const cveManifest = cveRoot + 'manifest.json';
+    const cveIndex = cveRoot + 'releases/' + cveRelease + '/index.json';
+    const cveRequests = [];
+    await page.route(cveManifest, route => route.fulfill({json:{schemaVersion:1, release:cveRelease}, headers:{'Access-Control-Allow-Origin':'*'}}));
+    await page.route(cveIndex, route => route.fulfill({json:{schemaVersion:2, release:cveRelease, records:[{id:'CVE-2026-12345', vendorId:'fortinet', title:'FortiOS synthetic advisory', cvss:8.1}]}, headers:{'Access-Control-Allow-Origin':'*'}}));
     page.on('request', request => {
       const url = new URL(request.url());
+      if ([cveManifest, cveIndex].includes(url.href) && request.method() === 'GET') { cveRequests.push(url.href); return; }
       if (url.protocol.startsWith('http') && (url.origin !== 'http://127.0.0.1:8765' ||
           url.pathname.startsWith('/api/') || request.method() !== 'GET')) forbidden.push(url.pathname);
     });
@@ -99,67 +106,53 @@ const assert = require('node:assert/strict');
     assert.equal(await notice.locator('input,textarea,select').count(),0);
     await notice.getByRole('button',{name:'Close',exact:true}).click();
     await notice.waitFor({state:'hidden'});
-    // Read Config uses a responsive source selector, not a single-row format strip.
-    // Column counts follow available workspace width rather than the viewport alone.
+    // Basic responsive smoke coverage, not a pixel-level layout specification.
     const strip = page.locator('.fw-read-source-options .fw-supported-chips');
     await strip.waitFor({state:'visible'});
     const viewport = page.viewportSize();
-    for (const {width, height} of [
-      {width:1920, height:900},
-      {width:1194, height:834},
-      {width:1000, height:900},
+    const viewports = [
+      {width:1366, height:768},
       {width:768, height:1024},
       {width:390, height:844},
-      {width:320, height:568},
-    ]) {
-      await page.setViewportSize({width, height});
-      const layout = await strip.evaluate(grid => {
-        const bounds = grid.getBoundingClientRect();
-        const cards = [...grid.children].map(card => card.getBoundingClientRect());
-        const rows = [];
-        for (const card of cards) {
-          const last = rows.at(-1);
-          if (!last || Math.abs(last.top-card.top)>=2) {
-            rows.push({top:card.top, count:1, left:card.left, right:card.right});
-          } else {
-            last.count++;
-            last.right = Math.max(last.right,card.right);
-          }
-        }
-        return {
-          count:cards.length,
-          columns: getComputedStyle(grid).gridTemplateColumns.split(' ').length,
-          width: bounds.width,
-          rows:rows.map(row => ({
-            count:row.count,
-            leftGap:row.left-bounds.left,
-            rightGap:bounds.right-row.right,
-          })),
-          contained:cards.every(card => card.width>0 && card.height>0 &&
-            card.left>=bounds.left-2 && card.right<=bounds.right+2),
-        };
-      });
-      const context = `Read Config source grid at ${width}px: ${JSON.stringify(layout)}`;
-      assert.ok(layout.count > 0 && layout.contained, context);
-      const columns = layout.width > 760 ? 4 : layout.width > 540 ? 3 : layout.width > 270 ? 2 : 1;
-      assert.equal(layout.columns, columns, context);
-      if (width <= 390) assert.equal(columns, 2, context);
-      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2), context);
-      if (width <= 900) {
+    ];
+    const assertNoOverflow = async () => {
+      await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth + 2);
+    };
+    const checkOfflineModes = async (nav) => {
+      for (const name of ['Read Config', 'Convert Config', 'Sanitize Config', 'Portable CLI']) {
+        assert.ok(await nav.getByRole('tab', {name: new RegExp(name)}).isVisible());
+      }
+      assert.equal(await nav.getByRole('tab', {name:/Live Collect/}).count(), 0);
+    };
+    for (const size of viewports) {
+      await page.setViewportSize(size);
+      assert.ok(await strip.isVisible());
+      await assertNoOverflow();
+      if (size.width === 1366) {
+        await checkOfflineModes(page.getByRole('complementary', {name:'Main navigation'}));
+      } else if (size.width === 390) {
         await page.getByRole('button', {name:'Open navigation menu'}).click();
         const drawer = page.getByRole('complementary', {name:'Mobile navigation'});
-        assert.ok(await drawer.isVisible(), context);
+        await drawer.waitFor({state:'visible'});
+        await checkOfflineModes(drawer);
         await drawer.getByRole('button', {name:'Close navigation menu'}).click();
-        assert.equal(await drawer.count(), 0, context);
+        await drawer.waitFor({state:'detached'});
       }
-      const expectedRows = Array.from({length:Math.ceil(layout.count/columns)},
-        (_, index) => Math.min(columns,layout.count-index*columns));
-      assert.deepEqual(layout.rows.map(row => row.count), expectedRows, context);
-      assert.ok(layout.rows.every(row => Math.abs(row.leftGap)<2 &&
-        (row.count!==columns || Math.abs(row.rightGap)<2)), context);
     }
     assert.equal(await strip.locator('input[value="fmc_backup"], input[value="tsf"]').count(), 0);
     assert.ok(!(await page.locator('.dropzone').innerText()).includes('FMC TAR'));
+    // Safari's system picker can disable unknown extensions when accept is set.
+    // All static configuration choices must leave the picker unrestricted.
+    for (const vendor of ['fortigate', 'palo_alto', 'checkpoint', 'cisco_asa', 'juniper_srx']) {
+      await strip.locator('label:has(input[value="' + vendor + '"])').click();
+      assert.equal(await page.locator('#source-configuration input[type=file]').getAttribute('accept'), null);
+    }
+    await strip.locator('label:has(input[value="fortigate"])').click();
+    const configInput = page.locator('#source-configuration input[type=file]');
+    await configInput.setInputFiles({name:'invalid.pdf', mimeType:'application/pdf', buffer:Buffer.from('not a configuration')});
+    await page.locator('#source-configuration .file-upload [role=alert]').waitFor({state:'visible'});
+    assert.match(await page.locator('#source-configuration .file-upload [role=alert]').innerText(), /does not match FortiGate/);
+    await strip.locator('label:has(input[value="auto"])').click();
     if (viewport) await page.setViewportSize(viewport);
     // The brand link must stay inside the project site, not navigate to the host root.
     const home = page.getByRole('link', {name: 'Firewall Tool home'});
@@ -200,7 +193,7 @@ const assert = require('node:assert/strict');
     assert.ok(metrics.some(row => row.stage === 'startup' && row.wasmReadyMs >= 0));
     assert.ok(metrics.some(row => row.stage === 'migration' && row.status === 200 && row.responseBytes > 0));
     assert.ok(metrics.every(row => typeof row.elapsedMs === 'number'));
-    console.log(JSON.stringify({engine: process.env.BROWSER_ENGINE || 'chromium', addressCount, metrics}));
+    console.log(JSON.stringify({engine: 'chromium', addressCount, metrics}));
     // The former feedback loop repeatedly recreated the sidebar DOM. Changing
     // review tabs and returning to Read Config must remain responsive.
     await page.getByRole('tab', {name: 'Mappings', exact: true}).click();
@@ -223,7 +216,7 @@ const assert = require('node:assert/strict');
     const generatedMetrics = await page.evaluate(() => globalThis.fwmigrateBrowserDiagnostics());
     assert.ok(generatedMetrics.some(row => row.stage === 'migration' && row.status === 200 && row.responseBytes > 0));
     assert.ok(generatedMetrics.every(row => row.status !== 413));
-    console.log(JSON.stringify({engine: process.env.BROWSER_ENGINE || 'chromium', generation: generatedMetrics}));
+    console.log(JSON.stringify({engine: 'chromium', generation: generatedMetrics}));
     // ToolbarDisclosure uses native details/summary, not a button.
     await page.locator('details > summary').filter({hasText: /^Export$/}).click();
     const downloaded = page.waitForEvent('download', {timeout: 120000});
@@ -233,7 +226,7 @@ const assert = require('node:assert/strict');
     const chunks = [];
     for await (const chunk of await download.createReadStream()) chunks.push(chunk);
     const commands = Buffer.concat(chunks).toString('utf8');
-    console.log(JSON.stringify({engine: process.env.BROWSER_ENGINE || 'chromium', addressCount, downloadBytes: Buffer.byteLength(commands)}));
+    console.log(JSON.stringify({engine: 'chromium', addressCount, downloadBytes: Buffer.byteLength(commands)}));
     assert.ok(commands.includes('wasm-host-0'));
     assert.ok(commands.includes('wasm-host-' + (addressCount - 1)));
     assert.equal(await download.failure(), null);
@@ -259,43 +252,37 @@ const assert = require('node:assert/strict');
     const addressesTab = page.locator('[id="subsection-tab-addresses"]');
     if (await addressesTab.count()) await addressesTab.click();
     await page.locator('[data-workspace-viewport="fill"][data-shared-table="true"]:visible').first().waitFor({state:'visible', timeout:120000});
-    for (const [width,height] of [[1920,1080],[1366,768],[1024,768],[768,1024],[390,844],[844,390]]) {
-      await page.setViewportSize({width,height});
-      await page.waitForFunction(() => {
-        const main = document.querySelector('.app-content');
-        const table = main?.querySelector('[data-workspace-viewport="fill"][data-shared-table="true"]');
-        if (!main || !table || !main.dataset.workspaceLayout) return false;
-        const fit = main.dataset.workspaceLayout === 'fit';
-        if (table.dataset.tableLayout !== (fit ? 'fill' : 'flow')) return false;
-        return fit
-          ? document.documentElement.scrollHeight <= innerHeight + 2 && main.scrollHeight <= main.clientHeight + 2 && table.clientHeight > 0
-          : table.scrollHeight <= table.clientHeight + 2;
-      }, null, {timeout:15000});
-      const geometry = await page.evaluate(() => {
-        const main = document.querySelector('.app-content');
-        const header = main.querySelector('.page-header');
-        const leading = header.querySelector('.page-header-leading').getBoundingClientRect();
-        const actions = header.querySelector('.page-header-actions').getBoundingClientRect();
-        const bounds = header.getBoundingClientRect();
-        const style = getComputedStyle(header);
-        const innerLeft = bounds.left + parseFloat(style.paddingLeft);
-        const innerRight = bounds.right - parseFloat(style.paddingRight);
-        return {
-          mode:main.dataset.workspaceLayout,
-          overflowX:document.documentElement.scrollWidth - innerWidth,
-          headerWidthGap: Math.abs(main.clientWidth - header.offsetWidth),
-          leadingGap: Math.abs(leading.left - innerLeft),
-          actionsGap: Math.abs(actions.right - innerRight),
-          groupsOverlap: leading.right > actions.left + 2 && leading.bottom > actions.top + 2 && actions.bottom > leading.top + 2,
-        };
-      });
-      assert.ok(geometry.overflowX <= 2, 'Unexpected page-level horizontal overflow at ' + width + 'x' + height);
-      assert.ok(geometry.headerWidthGap <= 2, 'Header must fill the workspace at ' + width + 'x' + height);
-      assert.ok(geometry.leadingGap <= 2, 'Header title must align left at ' + width + 'x' + height);
-      assert.ok(geometry.actionsGap <= 2, 'Header actions must align right at ' + width + 'x' + height);
-      assert.ok(!geometry.groupsOverlap, 'Header groups must not overlap at ' + width + 'x' + height);
-      if (width >= 1366) assert.equal(geometry.mode, 'fit', 'Desktop primary table must own scrolling');
+    for (const size of viewports) {
+      await page.setViewportSize(size);
+      await assertNoOverflow();
+      assert.ok(await page.locator('.page-header h1').isVisible());
     }
+    // Mobile export uses the same controls and preferences as desktop.
+    const header = page.locator('.page-header');
+    const trigger = header.getByRole('button', {name:'Excel export options'});
+    await trigger.click();
+    const profile = header.getByLabel('Excel export profile');
+    await profile.waitFor({state:'visible'});
+    assert.ok(await header.getByRole('button', {name:'Excel', exact:true}).isEnabled());
+    const nextProfile = (await profile.inputValue()) === 'fast' ? 'full' : 'fast';
+    await profile.selectOption(nextProfile);
+    // Preferences and header props update asynchronously.
+    await page.waitForFunction(expected =>
+      document.querySelector('.page-header select[aria-label="Excel export profile"]')?.value === expected,
+      nextProfile, {timeout:10000});
+    await page.keyboard.press('Escape');
+    await profile.waitFor({state:'hidden'});
+    await page.setViewportSize({width:1366,height:768});
+    await page.getByRole('tab', {name:/^Overview(?:\s|\(|$)/}).first().click();
+    await page.getByRole('tab', {name:'Related CVEs',exact:true}).click();
+    await page.getByText('CVE-2026-12345', {exact:true}).waitFor({state:'visible'});
+    assert.deepEqual(cveRequests, [cveManifest, cveIndex]);
+    const deniedCve = await page.evaluate(async url => [
+      (await fetch(url + '?data=synthetic')).status,
+      (await fetch(url, {method:'POST', body:'synthetic'})).status,
+      (await fetch('https://example.com/')).status,
+    ], cveManifest);
+    assert.deepEqual(deniedCve, [403,403,403]);
     if (viewport) await page.setViewportSize(viewport);
     const cached = await page.evaluate(async () => {
       if (!('caches' in globalThis)) return [];

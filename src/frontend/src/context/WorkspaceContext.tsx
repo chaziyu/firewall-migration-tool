@@ -17,6 +17,7 @@ import {
 } from '../utils/startupRetry.js'
 import type { WorkspaceTopbarActions } from '../components/layout/PageHeader'
 import type { SidebarWorkspaceMeta, WorkspaceMode } from '../components/layout/Sidebar'
+import { WORKSPACE_MODES } from '../components/layout/workspaceModes'
 import { clearWorkspace, workspaceExpired } from '../storage/workspaceStore'
 import { resetWorkspaceChat } from '../features/chat/chatApi'
 import { preferences, updatePreferences } from '../storage/preferencesStore'
@@ -45,7 +46,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [workspaceMeta, setWorkspaceMeta] = useState<SidebarWorkspaceMeta | null>(null)
   const [workspaceActions, setWorkspaceActions] = useState<WorkspaceTopbarActions | null>(null)
   const [sidebarSlot, setSidebarSlot] = useState<SidebarSlot | null>(null)
-  const [activeMode, setActiveMode] = useState<WorkspaceMode>('report')
+  const [activeMode, setActiveModeState] = useState<WorkspaceMode>('report')
+  const setActiveMode = useCallback((mode: WorkspaceMode) => {
+    setActiveModeState(WORKSPACE_MODES.some(item => item.id === mode) ? mode : 'report')
+  }, [])
   const userPreferences = useUserPreferences()
   const [selectedReportSection, setSelectedReportSection] = useState<{ section: string; seq: number } | null>(null)
   const [theme, setTheme] = useState<'light' | 'dark'>(() => preferences().theme ?? 'light')
@@ -177,7 +181,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       resettingRef.current = false
       setResetting(false)
     }
-  }, [browserRuntime])
+  }, [browserRuntime, setActiveMode])
 
   useEffect(() => subscribeToDesktopReset(() => {
     void newWorkspace()
@@ -230,6 +234,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       theme,
       toggleTheme,
       activeMode,
+      setActiveMode,
       backendStartupState,
       retryCapabilities,
       liveDeviceAccess,

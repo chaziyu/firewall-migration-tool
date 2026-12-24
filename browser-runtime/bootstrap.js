@@ -163,6 +163,15 @@
   globalThis.fetch = async (input, init) => {
     const request = new Request(input, init);
     const url = new URL(request.url);
+    // Public CVE reference data only: fixed paths, no credentials, query, body or redirects.
+    if (url.origin === 'https://chaziyu.github.io' && url.pathname.startsWith('/security-cve-monitor/')) {
+      const allowed = /^\/security-cve-monitor\/data\/published\/(?:manifest\.json|releases\/[A-Za-z0-9_-]{8,128}\/index\.json)$/.test(url.pathname);
+      if (!allowed || request.method !== 'GET' || url.search || url.hash || url.username || url.password) {
+        return responseError('CVE reference request is not allowed.', 403);
+      }
+      return originalFetch(url.href, {method: 'GET', credentials: 'omit', redirect: 'error',
+        referrerPolicy: 'no-referrer', cache: 'no-cache', signal: request.signal});
+    }
     const api = url.origin === location.origin && /^\/api(?:\/|$)/.test(url.pathname);
     if (!api) {
       // Static web mode never forwards uploads or API requests to a remote server.
