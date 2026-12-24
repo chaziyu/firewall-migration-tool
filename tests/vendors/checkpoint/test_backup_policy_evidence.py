@@ -272,8 +272,10 @@ def test_cpm_schema_coverage_counts_skipped_evidence_without_retaining_values():
         "COPY accessctrlrule_data (objid, domainid, dlesession, fromversion, toversion, deleted, unused_flag) FROM stdin;\n"
         f"{uid(1)}\t{revision}\tsecret-value\n\\.\n"
         "COPY dleobjectderef_data (objid, domainid, dlesession, fromversion, toversion, deleted) FROM stdin;\n\\.\n"
-        "COPY networkinterface_data (objid, password, interface_name) FROM stdin;\n"
+        "COPY dbindexport_data (objid, password, interface_name) FROM stdin;\n"
         "secret-value\tsecret-value\tsecret-value\n\\.\n"
+        "COPY networkinterface_data (objid, domainid, dlesession, fromversion, toversion, deleted, password, interface_name) FROM stdin;\n"
+        f"{uid(2)}\t{revision}\tsecret-value\tsecret-value\n\\.\n"
         "COPY abstractauditlogbase (message) FROM stdin;\nsecret-value\n\\.\n"
         "COPY password_private_key (token) FROM stdin;\nsecret-value\n\\.\n"
         "COPY unrecognized_empty (field) FROM stdin;\n\\.\n"
@@ -286,9 +288,16 @@ def test_cpm_schema_coverage_counts_skipped_evidence_without_retaining_values():
     assert coverage["counts"]["unparsed_copy_blocks"] == 1
     assert coverage["counts"]["unparsed_copy_rows"] == 2
     rows = [r for r in summary if r["type"] == "backup-cpm-skipped-schema"]
+    skipped = next(r for r in rows if r["name"] == "dbindexport_data")
+    assert skipped["classification"] == "configuration-candidate" and skipped["table_skipped"]
+    assert skipped["sensitive_column_count"] == 1 and "password" not in skipped["skipped_columns"]
     network = next(r for r in rows if r["name"] == "networkinterface_data")
-    assert network["classification"] == "configuration-candidate" and network["table_skipped"]
+    assert not network["table_skipped"]
     assert network["sensitive_column_count"] == 1 and "password" not in network["skipped_columns"]
+    candidate = next(r for r in summary if r["type"] == "backup-candidate-interface-record")
+    assert candidate["uid"] == uid(2)
+    assert "password" not in candidate["source_fields"]
+    assert "interface_name" not in candidate["source_fields"]
     assert next(r for r in rows if r["name"] == "abstractauditlogbase")["classification"] == "metadata"
     assert any(r["table_name_redacted"] for r in rows)
     unparsed = next(r for r in rows if r["name"] == "unparsed-copy-schema")
