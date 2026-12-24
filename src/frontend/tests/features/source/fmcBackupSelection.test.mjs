@@ -57,6 +57,14 @@ test('metadata-only discovery recommends newest revision with source records', (
   assert.equal(recommended([newer, older]), newer)
 })
 
+test('catalog-only discovery recommends newest deployment without counts', () => {
+  const older = row('1', 'a', { revision: '2', snapshot_epoch_ms: 20 })
+  const newer = row('1', 'a', { revision: '3', snapshot_epoch_ms: 30,
+    profile_scope: 'CATALOG_ONLY', mapped_rules: undefined })
+  assert.equal(recommended([older, newer]), newer)
+  assert.equal(recommended([older, { ...newer, has_deployment: false }]), older)
+})
+
 test('group only unique corroborated archived HA members', () => {
   const a = row('1', 'a')
   const b = row('2', 'b')

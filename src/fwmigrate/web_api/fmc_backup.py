@@ -109,7 +109,7 @@ def register_fmc_backup_routes(app):
         from fwmigrate.application.source.fmc_backup_workspace import MAX_ARCHIVE_BYTES
 
         return jsonify(success=True, **workspace.stage_mounted(
-            _source_session_id(), path, max_bytes=MAX_ARCHIVE_BYTES, retain_artifacts=True,
+            _source_session_id(), path, max_bytes=MAX_ARCHIVE_BYTES,
             expected_identity=identity, operation=op))
 
     @app.post("/api/fmc-backup/upload")

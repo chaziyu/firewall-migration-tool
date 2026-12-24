@@ -2,6 +2,37 @@
 const { chromium } = require('playwright');
 const addressCount = Number(process.env.SMOKE_ADDRESS_COUNT || 1000);
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+
+function syntheticFmcArchive() {
+  // Host-side fixture creation only; no customer configuration or network use.
+  return execFileSync(process.env.PYTHON || 'python', ['-c', [
+    'import gzip, io, json, pathlib, sqlite3, sys, tarfile, tempfile',
+    'def pack(entries):',
+    '    out = io.BytesIO()',
+    '    with tarfile.open(fileobj=out, mode="w") as t:',
+    '        for name, data in entries:',
+    '            member = tarfile.TarInfo(name); member.size = len(data)',
+    '            t.addfile(member, io.BytesIO(data))',
+    '    return out.getvalue()',
+    'entries = []',
+    'with tempfile.TemporaryDirectory() as directory:',
+    '    for i in (1, 2):',
+    '        path = pathlib.Path(directory) / f"{i}.db"',
+    '        conn = sqlite3.connect(path)',
+    '        for table in ("objects", "policies"):',
+    '            conn.execute(f"CREATE TABLE {table}(uuid TEXT, name TEXT, type TEXT, data TEXT)")',
+    '        uid = f"00000000-0000-4000-8000-{i:012d}"',
+    '        name = f"synthetic-object-{i}"',
+    '        conn.execute("INSERT INTO objects VALUES (?, ?, ?, ?)", (uid, name, "NetworkObject", json.dumps({"uuid": uid, "name": name, "isGroup": "false", "ip": [f"192.0.2.{i}"]})))',
+    '        conn.commit(); conn.close()',
+    '        prefix = f"var/opt/CSCOpx/files/vms/archive/devfiles/{i}/PRIMARY/RUNNING/1/"',
+    '        entries.append((prefix + "assoc/policy_deployment.tgz", gzip.compress(pack([("deployment.db", path.read_bytes())]))))',
+    '        entries.append((prefix + "config", f"hostname synthetic-fw-{i}\\ninterface Ethernet1/1\\n".encode()))',
+    'sys.stdout.buffer.write(pack([("var/tmp/synthetic/0/vms/filebackup.tar.gz", gzip.compress(pack(entries)))]))',
+  ].join('\n')], {maxBuffer: 1024 * 1024}).toString('base64');
+}
+
 
 (async () => {
   const browser = await chromium.launch({headless: true});
@@ -115,6 +146,38 @@ const assert = require('node:assert/strict');
     ]);
     assert.equal(result.denied, 403);
     assert.deepEqual(result.ai,Array(8).fill(403));
+    assert.deepEqual(forbidden, []);
+    // A valid two-device archive must discover both groups before mapping either.
+    const fmc = await page.evaluate(async encoded => {
+      const file = new File([Uint8Array.from(atob(encoded), c => c.charCodeAt(0))], 'synthetic-fmc.tar');
+      const upload = await fetch('/api/fmc-backup/upload', {method: 'POST',
+        headers: {'Content-Type': 'application/octet-stream'}, body: file});
+      if (!upload.ok) throw new Error('FMC discovery: ' + upload.status + ' ' + await upload.text());
+      const catalog = await upload.json();
+      const jsonPost = async (path, body) => {
+        const res = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(body)});
+        if (!res.ok) throw new Error(path + ': ' + res.status + ' ' + await res.text());
+        return res.json();
+      };
+      try {
+        const report = await jsonPost('/api/fmc-backup/select', {backup_id: catalog.backup_id,
+          archive_id: '2', revision: '1', cli_member: ''});
+        const section = await jsonPost('/api/fmc-backup/section', {backup_id: catalog.backup_id,
+          backup_revision_token: report.source_evidence.backup_revision_token, section: 'addresses'});
+        return {groups: catalog.archive_groups, candidates: catalog.revisions.map(row => ({
+          name: row.hostname_candidate, scope: row.profile_scope, hasCounts: 'source_rules' in row
+        })), names: section.rows.map(row => row.name)};
+      } finally {
+        await fetch('/api/fmc-backup/' + encodeURIComponent(catalog.backup_id), {method: 'DELETE'});
+      }
+    }, syntheticFmcArchive());
+    assert.equal(fmc.groups, 2);
+    assert.deepEqual(fmc.candidates, [
+      {name: 'synthetic-fw-1', scope: 'CATALOG_ONLY', hasCounts: false},
+      {name: 'synthetic-fw-2', scope: 'CATALOG_ONLY', hasCounts: false},
+    ]);
+    assert.deepEqual(fmc.names, ['synthetic-object-2']);
     assert.deepEqual(forbidden, []);
     await page.locator('#root').waitFor({state: 'visible'});
     // Ask AI is a local explanatory dialog, not a provisioning or inference UI.

@@ -12,8 +12,6 @@ export type FmcSelectionState = {
   search: string
   advanced: boolean
   filters: boolean
-  showObjects: boolean
-  showRules: boolean
   showCli: boolean
   deploymentFilter: 'all' | 'available' | 'unavailable'
 }
@@ -26,31 +24,20 @@ function label(row: FmcBackupRevision) {
   return row.device_name || row.hostname_candidate || 'Archive ' + row.archive_id
 }
 
-function coverage(mapped?: number, source?: number) {
-  return source == null ? 'Unknown' : (mapped == null ? 'Not mapped' : mapped.toLocaleString()) + ' / ' + source.toLocaleString()
-}
-
 function status(row: FmcBackupRevision) {
   if (!row.has_deployment) return 'No deployment'
+  if (row.profile_scope === 'CATALOG_ONLY') return 'Available · not read'
   if (row.profile_status !== 'PROFILED') return 'Unprofiled'
   if (row.profile_scope === 'METADATA_ONLY') return available(row) ? 'Candidate' : 'Limited'
   return available(row) ? 'Partial' : 'Limited'
 }
 
-function model(row: FmcBackupRevision) {
-  const firepower = row.model?.match(/\bFirepower\s+(\d{4})\b/i)
-  return firepower ? 'Firepower ' + firepower[1] : row.model?.replace(/^Cisco\s+/i, '') || 'Unknown'
-}
-
 const baseColumns: DataTableColumn<FmcBackupRevision>[] = [
   { key: 'device', label: 'Firewall', cellText: label, widthKind: 'identity', singleLine: true },
-  { key: 'ip', label: 'Management IP', cellText: row => row.management_ip || 'Unknown', mono: true, singleLine: true },
-  { key: 'model', label: 'Model', cellText: model, cellTitle: row => row.model || 'Unknown', singleLine: true },
+  { key: 'revision', label: 'Revision', cellText: row => row.revision, mono: true, singleLine: true },
   { key: 'snapshot', label: 'Snapshot', cellText: snapshot, singleLine: true },
 ]
 const evidenceColumns: DataTableColumn<FmcBackupRevision>[] = [
-  { key: 'objects', label: 'Objects mapped / found', cellText: row => coverage(row.mapped_objects, row.source_objects) },
-  { key: 'rules', label: 'Rules mapped / found', cellText: row => coverage(row.mapped_rules, row.source_rules) },
   { key: 'cli', label: 'CLI evidence', cellText: row => row.recommended_cli ? 'Candidate' : row.cli_candidates.length ? 'Review' : 'Unknown' },
 ]
 
@@ -63,7 +50,7 @@ export function FmcBackupSelection({ catalog, selection, onChange, onSelect, loa
 }) {
   const state: FmcSelectionState = selection?.backupId === catalog.backup_id ? selection : {
     backupId: catalog.backup_id, device: '', revision: '', search: '', advanced: false, filters: false,
-    showObjects: false, showRules: false, showCli: false, deploymentFilter: 'all',
+    showCli: false, deploymentFilter: 'all',
   }
   const reading = useRef(false)
   const update = (changes: Partial<FmcSelectionState>) => onChange({ ...state, ...changes })
@@ -105,7 +92,7 @@ export function FmcBackupSelection({ catalog, selection, onChange, onSelect, loa
       }
       return status(row)
     } },
-    ...evidenceColumns.filter(col => col.key === 'objects' ? state.showObjects : col.key === 'rules' ? state.showRules : state.showCli),
+    ...(state.showCli ? evidenceColumns : []),
   ]
   const revisions = catalog.revisions.filter(item => item.archive_id === state.device)
   const selected = revisions.find(item => item.revision === state.revision)
@@ -123,7 +110,7 @@ export function FmcBackupSelection({ catalog, selection, onChange, onSelect, loa
   }
   return (
     <div className="fmc-selection">
-      <div className="fmc-selection-heading"><h2>Select firewall</h2><span>Archived configuration</span></div>
+      <div className="fmc-selection-heading"><h2>Select firewall</h2><span>Archived candidates · details loaded on selection</span></div>
       <div className="fmc-selection-toolbar">
         <input type="search" aria-label="Search firewall" placeholder="Search firewall..." value={state.search}
           onChange={event => update({ search: event.target.value })} />
@@ -133,8 +120,6 @@ export function FmcBackupSelection({ catalog, selection, onChange, onSelect, loa
         <label>Deployment <select value={state.deploymentFilter} onChange={event => update({ deploymentFilter: event.target.value as FmcSelectionState['deploymentFilter'] })}>
           <option value="all">All</option><option value="available">Available</option><option value="unavailable">Unavailable</option>
         </select></label>
-        <label><input type="checkbox" checked={state.showObjects} onChange={event => update({ showObjects: event.target.checked })} /> Objects mapped / found</label>
-        <label><input type="checkbox" checked={state.showRules} onChange={event => update({ showRules: event.target.checked })} /> Rules mapped / found</label>
         <label><input type="checkbox" checked={state.showCli} onChange={event => update({ showCli: event.target.checked })} /> CLI evidence</label>
       </div>}
       {state.advanced && selected && <div className="fmc-selection-options">

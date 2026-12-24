@@ -118,7 +118,7 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
                 })
     mark("lina_and_cleanup")
     if "sensor_inventory" not in metadata_cache:
-        metadata_cache["sensor_inventory"] = read_sensor_inventory(path, limits)
+        metadata_cache["sensor_inventory"] = read_sensor_inventory(path, limits, outer_index=catalog.outer_index)
     sensor = metadata_cache["sensor_inventory"].get(
         config.source_metadata["archived_device_evidence"].get("device_uuid_candidate"), {})
     system = config.source_metadata.get("lina_system_evidence", {})
@@ -161,7 +161,7 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
     device_evidence = config.source_metadata["archived_device_evidence"]
     device_ids = set(device_evidence["policy_device_uuids"] + device_evidence["interface_device_uuids"])
     if "manager_links" not in metadata_cache:
-        metadata_cache["manager_links"] = read_manager_links(path, limits)
+        metadata_cache["manager_links"] = read_manager_links(path, limits, outer_index=catalog.outer_index)
     config.source_metadata["manager_link_evidence"] = {
         "scope": "MANAGER_BACKUP_UNVERIFIED_FOR_REVISION",
         "references": match_manager_links(metadata_cache["manager_links"], device_ids),

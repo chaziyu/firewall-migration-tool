@@ -90,7 +90,7 @@ export function useSourceIntake(params: {
     if (request !== analysisRequest.current) return
     const labels: Record<string, string> = {
       starting: 'Starting archive processing…', uploading: 'Uploading FMC archive…',
-      indexing: 'Indexing FMC archive…', extracting: 'Extracting selected revision…',
+      indexing: 'Discovering archived firewalls…', extracting: 'Extracting selected firewall…',
       selected_artifacts_and_database: 'Mapping deployment records…',
       native_mapping_and_snapshot: 'Resolving revision links…',
       revision_links: 'Reading archived CLI…', lina_and_cleanup: 'Reading manager metadata…',
