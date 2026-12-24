@@ -60,6 +60,7 @@ from fwmigrate.web_api.sanitizer import register_sanitizer_routes
 from fwmigrate.web_api.simulators import register_simulator_routes
 from fwmigrate.web_api.tsf import register_tsf_routes
 from fwmigrate.web_api.update import register_update_routes
+from fwmigrate.web_api.reference import register_reference_routes
 from fwmigrate.web_api.chat import register_chat_routes
 from fwmigrate.web_support.frontend import register_frontend_routes
 
@@ -221,6 +222,14 @@ def create_app(test_config=None):
         lifecycle_cache_dir = (Path(root) / 'FirewallMigrationTool' / 'lifecycle'
                                if root else Path.home() / '.local' / 'share' / 'fwmigrate' / 'lifecycle')
     configure_persistent_lifecycle_cache(lifecycle_cache_dir if is_local_mode else None)
+    from fwmigrate.infrastructure.cache.cve_cache import configure_persistent_cve_cache
+    cve_cache_dir = app.config.get('CVE_CACHE_DIR')
+    if is_local_mode and not cve_cache_dir:
+        from pathlib import Path
+        root = os.environ.get('LOCALAPPDATA') or os.environ.get('XDG_DATA_HOME')
+        cve_cache_dir = (Path(root) / 'FirewallMigrationTool' / 'cve_reference'
+                         if root else Path.home() / '.local' / 'share' / 'fwmigrate' / 'cve_reference')
+    configure_persistent_cve_cache(cve_cache_dir if is_local_mode else None)
     app.config.setdefault(
         'ALLOW_DEV_ORIGINS',
         str(os.environ.get('FWMIGRATE_ALLOW_DEV_ORIGIN', '')).strip().lower() in {'1', 'true', 'yes', 'on'},
@@ -376,17 +385,22 @@ def create_app(test_config=None):
         _LOGGER.error('Request processing failed')
         return jsonify({'success': False, 'error': 'Request processing failed', 'error_code': 'internal_error'}), 500
 
+    is_browser_runtime = bool(app.config.get('BROWSER_RUNTIME', False))
     register_frontend_routes(app)
     register_source_routes(app, collector_registry=app.config.get('SOURCE_COLLECTOR_REGISTRY'))
-    register_fmc_backup_routes(app)
-    register_checkpoint_backup_routes(app)
+    if not is_browser_runtime:
+        register_fmc_backup_routes(app)
+        register_checkpoint_backup_routes(app)
     register_diagnostic_routes(app)
     register_sanitizer_routes(app)
     register_portable_cli_routes(app)
     register_simulator_routes(app)
-    register_tsf_routes(app)
-    register_update_routes(app)
-    register_chat_routes(app)
+    if not is_browser_runtime:
+        register_tsf_routes(app)
+        register_update_routes(app)
+    register_reference_routes(app)
+    if not is_browser_runtime:
+        register_chat_routes(app)
     register_migration_pair_routes(app)
     register_checkpoint_to_fortigate_routes(app)
     register_checkpoint_to_palo_alto_routes(app)

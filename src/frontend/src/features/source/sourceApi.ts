@@ -65,7 +65,7 @@ export function getEvidenceIdentity(evidence: SourceEvidence | null | undefined,
   return digest ? `${digest}:source-${id}` : `source-${id}`
 }
 
-function rememberReturnedDigest(source: SourceEvidence | null | undefined, result: unknown): void {
+export function rememberReturnedDigest(source: SourceEvidence | null | undefined, result: unknown): void {
   if (result && typeof result === 'object' && 'source_digest' in result && typeof result.source_digest === 'string') {
     rememberSourceDigest(source, result.source_digest)
     if (source && 'evidence_id' in result && typeof result.evidence_id === 'string') {

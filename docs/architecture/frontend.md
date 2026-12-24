@@ -85,3 +85,11 @@ The shared ReportDetails drawer exposes fixed Details, Relationships (when suppo
 The shared relationship viewer defaults to a flat list, omits zero-evidence categories without inferring complete coverage, and provides category selection, local search, pagination, and direct navigation where resolved. Server-paged reference searches are explicitly page-local; full backend occurrence totals and pagination remain unchanged. Diagram mode remains optional, with a selected-node panel only when a record is selected.
 
 PAN-OS Interfaces and Topology default columns prioritize interface name/type, IP/prefix, VLAN (when configured), zone, virtual router (when present), and configured interface-management access. Scope appears for multiple source scopes. Extraction status and full management profile evidence remain selectable and available in details. Management access resolves only a unique same-scope profile; unresolved or ambiguous references are shown as Unknown, never as disabled. This represents configured services, not verified reachability or the dedicated management port.
+
+## TSF investigation workspace
+
+TSF panels retain their state for the active archive session after first use. Source jumps offer a return action and restore focus to the originating control. The evidence basket uses file and line ranges, retains selections across searches, and is limited to 200 excerpts. Session replacement or closure discards this in-memory state. Evidence is never stored in browser storage.
+
+Running Configuration opens an explicitly selected candidate through the normal Read Config report. The original TSF session remains available for return navigation. Comparison archives are released when the panel closes. Embedded previews are excluded from workspace persistence.
+
+The evidence bundle submits source references and the engineer's report fields to the authorized export route. Text, Excel, Word and PDF downloads use the shared desktop and browser transfer flow. The workflow is documented in `docs/development/tsf_investigation.md`.

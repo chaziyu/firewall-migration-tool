@@ -9,7 +9,8 @@ from fwmigrate.sanitization.secret_redaction import REDACTED_PLACEHOLDER, is_sen
 
 from ..derived import CheckPointDerivedViews
 from ..model.common import CheckPointSourceObject
-from ..model.policy import CPNATRule
+from ..model.gaia import CPGaiaStaticRoute
+from ..model.policy import CPAccessRule, CPAccessSection, CPManualNATRule, CPNATRule, CPNATSection
 from ..model.source import CheckPointConfig
 from ..models import CollectionStatus, ScopeSelectionResult
 from .models import CheckPointValidationIssue, CheckPointValidationResult
@@ -126,6 +127,18 @@ def _domain(item):
     return item.domain_uid or item.domain or "global"
 
 
+_PACKAGE_SCOPED_TYPES = (CPNATSection, CPNATRule, CPManualNATRule)
+_LAYER_SCOPED_TYPES = (CPAccessSection, CPAccessRule)
+
+
+def _object_scope(item, domain_scope):
+    if isinstance(item, _PACKAGE_SCOPED_TYPES):
+        return (domain_scope, item.package_uid or item.package)
+    if isinstance(item, _LAYER_SCOPED_TYPES):
+        return (domain_scope, item.package_uid or item.package, item.layer_uid or item.layer)
+    return domain_scope
+
+
 def _validate_duplicates(config):
     result = []
     seen_uids, seen_names = {}, {}
@@ -136,15 +149,21 @@ def _validate_duplicates(config):
         for item in objects:
             if not isinstance(item, CheckPointSourceObject):
                 continue
-            scope = _domain(item)
+            domain_scope = _domain(item)
+            uid_scope = _object_scope(item, domain_scope)
             if item.uid:
-                key = (scope, item.uid)
+                key = (uid_scope, item.uid)
                 seen_uids.setdefault(key, []).append(item)
             if item.name:
-                key = (scope, type(item), item.name)
+                name_scope = uid_scope
+                if isinstance(item, CPGaiaStaticRoute):
+                    name_scope = (domain_scope, item.gateway_uid or item.gateway, item.cluster_member,
+                                  item.routing_instance, item.address_family)
+                key = (name_scope, type(item), item.name)
                 seen_names.setdefault(key, []).append(item)
-    for (domain, value), objects in seen_uids.items():
+    for (scope_key, value), objects in seen_uids.items():
         if len(objects) > 1:
+            domain = scope_key[0] if isinstance(scope_key, tuple) else scope_key
             result.append(_issue("duplicate_uid", "duplicate", f"Duplicate UID within domain: {value}.",
                 source=objects[0], reference=value, domain_uid=objects[0].domain_uid or None,
                 domain=domain if domain != "global" else None))

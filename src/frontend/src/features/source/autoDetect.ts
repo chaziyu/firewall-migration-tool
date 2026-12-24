@@ -71,6 +71,42 @@ export function acceptsReadSourceFile(choice: ReadSourceChoice, filename: string
   return /\.(conf|cfg|txt|json)$/.test(name)
 }
 
+const CHECKPOINT_ARCHIVE_MARKERS = [
+  'CPsuite-',
+  'config/db/initial',
+  'var/log/mgmt_backup_dump_gaia.gz',
+  'fw1/conf/objects',
+]
+
+/** Inspect only the first 64 KiB to distinguish Check Point backups from PA TSF archives. */
+export async function detectArchiveKind(file: File): Promise<'checkpoint_backup' | 'tsf'> {
+  const bytes = new Uint8Array(await file.slice(0, 65536).arrayBuffer())
+  let sample = ''
+  if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b && typeof DecompressionStream === 'function') {
+    const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')).getReader()
+    const decoder = new TextDecoder('latin1')
+    try {
+      while (sample.length < 262144) {
+        const { value, done } = await reader.read()
+        if (done) break
+        if (value) sample += decoder.decode(value, { stream: true })
+        if (CHECKPOINT_ARCHIVE_MARKERS.some(marker => sample.includes(marker))) {
+          await reader.cancel().catch(() => {})
+          return 'checkpoint_backup'
+        }
+      }
+    } catch {
+      // Truncated 64 KiB gzip slice is expected; inspect bytes decoded so far.
+    } finally {
+      reader.releaseLock()
+    }
+    if (CHECKPOINT_ARCHIVE_MARKERS.some(marker => sample.includes(marker))) return 'checkpoint_backup'
+    return 'tsf'
+  }
+  sample = new TextDecoder('latin1').decode(bytes)
+  return CHECKPOINT_ARCHIVE_MARKERS.some(marker => sample.includes(marker)) ? 'checkpoint_backup' : 'tsf'
+}
+
 export function readSourceVendor(choice: ReadSourceChoice): string {
   return choice === 'fmc_backup' || choice === 'tsf' ? 'auto' : choice
 }

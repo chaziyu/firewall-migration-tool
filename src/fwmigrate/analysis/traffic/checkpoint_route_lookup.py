@@ -11,6 +11,17 @@ def gateway_context(item):
                       ensure_ascii=False, separators=(",", ":"))
 
 
+def configured_route_prefix(route):
+    """Return an explicit destination or the prefix for an explicit family default."""
+    if route.ipv4_destination or route.ipv6_destination:
+        return route.ipv4_destination or route.ipv6_destination
+    if route.default is True:
+        return {"ipv4": "0.0.0.0/0", "ipv6": "::/0"}.get(
+            (route.address_family or "").lower()
+        )
+    return None
+
+
 def lookup_checkpoint_configured_routes(config, dest_ip, *, gateway=None):
     try:
         target = ip_address((dest_ip or "").strip())
@@ -31,12 +42,13 @@ def lookup_checkpoint_configured_routes(config, dest_ip, *, gateway=None):
             "type": kind, "destination": str(network), "prefix_len": network.prefixlen,
             "context": item.gateway or item.gateway_uid or item.cluster_member,
             "scope": item.domain_uid or item.domain, "gateway_context": gateway_context(item),
+            "routing_instance": item.routing_instance,
             "interface": interface or "-", "next_hop": next_hop,
             "configured_priority": priority, "effective_state": state,
         })
 
     for route in config.gaia_static_routes:
-        prefix = route.ipv4_destination or route.ipv6_destination
+        prefix = configured_route_prefix(route)
         if not prefix:
             continue
         for hop in route.next_hops or (None,):
@@ -58,13 +70,16 @@ def lookup_checkpoint_configured_routes(config, dest_ip, *, gateway=None):
                      else "CONFIGURED" if str(interface.state).lower() in {"on", "up", "enabled"}
                      else "STATE UNKNOWN")
             add(interface, prefix, "Configured connected network", state, interface=interface.name)
-        if interface.ipv6_address and "/" in interface.ipv6_address:
+        address = interface.ipv6_address
+        if address and ("/" in address or interface.ipv6_mask_length is not None):
+            prefix = address if "/" in address else f"{address}/{interface.ipv6_mask_length}"
             state = ("DISABLED" if str(interface.state).lower() in {"off", "down", "disabled"}
+                     else "CONFIGURED" if str(interface.state).lower() in {"on", "up", "enabled"}
                      else "STATE UNKNOWN")
-            add(interface, interface.ipv6_address, "Configured connected network", state,
-                interface=interface.name)
+            add(interface, prefix, "Configured connected network", state, interface=interface.name)
 
     candidates.sort(key=lambda row: (-row["prefix_len"], row["gateway_context"] or "",
+                                     row["routing_instance"] or "",
                                      row["effective_state"] == "DISABLED", row["destination"]))
     return {"valid": True, "vendor": "checkpoint", "dest_ip": str(target), "winner": None,
             "selection_status": "CONFIGURED_CANDIDATES_ONLY", "candidates": candidates,

@@ -22,6 +22,7 @@ def initialize(origin):
     _origin = origin
     app = create_app({
         "WEB_MODE": "public",
+        "BROWSER_RUNTIME": True,
         "ALLOWED_HOSTS": [urlsplit(origin).hostname],
         "REQUIRE_WEB_AUTH": False,
         "API_RATE_LIMIT_PER_MINUTE": 300,
@@ -47,6 +48,23 @@ def reply(status, payload):
                                ["Cache-Control", "no-store"]]), json.dumps(payload).encode()
 
 
+def _reset_workspace_caches():
+    """Clear tab-local analysis, source, and migration caches without touching server auth."""
+    app = _client.application
+    coordinator = app.extensions.get("source_session_coordinator")
+    if coordinator is not None:
+        coordinator.clear_all()
+    else:
+        for key in ("analysis_cache", "sealed_source_store", "source_session_store"):
+            store = app.extensions.get(key)
+            if store is not None:
+                store.clear()
+    migration_store = app.extensions.get("browser_migration_store")
+    if migration_store is not None:
+        migration_store.clear()
+    gc.collect()
+
+
 def dispatch(metadata, body):
     request = json.loads(metadata)
     path = request["path"]
@@ -61,6 +79,9 @@ def dispatch(metadata, body):
                          "/api/collection/discover", "/api/collection/collect"}):
         return reply(403, {"success": False, "ok": False,
                            "error": "This function requires the desktop or server runtime."})
+    if request["method"] == "POST" and route == "/api/session/reset":
+        _reset_workspace_caches()
+        return reply(200, {"success": True})
     if len(body) > MAX_REQUEST_BYTES:
         return reply(413, {"success": False, "error": "Browser request exceeds 64 MiB. Use the desktop application for this configuration."})
     if request["method"] == "POST" and (

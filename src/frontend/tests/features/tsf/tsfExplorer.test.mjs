@@ -20,8 +20,14 @@ function loadTsfExplorer(hooks, desktopMock, tsfApiMock) {
     '../../components/common/Toast': { Toast: 'Toast' },
     '../../../components/common/Toast': { Toast: 'Toast' },
     '../../components/templates/TabBar': { TabBar: 'TabBar' },
+    './hooks/useTsfInvestigation': { useTsfInvestigation: () => ({}) },
     './TsfEvidencePanel': { TsfEvidencePanel: 'TsfEvidencePanel' },
+    './TsfConfigurationPanel': { TsfConfigurationPanel: 'TsfConfigurationPanel' },
     './TsfHealthPanel': { TsfHealthPanel: 'TsfHealthPanel' },
+    './TsfOverviewPanel': { TsfOverviewPanel: 'TsfOverviewPanel' },
+    './TsfTimelinePanel': { TsfTimelinePanel: 'TsfTimelinePanel', windowAround: () => ({ start: '', end: '' }) },
+    './TsfScenarioPanel': { TsfScenarioPanel: 'TsfScenarioPanel' },
+    './tsfTime': { windowAround: () => ({ start: '', end: '' }) },
     './TsfLogAnalyzerPanel': { TsfLogAnalyzerPanel: 'TsfLogAnalyzerPanel' },
     './TsfSmartSearchPanel': { TsfSmartSearchPanel: 'TsfSmartSearchPanel' },
     '../../platform/desktop/files': desktopMock,
@@ -31,13 +37,16 @@ function loadTsfExplorer(hooks, desktopMock, tsfApiMock) {
     './tsfLayout': { computeTsfSidebarWidth: () => 260 },
     './TsfExplorer.css': {},
   }
-  const useTsfExplorerMod = loadCjs('../src/features/tsf/hooks/useTsfExplorer.ts', baseMocks)
+  const useTsfExplorerMod = loadCjs('../src/features/tsf/hooks/useTsfExplorer.ts', {
+    ...baseMocks, react: { ...hooks, useState: initial => hooks.useState(initial === 'overview' ? 'explorer' : initial) },
+  })
   const TsfFileViewerMod = loadCjs('../src/features/tsf/components/TsfFileViewer.tsx', baseMocks)
-  return loadCjs('../src/features/tsf/TsfExplorer.tsx', {
+  const explorer = loadCjs('../src/features/tsf/TsfExplorer.tsx', {
     ...baseMocks,
     './hooks/useTsfExplorer': useTsfExplorerMod,
     './components/TsfFileViewer': TsfFileViewerMod,
-  })
+  }, { append: 'export { TsfExplorerSession }' })
+  return { TsfExplorer: explorer.TsfExplorerSession }
 }
 
 test('TsfExplorer renders split-pane archive tree, indexing status, and search controls', async () => {
@@ -63,14 +72,10 @@ test('TsfExplorer renders split-pane archive tree, indexing status, and search c
       content_error: '',
     },
   }))
-  assert.ok(html.includes('Archive Tree'))
-  assert.ok(html.includes('README.txt'))
-  assert.ok(html.includes('128.0 B'))
-  assert.ok(html.includes('Indexed · 42 files'))
+  assert.ok(html.includes('Device overview'))
+  assert.ok(html.includes('Diagnostic sources'))
   assert.ok(!html.includes('fw-badge'), 'Archive metadata uses plain text')
-  assert.ok(html.includes('1 skipped'))
-  assert.ok(html.includes('Filename'))
-  assert.ok(html.includes('Content'))
+  assert.ok(html.includes('File Explorer'))
 })
 
 test('TsfExplorer opens files, runs search, jumps to matching line, paginates, and downloads', async () => {
@@ -322,7 +327,7 @@ test('TSF Workbench subpanels render Smart Search, Health Check, Evidence Bundle
   const healthHtml = renderToStaticMarkup(createElement(TsfHealthPanel, { sessionId: 'a'.repeat(32), onOpenInExplorer: () => {} }))
   assert.ok(healthHtml.includes('Reading selected diagnostic files'))
 
-  const evHtml = renderToStaticMarkup(createElement(TsfEvidencePanel, { sessionId: 'a'.repeat(32), onOpenInExplorer: () => {} }))
+  const evHtml = renderToStaticMarkup(createElement(TsfEvidencePanel, { investigation: { evidence: [], summary: '', setSummary() {}, toggleEvidence() {} }, sessionId: 'a'.repeat(32), onOpenInExplorer: () => {} }))
   assert.ok(evHtml.includes('aria-label="Evidence and TAC Bundle"'))
   assert.ok(evHtml.includes('TAC Evidence Bundle'))
 

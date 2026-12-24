@@ -6,14 +6,53 @@ from collections import Counter
 import io
 
 
+def _clean(value):
+    return "".join(c for c in str(value or "") if c in "\n\t" or
+                   (ord(c) >= 32 and not 0xD800 <= ord(c) <= 0xDFFF and ord(c) not in (0xFFFE, 0xFFFF)))
+
+
+def _sectioned_excel(sections, title):
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    wb = Workbook()
+    wb.remove(wb.active)
+    fields = ("Item", "Value", "Source", "Lines", "Source time")
+    for section in sections:
+        ws = wb.create_sheet(section["title"][:31])
+        ws.append(fields)
+        for row in section["rows"]:
+            ws.append([_clean(row.get(field))[:32767] for field in fields])
+        for row in ws.iter_rows():
+            for cell in row:
+                cell.data_type = "s"
+                cell.alignment = Alignment(vertical="top", wrap_text=True)
+        for cell in ws[1]:
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill("solid", fgColor="23415B")
+        for i, width in enumerate((30, 85, 45, 14, 24), 1):
+            ws.column_dimensions[get_column_letter(i)].width = width
+        ws.freeze_panes = "A2"
+        ws.auto_filter.ref = ws.dimensions
+    wb.properties.title = title
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
 def excel_report(
     rows: list[dict],
     scanned: int,
     skipped: int,
     customer: str,
     title: str = "Firewall Health Check",
+    *,
+    sections=None,
 ) -> bytes:
     """Build a formatted Excel workbook for health or diagnostic observations."""
+    if sections is not None:
+        return _sectioned_excel(sections, title)
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
@@ -62,12 +101,25 @@ def word_report(
     skipped: int,
     customer: str,
     title: str = "Firewall Health Check",
+    *,
+    sections=None,
 ) -> bytes:
     """Build a formatted Word (.docx) report for health or diagnostic observations."""
     from docx import Document
 
     doc = Document()
     doc.add_heading(title, 0)
+    if sections is not None:
+        for section in sections:
+            doc.add_heading(_clean(section["title"]), 1)
+            for row in section["rows"]:
+                doc.add_heading(_clean(row.get("Item")), 2)
+                for field in ("Value", "Source", "Lines", "Source time"):
+                    if row.get(field):
+                        doc.add_paragraph(f"{field}: {_clean(row[field])}")
+        out = io.BytesIO()
+        doc.save(out)
+        return out.getvalue()
     if customer:
         doc.add_paragraph(customer)
     doc.add_paragraph(
@@ -96,6 +148,8 @@ def pdf_report(
     skipped: int,
     customer: str,
     title: str = "Firewall Health Check",
+    *,
+    sections=None,
 ) -> bytes:
     """Build a formatted PDF report for health or diagnostic observations."""
     from xml.sax.saxutils import escape
@@ -107,10 +161,21 @@ def pdf_report(
     story = []
 
     def add(value: object, style: str = "BodyText") -> None:
-        cleaned = "".join(c for c in str(value or "") if c in "\n\t" or ord(c) >= 32)
+        cleaned = _clean(value)
         story.append(Paragraph(escape(cleaned).replace("\n", "<br/>"), styles[style]))
 
     add(title, "Title")
+    if sections is not None:
+        for section in sections:
+            add(section["title"], "Heading1")
+            for row in section["rows"]:
+                add(row.get("Item"), "Heading2")
+                for field in ("Value", "Source", "Lines", "Source time"):
+                    if row.get(field):
+                        add(f"{field}: {row[field]}")
+                story.append(Spacer(1, 6))
+        SimpleDocTemplate(out).build(story)
+        return out.getvalue()
     if customer:
         add(customer)
     add(f"Files inspected: {scanned}; candidates skipped: {skipped}. Offline snapshot only.")

@@ -1,18 +1,27 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useState, useDeferredValue } from 'react'
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useDeferredValue } from 'react'
 import { Button } from '../../components/common/Button'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { TabBar } from '../../components/templates/TabBar'
 import { TsfFileViewer } from './components/TsfFileViewer'
-import { useTsfExplorer } from './hooks/useTsfExplorer'
+import { useTsfExplorer, type WorkbenchTab } from './hooks/useTsfExplorer'
+import { useTsfInvestigation } from './hooks/useTsfInvestigation'
 import { TsfEvidencePanel } from './TsfEvidencePanel'
 import { TsfHealthPanel } from './TsfHealthPanel'
+import { TsfOverviewPanel } from './TsfOverviewPanel'
+import { TsfTimelinePanel } from './TsfTimelinePanel'
+import { TsfScenarioPanel } from './TsfScenarioPanel'
+import { TsfConfigurationPanel } from './TsfConfigurationPanel'
+import type { SourcePreviewData } from '../source/types'
+import { windowAround } from './tsfTime'
 import { TsfLogAnalyzerPanel } from './TsfLogAnalyzerPanel'
 import { TsfSmartSearchPanel } from './TsfSmartSearchPanel'
 import { computeTsfSidebarWidth } from './tsfLayout'
 import type {
   TsfSessionInfo,
+  TsfHealthResponse,
   TsfStatusResponse,
   TsfTreeResponse,
+  TsfSourceCategory,
 } from './types'
 import { fetchTsfFileList } from './tsfApi'
 import './TsfExplorer.css'
@@ -23,15 +32,23 @@ function TreeIcon({ kind }: { kind: 'folder' | 'open' | 'file' | 'binary' }) {
   </svg>
 }
 
-export function TsfExplorer({
+export function TsfExplorer(props: Parameters<typeof TsfExplorerSession>[0]) {
+  return <TsfExplorerSession key={props.session.sessionId} {...props} />
+}
+
+function TsfExplorerSession({
   session,
   initialRootTree,
   initialStatus,
+  active = true,
   onSidebarSlotChange,
+  onOpenConfiguration,
 }: {
   session: TsfSessionInfo
   initialRootTree?: TsfTreeResponse
   initialStatus?: TsfStatusResponse
+  active?: boolean
+  onOpenConfiguration?: (preview: SourcePreviewData) => void
   onSidebarSlotChange?: (slot: { content: ReactNode; widthPx?: number | null } | null) => void
 }) {
   const {
@@ -80,6 +97,72 @@ export function TsfExplorer({
     clearInFileSearch,
     handleDownload,
   } = useTsfExplorer(session, initialRootTree, initialStatus)
+
+  const investigation = useTsfInvestigation()
+  const [overviewHealth, setOverviewHealth] = useState<TsfHealthResponse | null>(null)
+  const [timelineRequest, setTimelineRequest] = useState<{ revision: number; start: string; end: string } | null>(null)
+  const [changeRequest, setChangeRequest] = useState<{ revision: number; start: string; end: string } | null>(null)
+  const [eventRequest, setEventRequest] = useState<{ revision: number; path: string; query: string } | null>(null)
+  const [visited, setVisited] = useState<WorkbenchTab[]>([])
+  const [returnTab, setReturnTab] = useState<WorkbenchTab | null>(null)
+  const returnFocus = useRef<HTMLElement | null>(null)
+  const configurationFocus = useRef<HTMLElement | null>(null)
+  const wasActive = useRef(active)
+  const pendingFocus = useRef(false)
+  useEffect(() => {
+    if (active && !wasActive.current) {
+      configurationFocus.current?.focus()
+      configurationFocus.current = null
+    }
+    wasActive.current = active
+  }, [active])
+  const openConfiguration = useCallback((preview: SourcePreviewData, opener: HTMLElement) => {
+    configurationFocus.current = opener
+    onOpenConfiguration?.(preview)
+  }, [onOpenConfiguration])
+  const selectTab = useCallback((tab: WorkbenchTab) => {
+    setVisited(previous => previous.includes(tab) ? previous : [...previous, tab])
+    setWorkbenchTab(tab)
+  }, [setWorkbenchTab])
+  const searchNetworkEvents = (query: string) => {
+    investigation.setPathFilter('')
+    investigation.setQuery(query)
+    setEventRequest(previous => ({ revision: (previous?.revision ?? 0) + 1, path: '', query }))
+    selectTab('evidence')
+  }
+  const openInvestigationSource = useCallback((path: string, line: number) => {
+    returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setReturnTab(workbenchTab)
+    handleJumpToExplorer(path, line)
+  }, [handleJumpToExplorer, workbenchTab])
+  useEffect(() => {
+    if (pendingFocus.current && workbenchTab === returnTab) {
+      pendingFocus.current = false
+      returnFocus.current?.focus()
+    }
+  }, [workbenchTab, returnTab])
+  const returnToInvestigation = () => {
+    if (!returnTab) return
+    pendingFocus.current = true
+    selectTab(returnTab)
+  }
+  const openScenario = (shortcut: TsfSourceCategory['shortcut']) => {
+    if (!shortcut.enabled) return
+    if (shortcut.tab !== 'evidence') { selectTab(shortcut.tab); return }
+    investigation.setPathFilter(shortcut.path)
+    investigation.setQuery(shortcut.query)
+    setEventRequest(previous => ({ revision: (previous?.revision ?? 0) + 1, path: shortcut.path, query: shortcut.query }))
+    selectTab('evidence')
+  }
+  const investigateAround = (stamp: string, minutes: number) => {
+    const range = windowAround(stamp, minutes)
+    setTimelineRequest(previous => ({ ...range, revision: (previous?.revision ?? 0) + 1 }))
+    selectTab('timeline')
+  }
+  const investigateChanges = (stamp: string) => {
+    setChangeRequest(previous => ({ start: windowAround(stamp, 30).start, end: stamp, revision: (previous?.revision ?? 0) + 1 }))
+    selectTab('config')
+  }
 
   const [treeQuery, setTreeQuery] = useState('')
   const deferredTreeQuery = useDeferredValue(treeQuery.trim().toLowerCase())
@@ -187,11 +270,12 @@ export function TsfExplorer({
 
   useEffect(() => {
     if (!onSidebarSlotChange) return
+    if (!active) { onSidebarSlotChange(null); return }
     onSidebarSlotChange({
       content: archiveTreePanel,
       widthPx: computeTsfSidebarWidth(expandedDirs),
     })
-  }, [onSidebarSlotChange, archiveTreePanel, expandedDirs])
+  }, [active, onSidebarSlotChange, archiveTreePanel, expandedDirs])
 
   useEffect(() => {
     if (!onSidebarSlotChange) return
@@ -205,26 +289,43 @@ export function TsfExplorer({
       <TabBar
         ariaLabel="TSF Workbench sections"
         activeId={workbenchTab}
-        onChange={(id) => setWorkbenchTab(id as typeof workbenchTab)}
+        onChange={(id) => selectTab(id as WorkbenchTab)}
         tabs={[
+          { id: 'overview', label: 'Overview' },
           { id: 'explorer', label: 'File Explorer' },
           { id: 'smart_search', label: 'Smart Search' },
           { id: 'health', label: 'Health Check' },
           { id: 'evidence', label: 'Evidence & TAC Bundle' },
+          { id: 'timeline', label: 'Incident Timeline' },
+          { id: 'globalprotect', label: 'GlobalProtect' },
+          { id: 'config', label: 'Configuration Changes' },
+          { id: 'running_config', label: 'Running Configuration' },
           { id: 'logs', label: 'Log Analyzer & Connections' },
         ]}
       />
 
-      {workbenchTab === 'smart_search' ? (
-        <TsfSmartSearchPanel sessionId={session.sessionId} onOpenInExplorer={handleJumpToExplorer} />
-      ) : workbenchTab === 'health' ? (
-        <TsfHealthPanel sessionId={session.sessionId} onOpenInExplorer={handleJumpToExplorer} />
-      ) : workbenchTab === 'evidence' ? (
-        <TsfEvidencePanel sessionId={session.sessionId} onOpenInExplorer={handleJumpToExplorer} />
-      ) : workbenchTab === 'logs' ? (
-        <TsfLogAnalyzerPanel sessionId={session.sessionId} />
-      ) : (
+      <div hidden={workbenchTab !== 'overview'}><TsfOverviewPanel sessionId={session.sessionId}
+        health={overviewHealth} onHealth={setOverviewHealth} onScenario={openScenario}
+        onOpenSource={openInvestigationSource} onHealthCheck={() => selectTab('health')} /></div>
+      {visited.includes('running_config') && <div hidden={workbenchTab !== 'running_config'}>
+        <TsfConfigurationPanel sessionId={session.sessionId} onOpenConfiguration={onOpenConfiguration ? openConfiguration : undefined} />
+      </div>}
+      {visited.includes('smart_search') && <div hidden={workbenchTab !== 'smart_search'}><TsfSmartSearchPanel sessionId={session.sessionId} onOpenInExplorer={openInvestigationSource} /></div>}
+      {visited.includes('health') && <div hidden={workbenchTab !== 'health'}><TsfHealthPanel sessionId={session.sessionId} initialData={overviewHealth} onOpenInExplorer={openInvestigationSource} onSearchEvents={searchNetworkEvents} /></div>}
+      {visited.includes('evidence') && <div hidden={workbenchTab !== 'evidence'}><TsfEvidencePanel key={eventRequest?.revision ?? 0} sessionId={session.sessionId} onOpenInExplorer={openInvestigationSource} investigation={investigation} initialSearch={eventRequest} onInvestigateAround={investigateAround} /></div>}
+      {visited.includes('timeline') && <div hidden={workbenchTab !== 'timeline'}><TsfTimelinePanel key={timelineRequest?.revision ?? 0}
+        sessionId={session.sessionId} initialWindow={timelineRequest ?? undefined} investigation={investigation}
+        onOpenSource={openInvestigationSource} onAround={investigateAround} /></div>}
+      {visited.includes('globalprotect') && <div hidden={workbenchTab !== 'globalprotect'}><TsfScenarioPanel
+        sessionId={session.sessionId} kind="globalprotect" investigation={investigation}
+        onOpenSource={openInvestigationSource} onAround={investigateAround} onChanges={investigateChanges} /></div>}
+      {visited.includes('config') && <div hidden={workbenchTab !== 'config'}><TsfScenarioPanel key={changeRequest?.revision ?? 0}
+        sessionId={session.sessionId} kind="config" initialStart={changeRequest?.start} initialEnd={changeRequest?.end} investigation={investigation}
+        onOpenSource={openInvestigationSource} onAround={investigateAround} onChanges={investigateChanges} /></div>}
+      {visited.includes('logs') && <div hidden={workbenchTab !== 'logs'}><TsfLogAnalyzerPanel sessionId={session.sessionId} onOpenInExplorer={openInvestigationSource} /></div>}
+      {workbenchTab === 'explorer' && (
         <>
+          {returnTab && <div className="action-row"><Button type="button" onClick={returnToInvestigation}>Back to investigation</Button></div>}
           <div className="tsf-toolbar">
             <div className="tsf-mode-group" role="group" aria-label="Search mode">
               <button

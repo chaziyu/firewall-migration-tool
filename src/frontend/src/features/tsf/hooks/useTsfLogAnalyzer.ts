@@ -6,8 +6,9 @@ import {
   exportTsfLogReport,
   fetchTsfFileList,
   fetchTsfLogRows,
+  type TsfDiagnosticContent,
 } from '../tsfApi'
-import type { TsfLogAnalyzeResponse, TsfLogRowsResponse } from '../types'
+import type { TsfLogAnalyzeResponse, TsfLogRowsResponse, TsfLogWindow } from '../types'
 
 export type LogTab = 'overview' | 'timeline' | 'vpn' | 'findings' | 'connections' | 'raw'
 
@@ -18,6 +19,9 @@ export function useTsfLogAnalyzer(sessionId: string) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [analysis, setAnalysis] = useState<TsfLogAnalyzeResponse | null>(null)
+  const [windowStart, setWindowStart] = useState('')
+  const [windowEnd, setWindowEnd] = useState('')
+  const [analyzedWindow, setAnalyzedWindow] = useState<TsfLogWindow>({ start: '', end: '' })
 
   const [selectedCategories, setSelectedCategories] = useState<string[]>([])
   const [selectedLevels, setSelectedLevels] = useState<string[]>([])
@@ -35,7 +39,8 @@ export function useTsfLogAnalyzer(sessionId: string) {
   const [selectedTraceIdx, setSelectedTraceIdx] = useState(0)
 
   const [reportCustomer, setReportCustomer] = useState('')
-  const [reportFmt, setReportFmt] = useState<'excel' | 'word' | 'pdf'>('excel')
+  const [reportFmt, setReportFmt] = useState<'text' | 'excel' | 'word' | 'pdf'>('excel')
+  const [reportContent, setReportContent] = useState<TsfDiagnosticContent>('findings')
   const [exporting, setExporting] = useState(false)
   const [dlStatus, setDlStatus] = useState('')
 
@@ -49,7 +54,11 @@ export function useTsfLogAnalyzer(sessionId: string) {
     return () => { active = false }
   }, [sessionId])
 
-  async function handleAnalyze(file = standaloneFile, path = selectedTsfPath) {
+  async function handleAnalyze(
+    file = standaloneFile, path = selectedTsfPath,
+    window: TsfLogWindow = { start: windowStart, end: windowEnd },
+    cursor?: string,
+  ) {
     setError(null)
     if (!file && !path) {
       setError('Select a TSF file or upload a standalone diagnostic log/archive.')
@@ -61,8 +70,9 @@ export function useTsfLogAnalyzer(sessionId: string) {
     try {
       const res = file
         ? await analyzeUploadedDiagnosticFile(file, sessionId)
-        : await analyzeTsfLogFile(sessionId, path)
+        : cursor ? await analyzeTsfLogFile(sessionId, path, window, cursor) : await analyzeTsfLogFile(sessionId, path, window)
       setAnalysis(res)
+      setAnalyzedWindow(window)
       setSelectedCategories(res.categories)
       setSelectedLevels(res.levels)
       setFilterQuery('')
@@ -110,8 +120,9 @@ export function useTsfLogAnalyzer(sessionId: string) {
         categories: selectedCategories,
         levels: selectedLevels,
         query: filterQuery,
+        content: reportContent,
       })
-      const ext = reportFmt === 'excel' ? 'xlsx' : reportFmt === 'word' ? 'docx' : 'pdf'
+      const ext = reportFmt === 'text' ? 'txt' : reportFmt === 'excel' ? 'xlsx' : reportFmt === 'word' ? 'docx' : 'pdf'
       const saved = await saveBlobWithFallback(blob, `diagnostic_report.${ext}`)
       if (saved.status === 'saved') setDlStatus(`Saved: ${saved.path || saved.filename}`)
       else if (saved.status === 'downloaded') setDlStatus(`Download started: ${saved.filename}`)
@@ -156,6 +167,11 @@ export function useTsfLogAnalyzer(sessionId: string) {
     loading,
     error,
     analysis,
+    windowStart,
+    setWindowStart,
+    windowEnd,
+    analyzedWindow,
+    setWindowEnd,
     selectedCategories,
     setSelectedCategories,
     selectedLevels,
@@ -176,6 +192,8 @@ export function useTsfLogAnalyzer(sessionId: string) {
     setReportCustomer,
     reportFmt,
     setReportFmt,
+    reportContent,
+    setReportContent,
     exporting,
     dlStatus,
     setDlStatus,

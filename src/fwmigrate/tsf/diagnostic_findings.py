@@ -23,18 +23,20 @@ RULES = [
 COMPILED = [(cat, label, re.compile(pat, re.I)) for cat, label, pat in RULES]
 
 
-def findings(rows: list[dict]) -> list[dict]:
-    """Return explicit regex-matched diagnostic observations from normalized rows."""
-    result: list[dict] = []
+def iter_findings(rows):
+    """Yield explicit regex-matched diagnostic observations from normalized rows."""
     for row in rows:
         for category, label, pattern in COMPILED:
             if pattern.search(row["Text"]):
-                result.append({
+                yield {
                     "Category": category,
                     "Observation": label,
                     "Timestamp": row["Timestamp"],
                     "File": row["File"],
                     "Line": row["Line"],
                     "Evidence": row["Text"][:1000],
-                })
-    return result
+                }
+
+
+def findings(rows: list[dict]) -> list[dict]:
+    return list(iter_findings(rows))

@@ -82,7 +82,7 @@ export function SourceIntakeView({
   onSwitchView,
 }: SourceIntakeViewProps) {
   const [sourceChoice, setSourceChoice] = useState<ReadSourceChoice>('auto')
-  const [checkpointBackup, setCheckpointBackup] = useState(false)
+  const [checkpointBackup, setCheckpointBackup] = useState(true)
   const sourceGroup = useId()
   const checkpointGroup = useId()
   const browserRuntime = import.meta.env.VITE_BROWSER_RUNTIME === '1'
@@ -125,7 +125,7 @@ export function SourceIntakeView({
     if (next === sourceChoice) return
     onSelectFile(null, false)
     setSourceChoice(next)
-    setCheckpointBackup(false)
+    setCheckpointBackup(next === 'checkpoint')
   }
   function changeCheckpointMode(native: boolean) {
     if (native === checkpointBackup) return
@@ -188,8 +188,8 @@ export function SourceIntakeView({
         </fieldset>
         {choice.id === 'checkpoint' && checkpointEnabled && <fieldset className="fw-checkpoint-source-options" disabled={loading || fileSelectionDisabled}>
           <legend className="visually-hidden">Check Point source type</legend>
-          <label><input type="radio" name={checkpointGroup} checked={!cpNative} onChange={() => changeCheckpointMode(false)} /> Configuration export</label>
           <label><input type="radio" name={checkpointGroup} checked={cpNative} onChange={() => changeCheckpointMode(true)} /> Native backup</label>
+          <label><input type="radio" name={checkpointGroup} checked={!cpNative} onChange={() => changeCheckpointMode(false)} /> Configuration export</label>
         </fieldset>}
         <span className="fw-supported-label">2. {choice.id === 'fmc_backup' ? 'Open backup' : 'Upload file'}</span>
         {nativeArchiveName && <div className="selected-file">

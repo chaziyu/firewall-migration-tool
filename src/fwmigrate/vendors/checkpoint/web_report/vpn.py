@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from .shared import _project
+from .shared import _project, display_scope
 
 
-def build_vpn_inspector_rows(*, derived, ref_names, reference_fields):
+def build_vpn_inspector_rows(*, derived, ref_names, reference_fields, domain_names=None):
     # Community inspector is a configured association view, not an IPsec
     # tunnel health report. Keep unresolved or standalone VTIs visible.
+    domain_names = domain_names or {}
     vpn_inspector = []
     for view in derived.vpn_views.views:
         community = view.community_source
@@ -13,10 +14,10 @@ def build_vpn_inspector_rows(*, derived, ref_names, reference_fields):
             {
                 "name": view.community_name
                 or (view.vtis[0].name if view.vtis else None),
-                "scope": (community.domain_uid or community.domain)
+                "scope": display_scope(community.domain, community.domain_uid, domain_names)
                 if community
                 else (
-                    (view.vtis[0].domain_uid or view.vtis[0].domain)
+                    display_scope(view.vtis[0].domain, view.vtis[0].domain_uid, domain_names)
                     if view.vtis
                     else None
                 ),

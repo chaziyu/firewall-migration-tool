@@ -3,10 +3,11 @@ from __future__ import annotations
 from typing import Any
 
 from ..object_evidence import object_id
-from .shared import _project, _project_dict
+from .shared import _project, _project_dict, build_domain_names, display_scope
 
 
 def build_policy_rows(*, config, derived, ref_names) -> list[dict[str, Any]]:
+    domain_names = build_domain_names(config)
     positions = {
         id(rule): position for position, rule in enumerate(config.access_rules)
     }
@@ -65,8 +66,8 @@ def build_policy_rows(*, config, derived, ref_names) -> list[dict[str, Any]]:
                     "inline_layer": inline_list[0] if inline_list else None,
                     "inline_depth": entry.inline_depth,
                     "traversal_position": entry.traversal_position,
-                    "domain": entry.domain,
-                    "scope": entry.domain,
+                    "domain": display_scope(entry.domain, None, domain_names),
+                    "scope": display_scope(entry.domain, None, domain_names),
                     "rule_uid": entry.rule_uid,
                     "package_uid": entry.package_uid,
                     "layer_uid": entry.layer_uid,

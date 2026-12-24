@@ -189,9 +189,7 @@
 }
 
 .tsf-tree-size {
-  margin-left: auto;
-  padding-left: 10px;
-  flex-shrink: 0;
+  flex: 0 0 auto;
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
   font-size: 11px;
   color: var(--text-muted);
@@ -735,7 +733,7 @@
 .tsf-tree-icon { width: 14px; height: 14px; flex: 0 0 14px; color: var(--text-muted); }
 .tsf-tree-caret { font-size: 16px; line-height: 1; text-align: center; }
 .tsf-tree-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.tsf-tree-size { padding-left: 2px; font-size: 10px; }
+.tsf-tree-size { font-size: 10px; }
 .tsf-tree-node.selected { background: var(--color-primary-subtle); color: var(--color-primary); }
 .tsf-tree-node.selected .tsf-tree-icon { color: var(--color-primary); }
 .tsf-tree-branch { position: relative; }
@@ -779,3 +777,28 @@
 .app-content[data-workspace-layout="fit"] .tsf-split .tsf-tree-pane { min-block-size: 0; min-inline-size: 0; overflow: hidden; }
 .app-content[data-workspace-layout="fit"] :is(.tsf-viewer-wrap, .tsf-split) :is(.tsf-tree-scroll, .tsf-code-wrap, .tsf-result-list) { flex: 1 1 0; min-block-size: 0; max-block-size: none; overflow: auto; overscroll-behavior: contain; }
 .app-content[data-workspace-layout="flow"] :is(.tsf-viewer-wrap, .tsf-split) :is(.tsf-tree-scroll, .tsf-code-wrap, .tsf-result-list) { max-block-size: none; overflow-x: auto; }
+
+.tsf-event-form, .tsf-event-levels, .tsf-event-details {
+  display: grid;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+.tsf-event-levels { padding-block: var(--space-2); }
+.tsf-event-table table { min-width: 1060px; }
+.tsf-event-detail-button { padding-inline: var(--space-2); }
+.tsf-event-details {
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+.tsf-event-details h4, .tsf-event-details p, .tsf-event-details pre { margin: 0; }
+.tsf-event-details h4:focus-visible { outline: 2px solid var(--focus-ring); }
+.tsf-event-details pre, .tsf-event-path { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tsf-event-details pre {
+  padding: var(--space-2);
+  background: var(--surface-muted);
+  border-radius: var(--radius-sm);
+  max-block-size: 24rem;
+  overflow: auto;
+}

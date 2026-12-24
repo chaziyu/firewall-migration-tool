@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Callable
 from pathlib import Path
 
 MAX_BYTES = 256 * 1024 * 1024
@@ -17,6 +18,10 @@ def search(
     scope: str = "All files",
     path_filter: str = "",
     context: int = 5,
+    extra_match: Callable[[str, str], bool] | None = None,
+    match_fields: Callable[[str, str], dict | None] | None = None,
+    sanitize: Callable[[str], str] | None = None,
+    text_limit: int = 4000,
 ) -> tuple[list[dict], dict]:
     """Scan extracted TSF files with bounded bytes, line length, and result counts."""
     terms = (
@@ -33,7 +38,12 @@ def search(
 
     root = Path(state.session_root).resolve()
     rows: list[dict] = []
-    stats = {"files": 0, "bytes": 0, "skipped": 0, "limited": False, "long_lines": 0}
+    stats = {"files": 0, "bytes": 0, "skipped": 0, "limited": False, "long_lines": 0,
+             "stop_reason": "complete"}
+
+    def stop(reason: str) -> None:
+        stats["limited"] = True
+        stats["stop_reason"] = reason
     entries = sorted(
         state.file_index.values(),
         key=lambda e: (not e.name.lower().startswith("techsupport"), e.rel_path),
@@ -47,7 +57,7 @@ def search(
             if matches(entry.rel_path):
                 rows.append({"File": entry.rel_path, "Line": 0, "Text": entry.name, "Context": ""})
             if len(rows) >= MAX_RESULTS:
-                stats["limited"] = True
+                stop("result_limit")
                 break
             continue
 
@@ -71,12 +81,15 @@ def search(
                 while True:
                     remaining = MAX_BYTES - stats["bytes"]
                     if remaining <= 0:
-                        stats["limited"] = True
+                        stop("byte_limit")
                         break
                     raw = fh.readline(min(MAX_LINE, remaining))
                     if not raw:
                         break
                     stats["bytes"] += len(raw)
+                    if len(raw) == remaining and not raw.endswith(b"\n") and fh.tell() < path.stat().st_size:
+                        stop("byte_limit")
+                        break
                     line_no += 1
                     if not raw.endswith(b"\n") and len(raw) == MAX_LINE:
                         stats["long_lines"] += 1
@@ -87,29 +100,38 @@ def search(
                         pending.clear()
                         continue
                     line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
-                    excerpt = f"{line_no}: {line[:2000]}"
+                    display = sanitize(line) if sanitize else line
+                    excerpt = f"{line_no}: {display[:2000]}"
                     for record, end in pending:
                         record["Context"] += "\n" + excerpt
                     pending = [(record, end) for record, end in pending if line_no < end]
-                    if len(rows) < MAX_RESULTS and matches(line):
+                    if len(rows) < MAX_RESULTS and (
+                        matches(line) or (extra_match is not None and extra_match(entry.rel_path, line))
+                    ):
+                        fields = match_fields(entry.rel_path, line) if match_fields else {}
+                        if fields is None:
+                            before.append(excerpt)
+                            continue
                         record = {
                             "File": entry.rel_path,
                             "Line": line_no,
-                            "Text": line[:4000],
+                            "Text": display[:text_limit],
                             "Context": "\n".join([*before, excerpt]),
+                            **fields,
                         }
                         rows.append(record)
                         if ctx_lines:
                             pending.append((record, line_no + ctx_lines))
                     before.append(excerpt)
                     if len(rows) >= MAX_RESULTS and not pending:
-                        stats["limited"] = True
+                        stop("result_limit")
                         break
         except OSError:
             stats["skipped"] += 1
 
         if stats["limited"] or len(rows) >= MAX_RESULTS:
-            stats["limited"] = True
+            if not stats["limited"]:
+                stop("result_limit")
             break
 
     return rows, stats

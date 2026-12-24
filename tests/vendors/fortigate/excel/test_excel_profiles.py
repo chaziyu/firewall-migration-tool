@@ -14,7 +14,6 @@ from fwmigrate.vendors.fortigate.derived import build_derived_views
 from fwmigrate.vendors.fortigate.export import export_excel
 from fwmigrate.vendors.fortigate.export.excel import _build_fast_workbook, _ExcelContext, _model_rows
 
-from fwmigrate.vendors.fortigate.export.excel_schema import SHEET_ORDER
 from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.vendors.fortigate.validation.validator import validate_config

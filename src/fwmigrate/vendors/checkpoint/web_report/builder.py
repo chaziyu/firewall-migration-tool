@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from fwmigrate.analysis.traffic.checkpoint_route_lookup import gateway_context
+from fwmigrate.analysis.traffic.checkpoint_route_lookup import configured_route_prefix, gateway_context
 
 from ..export.excel_schema import SOURCE_SHEETS
 from ..relationships.references import CPResolvedReference, iter_rule_references
@@ -18,10 +18,40 @@ from .objects import build_addresses_rows as _section_build_addresses_rows
 from .objects import build_service_groups_rows as _section_build_service_groups_rows
 from .objects import build_services_rows as _section_build_services_rows
 from .policies import build_policy_rows as _section_build_policy_rows
-from .shared import _project, _refs
+from .shared import _project, _refs, build_domain_names, display_scope
 from .shared import ref_names as _section_ref_names
 from .shared import reference_fields as _section_reference_fields
 from .vpn import build_vpn_inspector_rows as _section_build_vpn_inspector_rows
+
+
+_PROMOTED_OR_TELEMETRY_INVENTORY_TYPES = frozenset({
+    "gaia-show-evidence",
+    "gaia-system",
+    "gaia-pwcontrol",
+    "gaia-dns",
+    "gaia-ntp",
+    "gaia-hosts",
+    "gaia-syslog",
+    "gaia-snmp",
+    "gaia-aaa",
+    "gaia-backup-scheduled",
+    "gaia-snapshot-scheduled",
+    "gaia-routing-options",
+    "backup-cpm-skipped-schema",
+    "backup-cpm-schema-coverage",
+    "backup-candidate-table-count",
+    "backup-candidate-security-record",
+    "backup-reference-coverage",
+    "backup-policy-placement-coverage",
+    "backup-policy-scope-coverage",
+    "backup-policy-domain-coverage",
+    "backup-native-evidence",
+    "backup-native-evidence-diagnostics",
+})
+
+
+def _is_unsupported_inventory_item(item: Any) -> bool:
+    return getattr(item, "object_type", None) not in _PROMOTED_OR_TELEMETRY_INVENTORY_TYPES
 
 
 def build_checkpoint_preview(
@@ -31,6 +61,10 @@ def build_checkpoint_preview(
     detail_section: str | None = None,
 ) -> dict[str, Any]:
     config, derived = result.config, result.derived
+    domain_names = build_domain_names(config)
+
+    def _display_scope(domain: str | None, domain_uid: str | None) -> str | None:
+        return display_scope(domain, domain_uid, domain_names)
 
     ref_names = _section_ref_names
 
@@ -48,7 +82,7 @@ def build_checkpoint_preview(
                     return
                 edge = {
                     "source_name": owner.name or owner.uid,
-                    "scope_id": owner.domain_uid or owner.domain,
+                    "scope_id": _display_scope(owner.domain, owner.domain_uid),
                     "reference_field": field,
                     "configured_name": reference,
                     "reference_type": owner.object_type or type(owner).__name__,
@@ -106,6 +140,7 @@ def build_checkpoint_preview(
         derived=derived,
         ref_names=ref_names,
         reference_fields=reference_fields,
+        domain_names=domain_names,
     )
 
     builders = {
@@ -206,9 +241,9 @@ def build_checkpoint_preview(
             "vtis": _refs(v.vtis),
             "route_based": v.route_based,
             "community_uid": v.community_uid,
-            "scope": (
-                getattr(v.community_source, "domain_uid", None)
-                or getattr(v.community_source, "domain", None)
+            "scope": _display_scope(
+                getattr(v.community_source, "domain", None),
+                getattr(v.community_source, "domain_uid", None),
             ),
             "encryption_method": getattr(v.community_source, "encryption_method", None),
             "ike_properties": _project(v.ike_properties),
@@ -233,15 +268,36 @@ def build_checkpoint_preview(
             "tag": getattr(v.gaia_source, "vlan_id", None),
             "aggregate_members": getattr(v.gaia_source, "bond_members", None),
             "bond_mode": getattr(v.gaia_source, "bond_mode", None),
+            "routing_instance": getattr(v.gaia_source, "routing_instance", None),
+            "link_speed": getattr(v.gaia_source, "link_speed", None),
+            "speed": getattr(v.gaia_source, "speed", None),
+            "duplex": getattr(v.gaia_source, "duplex", None),
+            "duplicity": getattr(v.gaia_source, "duplicity", None),
+            "auto_negotiation": getattr(v.gaia_source, "auto_negotiation", None),
+            "mtu": getattr(v.gaia_source, "mtu", None),
+            "label": getattr(v.gaia_source, "label", None),
+            "depend_on": getattr(v.gaia_source, "depend_on", None),
+            "monitor_mode": getattr(v.gaia_source, "monitor_mode", None),
+            "original_macaddr": getattr(v.gaia_source, "original_macaddr", None),
+            "bond_group": getattr(v.gaia_source, "bond_group", None),
+            "bond_member_of": getattr(v.gaia_source, "bond_member_of", None),
+            "bond_ports": getattr(v.gaia_source, "bond_ports", None),
+            "bond_lacp_rate": getattr(v.gaia_source, "bond_lacp_rate", None),
+            "bond_xmit_hash_policy": getattr(v.gaia_source, "bond_xmit_hash_policy", None),
+            "bond_mii_interval": getattr(v.gaia_source, "bond_mii_interval", None),
+            "bond_up_delay": getattr(v.gaia_source, "bond_up_delay", None),
+            "bond_down_delay": getattr(v.gaia_source, "bond_down_delay", None),
+            "bond_primary": getattr(v.gaia_source, "bond_primary", None),
+            "ipv6_mask_length": getattr(v.gaia_source, "ipv6_mask_length", None),
             "anti_spoofing": getattr(v.management_source, "anti_spoofing", None),
             "topology": v.topology,
             "ipv4_mask_length": getattr(v.gaia_source, "mask_length", None),
             "management_ipv4_mask_length": getattr(
                 v.management_source, "ipv4_mask_length", None
             ),
-            "scope": (
-                getattr(v.management_source or v.gaia_source, "domain_uid", None)
-                or getattr(v.management_source or v.gaia_source, "domain", None)
+            "scope": _display_scope(
+                getattr(v.management_source or v.gaia_source, "domain", None),
+                getattr(v.management_source or v.gaia_source, "domain_uid", None),
             ),
             "device": v.device_name or getattr(v.gaia_source, "gateway", None),
             "gateway_uid": getattr(v.gaia_source, "gateway_uid", None),
@@ -347,7 +403,7 @@ def build_checkpoint_preview(
             routes.append(
                 {
                     "route_id": route.name,
-                    "destination": route.ipv4_destination or route.ipv6_destination,
+                    "destination": configured_route_prefix(route),
                     "gateway": hop.gateway if hop else None,
                     "device": hop.interface if hop else None,
                     "distance": hop.priority if hop else None,
@@ -364,7 +420,8 @@ def build_checkpoint_preview(
                     "cluster_member": route.cluster_member,
                     "status": "DISABLED" if route.enabled is False else "EXTRACTED",
                     "address_family": route.address_family,
-                    "scope": route.domain_uid or route.domain,
+                    "routing_instance": route.routing_instance,
+                    "scope": _display_scope(route.domain, route.domain_uid),
                     "source_plane": route.source_plane,
                 }
             )
@@ -377,14 +434,14 @@ def build_checkpoint_preview(
             "reference": item.reference,
             "status": item.status,
             "expected_kinds": [kind.value for kind in item.expected_kinds],
-            "scope": item.scope,
+            "scope": _display_scope(item.scope, None),
         }
         for item in derived.broken_references
     ]
     unsupported_inventory = [
         item
         for item in result.source_inventory
-        if getattr(item, "object_type", None) != "gaia-show-evidence"
+        if _is_unsupported_inventory_item(item)
     ]
     scopes = sorted(
         {
@@ -449,16 +506,40 @@ def build_checkpoint_preview(
     ):
         records = getattr(config, field)
         if records:
-            sections[key] = [
-                {**_project(item), "scope": item.domain_uid or item.domain}
-                for item in records
-            ]
+            if key in {"threat_rules", "threat_exceptions", "https_inspection_rules", "implied_rules", "mobile_access_rules"}:
+                rows = []
+                for item in records:
+                    row = {**_project(item), "scope": _display_scope(item.domain, item.domain_uid)}
+                    for ref_field in (
+                        "source", "destination", "service", "install_on", "vpn", "protected_scope",
+                        "site_categories", "blades", "applications", "user_groups",
+                    ):
+                        val = getattr(item, ref_field, None)
+                        if isinstance(val, (list, tuple)):
+                            row[ref_field] = ref_names(val)
+                        elif isinstance(val, dict) or hasattr(val, "uid"):
+                            names = ref_names((val,))
+                            row[ref_field] = names[0] if names else None
+                    for single_ref in ("action", "track", "profile", "mobile_profile"):
+                        val = getattr(item, single_ref, None)
+                        if isinstance(val, dict) or hasattr(val, "uid"):
+                            names = ref_names((val,))
+                            row[single_ref] = names[0] if names else None
+                        elif isinstance(val, (list, tuple)):
+                            row[single_ref] = ref_names(val)
+                    rows.append(row)
+                sections[key] = rows
+            else:
+                sections[key] = [
+                    {**_project(item), "scope": _display_scope(item.domain, item.domain_uid)}
+                    for item in records
+                ]
     if result.collection:
         sections["collection_coverage"] = [
             {
                 "command": item.command,
                 "source_plane": item.source_plane,
-                "scope": item.domain_uid or item.domain,
+                "scope": _display_scope(item.domain, item.domain_uid),
                 "package": item.package,
                 "layer": item.layer,
                 "gateway": item.gateway,

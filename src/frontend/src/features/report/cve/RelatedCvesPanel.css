@@ -1,0 +1,122 @@
+.fw-cve-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  gap: var(--space-3);
+  padding: var(--space-2) 0 0;
+}
+
+.fw-cve-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.fw-cve-title {
+  margin: 0;
+  font-size: var(--section-heading-size);
+  font-weight: 600;
+  color: var(--text-heading);
+}
+
+.fw-cve-subtitle {
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-small);
+  color: var(--text-muted);
+}
+
+.fw-cve-monitor-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text-heading);
+  font-size: var(--font-size-small);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.fw-cve-monitor-link:hover {
+  background: var(--surface-muted);
+}
+
+.fw-cve-monitor-link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.fw-cve-filter-select {
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text-heading);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-small);
+}
+
+.fw-cve-refresh-btn {
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text-heading);
+  font-size: var(--font-size-small);
+  cursor: pointer;
+}
+
+.fw-cve-refresh-btn:hover:not(:disabled) {
+  background: var(--surface-muted);
+}
+
+.fw-cve-refresh-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.fw-cve-link {
+  color: var(--color-primary);
+  font-family: var(--font-mono);
+  text-decoration: none;
+}
+
+.fw-cve-link:hover {
+  text-decoration: underline;
+}
+
+.fw-cve-link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.fw-cve-notice {
+  margin: 0;
+  font-size: var(--font-size-small);
+  color: var(--text-dim);
+}
+
+.fw-cve-stale-note {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  font-size: var(--font-size-small);
+}
+
+.fw-cve-table-wrap {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+}

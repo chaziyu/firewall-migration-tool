@@ -162,9 +162,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     try {
       await clearWorkspace()
       void resetWorkspaceChat()
-      void apiFetch('/api/session/reset', { method: 'POST', keepalive: true }).catch(() => {
-        /* Ignore if public mode or offline. */
-      })
+      if (browserRuntime) {
+        const resetWorker = (globalThis as { fwmigrateResetBrowserWorker?: () => boolean }).fwmigrateResetBrowserWorker
+        resetWorker?.()
+      } else {
+        void apiFetch('/api/session/reset', { method: 'POST', keepalive: true }).catch(() => {
+          /* Ignore if public mode or offline. */
+        })
+      }
       setWorkspaceKey((value) => value + 1)
     } catch (cause) {
       setWorkspaceError(`Could not clear browser workspace: ${String(cause)}`)
@@ -172,7 +177,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       resettingRef.current = false
       setResetting(false)
     }
-  }, [])
+  }, [browserRuntime])
 
   useEffect(() => subscribeToDesktopReset(() => {
     void newWorkspace()

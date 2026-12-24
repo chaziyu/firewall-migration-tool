@@ -509,8 +509,8 @@ test('singletonPropertyGroups and SingletonPropertyGrid group system_settings by
 
   const html = renderToStaticMarkup(createElement(SingletonPropertyGrid, { row, subsection: 'system_settings', vendor: 'panos' }))
   assert.ok(html.includes('fw-property-row-wide'))
-  assert.match(html, /<dt>Http<\/dt><dd[^>]*>Disabled<\/dd>/)
-  assert.match(html, /<dt>Https<\/dt><dd[^>]*>Enabled<\/dd>/)
+  assert.match(html, /<dt>Http<\/dt><dd[^>]*>(?:<div[^>]*>)?Disabled(?:<\/div>)?<\/dd>/)
+  assert.match(html, /<dt>Https<\/dt><dd[^>]*>(?:<div[^>]*>)?Enabled(?:<\/div>)?<\/dd>/)
   assert.ok(html.includes('fw-singleton-datatable-wrap'))
   assert.ok(!html.includes('fw-singleton-subtable'))
 })
@@ -547,8 +547,8 @@ test('compact FortiGate singleton preserves scope and redaction and groups HA he
   const settings = { vdom: 'root', sip_nat_trace: 'disable', additional_settings: { gui_dns_database: 'enable', gui_ips: 'enable', other: 'raw-value' } }
   const html = renderToStaticMarkup(createElement(SingletonPropertyGrid, { row: settings, subsection: 'system_settings', vendor: 'fortigate' }))
   assert.match(html, /GUI feature visibility/)
-  assert.match(html, /<dt>DNS database<\/dt><dd[^>]*>Enabled<\/dd>/)
-  assert.match(html, /<dt>SIP NAT trace<\/dt><dd[^>]*>Disabled<\/dd>/)
+  assert.match(html, /<dt>DNS database<\/dt><dd[^>]*>(?:<div[^>]*>)?Enabled(?:<\/div>)?<\/dd>/)
+  assert.match(html, /<dt>SIP NAT trace<\/dt><dd[^>]*>(?:<div[^>]*>)?Disabled(?:<\/div>)?<\/dd>/)
   assert.match(html, /raw-value/)
   const ha = presentation.singletonPropertyGroups({ object_id: 'opaque-id', vdom: 'root', hbdev: 'ha1 50 ha2 50', password_configured: false }, 'ha_config', 'fortigate')
   assert.deepEqual(ha.tables[0].rows, [{ interface: 'ha1', priority: '50' }, { interface: 'ha2', priority: '50' }])

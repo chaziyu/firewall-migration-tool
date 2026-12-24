@@ -5,14 +5,17 @@ from __future__ import annotations
 from datetime import datetime
 import re
 
-KV = re.compile(r'(\w+)=("(?:\\.|[^"\\])*"|[^\s]+)')
+KV = re.compile(r'(?<!\w)(\w+)=("(?:\\.|[^"\\])*"|[^\s]+)')
 SECRET = re.compile(
-    r'(?i)\b(?:key|password|passwd|secret|token|psk|cookie|authorization)\s*[:=]\s*(?:"[^"]*"|\d+\s+[a-f0-9]{16,}|[^\s]+)'
+    r'(?i)\b(?:key|password|passwd|passphrase|phash|private-key|pre-shared-key|api-key|community|'
+    r'credential|secret|token|psk|cookie|authorization)\s*[:=]\s*(?:"[^"]*"|\d+\s+[a-f0-9]{16,}|[^\s]+)'
 )
 
 
 def redact(text: str) -> str:
     """Mask credential tokens, keys, and auth headers on a best-effort basis."""
+    text = re.sub(r"(?s)-----BEGIN [^-]*PRIVATE KEY-----.*?(?:-----END [^-]*PRIVATE KEY-----|\Z)",
+                  "[credential redacted]", text)
     text = re.sub(
         r"(?i)\bkey\s*[:=]\s*(?:\d+\s+)?[a-f0-9]{2,}(?:[-: ][a-f0-9]{2,}){2,}",
         "[credential redacted]",
@@ -22,6 +25,11 @@ def redact(text: str) -> str:
         r"(?i)\bAuthorization\s*:\s*(?:Bearer|Basic)\s+\S+",
         "[credential redacted]",
         text,
+    )
+    text = re.sub(
+        r'(?i)\b(?:password|passwd|passphrase|phash|pre-shared-key|private-key|api-key|'
+        r'authentication-key|community|credential|secret|token|psk)\s+(?!\s*[:=])("[^"]*"|\S+)',
+        "[credential redacted]", text,
     )
     return SECRET.sub("[credential redacted]", text)
 

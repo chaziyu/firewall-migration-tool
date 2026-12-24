@@ -3,10 +3,16 @@ import { apiFetch, postBlob, postForm, postJson, RequestError } from '../../api/
 import { browserArchiveRuntime, mountBrowserArchive } from '../source/browserArchive'
 import type {
   TsfEventsSearchResponse,
+  TsfEventFilters,
   TsfFileResponse,
   TsfFileSearchResponse,
   TsfHealthResponse,
+  TsfOverviewResponse,
+  TsfTimelineResponse,
+  TsfScenarioKind,
+  TsfScenarioResponse,
   TsfLogAnalyzeResponse,
+  TsfLogWindow,
   TsfLogRowsResponse,
   TsfProgressResponse,
   TsfSearchResponse,
@@ -16,7 +22,7 @@ import type {
   TsfUploadResponse,
 } from './types'
 
-async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+export async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   const response = await apiFetch(path, { method: 'GET', signal })
   let data: unknown
   try {
@@ -122,6 +128,31 @@ export function fetchTsfHealth(sessionId: string, signal?: AbortSignal): Promise
   return getJson<TsfHealthResponse>(`/api/tsf/health?session_id=${encodeURIComponent(sessionId)}`, signal)
 }
 
+export function investigateTsfNetwork(
+  sessionId: string, request: import('./types').TsfNetworkRequest, signal?: AbortSignal,
+): Promise<import('./types').TsfNetworkResponse> {
+  return postJson('/api/tsf/network/investigate', { session_id: sessionId, ...request }, signal)
+}
+
+export function fetchTsfOverview(sessionId: string, signal?: AbortSignal, inspect = false): Promise<TsfOverviewResponse> {
+  return getJson<TsfOverviewResponse>(`/api/tsf/overview?session_id=${encodeURIComponent(sessionId)}&inspect=${inspect ? '1' : '0'}`, signal)
+}
+
+export function checkTsfLogCoverage(sessionId: string, continuation?: string, signal?: AbortSignal) {
+  return postJson<import('./types').TsfSourceLogCoverage>('/api/tsf/coverage', { session_id: sessionId, continuation }, signal)
+}
+
+export function fetchTsfTimeline(sessionId: string, filters: { categories: string[]; start: string; end: string;
+  continuation?: string; source?: string },
+  signal?: AbortSignal): Promise<TsfTimelineResponse> {
+  return postJson<TsfTimelineResponse>('/api/tsf/timeline', { session_id: sessionId, ...filters }, signal)
+}
+
+export function fetchTsfScenario(sessionId: string, kind: TsfScenarioKind, filters: Record<string, string>,
+  start: string, end: string, signal?: AbortSignal, scan?: { continuation?: string; source?: string }): Promise<TsfScenarioResponse> {
+  return postJson<TsfScenarioResponse>('/api/tsf/scenario', { session_id: sessionId, kind, filters, start, end, ...scan }, signal)
+}
+
 export function exportTsfHealthReport(
   sessionId: string,
   format: 'excel' | 'word' | 'pdf',
@@ -130,22 +161,60 @@ export function exportTsfHealthReport(
   return postBlob('/api/tsf/health/export', { session_id: sessionId, format, customer }, { requireNonEmpty: true })
 }
 
+export type TsfTacFormat = 'text' | 'excel' | 'word' | 'pdf'
+export type TsfTacContent = 'bundle' | 'selected_evidence' | 'investigation_timeline'
+export type TsfEvidenceReference = { file: string; line: number; end_line?: number }
+export type TsfEvidencePreflight = {
+  complete: boolean; bytes: number; lines: number
+  counts: { verified: number; partial: number; unavailable: number; pending: number }
+}
+export function preflightTsfEvidence(sessionId: string, evidence: TsfEvidenceReference[], signal?: AbortSignal) {
+  return postJson<TsfEvidencePreflight>('/api/tsf/tac/preflight', { session_id: sessionId, evidence }, signal)
+}
+export function exportTsfTacReport(sessionId: string, report: {
+  format: TsfTacFormat
+  content?: TsfTacContent
+  description: string
+  findings: string
+  steps: string
+  start: string
+  end: string
+  evidence: TsfEvidenceReference[]
+}, signal?: AbortSignal): Promise<ExportDownload> {
+  const types = {
+    text: 'text/plain',
+    excel: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    word: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    pdf: 'application/pdf',
+  }
+  return postBlob('/api/tsf/tac/export', { session_id: sessionId, ...report }, {
+    requireNonEmpty: true, contentTypes: [types[report.format]], signal,
+  })
+}
+
 export function searchTsfEvents(
   sessionId: string,
   pathFilter: string,
   query: string,
+  filters?: TsfEventFilters,
+  signal?: AbortSignal,
 ): Promise<TsfEventsSearchResponse> {
   return postJson<TsfEventsSearchResponse>('/api/tsf/events/search', {
     session_id: sessionId,
     path_filter: pathFilter,
     query,
-  })
+    ...filters,
+  }, signal)
 }
 
-export function analyzeTsfLogFile(sessionId: string, relPath: string): Promise<TsfLogAnalyzeResponse> {
+export function analyzeTsfLogFile(
+  sessionId: string, relPath: string, window?: TsfLogWindow, cursor?: string,
+): Promise<TsfLogAnalyzeResponse> {
   return postJson<TsfLogAnalyzeResponse>('/api/tsf/logs/analyze', {
     session_id: sessionId,
     rel_path: relPath,
+    ...window,
+    ...(cursor ? { cursor } : {}),
   })
 }
 
@@ -181,9 +250,9 @@ export function fetchTsfLogRows(
 
 export function exportTsfLogReport(
   scanId: string,
-  format: 'excel' | 'word' | 'pdf',
+  format: 'text' | 'excel' | 'word' | 'pdf',
   customer: string,
-  filters: { categories?: string[]; levels?: string[]; query?: string },
+  filters: { categories?: string[]; levels?: string[]; query?: string; content?: TsfDiagnosticContent },
 ): Promise<ExportDownload> {
   return postBlob(
     '/api/tsf/logs/export',
@@ -191,6 +260,8 @@ export function exportTsfLogReport(
     { requireNonEmpty: true },
   )
 }
+
+export type TsfDiagnosticContent = 'findings' | 'events' | 'groups' | 'timeline'
 
 export async function downloadTsfFile(sessionId: string, path: string): Promise<Blob> {
   const params = new URLSearchParams({ session_id: sessionId, path })

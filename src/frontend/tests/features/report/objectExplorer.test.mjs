@@ -50,6 +50,7 @@ test('address group inspector passes membership evidence and navigation to the s
 test('address where-used references navigate to their stable source object', () => {
   const { ObjectReferences } = loadCjs('../src/features/report/objects/ObjectReferences.tsx', {
     'react/jsx-runtime': jsxRuntime,
+    '../reportFormatting': loadCjs('../src/features/report/reportFormatting.ts', {}),
     './ObjectExplorer.module.css': new Proxy({}, { get: (_target, key) => String(key) }),
   })
   let target = null

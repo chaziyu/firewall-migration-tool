@@ -17,13 +17,16 @@ const PacketTracePanel = lazy(() =>
 const ConfigDiffPanel = lazy(() =>
   import('../ConfigDiffPanel').then((module) => ({ default: module.ConfigDiffPanel })),
 )
+const RelatedCvesPanel = lazy(() =>
+  import('../cve/RelatedCvesPanel').then((module) => ({ default: module.RelatedCvesPanel })),
+)
 
 interface OverviewSectionProps {
   data: SourcePreviewData
   sectionsData: ReportRow
   sections: ReturnType<typeof import('../presentation/sectionGrouping').reportSections>
-  overviewTab: 'summary' | 'packet_trace' | 'config_diff'
-  setOverviewTab: (tab: 'summary' | 'packet_trace' | 'config_diff') => void
+  overviewTab: 'summary' | 'packet_trace' | 'config_diff' | 'related_cves'
+  setOverviewTab: (tab: 'summary' | 'packet_trace' | 'config_diff' | 'related_cves') => void
   supportsDiagnosticTools: boolean
   supportsJuniperConfigDiff: boolean
   auditData: SecurityAuditResponse | null
@@ -158,19 +161,26 @@ export function OverviewSection({
 
   return (
     <div key="Overview" className="fw-panel-enter fw-overview-flat">
-      {(supportsDiagnosticTools || supportsJuniperConfigDiff) && (
-        <TabBar
-          ariaLabel="Overview subsections"
-          activeId={overviewTab}
-          onChange={(id) => setOverviewTab(id as 'summary' | 'packet_trace' | 'config_diff')}
-          tabs={[
-            { id: 'summary', label: 'Summary' },
-            ...(supportsDiagnosticTools ? [{ id: 'packet_trace', label: 'Trace Packet' }] : []),
-            { id: 'config_diff', label: 'Compare Config' },
-          ]}
-        />
-      )}
-      {supportsDiagnosticTools && data.source_evidence && overviewTab === 'packet_trace' ? (
+      <TabBar
+        ariaLabel="Overview subsections"
+        activeId={overviewTab}
+        onChange={(id) => setOverviewTab(id as 'summary' | 'packet_trace' | 'config_diff' | 'related_cves')}
+        tabs={[
+          { id: 'summary', label: 'Summary' },
+          ...(supportsDiagnosticTools ? [{ id: 'packet_trace', label: 'Trace Packet' }] : []),
+          ...(supportsDiagnosticTools || supportsJuniperConfigDiff ? [{ id: 'config_diff', label: 'Compare Config' }] : []),
+          { id: 'related_cves', label: 'Related CVEs' },
+        ]}
+      />
+      {overviewTab === 'related_cves' ? (
+        <Suspense fallback={<LoadingState label="Loading CVE advisories…" />}>
+          <RelatedCvesPanel
+            key={data.vendor ?? 'unknown'}
+            data={data}
+            activeLifecycle={activeLifecycle}
+          />
+        </Suspense>
+      ) : supportsDiagnosticTools && data.source_evidence && overviewTab === 'packet_trace' ? (
         <Suspense fallback={<LoadingState label="Loading packet trace…" />}>
           <PacketTracePanel
             vendor={data.vendor ?? ''}

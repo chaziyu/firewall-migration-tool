@@ -15,13 +15,19 @@ export function PropertyTable({ items, columns = 'auto', className = '' }: {
   columns?: 'auto' | 'single'
   className?: string
 }) {
-  let column = 0
+  const layout = items.reduce<{ column: number; rows: Array<{ item: PropertyTableItem; full: boolean }> }>(
+    (acc, item, index) => {
+      const full = Boolean(item.wide || (acc.column === 0 && (index === items.length - 1 || items[index + 1]?.wide)))
+      acc.rows.push({ item, full })
+      acc.column = full ? 0 : 1 - acc.column
+      return acc
+    },
+    { column: 0, rows: [] },
+  ).rows
   return (
     <div className={['fw-property-table-container', className].filter(Boolean).join(' ')}>
       <dl className="fw-property-table" data-property-columns={columns}>
-        {items.map((item, index) => {
-          const full = Boolean(item.wide || (column === 0 && (index === items.length - 1 || items[index + 1]?.wide)))
-          column = full ? 0 : 1 - column
+        {layout.map(({ item, full }) => {
           const rowClass = ['fw-property-row', full && 'fw-property-row-full', item.wide && 'fw-property-row-wide'].filter(Boolean).join(' ')
           return (
             <div key={item.key ?? item.label} className={rowClass}>

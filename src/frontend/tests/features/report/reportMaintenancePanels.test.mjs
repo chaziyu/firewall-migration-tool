@@ -356,6 +356,7 @@ test('LifecycleCard refreshes from /api/lifecycle when needs_live_refresh is tru
       'react/jsx-runtime': jsxRuntime,
       '../source/sourceApi': { fetchLifecycleStatus: fetchImpl },
       '../../components/common/KeyValueGrid': { KeyValueGrid: 'KeyValueGrid' },
+      '../../components/common/PropertyTable': { PropertyTable: 'PropertyTable' },
     })
     const render = () => {
       resetCursor()

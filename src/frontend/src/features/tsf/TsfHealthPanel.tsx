@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Button } from '../../components/common/Button'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
@@ -9,7 +9,9 @@ import { saveBlobWithFallback } from '../../platform/desktop/files'
 import { LifecycleCard } from '../report/LifecycleCard'
 import { downloadCsvRows } from '../report/presentation/columns'
 import { exportTsfHealthReport, fetchTsfHealth } from './tsfApi'
-import type { TsfHealthResponse, TsfHealthRow } from './types'
+import { TsfSnapshotTables } from './TsfSnapshotTables'
+import { TsfNetworkInvestigationPanel } from './TsfNetworkInvestigationPanel'
+import type { TsfHealthResponse, TsfHealthRow, TsfNetworkRequest } from './types'
 
 function statusBadgeVariant(status: string): 'deny' | 'warn' | 'allow' | 'muted' {
   const low = status.toLowerCase()
@@ -22,15 +24,23 @@ function statusBadgeVariant(status: string): 'deny' | 'warn' | 'allow' | 'muted'
 export function TsfHealthPanel({
   sessionId,
   onOpenInExplorer,
+  onSearchEvents,
+  initialData,
 }: {
   sessionId: string
   onOpenInExplorer: (relPath: string, lineNo: number) => void
+  onSearchEvents: (query: string) => void
+  initialData?: TsfHealthResponse | null
 }) {
   const [revision, setRevision] = useState(0)
+  const [network, setNetwork] = useState<{ revision: number; request: TsfNetworkRequest } | null>(null)
+  const investigate = useCallback((request: TsfNetworkRequest) => {
+    setNetwork(previous => ({ revision: (previous?.revision ?? 0) + 1, request }))
+  }, [])
   const [result, setResult] = useState<{ session: string; revision: number; data: TsfHealthResponse | null; error: string | null } | null>(null)
   const current = result?.session === sessionId && result.revision === revision ? result : null
-  const data = current?.data ?? null
-  const loading = current === null
+  const data = current?.data ?? (revision === 0 ? initialData ?? null : null)
+  const loading = current === null && !data
   const [exportError, setExportError] = useState<string | null>(null)
   const error = current?.error ?? exportError
   const [customer, setCustomer] = useState('')
@@ -39,6 +49,7 @@ export function TsfHealthPanel({
   const [exportStatus, setExportStatus] = useState('')
 
   useEffect(() => {
+    if (revision === 0 && initialData) return
     const controller = new AbortController()
     let active = true
     void fetchTsfHealth(sessionId, controller.signal)
@@ -47,7 +58,7 @@ export function TsfHealthPanel({
         if (active && !controller.signal.aborted) setResult({ session: sessionId, revision, data: null, error: err instanceof Error ? err.message : 'Failed to analyze TSF health.' })
       })
     return () => { active = false; controller.abort() }
-  }, [sessionId, revision])
+  }, [sessionId, revision, initialData])
 
   const columns = useMemo<DataTableColumn<TsfHealthRow>[]>(() => [
     { key: 'Metric', label: 'Metric', widthPx: 210, cellText: (row) => row.Metric || '—' },
@@ -219,6 +230,18 @@ export function TsfHealthPanel({
       {data?.lifecycle && (
         <LifecycleCard lifecycle={data.lifecycle} />
       )}
+
+      {data?.snapshots && (
+        <TsfSnapshotTables groups={data.snapshots} onOpenInExplorer={onOpenInExplorer} onInvestigate={investigate} />
+      )}
+
+      <div className="action-row">
+        <Button type="button" variant="secondary" onClick={() => investigate({ kind: 'route' })}>Route lookup</Button>
+        <Button type="button" variant="secondary" onClick={() => investigate({ kind: 'vpn' })}>Investigate VPN</Button>
+        <Button type="button" variant="secondary" onClick={() => investigate({ kind: 'ha' })}>Investigate HA</Button>
+      </div>
+      {network && <TsfNetworkInvestigationPanel key={network.revision} sessionId={sessionId} initial={network.request}
+        onOpenSource={onOpenInExplorer} onSearchEvents={onSearchEvents} />}
 
       {data && (
         <section className="tsf-section" aria-label="Health findings table">

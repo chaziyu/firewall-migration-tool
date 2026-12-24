@@ -7,6 +7,26 @@ from collections import defaultdict
 from .diagnostic_findings import findings
 
 
+def repeated_events(rows: list[dict]) -> list[dict]:
+    """Group equal observed messages, keeping references and source clock bounds."""
+    import re
+
+    groups = defaultdict(list)
+    for row in rows:
+        message = re.sub(r"^\d{4}[-/]\d{2}[-/]\d{2}[ T]\d{2}:\d{2}:\d{2}\s*", "", row["Text"]).strip()
+        groups[(row["Category"], message)].append(row)
+    result = []
+    for (category, message), events in groups.items():
+        if len(events) < 2:
+            continue
+        stamps = sorted(row["Timestamp"] for row in events if row["Timestamp"])
+        result.append({"category": category, "message": message[:500], "count": len(events),
+                       "first": stamps[0] if stamps else "", "last": stamps[-1] if stamps else "",
+                       "references": [{"File": r["File"], "Line": r["Line"], "EndLine": r.get("EndLine", r["Line"])}
+                                      for r in events[:10]]})
+    return sorted(result, key=lambda r: (-r["count"], r["category"], r["message"]))[:100]
+
+
 def summarize(rows: list[dict]) -> list[dict]:
     """Group diagnostic findings by file, category, and observation label."""
     groups: dict[tuple[str, str, str], list[dict]] = defaultdict(list)

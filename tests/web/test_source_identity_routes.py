@@ -1,5 +1,4 @@
 import io
-import json
 
 from pathlib import Path
 
@@ -88,7 +87,6 @@ end
         workbook.close()
 
 def test_fortigate_identity_projection_certificates_and_references():
-    from pathlib import Path
 
     base_conf = Path("tests/fixtures/fortigate/identity_authentication_full.conf").read_text(encoding="utf-8")
     valid_pem = _test_cert_pem(cn="valid.example", days_before=-10, days_after=90)

@@ -12,6 +12,29 @@ from fwmigrate.application.errors import NotFoundError, ValidationError
 SEARCH_LIMIT = 300
 _EVENT_TS_RE = re.compile(r"\b\d{4}[-/]\d{2}[-/]\d{2}[ T]\d{2}:\d{2}:\d{2}\b")
 _EVENT_LVL_RE = re.compile(r"\b(critical|error|warning|warn|info|debug)\b", re.I)
+_FILTER_TS_RE = re.compile(r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?")
+_FILTER_LEVEL_RE = re.compile(r"[a-z][a-z0-9_-]{0,31}")
+
+
+def _event_time_filter(value: Any, label: str) -> str:
+    if value is None or value == "":
+        return ""
+    if not isinstance(value, str) or not _FILTER_TS_RE.fullmatch(value):
+        raise ValidationError(f"Invalid {label} timestamp. Use a local date and time without a timezone.")
+    try:
+        return datetime.fromisoformat(value).isoformat(sep=" ", timespec="seconds")
+    except ValueError as exc:
+        raise ValidationError(f"Invalid {label} timestamp.") from exc
+
+
+def _event_level_filter(value: Any) -> list[str] | None:
+    if value is None:
+        return None
+    if not isinstance(value, list) or len(value) > 64:
+        raise ValidationError("Event levels must be a list of at most 64 names.")
+    if any(not isinstance(level, str) or not _FILTER_LEVEL_RE.fullmatch(level.casefold()) for level in value):
+        raise ValidationError("Invalid event level.")
+    return sorted({level.casefold() for level in value})
 
 
 def search_tsf_file(
@@ -112,36 +135,49 @@ def smart_search_tsf(
     return {"success": True, "query": cleaned, "matches": rows, "stats": stats}
 
 
-def search_tsf_events(idx: Any, *, path_filter: str = "show_log_system", query: str = "") -> dict[str, Any]:
-    from fwmigrate.tsf.smart_search import search as smart_search_run
+def search_tsf_events(
+    idx: Any, *, path_filter: str = "show_log_system", query: str = "",
+    from_ts: str | None = None, to_ts: str | None = None, levels: list[str] | None = None,
+    cursor: str | None = None,
+) -> dict[str, Any]:
+    from fwmigrate.tsf.event_search import search_events
+    from fwmigrate.tsf import smart_search
 
+    if not isinstance(query, str) or len(query) > 4096 or not isinstance(path_filter, str) or len(path_filter) > 4096:
+        raise ValidationError("Invalid event search.")
     cleaned = query.strip()
-    if not cleaned:
-        raise ValidationError("Enter event keywords.")
-    rows, stats = smart_search_run(idx, cleaned, path_filter=path_filter, context=5)
-    events: list[dict[str, Any]] = []
+    start = _event_time_filter(from_ts, "from")
+    end = _event_time_filter(to_ts, "to")
+    if start and end and start > end:
+        raise ValidationError("The from timestamp must be before or equal to the to timestamp.")
+    selected = _event_level_filter(levels)
+    if not any(term.strip() for term in cleaned.split(",")) and not (start or end or selected):
+        raise ValidationError("Enter keywords, a time bound, or a severity filter.")
+    filters = {"query": cleaned, "path_filter": path_filter, "from_ts": start, "to_ts": end, "levels": selected}
+    if selected == []:
+        rows, stats, continuation = [], {"files": 0, "bytes": 0, "skipped": 0, "limited": False,
+            "long_lines": 0, "stop_reason": "no_levels", "checkpoint_bytes": 0, "events_examined": 0}, None
+    else:
+        try:
+            rows, stats, continuation = search_events(idx, path_filter=path_filter, query=cleaned,
+                start=start, end=end, levels=selected, cursor=cursor, max_bytes=smart_search.MAX_BYTES,
+                max_results=smart_search.MAX_RESULTS, max_line=smart_search.MAX_LINE)
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+    stats.update({"max_results": smart_search.MAX_RESULTS, "max_bytes": smart_search.MAX_BYTES})
     hourly: Counter[str] = Counter()
-    level_set: set[str] = set()
+    level_set = set()
     for row in rows:
-        text = row["Text"]
-        m = _EVENT_TS_RE.search(text)
-        stamp = ""
-        if m:
-            try:
-                stamp = datetime.fromisoformat(m.group(0).replace("/", "-")).isoformat(sep=" ")
-            except ValueError:
-                stamp = ""
-        lvl_m = _EVENT_LVL_RE.search(text)
-        level_hint = lvl_m.group(0).lower() if lvl_m else "unknown"
-        level_set.add(level_hint)
-        if stamp:
-            hourly[stamp[:13]] += 1
-        events.append({**row, "Timestamp": stamp, "Level hint": level_hint})
-    events.sort(key=lambda r: (not bool(r["Timestamp"]), r["Timestamp"]))
-    return {
-        "success": True,
-        "events": events,
-        "stats": stats,
-        "levels": sorted(level_set),
-        "hourly_counts": [{"hour": h, "count": hourly[h]} for h in sorted(hourly)],
-    }
+        level_set.add(row["Level hint"])
+        if row["Timestamp"]:
+            hourly[row["Timestamp"][:13]] += 1
+    rows.sort(key=lambda r: (not bool(r["Timestamp"]), r["Timestamp"], r["File"], r["Line"]))
+    return {"success": True, "events": rows, "stats": stats, "filters": filters,
+            "levels": sorted(level_set), "continuation": continuation,
+            "hourly_counts": [{"hour": h, "count": hourly[h]} for h in sorted(hourly)]}
+
+
+def check_tsf_log_coverage(idx, *, continuation=None):
+    from fwmigrate.tsf.log_coverage import check_log_coverage
+
+    return check_log_coverage(idx, continuation=continuation)

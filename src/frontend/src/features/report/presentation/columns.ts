@@ -428,7 +428,12 @@ export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', 
       : vendor === 'checkpoint' ? CHECKPOINT_COLUMNS[subsection]
         : undefined
   const selected = preferred ? columns.filter((key) => preferred.includes(key)) : []
-  if (selected.length) return filterVdom(selected)
+  if (selected.length) {
+    const filtered = vendor === 'checkpoint' && subsection === 'nat' && !rows.some(row => hasReportedValue(row.rule_order))
+      ? selected.filter((key) => key !== 'rule_order')
+      : selected
+    return filterVdom(filtered)
+  }
   // Essential decision/identity fields remain visible even when unreported.
   const required = new Set(['name', 'id', 'policy_id', 'rule_id', 'route_id', 'type', 'kind', 'vdom', 'scope', 'status', 'effective_status', 'action', 'effective_action', 'enabled', 'disabled', 'source_addresses', 'destination_addresses', 'source_interfaces', 'destination_interfaces', 'services', 'resolution_status', 'extraction_status'])
   const populated = columns.filter(key => required.has(key) || rows.some(row => hasReportedValue(row[key])))

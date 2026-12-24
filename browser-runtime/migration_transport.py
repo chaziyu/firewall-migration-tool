@@ -122,11 +122,33 @@ class RetainedMigration:
         raise KeyError(field)
 
 
+def _row_matches_search(row, needle):
+    if isinstance(row, str):
+        return needle in row.lower()
+    if isinstance(row, dict):
+        for key in ("source_name", "target_name", "name", "object_type", "reason", "status", "decision", "message", "command"):
+            value = row.get(key)
+            if isinstance(value, str) and needle in value.lower():
+                return True
+    return False
+
+
+def _row_matches_status(row, target_status):
+    if not isinstance(row, dict):
+        return False
+    for key in ("status", "plan_status", "decision"):
+        value = row.get(key)
+        if isinstance(value, str) and value.strip().lower() == target_status:
+            return True
+    return False
+
+
 def install(app):
     """Install only on the browser's private Flask instance, before its first request."""
     from flask import has_request_context, request
 
     store = RetainedMigration()
+    app.extensions["browser_migration_store"] = store
     original_response = app.json.response
 
     @app.before_request
@@ -167,14 +189,35 @@ def install(app):
         try:
             offset = payload.get("offset")
             field = payload.get("field")
+            limit = payload.get("limit")
+            search = payload.get("search")
+            status_filter = payload.get("status")
             if type(offset) is not int or offset < 0 or not isinstance(field, str):
                 raise ValueError()
-            rows = store.rows(payload.get("ref"), field)
-            if offset >= len(rows):
+            if limit is not None and (type(limit) is not int or limit < 1):
                 raise ValueError()
-            count = min(PAGE_ROWS, len(rows) - offset)
+            rows = store.rows(payload.get("ref"), field)
+            total_unfiltered = len(rows)
+            if isinstance(search, str) and search.strip():
+                needle = search.strip().lower()
+                rows = [row for row in rows if _row_matches_search(row, needle)]
+            if isinstance(status_filter, str) and status_filter.strip() and status_filter.strip().lower() != "all":
+                target_status = status_filter.strip().lower()
+                rows = [row for row in rows if _row_matches_status(row, target_status)]
+            total = len(rows)
+            if total == 0 and offset == 0:
+                return original_response({"success": True, "rows": [], "total": 0, "total_unfiltered": total_unfiltered})
+            if offset >= total:
+                raise ValueError()
+            max_count = PAGE_ROWS if limit is None else min(PAGE_ROWS, limit)
+            count = min(max_count, total - offset)
             while True:
-                response = original_response({"success": True, "rows": rows[offset:offset + count]})
+                response = original_response({
+                    "success": True,
+                    "rows": rows[offset:offset + count],
+                    "total": total,
+                    "total_unfiltered": total_unfiltered,
+                })
                 if response.calculate_content_length() <= PAGE_BYTES or count == 1:
                     return response
                 count = max(1, count // 2)

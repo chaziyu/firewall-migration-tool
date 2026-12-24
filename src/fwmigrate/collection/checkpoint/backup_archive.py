@@ -11,12 +11,14 @@ import struct
 import tarfile
 import tempfile
 import zipfile
+import zlib
 from typing import BinaryIO
 
 from fwmigrate.collection.contracts import CollectedSource, CollectionError, CollectionPart, CollectionStatus
 from fwmigrate.vendors.checkpoint.gaia import is_gaia_confd_initial, sanitize_gaia_confd_text
 
 from .backup_sql import read_management_bundle
+from .backup_native_evidence import MAX_NATIVE_MEMBERS, NativeEvidence, native_member
 
 MAX_ARCHIVE_BYTES = 512 * 1024**2
 MAX_EXPANDED_BYTES = 4 * 1024**3
@@ -228,6 +230,9 @@ def _read_zip_backup(stream):
         _check_zip_directory(spool)
         with zipfile.ZipFile(spool) as archive:
             selected = {}
+            native = []
+            evidence = NativeEvidence()
+            native_count = 0
             nested = []
             expanded = 0
             root = None
@@ -241,12 +246,20 @@ def _read_zip_backup(stream):
                     raise CollectionError("Check Point backup exceeds the expanded size limit.")
                 target = next((path for path in (INITIAL, DUMP)
                                if name == path or name.endswith("/" + path)), None)
+                native_target = native_member(name)
                 if target:
                     prefix = name[:-len(target)]
                     if target in selected or (root is not None and root != prefix):
                         raise CollectionError("Duplicate Check Point configuration member.")
                     root = prefix
                     selected[target] = member
+                elif native_target:
+                    prefix, scope, kind = native_target
+                    native_count += 1
+                    if native_count <= MAX_NATIVE_MEMBERS:
+                        native.append((prefix, scope, kind, member))
+                    else:
+                        evidence.skip("size-or-member-limit")
                 elif not member.is_dir() and name.lower().endswith((".tgz", ".tar.gz")):
                     nested.append(member)
             if nested and (len(nested) != 1 or selected):
@@ -273,7 +286,26 @@ def _read_zip_backup(stream):
                     initial = value
                 else:
                     inventory, responses = value
-            return replace(_build_source(initial, inventory, responses), source_name="checkpoint-backup.zip")
+            for prefix, scope, kind, member in native:
+                if root is None or prefix != root:
+                    evidence.skip("unmatched-root")
+                    continue
+                if member.is_dir() or member.flag_bits & 1 or stat.S_ISLNK(member.external_attr >> 16):
+                    evidence.skip("non-regular-or-encrypted")
+                    continue
+                if member.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                    evidence.skip("unsupported-compression")
+                    continue
+                try:
+                    with archive.open(member) as selected_stream:
+                        evidence.add(scope, kind, member.file_size, selected_stream)
+                except (CollectionError, OSError, EOFError, RuntimeError, NotImplementedError,
+                        zipfile.BadZipFile, zlib.error):
+                    evidence.skip("unreadable-member")
+            return replace(
+                _build_source(initial, inventory, responses, evidence),
+                source_name="checkpoint-backup.zip",
+            )
 
 
 def _read_tar_backup(stream: BinaryIO) -> CollectedSource:
@@ -282,6 +314,7 @@ def _read_tar_backup(stream: BinaryIO) -> CollectedSource:
     inventory = None
     mgmt_responses: list[dict] = []
     seen: set[str] = set()
+    evidence = NativeEvidence()
     try:
         with gzip.GzipFile(fileobj=_BoundedReader(stream, MAX_ARCHIVE_BYTES)) as gzip_stream:
             bounded = _BoundedReader(gzip_stream, MAX_EXPANDED_BYTES)
@@ -292,6 +325,14 @@ def _read_tar_backup(stream: BinaryIO) -> CollectedSource:
                     name = _member_name(member.name)
                     if member.size < 0 or member.size > MAX_EXPANDED_BYTES or member.sparse is not None:
                         raise CollectionError("Unsupported Check Point backup member size or layout.")
+                    if native_target := native_member(name):
+                        prefix, scope, kind = native_target
+                        if prefix or not member.isfile():
+                            evidence.skip("unmatched-root" if prefix else "non-regular-or-encrypted")
+                            continue
+                        with archive.extractfile(member) as selected:
+                            evidence.add(scope, kind, member.size, selected)
+                        continue
                     if name not in (INITIAL, DUMP):
                         continue
                     if name in seen or not member.isfile():
@@ -312,12 +353,14 @@ def _read_tar_backup(stream: BinaryIO) -> CollectedSource:
     except (OSError, EOFError, UnicodeError, tarfile.TarError, ValueError, RecursionError) as exc:
         raise CollectionError("Invalid or unsupported Check Point backup.") from exc
 
-    return _build_source(initial, inventory, mgmt_responses)
+    return _build_source(initial, inventory, mgmt_responses, evidence)
 
 
-def _build_source(initial, inventory, mgmt_responses) -> CollectedSource:
+def _build_source(initial, inventory, mgmt_responses, evidence=None) -> CollectedSource:
     if initial is None and inventory is None:
         raise CollectionError("No recognized Gaia configuration or management dump found in this backup.")
+    native_records = evidence.records(inventory, mgmt_responses) if evidence else []
+    native_diagnostics = evidence.diagnostics() if evidence else {}
 
     responses = []
     if initial is not None:
@@ -327,8 +370,20 @@ def _build_source(initial, inventory, mgmt_responses) -> CollectedSource:
             "command": "backup/management-inventory",
             "data": {"objects": inventory},
         })
+    if native_records or native_diagnostics:
+        records = list(native_records)
+        if native_diagnostics:
+            records.append({
+                "type": "backup-native-evidence-diagnostics",
+                "name": "Native backup evidence diagnostics",
+                "skipped_members": native_diagnostics,
+                "semantics": "unverified-native-structure",
+            })
+        responses.append({"command": "backup/native-evidence", "data": {"objects": records}})
     responses.extend(mgmt_responses)
     present_commands = {resp.get("command") for resp in mgmt_responses}
+    if native_records or native_diagnostics:
+        present_commands.add("backup/native-evidence")
     tracked = sorted(present_commands | {
         "show-objects", "show-access-rulebase", "show-nat-rulebase",
         "show-packages", "show-gateways-and-servers", "show-vpn-communities",
@@ -336,10 +391,17 @@ def _build_source(initial, inventory, mgmt_responses) -> CollectedSource:
     manifest = {
         command: {
             "command": command,
-            "status": "NOT_ATTEMPTED",
+            # The bundle's command-status enum has no PARTIAL value. UNKNOWN
+            # keeps structural evidence incomplete without inventing a status.
+            "status": "UNKNOWN" if command == "backup/native-evidence" else "NOT_ATTEMPTED",
             "complete": False,
-            "error_code": "BACKUP_SEMANTICS_UNVERIFIED",
+            "error_code": (
+                "BACKUP_NATIVE_STRUCTURE_ONLY" if command == "backup/native-evidence"
+                else "BACKUP_SEMANTICS_UNVERIFIED"
+            ),
             "error_message": (
+                "Native files provide structural counts only. Policy membership and scope are unverified."
+                if command == "backup/native-evidence" else
                 "Reconstructed from native backup CPM database; published/installed semantics are unverified."
                 if command in present_commands
                 else "Native backup candidate evidence is not a verified management policy export."
@@ -357,6 +419,8 @@ def _build_source(initial, inventory, mgmt_responses) -> CollectedSource:
                             initial is not None)]
     if inventory is not None:
         parts.append(CollectionPart("backup/management-inventory", "PARTIAL", False, len(inventory)))
+    if native_records or native_diagnostics:
+        parts.append(CollectionPart("backup/native-evidence", "PARTIAL", False, len(native_records)))
     parts.append(CollectionPart("backup/management-semantics", "NOT_ATTEMPTED", False))
     return CollectedSource(
         "checkpoint", json.dumps(bundle, ensure_ascii=False, separators=(",", ":")),
@@ -365,6 +429,9 @@ def _build_source(initial, inventory, mgmt_responses) -> CollectedSource:
         parts=tuple(parts),
         warnings=(
             "Gaia configuration belongs to the backed-up appliance, not every managed gateway.",
-            "Management inventory uses an unverified revision hypothesis; published/installed policy, ordering and object semantics are not established.",
+            *(("Management inventory uses an unverified revision hypothesis; published/installed policy, ordering and object semantics are not established.",)
+              if inventory is not None else ()),
+            *(("Native file evidence contains structural counts only. UID overlap does not establish policy membership.",)
+              if native_records else ()),
         ),
     )

@@ -1,8 +1,12 @@
-"""Build an experimental, self-hosted Pyodide Pages artifact, without changing app sources."""
-from pathlib import Path
+"""Build a self-hosted, independently cached Pyodide static web artifact."""
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
+from pathlib import Path
 import shutil
 import subprocess
 import sys
@@ -12,117 +16,410 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "dist-web"
-RUNTIME = OUT / "browser-runtime"
+DEFAULT_CACHE_DIR = Path(__file__).resolve().parent / ".cache"
+IIS_WEB_CONFIG = ROOT / "scripts/deployment/windows-server/web.config"
 VERSION = "314.0.8"
 CDN = f"https://cdn.jsdelivr.net/pyodide/v{VERSION}/full/"
-BUILT = ["pydantic", "click", "pyyaml", "orjson", "lxml",
-         "cryptography", "jinja2", "markupsafe", "pillow", "charset-normalizer",
-         "typing-extensions"]
-PURE = ["flask", "openpyxl", "python-docx", "reportlab", "tzdata",
-        "werkzeug>=3.1", "blinker>=1.9", "itsdangerous>=2.2", "et-xmlfile>=2"]
+
+# Essential Pyodide WASM/built packages.
+# Excluded after dependency audit:
+# - lxml: 0 imports in src/fwmigrate
+# - pillow: 0 imports (only transitive for reportlab)
+# - charset-normalizer: 0 imports (only transitive for reportlab)
+BUILT = [
+    "pydantic",
+    "click",
+    "pyyaml",
+    "orjson",
+    "cryptography",
+    "jinja2",
+    "markupsafe",
+    "typing-extensions",
+]
+
+# Pure-Python packages split by startup vs export usage.
+# Excluded: reportlab and python-docx (TSF-only; TSF is blocked in static web mode).
+PURE_CORE = [
+    "flask",
+    "tzdata",
+    "werkzeug>=3.1",
+    "blinker>=1.9",
+    "itsdangerous>=2.2",
+]
+PURE_EXPORT = [
+    "openpyxl",
+    "et-xmlfile>=2",
+]
+
+PYODIDE_CORE_FILES = [
+    "pyodide.mjs",
+    "pyodide.asm.mjs",
+    "pyodide.asm.wasm",
+    "python_stdlib.zip",
+    "pyodide-lock.json",
+]
+
+ENGINE_SCRIPTS = [
+    "bootstrap.js",
+    "python-worker.mjs",
+    "wsgi_adapter.py",
+    "migration_transport.py",
+]
 
 
-def download(name, dest, digest=None):
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _hash_directory(directory: Path) -> str:
+    digest = hashlib.sha256()
+    for path in sorted(directory.rglob("*")):
+        if path.is_file():
+            digest.update(path.relative_to(directory).as_posix().encode("utf-8"))
+            digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()[:20]
+
+
+def _get_cache_dir() -> Path:
+    override = os.environ.get("FWMIGRATE_PYODIDE_CACHE")
+    cache_dir = Path(override) if override else DEFAULT_CACHE_DIR
+    return cache_dir / f"pyodide-{VERSION}"
+
+
+def download(name: str, dest: Path, digest: str | None = None, *, cache_dir: Path | None = None) -> None:
     if Path(name).name != name:
-        raise ValueError("Unexpected runtime filename")
+        raise ValueError(f"Unexpected runtime filename: {name}")
+    target = dest / name
+    if cache_dir is not None:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        cached = cache_dir / name
+        if cached.is_file():
+            data = cached.read_bytes()
+            if digest is None or _sha256_bytes(data) == digest:
+                target.write_bytes(data)
+                return
     with urlopen(CDN + name, timeout=120) as response:
         data = response.read()
-    if digest and hashlib.sha256(data).hexdigest() != digest:
+    if digest and _sha256_bytes(data) != digest:
         raise ValueError(f"Checksum mismatch: {name}")
-    (dest / name).write_bytes(data)
+    target.write_bytes(data)
+    if cache_dir is not None:
+        (cache_dir / name).write_bytes(data)
 
 
-def main():
+def _dependency_specs() -> dict[str, str]:
+    requirements = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["dependencies"]
+    specs: dict[str, str] = {}
+    for spec in requirements:
+        pkg = spec.split(">")[0].split("<")[0].split("=")[0].strip().lower().replace("_", "-")
+        specs[pkg] = spec
+    return specs
+
+
+def _build_pure_package_zip(
+    packages: list[str],
+    specs: dict[str, str],
+    staging_dir: Path,
+    archive_prefix: str,
+    packages_dir: Path,
+) -> tuple[str, str, int, list[str]]:
+    wheels = staging_dir / f"wheels-{archive_prefix}"
+    site_packages = staging_dir / f"site-{archive_prefix}"
+    wheels.mkdir(parents=True, exist_ok=True)
+    site_packages.mkdir(parents=True, exist_ok=True)
+
+    resolved = [specs.get(name.split(">")[0].split("<")[0].split("=")[0].lower().replace("_", "-"), name) for name in packages]
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "download",
+            "--no-deps",
+            "--only-binary=:all:",
+            "--platform",
+            "any",
+            "--dest",
+            str(wheels),
+            *resolved,
+        ],
+        check=True,
+    )
+    wheel_paths = sorted(wheels.glob("*.whl"))
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "--no-deps",
+            "--no-index",
+            "--no-compile",
+            "--target",
+            str(site_packages),
+            *(str(path) for path in wheel_paths),
+        ],
+        check=True,
+    )
+
+    tmp_zip = staging_dir / f"{archive_prefix}.zip"
+    with zipfile.ZipFile(tmp_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+        for path in sorted(site_packages.rglob("*")):
+            if not path.is_file():
+                continue
+            rel = path.relative_to(site_packages)
+            # Exclude compiled bytecode and pip-generated CLI stubs.
+            if "__pycache__" in rel.parts or path.suffix == ".pyc" or (rel.parts and rel.parts[0] == "bin"):
+                continue
+            archive.write(path, rel)
+
+    full_sha = _sha256_file(tmp_zip)
+    short_hash = full_sha[:16]
+    final_name = f"{archive_prefix}-{short_hash}.zip"
+    packages_dir.mkdir(parents=True, exist_ok=True)
+    final_path = packages_dir / final_name
+    shutil.move(str(tmp_zip), str(final_path))
+    shutil.rmtree(site_packages, ignore_errors=True)
+    shutil.rmtree(wheels, ignore_errors=True)
+    return f"packages/{final_name}", full_sha, final_path.stat().st_size, [p.name for p in wheel_paths]
+
+
+def _build_application_zip(dest: Path) -> tuple[str, int]:
+    src_root = ROOT / "src/fwmigrate"
+    with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+        for path in sorted(src_root.rglob("*")):
+            if not path.is_file() or "__pycache__" in path.parts:
+                continue
+            if path.suffix in {".py", ".json"}:
+                archive.write(path, path.relative_to(ROOT / "src"))
+    return _sha256_file(dest), dest.stat().st_size
+
+
+def _write_static_cache(
+    out_dir: Path,
+    *,
+    runtime_version: str,
+    runtime_assets: list[str],
+    packages_hash: str,
+    package_assets: list[str],
+    engine_hash: str,
+    engine_assets: list[str],
+    assets_hash: str,
+    frontend_assets: list[str],
+) -> None:
+    cache_template = Path(__file__).with_name("static-cache.js").read_text(encoding="utf-8")
+    buckets = [
+        {"name": "runtime", "version": runtime_version, "assets": runtime_assets},
+        {"name": "packages", "version": packages_hash, "assets": package_assets},
+        {"name": "engine", "version": engine_hash, "assets": engine_assets},
+        {"name": "assets", "version": assets_hash, "assets": frontend_assets},
+    ]
+    (out_dir / "static-cache.js").write_text(
+        "const CACHE_BUCKETS = " + json.dumps(buckets) + ";\n" + cache_template,
+        encoding="utf-8",
+    )
+
+
+def _pack_release_zip(out_dir: Path, zip_path: Path) -> None:
+    zip_path.parent.mkdir(parents=True, exist_ok=True)
+    if zip_path.exists():
+        zip_path.unlink()
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+        for path in sorted(out_dir.rglob("*")):
+            if path.is_file():
+                archive.write(path, path.relative_to(out_dir).as_posix())
+    sha = _sha256_file(zip_path)
+    sums_path = zip_path.parent / "SHA256SUMS.txt"
+    sums_path.write_text(f"{sha}  {zip_path.name}\n", encoding="utf-8")
+    print(f"Release ZIP: {zip_path} ({zip_path.stat().st_size:,} bytes, sha256={sha})")
+
+
+def _run_npm_build(build_id: str) -> None:
     frontend = ROOT / "src/frontend"
-    subprocess.run(["npm", "ci"], cwd=frontend, check=True)
-    build_id = subprocess.check_output(["git", "rev-parse", "--short=12", "HEAD"], cwd=ROOT, text=True).strip()
-    subprocess.run(["npm", "run", "build", "--", "--base=./"], cwd=frontend, check=True,
-                   env={**os.environ, "VITE_BROWSER_RUNTIME": "1", "VITE_BROWSER_BUILD": build_id})
+    npm_exe = "npm.cmd" if os.name == "nt" else "npm"
+    if not (frontend / "node_modules").exists():
+        subprocess.run([npm_exe, "ci"], cwd=frontend, check=True)
+    subprocess.run(
+        [npm_exe, "run", "build", "--", "--base=./"],
+        cwd=frontend,
+        check=True,
+        env={**os.environ, "VITE_BROWSER_RUNTIME": "1", "VITE_BROWSER_BUILD": build_id},
+    )
+
+
+def build(*, skip_frontend: bool = False, pack_zip: bool = False, zip_out: Path | None = None) -> dict:
+    build_id = subprocess.check_output(
+        ["git", "rev-parse", "--short=12", "HEAD"], cwd=ROOT, text=True
+    ).strip()
+    frontend = ROOT / "src/frontend"
+    if not skip_frontend:
+        _run_npm_build(build_id)
+    if not (frontend / "dist").exists():
+        raise FileNotFoundError(f"Frontend dist directory not found: {frontend / 'dist'}")
+
     if OUT.exists():
         shutil.rmtree(OUT)
     shutil.copytree(frontend / "dist", OUT)
-    RUNTIME.mkdir()
-    runtime = RUNTIME / "pyodide"
-    runtime.mkdir()
-    for name in ["pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm",
-                 "python_stdlib.zip", "pyodide-lock.json"]:
-        download(name, runtime)
-    packages = json.loads((runtime / "pyodide-lock.json").read_text())["packages"]
-    done = set()
 
-    def package(name):
-        name = name.lower().replace("_", "-")
-        if name in done:
+    # 1. Independently cached Pyodide runtime tier.
+    runtime_rel = f"runtime/pyodide-{VERSION}"
+    runtime_dir = OUT / runtime_rel
+    runtime_dir.mkdir(parents=True)
+    cache_dir = _get_cache_dir()
+    for name in PYODIDE_CORE_FILES:
+        download(name, runtime_dir, cache_dir=cache_dir)
+    packages_lock = json.loads((runtime_dir / "pyodide-lock.json").read_text(encoding="utf-8"))["packages"]
+    downloaded: set[str] = set()
+
+    def fetch_built(pkg_name: str) -> None:
+        normalized = pkg_name.lower().replace("_", "-")
+        if normalized in downloaded:
             return
-        done.add(name)
-        entry = packages[name]
+        downloaded.add(normalized)
+        entry = packages_lock[normalized]
         for dependency in entry.get("depends", []):
-            package(dependency)
-        download(entry["file_name"], runtime, entry["sha256"])
+            fetch_built(dependency)
+        download(entry["file_name"], runtime_dir, entry["sha256"], cache_dir=cache_dir)
 
-    for name in BUILT:
-        package(name)
+    for pkg_name in BUILT:
+        fetch_built(pkg_name)
 
-    requirements = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["dependencies"]
-    specs = {spec.split(">")[0].split("<")[0].split("=")[0]: spec for spec in requirements}
-    wheels = RUNTIME / "wheels"
-    wheels.mkdir()
-    subprocess.run([sys.executable, "-m", "pip", "download", "--no-deps",
-                    "--only-binary=:all:", "--platform", "any", "--dest", str(wheels),
-                    *(specs.get(name, name) for name in PURE)], check=True)
-    # Universal wheels are installed in CI, not on every browser visit.
-    wheel_paths = sorted(wheels.glob("*.whl"))
-    site_packages = RUNTIME / "_site_packages"
-    subprocess.run([sys.executable, "-m", "pip", "install", "--no-deps",
-                    "--no-index", "--no-compile", "--target", str(site_packages),
-                    *(str(path) for path in wheel_paths)], check=True)
-    with zipfile.ZipFile(RUNTIME / "pure-packages.zip", "w", zipfile.ZIP_DEFLATED) as archive:
-        for path in sorted(site_packages.rglob("*")):
-            if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc":
-                archive.write(path, path.relative_to(site_packages))
-    shutil.rmtree(site_packages)
-    shutil.rmtree(wheels)
-    (RUNTIME / "manifest.json").write_text(json.dumps({"built": BUILT}))
-    with zipfile.ZipFile(RUNTIME / "application.zip", "w", zipfile.ZIP_DEFLATED) as archive:
-        for path in sorted((ROOT / "src/fwmigrate").rglob("*")):
-            if path.is_file() and path.suffix in {".py", ".json"} and "__pycache__" not in path.parts:
-                archive.write(path, path.relative_to(ROOT / "src"))
-    for name in ["bootstrap.js", "python-worker.mjs", "wsgi_adapter.py", "migration_transport.py"]:
-        shutil.copy2(Path(__file__).with_name(name), RUNTIME / name)
+    runtime_hash = _hash_directory(runtime_dir)
+    runtime_assets = [path.relative_to(OUT).as_posix() for path in sorted(runtime_dir.rglob("*")) if path.is_file()]
 
-    # Content-address the runtime so new deployments cannot reuse stale code.
-    digest = hashlib.sha256()
-    for path in sorted(RUNTIME.rglob("*")):
-        if path.is_file():
-            digest.update(path.relative_to(RUNTIME).as_posix().encode())
-            digest.update(hashlib.sha256(path.read_bytes()).digest())
-    runtime_version = digest.hexdigest()[:20]
-    runtime_name = "browser-runtime-" + runtime_version
-    deployed_runtime = OUT / runtime_name
-    RUNTIME.rename(deployed_runtime)
-    assets = [path.relative_to(OUT).as_posix() for path in sorted(deployed_runtime.rglob("*")) if path.is_file()]
-    cache_template = Path(__file__).with_name("static-cache.js").read_text()
-    (OUT / "static-cache.js").write_text(
-        "const RUNTIME_VERSION = " + json.dumps(runtime_version) + ";\n" +
-        "const STATIC_ASSETS = " + json.dumps(assets) + ";\n" + cache_template
+    # 2. Independently cached pure-Python package tiers (core vs deferred export).
+    staging = OUT / "_staging"
+    staging.mkdir(parents=True)
+    packages_dir = OUT / "packages"
+    specs = _dependency_specs()
+    core_rel, core_sha, core_bytes, core_wheels = _build_pure_package_zip(
+        PURE_CORE, specs, staging, "core", packages_dir
+    )
+    export_rel, export_sha, export_bytes, export_wheels = _build_pure_package_zip(
+        PURE_EXPORT, specs, staging, "export", packages_dir
+    )
+    shutil.rmtree(staging, ignore_errors=True)
+    packages_hash = _sha256_bytes(f"{core_sha}:{export_sha}".encode("utf-8"))[:20]
+    package_assets = [core_rel, export_rel]
+
+    # 3. Independently cached application engine tier.
+    engine_stage = OUT / "_engine_stage"
+    engine_stage.mkdir(parents=True)
+    app_zip_sha, app_zip_bytes = _build_application_zip(engine_stage / "application.zip")
+    for name in ENGINE_SCRIPTS:
+        shutil.copy2(Path(__file__).with_name(name), engine_stage / name)
+
+    manifest = {
+        "schemaVersion": 2,
+        "buildId": build_id,
+        "pyodideVersion": VERSION,
+        "runtimeUrl": f"../../{runtime_rel}/",
+        "built": BUILT,
+        "packages": {
+            "core": {"url": f"../../{core_rel}", "sha256": core_sha, "bytes": core_bytes, "wheels": core_wheels},
+            "export": {"url": f"../../{export_rel}", "sha256": export_sha, "bytes": export_bytes, "wheels": export_wheels},
+        },
+        "application": {"sha256": app_zip_sha, "bytes": app_zip_bytes},
+        "excludedDependencies": ["lxml", "pillow", "charset-normalizer", "reportlab", "python-docx"],
+    }
+    (engine_stage / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    engine_hash = _hash_directory(engine_stage)
+    engine_rel = f"engine/{engine_hash}"
+    engine_dir = OUT / engine_rel
+    engine_dir.parent.mkdir(parents=True, exist_ok=True)
+    engine_stage.rename(engine_dir)
+    engine_assets = [path.relative_to(OUT).as_posix() for path in sorted(engine_dir.rglob("*")) if path.is_file()]
+
+    # 4. Frontend hashed assets tier.
+    frontend_assets = [
+        path.relative_to(OUT).as_posix()
+        for path in sorted(OUT.rglob("*"))
+        if path.is_file() and path.relative_to(OUT).parts[0] in {"assets", "fonts"}
+    ]
+    assets_hash = _sha256_bytes("\n".join(frontend_assets).encode("utf-8"))[:20]
+
+    _write_static_cache(
+        OUT,
+        runtime_version=f"{VERSION}-{runtime_hash[:12]}",
+        runtime_assets=runtime_assets,
+        packages_hash=packages_hash,
+        package_assets=package_assets,
+        engine_hash=engine_hash,
+        engine_assets=engine_assets,
+        assets_hash=assets_hash,
+        frontend_assets=frontend_assets,
     )
 
-    # Vite's relative base handles generated bundles. The unbundled theme script
-    # and favicon also need to resolve inside the project Pages subdirectory.
+    # 5. Update index.html with strict CSP and independent bootstrap script.
     index = OUT / "index.html"
-    html = index.read_text().replace('src="/theme-init.js"', 'src="./theme-init.js"')
+    html = index.read_text(encoding="utf-8").replace('src="/theme-init.js"', 'src="./theme-init.js"')
     html = html.replace('href="/favicon.svg"', 'href="./favicon.svg"')
-    policy = ("default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "
-              "worker-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; "
-              "img-src 'self' data: blob:; font-src 'self' data:; "
-              "object-src 'none'; base-uri 'self'; form-action 'none'")
-    # Install fetch interception before the existing module executes.
-    html = html.replace("<head>", '<head>\n    <meta http-equiv="Content-Security-Policy" content="' +
-                        policy + '">\n    <script src="./' + runtime_name + '/bootstrap.js"></script>', 1)
-    index.write_text(html)
+    policy = (
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "
+        "worker-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: blob:; font-src 'self' data:; "
+        "object-src 'none'; base-uri 'self'; form-action 'none'"
+    )
+    html = html.replace(
+        "<head>",
+        '<head>\n    <meta http-equiv="Content-Security-Policy" content="'
+        + policy
+        + '">\n    <script src="./'
+        + engine_rel
+        + '/bootstrap.js"></script>',
+        1,
+    )
+    index.write_text(html, encoding="utf-8")
     (OUT / ".nojekyll").touch()
-    print(f"Static artifact: {sum(p.stat().st_size for p in OUT.rglob('*') if p.is_file()):,} bytes")
+
+    # Copy IIS web.config if available so the artifact is ready for Windows Server deployment.
+    if IIS_WEB_CONFIG.is_file():
+        shutil.copy2(IIS_WEB_CONFIG, OUT / "web.config")
+
+    total_bytes = sum(p.stat().st_size for p in OUT.rglob("*") if p.is_file())
+    version_meta = {
+        "buildId": build_id,
+        "builtAt": datetime.now(timezone.utc).isoformat(),
+        "pyodideVersion": VERSION,
+        "runtimeHash": runtime_hash,
+        "packagesHash": packages_hash,
+        "engineHash": engine_hash,
+        "assetsHash": assets_hash,
+        "totalBytes": total_bytes,
+        "runtimePath": runtime_rel,
+        "enginePath": engine_rel,
+        "packages": {"core": core_rel, "export": export_rel},
+    }
+    (OUT / "version.json").write_text(json.dumps(version_meta, indent=2) + "\n", encoding="utf-8")
+
+    print(f"Static artifact: {total_bytes:,} bytes ({total_bytes / (1024 * 1024):.2f} MiB)")
+    print(f"  runtime : {runtime_rel} ({runtime_hash[:12]})")
+    print(f"  packages: {core_rel} ({core_bytes:,} B), {export_rel} ({export_bytes:,} B)")
+    print(f"  engine  : {engine_rel} (app={app_zip_bytes:,} B)")
+
+    if pack_zip:
+        target_zip = zip_out or (ROOT / "FirewallMigrationTool-Web.zip")
+        _pack_release_zip(OUT, target_zip)
+    return version_meta
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Build the self-hosted static web edition.")
+    parser.add_argument("--skip-frontend", action="store_true", help="Reuse existing src/frontend/dist.")
+    parser.add_argument("--pack-zip", action="store_true", help="Emit FirewallMigrationTool-Web.zip and SHA256SUMS.txt.")
+    parser.add_argument("--zip-out", type=Path, default=None, help="Output path for the release ZIP.")
+    args = parser.parse_args()
+    build(skip_frontend=args.skip_frontend, pack_zip=args.pack_zip, zip_out=args.zip_out)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -9,7 +9,6 @@ from openpyxl import load_workbook
 
 import pytest
 
-from fwmigrate.vendors.fortigate.export import export_excel
 from fwmigrate.vendors.fortigate.export.excel import _write_source_inventory_sheet
 from fwmigrate.source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
 

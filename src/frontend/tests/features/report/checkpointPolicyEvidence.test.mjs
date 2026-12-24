@@ -3,6 +3,15 @@ import assert from 'node:assert/strict'
 import { reportSections } from '../../../src/features/report/presentation/sectionGrouping.ts'
 import { defaultColumns, fieldLabel } from '../../../src/features/report/presentation/columns.ts'
 
+test('Check Point routing scope and bond settings are visible in report tables', () => {
+  const row = { routing_instance: 'example', mtu: 1500, bond_mode: 'active-backup' }
+  for (const section of ['interfaces', 'interface_topology', 'routes']) {
+    const columns = defaultColumns([row], section, 'checkpoint')
+    assert.ok(columns.includes('routing_instance'))
+    if (section !== 'routes') assert.ok(columns.includes('mtu') && columns.includes('bond_mode'))
+  }
+})
+
 test('Check Point security policy evidence is grouped and displays ordering status', () => {
   const sections = {
     https_inspection_rules: [{ name: 'HTTPS', action: 'Inspect', site_categories: ['Category'], backup_ordering: 'unverified' }],
@@ -13,6 +22,6 @@ test('Check Point security policy evidence is grouped and displays ordering stat
   assert.deepEqual(group.subsections.map(item => item.key), Object.keys(sections))
   assert.ok(defaultColumns(sections.https_inspection_rules, 'https_inspection_rules', 'checkpoint').includes('site_categories'))
   assert.ok(defaultColumns(sections.implied_rules, 'implied_rules', 'checkpoint').includes('position_code'))
-  assert.ok(defaultColumns(sections.mobile_access_rules, 'mobile_access_rules', 'checkpoint').includes('backup_ordering'))
+  assert.ok(defaultColumns(sections.mobile_access_rules, 'mobile_access_rules', 'checkpoint').includes('policy_kind'))
   assert.equal(fieldLabel('backup_ordering'), 'Backup ordering')
 })

@@ -7,7 +7,6 @@ from openpyxl import load_workbook
 
 from fwmigrate.web import create_app
 
-from fwmigrate.web_support.request_source import analyze_request_source
 
 def test_malformed_secret_bearing_source_returns_safe_client_errors():
     client = create_app({"TESTING": True}).test_client()

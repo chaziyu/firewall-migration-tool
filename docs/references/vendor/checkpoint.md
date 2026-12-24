@@ -2249,6 +2249,29 @@ interfaces and VPN community evidence use the existing Check Point reporting
 pipeline. Source Inventory retains unmapped security records, table counts,
 revision conflicts and reference coverage. Raw FWSET and credentials are not exported.
 
+Gaia static routes keep the routing instance, address family and destination
+together. Preview and Route Lookup show each configured next hop separately.
+Full Excel keeps one Gaia Routes row per scoped destination, with the next hops
+in that row. An explicit default with a known family displays as `0.0.0.0/0`
+or `::/0`. The original default flag is preserved. No forwarding winner is inferred.
+Gaia Interfaces includes explicit MTU, link settings and bond identifiers.
+Bond group settings require a unique interface with the matching group ID.
+Source Inventory accounts for unsupported Gaia entries without exporting their values.
+
+Management database coverage distinguishes candidate identities from placement
+occurrences. Multiple placements may reference the same rule. A placement whose
+owner cannot be linked to a reported rulebase remains evidence only. Skipped
+database tables may include indexes, audit history or operational data. Their
+row counts cannot establish the number of missing configuration objects.
+
+The reader also inspects selected native object and policy files under the
+product's fw1 directories when a recognized Gaia or management source exists.
+Source Inventory reports structural counts, identical copies and candidate UID
+overlaps. Directory scope numbers apply only within the archive. Copies and UID
+matches do not establish revision, domain ownership or policy membership.
+No native file is promoted to a policy. Unsupported secondary evidence is
+reported separately from the primary configuration.
+
 Access rules retain Content references and their explicit negation flag.
 The stored rule-number field can be zero for every rule. In that case the
 preview and Excel leave the source rule number blank. Parent links and
