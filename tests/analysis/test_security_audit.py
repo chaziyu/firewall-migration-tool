@@ -234,11 +234,12 @@ def test_fortigate_and_paloalto_security_audit_analyzers():
     assert "SUPER-SECRET-KEY-NEVER-EXPOSED" not in str(fg_audit)
     assert any(item["interface"] == "wan1" and item["severity"] == "critical" for item in fg_audit["exposure"])
     assert any(item["interface"] == "wan2" and "WAN Behind NAT" in item["note"] for item in fg_audit["exposure"])
-    assert any("RDP_VIP" in item["interface"] and item["severity"] == "critical" for item in fg_audit["exposure"])
+    assert not any("RDP_VIP" in item["interface"] for item in fg_audit["exposure"])
+    assert any(item["name"] == "RDP_VIP" for item in fg_audit["inbound_nat_risks"])
     assert fg_audit["posture"]["internet"] == "Connected (Direct Public IP)"
     assert fg_audit["posture"]["disk"] == "Yes (Log Disk Configured)"
     assert any(obj["name"] == "UNUSED_NET" for obj in fg_audit["hygiene"]["unused_objects"])
-    assert 'delete "UNUSED_NET"' in fg_audit["hygiene"]["cleanup_cli"]
+    assert fg_audit["hygiene"]["cleanup_cli"] == ""
     assert fg_audit["quick_audit"]["high_count"] >= 2
 
     pa_cfg = build_panos_config(_PA_AUDIT_SAMPLE)
@@ -299,3 +300,49 @@ end
     assert "Admin Password Complexity Disabled" in pa_cats
     assert "Admin Login Lockout Not Configured" in pa_cats
     assert "Local Superuser Without External Auth Profile" in pa_cats
+
+
+def test_fortigate_audit_review_candidates_and_consistent_severity():
+    from fwmigrate.vendors.fortigate.model.source import FGConfig
+    from fwmigrate.vendors.fortigate.model.policy import FGPolicy
+    from fwmigrate.vendors.fortigate.model.interface import FGInterface
+    from fwmigrate.vendors.fortigate.model.address import FGAddress
+    from fwmigrate.vendors.fortigate.model.vpn import FGIPsecPhase1
+    from fwmigrate.vendors.fortigate.security_audit import analyze_fortigate_hygiene, run_fortigate_quick_audit
+
+    config = FGConfig(
+        interfaces=[FGInterface(name="lan", role="lan"), FGInterface(name="wan1", role="wan")],
+        addresses=[FGAddress(name="FABRIC_DEVICE"), FGAddress(name="candidate")],
+        policies=[
+            FGPolicy(policy_id=50, srcintf=["lan"], dstintf=["wan1"], srcaddr=["all"], dstaddr=["all"],
+                     service=["ALL"], schedule="always", action="accept"),
+            FGPolicy(policy_id=1, srcintf=["lan"], dstintf=["wan1"], srcaddr=["all"], dstaddr=["candidate"],
+                     service=["ALL"], schedule="always", raw_extra={"uuid": "fixture"}),
+            FGPolicy(policy_id=2, status="disable", action="accept"),
+            FGPolicy(policy_id=3, srcintf=["lan"], dstintf=["wan1"], srcaddr=["all"], dstaddr=["all"],
+                     service=["ALL"], action="accept", srcaddr_negate="enable"),
+        ],
+        ipsec_phase1=[FGIPsecPhase1(name="legacy"), FGIPsecPhase1(name="modern", ike_version="2")],
+    )
+    hygiene = analyze_fortigate_hygiene(config, fortios_version="7.2.11")
+    quick = run_fortigate_quick_audit(config, hygiene, fortios_version="7.2.11")
+    assert hygiene["cleanup_cli"] == ""
+    assert not hygiene["unused_objects"]
+    assert hygiene["counts"]["broad"] == 1
+    assert any(r["finding"] == "Broad Allow Policy" and r["severity"] == "Medium" for r in hygiene["hygiene_issues"])
+    assert any(r["finding"] == "Disabled Policy" and r["severity"] == "Info" for r in hygiene["hygiene_issues"])
+    assert any(r["finding"] == "Potentially Shadowed Deny Policy" for r in hygiene["hygiene_issues"])
+    assert any(r["category"] == "Legacy IKEv1" and r["count"] == 1 for r in quick["findings"])
+
+
+def test_fortigate_grouped_audit_returns_every_affected_object():
+    from fwmigrate.vendors.fortigate.model.source import FGConfig
+    from fwmigrate.vendors.fortigate.model.vpn import FGIPsecPhase1
+    from fwmigrate.vendors.fortigate.security_audit import run_fortigate_quick_audit
+
+    cfg = FGConfig(ipsec_phase1=[FGIPsecPhase1(name=f"vpn-{i}") for i in range(12)])
+    audit = run_fortigate_quick_audit(cfg, fortios_version="7.2.11")
+    row = next(row for row in audit["findings"] if row["category"] == "Legacy IKEv1")
+    assert row["count"] == len(row["affected_items"]) == 12
+    assert row["affected_items"][-1] == "vpn-11 (root) [default]"
+    assert row["summary"] == "IKEv1 configured or firmware default."

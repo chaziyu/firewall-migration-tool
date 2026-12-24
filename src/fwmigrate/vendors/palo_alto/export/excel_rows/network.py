@@ -11,6 +11,7 @@ from .shared import (
     _PANExcelContext,
     _base,
     _scope_key,
+    _reference_evidence,
     _text,
 )
 
@@ -80,6 +81,7 @@ def _interface_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
                     "SD-WAN Enabled": item.sdwan_enabled, "IPv6 SD-WAN Enabled": item.ipv6_sdwan_enabled,
                     "SD-WAN Interface Profile": item.sdwan_interface_profile, "Upstream NAT": item.upstream_nat, "NetFlow Profile": item.netflow_profile,
                     "NDP Proxy Enabled": item.ndp_proxy_enabled, "LLDP Enabled": item.lldp_enable, "Upstream NAT Static IP": item.upstream_nat_static_ip})
+        row.update(_interface_feature_columns(item))
         yield row
         for unit in units_by_parent.get((_scope_key(item.scope), item.name), ()):
             if unit.parent == item.name:
@@ -103,6 +105,7 @@ def _interface_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
                 unit_row.update({"SD-WAN Enabled": unit.sdwan_enabled, "IPv6 SD-WAN Enabled": unit.ipv6_sdwan_enabled,
                                  "SD-WAN Interface Profile": unit.sdwan_interface_profile, "Upstream NAT": unit.upstream_nat, "NetFlow Profile": unit.netflow_profile,
                                  "NDP Proxy Enabled": unit.ndp_proxy_enabled, "LLDP Enabled": unit.lldp_enable, "Upstream NAT Static IP": unit.upstream_nat_static_ip})
+                unit_row.update(_interface_feature_columns(unit))
                 yield unit_row
     for unit in context.config.interface_units:
         if unit.parent and (_scope_key(unit.scope), unit.parent) in parents:
@@ -127,8 +130,15 @@ def _interface_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
         row.update({"SD-WAN Enabled": unit.sdwan_enabled, "IPv6 SD-WAN Enabled": unit.ipv6_sdwan_enabled,
                     "SD-WAN Interface Profile": unit.sdwan_interface_profile, "Upstream NAT": unit.upstream_nat, "NetFlow Profile": unit.netflow_profile,
                     "NDP Proxy Enabled": unit.ndp_proxy_enabled, "LLDP Enabled": unit.lldp_enable, "Upstream NAT Static IP": unit.upstream_nat_static_ip})
+        row.update(_interface_feature_columns(unit))
         yield row
     return
+
+
+def _interface_feature_columns(item) -> dict[str, Any]:
+    lacp = getattr(item, "lacp", None)
+    return {"IPv6 Router Advertisement Enabled": item.ipv6_router_advertisement_enable,
+            "LACP": _text(lacp.model_dump(exclude_none=True)) if lacp is not None else None}
 
 def _topology_relationship_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
     for edge in context.derived.topology_relationships:
@@ -146,6 +156,7 @@ def _route_rows(context: _PANExcelContext, logical: bool) -> Iterator[dict[str, 
         for vrf, routes in groups:
             for item in routes:
                 row = _base(context, item, "route")
+                row["Reference Evidence"] = _reference_evidence(context, item, "static-route")
                 row.update({"Logical Router" if logical else "Virtual Router": router.name, "VRF": vrf, "Route Name": item.name,
                             "Source Order": item.source_order, "Address Family": item.address_family, "Destination": item.destination,
                             "Next Hop Type": item.nexthop_type, "Next Hop": item.nexthop_ip_address or item.nexthop, "Interface": item.interface,

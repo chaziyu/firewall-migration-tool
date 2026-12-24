@@ -64,6 +64,9 @@ _NORMALIZED_SOURCE_HEADER_CANDIDATES = {
 
 
 _VISIBLE_MODEL_FIELDS_BY_SHEET: dict[str, frozenset[str]] = {
+    "Central SNAT": frozenset({"policy_id", "vdom", "type", "srcintf", "dstintf", "orig_addr", "orig_addr6",
+                               "dst_addr", "dst_addr6", "nat_ippool", "nat_ippool6", "protocol", "orig_port",
+                               "dst_port", "nat_port", "port_preserve", "nat", "nat46", "nat64", "status", "comments"}),
     "Interface Secondary IPs": frozenset({"id", "ip", "allowaccess", "ha_priority"}),
     "Zones": frozenset({"name", "members", "description", "intrazone", "vdom"}),
     "Policies": frozenset({

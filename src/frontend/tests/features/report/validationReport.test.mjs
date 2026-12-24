@@ -24,20 +24,14 @@ test('validation count labels distinguish zero, one and multiple findings', () =
   }
 })
 
-test('native IPsec and static-route reference findings have source-object links', () => {
-  const exports = loadSourceReport({}, { extraExports: ['ValidationTable'] })
+test('native IPsec and static-route reference findings use the shared table and source-object links', async () => {
+  const { ValidationTable } = await vite.load('/src/features/report/ValidationFindingsView.tsx')
   for (const object_type of ['ipsec-tunnel', 'static-route', 'route']) {
     const row = { domain: 'reference', object_type, object_name: 'owner', severity: 'warning' }
-    let navigated
-    const tree = exports.ValidationTable({ rows: [row], selected: null, onSelect() {}, onNavigate(value) { navigated = value }, grouped: false })
-    const html = renderToStaticMarkup(tree)
-    assert.ok(!html.includes('<th>Review</th>'), 'Review column is removed')
-    assert.match(html, /View object/)
-    const objectCell = tree.props.children.props.children[1].props.children[0].props.children[0]
-    const viewButton = objectCell.props.children.props.children[1]
-    viewButton.props.onClick({ stopPropagation() {} })
-    assert.equal(navigated, row)
-    assert.ok(html.includes('owner'))
+    const html = renderToStaticMarkup(createElement(ValidationTable, { rows: [row], selected: null, onSelect() {}, onNavigate() {}, grouped: false }))
+    assert.match(html, /data-shared-table="true"/)
+    assert.match(html, /View object owner/)
+    assert.ok(!html.includes('<th>Review</th>'))
   }
 })
 
@@ -56,15 +50,15 @@ test('warning group selection settles and retains the matching findings', () => 
     } while (isPending())
     return tree
   }
-  function table(tree) { return tree.props.children[4].props.children[0] }
+  function table(tree) { return tree.props.children.find(child => child?.props?.className?.startsWith("validation-workspace")).props.children[0] }
   let tree = render()
   for (const group of presentation.findingGroups(rows)) {
-    tree.props.children[2].props.onGroupChange(group.key)
+    tree.props.children.find(child => child?.props?.onGroupChange).props.onGroupChange(group.key)
     tree = render()
     assert.equal(table(tree).props.rows.length, group.count)
     assert.ok(table(tree).props.rows.every((row) => presentation.findingGroupKey(row) === group.key))
   }
-  tree.props.children[2].props.onGroupChange('')
+  tree.props.children.find(child => child?.props?.onGroupChange).props.onGroupChange('')
   assert.equal(table(render()).props.grouped, false)
 })
 

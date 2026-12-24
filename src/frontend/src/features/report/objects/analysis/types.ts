@@ -1,7 +1,7 @@
 import type { SourceEvidence } from '../../../../storage/workspaceTypes'
 
 export type Context = {
-  vendor: 'fortigate' | 'palo_alto'
+  vendor: 'fortigate' | 'palo_alto' | 'checkpoint'
   sourceEvidence: SourceEvidence
   onNavigateObject: (id: string, section: string) => void
 }

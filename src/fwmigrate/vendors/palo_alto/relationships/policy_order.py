@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from ..model.source import PANOSConfig
 from ..source_model import PANScope, pan_scope_identity
@@ -43,8 +43,34 @@ def build_policy_order(
     device-group result is therefore the effective order visible from that
     device-group scope only.
     """
-    security = [("security", rule) for rule in config.security_rules]
-    defaults = [("default", rule) for rule in config.default_security_rules]
+    return _build_rule_order(config, hierarchy, [("security", rule) for rule in config.security_rules],
+                             [("default", rule) for rule in config.default_security_rules])
+
+
+def build_nat_order(config: PANOSConfig, hierarchy: PANDeviceGroupHierarchy) -> tuple[PANPolicyOrderEntry, ...]:
+    """Order the separate NAT rulebase using explicit Panorama scope evidence.
+
+    Panorama pre/local/post layering applies to NAT, but default rules belong
+    only to the security rulebase. A configured order is not a runtime match.
+    """
+    rules = config.nat_rules
+    if not rules:
+        return ()
+    identities = {(pan_scope_identity(rule.scope) if rule.scope else None, rule.source_path,
+                   rule.name, rule.source_order, rule.rulebase_position) for rule in rules}
+    report_identities = {(pan_scope_identity(rule.scope) if rule.scope else None,
+                          rule.name, rule.source_order, rule.rulebase_position) for rule in rules}
+    uncertain = (bool(hierarchy.issues or config.extraction_issues) or len(identities) != len(rules) or len(report_identities) != len(rules)
+                 or any(rule.scope is None or rule.source_order is None
+                        or rule.rulebase_position not in {"pre", "local", "post"}
+                        or any("target" in str(key).lower() for key in rule.raw_extra)
+                        for rule in rules))
+    entries = _build_rule_order(config, hierarchy, [("nat", rule) for rule in rules], [])
+    return tuple(replace(entry, complete=False) if uncertain or not entry.target_scope.startswith(("device-group:", "vsys:"))
+                 else entry for entry in entries)
+
+
+def _build_rule_order(config, hierarchy, security, defaults):
     rules = [*security, *defaults]
 
     targets = {

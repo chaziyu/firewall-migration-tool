@@ -1,7 +1,7 @@
 import type { VpnInspectorFinding, VpnInspectorRow } from '../../source/types'
 import { cellSummary } from '../reportFormatting'
 
-export type DrawerTab = 'selectors' | 'network' | 'policies'
+export type DrawerTab = 'selectors' | 'network' | 'policies' | 'relationships'
 
 export function tunnelRowKey(tunnel: VpnInspectorRow, index = 0): string {
   return `${tunnel.vdom ?? tunnel.scope ?? ''}:${tunnel.name}:${index}`

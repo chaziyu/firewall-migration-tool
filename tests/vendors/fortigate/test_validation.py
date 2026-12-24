@@ -181,3 +181,41 @@ def test_lookup_returns_empty_for_unknown_object_or_domain():
 
     assert index.issues_for("root", ["missing"]) == []
     assert index.issues_for("root", ["known"], domains=["policy"]) == []
+
+
+def test_runtime_interface_nat_is_not_a_configuration_warning():
+    from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
+
+    source = """config system interface
+    edit "wan1"
+        set vdom "root"
+        set ip 192.0.2.2 255.255.255.0
+    next
+    edit "wan2"
+        set vdom "root"
+        set ip 198.51.100.2 255.255.255.0
+    next
+    edit "lan"
+        set vdom "root"
+        set ip 10.0.0.1 255.255.255.0
+    next
+end
+config firewall policy
+    edit 1
+        set name "multi-egress"
+        set srcintf "lan"
+        set dstintf "wan1" "wan2"
+        set srcaddr "all"
+        set dstaddr "all"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat enable
+    next
+end
+"""
+    analysis = FortiGateSourceReporter().analyze_source(source)
+    assert any("runtime-path dependent" in message for nat in analysis.derived.nat for message in nat.issues)
+    assert not any("runtime-path dependent" in issue.message for issue in analysis.validation.issues)
+    missing = FortiGateSourceReporter().analyze_source(source.replace('set dstintf "wan1" "wan2"', 'set dstintf "wan1" "missing"'))
+    assert any("missing" in issue.message for issue in missing.validation.issues)

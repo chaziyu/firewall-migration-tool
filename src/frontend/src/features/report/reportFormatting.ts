@@ -163,12 +163,12 @@ export function cellBadgeVariant(key: string, value: unknown, subsection = ''): 
     return null
   }
 
-  if (col === 'action') {
+  if (col === 'action' || col === 'effective_action') {
     if (val === 'accept' || val === 'allow' || val === 'pass' || val === 'exempt' || val === 'trust') return 'allow'
     if (val === 'deny' || val === 'drop' || val === 'block' || val.startsWith('reset') || val === 'reject') return 'deny'
     if (val === 'alert' || val === 'warning' || val === 'monitor' || val === 'authenticate') return 'warn'
   }
-  if (col === 'status' || col === 'extraction_status' || col === 'admin' || col === 'ap_scan') {
+  if (col === 'status' || col === 'effective_status' || col === 'extraction_status' || col === 'admin' || col === 'ap_scan') {
     if (val === 'enable' || val === 'enabled' || val === 'up' || val === 'online' || val === 'true' || val === 'typed' || val === 'complete' || val === 'success') return 'allow'
     if (val === 'disable' || val === 'disabled' || val === 'down' || val === 'offline' || val === 'false' || val === 'failed') return 'deny'
     if (val === 'partial' || val === 'source_only' || val === 'warning' || val === 'model_gap') return 'warn'
@@ -191,10 +191,10 @@ export function cellBadgeVariant(key: string, value: unknown, subsection = ''): 
 
 export function rowSemanticClass(row: ReportRow, subsection = ''): string {
   if (isCoverageSection(subsection) || ['local_users', 'guest_users', 'administrators'].includes(subsection)) return ''
-  const status = String(row.status ?? '').trim().toLowerCase()
+  const status = String(row.effective_status ?? row.status ?? '').trim().toLowerCase()
   const admin = String(row.admin ?? '').trim().toLowerCase()
   const disabled = String(row.disabled ?? '').trim().toLowerCase()
-  const action = String(row.action ?? '').trim().toLowerCase()
+  const action = String(row.effective_action ?? row.action ?? '').trim().toLowerCase()
   const kind = String(row.kind ?? row.type ?? '').trim().toLowerCase()
   const extraction = String(row.extraction_status ?? '').trim().toUpperCase()
 

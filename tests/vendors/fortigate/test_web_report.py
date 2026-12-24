@@ -978,7 +978,7 @@ end
         self.assertEqual(443, sdwan["services"][0]["start_port"])
 
         summary_text = build_config_summary(vendor="fortigate", filename="fg.conf", preview=report)
-        self.assertIn("[sdwan]", summary_text)
+        self.assertIn("sdwan=1", summary_text)
 
         buf = io.BytesIO()
         export_excel(

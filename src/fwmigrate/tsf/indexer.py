@@ -92,6 +92,7 @@ class IndexState:
     content_progress: float = 1.0
     content_error: str = ""
     cancelled: bool = False
+    parallel_search: bool = True
     _content_lines: dict[str, list[tuple[int, str]]] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _preview_cache: OrderedDict[str, PreviewResult] = field(default_factory=OrderedDict)
@@ -265,6 +266,12 @@ def search_content(
         return matches
 
     results: list[ContentMatch] = []
+    if not state.parallel_search:
+        for entry in candidates:
+            results.extend(_scan_file(entry))
+            if len(results) >= max_results:
+                break
+        return results[:max_results]
     max_workers = min(8, max(2, os.cpu_count() or 4))
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         futures = [executor.submit(_scan_file, entry) for entry in candidates]

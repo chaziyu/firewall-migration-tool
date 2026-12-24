@@ -22,6 +22,8 @@ def build_source_accounting(config, derived) -> PANSourceAccounting:
         spec = match_path_spec(tuple(item.source_path.split("/")))
         if spec:
             typed_counts[spec.name] += 1
+        elif hasattr(item, "kind") and item.kind in {"device_group", "template", "template_stack"}:
+            typed_counts[item.kind] += 1
     # Keep all registered typed domains visible, including explicit zero counts.
     for domain in _TYPED_COUNT_FIELDS:
         typed_counts.setdefault(domain, 0)
@@ -31,16 +33,25 @@ def build_source_accounting(config, derived) -> PANSourceAccounting:
     record_statuses, domain_statuses = {}, defaultdict(list)
     source_domains, extracted_domains = Counter(), Counter()
     nested_counts = Counter()
+    panorama_children = {}
+    for owner in config.panorama_scopes:
+        for device in owner.devices or ():
+            for child in (device, *(device.vsys or ())):
+                if child.source_order is not None:
+                    panorama_children[child.source_order] = child
     for record in config.source_inventory:
         key = source_identity(record)[:4]
         items = by_identity.get(key, ())
         parts = tuple(record.source_path.split("/"))
         domain = _accounting_domain(record, match_path_spec(parts), parts)
-        if not items and record.name is None and domain in {"system_settings", "device_setup_setting", "ha_config", "ssl_decrypt", "log_system_setting", "log_config_setting", "log_threat_setting", "log_traffic_setting", "log_wildfire_setting", "log_userid_setting"}:
+        if not items and record.name is None and domain in {"system_settings", "device_setup_setting", "ha_config", "ssl_decrypt", "password_complexity", "user_id_collector", "log_system_setting", "log_config_setting", "log_threat_setting", "log_traffic_setting", "log_wildfire_setting", "log_userid_setting"}:
             matches = singleton_by_identity.get((record.source_path, key[0], record.source_order), ())
             if len(matches) == 1:
                 items = matches
         nested_status = _nested_child_status(record, owner_lookup, domain, parts, key[0])
+        child = panorama_children.get(record.source_order)
+        if child is not None and child.name == record.name and domain in {"devices", "vsys"}:
+            nested_status = "PARTIAL" if _has_raw_extra(child) else "EXTRACTED"
         status = ("UNSUPPORTED" if record.unsupported or key in failures else
                   nested_status if nested_status else
                   "PARTIAL" if items and any(_has_raw_extra(item, ignore_rule_uuid=True) for item in items) else

@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from typing import Any, Iterator
 
+from collections import defaultdict
+import json
+
 from ...identity import source_identity
+from ...source_model import pan_scope_identity
 
 from .shared import (
     _PANExcelContext,
@@ -12,6 +16,7 @@ from .shared import (
     _base,
     _effective_order,
     _reference_text,
+    _reference_evidence,
     _text,
 )
 
@@ -64,9 +69,13 @@ def _vulnerability_child_rows(context: _PANExcelContext, child_attr: str) -> Ite
     return
 
 def _security_policy_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
+    configured = {id(item) for item in context.config.security_rules}
     for item in (*context.config.security_rules, *context.config.default_security_rules):
         profile = item.profile_setting
-        row = _base(context, item, "default-security-rule" if item in context.config.default_security_rules else "policy")
+        is_default = id(item) not in configured
+        row = _base(context, item, "default-security-rule" if is_default else "policy")
+        row["Rule Origin"] = "Default" if is_default else "Configured"
+        row["Unresolved References"] = _reference_evidence(context, item, "default-security-rule" if is_default else "policy", unresolved_only=True)
         row.update({"Source Order": item.source_order, "Rulebase Position": item.rulebase_position, "Effective Order": _effective_order(context, item),
                     "Rule Type": getattr(item, "rule_type", None), "From Zones": _text(getattr(item, "from_zones", None)), "To Zones": _text(getattr(item, "to_zones", None)),
                     "Source Addresses": _text(getattr(item, "source", None)), "Source Negate": getattr(item, "negate_source", None), "Source Users": _text(getattr(item, "source_user", None)),
@@ -86,14 +95,41 @@ def _security_policy_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]
                     "Profile Group": _text(profile.groups if profile else None), "Log Setting": item.log_setting, "Log Start": item.log_start, "Log End": item.log_end,
                     "Description": item.description, "Resolved Source References": _reference_text(context, item, {"source"}),
                     "Resolved Destination References": _reference_text(context, item, {"destination"})})
+        target = getattr(item, "target", None)
+        if target is not None:
+            devices = [device.model_dump(mode="json", exclude_none=True) for device in target.devices] if target.devices is not None else None
+            row.update({"Target Negate": target.negate,
+                        "Target Devices": json.dumps(devices, ensure_ascii=False) if devices is not None else None,
+                        "Target Tags": _text(target.tags),
+                        "Additional Settings": _additional_settings(item.raw_extra, target.raw_extra)})
         yield row
 
 def _nat_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
-    derived_by_identity = {(item.source_path, item.name, item.source_order): item for item in context.derived.nat}
+    derived_by_identity = defaultdict(list)
+    for entry in context.derived.nat:
+        key = (entry.source_path, entry.name, entry.source_order, pan_scope_identity(entry.source_scope) if entry.source_scope else None, entry.rulebase_position)
+        derived_by_identity[key].append(entry)
+    order_by_identity = defaultdict(list)
+    for entry in context.derived.nat_order:
+        order_by_identity[(pan_scope_identity(entry.source_scope) if entry.source_scope else None,
+                           entry.rule_name, entry.source_order, entry.rulebase_position)].append(entry)
     for item in context.config.nat_rules:
+        order_entries = order_by_identity.get((pan_scope_identity(item.scope) if item.scope else None,
+                                               item.name, item.source_order, item.rulebase_position), ())
+        effective = _text(f"{entry.target_scope}: {entry.effective_order} (configured scope order)"
+                          if entry.complete else f"{entry.target_scope}: not determined"
+                          for entry in order_entries) if any(entry.complete for entry in order_entries) else "Not determined (source order retained)"
         source, destination, dynamic = item.source_translation, item.destination_translation, item.dynamic_destination_translation
-        derived = derived_by_identity.get((item.source_path, item.name, item.source_order))
+        matches = derived_by_identity.get((item.source_path, item.name, item.source_order, pan_scope_identity(item.scope) if item.scope else None, item.rulebase_position), ())
+        derived = matches[0] if len(matches) == 1 else None
         row = _base(context, item, "nat")
+        row["Unresolved References"] = _reference_evidence(context, item, "nat", unresolved_only=True)
+        row["Translation Summary"] = (
+            "Source + destination" if source is not None and (destination is not None or dynamic is not None)
+            else "Source" if source is not None
+            else "Destination" if destination is not None or dynamic is not None
+            else "No translation configured"
+        )
         nested = {}
         for name, translation in (("source_translation", source), ("destination_translation", destination),
                                   ("dynamic_destination_translation", dynamic)):
@@ -109,11 +145,11 @@ def _nat_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
             if settings:
                 nested[name] = settings
         row["Additional Settings"] = _additional_settings(item.raw_extra, nested)
-        row.update({"Source Order": item.source_order, "Rulebase Position": item.rulebase_position, "Effective Order": None,
+        row.update({"Source Order": item.source_order, "Rulebase Position": item.rulebase_position, "Effective Order": effective,
                     "From Zones": _text(item.from_zones), "To Zones": _text(item.to_zones), "Source Addresses": _text(item.source), "Destination Addresses": _text(item.destination),
                     "Service": item.service, "NAT Type": item.nat_type, "To Interface": item.to_interface, "Source Translation Type": getattr(source, "translation_type", None),
                     "Source Translated Addresses": _text(getattr(source, "translated_addresses", None) or getattr(source, "translated_address", None)),
-                    "Source Interface": getattr(source, "interface", None), "Source IP": getattr(source, "ip", None), "Source Bi-Directional": getattr(source, "bi_directional", None),
+                    "Source Interface": getattr(source, "interface", None), "Source Interface Address": getattr(source, "ip", None), "Source IP": getattr(source, "ip", None), "Source Bi-Directional": getattr(source, "bi_directional", None),
                     "Destination Translated Address": getattr(destination, "translated_address", None), "Destination Translated Port": getattr(destination, "translated_port", None),
                     "Destination Translation Type": "destination-translation" if destination else "dynamic-destination-translation" if dynamic else None,
                     "Destination DNS Rewrite": ("yes" if destination.dns_rewrite else None) if destination else getattr(getattr(dynamic, "dns_rewrite", None), "enabled", None),

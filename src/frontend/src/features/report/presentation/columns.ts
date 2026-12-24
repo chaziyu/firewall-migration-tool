@@ -8,6 +8,7 @@ import {
   sensitiveKey,
   type ReportRow,
 } from '../reportFormatting.ts'
+import { JUNIPER_COLUMNS, JUNIPER_DETAILS } from '../schemas/juniper.ts'
 import { writeCsvRows } from '../reportCsv.ts'
 import { identityDefaultColumns, identityFieldLabels } from '../identity/columns.ts'
 import {
@@ -50,6 +51,14 @@ export function reportCounts(data: { summary?: ReportRow; sections?: ReportRow }
 export function fieldLabel(key: string) {
   if (identityFieldLabels[key]) return identityFieldLabels[key]
   const labels: Record<string, string> = {
+    host_inbound_origin: 'Host-inbound source', management_access: 'Configured host-inbound services',
+    checkpoint_vpn_inspector: 'VPN community inspector', vpn_communities: 'VPN communities', vpn_domains: 'VPN domains', vtis: 'Virtual tunnel interfaces',
+    threat_profiles: 'Threat Prevention profiles', threat_rules: 'Threat Prevention rules',
+    threat_exceptions: 'Threat Prevention exceptions', collection_coverage: 'Collection coverage',
+    https_inspection_rules: 'HTTPS Inspection rules', implied_rules: 'Implied rules', mobile_access_rules: 'Mobile Access rules',
+    backup_ordering: 'Backup ordering', backup_position: 'Stored position', position_code: 'Stored position code',
+    site_categories: 'Site categories', policy_kind: 'Policy kind', mobile_profile: 'Mobile profile',
+    management_users: 'Management users', management_administrators: 'Management administrators',
     physical_switches: 'Physical Switches', virtual_switches: 'Virtual Switches', system_ike: 'IKE Settings',
     webfilter_search_engines: 'Web Filter Search Engines', icap_profiles: 'ICAP Profiles', virtual_patch_profiles: 'Virtual Patch Profiles',
     fctems: 'FortiClient EMS', ssh_settings: 'SSH Settings', ssh_local_cas: 'SSH Local CAs', ssh_local_keys: 'SSH Local Keys',
@@ -65,7 +74,11 @@ export function fieldLabel(key: string) {
     parent_policy_name: 'Parent Policy', vdom: 'VDOM', ip: 'IP / prefix', nat: 'NAT',
     ike_version: 'IKE version', vpn_inspector: 'Site-to-Site Inspector', vpn_tunnels: 'VPN tunnels', vpn_phase2: 'VPN phase 2', ssl_to_ipsec: 'SSL-to-IPSec Assistant',
     tunnel_interface: 'Tunnel interface', virtual_router: 'Virtual router', phase2_count: 'Phase 2', route_count: 'Routes', policy_count: 'Policies', finding_count: 'Checks',
-    ssl_vpn_bookmarks: 'SSL VPN bookmarks', status: 'Reported status', review: 'Review',
+    ssl_vpn_settings: 'SSL VPN settings', ssl_vpn_bookmarks: 'SSL VPN bookmarks', status: 'Reported status', review: 'Review',
+    reqclientcert: 'Client certificate required', ssl_min_proto_ver: 'Minimum TLS version', ssl_max_proto_ver: 'Maximum TLS version',
+    reported_listener_port: 'Listening port', reported_listener_interfaces: 'Listening interfaces', reported_certificate: 'Server certificate (reported)', reported_default_portal: 'Default portal (reported)',
+    resolved_ip_pools: 'Resolved IPv4 client pools', resolved_ipv6_pools: 'Resolved IPv6 client pools', split_tunneling_effective: 'Effective split tunneling', split_route_mode: 'Split routing mode',
+    direct_ssl_policy_count: 'SSL ingress policy count', direct_ssl_policy_ids: 'SSL ingress policy IDs',
     vips: 'Virtual IPs', vip_groups: 'VIP groups', ip_pools: 'IP pools', wildcard_fqdns: 'Wildcard FQDNs',
     dhcp_servers: 'DHCP servers', ssl_vpn_portals: 'SSL VPN portals',
     extip: 'External IP', extintf: 'External interface', mappedip: 'Mapped IPs',
@@ -74,7 +87,11 @@ export function fieldLabel(key: string) {
     ipv4_value: 'IPv4 definition', ipv6_value: 'IPv6 definition', address_family: 'Address family',
     ipv4_mask_length: 'IPv4 mask length', ipv4_range_end: 'IPv4 range end', ipv6_mask_length: 'IPv6 mask length',
     rule_order: 'Rule position', source_order: 'Source inventory order', rule_uuid: 'Rule UUID',
+    effective_action: 'Action', effective_status: 'Status', nat_mode: 'NAT mode', nat_applicability: 'NAT applicability',
+    vip_reference_status: 'Policy references', vip_policy_ids: 'Referencing policy IDs',
     kind: 'Interface type', vlanid: 'VLAN ID', allowaccess: 'Management access',
+    interface_management_access: 'Management access', management_access_protocols: 'Profile protocols',
+    management_permitted_ips: 'Permitted source IPs', management_profile_resolution: 'Management profile resolution',
     parent: 'Parent interface', hierarchy_parent: 'Hierarchy parent', relationship_type: 'Relationship type',
     aggregate: 'Aggregate', members: 'Members', topology_path: 'Topology path', fortilink_role: 'FortiLink role',
     topology_identity: 'Topology identity', trunk_members: 'Trunk members', trunk_member_of: 'Trunk member of',
@@ -252,7 +269,7 @@ export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
     for (const key of Object.keys(row)) {
       if (
         seen.has(key)
-        || key === 'summary_fields' || key === 'profile_dependencies' || key === 'referencing_policies'
+        || key === 'summary_fields' || key === 'profile_dependencies' || key === 'referencing_policies' || key === 'referencing_profile_groups'
         || key === 'identity_dependencies' || key === 'identity_consumers' || key === 'identity_reference_coverage'
         || (key === 'object_id' && typeof row.object_id === 'string' && row.object_id.startsWith('identity-'))
         || key === 'Source section'
@@ -261,7 +278,7 @@ export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
         || (subsection === 'interface_topology' && key === 'display_name')
         || (subsection === 'interface_topology' && ['topology_id', 'topology_parent_id', 'topology_child_count', 'topology_depth'].includes(key))
         || key === 'hierarchy_parent_index'
-        || (vendor === 'palo_alto' && key === 'policy_id')
+        || ((vendor === 'palo_alto' || vendor === 'juniper_srx') && key === 'policy_id')
         || (subsection !== 'source_inventory' && (key === 'cli_vdom' || key === 'cli_scope'))
         || sensitiveKey(key, row[key])
       ) continue
@@ -277,6 +294,7 @@ export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
       || (vendor === 'fortigate' && FORTIGATE_COLUMNS[subsection])
       || (vendor === 'cisco_ftd' && CISCO_FTD_COLUMNS[subsection])
       || (vendor === 'checkpoint' && CHECKPOINT_COLUMNS[subsection])
+      || (vendor === 'juniper_srx' && JUNIPER_COLUMNS[subsection])
       || ['name', 'policy_id', 'rule_id', 'route_id', 'display_name', 'policy_name', 'domain_id', 'device_name', 'device_id', 'vdom', 'scope']
   return [...identity.filter((key) => keys.includes(key)), ...keys.filter((key) => !identity.includes(key))]
 }
@@ -332,6 +350,9 @@ const profileFields: Record<string, string[]> = {
 export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', precomputedColumns?: string[]) {
   const columns = precomputedColumns ?? rowColumns(rows, subsection, vendor)
   if (subsection === 'extraction_coverage') return columns.filter(key => !['unknown_paths', 'semantic_unknowns'].includes(key)).slice(0, 8)
+  if (vendor === 'juniper_srx' && JUNIPER_COLUMNS[subsection] && !(subsection === 'interface_topology' && columns.includes('security_zone'))) {
+    return JUNIPER_COLUMNS[subsection].filter(key => columns.includes(key))
+  }
   const hideRootVdom = shouldHideRootOnlyVdom(rows)
   const filterVdom = (list: string[]) => (hideRootVdom ? list.filter((key) => key !== 'vdom') : list)
   const identity = identityDefaultColumns(subsection, vendor, rows.some(row => row.identity_reference_coverage != null))
@@ -347,6 +368,11 @@ export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', 
     const selected = keys.filter(key => columns.includes(key) && hasValue(key))
     return selected.length ? selected : filterVdom(columns.filter(hasValue).slice(0, 4))
   }
+  if (vendor === 'cisco_ftd' && rows[0]?.details && !CISCO_FTD_COLUMNS[subsection]) {
+    return ['name', 'type', 'parent_policy_name', 'policy_name', 'position', 'action', 'enabled', 'rule_count', 'realm_type', 'snort_version',
+      'dns_policy', 'prefilter_policy', 'network_analysis_policy', 'identity_policy', 'details', 'source_id', 'source_plane']
+      .filter(key => columns.includes(key))
+  }
   if (rows[0]?.usage_status && profileFields[subsection]) {
     const keys = ['name', 'vdom', 'scope', ...profileFields[subsection], 'policy_references', 'rule_references']
     return filterVdom(keys.filter(key => columns.includes(key) && (key === 'name' || rows.some(row => {
@@ -354,6 +380,22 @@ export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', 
       return value != null && (typeof value !== 'string' || value.trim()) &&
         (typeof value !== 'object' || Object.keys(value).length > 0)
     }))))
+  }
+  if (vendor === 'palo_alto' && ['interfaces', 'interface_topology'].includes(subsection) && columns.includes('interface_management_access')) {
+    const populated = (key: string) => rows.some(row => {
+      const value = row[key]
+      return Array.isArray(value) ? value.length > 0 : value != null && String(value).trim() !== ''
+    })
+    const scopes = new Set(rows.map(row => row.scope).filter(value => value != null && value !== ''))
+    const vlanKey = columns.includes('tag') ? 'tag' : 'vlanid'
+    const zoneKey = columns.includes('zone') ? 'zone' : 'security_zone'
+    const selected = ['name', 'kind', 'ip', ...(populated(vlanKey) ? [vlanKey] : []),
+      zoneKey, ...(populated('virtual_routers') ? ['virtual_routers'] : []), 'interface_management_access']
+    if (scopes.size > 1) selected.splice(1, 0, 'scope')
+    return selected.filter(key => columns.includes(key))
+  }
+  if (vendor === 'checkpoint' && subsection === 'interface_topology' && !columns.includes('security_zone')) {
+    return CHECKPOINT_COLUMNS.interface_topology.filter(key => columns.includes(key))
   }
   if (subsection === 'interface_topology') {
     const vlanKey = columns.includes('vlanid') ? 'vlanid' : 'tag'
@@ -365,6 +407,13 @@ export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', 
     return columns.filter((key) => selected.has(key) && INTERFACE_DEFAULT_COLUMNS.has(key))
   }
   if (vendor === 'palo_alto' && PANOS_COLUMNS[subsection]) return filterVdom(columns.filter((key) => PANOS_COLUMNS[subsection].includes(key)))
+  if (vendor === 'fortigate' && subsection === 'policies' && !columns.includes('effective_action') && !columns.includes('effective_status')) {
+    return filterVdom(['policy_id', 'name', 'vdom', 'source_interfaces', 'source_addresses', 'destination_interfaces',
+      'destination_addresses', 'services', 'action', 'status'].filter(key => columns.includes(key)))
+  }
+  if (vendor === 'fortigate' && subsection === 'ssl_vpn_portals' && !columns.includes('resolved_ip_pools')) {
+    return filterVdom(columns.filter(key => key === 'ip_pools' || FORTIGATE_COLUMNS.ssl_vpn_portals.includes(key)))
+  }
   const preferred = vendor === 'fortigate' ? FORTIGATE_COLUMNS[subsection]
     : vendor === 'cisco_ftd' ? CISCO_FTD_COLUMNS[subsection]
       : vendor === 'checkpoint' ? CHECKPOINT_COLUMNS[subsection]
@@ -375,7 +424,11 @@ export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', 
 
 export function restoreColumnSelection(saved: string[] | undefined, available: string[], preferred: string[]): string[] {
   if (!saved) return preferred
-  const selected = saved.filter((key) => available.includes(key))
+  const renamed: Record<string, string> = {
+    ...(preferred.includes('snat_address_display') ? { translation_type: 'snat_type_display', pool_names: 'snat_pool_display', translated_addresses: 'snat_address_display' } : {}),
+    ...(preferred.includes('effective_action') ? { action: 'effective_action', status: 'effective_status' } : {}),
+  }
+  const selected = saved.map(key => renamed[key] ?? key).filter((key) => available.includes(key))
   if (!selected.length) return preferred
   return [...new Set([available[0], ...selected].filter((key): key is string => Boolean(key)))]
 }
@@ -386,7 +439,7 @@ export function detailGroups(row: ReportRow, subsection = '', vendor = '') {
     ['Identity', ['name', 'policy_id', 'rule_id', 'rule_uuid', 'rule_order', 'source_order', 'source_id', 'route_id', 'policy_name', 'display_name', 'object_name', 'source_name', 'vdom', 'scope', 'Source section']],
     ...(vendor === 'cisco_ftd' ? [['Source scope', ['source_context', 'domain_id', 'device_id', 'device_name',
       'virtual_router_id', 'virtual_router_name', 'parent_policy_id', 'parent_policy_name']]] as Array<[string, string[]]> : []),
-    ...(identity ?? (vendor === 'fortigate' ? FORTIGATE_DETAILS[subsection] : vendor === 'palo_alto' ? PANOS_DETAILS[subsection] : undefined)
+    ...(identity ?? (vendor === 'fortigate' ? FORTIGATE_DETAILS[subsection] : vendor === 'palo_alto' ? PANOS_DETAILS[subsection] : vendor === 'juniper_srx' ? JUNIPER_DETAILS[subsection] : undefined)
       ?? [['Reported fields', defaultColumns([row], subsection, vendor)]]),
     [identity ? 'Advanced Configuration' : 'Additional fields', Object.keys(row)],
   ]
@@ -394,7 +447,7 @@ export function detailGroups(row: ReportRow, subsection = '', vendor = '') {
   const empty: Array<[string, unknown]> = []
   const groups = definitions.map(([title, keys]) => ({
     title, fields: keys.flatMap((key): Array<[string, unknown]> => {
-      if ((row.identity_reference_coverage && (key === 'object_id' || key.startsWith('identity_'))) || key === 'summary_fields' || key === 'profile_dependencies' || key === 'referencing_policies' || used.has(key) || !Object.hasOwn(row, key) || sensitiveKey(key, row[key]) || (subsection === 'interface_topology' && ['topology_id', 'topology_parent_id', 'topology_child_count', 'topology_depth', 'hierarchy_parent_index'].includes(key)) || (vendor === 'palo_alto' && key === 'policy_id')) return []
+      if ((row.identity_reference_coverage && (key === 'object_id' || key.startsWith('identity_'))) || key === 'summary_fields' || key === 'profile_dependencies' || key === 'referencing_policies' || key === 'referencing_profile_groups' || used.has(key) || !Object.hasOwn(row, key) || sensitiveKey(key, row[key]) || (subsection === 'interface_topology' && ['topology_id', 'topology_parent_id', 'topology_child_count', 'topology_depth', 'hierarchy_parent_index'].includes(key)) || ((vendor === 'palo_alto' || vendor === 'juniper_srx') && key === 'policy_id')) return []
       used.add(key)
       const value = safeValue(row[key], key)
       if (value == null || value === '' || (typeof value === 'object' && Object.keys(value).length === 0)) { empty.push([key, value]); return [] }

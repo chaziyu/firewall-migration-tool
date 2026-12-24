@@ -121,6 +121,10 @@ class SimulatorsService:
                 derived=entry.analysis.derived,
                 context=params.get("context") or params.get("virtual_router"),
             )
+        elif vendor == "checkpoint":
+            from fwmigrate.analysis.traffic.checkpoint_route_lookup import lookup_checkpoint_configured_routes
+
+            result = lookup_checkpoint_configured_routes(cfg, dest_ip, gateway=params.get("gateway_context"))
         else:
             result = lookup_juniper_configured_routes(
                 cfg,
@@ -147,6 +151,7 @@ class SimulatorsService:
                 dst_port=str(params.get("dst_port") or "443"),
                 protocol=str(params.get("protocol") or "tcp"),
                 vdom=params.get("vdom"),
+                ingress_interface=params.get("ingress_interface"),
                 check_return=check_return_flag,
             )
         elif vendor == "cisco_asa":

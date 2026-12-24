@@ -144,6 +144,10 @@ end
             sheet = workbook[name]
             headers = [cell.value for cell in sheet[3]]
             rows = [dict(zip(headers, row)) for row in sheet.iter_rows(min_row=4, values_only=True)]
+            if name == "Review Required":
+                evidence = "FortiGate Source Inventory" if profile is ExcelExportProfile.FULL else "Not included in FAST"
+                for row in rows:
+                    assert row.pop("Source Evidence") == evidence
             if name in shared:
                 assert rows == shared[name]
             shared[name] = rows
@@ -318,7 +322,7 @@ end
         self.assertEqual(reason, review_row[review.index("Issue / Review Reason")])
         severity_column = review.index("Severity") + 1
         self.assertEqual("solid", workbook["Review Required"].cell(4, severity_column).fill.fill_type)
-    def test_any_nat_warning_reaches_nat_and_review_sheets(self):
+    def test_any_nat_runtime_dependency_stays_in_nat_evidence(self):
         source = r'''
 config firewall policy
     edit 1
@@ -339,5 +343,5 @@ end
         self.assertTrue(reason)
 
         review, review_rows = self._rows(workbook["Review Required"])
-        review_row = next(row for row in review_rows if row[review.index("Category")] == "nat")
-        self.assertEqual(reason, review_row[review.index("Issue / Review Reason")])
+        self.assertIn("runtime egress path", reason)
+        self.assertFalse(any(row[review.index("Category")] == "nat" for row in review_rows))

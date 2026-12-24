@@ -108,6 +108,13 @@ export function OverviewSection({
     overviewMetrics.push({ label: 'Unresolved Refs', value: null })
   }
 
+  const isFmcBackup = data.source_evidence?.format === 'fmc-backup-session-v1'
+  if (isFmcBackup) {
+    for (const item of overviewMetrics) {
+      if (item.value === 0 && item.label !== 'Unresolved Refs') item.value = null
+    }
+  }
+
   function renderOverviewMetric(item: OverviewMetric) {
     const className = `ui-kv-item fw-summary-tile${item.tone ? ` is-${item.tone}` : ''}${item.section ? '' : ' is-static'}`
     const content = (
@@ -117,7 +124,7 @@ export function OverviewSection({
           {item.section && <span className="fw-summary-tile-arrow" aria-hidden="true">›</span>}
         </span>
         <strong className={`fw-summary-tile-value${item.value === null ? ' is-muted' : ''}`}>
-          {item.value === null ? '—' : item.value.toLocaleString()}
+          {item.value === null ? (isFmcBackup ? 'Unknown' : '—') : item.value.toLocaleString()}
         </strong>
       </>
     )
@@ -146,7 +153,7 @@ export function OverviewSection({
           tabs={[
             { id: 'summary', label: 'Summary' },
             ...(supportsDiagnosticTools ? [{ id: 'packet_trace', label: 'Trace Packet' }] : []),
-            { id: 'config_diff', label: 'Config Diff' },
+            { id: 'config_diff', label: 'Compare Config' },
           ]}
         />
       )}
@@ -159,8 +166,9 @@ export function OverviewSection({
           />
         </Suspense>
       ) : (supportsDiagnosticTools || supportsJuniperConfigDiff) && data.source_evidence && overviewTab === 'config_diff' ? (
-        <Suspense fallback={<LoadingState label="Loading configuration diff…" />}>
+        <Suspense fallback={<LoadingState label="Loading comparison…" />}>
           <ConfigDiffPanel
+            key={data.evidence_id ?? data.source_digest ?? String(data.source_evidence.source_name)}
             vendor={data.vendor ?? ''}
             sourceEvidence={data.source_evidence}
             currentFilename={String(data.source_evidence.source_name || data.acquisition || 'Loaded source')}
@@ -191,7 +199,7 @@ export function OverviewSection({
         <section aria-label="Configuration assessment status" className="ui-kv-grid ui-kv-grid-bordered fw-overview-status">
           <button type="button" className="ui-kv-item fw-summary-tile" disabled={!supportsAssessment && !exposure}
             onClick={() => document.getElementById('overview-public-exposure')?.scrollIntoView({ block: 'nearest' })}>
-            <span className="fw-summary-tile-label">Public exposure</span>
+            <span className="fw-summary-tile-label">Management exposure</span>
             <strong className={`fw-assessment-value${exposure?.some(item => item.severity === 'critical') ? ' is-danger' : exposure?.length ? ' is-warning' : ''}`}>
               {exposure !== null ? exposure.length.toLocaleString() : overviewLoading ? 'Checking…' : overviewError ? 'Unavailable' : 'Not assessed'}
             </strong>

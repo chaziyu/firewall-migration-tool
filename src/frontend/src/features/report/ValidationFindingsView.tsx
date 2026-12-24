@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { fetchPreviewSection } from '../source/sourceApi'
 import type { SourcePreviewData } from '../source/types'
 import { fieldLabel, findingGroupKey, findingGroups, matchingSourceRows } from './presentation/columns'
@@ -16,62 +17,6 @@ function text(value: unknown): string {
   if (Array.isArray(value)) return value.length ? value.map(text).join(', ') : '(empty list)'
   if (typeof value === 'object') return 'Structured details'
   return String(value)
-}
-
-const VALIDATION_ROW_HEIGHT = 56
-const VIRTUAL_OVERSCAN = 8
-const VIRTUAL_THRESHOLD = 50
-// Bounds initial mount before clientHeight is measured so large tables never render thousands of DOM rows.
-const DEFAULT_VIRTUAL_VIEWPORT_HEIGHT = 600
-
-function useVirtualRows<T>(rows: T[], rowHeight: number, resetKey: unknown) {
-  const wrapRef = useRef<HTMLDivElement>(null)
-  const rafRef = useRef<number | null>(null)
-  const [scrollState, setScrollState] = useState({ scrollTop: 0, viewportHeight: 0 })
-
-  useEffect(() => {
-    const element = wrapRef.current
-    if (!element) return
-    if (element.scrollTop) element.scrollTop = 0
-    const nextHeight = element.clientHeight ?? 0
-    setScrollState((current) => (current.scrollTop === 0 && current.viewportHeight === nextHeight ? current : { scrollTop: 0, viewportHeight: nextHeight }))
-  }, [rows, resetKey])
-
-  useEffect(() => () => {
-    if (rafRef.current !== null && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(rafRef.current)
-    }
-  }, [])
-
-  function onScroll(event: React.UIEvent<HTMLDivElement>) {
-    const target = event.currentTarget
-    const nextTop = target.scrollTop
-    const nextHeight = target.clientHeight
-    const apply = () => {
-      rafRef.current = null
-      setScrollState((current) => (current.scrollTop === nextTop && current.viewportHeight === nextHeight ? current : { scrollTop: nextTop, viewportHeight: nextHeight }))
-    }
-    if (typeof requestAnimationFrame === 'function') {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current)
-      rafRef.current = requestAnimationFrame(apply)
-    } else {
-      apply()
-    }
-  }
-
-  const virtualize = rows.length > VIRTUAL_THRESHOLD
-  const effectiveHeight = (scrollState?.viewportHeight ?? 0) > 0 ? scrollState.viewportHeight : DEFAULT_VIRTUAL_VIEWPORT_HEIGHT
-  const scrollTop = scrollState?.scrollTop ?? 0
-  const startIndex = virtualize ? Math.max(0, Math.floor(scrollTop / rowHeight) - VIRTUAL_OVERSCAN) : 0
-  const endIndex = virtualize ? Math.min(rows.length, Math.ceil((scrollTop + effectiveHeight) / rowHeight) + VIRTUAL_OVERSCAN) : rows.length
-  return {
-    wrapRef,
-    onScroll,
-    startIndex,
-    visibleRows: virtualize ? rows.slice(startIndex, endIndex) : rows,
-    topSpacerHeight: startIndex * rowHeight,
-    bottomSpacerHeight: (rows.length - endIndex) * rowHeight,
-  }
 }
 
 export function ValidationSummary({ rows, activeGroup, onGroupChange }: {
@@ -95,19 +40,13 @@ export function ValidationSummary({ rows, activeGroup, onGroupChange }: {
         <span>{errors} {errors === 1 ? 'error' : 'errors'}</span>
         <span>{warnings} {warnings === 1 ? 'warning' : 'warnings'}</span>
       </div>
-      {!!ordered.length && (
-        <div className="validation-groups" aria-label="Finding groups">
-          {ordered.map((group) => {
-            const key = group.key
-            return (
-              <button type="button" key={key} className={`validation-group ${activeGroup === key ? 'active' : ''}`} aria-pressed={activeGroup === key} onClick={() => onGroupChange(activeGroup === key ? '' : key)}>
-                <span className={`finding-severity severity-${String(group.row.severity ?? 'other').toLowerCase()}`}>{text(group.row.severity || 'Issue')}</span>
-                <span className="finding-group-count">{group.count}</span>
-                <span>{text(group.row.message || group.row.field || group.row.domain || 'Validation finding')}</span>
-              </button>
-            )
-          })}
-        </div>
+      {ordered.length > 1 && (
+        <select aria-label="Finding type" value={activeGroup} onChange={(event) => onGroupChange(event.target.value)}>
+          <option value="">All finding types</option>
+          {ordered.map((group) => (
+            <option key={group.key} value={group.key}>{group.count} · {text(group.row.message || group.row.field || group.row.domain)}</option>
+          ))}
+        </select>
       )}
     </section>
   )
@@ -166,51 +105,6 @@ function ValidationFilters({ rows, search, scope, severity, activeGroup, onSearc
   )
 }
 
-function renderValidationRows(
-  visibleRows: Finding[],
-  startIndex: number,
-  selected: Finding | null,
-  grouped: boolean,
-  onSelect: (row: Finding) => void,
-  onNavigate: (row: Finding) => void,
-) {
-  return visibleRows.map((row, offset) => {
-    const index = startIndex + offset
-    const targetInfo = validationTarget(row)
-    return (
-      <tr key={`${row.code ?? ''}-${row.domain ?? ''}-${row.object_name ?? ''}-${index}`} className={selected === row ? 'selected' : ''} onClick={() => onSelect(row)}>
-        <td><div className="validation-object-cell"><strong>{text(row.object_name)}</strong>{row.object_name != null && targetInfo != null ? <button type="button" className="finding-inline-link" onClick={(event) => { event.stopPropagation(); onNavigate(row) }}>View object →</button> : null}</div></td>
-        <td>{text(row.scope ?? row.vdom)}</td><td>{text(row.domain)}<br />{text(row.field)}</td>
-        <td><span className={`finding-severity severity-${String(row.severity ?? 'other').toLowerCase()}`}>{text(row.severity ?? 'Issue')}</span></td>
-        {!grouped && <td><button type="button" className="finding-message" onClick={(event) => { event.stopPropagation(); onSelect(row) }}>{text(row.message)}</button></td>}
-      </tr>
-    )
-  })
-}
-
-function VirtualizedValidationTable({ rows, selected, onSelect, onNavigate, grouped }: {
-  rows: Finding[]
-  selected: Finding | null
-  onSelect: (row: Finding) => void
-  onNavigate: (row: Finding) => void
-  grouped: boolean
-}) {
-  const { wrapRef, onScroll, startIndex, visibleRows, topSpacerHeight, bottomSpacerHeight } = useVirtualRows(rows, VALIDATION_ROW_HEIGHT, grouped)
-  const colCount = grouped ? 4 : 5
-  return (
-    <div ref={wrapRef} className="validation-table-wrap" onScroll={onScroll}>
-      <table className="validation-table">
-        <thead><tr><th>Object</th><th>Scope</th><th>Domain / field</th><th>Severity</th>{!grouped && <th>Finding</th>}</tr></thead>
-        <tbody>
-          {topSpacerHeight > 0 && <tr aria-hidden="true" className="report-virtual-spacer"><td colSpan={colCount} style={{ height: `${topSpacerHeight}px` }} /></tr>}
-          {renderValidationRows(visibleRows, startIndex, selected, grouped, onSelect, onNavigate)}
-          {bottomSpacerHeight > 0 && <tr aria-hidden="true" className="report-virtual-spacer"><td colSpan={colCount} style={{ height: `${bottomSpacerHeight}px` }} /></tr>}
-        </tbody>
-      </table>
-    </div>
-  )
-}
-
 export function ValidationTable({ rows, selected, onSelect, onNavigate, grouped }: {
   rows: Finding[]
   selected: Finding | null
@@ -218,18 +112,23 @@ export function ValidationTable({ rows, selected, onSelect, onNavigate, grouped 
   onNavigate: (row: Finding) => void
   grouped: boolean
 }) {
-  if (!rows.length) return <p className="validation-empty">No findings match the current filters.</p>
-  if (rows.length > VIRTUAL_THRESHOLD) {
-    return <VirtualizedValidationTable rows={rows} selected={selected} onSelect={onSelect} onNavigate={onNavigate} grouped={grouped} />
+  const columns: DataTableColumn<Finding>[] = [
+    { key: 'severity', label: 'Type', widthPx: 100, cellText: row => fieldLabel(String(row.severity ?? 'issue')) },
+    { key: 'domain', label: 'Area', widthPx: 145, cellText: row => fieldLabel(String(row.domain ?? '')) },
+    { key: 'object_name', label: 'Object', widthPx: 230, cellText: row => text(row.object_name),
+      customIdentityCell: true,
+      renderCell: row => row.object_name != null && validationTarget(row) != null
+        ? <button type="button" className="table-cell-action" aria-label={`View object ${text(row.object_name)}`} onClick={event => { event.stopPropagation(); onNavigate(row) }}>{text(row.object_name)}</button>
+        : text(row.object_name) },
+  ]
+  if (new Set(rows.map(row => String(row.scope ?? row.vdom ?? '')).filter(Boolean)).size > 1) {
+    columns.push({ key: 'scope', label: 'Scope', widthPx: 110, cellText: row => text(row.scope ?? row.vdom) })
   }
-  return (
-    <div className="validation-table-wrap">
-      <table className="validation-table">
-        <thead><tr><th>Object</th><th>Scope</th><th>Domain / field</th><th>Severity</th>{!grouped && <th>Finding</th>}</tr></thead>
-        <tbody>{renderValidationRows(rows, 0, selected, grouped, onSelect, onNavigate)}</tbody>
-      </table>
-    </div>
-  )
+  if (!grouped) columns.push({ key: 'message', label: 'Finding', widthPx: 550, cellText: row => text(row.message), cellTitle: row => text(row.message) })
+  return <DataTable rows={rows} columns={columns} rowKey={(row, index) => `${row.code ?? ''}-${row.object_name ?? ''}-${index}`}
+    selectedRow={selected} onRowClick={onSelect} resizable ariaLabel="Configuration findings"
+    wrapClassName="report-table-wrap" tableClassName="report-table fw-table"
+    emptyMessage="No findings match the current filters." />
 }
 
 export function ValidationReport({ data, reportScope, onReportScope, active }: {
@@ -308,8 +207,7 @@ export function ValidationReport({ data, reportScope, onReportScope, active }: {
 
   return (
     <div className="validation-report">
-      <h3>Config warnings</h3>
-      <ValidationFilters rows={allRows} search={search} scope={scope} severity={severity} activeGroup={group?.key ?? ''} onSearch={(value) => { setSearch(value); setSelected(null) }} onScope={(value) => { onReportScope(value); setSelected(null) }} onSeverity={(value) => { setSeverity(value); setSelected(null) }} onClear={() => { clearFilters(); setSelected(null) }} />
+      <ValidationFilters rows={allRows} search={search} scope={scope} severity={severity} activeGroup={group?.key ?? ''} onSearch={(value) => { setSearch(value); setActiveGroup(''); setSelected(null) }} onScope={(value) => { onReportScope(value); setActiveGroup(''); setSelected(null) }} onSeverity={(value) => { setSeverity(value); setActiveGroup(''); setSelected(null) }} onClear={() => { clearFilters(); setSelected(null) }} />
       <ValidationSummary rows={matchingRows} activeGroup={group?.key ?? ''} onGroupChange={(key) => { setActiveGroup(key); setSelected(null) }} />
       {group && <p className="validation-group-explanation"><strong>{group.count} affected findings</strong> · {text(group.row.message)}</p>}
       <div className={`validation-workspace${selected && filteredRows.includes(selected) ? ' has-details' : ''}`}>
@@ -318,8 +216,6 @@ export function ValidationReport({ data, reportScope, onReportScope, active }: {
         {active && selected && requested === selected && <p role="status">Loading source object…</p>}
         {active && selected && filteredRows.includes(selected) && <ReportDetails finding row={selected} target={target} onNavigate={() => navigateToObject(selected)} onClose={() => { setSelected(null); setTarget(null) }} />}
       </div>
-      {!allRows.length && <p className="validation-empty">No config warnings were reported.</p>}
-      {!!scopes.length && <p className="validation-scope-note">Findings are reported for {scopes.length} {scopes.length === 1 ? 'scope' : 'scopes'}.</p>}
     </div>
   )
 }

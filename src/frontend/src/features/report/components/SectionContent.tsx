@@ -1,3 +1,8 @@
+import { useState } from 'react'
+import { TabBar } from '../../../components/templates/TabBar'
+import { TopologyDiagram } from '../relationships/NetworkDiagram'
+import { RelationshipInspector } from '../relationships/RelationshipInspector'
+import { isSystemRelationshipSection } from '../relationships/systemModel'
 import type { SourcePreviewData, SslToIpsecResponse } from '../../source/types'
 import { PolicyLookupPanel } from '../PolicyLookupPanel'
 import { ReportDetails } from '../ReportDetails'
@@ -31,6 +36,9 @@ interface SectionContentProps {
   setSourceSection: (value: string, section?: string) => void
   scopes: string[]
   effectiveScope: string
+  contextLabel?: string
+  contextOptions?: Array<{ id: string; label: string }>
+  effectiveContext?: string
   scope: string
   onScopeChange: (value: string) => void
   subsectionRows: Finding[]
@@ -55,9 +63,6 @@ interface SectionContentProps {
   onSort: (col: string) => void
   onUpdateView: (change: Partial<import('../types').SectionViewState>) => void
   onClearFilters: () => void
-  topologyParentsCount: number
-  allTopologyCollapsed: boolean
-  onToggleAllTopology: () => void
   collapsedTopologyIds: Set<string>
   onToggleTopology: (id: string) => void
   currentSelected: Finding | null
@@ -85,6 +90,9 @@ export function SectionContent({
   setSourceSection,
   scopes,
   effectiveScope,
+  contextLabel,
+  contextOptions,
+  effectiveContext,
   scope,
   onScopeChange,
   subsectionRows,
@@ -109,9 +117,6 @@ export function SectionContent({
   onSort,
   onUpdateView,
   onClearFilters,
-  topologyParentsCount,
-  allTopologyCollapsed,
-  onToggleAllTopology,
   collapsedTopologyIds,
   onToggleTopology,
   currentSelected,
@@ -121,6 +126,12 @@ export function SectionContent({
   onSelectRow,
   onClearSelection,
 }: SectionContentProps) {
+  const emsInventory = data.summary?.fctems_inventory as { empty_slots?: number } | undefined
+  const emptyEmsSlots = data.vendor === 'fortigate' && activeObjectSection === 'fctems' && typeof emsInventory?.empty_slots === 'number' ? emsInventory.empty_slots : 0
+  const [topologyView, setTopologyView] = useState<'table' | 'diagram'>('table')
+  const topologySupported = activeObjectSection === 'interface_topology' && (data.vendor === 'fortigate' || data.vendor === 'palo_alto')
+  const diagram = topologySupported && topologyView === 'diagram'
+  const viewControl = topologySupported ? <TabBar variant="segmented" selectionMode="filter" ariaLabel="Topology view" activeId={topologyView} onChange={id => { onClearSelection(); setTopologyView(id === 'diagram' ? 'diagram' : 'table') }} tabs={[{ id: 'table', label: 'Table', icon: 'table' }, { id: 'diagram', label: 'Diagram', icon: 'diagram' }]} /> : undefined
   return (
     <div key={`${activeSection}:${activeObjectSection}`} className="fw-panel-enter" role="tabpanel" id={`subsection-panel-${encodeURIComponent(activeObjectSection)}`} aria-labelledby={`subsection-tab-${encodeURIComponent(activeObjectSection)}`}>
       {activeObjectSection === 'config_warnings' ? (
@@ -139,20 +150,8 @@ export function SectionContent({
           onLoaded={onSslToIpsecLoaded}
         />
       ) : activeObjectSection === 'sdwan' && data.vendor === 'fortigate' ? (
-        <>
-          {(scopes.length > 0 || onOpenRouteLookup) && (
-            <div className="report-toolbar fw-table-toolbar sdwan-scope-bar">
-              {scopes.length > 0 && <div className="report-filter-controls">
-                <select aria-label="Filter report scope" value={effectiveScope} onChange={(event) => onScopeChange(event.target.value)}>
-                  <option value="">All scopes</option>
-                  {scopes.map((item) => <option key={item} value={item}>{item}</option>)}
-                </select>
-              </div>}
-              {onOpenRouteLookup && <button type="button" className="secondary-button button-compact" onClick={onOpenRouteLookup}>Route Lookup</button>}
-            </div>
-          )}
-          <SdwanView rows={subsectionRows} scope={effectiveScope} />
-        </>
+        <SdwanView key={data.source_digest} rows={subsectionRows} scope={effectiveScope} scopes={scopes} onScopeChange={onScopeChange}
+          onOpenRouteLookup={onOpenRouteLookup} sourceEvidence={data.source_evidence} onNavigateObject={onNavigateObject} />
       ) : awaitingSection ? (
         <>
         {onOpenRouteLookup && <div className="report-toolbar"><button type="button" className="secondary-button button-compact" onClick={onOpenRouteLookup}>Route Lookup</button></div>}
@@ -167,7 +166,7 @@ export function SectionContent({
       ) : <>
         {activeObjectSection === 'ssl_vpn_settings' && supportsSecurityAudit && data.vendor === 'fortigate' && (
           <div className="fw-ssl-ipsec-callout" role="note">
-            <span>Planning a migration from SSL-VPN to Dial-up IPSec (IKEv2)?</span>
+            <span>SSL VPN configuration only; live sessions and reachability are not verified.</span>
             <button
               type="button"
               className="secondary-button button-compact"
@@ -177,7 +176,8 @@ export function SectionContent({
             </button>
           </div>
         )}
-        <ReportFilters
+        {!diagram && <ReportFilters
+          viewControl={viewControl}
           onOpenRouteLookup={onOpenRouteLookup}
           onOpenObjectAnalysis={onOpenObjectAnalysis}
           data={data}
@@ -199,26 +199,35 @@ export function SectionContent({
           allColumns={allColumns}
           scopes={scopes}
           effectiveScope={effectiveScope}
+          contextLabel={contextLabel}
+          contextOptions={contextOptions}
+          effectiveContext={effectiveContext}
           onScopeChange={onScopeChange}
           sortCol={sortCol}
           onUpdateView={onUpdateView}
           onClearFilters={onClearFilters}
-          topologyParentsCount={topologyParentsCount}
-          allTopologyCollapsed={allTopologyCollapsed}
-          onToggleAllTopology={onToggleAllTopology}
-        />
-        {activeObjectSection === 'vpn_inspector' ? (
+        />}
+        {diagram ? <>
+          <TopologyDiagram key={data.source_digest} rows={subsectionRows} scope={effectiveScope} scopes={scopes} onScopeChange={onScopeChange} onOpen={onSelectRow} viewControl={viewControl} onOpenRouteLookup={onOpenRouteLookup} />
+          {currentSelected && <ReportDetails sourceEvidence={data.source_evidence} row={currentSelected} subsection={activeObjectSection} vendor={data.vendor} onNavigateObject={onNavigateObject} onClose={onClearSelection} />}
+        </> : activeObjectSection === 'vpn_inspector' ? (
           <VpnInspectorView rows={filteredRows} vendor={data.vendor} />
         ) : isSingletonGrid ? (
-          <SingletonPropertyGrid row={filteredRows[0]} subsection={activeObjectSection} vendor={data.vendor} />
+          <>
+            <SingletonPropertyGrid row={filteredRows[0]} subsection={activeObjectSection} vendor={data.vendor} />
+            {(data.vendor === 'fortigate' || data.vendor === 'palo_alto') && isSystemRelationshipSection(data.vendor, activeObjectSection) &&
+              <RelationshipInspector key={String(data.source_digest ?? '') + ':' + activeObjectSection + ':' + String(filteredRows[0].object_id ?? '')}
+                vendor={data.vendor} section={activeObjectSection} row={filteredRows[0]} sourceEvidence={data.source_evidence} navigate={onNavigateObject} />}
+          </>
         ) : (
-          <div className={`validation-workspace report-inventory${subsectionRows.length > 50 ? ' report-inventory-fill' : ''}${currentSelected ? ' has-details' : ''}${unifiedInterfaces ? ' report-topology-view' : ''}`}>
+          <div className={`validation-workspace report-inventory report-inventory-fill${currentSelected ? ' has-details' : ''}${unifiedInterfaces ? ' report-topology-view' : ''}`}>
             <SourceRowsTable
               rows={filteredRows}
               columns={columns}
               selected={currentSelected}
               hasSource={subsectionRows.length > 0}
               totalCount={subsectionRows.length}
+              emptyMessage={emptyEmsSlots > 0 ? `No FortiClient EMS connector settings reported. ${emptyEmsSlots} empty slot(s) retained in Diagnostics & Coverage / Source Inventory.` : undefined}
               topology={activeObjectSection === 'interface_topology'}
               subsection={activeObjectSection}
               sortCol={sortCol}

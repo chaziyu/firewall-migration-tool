@@ -320,7 +320,11 @@ test('Phase 3 panels render forms and results cleanly for FortiGate and Palo Alt
     sourceEvidence: { vendor: 'palo_alto', source_text: '' },
     currentFilename: 'fw-baseline.xml',
   }))
-  assert.ok(diffHtml.includes('Firewall-Aware Structural Config Diff'))
+  assert.ok(diffHtml.includes('fw-compare-baseline-row'))
+  assert.ok(diffHtml.includes('fw-compare-upload'))
+  assert.ok(diffHtml.includes('Drop comparison configuration here'))
+  assert.ok(!diffHtml.includes('fw-diff-snapshots'))
+  assert.ok(!diffHtml.includes('Firewall-Aware Structural Config Diff'))
   assert.ok(diffHtml.includes('fw-baseline.xml'))
   assert.ok(!diffHtml.includes('Compare Configs'))
   assert.ok(diffHtml.includes('Automatically compares on selection'))
@@ -331,9 +335,10 @@ test('Phase 3 panels render forms and results cleanly for FortiGate and Palo Alt
     sourceEvidence: { vendor: 'juniper_srx', source_text: '' },
     currentFilename: 'fw-baseline.set',
   }))
-  assert.ok(juniperDiffHtml.includes('Typed Junos Configuration Diff'))
+  assert.ok(juniperDiffHtml.includes('fw-compare-baseline-row'))
+  assert.ok(!juniperDiffHtml.includes('Typed Junos Configuration Diff'))
   assert.ok(juniperDiffHtml.includes('.set,.txt,.conf'))
-  assert.ok(juniperDiffHtml.includes('Unmodeled commands are excluded'))
+  assert.ok(juniperDiffHtml.includes('coverage is limited to supported configuration evidence'))
 })
 
 test('SourceReport wires Overview sub-tabs, Policy Lookup tab, and Route Lookup tab for FG/PA', () => {
@@ -361,7 +366,7 @@ test('SourceReport wires Overview sub-tabs, Policy Lookup tab, and Route Lookup 
 
   let tree = render()
   const traceTab = tree.find((n) => n.props?.role === 'tab' && n.props?.children === 'Trace Packet')
-  const diffTab = tree.find((n) => n.props?.role === 'tab' && n.props?.children === 'Config Diff')
+  const diffTab = tree.find((n) => n.props?.role === 'tab' && n.props?.children === 'Compare Config')
   assert.ok(traceTab && diffTab)
 
   traceTab.props.onClick()
@@ -411,9 +416,9 @@ test('SourceReport exposes Juniper Config Diff and configuration-only Route Look
   }
 
   let tree = render()
-  assert.ok(tree.some((node) => node.props?.role === 'tab' && node.props?.children === 'Config Diff'))
+  assert.ok(tree.some((node) => node.props?.role === 'tab' && node.props?.children === 'Compare Config'))
   assert.ok(!tree.some((node) => node.props?.role === 'tab' && node.props?.children === 'Trace Packet'))
-  const diffTab = tree.find((node) => node.props?.role === 'tab' && node.props?.children === 'Config Diff')
+  const diffTab = tree.find((node) => node.props?.role === 'tab' && node.props?.children === 'Compare Config')
   diffTab.props.onClick()
   tree = render()
   assert.ok(tree.some((node) => node.type === 'ConfigDiffPanel'))
@@ -440,7 +445,7 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
   }))
 
   const publicExposureHtml = renderExposure(false)
-  assert.ok(publicExposureHtml.includes('Public Management &amp; High-Risk VIP Exposure (1)'))
+  assert.ok(publicExposureHtml.includes('Public Management Exposure (1)'))
   assert.match(publicExposureHtml, /class="report-table-wrap"><table class="report-table">/)
   assert.match(publicExposureHtml, /<th scope="col">Interface/)
   assert.ok(publicExposureHtml.includes('do not confirm Internet reachability'))
@@ -454,7 +459,7 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
     audit: { ...SAMPLE_AUDIT, exposure: [] },
     liveDeviceAccess: false,
   }))
-  assert.ok(clearExposureHtml.includes('Public Management &amp; High-Risk VIP Exposure (0)'))
+  assert.ok(clearExposureHtml.includes('Public Management Exposure (0)'))
   assert.ok(clearExposureHtml.includes('fw-card fw-overview-exposure fw-overview-status-strip'))
   assert.ok(!clearExposureHtml.includes('Clear'))
 
@@ -467,7 +472,7 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
 
   assert.ok(!auditHtml.includes('Download Audit Report'))
   assert.ok(!auditHtml.includes('id="fg_lifecycle_card"'))
-  assert.ok(!auditHtml.includes('Public Management &amp; High-Risk VIP Exposure'))
+  assert.ok(!auditHtml.includes('Public Management Exposure'))
   assert.ok(!auditHtml.includes('Connectivity &amp; Storage Posture'))
   assert.ok(!auditHtml.includes('🩺'))
   assert.ok(!auditHtml.includes('📜'))
@@ -573,7 +578,7 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
   assert.ok(!asaHtml.includes('report-tab-Security%20Audit'))
 
   // Verify Overview mounts LifecycleCard & PublicExposureCard (without Validation card),
-  // Security Audit mounts SecurityAuditPanel directly, and Diagnostics & Coverage mounts Config Warnings
+  // Security Audit mounts SecurityAuditPanel directly, and Diagnostics & Coverage mounts Config Findings
   const { hooks, resetCursor } = createHookHarness()
   const modExports = loadSourceReport(hooks, {
     overrides: {
@@ -618,8 +623,8 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
 
   activeSection = 'Diagnostics & Coverage'
   tree = renderTree()
-  const warningsTab = tree.find((n) => n.props?.role === 'tab' && String(n.props?.children ?? '').includes('Config Warnings'))
-  assert.ok(warningsTab, 'Diagnostics & Coverage includes Config Warnings tab')
+  const warningsTab = tree.find((n) => n.props?.role === 'tab' && String(n.props?.children ?? '').includes('Config Findings'))
+  assert.ok(warningsTab, 'Diagnostics & Coverage includes Config Findings tab')
 })
 
 test('LifecycleCard renders initial snapshot card and badge cleanly via SSR', async () => {

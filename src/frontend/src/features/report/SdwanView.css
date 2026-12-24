@@ -1,13 +1,13 @@
 .sdwan-view {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-2);
 }
 
 .sdwan-vdom-group {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-2);
 }
 
 .sdwan-status-card {
@@ -72,7 +72,45 @@
   margin: 0;
 }
 
-.source-report .sdwan-scope-bar {
-  justify-content: flex-end;
-  margin: 0;
+.sdwan-view-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.sdwan-view-toolbar select { min-height: var(--control-height-compact); max-width: min(16rem, 100%); padding-inline: var(--space-2); background: var(--bg-input); color: var(--text-main); border: 1px solid var(--line); border-radius: var(--radius-sm); font: inherit; }
+.sdwan-view-toolbar > button:last-child { margin-inline-start: auto; }
+
+/* SD-WAN uses one active subsection and a configured membership overview. */
+.sdwan-view, .sdwan-vdom-group, .sdwan-overview, .sdwan-references { min-width: 0; }
+.sdwan-overview, .sdwan-references { display: flex; flex-direction: column; gap: var(--space-2); }
+.sdwan-overview-summary { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); font-size: var(--font-size-small); }
+.sdwan-overview-summary > span, .sdwan-note { color: var(--text-muted); font-size: var(--font-size-small); }
+.sdwan-note { margin: 0; overflow-wrap: anywhere; }
+.sdwan-topology-scroll { min-width: 0; }
+.sdwan-zone-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,20rem),1fr)); gap: var(--space-3); align-items: start; }
+.sdwan-zone-group { display: grid; gap: var(--space-2); min-width: 0; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); }
+.sdwan-zone-node { display: grid; gap: var(--space-1); justify-items: start; min-width: 0; padding: var(--space-2); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); overflow-wrap: anywhere; }
+.sdwan-zone-node small, .sdwan-member-node small { color: var(--text-muted); font-size: var(--font-size-small); }
+.sdwan-zone-node strong, .sdwan-member-node strong { font-weight: 600; color: var(--text-heading); }
+.sdwan-member-branches { list-style: none; margin: 0 0 0 var(--space-3); padding: 0 0 0 var(--space-3); display: grid; gap: var(--space-2); border-inline-start: 1px solid var(--line-strong); }
+.sdwan-member-branches li { min-width: 0; position: relative; }
+.sdwan-member-branches li::before { content: ''; position: absolute; top: 50%; inset-inline-end: 100%; width: var(--space-3); border-top: 1px solid var(--line-strong); }
+.sdwan-member-node { width: 100%; display: grid; gap: var(--space-1); text-align: start; padding: var(--space-2); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--text-main); font: inherit; cursor: pointer; overflow-wrap: anywhere; }
+.sdwan-member-node:hover { background: var(--surface-hover); }
+.sdwan-member-node:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.sdwan-unresolved { margin-top: var(--space-3); padding-top: var(--space-2); border-top: 1px solid var(--line-divider); }
+.sdwan-unresolved h4 { margin: 0 0 var(--space-2); font-size: var(--font-size-body); color: var(--text-heading); }
+.sdwan-unresolved-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap: var(--space-2); }
+.sdwan-references select { min-width: 0; max-width: min(20rem,100%); min-height: var(--control-height-compact); color: var(--text-main); background: var(--bg-input); border: 1px solid var(--line); border-radius: var(--radius-sm); padding-inline: var(--space-2); font: inherit; }
+@media (min-width: 761px) and (min-height: 600px) {
+  .app-content:has(.report-inventory-body:not([hidden]) .sdwan-view) { display:flex; flex-direction:column; box-sizing:border-box; height:calc(100dvh / var(--app-zoom,1)); overflow-y:auto; }
+  .app-content:has(.report-inventory-body:not([hidden]) .sdwan-view) > .page-header { flex:0 0 auto; width:100%; }
+  .feature-content:has(.report-inventory-body:not([hidden]) .sdwan-view),
+  .workflow-panel:has(.report-inventory-body:not([hidden]) .sdwan-view),
+  .source-report:has(.report-inventory-body:not([hidden]) .sdwan-view),
+  .source-report > [role="tabpanel"]:has(.report-inventory-body:not([hidden]) .sdwan-view),
+  .report-inventory-host:has(.report-inventory-body:not([hidden]) .sdwan-view),
+  .report-inventory-body:not([hidden]):has(.sdwan-view), .report-inventory-body:not([hidden]) > [role="tabpanel"]:has(.sdwan-view),
+  .sdwan-view, .sdwan-vdom-group, .sdwan-overview, .sdwan-references, .sdwan-section {
+    display:flex; flex-direction:column; flex:1 1 auto; min-height:0; min-width:0;
+  }
+  .sdwan-view > :not(.sdwan-vdom-group), .sdwan-overview > :not(.sdwan-topology-scroll),
+  .sdwan-section > :not(.report-table-wrap), .sdwan-references > :not(.report-table-wrap) { flex:0 0 auto; }
+  .sdwan-topology-scroll, .sdwan-section > .report-table-wrap, .sdwan-references > .report-table-wrap { flex:1 1 0; min-height:100px; max-height:none; overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable; }
 }

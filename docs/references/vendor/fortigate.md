@@ -13807,3 +13807,30 @@ length: 63
 ### config vpn ssl web user-group-bookmark
 
 Configure SSL-VPN user group bookmark.
+### FortiGate → PAN-OS conservative migration coverage
+
+The conversion planner canonicalizes explicit IPv4 address-object netmasks while retaining normalization notes; route literals still require strict networks. Static default/folder address groups with ordinary category and route eligibility preserve membership, not FortiOS-specific management constraints. Named route destinations expand only complete bounded static networks; fragments are atomic. Disabled routes are intentionally omitted. Verified explicit IP/0 ALL permits direct singleton policy/NAT use of native `any`; mixed groups and specific IP/ICMP protocols require separate target application semantics. VIP identical 1-to-1 TCP/UDP ranges preserve ports by omitting the translated-port leaf; shifted or many-to-many ranges remain manual. VPN crypto profiles support verified AES-192-CBC in the 11.1 baseline, while gateway and tunnel evidence remains non-executable until secure authentication and selector equivalence are established. No PSK recovery or placeholder credential emission. See Fortinet 7.4.7 Configuring VIPs and PAN-OS 11.1 NAT Translated Packet Tab and cipher-suite compatibility matrices. These rules do not establish live deployment readiness.
+
+## Configuration-based management and VIP exposure
+
+Interface address classification is not WAN classification. Use explicit role, active SD-WAN membership, default-route association and parent/member administrative status. Internal-role interfaces with global-format addresses are hardening findings, not automatically public management exposure. Unknown roles remain warnings. For local-in policies, only a provable blanket deny of the actual destination TCP port before any possible matching rule counts as blocked; a selective deny or narrow accept does not imply an implicit deny. Trusted hosts are evaluated separately for each IP family; unresolved or remote administrator evidence does not establish complete restriction. Private WAN addresses never inherit management probe targets from VIPs. TCP VIP candidates consider external port ranges, explicit scoped ingress and policy/service references; the external port remains the displayed/probed port. Effective NAT and security rule order, central NAT, dynamic/address-range VIPs, non-TCP and unresolved objects require separate evaluation. Never probe sanitized/remapped IPs. See FortiOS 7.4 [local-in policy](https://docs.fortinet.com/document/fortigate/7.4.10/administration-guide/363127/local-in-policy) and [VIP forwarding guidance](https://community.fortinet.com/fortigate-3/technical-tip-configure-port-forwarding-using-fortigate-vips-98402).
+
+## Offline route lookup and packet tracing
+
+An omitted static route destination is the family-specific default prefix unless an address reference or unsupported Internet Service destination is configured. Resolve scoped static address groups conservatively and preserve all equal-cost SD-WAN candidates, excluding explicitly disabled members. SD-WAN default administrative distance is 1 when omitted ([FortiOS 7.4.6 static routes](https://docs.fortinet.com/document/fortigate/7.4.6/administration-guide/626338/adding-a-static-route)). The first configured candidate is a display reference, not a verified forwarding choice; ambiguity prevents a definitive trace verdict. Dynamic routes, policy routing, SLA state and actual ingress remain runtime evidence. Local-In distinguishes destination ownership, requested management service, provable blanket deny and unverified access; return routing is displayed separately. Source-specific local-in policy and non-management listeners are not fully simulated. RPF statements are conditional on installed routes and configured mode; never infer a strict-RPF drop from missing backup evidence alone.
+
+### Management and forwarded NAT assessment scope
+
+The Overview Public Management Exposure assessment contains only firewall administrative HTTP, HTTPS, SSH and Telnet candidates (including configured custom ports). It excludes forwarded VIPs and application listeners. FortiGate Security Audit reports inbound NAT risks separately, one row per public IPv4 VIP associated with a candidate enabled inbound accept policy, retaining source scope, configured mappings and policy service references. Full-address NAT with broad policy is a configuration risk, not proof that each service listens downstream. No NAT-risk row provides management probe targets. The existing Excel Public Exposure worksheet retains its stable name and contains management only; grouped NAT risks are exported under Security Findings. Complex NAT and source restrictions remain review candidates, not simulated effective reachability.
+
+### Policy and NAT report semantics
+
+Keep configured source fields separate from effective policy action, policy order and NAT applicability.
+Explicit Central NAT or policy-based NGFW settings make ordinary IPv4 policy SNAT inactive.
+Do not infer NAT mode merely from the existence of Central SNAT rows. Interface SNAT report
+candidates are not deterministic migration addresses; unassigned or non-IPv4 interface addresses
+cannot be used as static IPv4 translations. Retained pool references do not override an explicit
+disabled pool setting.
+
+References: [FortiOS 7.4 Central SNAT](https://docs.fortinet.com/document/fortigate/7.4.0/administration-guide/421028/central-snat),
+[FortiOS 7.4 firewall policy](https://docs.fortinet.com/document/fortigate/7.4.1/cli-reference/293620/config-firewall-policy).

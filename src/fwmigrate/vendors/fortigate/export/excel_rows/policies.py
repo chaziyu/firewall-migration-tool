@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, Iterator, Sequence
 
 
 from ...transform.policies import effective_policy_action
-from ...report_values import policy_nat_entries, policy_nat_review
+from ...report_values import fctems_configuration_state, policy_nat_entries, policy_nat_review
 from ...relationships.references import (
     ReferenceKind,
     build_reference_index,
@@ -114,8 +114,9 @@ def _policy_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dic
                 f"{name}: {status}" for name, (status, _) in zip(item.internet_service_src_name or (), source_services)
             ),
             "SNAT Type": "; ".join(_nat_type(entry.translation_type) for entry in nat_items) or None,
-            "SNAT Address": (list(nat_items[0].translated_addresses) if len(nat_items) == 1 else
-                [f"{_nat_type(entry.translation_type)}: {', '.join(entry.translated_addresses) or 'Not specified'}" for entry in nat_items]),
+            "SNAT Address": (nat_items[0].source_address_display if len(nat_items) == 1 else
+                [f"{_nat_type(entry.translation_type)}: {entry.source_address_display}" for entry in nat_items]),
+            "NAT Applicability": "; ".join(entry.applicability for entry in nat_items) or None,
             "IP Pool Name": (list(nat_items[0].pool_names) if len(nat_items) == 1 else
                 [f"{_nat_type(entry.translation_type)}: {', '.join(entry.pool_names) or 'Not specified'}" for entry in nat_items]),
             "VDOM": item.vdom,
@@ -349,7 +350,11 @@ def _virtual_patch_profile_rows(context: _ExcelContext, headers: Sequence[str]) 
 
 def _fctems_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
     for item in context.config.fctems:
+        state = fctems_configuration_state(item)
+        if state == "Empty slot":
+            continue
         yield {
+            "Configuration State": state,
             "ID": item.id, "Name": item.name, "Status": item.status, "Server": item.server,
             "HTTPS Port": item.https_port, "Source IP": item.source_ip,
             "Interface Selection": item.interface_select_method, "Interface": item.interface,

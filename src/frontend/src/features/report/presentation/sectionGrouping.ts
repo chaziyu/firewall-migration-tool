@@ -1,5 +1,6 @@
-import { COVERAGE_STATUS_LABELS, coverageStatusId, coverageStatusLabel, isCoverageSection } from '../reportFormatting'
+import { COVERAGE_STATUS_LABELS, coverageStatusId, coverageStatusLabel, isCoverageSection } from '../reportFormatting.ts'
 import { asRecord, safeValue, type ReportRow } from '../reportFormatting.ts'
+import { JUNIPER_SECTION_GROUPS } from '../schemas/juniper.ts'
 import { addressKind } from '../objects/objectTypes.ts'
 
 export const FORTIGATE_CORE_WIFI_SWITCH_TABS = [
@@ -20,6 +21,7 @@ const SECTION_KEYS: Record<string, string[]> = {
     'policies', 'proxy_addresses', 'security_policies', 'security_rules', 'default_security_rules',
     'nat', 'nat_rules', 'translations', 'central_snat', 'vips', 'vip_groups', 'ip_pools', 'dos_policies', 'dos_policy_anomalies', 'shaping_policies',
     'fortigate_auth_rules', 'auth_schemes', 'proxy_policies', 'auth_policies', 'local_in_policies', 'access_control_policies', 'access_rules',
+    'https_inspection_rules', 'implied_rules', 'mobile_access_rules',
     'sdwan_rules', 'qos_rules', 'pbf_rules', 'decryption_rules',
     'tunnel_inspect_rules', 'app_override_rules', 'authentication_rules', 'dos_rules',
   ],
@@ -27,14 +29,14 @@ const SECTION_KEYS: Record<string, string[]> = {
     'addresses', 'addresses_ipv6', 'address_groups', 'address6_templates', 'wildcard_fqdns',
     'services', 'service_groups', 'service_categories', 'internet_service_names',
     'schedules', 'schedule_groups', 'time_ranges',
-    'network_objects', 'network_groups', 'protocol_port_objects',
+    'network_objects', 'network_groups', 'protocol_port_objects', 'generated_objects', 'url_objects',
     'protocol_options', 'per_ip_shapers', 'traffic_shapers', 'virtual_servers', 'ldb_monitors',
     'applications', 'application_groups', 'regions', 'external_lists', 'custom_url_categories',
     'data_patterns', 'custom_threats', 'tags', 'device_objects', 'hip_objects', 'hip_profiles',
     'session_ttl_ports', 'session_helpers', 'external_resources', 'firewall_regions', 'vendor_macs', 'sdn_proxies',
   ],
   'Interfaces & Network': [
-    'interfaces', 'interface_topology', 'sdwan', 'system_netflow', 'system_ipam', 'interface_imports', 'zones', 'vlans', 'virtual_wires',
+    'interfaces', 'interface_topology', 'archived_interface_evidence', 'sdwan', 'system_netflow', 'system_ipam', 'interface_imports', 'zones', 'vlans', 'virtual_wires',
     'routes', 'static_routes', 'routing_instances', 'virtual_routers', 'logical_routers',
     'router_settings', 'router_bgp', 'router_ospf', 'router_ospf6', 'router_rip',
     'policy_routes', 'prefix_lists', 'route_maps', 'aspath_lists', 'community_lists', 'router_multicast', 'multicast_addresses', 'multicast_policies',
@@ -48,10 +50,10 @@ const SECTION_KEYS: Record<string, string[]> = {
     'dnsfilter_profiles', 'dns_domain_filter_tables', 'application_lists', 'ssl_ssh_profiles', 'dlp_profiles', 'dlp_dependencies',
     'file_filter_profiles', 'emailfilter_profiles', 'voip_profiles', 'waf_profiles', 'icap_profiles', 'virtual_patch_profiles',
     'url_filtering_profiles', 'wildfire_profiles', 'decryption_profiles', 'file_blocking_profiles',
-    'data_filtering_profiles', 'dos_protection_profiles',
+    'data_filtering_profiles', 'dos_protection_profiles', 'inspection_policies', 'security_intelligence',
   ],
   VPN: [
-    'vpn_inspector', 'vpn_tunnels', 'vpn_phase2', 'policy_vpn_phase1', 'policy_vpn_phase2', 'ipsec_profiles',
+    'vpn_inspector', 'vpn_tunnels', 'vpn_phase2', 'archived_vpn_evidence', 'policy_vpn_phase1', 'policy_vpn_phase2', 'ipsec_profiles',
     'ssl_vpn_settings', 'ssl_vpn_realms', 'ssl_vpn_bookmarks', 'ssl_vpn_portals',
     'ssl_vpn_clients', 'ssl_vpn_host_check_software',
     'ike_gateways', 'ike_crypto_profiles', 'ipsec_crypto_profiles', 'ipsec_tunnels', 'gre_tunnels',
@@ -76,9 +78,9 @@ const SECTION_KEYS: Record<string, string[]> = {
   ],
   'System & Logs': [
     'automation_stitches', 'automation_triggers', 'automation_actions',
-    'system_global', 'system_dns', 'system_ntp', 'system_settings', 'device_setup_settings',
+    'system_global', 'system_dns', 'system_ntp', 'system_settings', 'device_setup_settings', 'panorama_scopes',
     'fctems', 'ssh_settings', 'affinity_interrupts', 'serial_ports',
-    'ha_config', 'ha_configs', 'system_password_policies', 'system_storages',
+    'ha_config', 'ha_configs', 'archived_ha_evidence', 'system_password_policies', 'system_storages',
     'snmp_sysinfo', 'snmp_communities', 'snmp_users', 'fortiguard',
     'syslog_settings', 'fortianalyzer_settings', 'log_fortiguard_settings',
     'log_memory_settings', 'log_disk_settings', 'log_settings', 'log_threat_weights',
@@ -87,6 +89,18 @@ const SECTION_KEYS: Record<string, string[]> = {
     'http_server_profiles', 'netflow_server_profiles', 'scp_server_profiles', 'ssh_server_profiles',
   ],
   'Diagnostics & Coverage': ['unresolved_references', 'references', 'relationships', 'extraction_coverage', 'source_inventory', 'on_demand_sniffers'],
+}
+
+const CHECKPOINT_SECTION_GROUPS: Record<string, string> = {
+  policy_packages: 'Policies & NAT', access_layers: 'Policies & NAT',
+  https_inspection_rules: 'Policies & NAT', implied_rules: 'Policies & NAT', mobile_access_rules: 'Policies & NAT',
+  gateways: 'Interfaces & Network', clusters: 'Interfaces & Network',
+  vpn_communities: 'VPN', vpn_domains: 'VPN', vtis: 'VPN', checkpoint_vpn_inspector: 'VPN',
+  threat_profiles: 'Security Profiles', threat_rules: 'Security Profiles',
+  threat_exceptions: 'Security Profiles', threat_layers: 'Security Profiles',
+  management_users: 'Users & Auth', access_roles: 'Users & Auth',
+  management_administrators: 'Users & Auth', permission_profiles: 'Users & Auth',
+  collection_coverage: 'Diagnostics & Coverage',
 }
 
 const SECTION_KEY_TO_GROUP = new Map(
@@ -144,7 +158,22 @@ function serviceSubtype(row: ReportRow): string {
   return 'other'
 }
 
-export function rowSubtypeId(subsectionKey: string, row: ReportRow): string {
+export function rowSubtypeId(subsectionKey: string, row: ReportRow, vendor?: string): string {
+  if (vendor === 'cisco_ftd') {
+    if (subsectionKey === 'unresolved_references') return String(row.resolution_status ?? row.status ?? 'unknown')
+    if (subsectionKey === 'inspection_policies') return String(row.policy_type ?? 'unknown')
+    if (subsectionKey === 'security_intelligence') return String(row.type ?? 'unknown')
+    if (subsectionKey === 'generated_objects') return String(row.object_kind ?? 'unknown')
+  }
+  if (vendor === 'checkpoint' && subsectionKey === 'nat') return String(row.source_kind ?? 'unknown')
+  if (vendor === 'juniper_srx') {
+    if (subsectionKey === 'unresolved_references') return String(row.resolution_status ?? 'unknown')
+    if (subsectionKey === 'juniper_reference_compatibility') return String(row.version_compatibility ?? 'unknown')
+    if (subsectionKey === 'nat') return String(row.translation_type ?? 'unknown')
+    if (subsectionKey === 'policies') return String(row.policy_scope ?? 'unknown')
+    if (subsectionKey === 'group_inheritance' || subsectionKey === 'inheritance') return String(row.record_type ?? 'unknown')
+    if (subsectionKey === 'effective_objects') return String(row.source_presence ?? 'unknown')
+  }
   if (isCoverageSection(subsectionKey)) return coverageStatusId(row)
   if (subsectionKey === 'certificates') {
     const status = String(row.certificate_status ?? '')
@@ -156,8 +185,50 @@ export function rowSubtypeId(subsectionKey: string, row: ReportRow): string {
   return 'all'
 }
 
-export function subtypeFilterTabs(subsectionKey: string, rows: ReportRow[]): SubtypeFilter[] {
+export function subtypeFilterTabs(subsectionKey: string, rows: ReportRow[], vendor?: string): SubtypeFilter[] {
   if (!rows.length) return []
+  if (vendor === 'cisco_ftd' && ['unresolved_references', 'inspection_policies', 'security_intelligence', 'generated_objects'].includes(subsectionKey)) {
+    const labels: Record<string, string> = { UNRESOLVED: 'Missing from source', AMBIGUOUS: 'Ambiguous',
+      UNSUPPORTED_FORMAT: 'Unsupported format', OUT_OF_SCOPE: 'Outside scope', WRONG_KIND: 'Wrong object type',
+      UNVERIFIED: 'Unverified' }
+    const counts = new Map<string, number>()
+    for (const row of rows) {
+      const id = rowSubtypeId(subsectionKey, row, vendor)
+      counts.set(id, (counts.get(id) ?? 0) + 1)
+    }
+    return [{ id: 'all', label: 'All', count: rows.length },
+      ...[...counts].map(([id, count]) => ({ id, label: labels[id] ?? id, count }))]
+  }
+  if (vendor === 'checkpoint' && subsectionKey === 'nat') {
+    const labels: Record<string, string> = { manual_rule: 'Manual NAT', auto_generated_rule: 'Generated NAT', automatic_object_settings: 'Automatic object NAT', unknown: 'Unknown' }
+    const counts = new Map<string, number>()
+    for (const row of rows) {
+      const id = rowSubtypeId(subsectionKey, row, vendor)
+      counts.set(id, (counts.get(id) ?? 0) + 1)
+    }
+    return [{ id: 'all', label: 'All', count: rows.length }, ...[...counts].map(([id, count]) => ({ id, label: labels[id] ?? id, count }))]
+  }
+  if (vendor === 'juniper_srx') {
+    const juniperLabels: Record<string, Record<string, string>> = {
+      unresolved_references: { UNRESOLVED: 'Missing', AMBIGUOUS: 'Ambiguous', UNVERIFIED: 'Unverified', VERSION_UNSUPPORTED: 'Unsupported version' },
+      juniper_reference_compatibility: { UNKNOWN: 'Release unverified', UNSUPPORTED: 'Unsupported syntax' },
+      nat: { source: 'Source NAT', destination: 'Destination NAT', static: 'Static NAT' },
+      policies: { zone: 'Zone policies', global: 'Global policies' },
+      group_inheritance: { statement: 'Statements', candidate: 'Candidates', activation: 'Inactive hierarchies', issue: 'Resolution issues' },
+      inheritance: { statement: 'Statements', candidate: 'Candidates' },
+      effective_objects: { EXPLICIT: 'Explicit origin', INHERITED_ONLY: 'Inherited only' },
+    }
+    const labels = juniperLabels[subsectionKey]
+    if (labels) {
+      const counts = new Map<string, number>()
+      for (const row of rows) {
+        const id = rowSubtypeId(subsectionKey, row, vendor)
+        counts.set(id, (counts.get(id) ?? 0) + 1)
+      }
+      const ids = [...new Set([...Object.keys(labels), ...counts.keys()])].filter(id => counts.has(id))
+      return [{ id: 'all', label: 'All', count: rows.length }, ...ids.map(id => ({ id, label: labels[id] ?? id, count: counts.get(id) ?? 0 }))]
+    }
+  }
   if (isCoverageSection(subsectionKey)) {
     const counts = new Map<string, number>()
     for (const row of rows) {
@@ -240,12 +311,62 @@ export function subtypeFilterTabs(subsectionKey: string, rows: ReportRow[]): Sub
   return [{ id: 'all', label: 'All', count: rows.length }, ...buckets]
 }
 
-export function reportSections(sections: ReportRow, canonical: Record<string, ReportRow[] | string> = {}) {
+const FTD_GROUPS: Record<string, string> = {
+  vpn_policy_settings: 'VPN',
+  network_discovery: 'Security Profiles',
+  rule_classifications: 'Security Profiles',
+  external_ca_metadata: 'Users & Auth',
+  file_lists: 'Objects',
+  geolocation_configuration: 'Objects',
+  url_reputation: 'Security Profiles',
+  inspection_settings: 'Security Profiles',
+  intrusion_policies: 'Security Profiles',
+  network_analysis_policies: 'Security Profiles',
+  variable_sets: 'Security Profiles',
+  dns_policies: 'Security Profiles',
+  file_policies: 'Security Profiles',
+  decryption_policies: 'Security Profiles',
+  security_intelligence_policies: 'Security Profiles',
+  access_control_policies: 'Policies & NAT',
+  prefilter_policies: 'Policies & NAT',
+  prefilter_rules: 'Policies & NAT',
+  archived_acl_evidence: 'Policies & NAT',
+  identity_policies: 'Users & Auth',
+  realms: 'Users & Auth',
+  url_categories: 'Objects',
+  security_zones: 'Objects',
+  ra_vpn_policies: 'VPN',
+  ra_vpn_connection_profiles: 'VPN',
+  group_policies: 'VPN',
+  ike_policies: 'VPN',
+  ipsec_proposals: 'VPN',
+  address_pools: 'VPN',
+  intrusion_rule_overrides: 'Security Profiles',
+  access_control_logging_settings: 'System & Logs',
+  fmc_coverage: 'Diagnostics & Coverage',
+}
+
+export function reportSections(sections: ReportRow, canonical: Record<string, ReportRow[] | string> = {}, vendor?: string,
+  deferred: Record<string, number> = {}) {
+  const entries = { ...sections }
+  for (const [key, count] of Object.entries(deferred)) {
+    if (count > 0 && !(key in entries)) entries[key] = []
+  }
+  for (const [key, result] of Object.entries(canonical)) {
+    if (Array.isArray(result)) entries[key] = result
+  }
+  // The legacy combined inspection view remains available to older reports.
+  if (vendor === 'cisco_ftd' && Object.keys(entries).some(key =>
+    ['intrusion_policies', 'network_analysis_policies', 'dns_policies', 'identity_policies', 'prefilter_policies', 'variable_sets'].includes(key)
+    && (deferred[key] > 0 || (Array.isArray(entries[key]) && entries[key].length)))) {
+    delete entries.inspection_policies
+  }
+  const juniper = vendor === 'juniper_srx' ? JUNIPER_SECTION_GROUPS : undefined
   const groups: Array<{ label: string; subsections: Array<{ key: string; rows: ReportRow[] }>; totalRows: number; rows: ReportRow[] }> = []
-  for (const [key, value] of Object.entries(sections)) {
+  for (const [key, value] of Object.entries(entries)) {
     if (key === 'validation') continue
     const normalized = key.toLowerCase().replace(/[ -]/g, '_')
-    const label = SECTION_KEY_TO_GROUP.get(normalized) ?? 'Other Configurations'
+    const label = (vendor === 'cisco_ftd' ? FTD_GROUPS[normalized] : undefined) ?? (juniper && Object.keys(juniper).find(group => juniper[group].includes(normalized))) ?? (vendor === 'checkpoint' ? CHECKPOINT_SECTION_GROUPS[normalized] : undefined) ?? SECTION_KEY_TO_GROUP.get(normalized) ?? 'Other Configurations'
     let group = groups.find((item) => item.label === label)
     if (!group) {
       let flattenedRows: ReportRow[] | undefined
@@ -259,7 +380,7 @@ export function reportSections(sections: ReportRow, canonical: Record<string, Re
     }
     const rows = Array.isArray(canonical[key]) ? canonical[key] : normalizeSectionRows(key, value)
     group.subsections.push({ key, rows })
-    group.totalRows += rows.length
+    group.totalRows += Array.isArray(canonical[key]) ? rows.length : rows.length || deferred[key] || 0
   }
   for (const group of groups) {
     const rankByKey = SECTION_ORDER_RANK.get(group.label)

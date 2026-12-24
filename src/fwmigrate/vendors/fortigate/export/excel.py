@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from functools import lru_cache
+from functools import cached_property, lru_cache
+from fwmigrate.source_reporting.engineer_excel import ENGINEER_HEADERS, configure_engineer_sheet, finish_source_links, remember_source_link, style_severity
 from itertools import chain
 from pathlib import Path
 from time import perf_counter
@@ -24,6 +25,7 @@ from fwmigrate.source_reporting.metrics import ExcelExportMetrics
 from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
 
 from ..derived import DerivedViews, build_derived_views
+from ..report_values import fctems_inventory_counts
 from ..extraction.result import ExtractionResult
 from ..extraction.source_inventory import SourceObjectRecord
 from ..extraction.coverage import (
@@ -135,13 +137,13 @@ def _sheet_has_ipv6_data(sheet_name: str, context: _ExcelContext) -> bool:
         )
     if sheet_name == "VPN Phase 2":
         return any(
-            item.source_range6 or item.destination_range6
+            item.source_range6 or item.destination_range6 or item.source_ranges6 or item.destination_ranges6
             for item in context.derived.vpn.phase2
             if item.vpn_type == "route-based"
         )
     if sheet_name == "Policy IPsec Phase 2":
         return any(
-            item.source_range6 or item.destination_range6
+            item.source_range6 or item.destination_range6 or item.source_ranges6 or item.destination_ranges6
             for item in context.derived.vpn.phase2
             if item.vpn_type == "policy-based"
         )
@@ -291,6 +293,11 @@ class _ExcelContext:
         ] = {}
         self._interface_safe_source_cache: dict[tuple[str, str], dict[str, Any]] = {}
 
+    @cached_property
+    def engineer_audit(self):
+        from ..security_audit import build_fortigate_security_audit
+        return build_fortigate_security_audit(self.config, self.derived, metadata=self.extracted.source_metadata)
+
     @property
     def typed_source_inventory(self):
         if self._typed_source_inventory is None:
@@ -378,6 +385,7 @@ def _build_workbook(
                 context=context,
             )
 
+    finish_source_links(workbook)
     _build_summary(workbook, context, order)
     return workbook
 
@@ -436,6 +444,7 @@ def _build_fast_workbook(
         metrics.add_stage("other_sheet_total", other_sheet_total)
 
     summary_started = perf_counter()
+    finish_source_links(workbook)
     _write_fast_summary(workbook, context)
     if metrics is not None:
         metrics.add_stage("fast_summary", (perf_counter() - summary_started) * 1000)
@@ -476,7 +485,12 @@ def _build_summary(
     order: Sequence[str],
 ) -> None:
     counts = _inventory_counts(context)
-    coverage_labels = {"Review Required", "Source-only Sections"}
+    covered = {target for _, _, target in counts}
+    counts.extend((sheet.title, max(0, sheet._row_num - 3), sheet.title)
+                  for sheet in workbook.worksheets if isinstance(sheet, FastWorksheet)
+                  and sheet.title != "Summary" and sheet.title not in covered)
+    coverage_labels = {"Review Required", "Review Summary", "Source-only Sections",
+                       "Unresolved References", "Extraction Coverage", "FortiGate Source Inventory"}
     meta = context.extracted.source_metadata
     lifecycle_result = evaluate_fortigate_lifecycle(
         meta.hardware_model,
@@ -485,7 +499,7 @@ def _build_summary(
         cache_only=True,
     )
     write_report_summary(
-        workbook["Summary"], title="FortiGate Configuration Report",
+        workbook["Summary"], title="FortiGate Configuration Report", engineer_layout=True,
         metadata=(("Hostname", _hostname(context)),
                   ("Serial Number", meta.serial_number),
                   ("FortiOS Version", meta.fortios_version),
@@ -497,6 +511,7 @@ def _build_summary(
                     ("Unresolved References", len(context.derived.broken_references))),
         inventory=(item for item in counts if item[0] not in coverage_labels),
         coverage=(("Source Sections Found", len(context.source_paths)),
+                  ("Empty FortiClient EMS Slots", fctems_inventory_counts(context.config.fctems)["empty_slots"]),
                   *(item for item in counts if item[0] in coverage_labels),
                   *collection_summary(context.collection_status),
                   ("Export Limitations", (
@@ -523,6 +538,7 @@ def _write_table_sheet(
         return
 
     sheet = workbook.create_sheet(sheet_name)
+    configure_engineer_sheet(sheet)
     sheet.sheet_view.showGridLines = True
     sheet.sheet_view.zoomScale = 90
     sheet.sheet_format.defaultRowHeight = 18
@@ -579,8 +595,6 @@ def _write_table_sheet(
         if sheet_name == "Unsupported" and context.profile is ExcelExportProfile.FULL and "Raw Capture Location" in headers
         else -1
     )
-    severity_col = headers.index("Severity") if sheet_name == "Review Required" and "Severity" in headers else -1
-
     row_count = 0
     for row in (() if not has_rows else chain((first,), row_iter)):
         row_count += 1
@@ -600,10 +614,8 @@ def _write_table_sheet(
             link_cell = _fast_cell(sheet, values[raw_capture_col], font=_LINK_FONT, alignment=_BODY_ALIGNMENT)
             link_cell.hyperlink = "#'FortiGate Source Inventory'!A1"
             values[raw_capture_col] = link_cell
-        if severity_col >= 0:
-            severity = str(values[severity_col] or "").lower()
-            fill = _ERROR_FILL if severity == "error" else _REVIEW_FILL
-            values = [_fast_cell(sheet, val, fill=fill, alignment=_BODY_ALIGNMENT) for val in values]
+        style_severity(sheet, values, headers)
+        remember_source_link(sheet, row_number, headers, row)
         outline = row.get("__outline_level__")
         if isinstance(outline, int) and outline > 0:
             sheet.row_dimensions[row_number].outlineLevel = min(outline, 7)
@@ -622,6 +634,7 @@ def _write_table_sheet_fast(
     context: _ExcelContext,
 ) -> int:
     sheet = workbook.create_sheet(sheet_name)
+    configure_engineer_sheet(sheet)
     sheet.sheet_view.showGridLines = True
     sheet.sheet_view.zoomScale = 90
     sheet.sheet_format.defaultRowHeight = 18
@@ -637,7 +650,7 @@ def _write_table_sheet_fast(
         _fast_cell(sheet, sheet_name, font=_TITLE_FONT, fill=_TITLE_FILL),
         *([None] * (max_col - 1)),
     ])
-    sheet.append([_back_to_summary_cell(sheet), *([None] * (max_col - 1))])
+    sheet.append([_back_to_summary_cell(sheet), _fast_cell(sheet, _sheet_note(sheet_name, 1, profile=ExcelExportProfile.FAST), font=_MUTED_FONT)] if sheet_name in ENGINEER_HEADERS or sheet_name == "Central SNAT" else [_back_to_summary_cell(sheet), *([None] * (max_col - 1))])
     cells = []
     for header in headers:
         cell = WriteOnlyCell(sheet, header)
@@ -681,6 +694,9 @@ def _write_table_sheet_fast(
             severity = str(sev_val or "").lower()
             fill = _ERROR_FILL if severity == "error" else _REVIEW_FILL
             values[severity_col] = _fast_cell(sheet, sev_val, fill=fill, alignment=_BODY_ALIGNMENT)
+        if severity_col < 0:
+            style_severity(sheet, values, headers)
+        remember_source_link(sheet, row_number, headers, row)
         append_readable_report_row(sheet, row_number, values, sanitize=use_native_row)
 
     if row_count:
@@ -698,6 +714,7 @@ def _write_source_inventory_sheet(
     sheet_name = "FortiGate Source Inventory"
     headers = SHEET_HEADERS[sheet_name]
     sheet = workbook.create_sheet(sheet_name)
+    configure_engineer_sheet(sheet)
     sheet.sheet_view.showGridLines = True
     sheet.sheet_view.zoomScale = 90
     sheet.sheet_format.defaultRowHeight = 18
@@ -841,6 +858,10 @@ def _sheet_note(
     row_count: int,
     profile: ExcelExportProfile = ExcelExportProfile.FULL,
 ) -> str:
+    if sheet_name in ENGINEER_HEADERS:
+        return "Derived configuration analysis only. No live health, reachability, or safe-deletion conclusion. Review the native worksheets for evidence."
+    if sheet_name == "Central SNAT":
+        return "Explicit ordered Central SNAT source rules; derived translation and review reasons come from the existing transform."
     if sheet_name == "FortiGate Source Inventory":
         if profile is ExcelExportProfile.FAST:
             return (
@@ -881,6 +902,7 @@ def _sheet_note(
 def _inventory_counts(context: _ExcelContext) -> list[tuple[str, int, str]]:
     config = context.config
     source_only = context.source_only_counts
+    ems = fctems_inventory_counts(config.fctems)
     counts = [
         ("Source Interfaces", len(config.interfaces), "Interfaces"),
         ("Zones", len(config.zones), "Zones"),
@@ -900,6 +922,11 @@ def _inventory_counts(context: _ExcelContext) -> list[tuple[str, int, str]]:
         ("Referenced Internet Service Names", sum(len(item.internet_service_name or ()) + len(item.internet_service_src_name or ()) for item in config.policies), "Internet Service Names"),
         ("Security Policies", len(config.security_policies), "Security Policies"),
         ("NAT Rules", len(context.derived.nat), "NAT Rules"),
+        ("Central SNAT", len(config.central_snat), "Central SNAT"),
+        ("VPN Overview", len(context.engineer_audit["vpn_health"]), "VPN Overview"),
+        ("Security Findings", len(context.engineer_audit["quick_audit"].get("findings", ())) + len(context.engineer_audit.get("inbound_nat_risks", ())), "Security Findings"),
+        ("Object Hygiene", len(context.engineer_audit["hygiene"].get("unused_objects", ())), "Object Hygiene"),
+        ("Public Exposure", len(context.engineer_audit["exposure"]), "Public Exposure"),
         ("IP Pools", len(config.ip_pools) + len(config.ip_pools6), "IP Pools"),
         ("Virtual IPs", len(config.vips) + len(config.vips6), "Virtual IPs"),
         ("Routes", len(config.static_routes), "Routes"),
@@ -926,6 +953,7 @@ def _inventory_counts(context: _ExcelContext) -> list[tuple[str, int, str]]:
         ("Administrators", len(config.administrators), "Administrators"),
         ("IPS Sensors", len(config.ips_sensors), "IPS Sensors"),
         ("External Resources", len(config.external_resources), "External Resources"),
+        ("FortiClient EMS Entries", ems["reportable_entries"], "FortiClient EMS"),
         ("Review Required", len(context.validation.issues), "Review Required"),
         ("Source-only Sections", len(source_only), "Unsupported"),
     ]

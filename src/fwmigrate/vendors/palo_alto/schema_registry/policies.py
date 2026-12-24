@@ -42,7 +42,7 @@ _spec("radius_server_profile", ("server-profile", "radius", "entry"), scalar=("t
 
 _spec("ldap_server_profile", ("server-profile", "ldap", "entry"), scalar=("ldap-type", "ssl", "verify-server-certificate", "base", "bind-dn", "bind-password", "bind-timelimit", "timelimit"), nested=("server",), field_map={"ldap-type": "ldap_type", "verify-server-certificate": "verify_server_certificate", "bind-dn": "bind_dn", "bind-password": "bind_password_configured", "bind-timelimit": "bind_timelimit", "server": "servers"})
 
-_spec("tacplus_server_profile", ("server-profile", "tacplus", "entry"), scalar=("protocol", "timeout"), nested=("server",), field_map={"server": "servers"})
+_spec("tacplus_server_profile", ("server-profile", "tacplus", "entry"), scalar=("protocol", "timeout", "use-single-connection"), nested=("server",), field_map={"server": "servers", "use-single-connection": "use_single_connection"})
 
 _spec("kerberos_server_profile", ("server-profile", "kerberos", "entry"), nested=("server",), field_map={"server": "servers"})
 

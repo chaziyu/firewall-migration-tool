@@ -6,8 +6,7 @@ from typing import Any
 from fwmigrate.source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
 from fwmigrate.source_reporting.options import ExcelExportProfile
 from fwmigrate.source_reporting.excel_style import append_report_row, finish_report_workbook, write_report_summary
-from .excel_schema import SHEET_HEADERS, SHEET_ORDER
-from ..presentation_schema import DERIVED_SECTIONS, SOURCE_SECTIONS
+from ..presentation_schema import DERIVED_SECTIONS, SHEET_HEADERS, SHEET_ORDER, SOURCE_SECTIONS
 from ..presentation import excel_value, has_source_evidence, management_records, source_explicit_fields, source_value
 
 

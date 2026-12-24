@@ -98,6 +98,7 @@ class PANOSDerivedViews:
     nat: tuple[Any, ...] = ()
     relationship_issues: tuple[Any, ...] = ()
     effective_values: tuple[Any, ...] = ()
+    nat_order: tuple[Any, ...] = ()
     effective_value_index: dict = field(init=False, repr=False, compare=False)
 
     def __post_init__(self):

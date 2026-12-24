@@ -150,7 +150,7 @@ export const FORTIGATE_DETAILS: Record<string, Array<[string, string[]]>> = {
   service_groups: [['Membership', ['members']], ['Reported settings', ['generated', 'comment', 'review']]],
   services: [['Protocol and ports', ['protocol', 'protocol_number', 'port', 'source_port', 'icmp_code', 'icmp_type']], ['Reported settings', ['generated', 'comment', 'review']]],
   routes: [['Routing', ['address_family', 'destination', 'destination_address', 'gateway', 'device', 'distance', 'priority']], ['Reported settings', ['status', 'review']]],
-  nat: [['Translation', ['translation_type', 'egress_interfaces', 'pool_names', 'translated_addresses']], ['Reported settings', ['review']]],
+  nat: [['Translation', ['snat_type_display', 'egress_interfaces', 'snat_pool_display', 'snat_address_display']], ['Reported settings', ['status', 'review', 'translation_type', 'pool_names', 'translated_addresses']]],
   vpn_tunnels: [['Endpoints', ['interface', 'remote_gateway', 'physical_interfaces', 'topology_path', 'aggregate']], ['Remote access', ['mode_cfg', 'authusrgrp', 'xauthtype', 'eap', 'eap_identity', 'ipv4_start_ip', 'ipv4_end_ip', 'ipv4_split_include', 'ipv4_split_exclude', 'dns_mode']], ['Reported protection', ['ike_version', 'proposal', 'type', 'peertype', 'net_device', 'transport', 'review']]],
   vpn_phase2: [['Selectors', ['phase1', 'source_range', 'source_range6', 'destination_range', 'destination_range6']], ['Reported protection', ['proposal', 'pfs', 'dh_groups', 'review']]],
   wireless_wtps: [

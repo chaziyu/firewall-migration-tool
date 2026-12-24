@@ -6,6 +6,10 @@ from typing import Any
 from fwmigrate.sanitization.secret_redaction import is_sensitive_key, sanitize_raw_text, sanitize_source_value
 
 
+def _is_panos_sensitive_key(key: str) -> bool:
+    return key.lower().replace("_", "-") == "authorization-code" or is_sensitive_key(key)
+
+
 def is_panos_metadata(key: str, value: Any) -> bool:
     """PAN-OS 11.1 labels, public certificates and options are not credentials."""
     if not isinstance(value, str):
@@ -25,7 +29,9 @@ def is_panos_metadata(key: str, value: Any) -> bool:
 def sanitize_panos_value(key: str, value: Any) -> Any:
     if is_panos_metadata(key, value):
         return value
-    if not is_sensitive_key(key):
+    if key.lower().replace("_", "-") == "authorization-code":
+        return "[REDACTED]" if value is not None and value != "" else value
+    if not _is_panos_sensitive_key(key):
         if isinstance(value, dict):
             return sanitize_panos_attributes(value)
         if isinstance(value, list):
@@ -87,7 +93,9 @@ def sanitize_panos_element(root: ET.Element, *, ancestors: tuple[str, ...] = ())
         )
         is_meta = _is_metadata_node(element, ancestors)
         redacted = False
-        if is_sensitive_key(tag) and not is_container and not is_meta:
+        if tag.lower().replace("_", "-") == "authorization-code" and not len(element) and not element.attrib and not (element.text or "").strip():
+            continue
+        if _is_panos_sensitive_key(tag) and not is_container and not is_meta:
             if len(element) or element.attrib or element.text != "[REDACTED]":
                 changed = True
             element.clear()
@@ -96,7 +104,7 @@ def sanitize_panos_element(root: ET.Element, *, ancestors: tuple[str, ...] = ())
         else:
             if element.attrib:
                 for key, val in tuple(element.attrib.items()):
-                    if is_sensitive_key(key) and val != "[REDACTED]":
+                    if _is_panos_sensitive_key(key) and val != "[REDACTED]":
                         element.set(key, "[REDACTED]")
                         changed = True
             if element.text and not is_meta and not element.text.isspace():

@@ -255,7 +255,7 @@ export function useWorkspaceReportSync(params: {
         ...(hasSection('Users & Auth') ? ['Users & Auth'] : []),
         ...(hasSection('WiFi & Switch') ? ['WiFi & Switch'] : []),
         ...(hasSection('System & Logs') ? ['System & Logs'] : []),
-        ...(sections.some((item) => item.label === 'Diagnostics & Coverage' && item.subsections.some((part) => part.rows.length > 0)) || validationRowsLength > 0 ? ['Diagnostics & Coverage'] : []),
+        ...(hasSection('Diagnostics & Coverage') || validationRowsLength > 0 ? ['Diagnostics & Coverage'] : []),
         ...(hasSection('Other Configurations') ? ['Other Configurations'] : []),
         ...(showPortableCliSection ? ['Portable CLI'] : []),
         ...(showConvertSection ? ['Convert / Migrate'] : []),
@@ -266,9 +266,11 @@ export function useWorkspaceReportSync(params: {
 
   useEffect(() => {
     if (!pendingObjectTarget || pendingObjectTarget.sourceIdentity !== sourceIdentity) return
-    const target = sections.flatMap((section) => section.subsections)
+    const targets = sections.flatMap((section) => section.subsections)
       .find((item) => item.key === pendingObjectTarget.section)?.rows
-      .find((row) => row.object_id === pendingObjectTarget.objectId)
+      .filter((row) => row.object_id === pendingObjectTarget.objectId) ?? []
+    if (targets.length > 1) { setPendingObjectTarget(null); return }
+    const target = targets[0]
     if (target) {
       // Apply the queued navigation after the deferred section data arrives.
       setSelectedRow(target)
@@ -302,6 +304,15 @@ export function useWorkspaceReportSync(params: {
     const filename = String(data.source_evidence?.source_name || data.acquisition || 'Loaded source')
     const sidebarSections = reportTabs.map((label) => {
       if (label === 'Overview') return { label, count: null }
+      if (data.vendor === 'cisco_ftd') {
+        const group = sections.find(section => section.label === label)
+        if (group) {
+          const count = group.totalRows - (group.subsections.find(part => part.key === 'interface_topology')?.rows.length ?? 0)
+          return label === 'Diagnostics & Coverage'
+            ? { label, count: count + validationRowsLength, group: 'debug' as const }
+            : { label, count }
+        }
+      }
       if (label === 'Policies & NAT') return { label, count: counts.policies }
       if (label === 'Objects') return { label, count: counts.objects }
       if (label === 'Interfaces & Network') return { label, count: counts.interfaces }
@@ -331,9 +342,7 @@ export function useWorkspaceReportSync(params: {
       }
       const grp = sections.find((s) => s.label === label)
       const count = reportSectionRowCount(grp)
-      const pendingCount = grp?.subsections.reduce((total, section) =>
-        total + (section.rows.length ? 0 : deferred?.[section.key] ?? 0), 0) ?? 0
-      return { label, count: count === null ? null : count + pendingCount }
+      return { label, count }
     }).filter((sec) => {
       if (sec.label === 'Overview' || sec.label === 'Security Audit' || sec.label === 'PM Lookup' || sec.label === 'Convert / Migrate' || sec.label === 'Portable CLI' || sec.label === 'Diagnostics & Coverage') return true
       return sec.count !== 0
@@ -351,7 +360,7 @@ export function useWorkspaceReportSync(params: {
           : activeObjectSection === 'ssl_to_ipsec'
             ? 'SSL-to-IPSec Assistant'
             : activeObjectSection === 'config_warnings'
-              ? 'Config Warnings'
+              ? 'Config Findings'
               : unifiedInterfaces
                 ? 'Interface Topology'
                 : fieldLabel(activeObjectSection),

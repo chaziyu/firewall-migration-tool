@@ -25,12 +25,15 @@ test('Objects uses shared report tabs and compact multi-select address filters',
   const tabs = tree.find((node) => node.props['aria-label'] === 'Source subsections')
   assert.equal(tabs.props.role, 'tablist')
   assert.equal(tree.find(node => node.type === 'ObjectAnalysisPanel').props.active, false)
+  assert.ok(!tree.some(node => node.props?.className?.split(' ').includes('report-analysis-active')))
   assert.ok(!tree.some(node => node.props.id === 'subsection-tab-object_analysis'))
   tree.find(node => node.type === 'button' && node.props.children === 'Object Analysis').props.onClick()
   const analysis = render()
   assert.equal(analysis.find(node => node.type === 'ObjectAnalysisPanel').props.active, true)
+  assert.ok(analysis.some(node => node.props?.className?.split(' ').includes('report-analysis-active')))
   assert.ok(analysis.some(node => node.props.hidden === true))
   analysis.find(node => node.type === 'ObjectAnalysisPanel').props.onBack()
+  assert.ok(!render().some(node => node.props?.className?.split(' ').includes('report-analysis-active')))
   const filters = () => {
     const bar = render().find((node) => node.type?.name === 'ObjectFilterBar')
     return nodes(bar.type(bar.props)).filter((node) => node.type === 'button' && node.props['aria-pressed'] !== undefined)
@@ -87,7 +90,21 @@ test('Overview stays idle and loads rows only when selected', async () => {
 
 test('new deferred sections load only on selection and reuse canonical rows', async () => {
   const { canFetchDeferredSection, isDeferredVendor } = await import('../../../src/features/report/types.ts')
-  for (const [vendor, keys] of [['fortigate', ['address_groups', 'services']], ['palo_alto', ['unresolved_references']]]) {
+  for (const [vendor, keys] of [
+    ['fortigate', ['address_groups', 'services']],
+    ['palo_alto', ['unresolved_references']],
+    ['cisco_ftd', [
+      'policies', 'intrusion_policies', 'network_analysis_policies', 'variable_sets',
+      'dns_policies', 'file_policies', 'decryption_policies', 'security_intelligence_policies',
+      'access_control_policies', 'prefilter_policies', 'prefilter_rules', 'identity_policies',
+      'realms', 'url_categories', 'security_zones', 'ra_vpn_policies',
+      'ra_vpn_connection_profiles', 'group_policies', 'ike_policies', 'ipsec_proposals',
+      'access_control_logging_settings', 'fmc_coverage',
+    'vpn_policy_settings', 'network_discovery', 'rule_classifications', 'external_ca_metadata', 'file_lists', 'geolocation_configuration', 'url_reputation', 'unresolved_references', 'generated_objects',
+      'inspection_policies', 'security_intelligence', 'url_objects', 'archived_vpn_evidence',
+      'archived_ha_evidence', 'archived_interface_evidence', 'system_settings',
+    ]],
+  ]) {
     const harness = createHookHarness()
     const requests = []
     const hook = loadCjs('../src/features/report/hooks/useReportSections.ts', {
@@ -107,7 +124,7 @@ test('new deferred sections load only on selection and reuse canonical rows', as
     const data = {
       vendor, source_evidence: { source_name: 'fixture' },
       deferred_sections: Object.fromEntries(keys.map(key => [key, 1])),
-      sections: Object.fromEntries(keys.map(key => [key, []])),
+      sections: vendor === 'cisco_ftd' ? {} : Object.fromEntries(keys.map(key => [key, []])),
     }
     const group = vendor === 'fortigate' ? 'Objects' : 'Diagnostics & Coverage'
     function render(activeSection, key) {
@@ -419,7 +436,7 @@ test('topology rows render without load-more truncation, reset on filters, and k
   assert.deepEqual(data, beforeData)
 })
 
-test('PAN-OS topology uses shared connector and expand-all controls', () => {
+test('PAN-OS topology retains individual hierarchy controls without bulk action', () => {
   const harness = createHookHarness()
   const app = loadSourceReport(harness.hooks, { overrides: { './ReportDetails': { ReportDetails: 'ReportDetails' } } })
   const data = { vendor: 'palo_alto', sections: { interface_topology: [
@@ -442,14 +459,11 @@ test('PAN-OS topology uses shared connector and expand-all controls', () => {
   assert.equal(table().props.topology, true)
   assert.deepEqual(table().props.rows.map((row) => row.topology_id), ['ae1', 'port1'])
   assert.ok(table().props.rows.every((row) => Number.isInteger(row.topology_depth)))
-  const collapseAll = tree.find((node) => node.props.children === 'Collapse All')
-  assert.ok(collapseAll)
-  collapseAll.props.onClick()
+  assert.equal(tree.some(node => ['Collapse All', 'Expand All'].includes(node.props.children)), false)
+  table().props.onToggleTopology('ae1')
   tree = render()
   assert.deepEqual(table().props.rows.map((row) => row.topology_id), ['ae1'])
-  const expandAll = tree.find((node) => node.props.children === 'Expand All')
-  assert.ok(expandAll)
-  expandAll.props.onClick()
+  table().props.onToggleTopology('ae1')
   tree = render()
   assert.deepEqual(table().props.rows.map((row) => row.topology_id), ['ae1', 'port1'])
 })
@@ -755,25 +769,18 @@ test('FortiGate Interfaces & Network hides SD-WAN (0) behind toggle and shows SD
   const sdwanViewNode = tree.find((node) => node.type === 'SdwanView')
   assert.ok(sdwanViewNode, 'Selecting SD-WAN tab should mount SdwanView')
   assert.equal(sdwanViewNode.props.rows.length, 1)
-  const sdwanScopeBar = tree.find((node) => String(node.props.className ?? '').includes('sdwan-scope-bar'))
-  assert.ok(sdwanScopeBar, 'SD-WAN scope bar renders when scopes exist')
-  assert.ok(String(sdwanScopeBar.props.className).includes('report-toolbar'), 'SD-WAN scope bar reuses report-toolbar styling')
-
   const { SdwanView } = await vite.load('/src/features/report/SdwanView.tsx')
   const html = renderToStaticMarkup(createElement(SdwanView, { rows: sdwanRows, scope: '' }))
-  assert.ok(html.includes('SD-WAN Status'))
-  assert.ok(html.includes('SD-WAN Zones / Members'))
-  assert.ok(html.includes('SD-WAN Rules'))
+  assert.ok(html.includes('Configured SD-WAN topology'))
+  assert.ok(html.includes('SD-WAN subsections'))
+  assert.ok(html.includes('virtual-wan-link'))
+  assert.ok(html.includes('wan1'))
   assert.ok(html.includes('Performance SLA'))
-  assert.ok(html.includes('VideoConferencing'))
-  assert.ok(html.includes('PingCheck'))
-  assert.ok(html.includes('Resolved'))
-  assert.ok(html.includes('SLA Target IDs'))
-  assert.ok(html.includes('report-toolbar'))
-  assert.ok(html.includes('report-table fw-table'))
-  assert.ok(html.includes('Clear filters'))
+  assert.ok(html.includes('References'))
+  assert.ok(!html.includes('Relationship view'))
+  assert.ok(!html.includes('Expand diagram'))
+  assert.ok(!html.includes('VideoConferencing'))
   assert.ok(!html.includes('Toggle multi-line wrapping'))
-  assert.ok(html.includes('Columns ('))
   const emptyHtml = renderToStaticMarkup(createElement(SdwanView, { rows: [], scope: '' }))
   assert.ok(emptyHtml.includes('No SD-WAN configuration found.'))
 })
@@ -839,9 +846,10 @@ test('FortiGate enables deferred policies fetch while keeping Overview NAT and p
   assert.equal(canFetchDeferredSection('palo_alto', 'policies'), true)
   assert.equal(canFetchDeferredSection('cisco_asa', 'policies'), true)
   assert.equal(canFetchDeferredSection('cisco_ftd', 'policies'), true)
-  assert.equal(canFetchDeferredSection('cisco_ftd', 'addresses'), false)
+  assert.equal(canFetchDeferredSection('cisco_ftd', 'addresses'), true)
+  assert.equal(canFetchDeferredSection('cisco_ftd', 'address_groups'), true)
   assert.equal(canFetchDeferredSection('checkpoint', 'policies'), true)
-  assert.equal(canFetchDeferredSection('checkpoint', 'addresses'), false)
+  assert.equal(canFetchDeferredSection('checkpoint', 'addresses'), true)
   assert.equal(canFetchDeferredSection('cisco_asa', 'nat'), false)
 
   const harness = createHookHarness()
@@ -880,4 +888,94 @@ test('FortiGate enables deferred policies fetch while keeping Overview NAT and p
   await Promise.resolve()
   const policiesView = render('Policies & NAT')
   assert.equal(policiesView.find((node) => node.type?.name === 'SourceRowsTable').props.rows[0].name, 'allow-web')
+})
+
+
+test('ordinary inventory uses the same remaining-height layout regardless of row count', () => {
+  for (const count of [1, 11, 50, 51, 122]) {
+    const harness = createHookHarness()
+    const { SourceReport } = loadSourceReport(harness.hooks)
+    const data = {
+      vendor: 'fortigate',
+      source_evidence: { source_name: 'synthetic.conf' },
+      sections: {
+        addresses: Array.from({ length: count }, (_, i) => ({
+          name: 'host-' + i, address_kind: 'ip_host',
+        })),
+      },
+    }
+    harness.resetCursor()
+    const tree = nodes(SourceReport({ data, activeSection: 'Objects', exportStatus: '' }))
+    const inventory = tree.find(node => node.props?.className?.split(' ').includes('report-inventory'))
+    assert.ok(inventory, 'inventory for ' + count + ' rows')
+    assert.ok(inventory.props.className.split(' ').includes('report-inventory-fill'), 'fixed layout for ' + count + ' rows')
+    assert.equal(tree.find(node => node.type?.name === 'SourceRowsTable').props.rows.length, count)
+  }
+})
+
+test('SD-WAN topology and table preserve unspecified, ambiguous and missing membership', async () => {
+  const { buildZoneMemberRows, resolveSdwanMembership } = await vite.load('/src/features/report/presentation/sdwan.ts')
+  const input = { vdom: 'root', zones: [{name:'internet'}, {name:'dup'}, {name:'dup'}], members: [
+    {seq_num:1, interface:'wan1', zone:'internet'}, {seq_num:2, interface:'wan2'},
+    {seq_num:3, interface:'wan3', zone:'dup'}, {seq_num:4, interface:'wan4', zone:'missing'},
+  ] }
+  assert.deepEqual(resolveSdwanMembership(input).memberships.map(m => [m.zoneIndex,m.status]), [[0,'Explicit'],[null,'Not reported'],[null,'Ambiguous'],[null,'Unresolved']])
+  const rows = buildZoneMemberRows(input).filter(r => typeof r.seq === 'number')
+  assert.equal(rows.length,4)
+  assert.equal(rows[1].zone,'Not reported')
+  assert.equal(rows[1].detailRow.resolved_zone,undefined)
+  assert.equal(rows[2].membership,'Ambiguous')
+  assert.equal(rows[3].membership,'Unresolved')
+  assert.equal(resolveSdwanMembership({zones:[{name:'virtual-wan-link'}],members:[{interface:'wan1'}]}).memberships[0].zoneIndex,null)
+  const defaults = { zones: [{name:'virtual-wan-link'}, {name:'overlay'}], members: [
+    {seq_num:1, interface:'wan2', effective_zone:'virtual-wan-link', zone_resolution:'Default'},
+    {seq_num:2, interface:'pppoe', effective_zone:'virtual-wan-link', zone_resolution:'Default'},
+    {seq_num:3, interface:'tunnel', zone:'overlay', effective_zone:'overlay', zone_resolution:'Explicit'},
+  ] }
+  assert.deepEqual(resolveSdwanMembership(defaults).memberships.map(m => [m.zoneIndex,m.status]), [[0,'Default'],[0,'Default'],[1,'Explicit']])
+  assert.equal(buildZoneMemberRows(defaults)[0].zone,'virtual-wan-link')
+  assert.equal(defaults.members[0].zone,undefined)
+})
+
+test('SD-WAN SLA and rule labels resolve member IDs within their owning scope without changing source order', async () => {
+  const { buildRuleRows, buildSlaRows } = await vite.load('/src/features/report/presentation/sdwan.ts')
+  const entry = {
+    vdom: 'root',
+    members: [
+      {seq_num:1, interface:'wan2'}, {seq_num:2, interface:'pppoe'},
+      {seq_num:3, interface:'tunnel-a'}, {seq_num:4, interface:'tunnel-b'},
+      {seq_num:5, interface:'duplicate-a'}, {seq_num:5, interface:'duplicate-b'},
+      {seq_num:6},
+    ],
+    health_checks: [
+      {name:'DNS', members:[2,1]}, {name:'Overlay', members:[4,3]},
+      {name:'All'}, {name:'All explicit', members:[0]},
+      {name:'Broken', members:[9,5,6]},
+    ],
+    services: [
+      {id:1, priority_members:[2,1]}, {id:2, priority_zone:['overlay']},
+      {id:3, priority_members:[4,3], priority_zone:['overlay']},
+      {id:4}, {id:5, priority_members:[9,5]},
+    ],
+  }
+  const before = structuredClone(entry)
+  const sla = buildSlaRows(entry)
+  assert.deepEqual(sla.map(r => r.members), [
+    'pppoe (#2), wan2 (#1)', 'tunnel-b (#4), tunnel-a (#3)',
+    'All', 'All', '#9 (unresolved), #5 (ambiguous), #6 (unresolved)',
+  ])
+  assert.deepEqual(sla[0].detailRow.members, [2,1])
+  assert.deepEqual(sla[3].detailRow.members, [0])
+  const rules = buildRuleRows(entry)
+  assert.deepEqual(rules.map(r => r.members), [
+    'pppoe (#2), wan2 (#1)', 'Zones: overlay',
+    'tunnel-b (#4), tunnel-a (#3) | Zones: overlay', '—',
+    '#9 (unresolved), #5 (ambiguous)',
+  ])
+  assert.deepEqual(rules[0].detailRow.priority_members, [2,1])
+  assert.deepEqual(entry, before)
+  assert.equal(buildSlaRows({
+    vdom:'branch', members:[{seq_num:1, interface:'branch-wan'}],
+    health_checks:[{members:[1,2]}],
+  })[0].members, 'branch-wan (#1), #2 (unresolved)')
 })

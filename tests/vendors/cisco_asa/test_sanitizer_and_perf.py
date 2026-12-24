@@ -159,3 +159,20 @@ def test_asa_deferred_preview_and_fast_excel():
     )
     assert r_sec.status_code == 200
     assert len(r_sec.get_json()["rows"]) == 1
+
+
+def test_source_only_handlers_do_not_rescan_group_members():
+    from fwmigrate.vendors.cisco_asa.evaluators.vpn_handlers.source_only import _parse_source_only_records
+
+    class CountingLines(list):
+        reads = 0
+
+        def __getitem__(self, index):
+            self.reads += 1
+            return super().__getitem__(index)
+
+    lines = CountingLines(["object-group network sample"] + [
+        f" network-object host 192.0.2.{i}" for i in range(1, 201)
+    ])
+    assert _parse_source_only_records(object(), lines) == set()
+    assert lines.reads <= len(lines)

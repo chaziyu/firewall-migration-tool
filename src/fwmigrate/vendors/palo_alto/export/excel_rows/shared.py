@@ -12,6 +12,8 @@ from ...source_model import PANScope, pan_scope_identity
 from ...source_report import PaloAltoSourceResult
 from ...source_accounting import _TYPED_COUNT_FIELDS
 from ...identity import source_identity, source_identity_text
+from ...relationships.management_access import InterfaceManagementAccess
+from fwmigrate.source_reporting.identity import identity_projection
 
 
 def _scope_id(scope: PANScope | None) -> str:
@@ -45,8 +47,29 @@ class _PANExcelContext:
     source_domains: Counter = field(init=False)
     extracted_domains: Counter = field(init=False)
     domain_statuses: dict[str, tuple[str, ...]] = field(init=False)
+    _engineer_audit: dict[str, Any] | None = field(init=False, default=None)
+    management_access: InterfaceManagementAccess = field(init=False)
+    _identity_fields: dict[int, dict[str, Any]] | None = field(init=False, default=None)
+
+    @property
+    def engineer_audit(self):
+        if self._engineer_audit is None:
+            from ...security_audit import build_paloalto_security_audit
+            self._engineer_audit = build_paloalto_security_audit(self.config, self.derived)
+        return self._engineer_audit
+
+    def identity_fields(self, item: Any) -> dict[str, Any]:
+        if self._identity_fields is None:
+            sections = identity_projection("palo_alto", self.config, self.derived)
+            self._identity_fields = {
+                id(source): patch
+                for section, patches in sections.items()
+                for source, patch in zip(getattr(self.config, section), patches, strict=True)
+            }
+        return self._identity_fields.get(id(item), {})
 
     def __post_init__(self) -> None:
+        self.management_access = InterfaceManagementAccess(self.config.management_profiles)
         objects, legacy, scopes = defaultdict(list), defaultdict(list), defaultdict(list)
         for issue in self.analysis.validation.issues:
             object_type = issue.object_type or issue.domain
@@ -121,6 +144,10 @@ def _base(context: _PANExcelContext, item: Any, object_type: str) -> dict[str, A
             "Additional Settings": _text(getattr(item, "raw_extra", {})),
             "__review__": bool(issues), "__error__": any(issue.severity == "error" for issue in issues)}
     if object_type == "interface":
+        access = context.management_access.fields(item)
+        row.update({"Management Access": access["interface_management_access"],
+                    "Management Profile Resolution": access.get("management_profile_resolution"),
+                    "Management Permitted IPs": _text(access.get("management_permitted_ips"))})
         row.update({"Unit / Subinterface": item.name if getattr(item, "parent", None) is not None else None,
                     "VLAN Tag": getattr(item, "tag", None),
                     "MTU": getattr(item, "mtu", None), "Management Profile": item.management_profile,
@@ -174,6 +201,16 @@ def _reference_text(context: _PANExcelContext, item: Any, fields: set[str]) -> s
             values.append(f"{result.reference_name} -> {_scope_id(result.resolved_target_scope) if result.resolved_target_scope else result.status}")
     return _text(values)
 
+def _reference_evidence(context: _PANExcelContext, item: Any, family: str, *, unresolved_only: bool = False) -> str:
+    """Render existing reference resolutions without inferring new relationships."""
+    return _text(
+        f"{ref.owner_field}: {ref.reference_name} — {ref.status}"
+        + (f" [{_scope_id(ref.resolved_target_scope)}]" if ref.resolved_target_scope else "")
+        for ref in context.references_by_owner.get((family, source_identity(item)), ())
+        if not unresolved_only or ref.status in {"UNRESOLVED", "AMBIGUOUS"}
+    )
+
+
 def _effective_order(context: _PANExcelContext, item: Any) -> str:
     return _text(f"{entry.target_scope}: {entry.effective_order}{'' if entry.complete else ' (incomplete; source-only; source order retained)'}" for entry in context.derived.policy_order
                  if entry.rule_name == item.name and _scope_id(entry.source_scope) == _scope_id(item.scope) and entry.source_order == item.source_order)
@@ -208,9 +245,12 @@ _SOURCE_SHEET = {
 def _validation_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
     for issue in context.validation.issues:
         scope_type, scope_name = _scope(getattr(issue, "source_scope", None))
+        target = _SOURCE_SHEET.get(getattr(issue, "object_type", None) or issue.domain)
+        if target == "Virtual Router Routes" and "logical-router" in (issue.source_path or "").split("/"):
+            target = "Logical Router Routes"
         yield {**_owner_columns(issue, scope=issue.source_scope), "Severity": issue.severity, "Domain": issue.domain, "Category": issue.domain, "Object": issue.source_name,
                      "Scope Type": scope_type, "Scope Name": scope_name, "Field": issue.field, "Issue / Review Reason": issue.message,
-                     "Source Sheet": _SOURCE_SHEET.get(getattr(issue, "object_type", None) or issue.domain), "__review__": True, "__error__": issue.severity == "error"}
+                     "Source Sheet": target, "__exact_source_record__": bool(issue.source_identity), "__review__": True, "__error__": issue.severity == "error"}
     return
 
 def _inventory_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
@@ -284,3 +324,13 @@ def _source_appendix_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]
                 yield from visit(child, f"{path}/{child.tag}", f"{source_path}/{child.tag}")
 
         yield from visit(root, root.tag, record.source_path)
+
+def _review_summary_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
+    groups = {}
+    for row_number, issue in enumerate(context.validation.issues, start=4):
+        key = (issue.severity, issue.domain, _scope_id(issue.source_scope), issue.field, issue.message)
+        groups.setdefault(key, []).append(row_number)
+    for key, rows in sorted(groups.items(), key=lambda pair: tuple(str(value or "") for value in pair[0])):
+        yield {"Severity": key[0], "Category": key[1], "Scope": key[2], "Field": key[3],
+               "Issue / Review Reason": key[4], "Occurrences": len(rows),
+               "First Detail": f"Review Required!A{rows[0]}"}

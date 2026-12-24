@@ -1242,3 +1242,37 @@ test('coverage status filters preserve distinct vendor states and hide technical
   assert.ok(!defaultColumns(rows, 'extraction_coverage', 'palo_alto').includes('unknown_paths'))
   assert.ok(rowColumns(rows, 'extraction_coverage', 'palo_alto').includes('unknown_paths'))
 })
+
+
+test('FortiGate SNAT defaults show candidate addresses and retain saved column preferences', async () => {
+  const { defaultColumns, restoreColumnSelection, rowColumns } = await vite.load('/src/features/report/presentation/columns.ts')
+  const rows = [{policy_id:1, policy_name:'Internet', vdom:'root', translation_type:'interface_address',
+    pool_names:[], translated_addresses:[], egress_interfaces:['wan1','wan2'],
+    snat_type_display:'Interface IP', snat_pool_display:'—',
+    snat_address_display:'wan1: 192.0.2.2; wan2: ISP-assigned (PPPoE)', status:'enable'}]
+  const preferred = defaultColumns(rows, 'nat', 'fortigate')
+  assert.deepEqual(preferred, ['policy_id','policy_name','snat_type_display','egress_interfaces','snat_pool_display','snat_address_display','status'])
+  assert.deepEqual(restoreColumnSelection(['policy_id','translation_type','translated_addresses'], rowColumns(rows,'nat','fortigate'), preferred),
+    ['policy_id','snat_type_display','snat_address_display'])
+})
+
+
+test('PAN-OS interface quick view prioritizes management access and routing context', () => {
+  const rows = [
+    { name: 'ethernet1/1', scope: 'device:fw', kind: 'physical', ip: ['192.0.2.1/24'],
+      zone: ['Untrust'], tag: null, virtual_routers: ['vr1'], status: 'EXTRACTED',
+      interface_management_access: 'HTTPS, SSH, PING', management_profile: 'mgmt',
+      management_permitted_ips: ['192.0.2.0/24'], lacp: {}, mtu: 1500, parent: null },
+    { name: 'ethernet1/1.10', scope: 'device:fw', kind: 'subinterface', ip: [], tag: 10,
+      zone: [], virtual_routers: [], interface_management_access: 'Not configured', status: 'EXTRACTED' },
+  ]
+  for (const section of ['interfaces', 'interface_topology']) {
+    assert.deepEqual(defaultColumns(rows, section, 'palo_alto'),
+      ['name', 'kind', 'ip', 'tag', 'zone', 'virtual_routers', 'interface_management_access'])
+    const available = rowColumns(rows, section, 'palo_alto')
+    for (const key of ['status', 'management_profile', 'management_permitted_ips', 'mtu', 'parent']) assert.ok(available.includes(key), key)
+    assert.ok(defaultColumns([...rows, { ...rows[0], scope: 'device:other' }], section, 'palo_alto').includes('scope'))
+    assert.ok(!defaultColumns([rows[0]], section, 'palo_alto').includes('tag'))
+    assert.equal(fieldLabel('interface_management_access'), 'Management access')
+  }
+})

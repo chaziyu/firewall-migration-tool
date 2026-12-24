@@ -10,6 +10,7 @@ from .source_model import (
 )
 from .xml_loader import load_pan_source
 from .relationships import build_policy_order, build_reference_index, build_scope_hierarchy
+from .relationships.policy_order import build_nat_order
 from .relationships.topology import build_topology_relationships
 from .relationships.topology import PANRelationshipIssue
 from .relationships.references import resolve_references
@@ -104,6 +105,7 @@ def build_derived_views(config: PANOSConfig) -> PANOSDerivedViews:
         static_routes=static_routes,
         policy_order=policy_order,
         nat=transform_nat(config.nat_rules),
+        nat_order=build_nat_order(config, hierarchy),
         relationship_issues=tuple(relationship_issues),
         effective_values=derive_effective_values(config),
     )

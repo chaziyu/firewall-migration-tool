@@ -1954,3 +1954,7 @@ set system target-vsys none
 ---
 
 ## End of selected reference
+
+## Management exposure assessment
+
+PAN-OS dataplane management findings correlate same-device, imported VSYS zones, public-address WAN/default-egress hints, enabled broad inbound allow candidates, explicit administrative DNAT candidates and GlobalProtect portal/gateway bindings. Disabled DNAT is context only. Critical indicates configuration risk, not a verified packet path; ambiguous public-address findings remain Warning. Candidate policies do not establish effective rule ordering, upstream routing or address ownership. Administrative HTTPS uses TCP 4443 when GlobalProtect shares an interface ([PAN-OS KB](https://knowledgebase.paloaltonetworks.com/KCSArticleDetail?id=kA10g000000ClbUCAS&lang=en_US)). Only directly configured public-WAN dataplane candidates retain direct probe targets. Never probe remapped or sanitized addresses. Dedicated MGT assessment is separate.

@@ -72,7 +72,7 @@ class Phase2SemanticTest(unittest.TestCase):
         ))
 
         self.assertIsNone(result.phase2[0].source_range)
-        self.assertTrue(any("valid selector reference" in issue.message for issue in result.issues))
+        self.assertTrue(any("could not be fully resolved" in issue.message for issue in result.issues))
     def test_ipv6_named_selector_does_not_leak_into_ipv4(self):
         result = normalize_vpn_phase2(FGConfig(
             addresses=[FGAddress(name="peer6", address_family="ipv6", ip6="2001:db8::1/128")],
@@ -236,3 +236,41 @@ end
     assert user_bookmark.logon_password_configured and user_bookmark.sso_password_configured
     assert group_bookmark.apptype == "web"
     assert "vpn ssl web user-bookmark bookmarks form-data" in typed_source_paths()
+
+
+def test_named_group_resolves_disjoint_and_nested_ranges():
+    result = normalize_vpn_phase2(FGConfig(
+        addresses=[
+            FGAddress(name="a", subnet="10.11.0.0 255.255.0.0"),
+            FGAddress(name="b", subnet="10.64.0.0 255.255.0.0"),
+        ],
+        address_groups=[
+            FGAddressGroup(name="nested", members=["b"]),
+            FGAddressGroup(name="networks", members=["a", "nested"]),
+            FGAddressGroup(name="single", members=["a"]),
+        ],
+        ipsec_phase2=[
+            FGIPsecPhase2(name="group", src_addr_type="name", src_name="networks"),
+            FGIPsecPhase2(name="one", src_addr_type="name", src_name="single"),
+        ],
+    ))
+    assert result.issues == []
+    assert result.phase2[0].source_range is None
+    assert result.phase2[0].source_ranges == ("10.11.0.0-10.11.255.255", "10.64.0.0-10.64.255.255")
+    assert result.phase2[1].source_range == "10.11.0.0-10.11.255.255"
+
+
+def test_named_group_does_not_hide_cycles_missing_members_or_exclusions():
+    for group in [
+        FGAddressGroup(name="group", members=["a", "missing"]),
+        FGAddressGroup(name="group", members=["a", "group"]),
+        FGAddressGroup(name="group", members=["a"], exclude="enable", exclude_members=["a"]),
+    ]:
+        result = normalize_vpn_phase2(FGConfig(
+            addresses=[FGAddress(name="a", subnet="10.11.0.0 255.255.0.0")],
+            address_groups=[group],
+            ipsec_phase2=[FGIPsecPhase2(name="selector", src_addr_type="name", src_name="group")],
+        ))
+        assert result.issues
+        assert result.phase2[0].source_ranges == ()
+        assert result.phase2[0].source_range is None

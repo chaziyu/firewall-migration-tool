@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 from ..model.source import FGConfig
+from ..report_values import fctems_inventory_counts
 
 
 
@@ -98,7 +99,7 @@ def _object_counts(config: FGConfig) -> dict[str, int]:
         "webfilter_search_engines": len(config.webfilter_search_engines),
         "icap_profiles": len(config.icap_profiles),
         "virtual_patch_profiles": len(config.virtual_patch_profiles),
-        "fctems": len(config.fctems),
+        "fctems": fctems_inventory_counts(config.fctems)["reportable_entries"],
         "ssh_settings": len(config.ssh_settings),
         "ssh_local_cas": len(config.ssh_local_cas),
         "ssh_local_keys": len(config.ssh_local_keys),

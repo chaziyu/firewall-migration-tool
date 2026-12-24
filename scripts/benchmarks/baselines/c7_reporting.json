@@ -1,0 +1,334 @@
+{
+  "cisco_ftd": {
+    "semantic": {
+      "config": "f91dc9cb27facd97ab47a68296779e28c6e8faa2b1d25e3edf6e9477ff0d67f2",
+      "derived": "80df65e804290e137c8fea0fd04898446de44b13517ff4eed75e899f6cff581c",
+      "validation": "9bf40c18a4b22428c00ae5ddb17ff9e721207f22ebe705fd7dffdfd150749e3b",
+      "inventory": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "full_preview": "5d6e49dc2d81f8588ac014437d514cdb53683d2aab639e87c1818c660c66ae25",
+      "initial_preview": "50e30fcb3e29722a838473ecf21eddb8de25817b1ea3f2581f679538efcc1193",
+      "deferred_sections": {
+        "addresses": "c19f1842d86def391713a57f7ae535959eb2e217df5a067dec463c3ffb41186a",
+        "policies": "5d5460f47f24a1d318b677f5880a9256e2c37c34eca7efc2618fa1e7f8164173",
+        "access_control_policies": "fd6dae8c63ac9a74f9e300849ac05c10f7a3fe90d87d8a8fd8a1b706fdc08d78"
+      },
+      "excel": {
+        "fast": "8d25350544580eb034171a7692ca65b65bf4f6d271c57c23b41bc2d700cdaa99",
+        "full": "d55fb0251672bfdfd2cdc4c7cc3fd4975ce5c47cfc0c8476e1326fc99e9fa58e"
+      },
+      "object_counts": {
+        "interfaces": 0,
+        "addresses": 1,
+        "address_groups": 0,
+        "services": 1,
+        "service_groups": 0,
+        "policies": 1,
+        "nat": 1,
+        "routes": 0
+      },
+      "reference_counts": {
+        "resolved_references": 1,
+        "unresolved_references": 0,
+        "preview_unresolved": 0
+      }
+    },
+    "measurement": {
+      "analysis_ms": 34.37,
+      "preview_ms": 19.93,
+      "initial_preview_ms": 4.64,
+      "export_ms": {
+        "fast": 233.69,
+        "full": 325.01
+      },
+      "total_ms": 1381.37,
+      "peak_python_bytes": 2689684
+    }
+  },
+  "checkpoint": {
+    "semantic": {
+      "config": "d919cf35985b54ab3c56f880c156f9df60fe833122013ad15abd81761cfa0270",
+      "derived": "cb8f096310bd3bf37a57f9dc333b7909ac98c615d0c7e21bbf2c768a536b1fc5",
+      "validation": "3892c7e41821ba8f18381049574e8ed327620b8031753c5ac9f4b3a8b35d2e4f",
+      "inventory": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "full_preview": "1e4fd130b8c1b830cde8f23341d026920a54d52ad7b29cd4dde91a2a9d417a21",
+      "initial_preview": "a892a2f37d608132056924035b66764215427de0c4f67607a6a9bcc992ad9822",
+      "deferred_sections": {
+        "addresses": "7c9ed41cdc9de009d3a8389796fec7c0639a97ddb181fdc6d4f8549642e0bc13",
+        "address_groups": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "services": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "service_groups": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "policies": "f7101ed86fe99c8adba1897bebf3865043e177ad30133fec9457bbae7e08b062",
+        "nat": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "checkpoint_vpn_inspector": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655"
+      },
+      "excel": {
+        "fast": "e34f06c917568b17e7dc4055c3b89698cadee4847fee1034adf9289a386208ec",
+        "full": "ec481238ab83f684a88cd5fcd617af947b4509b3bd40d87005bd1b075c8c9bfe"
+      },
+      "object_counts": {
+        "interfaces": 0,
+        "addresses": 1,
+        "address_groups": 0,
+        "services": 0,
+        "service_groups": 0,
+        "policies": 1,
+        "nat": 0,
+        "checkpoint_vpn_inspector": 0,
+        "routes": 0
+      },
+      "reference_counts": {
+        "broken_references": 0,
+        "preview_unresolved": 0
+      }
+    },
+    "measurement": {
+      "analysis_ms": 60.8,
+      "preview_ms": 292.39,
+      "initial_preview_ms": 3.01,
+      "export_ms": {
+        "fast": 818.58,
+        "full": 904.47
+      },
+      "total_ms": 3681.87,
+      "peak_python_bytes": 3061881
+    }
+  },
+  "palo_alto": {
+    "semantic": {
+      "config": "24a6e8f08c0c0dd8e73a035ed84336c243dd41cb601d419adbc03f05877f7cfc",
+      "derived": "93159dccf2ebd92f53c3fc7c48087ef8384f3ebfafc70a6b848d09db5c52dcbf",
+      "validation": "9bf40c18a4b22428c00ae5ddb17ff9e721207f22ebe705fd7dffdfd150749e3b",
+      "inventory": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "full_preview": "d27ad5615d14fd5773cd597688be33fff9e7ceb07fb1f28cc7951c2159dce970",
+      "initial_preview": "907bd38ad3523b3c09073b451e57ed28f55b9747f53dcced3ce7badf993e0d62",
+      "deferred_sections": {
+        "addresses": "6dc2cc848ec5519bf4b61c6b3dcde7c706f0d861a16012e666b965226ca7a7ef",
+        "source_inventory": "b00fd06faed3c3f181b9a5b5c72a4d923c54e4cda6b9e6abc5ba58922c70e9fc",
+        "policies": "6f324915f21aa151c64eef1e8d72c7a7efc5dec4ea507557ea4087a699c7f00a",
+        "security_profile_groups": "307f32bfa9759456fdad07d5ca294e37279b6d54991a58ce717c7dfcc53d8939",
+        "default_security_rules": "cc4a460799643bc3c813b6c6573271eef0e992726404b8f296e1c2e4034ffc93"
+      },
+      "excel": {
+        "fast": "e77c86e201f0f263270a37b884d7d8fab6ba73e452d3941f68c8325eeaaca9cb",
+        "full": "bba7b4bcd70695f14ef89fd1c3913c676441aa0f675fc5272f110819a8548be1"
+      },
+      "object_counts": {
+        "interfaces": 6,
+        "topology_nodes": 6,
+        "interface_placeholders": 0,
+        "vpn_topology_nodes": 0,
+        "topology_relationships": 7,
+        "addresses": 2,
+        "address_groups": 1,
+        "services": 1,
+        "service_groups": 1,
+        "policies": 1,
+        "nat": 1,
+        "routes": 1,
+        "vulnerability_profiles": 0,
+        "dhcp_servers": 0,
+        "sdwan_rules": 0,
+        "administrators": 0,
+        "ike_gateways": 0,
+        "admin_roles": 0,
+        "ike_crypto_profiles": 0,
+        "ipsec_crypto_profiles": 0,
+        "ipsec_tunnels": 0,
+        "globalprotect_portals": 0,
+        "globalprotect_gateways": 0,
+        "globalprotect_tunnel_bindings": 0,
+        "local_users": 0,
+        "local_user_groups": 0,
+        "group_mappings": 0,
+        "sdwan_interface_profiles": 0,
+        "sdwan_path_quality_profiles": 0,
+        "sdwan_traffic_distribution_profiles": 0,
+        "sdwan_saas_quality_profiles": 0,
+        "sdwan_error_correction_profiles": 0,
+        "management_profiles": 0,
+        "interface_imports": 2,
+        "virtual_routers": 1,
+        "logical_routers": 0,
+        "system_settings": 1,
+        "ha_configs": 0,
+        "device_setup_settings": 0,
+        "panorama_scopes": 0,
+        "qos_rules": 0,
+        "pbf_rules": 0,
+        "decryption_rules": 0,
+        "tunnel_inspect_rules": 0,
+        "app_override_rules": 0,
+        "authentication_rules": 0,
+        "dos_rules": 0,
+        "application_groups": 0,
+        "applications": 0,
+        "regions": 0,
+        "dynamic_user_groups": 0,
+        "hip_objects": 0,
+        "hip_profiles": 0,
+        "external_lists": 0,
+        "custom_url_categories": 0,
+        "data_patterns": 0,
+        "custom_threats": 0,
+        "antivirus_profiles": 0,
+        "anti_spyware_profiles": 0,
+        "url_filtering_profiles": 0,
+        "file_blocking_profiles": 0,
+        "wildfire_profiles": 0,
+        "data_filtering_profiles": 0,
+        "dos_protection_profiles": 0,
+        "decryption_profiles": 0,
+        "log_forwarding_profiles": 0,
+        "authentication_profiles": 0,
+        "authentication_sequences": 0,
+        "vlans": 0,
+        "virtual_wires": 0,
+        "gre_tunnels": 0,
+        "dns_proxies": 0,
+        "qos_interfaces": 0,
+        "qos_profiles": 0,
+        "zone_protection_profiles": 0,
+        "monitor_profiles": 0,
+        "lldp_profiles": 0,
+        "bfd_profiles": 0,
+        "gp_clientless_apps": 0,
+        "gp_clientless_app_groups": 0,
+        "gp_mdms": 0,
+        "radius_server_profiles": 0,
+        "ldap_server_profiles": 0,
+        "tacplus_server_profiles": 0,
+        "kerberos_server_profiles": 0,
+        "saml_idp_server_profiles": 0,
+        "mfa_server_profiles": 0,
+        "certificates": 0,
+        "ssl_tls_service_profiles": 0,
+        "syslog_server_profiles": 0,
+        "email_server_profiles": 0,
+        "snmptrap_server_profiles": 0,
+        "http_server_profiles": 0,
+        "netflow_server_profiles": 0,
+        "password_complexities": 0,
+        "password_profiles": 0,
+        "user_id_agents": 0,
+        "device_objects": 0,
+        "scp_server_profiles": 0,
+        "ssh_server_profiles": 0,
+        "user_id_settings": 0,
+        "log_setting_categories": 0
+      },
+      "reference_counts": {
+        "unresolved_references": 0,
+        "reference_resolutions": 21,
+        "preview_unresolved": 0
+      }
+    },
+    "measurement": {
+      "analysis_ms": 204.39,
+      "preview_ms": 5231.62,
+      "initial_preview_ms": 20.35,
+      "export_ms": {
+        "fast": 375.22,
+        "full": 924.57
+      },
+      "total_ms": 8527.53,
+      "peak_python_bytes": 22065649
+    }
+  },
+  "juniper_srx": {
+    "semantic": {
+      "config": "da6fdef40507a7445afb5f9eef07578965c020cc7e38a22589baf97e08aace54",
+      "derived": "578dfcbbf33a4ab2f22f6f6e2b99cd9359f79ae620fa2c8126d9818318600ce2",
+      "validation": "9bf40c18a4b22428c00ae5ddb17ff9e721207f22ebe705fd7dffdfd150749e3b",
+      "inventory": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "full_preview": "b29be0bb8ebd88d973ede530187ddd8701c8df8dfc93da7afd194f4d72d19931",
+      "initial_preview": "39ba94402de8aff6acde1358b804bf7a36d01c1cb2e661158073aa756b0f2c04",
+      "deferred_sections": {
+        "service_groups": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "utm_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "services": "fddd74e665591e5943d3efc54e57f446a42dd291a0546e092d4db8fbf8abe938",
+        "idp_rules": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "juniper_firewall_filters": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "juniper_nat_pools": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "juniper_dhcp_pools": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "addresses": "5436e9672905257169108483fa62985f3544c21c5f9a9e7943a0e585ce36c664",
+        "address_groups": "4585721028a633ec2c33ed68cec9fa18bde448c54489797e994f21cb2c2c296b",
+        "policies": "722006a4bea816edc725bef151c45420dca73d10e95c95d4cb5626e0e9e058c5",
+        "source_inventory": "62ab36c8a107ffd026adcc27cb36f1628ee0753221ea0a5e4b575b73945e6d2a",
+        "effective_objects": "e75c756dbf9df638af8a7a778c43f41ac79aff411544ef5020d95ac9ad0c447c",
+        "inheritance": "3734d7decffa55961d59f3f28f3a8c931188a0038f1e4618fb550c860a2577a9",
+        "group_inheritance": "a50a564da772347beac42eedbf214316752bebcdf2afa6b8334e25f48793b707",
+        "detailed_provenance": "0b5c96f673dd0f46fe213a03a4876fccdd00158f04647b99502e312fb5d8e601"
+      },
+      "excel": {
+        "fast": "88efd39fa3ed2e2ae6933e115b9805bb99341f4c45d8d12069b2f0edc6c3a6fa",
+        "full": "f2a49ac72cde5b9d4f2c34d241eea7b607db8826f9f99a406c5e07033655b34a"
+      },
+      "object_counts": {
+        "interfaces": 2,
+        "addresses": 1,
+        "address_groups": 1,
+        "services": 1,
+        "service_groups": 0,
+        "policies": 1,
+        "nat": 1,
+        "routes": 1
+      },
+      "reference_counts": {
+        "preview_unresolved": 0
+      }
+    },
+    "measurement": {
+      "analysis_ms": 56.99,
+      "preview_ms": 26.92,
+      "initial_preview_ms": 7.36,
+      "export_ms": {
+        "fast": 294.59,
+        "full": 245.87
+      },
+      "total_ms": 1388.41,
+      "peak_python_bytes": 2570637
+    }
+  },
+  "cisco_asa": {
+    "semantic": {
+      "config": "f2e2a77e0578684b0b74891047f0c0b7b0ff7594c64abe107fbe8d910ddf218d",
+      "derived": "ce2510da846e4445feab55c164121a2ea5302652f4d1f6c132a4d23d8022e52a",
+      "validation": "a326fcb4954f41b3b68bd8e3e39d67e32e5f212a6ab9866543458eeab6bcfbd9",
+      "inventory": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "full_preview": "bb3fca538e5f444044b99eb15537311efcf61790164328c5836462d2cd50a2db",
+      "initial_preview": "d0a2c4b7c48bc03ff93f537794f7af39aee651afa0c1b4a6e04c7289cad366e1",
+      "deferred_sections": {
+        "addresses": "76972aca7f512bd203bb7039abf2f1013c7dccb72148a020d882e05c4cb8f0fc",
+        "policies": "e005f86b090578f33165682904934a025a682cda749931500e59ffc377cc3983"
+      },
+      "excel": {
+        "fast": "882d43f05ba0a98a3000f72a041ede83d987acd296e6027b2d676ae430a1cb71",
+        "full": "b1778443ccedee4bbd3bf1505e7df0765148f93e48fd675d1f4a0774ef6825d0"
+      },
+      "object_counts": {
+        "interfaces": 0,
+        "addresses": 1,
+        "address_groups": 0,
+        "services": 0,
+        "service_groups": 0,
+        "policies": 1,
+        "nat": 0,
+        "routes": 0
+      },
+      "reference_counts": {
+        "preview_unresolved": 1
+      }
+    },
+    "measurement": {
+      "analysis_ms": 79.51,
+      "preview_ms": 31.61,
+      "initial_preview_ms": 6.72,
+      "export_ms": {
+        "fast": 339.33,
+        "full": 366.15
+      },
+      "total_ms": 1755.43,
+      "peak_python_bytes": 3167292
+    }
+  }
+}

@@ -9,6 +9,7 @@ from ..derived import DerivedViews
 from ..model.source import FGConfig
 from ..validation.index import ValidationIssueIndex
 from ..vpn_inspector import build_fortigate_vpn_inspector
+from ..transform.ssl_vpn import build_ssl_vpn_observations
 from .shared import _messages, _review, _source_details, _source_rows
 
 
@@ -16,6 +17,7 @@ def build_vpn_sections(
     config: FGConfig,
     derived: DerivedViews,
     issue_index: ValidationIssueIndex,
+    *, version: str | None = None,
 ) -> dict[str, Any]:
     """Build IPsec, policy-based VPN, SSL-VPN, and VPN inspector sections."""
     vpn_topology = {(item.vdom, item.name): item for item in derived.topology.vpns}
@@ -78,10 +80,10 @@ def build_vpn_sections(
                 "auto_negotiate": item.auto_negotiate,
                 "pfs": item.pfs,
                 "dh_groups": list(item.dhgrp) if item.dhgrp is not None else None,
-                "source_range": normalized.source_range if normalized else None,
-                "destination_range": normalized.destination_range if normalized else None,
-                "source_range6": normalized.source_range6 if normalized else None,
-                "destination_range6": normalized.destination_range6 if normalized else None,
+                "source_range": (normalized.source_range or list(normalized.source_ranges) or None) if normalized else None,
+                "destination_range": (normalized.destination_range or list(normalized.destination_ranges) or None) if normalized else None,
+                "source_range6": (normalized.source_range6 or list(normalized.source_ranges6) or None) if normalized else None,
+                "destination_range6": (normalized.destination_range6 or list(normalized.destination_ranges6) or None) if normalized else None,
                 "review": _review(
                     vpn_issues[("route-based", item.vdom, item.name)],
                     _messages(
@@ -105,10 +107,10 @@ def build_vpn_sections(
                 "proposal": list(item.proposal),
                 "pfs": item.pfs,
                 "dh_groups": list(item.dhgrp) if item.dhgrp is not None else None,
-                "source_range": normalized.source_range if normalized else None,
-                "destination_range": normalized.destination_range if normalized else None,
-                "source_range6": normalized.source_range6 if normalized else None,
-                "destination_range6": normalized.destination_range6 if normalized else None,
+                "source_range": (normalized.source_range or list(normalized.source_ranges) or None) if normalized else None,
+                "destination_range": (normalized.destination_range or list(normalized.destination_ranges) or None) if normalized else None,
+                "source_range6": (normalized.source_range6 or list(normalized.source_ranges6) or None) if normalized else None,
+                "destination_range6": (normalized.destination_range6 or list(normalized.destination_ranges6) or None) if normalized else None,
                 "review": _review(
                     vpn_issues[("policy-based", item.vdom, item.name)],
                     _messages(issue_index, vdom=item.vdom, names=(item.name,), domains=("ipsec_policy_phase2",)),
@@ -164,7 +166,8 @@ def build_vpn_sections(
         for bookmark in owner.bookmarks
     ]
 
-    return {
+    settings_analysis, portal_analysis = build_ssl_vpn_observations(config, version)
+    sections = {
         "system_ike": [_source_details(item) for item in config.system_ike],
         "vpn_inspector": build_fortigate_vpn_inspector(config, derived),
         "vpn_tunnels": vpn_tunnels,
@@ -205,3 +208,8 @@ def build_vpn_sections(
             ("name", "vdom", "os_type", "type", "version", "guid", "check_items"),
         ),
     }
+
+    for rows, analysis in ((sections["ssl_vpn_settings"], settings_analysis), (sections["ssl_vpn_portals"], portal_analysis)):
+        for row, observation in zip(rows, analysis, strict=True):
+            row.update(observation)
+    return sections

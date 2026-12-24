@@ -3,10 +3,53 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 
 from ..model import PANInterface, PANInterfaceImport, PANInterfaceIPv6Address, PANInterfaceUnit
+from ..model.interface import PANLACPSettings
 from ..schema_registry import PANPathSpec
 from ..sanitization import sanitize_panos_attributes
 from ..source_context import PANWalkContext
 from .common import raw_extra, source_fields, structured_xml_capture, value
+
+
+def _take_leaf(element: ET.Element | None, extra: dict, path: str) -> tuple[bool, str | None]:
+    """Move a single plain XML leaf out of the captured extras."""
+    nodes = element.findall(path) if element is not None else []
+    if len(nodes) != 1 or nodes[0].attrib or len(nodes[0]):
+        return False, None
+    parts = path.split("/")
+    current = extra
+    parents = []
+    for part in parts[:-1]:
+        if not isinstance(current.get(part), dict):
+            return False, None
+        parents.append((current, part))
+        current = current[part]
+    if parts[-1] not in current:
+        return False, None
+    current.pop(parts[-1])
+    for parent, key in reversed(parents):
+        if not parent[key]:
+            parent.pop(key)
+    return True, value(element, path)
+
+
+def _router_advertisement(element, extra, explicit):
+    present, enabled = _take_leaf(element, extra, "ipv6/neighbor-discovery/router-advertisement/enable")
+    if present:
+        explicit.add("ipv6_router_advertisement_enable")
+    return enabled
+
+
+def _lacp(element, extra, explicit):
+    fields = {}
+    for path, field in (("lacp/enable", "enable"), ("lacp/transmission-rate", "transmission_rate"),
+                        ("lacp/high-availability/passive-pre-negotiation", "passive_pre_negotiation")):
+        present, setting = _take_leaf(element, extra, path)
+        if present:
+            fields[field] = setting
+    if fields:
+        explicit.add("lacp")
+        return PANLACPSettings(**fields)
+    return None
 
 
 def _ipv6(element: ET.Element | None):
@@ -97,7 +140,7 @@ def _sdwan_extra(node: ET.Element | None) -> dict[str, object]:
 
 
 def _mode_extra(element: ET.Element, modes: set[str]) -> dict[str, object]:
-    known = {"layer3": {"interface-management-profile", "mtu", "ip", "ipv6", "units", "aggregate-group", "adjust-tcp-mss"}, "layer2": {"units", "lacp", "vlan", "aggregate-group"}, "virtual-wire": {"virtual-wire"}, "tap": set(), "ha": set(), "decrypt-mirror": set()}
+    known = {"layer3": {"interface-management-profile", "mtu", "ip", "ipv6", "units", "aggregate-group", "adjust-tcp-mss"}, "layer2": {"units", "vlan", "aggregate-group"}, "virtual-wire": {"virtual-wire"}, "tap": set(), "ha": set(), "decrypt-mirror": set()}
     result = {}
     for mode in modes:
         node = element.find(mode)
@@ -134,6 +177,7 @@ def extract_interface(element: ET.Element, path: tuple[str, ...], context: PANWa
         ipv6_extra = _ipv6_extra(element)
         if ipv6_extra:
             extra["ipv6"] = ipv6_extra
+        ra_enable = _router_advertisement(element, extra, explicit)
         sdwan_enabled, ipv6_sdwan_enabled, sdwan_profile, upstream_nat, sdwan_fields = _sdwan_link_settings(element)
         explicit.update(sdwan_fields)
         netflow = element.find("netflow-profile")
@@ -154,7 +198,7 @@ def extract_interface(element: ET.Element, path: tuple[str, ...], context: PANWa
                 extra["sdwan-link-settings"] = sdwan_rem
             else:
                 extra.pop("sdwan-link-settings", None)
-        return PANInterfaceUnit(name=element.get("name"), parent=context.interface_name, interface_family=context.interface_family, **common, tag=value(element, "tag"), comment=value(element, "comment"), ipv4_addresses=_ipv4(element), ipv6_addresses=_ipv6(element), management_profile=value(element, "interface-management-profile"), netflow_profile=value(element, "netflow-profile") if netflow is not None and not netflow.attrib and not len(netflow) else None, adjust_tcp_mss=adjust_mss, sdwan_enabled=sdwan_enabled, ipv6_sdwan_enabled=ipv6_sdwan_enabled, sdwan_interface_profile=sdwan_profile, upstream_nat=upstream_nat, raw_extra=extra, explicit_fields=explicit, **options)
+        return PANInterfaceUnit(name=element.get("name"), parent=context.interface_name, interface_family=context.interface_family, **common, tag=value(element, "tag"), comment=value(element, "comment"), ipv4_addresses=_ipv4(element), ipv6_addresses=_ipv6(element), ipv6_router_advertisement_enable=ra_enable, management_profile=value(element, "interface-management-profile"), netflow_profile=value(element, "netflow-profile") if netflow is not None and not netflow.attrib and not len(netflow) else None, adjust_tcp_mss=adjust_mss, sdwan_enabled=sdwan_enabled, ipv6_sdwan_enabled=ipv6_sdwan_enabled, sdwan_interface_profile=sdwan_profile, upstream_nat=upstream_nat, raw_extra=extra, explicit_fields=explicit, **options)
     if not spec.name.startswith("interface_") or not context.interface_family:
         return None
     modes = {child.tag for child in element if child.tag in {"layer3", "layer2", "virtual-wire", "tap", "ha", "decrypt-mirror"}}
@@ -199,6 +243,20 @@ def extract_interface(element: ET.Element, path: tuple[str, ...], context: PANWa
             layer_extra["sdwan-link-settings"] = sdwan_rem
         else:
             layer_extra.pop("sdwan-link-settings", None)
+    ra_enable = _router_advertisement(layer3, layer_extra, explicit)
+    lacp = None
+    if context.interface_family == "aggregate-ethernet" and len(modes) == 1:
+        mode = next(iter(modes))
+        if mode in {"layer2", "layer3"} and isinstance(extra.get(mode), dict):
+            lacp = _lacp(element.find(mode), extra[mode], explicit)
+            if not extra[mode]:
+                extra.pop(mode)
+    wire_lldp = value(element, "virtual-wire/lldp/enable")
+    if wire_lldp is not None and options.get("lldp_enable") in (None, wire_lldp):
+        present, enabled = _take_leaf(element, extra, "virtual-wire/lldp/enable")
+        if present:
+            options["lldp_enable"] = enabled
+            explicit.add("lldp_enable")
     if layer_extra:
         extra["layer3"] = layer_extra
     else:
@@ -209,4 +267,4 @@ def extract_interface(element: ET.Element, path: tuple[str, ...], context: PANWa
     adjust_mss = _adjust_tcp_mss(layer3)
     if adjust_mss is not None:
         explicit.add("adjust_tcp_mss")
-    return PANInterface(name=element.get("name"), **common, interface_family=context.interface_family, aggregate_group=aggregate, mode=next(iter(modes)) if len(modes) == 1 else sorted(modes) if modes else None, comment=value(element, "comment"), link_state=value(element, "link-state"), speed=value(element, "speed"), duplex=value(element, "duplex"), management_profile=mgmt_profile, netflow_profile=value(layer3, "netflow-profile") if netflow is not None and not netflow.attrib and not len(netflow) else None, adjust_tcp_mss=adjust_mss, mtu=value(layer3, "mtu"), ipv4_addresses=_ipv4(layer3), ipv6_addresses=_ipv6(layer3), vlan=value(element, "vlan"), sdwan_enabled=sdwan_enabled, ipv6_sdwan_enabled=ipv6_sdwan_enabled, sdwan_interface_profile=sdwan_profile, upstream_nat=upstream_nat, raw_extra=extra, explicit_fields=explicit, **options)
+    return PANInterface(name=element.get("name"), **common, interface_family=context.interface_family, aggregate_group=aggregate, mode=next(iter(modes)) if len(modes) == 1 else sorted(modes) if modes else None, comment=value(element, "comment"), link_state=value(element, "link-state"), speed=value(element, "speed"), duplex=value(element, "duplex"), management_profile=mgmt_profile, netflow_profile=value(layer3, "netflow-profile") if netflow is not None and not netflow.attrib and not len(netflow) else None, adjust_tcp_mss=adjust_mss, mtu=value(layer3, "mtu"), ipv4_addresses=_ipv4(layer3), ipv6_addresses=_ipv6(layer3), ipv6_router_advertisement_enable=ra_enable, lacp=lacp, vlan=value(element, "vlan"), sdwan_enabled=sdwan_enabled, ipv6_sdwan_enabled=ipv6_sdwan_enabled, sdwan_interface_profile=sdwan_profile, upstream_nat=upstream_nat, raw_extra=extra, explicit_fields=explicit, **options)

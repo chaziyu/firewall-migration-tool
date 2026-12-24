@@ -5,6 +5,8 @@ import { DataTable } from '../../../../components/common/DataTable'
 import { labels, type Address, type Context, type Duplicate, type Pair, type Query } from './types'
 import { useObjectAnalysis } from './useObjectAnalysis'
 import { ObjectReferences } from '../ObjectReferences'
+import { RelationshipViewer } from '../../relationships/RelationshipViewer'
+import { combinedObjectRelationships } from '../../relationships/model'
 import styles from './ObjectAnalysis.module.css'
 
 type Props = { context: Context }
@@ -33,20 +35,27 @@ export function Pager({ offset, limit, more, change }: { offset: number; limit: 
   </div>
 }
 
-export function Dependencies({ context, row, field }: Props & { row?: Address; field: 'direct' | 'indirect' | 'uncertain' }) {
+export function Dependencies({ context, row, focus, field }: Props & { row?: Address; focus?: string; field: 'direct' | 'indirect' | 'uncertain' }) {
   const [offset, setOffset] = useState(0)
   const { data, error, retry } = useObjectAnalysis(context, 'usage', {
-    focus: row?.object_id, reference_offset: offset, uncertain: field === 'uncertain', limit: 1,
+    focus: row?.object_id ?? focus, reference_offset: offset, uncertain: field === 'uncertain', limit: 1,
   })
   if (error) return <button type="button" onClick={retry}>{error} Retry</button>
-  if (!data) return <span role="status">Loading references…</span>
-  const item = data.results[0]
-  const references = field === 'uncertain' ? data.coverage.evidence : item?.[field]
-  const total = field === 'uncertain' ? data.coverage.uncertain : field === 'direct' ? item?.direct_reference_occurrences : item?.indirect_reference_occurrences
-  if (!references?.length) return <small>No confirmed dependencies in this view.</small>
-  return <div className={styles.scroll}>
-    <ObjectReferences row={{ incoming_references: references }} onNavigateObject={context.onNavigateObject} />
-    {total && total > 50 && <Pager offset={offset} limit={50} more={offset + 50 < total} change={setOffset} />}
+  const uncertain = field === 'uncertain'
+  if (!data && (!row || uncertain)) return <span role="status">Loading references…</span>
+  const item = data?.results[0] ?? (!data && row ? { ...row, direct: [], indirect: [] } : undefined)
+  const total = uncertain ? data?.coverage.uncertain ?? 0 : Math.max(item?.direct_reference_occurrences ?? 0, item?.indirect_reference_occurrences ?? 0)
+  return <div>
+    {uncertain ? (data?.coverage.evidence?.length
+      ? <div className={styles.scroll}><ObjectReferences row={{ incoming_references: data.coverage.evidence }} onNavigateObject={context.onNavigateObject} /></div>
+      : <p className={styles.note}>No uncertain reference occurrences on this page.</p>)
+      : item ? <>
+        <p className={styles.note}>{item.direct_count} direct owners · {item.indirect_count} indirect owners{item.usage_status === 'unverified' ? ' · Usage unverified' : ''}</p>
+        <RelationshipViewer key={item.object_id} model={combinedObjectRelationships(item)} navigate={context.onNavigateObject}
+          serverPage={{ offset, total, loading: !data, change: setOffset }} initialGroup={field === 'indirect' ? 1 : 0} />
+      </> : <p role="status">Object unavailable.</p>}
+    {data && !data.coverage.complete && <p className={styles.note}>Reference coverage is incomplete.</p>}
+    {uncertain && (offset > 0 || total > 50) && <Pager offset={offset} limit={50} more={offset + 50 < total} change={setOffset} />}
   </div>
 }
 
@@ -75,7 +84,7 @@ export function UsageAnalysisTable({ context, rows }: Props & { rows: Address[] 
     { key: 'usage_status', label: 'Usage Status', widthPx: 145, cellText: row => labels[row.usage_status] ?? row.usage_status },
     { key: 'direct_count', label: 'Direct', widthPx: 85, renderCell: row => count(row, 'direct') },
     { key: 'indirect_count', label: 'Indirect', widthPx: 85, renderCell: row => count(row, 'indirect') },
-  ]} />{selected && <AnalysisInspector title={selected.row.name + ' · ' + selected.field + ' references'} onClose={() => setSelected(null)}><Dependencies key={selected.row.object_id + selected.field} context={context} row={selected.row} field={selected.field} /></AnalysisInspector>}</>
+  ]} />{selected && <AnalysisInspector title={selected.row.name + ' · References'} onClose={() => setSelected(null)}><Dependencies key={selected.row.object_id + selected.field} context={context} row={selected.row} field={selected.field} /></AnalysisInspector>}</>
 }
 
 function DuplicateMembers({ context, rows }: Props & { rows: Address[] }) {

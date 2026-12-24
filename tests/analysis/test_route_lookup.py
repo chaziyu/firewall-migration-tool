@@ -125,3 +125,45 @@ def test_paloalto_lpm_route_lookup_connected_and_metric_tie_breaker():
     assert tie["winner"]["route_name"] == "corp_b"
     assert tie["winner"]["metric"] == 5
     assert "10.10.0.253" in tie["winner"]["next_hop"]
+
+
+def test_fortigate_implicit_sdwan_default_and_candidate_members():
+    cfg = extract_fortigate_config(parse_fortigate_config("""
+config system interface
+    edit "wan1"
+        set ip 192.0.2.2 255.255.255.0
+    next
+    edit "wan2"
+        set mode pppoe
+    next
+    edit "down"
+        set status down
+    next
+end
+config system sdwan
+    set status enable
+    config members
+        edit 1
+            set interface "wan1"
+            set gateway 192.0.2.1
+        next
+        edit 2
+            set interface "wan2"
+        next
+        edit 3
+            set interface "down"
+        next
+    end
+end
+config router static
+    edit 1
+        set sdwan-zone "virtual-wan-link" "SASE"
+    next
+end
+""")).config
+    result = lookup_fortigate_route(cfg, "203.0.113.7")
+    assert result["winner"]["destination"] == "0.0.0.0/0"
+    assert result["winner"]["distance"] == 1
+    assert result["candidate_interfaces"] == ["wan1", "wan2"]
+    assert result["ambiguous"] is True
+    assert result["selection_status"] == "unverified"

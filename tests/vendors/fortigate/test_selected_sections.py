@@ -657,3 +657,69 @@ end
     assert svc.protocol == 17
     assert svc.start_port == 5000
     assert svc.end_port == 5010
+
+
+def test_fctems_empty_slots_are_preserved_but_excluded_from_reports():
+    reporter = FortiGateSourceReporter()
+    source = "config endpoint-control fctems\n" + "".join(
+        f"    edit {i}\n    next\n" for i in range(1, 8)
+    ) + "end\n"
+    analysis = reporter.analyze_source(source)
+    assert [item.id for item in analysis.extracted.config.fctems] == list(range(1, 8))
+    for defer in (False, True):
+        report = reporter.build_preview(analysis, defer_details=defer)
+        assert report["sections"]["fctems"] == []
+        assert report["summary"]["objects"]["fctems"] == 0
+        assert report["summary"]["fctems_inventory"] == {
+            "source_slots": 7, "empty_slots": 7, "reportable_entries": 0,
+            "server_specified": 0, "partial_configuration": 0, "review_required": 0,
+        }
+    evidence = reporter.build_preview(analysis, detail_section="source_inventory")["rows"]
+    slots = [row for row in evidence if row["source_path"] == "endpoint-control fctems"]
+    assert [row["name"] for row in slots] == [str(i) for i in range(1, 8)]
+
+
+def test_fctems_nonempty_slots_are_retained_in_preview_and_excel():
+    from types import SimpleNamespace
+    from fwmigrate.vendors.fortigate.export.excel_rows.policies import _fctems_rows
+
+    reporter = FortiGateSourceReporter()
+    analysis = reporter.analyze_source("""config endpoint-control fctems
+    edit 1
+    next
+    edit 2
+        set server "ems.example.invalid"
+        set status disable
+    next
+    edit 3
+        set name "pending"
+    next
+    edit 4
+        set future-setting "evidence"
+    next
+    edit 5
+        unset server
+    next
+    edit 6
+        set cloud-authentication-access-key "synthetic-secret"
+    next
+end
+""")
+    config = analysis.extracted.config
+    before = config.model_dump()
+    report = reporter.build_preview(analysis)
+    rows = report["sections"]["fctems"]
+    assert [row["id"] for row in rows] == [2, 3, 4, 5, 6]
+    assert [row["configuration_state"] for row in rows] == [
+        "Server specified", "Partial configuration", "Review required",
+        "Review required", "Partial configuration",
+    ]
+    assert rows[0]["status"] == "disable"
+    assert rows[-1]["access_key_configured"] is True
+    assert "synthetic-secret" not in str(rows)
+    assert report["summary"]["objects"]["fctems"] == len(rows)
+    excel = list(_fctems_rows(SimpleNamespace(config=config), ()))
+    assert [row["ID"] for row in excel] == [row["id"] for row in rows]
+    assert [row["Configuration State"] for row in excel] == [row["configuration_state"] for row in rows]
+    assert "synthetic-secret" not in str(excel)
+    assert config.model_dump() == before

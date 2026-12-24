@@ -1,5 +1,6 @@
 import type { ExportDownload } from '../../platform/desktop/transfers'
 import { apiFetch, postBlob, postForm, postJson, RequestError } from '../../api/client'
+import { browserArchiveRuntime, mountBrowserArchive } from '../source/browserArchive'
 import type {
   TsfEventsSearchResponse,
   TsfFileResponse,
@@ -29,7 +30,8 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   return data as T
 }
 
-export function uploadTsfArchive(file: File): Promise<TsfUploadResponse> {
+export function uploadTsfArchive(file: File, signal?: AbortSignal): Promise<TsfUploadResponse> {
+  if (browserArchiveRuntime) return mountBrowserArchive<TsfUploadResponse>(file, 'tsf', signal)
   const form = new FormData()
   form.append('file', file)
   return postForm<TsfUploadResponse>('/api/tsf/upload', form)

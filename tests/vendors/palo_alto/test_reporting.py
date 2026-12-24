@@ -456,3 +456,42 @@ def test_panos_dhcp_relay_device_objects_scp_ssh_references_and_excel():
     for sheet_name in ("Device Objects", "SCP Server Profiles", "SSH Server Profiles", "Decryption Rules", "Log Setting Categories"):
         assert sheet_name in wb.sheetnames
     wb.close()
+
+
+def test_preview_resolves_interface_management_access_in_own_scope():
+    source = """<config><devices>
+      <entry name="fw-a"><network>
+        <profiles><interface-management-profile>
+          <entry name="mgmt"><https>yes</https><http>no</http><ping>yes</ping>
+            <ssh>yes</ssh><permitted-ip><entry name="192.0.2.0/24"/></permitted-ip>
+          </entry>
+          <entry name="disabled"><http>no</http><https>no</https></entry>
+        </interface-management-profile></profiles>
+        <interface><ethernet>
+          <entry name="ethernet1/1"><layer3><interface-management-profile>mgmt</interface-management-profile>
+            <units><entry name="ethernet1/1.10"><tag>10</tag></entry></units></layer3></entry>
+          <entry name="ethernet1/2"><layer3><interface-management-profile>missing</interface-management-profile></layer3></entry>
+          <entry name="ethernet1/3"><layer3><interface-management-profile>disabled</interface-management-profile></layer3></entry>
+        </ethernet></interface>
+      </network></entry>
+      <entry name="fw-b"><network>
+        <profiles><interface-management-profile><entry name="mgmt"><http>yes</http></entry></interface-management-profile></profiles>
+        <interface><ethernet><entry name="ethernet1/1"><layer3><interface-management-profile>mgmt</interface-management-profile></layer3></entry></ethernet></interface>
+      </network></entry>
+    </devices></config>"""
+    reporter = PaloAltoSourceReporter()
+    analysis = reporter.analyze_source(source)
+    for deferred in (False, True):
+        sections = reporter.build_preview(analysis, defer_details=deferred)["sections"]
+        for section in ("interfaces", "interface_topology"):
+            rows = sections[section]
+            values = {(row["device_name"], row["name"]): row for row in rows}
+            primary = values[("fw-a", "ethernet1/1")]
+            assert primary["interface_management_access"] == "HTTPS, SSH, PING"
+            assert primary["management_access_protocols"]["http"] == "no"
+            assert primary["management_permitted_ips"] == ["192.0.2.0/24"]
+            assert values[("fw-a", "ethernet1/1.10")]["interface_management_access"] == "Not configured"
+            assert values[("fw-a", "ethernet1/2")]["interface_management_access"] == "Unknown"
+            assert values[("fw-a", "ethernet1/2")]["management_profile_resolution"] == "Unresolved"
+            assert values[("fw-a", "ethernet1/3")]["interface_management_access"] == "None enabled"
+            assert values[("fw-b", "ethernet1/1")]["interface_management_access"] == "HTTP"

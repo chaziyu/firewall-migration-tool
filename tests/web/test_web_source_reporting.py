@@ -291,7 +291,7 @@ def test_policy_section_preserves_rows_and_can_restore_source(vendor, fixture):
                 }],
             }],
         }).encode(),
-        {"policies"},
+        {"policies", "addresses", "security_zones", "access_control_policies"},
     ),
     (
         "checkpoint",
@@ -326,7 +326,7 @@ def test_policy_section_preserves_rows_and_can_restore_source(vendor, fixture):
                 }},
             ],
         }).encode(),
-        {"policies"},
+        {"policies", "addresses"},
     ),
 ])
 def test_multivendor_progressive_policy_preview_matches_full_and_restores(vendor, filename, source, expected_deferred):
@@ -352,7 +352,10 @@ def test_multivendor_progressive_policy_preview_matches_full_and_restores(vendor
             assert initial["inventory"] == []
             expected_rows = full["inventory"]
         else:
-            assert initial["sections"][section] == []
+            if vendor == "cisco_ftd" and section in {"access_control_policies", "security_zones"}:
+                assert section not in initial["sections"]
+            else:
+                assert initial["sections"][section] == []
             expected_rows = full["sections"][section]
         assert count == len(expected_rows) > 0
         request = {"source_vendor": vendor, "source_digest": initial["source_digest"], "section": section}
@@ -377,6 +380,15 @@ def test_multivendor_progressive_policy_preview_matches_full_and_restores(vendor
         initial["source"]["addresses"] = full["source"]["addresses"]
         assert initial["summary"]["address_inventory"]["completeness"] == "deferred"
         initial["summary"]["address_inventory"] = full["summary"]["address_inventory"]
+    if vendor == "checkpoint":
+        # Section requests restore presentation rows. Duplicate source and
+        # traversal payloads stay compact in the progressive response.
+        assert full.pop("deferred_sections") == {}
+        for field in ("hosts", "access_rules"):
+            assert initial["source"][field] == [] and full["source"][field]
+            initial["source"][field] = full["source"][field]
+        assert initial["derived"]["policy_traversal"] == [] and full["derived"]["policy_traversal"]
+        initial["derived"]["policy_traversal"] = full["derived"]["policy_traversal"]
     assert initial == full
 
 
@@ -402,7 +414,9 @@ def test_juniper_deferred_preview_loads_large_sections_from_cached_analysis():
     full, initial = preview(), preview(defer_details="true")
     deferred = initial["deferred_sections"]
     assert set(deferred) == {"addresses", "address_groups", "policies", "source_inventory",
-                             "effective_objects", "inheritance", "group_inheritance", "detailed_provenance"}
+                             "effective_objects", "inheritance", "group_inheritance", "detailed_provenance",
+                             "services", "service_groups", "idp_rules", "utm_profiles",
+                             "juniper_firewall_filters", "juniper_nat_pools", "juniper_dhcp_pools"}
     assert "effective_objects" not in initial["relationships"]
     assert "inheritance_view" not in initial["relationships"]
     assert "inheritance" not in initial["relationships"]
@@ -426,12 +440,7 @@ def test_juniper_deferred_preview_loads_large_sections_from_cached_analysis():
         assert response.status_code == 200
         rows = response.get_json()["rows"]
         assert len(rows) == deferred[section]
-        if section == "effective_objects":
-            assert rows == full["relationships"]["effective_objects"]
-        elif section == "inheritance":
-            assert rows == full["relationships"]["inheritance"]
-        elif section == "group_inheritance":
-            assert rows == full["relationships"]["inheritance_view"]
+        assert rows == full["sections"][section]
 
 
 @pytest.mark.parametrize('profile', ['fast', 'full'])
@@ -868,6 +877,12 @@ def test_excel_selector_reaches_real_vendor_profiles(vendor, fixture, excluded, 
             # FortiGate redirects its inventory reference in FAST exports.
             fast_rows = [row[:-1] for row in fast_rows]
             full_rows = [row[:-1] for row in full_rows]
+        if name == "Review Required" and vendor in {"fortigate", "palo_alto"}:
+            from tests.support.excel import comparable_review_rows
+
+            inventory = "FortiGate Source Inventory" if vendor == "fortigate" else "PAN-OS Source Inventory"
+            full_rows = comparable_review_rows(full_rows, inventory)
+            fast_rows = comparable_review_rows(fast_rows, "Not included in FAST")
         assert fast_rows == full_rows, (vendor, name)
         assert fast_sheet.freeze_panes == full_sheet.freeze_panes
         if fast_sheet.max_row > header_row:

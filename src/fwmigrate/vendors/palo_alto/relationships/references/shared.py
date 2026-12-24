@@ -130,6 +130,7 @@ def _objects(config: PANOSConfig) -> Iterable[PANIndexedObject]:
         "sdwan-rule": config.sdwan_rules,
         "local-user": config.local_users, "local-user-group": config.local_user_groups,
         "interface": (*config.interfaces, *config.interface_units),
+        "interface-management-profile": config.management_profiles,
         "virtual-router": config.virtual_routers, "logical-router": config.logical_routers,
         "globalprotect-gateway": config.globalprotect_gateways,
         "tag": config.tags, "zone": config.zones,

@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from ..model.interface import FGInterface
 from ..model.source import FGConfig
 
+from .sdwan import resolve_sdwan_member_zone
 from .references import (
     ReferenceIndex,
     ReferenceKind,
@@ -153,8 +154,11 @@ def build_interface_topology(
         if sdwan.vdom is None:
             continue
         for member in sdwan.members:
-            if member.interface and member.zone:
-                sdwan_zones.setdefault((sdwan.vdom, member.interface), []).append(member.zone)
+            zone, resolution = resolve_sdwan_member_zone(sdwan, member)
+            # Preserve explicit source labels; add only resolved vendor defaults.
+            name = member.zone or (zone if resolution == "Default" else None)
+            if member.interface and name:
+                sdwan_zones.setdefault((sdwan.vdom, member.interface), []).append(name)
 
     hierarchy_parent_indexes: dict[int, int] = {}
     hierarchy_issues: dict[int, list[str]] = {}

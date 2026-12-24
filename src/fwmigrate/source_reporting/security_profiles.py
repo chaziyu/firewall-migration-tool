@@ -1,6 +1,6 @@
 """Read-only projections over vendor-resolved security profile assignments."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from .address_presentation import address_object_id
 from .object_relationships import fortigate_owner_id, pan_scope_key, source_identity_key
@@ -90,10 +90,10 @@ def _fg_edges(index, owners):
 
 def _pan_edges(config, resolutions):
     targets = defaultdict(list)
-    owners = {}
+    owners = defaultdict(list)
     for family, section in PAN_OWNERS.items():
         for item in getattr(config, "security_rules" if section == "policies" else section):
-            owners[family, source_identity_key(item)] = item
+            owners[family, source_identity_key(item)].append(item)
     for section in PAN_FAMILIES.values():
         for item in getattr(config, section):
             targets[section, item.source_path, pan_scope_key(item.scope), item.name].append(item)
@@ -101,9 +101,10 @@ def _pan_edges(config, resolutions):
         section = PAN_FAMILIES.get(ref.expected_family)
         if not section:
             continue
-        owner = owners.get((ref.owner_family, tuple(ref.owner_identity)))
-        if owner is None:
+        owner_matches = owners.get((ref.owner_family, tuple(ref.owner_identity)), ())
+        if len(owner_matches) != 1:
             continue
+        owner = owner_matches[0]
         matches = targets.get((section, ref.target_source_path, pan_scope_key(ref.resolved_target_scope), ref.reference_name), ())
         status = ref.status.title()
         if status == "Resolved" and len(matches) != 1:
@@ -142,15 +143,35 @@ def profile_projection(vendor, config, derived, *, complete=True):
     edges = _fg_edges(derived.references, owners) if fg else _pan_edges(config, derived.reference_resolutions)
     incomplete = set()
     links = defaultdict(list)
+    identity_counts = Counter(patch["object_id"] for _, _, patch, _ in nodes.values())
     for owner, section, name, status, target in edges:
         patch = nodes[id(owner)][2]
         edge = {"section": section, "name": name, "status": status}
-        if id(target) in nodes:
-            edge["object_id"] = nodes[id(target)][2]["object_id"]
-            links[id(owner)].append(id(target))
+        if status == "Resolved" and id(target) in nodes:
+            target_id = nodes[id(target)][2]["object_id"]
+            if identity_counts[target_id] == 1:
+                edge["object_id"] = target_id
+                links[id(owner)].append(id(target))
+            else:
+                edge["status"] = "Ambiguous"
+                incomplete.add(section)
         else:
             incomplete.add(section)
         patch.setdefault("profile_dependencies", []).append(edge)
+
+    # Reverse group membership is a direct configuration edge, independent
+    # of whether any policy currently references the group.
+    group_incoming = defaultdict(dict)
+    for owner in owners:
+        section, item, patch, scope = nodes[id(owner)]
+        if section != groups:
+            continue
+        for member in links.get(id(owner), ()):
+            group_incoming[member][id(owner)] = {
+                "name": item.name, "scope": scope, "section": section,
+                "object_id": patch["object_id"] if identity_counts[patch["object_id"]] == 1 else None,
+                "status": "Resolved" if identity_counts[patch["object_id"]] == 1 else "Ambiguous",
+            }
 
     incoming = defaultdict(dict)
     for owner in owners:
@@ -165,7 +186,8 @@ def profile_projection(vendor, config, derived, *, complete=True):
         disabled = getattr(owner, "disabled", None)
         status = owner.status if fg else {"yes": "Disabled", "no": "Enabled"}.get(disabled)
         label = " · ".join(str(x) for x in (getattr(owner, "policy_id", None), owner.name) if x is not None)
-        policy = {"name": label, "scope": scope, "section": section, "object_id": patch["object_id"],
+        policy = {"name": label, "scope": scope, "section": section,
+                  "object_id": patch["object_id"] if identity_counts[patch["object_id"]] == 1 else None,
                   "status": {"enable": "Enabled", "disable": "Disabled"}.get(status, status or "Unverified")}
         for target in links[id(owner)]:
             for key, assignment in [(target, "Direct"), *((member, "Profile Group") for member in links.get(target, ()))]:
@@ -180,6 +202,7 @@ def profile_projection(vendor, config, derived, *, complete=True):
         verified = (complete and groups not in incomplete and section not in incomplete
                     and section != "voip_profiles" and (not fg or item.vdom is not None))
         patch["referencing_policies"] = refs
+        patch["referencing_profile_groups"] = list(group_incoming[key].values())
         patch["reference_coverage"] = "Supported policy fields" if verified else "Partial"
         patch["usage_status"] = "Referenced" if refs else "No References Found" if verified else "Unverified"
         field = "rule_references" if section in ("decryption_profiles", "dos_protection_profiles") else "policy_references"

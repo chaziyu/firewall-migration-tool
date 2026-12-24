@@ -19,6 +19,7 @@ from fwmigrate.analysis.traffic.route_lookup import (
 from fwmigrate.vendors.cisco_asa.derived import ASADerivedViews
 from fwmigrate.vendors.cisco_asa.model.source import CiscoASAConfig
 from fwmigrate.vendors.fortigate.model.source import FGConfig
+from fwmigrate.vendors.fortigate.exposure_context import ExposureContext
 from fwmigrate.vendors.palo_alto.model.source import PANOSConfig
 
 
@@ -58,15 +59,15 @@ def _fg_interface_aliases(config: FGConfig, vdom: str | None) -> dict[str, list[
     for sdwan in config.sdwans:
         if vdom and vdom.lower() != "all" and (sdwan.vdom or "root").lower() != vdom.lower():
             continue
+        if sdwan.status == "disable":
+            continue
         for member in sdwan.members:
-            if not member.interface:
+            if not member.interface or member.status == "disable":
                 continue
             bucket = aliases.setdefault(member.interface, [member.interface])
             m_zone = member.zone or "virtual-wan-link"
             if m_zone not in bucket:
                 bucket.append(m_zone)
-            if "virtual-wan-link" not in bucket:
-                bucket.append("virtual-wan-link")
     return aliases
 
 
@@ -157,6 +158,7 @@ def trace_fortigate_packet(
     protocol: str = "tcp",
     vdom: str | None = None,
     check_return: bool = True,
+    ingress_interface: str | None = None,
 ) -> dict[str, Any]:
     """Simulate end-to-end packet flow through a FortiGate configuration."""
     s_ip, err = _validate_ipv4(src_ip, "Source")
@@ -181,24 +183,46 @@ def trace_fortigate_packet(
     # Step 1: Ingress & RPF
     ing_res = lookup_fortigate_route(config, s_ip, vdom=vdom)
     ing_winner = ing_res.get("winner")
-    src_iface = str(ing_winner.get("interface", "-")) if ing_winner else "-"
-    if src_iface == "-":
-        warnings.append(f"No route back to Source IP {s_ip} — Strict RPF would drop return/ingress packets.")
-        steps.append({
-            "step": "1",
-            "stage": "Ingress & RPF Check",
-            "outcome": "Unknown (RPF Drop Risk)",
-            "details": f"No connected or static route matched {s_ip}.",
-            "tone": "warn",
-        })
+    reverse_iface = str(ing_winner.get("interface", "-")) if ing_winner else "-"
+    reverse_paths = ing_res["candidate_interfaces"]
+    context = ExposureContext(config)
+    ambiguous = ing_res["ambiguous"]
+    src_iface = str(ingress_interface or "").strip() or (reverse_iface if not ambiguous and reverse_iface != "blackhole" else "-")
+    aliases = _fg_interface_aliases(config, vdom)
+    selected = [i for i in config.interfaces if i.name == src_iface
+                and (not vdom or vdom.lower() == "all" or (i.vdom or "root").lower() == vdom.lower())
+                and (i.type or "").lower() != "zone" and context.active(i)]
+    if ingress_interface and len(selected) != 1:
+        return {"valid": False, "vendor": "fortigate", "error": "Unknown, inactive or ambiguous ingress interface in selected VDOM."}
+    if ing_res["dynamic_routing"]:
+        warnings.append("Dynamic routing is configured; learned routes are not available in this backup.")
+    warnings.extend(ing_res["unresolved_routes"])
+    if not ing_winner:
+        warnings.append(f"No configured connected/static route matched {s_ip}; live reverse-path status is unknown.")
+    elif ambiguous:
+        warnings.append("Reverse route has SD-WAN/ECMP or unresolved egress; select the actual ingress interface.")
+    if ingress_interface and src_iface not in reverse_paths:
+        warnings.append(f"Selected ingress {src_iface} differs from reverse LPM {', '.join(reverse_paths) or reverse_iface}; verify live RPF/SD-WAN routing.")
+    # Feasible-path accepts another installed route through ingress; strict
+    # checks the best route. A backup cannot prove either route is installed.
+    settings = [x for x in config.system_settings if not vdom or (x.vdom or "root") == vdom]
+    raw_modes = {str(getattr(x, "strict_src_check", None) or x.raw_extra.get("strict-src-check") or "").lower()
+                 for x in settings}
+    rpf_mode = "strict" if raw_modes == {"enable"} else "feasible-path" if raw_modes == {"disable"} else "default/unspecified"
+    feasible = {c["interface"] for c in ing_res["candidates"] if c["type"] != "Blackhole"}
+    bypass = bool(selected and selected[0].src_check == "disable")
+    if bypass:
+        rpf_note = "Source checking disabled on selected interface"
+    elif src_iface != "-" and src_iface in reverse_paths:
+        rpf_note = "Configured best-path candidate"
+    elif src_iface != "-" and src_iface in feasible and rpf_mode != "strict":
+        rpf_note = "Configured feasible-path candidate"
     else:
-        steps.append({
-            "step": "1",
-            "stage": "Ingress & RPF Check",
-            "outcome": src_iface,
-            "details": f"Source {s_ip} arrives via {src_iface} (matched {ing_winner.get('destination', '-')}, {ing_winner.get('type', '-')}).",
-            "tone": "info",
-        })
+        rpf_note = "RPF unverified"
+    steps.append({"step": "1", "stage": "Ingress & RPF Check",
+                  "outcome": src_iface if src_iface != "-" else "Ingress undetermined",
+                  "details": f"Reverse candidates: {', '.join(reverse_paths) or 'none'}; {rpf_note} ({rpf_mode}). Live route installation unverified.",
+                  "tone": "warn" if src_iface == "-" or rpf_note == "RPF unverified" else "info"})
 
     # Step 2: Pre-NAT / DNAT (VIP)
     vip_name: str | None = None
@@ -211,13 +235,33 @@ def trace_fortigate_packet(
             continue
         if _bare_ip(vip.extip) != d_ip:
             continue
-        if (vip.portforward or "").lower() == "enable" and vip.extport and port_clean and vip.extport != port_clean:
+        # extintf binds policy context; use the selected/inferred ingress and its zones.
+        if (vip.extintf or "any").lower() != "any" and vip.extintf not in aliases.get(src_iface, [src_iface]):
             continue
+        if (vip.portforward or "").lower() == "enable":
+            if proto_clean != (vip.protocol or "tcp").lower():
+                continue
+            # For the supported static one-to-one port mappings, map offset
+            # within the external range to the same offset in the mapped range.
+            try:
+                ext_lo, _, ext_hi = str(vip.extport or "").partition("-")
+                map_lo, _, map_hi = str(vip.mappedport or "").partition("-")
+                start, end = int(ext_lo), int(ext_hi or ext_lo)
+                mapped_start, mapped_end = int(map_lo), int(map_hi or map_lo)
+                incoming = int(port_clean)
+            except ValueError:
+                continue
+            if not (1 <= start <= incoming <= end <= 65535):
+                continue
+            if not (1 <= mapped_start <= mapped_end <= 65535 and end - start == mapped_end - mapped_start):
+                warnings.append(f"VIP {vip.name}: unsupported port mapping; trace cannot establish a verdict.")
+                return {"valid": True, "vendor": "fortigate", "verdict": "INDETERMINATE",
+                        "src": s_ip, "dst": f"{d_ip}:{port_clean}", "ingress": src_iface,
+                        "policy": "Unsupported VIP port mapping", "steps": steps, "warnings": warnings}
+            post_dst_port = str(mapped_start + incoming - start)
         vip_name = vip.name
         if vip.mappedip:
             post_dst_ip = _bare_ip(vip.mappedip[0]) or d_ip
-        if (vip.portforward or "").lower() == "enable" and vip.mappedport:
-            post_dst_port = vip.mappedport
         break
 
     if vip_name:
@@ -237,41 +281,59 @@ def trace_fortigate_packet(
             "tone": "info",
         })
 
-    # Local-In check
+    # Local-In: destination ownership is independent of the ingress decision.
     if not vip_name:
-        own_ip_map: dict[str, tuple[str, str]] = {}
+        own = []
         for iface in config.interfaces:
-            if vdom and vdom.lower() != "all" and (iface.vdom or "root").lower() != vdom.lower():
+            if (vdom and vdom.lower() != "all" and (iface.vdom or "root").lower() != vdom.lower()) or iface.type == "zone" or not context.active(iface):
                 continue
-            if (iface.type or "").lower() == "zone" or (iface.status or "enable").lower() in ("disable", "disabled", "down"):
-                continue
-            acc = ", ".join(iface.allowaccess) if iface.allowaccess else "-"
-            for raw in [iface.ip, *(s.ip for s in iface.secondary_ips)]:
-                b = _bare_ip(raw)
-                if b:
-                    own_ip_map[b] = (iface.name, acc)
-        if post_dst_ip in own_ip_map:
-            own_iface, own_acc = own_ip_map[post_dst_ip]
-            steps.append({
-                "step": "3",
-                "stage": "Local-In (To Firewall)",
-                "outcome": f"Firewall Interface ({own_iface})",
-                "details": f"Destination {post_dst_ip} is the firewall's own interface IP. Governed by allowaccess ({own_acc}) & local-in-policy, not forwarding policies.",
-                "tone": "info",
-            })
-            return {
-                "valid": True,
-                "vendor": "fortigate",
-                "verdict": "LOCAL-IN",
-                "src": s_ip,
-                "dst": f"{d_ip}:{port_clean or proto_clean}",
-                "ingress": src_iface,
-                "egress": f"{own_iface} (Local-In)",
-                "policy": f"Local-In ({own_acc})",
-                "nat": "None",
-                "steps": steps,
-                "warnings": warnings,
-            }
+            for raw, access in context.endpoints(iface):
+                if _bare_ip(raw) == post_dst_ip:
+                    own.append((iface, access))
+        if own:
+            own_iface, access = own[0]
+            global_cfg = config.system_global[0] if config.system_global else None
+            ports = {"http": getattr(global_cfg, "admin_port", None) or 80,
+                     "https": getattr(global_cfg, "admin_sport", None) or 443,
+                     "ssh": getattr(global_cfg, "admin_ssh_port", None) or 22}
+            service = next((name for name, port in ports.items() if proto_clean == "tcp" and port_clean == str(port)), None)
+            if proto_clean == "icmp":
+                service = "ping"
+            verdict = "LOCAL-IN"
+            decision = "Local-In — access unverified"
+            detail = f"Destination belongs to {own_iface.name}; configured access: {', '.join(access) or 'none'}."
+            if len(own) != 1 or src_iface == "-" or len(selected) != 1:
+                verdict = "INDETERMINATE"
+                detail += " Actual ingress or destination scope is unresolved."
+            elif service and proto_clean == "tcp" and context.local_block(selected[0], post_dst_ip, int(port_clean)):
+                verdict, decision = "DENY", "Local-In — configured blanket deny"
+                detail += " Matching unconditional local-in deny for requested TCP port."
+            elif service and service not in access:
+                decision = "Local-In — management service not enabled"
+                verdict = "INDETERMINATE"
+                detail += f" {service.upper()} is not enabled on the destination address; other local services not evaluated."
+            elif service:
+                decision = f"Local-In — {service.upper()} configured; access unverified"
+                if context.local_in[(own_iface.vdom or "root", "ipv4")]:
+                    detail += " Source-specific local-in rules require further evaluation."
+                if context.trusthost_restricted(post_dst_ip):
+                    detail += " Administrator trusted hosts are configured."
+            else:
+                detail += " Requested port is not a recognized management listener; other local services are not evaluated."
+                verdict = "INDETERMINATE"
+            if not bypass and rpf_note == "RPF unverified" and verdict != "DENY":
+                verdict = "INDETERMINATE"
+            steps.append({"step": "3", "stage": "Local-In (To Firewall)", "outcome": decision,
+                          "details": detail, "tone": "danger" if verdict == "DENY" else "warn" if verdict == "INDETERMINATE" else "info"})
+            ret = None
+            if check_return:
+                ret = f"Configured reverse candidates: {', '.join(reverse_paths) or 'none'} (unverified)"
+                steps.append({"step": "4", "stage": "Return Path", "outcome": ret,
+                              "details": "Local-out reply routing depends on installed routes, SD-WAN health and session state.", "tone": "info"})
+            return {"valid": True, "vendor": "fortigate", "verdict": verdict, "src": s_ip,
+                    "dst": f"{d_ip}:{port_clean or proto_clean}", "ingress": src_iface,
+                    "egress": f"{own_iface.name} (Local-In)", "policy": decision, "nat": "None",
+                    "steps": steps, "warnings": warnings, "return_path": ret}
 
     # Step 3: Egress Route (LPM)
     eg_res = lookup_fortigate_route(config, post_dst_ip, vdom=vdom)
@@ -281,8 +343,21 @@ def trace_fortigate_packet(
     if active_pr > 0:
         warnings.append(f"{active_pr} active Policy Route(s) exist and are evaluated before static/connected routes.")
 
+    if src_iface == "-" or eg_res["ambiguous"] or eg_res["dynamic_routing"] or eg_res["unresolved_routes"] or active_pr:
+        paths = ", ".join(eg_res["candidate_interfaces"]) or "none"
+        steps.append({"step": "3", "stage": "Egress Route (LPM)", "outcome": "Path unverified",
+                      "details": f"Configured egress candidates: {paths}; actual path requires additional routing evidence.", "tone": "warn"})
+        return {"valid": True, "vendor": "fortigate", "verdict": "INDETERMINATE", "src": s_ip,
+                "dst": f"{d_ip}:{port_clean or proto_clean}", "ingress": src_iface, "egress": paths,
+                "policy": "Not evaluated (path unresolved)", "nat": "Unverified", "steps": steps, "warnings": warnings}
+    if dst_iface == "blackhole":
+        steps.append({"step": "3", "stage": "Egress Route (LPM)", "outcome": "Configured blackhole",
+                      "details": "Best configured route discards traffic.", "tone": "danger"})
+        return {"valid": True, "vendor": "fortigate", "verdict": "DROP", "src": s_ip,
+                "dst": f"{d_ip}:{port_clean or proto_clean}", "ingress": src_iface, "egress": dst_iface,
+                "policy": "Not evaluated (blackhole)", "nat": "None", "steps": steps, "warnings": warnings}
     if dst_iface == "-":
-        warnings.append(f"No route to destination {post_dst_ip} — traffic dropped at routing stage.")
+        warnings.append(f"No configured route to destination {post_dst_ip}; live forwarding is unverified.")
         steps.append({
             "step": "3",
             "stage": "Egress Route (LPM)",
@@ -317,27 +392,26 @@ def trace_fortigate_packet(
         warnings.append(f"Ingress and egress both resolve to '{src_iface}' (hairpin / potential asymmetric path).")
 
     # Step 4: Firewall Policy
-    aliases = _fg_interface_aliases(config, vdom)
     src_candidates = aliases.get(src_iface, [src_iface]) if src_iface != "-" else ["any"]
     dst_candidates = aliases.get(dst_iface, [dst_iface])
-    dst_lookup_addr = vip_name or d_ip
-
-    best_match: dict[str, Any] | None = None
-    best_shadowed: list[dict[str, Any]] = []
-    for s_cand in src_candidates:
-        for d_cand in dst_candidates:
-            res = evaluate_fortigate_policy_lookup(
-                config,
-                vdom=vdom,
-                src_iface=s_cand,
-                dst_iface=d_cand,
-                src_addr=s_ip,
-                dst_addr=dst_lookup_addr,
-                protocol=svc_query,
-            )
-            if res.get("match") is not None and best_match is None:
-                best_match = res["match"]
-                best_shadowed = res.get("shadowed") or []
+    if vip_name and proto_clean not in ("icmp", "any") and post_dst_port:
+        svc_query = f"{proto_clean}/{post_dst_port}"
+    # Carry the selected VIP identity separately from the packet address.
+    # No DNAT means no VIP-only destination can match this packet.
+    res = evaluate_fortigate_policy_lookup(
+        config,
+        vdom=vdom,
+        src_iface=src_candidates[0],
+        dst_iface=dst_candidates[0],
+        src_iface_aliases=tuple(src_candidates[1:]),
+        dst_iface_aliases=tuple(dst_candidates[1:]),
+        src_addr=s_ip,
+        dst_addr=post_dst_ip,
+        protocol=svc_query,
+        trace_vips=(vip_name,) if vip_name else (),
+    )
+    best_match = res.get("match")
+    best_shadowed = res.get("shadowed") or []
 
     if best_match is None:
         same_connected = (
@@ -349,7 +423,7 @@ def trace_fortigate_packet(
             and src_iface == dst_iface
             and ing_winner.get("destination") == eg_winner.get("destination")
         )
-        if same_connected:
+        if same_connected and not vip_name and src_iface == reverse_iface:
             steps.append({
                 "step": "4",
                 "stage": "Firewall Policy",
@@ -438,7 +512,11 @@ def trace_fortigate_packet(
         })
 
     ret_summary: str | None = None
-    if check_return:
+    if check_return and ingress_interface and (reverse_iface != src_iface or ambiguous or ing_res["dynamic_routing"]):
+        ret_summary = f"Unverified / asymmetric (reverse LPM: {reverse_iface})"
+        steps.append({"step": "6", "stage": "Return Path & Symmetry Check", "outcome": ret_summary,
+                      "details": "Selected ingress differs from configured reverse route; live routing and session state are required.", "tone": "warn"})
+    elif check_return:
         ret_summary, ret_step, ret_warn = _build_return_path_step(
             "fortigate",
             s_ip,
@@ -457,7 +535,7 @@ def trace_fortigate_packet(
     result: dict[str, Any] = {
         "valid": True,
         "vendor": "fortigate",
-        "verdict": "ALLOW" if is_allow else "DENY",
+        "verdict": "INDETERMINATE" if is_allow and (rpf_note == "RPF unverified" or ing_res["dynamic_routing"] or ing_res["unresolved_routes"]) else "ALLOW" if is_allow else "DENY",
         "src": s_ip,
         "dst": f"{d_ip}:{port_clean or proto_clean}",
         "ingress": src_iface,

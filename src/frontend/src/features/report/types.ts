@@ -13,6 +13,7 @@ export type OverviewMetric = {
 export type SectionViewState = {
   search: string
   searchCol?: string
+  checkpointContext?: string
   sortCol?: string | null
   sortAsc?: boolean
   columns?: string[]
@@ -55,9 +56,27 @@ const DEFERRED_SECTIONS_BY_VENDOR: Record<string, ReadonlySet<string>> = {
   palo_alto: new Set(['addresses', 'source_inventory', 'policies', 'unresolved_references', 'certificates',
     'security_profile_groups', 'vulnerability_profiles', 'antivirus_profiles', 'anti_spyware_profiles', 'url_filtering_profiles', 'wildfire_profiles', 'file_blocking_profiles', 'data_filtering_profiles', 'dos_protection_profiles', 'decryption_profiles', 'default_security_rules', 'decryption_rules', 'dos_rules']),
   cisco_asa: new Set(['addresses', 'source_inventory', 'policies']),
-  cisco_ftd: new Set(['policies']),
-  checkpoint: new Set(['policies']),
+  cisco_ftd: new Set(['addresses', 'address_groups', 'policies', 'unresolved_references', 'generated_objects', 'inspection_policies',
+    'security_intelligence', 'url_objects', 'archived_vpn_evidence', 'archived_ha_evidence',
+    'archived_interface_evidence', 'system_settings', 'fmc_coverage',
+    'intrusion_policies', 'network_analysis_policies', 'variable_sets',
+    'dns_policies', 'file_policies', 'decryption_policies',
+    'security_intelligence_policies', 'access_control_policies', 'prefilter_policies',
+    'prefilter_rules', 'identity_policies', 'realms',
+    'url_categories', 'security_zones', 'ra_vpn_policies',
+    'ra_vpn_connection_profiles', 'group_policies', 'ike_policies',
+    'ipsec_proposals', 'access_control_logging_settings', 'intrusion_rule_overrides', 'address_pools',
+    'vpn_policy_settings', 'network_discovery', 'rule_classifications', 'external_ca_metadata', 'file_lists', 'geolocation_configuration', 'url_reputation', 'inspection_settings',
+  ]),
+  checkpoint: new Set(['policies', 'addresses', 'address_groups', 'services', 'service_groups', 'nat', 'checkpoint_vpn_inspector']),
   juniper_srx: new Set([
+    'services',
+    'service_groups',
+    'idp_rules',
+    'utm_profiles',
+    'juniper_firewall_filters',
+    'juniper_nat_pools',
+    'juniper_dhcp_pools',
     'addresses',
     'address_groups',
     'source_inventory',
