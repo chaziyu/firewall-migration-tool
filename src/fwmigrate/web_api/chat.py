@@ -118,6 +118,7 @@ def register_chat_routes(app) -> None:
 
     def status(sess, local, remember, ctc):
         from fwmigrate.web_support import chat_credentials, chat_providers
+        from fwmigrate.web_support.chat_capabilities import capabilities
 
         ctc_key = active_ctc_key(sess, ctc)
         ctc_status = {"configured": bool(ctc_key), "source": "session" if ctc_key else None,
@@ -129,6 +130,8 @@ def register_chat_routes(app) -> None:
         return {"provider": "ctc", "providers": {"ctc": ctc_status},
                 "ctc_available": ctc is not None, "ctc_insecure_http": bool(ctc and ctc.insecure_http),
                 "ctc_reasoning_effort": chat_providers.effective_reasoning_effort(ctc) if ctc else None,
+                "ctc_inference_profile": ("gemma" if ctc.gemma_native else "legacy") if ctc else None,
+                "ctc_capabilities": capabilities(ctc) if ctc else {},
                 "ctc_generation_tokens": ctc.generation_tokens if ctc else None,
                 "ctc_detailed_generation_tokens": ctc.detailed_generation_tokens if ctc else None,
                 "can_remember": remember, "ctc_import_allowed": remember,
@@ -289,9 +292,18 @@ def register_chat_routes(app) -> None:
                 key = raw or active_ctc_key(sess, ctc)
                 if not key:
                     return respond(sess, created, {"ok": False, "error": "Enter an authorized CTC token."}, 400)
-                chat_providers.call_ctc(provider=ctc, api_key=key,
-                                        messages=[{"role": "user", "content": "Reply OK."}], max_tokens=16)
-                data = {"ok": True, "message": "Connection verified."}
+                if ctc.gemma_native and payload.get("capabilities") is True:
+                    from fwmigrate.web_support.chat_capabilities import probe_capabilities
+
+                    checks = probe_capabilities(ctc, key)
+                    data = {"ok": checks["connection"], "capabilities": checks,
+                            "message": "Capability probe completed."}
+                    if not checks["connection"]:
+                        data["error"] = checks.get("error", "Capability probe failed.")
+                else:
+                    chat_providers.call_ctc(provider=ctc, api_key=key,
+                                            messages=[{"role": "user", "content": "Reply OK."}], max_tokens=16)
+                    data = {"ok": True, "message": "Connection verified."}
             except Exception as exc:
                 data = {"ok": False, "error": chat_providers.provider_error(exc)}
             return respond(sess, created, data)
@@ -323,6 +335,7 @@ def register_chat_routes(app) -> None:
                                               **status(sess, local, remember, ctc)}, 409)
             started = perf_counter()
             context_hit = False
+            evidence_tools = None
             base_budget = ctc.context_chars if ctc else chat_service.DEFAULT_SUMMARY_CHARS
             workspace_mode = payload.get("workspace_mode")
             route = "workspace" if workspace_mode is not None else context_route(question)
@@ -418,6 +431,13 @@ def register_chat_routes(app) -> None:
                     while len(sess.context_cache) > 4:
                         sess.context_cache.popitem(last=False)
                 sess.config_summary = summary
+                if ctc and ctc.gemma_native and ctc.agent_enabled and route == "comprehensive":
+                    from fwmigrate.web_support.chat_capabilities import capabilities
+
+                    if capabilities(ctc).get("tools_verified"):
+                        from fwmigrate.web_support.chat_agent import EvidenceTools
+
+                        evidence_tools = EvidenceTools(entry, build_app_dependencies(use_cache=True), focus)
             elif preview is not None:
                 # Legacy callers may supply a structured preview. Fingerprint the
                 # whole legacy input, not the question-dependent context.
@@ -431,7 +451,7 @@ def register_chat_routes(app) -> None:
                 sess.config_summary = "" if route == "general" else chat_service.build_config_summary(
                     vendor=vendor, filename=filename, preview=preview,
                     question=chat_service.retrieval_question(question, report_history(sess.chat_history), sess.working_context),
-                    context_chars=context_budget)
+                    context_chars=context_budget, source_verified=False)
                 sess.vendor, sess.filename = vendor, filename
                 detected = chat_service.detect_vendor_from_content(source_text or "")
                 sess.vendor_mismatch = detected if detected and detected != vendor else None
@@ -453,6 +473,8 @@ def register_chat_routes(app) -> None:
             if not ctc or sess.ctc_identity != ctc.identity:
                 return respond(sess, created, {"ok": False, "error": "CTC AI is unavailable or its configuration changed."}, 403)
             diagnostics = {}
+            if evidence_tools is not None:
+                args["evidence_tools"] = evidence_tools
             ok, reply = chat_service.ask_ctc(provider=ctc, api_key=active_ctc_key(sess, ctc),
                                              diagnostics=diagnostics, **args)
             inference_ms = (perf_counter() - inference_started) * 1000

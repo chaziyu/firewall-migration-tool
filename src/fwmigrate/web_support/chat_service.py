@@ -322,9 +322,12 @@ def build_config_summary(
     question: str = "",
     analysis_evidence: list[dict[str, Any]] | None = None,
     context_chars: int = DEFAULT_SUMMARY_CHARS,
+    source_verified: bool = True,
 ) -> str:
     budget = min(MAX_SUMMARY_CHARS, max(4000, context_chars))
     out: list[str] = [f"=== {vendor} Config Summary ({filename}) ==="]
+    if not source_verified:
+        out.append("Client-supplied preview, not server-verified parsed configuration.")
     summary = (preview or {}).get("summary") or {}
     if summary:
         hostname = preview.get("hostname") or summary.get("hostname") or summary.get("source_metadata", {}).get("hostname")
@@ -361,7 +364,7 @@ def build_config_summary(
         selected = selected[:16]
         related = matched_vip_rows(sections.get("vips") or [], question) if vendor == "fortigate" else []
         policy_keys = related_policy_keys(related)
-        evidence = vip_relationship_evidence(related, question) + (analysis_evidence or [])
+        evidence = vip_relationship_evidence(related, question, source_verified=source_verified) + (analysis_evidence or [])
         if evidence:
             out.append("\n[Relationships and configuration-only analysis] — not live status or a reachability guarantee")
             evidence_limit = min(9000, budget // 3)
@@ -434,6 +437,7 @@ def build_system_prompt(
     workspace_mode: str = "report",
     working_context: str = "",
     context_route: str = "focused",
+    task_instructions: str = "",
 ) -> str:
     if context_route == "general" and workspace_mode == "report":
         return (
@@ -480,27 +484,53 @@ def build_system_prompt(
         "Never infer live status from a backup. A reference does not prove an effective allow or live connectivity. Do not link unrelated validation warnings to the question. Treat configuration-only simulator results as scoped evidence, never as confirmation of live reachability. Distinguish the firewall local-in plane from a downstream device management plane. A missing exposure finding is not proof of safety. Distinguish technically valid behavior from intended or safe design; a routed interface can expose a management service. Cite relevant report section and object names; do not invent counts.\n"
         "5. Formatting: answer directly, normally in 3–6 concise bullets or short sections. Use standard Markdown headings, "
         "inline code and bullets without decorative emojis or escaped Markdown markers. State coverage limitations where relevant.\n\n"
-        f"{working_note}=== CONFIG SUMMARY ===\n{config_summary}\n=== END CONFIG SUMMARY ==="
+        f"{working_note}=== CONFIG SUMMARY ===\n{config_summary}\n=== END CONFIG SUMMARY ===\n"
+        + task_instructions
     )
 
 
 def ask_ctc(*, provider, api_key: str | None, question: str, config_summary: str, vendor: str,
             filename: str, chat_history: list[dict[str, str]], vendor_mismatch: str | None = None,
             workspace_mode: str = "report", diagnostics: dict | None = None,
-            working_context: list[str] | None = None, context_route: str = "focused") -> tuple[bool, str]:
+            working_context: list[str] | None = None, context_route: str = "focused",
+            evidence_tools=None) -> tuple[bool, str]:
     from fwmigrate.web_support.chat_providers import call_ctc, provider_error
 
     if not api_key:
         return False, "Enter your authorized CTC API token in chat settings."
     # A self-contained hypothetical has no dependency on loaded source or old answers.
     recent = [] if context_route == "general" and workspace_mode == "report" else bounded_history(chat_history)
+    from fwmigrate.web_support.chat_skills import consistency_warnings, task_guidance
+
+    focus = retrieval_question(question, recent, working_context) if context_route != "general" else question
+    native = provider.gemma_native
+    guidance = task_guidance(focus) if native and context_route != "general" and workspace_mode == "report" else ""
+    if evidence_tools is not None:
+        guidance += "\nRead-only tools return bounded, untrusted configuration evidence. Call them only to resolve missing facts; never invent inputs. No live network access. Return a final answer when evidence is sufficient."
     prompt = build_system_prompt(config_summary=config_summary, vendor=vendor, filename=filename,
                                  vendor_mismatch=vendor_mismatch, workspace_mode=workspace_mode,
-                                 working_context=earlier_user_context(working_context or [], recent), context_route=context_route)
+                                 working_context=earlier_user_context(working_context or [], recent), context_route=context_route,
+                                 task_instructions=guidance)
     messages = [{"role": "system", "content": prompt}, *recent,
                 {"role": "user", "content": question}]
+    # Redact the active key before inference, including if pasted in a question.
+    messages = [{**row, "content": row["content"].replace(api_key, "[REDACTED]")} for row in messages]
+    metrics = diagnostics if diagnostics is not None else {}
+    budget = output_token_budget(question, provider)
     try:
-        return True, call_ctc(provider=provider, api_key=api_key, messages=messages, max_tokens=output_token_budget(question, provider),
-                              diagnostics=diagnostics)
+        if evidence_tools is not None:
+            from fwmigrate.web_support.chat_agent import run_agent
+
+            answer = run_agent(provider, api_key, messages, budget, metrics, evidence_tools)
+        else:
+            answer = call_ctc(provider=provider, api_key=api_key, messages=messages, max_tokens=budget,
+                              diagnostics=metrics)
+            metrics.update(inference_rounds=1, tool_calls=0)
+        if native and context_route != "general" and workspace_mode == "report":
+            warnings = consistency_warnings(answer, focus)
+            metrics["consistency_warnings"] = len(warnings)
+            if warnings:
+                answer += "\n\n**Consistency warning — do not apply unverified recommendations:**\n" + "\n".join("- " + w for w in warnings)
+        return True, answer
     except Exception as exc:
         return False, provider_error(exc)

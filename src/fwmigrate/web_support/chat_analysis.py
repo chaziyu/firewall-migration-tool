@@ -53,7 +53,7 @@ def _literal_mapped_ips(vip: dict) -> list[str]:
     return list(dict.fromkeys(ip for value in values if (ip := _concrete_ip(value))))
 
 
-def vip_relationship_evidence(vips: list[dict[str, Any]], question: str) -> list[dict[str, Any]]:
+def vip_relationship_evidence(vips: list[dict[str, Any]], question: str, *, source_verified: bool = True) -> list[dict[str, Any]]:
     """Present typed VIP relationships and conditional local-delivery implications.
 
     User text is quoted as unverified evidence rather than converted into a
@@ -66,12 +66,12 @@ def vip_relationship_evidence(vips: list[dict[str, Any]], question: str) -> list
             "name", "vdom", "extip", "extintf", "mappedip", "mapped_addr", "portforward",
             "protocol", "extport", "mappedport", "service", "status", "type", "vip_policy_ids",
         ) if key in vip}
-        records.append({"analysis": "VIP mapping and policy references", "provenance": "parsed configuration",
+        records.append({"analysis": "VIP mapping and policy references", "provenance": "parsed configuration" if source_verified else "client-supplied preview",
                         **mapping, "limit": "References alone do not establish an effective allow. Omitted fields are unknown."})
         for dest in _literal_mapped_ips(vip)[:4]:
             # Require a literal mapped destination mention and an ownership cue
             # in the same clause; never treat it as verified ownership.
-            pattern = re.compile(r"(?<![\w.])" + re.escape(dest) + r"(?![\w.]|\.\d)")
+            pattern = re.compile(r"(?<![\w.])" + re.escape(dest) + r"(?!\w|\.\w)")
             clauses = re.split(r"[\n;]|\.\s+(?=[A-Z])", question)
             candidates = []
             for clause in clauses:
@@ -87,7 +87,7 @@ def vip_relationship_evidence(vips: list[dict[str, Any]], question: str) -> list
             if candidates:
                 records.append({
                     "analysis": "Mapped destination ownership check",
-                    "provenance": "parsed VIP destination plus unverified user statements",
+                    "provenance": ("parsed VIP destination" if source_verified else "client-supplied VIP destination") + " plus unverified user statements",
                     "name": vip.get("name"), "vdom": vip.get("vdom"), "destination": dest,
                     "user_statements": candidates,
                     "conditional_delivery": "If the address is owned by the stated device, ordinary delivery is local, not transit to a downstream device. A connected subnet or next hop alone does not establish ownership.",
