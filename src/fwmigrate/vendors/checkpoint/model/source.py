@@ -32,7 +32,7 @@ from .zone import CPSecurityZone
 
 
 class CPDomain(CheckPointSourceObject):
-    pass
+    backup_global_domain_assignments: list[dict] | None = None
 
 
 class CPApplication(CheckPointSourceObject):
