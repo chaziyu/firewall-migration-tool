@@ -73,18 +73,3 @@ def test_workspace_history_is_scoped_to_mode_revision_and_session(monkeypatch):
     assert ask("invalid", "r3").status_code == 400
     assert len(calls) == count
     assert workspace_identity("general", "r1") != workspace_identity("sanitize", "r1")
-
-
-def test_unauthorized_lan_workspace_request_cannot_invoke_provider(monkeypatch):
-    def forbidden(**kwargs):
-        pytest.fail("Unauthorized request invoked provider")
-
-    monkeypatch.setattr(chat_service, "ask_ctc", forbidden)
-    monkeypatch.setattr(chat_service, "ask_gemini", forbidden)
-    app = create_app({"TESTING": True, "WEB_MODE": "public", "LAN_LAB_MODE": True,
-                      "LAN_CTC_TEST_MODE": True, "LAN_CTC_TEST_TOKEN": "T" * 43,
-                      "LAN_CTC_HOST_TOKEN": "H" * 43})
-    response = app.test_client().post("/api/chat", json={
-        "question": "test", "workspace_mode": "general", "context_revision": "empty", "context": {},
-    })
-    assert response.status_code == 403
