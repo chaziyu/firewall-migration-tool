@@ -1,0 +1,250 @@
+// Bounded, optional Check Point lexical kernels. Python retains policy semantics.
+#define PY_SSIZE_T_CLEAN
+#include <Python.h>
+#include <array>
+#include <cstring>
+#include <string_view>
+#include <string>
+#include <new>
+
+namespace {
+bool ws(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
+bool horizontal(char c) { return c == ' ' || c == '\t'; }
+char lower(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; }
+int hex(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    c = lower(c);
+    return c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+}
+bool oct(char c) { return c >= '0' && c <= '7'; }
+bool equal_ci(std::string_view a, std::string_view b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i) if (lower(a[i]) != b[i]) return false;
+    return true;
+}
+
+PyObject* copy_text(PyObject*, PyObject* arg) {
+    char* data = nullptr;
+    Py_ssize_t n = 0;
+    if (PyBytes_AsStringAndSize(arg, &data, &n) < 0) return nullptr;
+    if (n == 2 && data[0] == '\\' && data[1] == 'N') Py_RETURN_NONE;
+    if (!std::memchr(data, '\\', static_cast<size_t>(n))) return PyUnicode_DecodeUTF8(data, n, "strict");
+    // The Python scanner enforces per-field and archive limits before this call.
+    PyObject* output = PyBytes_FromStringAndSize(nullptr, n);
+    if (!output) return nullptr;
+    char* out = PyBytes_AS_STRING(output);
+    Py_ssize_t pos = 0;
+    for (Py_ssize_t i = 0; i < n;) {
+        char c = data[i++];
+        if (c != '\\') { out[pos++] = c; continue; }
+        if (i == n) {
+            Py_DECREF(output);
+            PyErr_SetString(PyExc_ValueError, "Malformed Check Point COPY escape.");
+            return nullptr;
+        }
+        c = data[i++];
+        if (oct(c)) {
+            int v = c - '0';
+            for (int k = 1; k < 3 && i < n && oct(data[i]); ++k) v = v * 8 + (data[i++] - '0');
+            c = static_cast<char>(v & 255);
+        } else if (c == 'x' && i < n && hex(data[i]) >= 0) {
+            int v = hex(data[i++]);
+            if (i < n && hex(data[i]) >= 0) v = v * 16 + hex(data[i++]);
+            c = static_cast<char>(v);
+        } else {
+            switch (c) {
+                case 'b': c = '\b'; break; case 'f': c = '\f'; break;
+                case 'n': c = '\n'; break; case 'r': c = '\r'; break;
+                case 't': c = '\t'; break; case 'v': c = '\v'; break;
+            }
+        }
+        out[pos++] = c;
+    }
+    PyObject* result = PyUnicode_DecodeUTF8(out, pos, "strict");
+    Py_DECREF(output);
+    return result;
+}
+
+// Events: close=0, named open=1, bare flag=2, unnamed open=3,
+// quoted value=4, unquoted token=5. The Python frame parser owns redaction,
+// depth/node checks and object construction. Non-ASCII uses the Python path.
+PyObject* fwset_tokens(PyObject*, PyObject* args) {
+    PyObject* text;
+    Py_ssize_t limit;
+    if (!PyArg_ParseTuple(args, "Un", &text, &limit)) return nullptr;
+    if (!PyUnicode_IS_ASCII(text) || PyUnicode_GET_LENGTH(text) > 1024 * 1024 || limit < 0) {
+        PyErr_SetString(PyExc_ValueError, "Unsupported FWSET token input.");
+        return nullptr;
+    }
+    Py_ssize_t n;
+    const char* data = PyUnicode_AsUTF8AndSize(text, &n);
+    if (!data) return nullptr;
+    PyObject* result = PyList_New(0);
+    if (!result) return nullptr;
+    auto emit = [&](int kind, PyObject* value) -> bool {
+        if (!value) return false;
+        PyObject* event = Py_BuildValue("(iO)", kind, value);
+        Py_DECREF(value);
+        if (!event) return false;
+        int status = PyList_Append(result, event);
+        Py_DECREF(event);
+        return status == 0;
+    };
+    auto scalar = [&](Py_ssize_t start, Py_ssize_t end) {
+        return PyUnicode_DecodeASCII(data + start, end - start, "strict");
+    };
+    auto delim = [](char c) { return ws(c) || c == '(' || c == ')' || c == '"'; };
+    Py_ssize_t i = 0, count = 0;
+    try {
+        while (i < n) {
+            while (i < n && ws(data[i])) ++i;
+            if (i == n) break;
+            if (++count > limit) { PyErr_SetString(PyExc_ValueError, "FWSET exceeds the token limit."); goto fail; }
+            char c = data[i];
+            if (c == ')' || c == '(') {
+                ++i;
+                if (!emit(c == ')' ? 0 : 3, Py_NewRef(Py_None))) goto fail;
+            } else if (c == ':') {
+                Py_ssize_t start = ++i;
+                while (i < n && !delim(data[i])) ++i;
+                Py_ssize_t end = i;
+                while (i < n && ws(data[i])) ++i;
+                bool open = i < n && data[i] == '(';
+                if (open) ++i;
+                if (!emit(open ? 1 : 2, scalar(start, end))) goto fail;
+            } else if (c == '"') {
+                ++i;
+                std::string value;
+                bool closed = false;
+                while (i < n) {
+                    c = data[i++];
+                    if (c == '"') { closed = true; break; }
+                    if (c == '\\') {
+                        if (i == n) { PyErr_SetString(PyExc_ValueError, "Unterminated escape in FWSET quoted string."); goto fail; }
+                        c = data[i++];
+                        if (c == 'n') c = '\n'; else if (c == 't') c = '\t'; else if (c == 'r') c = '\r';
+                    }
+                    value.push_back(c);
+                }
+                if (!closed) { PyErr_SetString(PyExc_ValueError, "Unterminated FWSET quoted string."); goto fail; }
+                if (!emit(4, PyUnicode_DecodeASCII(value.data(), static_cast<Py_ssize_t>(value.size()), "strict"))) goto fail;
+            } else {
+                Py_ssize_t start = i;
+                while (i < n && !delim(data[i])) ++i;
+                if (!emit(5, scalar(start, i))) goto fail;
+            }
+        }
+    } catch (const std::bad_alloc&) {
+        PyErr_NoMemory();
+        goto fail;
+    }
+    return result;
+fail:
+    Py_DECREF(result);
+    return nullptr;
+}
+
+constexpr std::array<std::string_view, 14> fields = {
+    "uid", "type", "network_objects", "services", "rule", "rules", "rulebases",
+    "source", "destination", "action", "disabled", "track", "members", "nat"
+};
+
+// Match the existing ASCII, case-insensitive line grammar. Optional quote and
+// brace characters are deliberately independent, as in the Python regex.
+PyObject* uid_value(std::string_view s, size_t p) {
+    while (p < s.size() && horizontal(s[p])) ++p;
+    if (p < s.size() && s[p] == '"') ++p;
+    if (p < s.size() && s[p] == '{') ++p;
+    if (s.size() - p < 36) return Py_NewRef(Py_None);
+    char uid[36];
+    for (size_t j = 0; j < 36; ++j) {
+        char c = s[p + j];
+        if (j == 8 || j == 13 || j == 18 || j == 23) {
+            if (c != '-') return Py_NewRef(Py_None);
+        } else if (hex(c) < 0) return Py_NewRef(Py_None);
+        uid[j] = lower(c);
+    }
+    p += 36;
+    if (p < s.size() && s[p] == '}') ++p;
+    if (p < s.size() && s[p] == '"') ++p;
+    while (p < s.size() && horizontal(s[p])) ++p;
+    if (p == s.size() || s[p++] != ')') return Py_NewRef(Py_None);
+    while (p < s.size() && horizontal(s[p])) ++p;
+    if (p < s.size() && s[p] == '\r') ++p;
+    if (p != s.size()) return Py_NewRef(Py_None);
+    return PyBytes_FromStringAndSize(uid, 36);
+}
+
+// Consume complete lines from the existing bounded streaming reader. No
+// archive paths, raw values or native text survive this function.
+PyObject* scan_fields(PyObject*, PyObject* args) {
+    PyObject* lines;
+    int collect_uids;
+    if (!PyArg_ParseTuple(args, "Op", &lines, &collect_uids)) return nullptr;
+    if (!PyList_Check(lines)) { PyErr_SetString(PyExc_TypeError, "Expected native line list."); return nullptr; }
+    std::array<Py_ssize_t, fields.size()> counts{};
+    PyObject* identities = PySet_New(nullptr);
+    if (!identities) return nullptr;
+    PyObject* result = nullptr;
+    PyObject* counter = nullptr;
+    for (Py_ssize_t i = 0; i < PyList_GET_SIZE(lines); ++i) {
+        char* data;
+        Py_ssize_t n;
+        if (PyBytes_AsStringAndSize(PyList_GET_ITEM(lines, i), &data, &n) < 0) goto fail;
+        if (n > 64 * 1024) continue;
+        std::string_view line(data, static_cast<size_t>(n));
+        size_t p = 0;
+        while (p < line.size() && horizontal(line[p])) ++p;
+        if (p == line.size() || line[p++] != ':') continue;
+        size_t start = p;
+        while (p < line.size() && !horizontal(line[p]) && line[p] != '(') ++p;
+        auto field = line.substr(start, p - start);
+        while (p < line.size() && horizontal(line[p])) ++p;
+        if (p == line.size() || line[p++] != '(') continue;
+        for (size_t k = 0; k < fields.size(); ++k) {
+            if (!equal_ci(field, fields[k])) continue;
+            ++counts[k];
+            if (k == 0 && collect_uids) {
+                PyObject* uid = uid_value(line, p);
+                if (!uid) goto fail;
+                int status = uid == Py_None ? 0 : PySet_Add(identities, uid);
+                Py_DECREF(uid);
+                if (status < 0) goto fail;
+            }
+            break;
+        }
+    }
+    counter = PyDict_New();
+    if (!counter) goto fail;
+    for (size_t k = 0; k < fields.size(); ++k) {
+        if (!counts[k]) continue;
+        PyObject* value = PyLong_FromSsize_t(counts[k]);
+        if (!value) goto fail;
+        int status = PyDict_SetItemString(counter, fields[k].data(), value);
+        Py_DECREF(value);
+        if (status < 0) goto fail;
+    }
+    result = PyTuple_Pack(2, counter, identities);
+fail:
+    Py_XDECREF(counter);
+    Py_DECREF(identities);
+    return result;
+}
+
+PyMethodDef methods[] = {
+    {"copy_text", copy_text, METH_O, "Decode PostgreSQL COPY text."},
+    {"fwset_tokens", fwset_tokens, METH_VARARGS, "Tokenize bounded ASCII FWSET."},
+    {"scan_fields", scan_fields, METH_VARARGS, "Count structural fields and UID evidence."},
+    {nullptr, nullptr, 0, nullptr},
+};
+PyModuleDef module = {PyModuleDef_HEAD_INIT, "_checkpoint_native", nullptr, -1, methods};
+} // namespace
+
+PyMODINIT_FUNC PyInit__checkpoint_native() {
+    PyObject* result = PyModule_Create(&module);
+    if (result && PyModule_AddIntConstant(result, "API_VERSION", 1) < 0) {
+        Py_DECREF(result);
+        return nullptr;
+    }
+    return result;
+}
