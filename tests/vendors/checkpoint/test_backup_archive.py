@@ -307,7 +307,10 @@ def test_native_evidence_is_scoped_sanitized_and_never_policy(layout):
             assert secret not in source.source_text
     bundle = json.loads(source.source_text)
     response = next(r for r in bundle["responses"] if r["command"] == "backup/native-evidence")
-    rows = response["data"]["objects"]
+    all_rows = response["data"]["objects"]
+    coverage = next(r for r in all_rows if r["type"] == "backup-native-interface-coverage")
+    assert coverage["counts"]["scanner_counts"]["complete_object_records"] == 1
+    rows = [r for r in all_rows if r["type"] == "backup-native-evidence"]
     assert len(rows) == 3
     objects = [r for r in rows if r["member_kind"] == "objects"]
     rules = next(r for r in rows if r["member_kind"] == "rulebases")

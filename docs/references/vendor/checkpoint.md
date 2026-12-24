@@ -2391,8 +2391,28 @@ from verified VPN membership and effective routing. Scoped FWSET interfaces
 retain explicit VLAN IDs, MTU, MAC addresses and VPN trust values where present.
 No parent interface or VLAN is inferred from a name. Normalized SQL gateway
 network/interface/topology/anti-spoofing rows are candidate inventory records;
-their owner may be a host, not a managed gateway. Legacy C/FWS occurrences
-alone do not establish interface ownership and are not merged into typed objects.
+their owner may be a host, not a managed gateway. Legacy C/FWS occurrences alone do not establish interface ownership. The
+streamed objects_5_0.C reader now considers bounded, complete direct
+network_objects entries with explicit gateway class and direct admin UID
+and ngmdomain. Record boundaries are tracked from raw archive chunks with
+quote-aware parentheses and escaped-character handling, independent of
+indentation or line length. The existing FWSET parser validates candidate
+record nesting. Balanced oversized or unparsable records are skipped without
+discarding neighboring records; unclosed structures and exhausted candidate
+budgets remain fail-closed. Distinct-member diagnostic counters identify
+section, object, gateway, interface and candidate counts, as well as rejection
+reasons (including UID, domain, interface name and address mismatch).
+Only an existing uniquely matched management gateway interface with the exact
+domain, object UID and interface name can receive native interface evidence.
+Different explicit addresses, duplicate identities and conflicting field
+values are withheld. Exact duplicate members count once. VLAN ID, MTU, MAC,
+parent, interface type, link settings and VPN trust remain separate candidate
+attributes, never a replacement for primary management or Gaia configuration.
+The interface view and gateway nested interface record expose these fields
+separately; installed revision and parent linkage remain unverified. At most
+256 KiB per object, 2,048 candidates per member and 8,192 retained candidate
+identities across members are allowed; incomplete members are diagnosed.
+No new interface is created from native-only data.
 
 Object NAT activation still requires the existing explicit add_adtr_rule flag.
 A differing generate_nat_rules flag is evidence, not permission to infer
@@ -2409,8 +2429,18 @@ native field and UID scanning, and ASCII FWSET tokenization. Python retains
 all archive, revision, scope, policy, secret-redaction and validation logic.
 Native API v2 also projects and compacts allowlisted COPY fields in bounded
 batches (128 rows / 512 KiB, or one existing size-bounded large row) and
-accelerates the candidate rule-order state machine. JSON references and
-comment sanitization still use the Python implementations. Non-ASCII and
+accelerates the candidate rule-order state machine. Native API v3 adds
+quote-aware structural scanning of raw native object chunks, returning
+direct record boundaries and section events. The refined v3 kernel also
+counts complete in-chunk records without a non-empty lexical interface
+branch without transferring their contents to Python. Cross-chunk and
+oversized records retain the existing bounded handling. Python retains
+candidate validation, FWSET interpretation and scoped reconciliation.
+Older optional kernels retain boundary-only acceleration or the Python
+structural fallback; the benchmark requires the refined API v3 prefilter
+and measures boundary/prefilter and candidate FWSET time separately.
+Use a forced rebuild after updating the native extension. JSON references and comment sanitization still use the Python
+implementations. Non-ASCII and
 large FWSET inputs use the streaming Python tokenizer. Exceptionally wide
 COPY schemas retain the Python row path. The extension is registered in
 the existing native build and packaging manifest. The Python fallback
@@ -2426,7 +2456,7 @@ backup, build the extension using the repository Python environment, then
 run the isolated benchmark:
 
 ```powershell
-python scripts/build/build_native_exts.py --extension _checkpoint_native
+python scripts/build/build_native_exts.py --extension _checkpoint_native --force
 python scripts/benchmarks/benchmark_checkpoint_backup.py --archive "backup.tgz" --output "checkpoint-native-ab.json" --repeat 3 --excel
 ```
 

@@ -262,6 +262,9 @@ def build_checkpoint_preview(
             "bond_primary": getattr(v.gaia_source, "bond_primary", None),
             "ipv6_mask_length": getattr(v.gaia_source, "ipv6_mask_length", None),
             "anti_spoofing": getattr(v.management_source, "anti_spoofing", None),
+            "backup_native_interface_evidence": _project(
+                getattr(v.management_source, "backup_native_interface_evidence", None)
+            ),
             "topology": v.topology,
             "ipv4_mask_length": getattr(v.gaia_source, "mask_length", None),
             "management_ipv4_mask_length": getattr(

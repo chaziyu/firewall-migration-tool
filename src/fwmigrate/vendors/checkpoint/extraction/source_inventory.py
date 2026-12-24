@@ -55,6 +55,7 @@ _PROMOTED_OR_TELEMETRY_INVENTORY_TYPES = frozenset({
     "backup-policy-scope-coverage",
     "backup-policy-domain-coverage",
     "backup-native-evidence",
+    "backup-native-interface-coverage",
     "backup-native-evidence-diagnostics",
     "backup-reference-definition-evidence",
     "backup-reference-definition-evidence-overflow",
