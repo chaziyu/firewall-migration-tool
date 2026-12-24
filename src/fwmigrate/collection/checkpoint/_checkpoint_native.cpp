@@ -334,6 +334,95 @@ PyObject* uid_value(std::string_view s, size_t p) {
     return PyBytes_FromStringAndSize(uid, 36);
 }
 
+bool header(std::string_view content, std::string_view name, size_t& value_start) {
+    if (content.size() < name.size() + 2 || content[0] != ':' ||
+        !equal_ci(content.substr(1, name.size()), name)) return false;
+    size_t p = 1 + name.size();
+    while (p < content.size() && horizontal(content[p])) ++p;
+    if (p == content.size() || content[p] != '(') return false;
+    value_start = p + 1;
+    return true;
+}
+
+// The existing Python scanner owns the state and finalization. A batch
+// transfers only indentation state, a candidate UID and completed UIDs.
+PyObject* scan_rule_lines(PyObject*, PyObject* args) {
+    PyObject *lines, *state;
+    Py_ssize_t budget;
+    if (!PyArg_ParseTuple(args, "OOn", &lines, &state, &budget)) return nullptr;
+    if (!PyList_Check(lines) || budget < 0) {
+        PyErr_SetString(PyExc_ValueError, "Invalid Check Point rule scan batch.");
+        return nullptr;
+    }
+    Py_ssize_t rule_depth, child_depth, admin_depth;
+    int admin_seen, ambiguous;
+    PyObject* initial_uid;
+    if (!PyArg_ParseTuple(state, "nnnpOp", &rule_depth, &child_depth, &admin_depth,
+                          &admin_seen, &initial_uid, &ambiguous)) return nullptr;
+    Owned uid(Py_NewRef(initial_uid));
+    Owned completed(PyList_New(0));
+    if (!completed) return nullptr;
+    bool overflow = false;
+    auto finish = [&]() -> bool {
+        if (uid.get() != Py_None && !ambiguous) {
+            if (PyList_Append(completed.get(), uid.get()) < 0) return false;
+            if (PyList_GET_SIZE(completed.get()) > budget) overflow = true;
+        }
+        rule_depth = child_depth = admin_depth = -1;
+        admin_seen = ambiguous = 0;
+        uid.reset(Py_NewRef(Py_None));
+        return true;
+    };
+    for (Py_ssize_t i = 0; i < PyList_GET_SIZE(lines) && !overflow; ++i) {
+        char* data;
+        Py_ssize_t n;
+        if (PyBytes_AsStringAndSize(PyList_GET_ITEM(lines, i), &data, &n) < 0) return nullptr;
+        if (n > 64 * 1024) continue;
+        std::string_view line(data, static_cast<size_t>(n));
+        size_t p = 0;
+        Py_ssize_t depth = 0;
+        while (p < line.size() && horizontal(line[p])) {
+            depth += line[p++] == '\t' ? 8 - depth % 8 : 1;
+        }
+        auto content = line.substr(p);
+        if (content.empty() || content[0] == '#') continue;
+        bool blank = true;
+        for (char c : content) {
+            if (!(ws(c) || c == '\v' || c == '\f')) { blank = false; break; }
+        }
+        if (blank) continue;
+        size_t value_start = 0;
+        bool rule = header(content, "rule", value_start) || header(content, "rule_adtr", value_start);
+        if (rule_depth < 0 && !rule) continue;
+        if (rule_depth >= 0 && depth <= rule_depth && !finish()) return nullptr;
+        if (overflow) break;
+        if (rule) {
+            if (!finish()) return nullptr;
+            rule_depth = depth;
+            continue;
+        }
+        if (rule_depth < 0) continue;
+        if (admin_depth >= 0 && depth <= admin_depth) admin_depth = -1;
+        if (content[0] != ':') continue;
+        if (child_depth < 0 || depth < child_depth) child_depth = depth;
+        if (depth == child_depth && header(content, "admininfo", value_start)) {
+            if (admin_seen) ambiguous = 1;
+            admin_seen = 1;
+            admin_depth = depth;
+        } else if (admin_depth >= 0 && header(content, "chkpf_uid", value_start)) {
+            Owned candidate(uid_value(content, value_start));
+            if (!candidate) return nullptr;
+            if (candidate.get() != Py_None) {
+                if (uid.get() != Py_None) ambiguous = 1;
+                uid = std::move(candidate);
+            }
+        }
+    }
+    return Py_BuildValue("((nnniOi)O)", rule_depth, child_depth, admin_depth,
+                         admin_seen, uid.get(), ambiguous,
+                         overflow ? Py_None : completed.get());
+}
+
 // Consume complete lines from the existing bounded streaming reader. No
 // archive paths, raw values or native text survive this function.
 PyObject* scan_fields(PyObject*, PyObject* args) {
@@ -398,6 +487,7 @@ PyMethodDef methods[] = {
     {"compact_copy_rows", compact_copy_rows, METH_VARARGS, "Compact bounded allowlisted COPY rows."},
     {"fwset_tokens", fwset_tokens, METH_VARARGS, "Tokenize bounded ASCII FWSET."},
     {"scan_fields", scan_fields, METH_VARARGS, "Count structural fields and UID evidence."},
+    {"scan_rule_lines", scan_rule_lines, METH_VARARGS, "Scan bounded candidate rule-order batches."},
     {nullptr, nullptr, 0, nullptr},
 };
 PyModuleDef module = {PyModuleDef_HEAD_INIT, "_checkpoint_native", nullptr, -1, methods};
