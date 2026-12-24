@@ -45,6 +45,7 @@ def test_ctc_transport_uses_fixed_endpoint_and_bearer_header(provisioned, monkey
     assert captured["auth"] == "Bearer synthetic-token"
     assert captured["payload"]["model"] == "synthetic-model"
     assert captured["payload"]["stream"] is False
+    assert captured["payload"]["reasoning_effort"] == "medium"
     assert "synthetic-token" not in json.dumps(captured["payload"])
 
 
@@ -68,7 +69,7 @@ def test_local_web_ctc_isolation_and_no_fallback(provisioned, monkeypatch):
         return "Synthetic answer"
 
     monkeypatch.setattr(chat_providers, "call_ctc", fake_ctc)
-    monkeypatch.setattr(chat_service, "_call_gemini", lambda **_kw: pytest.fail("unexpected cloud fallback"))
+    assert first.post("/api/chat/settings", base_url=LOCAL, json={"provider": "gemini", "api_key": "synthetic"}).status_code == 403
     assert first.post("/api/chat/settings", base_url=LOCAL,
                       json={"provider": "ctc", "api_key": "synthetic-token", "remember": True}).status_code == 403
     saved = first.post("/api/chat/settings", base_url=LOCAL,
@@ -140,11 +141,13 @@ def test_real_dpapi_roundtrip(tmp_path, monkeypatch):
     path = tmp_path / "FirewallMigrationTool" / "ai" / "credentials.dat"
     assert key.encode() not in path.read_bytes()
     assert chat_credentials.load()["ctc"]["key"] == key
-    chat_credentials.save("gemini", "synthetic-gemini", "gemini")
+    legacy = chat_credentials.load()
+    legacy["gemini"] = {"key": "synthetic-legacy", "identity": "gemini"}
+    chat_credentials._write(legacy)
     assert chat_credentials.load()["ctc"]["key"] == key
     chat_credentials.save("ctc", None, "synthetic-provider")
     assert "ctc" not in chat_credentials.load()
-    assert chat_credentials.load()["gemini"]["key"] == "synthetic-gemini"
+    assert "gemini" not in chat_credentials.load()
 
 
 @pytest.mark.parametrize("url,allowed", [
@@ -323,25 +326,25 @@ def test_focused_context_prioritizes_findings_and_reports_omissions():
     assert "synthetic-secret" not in summary
     assert "address-2999" not in summary
     assert "policies=2000" in summary
-    assert chat_service.output_token_budget("Summarize routes") == 1024
-    assert chat_service.output_token_budget("Detailed analysis") == 2048
+    assert chat_service.output_token_budget("Summarize routes") == 2048
+    assert chat_service.output_token_budget("Detailed analysis") == 4096
     history = [{"role": "user", "content": "x" * 4000} for _ in range(10)]
-    assert len(chat_service.bounded_history(history)) == 3
+    assert len(chat_service.bounded_history(history)) == 6
 
 
-def test_chat_uses_authorized_source_digest_and_reuses_focused_context(monkeypatch):
+def test_chat_uses_authorized_source_digest_and_reuses_focused_context(provisioned, monkeypatch):
     chat_service.chat_store.clear_all()
-    monkeypatch.setenv("GEMINI_API_KEY", "synthetic-gemini-test")
     prompts = []
-    monkeypatch.setattr(chat_service, "_call_gemini", lambda **kwargs: prompts.append(kwargs) or "OK")
+    monkeypatch.setattr(chat_providers, "call_ctc", lambda **kwargs: prompts.append(kwargs) or "OK")
     app = create_app({"TESTING": True, "WEB_MODE": "local"})
     client = app.test_client()
+    assert client.post("/api/chat/settings", base_url=LOCAL, json={"api_key": "synthetic-token"}).status_code == 200
     upload = client.post("/api/preview", base_url=LOCAL, data={
         "file": (io.BytesIO(b"config system global\n    set hostname FG-SYNTHETIC\nend\n"), "synthetic.conf"),
         "source_vendor": "fortigate", "defer_details": "true",
     }).get_json()
     assert upload["success"]
-    payload = {"vendor": "fortigate", "filename": "synthetic.conf", "provider": "gemini",
+    payload = {"vendor": "fortigate", "filename": "synthetic.conf", "provider": "ctc",
                "source_digest": upload["source_digest"], "evidence_id": upload.get("evidence_id"),
                "question": "Summarize validation findings"}
     first = client.post("/api/chat", base_url=LOCAL, json=payload)
@@ -375,27 +378,26 @@ def test_chat_uses_authorized_source_digest_and_reuses_focused_context(monkeypat
 
 
 
-def test_workspace_reset_discards_inflight_chat_without_losing_credentials(monkeypatch):
+def test_workspace_reset_discards_inflight_chat_without_losing_credentials(provisioned, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
 
     chat_service.chat_store.clear_all()
-    monkeypatch.setenv("GEMINI_API_KEY", "synthetic-gemini-test")
     entered, release = Event(), Event()
 
-    def fake_gemini(**kwargs):
+    def fake_ctc(**kwargs):
         entered.set()
         assert release.wait(5)
         return "Discarded answer"
 
-    monkeypatch.setattr(chat_service, "_call_gemini", fake_gemini)
+    monkeypatch.setattr(chat_providers, "call_ctc", fake_ctc)
     app = create_app({"TESTING": True, "WEB_MODE": "local"})
     client = app.test_client()
-    client.get("/api/chat", base_url=LOCAL)
+    assert client.post("/api/chat/settings", base_url=LOCAL, json={"api_key": "synthetic-token"}).status_code == 200
     sid = client.get_cookie("fwmigrate_chat_sid", domain="127.0.0.1").value
     other = app.test_client()
     other.set_cookie("fwmigrate_chat_sid", sid, domain="127.0.0.1")
-    payload = {"vendor": "fortigate", "filename": "synthetic.conf", "provider": "gemini",
+    payload = {"vendor": "fortigate", "filename": "synthetic.conf", "provider": "ctc",
                "question": "Explain policies", "preview": {"sections": {"policies": [{"name": "test"}]}}}
     try:
         with ThreadPoolExecutor(max_workers=1) as pool:
@@ -411,3 +413,70 @@ def test_workspace_reset_discards_inflight_chat_without_losing_credentials(monke
         assert state["key_status"]["configured"]
     finally:
         chat_service.chat_store.clear_all()
+
+
+def test_follow_up_retains_vip_context_and_prioritizes_mapped_address():
+    history = [{"role": "user", "content": "VIP maps to 192.0.2.5, can SSH reach the switch?"},
+               {"role": "assistant", "content": "Unverified 192.0.2.99"}]
+    focus = chat_service.retrieval_question("this should not happen is it", history)
+    assert "192.0.2.5" in focus
+    assert "192.0.2.99" not in focus
+    assert "vips" in chat_service.context_sections(focus)
+    rows = [{"name": f"unrelated-{index}", "mappedip": ["198.51.100.1"]} for index in range(150)]
+    rows.append({"name": "target", "mappedip": ["192.0.2.5"]})
+    assert chat_service._rank_rows(rows, "vips", focus)[0]["name"] == "target"
+    assert chat_service.retrieval_question("Summarize routing", history) == "Summarize routing"
+
+
+def test_reasoning_falls_back_only_on_explicit_rejection(provisioned, monkeypatch):
+    captured = []
+    monkeypatch.setattr(chat_providers, "_rejected_reasoning", chat_providers.OrderedDict())
+
+    class Opener:
+        def open(self, request, timeout):
+            payload = json.loads(request.data)
+            captured.append(payload)
+            if "reasoning_effort" in payload:
+                error = {"error": {"param": "reasoning_effort", "code": "unsupported_parameter"}}
+                raise urllib.error.HTTPError(request.full_url, 400, "bad request", {},
+                                             io.BytesIO(json.dumps(error).encode()))
+            return io.BytesIO(b'{"choices":[{"message":{"content":"OK"}}]}')
+
+    monkeypatch.setattr(chat_providers.urllib.request, "build_opener", lambda *_args: Opener())
+    provider = chat_providers.ctc_provider()
+    assert provider is not None
+    args = {"provider": provider, "api_key": "synthetic-token", "messages": [{"role": "user", "content": "Hello"}]}
+    assert chat_providers.call_ctc(**args) == "OK"
+    assert chat_providers.call_ctc(**args) == "OK"
+    assert captured[0]["reasoning_effort"] == "medium"
+    assert all("reasoning_effort" not in row for row in captured[1:])
+    assert len(captured) == 3
+    assert chat_providers.effective_reasoning_effort(provider) == "off"
+
+
+def test_reasoning_provisioning_validation(imported_profile):
+    for effort in ("low", "medium", "high", "off"):
+        metadata, provider, _ = chat_providers.parse_provisioning({**imported_profile, "reasoning_effort": effort})
+        assert metadata["reasoning_effort"] == provider.reasoning_effort == effort
+    with pytest.raises(ValueError):
+        chat_providers.parse_provisioning({**imported_profile, "reasoning_effort": "invalid"})
+
+
+def test_vip_relationship_prioritizes_exact_scoped_policy():
+    from fwmigrate.web_support.chat_analysis import matched_vip_rows, related_policy_keys
+
+    vips = [{"name": "External SSH", "vdom": "branch", "mappedip": ["192.0.2.5"], "vip_policy_ids": [123]}]
+    question = "Can SSH reach 192.0.2.5?"
+    keys = related_policy_keys(matched_vip_rows(vips, question))
+    assert keys == {("branch", "123")}
+    policies = [{"policy_id": 123, "vdom": "other"}, {"policy_id": 123, "vdom": "branch"}]
+    assert chat_service._rank_rows(policies, "policies", question, keys) == [policies[1]]
+
+
+def test_packet_trace_requires_unambiguous_inputs():
+    from fwmigrate.web_support.chat_analysis import _packet_inputs
+
+    assert _packet_inputs("Can SSH reach 192.0.2.5?") is None
+    assert _packet_inputs("SSH from 198.51.100.1 to 192.0.2.5") == {
+        "src_ip": "198.51.100.1", "dst_ip": "192.0.2.5", "dst_port": "22", "protocol": "tcp"}
+    assert _packet_inputs("SSH from 198.51.100.1 to 192.0.2.5 and source 198.51.100.2") is None

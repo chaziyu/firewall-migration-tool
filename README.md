@@ -13,7 +13,7 @@ Two supported deployment editions: Windows Desktop and browser-local Static Web.
 - **Convert Configurations** — Select source and target, review mappings and conversion decisions, approve the plan, and download offline migration artifacts. Export filtered review records as CSV before or after generation.
 - **Palo Alto TSF Explorer** — Browse PAN-OS technical support archives, search logs, and inspect health and diagnostic findings.
 - **Config Sanitizer** — Three presets: Secrets (credentials/keys), Identity (supported names, identifiers and comments; no IP remapping), and Full (Identity plus supported public/private IPv4 remapping). Optional customer/site keywords are available for Identity and Full. Review output before sharing; IPv6 and arbitrary object names are not comprehensively anonymized. Existing API Full-mode options remain compatible.
-- **AI Config Assistant** — Ask configuration questions and review findings using your own Gemini API key or, in approved local/desktop environments, a configured CTC Internal AI provider.
+- **AI Config Assistant** — Ask configuration questions and review findings using the configured CTC Internal AI provider in approved local/desktop environments.
 
 ## Quick Start
 
