@@ -160,7 +160,7 @@ jobs:
         shell: cmd
         env:
           FWMIGRATE_SIGNING_CERT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.WINDOWS_CERTIFICATE_PASSWORD || '' }}
-        run: call "Build Desktop App.bat" "${{ inputs.mode || 'production' }}"
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build/desktop.ps1 -Mode "${{ inputs.mode || 'production' }}"
 
       - name: Sign Windows installer
         if: github.ref == 'refs/heads/main'
