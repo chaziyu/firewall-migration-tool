@@ -6,6 +6,9 @@
 #include <string_view>
 #include <string>
 #include <new>
+#include <vector>
+#include <memory>
+#include <algorithm>
 
 namespace {
 bool ws(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
@@ -23,10 +26,7 @@ bool equal_ci(std::string_view a, std::string_view b) {
     return true;
 }
 
-PyObject* copy_text(PyObject*, PyObject* arg) {
-    char* data = nullptr;
-    Py_ssize_t n = 0;
-    if (PyBytes_AsStringAndSize(arg, &data, &n) < 0) return nullptr;
+PyObject* decode_copy(const char* data, Py_ssize_t n) {
     if (n == 2 && data[0] == '\\' && data[1] == 'N') Py_RETURN_NONE;
     if (!std::memchr(data, '\\', static_cast<size_t>(n))) return PyUnicode_DecodeUTF8(data, n, "strict");
     // The Python scanner enforces per-field and archive limits before this call.
@@ -63,6 +63,165 @@ PyObject* copy_text(PyObject*, PyObject* arg) {
     PyObject* result = PyUnicode_DecodeUTF8(out, pos, "strict");
     Py_DECREF(output);
     return result;
+}
+
+PyObject* copy_text(PyObject*, PyObject* arg) {
+    char* data = nullptr;
+    Py_ssize_t n = 0;
+    if (PyBytes_AsStringAndSize(arg, &data, &n) < 0) return nullptr;
+    return decode_copy(data, n);
+}
+
+struct PyDecref {
+    void operator()(PyObject* value) const { Py_XDECREF(value); }
+};
+using Owned = std::unique_ptr<PyObject, PyDecref>;
+
+bool uuid_text(const char* value, Py_ssize_t n) {
+    if (n != 36) return false;
+    for (Py_ssize_t i = 0; i < n; ++i) {
+        if (i == 8 || i == 13 || i == 18 || i == 23) {
+            if (value[i] != '-') return false;
+        } else if (hex(value[i]) < 0) return false;
+    }
+    return true;
+}
+
+PyObject* compact_scalar(std::string_view raw, int kind, bool retain_fwset) {
+    if (kind == 2) {
+        if (!retain_fwset || raw.size() > 1024 * 1024) return Py_NewRef(Py_None);
+        return decode_copy(raw.data(), static_cast<Py_ssize_t>(raw.size()));
+    }
+    if (raw.size() > 4096) return Py_NewRef(Py_None);
+    Owned value(decode_copy(raw.data(), static_cast<Py_ssize_t>(raw.size())));
+    if (!value) return nullptr;
+    if (value.get() == Py_None) return value.release();
+    const Py_ssize_t length = PyUnicode_GET_LENGTH(value.get());
+    if (kind == 3) {
+        if (length < 1 || length > 80 || !PyUnicode_IS_ASCII(value.get())) return Py_NewRef(Py_None);
+        const char* data = PyUnicode_AsUTF8(value.get());
+        if (!data) return nullptr;
+        for (Py_ssize_t i = 0; i < length; ++i) {
+            char c = data[i];
+            if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                  (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-'))
+                return Py_NewRef(Py_None);
+        }
+        return value.release();
+    }
+    if (length > 512) return Py_NewRef(Py_None);
+    if (PyUnicode_IS_ASCII(value.get())) {
+        const char* data = PyUnicode_AsUTF8(value.get());
+        if (!data) return nullptr;
+        if (uuid_text(data, length)) {
+            char uid[36];
+            for (Py_ssize_t i = 0; i < 36; ++i) uid[i] = lower(data[i]);
+            return PyUnicode_DecodeASCII(uid, 36, "strict");
+        }
+        for (Py_ssize_t i = 0; i < length; ++i)
+            if (static_cast<unsigned char>(data[i]) < 32) return Py_NewRef(Py_None);
+    } else {
+        for (Py_ssize_t i = 0; i < length; ++i)
+            if (PyUnicode_READ_CHAR(value.get(), i) < 32) return Py_NewRef(Py_None);
+    }
+    return value.release();
+}
+
+// A bounded batch of already-accounted COPY lines. Only allowlisted spans
+// become Python values. JSON references and comment sanitization remain in
+// the existing Python callback; SQL/revision semantics are not duplicated.
+PyObject* compact_copy_rows(PyObject*, PyObject* args) {
+    PyObject *lines, *plan, *meta, *callback;
+    Py_ssize_t width, budget;
+    if (!PyArg_ParseTuple(args, "OOnOnO", &lines, &plan, &width, &meta, &budget, &callback)) return nullptr;
+    if (!PyList_Check(lines) || !PyList_Check(plan) || PyList_GET_SIZE(lines) > 128 ||
+        width < 1 || budget < 0 || !PyCallable_Check(callback)) {
+        PyErr_SetString(PyExc_ValueError, "Invalid Check Point COPY batch.");
+        return nullptr;
+    }
+    struct Column { Py_ssize_t index; PyObject* name; int kind; };
+    try {
+        std::vector<Column> columns;
+        for (Py_ssize_t i = 0; i < PyList_GET_SIZE(plan); ++i) {
+            Py_ssize_t index;
+            PyObject* name;
+            int kind;
+            if (!PyArg_ParseTuple(PyList_GET_ITEM(plan, i), "nUi", &index, &name, &kind)) return nullptr;
+            if (index < 0 || index >= width || kind < 0 || kind > 4) {
+                PyErr_SetString(PyExc_ValueError, "Invalid Check Point COPY column plan.");
+                return nullptr;
+            }
+            columns.push_back({index, name, kind});
+        }
+        Py_ssize_t deleted = -1, session = -1, table = -1;
+        if (meta != Py_None) {
+            if (!PyArg_ParseTuple(meta, "nnn", &deleted, &session, &table)) return nullptr;
+            if (deleted < 0 || deleted >= width || session < 0 || session >= width || table < 0 || table >= width) {
+                PyErr_SetString(PyExc_ValueError, "Invalid Check Point FWSET column plan.");
+                return nullptr;
+            }
+        }
+        Owned rows(PyList_New(0));
+        if (!rows) return nullptr;
+        std::vector<std::string_view> cells;
+        cells.reserve(static_cast<size_t>(std::min<Py_ssize_t>(width, 512)));
+        Py_ssize_t charged = 0;
+        for (Py_ssize_t i = 0; i < PyList_GET_SIZE(lines); ++i) {
+            char* data;
+            Py_ssize_t n;
+            if (PyBytes_AsStringAndSize(PyList_GET_ITEM(lines, i), &data, &n) < 0) return nullptr;
+            if (n > 16 * 1024 * 1024) {
+                PyErr_SetString(PyExc_ValueError, "Check Point management dump exceeds parsing limits.");
+                return nullptr;
+            }
+            cells.clear();
+            const char* start = data;
+            const char* end = data + n;
+            while (true) {
+                const char* tab = static_cast<const char*>(std::memchr(start, '\t', static_cast<size_t>(end - start)));
+                cells.emplace_back(start, static_cast<size_t>((tab ? tab : end) - start));
+                if (cells.size() > static_cast<size_t>(width) || !tab) break;
+                start = tab + 1;
+            }
+            if (cells.size() != static_cast<size_t>(width)) {
+                PyErr_SetString(PyExc_ValueError, "Malformed Check Point COPY row.");
+                return nullptr;
+            }
+            bool keep_fwset = false;
+            if (table >= 0 && cells[deleted] == "f" && (cells[session] == "0" || cells[session] == "-1")) {
+                auto section = cells[table];
+                keep_fwset = section == "network_objects" || section == "services" || section == "times" ||
+                             section == "communities" || section == "globals" || section == "cluster_members" ||
+                             section == "identity_roles";
+            }
+            for (const auto& col : columns) {
+                auto nbytes = cells[col.index].size();
+                auto charge = col.kind == 1 || (col.kind == 2 && keep_fwset) ? nbytes :
+                              col.kind == 2 ? 0 : std::min<size_t>(nbytes, 4096);
+                if (charge > static_cast<size_t>(budget - charged)) {
+                    PyErr_SetString(PyExc_ValueError, "Check Point management evidence exceeds memory limits.");
+                    return nullptr;
+                }
+                charged += static_cast<Py_ssize_t>(charge);
+            }
+            Owned row(PyDict_New());
+            if (!row) return nullptr;
+            for (const auto& col : columns) {
+                auto raw = cells[col.index];
+                Owned value;
+                if (col.kind == 1 || col.kind == 4) {
+                    Owned bytes(PyBytes_FromStringAndSize(raw.data(), static_cast<Py_ssize_t>(raw.size())));
+                    if (!bytes) return nullptr;
+                    value.reset(PyObject_CallFunctionObjArgs(callback, col.name, bytes.get(), nullptr));
+                } else value.reset(compact_scalar(raw, col.kind, keep_fwset));
+                if (!value || PyDict_SetItem(row.get(), col.name, value.get()) < 0) return nullptr;
+            }
+            if (PyList_Append(rows.get(), row.get()) < 0) return nullptr;
+        }
+        return Py_BuildValue("(On)", rows.get(), charged);
+    } catch (const std::bad_alloc&) {
+        return PyErr_NoMemory();
+    }
 }
 
 // Events: close=0, named open=1, bare flag=2, unnamed open=3,
@@ -236,6 +395,7 @@ fail:
 
 PyMethodDef methods[] = {
     {"copy_text", copy_text, METH_O, "Decode PostgreSQL COPY text."},
+    {"compact_copy_rows", compact_copy_rows, METH_VARARGS, "Compact bounded allowlisted COPY rows."},
     {"fwset_tokens", fwset_tokens, METH_VARARGS, "Tokenize bounded ASCII FWSET."},
     {"scan_fields", scan_fields, METH_VARARGS, "Count structural fields and UID evidence."},
     {nullptr, nullptr, 0, nullptr},
@@ -245,7 +405,7 @@ PyModuleDef module = {PyModuleDef_HEAD_INIT, "_checkpoint_native", nullptr, -1, 
 
 PyMODINIT_FUNC PyInit__checkpoint_native() {
     PyObject* result = PyModule_Create(&module);
-    if (result && PyModule_AddIntConstant(result, "API_VERSION", 1) < 0) {
+    if (result && PyModule_AddIntConstant(result, "API_VERSION", 2) < 0) {
         Py_DECREF(result);
         return nullptr;
     }
