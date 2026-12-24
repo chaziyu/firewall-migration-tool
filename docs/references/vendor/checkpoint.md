@@ -2269,8 +2269,11 @@ product's fw1 directories when a recognized Gaia or management source exists.
 Source Inventory reports structural counts, identical copies and candidate UID
 overlaps. Directory scope numbers apply only within the archive. Copies and UID
 matches do not establish revision, domain ownership or policy membership.
-No native file is promoted to a policy. Unsupported secondary evidence is
-reported separately from the primary configuration.
+No native file is promoted to a policy. For supported rule files, bounded
+candidate direct-admin UID sequence comparisons report agreement or conflict
+with stored sibling positions. Repeated or ambiguous UID matches are excluded.
+The comparison covers matched rules, not verified section or installed order.
+Unsupported secondary evidence is reported separately from the primary configuration.
 
 Access rules retain Content references and their explicit negation flag.
 The stored rule-number field can be zero for every rule. In that case the
