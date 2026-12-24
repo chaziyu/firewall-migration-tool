@@ -12,6 +12,7 @@ import ipaddress
 import re
 
 from .backup_fwset import FWSETParseError, parse_fwset
+from .backup_kernels import NATIVE
 
 MAX_NATIVE_INTERFACE_RECORDS = 8192
 _MAX_MEMBER_RECORDS = 2048
@@ -111,7 +112,10 @@ _GATEWAY_MARKER = re.compile(
 
 
 def _candidate_rows(raw, counts, skips):
-    if not _INTERFACES.search(raw):
+    # Avoid expensive regular expressions on the majority of non-interface
+    # objects. The literal check is a necessary condition, not a replacement
+    # for the existing lexical prefilter or structural FWSET validation.
+    if b":interfaces" not in raw.lower() or not _INTERFACES.search(raw):
         return
     counts["objects_with_interface_branch"] += 1
     if not _GATEWAY_MARKER.search(raw):
@@ -255,6 +259,46 @@ class NativeInterfaceScanner:
         self._consume_data(data)
 
     def _consume_data(self, data):
+        scan = getattr(NATIVE, "scan_interface_boundaries", None)
+        if scan is None or len(data) > 1024 * 1024:
+            self._consume_data_python(data)
+            return
+        state = (
+            self.depth, -1 if self.section is None else self.section,
+            self.pending_section, -1 if self.record_depth is None else self.record_depth,
+            self.quoted, self.escaped,
+        )
+        state, events, invalid = scan(data, state, self.previous)
+        start = 0 if self.buffer is not None else None
+        for kind, offset in events:
+            if kind == 2:
+                self.counts["network_object_sections"] += 1
+            elif kind == 0:
+                self.buffer = bytearray()
+                self.overflow = False
+                start = offset
+            else:
+                self._append(data[start:offset])
+                self._finish_record()
+                start = None
+                if self.rows is None:
+                    return
+        if invalid:
+            self.invalidate()
+            return
+        if start is not None:
+            self._append(data[start:])
+        depth, section, pending, record, quoted, escaped = state
+        self.depth = depth
+        self.section = None if section < 0 else section
+        self.pending_section = bool(pending)
+        self.record_depth = None if record < 0 else record
+        self.quoted = bool(quoted)
+        self.escaped = bool(escaped)
+        if data:
+            self.previous = data[-1:]
+
+    def _consume_data_python(self, data):
         pos = 0
         start = 0 if self.buffer is not None else None
         n = len(data)
