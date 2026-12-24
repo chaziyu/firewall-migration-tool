@@ -180,20 +180,32 @@ def trace_fortigate_packet(
     steps: list[dict[str, Any]] = []
     warnings: list[str] = []
 
+    # Validate manual selection against the same rules used by the preview.
+    context = ExposureContext(config)
+    if ingress_interface:
+        selected, rejection = context.ingress_selection(str(ingress_interface).strip(), vdom)
+        if rejection:
+            return {"valid": False, "vendor": "fortigate", "error": rejection}
+        # A concrete interface anchors the trace to its actual VDOM.
+        if not vdom or vdom.lower() == "all":
+            vdom = selected[0].vdom or "root"
+
     # Step 1: Ingress & RPF
     ing_res = lookup_fortigate_route(config, s_ip, vdom=vdom)
     ing_winner = ing_res.get("winner")
     reverse_iface = str(ing_winner.get("interface", "-")) if ing_winner else "-"
     reverse_paths = ing_res["candidate_interfaces"]
-    context = ExposureContext(config)
     ambiguous = ing_res["ambiguous"]
     src_iface = str(ingress_interface or "").strip() or (reverse_iface if not ambiguous and reverse_iface != "blackhole" else "-")
     aliases = _fg_interface_aliases(config, vdom)
-    selected = [i for i in config.interfaces if i.name == src_iface
-                and (not vdom or vdom.lower() == "all" or (i.vdom or "root").lower() == vdom.lower())
-                and (i.type or "").lower() != "zone" and context.active(i)]
-    if ingress_interface and len(selected) != 1:
-        return {"valid": False, "vendor": "fortigate", "error": "Unknown, inactive or ambiguous ingress interface in selected VDOM."}
+    selected, rejection = context.ingress_selection(src_iface, vdom) if src_iface != "-" else ([], None)
+    if rejection:
+        if ingress_interface:
+            return {"valid": False, "vendor": "fortigate", "error": rejection}
+        warnings.append(rejection)
+        src_iface = "-"
+        selected = []
+    ingress_evidence = {"ingress_candidates": reverse_paths, "trace_vdom": vdom}
     if ing_res["dynamic_routing"]:
         warnings.append("Dynamic routing is configured; learned routes are not available in this backup.")
     warnings.extend(ing_res["unresolved_routes"])
@@ -255,7 +267,7 @@ def trace_fortigate_packet(
                 continue
             if not (1 <= mapped_start <= mapped_end <= 65535 and end - start == mapped_end - mapped_start):
                 warnings.append(f"VIP {vip.name}: unsupported port mapping; trace cannot establish a verdict.")
-                return {"valid": True, "vendor": "fortigate", "verdict": "INDETERMINATE",
+                return {"valid": True, "vendor": "fortigate", **ingress_evidence, "verdict": "INDETERMINATE",
                         "src": s_ip, "dst": f"{d_ip}:{port_clean}", "ingress": src_iface,
                         "policy": "Unsupported VIP port mapping", "steps": steps, "warnings": warnings}
             post_dst_port = str(mapped_start + incoming - start)
@@ -330,7 +342,7 @@ def trace_fortigate_packet(
                 ret = f"Configured reverse candidates: {', '.join(reverse_paths) or 'none'} (unverified)"
                 steps.append({"step": "4", "stage": "Return Path", "outcome": ret,
                               "details": "Local-out reply routing depends on installed routes, SD-WAN health and session state.", "tone": "info"})
-            return {"valid": True, "vendor": "fortigate", "verdict": verdict, "src": s_ip,
+            return {"valid": True, "vendor": "fortigate", **ingress_evidence, "verdict": verdict, "src": s_ip,
                     "dst": f"{d_ip}:{port_clean or proto_clean}", "ingress": src_iface,
                     "egress": f"{own_iface.name} (Local-In)", "policy": decision, "nat": "None",
                     "steps": steps, "warnings": warnings, "return_path": ret}
@@ -347,13 +359,13 @@ def trace_fortigate_packet(
         paths = ", ".join(eg_res["candidate_interfaces"]) or "none"
         steps.append({"step": "3", "stage": "Egress Route (LPM)", "outcome": "Path unverified",
                       "details": f"Configured egress candidates: {paths}; actual path requires additional routing evidence.", "tone": "warn"})
-        return {"valid": True, "vendor": "fortigate", "verdict": "INDETERMINATE", "src": s_ip,
+        return {"valid": True, "vendor": "fortigate", **ingress_evidence, "verdict": "INDETERMINATE", "src": s_ip,
                 "dst": f"{d_ip}:{port_clean or proto_clean}", "ingress": src_iface, "egress": paths,
                 "policy": "Not evaluated (path unresolved)", "nat": "Unverified", "steps": steps, "warnings": warnings}
     if dst_iface == "blackhole":
         steps.append({"step": "3", "stage": "Egress Route (LPM)", "outcome": "Configured blackhole",
                       "details": "Best configured route discards traffic.", "tone": "danger"})
-        return {"valid": True, "vendor": "fortigate", "verdict": "DROP", "src": s_ip,
+        return {"valid": True, "vendor": "fortigate", **ingress_evidence, "verdict": "DROP", "src": s_ip,
                 "dst": f"{d_ip}:{port_clean or proto_clean}", "ingress": src_iface, "egress": dst_iface,
                 "policy": "Not evaluated (blackhole)", "nat": "None", "steps": steps, "warnings": warnings}
     if dst_iface == "-":
@@ -367,7 +379,7 @@ def trace_fortigate_packet(
         })
         return {
             "valid": True,
-            "vendor": "fortigate",
+            "vendor": "fortigate", **ingress_evidence,
             "verdict": "DROP",
             "src": s_ip,
             "dst": f"{d_ip}:{port_clean or proto_clean}",
@@ -433,7 +445,7 @@ def trace_fortigate_packet(
             })
             return {
                 "valid": True,
-                "vendor": "fortigate",
+                "vendor": "fortigate", **ingress_evidence,
                 "verdict": "L2 DIRECT",
                 "src": s_ip,
                 "dst": f"{d_ip}:{port_clean or proto_clean}",
@@ -454,7 +466,7 @@ def trace_fortigate_packet(
         })
         return {
             "valid": True,
-            "vendor": "fortigate",
+            "vendor": "fortigate", **ingress_evidence,
             "verdict": "DENY",
             "src": s_ip,
             "dst": f"{d_ip}:{port_clean or proto_clean}",
@@ -534,7 +546,7 @@ def trace_fortigate_packet(
 
     result: dict[str, Any] = {
         "valid": True,
-        "vendor": "fortigate",
+        "vendor": "fortigate", **ingress_evidence,
         "verdict": "INDETERMINATE" if is_allow and (rpf_note == "RPF unverified" or ing_res["dynamic_routing"] or ing_res["unresolved_routes"]) else "ALLOW" if is_allow else "DENY",
         "src": s_ip,
         "dst": f"{d_ip}:{port_clean or proto_clean}",

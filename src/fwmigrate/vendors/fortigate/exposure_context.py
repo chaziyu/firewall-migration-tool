@@ -79,19 +79,48 @@ class ExposureContext:
         for row in config.vip_groups:
             self.vip_groups[scope(row), row.name].append(row)
 
-    def active(self, iface, visited=frozenset()):
+    def inactive_reason(self, iface, visited=frozenset()):
+        """Configuration eligibility only, not physical or PPPoE link status."""
         key = (scope(iface), iface.name)
-        if key in visited or disabled(iface.status):
-            return False
+        if key in visited:
+            return "Interface dependency cycle"
+        if disabled(iface.status):
+            return "Administratively disabled"
         if iface.interface:
             parent = self.interfaces.get((scope(iface), iface.interface))
-            if parent is not None and not self.active(parent, visited | {key}):
-                return False
+            if parent is not None:
+                reason = self.inactive_reason(parent, visited | {key})
+                if reason:
+                    return f"Parent {parent.name} unavailable: {reason}"
         if iface.members:
             members = [self.interfaces.get((scope(iface), name)) for name in iface.members]
             if all(member is not None for member in members) and not any(self.active(member, visited | {key}) for member in members):
-                return False
-        return True
+                return "All configured members unavailable"
+        return None
+
+    def active(self, iface, visited=frozenset()):
+        return self.inactive_reason(iface, visited) is None
+
+    def ingress_reason(self, iface):
+        if (iface.type or "").lower() == "zone":
+            return "Zone is not an ingress interface"
+        return self.inactive_reason(iface)
+
+    def ingress_selection(self, name, vdom=None):
+        """Return eligible records and the rejection reason for a named input."""
+        named = [i for i in self.config.interfaces if i.name == name]
+        if not named:
+            return [], f"Unknown ingress interface: {name}."
+        scoped = [i for i in named if not vdom or vdom.lower() == "all" or scope(i).lower() == vdom.lower()]
+        if not scoped:
+            return [], f"Ingress interface {name} is outside the selected VDOM."
+        eligible = [i for i in scoped if self.ingress_reason(i) is None]
+        if len(eligible) > 1:
+            return eligible, f"Ambiguous ingress interface {name}; select a specific VDOM or resolve duplicate records."
+        if not eligible:
+            reasons = "; ".join(dict.fromkeys(self.ingress_reason(i) or "Unavailable" for i in scoped))
+            return [], f"Ingress interface {name}: {reasons}."
+        return eligible, None
 
     def names(self, iface):
         key = (scope(iface), iface.name)

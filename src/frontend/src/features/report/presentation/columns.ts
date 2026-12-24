@@ -266,6 +266,7 @@ export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
         || key === 'Source section'
         || key === 'review'
         || key === 'unset_fields'
+        || key === 'trace_ingress'
         || (subsection === 'interface_topology' && key === 'display_name')
         || (subsection === 'interface_topology' && ['topology_id', 'topology_parent_id', 'topology_child_count', 'topology_depth'].includes(key))
         || key === 'hierarchy_parent_index'

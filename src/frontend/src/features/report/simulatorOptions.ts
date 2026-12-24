@@ -46,3 +46,32 @@ export function extractSimulatorOptions(sections: ReportRow): SimulatorSelectOpt
 
   return { interfaces, zones, vdoms, scopes, virtualRouters }
 }
+
+
+export type TraceIngressOption = { name: string; disabled: boolean; reason?: string; verified: boolean }
+
+/** Use backend configuration eligibility when available. Legacy previews
+ * retain selectable unknowns, with final validation performed by the API. */
+export function extractTraceIngressOptions(sections: ReportRow, vdom = ''): TraceIngressOption[] {
+  const groups = new Map<string, { eligible: boolean; reason?: string; verified: boolean }[]>()
+  for (const row of asRows(sections.interfaces)) {
+    if (String(row.type ?? '').toLowerCase() === 'zone') continue
+    if (vdom && vdom.toLowerCase() !== 'all' && String(row.vdom || 'root').toLowerCase() !== vdom.toLowerCase()) continue
+    const name = String(row.name ?? row.interface ?? '')
+    if (!name) continue
+    const evidence = row.trace_ingress as { eligible?: boolean; reason?: string | null } | undefined
+    const verified = typeof evidence?.eligible === 'boolean'
+    const disabled = ['disable', 'disabled', 'down'].includes(String(row.status ?? '').toLowerCase())
+    const eligible = verified ? evidence!.eligible === true : !disabled
+    const reason = eligible ? undefined : evidence?.reason || 'Administratively disabled'
+    const items = groups.get(name) ?? []
+    items.push({ eligible, reason, verified })
+    groups.set(name, items)
+  }
+  return [...groups].map(([name, items]) => {
+    const eligible = items.filter(item => item.eligible)
+    const reason = eligible.length > 1 ? 'Ambiguous interface — select a specific VDOM'
+      : eligible.length === 0 ? [...new Set(items.map(item => item.reason || 'Unavailable'))].join('; ') : undefined
+    return { name, disabled: eligible.length !== 1, reason, verified: items.every(item => item.verified) }
+  }).sort((a, b) => a.name.localeCompare(b.name))
+}

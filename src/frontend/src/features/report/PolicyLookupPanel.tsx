@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
-import { KeyValueGrid } from '../../components/common/KeyValueGrid'
+import { PropertyTable } from '../../components/common/PropertyTable'
 import { ToolRunnerTemplate } from '../../components/templates'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import { runPolicyLookup } from '../source/sourceApi'
@@ -49,6 +49,8 @@ export function PolicyLookupPanel({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
+    if (loading) return
+    setResult(null)
     setLoading(true)
     setError(null)
     try {
@@ -228,18 +230,19 @@ export function PolicyLookupPanel({
     <div className="fw-sim-result" aria-label="Policy lookup result">
       <div className="fw-sim-verdict-row">
         <div>
-          <div className="fw-sim-verdict-label">Evaluation Result</div>
+          <h3 className="fw-sim-section-heading">Policy result</h3>
           <div className="fw-sim-verdict-reason">{result.reason}</div>
         </div>
         <span className={`inventory-tone-${actionBadgeVariant(result.action) === 'info' ? 'neutral' : actionBadgeVariant(result.action)}`}>
-          {result.matched ? result.action : `No Match (${result.action})`}
+          {result.matched ? `Configured action: ${result.action}` : `No Match (${result.action})`}
         </span>
       </div>
 
       {matchEntries.length > 0 && (
-        <KeyValueGrid bordered items={matchEntries.map(([label, val]) => ({ label, value: val, mono: true }))} />
+        <PropertyTable items={matchEntries.map(([label, val]) => ({ label, value: val, mono: true }))} />
       )}
 
+      <p className="fw-route-evidence-note">Configuration-only rule evaluation; runtime identity, inspection and reachability are not verified.</p>
       {shadowedRows.length > 0 && (
         <details className="fw-sim-details">
           <summary>Shadowed Rules ({shadowedRows.length}) — lower-priority rules that also match</summary>
@@ -265,8 +268,8 @@ export function PolicyLookupPanel({
 
   return (
     <ToolRunnerTemplate
-      title="Policy Match Simulator"
-      description={`Evaluate ${isFortiGate ? 'FortiGate policies' : 'PAN-OS rules'} top-to-bottom with address group, VIP, and service resolution.`}
+      title="Policy Lookup"
+      description="Evaluate matching configured rules and their actions. Live traffic is not tested."
       inputPanel={inputPanel}
       resultPanel={resultPanel}
       loading={loading}
