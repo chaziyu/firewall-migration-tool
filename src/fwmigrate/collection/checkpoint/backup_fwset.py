@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
+import re
 from typing import Any
 
 _SENSITIVE_FWSET_KEYS = frozenset({
@@ -25,6 +27,7 @@ class FWSETParseError(ValueError):
     """Raised when an FWSET payload exceeds bounds or has invalid nesting."""
 
 
+@lru_cache(maxsize=2048)
 def _is_sensitive_key(key: str) -> bool:
     norm = key.strip().lower().replace("-", "_")
     return norm in _SENSITIVE_FWSET_KEYS or any(
@@ -58,10 +61,12 @@ def _decode_quoted(text: str, pos: int, n: int) -> tuple[str, int]:
     raise FWSETParseError("Unterminated FWSET quoted string.")
 
 
+_WS = re.compile(r"[ \t\r\n]*")
+_TOKEN = re.compile(r'[^ \t\r\n()"]*')
+
+
 def _skip_ws(text: str, pos: int, n: int) -> int:
-    while pos < n and text[pos] in " \t\r\n":
-        pos += 1
-    return pos
+    return _WS.match(text, pos, n).end()
 
 
 def _collapse_frame(frame: dict[str, Any]) -> Any:
@@ -151,10 +156,9 @@ def parse_fwset(
 
         if ch == ":":
             pos += 1
-            key_start = pos
-            while pos < n and text[pos] not in " \t\r\n()\"":
-                pos += 1
-            key = text[key_start:pos]
+            match = _TOKEN.match(text, pos, n)
+            key = match.group()
+            pos = match.end()
             pos = _skip_ws(text, pos, n)
             if pos >= n or text[pos] != "(":
                 # Bare :key without parenthesized value (rare, treat as boolean/flag)
@@ -179,18 +183,13 @@ def parse_fwset(
         if ch == '"':
             val, pos = _decode_quoted(text, pos + 1, n)
             cur = stack[-1]
-            if cur["tag"] is None and not cur["attrs"] and not cur["items"]:
-                # Check if inside parens it's just a quoted scalar or a tag
-                cur["items"].append(val)
-            else:
-                cur["items"].append(val)
+            cur["items"].append(val)
             continue
 
         # Unquoted token inside a frame
-        tok_start = pos
-        while pos < n and text[pos] not in " \t\r\n()\"":
-            pos += 1
-        token = text[tok_start:pos]
+        match = _TOKEN.match(text, pos, n)
+        token = match.group()
+        pos = match.end()
         cur = stack[-1]
         if cur["tag"] is None and not cur["attrs"] and not cur["items"]:
             # Could be a type tag like ReferenceObject or a scalar value like 10.0.0.1.
