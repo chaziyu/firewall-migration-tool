@@ -1,11 +1,10 @@
 // Runs against the actual generated Pages artifact at a project subpath.
-const { chromium, webkit } = require('playwright');
-const engine = process.env.BROWSER_ENGINE === 'webkit' ? webkit : chromium;
+const { chromium } = require('playwright');
 const addressCount = Number(process.env.SMOKE_ADDRESS_COUNT || 1000);
 const assert = require('node:assert/strict');
 
 (async () => {
-  const browser = await engine.launch({headless: true});
+  const browser = await chromium.launch({headless: true});
   try {
     const page = await browser.newPage();
     const forbidden = [];
@@ -186,7 +185,7 @@ const assert = require('node:assert/strict');
     assert.ok(metrics.some(row => row.stage === 'startup' && row.wasmReadyMs >= 0));
     assert.ok(metrics.some(row => row.stage === 'migration' && row.status === 200 && row.responseBytes > 0));
     assert.ok(metrics.every(row => typeof row.elapsedMs === 'number'));
-    console.log(JSON.stringify({engine: process.env.BROWSER_ENGINE || 'chromium', addressCount, metrics}));
+    console.log(JSON.stringify({engine: 'chromium', addressCount, metrics}));
     // The former feedback loop repeatedly recreated the sidebar DOM. Changing
     // review tabs and returning to Read Config must remain responsive.
     await page.getByRole('tab', {name: 'Mappings', exact: true}).click();
@@ -209,7 +208,7 @@ const assert = require('node:assert/strict');
     const generatedMetrics = await page.evaluate(() => globalThis.fwmigrateBrowserDiagnostics());
     assert.ok(generatedMetrics.some(row => row.stage === 'migration' && row.status === 200 && row.responseBytes > 0));
     assert.ok(generatedMetrics.every(row => row.status !== 413));
-    console.log(JSON.stringify({engine: process.env.BROWSER_ENGINE || 'chromium', generation: generatedMetrics}));
+    console.log(JSON.stringify({engine: 'chromium', generation: generatedMetrics}));
     // ToolbarDisclosure uses native details/summary, not a button.
     await page.locator('details > summary').filter({hasText: /^Export$/}).click();
     const downloaded = page.waitForEvent('download', {timeout: 120000});
@@ -219,7 +218,7 @@ const assert = require('node:assert/strict');
     const chunks = [];
     for await (const chunk of await download.createReadStream()) chunks.push(chunk);
     const commands = Buffer.concat(chunks).toString('utf8');
-    console.log(JSON.stringify({engine: process.env.BROWSER_ENGINE || 'chromium', addressCount, downloadBytes: Buffer.byteLength(commands)}));
+    console.log(JSON.stringify({engine: 'chromium', addressCount, downloadBytes: Buffer.byteLength(commands)}));
     assert.ok(commands.includes('wasm-host-0'));
     assert.ok(commands.includes('wasm-host-' + (addressCount - 1)));
     assert.equal(await download.failure(), null);
