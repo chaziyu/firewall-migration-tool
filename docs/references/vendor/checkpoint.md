@@ -2374,3 +2374,46 @@ does not establish that a feature is unconfigured.
 Native backup snapshots remain PARTIAL. Management commands are marked
 NOT_ATTEMPTED for completeness purposes, so migration remains blocked until
 the source semantics are verified.
+
+### Optional native acceleration
+
+The C++17 Check Point extension accelerates COPY text decoding, bounded
+native field and UID scanning, and ASCII FWSET tokenization. Python retains
+all archive, revision, scope, policy, secret-redaction and validation logic.
+Native API v2 also projects and compacts allowlisted COPY fields in bounded
+batches (128 rows / 512 KiB, or one existing size-bounded large row) and
+accelerates the candidate rule-order state machine. JSON references and
+comment sanitization still use the Python implementations. Non-ASCII and
+large FWSET inputs use the streaming Python tokenizer. Exceptionally wide
+COPY schemas retain the Python row path. The extension is registered in
+the existing native build and packaging manifest. The Python fallback
+retains the same revision and evidence semantics.
+
+Historical rows retain revision and identity metadata, but release other
+payloads as soon as exclusion is established. Decoding and original
+retained-byte budget accounting still occur before pruning, and revision
+selection and excluded-definition diagnostics remain unchanged.
+
+To compare the native and Python Check Point kernels on the same local
+backup, build the extension using the repository Python environment, then
+run the isolated benchmark:
+
+```powershell
+python scripts/build/build_native_exts.py --extension _checkpoint_native
+python scripts/benchmarks/benchmark_checkpoint_backup.py --archive "backup.tgz" --output "checkpoint-native-ab.json" --repeat 3 --excel
+```
+
+The benchmark alternates modes in fresh processes, reports median timings
+and checks canonical source-bundle parity without exporting source values,
+paths or digests. The optional `--profile` flag measures per-field COPY
+overhead and is not suitable for throughput comparisons. Set
+`FWMIGRATE_NATIVE_CHECKPOINT_BACKUP=0` to use only the Python Check Point
+kernels. Successful local upload responses expose archive, snapshot,
+analysis and preview durations in the standard Server-Timing header.
+The archive duration includes reading the request stream, and the header
+does not measure browser rendering. The local route reuses the validated,
+sanitized server-collected snapshot; external snapshots still receive the
+full untrusted-input validation path. Use `--prepared` to measure this
+snapshot preparation path; omit it for comparable portable-roundtrip
+benchmark timings. The benchmark rejects stale native API builds.
+Native local-file bypass is not yet part of this change.

@@ -29,7 +29,7 @@ def test_native_module_list_is_derived_from_build_manifest():
         ".".join((*sources[0].parent.relative_to(ROOT / "src").parts, name))
         for name, sources in _EXTENSIONS
     ]
-    assert len(expected) == 7
+    assert len(expected) == 8
     assert native_extension_modules() == tuple(expected)
 
 
@@ -82,13 +82,13 @@ def test_authoritative_native_manifest_covers_all_cpp_sources_without_duplicates
     sources = [path.resolve() for _, src_tuple in _EXTENSIONS for path in src_tuple]
     disk_cpps = sorted(path.resolve() for path in (ROOT / "src/fwmigrate").rglob("*.cpp"))
 
-    assert len(names) == len(set(names)) == 7
-    assert len(sources) == len(set(sources)) == 7
+    assert len(names) == len(set(names)) == 8
+    assert len(sources) == len(set(sources)) == 8
     assert all(path.is_file() for path in sources)
     assert sorted(sources) == disk_cpps
 
     modules = native_extension_modules()
-    assert len(modules) == len(set(modules)) == 7
+    assert len(modules) == len(set(modules)) == 8
     assert "fwmigrate.analysis.objects._reference_graph_native" in modules
 
 

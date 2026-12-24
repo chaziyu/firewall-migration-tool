@@ -1,0 +1,509 @@
+// Bounded, optional Check Point lexical kernels. Python retains policy semantics.
+#define PY_SSIZE_T_CLEAN
+#include <Python.h>
+#include <array>
+#include <cstring>
+#include <string_view>
+#include <string>
+#include <new>
+#include <vector>
+#include <memory>
+#include <algorithm>
+#include <utility>
+
+namespace {
+bool ws(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
+bool horizontal(char c) { return c == ' ' || c == '\t'; }
+char lower(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; }
+int hex(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    c = lower(c);
+    return c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+}
+bool oct(char c) { return c >= '0' && c <= '7'; }
+bool equal_ci(std::string_view a, std::string_view b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i) if (lower(a[i]) != b[i]) return false;
+    return true;
+}
+
+PyObject* decode_copy(const char* data, Py_ssize_t n) {
+    if (n == 2 && data[0] == '\\' && data[1] == 'N') Py_RETURN_NONE;
+    if (!std::memchr(data, '\\', static_cast<size_t>(n))) return PyUnicode_DecodeUTF8(data, n, "strict");
+    // The Python scanner enforces per-field and archive limits before this call.
+    PyObject* output = PyBytes_FromStringAndSize(nullptr, n);
+    if (!output) return nullptr;
+    char* out = PyBytes_AS_STRING(output);
+    Py_ssize_t pos = 0;
+    for (Py_ssize_t i = 0; i < n;) {
+        char c = data[i++];
+        if (c != '\\') { out[pos++] = c; continue; }
+        if (i == n) {
+            Py_DECREF(output);
+            PyErr_SetString(PyExc_ValueError, "Malformed Check Point COPY escape.");
+            return nullptr;
+        }
+        c = data[i++];
+        if (oct(c)) {
+            int v = c - '0';
+            for (int k = 1; k < 3 && i < n && oct(data[i]); ++k) v = v * 8 + (data[i++] - '0');
+            c = static_cast<char>(v & 255);
+        } else if (c == 'x' && i < n && hex(data[i]) >= 0) {
+            int v = hex(data[i++]);
+            if (i < n && hex(data[i]) >= 0) v = v * 16 + hex(data[i++]);
+            c = static_cast<char>(v);
+        } else {
+            switch (c) {
+                case 'b': c = '\b'; break; case 'f': c = '\f'; break;
+                case 'n': c = '\n'; break; case 'r': c = '\r'; break;
+                case 't': c = '\t'; break; case 'v': c = '\v'; break;
+            }
+        }
+        out[pos++] = c;
+    }
+    PyObject* result = PyUnicode_DecodeUTF8(out, pos, "strict");
+    Py_DECREF(output);
+    return result;
+}
+
+PyObject* copy_text(PyObject*, PyObject* arg) {
+    char* data = nullptr;
+    Py_ssize_t n = 0;
+    if (PyBytes_AsStringAndSize(arg, &data, &n) < 0) return nullptr;
+    return decode_copy(data, n);
+}
+
+struct PyDecref {
+    void operator()(PyObject* value) const { Py_XDECREF(value); }
+};
+using Owned = std::unique_ptr<PyObject, PyDecref>;
+
+bool uuid_text(const char* value, Py_ssize_t n) {
+    if (n != 36) return false;
+    for (Py_ssize_t i = 0; i < n; ++i) {
+        if (i == 8 || i == 13 || i == 18 || i == 23) {
+            if (value[i] != '-') return false;
+        } else if (hex(value[i]) < 0) return false;
+    }
+    return true;
+}
+
+PyObject* compact_scalar(std::string_view raw, int kind, bool retain_fwset) {
+    if (kind == 2) {
+        if (!retain_fwset || raw.size() > 1024 * 1024) return Py_NewRef(Py_None);
+        return decode_copy(raw.data(), static_cast<Py_ssize_t>(raw.size()));
+    }
+    if (raw.size() > 4096) return Py_NewRef(Py_None);
+    Owned value(decode_copy(raw.data(), static_cast<Py_ssize_t>(raw.size())));
+    if (!value) return nullptr;
+    if (value.get() == Py_None) return value.release();
+    const Py_ssize_t length = PyUnicode_GET_LENGTH(value.get());
+    if (kind == 3) {
+        if (length < 1 || length > 80 || !PyUnicode_IS_ASCII(value.get())) return Py_NewRef(Py_None);
+        const char* data = PyUnicode_AsUTF8(value.get());
+        if (!data) return nullptr;
+        for (Py_ssize_t i = 0; i < length; ++i) {
+            char c = data[i];
+            if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                  (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-'))
+                return Py_NewRef(Py_None);
+        }
+        return value.release();
+    }
+    if (length > 512) return Py_NewRef(Py_None);
+    if (PyUnicode_IS_ASCII(value.get())) {
+        const char* data = PyUnicode_AsUTF8(value.get());
+        if (!data) return nullptr;
+        if (uuid_text(data, length)) {
+            char uid[36];
+            for (Py_ssize_t i = 0; i < 36; ++i) uid[i] = lower(data[i]);
+            return PyUnicode_DecodeASCII(uid, 36, "strict");
+        }
+        for (Py_ssize_t i = 0; i < length; ++i)
+            if (static_cast<unsigned char>(data[i]) < 32) return Py_NewRef(Py_None);
+    } else {
+        for (Py_ssize_t i = 0; i < length; ++i)
+            if (PyUnicode_READ_CHAR(value.get(), i) < 32) return Py_NewRef(Py_None);
+    }
+    return value.release();
+}
+
+// A bounded batch of already-accounted COPY lines. Only allowlisted spans
+// become Python values. JSON references and comment sanitization remain in
+// the existing Python callback; SQL/revision semantics are not duplicated.
+PyObject* compact_copy_rows(PyObject*, PyObject* args) {
+    PyObject *lines, *plan, *meta, *callback;
+    Py_ssize_t width, budget;
+    if (!PyArg_ParseTuple(args, "OOnOnO", &lines, &plan, &width, &meta, &budget, &callback)) return nullptr;
+    if (!PyList_Check(lines) || !PyList_Check(plan) || PyList_GET_SIZE(lines) > 128 ||
+        width < 1 || width > 512 || budget < 0 || !PyCallable_Check(callback)) {
+        PyErr_SetString(PyExc_ValueError, "Invalid Check Point COPY batch.");
+        return nullptr;
+    }
+    struct Column { Py_ssize_t index; PyObject* name; int kind; };
+    try {
+        std::vector<Column> columns;
+        for (Py_ssize_t i = 0; i < PyList_GET_SIZE(plan); ++i) {
+            Py_ssize_t index;
+            PyObject* name;
+            int kind;
+            if (!PyArg_ParseTuple(PyList_GET_ITEM(plan, i), "nUi", &index, &name, &kind)) return nullptr;
+            if (index < 0 || index >= width || kind < 0 || kind > 4) {
+                PyErr_SetString(PyExc_ValueError, "Invalid Check Point COPY column plan.");
+                return nullptr;
+            }
+            columns.push_back({index, name, kind});
+        }
+        Py_ssize_t deleted = -1, session = -1, table = -1;
+        if (meta != Py_None) {
+            if (!PyArg_ParseTuple(meta, "nnn", &deleted, &session, &table)) return nullptr;
+            if (deleted < 0 || deleted >= width || session < 0 || session >= width || table < 0 || table >= width) {
+                PyErr_SetString(PyExc_ValueError, "Invalid Check Point FWSET column plan.");
+                return nullptr;
+            }
+        }
+        Owned rows(PyList_New(0));
+        if (!rows) return nullptr;
+        std::vector<std::string_view> cells;
+        cells.reserve(static_cast<size_t>(std::min<Py_ssize_t>(width, 512)));
+        Py_ssize_t charged = 0, batch_bytes = 0;
+        for (Py_ssize_t i = 0; i < PyList_GET_SIZE(lines); ++i) {
+            char* data;
+            Py_ssize_t n;
+            if (PyBytes_AsStringAndSize(PyList_GET_ITEM(lines, i), &data, &n) < 0) return nullptr;
+            if (n > 16 * 1024 * 1024) {
+                PyErr_SetString(PyExc_ValueError, "Check Point management dump exceeds parsing limits.");
+                return nullptr;
+            }
+            batch_bytes += n;
+            if (PyList_GET_SIZE(lines) > 1 && batch_bytes > 512 * 1024) {
+                PyErr_SetString(PyExc_ValueError, "Check Point COPY batch exceeds size limit.");
+                return nullptr;
+            }
+            cells.clear();
+            const char* start = data;
+            const char* end = data + n;
+            while (true) {
+                const char* tab = static_cast<const char*>(std::memchr(start, '\t', static_cast<size_t>(end - start)));
+                cells.emplace_back(start, static_cast<size_t>((tab ? tab : end) - start));
+                if (cells.size() > static_cast<size_t>(width) || !tab) break;
+                start = tab + 1;
+            }
+            if (cells.size() != static_cast<size_t>(width)) {
+                PyErr_SetString(PyExc_ValueError, "Malformed Check Point COPY row.");
+                return nullptr;
+            }
+            bool keep_fwset = false;
+            if (table >= 0 && cells[deleted] == "f" && (cells[session] == "0" || cells[session] == "-1")) {
+                auto section = cells[table];
+                keep_fwset = section == "network_objects" || section == "services" || section == "times" ||
+                             section == "communities" || section == "globals" || section == "cluster_members" ||
+                             section == "identity_roles";
+            }
+            for (const auto& col : columns) {
+                auto nbytes = cells[col.index].size();
+                auto charge = col.kind == 1 || (col.kind == 2 && keep_fwset) ? nbytes :
+                              col.kind == 2 ? 0 : std::min<size_t>(nbytes, 4096);
+                if (charge > static_cast<size_t>(budget - charged)) {
+                    PyErr_SetString(PyExc_ValueError, "Check Point management evidence exceeds memory limits.");
+                    return nullptr;
+                }
+                charged += static_cast<Py_ssize_t>(charge);
+            }
+            Owned row(PyDict_New());
+            if (!row) return nullptr;
+            for (const auto& col : columns) {
+                auto raw = cells[col.index];
+                Owned value;
+                if (col.kind == 1 || col.kind == 4) {
+                    Owned bytes(PyBytes_FromStringAndSize(raw.data(), static_cast<Py_ssize_t>(raw.size())));
+                    if (!bytes) return nullptr;
+                    value.reset(PyObject_CallFunctionObjArgs(callback, col.name, bytes.get(), nullptr));
+                } else value.reset(compact_scalar(raw, col.kind, keep_fwset));
+                if (!value || PyDict_SetItem(row.get(), col.name, value.get()) < 0) return nullptr;
+            }
+            if (PyList_Append(rows.get(), row.get()) < 0) return nullptr;
+        }
+        return Py_BuildValue("(On)", rows.get(), charged);
+    } catch (const std::bad_alloc&) {
+        return PyErr_NoMemory();
+    }
+}
+
+// Events: close=0, named open=1, bare flag=2, unnamed open=3,
+// quoted value=4, unquoted token=5. The Python frame parser owns redaction,
+// depth/node checks and object construction. Non-ASCII uses the Python path.
+PyObject* fwset_tokens(PyObject*, PyObject* args) {
+    PyObject* text;
+    Py_ssize_t limit;
+    if (!PyArg_ParseTuple(args, "Un", &text, &limit)) return nullptr;
+    if (!PyUnicode_IS_ASCII(text) || PyUnicode_GET_LENGTH(text) > 1024 * 1024 || limit < 0) {
+        PyErr_SetString(PyExc_ValueError, "Unsupported FWSET token input.");
+        return nullptr;
+    }
+    Py_ssize_t n;
+    const char* data = PyUnicode_AsUTF8AndSize(text, &n);
+    if (!data) return nullptr;
+    PyObject* result = PyList_New(0);
+    if (!result) return nullptr;
+    auto emit = [&](int kind, PyObject* value) -> bool {
+        if (!value) return false;
+        PyObject* event = Py_BuildValue("(iO)", kind, value);
+        Py_DECREF(value);
+        if (!event) return false;
+        int status = PyList_Append(result, event);
+        Py_DECREF(event);
+        return status == 0;
+    };
+    auto scalar = [&](Py_ssize_t start, Py_ssize_t end) {
+        return PyUnicode_DecodeASCII(data + start, end - start, "strict");
+    };
+    auto delim = [](char c) { return ws(c) || c == '(' || c == ')' || c == '"'; };
+    Py_ssize_t i = 0, count = 0;
+    try {
+        while (i < n) {
+            while (i < n && ws(data[i])) ++i;
+            if (i == n) break;
+            if (++count > limit) { PyErr_SetString(PyExc_ValueError, "FWSET exceeds the token limit."); goto fail; }
+            char c = data[i];
+            if (c == ')' || c == '(') {
+                ++i;
+                if (!emit(c == ')' ? 0 : 3, Py_NewRef(Py_None))) goto fail;
+            } else if (c == ':') {
+                Py_ssize_t start = ++i;
+                while (i < n && !delim(data[i])) ++i;
+                Py_ssize_t end = i;
+                while (i < n && ws(data[i])) ++i;
+                bool open = i < n && data[i] == '(';
+                if (open) ++i;
+                if (!emit(open ? 1 : 2, scalar(start, end))) goto fail;
+            } else if (c == '"') {
+                ++i;
+                std::string value;
+                bool closed = false;
+                while (i < n) {
+                    c = data[i++];
+                    if (c == '"') { closed = true; break; }
+                    if (c == '\\') {
+                        if (i == n) { PyErr_SetString(PyExc_ValueError, "Unterminated escape in FWSET quoted string."); goto fail; }
+                        c = data[i++];
+                        if (c == 'n') c = '\n'; else if (c == 't') c = '\t'; else if (c == 'r') c = '\r';
+                    }
+                    value.push_back(c);
+                }
+                if (!closed) { PyErr_SetString(PyExc_ValueError, "Unterminated FWSET quoted string."); goto fail; }
+                if (!emit(4, PyUnicode_DecodeASCII(value.data(), static_cast<Py_ssize_t>(value.size()), "strict"))) goto fail;
+            } else {
+                Py_ssize_t start = i;
+                while (i < n && !delim(data[i])) ++i;
+                if (!emit(5, scalar(start, i))) goto fail;
+            }
+        }
+    } catch (const std::bad_alloc&) {
+        PyErr_NoMemory();
+        goto fail;
+    }
+    return result;
+fail:
+    Py_DECREF(result);
+    return nullptr;
+}
+
+constexpr std::array<std::string_view, 14> fields = {
+    "uid", "type", "network_objects", "services", "rule", "rules", "rulebases",
+    "source", "destination", "action", "disabled", "track", "members", "nat"
+};
+
+// Match the existing ASCII, case-insensitive line grammar. Optional quote and
+// brace characters are deliberately independent, as in the Python regex.
+PyObject* uid_value(std::string_view s, size_t p) {
+    while (p < s.size() && horizontal(s[p])) ++p;
+    if (p < s.size() && s[p] == '"') ++p;
+    if (p < s.size() && s[p] == '{') ++p;
+    if (s.size() - p < 36) return Py_NewRef(Py_None);
+    char uid[36];
+    for (size_t j = 0; j < 36; ++j) {
+        char c = s[p + j];
+        if (j == 8 || j == 13 || j == 18 || j == 23) {
+            if (c != '-') return Py_NewRef(Py_None);
+        } else if (hex(c) < 0) return Py_NewRef(Py_None);
+        uid[j] = lower(c);
+    }
+    p += 36;
+    if (p < s.size() && s[p] == '}') ++p;
+    if (p < s.size() && s[p] == '"') ++p;
+    while (p < s.size() && horizontal(s[p])) ++p;
+    if (p == s.size() || s[p++] != ')') return Py_NewRef(Py_None);
+    while (p < s.size() && horizontal(s[p])) ++p;
+    if (p < s.size() && s[p] == '\r') ++p;
+    if (p != s.size()) return Py_NewRef(Py_None);
+    return PyBytes_FromStringAndSize(uid, 36);
+}
+
+bool header(std::string_view content, std::string_view name, size_t& value_start) {
+    if (content.size() < name.size() + 2 || content[0] != ':' ||
+        !equal_ci(content.substr(1, name.size()), name)) return false;
+    size_t p = 1 + name.size();
+    while (p < content.size() && horizontal(content[p])) ++p;
+    if (p == content.size() || content[p] != '(') return false;
+    value_start = p + 1;
+    return true;
+}
+
+// The existing Python scanner owns the state and finalization. A batch
+// transfers only indentation state, a candidate UID and completed UIDs.
+PyObject* scan_rule_lines(PyObject*, PyObject* args) {
+    PyObject *lines, *state;
+    Py_ssize_t budget;
+    if (!PyArg_ParseTuple(args, "OOn", &lines, &state, &budget)) return nullptr;
+    if (!PyList_Check(lines) || budget < 0) {
+        PyErr_SetString(PyExc_ValueError, "Invalid Check Point rule scan batch.");
+        return nullptr;
+    }
+    Py_ssize_t rule_depth, child_depth, admin_depth;
+    int admin_seen, ambiguous;
+    PyObject* initial_uid;
+    if (!PyArg_ParseTuple(state, "nnnpOp", &rule_depth, &child_depth, &admin_depth,
+                          &admin_seen, &initial_uid, &ambiguous)) return nullptr;
+    Owned uid(Py_NewRef(initial_uid));
+    Owned completed(PyList_New(0));
+    if (!completed) return nullptr;
+    bool overflow = false;
+    auto finish = [&]() -> bool {
+        if (uid.get() != Py_None && !ambiguous) {
+            if (PyList_Append(completed.get(), uid.get()) < 0) return false;
+            if (PyList_GET_SIZE(completed.get()) > budget) overflow = true;
+        }
+        rule_depth = child_depth = admin_depth = -1;
+        admin_seen = ambiguous = 0;
+        uid.reset(Py_NewRef(Py_None));
+        return true;
+    };
+    for (Py_ssize_t i = 0; i < PyList_GET_SIZE(lines) && !overflow; ++i) {
+        char* data;
+        Py_ssize_t n;
+        if (PyBytes_AsStringAndSize(PyList_GET_ITEM(lines, i), &data, &n) < 0) return nullptr;
+        if (n > 64 * 1024) continue;
+        std::string_view line(data, static_cast<size_t>(n));
+        size_t p = 0;
+        Py_ssize_t depth = 0;
+        while (p < line.size() && horizontal(line[p])) {
+            depth += line[p++] == '\t' ? 8 - depth % 8 : 1;
+        }
+        auto content = line.substr(p);
+        if (content.empty() || content[0] == '#') continue;
+        bool blank = true;
+        for (char c : content) {
+            if (!(ws(c) || c == '\v' || c == '\f')) { blank = false; break; }
+        }
+        if (blank) continue;
+        size_t value_start = 0;
+        bool rule = header(content, "rule", value_start) || header(content, "rule_adtr", value_start);
+        if (rule_depth < 0 && !rule) continue;
+        if (rule_depth >= 0 && depth <= rule_depth && !finish()) return nullptr;
+        if (overflow) break;
+        if (rule) {
+            if (!finish()) return nullptr;
+            rule_depth = depth;
+            continue;
+        }
+        if (rule_depth < 0) continue;
+        if (admin_depth >= 0 && depth <= admin_depth) admin_depth = -1;
+        if (content[0] != ':') continue;
+        if (child_depth < 0 || depth < child_depth) child_depth = depth;
+        if (depth == child_depth && header(content, "admininfo", value_start)) {
+            if (admin_seen) ambiguous = 1;
+            admin_seen = 1;
+            admin_depth = depth;
+        } else if (admin_depth >= 0 && header(content, "chkpf_uid", value_start)) {
+            Owned candidate(uid_value(content, value_start));
+            if (!candidate) return nullptr;
+            if (candidate.get() != Py_None) {
+                if (uid.get() != Py_None) ambiguous = 1;
+                uid = std::move(candidate);
+            }
+        }
+    }
+    return Py_BuildValue("((nnniOi)O)", rule_depth, child_depth, admin_depth,
+                         admin_seen, uid.get(), ambiguous,
+                         overflow ? Py_None : completed.get());
+}
+
+// Consume complete lines from the existing bounded streaming reader. No
+// archive paths, raw values or native text survive this function.
+PyObject* scan_fields(PyObject*, PyObject* args) {
+    PyObject* lines;
+    int collect_uids;
+    if (!PyArg_ParseTuple(args, "Op", &lines, &collect_uids)) return nullptr;
+    if (!PyList_Check(lines)) { PyErr_SetString(PyExc_TypeError, "Expected native line list."); return nullptr; }
+    std::array<Py_ssize_t, fields.size()> counts{};
+    std::array<size_t, fields.size()> order{};
+    size_t order_size = 0;
+    PyObject* identities = PySet_New(nullptr);
+    if (!identities) return nullptr;
+    PyObject* result = nullptr;
+    PyObject* counter = nullptr;
+    for (Py_ssize_t i = 0; i < PyList_GET_SIZE(lines); ++i) {
+        char* data;
+        Py_ssize_t n;
+        if (PyBytes_AsStringAndSize(PyList_GET_ITEM(lines, i), &data, &n) < 0) goto fail;
+        if (n > 64 * 1024) continue;
+        std::string_view line(data, static_cast<size_t>(n));
+        size_t p = 0;
+        while (p < line.size() && horizontal(line[p])) ++p;
+        if (p == line.size() || line[p++] != ':') continue;
+        size_t start = p;
+        while (p < line.size() && !horizontal(line[p]) && line[p] != '(') ++p;
+        auto field = line.substr(start, p - start);
+        while (p < line.size() && horizontal(line[p])) ++p;
+        if (p == line.size() || line[p++] != '(') continue;
+        for (size_t k = 0; k < fields.size(); ++k) {
+            if (!equal_ci(field, fields[k])) continue;
+            if (!counts[k]) order[order_size++] = k;
+            ++counts[k];
+            if (k == 0 && collect_uids) {
+                PyObject* uid = uid_value(line, p);
+                if (!uid) goto fail;
+                int status = uid == Py_None ? 0 : PySet_Add(identities, uid);
+                Py_DECREF(uid);
+                if (status < 0) goto fail;
+            }
+            break;
+        }
+    }
+    counter = PyDict_New();
+    if (!counter) goto fail;
+    for (size_t index = 0; index < order_size; ++index) {
+        size_t k = order[index];
+        PyObject* value = PyLong_FromSsize_t(counts[k]);
+        if (!value) goto fail;
+        int status = PyDict_SetItemString(counter, fields[k].data(), value);
+        Py_DECREF(value);
+        if (status < 0) goto fail;
+    }
+    result = PyTuple_Pack(2, counter, identities);
+fail:
+    Py_XDECREF(counter);
+    Py_DECREF(identities);
+    return result;
+}
+
+PyMethodDef methods[] = {
+    {"copy_text", copy_text, METH_O, "Decode PostgreSQL COPY text."},
+    {"compact_copy_rows", compact_copy_rows, METH_VARARGS, "Compact bounded allowlisted COPY rows."},
+    {"fwset_tokens", fwset_tokens, METH_VARARGS, "Tokenize bounded ASCII FWSET."},
+    {"scan_fields", scan_fields, METH_VARARGS, "Count structural fields and UID evidence."},
+    {"scan_rule_lines", scan_rule_lines, METH_VARARGS, "Scan bounded candidate rule-order batches."},
+    {nullptr, nullptr, 0, nullptr},
+};
+PyModuleDef module = {PyModuleDef_HEAD_INIT, "_checkpoint_native", nullptr, -1, methods};
+} // namespace
+
+PyMODINIT_FUNC PyInit__checkpoint_native() {
+    PyObject* result = PyModule_Create(&module);
+    if (result && PyModule_AddIntConstant(result, "API_VERSION", 2) < 0) {
+        Py_DECREF(result);
+        return nullptr;
+    }
+    return result;
+}
