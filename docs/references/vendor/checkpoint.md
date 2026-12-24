@@ -2391,8 +2391,21 @@ from verified VPN membership and effective routing. Scoped FWSET interfaces
 retain explicit VLAN IDs, MTU, MAC addresses and VPN trust values where present.
 No parent interface or VLAN is inferred from a name. Normalized SQL gateway
 network/interface/topology/anti-spoofing rows are candidate inventory records;
-their owner may be a host, not a managed gateway. Legacy C/FWS occurrences
-alone do not establish interface ownership and are not merged into typed objects.
+their owner may be a host, not a managed gateway. Legacy C/FWS occurrences alone do not establish interface ownership. The
+streamed objects_5_0.C reader now considers bounded, complete direct
+network_objects entries with explicit gateway class and direct admin UID
+and ngmdomain. The existing FWSET parser validates candidate record nesting.
+Only an existing uniquely matched management gateway interface with the exact
+domain, object UID and interface name can receive native interface evidence.
+Different explicit addresses, duplicate identities and conflicting field
+values are withheld. Exact duplicate members count once. VLAN ID, MTU, MAC,
+parent, interface type, link settings and VPN trust remain separate candidate
+attributes, never a replacement for primary management or Gaia configuration.
+The interface view and gateway nested interface record expose these fields
+separately; installed revision and parent linkage remain unverified. At most
+256 KiB per object, 2,048 candidates per member and 8,192 retained candidate
+identities across members are allowed; incomplete members are diagnosed.
+No new interface is created from native-only data.
 
 Object NAT activation still requires the existing explicit add_adtr_rule flag.
 A differing generate_nat_rules flag is evidence, not permission to infer
