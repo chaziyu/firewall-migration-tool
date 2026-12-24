@@ -37,6 +37,10 @@ class CPDomain(CheckPointSourceObject):
 
 class CPApplication(CheckPointSourceObject):
     members: list[str] | None = None
+    backup_application_class: str | None = None
+    backup_application_identity: str | None = None
+    backup_visibility: str | None = None
+    backup_cross_domain_references: list[dict] | None = None
 
 
 class CheckPointConfig(BaseModel):
