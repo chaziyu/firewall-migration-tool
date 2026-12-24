@@ -59,11 +59,15 @@ class _PANExcelContext:
         self.validation_by_object = {key: tuple(value) for key, value in objects.items()}
         self.validation_legacy = {key: tuple(value) for key, value in legacy.items()}
         self.validation_by_scope = {key: tuple(value) for key, value in scopes.items()}
-        typed = [item for name in set(_TYPED_COUNT_FIELDS.values()) for item in getattr(self.config, name)]
-        typed.extend(self.derived.static_routes)
-        self.legacy_owner_counts = Counter(
-            (_scope_key(item.scope), getattr(item, "name", None), item.source_path) for item in typed)
-        self.legacy_name_counts = Counter((_scope_key(item.scope), getattr(item, "name", None)) for item in typed)
+        self.legacy_owner_counts = Counter()
+        self.legacy_name_counts = Counter()
+        if legacy:
+            typed = [item for name in set(_TYPED_COUNT_FIELDS.values()) for item in getattr(self.config, name)]
+            typed.extend(self.derived.static_routes)
+            for item in typed:
+                owner = (_scope_key(item.scope), getattr(item, "name", None))
+                self.legacy_owner_counts[(*owner, item.source_path)] += 1
+                self.legacy_name_counts[owner] += 1
         references = defaultdict(list)
         for resolution in self.derived.reference_resolutions:
             references[(resolution.owner_family, resolution.owner_identity)].append(resolution)
@@ -84,7 +88,9 @@ class _PANExcelContext:
     def validation(self): return self.analysis.validation
 
     def issues_for(self, item: Any, object_type: str) -> tuple[Any, ...]:
-        exact = self.validation_by_object.get((object_type, source_identity(item)), ())
+        exact = self.validation_by_object.get((object_type, source_identity(item)), ()) if self.validation_by_object else ()
+        if not self.validation_legacy:
+            return exact
         scope, name, path = _scope_key(getattr(item, "scope", None)), getattr(item, "name", None), item.source_path
         legacy = self.validation_legacy.get((object_type, scope, name, path), ()) if self.legacy_owner_counts[(scope, name, path)] == 1 else ()
         fallback = self.validation_legacy.get((object_type, scope, name, None), ()) if self.legacy_name_counts[(scope, name)] == 1 else ()
@@ -153,6 +159,22 @@ def _object_rows(context: _PANExcelContext, items: Iterable[Any], object_type: s
         row = _base(context, item, object_type)
         for header, attribute in fields.items():
             row[header] = _text(getattr(item, attribute, None))
+        yield row
+
+
+def _virtual_router_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
+    fields = {"Interfaces": "interfaces", "BGP": "bgp", "OSPF": "ospf", "OSPFv3": "ospfv3", "RIP": "rip",
+              "ECMP": "ecmp", "Admin Distances": "admin_dists"}
+    for item in context.config.virtual_routers:
+        row = _base(context, item, "virtual-router")
+        row.update({header: _text(getattr(item, attribute, None)) for header, attribute in fields.items()})
+        profiles = item.redistribution_profiles or ()
+        row["Redistribution Profiles"] = "; ".join(
+            _text({"name": profile.name, "priority": profile.priority, "action": profile.action,
+                   "filter": {"type": profile.filter_type, "interfaces": profile.interfaces,
+                              "destinations": profile.destinations}})
+            for profile in profiles
+        ) if profiles else None
         yield row
 
 
@@ -515,27 +537,30 @@ def _source_appendix_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]
     standalone_paths = {record.source_path for record in context.config.source_inventory
                         if not record.source_path.endswith("/entry")}
     for record in context.config.source_inventory:
-        if not record.raw_xml:
-            continue
-        try:
-            root = ET.fromstring(record.raw_xml)
-        except ET.ParseError:
-            continue
+        root = record._appendix_element
+        if root is None:
+            if not record.raw_xml:
+                continue
+            try:
+                root = ET.fromstring(record.raw_xml)
+            except ET.ParseError:
+                continue
         scope = record.scope
+        owner = {**_owner_columns(record), "Scope Type": scope.kind if scope else None,
+                 "Scope Name": scope.name if scope else None, "Source Path": record.source_path,
+                 "Kind": record.kind, "Object": record.name, "Source Order": record.source_order}
         evidence_order = 0
 
         def emit(path: str, kind: str, value: str):
             nonlocal evidence_order
             evidence_order += 1
-            return {**_owner_columns(record), "Scope Type": scope.kind if scope else None, "Scope Name": scope.name if scope else None,
-                "Source Path": record.source_path, "Kind": record.kind, "Object": record.name,
-                "Source Order": record.source_order, "Evidence Order": evidence_order, "Evidence Path": path,
+            return {**owner, "Evidence Order": evidence_order, "Evidence Path": path,
                 "Evidence Type": kind, "Evidence Value": value}
 
         def visit(node: ET.Element, path: str, source_path: str):
             for name, value in node.attrib.items():
                 yield emit(f"{path}/@{name}", "attribute", value)
-            text = (node.text or "").strip()
+            text = (node.text or "").replace("\r", "\n").strip()
             if text:
                 yield emit(path, "text", text)
             if not len(node) and not text:
@@ -585,9 +610,9 @@ ROW_BUILDERS: dict[str, Callable[[_PANExcelContext], Iterable[dict[str, Any]]]] 
     "IKE Gateways": lambda c: _object_rows(c, c.config.ike_gateways, "ike-gateway", {"Local Interface": "local_interface", "Local IP": "local_ip", "Peer Address Type": "peer_address_type", "Peer Address": "peer_address", "IKE Version": "ike_version", "IKEv1 Exchange Mode": "ikev1_exchange_mode", "IKEv1 Crypto Profile": "ikev1_crypto_profile", "IKEv2 Crypto Profile": "ikev2_crypto_profile", "Authentication Method": "authentication_method", "Pre-Shared Key Configured": "pre_shared_key_configured", "Local ID": "local_id", "Peer ID": "peer_id", "IKEv1 DPD Enabled": "ikev1_dpd_enabled", "IKEv1 DPD Interval": "ikev1_dpd_interval", "IKEv1 DPD Retry": "ikev1_dpd_retry", "IKEv2 DPD Enabled": "ikev2_dpd_enabled", "IKEv2 DPD Interval": "ikev2_dpd_interval", "NAT Traversal": "nat_traversal", "NAT Traversal Keepalive": "nat_traversal_keepalive", "Passive Mode": "passive_mode", "Fragmentation": "fragmentation"}),
     "IKE Crypto Profiles": lambda c: _object_rows(c, c.config.ike_crypto_profiles, "ike-crypto-profile", {"Encryption Algorithms": "encryption_algorithms", "Authentication Algorithms": "authentication_algorithms", "DH / AKE Groups": "dh_groups", "Lifetime Value": "lifetime_value", "Lifetime Unit": "lifetime_unit", "Authentication Multiple": "authentication_multiple"}),
     "IPsec Crypto Profiles": lambda c: _object_rows(c, c.config.ipsec_crypto_profiles, "ipsec-crypto-profile", {"Protocol": "protocol", "ESP Encryption": "esp_encryption", "ESP Authentication": "esp_authentication", "AH Authentication": "ah_authentication", "DH Group": "dh_group", "Lifetime Value": "lifetime_value", "Lifetime Unit": "lifetime_unit"}),
-    "IPsec Tunnels": lambda c: _object_rows(c, c.config.ipsec_tunnels, "ipsec-tunnel", {"Tunnel Interface": "tunnel_interface", "Key Type": "key_type", "IKE Gateways": "ike_gateways", "IPsec Crypto Profile": "ipsec_crypto_profile", "Tunnel Monitor": "tunnel_monitor", "Tunnel Monitor Destination IP": "tunnel_monitor_destination_ip", "Tunnel Monitor Profile": "tunnel_monitor_profile", "Tunnel Monitor Proxy ID": "tunnel_monitor_proxy_id", "GlobalProtect Satellite": "globalprotect_satellite", "Manual Key Configured": "manual_key_configured"}),
+    "IPsec Tunnels": lambda c: _object_rows(c, c.config.ipsec_tunnels, "ipsec-tunnel", {"Disabled": "disabled", "Tunnel Interface": "tunnel_interface", "Key Type": "key_type", "IKE Gateways": "ike_gateways", "IPsec Crypto Profile": "ipsec_crypto_profile", "Tunnel Monitor": "tunnel_monitor", "Tunnel Monitor Destination IP": "tunnel_monitor_destination_ip", "Tunnel Monitor Profile": "tunnel_monitor_profile", "Tunnel Monitor Proxy ID": "tunnel_monitor_proxy_id", "GlobalProtect Satellite": "globalprotect_satellite", "Manual Key Configured": "manual_key_configured"}),
     "IPsec Proxy IDs": lambda c: _child_rows(c, c.config.ipsec_tunnels, "proxy_ids", "ipsec-proxy-id", {"Name": "name", "Address Family": "address_family", "Local": "local", "Remote": "remote", "Protocol": "protocol", "Protocol Number": "protocol_number", "Local Port": "local_port", "Remote Port": "remote_port"}, "Tunnel"),
-    "GlobalProtect Portals": lambda c: _object_rows(c, c.config.globalprotect_portals, "globalprotect-portal", {"SSL/TLS Service Profile": "ssl_tls_service_profile", "Certificate Profile": "certificate_profile", "Clientless VPN Enabled": "clientless_vpn_enabled"}),
+    "GlobalProtect Portals": lambda c: _object_rows(c, c.config.globalprotect_portals, "globalprotect-portal", {"Local Interface": "local_interface", "Local Address": "local_ip", "SSL/TLS Service Profile": "ssl_tls_service_profile", "Certificate Profile": "certificate_profile", "Clientless VPN Enabled": "clientless_vpn_enabled", "Client Authentication": "client_authentication"}),
     "GlobalProtect Gateways": lambda c: _object_rows(c, c.config.globalprotect_gateways, "globalprotect-gateway", {"Tunnel Mode": "tunnel_mode", "Local Interface": "local_interface", "Local Address": "local_address", "IP Address Family": "ip_address_family", "SSL/TLS Service Profile": "ssl_tls_service_profile", "Certificate Profile": "certificate_profile"}),
     "Local Users": lambda c: _simple_rows(c, c.config.local_users, "local-user", {"Disabled": "disabled", "Password Configured": "password_configured"}),
     "Local User Groups": lambda c: _simple_rows(c, c.config.local_user_groups, "local-user-group", {"Members": "members"}),
@@ -600,7 +625,7 @@ ROW_BUILDERS: dict[str, Callable[[_PANExcelContext], Iterable[dict[str, Any]]]] 
     "GP Portal Gateway Entries": _portal_gateway_rows,
     "GP Clientless VPN": _clientless_vpn_rows,
     "GP Gateway Client Auth": lambda c: _child_rows(c, c.config.globalprotect_gateways, "client_authentication", "globalprotect-gateway-client-auth", {"Auth Name": "name", "OS": "operating_system", "Authentication Profile": "authentication_profile", "Auto Retrieve Passcode": "auto_retrieve_passcode"}, "Gateway"),
-    "GP Remote User Tunnels": lambda c: _child_rows(c, c.config.globalprotect_gateways, "remote_user_tunnels", "globalprotect-remote-user-tunnel", {"Config Name": "name", "IP Pools": "ip_pools", "Authentication Server IP Pools": "authentication_server_ip_pools", "Split Tunneling": "split_tunneling", "No Direct Access To Local Network": "no_direct_access_to_local_network", "Retrieve Framed IP": "retrieve_framed_ip"}, "Gateway"),
+    "GP Remote User Tunnels": lambda c: _child_rows(c, c.config.globalprotect_gateways, "remote_user_tunnels", "globalprotect-remote-user-tunnel", {"Config Name": "name", "IP Pools": "ip_pools", "Authentication Server IP Pools": "authentication_server_ip_pools", "Split Tunneling": "split_tunneling", "Split Tunnel Include Domains": "split_tunnel_include_domains", "No Direct Access To Local Network": "no_direct_access_to_local_network", "Retrieve Framed IP": "retrieve_framed_ip"}, "Gateway"),
     "QoS Rules": lambda c: _simple_rows(c, c.config.qos_rules, "qos-rule", {"Rulebase Position": "rulebase_position", "Source Order": "source_order", "From Zones": "from_zones", "To Zones": "to_zones", "Source Addresses": "source", "Destination Addresses": "destination", "Services": "service", "QoS Class": "qos_class", "Schedule": "schedule", "Disabled": "disabled", "Tags": "tags", "Description": "description"}),
     "PBF Rules": lambda c: _simple_rows(c, c.config.pbf_rules, "pbf-rule", {"Rulebase Position": "rulebase_position", "Source Order": "source_order", "From Zones": "from_zones", "From Interfaces": "from_interfaces", "Source Addresses": "source", "Destination Addresses": "destination", "Applications": "application", "Services": "service", "Action": "action", "Egress Interface": "egress_interface", "Nexthop": "nexthop", "Disabled": "disabled", "Description": "description"}),
     "Decryption Rules": lambda c: _simple_rows(c, c.config.decryption_rules, "decryption-rule", {"Rulebase Position": "rulebase_position", "Source Order": "source_order", "From Zones": "from_zones", "To Zones": "to_zones", "Source Addresses": "source", "Destination Addresses": "destination", "Services": "service", "Action": "action", "Profile": "profile", "Log Setting": "log_setting", "Disabled": "disabled", "Description": "description"}),
@@ -609,6 +634,7 @@ ROW_BUILDERS: dict[str, Callable[[_PANExcelContext], Iterable[dict[str, Any]]]] 
     "Authentication Rules": lambda c: _simple_rows(c, c.config.authentication_rules, "authentication-rule", {"Rulebase Position": "rulebase_position", "Source Order": "source_order", "From Zones": "from_zones", "To Zones": "to_zones", "Source Addresses": "source", "Destination Addresses": "destination", "Services": "service", "Authentication Enforcement": "authentication_enforcement", "Action": "action", "Timeout": "timeout", "Disabled": "disabled", "Description": "description"}),
     "DoS Rules": lambda c: _simple_rows(c, c.config.dos_rules, "dos-rule", {"Rulebase Position": "rulebase_position", "Source Order": "source_order", "From Zones": "from_zones", "To Zones": "to_zones", "Source Addresses": "source", "Destination Addresses": "destination", "Services": "service", "Schedule": "schedule", "Log Setting": "log_setting", "Disabled": "disabled", "Description": "description"}),
     "Application Groups": lambda c: _simple_rows(c, c.config.application_groups, "application-group", {"Members": "members", "Disable Override": "disable_override"}),
+    "Custom Applications": lambda c: _simple_rows(c, c.config.custom_applications, "application", {"Category": "category", "Subcategory": "subcategory", "Technology": "technology", "Risk": "risk", "Description": "description"}),
     "Regions": lambda c: _simple_rows(c, c.config.regions, "region", {"Addresses": "addresses", "Geo Location": "geo_location"}),
     "Dynamic User Groups": lambda c: _simple_rows(c, c.config.dynamic_user_groups, "dynamic-user-group", {"Filter": "filter", "Tags": "tags", "Description": "description"}),
     "Device Objects": lambda c: _simple_rows(c, c.config.device_objects, "device-object", {"Source": "source", "Tags": "tags", "Description": "description"}),
@@ -620,7 +646,7 @@ ROW_BUILDERS: dict[str, Callable[[_PANExcelContext], Iterable[dict[str, Any]]]] 
     "Custom Threats": lambda c: _simple_rows(c, c.config.custom_threats, "custom-threat", {"Threat Type": "threat_type", "Threat Name": "threatname", "Severity": "severity", "Category": "category", "Comment": "comment"}),
     "Antivirus Profiles": lambda c: _simple_rows(c, c.config.antivirus_profiles, "antivirus-profile", {"Packet Capture": "packet_capture", "Decoders": "decoders", "Applications": "applications", "Threat Exceptions": "threat_exceptions", "Description": "description"}),
     "Anti-Spyware Profiles": lambda c: _simple_rows(c, c.config.anti_spyware_profiles, "anti-spyware-profile", {"Cloud Inline Analysis": "cloud_inline_analysis", "Botnet Domains": "botnet_domains", "Rules": "rules", "Threat Exceptions": "threat_exceptions", "Description": "description"}),
-    "URL Filtering Profiles": lambda c: _simple_rows(c, c.config.url_filtering_profiles, "url-filtering-profile", {"Allow": "allow", "Alert": "alert", "Block": "block", "Continue": "continue_categories", "Override": "override_categories", "Safe Search Enforcement": "safe_search_enforcement", "Description": "description"}),
+    "URL Filtering Profiles": lambda c: _simple_rows(c, c.config.url_filtering_profiles, "url-filtering-profile", {"Allow": "allow", "Alert": "alert", "Block": "block", "Continue": "continue_categories", "Override": "override_categories", "Local Inline Category": "local_inline_cat", "Cloud Inline Category": "cloud_inline_cat", "Safe Search Enforcement": "safe_search_enforcement", "Description": "description"}),
     "File Blocking Profiles": lambda c: _simple_rows(c, c.config.file_blocking_profiles, "file-blocking-profile", {"Rules": "rules", "Description": "description"}),
     "WildFire Profiles": lambda c: _simple_rows(c, c.config.wildfire_profiles, "wildfire-analysis-profile", {"Rules": "rules", "Description": "description"}),
     "Data Filtering Profiles": lambda c: _simple_rows(c, c.config.data_filtering_profiles, "data-filtering-profile", {"Data Capture": "data_capture", "Rules": "rules", "Description": "description"}),
@@ -641,7 +667,7 @@ ROW_BUILDERS: dict[str, Callable[[_PANExcelContext], Iterable[dict[str, Any]]]] 
     "Monitor Profiles": lambda c: _simple_rows(c, c.config.monitor_profiles, "monitor-profile", {"Interval": "interval", "Threshold": "threshold", "Action": "action"}),
     "LLDP Profiles": lambda c: _simple_rows(c, c.config.lldp_profiles, "lldp-profile", {"Mode": "mode", "SNMP Syslog Notification": "snmp_syslog_notification", "Option TLVs": "option_tlvs"}),
     "BFD Profiles": lambda c: _simple_rows(c, c.config.bfd_profiles, "bfd-profile", {"Mode": "mode", "Min Tx Interval": "min_tx_interval", "Min Rx Interval": "min_rx_interval", "Multiplier": "multiplier", "Detection Mode": "detection_mode", "Hold Time": "hold_time"}),
-    "Virtual Routers": lambda c: _simple_rows(c, c.config.virtual_routers, "virtual-router", {"Interfaces": "interfaces", "BGP": "bgp", "OSPF": "ospf", "OSPFv3": "ospfv3", "RIP": "rip", "ECMP": "ecmp", "Admin Distances": "admin_dists"}),
+    "Virtual Routers": _virtual_router_rows,
     "Logical Routers": lambda c: _simple_rows(c, c.config.logical_routers, "logical-router", {"VRFs": "vrfs"}),
     "GP Clientless Apps": lambda c: _simple_rows(c, c.config.gp_clientless_apps, "gp-clientless-app", {"App URL": "app_url", "Description": "description"}),
     "GP Clientless App Groups": lambda c: _simple_rows(c, c.config.gp_clientless_app_groups, "gp-clientless-app-group", {"Members": "members", "Description": "description"}),

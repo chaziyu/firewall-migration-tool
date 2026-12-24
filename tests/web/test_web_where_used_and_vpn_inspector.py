@@ -371,6 +371,21 @@ def test_fortigate_vpn_inspector_stitches_4_layers_and_checks():
     assert {"TUNNEL_DISABLED", "MISSING_PHASE2", "MISSING_STATIC_ROUTE", "MISSING_ALLOW_POLICY", "LEGACY_IKEV1", "WEAK_CRYPTO"} <= codes
 
 
+def test_fortigate_vpn_inspector_preserves_policy_order_with_multiple_matches():
+    source = _FG_SAMPLE.replace(
+        '    edit 10\n        set name "Allow-LAN-to-HQ"',
+        '    edit 90\n        set srcintf "vpn-hq" "VPN-ZONE"\n'
+        '        set dstintf "vpn-hq"\n        set vpntunnel "vpn-hq"\n    next\n'
+        '    edit 10\n        set name "Allow-LAN-to-HQ"',
+    )
+    assert source != _FG_SAMPLE
+    analysis = source_reporters.get("fortigate").analyze_source(source)
+    rows = build_fortigate_vpn_inspector(analysis.extracted.config, analysis.derived)
+    hq = next(row for row in rows if row["name"] == "vpn-hq")
+    assert [policy["policy_id"] for policy in hq["policies"]] == [90, 10]
+    assert hq["policies"][0]["matched_zones"] == ["VPN-ZONE"]
+
+
 def test_paloalto_vpn_inspector_stitches_4_layers_and_checks():
     reporter = source_reporters.get("palo_alto")
     analysis = reporter.analyze_source(_PA_SAMPLE)

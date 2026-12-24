@@ -53,7 +53,7 @@ EXPECTED_PATHS = {
     "system_settings", "ha_config", "device_setup_setting",
     "qos_rule", "pbf_rule", "decryption_rule", "tunnel_inspect_rule",
     "app_override_rule", "authentication_rule", "dos_rule",
-    "application_group", "region", "dynamic_user_group",
+    "application_group", "custom_application", "region", "dynamic_user_group",
     "hip_object", "hip_profile", "external_list", "custom_url_category",
     "data_pattern", "custom_threat_vulnerability", "custom_threat_spyware",
     "antivirus_profile", "anti_spyware_profile", "url_filtering_profile",

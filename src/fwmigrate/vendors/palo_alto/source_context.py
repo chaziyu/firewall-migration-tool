@@ -22,6 +22,7 @@ class PANWalkContext:
     rulebase_position: str | None = None
     interface_name: str | None = None
     interface_family: str | None = None
+    source_ancestry: tuple[tuple[str, str | None, int], ...] = ()
 
 
 def _serial(element: ET.Element) -> str | None:
@@ -31,7 +32,7 @@ def _serial(element: ET.Element) -> str | None:
     return None
 
 
-def _transition(element: ET.Element, path: tuple[str, ...], parent: PANWalkContext) -> PANWalkContext:
+def _transition(element: ET.Element, path: tuple[str, ...], parent: PANWalkContext, child_index: int = 0) -> PANWalkContext:
     context = parent
     if element.tag == "shared":
         context = replace(context, scope=PANScope(kind="shared", name="shared"))
@@ -102,17 +103,19 @@ def _transition(element: ET.Element, path: tuple[str, ...], parent: PANWalkConte
     rulebase_position = {"pre-rulebase": "pre", "rulebase": "local", "post-rulebase": "post"}.get(element.tag)
     if rulebase_position is not None:
         context = replace(context, rulebase_position=rulebase_position)
+    if element.tag == "entry":
+        context = replace(context, source_ancestry=parent.source_ancestry + (("/".join(path + (element.tag,)), element.get("name"), child_index),))
     return context
 
 
 def walk_pan_source(root: ET.Element) -> Iterator[tuple[ET.Element, tuple[str, ...], PANWalkContext]]:
     """Yield each XML element with context derived only from its ancestors."""
 
-    def visit(element: ET.Element, path: tuple[str, ...], context: PANWalkContext):
+    def visit(element: ET.Element, path: tuple[str, ...], context: PANWalkContext, child_index: int = 0):
         current_path = path + (element.tag,)
-        current_context = _transition(element, path, context)
+        current_context = _transition(element, path, context, child_index)
         yield element, current_path, current_context
-        for child in element:
-            yield from visit(child, current_path, current_context)
+        for index, child in enumerate(element):
+            yield from visit(child, current_path, current_context, index)
 
     yield from visit(root, (), PANWalkContext())

@@ -20,13 +20,13 @@ from ..model.selected_sections import (
     FGProxyPolicy, FGAuthPolicy, FGTrafficShaper, FGLDBMonitor,
     FGAntivirusProfile, FGAVProtocolConfig,
     FGWebFilterProfile, FGWebFilterFTGDFilter,
-    FGURLFilterTable, FGURLFilterEntry,
+    FGURLFilterTable, FGURLFilterEntry, FGDNSDomainFilterTable, FGDNSDomainFilterEntry,
     FGWebFilterLocalCategory, FGWebFilterLocalRating, FGWebFilterOverride,
     FGDNSFilterProfile, FGDNSFilterFTGDFilter,
     FGApplicationList, FGApplicationListEntry,
     FGFileFilterProfile, FGFileFilterRule,
     FGEmailFilterProfile, FGVoIPProfile, FGWAFProfile,
-    FGSSLSSHProfile, FGSSLSSHProtocolConfig,
+    FGSSLSSHProfile, FGSSLSSHProtocolConfig, FGSSLSSHExemption,
     FGLDAPServer, FGRADIUSServer, FGTACACSServer, FGFSSOServer, FGFSSOPolling,
     FGFortiToken, FGUserSetting, FGPasswordPolicy, FGSystemPasswordPolicy,
     FGWirelessVAP, FGWirelessWTP, FGWirelessWTPProfile, FGWirelessWTPProfilePlatform, FGWirelessWIDSProfile,
@@ -112,6 +112,7 @@ def extract_selected_sections(tree: SectionIndex, config: Config) -> None:
     _extract_antivirus_profiles(tree, config)
     _extract_webfilter_profiles(tree, config)
     _extract_urlfilter_tables(tree, config)
+    _extract_dns_domain_filter_tables(tree, config)
     _simple_edits(tree, config, "webfilter ftgd-local-cat", "webfilter_local_categories", FGWebFilterLocalCategory)
     _simple_edits(tree, config, "webfilter ftgd-local-rating", "webfilter_local_ratings", FGWebFilterLocalRating, id_field="url")
     _simple_edits(tree, config, "webfilter override", "webfilter_overrides", FGWebFilterOverride, numeric_id=True)
@@ -632,6 +633,23 @@ def _extract_urlfilter_tables(tree, config):
         config.urlfilter_tables.append(FGURLFilterTable(**values))
 
 
+def _extract_dns_domain_filter_tables(tree, config):
+    path = "dnsfilter domain-filter"
+    for source in iter_section_edits(tree, path):
+        evaluation = evaluate_edit(path, source.edit)
+        values = source_model_kwargs(evaluation, model_type=FGDNSDomainFilterTable, vdom=source.vdom)
+        _assign_numeric_id(values, source.edit.name)
+        entries_cfg = get_child_config(source.edit, "entries")
+        if entries_cfg is not None:
+            values["entries"] = []
+            for edit in entries_cfg.edits:
+                child_eval = evaluate_edit(f"{path} entries", edit)
+                child_values = source_model_kwargs(child_eval, model_type=FGDNSDomainFilterEntry)
+                _assign_numeric_id(child_values, edit.name)
+                values["entries"].append(FGDNSDomainFilterEntry(**child_values))
+        config.dns_domain_filter_tables.append(FGDNSDomainFilterTable(**values))
+
+
 def _extract_dnsfilter_profiles(tree, config):
     path = "dnsfilter profile"
     for source in iter_section_edits(tree, path):
@@ -727,6 +745,14 @@ def _extract_ssl_ssh_profiles(tree, config):
                 child_values["protocol"] = proto
                 protocols.append(FGSSLSSHProtocolConfig(**child_values))
         values["protocols"] = protocols
+        exemptions_cfg = get_child_config(source.edit, "ssl-exempt")
+        if exemptions_cfg is not None:
+            values["exemptions"] = []
+            for edit in exemptions_cfg.edits:
+                child_eval = evaluate_edit(f"{path} ssl-exempt", edit)
+                child_values = source_model_kwargs(child_eval, model_type=FGSSLSSHExemption)
+                _assign_numeric_id(child_values, edit.name)
+                values["exemptions"].append(FGSSLSSHExemption(**child_values))
         config.ssl_ssh_profiles.append(FGSSLSSHProfile(**values))
 
 

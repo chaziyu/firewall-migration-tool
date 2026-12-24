@@ -39,6 +39,8 @@ class CheckPointSourceObject(ManagementDomain):
     parent_layer_uid: str | None = None
     parent_rule_uid: str | None = None
     gateway: str | None = None
+    gateway_uid: str | None = None
+    cluster_member: str | None = None
     order: int | None = None
     comments: str | None = None
     tags: list[str] | None = None

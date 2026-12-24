@@ -19,6 +19,20 @@ def test_identity_xml_reaches_typed_users_groups_and_mappings():
     assert mapping.server_profile == "ldap-main"
 
 
+def test_group_mapping_alternate_usernames_preserve_scalar_and_member_list_shapes():
+    config = build_panos_config("""<config><shared><group-mapping>
+      <entry name='scalar'><alternate-user-name-1>uid</alternate-user-name-1></entry>
+      <entry name='list'><alternate-username-1><member>mail</member><member>uid</member></alternate-username-1></entry>
+      <entry name='empty'><alternate-username-2/></entry>
+    </group-mapping></shared></config>""")
+
+    scalar, listed, empty = config.group_mappings
+    assert scalar.alternate_username_1 == "uid"
+    assert listed.alternate_username_1 == ["mail", "uid"]
+    assert empty.alternate_username_2 is None
+    assert "alternate_username_2" in empty.explicit_fields
+
+
 def test_admin_xml_reaches_typed_administrators_and_roles():
     config = build_panos_config("""<config><shared>
       <administrators><entry name='admin'><role-type>custom</role-type><custom-admin-role>operator</custom-admin-role><password>secret</password></entry></administrators>

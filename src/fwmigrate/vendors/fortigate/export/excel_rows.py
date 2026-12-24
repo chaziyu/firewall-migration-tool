@@ -15,6 +15,7 @@ from ..extraction.coverage import extraction_status, find_typed_source_object, s
 from ..security.extraction import sanitize_source_attributes
 from ..transform.policies import effective_policy_action
 from ..report_values import address_value, credential_presence, policy_nat_entries, policy_nat_review
+from ..relationships.references import ReferenceKind, resolve_internet_service_name, resolve_scoped_reference, resolve_sdwan_service_sla, resolve_dns_domain_filter_table, index_dns_domain_filter_tables, build_reference_index
 from .excel_schema import SHEET_ORDER
 from .excel_common import (
     _VISIBLE_MODEL_FIELDS_BY_SHEET,
@@ -80,6 +81,10 @@ def rows_for_sheet(
         "SD-WAN Members": _sdwan_member_rows,
         "SD-WAN Health Checks": _sdwan_health_rows,
         "SD-WAN Rules": _sdwan_rule_rows,
+        "SD-WAN SLA Targets": _sdwan_sla_target_rows,
+        "DoS Policies": _dos_policy_rows,
+        "Shaping Policies": _shaping_policy_rows,
+        "Internet Service Names": _internet_service_name_rows,
         "SSL VPN Settings": _ssl_settings_rows,
         "SSL VPN Realms": _ssl_realm_rows,
         "SSL VPN Clients": _ssl_client_rows,
@@ -100,12 +105,23 @@ def rows_for_sheet(
         "Antivirus Profiles": _av_profile_rows,
         "Web Filter Profiles": _webfilter_profile_rows,
         "DNS Filter Profiles": _dnsfilter_profile_rows,
+        "DNS Domain Filter Tables": _dns_domain_filter_table_rows,
+        "DNS Domain Filter Entries": _dns_domain_filter_entry_rows,
         "Application Lists": _application_list_rows,
         "File Filter Profiles": _file_filter_profile_rows,
         "Email Filter Profiles": _emailfilter_profile_rows,
         "VoIP Profiles": _voip_profile_rows,
         "WAF Profiles": _waf_profile_rows,
         "SSL-SSH Profiles": _ssl_ssh_profile_rows,
+        "SSL-SSH Protocol Settings": _ssl_ssh_protocol_rows,
+        "SSL-SSH Exemptions": _ssl_ssh_exemption_rows,
+        "DLP Profiles": _dlp_profile_rows,
+        "DLP Rules": _dlp_rule_rows,
+        "DLP Dependencies": _dlp_dependency_rows,
+        "Automation Stitches": _automation_stitch_rows,
+        "Automation Triggers": _automation_trigger_rows,
+        "Automation Actions": _automation_action_rows,
+        "Automation Chain": _automation_chain_rows,
         "Proxy Policies": _proxy_policy_rows,
         "Auth Policies": _auth_policy_rows,
         "Traffic Shapers": _traffic_shaper_rows,
@@ -549,6 +565,16 @@ def _policy_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dic
         entries = nat.get(key, ())
         reasons = policy_nat_review(key, counts, entries)
         nat_items = entries if item.policy_id is not None and counts[key] == 1 else ()
+        destination_services = [resolve_internet_service_name(context.derived.references, vdom=item.vdom, name=name)
+                                for name in item.internet_service_name or ()]
+        source_services = [resolve_internet_service_name(context.derived.references, vdom=item.vdom, name=name)
+                           for name in item.internet_service_src_name or ()]
+        mapping_issues = [
+            f"Internet service {name!r} is {status.lower()} in this VDOM."
+            for names, resolutions in ((item.internet_service_name or (), destination_services),
+                                       (item.internet_service_src_name or (), source_services))
+            for name, (status, _) in zip(names, resolutions) if status != "Resolved"
+        ]
         row = {
             "Rule #": item.policy_id,
             "Policy Order": order_by_identity.get((item.vdom, item.policy_id)),
@@ -586,6 +612,18 @@ def _policy_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dic
             "Log Setting": item.logtraffic,
             "Comments": item.comments,
             "Status": _enabled_text(item.status),
+            "Internet Service Enabled": item.internet_service,
+            "Internet Service Names": item.internet_service_name,
+            "Internet Service Catalog IDs": [target.internet_service_id for status, target in destination_services if target and target.internet_service_id is not None],
+            "Internet Service Mapping Review": "; ".join(
+                f"{name}: {status}" for name, (status, _) in zip(item.internet_service_name or (), destination_services)
+            ),
+            "Source Internet Service Enabled": item.internet_service_src,
+            "Source Internet Service Names": item.internet_service_src_name,
+            "Source Internet Service Catalog IDs": [target.internet_service_id for status, target in source_services if target and target.internet_service_id is not None],
+            "Source Internet Service Mapping Review": "; ".join(
+                f"{name}: {status}" for name, (status, _) in zip(item.internet_service_src_name or (), source_services)
+            ),
             "SNAT Type": "; ".join(_nat_type(entry.translation_type) for entry in nat_items) or None,
             "SNAT Address": (list(nat_items[0].translated_addresses) if len(nat_items) == 1 else
                 [f"{_nat_type(entry.translation_type)}: {', '.join(entry.translated_addresses) or 'Not specified'}" for entry in nat_items]),
@@ -604,7 +642,7 @@ def _policy_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dic
             vdom=item.vdom,
             names=(item.name, item.policy_id),
             domains=('policy', 'nat'),
-            extra_reasons=reasons,
+            extra_reasons=(*reasons, *mapping_issues),
         )
         _overlay_safe_raw(row, row["Additional Settings"], headers)
         yield row
@@ -1253,6 +1291,10 @@ def _sdwan_rule_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator
                 "End Port": item.end_port,
                 "Priority Members": item.priority_members,
                 "Health Checks": item.health_check,
+                "SLA Target Resolution": "; ".join(
+                    f"{sla.health_check} #{sla.id}: {resolve_sdwan_service_sla(sdwan, sla)[0]}"
+                    for sla in item.sla
+                ),
                 "Priority Zones": item.priority_zone,
                 "Additional Settings": _additional_settings(item, sheet_name="SD-WAN Rules"),
                 "VDOM": sdwan.vdom,
@@ -1260,6 +1302,104 @@ def _sdwan_rule_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator
             _overlay_safe_raw(row, row["Additional Settings"], headers)
             _add_analysis_status(row, context, vdom=sdwan.vdom, names=(item.id, item.name))
             yield row
+
+
+def _sdwan_sla_target_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
+    for sdwan in context.config.sdwans:
+        for health_check in sdwan.health_checks:
+            for item in health_check.sla:
+                row = {
+                    "Health Check": health_check.name, "Target ID": item.id,
+                    "Latency (ms)": item.latency_threshold, "Jitter (ms)": item.jitter_threshold,
+                    "Packet Loss (%)": item.packetloss_threshold, "VDOM": sdwan.vdom,
+                    "Additional Settings": _additional_settings(item, sheet_name="SD-WAN SLA Targets"),
+                }
+                _overlay_safe_raw(row, row["Additional Settings"], headers)
+                _add_analysis_status(row, context, vdom=sdwan.vdom, names=(health_check.name, item.id))
+                yield row
+
+
+def _dos_policy_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
+    for policy in context.config.dos_policies:
+        anomalies = policy.anomalies or [None]
+        for anomaly in anomalies:
+            row = {
+                "Policy ID": policy.policy_id, "Policy Status": policy.status,
+                "Anomaly": anomaly.name if anomaly else None,
+                "Anomaly Status": anomaly.status if anomaly else None,
+                "Threshold": anomaly.threshold if anomaly else None,
+                "Action": anomaly.action if anomaly else None,
+                "Action Review": "Explicit block" if anomaly and anomaly.action and anomaly.action.lower() == "block" and "action" in anomaly.explicit_fields else None,
+                "Log": anomaly.log if anomaly else None,
+                "Log Packet": anomaly.log_packet if anomaly else None,
+                "Interfaces": policy.interface, "Source Addresses": policy.srcaddr,
+                "Destination Addresses": policy.dstaddr, "Services": policy.service,
+                "VDOM": policy.vdom,
+                "Additional Settings": _additional_settings(policy, sheet_name="DoS Policies"),
+            }
+            _overlay_safe_raw(row, row["Additional Settings"], headers)
+            _add_analysis_status(row, context, vdom=policy.vdom, names=(policy.policy_id, anomaly.name if anomaly else None))
+            yield row
+
+
+def _shaping_policy_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
+    for policy in context.config.shaping_policies:
+        def resolve(kind: ReferenceKind, name: str | None):
+            status, target = resolve_scoped_reference(
+                context.derived.references, kind=kind, vdom=policy.vdom, name=name
+            )
+            return target, status
+
+        forward, forward_status = resolve(ReferenceKind.TRAFFIC_SHAPER, policy.traffic_shaper)
+        reverse, reverse_status = resolve(ReferenceKind.TRAFFIC_SHAPER, policy.traffic_shaper_reverse)
+        per_ip, per_ip_status = resolve(ReferenceKind.PER_IP_SHAPER, policy.per_ip_shaper)
+        statuses = [(label, name, status) for label, name, status in (
+            ("forward", policy.traffic_shaper, forward_status),
+            ("reverse", policy.traffic_shaper_reverse, reverse_status),
+            ("per-ip", policy.per_ip_shaper, per_ip_status),
+        ) if name and status != "Resolved"]
+        missing = [f"{label}: {name} ({status})" for label, name, status in statuses]
+        row = {
+            "Order": policy.order, "Policy ID": policy.policy_id, "Status": policy.status,
+            "Source Interfaces": policy.srcintf, "Destination Interfaces": policy.dstintf,
+            "Source Addresses": policy.srcaddr, "Destination Addresses": policy.dstaddr,
+            "Services": policy.service, "Schedule": policy.schedule,
+            "Forward Shaper": policy.traffic_shaper,
+            "Forward Guaranteed Bandwidth": forward.guaranteed_bandwidth if forward else None,
+            "Forward Maximum Bandwidth": forward.maximum_bandwidth if forward else None,
+            "Forward Unit": forward.bandwidth_unit if forward else None,
+            "Reverse Shaper": policy.traffic_shaper_reverse,
+            "Reverse Guaranteed Bandwidth": reverse.guaranteed_bandwidth if reverse else None,
+            "Reverse Maximum Bandwidth": reverse.maximum_bandwidth if reverse else None,
+            "Reverse Unit": reverse.bandwidth_unit if reverse else None,
+            "Per-IP Shaper": policy.per_ip_shaper,
+            "Per-IP Maximum Bandwidth": per_ip.max_bandwidth if per_ip else None,
+            "Per-IP Unit": per_ip.bandwidth_unit if per_ip else None,
+            "VDOM": policy.vdom, "Reference Status": "; ".join(missing) or ("Resolved" if any((policy.traffic_shaper, policy.traffic_shaper_reverse, policy.per_ip_shaper)) else "No shaper references"),
+            "Additional Settings": _additional_settings(policy, sheet_name="Shaping Policies"),
+        }
+        _overlay_safe_raw(row, row["Additional Settings"], headers)
+        _add_analysis_status(row, context, vdom=policy.vdom, names=(policy.policy_id,))
+        yield row
+
+
+def _internet_service_name_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
+    for policy in context.config.policies:
+        for direction, names, enabled in (
+            ("Destination", policy.internet_service_name or (), policy.internet_service),
+            ("Source", policy.internet_service_src_name or (), policy.internet_service_src),
+        ):
+            for name in names:
+                status, target = resolve_internet_service_name(context.derived.references, vdom=policy.vdom, name=name)
+                row = {
+                    "Direction": direction, "Policy ID": policy.policy_id, "Policy Name": policy.name,
+                    "Policy Status": policy.status, "Enabled": enabled, "Name": name,
+                    "Catalog ID": target.internet_service_id if target else None,
+                    "Resolution Status": status, "VDOM": policy.vdom,
+                }
+                extra = (f"Internet service {name!r} is {status.lower()} in this VDOM.",) if status != "Resolved" else ()
+                _add_analysis_status(row, context, vdom=policy.vdom, names=(policy.policy_id, policy.name), extra_reasons=extra)
+                yield row
 
 
 def _ssl_settings_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
@@ -1619,11 +1759,19 @@ def _webfilter_profile_rows(context: _ExcelContext, headers: Sequence[str]) -> l
 
 
 def _dnsfilter_profile_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
-    return _model_rows(
+    rows = list(_model_rows(
         context, context.config.dnsfilter_profiles, headers,
         {"Name": "name", "Block Action": "block_action", "Redirect Portal": "redirect_portal", "Block Botnet": "block_botnet", "Safe Search": "safe_search", "Log All Domain": "log_all_domain", "Domain Filter Table": "domain_filter_table", "Comments": "comment", "VDOM": "vdom"},
         domains=("dnsfilter_profile",),
-    )
+    ))
+    profiles = iter(context.config.dnsfilter_profiles)
+    tables = index_dns_domain_filter_tables(context.config) if rows else {}
+    for row in rows:
+        profile = next(profiles)
+        status, table = resolve_dns_domain_filter_table(context.config, vdom=profile.vdom or "root", table_id=profile.domain_filter_table, tables=tables)
+        row["Domain Filter Table Name"] = table.name if table is not None else None
+        row["Domain Filter Table Resolution"] = status
+    return rows
 
 
 def _application_list_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
@@ -1672,6 +1820,60 @@ def _ssl_ssh_profile_rows(context: _ExcelContext, headers: Sequence[str]) -> lis
         {"Name": "name", "CA Name": "caname", "Server Cert Mode": "server_cert_mode", "Server Cert": "server_cert", "Use SSL Server": "use_ssl_server", "Supported ALPN": "supported_alpn", "Comments": "comment", "VDOM": "vdom"},
         domains=("ssl_ssh_profile",),
     )
+
+
+def _dns_domain_filter_table_rows(context, headers):
+    return [{"ID": table.id, "Name": table.name, "VDOM": table.vdom, "Comments": table.comment, "Entry Count": len(table.entries), "Additional Settings": table.raw_extra} for table in context.config.dns_domain_filter_tables]
+
+
+def _dns_domain_filter_entry_rows(context, headers):
+    return [{"Table ID": table.id, "Entry ID": entry.id, "Domain": entry.domain, "Match Type": entry.type, "Action": entry.action, "Status": entry.status, "VDOM": table.vdom, "Additional Settings": entry.raw_extra} for table in context.config.dns_domain_filter_tables for entry in table.entries]
+
+
+def _ssl_ssh_protocol_rows(context, headers):
+    return [{"Profile": profile.name, "Protocol": item.protocol, "Status": item.status, "Ports": item.ports, "Client Certificate": item.client_certificate, "Unsupported SSL Cipher": item.unsupported_ssl_cipher, "Unsupported SSL Negotiation": item.unsupported_ssl_negotiation, "Unsupported SSL Version": item.unsupported_ssl_version, "VDOM": profile.vdom} for profile in context.config.ssl_ssh_profiles for item in profile.protocols]
+
+
+def _ssl_ssh_exemption_rows(context, headers):
+    index = build_reference_index(context.config)
+    rows = []
+    for profile in context.config.ssl_ssh_profiles:
+        for item in profile.exemptions:
+            statuses = []
+            if item.type in {"address", "address6"}:
+                kind = ReferenceKind.ADDRESS if item.type == "address" else ReferenceKind.ADDRESS6
+                target = item.address if item.type == "address" else item.address6
+                statuses = [resolve_scoped_reference(index, kind=kind, vdom=profile.vdom or "root", name=target)[0]] if target else []
+            rows.append({"Profile": profile.name, "ID": item.id, "Type": item.type, "Address": item.address or item.address6, "Address Resolution": statuses, "Wildcard FQDN": item.wildcard_fqdn, "FortiGuard Category": item.fortiguard_category, "Status": item.status, "VDOM": profile.vdom, "Additional Settings": item.raw_extra})
+    return rows
+
+
+def _dlp_profile_rows(context, headers):
+    return [{"Name": item.name, "VDOM": item.vdom, "Status": item.status, "Action": item.action, "Comments": item.comment, "Rule Count": len(item.children), "Source Fields": item.values} for item in context.config.dlp_profiles]
+
+
+def _dlp_rule_rows(context, headers):
+    return [{"Profile": item.name, "Rule ID": child.id, "VDOM": item.vdom, "Status": child.status, "Action": child.action, "Source Path": child.source_path, "Source Values": child.values} for item in context.config.dlp_profiles for child in item.children]
+
+
+def _dlp_dependency_rows(context, headers):
+    return [{"Type": item.source_path, "Name": item.name, "ID": item.id, "VDOM": item.vdom, "Status": item.status, "Action": item.action, "Source Path": item.source_path, "Source Values": item.values} for item in context.config.dlp_dependencies]
+
+
+def _automation_stitch_rows(context, headers):
+    return [{"Name": item.name, "Status": item.status, "Trigger": item.trigger, "Action Count": len(item.actions), "CLI Scope": item.cli_scope, "VDOM": item.vdom, "Source Values": item.values} for item in context.config.automation_stitches]
+
+
+def _automation_trigger_rows(context, headers):
+    return [{"Name": item.name, "Trigger Type": item.trigger_type, "Event Type": item.event_type, "Field Count": len(item.fields), "CLI Scope": item.cli_scope, "VDOM": item.vdom, "Source Values": item.values} for item in context.config.automation_triggers]
+
+
+def _automation_action_rows(context, headers):
+    return [{"Name": item.name, "Action Type": item.action_type, "Status": item.status, "Delay": item.delay, "Script Configured": item.script_configured, "HTTP URL Configured": item.http_url_configured, "HTTP Headers Configured": item.http_headers_configured, "HTTP Body Configured": item.http_body_configured, "Email Recipient Configured": item.email_to_configured, "Email Sender Configured": item.email_from_configured, "URI Configured": item.uri_configured, "AWS Key Configured": item.aws_api_key_configured, "Alicloud Key Configured": item.alicloud_access_key_secret_configured, "CLI Scope": item.cli_scope, "VDOM": item.vdom, "Safe Metadata": item.values} for item in context.config.automation_actions]
+
+
+def _automation_chain_rows(context, headers):
+    return [{"Stitch": item.name, "Status": item.status, "Trigger": item.trigger, "Order": action.order, "Action ID": action.id, "Action": action.action, "Required": action.required, "Delay": action.delay, "VDOM": item.vdom, "CLI Scope": item.cli_scope} for item in context.config.automation_stitches for action in item.actions]
 
 
 def _proxy_policy_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:

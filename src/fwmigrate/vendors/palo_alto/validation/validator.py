@@ -146,6 +146,7 @@ def validate_panos_config(config: PANOSConfig, derived: PANOSDerivedViews) -> PA
         "local-user": config.local_users, "local-user-group": config.local_user_groups,
         "group-mapping": config.group_mappings,
         "application-group": config.application_groups,
+        "application": config.custom_applications,
         "external-list": config.external_lists,
         "custom-url-category": config.custom_url_categories,
         "dynamic-user-group": config.dynamic_user_groups,
@@ -226,6 +227,7 @@ def validate_panos_config(config: PANOSConfig, derived: PANOSDerivedViews) -> PA
 
     for message in getattr(derived.scope_hierarchy, "issues", ()):
         _issue(issues, "error", "scope", message)
+    disabled_tunnels = {source_identity(tunnel): tunnel.disabled for tunnel in config.ipsec_tunnels}
     for item in derived.reference_resolutions:
         if item.resolution_reason.startswith("NETWORK_ADDRESS_OBJECT_REVIEW:"):
             _issue(issues, "warning", "reference", f"named network address {item.reference_name!r} requires review: {item.resolution_reason.split(': ', 1)[1]}",
@@ -236,7 +238,10 @@ def validate_panos_config(config: PANOSConfig, derived: PANOSDerivedViews) -> PA
             _issue(issues, "warning", "reference", f"source-only PAN-OS reference {item.reference_name!r}: extraction incomplete",
                    field=item.owner_field, scope=item.source_scope, source_name=item.owner_name, object_type=item.owner_family or "reference", source_path=item.owner_source_path, identity=item.owner_identity)
         if item.status in {"UNRESOLVED", "AMBIGUOUS"}:
-            _issue(issues, "error" if item.status == "UNRESOLVED" else "warning", "reference",
+            disabled_tunnel = (item.status == "UNRESOLVED" and item.owner_family == "ipsec-tunnel"
+                               and item.owner_field == "tunnel_interface"
+                               and disabled_tunnels.get(item.owner_identity) == "yes")
+            _issue(issues, "warning" if disabled_tunnel or item.status == "AMBIGUOUS" else "error", "reference",
                    f"{item.status.lower()} PAN-OS reference {item.reference_name!r} in {item.owner_name or '<unnamed>'}.{item.owner_field}",
                    field=item.owner_field, scope=item.source_scope, source_name=item.owner_name, object_type=item.owner_family or "reference", source_path=item.owner_source_path, identity=item.owner_identity)
     for item in derived.relationship_issues:

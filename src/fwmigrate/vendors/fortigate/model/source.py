@@ -41,8 +41,12 @@ from .vpn_ssl import (
 )
 from .zone import FGZone
 from .external_resource import FGExternalResource
-from .firewall_policy_extra import FGPerIPShaper, FGProtocolOptionsProfile, FGSecurityPolicy
+from .firewall_policy_extra import FGPerIPShaper, FGProtocolOptionsProfile, FGSecurityPolicy, FGShapingPolicy
+from .dos_policy import FGDoSPolicy
+from .internet_service import FGInternetServiceName
 from .session_helper import FGSessionHelper
+from .dlp import FGDLPRecord
+from .automation import FGAutomationAction, FGAutomationStitch, FGAutomationTrigger
 from .selected_sections import (
     FGNACPolicy, FGAddress6Template, FGIPSSettings, FGKMIPServer, FGKerberosKeytab,
     FGRouterSettings, FGSDNProxy, FGOnDemandSniffer, FGAffinityInterrupt,
@@ -53,7 +57,7 @@ from .selected_sections import (
     FGPolicyRoute, FGPrefixList, FGRouteMap, FGASPathList, FGCommunityList,
     FGRouterMulticast, FGSystemIPAM, FGFortiExtender,
     FGProxyPolicy, FGAuthPolicy, FGTrafficShaper, FGLDBMonitor,
-    FGAntivirusProfile, FGWebFilterProfile, FGURLFilterTable,
+    FGAntivirusProfile, FGWebFilterProfile, FGURLFilterTable, FGDNSDomainFilterTable,
     FGWebFilterLocalCategory, FGWebFilterLocalRating, FGWebFilterOverride,
     FGDNSFilterProfile, FGApplicationList, FGFileFilterProfile,
     FGEmailFilterProfile, FGVoIPProfile, FGWAFProfile, FGSSLSSHProfile,
@@ -72,6 +76,11 @@ class FGConfig(BaseModel):
     """Aggregate of extracted FortiGate source objects."""
 
     interfaces: list[FGInterface] = Field(default_factory=list)
+    dlp_profiles: list[FGDLPRecord] = Field(default_factory=list)
+    dlp_dependencies: list[FGDLPRecord] = Field(default_factory=list)
+    automation_triggers: list[FGAutomationTrigger] = Field(default_factory=list)
+    automation_actions: list[FGAutomationAction] = Field(default_factory=list)
+    automation_stitches: list[FGAutomationStitch] = Field(default_factory=list)
 
     zones: list[FGZone] = Field(default_factory=list)
 
@@ -99,6 +108,9 @@ class FGConfig(BaseModel):
     security_policies: list[FGSecurityPolicy] = Field(default_factory=list)
     protocol_options: list[FGProtocolOptionsProfile] = Field(default_factory=list)
     per_ip_shapers: list[FGPerIPShaper] = Field(default_factory=list)
+    shaping_policies: list[FGShapingPolicy] = Field(default_factory=list)
+    dos_policies: list[FGDoSPolicy] = Field(default_factory=list)
+    internet_service_names: list[FGInternetServiceName] = Field(default_factory=list)
     session_helpers: list[FGSessionHelper] = Field(default_factory=list)
     nac_policies: list[FGNACPolicy] = Field(default_factory=list)
     address6_templates: list[FGAddress6Template] = Field(default_factory=list)
@@ -183,6 +195,7 @@ class FGConfig(BaseModel):
     antivirus_profiles: list[FGAntivirusProfile] = Field(default_factory=list)
     webfilter_profiles: list[FGWebFilterProfile] = Field(default_factory=list)
     urlfilter_tables: list[FGURLFilterTable] = Field(default_factory=list)
+    dns_domain_filter_tables: list[FGDNSDomainFilterTable] = Field(default_factory=list)
     webfilter_local_categories: list[FGWebFilterLocalCategory] = Field(default_factory=list)
     webfilter_local_ratings: list[FGWebFilterLocalRating] = Field(default_factory=list)
     webfilter_overrides: list[FGWebFilterOverride] = Field(default_factory=list)

@@ -100,6 +100,10 @@ def transform_nat(
         or build_reference_index(config)
     )
     sdwan_zone_interfaces = _sdwan_zone_interface_index(config)
+    pool_type_defaults = {}
+    for entry in effective_values:
+        if entry.kind == "ip_pool" and entry.field == "type":
+            pool_type_defaults.setdefault((entry.vdom, entry.name), entry.value)
 
     result: list[
         NormalizedSourceNAT
@@ -139,7 +143,7 @@ def transform_nat(
 
         if ordinary_nat:
             if _enabled(policy.ippool) or policy.poolname:
-                nat = _pool_nat(policy, references, effective_values=effective_values)
+                nat = _pool_nat(policy, references, pool_type_defaults=pool_type_defaults)
             else:
                 nat = _interface_nat(policy, references, sdwan_zone_interfaces)
             if _explicitly_disabled(policy.status):
@@ -165,7 +169,7 @@ def _pool_nat(
     *,
     translation_type: str = "ip_pool",
     nat64: bool = False,
-    effective_values=(),
+    pool_type_defaults: dict[tuple[str, str], str | int] | None = None,
 ) -> NormalizedSourceNAT:
     addresses: list[str] = []
     issues: list[str] = []
@@ -203,8 +207,10 @@ def _pool_nat(
 
         pool = resolution.target
         pool_type = pool.type
-        verified_type = next((entry.value for entry in effective_values
-            if (entry.vdom, entry.kind, entry.name, entry.field) == (pool.vdom or 'root', 'ip_pool', pool.name, 'type')), None)
+        verified_type = (
+            pool_type_defaults.get((pool.vdom or "root", pool.name))
+            if pool_type_defaults is not None else None
+        )
         if pool_type is None:
             pool_type = verified_type
         pool_types.append(pool_type)

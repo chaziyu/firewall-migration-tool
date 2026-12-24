@@ -115,10 +115,15 @@ export function previewSource(file: File, vendor: SourceVendor) {
   const formData = new FormData()
   formData.append('file', file)
   formData.append('source_vendor', vendor)
+  formData.append('defer_details', 'true')
   return postForm<SourcePreviewData>('/api/preview', formData).then((result) => {
     rememberSourceDigest(result.source_evidence, result.source_digest)
     return result
   })
+}
+
+export function fetchPreviewSection(vendor: SourceVendor, source: SourceEvidence, section: string) {
+  return postSourceJson<{ rows: Record<string, unknown>[] }>('/api/preview/section', vendor, source, { section })
 }
 
 export function downloadSourceWorkbook(vendor: SourceVendor, source: SourceEvidence, profile: 'fast' | 'full', signal?: AbortSignal) {

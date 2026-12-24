@@ -28,6 +28,7 @@ SHEET_ORDER: tuple[str, ...] = (
 
     # Extended Objects & Security profiles
     "Application Groups",
+    "Custom Applications",
     "Regions",
     "Dynamic User Groups",
     "Device Objects",
@@ -927,6 +928,7 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
 
     "IPsec Tunnels": (
         "Name",
+        "Disabled",
         "Tunnel Interface",
         "Key Type",
         "IKE Gateways",
@@ -965,9 +967,12 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
 
     "GlobalProtect Portals": (
         "Name",
+        "Local Interface",
+        "Local Address",
         "SSL/TLS Service Profile",
         "Certificate Profile",
         "Clientless VPN Enabled",
+        "Client Authentication",
         "Scope Type",
         "Scope Name",
         "Analysis Status",
@@ -1056,6 +1061,7 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
         "IP Pools",
         "Authentication Server IP Pools",
         "Split Tunneling",
+        "Split Tunnel Include Domains",
         "No Direct Access To Local Network",
         "Retrieve Framed IP",
         "Scope Type",
@@ -1142,6 +1148,7 @@ SHEET_HEADERS.update({
     "Authentication Rules": ("Name", "Rulebase Position", "Source Order", "From Zones", "To Zones", "Source Addresses", "Destination Addresses", "Services", "Authentication Enforcement", "Action", "Timeout", "Disabled", "Description", *_PAN_META_COLS),
     "DoS Rules": ("Name", "Rulebase Position", "Source Order", "From Zones", "To Zones", "Source Addresses", "Destination Addresses", "Services", "Schedule", "Log Setting", "Disabled", "Description", *_PAN_META_COLS),
     "Application Groups": ("Name", "Members", "Disable Override", *_PAN_META_COLS),
+    "Custom Applications": ("Name", "Category", "Subcategory", "Technology", "Risk", "Description", *_PAN_META_COLS),
     "Regions": ("Name", "Addresses", "Geo Location", *_PAN_META_COLS),
     "Dynamic User Groups": ("Name", "Filter", "Tags", "Description", *_PAN_META_COLS),
     "Device Objects": ("Name", "Source", "Tags", "Description", *_PAN_META_COLS),
@@ -1153,7 +1160,7 @@ SHEET_HEADERS.update({
     "Custom Threats": ("Name", "Threat Type", "Threat Name", "Severity", "Category", "Comment", *_PAN_META_COLS),
     "Antivirus Profiles": ("Name", "Packet Capture", "Decoders", "Applications", "Threat Exceptions", "Description", *_PAN_META_COLS),
     "Anti-Spyware Profiles": ("Name", "Cloud Inline Analysis", "Botnet Domains", "Rules", "Threat Exceptions", "Description", *_PAN_META_COLS),
-    "URL Filtering Profiles": ("Name", "Allow", "Alert", "Block", "Continue", "Override", "Safe Search Enforcement", "Description", *_PAN_META_COLS),
+    "URL Filtering Profiles": ("Name", "Allow", "Alert", "Block", "Continue", "Override", "Local Inline Category", "Cloud Inline Category", "Safe Search Enforcement", "Description", *_PAN_META_COLS),
     "File Blocking Profiles": ("Name", "Rules", "Description", *_PAN_META_COLS),
     "WildFire Profiles": ("Name", "Rules", "Description", *_PAN_META_COLS),
     "Data Filtering Profiles": ("Name", "Data Capture", "Rules", "Description", *_PAN_META_COLS),
@@ -1174,7 +1181,7 @@ SHEET_HEADERS.update({
     "Monitor Profiles": ("Name", "Interval", "Threshold", "Action", *_PAN_META_COLS),
     "LLDP Profiles": ("Name", "Mode", "SNMP Syslog Notification", "Option TLVs", *_PAN_META_COLS),
     "BFD Profiles": ("Name", "Mode", "Min Tx Interval", "Min Rx Interval", "Multiplier", "Detection Mode", "Hold Time", *_PAN_META_COLS),
-    "Virtual Routers": ("Name", "Interfaces", "BGP", "OSPF", "OSPFv3", "RIP", "ECMP", "Admin Distances", *_PAN_META_COLS),
+    "Virtual Routers": ("Name", "Interfaces", "BGP", "OSPF", "OSPFv3", "RIP", "Redistribution Profiles", "ECMP", "Admin Distances", *_PAN_META_COLS),
     "Logical Routers": ("Name", "VRFs", *_PAN_META_COLS),
     "GP Clientless Apps": ("Name", "App URL", "Description", *_PAN_META_COLS),
     "GP Clientless App Groups": ("Name", "Members", "Description", *_PAN_META_COLS),

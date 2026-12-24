@@ -26,7 +26,7 @@ def source_plane(response: CheckPointResponse) -> str:
 
 
 def values(response: CheckPointResponse) -> Iterable[dict[str, Any]]:
-    for key in ("objects", "rulebase", "rules", "items", "interfaces", "routes"):
+    for key in ("objects", "objects-dictionary", "threat-layers", "rulebase", "rules", "items", "interfaces", "routes"):
         value = response.data.get(key)
         if isinstance(value, dict):
             yield from iter_dictionary_objects(value)
@@ -89,7 +89,8 @@ def build_typed_object(
         "package": response.package, "package_uid": response.package_uid,
         "layer": response.layer, "layer_uid": response.layer_uid,
         "parent_layer_uid": response.parent_layer_uid, "parent_rule_uid": response.parent_rule_uid,
-        "gateway": response.gateway, "order": order,
+        "gateway": response.gateway, "gateway_uid": response.gateway_uid,
+        "cluster_member": response.cluster_member, "order": order,
         **source_values,
     }
     values.update(source_plane=source_plane(response), command=response.command,
@@ -143,6 +144,7 @@ def build_source_inventory(
         domain=response.domain, domain_uid=response.domain_uid,
         package=response.package, package_uid=response.package_uid,
         layer=response.layer, layer_uid=response.layer_uid,
-        gateway=response.gateway, order=order, values=safe,
+        gateway=response.gateway, gateway_uid=response.gateway_uid,
+        cluster_member=response.cluster_member, order=order, values=safe,
         explicit_fields=tuple(sorted(str(key) for key in safe)),
     )

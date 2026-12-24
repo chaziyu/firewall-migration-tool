@@ -1,6 +1,6 @@
-import { useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import type { LifecycleCardData, PmChecklistResponse, SecurityAuditResponse, SourcePreviewData, SslToIpsecResponse } from '../source/types'
-import { fetchSecurityAudit } from '../source/sourceApi'
+import { fetchPreviewSection, fetchSecurityAudit } from '../source/sourceApi'
 import { activeSubsection, applianceHeroInfo, asRecord, asRows, downloadCsvRows, extendedSystemOverviewItems, FORTIGATE_CORE_WIFI_SWITCH_TABS, haOverviewInfo, interfaceTopologyRows, isLifecycleCardData, reportCounts, reportSections, reportSectionRowCount, reportSearchText, rowColumns, rowSubtypeId, safeValue, sectionLegend, subtypeFilterTabs, defaultColumns, cellSummary, fieldLabel } from './reportPresentation'
 import { ConfigDiffPanel } from './ConfigDiffPanel'
 import { LifecycleCard } from './LifecycleCard'
@@ -19,6 +19,7 @@ import { VpnInspectorView } from './VpnInspectorView'
 import { UnifiedMigrationWorkflow } from '../migration/UnifiedMigrationWorkflow'
 import { tabKeyboard } from '../../components/common/tabKeyboard'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
+import { LoadingState } from '../../components/common/LoadingState'
 import { Toast } from '../../components/common/Toast'
 import { useWorkspaceOptional } from '../../context/useWorkspace'
 
@@ -72,8 +73,17 @@ export function SourceReport({
 }) {
   const workspace = useWorkspaceOptional()
   const setWorkspaceMeta = workspace?.setWorkspaceMeta
-  const sectionsData = asRecord(data.sections)
-  const sections = useMemo(() => reportSections(asRecord(data.sections)), [data.sections])
+  const [sectionResults, setSectionResults] = useState<Record<string, Finding[] | string>>({})
+  const sectionRequest = useRef<string | null>(null)
+  const deferred = data.deferred_sections
+  const sectionsData = useMemo(() => {
+    const merged = { ...asRecord(data.sections) }
+    for (const [key, result] of Object.entries(sectionResults)) {
+      if (Array.isArray(result)) merged[key] = result
+    }
+    return merged
+  }, [data.sections, sectionResults])
+  const sections = useMemo(() => reportSections(sectionsData), [sectionsData])
   const summary = asRecord(data.summary)
   const supportsSecurityAudit = (data.vendor === 'fortigate' || data.vendor === 'palo_alto') && Boolean(data.source_evidence)
   const supportsUnifiedMigration = Boolean(
@@ -164,8 +174,9 @@ export function SourceReport({
     ? 'interface_topology'
     : (subsectionChoices[activeSection] ?? '')
   const subsection = useMemo(() => activeSubsection(
-    effectiveSubsections, defaultNetworkChoice,
-  ), [effectiveSubsections, defaultNetworkChoice])
+    effectiveSubsections,
+    defaultNetworkChoice || effectiveSubsections.find((item) => item.rows.length || deferred?.[item.key])?.key || '',
+  ), [effectiveSubsections, defaultNetworkChoice, deferred])
   const virtualToolTab =
     supportsSecurityAudit && activeSection === 'Policies & NAT' && subsectionChoices[activeSection] === 'policy_lookup'
       ? 'policy_lookup'
@@ -180,6 +191,27 @@ export function SourceReport({
             ? 'config_warnings'
             : ''
   const activeObjectSection = virtualToolTab || (subsection?.key ?? '')
+  const awaitingSection = Boolean(deferred?.[activeObjectSection]) && !Array.isArray(sectionResults[activeObjectSection])
+  const activeSectionError = sectionResults[activeObjectSection]
+  useEffect(() => {
+    if (!deferred || !data.source_evidence || sectionRequest.current) return
+    const vendor = data.vendor
+    if (vendor !== 'fortigate' && vendor !== 'palo_alto') return
+    const waiting = Object.keys(deferred).filter((key) => deferred[key] > 0 && sectionResults[key] === undefined)
+    const next = waiting.includes(activeObjectSection) ? activeObjectSection : waiting[0]
+    if (!next) return
+    sectionRequest.current = next
+    void fetchPreviewSection(vendor, data.source_evidence, next).then(
+      ({ rows }) => {
+        sectionRequest.current = null
+        setSectionResults((current) => ({ ...current, [next]: rows }))
+      },
+      (error: unknown) => {
+        sectionRequest.current = null
+        setSectionResults((current) => ({ ...current, [next]: error instanceof Error ? error.message : 'Could not load report rows' }))
+      },
+    )
+  }, [activeObjectSection, data.source_evidence, data.vendor, deferred, sectionResults])
   const unifiedInterfaces = activeSection === 'Interfaces & Network' && activeObjectSection === 'interface_topology'
   const unifiedRows = useMemo(() => {
     const subsections = sections.find((item) => item.label === activeSection)?.subsections
@@ -329,6 +361,7 @@ export function SourceReport({
     : sourceSections.filter((key) => (
       key === activeObjectSection
       || (isFortiGateNetwork && key === 'sdwan')
+      || deferred?.[key]
       || active?.subsections.find((item) => item.key === key)?.rows.length
     ))
   const objectTabs = [
@@ -359,6 +392,7 @@ export function SourceReport({
     router_rip: 'RIP',
   }
   const tabRawCount = (item: string): number | null => {
+    if (deferred?.[item] !== undefined) return deferred[item]
     if (item === 'policy_lookup' || item === 'route_lookup' || item === 'ssl_to_ipsec') return null
     if (item === 'config_warnings') return errorCount + warningCount
     if (item === 'sdwan') {
@@ -452,7 +486,10 @@ export function SourceReport({
         return { label, count: null, group: 'debug' as const }
       }
       const grp = sections.find((s) => s.label === label)
-      return { label, count: reportSectionRowCount(grp) }
+      const count = reportSectionRowCount(grp)
+      const pendingCount = grp?.subsections.reduce((total, section) =>
+        total + (section.rows.length ? 0 : deferred?.[section.key] ?? 0), 0) ?? 0
+      return { label, count: count === null ? null : count + pendingCount }
     }).filter((sec) => {
       if (sec.label === 'Overview' || sec.label === 'Security Audit' || sec.label === 'PM Lookup' || sec.label === 'Convert / Migrate' || sec.label === 'Portable CLI' || sec.label === 'Diagnostics & Coverage') return true
       return sec.count !== 0
@@ -476,7 +513,7 @@ export function SourceReport({
                 : fieldLabel(activeObjectSection),
       reportSections: sidebarSections,
     })
-  }, [data.vendor, data.source_evidence, data.acquisition, activeSection, activeObjectSection, unifiedInterfaces, counts, errorCount, warningCount, sections, reportTabs, matchingPmData, auditData, validationRows.length, setWorkspaceMeta])
+  }, [data.vendor, data.source_evidence, data.acquisition, activeSection, activeObjectSection, unifiedInterfaces, counts, errorCount, warningCount, sections, reportTabs, matchingPmData, auditData, validationRows.length, setWorkspaceMeta, deferred])
 
   function renderOverviewMetric(item: OverviewMetric) {
     const className = `fw-summary-tile${item.tone ? ` is-${item.tone}` : ''}${item.section ? '' : ' is-static'}`
@@ -857,6 +894,17 @@ export function SourceReport({
               )}
               <SdwanView rows={subsectionRows} scope={effectiveScope} />
             </>
+          ) : awaitingSection ? (
+            typeof activeSectionError === 'string' ? (
+              <>
+                <ErrorBanner message={activeSectionError} />
+                <button type="button" className="secondary-button" onClick={() => setSectionResults((current) => {
+                  const next = { ...current }
+                  delete next[activeObjectSection]
+                  return next
+                })}>Retry</button>
+              </>
+            ) : <LoadingState label="Loading report rows…" />
           ) : <>
           {activeObjectSection === 'ssl_vpn_settings' && supportsSecurityAudit && data.vendor === 'fortigate' && (
             <div className="fw-ssl-ipsec-callout" role="note">

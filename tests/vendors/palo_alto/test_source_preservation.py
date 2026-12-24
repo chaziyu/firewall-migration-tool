@@ -50,3 +50,28 @@ def test_unsupported_non_entry_branch_is_preserved_and_sanitized():
     assert record.values["mode"] == "custom"
     assert "do-not-export" not in record.raw_xml
     assert "[REDACTED]" in record.raw_xml
+
+
+def test_analysis_and_preview_retain_sanitized_elements_without_serializing_records():
+    from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceReporter
+    from fwmigrate.vendors.palo_alto.source_model import PANSourceRecord
+
+    reporter = PaloAltoSourceReporter()
+    analysis = reporter.analyze_source("<config><shared><future><entry name='x'><api-key>secret</api-key><empty/></entry></future></shared></config>")
+    record = next(item for item in analysis.config.source_inventory if item.name == "x")
+
+    assert record._appendix_element is not None
+    assert record._legacy_raw_xml is None
+    preview = reporter.build_preview(analysis)
+    assert "secret" not in str(preview)
+    assert record._legacy_raw_xml is None
+
+    dumped = record.model_dump()
+    assert dumped["raw_xml"] == record.raw_xml
+    assert "_source_element" not in dumped
+    assert "secret" not in str(dumped)
+    assert "[REDACTED]" in dumped["raw_xml"]
+
+    legacy = PANSourceRecord(kind="entry", source_path="x/entry", raw_xml="<entry name='legacy'/>")
+    assert legacy.raw_xml == "<entry name='legacy'/>", "legacy construction must preserve supplied XML"
+    assert legacy._appendix_element is None

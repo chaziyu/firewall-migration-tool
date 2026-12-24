@@ -445,46 +445,54 @@ def _associate_gaia(
     gaia_gateway: str | None,
 ) -> tuple[tuple[CPGaiaInterface, ...], tuple[CPGaiaStaticRoute, ...], tuple[CPVTI, ...], str | None, list[str]]:
     issues: list[str] = []
+    def same_domain(item: Any) -> bool:
+        if gateway is None:
+            return True
+        if gateway.domain_uid and item.domain_uid:
+            return gateway.domain_uid == item.domain_uid
+        if gateway.domain_uid:
+            return False
+        if gateway.domain and item.domain:
+            return gateway.domain == item.domain
+        if gateway.domain:
+            return False
+        return True
+
+    members = _cluster_members(gateway, derived.references) if gateway is not None else ()
+    candidate_ids = {
+        value for item in ((gateway,) if gateway is not None else ()) + members
+        for value in (item.uid, item.name) if value
+    }
     if gaia_gateway:
-        ifaces = tuple(item for item in config.gaia_interfaces if item.gateway == gaia_gateway)
-        routes = tuple(item for item in config.gaia_static_routes if item.gateway == gaia_gateway)
-        vtis = tuple(item for item in config.vtis if item.gateway == gaia_gateway or item.local_device == gaia_gateway)
+        if gateway is not None and gaia_gateway not in candidate_ids:
+            issues.append(f"Gaia identity {gaia_gateway!r} is not the selected gateway or one of its cluster members.")
+            return (), (), (), None, issues
+        matches = lambda item: gaia_gateway in {item.gateway, item.gateway_uid, item.cluster_member, getattr(item, "local_device", None)}
+        ifaces = tuple(item for item in config.gaia_interfaces if same_domain(item) and matches(item))
+        routes = tuple(item for item in config.gaia_static_routes if same_domain(item) and matches(item))
+        vtis = tuple(item for item in config.vtis if same_domain(item) and matches(item))
         if not ifaces and not routes and not vtis:
             issues.append(f"No Gaia records matched gaia_gateway {gaia_gateway!r}.")
         return ifaces, routes, vtis, gaia_gateway, issues
 
-    if gateway is None:
-        return (), (), (), None, issues
-
-    members = _cluster_members(gateway, derived.references)
-    candidate_ids = {
-        value
-        for item in (gateway, *members)
-        for value in (item.uid, item.name)
-        if value
-    }
-    topology_ifaces = {
-        id(rel.gaia_interface)
-        for rel in derived.interface_topology.gaia_interfaces
-        if rel.resolved_device is gateway or rel.resolved_device in members
-    }
     matched_ifaces = tuple(
         item for item in config.gaia_interfaces
-        if id(item) in topology_ifaces or (item.gateway in candidate_ids)
+        if same_domain(item) and (item.gateway in candidate_ids or item.gateway_uid in candidate_ids or item.cluster_member in candidate_ids)
     )
     matched_routes = tuple(
         item for item in config.gaia_static_routes
-        if item.gateway in candidate_ids
+        if same_domain(item) and (item.gateway in candidate_ids or item.gateway_uid in candidate_ids or item.cluster_member in candidate_ids)
     )
     matched_vtis = tuple(
         item for item in config.vtis
-        if item.gateway in candidate_ids or item.local_device in candidate_ids
+        if same_domain(item) and (item.gateway in candidate_ids or item.gateway_uid in candidate_ids or item.cluster_member in candidate_ids or item.local_device in candidate_ids)
     )
 
     if matched_ifaces or matched_routes or matched_vtis:
         explicit_gw_names = sorted({
-            item.gateway for item in (*matched_ifaces, *matched_routes, *matched_vtis)
-            if item.gateway
+            item.cluster_member or item.gateway or getattr(item, "local_device", None)
+            for item in (*matched_ifaces, *matched_routes, *matched_vtis)
+            if item.cluster_member or item.gateway or getattr(item, "local_device", None)
         })
         if len(explicit_gw_names) > 1:
             issues.append(
@@ -498,25 +506,18 @@ def _associate_gaia(
             )
         return matched_ifaces, matched_routes, matched_vtis, resolved_gaia, issues
 
-    # Unassociated Gaia records (e.g. standalone Gaia export without gateway tag)
     distinct_gaia_gateways = {
-        item.gateway
+        item.gateway or item.gateway_uid or item.cluster_member
         for item in (*config.gaia_interfaces, *config.gaia_static_routes, *config.vtis)
-        if item.gateway
+        if item.gateway or item.gateway_uid or item.cluster_member
     }
-    if not distinct_gaia_gateways and (config.gaia_interfaces or config.gaia_static_routes or config.vtis):
-        if isinstance(gateway, CPCluster):
-            issues.append(
-                "Unassociated Gaia configuration applied to ClusterXL gateway; ClusterXL VIP vs. member address disambiguation is required."
-            )
-        return (
-            tuple(config.gaia_interfaces),
-            tuple(config.gaia_static_routes),
-            tuple(config.vtis),
-            gateway.name or gateway.uid,
-            issues,
-        )
-
+    if gateway is None and len(distinct_gaia_gateways) == 1:
+        identity = next(iter(distinct_gaia_gateways))
+        return _associate_gaia(config, derived, gateway, identity)
+    if len(distinct_gaia_gateways) > 1:
+        issues.append("Multiple Gaia device identities exist; select one explicitly.")
+    elif config.gaia_interfaces or config.gaia_static_routes or config.vtis:
+        issues.append("Gaia evidence has no verified gateway or cluster-member association.")
     return (), (), (), None, issues
 
 

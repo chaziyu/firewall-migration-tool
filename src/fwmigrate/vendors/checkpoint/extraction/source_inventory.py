@@ -24,6 +24,8 @@ class CheckPointSourceRecord(BaseModel):
     layer: str | None = None
     layer_uid: str | None = None
     gateway: str | None = None
+    gateway_uid: str | None = None
+    cluster_member: str | None = None
     order: int | None = None
     values: dict[str, Any] = Field(default_factory=dict)
     raw_extra: dict[str, Any] = Field(default_factory=dict)

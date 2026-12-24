@@ -232,11 +232,8 @@ function renderSidebarBody({
             className="fw-sidebar-reset-btn"
             title={collapsed ? 'Load new config' : undefined}
             aria-label="Load new config"
-            onClick={() => {
-              if (typeof window === 'undefined' || typeof window.confirm !== 'function' || window.confirm('Load a new configuration? This clears the current session from this window.')) {
-                onNewWorkspace()
-              }
-            }}
+            aria-haspopup="dialog"
+            onClick={onNewWorkspace}
           >
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M12 16V4m0 0-4 4m4-4 4 4M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2" />
@@ -347,12 +344,7 @@ export function Sidebar({
                 onSelectReportSection?.(sec)
                 onClose?.()
               },
-              onNewWorkspace: onNewWorkspace
-                ? () => {
-                    onNewWorkspace()
-                    onClose?.()
-                  }
-                : undefined,
+              onNewWorkspace,
             })}
           </aside>
         </div>

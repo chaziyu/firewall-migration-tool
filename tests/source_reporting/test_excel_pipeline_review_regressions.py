@@ -9,8 +9,20 @@ from zipfile import ZipFile
 from openpyxl import load_workbook
 import pytest
 
-from fwmigrate.collection.contracts import CollectedSource, CollectionStatus
+from fwmigrate.collection.contracts import CollectedSource, CollectionPart, CollectionStatus
 from fwmigrate.collection.snapshot import make_snapshot, parse_snapshot, sanitize_source
+
+
+def test_cisco_ftd_snapshot_preserves_long_virtual_router_part_names():
+    name = "device/" + "d" * 80 + "/virtual_router/" + "v" * 80 + "/ipv4_static_routes"
+    source_text = json.dumps({"format": "cisco-fmc-rest-export-v1", "objects": {}, "devices": []})
+    source = CollectedSource("cisco_ftd", source_text, "live-cisco-fmc.json", "https",
+                             CollectionStatus.SUCCESS, {"domain": "lab"},
+                             (CollectionPart(name, "SUCCESS", True, 0),))
+
+    restored = parse_snapshot(json.dumps(make_snapshot(source)).encode())
+
+    assert restored.parts[0].name == name
 from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceReporter
 from fwmigrate.web import create_app
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from functools import lru_cache
 from itertools import chain
 from pathlib import Path
 from time import perf_counter
@@ -539,7 +540,7 @@ def _write_table_sheet(
     if max_col > 1:
         sheet.merged_cells.add(f"A1:{last_col_letter}1")
     if max_col > 2:
-        sheet.merged_cells.add(f"A2:{get_column_letter(max_col - 1)}2")
+        sheet.merged_cells.add(f"B2:{last_col_letter}2")
 
     no_rows = object()
     row_iter = iter(rows)
@@ -562,14 +563,11 @@ def _write_table_sheet(
         font=_MUTED_FONT,
         alignment=Alignment(wrap_text=True, vertical="top"),
     )
-    if max_col > 1:
-        sheet.append([note_cell, *([None] * (max_col - 2)), _back_to_summary_cell(sheet)])
-    else:
-        sheet.append([note_cell])
+    sheet.append([_back_to_summary_cell(sheet), note_cell])
 
     header_cells = []
     for header in headers:
-        cell = WriteOnlyCell(sheet, header)
+        cell = _fast_cell(sheet, header)
         style_report_header(cell)
         header_cells.append(cell)
     sheet.append(header_cells)
@@ -712,7 +710,7 @@ def _write_source_inventory_sheet(
 
     last_col_letter = get_column_letter(max_col)
     sheet.merged_cells.add(f"A1:{last_col_letter}1")
-    sheet.merged_cells.add(f"A2:{get_column_letter(max_col - 1)}2")
+    sheet.merged_cells.add(f"B2:{last_col_letter}2")
 
     title_cell = _fast_cell(
         sheet,
@@ -729,11 +727,11 @@ def _write_source_inventory_sheet(
         font=_MUTED_FONT,
         alignment=Alignment(wrap_text=True, vertical="top"),
     )
-    sheet.append([note_cell, *([None] * (max_col - 2)), _back_to_summary_cell(sheet)])
+    sheet.append([_back_to_summary_cell(sheet), note_cell])
 
     header_cells = []
     for header in headers:
-        cell = WriteOnlyCell(sheet, header)
+        cell = _fast_cell(sheet, header)
         style_report_header(cell)
         header_cells.append(cell)
     sheet.append(header_cells)
@@ -741,13 +739,16 @@ def _write_source_inventory_sheet(
     row_count = 0
     source_rows = rows if rows is not None else _iter_fortigate_source_inventory_rows(context)
     append = sheet.append
-    safe_cell = report_cell_value
+    # Adjacent command rows repeat short provenance fields. Long text needs
+    # the normal per-cell path so overflow links retain the actual coordinates.
+    safe_short_text = lru_cache(maxsize=256)(excel_safe_value)
     check_dims = check_report_dimensions
     for values in source_rows:
         row_number = row_count + 4
         check_dims(row_number, max_col)
         append([
-            None if value is None else safe_cell(sheet, row_number, column, value)
+            (safe_short_text(value) if len(value) <= 512 else report_cell_value(sheet, row_number, column, value))
+            if isinstance(value, str) else value
             for column, value in enumerate(values, 1)
         ])
         row_count += 1
@@ -893,18 +894,31 @@ def _inventory_counts(context: _ExcelContext) -> list[tuple[str, int, str]]:
         ("Recurring Schedules", len(config.recurring_schedules), "Recurring Schedules"),
         ("Schedule Groups", len(config.schedule_groups), "Schedule Groups"),
         ("Policies", len(config.policies), "Policies"),
+        ("DoS Policy / Anomaly Rows", sum(max(1, len(item.anomalies)) for item in config.dos_policies), "DoS Policies"),
+        ("Shaping Policies", len(config.shaping_policies), "Shaping Policies"),
+        ("Referenced Internet Service Names", sum(len(item.internet_service_name or ()) + len(item.internet_service_src_name or ()) for item in config.policies), "Internet Service Names"),
         ("Security Policies", len(config.security_policies), "Security Policies"),
         ("NAT Rules", len(context.derived.nat), "NAT Rules"),
         ("IP Pools", len(config.ip_pools) + len(config.ip_pools6), "IP Pools"),
         ("Virtual IPs", len(config.vips) + len(config.vips6), "Virtual IPs"),
         ("Routes", len(config.static_routes), "Routes"),
         ("VPN Tunnels", len(config.ipsec_phase1), "VPN Tunnels"),
+        ("DNS Domain Filter Tables", len(config.dns_domain_filter_tables), "DNS Domain Filter Tables"),
+        ("DNS Domain Filter Entries", sum(len(item.entries) for item in config.dns_domain_filter_tables), "DNS Domain Filter Entries"),
+        ("SSL-SSH Protocol Settings", sum(len(item.protocols) for item in config.ssl_ssh_profiles), "SSL-SSH Protocol Settings"),
+        ("SSL-SSH Exemptions", sum(len(item.exemptions) for item in config.ssl_ssh_profiles), "SSL-SSH Exemptions"),
+        ("DLP Profiles", len(config.dlp_profiles), "DLP Profiles"),
+        ("DLP Dependencies", len(config.dlp_dependencies), "DLP Dependencies"),
+        ("Automation Stitches", len(config.automation_stitches), "Automation Stitches"),
+        ("Automation Triggers", len(config.automation_triggers), "Automation Triggers"),
+        ("Automation Actions", len(config.automation_actions), "Automation Actions"),
         ("Policy IPsec Phase 1", len(config.ipsec_policy_phase1), "Policy IPsec Phase 1"),
         ("Policy IPsec Phase 2", len(config.ipsec_policy_phase2), "Policy IPsec Phase 2"),
         ("VPN Phase 2", len(config.ipsec_phase2), "VPN Phase 2"),
         ("Local Users", len(config.local_users), "Local Users"),
         ("DHCP Servers", len(config.dhcp_servers), "DHCP Servers"),
         ("SD-WAN Members", sum(len(item.members) for item in config.sdwans), "SD-WAN Members"),
+        ("SD-WAN SLA Targets", sum(len(check.sla) for item in config.sdwans for check in item.health_checks), "SD-WAN SLA Targets"),
         ("SSL VPN Portals", len(config.ssl_vpn_portals), "SSL VPN Portals"),
         ("SSL VPN Realms", len(config.ssl_vpn_realms), "SSL VPN Realms"),
         ("SSL VPN Clients", len(config.ssl_vpn_clients), "SSL VPN Clients"),

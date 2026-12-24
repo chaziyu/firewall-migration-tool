@@ -432,6 +432,8 @@ def test_scoped_view_isolates_domains_resolves_install_on_and_checks_completenes
         {
             "command": "gaia/show-configuration",
             "gateway": "GW-1",
+            "domain": "DomainA",
+            "domain_uid": "dom-a",
             "data": {
                 "cli_text": (
                     "set interface eth0 ipv4-address 192.0.2.1 mask-length 24\n"

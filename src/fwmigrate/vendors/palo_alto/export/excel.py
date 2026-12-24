@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from functools import lru_cache
 from itertools import chain
 from pathlib import Path
 from typing import Any, BinaryIO, Iterable, Mapping
@@ -14,6 +15,7 @@ from openpyxl.utils import get_column_letter
 from ....source_reporting.options import ExcelExportProfile
 from ....source_reporting.collection_excel import collection_summary, write_collection_evidence
 from ....source_reporting.excel_style import check_report_dimensions, REPORT_BODY_NOTE, excel_safe_value, report_cell_value, append_readable_report_row, report_column_width, style_report_header, write_report_summary
+from ....source_reporting.fast_xlsx import FastCell, FastWorksheet
 from ....source_reporting.lifecycle import build_paloalto_lifecycle_excel_rows, evaluate_paloalto_lifecycle
 
 from .excel_rows import ROW_BUILDERS, _PANExcelContext
@@ -25,7 +27,6 @@ _TITLE_FONT = Font(color="FFFFFF", bold=True, size=14)
 _MUTED_FONT = Font(color="64748B", italic=True)
 _LINK_FONT = Font(color="0563C1", underline="single")
 _TITLE_ALIGNMENT = Alignment(vertical="center")
-_LINK_ALIGNMENT = Alignment(horizontal="right")
 
 
 def _excel_safe(value: Any) -> Any:
@@ -85,6 +86,7 @@ def _write_table(
 ) -> int:
     headers = SHEET_HEADERS[name]
     sheet = workbook.create_sheet(name)
+    streaming = isinstance(sheet, FastWorksheet)
     sheet.sheet_view.showGridLines = True
     sheet.sheet_view.zoomScale = 90
     sheet.sheet_format.defaultRowHeight = 18
@@ -103,12 +105,14 @@ def _write_table(
     if full:
         sheet.merged_cells.add(f"A1:{get_column_letter(len(headers))}1")
         if len(headers) > 2:
-            sheet.merged_cells.add(f"A2:{get_column_letter(len(headers) - 1)}2")
+            sheet.merged_cells.add(f"B2:{get_column_letter(len(headers))}2")
         sheet.row_dimensions[1].height = 24
     title = WriteOnlyCell(sheet, name)
     title.fill, title.font = _TITLE_FILL, _TITLE_FONT
     title.alignment = _TITLE_ALIGNMENT
     sheet.append([title])
+    link = WriteOnlyCell(sheet, "Back to Summary")
+    link.hyperlink, link.font = "#'Summary'!A1", _LINK_FONT
     if full:
         note = WriteOnlyCell(sheet, (
             "FULL report. Row counts are listed in Summary. "
@@ -116,32 +120,33 @@ def _write_table(
             "Source Inventory reports extraction coverage. " + REPORT_BODY_NOTE
         ))
         note.font = _MUTED_FONT
-        values = [note]
-        if len(headers) > 1:
-            link = WriteOnlyCell(sheet, "Back to Summary")
-            link.hyperlink, link.font, link.alignment = "#'Summary'!A1", _LINK_FONT, _LINK_ALIGNMENT
-            values = [note, *([None] * (len(headers) - 2)), link]
-        sheet.append(values)
+        sheet.append([link, note])
     else:
-        link = WriteOnlyCell(sheet, "Back to Summary")
-        link.hyperlink, link.font = "#'Summary'!A1", _LINK_FONT
         sheet.append([link])
     cells = []
     for header in headers:
-        cell = WriteOnlyCell(sheet, header)
+        cell = FastCell(header) if streaming else WriteOnlyCell(sheet, header)
         style_report_header(cell)
         cells.append(cell)
     sheet.append(cells)
+    # Short metadata repeats across rows. Longer values still need cell-level overflow handling.
+    safe_short_text = lru_cache(maxsize=256)(excel_safe_value)
+    readable = name not in {"PAN-OS Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"}
     row_count = 0
     for row_count, row in enumerate(rows, 1):
-        check_report_dimensions(row_count + 3, len(headers))
-        values = [
-            None if (raw := row.get(header)) is None
-            else report_cell_value(sheet, row_count + 3, column, raw)
-            for column, header in enumerate(headers, 1)
-        ]
-        if name not in {"PAN-OS Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"}:
-            append_readable_report_row(sheet, row_count + 3, values)
+        row_number = row_count + 3
+        check_report_dimensions(row_number, len(headers))
+        values = []
+        for column, header in enumerate(headers, 1):
+            value = row.get(header)
+            if isinstance(value, str):
+                if len(value) <= 512:
+                    value = safe_short_text(value)
+                else:
+                    value = report_cell_value(sheet, row_number, column, value)
+            values.append(value)
+        if readable:
+            append_readable_report_row(sheet, row_number, values)
         else:
             sheet.append(values)
     if row_count:

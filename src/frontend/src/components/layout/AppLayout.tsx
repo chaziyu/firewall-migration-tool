@@ -1,12 +1,15 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
+import { Button } from '../common/Button'
 import { PageHeader, type WorkspaceTopbarActions } from './PageHeader'
 import { Sidebar, type SidebarWorkspaceMeta, type WorkspaceMode } from './Sidebar'
+import styles from './AppLayout.module.css'
 
 export function AppLayout({
   children,
   page,
   theme,
   onNewWorkspace,
+  resetting,
   onToggleTheme,
   defaultCollapsed = true,
   workspaceMeta,
@@ -22,6 +25,7 @@ export function AppLayout({
   page: { title: string; description: string }
   theme: 'light' | 'dark'
   onNewWorkspace: () => void
+  resetting: boolean
   onToggleTheme: () => void
   defaultCollapsed?: boolean
   workspaceMeta?: SidebarWorkspaceMeta | null
@@ -35,6 +39,7 @@ export function AppLayout({
 }) {
   const [collapsed, setCollapsed] = useState(defaultCollapsed)
   const [mobileOpen, setMobileOpen] = useState(false)
+  const resetDialog = useRef<HTMLDialogElement>(null)
   const showSidebar = Boolean(workspaceMeta || onSelectMode)
 
   return (
@@ -47,7 +52,7 @@ export function AppLayout({
           onClose={() => setMobileOpen(false)}
           workspaceMeta={workspaceMeta}
           onSelectReportSection={onSelectReportSection}
-          onNewWorkspace={onNewWorkspace}
+          onNewWorkspace={() => resetDialog.current?.showModal()}
           sidebarContent={sidebarContent}
           sidebarWidthPx={sidebarWidthPx}
           activeMode={activeMode}
@@ -67,6 +72,31 @@ export function AppLayout({
         />
         {children}
       </main>
+      <dialog
+        ref={resetDialog}
+        className={styles.resetDialog}
+        aria-labelledby="workspace-reset-title"
+        aria-describedby="workspace-reset-description"
+      >
+        <h2 id="workspace-reset-title">Load a new configuration?</h2>
+        <p id="workspace-reset-description">This will clear the current session in this window.</p>
+        <div className={`action-row ${styles.dialogActions}`}>
+          <Button type="button" variant="secondary" onClick={() => resetDialog.current?.close()}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            disabled={resetting || !workspaceMeta}
+            onClick={() => {
+              resetDialog.current?.close()
+              setMobileOpen(false)
+              onNewWorkspace()
+            }}
+          >
+            Load new config
+          </Button>
+        </div>
+      </dialog>
     </div>
   )
 }

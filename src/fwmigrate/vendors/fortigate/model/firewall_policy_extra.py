@@ -34,3 +34,21 @@ class FGPerIPShaper(BaseModel):
     diffservcode_rev: str | None = None
     raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)
+
+
+class FGShapingPolicy(BaseModel):
+    policy_id: int | None = None
+    order: int = 0
+    vdom: str | None = "root"
+    status: str | None = None
+    srcintf: list[str] = Field(default_factory=list)
+    dstintf: list[str] = Field(default_factory=list)
+    srcaddr: list[str] = Field(default_factory=list)
+    dstaddr: list[str] = Field(default_factory=list)
+    service: list[str] = Field(default_factory=list)
+    schedule: str | None = None
+    traffic_shaper: str | None = None
+    traffic_shaper_reverse: str | None = None
+    per_ip_shaper: str | None = None
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)

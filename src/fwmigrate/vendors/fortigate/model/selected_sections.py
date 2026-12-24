@@ -1187,6 +1187,26 @@ class FGDNSFilterProfile(BaseModel):
     explicit_fields: set[str] = Field(default_factory=set)
 
 
+class FGDNSDomainFilterEntry(BaseModel):
+    id: int | None = None
+    domain: str | None = None
+    type: str | None = None
+    action: str | None = None
+    status: str | None = None
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
+class FGDNSDomainFilterTable(BaseModel):
+    id: int | None = None
+    vdom: str | None = "root"
+    name: str | None = None
+    comment: str | None = None
+    entries: list[FGDNSDomainFilterEntry] = Field(default_factory=list)
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
 class FGApplicationListEntry(BaseModel):
     id: int | None = None
     category: list[int] = Field(default_factory=list)
@@ -1346,6 +1366,20 @@ class FGSSLSSHProfile(BaseModel):
     supported_alpn: str | None = None
     ech_outer_sni: str | None = None
     protocols: list[FGSSLSSHProtocolConfig] = Field(default_factory=list)
+    exemptions: list["FGSSLSSHExemption"] = Field(default_factory=list)
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
+class FGSSLSSHExemption(BaseModel):
+    id: int | None = None
+    type: str | None = None
+    address: str | None = None
+    address6: str | None = None
+    wildcard_fqdn: str | None = None
+    regex: str | None = None
+    fortiguard_category: int | None = None
+    status: str | None = None
     raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)
 

@@ -171,6 +171,9 @@ end
         output = BytesIO()
         reporter.export_excel(analysis, output, profile=profile)
         workbook = load_workbook(output, data_only=True)
+        for sheet in workbook.worksheets[1:]:
+            assert sheet["A2"].value == "Back to Summary"
+            assert sheet["A2"].hyperlink.target == "#'Summary'!A1"
         for name in ('One-Time Schedules', 'Recurring Schedules', 'Schedule Groups'):
             sheet = workbook[name]
             headers = [cell.value for cell in sheet[3]]
@@ -178,8 +181,6 @@ end
             if name in shared:
                 assert row == shared[name]
             shared[name] = row
-            if profile == ExcelExportProfile.FULL:
-                assert sheet.cell(2, sheet.max_column).hyperlink.target == "#'Summary'!A1"
         once = shared['One-Time Schedules']
         assert once['Start'] == '01:00 2026/10/01'
         assert once['End'] == '02:00 2026/10/01'

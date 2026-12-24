@@ -67,6 +67,22 @@ def test_complete_schema_is_retained_and_route_path_monitors_are_implemented():
     assert "Route Path Monitors" in workbook.sheetnames
 
 
+def test_virtual_router_redistribution_profiles_are_exported_with_filters():
+    source = """<config><devices><entry name='fw'><network><virtual-router>
+      <entry name='with-profiles'><redist-profile><entry name='connected'><priority>2</priority><action>redist</action><filter><type>connect</type><interface><member>ethernet1/1</member></interface><destination><member>10.0.0.0/8</member></destination></filter></entry></redist-profile></entry>
+      <entry name='without-profiles'/>
+    </virtual-router></network></entry></devices></config>"""
+    reporter = PaloAltoSourceReporter()
+    output = BytesIO()
+    reporter.export_excel(reporter.analyze_source(source), output)
+    sheet = load_workbook(BytesIO(output.getvalue()), data_only=True)["Virtual Routers"]
+    headers = {cell.value: cell.column for cell in sheet[3]}
+    rows = {sheet.cell(row, headers["Name"]).value: row for row in range(4, sheet.max_row + 1)}
+    profile_text = sheet.cell(rows["with-profiles"], headers["Redistribution Profiles"]).value
+    assert all(value in profile_text for value in ("connected", "priority: 2", "action: redist", "connect", "ethernet1/1", "10.0.0.0/8"))
+    assert sheet.cell(rows["without-profiles"], headers["Redistribution Profiles"]).value is None
+
+
 def test_workbook_uses_fortigate_presentation_structure():
     workbook = _workbook("objects.xml")
     summary = workbook["Summary"]
@@ -80,13 +96,15 @@ def test_workbook_uses_fortigate_presentation_structure():
     assert addresses["A3"].value == "Name"
     assert addresses.freeze_panes == "A4"
     assert addresses.auto_filter.ref
-    assert addresses.cell(2, addresses.max_column).value == "Back to Summary"
 
 
 @pytest.mark.parametrize("profile", [ExcelExportProfile.FULL, ExcelExportProfile.FAST])
 def test_summary_inventory_has_inline_links_to_exported_sheets(profile):
     workbook = _workbook("objects.xml", profile=profile)
     summary = workbook["Summary"]
+    for sheet in workbook.worksheets[1:]:
+        assert sheet["A2"].value == "Back to Summary"
+        assert sheet["A2"].hyperlink.target == "#'Summary'!A1"
     links = [row for row in summary if len(row) >= 3 and row[2].hyperlink]
     assert links
     assert all(row[2].value == "Open" for row in links)
@@ -184,10 +202,34 @@ def test_plain_writer_preserves_values_and_layout_after_reload():
     assert sheet["A3"].font.sz == 10
     assert sheet["A3"].alignment.wrap_text
     assert sheet.row_dimensions[3].height == 30
-    assert sheet["A2"].value.startswith("FULL report. Row counts are listed in Summary.")
+    assert sheet["B2"].value.startswith("FULL report. Row counts are listed in Summary.")
     assert sheet.auto_filter.ref == f"A3:{get_column_letter(len(SHEET_HEADERS['Security Policies']))}8"
     assert sheet.freeze_panes == "D4"
     hidden = HIDDEN_COLUMNS_BY_DEFAULT.get("Security Policies", ())
     assert hidden
     assert all(sheet.column_dimensions[get_column_letter(column)].hidden
                for column, header in enumerate(SHEET_HEADERS["Security Policies"], 1) if header in hidden)
+
+
+def test_full_export_safely_writes_repeated_short_and_overflow_text():
+    long_description = "a" * 32768
+    addresses = [
+        PANAddress(name="=1+1", source_path=f"addresses/{i}", description=long_description)
+        for i in range(2)
+    ]
+    analysis = PaloAltoSourceResult(PANOSConfig(addresses=addresses), PANOSDerivedViews(), PANOSValidationResult(()))
+    output = BytesIO()
+    PaloAltoSourceReporter().export_excel(analysis, output, profile=ExcelExportProfile.FULL)
+    with output:
+        output.seek(0)
+        workbook = load_workbook(output)
+        sheet = workbook["Addresses"]
+        columns = {cell.value: cell.column for cell in sheet[3]}
+        overflow = list(workbook["Text Overflow"].iter_rows(min_row=4, values_only=True))
+        for row in (4, 5):
+            name = sheet.cell(row, columns["Name"])
+            assert (name.value, name.data_type) == ("'=1+1", "s")
+            description = sheet.cell(row, columns["Description"])
+            assert f"Addresses!{description.coordinate}" in description.value
+            assert "".join(part[4] for part in overflow if part[:2] == ("Addresses", description.coordinate)) == long_description
+        workbook.close()

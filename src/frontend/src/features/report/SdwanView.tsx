@@ -51,6 +51,8 @@ const SLA_COLUMNS: SdwanColumn[] = [
   { key: 'latency', label: 'Latency (ms)' },
   { key: 'jitter', label: 'Jitter (ms)' },
   { key: 'packetloss', label: 'Pkt Loss (%)' },
+  { key: 'target_ids', label: 'SLA Target IDs' },
+  { key: 'selected_by', label: 'Selected By Rules' },
 ]
 
 function strOrDash(value: unknown): string {
@@ -168,6 +170,7 @@ function buildRuleRows(entry: Record<string, unknown>): SdwanTableRow[] {
     const priorityZones = Array.isArray(rule.priority_zone)
       ? rule.priority_zone.map(String).filter(Boolean).join(', ')
       : ''
+    const slaTargets = asRows(rule.sla)
     return {
       id: rule.id != null ? Number(rule.id) : '—',
       name: strOrDash(rule.name),
@@ -175,7 +178,9 @@ function buildRuleRows(entry: Record<string, unknown>): SdwanTableRow[] {
       destination: strOrDash(rule.dst),
       criteria: formatCriteria(rule),
       members: priorityMembers || priorityZones || '—',
-      sla: strOrDash(rule.health_check),
+      sla: slaTargets.length
+        ? slaTargets.map((item) => `${strOrDash(item.health_check)} #${strOrDash(item.id)}: ${strOrDash(item.resolution_status)}`).join('; ')
+        : strOrDash(rule.health_check),
       port: formatPortRange(rule.start_port, rule.end_port),
       protocol: formatProtocol(rule.protocol),
       status: titleStatus(rule.status, 'Enable'),
@@ -184,6 +189,7 @@ function buildRuleRows(entry: Record<string, unknown>): SdwanTableRow[] {
 }
 
 function buildSlaRows(entry: Record<string, unknown>): SdwanTableRow[] {
+  const rules = asRows(entry.services)
   return asRows(entry.health_checks).map((hc) => {
     const slaList = asRows(hc.sla)
     const firstSla = slaList[0] ?? {}
@@ -196,6 +202,10 @@ function buildSlaRows(entry: Record<string, unknown>): SdwanTableRow[] {
     const latency = hc.latency_threshold ?? firstSla.latency_threshold
     const jitter = hc.jitter_threshold ?? firstSla.jitter_threshold
     const packetloss = hc.packetloss_threshold ?? firstSla.packetloss_threshold
+    const targetIds = slaList.map((item) => item.id).filter((id) => id != null).map(String)
+    const selectedBy = rules.flatMap((rule) => asRows(rule.sla)
+      .filter((item) => String(item.health_check ?? '') === String(hc.name ?? ''))
+      .map((item) => `${strOrDash(rule.id)} → #${strOrDash(item.id)} ${strOrDash(item.resolution_status)}`))
     return {
       name: strOrDash(hc.name),
       server,
@@ -206,6 +216,8 @@ function buildSlaRows(entry: Record<string, unknown>): SdwanTableRow[] {
       latency: latency != null ? Number(latency) : '—',
       jitter: jitter != null ? Number(jitter) : '—',
       packetloss: packetloss != null ? Number(packetloss) : '—',
+      target_ids: targetIds.length ? targetIds.join(', ') : '—',
+      selected_by: selectedBy.length ? selectedBy.join('; ') : '—',
     }
   })
 }

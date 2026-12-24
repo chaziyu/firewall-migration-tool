@@ -2,7 +2,9 @@
 
 import json
 import re
+import time
 from dataclasses import asdict
+from datetime import datetime, timezone
 from urllib.parse import urljoin, urlparse
 
 from fwmigrate.extraction.sanitize import sanitize_source_attributes
@@ -80,6 +82,16 @@ class CiscoFTDCollector:
                              ("gateway", "gatewayAddress", "interfaceName", "interface")),
     }
 
+    # These list resources use the generic FMC {items, paging} envelope.
+    # Aggregate endpoints need subtype-specific detail APIs and are left as list evidence.
+    _endpoint_contracts = {
+        "networkaddresses": ("items", None),
+        "networkaddressoverrides": ("items", None),
+        "ftdallinterfaces": ("items", None),
+        "dhcpserver": ("singleton-or-items", None),
+        "dhcprelaysettings": ("singleton-or-items", None),
+    }
+
     def __init__(self, session_factory=None):
         self._session_factory = session_factory
 
@@ -102,16 +114,11 @@ class CiscoFTDCollector:
             session = requests.Session()
         else:
             session = self._session_factory()
-        session.verify = True
+        session.verify = options.get("verify_tls", True)
+        session._fmc_options = options
         base = f'https://{options["host"]}:{options["port"]}'
         try:
-            response = session.post(base + "/api/fmc_platform/v1/auth/generatetoken", auth=(options["username"], options["password"]), timeout=(15, 60), allow_redirects=False)
-            response.raise_for_status()
-            token = response.headers.get("X-auth-access-token")
-            if not token:
-                raise CollectionError("FMC authentication did not return an access token.")
-            session.headers["X-auth-access-token"] = token
-            domains = json.loads(response.headers.get("DOMAINS", "[]"))
+            domains = self._authenticate(session, base, options)
             if not isinstance(domains, list):
                 domains = []
             selected = next((item for item in domains if options["domain"] in (item.get("uuid"), item.get("name"))), None) if options["domain"] else (domains[0] if len(domains) == 1 else None)
@@ -124,18 +131,84 @@ class CiscoFTDCollector:
             session.close()
             raise
 
+    @staticmethod
+    def _authenticate(session, base, options, refresh=False):
+        endpoint = "/api/fmc_platform/v1/auth/refreshtoken" if refresh else "/api/fmc_platform/v1/auth/generatetoken"
+        kwargs = {"timeout": (15, 60), "allow_redirects": False}
+        if refresh:
+            kwargs["headers"] = {"X-auth-refresh-token": session.headers.get("X-auth-refresh-token", "")}
+        else:
+            kwargs["auth"] = (options["username"], options["password"])
+        response = session.post(base + endpoint, **kwargs)
+        if getattr(response, "is_redirect", False) or 300 <= response.status_code < 400:
+            raise CollectionError("FMC authentication redirect was rejected.")
+        response.raise_for_status()
+        token = response.headers.get("X-auth-access-token")
+        if not token:
+            raise CollectionError("FMC authentication did not return an access token.")
+        session.headers["X-auth-access-token"] = token
+        refresh_token = response.headers.get("X-auth-refresh-token")
+        if refresh_token:
+            session.headers["X-auth-refresh-token"] = refresh_token
+        try:
+            domains = json.loads(response.headers.get("DOMAINS", "[]"))
+        except (TypeError, json.JSONDecodeError):
+            domains = []
+        return domains if isinstance(domains, list) else []
+
+    def _get(self, session, base, url):
+        parsed, origin = urlparse(url), urlparse(base)
+        if parsed.scheme != "https" or parsed.netloc != origin.netloc:
+            raise ValueError("FMC request URL is outside the authenticated HTTPS origin.")
+        refreshed = False
+        for attempt in range(4):
+            try:
+                response = session.get(url, timeout=(15, 60), allow_redirects=False)
+            except Exception as exc:
+                if attempt < 3 and any(token in type(exc).__name__.lower() for token in ("timeout", "connectionerror")):
+                    time.sleep(min(2 ** attempt, 4))
+                    continue
+                raise
+            if getattr(response, "is_redirect", False) or 300 <= response.status_code < 400:
+                raise ValueError("FMC API redirect was rejected.")
+            if response.status_code == 401 and not refreshed:
+                options = getattr(session, "_fmc_options", None)
+                if not options:
+                    raise ValueError("FMC authentication expired.")
+                try:
+                    self._authenticate(session, base, options, refresh=True)
+                except Exception:
+                    self._authenticate(session, base, options)
+                refreshed = True
+                continue
+            if response.status_code == 429 or 500 <= response.status_code <= 504:
+                if attempt < 3:
+                    try:
+                        retry_after = int(response.headers.get("Retry-After", 0))
+                    except (TypeError, ValueError):
+                        retry_after = 0
+                    time.sleep(min(max(retry_after, 2 ** attempt), 4))
+                    continue
+            response.raise_for_status()
+            return response
+        raise ValueError("FMC API retry limit reached.")
+
     def _pages(self, session, base, path):
-        url = base + path
+        url = urljoin(base + "/", path)
         items = []
         visited = set()
         expected_total = None
+        detail_failed = False
+        byte_count = 0
         for _ in range(100):
             if url in visited:
                 return items, False, "PAGINATION_LOOP"
             visited.add(url)
             try:
-                response = session.get(url, timeout=(15, 60), allow_redirects=False)
-                response.raise_for_status()
+                response = self._get(session, base, url)
+                byte_count += len(response.content)
+                if byte_count > 50_000_000:
+                    return items, False, "RESPONSE_BUDGET"
                 if len(response.content) > 10_000_000:
                     return items, False, "MALFORMED_RESPONSE"
                 data = response.json()
@@ -144,7 +217,8 @@ class CiscoFTDCollector:
                 page = data.get("items")
                 if not isinstance(page, list):
                     # FMC DHCP server and relay settings are singleton resources.
-                    singleton = urlparse(path).path.rstrip("/").rsplit("/", 1)[-1] in {"dhcpserver", "dhcprelaysettings"}
+                    endpoint = urlparse(path).path.rstrip("/").rsplit("/", 1)[-1]
+                    singleton = self._endpoint_contracts.get(endpoint, (None, None))[0] == "singleton-or-items"
                     if "items" not in data and singleton and data:
                         return [data], True, None
                     return items, False, "MALFORMED_RESPONSE"
@@ -155,12 +229,15 @@ class CiscoFTDCollector:
                     if self._needs_detail(path, item):
                         parsed = urlparse(url)
                         detail_url = urljoin(base, parsed.path.rstrip("/") + "/" + item["id"] + ("?" + parsed.query if parsed.query else ""))
-                        detail = session.get(detail_url, timeout=(15, 60), allow_redirects=False)
-                        detail.raise_for_status()
-                        detail_data = detail.json()
-                        if len(detail.content) > 10_000_000 or not self._detail_is_complete(path, detail_data):
-                            return items, False, "MALFORMED_RESPONSE"
-                        items[-1] = detail_data
+                        try:
+                            detail = self._get(session, base, detail_url)
+                            detail_data = detail.json()
+                            if len(detail.content) <= 10_000_000 and self._detail_is_complete(path, detail_data):
+                                items[-1] = detail_data
+                            else:
+                                detail_failed = True
+                        except Exception:
+                            detail_failed = True
                 paging = data.get("paging")
                 if not isinstance(paging, dict):
                     return items, False, "MALFORMED_RESPONSE"
@@ -173,7 +250,13 @@ class CiscoFTDCollector:
                     return items, False, "INCOMPLETE_PAGINATION"
                 next_value = paging.get("next")
                 if next_value is None:
-                    return items, len(items) == expected_total, None if len(items) == expected_total else "INCOMPLETE_PAGINATION"
+                    ids = [item.get("id") for item in items if item.get("id") is not None]
+                    duplicates = len(ids) != len(set(ids))
+                    complete = len(items) == expected_total and not duplicates and not detail_failed
+                    reason = ("DUPLICATE_RECORDS" if duplicates else
+                              "INCOMPLETE_PAGINATION" if len(items) != expected_total else
+                              "DETAIL_UNAVAILABLE" if detail_failed else None)
+                    return items, complete, reason
                 if not isinstance(next_value, dict) or not isinstance(next_value.get("href"), str) or not next_value["href"].strip():
                     return items, False, "INCOMPLETE_PAGINATION"
                 next_url = next_value["href"]
@@ -212,6 +295,7 @@ class CiscoFTDCollector:
 
     def collect(self, options):
         session = None
+        collection_started = datetime.now(timezone.utc).isoformat()
         try:
             session, base, domain = self._session(options)
             prefix = f'/api/fmc_config/v1/domain/{domain["id"]}'
@@ -363,7 +447,19 @@ class CiscoFTDCollector:
             status = CollectionStatus.PARTIAL if failed and usable else CollectionStatus.FAILED if failed else CollectionStatus.SUCCESS
             if status == CollectionStatus.FAILED:
                 raise CollectionError("FMC returned no usable configuration and some resources failed.")
-            bundle["collection"] = {"status": status.value, "parts": [asdict(part) for part in parts]}
+            manifest = [{"resource": part.name, "scope": "domain" if not part.name.startswith("device/") else "device",
+                         "status": part.status, "count": part.count,
+                         "reason_code": part.failure_reason}
+                        for part in parts]
+            collection_finished = datetime.now(timezone.utc).isoformat()
+            bundle["resource_manifest"] = manifest
+            bundle["collection_evidence"] = {
+                "window_start": collection_started, "window_end": collection_finished,
+                "configuration_state": "configured", "pending_changes": "unknown",
+            }
+            bundle["collection"] = {"status": status.value, "parts": [asdict(part) for part in parts],
+                                    "window_start": collection_started, "window_end": collection_finished,
+                                    "configuration_state": "configured", "pending_changes": "unknown"}
             safe = sanitize_source_attributes(bundle)
             return CollectedSource(self.vendor_id, json.dumps(safe), "live-cisco-fmc.json", self.method, status,
                                    {"domain": domain["name"]}, tuple(parts), tuple(f"{part.name}: collection incomplete" for part in parts if not part.complete))

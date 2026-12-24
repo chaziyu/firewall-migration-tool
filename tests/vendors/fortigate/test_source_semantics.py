@@ -1,9 +1,11 @@
 from fwmigrate.vendors.fortigate.command_evaluator import CommandEvaluation
+from fwmigrate.vendors.fortigate import command_evaluator
 from fwmigrate.vendors.fortigate.extraction import common
 from fwmigrate.vendors.fortigate.extraction.source_metadata import capture_source_metadata
 from fwmigrate.vendors.fortigate.model.zone import FGZone
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
+from fwmigrate.vendors.fortigate.nodes import CommandNode, UnknownCommandNode
 
 
 def test_interface_ip_is_the_explicit_source_value():
@@ -202,3 +204,131 @@ def test_user_group_membership_preserves_missing_empty_and_command_state():
         group = analysis.extracted.config.user_groups[0]
         assert group.members == expected
         assert ('members' in group.explicit_fields) == (expected is not None)
+
+
+def test_native_command_evaluation_matches_python_and_uses_fast_path(monkeypatch):
+    import pytest
+
+    native = pytest.importorskip("fwmigrate.vendors.fortigate._fortigate_native")
+    commands = [
+        CommandNode("set", "members", ["alice"]),
+        CommandNode("append", "members", ["bob"]),
+        CommandNode("unset", "members"),
+        CommandNode("set", "members", []),
+        CommandNode("set", "enabled", []),
+        CommandNode("set", "comment", ["one", "two"]),
+        CommandNode("set", "priority", ["+١_٢"]),
+        CommandNode("set", "ports", ["9_999999999999999999999"]),
+        CommandNode("append", "ports", ["٣"]),
+        CommandNode("set", "overlap", ["4", "5"]),
+        CommandNode("set", "vendor-option", ["a", "b"]),
+        CommandNode("append", "vendor-option", ["c"]),
+    ]
+    fields = {
+        "list_fields": {"members", "overlap"},
+        "integer_fields": {"priority", "overlap"},
+        "integer_list_fields": {"ports", "overlap"},
+        "scalar_fields": {"comment", "enabled", "overlap"},
+        "declared_fields": {"members", "enabled", "comment", "priority", "ports", "overlap"},
+    }
+    original = [CommandNode(c.operation, c.key, list(c.values)) for c in commands]
+    monkeypatch.setattr(command_evaluator, "_NATIVE_EVALUATE_COMMANDS", None)
+    expected = command_evaluator.evaluate_commands(commands, **fields)
+    calls = []
+
+    def native_call(*args):
+        calls.append(args)
+        return native.evaluate_commands(*args)
+
+    monkeypatch.setattr(command_evaluator, "_NATIVE_EVALUATE_COMMANDS", native_call)
+    actual = command_evaluator.evaluate_commands(commands, **fields)
+
+    assert calls
+    assert actual == expected
+    assert native.evaluate_commands(tuple(calls[0][0]), *calls[0][1:]) is not NotImplemented
+    assert actual.values == {
+        "members": [], "enabled": True, "comment": "one two", "priority": 12,
+        "ports": [9999999999999999999999, 3], "overlap": [4, 5],
+    }
+    assert actual.untyped_values == {"vendor-option": ["a", "b", "c"]}
+    assert commands == original
+
+
+def test_native_command_evaluation_declines_whole_unsupported_sequence_without_mutation():
+    import pytest
+
+    native = pytest.importorskip("fwmigrate.vendors.fortigate._fortigate_native")
+    commands = [
+        CommandNode("set", "members", ["before"]),
+        CommandNode("append", "comment", ["unsupported for scalar"]),
+        UnknownCommandNode("mystery", ["kept"]),
+    ]
+    snapshot = [
+        (node.operation, node.key, list(node.values)) if isinstance(node, CommandNode)
+        else (node.keyword, list(node.values))
+        for node in commands
+    ]
+
+    assert native.evaluate_commands(
+        commands,
+        CommandNode,
+        {"members"},
+        set(),
+        set(),
+        {"comment"},
+        {"members", "comment"},
+    ) is NotImplemented
+    assert [
+        (node.operation, node.key, list(node.values)) if isinstance(node, CommandNode)
+        else (node.keyword, list(node.values))
+        for node in commands
+    ] == snapshot
+    for suffix in (
+        [CommandNode("append", "priority", ["2"])],
+        [UnknownCommandNode("mystery", ["kept"])],
+    ):
+        assert native.evaluate_commands(
+            [CommandNode("set", "members", ["before"]), *suffix],
+            CommandNode,
+            {"members"},
+            {"priority"},
+            set(),
+            {"comment"},
+            {"members", "priority", "comment"},
+        ) is NotImplemented
+
+
+def test_native_command_evaluation_declines_malformed_integer_and_python_fallback_preserves_it(monkeypatch):
+    import pytest
+
+    native = pytest.importorskip("fwmigrate.vendors.fortigate._fortigate_native")
+    commands = (CommandNode("set", "priority", ["not-an-int"]),)
+    assert native.evaluate_commands(
+        commands, CommandNode, set(), {"priority"}, set(), set(), {"priority"}
+    ) is NotImplemented
+
+    monkeypatch.setattr(command_evaluator, "_NATIVE_EVALUATE_COMMANDS", native.evaluate_commands)
+    result = command_evaluator.evaluate_commands(commands, integer_fields={"priority"})
+    assert result.values == {}
+    assert result.untyped_values == {"unparsed_priority": "not-an-int"}
+
+
+def test_command_evaluation_falls_back_when_native_method_is_absent(monkeypatch):
+    commands = [CommandNode("set", "members", ["alice"])]
+    monkeypatch.setattr(command_evaluator, "_NATIVE_EVALUATE_COMMANDS", None)
+
+    result = command_evaluator.evaluate_commands(commands, list_fields={"members"})
+
+    assert result.values == {"members": ["alice"]}
+
+
+def test_command_evaluation_keeps_generators_on_python_path(monkeypatch):
+    def fail_if_called(*_args):
+        raise AssertionError("native path used for generator")
+
+    monkeypatch.setattr(command_evaluator, "_NATIVE_EVALUATE_COMMANDS", fail_if_called)
+    commands = (node for node in [CommandNode("set", "members", ["alice"])])
+
+    result = command_evaluator.evaluate_commands(commands, list_fields={"members"})
+
+    assert result.values == {"members": ["alice"]}

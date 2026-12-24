@@ -1,6 +1,7 @@
 
 from fwmigrate.vendors.palo_alto.model.address import PANAddress, PANAddressGroup
 from fwmigrate.vendors.palo_alto.model.globalprotect import PANGlobalProtectGateway, PANGlobalProtectGatewayClientAuth
+from fwmigrate.vendors.palo_alto.model.extended_sections import PANAuthenticationProfile, PANAuthenticationSequence
 from fwmigrate.vendors.palo_alto.model.interface import PANInterface, PANInterfaceUnit
 from fwmigrate.vendors.palo_alto.model.identity import PANLocalUser, PANLocalUserGroup
 from fwmigrate.vendors.palo_alto.model.nat import PANDestinationTranslation, PANDynamicDestinationTranslation, PANDynamicIPAndPortTranslation, PANNATRule
@@ -165,6 +166,41 @@ def test_country_regions_are_source_only_and_explicit_region_source_wins():
     assert resolutions["DE"].expected_family == "region"
     assert resolutions["DE"].resolution_reason == "PAN-OS predefined country region"
     assert resolutions["XX"].status == "UNRESOLVED"
+
+
+def test_globalprotect_authentication_accepts_profile_or_sequence_with_scope_and_ambiguity():
+    shared = PANScope(kind="shared", name="shared")
+    device = PANScope(kind="device", name="fw")
+    other_device = PANScope(kind="device", name="other-fw")
+    gateways = [
+        PANGlobalProtectGateway(name="profile-ref", scope=device, client_authentication=[PANGlobalProtectGatewayClientAuth(authentication_profile="profile")]),
+        PANGlobalProtectGateway(name="sequence-ref", scope=device, client_authentication=[PANGlobalProtectGatewayClientAuth(authentication_profile="sequence")]),
+        PANGlobalProtectGateway(name="missing-ref", scope=device, client_authentication=[PANGlobalProtectGatewayClientAuth(authentication_profile="missing")]),
+        PANGlobalProtectGateway(name="collision-ref", scope=device, client_authentication=[PANGlobalProtectGatewayClientAuth(authentication_profile="collision")]),
+        PANGlobalProtectGateway(name="scope-ref", scope=device, client_authentication=[PANGlobalProtectGatewayClientAuth(authentication_profile="hidden")]),
+    ]
+    config = PANOSConfig(
+        scopes=[shared, device, other_device], globalprotect_gateways=gateways,
+        authentication_profiles=[
+            PANAuthenticationProfile(name="profile", scope=shared),
+            PANAuthenticationProfile(name="collision", scope=shared),
+            PANAuthenticationProfile(name="hidden", scope=other_device),
+        ],
+        authentication_sequences=[
+            PANAuthenticationSequence(name="sequence", scope=shared),
+            PANAuthenticationSequence(name="collision", scope=shared),
+        ],
+    )
+    resolutions, _ = resolve_references(config)
+    by_owner = {item.owner_name: item for item in resolutions if item.owner_field == "client_authentication.authentication_profile"}
+
+    assert by_owner["profile-ref"].status == "RESOLVED"
+    assert by_owner["profile-ref"].expected_family == "authentication-profile"
+    assert by_owner["sequence-ref"].status == "RESOLVED"
+    assert by_owner["sequence-ref"].expected_family == "authentication-sequence"
+    assert by_owner["missing-ref"].status == "UNRESOLVED"
+    assert by_owner["collision-ref"].status == "AMBIGUOUS"
+    assert by_owner["scope-ref"].status == "UNRESOLVED"
 
 
 def test_selected_reference_edges_include_direct_profiles_tags_users_and_interfaces():

@@ -126,6 +126,11 @@ def _clientless_vpn(element: ET.Element) -> PANGlobalProtectClientlessVPN:
 
 def extract_portal(element: ET.Element, path: tuple[str, ...], context: PANWalkContext, source_order: int, spec: PANPathSpec) -> PANGlobalProtectPortal:
     extra, explicit = source_fields(element, spec)
+    explicit.discard("portal_config")
+    portal_config = element.find("portal-config")
+    local_address = portal_config.find("local-address") if portal_config is not None else None
+    client_authentication = _entries(portal_config, "client-auth") if portal_config is not None else None
+    ssl_profile = _value(portal_config, "ssl-tls-service-profile") if portal_config is not None else None
     client_config = element.find("client-config")
     client_configs = _entries(client_config, "configs") if client_config is not None else None
     client_configs = client_configs if client_configs is not None else _entries(element, "client-config")
@@ -134,10 +139,26 @@ def extract_portal(element: ET.Element, path: tuple[str, ...], context: PANWalkC
         explicit.add("client_configs")
     if clientless is not None:
         explicit.add("clientless_vpn")
+    if local_address is not None:
+        explicit.update(field for field, node in (("local_interface", local_address.find("interface")),
+                                                   ("local_ip", local_address.find("ip"))) if node is not None)
+        unknown = raw_extra(local_address, {"interface", "ip"})
+        if unknown:
+            extra.setdefault("portal-config", {})["local-address"] = unknown
+    if client_authentication is not None:
+        explicit.add("client_authentication")
+    if ssl_profile is not None:
+        explicit.add("ssl_tls_service_profile")
+    if portal_config is not None:
+        unknown = raw_extra(portal_config, {"client-auth", "local-address", "ssl-tls-service-profile"})
+        if unknown:
+            extra.setdefault("portal-config", {}).update(unknown)
     return PANGlobalProtectPortal(
         name=element.get("name"), source_path="/".join(path), scope=context.scope, source_order=source_order,
-        ssl_tls_service_profile=_value(element, "ssl-tls-service-profile"), certificate_profile=_value(element, "certificate-profile"),
+        local_interface=_value(local_address, "interface"), local_ip=_value(local_address, "ip/ipv4") or _value(local_address, "ip/ipv6"),
+        ssl_tls_service_profile=ssl_profile or _value(element, "ssl-tls-service-profile"), certificate_profile=_value(element, "certificate-profile"),
         clientless_vpn_enabled=_value(element, "clientless-vpn-enabled"),
+        client_authentication=[_client_auth(item) for item in client_authentication] if client_authentication is not None else None,
         client_configs=[_client_config(item) for item in client_configs] if client_configs is not None else None,
         clientless_vpn=_clientless_vpn(clientless) if clientless is not None else None,
         raw_extra=extra, explicit_fields=explicit,
@@ -161,6 +182,9 @@ def _remote_user_tunnel(element: ET.Element) -> PANGlobalProtectRemoteUserTunnel
     split_tunneling = element.find("split-tunneling")
     if split_tunneling is not None:
         explicit.add("split_tunneling")
+    include_domains = split_tunneling.find("include-domains/list") if split_tunneling is not None else None
+    if include_domains is not None:
+        explicit.add("split_tunnel_include_domains")
     ip_pools = _values(element, "ip-pools") if element.find("ip-pools") is not None else _values(element, "ip-pool")
     authentication_server_ip_pools = (
         _values(element, "authentication-server-ip-pools")
@@ -170,7 +194,9 @@ def _remote_user_tunnel(element: ET.Element) -> PANGlobalProtectRemoteUserTunnel
     return PANGlobalProtectRemoteUserTunnel(
         name=element.get("name"), ip_pools=ip_pools,
         authentication_server_ip_pools=authentication_server_ip_pools,
-        split_tunneling=_capture(split_tunneling), no_direct_access_to_local_network=_value(element, "no-direct-access-to-local-network"),
+        split_tunneling=_capture(split_tunneling),
+        split_tunnel_include_domains=_values(split_tunneling, "include-domains/list") if include_domains is not None else None,
+        no_direct_access_to_local_network=_value(element, "no-direct-access-to-local-network"),
         retrieve_framed_ip=_value(element, "retrieve-framed-ip-address") or _value(element, "retrieve-framed-ip"), raw_extra=extra, explicit_fields=explicit,
     )
 

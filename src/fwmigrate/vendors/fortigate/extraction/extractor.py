@@ -10,16 +10,20 @@ from .address import extract_addresses
 from .admin import extract_admin
 from .dhcp import extract_dhcp
 from .external_resource import extract_external_resources
+from .dlp import extract_dlp
+from .automation import extract_automation
 from .interfaces import extract_interfaces
 from .ip_pools import extract_ip_pools
 from .central_snat import extract_central_snat
 from .ips import extract_ips
 from .policies import extract_policies
+from .dos_policy import extract_dos_policies
+from .internet_service import extract_internet_service_names
 from .protocol_options import extract_protocol_options
 from .security_policy import extract_security_policies
 from .session_helper import extract_session_helpers
 from .selected_sections import extract_selected_sections
-from .shapers import extract_per_ip_shapers
+from .shapers import extract_per_ip_shapers, extract_shaping_policies
 from .profiles_group import extract_profile_groups
 from .result import ExtractionResult
 from .schedules import extract_schedules
@@ -78,11 +82,16 @@ def extract_fortigate_config(
 
         # Policies.
         extract_policies(index, source)
+        extract_internet_service_names(index, source)
+        extract_dos_policies(index, source)
         extract_security_policies(index, source)
         extract_protocol_options(index, source)
         extract_per_ip_shapers(index, source)
+        extract_shaping_policies(index, source)
         extract_session_helpers(index, source)
         extract_selected_sections(index, source)
+        extract_dlp(index, source)
+        extract_automation(index, source)
 
         # Routing / VPN / SD-WAN.
         extract_routes(index, source)

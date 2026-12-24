@@ -10,7 +10,7 @@ from ...source_reporting.options import ExcelExportProfile
 
 from .model.source import CiscoASAConfig
 
-from fwmigrate.extraction.sanitize import sanitize_raw_text, sanitize_source_attributes
+from fwmigrate.extraction.sanitize import sanitize_source_attributes
 
 from .accounting import build_asa_source_accounting
 from .coverage import classify_cisco_asa_coverage
@@ -18,11 +18,12 @@ from .derived import ASADerivedViews, build_asa_derived_views
 from .validation import ASAValidationResult, validate_asa_config
 from .section_scanner import scan_cisco_asa_sections
 from .transcript import clean_cisco_asa_transcript
+from .sanitizer import sanitize_cisco_asa_source
 
 
 def _sanitize(value: Any) -> Any:
     if isinstance(value, str):
-        return sanitize_raw_text(value)
+        return sanitize_cisco_asa_source(value)
     if isinstance(value, list):
         return [_sanitize(item) for item in value]
     if isinstance(value, dict):
@@ -73,7 +74,7 @@ def extract_cisco_asa_source(
     text: str,
     zone_mapping: Optional[Dict[str, str]] = None,
 ) -> ASASourceResult:
-    text = clean_cisco_asa_transcript(text)
+    text = sanitize_cisco_asa_source(clean_cisco_asa_transcript(text))
     sections = scan_cisco_asa_sections(text)
     classify_cisco_asa_coverage(sections)
     from .parser import CiscoASAParser

@@ -76,3 +76,25 @@ def test_globalprotect_explicit_empty_pool_lists_remain_empty():
     assert tunnel.ip_pools == []
     assert tunnel.authentication_server_ip_pools == []
     assert {"ip_pools", "authentication_server_ip_pools"} <= tunnel.explicit_fields
+
+
+def test_portal_nested_auth_binding_ssl_and_split_tunnel_include_domains_are_typed():
+    config = build_panos_config("""<config><shared>
+      <global-protect><global-protect-portal><entry name='portal'>
+        <portal-config><local-address><interface>ethernet1/1</interface><ip><ipv4>192.0.2.10</ipv4></ip></local-address>
+          <client-auth><entry name='client'><os>Windows</os><authentication-profile>auth-sequence</authentication-profile><auto-retrieve-passcode>yes</auto-retrieve-passcode></entry></client-auth>
+          <ssl-tls-service-profile>portal-tls</ssl-tls-service-profile><future-portal-setting>retain</future-portal-setting>
+        </portal-config>
+      </entry></global-protect-portal><global-protect-gateway><entry name='gateway'>
+        <remote-user-tunnel-configs><entry name='remote'><split-tunneling><include-domains><list><entry name='corp.example'/><entry name='apps.example'/></list></include-domains><exclude-domains><list><entry name='public.example'/></list></exclude-domains></split-tunneling></entry></remote-user-tunnel-configs>
+      </entry></global-protect-gateway></global-protect>
+      <authentication-sequence><entry name='auth-sequence'/></authentication-sequence>
+    </shared></config>""")
+    portal = config.globalprotect_portals[0]
+    assert (portal.local_interface, portal.local_ip, portal.ssl_tls_service_profile) == ("ethernet1/1", "192.0.2.10", "portal-tls")
+    assert portal.client_authentication[0].authentication_profile == "auth-sequence"
+    assert portal.client_authentication[0].operating_system == "Windows"
+    assert portal.raw_extra["portal-config"]["future-portal-setting"] == "retain"
+    tunnel = config.globalprotect_gateways[0].remote_user_tunnels[0]
+    assert tunnel.split_tunnel_include_domains == ["corp.example", "apps.example"]
+    assert tunnel.split_tunneling["include-domains"]["list"]["entry"][0]["@attributes"]["name"] == "corp.example"

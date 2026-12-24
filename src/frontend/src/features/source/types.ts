@@ -62,6 +62,7 @@ export type SourcePreviewData = {
   vendor?: string
   summary?: Record<string, unknown>
   sections?: Record<string, unknown>
+  deferred_sections?: Record<string, number>
   [key: string]: unknown
 }
 

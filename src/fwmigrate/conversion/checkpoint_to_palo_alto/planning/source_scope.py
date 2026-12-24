@@ -7,6 +7,7 @@ from typing import Any
 
 from ..models import CPPANFinding
 from ..options import CPPANMigrationOptions
+from fwmigrate.vendors.checkpoint.transform import build_scoped_view
 
 
 def _obj_domain(obj: Any) -> str | None:
@@ -61,11 +62,13 @@ class ScopedCheckPointConfig:
     nat_rules: tuple[Any, ...]
     gaia_interfaces: tuple[Any, ...]
     gaia_static_routes: tuple[Any, ...]
+    selected_gateway: str | None = None
 
 
 def resolve_source_scope(
     config: Any,
     options: CPPANMigrationOptions,
+    derived: Any = None,
 ) -> tuple[ScopedCheckPointConfig | None, CPPANFinding | None]:
     domains = available_domains(config)
     selected_domain = options.source_domain
@@ -142,19 +145,47 @@ def resolve_source_scope(
             blocking=True,
         )
 
+    scope_view = None
+    if derived is not None:
+        scope_view = build_scoped_view(
+            config, derived,
+            domain=None if selected_domain == "default" else selected_domain,
+            package=selected_pkg,
+            gateway=options.source_gateway,
+            gaia_gateway=options.gaia_gateway,
+            collection=getattr(derived, "collection_incomplete", ()),
+        )
+        gateway_issues = [issue for issue in scope_view.issues if "gateway" in issue.casefold() and
+                          ("multiple" in issue.casefold() or (options.source_gateway and "selected" in issue.casefold()))]
+        if gateway_issues:
+            return None, CPPANFinding(
+                code="SOURCE_GATEWAY_REQUIRED" if not options.source_gateway else "SOURCE_GATEWAY_UNKNOWN",
+                severity="error", message=" ".join(gateway_issues), source_path="gateways", blocking=True,
+            )
+        if selected_layer and scope_view.package and not any(
+            selected_layer in {layer.uid, layer.name} for layer in scope_view.ordered_layers
+        ):
+            return None, CPPANFinding(
+                code="ACCESS_LAYER_PACKAGE_MISMATCH", severity="error",
+                message=f"Requested access_layer '{selected_layer}' is not part of policy_package '{selected_pkg}'.",
+                source_path="access_layers", blocking=True,
+            )
+
     def _keep(items: Any) -> tuple[Any, ...]:
         return tuple(item for item in (items or ()) if _in_domain(item))
 
+    allow_unscoped_package = selected_pkg is None or len(pkg_names) == 1
+    allow_unscoped_layer = selected_layer is None or len(layer_names) == 1
     access_rules = tuple(
         r
         for r in _keep(getattr(config, "access_rules", ()))
-        if (selected_pkg is None or getattr(r, "package", None) in {None, selected_pkg})
-        and (selected_layer is None or getattr(r, "layer", None) in {None, selected_layer})
+        if (selected_pkg is None or getattr(r, "package", None) == selected_pkg or (getattr(r, "package", None) is None and allow_unscoped_package))
+        and (selected_layer is None or getattr(r, "layer", None) == selected_layer or (getattr(r, "layer", None) is None and allow_unscoped_layer))
     )
     nat_rules = tuple(
         r
         for r in _keep(getattr(config, "nat_rules", ()))
-        if (selected_pkg is None or getattr(r, "package", None) in {None, selected_pkg})
+        if (selected_pkg is None or getattr(r, "package", None) == selected_pkg or (getattr(r, "package", None) is None and allow_unscoped_package))
     )
 
     scope_label = selected_domain or "default"
@@ -178,11 +209,12 @@ def resolve_source_scope(
             times=_keep(getattr(config, "times", ())),
             time_groups=_keep(getattr(config, "time_groups", ())),
             security_zones=_keep(getattr(config, "security_zones", ())),
-            access_layers=tuple(layers),
+            access_layers=tuple(scope_view.ordered_layers) if scope_view else tuple(layers),
             access_rules=access_rules,
             nat_rules=nat_rules,
-            gaia_interfaces=tuple(getattr(config, "gaia_interfaces", ()) or ()),
-            gaia_static_routes=tuple(getattr(config, "gaia_static_routes", ()) or ()),
+            gaia_interfaces=(scope_view.gaia_interfaces if scope_view else tuple(getattr(config, "gaia_interfaces", ()) or ())),
+            gaia_static_routes=(scope_view.gaia_static_routes if scope_view else tuple(getattr(config, "gaia_static_routes", ()) or ())),
+            selected_gateway=scope_view.scope.gateway_name if scope_view else options.source_gateway,
         ),
         None,
     )

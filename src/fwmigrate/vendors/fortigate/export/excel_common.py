@@ -24,6 +24,10 @@ _POLICY_ACTION_NOTE = "Missing or empty Action values display the FortiOS defaul
 
 _SOURCE_PATHS_BY_SHEET: dict[str, tuple[str, ...]] = {
     "DNS Settings": ("system dns",),
+    "SD-WAN SLA Targets": ("system sdwan health-check sla",),
+    "DoS Policies": ("firewall DoS-policy", "firewall DoS-policy anomaly"),
+    "Shaping Policies": ("firewall shaping-policy",),
+    "Internet Service Names": ("firewall internet-service-name",),
 }
 
 _SOURCE_HEADER_ALIASES: dict[str, tuple[str, ...]] = {
@@ -71,6 +75,7 @@ _VISIBLE_MODEL_FIELDS_BY_SHEET: dict[str, frozenset[str]] = {
         "per_ip_shaper", "av_profile", "ips_sensor", "application_list",
         "webfilter_profile", "dnsfilter_profile", "ssl_ssh_profile",
         "logtraffic", "comments", "status", "vdom",
+        "internet_service", "internet_service_name", "internet_service_src", "internet_service_src_name",
     }),
     "VIP Real Servers": frozenset({"id", "ip", "address", "port", "status", "weight", "monitor"}),
     "VPN Tunnels": frozenset({
@@ -107,6 +112,10 @@ _VISIBLE_MODEL_FIELDS_BY_SHEET: dict[str, frozenset[str]] = {
         "id", "name", "status", "mode", "link_cost_factor", "src", "dst",
         "protocol", "start_port", "end_port", "priority_members", "health_check", "priority_zone",
     }),
+    "SD-WAN SLA Targets": frozenset({"health_check", "id", "latency_threshold", "jitter_threshold", "packetloss_threshold"}),
+    "DoS Policies": frozenset({"policy_id", "status", "interface", "srcaddr", "dstaddr", "service", "anomalies"}),
+    "Shaping Policies": frozenset({"policy_id", "order", "status", "srcintf", "dstintf", "srcaddr", "dstaddr", "service", "schedule", "traffic_shaper", "traffic_shaper_reverse", "per_ip_shaper"}),
+    "Internet Service Names": frozenset({"name", "internet_service_id", "vdom"}),
     "SSL VPN Authentication Rules": frozenset({
         "id", "auth", "cipher", "client_cert", "realm", "source_interface", "source_address",
         "source_address_negate", "users", "user_peer", "groups", "portal",
@@ -463,6 +472,7 @@ def _sheet_for_domain(domain: str) -> str:
         "schedule_recurring": "Recurring Schedules",
         "schedule_group": "Schedule Groups",
         "policy": "Policies",
+        "sdwan_rule": "SD-WAN Rules",
         "nat": "NAT Rules",
         "vip": "Virtual IPs",
         "vip_group": "VIP Groups",

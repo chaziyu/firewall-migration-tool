@@ -253,6 +253,68 @@ def test_fortigate_full_anonymize_preserves_subnets_and_references():
     assert fg_addrs["ORG-01-App"].fqdn == "host-01.corp.example.invalid"
 
 
+def test_fortigate_full_anonymize_rewrites_only_scoped_local_user_references():
+    register_builtin_source_reporters()
+    source = '''config firewall policy
+    edit 1
+        set users "alice" "missing-user"
+        set groups "staff-group"
+    next
+end
+config firewall proxy-policy
+    edit 2
+        set users alice
+    next
+end
+config firewall auth-policy
+    edit 3
+        set users "alice"
+    next
+end
+config user group
+    edit staff-group
+        set member "alice" "remote-user"
+    next
+end
+config user local
+    edit "alice"
+        set type password
+        set passwd ENC ABCDEF0123456789ABCDEF0123456789
+    next
+end
+config vdom
+    edit tenant-a
+        config user local
+            edit "bob"
+            next
+        end
+        config firewall policy
+            edit 4
+                set users "alice" "bob"
+            next
+        end
+    next
+end
+'''
+    secrets_only = sanitize_config(source, SanitizeOptions(mode="secrets_only"), vendor="fortigate")
+    assert 'set users "alice" "missing-user"' in secrets_only.sanitized_text
+    assert "ABCDEF0123456789ABCDEF0123456789" not in secrets_only.sanitized_text
+
+    anonymized = sanitize_config(source, SanitizeOptions(mode="full_anonymize"), vendor="fortigate")
+    assert anonymized.parser_valid is True
+    assert anonymized.warnings == []
+    assert 'edit "user-01"' in anonymized.sanitized_text
+    assert 'set users "user-01" "missing-user"' in anonymized.sanitized_text
+    assert 'set groups "staff-group"' in anonymized.sanitized_text
+    assert 'set member "user-01" "remote-user"' in anonymized.sanitized_text
+    assert 'set users "user-01"' in anonymized.sanitized_text
+    assert 'set users "alice" "user-02"' in anonymized.sanitized_text
+
+    reporter = source_reporters.get("fortigate")
+    analysis = reporter.analyze_source(anonymized.sanitized_text)
+    assert any(item.reference == "missing-user" for item in analysis.derived.broken_references)
+
+
 def test_paloalto_secrets_only_and_metadata_preservation():
     res = sanitize_config(
         SAMPLE_PA_RAW,

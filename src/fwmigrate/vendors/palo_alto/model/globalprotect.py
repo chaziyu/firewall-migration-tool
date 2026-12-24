@@ -35,9 +35,12 @@ class PANGlobalProtectClientlessVPN(PANNestedSourceModel):
 
 
 class PANGlobalProtectPortal(PANNamedSourceModel):
+    local_interface: str | None = None
+    local_ip: str | None = None
     ssl_tls_service_profile: str | None = None
     certificate_profile: str | None = None
     clientless_vpn_enabled: str | None = None
+    client_authentication: list[PANGlobalProtectGatewayClientAuth] | None = None
     client_configs: list[PANGlobalProtectPortalClientConfig] | None = None
     clientless_vpn: PANGlobalProtectClientlessVPN | None = None
 
@@ -54,6 +57,7 @@ class PANGlobalProtectRemoteUserTunnel(PANNestedSourceModel):
     ip_pools: list[str] | None = None
     authentication_server_ip_pools: list[str] | None = None
     split_tunneling: dict[str, Any] | None = None
+    split_tunnel_include_domains: list[str] | None = None
     no_direct_access_to_local_network: str | None = None
     retrieve_framed_ip: str | None = None
 

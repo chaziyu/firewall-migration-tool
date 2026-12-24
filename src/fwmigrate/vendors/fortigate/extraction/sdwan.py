@@ -8,6 +8,7 @@ from ..model.sdwan import (
     FGSDWANHealthCheckSLA,
     FGSDWANMember,
     FGSDWANService,
+    FGSDWANServiceSLA,
     FGSDWANZone,
 )
 from ..nodes import (
@@ -175,6 +176,7 @@ def _extract_health_checks(
             for sla_edit in child.edits:
                 sla_eval = evaluate_edit(f"{section_path} sla", sla_edit)
                 sla_attrs = source_model_kwargs(sla_eval, model_type=FGSDWANHealthCheckSLA)
+                sla_attrs["health_check"] = edit.name
                 try:
                     sla_attrs["id"] = int(sla_edit.name)
                 except ValueError:
@@ -223,6 +225,23 @@ def _extract_services(
             attributes["raw_extra"][
                 "unparsed_id"
             ] = edit.name
+
+        for child in edit.children:
+            if child.name != "sla":
+                continue
+            for sla_edit in child.edits:
+                sla_path = f"{section_path} sla"
+                sla_eval = evaluate_edit(sla_path, sla_edit)
+                sla_attrs = source_model_kwargs(
+                    sla_eval, model_type=FGSDWANServiceSLA
+                )
+                sla_attrs["health_check"] = sla_edit.name
+                try:
+                    sla_attrs["id"] = int(sla_attrs["id"])
+                except (KeyError, TypeError, ValueError):
+                    sla_attrs["id"] = None
+                    sla_attrs["raw_extra"]["unparsed_id"] = sla_eval.values.get("id", [None])[0]
+                attributes.setdefault("sla", []).append(FGSDWANServiceSLA(**sla_attrs))
 
         result.append(
             FGSDWANService(**attributes)

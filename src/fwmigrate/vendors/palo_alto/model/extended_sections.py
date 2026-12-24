@@ -208,6 +208,14 @@ class PANApplicationGroup(PANNamedSourceModel):
     disable_override: str | None = None
 
 
+class PANCustomApplication(PANNamedSourceModel):
+    category: str | None = None
+    subcategory: str | None = None
+    technology: str | None = None
+    risk: str | None = None
+    description: str | None = None
+
+
 class PANRegion(PANNamedSourceModel):
     addresses: list[str] | None = None
     geo_location: dict[str, Any] | None = None
@@ -293,6 +301,8 @@ class PANURLFilteringProfile(PANNamedSourceModel):
     log_http_hdr_user_agent: str | None = None
     log_http_hdr_referer: str | None = None
     safe_search_enforcement: str | None = None
+    local_inline_cat: str | None = None
+    cloud_inline_cat: str | None = None
 
 
 class PANFileBlockingProfile(PANNamedSourceModel):

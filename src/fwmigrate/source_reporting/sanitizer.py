@@ -47,6 +47,7 @@ _SECRET_KEYS_FG = frozenset({
 })
 
 _PEM_KEYS_FG = frozenset({"private-key", "certificate", "ca", "crl", "csr"})
+_AUTOMATION_PAYLOAD_KEYS_FG = frozenset({"script", "http-url", "http-headers", "http-body", "email-body", "email-from", "email-to", "email-subject", "uri", "message", "aws-api-key", "alicloud-access-key-secret"})
 
 _SECRET_TAGS_PA = frozenset({
     "phash",
@@ -478,11 +479,76 @@ def _sanitize_fortigate(text: str, options: SanitizeOptions, mapper: _Determinis
     in_pem_key: str | None = None
     in_pem_indent = ""
     in_multiline_comment = False
+    in_multiline_sensitive = False
     snmp_idx = 0
 
-    for line in lines:
+    identity_rewrites: dict[int, str | dict[str, str]] = {}
+    identity_scope_warning = False
+    if full:
+        try:
+            tree = FortiGateParser(FortiGateTokenizer(text)).parse()
+            users: dict[tuple[str, str], str] = {}
+            references = []
+
+            def collect_config(node, vdom: str, parents: tuple[str, ...] = ()) -> None:
+                path = " ".join((*parents, node.name))
+                if node.name == "vdom":
+                    for edit in node.edits:
+                        for child in edit.children:
+                            collect_config(child, edit.name)
+                    return
+                if path == "user local":
+                    for edit in node.edits:
+                        users[(vdom, edit.name)] = mapper.map_username(edit.name)
+                        if edit.start_line_number is not None:
+                            identity_rewrites[edit.start_line_number] = users[(vdom, edit.name)]
+                if path in {"firewall policy", "firewall proxy-policy", "firewall auth-policy", "user group"}:
+                    keys = {"member"} if path == "user group" else {"users"}
+                    for edit in node.edits:
+                        for command in edit.commands:
+                            if command.operation not in {"set", "append", "unselect"} or command.key.lower() not in keys:
+                                continue
+                            references.append((vdom, command))
+                for edit in node.edits:
+                    for child in edit.children:
+                        collect_config(child, vdom, (*parents, node.name))
+                for child in node.children:
+                    collect_config(child, vdom, parents)
+
+            for config in tree.configs:
+                collect_config(config, "root")
+            for vdom, command in references:
+                replacements = {value: users[(vdom, value)] for value in command.values if (vdom, value) in users}
+                if replacements and command.line_number is not None:
+                    identity_rewrites[command.line_number] = replacements
+        except Exception:
+            identity_scope_warning = True
+    mapper.identity_scope_warning = identity_scope_warning
+
+    def replace_reference_operands(line: str, replacements: dict[str, str]) -> str:
+        token_re = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[^\s]+')
+
+        def replace_token(match: re.Match[str]) -> str:
+            token = match.group(0)
+            quote = token[0] if token[:1] in {"\"", "'"} and token[-1:] == token[:1] else ""
+            value = token[1:-1] if quote else token
+            return f"{quote}{replacements.get(value, value)}{quote}"
+
+        return token_re.sub(replace_token, line)
+
+    for line_no, line in enumerate(lines, start=1):
         stripped = line.strip()
         indent = line[: len(line) - len(line.lstrip())]
+
+        replacement = identity_rewrites.get(line_no)
+        if isinstance(replacement, str):
+            edit_m = re.match(r'^(\s*)edit\s+(?:"([^"]+)"|(\S+))\s*$', line)
+            if edit_m:
+                line = f'{edit_m.group(1)}edit "{replacement}"'
+                stripped = line.strip()
+        elif isinstance(replacement, dict):
+            line = replace_reference_operands(line, replacement)
+            stripped = line.strip()
 
         if in_pem_key is not None:
             if "-----END " in line or (stripped.endswith('"') and not stripped.startswith("-----")):
@@ -494,6 +560,11 @@ def _sanitize_fortigate(text: str, options: SanitizeOptions, mapper: _Determinis
         if in_multiline_comment:
             if _count_unescaped_quotes(line) % 2 == 1:
                 in_multiline_comment = False
+            continue
+
+        if in_multiline_sensitive:
+            if _count_unescaped_quotes(line) % 2 == 1:
+                in_multiline_sensitive = False
             continue
 
         if stripped.startswith("config "):
@@ -537,10 +608,17 @@ def _sanitize_fortigate(text: str, options: SanitizeOptions, mapper: _Determinis
             key_low = key_name.lower()
             val_unquoted = raw_val.strip().strip('"')
 
-            if _is_fortigate_secret_key(key_name, raw_val):
+            automation_payload = "system automation-action" in config_stack and (
+                current_section != "system automation-action"
+                or key_low in _AUTOMATION_PAYLOAD_KEYS_FG
+                or (current_section == "http-headers" and key_low in {"key", "value"})
+            )
+            if _is_fortigate_secret_key(key_name, raw_val) or automation_payload:
                 out_lines.append(f'{s_indent}{op} {key_name} "<REDACTED>"')
                 if val_unquoted not in _REDACTED_VALUES:
                     mapper.counts["secrets"] += 1
+                if _count_unescaped_quotes(raw_val) % 2 == 1:
+                    in_multiline_sensitive = True
                 continue
 
             if current_section == "system snmp community" and key_low == "name":
@@ -567,7 +645,7 @@ def _sanitize_fortigate(text: str, options: SanitizeOptions, mapper: _Determinis
                     in_multiline_comment = True
                 continue
 
-        if full and current_section in ("system admin", "user local"):
+        if full and current_section in ("system admin", "user local") and line_no not in identity_rewrites:
             edit_m = re.match(r'^(\s*)edit\s+"([^"]+)"\s*$', line)
             if edit_m:
                 e_indent, uname = edit_m.group(1), edit_m.group(2)
@@ -749,6 +827,8 @@ def sanitize_config(
         sanitized_text = _sanitize_fortigate(text, options, mapper)
 
     parser_valid, warnings = _post_verify(detected_vendor, sanitized_text, options, mapper)
+    if detected_vendor == "fortigate" and getattr(mapper, "identity_scope_warning", False):
+        warnings.append("FortiGate scope could not be established; local-user identities were not rewritten.")
 
     return SanitizeResult(
         vendor=detected_vendor,

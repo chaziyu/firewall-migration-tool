@@ -55,6 +55,21 @@ def test_vulnerability_missing_and_empty_nested_sections_preserve_source_presenc
     assert {"rules", "exceptions"} <= empty.explicit_fields
 
 
+def test_url_filtering_inline_categories_are_typed_and_registered_as_scalars():
+    config = build_panos_config("""<config><shared><profiles><url-filtering>
+      <entry name='local'><local-inline-cat>local-category</local-inline-cat></entry>
+      <entry name='cloud'><cloud-inline-cat>cloud-category</cloud-inline-cat></entry>
+      <entry name='missing'/>
+    </url-filtering></profiles></shared></config>""")
+    local, cloud, missing = config.url_filtering_profiles
+
+    assert local.local_inline_cat == "local-category"
+    assert "local_inline_cat" in local.explicit_fields
+    assert cloud.cloud_inline_cat == "cloud-category"
+    assert "cloud_inline_cat" in cloud.explicit_fields
+    assert missing.local_inline_cat is missing.cloud_inline_cat is None
+
+
 def test_selected_threat_exception_time_attribute_and_exempt_ip_are_extracted():
     config = build_panos_config("""<config><shared><profiles><vulnerability><entry name='vulnerability-main'>
       <threat-exception><entry name='allow-known'><action><alert/></action>

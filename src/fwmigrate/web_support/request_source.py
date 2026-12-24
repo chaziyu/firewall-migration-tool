@@ -62,6 +62,7 @@ def analyze_request_source(payload, vendor, *, target=False, metrics=None, use_c
         except json.JSONDecodeError as exc: raise ValueError('Invalid source evidence') from exc
     status = None
     name = None
+    asa_snapshot = False
     if evidence is not None:
         if not isinstance(evidence, dict):
             raise ValueError('Source evidence must be an object')
@@ -73,6 +74,7 @@ def analyze_request_source(payload, vendor, *, target=False, metrics=None, use_c
             del raw_snapshot
             if collected.vendor_id != vendor:
                 raise ValueError('Snapshot vendor does not match the requested vendor')
+            asa_snapshot = vendor == 'cisco_asa'
             text, name, status = collected.source_text, collected.source_name, collected.status
             evidence = make_snapshot(collected)
         else:
@@ -115,10 +117,12 @@ def analyze_request_source(payload, vendor, *, target=False, metrics=None, use_c
     hasher.update(text_bytes)
     hasher.update(b'\0')
     hasher.update(vendor.encode('utf-8'))
+    if asa_snapshot:
+        hasher.update(b'\0collection-snapshot-v1')
     digest = hasher.hexdigest()
     options = {'metrics': metrics} if metrics is not None else {}
-    cache = current_app.extensions.get('analysis_cache') if (use_cache and has_app_context()) else None
-    sealed_store = current_app.extensions.get('sealed_source_store') if (use_cache and has_app_context()) else None
+    cache = current_app.extensions.get('analysis_cache') if (use_cache and has_app_context() and not asa_snapshot) else None
+    sealed_store = current_app.extensions.get('sealed_source_store') if (use_cache and has_app_context() and not asa_snapshot) else None
     if sealed_store is not None:
         sealed_store.put_bytes(vendor, digest, text_bytes)
     if cache is not None and metrics is None:

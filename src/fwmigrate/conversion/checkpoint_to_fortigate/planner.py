@@ -26,7 +26,7 @@ class CheckPointToFortiGatePlanner:
             options if isinstance(options, CPFGMigrationOptions) else CPFGMigrationOptions(**(options or {})),
         )
         decisions = build_mapping_requirements(source, parsed)
-        scoped, scope_finding = resolve_source_scope(source, parsed)
+        scoped, scope_finding = resolve_source_scope(source, parsed, derived)
         if scoped is None:
             return CPFGMigrationPlan(
                 parsed.source_domain,

@@ -30,6 +30,8 @@ def _normalize_map(raw: Any, label: str) -> MappingProxyType[str, str]:
 @dataclass(frozen=True, slots=True)
 class CPFGMigrationOptions:
     source_domain: str | None = None
+    source_gateway: str | None = None
+    gaia_gateway: str | None = None
     policy_package: str | None = None
     access_layer: str | None = None
     target_vdom: str = "root"
@@ -38,7 +40,7 @@ class CPFGMigrationOptions:
     zone_mapping: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        for field_name in ("source_domain", "policy_package", "access_layer"):
+        for field_name in ("source_domain", "source_gateway", "gaia_gateway", "policy_package", "access_layer"):
             object.__setattr__(self, field_name, _text(getattr(self, field_name), field_name))
         vdom = _text(self.target_vdom, "target_vdom") or "root"
         ver = _text(self.target_version, "target_version") or "7.4.6"
@@ -52,6 +54,8 @@ class CPFGMigrationOptions:
     def to_dict(self) -> dict[str, Any]:
         return {
             "source_domain": self.source_domain,
+            "source_gateway": self.source_gateway,
+            "gaia_gateway": self.gaia_gateway,
             "policy_package": self.policy_package,
             "access_layer": self.access_layer,
             "target_vdom": self.target_vdom,

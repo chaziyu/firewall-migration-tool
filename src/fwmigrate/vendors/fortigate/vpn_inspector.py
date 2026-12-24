@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 from ...source_reporting.ip_match import weak_crypto_findings
@@ -17,6 +18,14 @@ def _is_disabled_status(status: Any) -> bool:
     return str(status or "").strip().lower() in {"disable", "disabled", "down", "no"}
 
 
+def _candidate_rows(index, vdom: str, names: Iterable[str]):
+    # Merge by source position so multiple matches yield one row in config order.
+    matches = {}
+    for name in names:
+        matches.update(index.get((vdom, name), ()))
+    return (matches[position] for position in sorted(matches))
+
+
 def _inspect_tunnel(
     p1: Any,
     *,
@@ -24,21 +33,21 @@ def _inspect_tunnel(
     phase2_items: list[Any],
     normalized_p2: dict[tuple[str, str, str], Any],
     interfaces_by_key: dict[tuple[str, str], Any],
-    zones_by_vdom: dict[str, list[Any]],
-    routes_by_vdom: dict[str, list[Any]],
-    policies_by_vdom: dict[str, list[Any]],
-    csnat_by_vdom: dict[str, list[Any]],
+    zones_by_member: dict[tuple[str, str], set[str]],
+    policies_by_tunnel: dict[tuple[str, str], dict[int, Any]],
+    routes_by_interface: dict[tuple[str, str], dict[int, Any]],
+    policies_by_interface: dict[tuple[str, str], dict[int, Any]],
+    csnat_by_interface: dict[tuple[str, str], dict[int, Any]],
 ) -> dict[str, Any]:
     vdom = _vdom_of(p1)
     iface = interfaces_by_key.get((vdom, p1.name)) if vpn_mode == "route-based" else None
 
     # Zones containing this tunnel interface (or policy-based underlying interface)
-    zone_names = sorted({
-        zone.name
-        for zone in zones_by_vdom.get(vdom, ())
-        if p1.name in (zone.members or ())
-    })
+    zone_names = sorted(zones_by_member.get((vdom, p1.name), ()))
     match_intf_names = {p1.name, *zone_names}
+    policy_candidates = dict(policies_by_tunnel.get((vdom, p1.name), ()))
+    for name in match_intf_names:
+        policy_candidates.update(policies_by_interface.get((vdom, name), ()))
 
     # Layer 1: Phase 1 + Phase 2
     p1_detail = {
@@ -98,7 +107,7 @@ def _inspect_tunnel(
 
     # Layer 3: Static Routes pointing to the tunnel
     route_rows: list[dict[str, Any]] = []
-    for route in routes_by_vdom.get(vdom, ()):
+    for route in _candidate_rows(routes_by_interface, vdom, match_intf_names):
         if route.device in match_intf_names:
             route_rows.append({
                 "route_id": route.seq_num,
@@ -112,7 +121,8 @@ def _inspect_tunnel(
     # Layer 4: Firewall Policies (interface + zone membership)
     policy_rows: list[dict[str, Any]] = []
     nat_exposures: list[dict[str, Any]] = []
-    for pol in policies_by_vdom.get(vdom, ()):
+    for position in sorted(policy_candidates):
+        pol = policy_candidates[position]
         src_match = [i for i in (pol.srcintf or ()) if i in match_intf_names]
         dst_match = [i for i in (pol.dstintf or ()) if i in match_intf_names]
         vpntunnel_match = pol.vpntunnel == p1.name
@@ -142,7 +152,7 @@ def _inspect_tunnel(
                     "detail": "Firewall policy referencing tunnel has nat=enable",
                 })
 
-    for csnat in csnat_by_vdom.get(vdom, ()):
+    for csnat in _candidate_rows(csnat_by_interface, vdom, match_intf_names):
         if (
             not _is_disabled_status(csnat.status)
             and str(csnat.nat or "").strip().lower() != "disable"
@@ -276,23 +286,32 @@ def _inspect_tunnel(
 
 def build_fortigate_vpn_inspector(config: FGConfig, derived: DerivedViews) -> list[dict[str, Any]]:
     """Build stitched 4-layer VPN inspector rows for all FortiGate IPsec tunnels."""
+    if not config.ipsec_phase1 and not config.ipsec_policy_phase1:
+        return []
+
     interfaces_by_key = {(_vdom_of(iface), iface.name): iface for iface in config.interfaces}
-
-    zones_by_vdom: dict[str, list[Any]] = {}
+    zones_by_member: dict[tuple[str, str], set[str]] = {}
     for zone in config.zones:
-        zones_by_vdom.setdefault(_vdom_of(zone), []).append(zone)
+        for member in zone.members or ():
+            zones_by_member.setdefault((_vdom_of(zone), member), set()).add(zone.name)
 
-    routes_by_vdom: dict[str, list[Any]] = {}
-    for route in config.static_routes:
-        routes_by_vdom.setdefault(_vdom_of(route), []).append(route)
+    routes_by_interface: dict[tuple[str, str], dict[int, Any]] = {}
+    for position, route in enumerate(config.static_routes):
+        routes_by_interface.setdefault((_vdom_of(route), route.device), {})[position] = route
 
-    policies_by_vdom: dict[str, list[Any]] = {}
-    for pol in config.policies:
-        policies_by_vdom.setdefault(_vdom_of(pol), []).append(pol)
+    policies_by_interface: dict[tuple[str, str], dict[int, Any]] = {}
+    policies_by_tunnel: dict[tuple[str, str], dict[int, Any]] = {}
+    for position, policy in enumerate(config.policies):
+        vdom = _vdom_of(policy)
+        for name in (*(policy.srcintf or ()), *(policy.dstintf or ())):
+            policies_by_interface.setdefault((vdom, name), {})[position] = policy
+        if policy.vpntunnel is not None:
+            policies_by_tunnel.setdefault((vdom, policy.vpntunnel), {})[position] = policy
 
-    csnat_by_vdom: dict[str, list[Any]] = {}
-    for item in config.central_snat:
-        csnat_by_vdom.setdefault(_vdom_of(item), []).append(item)
+    csnat_by_interface: dict[tuple[str, str], dict[int, Any]] = {}
+    for position, item in enumerate(config.central_snat):
+        for name in item.dstintf or ():
+            csnat_by_interface.setdefault((_vdom_of(item), name), {})[position] = item
 
     p2_route_map: dict[tuple[str, str], list[Any]] = {}
     for p2 in config.ipsec_phase2:
@@ -314,10 +333,11 @@ def build_fortigate_vpn_inspector(config: FGConfig, derived: DerivedViews) -> li
             phase2_items=p2_route_map.get((_vdom_of(p1), p1.name), []),
             normalized_p2=normalized_p2,
             interfaces_by_key=interfaces_by_key,
-            zones_by_vdom=zones_by_vdom,
-            routes_by_vdom=routes_by_vdom,
-            policies_by_vdom=policies_by_vdom,
-            csnat_by_vdom=csnat_by_vdom,
+            zones_by_member=zones_by_member,
+            policies_by_tunnel=policies_by_tunnel,
+            routes_by_interface=routes_by_interface,
+            policies_by_interface=policies_by_interface,
+            csnat_by_interface=csnat_by_interface,
         ))
     for p1 in config.ipsec_policy_phase1:
         rows.append(_inspect_tunnel(
@@ -326,9 +346,10 @@ def build_fortigate_vpn_inspector(config: FGConfig, derived: DerivedViews) -> li
             phase2_items=p2_policy_map.get((_vdom_of(p1), p1.name), []),
             normalized_p2=normalized_p2,
             interfaces_by_key=interfaces_by_key,
-            zones_by_vdom=zones_by_vdom,
-            routes_by_vdom=routes_by_vdom,
-            policies_by_vdom=policies_by_vdom,
-            csnat_by_vdom=csnat_by_vdom,
+            zones_by_member=zones_by_member,
+            policies_by_tunnel=policies_by_tunnel,
+            routes_by_interface=routes_by_interface,
+            policies_by_interface=policies_by_interface,
+            csnat_by_interface=csnat_by_interface,
         ))
     return rows

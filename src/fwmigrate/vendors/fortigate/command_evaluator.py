@@ -8,6 +8,13 @@ from typing import Any
 
 from .nodes import CommandNode, UnknownCommandNode
 
+try:
+    from . import _fortigate_native
+except ImportError:  # pragma: no cover - optional native acceleration
+    _fortigate_native = None
+
+_NATIVE_EVALUATE_COMMANDS = getattr(_fortigate_native, "evaluate_commands", None)
+
 
 @dataclass(frozen=True, slots=True)
 class CommandEvaluation:
@@ -173,6 +180,23 @@ def evaluate_commands(
             | integer_list_fields
             | scalar_fields
         )
+
+    if (
+        _NATIVE_EVALUATE_COMMANDS is not None
+        and type(commands) in (list, tuple)
+        and initial is None
+    ):
+        native_result = _NATIVE_EVALUATE_COMMANDS(
+            commands,
+            CommandNode,
+            list_fields,
+            integer_fields,
+            integer_list_fields,
+            scalar_fields,
+            declared_fields,
+        )
+        if native_result is not NotImplemented:
+            return CommandEvaluation(*native_result)
 
     initial_values = dict(
         initial or {}

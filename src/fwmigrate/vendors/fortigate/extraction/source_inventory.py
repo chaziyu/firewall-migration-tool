@@ -150,7 +150,7 @@ def _make_record(
         parent_objects=parent_objects,
         values={
             key: "[REDACTED]" if source_path == "system snmp community" and key == "name"
-            else _safe_evidence_value(key, value)
+            else _safe_evidence_value(key, value, source_path=source_path)
             for key, value in settings.items()
         },
         explicit_fields=tuple(sorted(evaluation.explicit_fields)),
@@ -176,7 +176,7 @@ def _command_record(
         return SourceCommandRecord(
             operation="unknown",
             key=command.keyword,
-            values=_safe_unknown_values(command.keyword, command.values),
+            values=_safe_unknown_values(command.keyword, command.values, source_path=source_path),
             line_number=command.line_number,
         )
 
@@ -184,11 +184,13 @@ def _command_record(
         operation=command.operation,
         key=command.key,
         values=("[REDACTED]",) if source_path == "system snmp community" and command.key == "name"
-        else _safe_command_values(command.key, command.values),
+        else _safe_command_values(command.key, command.values, source_path=source_path),
         line_number=command.line_number,
     )
 
-def _safe_command_values(key: str, values: list[str]) -> tuple[str, ...]:
+def _safe_command_values(key: str, values: list[str], *, source_path: str = "") -> tuple[str, ...]:
+    if source_path.startswith("system automation-action") and _automation_sensitive_key(key, source_path):
+        return ("Configured" if values else "Not configured",)
     classification = _classify_source_key(_normalize_source_key(key))
     if classification == 1:
         return tuple(values)
@@ -200,9 +202,11 @@ def _safe_command_values(key: str, values: list[str]) -> tuple[str, ...]:
     return (safe,) if isinstance(safe, str) else tuple(safe)
 
 
-def _safe_evidence_value(key: str, value: Any) -> Any:
+def _safe_evidence_value(key: str, value: Any, *, source_path: str = "") -> Any:
+    if source_path.startswith("system automation-action") and _automation_sensitive_key(key, source_path):
+        return "Configured" if value else "Not configured"
     if key.startswith("unknown_command:") and isinstance(value, list):
-        return list(_safe_unknown_values(key.partition(":")[2], value))
+        return list(_safe_unknown_values(key.partition(":")[2], value, source_path=source_path))
     source_key = key.rsplit(":", 1)[-1]
     source_key = source_key.removeprefix("unparsed_").removeprefix("unsupported_append_")
     classification = _classify_source_key(_normalize_source_key(source_key))
@@ -215,7 +219,9 @@ def _safe_evidence_value(key: str, value: Any) -> Any:
     return sanitize_source_value(source_key, value)
 
 
-def _safe_unknown_values(key: str, values: list[str]) -> tuple[str, ...]:
+def _safe_unknown_values(key: str, values: list[str], *, source_path: str = "") -> tuple[str, ...]:
+    if source_path.startswith("system automation-action") and _automation_sensitive_key(key, source_path):
+        return ("Configured" if values else "Not configured",)
     safe = sanitize_source_value(key, values)
     if isinstance(safe, str):
         return (safe,)
@@ -224,3 +230,10 @@ def _safe_unknown_values(key: str, values: list[str]) -> tuple[str, ...]:
         if isinstance(safe, str):
             return (values[0], safe)
     return tuple(sanitize_raw_text(" ".join(values)).split())
+
+
+def _automation_sensitive_key(key: str, source_path: str = "") -> bool:
+    return (source_path != "system automation-action") or key.lower().replace("_", "-") in {
+        "script", "http-url", "http-headers", "http-body", "email-body", "email-from", "email-to", "email-subject",
+        "uri", "message", "aws-api-key", "alicloud-access-key-secret",
+    } or (source_path.endswith("http-headers") and key.lower() in {"key", "value"})

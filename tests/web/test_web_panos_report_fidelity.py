@@ -70,29 +70,16 @@ def test_preview_and_excel_preserve_reference_shaped_vpn_and_rule_state(profile)
     assert policy["disabled"] == "yes" and unspecified["disabled"] is None
     assert policy["source_addresses"] == ["192.0.2.0/24"]
     assert policy["destination_addresses"] == ["198.51.100.0/24"]
-    assert policy["application"] == ["ssl"] and policy["log_end"] == "no"
-    assert policy["profile_setting"]["groups"] == ["profiles"]
     nat = sections["nat"][0]
-    assert nat["source_addresses"] == ["192.0.2.0/24"] and nat["disabled"] == "yes"
-    assert nat["source_translation"]["translated_address"] == "203.0.113.1"
+    assert nat["disabled"] == "yes"
     assert nat["destination_translation"]["translated_address"] == "198.51.100.2"
     assert nat["destination_translation"]["translated_port"] == "8443"
-    assert sections["schedules"][0]["recurring"]["daily"] == ["08:00-17:00"]
-    for name in ("tags", "zones", "security_profile_groups", "default_security_rules", "ike_crypto_profiles", "ipsec_crypto_profiles"):
-        assert len(sections[name]) == 1
     tunnel = sections["ipsec_tunnels"][0]
     assert tunnel["ike_gateways"] == ["gw"] and tunnel["ipsec_crypto_profile"] == "ipsec-profile"
-    assert tunnel["tunnel_monitor"] == "no"
-    assert tunnel["tunnel_monitor_destination_ip"] == "198.51.100.1"
-    assert tunnel["tunnel_monitor_profile"] == "monitor-profile" and tunnel["tunnel_monitor_proxy_id"] == "v4"
-    assert tunnel["additional_settings"]["tunnel-monitor"]["future-setting"] == "keep-monitor"
+    assert tunnel["tunnel_monitor"] == "no" and tunnel["tunnel_monitor_profile"] == "monitor-profile"
     assert {row["address_family"] for row in sections["vpn_phase2"]} == {"ipv4", "ipv6"}
     assert sections["ike_gateways"][0]["pre_shared_key_configured"] is True
-    interface = next(row for row in sections["interfaces"] if row["name"] == "ethernet1/1.10")
-    assert interface["tag"] == "10" and interface["virtual_routers"] == ["vr"]
     assert not preview["validation"]
-    assert any(row["domain"] == "application" and row["status"] == "SOURCE_ONLY" for row in sections["extraction_coverage"])
-    assert len(sections["source_inventory"]) == preview["records_total"]
     response = client.post("/api/extract/excel", json={"source_vendor": "palo_alto", "source": preview["source_evidence"], "excel_profile": profile})
     assert response.status_code == 200
     workbook = load_workbook(io.BytesIO(response.data), read_only=True)

@@ -25,6 +25,7 @@ export const VALIDATION_TARGETS: Record<string, [string, string]> = {
   'admin-role': ['admin_roles', 'Admin roles'],
   'dhcp-server': ['dhcp_servers', 'DHCP servers'],
   'sdwan-rule': ['sdwan_rules', 'SD-WAN rules'],
+  sdwan_rule: ['sdwan_rules', 'SD-WAN rules'],
   profile_group: ['profile_groups', 'Profile groups'],
   protocol_options: ['protocol_options', 'Protocol options'],
   per_ip_shaper: ['per_ip_shapers', 'Per-IP shapers'],
@@ -80,6 +81,10 @@ export const VALIDATION_TARGETS: Record<string, [string, string]> = {
   'virtual-wire': ['virtual_wires', 'Virtual wires'],
   'gre-tunnel': ['gre_tunnels', 'GRE tunnels'],
   'dns-proxy': ['dns_proxies', 'DNS proxies'],
+  dlp_rule: ['dlp_profiles', 'DLP profiles'],
+  dlp_dependency: ['dlp_dependencies', 'DLP dependencies'],
+  dlp_dictionary_entry: ['dlp_dependencies', 'DLP dependencies'],
+  automation_stitch: ['automation_stitches', 'Automation stitches'],
 }
 
 export function validationTarget(finding: Record<string, unknown>) {

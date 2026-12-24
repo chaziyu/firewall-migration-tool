@@ -1056,7 +1056,7 @@ async function prepareUnifiedMigrationRaw(
 
   if (pairId === 'checkpoint_to_palo_alto') {
     const baseOptions = buildOptionsFromValues(
-      { source_domain: '', policy_package: '', access_layer: '', target_vsys: 'vsys1', virtual_router: 'default', target_version: '11.1', interface_mapping: {}, zone_mapping: {} },
+      { source_domain: '', policy_package: '', access_layer: '', source_gateway: '', gaia_gateway: '', target_vsys: 'vsys1', virtual_router: 'default', target_version: '11.1', interface_mapping: {}, zone_mapping: {} },
       matchValues,
     )
     const result = await cpPaApi.prepare(source, baseOptions as Parameters<typeof cpPaApi.prepare>[1])
@@ -1069,7 +1069,7 @@ async function prepareUnifiedMigrationRaw(
 
   if (pairId === 'checkpoint_to_fortigate') {
     const baseOptions = buildOptionsFromValues(
-      { source_domain: '', policy_package: '', access_layer: '', target_vdom: 'root', target_version: '7.4.6', interface_mapping: {}, zone_mapping: {} },
+      { source_domain: '', policy_package: '', access_layer: '', source_gateway: '', gaia_gateway: '', target_vdom: 'root', target_version: '7.4.6', interface_mapping: {}, zone_mapping: {} },
       matchValues,
     )
     const result = await cpFgApi.prepare(source, baseOptions as Parameters<typeof cpFgApi.prepare>[1])

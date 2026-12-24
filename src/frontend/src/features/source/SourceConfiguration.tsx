@@ -308,7 +308,7 @@ export function SourceConfiguration({
     setError(null)
     setVendor(resolvedVendor)
     handleViewChange?.('report')
-    setPreview({ ...result.preview, vendor: resolvedVendor, acquisition: 'Live collection' })
+    setPreview({ ...result.preview, source_evidence: result.snapshot, vendor: resolvedVendor, acquisition: 'Live collection' })
   }
 
   const exportWorkbook = useCallback(async () => {

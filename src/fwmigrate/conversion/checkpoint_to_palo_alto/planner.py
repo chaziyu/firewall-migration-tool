@@ -26,7 +26,7 @@ class CheckPointToPaloAltoPlanner:
             options if isinstance(options, CPPANMigrationOptions) else CPPANMigrationOptions(**(options or {})),
         )
         decisions = build_mapping_requirements(source, parsed)
-        scoped, scope_finding = resolve_source_scope(source, parsed)
+        scoped, scope_finding = resolve_source_scope(source, parsed, derived)
         if scoped is None:
             return CPPANMigrationPlan(
                 parsed.source_domain,

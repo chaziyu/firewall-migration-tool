@@ -45,6 +45,7 @@ class FortiGateCollectedSourceSanitizer:
         split_simple = FortiGateTokenizer._split_simple_quoted_command
         classify = _classify_source_key
         normalize_key = _normalize_source_key
+        config_stack: list[str] = []
 
         def redact_span(start: int, end_inclusive: int, op: str, key: str) -> None:
             nonlocal modified
@@ -58,6 +59,18 @@ class FortiGateCollectedSourceSanitizer:
             physical_line = raw_line[:-1] if raw_line.endswith("\n") else raw_line
             if physical_line.endswith("\r"):
                 physical_line = physical_line[:-1]
+            stripped_line = physical_line.strip()
+            if stripped_line.startswith("config "):
+                config_stack.append(stripped_line[7:].strip())
+            elif stripped_line == "end" and config_stack:
+                config_stack.pop()
+            action_payload = "system automation-action" in config_stack
+
+            def sensitive(op, key, parts):
+                return classify(normalize_key(key)) == 2 or (
+                    action_payload and (config_stack[-1] != "system automation-action" or normalize_key(key) in {"script", "http_url", "http_headers", "http_body", "email_body", "email_from", "email_to", "email_subject", "uri", "message", "aws_api_key", "alicloud_access_key_secret"}
+                                        or (config_stack[-1:] == ["http-headers"] and normalize_key(key) in {"key", "value"}))
+                ) or ("ENC" in physical_line and _contains_fortios_enc(parts))
 
             if not logical_lines:
                 stripped = physical_line.strip()
@@ -69,9 +82,7 @@ class FortiGateCollectedSourceSanitizer:
                         parts = stripped.split()
                         if len(parts) > 1:
                             op, key = parts[0], parts[1]
-                            if classify(normalize_key(key)) == 2 or (
-                                "ENC" in physical_line and _contains_fortios_enc(parts)
-                            ):
+                            if sensitive(op, key, parts):
                                 redact_span(idx, idx, op, key)
                     continue
 
@@ -79,8 +90,7 @@ class FortiGateCollectedSourceSanitizer:
                 if parts is not None:
                     op, key = _command_op_and_key(parts)
                     if key is not None and (
-                        classify(normalize_key(key)) == 2
-                        or ("ENC" in physical_line and _contains_fortios_enc(parts))
+                        sensitive(op, key, parts)
                     ):
                         redact_span(idx, idx, op, key)
                     continue
@@ -103,8 +113,7 @@ class FortiGateCollectedSourceSanitizer:
                 values = [logical_command]
             op, key = _command_op_and_key(values)
             if key is not None and (
-                classify(normalize_key(key)) == 2
-                or ("ENC" in logical_command and _contains_fortios_enc(values))
+                sensitive(op, key, values)
             ):
                 redact_span(start_idx, idx, op, key)
             quote = None
@@ -114,8 +123,7 @@ class FortiGateCollectedSourceSanitizer:
             logical_command = "\n".join(logical_lines)
             op, key = _command_op_and_key([logical_command])
             if key is not None and (
-                classify(normalize_key(key)) == 2
-                or ("ENC" in logical_command and _contains_fortios_enc([logical_command]))
+                sensitive(op, key, [logical_command])
             ):
                 redact_span(start_idx, len(lines) - 1, op, key)
 
