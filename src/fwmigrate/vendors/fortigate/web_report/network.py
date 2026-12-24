@@ -6,6 +6,7 @@ from typing import Any
 
 from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
 from ..derived import DerivedViews
+from ..exposure_context import ExposureContext
 from ..model.source import FGConfig
 from ..relationships.references import (
     ReferenceKind,
@@ -48,9 +49,11 @@ def build_network_sections(
 ) -> dict[str, Any]:
     """Build interface, routing, SD-WAN, VIP/IP pool, DHCP, and switch sections."""
     interfaces = []
+    exposure_context = ExposureContext(config)
     for interface_index, item in enumerate(config.interfaces):
         top = derived.topology.interfaces[interface_index] if interface_index < len(derived.topology.interfaces) else None
         source = _source_details(item, allowed_fields=_INTERFACE_DETAIL_FIELDS)
+        ingress_reason = exposure_context.ingress_reason(item)
         extra_settings = source.get("additional_settings") or {}
         extra_projected = {field: extra_settings.get(field) for field in _INTERFACE_EXTRA_FIELDS}
         interfaces.append(
@@ -90,6 +93,7 @@ def build_network_sections(
                 ),
                 "topology_issues": list(top.issues) if top else [],
                 "status": item.status,
+                "trace_ingress": {"eligible": ingress_reason is None, "reason": ingress_reason},
                 "aggregate": top.aggregate if top else None,
                 "physical_interfaces": list(top.physical_interfaces) if top else [],
                 "topology_path": list(top.path) if top else [],

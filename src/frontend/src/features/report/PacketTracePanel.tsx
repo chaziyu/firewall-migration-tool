@@ -1,27 +1,11 @@
 import { useMemo, useState, type FormEvent } from 'react'
-import { DataTable } from '../../components/common/DataTable'
-import { KeyValueGrid } from '../../components/common/KeyValueGrid'
+import { PacketTraceResult } from './components/PacketTraceResult'
 import { ToolRunnerTemplate } from '../../components/templates'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import { runPacketTrace } from '../source/sourceApi'
 import type { PacketTraceResponse } from '../source/types'
 import type { ReportRow } from './reportFormatting'
-import { extractSimulatorOptions } from './simulatorOptions'
-
-function verdictBadgeVariant(verdict: string | undefined): 'allow' | 'deny' | 'info' | 'warn' {
-  const v = (verdict ?? '').toUpperCase()
-  if (v === 'ALLOW') return 'allow'
-  if (v === 'LOCAL-IN' || v === 'L2 DIRECT') return 'info'
-  if (v === 'DENY' || v === 'DROP') return 'deny'
-  return 'warn'
-}
-
-function stepBadgeVariant(tone: string): 'allow' | 'warn' | 'deny' | 'info' {
-  if (tone === 'success') return 'allow'
-  if (tone === 'warn') return 'warn'
-  if (tone === 'danger') return 'deny'
-  return 'info'
-}
+import { extractSimulatorOptions, extractTraceIngressOptions } from './simulatorOptions'
 
 export function PacketTracePanel({
   vendor,
@@ -42,13 +26,23 @@ export function PacketTracePanel({
   const [vdom, setVdom] = useState('')
   const [ingressInterface, setIngressInterface] = useState('')
   const [virtualRouter, setVirtualRouter] = useState('all')
-  const [checkReturn, setCheckReturn] = useState(true)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<PacketTraceResponse | null>(null)
+  const [resultVdom, setResultVdom] = useState('')
+
+  const ingressOptions = useMemo(() => extractTraceIngressOptions(sections, vdom), [sections, vdom])
+  const eligibleIngress = ingressOptions.filter(option => !option.disabled)
+  const unavailableIngress = ingressOptions.filter(option => option.disabled)
+  const invalidIngress = Boolean(ingressInterface && !eligibleIngress.some(option => option.name === ingressInterface))
+  const reverseCandidates = new Set(result?.ingress_candidates ?? [])
+  const candidateOptions = eligibleIngress.filter(option => reverseCandidates.has(option.name))
+  const otherOptions = eligibleIngress.filter(option => !reverseCandidates.has(option.name))
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
+    if (loading || (isFortiGate && invalidIngress)) return
+    setResult(null)
     setLoading(true)
     setError(null)
     try {
@@ -58,12 +52,13 @@ export function PacketTracePanel({
         protocol,
         dst_port: protocol === 'icmp' || protocol === 'any' ? '' : dstPort.trim(),
         ...(isFortiGate ? { vdom: vdom || undefined, ingress_interface: ingressInterface || undefined } : { virtual_router: virtualRouter }),
-        check_return: checkReturn,
+        check_return: true,
       })
       if (!res.valid) {
         setError(res.error || 'Invalid packet trace parameters.')
         setResult(null)
       } else {
+        setResultVdom(isFortiGate ? res.trace_vdom || vdom : '')
         setResult(res)
       }
     } catch (err: unknown) {
@@ -74,20 +69,20 @@ export function PacketTracePanel({
   }
 
   const inputPanel = (
-    <form className="fw-sim-form" aria-label="End-to-end packet flow simulator" onSubmit={(e) => void handleSubmit(e)}>
+    <form className="fw-sim-form fw-trace-form" aria-label="End-to-end packet flow simulator" onSubmit={(e) => void handleSubmit(e)}>
       <div className="fw-sim-grid">
         <label className="fw-sim-field">
           <span>Source IPv4</span>
           <input
             type="text"
             value={srcIp}
-            onChange={(e) => setSrcIp(e.target.value)}
+            onChange={(e) => { setSrcIp(e.target.value); setResult(null); setError(null) }}
             placeholder="e.g. 10.10.10.25"
             required
           />
         </label>
         <label className="fw-sim-field">
-          <span>Destination IPv4 (before NAT)</span>
+          <span>Destination IPv4 (pre-NAT)</span>
           <input
             type="text"
             value={dstIp}
@@ -106,7 +101,7 @@ export function PacketTracePanel({
           </select>
         </label>
         <label className="fw-sim-field">
-          <span>Destination Port</span>
+          <span>Destination port</span>
           <input
             type="text"
             value={dstPort}
@@ -118,7 +113,7 @@ export function PacketTracePanel({
         {isFortiGate && options.vdoms.length > 1 && (
           <label className="fw-sim-field">
             <span>VDOM</span>
-            <select value={vdom} onChange={(e) => { setVdom(e.target.value); setIngressInterface('') }}>
+            <select value={vdom} onChange={(e) => { setVdom(e.target.value); setIngressInterface(''); setResult(null); setError(null) }}>
               <option value="">All VDOMs</option>
               {options.vdoms.map((v) => <option key={v} value={v}>{v}</option>)}
             </select>
@@ -135,87 +130,34 @@ export function PacketTracePanel({
         )}
       </div>
 
-      <div className="fw-sim-actions">
-        {isFortiGate && options.interfaces.length > 0 && (
+      <div className="fw-sim-actions fw-trace-actions">
+        {isFortiGate && (
           <label className="fw-sim-field">
             <span>Ingress interface</span>
             <select value={ingressInterface} onChange={(e) => setIngressInterface(e.target.value)}>
               <option value="">Auto (reverse route)</option>
-              {options.interfaces.map((iface) => <option key={iface} value={iface}>{iface}</option>)}
+              {candidateOptions.length > 0 && <optgroup label="Reverse-route candidates">{candidateOptions.map(option => <option key={option.name} value={option.name}>{option.name}</option>)}</optgroup>}
+              {otherOptions.length > 0 && <optgroup label={candidateOptions.length ? 'Other interfaces' : 'Interfaces'}>{otherOptions.map(option => <option key={option.name} value={option.name}>{option.name}{option.verified ? '' : ' (eligibility unverified)'}</option>)}</optgroup>}
+              {unavailableIngress.length > 0 && <optgroup label="Unavailable interfaces">{unavailableIngress.map(option => <option key={option.name} value={option.name} disabled>{option.name} — {option.reason}</option>)}</optgroup>}
+              {invalidIngress && !ingressOptions.some(option => option.name === ingressInterface) && <option value={ingressInterface} disabled>{ingressInterface} — outside selected scope</option>}
             </select>
           </label>
         )}
-        <label className="fw-sim-checkbox">
-          <input type="checkbox" checked={checkReturn} onChange={(e) => setCheckReturn(e.target.checked)} />
-          <span>Check return path symmetry</span>
-        </label>
-        <button type="submit" className="primary-button button-compact" disabled={loading || !srcIp.trim() || !dstIp.trim()}>
+        <button type="submit" className="primary-button button-compact" disabled={loading || !srcIp.trim() || !dstIp.trim() || (isFortiGate && invalidIngress)}>
           {loading ? 'Tracing…' : 'Trace Packet'}
         </button>
       </div>
     </form>
   )
 
-  const resultPanel = result && result.valid ? (
-    <div className="fw-sim-result" aria-label="Packet trace result">
-      <div className="fw-sim-verdict-row">
-        <div>
-          <div className="fw-sim-verdict-label">
-            Flow: <span className="fw-mono">{result.src} → {result.dst}</span>
-          </div>
-          <div className="fw-sim-verdict-reason">{result.policy}</div>
-        </div>
-        <span className={`inventory-tone-${verdictBadgeVariant(result.verdict) === 'info' ? 'neutral' : verdictBadgeVariant(result.verdict)}`}>
-          {result.verdict}
-        </span>
-      </div>
-
-      <KeyValueGrid bordered items={[
-        { label: 'Ingress', value: result.ingress ?? '-', mono: true },
-        { label: 'Egress', value: result.egress ?? '-', mono: true },
-        { label: 'Policy Decision', value: result.policy ?? '-' },
-        { label: 'NAT', value: result.nat ?? 'None' },
-        ...(result.return_path ? [{ label: 'Return Path', value: result.return_path }] : []),
-      ]} />
-
-      {result.warnings && result.warnings.length > 0 && (
-        <div className="fw-sim-note-warn" role="status">
-          <strong>Trace Warnings</strong>
-          <ul>
-            {result.warnings.map((w, idx) => <li key={idx}>{w}</li>)}
-          </ul>
-        </div>
-      )}
-
-      {result.steps && result.steps.length > 0 && (
-        <DataTable
-          rows={result.steps}
-          columns={[
-            { key: 'step', label: 'Step', widthPx: 52, widthKind: 'short', mono: true, cellText: (st) => String(st.step) },
-            { key: 'stage', label: 'Stage', widthPx: 140, widthKind: 'identity', cellText: (st) => st.stage, renderCell: (st) => <strong>{st.stage}</strong> },
-            {
-              key: 'outcome',
-              label: 'Outcome',
-              widthPx: 100,
-              widthKind: 'short',
-              cellText: (st) => st.outcome,
-              renderCell: (st) => <span className={`inventory-tone-${stepBadgeVariant(st.tone) === 'info' ? 'neutral' : stepBadgeVariant(st.tone)}`}>{st.outcome}</span>,
-            },
-            { key: 'details', label: 'Details', widthPx: 280, cellText: (st) => st.details },
-          ]}
-          rowKey={(st) => `${st.step}-${st.stage}`}
-          ariaLabel="Packet trace stages"
-          wrapClassName="report-table-wrap"
-          tableClassName="report-table fw-table"
-        />
-      )}
-    </div>
+  const resultPanel = result?.valid ? (
+    <PacketTraceResult result={result} sections={sections} sourceEvidence={sourceEvidence} vdom={resultVdom} />
   ) : undefined
 
   return (
     <ToolRunnerTemplate
-      title="End-to-End Packet Flow Simulator (Trace Packet)"
-      description={`Trace Ingress & RPF → ${isFortiGate ? 'DNAT / VIP' : 'Local-In / NAT'} → Egress LPM Route → Security Policy → Outbound SNAT → Return Path.`}
+      title="Packet Trace"
+      description="Evaluate packet handling against the loaded configuration. Live reachability is not tested."
       inputPanel={inputPanel}
       resultPanel={resultPanel}
       loading={loading}
