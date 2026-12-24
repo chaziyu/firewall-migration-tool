@@ -187,3 +187,51 @@ def test_archive_enrichment_keeps_revision_unverified_and_survives_reporting():
     gateway = analysis.config.gateways[0]
     assert gateway.interfaces[0].backup_native_interface_evidence["attributes"]["vlan_id"] == 10
     assert gateway.interfaces[0].backup_mtu is None
+
+
+@pytest.mark.parametrize("chunk_size", [1, 2, 7, 15, 64, 65536])
+def test_structural_scan_ignores_indentation_and_quoted_delimiters(chunk_size):
+    data = _native().replace(b":network_objects (", b":network_objects\n(")
+    data = data.replace(b":password (synthetic-private-password)",
+                        b':comments ("quoted ( ) :network_objects ( \\" quote \n continued")')
+    data = b"\n".join(line.lstrip() for line in data.splitlines())
+    scanner = NativeInterfaceScanner(100)
+    for start in range(0, len(data), chunk_size):
+        scanner.consume_bytes(data[start:start + chunk_size])
+    scanner.finish()
+    assert scanner.rows[(DOMAIN, DEVICE, "eth0.10")]["attributes"]["mtu"] == 1500
+    assert scanner.counts["scoped_gateway_definitions"] == 1
+    assert scanner.counts["network_object_sections"] == 1
+
+
+def test_balanced_oversized_record_isolated_from_other_objects():
+    oversized = b' : (oversized :comments ("' + b"x" * (300 * 1024) + b'"))\n'
+    data = _native().replace(b" :network_objects (\n", b" :network_objects (\n" + oversized)
+    scanner = NativeInterfaceScanner(100)
+    for start in range(0, len(data), 4096):
+        scanner.consume_bytes(data[start:start + 4096])
+    scanner.finish()
+    assert scanner.rows[(DOMAIN, DEVICE, "eth0.10")]["attributes"]["vlan_id"] == 10
+    assert scanner.skips["interface-object-size-limit"] == 1
+
+
+def test_interface_wrapper_and_rejection_diagnostics():
+    data = _native().replace(b"   :interfaces (\n", b"   :interfaces (\n    :interface (\n")
+    data = data.replace(b"\n   )\n  )\n )\n :services", b"\n    )\n   )\n  )\n )\n :services")
+    rows = _scan(data)
+    assert rows[(DOMAIN, DEVICE, "eth0.10")]["attributes"]["mtu"] == 1500
+    scanner = NativeInterfaceScanner(100)
+    scanner.consume_bytes(_native().replace(b':ngmdomain ("{' + DOMAIN.encode() + b'}")', b':ngmdomain ()'))
+    scanner.finish()
+    assert scanner.rows == {}
+    assert scanner.counts["gateway_candidate_records"] == 1
+    assert scanner.skips["gateway-admin-domain-missing"] == 1
+
+
+def test_nested_nonroot_network_section_not_used():
+    data = b"( :other " + _native() + b")"
+    scanner = NativeInterfaceScanner(100)
+    scanner.consume_bytes(data)
+    scanner.finish()
+    assert scanner.rows == {}
+    assert scanner.counts["network_object_sections"] == 0
