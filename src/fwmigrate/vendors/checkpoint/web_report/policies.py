@@ -47,6 +47,8 @@ def build_policy_rows(*, config, derived, ref_names) -> list[dict[str, Any]]:
                     "action": action_list[0] if action_list else None,
                     "source_order": None if backup_ordering else entry.rule_order,
                     "backup_ordering": backup_ordering,
+                    "backup_candidate_order": rule.raw_extra.get("backup-candidate-order"),
+                    "backup_track_settings": rule.raw_extra.get("backup-track-settings"),
                     "backup_position": rule.raw_extra.get("backup-position")
                     if backup_ordering
                     else None,

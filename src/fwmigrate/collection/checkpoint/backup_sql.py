@@ -54,7 +54,7 @@ _NAT = {
 }
 _SECURITY_INVENTORY = frozenset({
     "impliedpolicy_data", "impliedrulebase_data", "impliedsection_data", "impliedrule_data",
-    "simplifiedthreatpolicy_data", "threatpreventionprofile_data",
+    "simplifiedthreatpolicy_data", "threatpreventionprofile_data", "threatbladeexception_data",
     "threatrulebase_data", "threatrulebasesection_data", "threatrule_data",
     "threatexceptionrule_data", "threatexceptionsgroup_data", "threatexceptionrulebase_data",
     "tlsinspectionpolicy_data", "tlsinspectionrulebase_data", "tlsrule_data", "tlsrulebasesection_data",
@@ -91,6 +91,24 @@ _FIELDS = {
     "natrulebase_data": {"objid", "name"},
     "natpolicy_data": {"objid", "name", "rulebase"},
     "natsection_data": {"objid", "name"},
+    "natsharedsection_data": {"objid", "name"},
+    "natsharedsectioncontainer_data": {
+        "objid", "natrangestaticsharedsection", "natnetworkstaticsharedsection",
+        "natrangehidesharedsection", "natnetworkhidesharedsection",
+        "natmachinehidesharedsection", "natmachinestaticsharedsection",
+    },
+    "policy_specific_gateways_data": {"owner_id", "specificgateways"},
+    "policy_exclude_gateways_data": {"owner_id", "excludegateways"},
+    "globaldomainassignment_data": {
+        "objid", "assigneddomain", "globaldomain", "globaldomainversionid",
+        "globalobjects", "assignmentstatus",
+    },
+    "track_data": {
+        "objid", "checkpointobjid", "name", "trackingtype", "alerttype", "applicationlevel", "datalevel",
+        "enableaccounting", "enablelogperconnection", "enablelogpersession", "includemode",
+        "overrideglobaltimeout", "supportanycontent", "timeout",
+    },
+    "dbindexappfwobject_data": {"objid", "cpid"},
     "ct_policy_with_layers_layers_data": {"owner_id", "layers", "layer_order"},
     "rulebaseentitylocalinstance_data": {
         "objid", "entity", "entitytype", "owner", "parenteli", "parententity",
@@ -126,6 +144,7 @@ _FIELDS.update({
     "threatexceptionrule_data": {"objid", "checkpointobjid", "name", "action", "track", "num", "srcs_negated",
                                  "dsts_negated", "svcs_negated", "scope_negated", "protection_site_negated",
                                  "hasbladeexceptions"},
+    "threatbladeexception_data": {"objid", "checkpointobjid", "name", "threatbladetype"},
     "threatexceptionsgroup_data": {"objid", "checkpointobjid", "name", "attachedprofile", "attachmentmode",
                                   "globalexceptiongroup"},
     **{f"ct_threat_exception_rule_{name}_data": {"owner_id", field} for name, field in (
@@ -188,6 +207,9 @@ def _compact(field: str, raw: bytes, *, retain_fwset: bool = False, json_refs: b
         if not retain_fwset or raw == b"\\N" or len(raw) > 1024**2:
             return None
         return _copy_text(raw)
+    if field == "installationtargets" and raw.isdigit() and len(raw) <= 12:
+        # The native package target mode can be an integer, not a reference list.
+        return raw.decode("ascii")
     if json_refs and field in (_JSON_REFS | _SECURITY_JSON_REFS):
         # Retain only UUID occurrences, not opaque JSON strings or values.
         if len(raw) > 1024**2:
@@ -425,15 +447,15 @@ def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | Non
     return rows, totals, buckets
 
 
-def _revision_state(row, versions, *, inclusive=False):
+def _revision_state(row, versions, *, inclusive=False, compare_without_editing=False):
     if row.get("deleted") == "t":
         return "deleted"
     if row.get("deleted") != "f":
         return "invalid"
     # Some relationship tables store the editing-session sentinel as a
     # PostgreSQL array, for example {-1}.
-    if row.get("dlesession") not in ("0", "-1") or row.get("editingsession") not in (
-        None, "0", "-1", "{0}", "{-1}",
+    if row.get("dlesession") not in ("0", "-1") or (
+        not compare_without_editing and row.get("editingsession") not in (None, "0", "-1", "{0}", "{-1}")
     ):
         return "unpublished"
     try:
@@ -505,6 +527,11 @@ def _select_revisions(rows, totals, buckets):
                             if _revision(dict(zip(_REVISION_BUCKET_FIELDS, values)), versions))
             inclusive = sum(n for values, n in counts.items()
                             if _revision(dict(zip(_REVISION_BUCKET_FIELDS, values)), versions, inclusive=True))
+            without_editing = sum(
+                n for values, n in counts.items()
+                if _revision_state(dict(zip(_REVISION_BUCKET_FIELDS, values)), versions,
+                                   compare_without_editing=True) == "candidate"
+            )
         else:
             states = Counter(_revision_state(row, versions) for row in rows[table])
             candidates = [row for row in rows[table] if _revision(row, versions)]
@@ -521,6 +548,10 @@ def _select_revisions(rows, totals, buckets):
                              if (row.get("domainid"), row.get("objid")) not in conflicts]
             exclusive = len(candidates)
             inclusive = len(inclusive_rows)
+            without_editing = sum(
+                _revision_state(row, versions, compare_without_editing=True) == "candidate"
+                for row in rows[table]
+            )
             if conflicts:
                 summary.extend({
                     "type": "backup-revision-conflict", "name": table,
@@ -531,6 +562,8 @@ def _select_revisions(rows, totals, buckets):
         summary.append({
             "type": "backup-candidate-table-count", "name": table, "total_rows": total,
             "exclusive_candidate_rows": exclusive, "inclusive_candidate_rows": inclusive,
+            "candidate_rows_without_editing_filter": without_editing,
+            "editing_filter_excluded_candidate_rows": without_editing - exclusive,
             "revision_semantics": "unverified-exclusive-window",
             **({"revision_states": dict(states), "conflicting_identities": len(conflicts)}
                | {"boundary_conflicting_identities": len(boundary_conflicts),

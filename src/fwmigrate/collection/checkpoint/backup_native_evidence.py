@@ -6,7 +6,7 @@ are retained. Names, paths, values and content digests never leave this reader.
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 import hashlib
 import re
@@ -18,6 +18,7 @@ MAX_NATIVE_FILE_BYTES = 32 * 1024**2
 MAX_NATIVE_TOTAL_BYTES = 512 * 1024**2
 MAX_NATIVE_MEMBERS = 256
 MAX_NATIVE_UIDS = 250_000
+MAX_NATIVE_RULE_UIDS = 20_000
 _MAX_LINE_BYTES = 64 * 1024
 _CHUNK = 64 * 1024
 _PATH = re.compile(r"(?:^|/)(var/opt/[^/]+/fw1/(?:conf|database)/)(.+)$")
@@ -41,6 +42,14 @@ _UID = re.compile(
     rb'\}?"?[ \t]*\)[ \t]*\r?$', re.I,
 )
 _UUID = re.compile(rb"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", re.I)
+_RULE_HEADER = re.compile(rb"^:(?:rule|rule_adtr)[ \t]*\(", re.I)
+_ADMIN_HEADER = re.compile(rb"^:admininfo[ \t]*\(", re.I)
+_ADMIN_UID = re.compile(
+    rb'^:chkpf_uid[ \t]*\([ \t]*"?\{?'
+    rb'([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})'
+    rb'\}?"?[ \t]*\)[ \t]*\r?$', re.I,
+)
+_RULE_KINDS = frozenset({"rulebases", "rulebase", "policy"})
 
 
 def native_member(name: str) -> tuple[str, str, str] | None:
@@ -65,9 +74,68 @@ class _Evidence:
     uids: set[bytes] | None
     size: int
     native_syntax: bool
+    rule_uids: list[bytes] | None = None
 
 
-def _read_evidence(stream: BinaryIO, size: int, uid_budget: int) -> _Evidence:
+class _RuleUIDScanner:
+    """Candidate direct admin UIDs under native rule blocks; no rule values retained."""
+
+    def __init__(self, budget: int):
+        self.budget = budget
+        self.uids: list[bytes] | None = []
+        self.rule_depth: int | None = None
+        self.child_depth: int | None = None
+        self.admin_depth: int | None = None
+        self.admin_seen = False
+        self.uid: bytes | None = None
+        self.ambiguous = False
+
+    def finish(self):
+        if self.uids is not None and self.uid and not self.ambiguous:
+            self.uids.append(self.uid)
+            if len(self.uids) > self.budget:
+                self.uids = None
+        self.rule_depth = self.child_depth = self.admin_depth = None
+        self.uid = None
+        self.admin_seen = self.ambiguous = False
+
+    def consume(self, line: bytes):
+        if self.uids is None:
+            return
+        content = line.lstrip(b" \t")
+        if not content.strip() or content.startswith(b"#"):
+            return
+        rule = _RULE_HEADER.match(content)
+        if self.rule_depth is None and not rule:
+            return
+        depth = len(line[:len(line) - len(content)].expandtabs(8))
+        if self.rule_depth is not None and depth <= self.rule_depth:
+            self.finish()
+        if rule:
+            self.finish()
+            self.rule_depth = depth
+            return
+        if self.rule_depth is None:
+            return
+        if self.admin_depth is not None and depth <= self.admin_depth:
+            self.admin_depth = None
+        if not content.startswith(b":"):
+            return
+        if self.child_depth is None or depth < self.child_depth:
+            self.child_depth = depth
+        if depth == self.child_depth and _ADMIN_HEADER.match(content):
+            if self.admin_seen:
+                self.ambiguous = True
+            self.admin_seen = True
+            self.admin_depth = depth
+        elif self.admin_depth is not None and (match := _ADMIN_UID.fullmatch(content)):
+            if self.uid is not None:
+                self.ambiguous = True
+            self.uid = match[1].lower()
+
+
+def _read_evidence(stream: BinaryIO, size: int, uid_budget: int,
+                   rule_uid_budget: int | None = None) -> _Evidence:
     digest = hashlib.sha256()
     fields: Counter = Counter()
     uids: set[bytes] = set()
@@ -76,9 +144,12 @@ def _read_evidence(stream: BinaryIO, size: int, uid_budget: int) -> _Evidence:
     skip_line = False
     remaining = size
     native_syntax = None
+    rule_scan = _RuleUIDScanner(rule_uid_budget) if rule_uid_budget is not None else None
 
     def consume(line):
         nonlocal uid_complete
+        if rule_scan is not None:
+            rule_scan.consume(line)
         if match := _FIELD.match(line):
             fields[match[1].decode("ascii").lower()] += 1
         if uid_complete and (match := _UID.fullmatch(line)):
@@ -107,7 +178,10 @@ def _read_evidence(stream: BinaryIO, size: int, uid_budget: int) -> _Evidence:
             skip_line = True
     if pending and not skip_line:
         consume(pending)
-    return _Evidence(digest.digest(), fields, uids if uid_complete else None, size, bool(native_syntax))
+    if rule_scan is not None:
+        rule_scan.finish()
+    return _Evidence(digest.digest(), fields, uids if uid_complete else None, size, bool(native_syntax),
+                     rule_scan.uids if rule_scan is not None else None)
 
 
 def _recognized(kind: str, evidence: _Evidence) -> bool:
@@ -133,6 +207,7 @@ class NativeEvidence:
         self._copies: Counter = Counter()
         self._total = 0
         self._uid_count = 0
+        self._rule_uid_count = 0
         self._skipped: Counter = Counter()
         self._blocked: set[tuple[str, str]] = set()
         self._count = 0
@@ -153,24 +228,95 @@ class NativeEvidence:
             old = self._members.get(scope, {}).pop(kind, None)
             if old:
                 self._uid_count -= len(old.uids or ())
+                self._rule_uid_count -= len(old.rule_uids or ())
                 self._copies[kind, old.digest] -= 1
             self._blocked.add(key)
             self.skip("duplicate-scope-member")
             return
         self._seen.add(key)
-        evidence = _read_evidence(stream, size, MAX_NATIVE_UIDS - self._uid_count)
+        rule_budget = MAX_NATIVE_RULE_UIDS - self._rule_uid_count if kind in _RULE_KINDS else None
+        evidence = _read_evidence(stream, size, MAX_NATIVE_UIDS - self._uid_count, rule_budget)
         if not _recognized(kind, evidence):
             self.skip("unrecognized-structure")
             return
         if evidence.uids is None:
             self.skip("identity-comparison-limit")
         self._uid_count += len(evidence.uids or ())
+        self._rule_uid_count += len(evidence.rule_uids or ())
+        if kind in _RULE_KINDS and evidence.rule_uids is None:
+            self.skip("rule-order-comparison-limit")
         self._members.setdefault(scope, {})[kind] = evidence
         self._copies[(kind, evidence.digest)] += 1
+
+    @staticmethod
+    def _rule_placements(responses):
+        by_uid = defaultdict(list)
+        groups = Counter()
+
+        def walk(entries, scope, parent=None):
+            if not isinstance(entries, list):
+                return
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                if entry.get("type") in {"access-rule", "nat-rule"}:
+                    group = (*scope, parent)
+                    groups[group] += 1
+                    uid = entry.get("uid")
+                    if isinstance(uid, str) and _UUID.fullmatch(uid.encode("utf-8")):
+                        by_uid[uid.lower().encode("ascii")].append((group, entry.get("backup-position")))
+                elif isinstance(entry.get("rulebase"), list):
+                    section = entry.get("backup-placement-uid") or entry.get("uid")
+                    if section:
+                        walk(entry["rulebase"], scope, section)
+
+        for response in responses or ():
+            command = response.get("command")
+            domain = response.get("domain_uid")
+            data = response.get("data")
+            if command not in {"show-access-rulebase", "show-nat-rulebase"} or not domain or not isinstance(data, dict):
+                continue
+            owner = data.get("uid")
+            if owner:
+                walk(data.get("rulebase"), (command, domain, owner))
+        return by_uid, groups
+
+    @staticmethod
+    def _compare_rule_order(uids, placements, groups):
+        counts = Counter()
+        matched = defaultdict(list)
+        native_counts = Counter(uids)
+        for uid in uids:
+            if native_counts[uid] != 1:
+                counts["duplicate_native_uid_occurrences"] += 1
+                continue
+            candidates = placements.get(uid, ())
+            if len(candidates) != 1:
+                counts["ambiguous_matches" if candidates else "unmatched"] += 1
+                continue
+            group, position = candidates[0]
+            counts["matched"] += 1
+            matched[group].append(position)
+        for group, positions in matched.items():
+            if len(positions) < 2 or not all(isinstance(p, str) and p for p in positions):
+                counts["not_comparable_groups"] += 1
+                continue
+            if len(set(positions)) != len(positions):
+                counts["not_comparable_groups"] += 1
+                continue
+            counts["comparable_groups"] += 1
+            if len(positions) == groups[group]:
+                counts["fully_matched_rule_groups"] += 1
+            if positions == sorted(positions):
+                counts["ascending_lexical_groups"] += 1
+            else:
+                counts["nonascending_groups"] += 1
+        return dict(counts)
 
     def records(self, inventory=(), responses=()) -> list[dict]:
         result = []
         management_domains = {}
+        rule_placements, rule_groups = self._rule_placements(responses)
 
         def add_management_uid(uid, domain):
             if not isinstance(uid, str) or not isinstance(domain, str):
@@ -225,6 +371,15 @@ class NativeEvidence:
                     "domain_membership_verified": False,
                     "membership_verified": False,
                     "semantics": "unverified-native-structure",
+                    **({
+                        "native_rule_order_semantics": "candidate-direct-admin-uid-order",
+                        "native_rule_order_counts": self._compare_rule_order(
+                            evidence.rule_uids, rule_placements, rule_groups
+                        ) if evidence.rule_uids is not None and rule_placements else None,
+                        "native_rule_uid_occurrences": (
+                            len(evidence.rule_uids) if evidence.rule_uids is not None else None
+                        ),
+                    } if kind in _RULE_KINDS else {}),
                 })
         return result
 

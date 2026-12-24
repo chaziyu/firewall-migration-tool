@@ -2269,16 +2269,32 @@ product's fw1 directories when a recognized Gaia or management source exists.
 Source Inventory reports structural counts, identical copies and candidate UID
 overlaps. Directory scope numbers apply only within the archive. Copies and UID
 matches do not establish revision, domain ownership or policy membership.
-No native file is promoted to a policy. Unsupported secondary evidence is
-reported separately from the primary configuration.
+No native file is promoted to a policy. For supported rule files, bounded
+candidate direct-admin UID sequence comparisons report agreement or conflict
+with stored sibling positions. Repeated or ambiguous UID matches are excluded.
+The comparison covers matched rules, not verified section or installed order.
+Unsupported secondary evidence is reported separately from the primary configuration.
 
 Access rules retain Content references and their explicit negation flag.
 The stored rule-number field can be zero for every rule. In that case the
 preview and Excel leave the source rule number blank. Parent links and
 positions are checked for conflicts, missing positions and unreachable
-placements. The position encoding remains unverified. Rules are displayed in
-the backup's row sequence, with their stored positions retained. This sequence
-does not establish installed policy order.
+placements. The position encoding remains unverified. Access and NAT sibling
+groups with complete, unique positions are displayed in ascending lexical
+position order. Ambiguous or incomplete groups retain COPY row sequence.
+The candidate ordering is labelled separately; neither sequence establishes
+published or installed policy order.
+
+Native CPM FWSET extraction retains explicit service flags, schedule field
+values, DNS domain flags, interface prefixes and topology, and referenced
+IKE/IPsec attributes. Object NAT structures do not establish activation:
+only an explicit enabled flag produces candidate automatic NAT settings.
+Package-specific gateway relations are resolved within scope, with excluded
+targets and integer installation mode retained as source evidence. Shared NAT
+sections and global assignments remain candidate relationship records rather
+than inferred effective policy. Referenced application identities are emitted
+from the application index without loading the full catalogue. Tracking settings
+remain source fields, not inferred logging behavior.
 
 Gateway software and OS versions are read only from a unique, same-domain
 gateway view linked by the original object ID. These are stored view values.
@@ -2335,7 +2351,9 @@ database schema or establish revision and position encoding.
 Revision selection uses an exclusive window as a candidate hypothesis and
 reports inclusive counts for comparison. Overlapping exclusive candidates are
 withheld. Boundary overlaps are counted and remain unverified candidates.
-Editing-session sentinels are evaluated for count-only tables as well. The
+Editing-session sentinels are evaluated for count-only tables as well.
+Counts without the editing filter are also reported for comparison only;
+they do not affect selected records. The
 [session flow guide](https://sc1.checkpoint.com/documents/R81.20/WebAdminGuides/EN/CP_R81.20_SecurityManagement_AdminGuide/Content/Topics-SECMG/Session-flow-for-Administrators.htm)
 distinguishes publishing from installation. Published and installed state,
 ordering, all shared-domain visibility, VPN membership, and additional security

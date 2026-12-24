@@ -371,6 +371,48 @@ def test_native_uid_budget_disables_comparison_without_rejecting_backup(monkeypa
     assert all(r["uid_field_count"] is None and not r["same_scope_uid_field_overlap"] for r in evidence)
 
 
+def test_native_rule_uid_order_is_candidate_only_and_conflicts_are_reported():
+    from fwmigrate.collection.checkpoint.backup_native_evidence import NativeEvidence
+
+    second = "55555555-5555-5555-5555-555555555555"
+    native = (
+        "(\n"
+        " :rule (\n"
+        "  :AdminInfo (\n"
+        f"   :chkpf_uid ({RULE})\n"
+        "  )\n"
+        "  :type (rule)\n"
+        " )\n"
+        " :rule (\n"
+        "  :AdminInfo (\n"
+        f"   :chkpf_uid ({second})\n"
+        "  )\n"
+        "  :type (rule)\n"
+        " )\n"
+        ")\n"
+    ).encode("ascii")
+    response = {
+        "command": "show-access-rulebase", "domain_uid": DOMAIN,
+        "data": {"uid": OBJECT, "rulebase": [
+            {"type": "access-rule", "uid": RULE, "backup-position": ".A"},
+            {"type": "access-rule", "uid": second, "backup-position": ".Z"},
+        ]},
+    }
+    evidence = NativeEvidence()
+    evidence.add("scope", "rulebases", len(native), io.BytesIO(native))
+    record = evidence.records(responses=[response])[0]
+    assert record["native_rule_uid_occurrences"] == 2
+    assert record["native_rule_order_counts"] == {
+        "matched": 2, "comparable_groups": 1, "fully_matched_rule_groups": 1,
+        "ascending_lexical_groups": 1,
+    }
+    assert record["membership_verified"] is False
+    assert RULE not in json.dumps(record) and second not in json.dumps(record)
+    response["data"]["rulebase"][1]["backup-position"] = ".0"
+    record = evidence.records(responses=[response])[0]
+    assert record["native_rule_order_counts"]["nonascending_groups"] == 1
+
+
 def test_native_evidence_alone_does_not_validate_archive():
     with pytest.raises(CollectionError, match="No recognized"):
         read_checkpoint_backup(_archive(_native_members()))

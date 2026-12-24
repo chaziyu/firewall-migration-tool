@@ -131,11 +131,12 @@ def _extract_fwset_refs(value: Any) -> list[dict[str, str]]:
 
     def walk(node: Any) -> None:
         if isinstance(node, dict):
-            if node.get("_type") == "ReferenceObject" or ("Uid" in node and "Name" in node):
-                uid = _uid(node.get("Uid")) or ""
-                name = str(node.get("Name") or "").strip()
+            if (node.get("_type") == "ReferenceObject" or ("Uid" in node and "Name" in node)
+                    or ("uid" in node and "name" in node and "table" in node)):
+                uid = _uid(node.get("Uid") or node.get("uid")) or ""
+                name = str(node.get("Name") or node.get("name") or "").strip()
                 if uid or name:
-                    refs.append({"uid": uid, "name": name or uid, "table": str(node.get("Table") or "")})
+                    refs.append({"uid": uid, "name": name or uid, "table": str(node.get("Table") or node.get("table") or "")})
                 return
             for child in node.values():
                 if isinstance(child, (dict, list)):
@@ -146,6 +147,34 @@ def _extract_fwset_refs(value: Any) -> list[dict[str, str]]:
 
     walk(value)
     return refs
+
+
+def _fwset_flag(value: Any) -> bool | None:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return {"t": True, "f": False, "true": True, "false": False}.get(value.lower())
+    return None
+
+
+def _fwset_scalar(value: Any) -> str | None:
+    if isinstance(value, str) and len(value) <= 128 and re.fullmatch(r"[A-Za-z0-9_. /:+-]+", value):
+        return value
+    return None
+
+
+def _fwset_entries(value: Any):
+    """Handle named, anonymous and repeated list entries without walking metadata."""
+    if isinstance(value, list):
+        for item in value:
+            yield from _fwset_entries(item)
+    elif isinstance(value, dict):
+        if any(key in value for key in ("officialname", "name", "ipaddr", "ipaddr6")):
+            yield value
+        else:
+            for key, item in value.items():
+                if key not in {"admininfo", "_type"}:
+                    yield from _fwset_entries(item)
 
 
 def _normalize_api_type(cpmitype: str | None, cpmitable: str | None) -> str:
@@ -169,6 +198,7 @@ class _ObjectIndex:
         domains_by_id: dict[str, dict[str, Any]],
         port_rows: list[dict[str, Any]] = (),
         gateway_views: list[dict[str, Any]] = (),
+        app_rows: list[dict[str, Any]] = (),
     ) -> None:
         self.domains_by_id = domains_by_id
         self.by_scoped_uid: dict[tuple[str, str], dict[str, Any]] = {}
@@ -177,6 +207,10 @@ class _ObjectIndex:
         self.ports_by_owner: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
         self.gateway_views_by_owner: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
         self.primary_rows: list[dict[str, Any]] = []
+        self.app_by_scoped_uid = {
+            (row.get("domainid") or "", row["objid"]): row
+            for row in app_rows if row.get("objid")
+        }
 
         for row in net_rows:
             uid = row.get("objid")
@@ -201,19 +235,33 @@ class _ObjectIndex:
             existing = self.by_scoped_uid.get(key)
             if existing is None or (is_primary and (existing.get("cpmitable") or "").lower() not in _PRIMARY_OBJECT_TABLES):
                 self.by_scoped_uid[key] = row
+        alias_rows = defaultdict(list)
         for row in list(self.by_scoped_uid.values()):
             uid = row["objid"]
             dom = row.get("domainid") or ""
-            for alias in {uid, _source_uid(row)} - {None}:
-                self.by_uid[alias].append(row)
-                self.by_scoped_uid.setdefault((dom, alias), row)
+            self.by_uid[uid].append(row)
+            alias = _source_uid(row)
+            if alias and alias != uid:
+                alias_rows[(dom, alias)].append(row)
             tbl = (row.get("cpmitable") or "").strip().lower()
             if tbl in _PRIMARY_OBJECT_TABLES and (row.get("cpmitype") or "").strip():
                 self.primary_rows.append(row)
+        self.ambiguous_aliases = set()
+        for (dom, alias), candidates in alias_rows.items():
+            # Exact object IDs take precedence. Do not choose a conflicting alias.
+            if (dom, alias) in self.by_scoped_uid:
+                continue
+            if len(candidates) == 1:
+                self.by_scoped_uid[(dom, alias)] = candidates[0]
+                self.by_uid[alias].append(candidates[0])
+            else:
+                self.ambiguous_aliases.add((dom, alias))
 
     def lookup(self, uid: str, domain_id: str | None = None) -> dict[str, Any] | None:
         uid = _uid(uid) or ""
         if domain_id:
+            if (domain_id, uid) in self.ambiguous_aliases:
+                return None
             row = self.by_scoped_uid.get((domain_id, uid))
             if row is not None:
                 return row
@@ -224,6 +272,13 @@ class _ObjectIndex:
             if _BUILTIN_DOMAIN_PRIORITY.get(row.get("domainid") or "", 99) in (1, 2, 3)
         ]
         return candidates[0] if len(candidates) == 1 else None
+
+    def application_type(self, row: dict[str, Any]) -> str | None:
+        key = (row.get("domainid") or "", row.get("objid"))
+        if key not in self.app_by_scoped_uid:
+            return None
+        # The application index corroborates identity, not category/group semantics.
+        return "application"
 
     def resolve_ref(
         self,
@@ -243,7 +298,7 @@ class _ObjectIndex:
         result = {
             "uid": _source_uid(row) or uid_norm,
             "name": row.get("name") or name_hint or uid_norm,
-            "type": _normalize_api_type(row.get("cpmitype"), row.get("cpmitable")),
+            "type": self.application_type(row) or _normalize_api_type(row.get("cpmitype"), row.get("cpmitable")),
         }
         if domain_id and row.get("domainid") != domain_id:
             result["domain"] = self.domain_meta(row.get("domainid"))
@@ -288,6 +343,43 @@ def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, di
     if fw.get("color"):
         obj["color"] = str(fw["color"])
 
+    # Explicit flags only: the presence of gateway/NAT structures is not activation.
+    if tbl == "network_objects":
+        nat_flag = _fwset_flag(fw.get("add_adtr_rule"))
+        nat = fw.get("nat")
+        if nat_flag is not None:
+            obj["backup-object-nat-enabled"] = nat_flag
+        if nat_flag is True and isinstance(nat, dict):
+            settings: dict[str, Any] = {"auto-rule": True}
+            method = _fwset_scalar(nat.get("netobj_adtr_method"))
+            if method and method.lower() in {"hide", "static"}:
+                settings["method"] = method.lower()
+            for field, target, version in (("valid_ipaddr", "ipv4-address", 4),
+                                           ("valid_ipaddr6", "ipv6-address", 6)):
+                value = nat.get(field)
+                if isinstance(value, str):
+                    try:
+                        address = ipaddress.ip_address(value)
+                    except ValueError:
+                        continue
+                    if address.version == version and not address.is_unspecified:
+                        settings[target] = value
+            obj["nat-settings"] = settings
+            targets = _extract_fwset_refs(nat.get("the_firewalling_obj"))
+            if targets:
+                obj["backup-nat-targets"] = [
+                    index.resolve_ref(ref["uid"], dom_id, name_hint=ref["name"])
+                    for ref in targets if ref["uid"]
+                ]
+        if nat_flag is not False and isinstance(nat, dict):
+            source_nat = {}
+            for field in ("generate_nat_rules", "communicate_with_server_behind_nat", "netobj_adtr_method"):
+                value = _fwset_scalar(nat.get(field))
+                if value is not None:
+                    source_nat[field] = value
+            if source_nat:
+                obj["backup-nat-source-fields"] = source_nat
+
     if api_type == "host":
         ip4 = fw.get("ipaddr") or net.get("ipaddr")
         ip6 = fw.get("ipaddr6") or net.get("ipaddr6")
@@ -322,7 +414,14 @@ def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, di
                 obj[target] = fw[key]
     elif api_type == "dns-domain":
         fqdn = fw.get("fully_qualified_domain_name")
-        if isinstance(fqdn, str) and fqdn:
+        flag = _fwset_flag(fqdn)
+        if flag is not None:
+            obj["backup-fully-qualified-domain-name"] = flag
+            name = obj["name"]
+            if isinstance(name, str) and re.fullmatch(r"\.?[A-Za-z0-9_*-]+(?:\.[A-Za-z0-9_*-]+)+\.?", name):
+                obj["domain-name"] = name
+                obj["fqdn"] = name
+        elif isinstance(fqdn, str) and fqdn:
             obj["domain-name"] = fqdn
             obj["fqdn"] = fqdn
     elif api_type in ("group", "service-group", "time-group"):
@@ -356,6 +455,25 @@ def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, di
             obj["source-port"] = str(fw["src_port"])
         if isinstance(fw.get("timeout"), str) and fw["timeout"].isdigit():
             obj["session-timeout"] = int(fw["timeout"])
+        for field in ("use_default_session_timeout", "include_in_any", "enable_aggressive_aging", "sync_on_cluster"):
+            flag = _fwset_flag(fw.get(field))
+            if flag is not None:
+                obj["backup-" + field.replace("_", "-")] = flag
+        if (timeout := _number(fw.get("aggressive_aging_timeout"))) is not None:
+            obj["backup-aggressive-aging-timeout"] = timeout
+    elif api_type == "time":
+        recurrence = {}
+        for field in ("days_specification", "day_of_week", "month", "day_of_month"):
+            value = fw.get(field)
+            values = value if isinstance(value, list) else [value]
+            scalars = [scalar for item in values if (scalar := _fwset_scalar(item)) is not None]
+            if scalars:
+                recurrence[field] = scalars if isinstance(value, list) else scalars[0]
+        if recurrence:
+            obj["backup-schedule-recurrence"] = recurrence
+        for field in ("start_time", "end_time"):
+            if (value := _number(fw.get(field))) is not None:
+                obj["backup-" + field.replace("_", "-")] = value
     elif api_type == "service-icmp":
         obj["protocol"] = "icmp"
         if fw.get("icmp_type") is not None:
@@ -383,12 +501,19 @@ def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, di
                 obj["operating-system"] = view["osname"]
             if view.get("versionname") or view.get("osname"):
                 obj["version-source"] = "native-backup-gateway-view"
+        for field in ("cp_products_installed", "management"):
+            flag = _fwset_flag(fw.get(field))
+            if flag is not None:
+                obj["backup-" + field.replace("_", "-")] = flag
+        if isinstance(fw.get("os_info"), dict):
+            info = {field: value for field in ("osname", "osvermajor", "osverminor")
+                    if (value := _fwset_scalar(fw["os_info"].get(field))) is not None}
+            if info:
+                obj["backup-os-info"] = info
         interfaces = fw.get("interfaces")
-        if isinstance(interfaces, dict):
+        if isinstance(interfaces, (dict, list)):
             mapped_interfaces = []
-            for interface in interfaces.values():
-                if not isinstance(interface, dict):
-                    continue
+            for interface in _fwset_entries(interfaces):
                 name = interface.get("name") or interface.get("officialname")
                 if not isinstance(name, str) or not name:
                     continue
@@ -397,6 +522,15 @@ def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, di
                                     ("ipaddr6", "ipv6-address")):
                     if isinstance(interface.get(key), str) and interface[key]:
                         item[target] = interface[key]
+                if (prefix := _prefix_len_v6(interface.get("netmask6"))) is not None:
+                    item["ipv6-mask-length"] = prefix
+                if (prefix := _prefix_len_v4(interface.get("netmask"))) is not None:
+                    item["ipv4-mask-length"] = prefix
+                topology = _fwset_scalar(interface.get("topology"))
+                if topology and topology.lower() in {"internal", "external"}:
+                    item["topology"] = topology.lower()
+                if (mtu := _number(interface.get("mtu"))) is not None and 0 < mtu <= 65535:
+                    item["backup-mtu"] = mtu
                 zone = _extract_fwset_refs(interface.get("security_zone"))
                 if len(zone) == 1 and zone[0]["uid"]:
                     item["security-zone"] = index.resolve_ref(zone[0]["uid"], dom_id, name_hint=zone[0]["name"])
@@ -448,7 +582,7 @@ def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, di
             if refs:
                 obj[target] = [index.resolve_ref(ref["uid"], dom_id, name_hint=ref["name"])
                                for ref in refs if ref["uid"]]
-        for field in ("meshed_in_center", "routing_mode", "route_through_center"):
+        for field in ("meshed_in_center", "routing_mode", "route_through_center", "topology"):
             value = fw.get(field)
             if isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", value):
                 obj["backup-" + field.replace("_", "-")] = value
@@ -462,6 +596,10 @@ def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, di
             if isinstance(properties, dict):
                 safe = {field: properties[field] for field in fields
                         if isinstance(properties.get(field), (str, int, bool))}
+                for field in fields:
+                    refs = _extract_fwset_refs(properties.get(field))
+                    if len(refs) == 1 and refs[0]["uid"]:
+                        safe[field] = index.resolve_ref(refs[0]["uid"], dom_id, name_hint=refs[0]["name"])
                 if safe:
                     obj[target] = safe
 
@@ -476,8 +614,9 @@ def _build_eli_tree(
     build_rule_fn,
     *,
     diagnostics: dict[str, int] | None = None,
+    candidate_order: bool = False,
 ) -> list[dict[str, Any]]:
-    """Reconstruct parent links while retaining the source row sequence."""
+    """Reconstruct parent links; lexical sibling order remains candidate evidence."""
     by_parent_eli: dict[str | None, list[dict[str, Any]]] = defaultdict(list)
     id_counts = Counter(eli.get("objid") for eli in elis if eli.get("objid"))
     by_id = {eli["objid"]: eli for eli in elis if id_counts.get(eli.get("objid")) == 1}
@@ -504,7 +643,8 @@ def _build_eli_tree(
             continue
         by_parent_eli[parent].append(eli)
 
-    for bucket in by_parent_eli.values():
+    ordered_parents = set()
+    for parent, bucket in by_parent_eli.items():
         positions = set()
         for item in bucket:
             position = item.get("position_")
@@ -514,8 +654,14 @@ def _build_eli_tree(
                 count("duplicate_position")
             else:
                 positions.add(position)
-        # The position encoding has not been verified against a policy export.
-        # Keep COPY row sequence for display and retain each position as evidence.
+        # Never infer an order for an incomplete or ambiguous sibling group.
+        if candidate_order:
+            if len(positions) == len(bucket) and all(isinstance(p, str) for p in positions):
+                bucket.sort(key=lambda item: item["position_"])
+                ordered_parents.add(parent)
+                count("candidate_lexical_sibling_groups")
+            else:
+                count("candidate_order_withheld_groups")
 
     rule_counter = 0
 
@@ -552,6 +698,10 @@ def _build_eli_tree(
                 "backup-parent-placement-uid": eli.get("parenteli"),
                 "backup-parent-entity-uid": eli.get("parententity"),
             }
+            if candidate_order:
+                placement_evidence["backup-candidate-order"] = (
+                    "lexical-position" if parent_eli_id in ordered_parents else "source-row-fallback"
+                )
             for field, key in (("policypackageid", "backup-placement-package-uid"),
                                ("overriddeneliid", "backup-overridden-placement-uid")):
                 if uid := _uid(eli.get(field)):
@@ -776,6 +926,7 @@ def build_management_responses(
         domains_by_id,
         active.get("port_data", []),
         active.get("gatewayview_data", []),
+        active.get("dbindexappfwobject_data", []),
     )
     if diagnostics is not None and "link_data" in active:
         counts = defaultdict(int)
@@ -883,6 +1034,43 @@ def build_management_responses(
                     references[field] = refs
             if references:
                 record["reference_candidates"] = references
+    tracks_by_id = _scoped_rows(active.get("track_data", ()))
+    specific_targets = defaultdict(list)
+    excluded_targets = defaultdict(list)
+    for table, field, targets in (
+        ("policy_specific_gateways_data", "specificgateways", specific_targets),
+        ("policy_exclude_gateways_data", "excludegateways", excluded_targets),
+    ):
+        for row in active.get(table, ()):
+            owner, target = _uid(row.get("owner_id")), _uid(row.get(field))
+            if owner and target:
+                targets[(row.get("domainid"), owner)].append(target)
+
+    if diagnostics is not None:
+        for table, fields in (
+            ("globaldomainassignment_data", ("assigneddomain", "globaldomain", "globaldomainversionid",
+                                             "globalobjects", "assignmentstatus")),
+            ("natsharedsectioncontainer_data", ("natrangestaticsharedsection", "natnetworkstaticsharedsection",
+                                                 "natrangehidesharedsection", "natnetworkhidesharedsection",
+                                                 "natmachinehidesharedsection", "natmachinestaticsharedsection")),
+            ("natsharedsection_data", ("name",)),
+        ):
+            for row in active.get(table, ()):
+                source = {}
+                for field in fields:
+                    value = row.get(field)
+                    if field == "name" and isinstance(value, str):
+                        source[field] = sanitize_raw_text(value)
+                    elif uid := _uid(value):
+                        source[field] = uid
+                    elif isinstance(value, str) and re.fullmatch(r"-?[0-9]{1,12}", value):
+                        source[field] = value
+                diagnostics.append({
+                    "type": "backup-candidate-management-relationship",
+                    "name": table, "uid": row.get("objid"), "domainid": row.get("domainid"),
+                    "source_fields": source, "semantics": "unverified",
+                })
+
     containers_by_id = _scoped_rows(active.get("accesspolicycontainer_data", ()))
     access_policies_by_id = _scoped_rows(active.get("accesspolicy_data", ()))
     layers_by_id = _scoped_rows(active.get("accessctrlrulebase_data", ()))
@@ -998,6 +1186,11 @@ def build_management_responses(
         )
         track_id = rule_row.get("track")
         track_val = index.resolve_ref(track_id, dom_id) if track_id else None
+        track_row = tracks_by_id.get((dom_id, track_id))
+        if track_row is None and track_id:
+            shared = [row for (scope, uid), row in tracks_by_id.items()
+                      if uid == track_id and _BUILTIN_DOMAIN_PRIORITY.get(scope or "", 99) in (1, 2, 3)]
+            track_row = shared[0] if len(shared) == 1 else None
 
         def refs(field_name: str) -> list[dict[str, Any]] | None:
             raw_list = rule_row.get(field_name)
@@ -1031,6 +1224,15 @@ def build_management_responses(
             "time": refs("timeobjects"),
             "install-on": refs("installontargets"),
         }
+        if track_row:
+            track_settings = _backup_scalar_fields(track_row, (
+                "applicationlevel", "datalevel", "enableaccounting", "enablelogperconnection",
+                "enablelogpersession", "includemode", "overrideglobaltimeout", "supportanycontent", "timeout",
+            ))
+            for field in ("trackingtype", "alerttype"):
+                if value := _fwset_scalar(track_row.get(field)):
+                    track_settings[field] = value
+            rule_obj["backup-track-settings"] = track_settings
         apps = refs("applications")
         if apps:
             rule_obj["services-and-applications"] = apps
@@ -1241,6 +1443,7 @@ def build_management_responses(
                         _domain_rows(access_rules_by_id, pkg_dom_id),
                         "access-section",
                         build_access_rule,
+                        candidate_order=True,
                         diagnostics=placement_diagnostics,
                     )
                     responses.append({
@@ -1290,6 +1493,7 @@ def build_management_responses(
                     _domain_rows(nat_rules_by_id, pkg_dom_id),
                     "nat-section",
                     build_nat_rule,
+                    candidate_order=True,
                     diagnostics=placement_diagnostics,
                 )
                 responses.append({
@@ -1313,6 +1517,14 @@ def build_management_responses(
             if isinstance(pkg_targets, list)
             else []
         )
+        explicit_targets = specific_targets.get((pkg_dom_id, pkg_uid), ())
+        if explicit_targets:
+            target_uids = {target.get("uid") for target in targets}
+            for target_uid in dict.fromkeys(explicit_targets):
+                target = index.resolve_ref(target_uid, pkg_dom_id)
+                if target["uid"] not in target_uids:
+                    targets.append(target)
+                    target_uids.add(target["uid"])
         pkg_obj: dict[str, Any] = {
             "uid": pkg_uid,
             "name": pkg_name,
@@ -1325,6 +1537,13 @@ def build_management_responses(
             "backup-nat-policy-uid": nat_policy_id,
             "backup-nat-rulebase-uid": nat_rb_id,
         }
+        if isinstance(pkg_targets, str) and pkg_targets.isdecimal():
+            pkg_obj["backup-installation-target-mode"] = pkg_targets
+        excluded = excluded_targets.get((pkg_dom_id, pkg_uid), ())
+        if excluded:
+            pkg_obj["backup-excluded-installation-targets"] = [
+                index.resolve_ref(uid, pkg_dom_id) for uid in dict.fromkeys(excluded)
+            ]
         if pkg.get("comments"):
             pkg_obj["comments"] = sanitize_raw_text(str(pkg["comments"]))
         if source_fields := _backup_scalar_fields(pkg, ("usethreatpolicy", "usetlspolicy", "usedesktopsecuritypolicy",
@@ -1356,6 +1575,7 @@ def build_management_responses(
             _domain_rows(access_rules_by_id, dom_id),
             "access-section",
             build_access_rule,
+            candidate_order=True,
             diagnostics=placement_diagnostics,
         )
         responses.append({
@@ -1450,6 +1670,34 @@ def build_management_responses(
             responses.append({"command": command, "domain": dom_meta["name"] if dom_meta else None,
                               "domain_uid": domain, "layer": name, "layer_uid": layer_id,
                               "data": {"uid": layer_id, "name": name, "rulebase": tree}})
+
+    # Retain only application identities actually referenced by candidate rules.
+    for table, fields in (("accessctrlrule_data", ("applications", "svcs")),
+                          ("mobileapplicationsrule_data", ("applications",)),
+                          ("tlsrule_data", ("sitecategories", "svcs"))):
+        for row in active.get(table, ()):
+            for field in fields:
+                values = row.get(field)
+                if not isinstance(values, list):
+                    continue
+                for uid in values:
+                    candidate = index.lookup(uid, row.get("domainid"))
+                    if candidate is None or not index.application_type(candidate):
+                        continue
+                    key = (candidate.get("domainid") or "", candidate["objid"])
+                    if key in emitted_keys:
+                        continue
+                    application = {
+                        "uid": _source_uid(candidate) or candidate["objid"],
+                        "name": candidate.get("name") or candidate["objid"],
+                        "type": "application",
+                        "backup-application-class": candidate.get("cpmitype"),
+                        "backup-application-identity": "index-corroborated",
+                    }
+                    if domain := index.domain_meta(candidate.get("domainid")):
+                        application["domain"] = domain
+                    by_command["show-application-sites"].append(application)
+                    emitted_keys.add(key)
 
     # Emit object commands in deterministic order
     for cmd in sorted(by_command):

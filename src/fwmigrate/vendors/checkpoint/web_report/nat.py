@@ -18,6 +18,7 @@ def build_nat_rows(*, config, derived):
                 "rule_order": rule.rule_number,
                 "effective_precedence": None,
                 "backup_ordering": rule.raw_extra["backup-ordering"],
+                "backup_candidate_order": rule.raw_extra.get("backup-candidate-order"),
                 "backup_position": rule.raw_extra.get("backup-position"),
                 "backup_placement_enabled": rule.raw_extra.get(
                     "backup-placement-enabled"
