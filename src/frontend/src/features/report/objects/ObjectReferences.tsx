@@ -1,4 +1,4 @@
-import type { ReportRow } from '../reportFormatting'
+import { referenceReviewTone, type ReportRow } from '../reportFormatting'
 import styles from './ObjectExplorer.module.css'
 
 type Reference = {
@@ -20,11 +20,11 @@ export function ObjectReferences({ row, onNavigateObject }: {
   const references = Array.isArray(row.incoming_references) ? row.incoming_references as Reference[] : []
   if (!references.length) return null
   return <section className="report-detail-group" aria-label="Where used">
-    <h4>Where used <span className="fw-badge">{references.length}</span></h4>
+    <h4>Where used ({references.length})</h4>
     <ul className={styles.referenceList}>
       {references.map((edge, index) => <li key={`${edge.source_object_id ?? 'unknown'}-${index}`}>
         <span>{edge.source_name && [edge.source_name, edge.scope_id, edge.reference_field].filter(Boolean).join(" · ") + " — "}{edge.reference_type?.replaceAll('_', ' ') ?? 'Reference'}: {edge.configured_name ?? String(row.name ?? '')}</span>
-        <span className={styles.referenceStatus}>{edge.resolution_status ?? 'unverified'}</span>
+        <span className={referenceReviewTone(edge.resolution_status ?? 'unverified') ? `${styles.referenceStatus} inventory-tone-warn` : styles.referenceStatus}>{edge.resolution_status ?? 'unverified'}</span>
         {edge.source_object_id && edge.source_section && onNavigateObject && <button className={styles.analysisLink} type="button"
           onClick={() => onNavigateObject(edge.source_object_id!, edge.source_section!)}>
           Open {edge.source_section === 'policies' ? 'policy' : edge.source_section.replaceAll('_', ' ').replace(/s$/, '')}

@@ -130,7 +130,6 @@
   display: grid;
   grid-template-columns: max-content minmax(max-content, 1fr);
   align-items: start;
-  max-height: 60vh;
   min-width: 0;
   overflow: auto;
   scrollbar-gutter: stable;
@@ -165,36 +164,6 @@
 
 /* Match the sanitizer/report remaining-space layout; natural page scrolling
    remains available for constrained heights and high application zoom. */
-@media (min-width: 761px) and (min-height: 600px) {
-  :global(.app-content):has(:global(.portable-cli-complete)) {
-    display: flex;
-    flex-direction: column;
-    box-sizing: border-box;
-    height: calc(100dvh / var(--app-zoom, 1));
-    overflow-y: auto;
-  }
-  :global(.app-content):has(:global(.portable-cli-complete)) > :global(.page-header) { flex: 0 0 auto; width: 100%; }
-  :global(.feature-content):has(:global(.portable-cli-complete)),
-  :global(.workflow-panel):has(:global(.portable-cli-complete)),
-  :global(.fw-panel-enter):has(> :global(.portable-cli-complete)),
-  .panel:global(.portable-cli-complete), .results, .output {
-    display: flex;
-    flex-direction: column;
-    flex: 1 1 auto;
-    min-width: 0;
-    min-height: 0;
-  }
-  :global(.feature-content):has(:global(.portable-cli-complete)) { padding-bottom: var(--space-3); gap: var(--space-2); }
-  .panel:global(.portable-cli-complete) > :not(.results),
-  .results > :not(.output),
-  .output > :not(.codePreview, .secretTable) { flex: 0 0 auto; }
-  .output > .codePreview, .output > .secretTable {
-    flex: 1 1 0;
-    min-height: 100px;
-    max-height: none;
-    overscroll-behavior: contain;
-  }
-}
 
 /* Editor-first result density; leave setup spacing unchanged. */
 .panel:global(.portable-cli-complete), .results, .output { gap: var(--space-2); }

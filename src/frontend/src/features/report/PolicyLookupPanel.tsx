@@ -231,7 +231,7 @@ export function PolicyLookupPanel({
           <div className="fw-sim-verdict-label">Evaluation Result</div>
           <div className="fw-sim-verdict-reason">{result.reason}</div>
         </div>
-        <span className={`fw-badge fw-badge-${actionBadgeVariant(result.action)}`}>
+        <span className={`inventory-tone-${actionBadgeVariant(result.action) === 'info' ? 'neutral' : actionBadgeVariant(result.action)}`}>
           {result.matched ? result.action : `No Match (${result.action})`}
         </span>
       </div>

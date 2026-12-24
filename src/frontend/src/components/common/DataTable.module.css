@@ -1,13 +1,10 @@
 .wrap {
   --data-row-height: 35px;
   height: auto;
-  max-height: clamp(320px, 75svh, 820px);
   max-width: 100%;
   min-width: 0;
-  overflow: auto;
-  scrollbar-gutter: stable;
+  overflow-x: auto;
   overscroll-behavior-x: contain;
-  overscroll-behavior-y: auto;
   contain: layout style;
   border: 1px solid var(--table-outer-border);
   border-radius: var(--radius-sm);
@@ -269,3 +266,7 @@
   animation: none;
 }
 .table .resizeHandle { transition: none; }
+
+/* Natural-flow tables have no independently capped vertical viewport. */
+.wrap[data-table-layout="flow"] { max-height: none; overflow-x: auto; overscroll-behavior-y: auto; }
+.pagination { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding-block: var(--space-1); color: var(--text-muted); font-size: var(--font-size-small); flex: 0 0 auto; }

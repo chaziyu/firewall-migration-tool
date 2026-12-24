@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 
 from .shared import (
     _assign_numeric_id,
+    _has_config_evidence,
     _secret_present,
 )
 
@@ -80,6 +81,8 @@ def _extract_system_ipam(tree, config):
 def _extract_router_bgp(tree, config):
     path = "router bgp"
     for source in iter_section_configs(tree, path):
+        if not _has_config_evidence(source.config):
+            continue
         evaluation = evaluate_config(path, source.config)
         values = source_model_kwargs(
             evaluation, model_type=FGRouterBGP, vdom=source.vdom,
@@ -127,6 +130,8 @@ def _extract_router_bgp(tree, config):
 def _extract_router_ospf(tree, config):
     path = "router ospf"
     for source in iter_section_configs(tree, path):
+        if not _has_config_evidence(source.config):
+            continue
         evaluation = evaluate_config(path, source.config)
         values = source_model_kwargs(evaluation, model_type=FGRouterOSPF, vdom=source.vdom)
         area_cfg = get_child_config(source.config, "area")
@@ -234,6 +239,8 @@ def _extract_community_lists(tree, config):
 def _extract_router_multicast(tree, config):
     path = "router multicast"
     for source in iter_section_configs(tree, path):
+        if not _has_config_evidence(source.config):
+            continue
         evaluation = evaluate_config(path, source.config)
         values = source_model_kwargs(evaluation, model_type=FGRouterMulticast, vdom=source.vdom)
         intf_cfg = get_child_config(source.config, "interface")

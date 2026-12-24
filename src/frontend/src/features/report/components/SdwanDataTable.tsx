@@ -3,7 +3,7 @@ import { FilterToolbar } from '../../../components/templates/FilterToolbar'
 import { ToolbarDisclosure } from '../../../components/templates/ToolbarDisclosure'
 import { DataTable, type DataTableColumn } from '../../../components/common/DataTable'
 import { downloadCsvRows, estimateColumnWidthPx } from '../presentation/columns'
-import { cellBadgeVariant, columnWidth, isMonoColumn } from '../reportFormatting'
+import { inventoryCellTone, inventoryDisplayText, columnWidth, isMonoColumn } from '../reportFormatting'
 import { ReportDetails } from '../ReportDetails'
 import type { SdwanColumn, SdwanTableRow } from '../presentation/sdwan'
 
@@ -13,16 +13,12 @@ export function SdwanDataTable({
   rows,
   emptyText,
   csvFilename,
-  highlightDisabled = false,
-  legend,
 }: {
   title: string
   columns: SdwanColumn[]
   rows: SdwanTableRow[]
   emptyText: string
   csvFilename: string
-  highlightDisabled?: boolean
-  legend?: Array<{ label: string; variant: 'default' | 'danger' }>
 }) {
   const [search, setSearch] = useState('')
   const [searchCol, setSearchCol] = useState('__all__')
@@ -96,6 +92,7 @@ export function SdwanDataTable({
         headerTitle: col.label,
         widthPx: estimateColumnWidthPx(col.key, filtered, {
           label: col.label,
+          flatStatus: true,
           getValue: (row) => row[col.key],
         }),
         widthKind: columnWidth(col.key),
@@ -104,8 +101,9 @@ export function SdwanDataTable({
         cellText: (row) => String(row[col.key] ?? '—'),
         isMuted: (row) => row[col.key] == null || row[col.key] === '' || row[col.key] === '—',
         renderCell: (row, _idx, text) => {
-          const badge = col.key === 'status' ? cellBadgeVariant('status', row[col.key]) : null
-          return badge ? <span className={`fw-badge fw-badge-${badge}`}>{text}</span> : text
+          const tone = inventoryCellTone(col.key, row[col.key], 'sdwan')
+          const shown = inventoryDisplayText(col.key, row[col.key], 'sdwan', text)
+          return tone ? <span className={`inventory-tone-${tone}`}>{shown}</span> : shown
         },
       })),
     [visibleColumns, filtered],
@@ -114,19 +112,8 @@ export function SdwanDataTable({
   return (
     <section className="sdwan-section">
       <h3 className="sdwan-section-title">
-        <span className="sdwan-section-dot" aria-hidden="true" />
         {title}
       </h3>
-      {legend && rows.length > 0 && (
-        <div className="fw-legend" aria-label={`${title} legend`}>
-          {legend.map((item) => (
-            <span key={item.label} className={`fw-legend-item fw-legend-${item.variant}`}>
-              <span className="fw-legend-swatch" aria-hidden="true" />
-              {item.label}
-            </span>
-          ))}
-        </div>
-      )}
       <FilterToolbar
         className="report-toolbar"
         query={search}
@@ -189,6 +176,7 @@ export function SdwanDataTable({
         </>}
       />
       <DataTable
+        layout="fill"
         rows={filtered}
         totalCount={rows.length}
         columns={tableColumns}
@@ -196,7 +184,6 @@ export function SdwanDataTable({
         resizable
         selectedRow={selectedRow}
         onRowClick={setSelectedRow}
-        rowClassName={(row) => (highlightDisabled && String(row.status ?? '').toLowerCase() === 'disable' ? 'row-danger' : '')}
         sortCol={sortCol}
         sortAsc={sortAsc}
         onSort={onSort}

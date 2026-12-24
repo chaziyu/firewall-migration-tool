@@ -2,13 +2,18 @@ import { useMemo } from 'react'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { estimateColumnWidthPx, fieldLabel, tableColumnLabel } from './presentation/columns'
 import {
-  cellBadgeVariant,
+  inventoryDisplayText,
   coverageStatusLabel,
   isCoverageSection,
   cellSummary,
   cellTooltip,
   columnWidth,
   interfaceAddressDisplay,
+  interfaceDisabledCell,
+  interfaceReviewLabel,
+  isInterfaceSection,
+  inventoryCellTone,
+  inventoryReviewLabel,
   isMonoColumn,
   rowSemanticClass,
   topologyRowIdentity,
@@ -63,6 +68,8 @@ export function SourceRowsTable({
   onToggleTopology?: (id: string) => void
 }) {
   const hasSort = Boolean(onSort)
+  const interfaceView = topology || isInterfaceSection(subsection)
+  const issueColumn = columns.includes('name') ? 'name' : columns[0]
   const topologyConnectors = useMemo(() => {
     if (!topology) return new Map<string, { width: number; path: string }>()
     const byId = new Map(rows.map((row, index) => [topologyRowIdentity(row, index), row]))
@@ -108,14 +115,18 @@ export function SourceRowsTable({
     return guides
   }, [rows, topology])
   const estimatedWidths = useMemo(() => Object.fromEntries(columns.map((key) => {
-    const label = topology && key === 'name' ? 'Interface' : tableColumnLabel(key)
+    const label = topology && key === 'name' ? 'Interface' : tableColumnLabel(key, subsection)
     return [key, estimateColumnWidthPx(key, rows, {
       label,
-      getValue: (row: ReportRowRecord) => (topology && key === 'name' ? row.display_name ?? row.name : row[key]),
+      flatStatus: true,
+      getValue: (row: ReportRowRecord) => {
+        const value = topology && key === 'name' ? row.display_name ?? row.name : row[key]
+        return inventoryDisplayText(key, value, subsection)
+      },
     })]
-  })), [columns, rows, topology])
+  })), [columns, rows, topology, subsection])
   const tableColumns = useMemo<DataTableColumn<ReportRowRecord>[]>(() => columns.map((key) => {
-    const label = topology && key === 'name' ? 'Interface' : tableColumnLabel(key)
+    const label = topology && key === 'name' ? 'Interface' : tableColumnLabel(key, subsection)
     const fullLabel = topology && key === 'name' ? 'Interface' : fieldLabel(key)
     return {
       key,
@@ -142,6 +153,7 @@ export function SourceRowsTable({
       },
       renderCell: (row, _idx, summaryText) => {
         const value = topology && key === 'name' ? row.display_name ?? row.name : row[key]
+        const issueLabel = interfaceView && key === issueColumn ? interfaceReviewLabel(row) : ''
         if (row.usage_status && (key === 'policy_references' || key === 'rule_references')) {
           return <button type="button" className="table-cell-action" aria-label={`${fieldLabel(key)} · ${row.name} · ${summaryText}`}
             onClick={event => { event.stopPropagation(); onSelect(row) }}>{summaryText}</button>
@@ -158,26 +170,32 @@ export function SourceRowsTable({
               {row.name == null ? summaryText : String(row.name)}
             </button>
             {childCount > 0 && <span className="topology-child-count">{childCount}</span>}
+            {issueLabel && <span className="interface-issue-text" title={issueLabel}>{issueLabel === 'Topology issue' ? 'Issue' : issueLabel}<span className="visually-hidden">{issueLabel === 'Topology issue' ? ' (topology)' : ' (extraction coverage)'}</span></span>}
           </div>
         }
-        const shownText = topology && key === 'ip' && !(Array.isArray(value) && !value.length) ? cellSummary(interfaceAddressDisplay(value)) : summaryText
-        if (topology && ['alias', 'description', 'security_zone', 'sdwan_zone', 'vdom', 'scope', 'role', 'vrf'].includes(key)) return <span className="topology-secondary-cell">{shownText}</span>
+        const shownText = inventoryDisplayText(key, value, subsection, topology && key === 'ip' && !(Array.isArray(value) && !value.length) ? cellSummary(interfaceAddressDisplay(value)) : summaryText)
+        if (topology && !issueLabel && ['alias', 'description', 'security_zone', 'sdwan_zone', 'vdom', 'scope', 'role', 'vrf'].includes(key)) return <span className="topology-secondary-cell">{shownText}</span>
         if (isCoverageSection(subsection) && ['status', 'extraction_status'].includes(key)) {
           const status = String(value ?? '').toUpperCase()
           const tone = status === 'PARSE_ERROR' ? 'danger' : ['PARTIAL', 'SOURCE_ONLY', 'MODEL_GAP', 'TYPED_WITH_RAW_EXTRA', 'UNSUPPORTED', 'UNKNOWN'].includes(status) ? 'warn' : ''
           return tone ? <span className={'fw-coverage-status-' + tone}>{shownText}</span> : shownText
         }
         if (isCoverageSection(subsection) && typeof value === 'number') return <span className="fw-coverage-number">{shownText}</span>
-        const badgeVariant = topology && key === 'status'
-          ? (['disable', 'disabled'].includes(String(value ?? '').trim().toLowerCase()) ? 'deny' : ['enable', 'enabled'].includes(String(value ?? '').trim().toLowerCase()) ? 'allow' : null)
-          : cellBadgeVariant(key, value, subsection)
-        return badgeVariant ? <span className={`fw-badge fw-badge-${badgeVariant}`}>{shownText}</span> : shownText
+        if (interfaceView) {
+          if (issueLabel) return <>{shownText}{' '}<span className="interface-issue-text" title={issueLabel}>{issueLabel}</span></>
+          return interfaceDisabledCell(key, value) ? <span className="interface-disabled-text">{shownText}</span> : shownText
+        }
+        const tone = inventoryCellTone(key, value, subsection)
+        const review = !isCoverageSection(subsection) && key === issueColumn ? inventoryReviewLabel(row, columns) : null
+        const content = tone ? <span className={`inventory-tone-${tone}`}>{shownText}</span> : shownText
+        return review ? <>{content}{' '}<span className={`inventory-tone-${review.tone} inventory-review-text`}>({review.text})</span></> : content
       },
     }
-  }), [columns, estimatedWidths, topology, hasSort, collapsedTopologyIds, onToggleTopology, onSelect, topologyConnectors, subsection])
+  }), [columns, estimatedWidths, topology, hasSort, collapsedTopologyIds, onToggleTopology, onSelect, topologyConnectors, subsection, interfaceView, issueColumn])
 
   return (
     <DataTable
+      layout="fill"
       rows={rows}
       totalCount={totalCount}
       columns={tableColumns}
@@ -185,14 +203,14 @@ export function SourceRowsTable({
       resizable
       selectedRow={selected}
       onRowClick={(row) => onSelect(row)}
-      rowClassName={(row) => rowSemanticClass(row, subsection)}
+      rowClassName={(row) => rowSemanticClass(row, topology ? 'interface_topology' : subsection)}
       sortCol={sortCol}
       sortAsc={sortAsc}
       onSort={onSort}
       emptyMessage={hasSource ? 'No rows match the current filters.' : emptyMessage ?? emptySubsectionMessage(subsection)}
       ariaLabel="Source report rows"
       wrapClassName="report-table-wrap"
-      tableClassName="report-table fw-table"
+      tableClassName={`report-table fw-table${interfaceView ? ' interface-inventory-table' : ''}`}
       resetKey={columns.join('|')}
     />
   )

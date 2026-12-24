@@ -43,6 +43,8 @@ export function DataTable<T>({
   tableClassName = '',
   resetKey,
   totalCount,
+  layout = 'flow',
+  flowPageSize = 50,
 }: {
   rows: T[]
   columns: DataTableColumn<T>[]
@@ -63,7 +65,17 @@ export function DataTable<T>({
   tableClassName?: string
   resetKey?: unknown
   totalCount?: number
+  /** A single primary table fills the workspace; supporting tables use document flow. */
+  layout?: 'fill' | 'flow'
+  flowPageSize?: number
 }) {
+  const [fallbackFlow, setFallbackFlow] = useState(false)
+  const [pageState, setPageState] = useState({ key: resetKey, count: rows.length, page: 0 })
+  const flow = layout === 'flow' || fallbackFlow
+  const pageSize = Math.max(1, Math.floor(flowPageSize))
+  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize))
+  const currentPage = Object.is(pageState.key, resetKey) && pageState.count === rows.length ? Math.min(pageState.page, pageCount - 1) : 0
+  const setPage = (page: number) => setPageState({ key: resetKey, count: rows.length, page })
   const [rawOverrides, setWidthOverrides] = useState<Record<string, number>>({})
   const dragCleanupRef = useRef<(() => void) | null>(null)
 
@@ -98,7 +110,7 @@ export function DataTable<T>({
     return { effectiveWidths: widths, tableStyle: style, colWidths: resolvedColWidths }
   }, [columns, rawOverrides])
 
-  const { wrapRef, onScroll, virtualize, startIndex, visibleRows, topSpacerHeight, bottomSpacerHeight } = useVirtualRows(
+  const { wrapRef, onScroll, virtualize: virtualized, startIndex: virtualStart, visibleRows: virtualRows, topSpacerHeight, bottomSpacerHeight } = useVirtualRows(
     rows,
     ROW_HEIGHT,
     virtualThreshold,
@@ -106,6 +118,30 @@ export function DataTable<T>({
     resetKey,
   )
 
+  const hasRows = rows.length > 0
+  useEffect(() => {
+    if (layout !== 'fill' || !hasRows || typeof MutationObserver === 'undefined') return
+    const main = wrapRef.current?.closest<HTMLElement>('.app-content')
+    if (!main) return
+    const sync = () => setFallbackFlow(main.dataset.workspaceLayout !== 'fit')
+    // The shell may finish allocating space after this effect has mounted.
+    const frame = requestAnimationFrame(sync)
+    const observer = new MutationObserver(sync)
+    observer.observe(main, { attributes: true, attributeFilter: ['data-workspace-layout'] })
+    return () => { cancelAnimationFrame(frame); observer.disconnect() }
+  }, [layout, hasRows, wrapRef])
+  // Keep a bounded virtual range ready while in flow mode, so switching
+  // back to fit mode cannot briefly mount the entire dataset.
+  const virtualize = !flow && virtualized
+  const startIndex = flow ? currentPage * pageSize : virtualStart
+  const visibleRows = flow ? rows.slice(startIndex, startIndex + pageSize) : virtualRows
+  const pager = flow && pageCount > 1 ? (
+    <div className={styles.pagination} data-workspace-flow-pager={layout === 'fill' ? 'true' : undefined} role="group" aria-label={ariaLabel + ' pages'}>
+      <button type="button" className="secondary-button button-compact" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous</button>
+      <span role="status">{(startIndex + 1).toLocaleString()}–{Math.min(rows.length, startIndex + pageSize).toLocaleString()} of {rows.length.toLocaleString()} rows</span>
+      <button type="button" className="secondary-button button-compact" disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)}>Next</button>
+    </div>
+  ) : null
   const footer = typeof totalCount === 'number' ? <div className={styles.footer} role="status">{rows.length.toLocaleString()} of {totalCount.toLocaleString()} rows</div> : null
   if (!rows.length) {
     return <><p className={`report-empty ${styles.empty}`}>{emptyMessage}</p>{footer}</>
@@ -167,12 +203,14 @@ export function DataTable<T>({
     <div
       ref={wrapRef}
       data-shared-table="true"
+      data-workspace-viewport={layout === 'fill' ? 'fill' : undefined}
+      data-table-layout={flow ? 'flow' : 'fill'}
       data-virtualized={virtualize ? "true" : undefined}
       className={[styles.wrap, wrapClassName].filter(Boolean).join(' ')}
       role="region"
       aria-label={ariaLabel}
       tabIndex={0}
-      onScroll={onScroll}
+      onScroll={flow ? undefined : onScroll}
     >
       <table
         data-shared-table="true"
@@ -240,7 +278,7 @@ export function DataTable<T>({
           </tr>
         </thead>
         <tbody>
-          {topSpacerHeight > 0 && (
+          {virtualize && topSpacerHeight > 0 && (
             <tr key="virtual-spacer-top" aria-hidden="true" className={`report-virtual-spacer ${styles.spacer}`}>
               <td colSpan={columns.length} style={{ height: `${topSpacerHeight}px` }} />
             </tr>
@@ -325,7 +363,7 @@ export function DataTable<T>({
               </tr>
             )
           })}
-          {bottomSpacerHeight > 0 && (
+          {virtualize && bottomSpacerHeight > 0 && (
             <tr key="virtual-spacer-bottom" aria-hidden="true" className={`report-virtual-spacer ${styles.spacer}`}>
               <td colSpan={columns.length} style={{ height: `${bottomSpacerHeight}px` }} />
             </tr>
@@ -333,6 +371,7 @@ export function DataTable<T>({
         </tbody>
       </table>
     </div>
+    {pager}
     {footer}
     </>
   )

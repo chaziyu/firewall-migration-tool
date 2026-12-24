@@ -33,13 +33,11 @@
 .nodeTitle { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--space-2); min-width: 0; }
 .nodeTitle strong { overflow-wrap: anywhere; }
 .nodeTitle small { margin-inline-start: auto; text-align: end; }
-.node[data-kind='aggregate'] { border-inline-start-color: var(--fw-info); }
-.node[data-kind='logical'] { border-inline-start-color: var(--fw-purple); }
-.node[data-kind='zone'] { border-inline-start-color: var(--text-muted); }
-.node[data-issue='true'] { border-inline-start-color: var(--fw-warn); }
-.node[data-disabled='true'] { border-inline-start-color: var(--fw-deny); }
 .node[data-related='true'] { background: var(--surface-muted); border-color: var(--color-primary); }
 .node[aria-pressed='true'] { background: var(--color-primary-subtle); border-color: var(--color-primary); box-shadow: inset 0 0 0 1px var(--color-primary); }
+.node[data-accent='aggregate'] { border-inline-start-color: var(--fw-info); }
+.node[data-accent='vlan'] { border-inline-start-color: var(--fw-purple); }
+.node[data-accent='issue'] { border-inline-start-color: var(--fw-warn); }
 .node[aria-pressed='true'] strong { text-decoration: underline; text-underline-offset: 2px; }
 .node:hover:not([aria-pressed='true']), .groupHeader:hover, .zoom button:hover:not(:disabled) { background: var(--surface-hover); }
 .node:focus-visible, .groupHeader:focus-visible, .zoom button:focus-visible, .select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }

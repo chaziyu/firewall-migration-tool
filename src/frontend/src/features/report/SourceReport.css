@@ -307,7 +307,6 @@
 .report-table-wrap:not([data-shared-table]) {
   min-width: 0;
   max-width: 100%;
-  max-height: clamp(240px, 75svh, 820px);
   overflow: auto;
   scrollbar-gutter: stable;
   border: 1px solid var(--table-outer-border);
@@ -523,7 +522,6 @@
 
 .validation-table-wrap {
   min-width: 0;
-  max-height: clamp(320px, 75svh, 820px);
   overflow: auto;
   scrollbar-gutter: stable;
   border: 1px solid var(--line);
@@ -841,10 +839,7 @@ body:has(.finding-inspector[open]) {
 .source-report .validation-groups {
   display: grid;
   gap: 6px;
-  max-height: 260px;
-  overflow-x: hidden;
-  overflow-y: auto;
-  padding-right: 4px;
+  min-width: 0;
 }
 
 .source-report .validation-group {
@@ -910,14 +905,6 @@ body:has(.finding-inspector[open]) {
   margin-bottom: 6px;
 }
 
-.fw-legend-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
 .source-report .fw-legend-item {
   gap: 5px;
   padding: 1px 7px;
@@ -925,6 +912,70 @@ body:has(.finding-inspector[open]) {
   font-size: var(--font-size-small);
   cursor: default;
   user-select: none;
+}
+
+.source-report .inventory-review-text { font-size: var(--font-size-small); font-weight: 400; }
+
+/* Interface inventory only: passive, flat legend and three semantic accents.
+   Shared badges, other table legends and row colours remain unchanged. */
+.source-report .interface-inventory-legend {
+  gap: 4px 12px;
+  margin: 0;
+  min-width: 0;
+  font-size: var(--font-size-small);
+}
+
+/* Keep the native scroll affordance, but reduce its height on WebView2/Chromium. */
+.source-report .report-navigation-stack [role="tablist"] {
+  scrollbar-width: thin;
+  scrollbar-color: var(--text-muted) transparent;
+}
+@supports selector(::-webkit-scrollbar) {
+  .source-report .report-navigation-stack [role="tablist"] {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+  .source-report .report-navigation-stack [role="tablist"]::-webkit-scrollbar {
+    height: 5px;
+  }
+}
+
+.source-report .interface-inventory-legend .fw-legend-item {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.source-report .interface-inventory-legend .fw-legend-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 1px;
+}
+
+.source-report .interface-inventory-table tbody tr.row-interface-aggregate td:first-child {
+  box-shadow: inset 3px 0 0 var(--fw-info);
+}
+
+.source-report .interface-inventory-table tbody tr.row-interface-vlan td:first-child {
+  box-shadow: inset 3px 0 0 var(--fw-purple);
+}
+
+.source-report .interface-inventory-table tbody tr.row-interface-issue td:first-child {
+  box-shadow: inset 3px 0 0 var(--fw-warn);
+}
+
+.source-report .interface-inventory-table .interface-disabled-text {
+  color: var(--text-muted);
+}
+
+.source-report .interface-inventory-table .interface-issue-text {
+  color: var(--fw-warn);
+  font-size: var(--font-size-small);
+  font-weight: 400;
+  flex: 0 0 auto;
 }
 
 .source-report .topology-name-cell {
@@ -1024,10 +1075,6 @@ button.topology-secondary-cell:hover {
   font-size: var(--font-size-small);
 }
 
-.fw-legend-bar .fw-empty-tabs-toggle {
-  margin-left: auto;
-}
-
 .fw-table-toolbar-right {
   display: flex;
   align-items: center;
@@ -1038,70 +1085,6 @@ button.topology-secondary-cell:hover {
 }
 
 /* Semantic table row highlights & 3.5px left accent bars */
-.source-report .report-table tbody tr.row-danger td {
-  background: var(--fw-row-danger-bg);
-  color: var(--fw-row-danger-text);
-}
-
-.source-report .report-table tbody tr.row-warn td {
-  background: var(--fw-row-warn-bg);
-  color: var(--fw-row-warn-text);
-}
-
-.source-report .report-table tbody tr.row-success td {
-  background: var(--fw-row-success-bg);
-  color: var(--fw-row-success-text);
-}
-
-.source-report .report-table tbody tr.row-info td {
-  background: var(--fw-row-info-bg);
-  color: var(--fw-row-info-text);
-}
-
-.source-report .report-table tbody tr.row-purple td {
-  background: var(--fw-row-purple-bg);
-  color: var(--fw-row-purple-text);
-}
-
-.source-report .report-table tbody tr.row-muted td,
-.source-report .report-table tbody tr.row-zone td {
-  background: var(--fw-row-muted-bg);
-  color: var(--fw-row-muted-text);
-  font-weight: 600;
-}
-
-.source-report .report-table tbody tr.row-sub td {
-  background: var(--fw-row-purple-bg);
-  color: var(--fw-row-purple-text);
-}
-
-.source-report .report-table tbody tr.row-danger td:first-child {
-  box-shadow: inset 3.5px 0 0 var(--fw-deny);
-}
-
-.source-report .report-table tbody tr.row-warn td:first-child {
-  box-shadow: inset 3.5px 0 0 var(--fw-warn);
-}
-
-.source-report .report-table tbody tr.row-success td:first-child {
-  box-shadow: inset 3.5px 0 0 var(--fw-allow);
-}
-
-.source-report .report-table tbody tr.row-info td:first-child {
-  box-shadow: inset 3.5px 0 0 var(--fw-info);
-  font-weight: 600;
-}
-
-.source-report .report-table tbody tr.row-purple td:first-child,
-.source-report .report-table tbody tr.row-sub td:first-child {
-  box-shadow: inset 3.5px 0 0 var(--fw-purple);
-}
-
-.source-report .report-table tbody tr.row-muted td:first-child,
-.source-report .report-table tbody tr.row-zone td:first-child {
-  box-shadow: inset 3.5px 0 0 var(--text-muted);
-}
-
 @media (max-width: 760px) {
   .source-report .validation-filters label {
     width: 100%;
@@ -1143,81 +1126,6 @@ button.topology-secondary-cell:hover {
   margin-block-end: 0;
 }
 
-/* Inventory and Address Analysis fill the remaining desktop workspace.
-   Other specialist panels and narrow/short windows keep natural flow. */
-.source-report .report-inventory {
-  gap: 0;
-}
-
-.source-report .report-inventory-body[hidden] {
-  display: none;
-}
-
-@media (min-width: 761px) and (min-height: 480px) {
-  .app-content:has(.report-inventory-body:not([hidden]) .report-inventory-fill, .report-analysis-active) {
-    display: flex;
-    flex-direction: column;
-    box-sizing: border-box;
-    height: calc(100dvh / var(--app-zoom, 1));
-    overflow-y: auto;
-  }
-
-  .app-content:has(.report-inventory-body:not([hidden]) .report-inventory-fill) {
-    overflow-y: hidden;
-  }
-
-  .app-content:has(.report-inventory-body:not([hidden]) .report-inventory-fill, .report-analysis-active) > .page-header {
-    flex: 0 0 auto;
-    width: 100%;
-  }
-
-  .feature-content:has(.report-inventory-body:not([hidden]) .report-inventory-fill, .report-analysis-active),
-  .workflow-panel:has(.report-inventory-body:not([hidden]) .report-inventory-fill, .report-analysis-active),
-  .source-report:has(.report-inventory-body:not([hidden]) .report-inventory-fill, .report-analysis-active),
-  .source-report > [role="tabpanel"]:has(.report-inventory-body:not([hidden]) .report-inventory-fill, .report-analysis-active),
-  .source-report .report-inventory-host:has(.report-inventory-body:not([hidden]) .report-inventory-fill),
-  .source-report .report-inventory-host.report-analysis-active,
-  .source-report .report-inventory-body:not([hidden]):has(.report-inventory-fill),
-  .source-report .fw-panel-enter:has(> .report-inventory-fill) {
-    display: flex;
-    flex-direction: column;
-    flex: 1 1 auto;
-    min-width: 0;
-    min-height: 0;
-  }
-
-  .feature-content:has(.report-inventory-body:not([hidden]) .report-inventory-fill, .report-analysis-active) {
-    padding-bottom: var(--space-3);
-    gap: var(--space-2);
-  }
-
-  .source-report .report-inventory-fill {
-    display: flex;
-    flex-direction: column;
-    flex: 1 1 auto;
-    align-items: stretch;
-    min-height: 0;
-    min-width: 0;
-  }
-
-  .source-report .report-inventory-fill > .report-table-wrap {
-    flex: 1 1 0;
-    min-height: 0;
-    max-height: none;
-    /* Both virtualized and ordinary tables own their vertical scroll. */
-    overscroll-behavior-y: contain;
-  }
-
-  /* Preserve the viewport layout even when a filter matches no rows.
-     Leave the empty message at the top and the row count at the bottom. */
-  .source-report .report-inventory-fill > .report-empty {
-    flex: 1 1 auto;
-    min-height: 0;
-  }
-
-  /* Keep the navigation, filters and result count outside the shrinking table. */
-  .source-report .report-inventory-host:not([hidden]) > .report-navigation-stack,
-  .source-report .report-inventory-fill > [role="status"] {
-    flex: 0 0 auto;
-  }
-}
+/* The shell owns fit-height layout for all primary report viewports. */
+.source-report .report-inventory { gap: 0; }
+.source-report .report-inventory-body[hidden] { display: none; }

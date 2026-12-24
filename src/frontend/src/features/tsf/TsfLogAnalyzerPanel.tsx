@@ -373,7 +373,7 @@ export function TsfLogAnalyzerPanel({ sessionId }: { sessionId: string }) {
                           <span className="tsf-muted-note">Endpoint A</span>
                           <div className="fw-mono">{activeConv['Endpoint A']}</div>
                         </div>
-                        <span className="fw-badge fw-badge-info">{activeConv.State}</span>
+                        <span className="inventory-tone-neutral">{activeConv.State}</span>
                         <div style={{ textAlign: 'right' }}>
                           <span className="tsf-muted-note">Endpoint B</span>
                           <div className="fw-mono">{activeConv['Endpoint B']}</div>

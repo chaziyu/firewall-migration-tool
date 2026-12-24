@@ -32,3 +32,17 @@ export function sortCertificates(rows: CertificateRow[]): CertificateRow[] {
     return String(a.name ?? '').localeCompare(String(b.name ?? ''))
   })
 }
+
+export function auditSeverityTone(severity: unknown): 'deny' | 'warn' | 'muted' {
+  const value = String(severity ?? '').trim().toLowerCase()
+  if (['critical', 'high', 'error'].includes(value)) return 'deny'
+  if (['medium', 'warning', 'warn'].includes(value)) return 'warn'
+  return 'muted'
+}
+
+export function certificateStatusTone(status: string): 'deny' | 'warn' | 'muted' | 'neutral' {
+  const value = status.trim().toLowerCase()
+  if (value === 'expired') return 'deny'
+  if (['expiring soon', 'not yet valid', 'unverified', 'review required'].includes(value)) return 'warn'
+  return ['valid', 'within validity period'].includes(value) ? 'neutral' : 'muted'
+}

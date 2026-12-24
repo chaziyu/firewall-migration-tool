@@ -33,8 +33,6 @@ function pmAccentClass(status: string): string {
   const key = status.trim().toLowerCase()
   if (key === 'fail') return 'fw-pm-row-fail'
   if (key === 'warn') return 'fw-pm-row-warn'
-  if (key === 'info') return 'fw-pm-row-info'
-  if (key === 'pass') return 'fw-pm-row-pass'
   return ''
 }
 
@@ -118,7 +116,7 @@ export function PmLookupPanel({
 
   function renderChecklistTable(rows: PmChecklistRow[]) {
     return (
-      <div className="report-table-wrap" tabIndex={0} role="region" aria-label="Preventive Maintenance checklist">
+      <div className="report-table-wrap" data-workspace-viewport="fill" tabIndex={0} role="region" aria-label="Preventive Maintenance checklist">
         <table className="report-table fw-table report-static-table fw-pm-checklist-table">
           <colgroup>
             <col style={{ width: '58px' }} />
@@ -145,7 +143,7 @@ export function PmLookupPanel({
                 <td>{row.category}</td>
                 <td><strong>{row.task}</strong></td>
                 <td>
-                  <span className={`fw-badge fw-badge-${pmBadgeVariant(row.status)}`}>
+                  <span className={`inventory-tone-${pmBadgeVariant(row.status) === 'allow' ? 'neutral' : pmBadgeVariant(row.status) === 'info' ? 'muted' : pmBadgeVariant(row.status)}`}>
                     {row.status}
                   </span>
                 </td>

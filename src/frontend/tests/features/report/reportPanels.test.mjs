@@ -168,10 +168,12 @@ test('PmLookupPanel renders triage sorting and neutral accent rows without top h
   assert.ok(!html.includes('PM Excel'))
   assert.ok(!html.includes('⬇ CSV'))
   assert.ok(!html.includes('Copy Finding'))
-  assert.ok(html.includes('fw-pm-row-pass'))
+  assert.ok(!html.includes('fw-pm-row-pass'))
+  assert.match(html, /inventory-tone-neutral[^>]*>Pass</)
   assert.ok(html.includes('fw-pm-row-fail'))
   assert.ok(html.includes('fw-pm-row-warn'))
-  assert.ok(html.includes('fw-pm-row-info'))
+  assert.ok(!html.includes('fw-pm-row-info'))
+  assert.match(html, /inventory-tone-muted[^>]*>Info</)
   assert.ok(!html.includes('row-success'))
   assert.ok(html.includes('Yes (Onboard SSD)'))
 })
@@ -197,7 +199,7 @@ test('PmLookupPanel sorts in triage order and filters rows', () => {
 
   let tree = render()
   assert.equal(tree.filter((n) => n.type === 'tr').length, 5) // header + 4 rows
-  const bodyRows = tree.filter((n) => n.type === 'tr' && String(n.props?.className ?? '').startsWith('fw-pm-row-'))
+  const bodyRows = tree.filter((n) => n.type === 'tr' && nodes(n).some(child => child.type === 'td'))
   assert.deepEqual(
     bodyRows.map((tr) => nodes(tr).find((n) => n.type === 'td')?.props?.children),
     ['3.1', '6.5', '6.7', '1.1'],
@@ -224,7 +226,8 @@ test('SslToIpsecPanel renders readiness alerts, policies table, draft CLI, and e
   assert.ok(html.includes('1 Review Item(s)'))
   assert.ok(html.includes('Fortinet_Factory'))
   assert.ok(html.includes('SSL_To_LAN'))
-  assert.ok(html.includes('row-success'))
+  assert.ok(!html.includes('row-success'))
+  assert.match(html, /inventory-tone-allow[^>]*>ACCEPT</)
   assert.ok(html.includes('Copy CLI'))
   assert.ok(html.includes('RA-IPSec-IKEv2'))
   assert.ok(html.includes('Select SSL-VPN VDOM'))
@@ -635,7 +638,8 @@ test('LifecycleCard renders initial snapshot card and badge cleanly via SSR', as
   const html = renderToStaticMarkup(createElement(LifecycleCard, { lifecycle: SAMPLE_LIFECYCLE }))
   assert.ok(html.includes('id="fg_lifecycle_card"'))
   assert.ok(html.includes('id="fg_lifecycle_badge"'))
-  assert.ok(html.includes('fw-badge-allow'))
+  assert.ok(html.includes('inventory-tone-neutral'))
+  assert.ok(!html.includes('fw-badge-allow'))
   assert.ok(html.includes('FortiGate-60F'))
   assert.ok(html.includes('Fetching live data…'))
 
@@ -807,7 +811,11 @@ test('VPN inspector subsection and labels integrate cleanly in reportPresentatio
     vendor: 'fortigate',
   }))
   assert.ok(tableHtml.includes('vpn-hq'))
-  assert.ok(tableHtml.includes('fw-vpn-health-dot'))
+  assert.ok(!tableHtml.includes('fw-vpn-health-dot'))
+  assert.match(tableHtml, /inventory-tone-warn[^>]*>Warning</)
+  assert.match(tableHtml, /inventory-tone-allow[^>]*>Healthy</)
+  assert.ok(!tableHtml.includes('>WARNING<'))
+  assert.ok(!tableHtml.includes('fw-badge'), 'VPN inventory uses consistent health text without pills')
   assert.ok(!tableHtml.includes('fw-vpn-drawer'), 'Drawer stays closed until a tunnel is selected')
 
   const drawerHtml = renderToStaticMarkup(createElement(VpnInspectorView, {

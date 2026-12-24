@@ -4,6 +4,52 @@ import {
   type ReportRow,
 } from '../reportFormatting.ts'
 
+// Display order only: source rows, names, scoped IDs and edges are unchanged.
+const interfaceNameCollator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
+
+export function compareInterfaceNames(left: ReportRow, right: ReportRow): number {
+  return interfaceNameCollator.compare(String(left.name ?? left.interface ?? ''), String(right.name ?? right.interface ?? ''))
+}
+
+function reportedInteger(value: unknown, min: number, max: number): number | null {
+  if (typeof value !== 'number' && !(typeof value === 'string' && /^\d+$/.test(value.trim()))) return null
+  const n = Number(value)
+  return Number.isSafeInteger(n) && n >= min && n <= max ? n : null
+}
+
+function childInterfaceOrder(row: ReportRow): number | null {
+  // Junos logical unit numbers are not necessarily VLAN IDs.
+  const unit = reportedInteger(row.unit, 0, Number.MAX_SAFE_INTEGER)
+  const kind = String(row.kind ?? row.interface_family ?? row.interface_type ?? row.type ?? row.object_family ?? '').toLowerCase().replace(/[-_\s]/g, '')
+  // Do not mistake a VPN, zone or loopback's other numeric metadata for a VLAN tag.
+  if (!['zone', 'vpn', 'ipsec', 'tunnel', 'loopback'].some(part => kind.includes(part))) {
+    for (const value of [row.vlanid, row.vlan_id, row.tag]) {
+      const tag = reportedInteger(value, 1, 4094)
+      if (tag !== null) return tag
+    }
+  }
+  if (unit !== null) return unit
+  // A numeric suffix is an ordering hint only for an explicitly identified
+  // sub-interface, never a synthesized VLAN ID or an inferred attachment.
+  if (kind.includes('subinterface') || kind === 'sub') {
+    return reportedInteger(/\.(\d+)$/.exec(String(row.name ?? row.interface ?? ''))?.[1], 0, Number.MAX_SAFE_INTEGER)
+  }
+  return null
+}
+
+/** Sort siblings only. Unnumbered children retain natural name order; numbered
+ * logical children follow, ordered by reported tag/unit then natural name.
+ * Partitioning first keeps the comparator transitive for mixed child types.
+ */
+export function compareTopologySiblings(left: ReportRow, right: ReportRow): number {
+  const a = childInterfaceOrder(left)
+  const b = childInterfaceOrder(right)
+  if (a === null && b !== null) return -1
+  if (a !== null && b === null) return 1
+  if (a !== null && b !== null && a !== b) return a < b ? -1 : 1
+  return compareInterfaceNames(left, right)
+}
+
 export function interfaceTopologyRows(inventory: ReportRow[], topology: ReportRow[]) {
   const topologyByName = new Map<unknown, number>()
   for (const item of topology) {
@@ -104,8 +150,8 @@ export function interfaceTopologyViewRows(
   }
   const ordered: ReportRow[] = []
   const visited = new Set<string>()
-  const visit = (siblings: ReportRow[]) => {
-    if (options.sortKey) siblings.sort(compare)
+  const visit = (siblings: ReportRow[], roots = false) => {
+    siblings.sort(options.sortKey ? compare : roots ? compareInterfaceNames : compareTopologySiblings)
     for (const row of siblings) {
       const id = rowId(row)
       if (visited.has(id)) continue
@@ -116,6 +162,6 @@ export function interfaceTopologyViewRows(
     }
   }
   const roots = candidates.filter((row) => !candidateIds.has(String(row.topology_parent_id ?? '')))
-  visit(roots.length ? roots : candidates)
+  visit(roots.length ? roots : candidates, true)
   return ordered
 }
