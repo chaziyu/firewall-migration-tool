@@ -15,6 +15,9 @@ export type WorkspaceContextValue = {
   backendStartupState: 'starting' | 'ready' | 'failed'
   retryCapabilities: () => void
   liveDeviceAccess: boolean
+  offlineBackupEnabled?: boolean
+  checkpointBackupMaxBytes?: number
+  fmcBackupMaxBytes?: number
   tsfMaxZipMb: number
   maxUploadMb: number
   workspaceMeta: SidebarWorkspaceMeta | null

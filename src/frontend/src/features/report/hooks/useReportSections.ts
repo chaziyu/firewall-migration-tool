@@ -220,6 +220,7 @@ export function useDeferredSectionLoader(params: {
   sourceIdentity: string
   activeSection: string
   activeObjectSection: string
+  skipActive?: boolean
   sections: ReturnType<typeof reportSections>
   sectionResults: Record<string, Finding[] | string>
   setSectionState: Dispatch<SetStateAction<SectionState>>
@@ -229,6 +230,7 @@ export function useDeferredSectionLoader(params: {
     sourceIdentity,
     activeSection,
     activeObjectSection,
+    skipActive = false,
     sectionResults,
     setSectionState,
   } = params
@@ -266,7 +268,7 @@ export function useDeferredSectionLoader(params: {
   }, [activeObjectSection, data.vendor, activeSectionResult, setSectionState, sourceIdentity])
 
   useEffect(() => {
-    if (!deferred || !sourceRequest.current.evidence || !isDeferredVendor(data.vendor)) return
+    if (skipActive || !deferred || !sourceRequest.current.evidence || !isDeferredVendor(data.vendor)) return
     const start = (key: string) => {
       if (sectionRequests.current.size >= 2 || !canFetchDeferredSection(data.vendor, key) || sectionRequests.current.has(key) || sectionResults[key] !== undefined) return
       const { evidence, vendor } = sourceRequest.current
@@ -316,7 +318,7 @@ export function useDeferredSectionLoader(params: {
     if (activeSection !== 'Overview' && activeSection !== 'Security Audit' && canFetchDeferredSection(data.vendor, activeObjectSection) && deferred[activeObjectSection] > 0 && sectionResults[activeObjectSection] === undefined) {
       start(activeObjectSection)
     }
-  }, [activeObjectSection, activeSection, sourceIdentity, data.vendor, data.evidence_id, deferred, sectionResults, setSectionState, requestRevision])
+  }, [activeObjectSection, activeSection, sourceIdentity, data.vendor, data.evidence_id, deferred, sectionResults, setSectionState, requestRevision, skipActive])
 
   useEffect(() => {
     setSectionState(current => {

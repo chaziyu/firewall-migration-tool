@@ -67,7 +67,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
-      FWMIGRATE_NATIVE_MODE: off
+      FWMIGRATE_NATIVE_MODE: 'off'
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v7

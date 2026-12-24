@@ -129,6 +129,13 @@ def test_fmc_backup_select_preview_export_and_session_isolation(tmp_path, monkey
         revision_token = preview["source_evidence"]["backup_revision_token"]
         addr_sec = client.post("/api/fmc-backup/section", json={"backup_id": token, "backup_revision_token": revision_token, "section": "addresses"})
         assert addr_sec.status_code == 200 and len(addr_sec.get_json()["rows"]) == 1
+        paged = client.post("/api/fmc-backup/section", json={
+            "backup_id": token, "backup_revision_token": revision_token, "section": "addresses",
+            "page": {"offset": 0, "limit": 1},
+        })
+        assert paged.status_code == 200
+        assert paged.get_json()["rows"] == addr_sec.get_json()["rows"]
+        assert paged.get_json()["next_offset"] is None
         from fwmigrate.vendors.cisco_ftd.web_report import objects as web_report
 
         original_reconcile = web_report.reconcile_named_records

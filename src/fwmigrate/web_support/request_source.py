@@ -112,10 +112,26 @@ def _ensure_source_size(text: str) -> str:
 
 def _read_uploaded_bytes(uploaded: Any) -> bytes:
     limit = _max_source_bytes()
-    raw = uploaded.read(limit + 1)
-    if len(raw) > limit:
-        raise SourceSizeError("Source configuration exceeds the size limit.")
-    return raw
+    # FileStorage (including the browser's read-only mount) is normally seekable.
+    # Reading limit + 1 from a buffered file can reserve the entire configured
+    # ceiling, even for a small configuration. Use its actual remaining size.
+    if uploaded.seekable():
+        position = uploaded.tell()
+        uploaded.seek(0, 2)
+        remaining = uploaded.tell() - position
+        uploaded.seek(position)
+        if not 0 <= remaining <= limit:
+            raise SourceSizeError("Source configuration exceeds the size limit.")
+        raw = uploaded.read(remaining + 1)
+        if len(raw) > limit:
+            raise SourceSizeError("Source configuration exceeds the size limit.")
+        return raw
+    raw = bytearray()
+    while chunk := uploaded.read(min(1024**2, limit + 1 - len(raw))):
+        raw.extend(chunk)
+        if len(raw) > limit:
+            raise SourceSizeError("Source configuration exceeds the size limit.")
+    return bytes(raw)
 
 
 def _read_uploaded_source(uploaded: Any) -> str:

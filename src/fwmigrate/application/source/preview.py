@@ -233,6 +233,46 @@ class SourcePreviewService:
             "analysis_cached": bool(entry.analysis_cached),
         }
 
+    def build_section_page(self, entry: AnalysisResult, section: str, page: dict) -> dict[str, Any]:
+        """Return one bounded page, with search applied before slicing."""
+        from json import dumps
+        from fwmigrate.source_reporting.pagination import select_page
+
+        if not isinstance(page, dict):
+            raise ValidationError("Invalid report page.")
+        offset, limit, search = page.get("offset", 0), page.get("limit", 250), page.get("search", "")
+        if (type(offset) is not int or not 0 <= offset <= 10_000_000
+                or type(limit) is not int or not 1 <= limit <= 500
+                or not isinstance(search, str) or len(search) > 256):
+            raise ValidationError("Invalid report page.")
+        cache = self.deps.analysis_cache
+        # Existing cache owns the projection and enforces its existing memory budget.
+        # Certificate validity is time-dependent, so do not cache that projection.
+        if entry.cache_key and cache is not None and section != "certificates":
+            response = cache.get_or_build_derived(
+                *entry.cache_key, f"preview.page.{section}.{entry.evidence_id}.{entry.collection_status}",
+                lambda: self.build_section(entry, section))
+        else:
+            response = self.build_section(entry, section)
+        rows = response["rows"]
+        needle = search.strip().casefold()
+        candidates, matched = select_page(
+            rows, offset, limit,
+            (lambda row: needle in dumps(row, ensure_ascii=False, default=str).casefold()) if needle else None,
+        )
+        result = []
+        size = 0
+        for row in candidates:
+            charge = len(dumps(row, ensure_ascii=False, default=str).encode("utf-8")) + 1
+            if size + charge > 4 * 1024**2:
+                if not result:
+                    raise ValidationError("One report row exceeds the page size limit.")
+                break
+            result.append(row)
+            size += charge
+        return {"rows": result, "total": matched, "total_unfiltered": len(rows),
+                "offset": offset, "next_offset": offset + len(result) if offset + len(result) < matched else None}
+
     def build_section(self, entry: AnalysisResult, section: str) -> dict[str, Any]:
         vendor = entry.source_vendor
         if not is_supported_preview_section(vendor, section):

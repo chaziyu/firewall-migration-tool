@@ -630,7 +630,7 @@ test('workspace chat supports general and tool modes without source preview', as
   const { ConfigChatWidget } = await vite.load('/src/features/chat/ConfigChatWidget.tsx')
   for (const mode of ['general', 'collect', 'migration', 'sanitize', 'portable_cli']) {
     const html = renderToStaticMarkup(createElement(ConfigChatWidget, { mode, vendor: 'firewall', filename: '', open: true }))
-    assert.ok(html.includes('Firewall Assistant'))
+    assert.match(html, /<h2[^>]*id="fw-chat-title"[^>]*>CTC AI<\/h2>/)
     assert.ok(html.includes('No result context'))
   }
   const api = loadCjs('../src/features/chat/chatApi.ts', {})

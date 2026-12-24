@@ -13,11 +13,12 @@ import type { SourcePreviewData, SourceVendor, SourceVendorOption } from '../typ
 
 export function useSourceIntake(params: {
   liveDeviceAccess: boolean
+  offlineBackupEnabled?: boolean
   view: WorkspaceMode
   onViewChange?: (view: WorkspaceMode) => void
   onClearExternal: () => void
 }) {
-  const { liveDeviceAccess, view, onViewChange, onClearExternal } = params
+  const { liveDeviceAccess, offlineBackupEnabled = liveDeviceAccess, view, onViewChange, onClearExternal } = params
   const [vendor, setVendor] = useState<SourceVendor>('')
   const [file, setFile] = useState<File | null>(null)
   const [nativeArchiveName, setNativeArchiveName] = useState<string | null>(null)
@@ -44,7 +45,8 @@ export function useSourceIntake(params: {
       if (!archiveAbort.current) return
       const { stage, fraction } = (event as CustomEvent<{ stage: string; fraction: number | null }>).detail
       const labels: Record<string, string> = { mounting: 'Mounting local archive…', indexing: 'Indexing archive…',
-        extracting: 'Extracting selected files…', 'preparing preview': 'Preparing preview…' }
+        extracting: 'Extracting selected files…', 'preparing preview': 'Preparing preview…', mapping: 'Mapping configuration…',
+        revision_links: 'Reading archived CLI…', lina_and_cleanup: 'Reading manager metadata…' }
       if (labels[stage]) setTsfProgress(previous => ({ progress: fraction ?? previous?.progress ?? 0,
         message: labels[stage], indeterminate: fraction == null }))
     }
@@ -101,7 +103,7 @@ export function useSourceIntake(params: {
 
   async function openNativeBackup() {
     const picker = getDesktopApi()?.open_fmc_backup
-    if (!picker || loading || !liveDeviceAccess || view !== 'report') return
+    if (!picker || loading || !offlineBackupEnabled || view !== 'report') return
     try {
       const picked = await picker()
       if (picked.cancelled) return
@@ -137,8 +139,8 @@ export function useSourceIntake(params: {
     if (!sourceFile) return
     const request = ++analysisRequest.current
     if (checkpointBackupRef.current) {
-      if (!liveDeviceAccess || import.meta.env.VITE_BROWSER_RUNTIME === '1' || view !== 'report') {
-        setError('Check Point backup reading is available only in Local / Desktop Read Config.')
+      if (!offlineBackupEnabled || view !== 'report') {
+        setError('Check Point backup reading is available only in an offline Read Config workspace.')
         return
       }
       if (!isCheckpointBackupArchive(sourceFile.name)) {
@@ -148,14 +150,16 @@ export function useSourceIntake(params: {
       setLoading(true)
       setError(null)
       try {
-        const result = await previewCheckpointBackup(sourceFile)
+        archiveAbort.current = new AbortController()
+        setTsfProgress({ progress: 0, message: 'Reading Check Point backup…', indeterminate: true })
+        const result = await previewCheckpointBackup(sourceFile, archiveAbort.current.signal)
         if (request !== analysisRequest.current) return
         setVendor('checkpoint')
         setPreview({ ...result, vendor: 'checkpoint', acquisition: 'Check Point backup (partial)' })
       } catch (cause) {
         if (request === analysisRequest.current) setError(cause instanceof Error ? cause.message : 'Check Point backup upload failed')
       } finally {
-        if (request === analysisRequest.current) setLoading(false)
+        if (request === analysisRequest.current) { setLoading(false); setTsfProgress(null); archiveAbort.current = null }
       }
       return
     }
@@ -166,8 +170,7 @@ export function useSourceIntake(params: {
     if (
       selectedVendor === 'auto'
       && detected === 'tsf'
-      && liveDeviceAccess
-      && import.meta.env.VITE_BROWSER_RUNTIME !== '1'
+      && offlineBackupEnabled
       && view === 'report'
       && isCheckpointBackupArchive(sourceFile.name)
     ) {
@@ -177,14 +180,16 @@ export function useSourceIntake(params: {
         setLoading(true)
         setError(null)
         try {
-          const result = await previewCheckpointBackup(sourceFile)
+          archiveAbort.current = new AbortController()
+          setTsfProgress({ progress: 0, message: 'Reading Check Point backup…', indeterminate: true })
+          const result = await previewCheckpointBackup(sourceFile, archiveAbort.current.signal)
           if (request !== analysisRequest.current) return
           setVendor('checkpoint')
           setPreview({ ...result, vendor: 'checkpoint', acquisition: 'Check Point backup (partial)' })
         } catch (cause) {
           if (request === analysisRequest.current) setError(cause instanceof Error ? cause.message : 'Check Point backup upload failed')
         } finally {
-          if (request === analysisRequest.current) setLoading(false)
+          if (request === analysisRequest.current) { setLoading(false); setTsfProgress(null); archiveAbort.current = null }
         }
         return
       }
@@ -203,7 +208,7 @@ export function useSourceIntake(params: {
       setTsfProgress({ progress: 0, message: 'Mounting local archive…', indeterminate: true })
     }
     if (detected === 'fmc_backup') {
-      if ((!liveDeviceAccess && !browserArchiveRuntime) || view !== 'report') {
+      if (!offlineBackupEnabled || view !== 'report') {
         setError('FMC TAR backups are available only in Read Config.')
         setLoading(false)
         archiveAbort.current = null
@@ -231,6 +236,13 @@ export function useSourceIntake(params: {
       return
     }
     if (detected === 'tsf') {
+      if (browserArchiveRuntime) {
+        setError('PAN-OS TSF archives require Local / Desktop. For Check Point backups, select Check Point → Native backup explicitly.')
+        setLoading(false)
+        setTsfProgress(null)
+        archiveAbort.current = null
+        return
+      }
       if (!browserArchiveRuntime) setTsfProgress({ progress: 0.02, message: 'Uploading TSF archive…' })
       try {
         const uploadRes = await uploadTsfArchive(sourceFile, archiveAbort.current?.signal)

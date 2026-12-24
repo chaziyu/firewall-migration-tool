@@ -20,7 +20,9 @@ from fwmigrate.vendors.checkpoint.gaia import is_gaia_confd_initial, sanitize_ga
 from .backup_sql import read_management_bundle
 from .backup_native_evidence import MAX_NATIVE_MEMBERS, NativeEvidence, native_member
 
-MAX_ARCHIVE_BYTES = 512 * 1024**2
+from fwmigrate.collection.source_limits import CHECKPOINT_ARCHIVE_BYTES
+
+MAX_ARCHIVE_BYTES = CHECKPOINT_ARCHIVE_BYTES
 MAX_EXPANDED_BYTES = 4 * 1024**3
 MAX_MEMBERS = 100_000
 MAX_INITIAL_BYTES = 8 * 1024**2
@@ -106,6 +108,12 @@ def read_checkpoint_backup(stream: BinaryIO) -> CollectedSource:
         prefix = _read_up_to(stream, 4)
         source = _PrefixReader(prefix, stream)
         if prefix == b"PK\x03\x04":
+            if getattr(stream, "seekable", lambda: False)():
+                stream.seek(0, 2)
+                if stream.tell() > MAX_ARCHIVE_BYTES:
+                    raise CollectionError("Check Point backup exceeds the archive size limit.")
+                stream.seek(0)
+                return _read_seekable_zip(stream)
             return _read_zip_backup(source)
         return _read_tar_backup(source)
     except (OSError, EOFError, UnicodeError, tarfile.TarError, ValueError, RecursionError, zipfile.BadZipFile) as exc:
@@ -227,85 +235,89 @@ def _read_zip_backup(stream):
         while chunk := bounded.read(64 * 1024):
             spool.append(chunk)
         spool.seal()
-        _check_zip_directory(spool)
-        with zipfile.ZipFile(spool) as archive:
-            selected = {}
-            native = []
-            evidence = NativeEvidence()
-            native_count = 0
-            nested = []
-            expanded = 0
-            root = None
-            members = archive.infolist()
-            if len(members) > MAX_MEMBERS:
-                raise CollectionError("Check Point backup has too many members.")
-            for member in members:
-                name = _member_name(member.filename)
-                expanded += member.file_size
-                if expanded > MAX_EXPANDED_BYTES:
-                    raise CollectionError("Check Point backup exceeds the expanded size limit.")
-                target = next((path for path in (INITIAL, DUMP)
-                               if name == path or name.endswith("/" + path)), None)
-                native_target = native_member(name)
-                if target:
-                    prefix = name[:-len(target)]
-                    if target in selected or (root is not None and root != prefix):
-                        raise CollectionError("Duplicate Check Point configuration member.")
-                    root = prefix
-                    selected[target] = member
-                elif native_target:
-                    prefix, scope, kind = native_target
-                    native_count += 1
-                    if native_count <= MAX_NATIVE_MEMBERS:
-                        native.append((prefix, scope, kind, member))
-                    else:
-                        evidence.skip("size-or-member-limit")
-                elif not member.is_dir() and name.lower().endswith((".tgz", ".tar.gz")):
-                    nested.append(member)
-            if nested and (len(nested) != 1 or selected):
-                raise CollectionError("Ambiguous Check Point ZIP backup.")
-            if nested:
-                member = nested[0]
-                if (member.flag_bits & 1 or stat.S_ISLNK(member.external_attr >> 16)
-                        or not 0 < member.file_size <= MAX_ARCHIVE_BYTES):
-                    raise CollectionError("Unsupported nested Check Point backup.")
-                with archive.open(member) as selected_stream:
-                    return replace(_read_tar_backup(selected_stream), source_name="checkpoint-backup.zip")
-            initial = inventory = None
-            responses = []
-            for name, member in selected.items():
-                limit = MAX_INITIAL_BYTES if name == INITIAL else MAX_DUMP_BYTES
-                if (member.is_dir() or member.flag_bits & 1 or stat.S_ISLNK(member.external_attr >> 16)
-                        or not 0 < member.file_size <= limit):
-                    raise CollectionError("Unsupported Check Point configuration member.")
-                with archive.open(member) as selected_stream:
-                    value = _read_selected(name, selected_stream)
-                    while selected_stream.read(64 * 1024):
-                        pass
-                if name == INITIAL:
-                    initial = value
+        return _read_seekable_zip(spool)
+
+
+def _read_seekable_zip(spool):
+    _check_zip_directory(spool)
+    with zipfile.ZipFile(spool) as archive:
+        selected = {}
+        native = []
+        evidence = NativeEvidence()
+        native_count = 0
+        nested = []
+        expanded = 0
+        root = None
+        members = archive.infolist()
+        if len(members) > MAX_MEMBERS:
+            raise CollectionError("Check Point backup has too many members.")
+        for member in members:
+            name = _member_name(member.filename)
+            expanded += member.file_size
+            if expanded > MAX_EXPANDED_BYTES:
+                raise CollectionError("Check Point backup exceeds the expanded size limit.")
+            target = next((path for path in (INITIAL, DUMP)
+                           if name == path or name.endswith("/" + path)), None)
+            native_target = native_member(name)
+            if target:
+                prefix = name[:-len(target)]
+                if target in selected or (root is not None and root != prefix):
+                    raise CollectionError("Duplicate Check Point configuration member.")
+                root = prefix
+                selected[target] = member
+            elif native_target:
+                prefix, scope, kind = native_target
+                native_count += 1
+                if native_count <= MAX_NATIVE_MEMBERS:
+                    native.append((prefix, scope, kind, member))
                 else:
-                    inventory, responses = value
-            for prefix, scope, kind, member in native:
-                if root is None or prefix != root:
-                    evidence.skip("unmatched-root")
-                    continue
-                if member.is_dir() or member.flag_bits & 1 or stat.S_ISLNK(member.external_attr >> 16):
-                    evidence.skip("non-regular-or-encrypted")
-                    continue
-                if member.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
-                    evidence.skip("unsupported-compression")
-                    continue
-                try:
-                    with archive.open(member) as selected_stream:
-                        evidence.add(scope, kind, member.file_size, selected_stream)
-                except (CollectionError, OSError, EOFError, RuntimeError, NotImplementedError,
-                        zipfile.BadZipFile, zlib.error):
-                    evidence.skip("unreadable-member")
-            return replace(
-                _build_source(initial, inventory, responses, evidence),
-                source_name="checkpoint-backup.zip",
-            )
+                    evidence.skip("size-or-member-limit")
+            elif not member.is_dir() and name.lower().endswith((".tgz", ".tar.gz")):
+                nested.append(member)
+        if nested and (len(nested) != 1 or selected):
+            raise CollectionError("Ambiguous Check Point ZIP backup.")
+        if nested:
+            member = nested[0]
+            if (member.flag_bits & 1 or stat.S_ISLNK(member.external_attr >> 16)
+                    or not 0 < member.file_size <= MAX_ARCHIVE_BYTES):
+                raise CollectionError("Unsupported nested Check Point backup.")
+            with archive.open(member) as selected_stream:
+                return replace(_read_tar_backup(selected_stream), source_name="checkpoint-backup.zip")
+        initial = inventory = None
+        responses = []
+        for name, member in selected.items():
+            limit = MAX_INITIAL_BYTES if name == INITIAL else MAX_DUMP_BYTES
+            if (member.is_dir() or member.flag_bits & 1 or stat.S_ISLNK(member.external_attr >> 16)
+                    or not 0 < member.file_size <= limit):
+                raise CollectionError("Unsupported Check Point configuration member.")
+            with archive.open(member) as selected_stream:
+                value = _read_selected(name, selected_stream)
+                while selected_stream.read(64 * 1024):
+                    pass
+            if name == INITIAL:
+                initial = value
+            else:
+                inventory, responses = value
+        for prefix, scope, kind, member in native:
+            if root is None or prefix != root:
+                evidence.skip("unmatched-root")
+                continue
+            if member.is_dir() or member.flag_bits & 1 or stat.S_ISLNK(member.external_attr >> 16):
+                evidence.skip("non-regular-or-encrypted")
+                continue
+            if member.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                evidence.skip("unsupported-compression")
+                continue
+            try:
+                with archive.open(member) as selected_stream:
+                    evidence.add(scope, kind, member.file_size, selected_stream)
+            except (CollectionError, OSError, EOFError, RuntimeError, NotImplementedError,
+                    zipfile.BadZipFile, zlib.error):
+                evidence.skip("unreadable-member")
+        return replace(
+            _build_source(initial, inventory, responses, evidence),
+            source_name="checkpoint-backup.zip",
+        )
 
 
 def _read_tar_backup(stream: BinaryIO) -> CollectedSource:
@@ -318,7 +330,7 @@ def _read_tar_backup(stream: BinaryIO) -> CollectedSource:
     try:
         with gzip.GzipFile(fileobj=_BoundedReader(stream, MAX_ARCHIVE_BYTES)) as gzip_stream:
             bounded = _BoundedReader(gzip_stream, MAX_EXPANDED_BYTES)
-            with tarfile.open(fileobj=bounded, mode="r|", tarinfo=_LimitedTarInfo) as archive:
+            with tarfile.open(fileobj=bounded, mode="r|", tarinfo=_LimitedTarInfo, stream=True) as archive:
                 for number, member in enumerate(archive, 1):
                     if number > MAX_MEMBERS:
                         raise CollectionError("Check Point backup has too many members.")

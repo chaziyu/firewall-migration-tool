@@ -3,9 +3,7 @@ from pathlib import Path
 from fwmigrate.web import create_app
 
 
-def test_react_build_is_served(tmp_path: Path, monkeypatch):
-    render_host = "firewall-migration-tool.onrender.com"
-    monkeypatch.setenv("RENDER_EXTERNAL_HOSTNAME", render_host)
+def test_react_build_is_served(tmp_path: Path):
     dist = tmp_path / "dist"
     assets = dist / "assets"
     assets.mkdir(parents=True)
@@ -20,7 +18,8 @@ def test_react_build_is_served(tmp_path: Path, monkeypatch):
     client = create_app({"TESTING": True, "FRONTEND_DIST_DIR": str(dist)}).test_client()
 
     assert b'<div id="root"></div>' in client.get("/").data
-    assert client.get("/", headers={"Host": render_host}).status_code == 200
+    assert client.get("/", headers={"Host": "127.0.0.1"}).status_code == 200
+    assert client.get("/", headers={"Host": "other.invalid"}).status_code == 400
     assert "immutable" not in client.get("/").headers.get("Cache-Control", "")
     asset_resp = client.get("/assets/app.js")
     assert asset_resp.data == b"React app"
@@ -51,12 +50,10 @@ def test_frontend_dist_environment_override(tmp_path: Path, monkeypatch):
     assert b"web frontend" in client.get("/").data
 
 
-def test_react_route_reports_missing_build(tmp_path: Path, monkeypatch):
-    render_host = "firewall-migration-tool.onrender.com"
-    monkeypatch.setenv("RENDER_EXTERNAL_HOSTNAME", render_host)
+def test_react_route_reports_missing_build(tmp_path: Path):
     client = create_app({"TESTING": True, "FRONTEND_DIST_DIR": str(tmp_path / "missing")}).test_client()
 
-    response = client.get("/", headers={"Host": render_host})
+    response = client.get("/")
 
     assert response.status_code == 503
     assert response.get_json() == {"error": "Frontend build is unavailable"}

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import BinaryIO, Iterator
 
 from fwmigrate.collection.contracts import CollectionError
+from fwmigrate.collection.source_limits import FMC_ARCHIVE_BYTES
 from .backup_manifest import MAX_MANIFEST_BYTES, running_config_references, select_manifest_candidate
 
 
@@ -26,7 +27,7 @@ _CHUNK = 1024 * 1024
 
 @dataclass(frozen=True)
 class BackupLimits:
-    archive_bytes: int = 4 * 1024**3
+    archive_bytes: int = FMC_ARCHIVE_BYTES
     expanded_bytes: int = 8 * 1024**3
     entries: int = 100_000
     selected_bytes: int = 256 * 1024**2
@@ -194,7 +195,7 @@ def device_archive(path: Path, limits: BackupLimits, *, checkpoint=None):
     try:
         if not path.is_file() or path.stat().st_size > limits.archive_bytes:
             raise CollectionError("FMC backup is missing or exceeds the archive size limit.")
-        with tarfile.open(path, "r:", tarinfo=BackupTarInfo) as outer:
+        with tarfile.open(path, "r:", tarinfo=BackupTarInfo, stream=True) as outer:
             candidate = None
             for name, member in checked_members(outer, limits):
                 if member.isreg() and re.fullmatch(r"var/tmp/[^/]+/0/vms/filebackup\.tar\.gz", name):
@@ -208,7 +209,7 @@ def device_archive(path: Path, limits: BackupLimits, *, checkpoint=None):
                 raise CollectionError("FMC device archive is unavailable.")
             with stream, gzip.GzipFile(fileobj=stream) as compressed:
                 bounded = BoundedReader(compressed, limits.expanded_bytes, checkpoint)
-                with tarfile.open(fileobj=bounded, mode="r|", tarinfo=BackupTarInfo) as nested:
+                with tarfile.open(fileobj=bounded, mode="r|", tarinfo=BackupTarInfo, stream=True) as nested:
                     yield nested
                 # Validate gzip trailer and bound any bytes after the TAR end marker.
                 while bounded.read(_CHUNK):

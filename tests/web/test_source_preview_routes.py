@@ -497,3 +497,36 @@ def test_orjson_provider_handles_standard_and_fallback_types():
         resp = app.json.response({"ok": True, 2: "two", "ts": now})
         assert resp.mimetype == "application/json"
         assert resp.get_json() == {"ok": True, "2": "two", "ts": "Tue, 08 Dec 2026 10:00:00 GMT"}
+
+
+def test_report_pages_match_full_section_and_search_before_slicing():
+    client = create_app({"TESTING": True}).test_client()
+    source = ("config firewall address\n" + "".join(
+        f" edit page-{i}\n set subnet 192.0.2.{i + 1} 255.255.255.255\n next\n"
+        for i in range(6)) + "end\n").encode()
+    initial = client.post("/api/preview", data={
+        "source_vendor": "fortigate", "file": (io.BytesIO(source), "paged.conf"), "defer_details": "true",
+    })
+    assert initial.status_code == 200
+    preview = initial.get_json()
+    payload = {"source_vendor": "fortigate", "source_digest": preview["source_digest"],
+               "evidence_id": preview["evidence_id"], "section": "addresses"}
+    full = client.post("/api/preview/section", json=payload).get_json()["rows"]
+    collected = []
+    offset = 0
+    while offset is not None:
+        response = client.post("/api/preview/section", json={**payload, "page": {"offset": offset, "limit": 2}})
+        assert response.status_code == 200
+        page = response.get_json()
+        assert page["total"] == len(full)
+        assert len(page["rows"]) <= 2
+        collected.extend(page["rows"])
+        offset = page["next_offset"]
+    assert collected == full
+    response = client.post("/api/preview/section", json={**payload, "page": {"offset": 0, "limit": 1, "search": "page-5"}})
+    assert response.status_code == 200
+    page = response.get_json()
+    assert page["total"] == 1 and page["next_offset"] is None
+    assert page["rows"][0]["name"] == "page-5"
+    for invalid in ({"offset": -1}, {"limit": 501}, {"search": "x" * 257}):
+        assert client.post("/api/preview/section", json={**payload, "page": invalid}).status_code == 400

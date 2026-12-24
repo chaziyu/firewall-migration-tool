@@ -19,6 +19,8 @@ Two supported deployment editions: Windows Desktop and browser-local Static Web.
 
 ### Static Web
 
+For local Static Web testing on Windows, run [Run Static Web.bat](Run%20Static%20Web.bat). It prepares dependencies, runs browser transport tests, builds the artifact and starts a loopback static server.
+
 Open the [GitHub Pages application](https://chaziyu.github.io/firewall-migration-tool/). Python runs in a browser worker; no separate migration server is required. The build is intended for synthetic testing and has browser-specific memory limits. AI (including CTC AI), live device collection, TSF and desktop update checks are unavailable. To use CTC AI, download the Windows desktop app or run Local Mode Web.bat, connect to CTC LAN/VPN and import your approved provider JSON in Ask AI. Check the sidebar build identifier against the latest successful Pages deployment; a failed build leaves the previous version online. See the [browser runtime guide](browser-runtime/README.md) for supported workflows and limitations.
 
 ### Windows Desktop
