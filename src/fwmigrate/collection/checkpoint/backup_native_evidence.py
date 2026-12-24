@@ -15,6 +15,8 @@ from typing import BinaryIO
 
 from fwmigrate.collection.contracts import CollectionError
 
+from .backup_kernels import NATIVE
+
 MAX_NATIVE_FILE_BYTES = 32 * 1024**2
 MAX_NATIVE_TOTAL_BYTES = 512 * 1024**2
 MAX_NATIVE_MEMBERS = 256
@@ -161,6 +163,25 @@ def _read_evidence(stream: BinaryIO, size: int, uid_budget: int,
                     uids.clear()
                     uid_complete = False
 
+    def consume_lines(lines):
+        nonlocal uid_complete
+        if NATIVE is None:
+            for line in lines:
+                consume(line)
+            return
+        # Rule ordering remains in the existing state machine. Only field/UID
+        # recognition is delegated to the bounded C++ batch kernel.
+        if rule_scan is not None:
+            for line in lines:
+                rule_scan.consume(line)
+        counts, identities = NATIVE.scan_fields(lines, uid_complete)
+        fields.update(counts)
+        if uid_complete:
+            uids.update(identities)
+            if len(uids) > uid_budget:
+                uids.clear()
+                uid_complete = False
+
     while remaining:
         chunk = stream.read(min(_CHUNK, remaining))
         if not chunk:
@@ -171,16 +192,15 @@ def _read_evidence(stream: BinaryIO, size: int, uid_budget: int,
             native_syntax = chunk.lstrip().startswith(b"(")
         lines = (pending + chunk).split(b"\n")
         pending = lines.pop()
-        for line in lines:
-            if skip_line:
-                skip_line = False
-            elif len(line) <= _MAX_LINE_BYTES:
-                consume(line)
+        if skip_line and lines:
+            lines = lines[1:]
+            skip_line = False
+        consume_lines([line for line in lines if len(line) <= _MAX_LINE_BYTES])
         if len(pending) > _MAX_LINE_BYTES:
             pending = b""
             skip_line = True
     if pending and not skip_line:
-        consume(pending)
+        consume_lines([pending])
     if rule_scan is not None:
         rule_scan.finish()
     return _Evidence(digest.digest(), fields, uids if uid_complete else None, size, bool(native_syntax),
