@@ -1,7 +1,8 @@
 """Bounded structural evidence from native Check Point backup members.
 
-The native files are not a management API export. Only counts and comparisons
-are retained. Names, paths, values and content digests never leave this reader.
+The native files are not a management API export. Structural counts and
+scoped candidate interface attributes are retained; raw paths, text and
+content digests never leave this reader.
 """
 
 from __future__ import annotations
@@ -16,6 +17,9 @@ from typing import BinaryIO
 from fwmigrate.collection.contracts import CollectionError
 
 from .backup_kernels import NATIVE
+from .backup_native_interfaces import (
+    MAX_NATIVE_INTERFACE_RECORDS, NativeInterfaceScanner, reconcile_native_interfaces,
+)
 
 MAX_NATIVE_FILE_BYTES = 32 * 1024**2
 MAX_NATIVE_TOTAL_BYTES = 512 * 1024**2
@@ -78,6 +82,8 @@ class _Evidence:
     size: int
     native_syntax: bool
     rule_uids: list[bytes] | None = None
+    interface_rows: dict | None = None
+    interface_skips: dict | None = None
 
 
 class _RuleUIDScanner:
@@ -163,7 +169,8 @@ class _RuleUIDScanner:
 
 
 def _read_evidence(stream: BinaryIO, size: int, uid_budget: int,
-                   rule_uid_budget: int | None = None) -> _Evidence:
+                   rule_uid_budget: int | None = None,
+                   interface_budget: int | None = None) -> _Evidence:
     digest = hashlib.sha256()
     fields: Counter = Counter()
     uids: set[bytes] = set()
@@ -173,6 +180,7 @@ def _read_evidence(stream: BinaryIO, size: int, uid_budget: int,
     remaining = size
     native_syntax = None
     rule_scan = _RuleUIDScanner(rule_uid_budget) if rule_uid_budget is not None else None
+    interface_scan = NativeInterfaceScanner(interface_budget) if interface_budget is not None else None
 
     def consume(line):
         nonlocal uid_complete
@@ -190,6 +198,8 @@ def _read_evidence(stream: BinaryIO, size: int, uid_budget: int,
 
     def consume_lines(lines):
         nonlocal uid_complete
+        if interface_scan is not None:
+            interface_scan.consume(lines)
         if NATIVE is None:
             for line in lines:
                 consume(line)
@@ -217,16 +227,27 @@ def _read_evidence(stream: BinaryIO, size: int, uid_budget: int,
         if skip_line and lines:
             lines = lines[1:]
             skip_line = False
+        if interface_scan is not None and any(len(line) > _MAX_LINE_BYTES for line in lines):
+            interface_scan.invalidate()
+            # Do not parse a discontinuous member as a complete object tree.
+            interface_scan.rows = None
         consume_lines([line for line in lines if len(line) <= _MAX_LINE_BYTES])
         if len(pending) > _MAX_LINE_BYTES:
+            if interface_scan is not None:
+                interface_scan.invalidate()
+                interface_scan.rows = None
             pending = b""
             skip_line = True
     if pending and not skip_line:
         consume_lines([pending])
     if rule_scan is not None:
         rule_scan.finish()
+    if interface_scan is not None:
+        interface_scan.finish()
     return _Evidence(digest.digest(), fields, uids if uid_complete else None, size, bool(native_syntax),
-                     rule_scan.uids if rule_scan is not None else None)
+                     rule_scan.uids if rule_scan is not None else None,
+                     interface_scan.rows if interface_scan is not None else None,
+                     dict(interface_scan.skips) if interface_scan is not None else None)
 
 
 def _recognized(kind: str, evidence: _Evidence) -> bool:
@@ -253,6 +274,7 @@ class NativeEvidence:
         self._total = 0
         self._uid_count = 0
         self._rule_uid_count = 0
+        self._interface_count = 0
         self._skipped: Counter = Counter()
         self._blocked: set[tuple[str, str]] = set()
         self._count = 0
@@ -274,6 +296,7 @@ class NativeEvidence:
             if old:
                 self._uid_count -= len(old.uids or ())
                 self._rule_uid_count -= len(old.rule_uids or ())
+                self._interface_count -= len(old.interface_rows or ())
                 self._copies[kind, old.digest] -= 1
             self._blocked.add(key)
             self.skip("duplicate-scope-member")
@@ -281,6 +304,7 @@ class NativeEvidence:
         self._seen.add(key)
         rule_budget = MAX_NATIVE_RULE_UIDS - self._rule_uid_count if kind in _RULE_KINDS else None
         uid_budget = MAX_NATIVE_UIDS - self._uid_count
+        interface_budget = MAX_NATIVE_INTERFACE_RECORDS - self._interface_count if kind == "objects" else None
         # Buffer at most one already-size-bounded member only when a same-size
         # candidate exists. Never retain native text after this call.
         candidates = [previous for members in self._members.values()
@@ -310,13 +334,17 @@ class NativeEvidence:
                             size, previous.native_syntax,
                             previous.rule_uids if rule_budget is not None
                             and len(previous.rule_uids) <= rule_budget else None,
+                            previous.interface_rows if interface_budget is not None
+                            and previous.interface_rows is not None
+                            and len(previous.interface_rows) <= interface_budget else None,
+                            previous.interface_skips,
                         )
                         break
                 if evidence is None:
                     temporary.seek(0)
-                    evidence = _read_evidence(temporary, size, uid_budget, rule_budget)
+                    evidence = _read_evidence(temporary, size, uid_budget, rule_budget, interface_budget)
         else:
-            evidence = _read_evidence(stream, size, uid_budget, rule_budget)
+            evidence = _read_evidence(stream, size, uid_budget, rule_budget, interface_budget)
         if not _recognized(kind, evidence):
             self.skip("unrecognized-structure")
             return
@@ -324,6 +352,9 @@ class NativeEvidence:
             self.skip("identity-comparison-limit")
         self._uid_count += len(evidence.uids or ())
         self._rule_uid_count += len(evidence.rule_uids or ())
+        self._interface_count += len(evidence.interface_rows or ())
+        if kind == "objects" and evidence.interface_rows is None:
+            self.skip("interface-evidence-incomplete")
         if kind in _RULE_KINDS and evidence.rule_uids is None:
             self.skip("rule-order-comparison-limit")
         self._members.setdefault(scope, {})[kind] = evidence
@@ -463,6 +494,24 @@ class NativeEvidence:
                     } if kind in _RULE_KINDS else {}),
                 })
         return result
+
+    def enrich_interfaces(self, responses) -> dict:
+        # Identical native copies are not independent evidence.
+        unique = {}
+        for members in self._members.values():
+            evidence = members.get("objects")
+            if evidence is not None:
+                if evidence.digest not in unique or unique[evidence.digest] is None:
+                    unique[evidence.digest] = evidence.interface_rows
+        counts = reconcile_native_interfaces(responses, unique.values())
+        skips = Counter()
+        for members in self._members.values():
+            evidence = members.get("objects")
+            if evidence is not None:
+                skips.update(evidence.interface_skips or {})
+        if skips:
+            counts["scanner_skips"] = dict(skips)
+        return counts
 
     def diagnostics(self) -> dict:
         return dict(self._skipped)
