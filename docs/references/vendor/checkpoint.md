@@ -2375,6 +2375,33 @@ Native backup snapshots remain PARTIAL. Management commands are marked
 NOT_ATTEMPTED for completeness purposes, so migration remains blocked until
 the source semantics are verified.
 
+### Scoped semantic enrichment
+
+Native backups retain selected global assignment rows on the assigned domain.
+Stored assignment status/version values remain uninterpreted. A unique
+referenced application-index identity with an explicit appfw_objects definition
+can be inventoried in its original domain even when policy visibility is
+unverified. Cross-domain candidate-only applications cannot satisfy reference
+resolution outside their owner domain, including through shared-domain fallback.
+The source record distinguishes explicit assignment candidates from references
+without an assignment. Unrelated catalogue entries are not imported.
+
+VPN communities expose explicit native routing mode and center flags separately
+from verified VPN membership and effective routing. Scoped FWSET interfaces
+retain explicit VLAN IDs, MTU, MAC addresses and VPN trust values where present.
+No parent interface or VLAN is inferred from a name. Normalized SQL gateway
+network/interface/topology/anti-spoofing rows are candidate inventory records;
+their owner may be a host, not a managed gateway. Legacy C/FWS occurrences
+alone do not establish interface ownership and are not merged into typed objects.
+
+Object NAT activation still requires the existing explicit add_adtr_rule flag.
+A differing generate_nat_rules flag is evidence, not permission to infer
+activation. Threat rules retain explicit source flags and exception identity
+without implying profile settings or exception attachment. Schedule units,
+effective policy sequence, converted-object payloads and full VPN membership
+remain unverified. Gaia DNS, NTP, SNMP and administration evidence already
+uses the shared inventory path; unknown settings are not guessed.
+
 ### Optional native acceleration
 
 The C++17 Check Point extension accelerates COPY text decoding, bounded
