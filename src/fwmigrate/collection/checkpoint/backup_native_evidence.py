@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 import hashlib
+import io
 import re
 from typing import BinaryIO
 
@@ -151,12 +152,14 @@ def _read_evidence(stream: BinaryIO, size: int, uid_budget: int,
         if rule_scan is not None:
             rule_scan.consume(line)
         if match := _FIELD.match(line):
-            fields[match[1].decode("ascii").lower()] += 1
-        if uid_complete and (match := _UID.fullmatch(line)):
-            uids.add(match[1].lower())
-            if len(uids) > uid_budget:
-                uids.clear()
-                uid_complete = False
+            field = match[1].lower()
+            fields[field.decode("ascii")] += 1
+            # A UID line must already match the structural field pattern.
+            if field == b"uid" and uid_complete and (identity := _UID.fullmatch(line)):
+                uids.add(identity[1].lower())
+                if len(uids) > uid_budget:
+                    uids.clear()
+                    uid_complete = False
 
     while remaining:
         chunk = stream.read(min(_CHUNK, remaining))
@@ -235,7 +238,43 @@ class NativeEvidence:
             return
         self._seen.add(key)
         rule_budget = MAX_NATIVE_RULE_UIDS - self._rule_uid_count if kind in _RULE_KINDS else None
-        evidence = _read_evidence(stream, size, MAX_NATIVE_UIDS - self._uid_count, rule_budget)
+        uid_budget = MAX_NATIVE_UIDS - self._uid_count
+        # Buffer at most one already-size-bounded member only when a same-size
+        # candidate exists. Never retain native text after this call.
+        candidates = [previous for members in self._members.values()
+                      if (previous := members.get(kind)) is not None and previous.size == size
+                      and previous.uids is not None
+                      and (rule_budget is None or previous.rule_uids is not None)]
+        evidence = None
+        if candidates:
+            with io.BytesIO() as temporary:
+                digest = hashlib.sha256()
+                remaining = size
+                while remaining:
+                    chunk = stream.read(min(_CHUNK, remaining))
+                    if not chunk:
+                        raise CollectionError("Incomplete Check Point native evidence.")
+                    temporary.write(chunk)
+                    digest.update(chunk)
+                    remaining -= len(chunk)
+                checksum = digest.digest()
+                for previous in candidates:
+                    if previous.digest == checksum:
+                        # Preserve per-scope logical UID budgets even when the
+                        # underlying immutable-by-convention evidence is reused.
+                        evidence = _Evidence(
+                            checksum, previous.fields,
+                            previous.uids if len(previous.uids) <= uid_budget else None,
+                            size, previous.native_syntax,
+                            previous.rule_uids if rule_budget is not None
+                            and len(previous.rule_uids) <= rule_budget else None,
+                        )
+                        break
+                if evidence is None:
+                    temporary.seek(0)
+                    evidence = _read_evidence(temporary, size, uid_budget, rule_budget)
+        else:
+            evidence = _read_evidence(stream, size, uid_budget, rule_budget)
         if not _recognized(kind, evidence):
             self.skip("unrecognized-structure")
             return

@@ -496,3 +496,120 @@ def test_r80_30_style_copy_and_full_reconstruction():
     assert nat.method == "hide"
     assert nat.original_source[0].name == "Net_B"
     assert nat.translated_source[0].name == "Host_A"
+
+
+@pytest.mark.parametrize(("raw", "expected"), [
+    (b"\\N", None), (b"plain", "plain"), (b"\\\\N", "\\N"),
+    (b"a\\nb\\tc\\rd\\be\\ff\\vg", "a\nb\tc\rd\be\ff\vg"),
+    (b"\\101\\x42\\x4z\\q", "AB\x04zq"),
+    (b"\\303\\251", "é"), (b"\\777", None),
+    (b"\\x", "x"), (b"\\1a\\12b", "\x01a\nb"),
+])
+def test_copy_chunk_decoder_preserves_escapes(raw, expected):
+    from fwmigrate.collection.checkpoint.backup_sql import _copy_text
+
+    if raw == b"\\777":
+        with pytest.raises(UnicodeDecodeError):
+            _copy_text(raw)
+    else:
+        assert _copy_text(raw) == expected
+
+
+def test_copy_chunk_decoder_rejects_trailing_escape():
+    from fwmigrate.collection.checkpoint.backup_sql import _copy_text
+    from fwmigrate.collection.contracts import CollectionError
+
+    with pytest.raises(CollectionError):
+        _copy_text(b"literal\\")
+
+
+def test_fwset_token_scanner_preserves_whitespace_and_bare_flags():
+    assert parse_fwset(':flag :value (alpha:beta) :quoted ("x y") :password (secret)') == {
+        "flag": True, "value": "alpha:beta", "quoted": "x y", "password": "[REDACTED]",
+    }
+
+
+def test_revision_single_pass_preserves_all_candidate_counts():
+    base = {"domainid": DOMAIN_LOCAL, "objid": HOST_UID, "dlesession": "0",
+            "fromversion": "1", "toversion": "10", "deleted": "f"}
+    rows = [base, dict(base, toversion="5"), dict(base, objid=NET_UID, editingsession="42"),
+            dict(base, objid=GRP_UID, dlesession="42"), dict(base, objid=SVC_UID, deleted="t")]
+    active, summary = _select_revisions(
+        {"domainversion": [{"domainid": DOMAIN_LOCAL, "currentversion": "5"}], "test": rows},
+        {"domainversion": 1, "test": len(rows)}, {},
+    )
+    assert active["test"] == [base]
+    count = summary[-1]
+    assert count["exclusive_candidate_rows"] == 1
+    assert count["inclusive_candidate_rows"] == 2
+    assert count["candidate_rows_without_editing_filter"] == 2
+    assert count["editing_filter_excluded_candidate_rows"] == 1
+    assert count["boundary_conflicting_identities"] == 1
+    assert count["revision_states"] == {"candidate": 1, "historical": 1, "unpublished": 2, "deleted": 1}
+
+
+def test_nested_schedule_periods_preserve_unverified_native_encoding():
+    row = {"objid": HOST_UID, "domainid": DOMAIN_LOCAL, "cpmitype": "time", "cpmitable": "times",
+           "fwset": ":days_specification (weekly) :day_of_week ((Monday) (Tuesday)) "
+                    ":time_period (:start_time (0) :end_time (1700000000))"}
+    _, schedule = _build_api_object(row, _ObjectIndex([row], [], {}))
+    assert schedule["backup-time-periods"] == [{"start_time": 0, "end_time": 1700000000}]
+    assert schedule["backup-time-encoding"] == "unverified"
+    assert "start" not in schedule and "end" not in schedule
+    from fwmigrate.vendors.checkpoint.model.schedule import CPTime
+    from fwmigrate.vendors.checkpoint.extraction.common import build_typed_object
+    from fwmigrate.vendors.checkpoint.models import CheckPointResponse
+
+    item = build_typed_object(CheckPointResponse(command="show-times", data={}), schedule, CPTime)
+    assert item.backup_time_periods == schedule["backup-time-periods"]
+    assert item.backup_schedule_recurrence["day_of_week"] == ["Monday", "Tuesday"]
+    assert item.start is None and item.end is None
+
+
+def test_explicit_native_vpn_topology_does_not_infer_membership():
+    row = {"objid": HOST_UID, "domainid": DOMAIN_LOCAL, "cpmitype": "intranet_community",
+           "cpmitable": "communities", "fwset": ":topology (meshed) :satellite_gateways ()"}
+    _, community = _build_api_object(row, _ObjectIndex([row], [], {}))
+    assert community["community-type"] == "meshed"
+    assert "participating-gateways" not in community
+    assert "center" not in community and "satellites" not in community
+
+
+def test_reference_definition_diagnostics_do_not_restore_excluded_objects():
+    from fwmigrate.collection.checkpoint.backup_sql import _reference_definition_evidence
+
+    base = {"domainid": DOMAIN_LOCAL, "dlesession": "0", "fromversion": "1",
+            "toversion": "10", "deleted": "f"}
+    host = dict(base, objid=HOST_UID, cpmitable="network_objects", cpmitype="host", editingsession="42")
+    unknown = dict(base, objid=NET_UID)
+    active = {"accessctrlrule_data": [dict(base, srcs=[HOST_UID, NET_UID], dsts=[HOST_UID])],
+              "dleobjectderef_data": [unknown],
+              "dbindexnetworkobject_data": [dict(base, objid=HOST_UID, cpmitype="host")]}
+    raw = {"domainversion": [{"domainid": DOMAIN_LOCAL, "currentversion": "5"}],
+           "dleobjectderef_data": [host, unknown]}
+    evidence = {item["uid"]: item for item in _reference_definition_evidence(raw, active)}
+    assert evidence[HOST_UID]["excluded_revision_states"] == {"editing-excluded": 1}
+    assert evidence[HOST_UID]["reference_occurrences"] == 2
+    assert evidence[HOST_UID]["candidate_network_class"] == "host"
+    assert evidence[NET_UID]["reason"] == "candidate-classification-unavailable"
+    assert active["dleobjectderef_data"] == [unknown]
+
+
+def test_application_classification_keeps_services_and_extracts_scoped_categories():
+    app = {"objid": HOST_UID, "domainid": DOMAIN_LOCAL, "cpmitable": "appfw_objects",
+           "cpmitype": "appfw_category"}
+    service = {"objid": SVC_UID, "domainid": DOMAIN_LOCAL, "cpmitable": "services", "cpmitype": "tcp"}
+    index = _ObjectIndex([app, service], [], {}, app_rows=[app, service])
+    assert index.resolve_ref(SVC_UID, DOMAIN_LOCAL)["type"] == "service-tcp"
+    assert index.resolve_ref(HOST_UID, DOMAIN_LOCAL)["type"] == "application-site-category"
+    responses = build_management_responses({
+        "dleobjectderef_data": [app, service], "dbindexappfwobject_data": [app, service],
+        "tlsrule_data": [{"objid": RULE_UID, "domainid": DOMAIN_LOCAL, "sitecategories": [HOST_UID]}],
+        "threatpreventionprofile_data": [{"objid": NET_UID, "domainid": DOMAIN_LOCAL}],
+    })
+    categories = next(r["data"]["objects"] for r in responses
+                      if r["command"] == "show-application-site-categories")
+    assert [c["uid"] for c in categories] == [HOST_UID]
+    profiles = next(r["data"]["objects"] for r in responses if r["command"] == "show-threat-profiles")
+    assert profiles[0]["backup-profile-semantics"] == "candidate-identity-only"
+    assert "settings" not in profiles[0]

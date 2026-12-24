@@ -16,6 +16,7 @@ from fwmigrate.source_reporting.options import ExcelExportProfile
 from fwmigrate.source_reporting.excel_style import _LINK_FONT, append_report_row, excel_safe_value, finish_report_workbook, write_report_summary
 from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
 from ..validation.index import CheckPointValidationIndex
+from ..extraction.source_inventory import is_unsupported_inventory_item
 from .excel_schema import DERIVED_SHEETS, SHEET_HEADERS, SHEET_ORDER, SOURCE_SHEETS
 
 
@@ -229,7 +230,7 @@ def _issue_rows(result: Any, sheet: Any = None):
 def _unsupported_inventory(result: Any):
     return tuple(
         item for item in result.source_inventory
-        if getattr(item, "object_type", None) != "gaia-show-evidence"
+        if is_unsupported_inventory_item(item)
     )
 
 

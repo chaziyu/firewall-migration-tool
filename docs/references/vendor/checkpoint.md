@@ -2328,7 +2328,17 @@ and [Mobile Access guide](https://sc1.checkpoint.com/documents/R81.20/WebAdminGu
 describe inspection actions, exception attachments and mobile policy selectors.
 These guides do not establish the private database field mappings.
 
-Internal VPN community types do not establish star or mesh topology. Explicit
+Internal VPN community types do not establish star or mesh topology.
+A native intranet community with an explicit `topology` value of `meshed`
+or `star` supplies candidate topology evidence, not gateway membership.
+Native time objects expose stored `time_period` start/end integers and
+recurrence values separately from interpreted API schedule fields. Their units,
+timezone and activation controls are unverified. Missing or excluded address
+definitions retain same-scope revision and classification evidence; no
+unpublished definition is restored to make a reference resolve. Application
+index matches are classified by source object type and scope rather than the
+name of the rule selector column. Threat Prevention profiles expose candidate
+identity only; blade settings and exception attachments remain unverified. Explicit
 gateway roles are retained from named fields or unbroken, scoped links with
 matching schema paths. Other links remain unverified evidence. A VTI is
 correlated with a community only when both devices resolve as members. This
