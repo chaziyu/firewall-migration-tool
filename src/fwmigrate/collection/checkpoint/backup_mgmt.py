@@ -198,6 +198,7 @@ class _ObjectIndex:
         domains_by_id: dict[str, dict[str, Any]],
         port_rows: list[dict[str, Any]] = (),
         gateway_views: list[dict[str, Any]] = (),
+        app_rows: list[dict[str, Any]] = (),
     ) -> None:
         self.domains_by_id = domains_by_id
         self.by_scoped_uid: dict[tuple[str, str], dict[str, Any]] = {}
@@ -206,6 +207,10 @@ class _ObjectIndex:
         self.ports_by_owner: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
         self.gateway_views_by_owner: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
         self.primary_rows: list[dict[str, Any]] = []
+        self.app_by_scoped_uid = {
+            (row.get("domainid") or "", row["objid"]): row
+            for row in app_rows if row.get("objid")
+        }
 
         for row in net_rows:
             uid = row.get("objid")
@@ -254,6 +259,13 @@ class _ObjectIndex:
         ]
         return candidates[0] if len(candidates) == 1 else None
 
+    def application_type(self, row: dict[str, Any]) -> str | None:
+        key = (row.get("domainid") or "", row.get("objid"))
+        if key not in self.app_by_scoped_uid:
+            return None
+        # The application index corroborates identity, not category/group semantics.
+        return "application"
+
     def resolve_ref(
         self,
         uid: str,
@@ -272,7 +284,7 @@ class _ObjectIndex:
         result = {
             "uid": _source_uid(row) or uid_norm,
             "name": row.get("name") or name_hint or uid_norm,
-            "type": _normalize_api_type(row.get("cpmitype"), row.get("cpmitable")),
+            "type": self.application_type(row) or _normalize_api_type(row.get("cpmitype"), row.get("cpmitable")),
         }
         if domain_id and row.get("domainid") != domain_id:
             result["domain"] = self.domain_meta(row.get("domainid"))
@@ -900,6 +912,7 @@ def build_management_responses(
         domains_by_id,
         active.get("port_data", []),
         active.get("gatewayview_data", []),
+        active.get("dbindexappfwobject_data", []),
     )
     if diagnostics is not None and "link_data" in active:
         counts = defaultdict(int)
@@ -1007,6 +1020,43 @@ def build_management_responses(
                     references[field] = refs
             if references:
                 record["reference_candidates"] = references
+    tracks_by_id = _scoped_rows(active.get("track_data", ()))
+    specific_targets = defaultdict(list)
+    excluded_targets = defaultdict(list)
+    for table, field, targets in (
+        ("policy_specific_gateways_data", "specificgateways", specific_targets),
+        ("policy_exclude_gateways_data", "excludegateways", excluded_targets),
+    ):
+        for row in active.get(table, ()):
+            owner, target = _uid(row.get("owner_id")), _uid(row.get(field))
+            if owner and target:
+                targets[(row.get("domainid"), owner)].append(target)
+
+    if diagnostics is not None:
+        for table, fields in (
+            ("globaldomainassignment_data", ("assigneddomain", "globaldomain", "globaldomainversionid",
+                                             "globalobjects", "assignmentstatus")),
+            ("natsharedsectioncontainer_data", ("natrangestaticsharedsection", "natnetworkstaticsharedsection",
+                                                 "natrangehidesharedsection", "natnetworkhidesharedsection",
+                                                 "natmachinehidesharedsection", "natmachinestaticsharedsection")),
+            ("natsharedsection_data", ("name",)),
+        ):
+            for row in active.get(table, ()):
+                source = {}
+                for field in fields:
+                    value = row.get(field)
+                    if field == "name" and isinstance(value, str):
+                        source[field] = sanitize_raw_text(value)
+                    elif uid := _uid(value):
+                        source[field] = uid
+                    elif isinstance(value, str) and re.fullmatch(r"-?[0-9]{1,12}", value):
+                        source[field] = value
+                diagnostics.append({
+                    "type": "backup-candidate-management-relationship",
+                    "name": table, "uid": row.get("objid"), "domainid": row.get("domainid"),
+                    "source_fields": source, "semantics": "unverified",
+                })
+
     containers_by_id = _scoped_rows(active.get("accesspolicycontainer_data", ()))
     access_policies_by_id = _scoped_rows(active.get("accesspolicy_data", ()))
     layers_by_id = _scoped_rows(active.get("accessctrlrulebase_data", ()))
@@ -1122,6 +1172,11 @@ def build_management_responses(
         )
         track_id = rule_row.get("track")
         track_val = index.resolve_ref(track_id, dom_id) if track_id else None
+        track_row = tracks_by_id.get((dom_id, track_id))
+        if track_row is None and track_id:
+            shared = [row for (scope, uid), row in tracks_by_id.items()
+                      if uid == track_id and _BUILTIN_DOMAIN_PRIORITY.get(scope or "", 99) in (1, 2, 3)]
+            track_row = shared[0] if len(shared) == 1 else None
 
         def refs(field_name: str) -> list[dict[str, Any]] | None:
             raw_list = rule_row.get(field_name)
@@ -1155,6 +1210,15 @@ def build_management_responses(
             "time": refs("timeobjects"),
             "install-on": refs("installontargets"),
         }
+        if track_row:
+            track_settings = _backup_scalar_fields(track_row, (
+                "applicationlevel", "datalevel", "enableaccounting", "enablelogperconnection",
+                "enablelogpersession", "includemode", "overrideglobaltimeout", "supportanycontent", "timeout",
+            ))
+            for field in ("trackingtype", "alerttype"):
+                if value := _fwset_scalar(track_row.get(field)):
+                    track_settings[field] = value
+            rule_obj["backup-track-settings"] = track_settings
         apps = refs("applications")
         if apps:
             rule_obj["services-and-applications"] = apps
@@ -1439,6 +1503,14 @@ def build_management_responses(
             if isinstance(pkg_targets, list)
             else []
         )
+        explicit_targets = specific_targets.get((pkg_dom_id, pkg_uid), ())
+        if explicit_targets:
+            target_uids = {target.get("uid") for target in targets}
+            for target_uid in dict.fromkeys(explicit_targets):
+                target = index.resolve_ref(target_uid, pkg_dom_id)
+                if target["uid"] not in target_uids:
+                    targets.append(target)
+                    target_uids.add(target["uid"])
         pkg_obj: dict[str, Any] = {
             "uid": pkg_uid,
             "name": pkg_name,
@@ -1451,6 +1523,13 @@ def build_management_responses(
             "backup-nat-policy-uid": nat_policy_id,
             "backup-nat-rulebase-uid": nat_rb_id,
         }
+        if isinstance(pkg_targets, str) and pkg_targets.isdecimal():
+            pkg_obj["backup-installation-target-mode"] = pkg_targets
+        excluded = excluded_targets.get((pkg_dom_id, pkg_uid), ())
+        if excluded:
+            pkg_obj["backup-excluded-installation-targets"] = [
+                index.resolve_ref(uid, pkg_dom_id) for uid in dict.fromkeys(excluded)
+            ]
         if pkg.get("comments"):
             pkg_obj["comments"] = sanitize_raw_text(str(pkg["comments"]))
         if source_fields := _backup_scalar_fields(pkg, ("usethreatpolicy", "usetlspolicy", "usedesktopsecuritypolicy",
@@ -1577,6 +1656,34 @@ def build_management_responses(
             responses.append({"command": command, "domain": dom_meta["name"] if dom_meta else None,
                               "domain_uid": domain, "layer": name, "layer_uid": layer_id,
                               "data": {"uid": layer_id, "name": name, "rulebase": tree}})
+
+    # Retain only application identities actually referenced by candidate rules.
+    for table, fields in (("accessctrlrule_data", ("applications", "svcs")),
+                          ("mobileapplicationsrule_data", ("applications",)),
+                          ("tlsrule_data", ("sitecategories", "svcs"))):
+        for row in active.get(table, ()):
+            for field in fields:
+                values = row.get(field)
+                if not isinstance(values, list):
+                    continue
+                for uid in values:
+                    candidate = index.lookup(uid, row.get("domainid"))
+                    if candidate is None or not index.application_type(candidate):
+                        continue
+                    key = (candidate.get("domainid") or "", candidate["objid"])
+                    if key in emitted_keys:
+                        continue
+                    application = {
+                        "uid": _source_uid(candidate) or candidate["objid"],
+                        "name": candidate.get("name") or candidate["objid"],
+                        "type": "application",
+                        "backup-application-class": candidate.get("cpmitype"),
+                        "backup-application-identity": "index-corroborated",
+                    }
+                    if domain := index.domain_meta(candidate.get("domainid")):
+                        application["domain"] = domain
+                    by_command["show-application-sites"].append(application)
+                    emitted_keys.add(key)
 
     # Emit object commands in deterministic order
     for cmd in sorted(by_command):
