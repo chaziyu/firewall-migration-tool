@@ -102,8 +102,15 @@ def _interface_entries(value):
                             yield _mapping(item)
 
 
+_GATEWAY_MARKER = re.compile(
+    rb'(?im)^[ \t]*:type[ \t]*\([ \t]*"?(?:' +
+    b"|".join(name.encode("ascii") for name in sorted(_GATEWAY_TYPES)) +
+    rb')"?[ \t]*\)[ \t]*\r?$'
+)
+
+
 def _candidate_rows(raw):
-    if not _INTERFACES.search(raw) or not _ATTRIBUTES.search(raw):
+    if not _GATEWAY_MARKER.search(raw) or not _INTERFACES.search(raw) or not _ATTRIBUTES.search(raw):
         return
     # Strip the entry's leading colon, not the enclosing parentheses. The
     # existing bounded parser proves balance and direct field ownership.
@@ -154,11 +161,12 @@ class NativeInterfaceScanner:
         self.skips = Counter()
         self.section = None
         self.entry = None
+        self.entry_indent = None
         self.buffer = None
         self.overflow = False
 
     def invalidate(self):
-        self.section = self.entry = self.buffer = None
+        self.section = self.entry = self.entry_indent = self.buffer = None
         self.overflow = False
         self.skips["interface-structure-interrupted"] += 1
 
@@ -181,6 +189,8 @@ class NativeInterfaceScanner:
     def consume(self, lines):
         if self.rows is None:
             return
+        if self.section is None and b":network_objects" not in b"\n".join(lines).lower():
+            return
         for line in lines:
             if self.rows is None:
                 return
@@ -189,21 +199,24 @@ class NativeInterfaceScanner:
                     self.section = match[1]
                 continue
             if line.startswith(b")", len(self.section)) and _CLOSE.fullmatch(line):
-                self.invalidate() if self.buffer is not None else None
-                self.section = self.entry = None
+                if self.buffer is not None:
+                    self.invalidate()
+                self.section = self.entry = self.entry_indent = None
                 continue
             if self.entry is None:
                 match = _ENTRY.match(line)
-                if match and match[1].startswith(self.section) and len(match[1]) > len(self.section):
-                    self.entry = match[1]
+                if (match and match[1].startswith(self.section) and len(match[1]) > len(self.section)
+                        and (self.entry_indent is None or match[1] == self.entry_indent)):
+                    self.entry = self.entry_indent = match[1]
                     self.buffer = bytearray()
                 else:
                     continue
             elif line.startswith(b":", len(self.entry)) and line.startswith(self.entry):
                 # A new sibling before the explicit close is malformed.
-                self.buffer = None
-                self.overflow = False
-                self.buffer = bytearray() if _ENTRY.match(line) else None
+                # Do not use this incomplete member to corroborate evidence.
+                self.invalidate()
+                self.rows = None
+                return
             if self.buffer is None:
                 continue
             if not self.overflow:
@@ -221,6 +234,7 @@ class NativeInterfaceScanner:
     def finish(self):
         if self.buffer is not None:
             self.invalidate()
+            self.rows = None
 
 
 def reconcile_native_interfaces(responses, members):
