@@ -354,15 +354,31 @@ def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | Non
     # Preserve the metadata used by revision counts and excluded-definition evidence.
     historical_fields = _REV | {"editingsession", "objid", "checkpointobjid"}
 
+    # Per-scan pool only; never intern customer data for the process lifetime.
+    domain_pool: dict[str, str] = {}
+
+    def prune(row):
+        excluded = (row.get("deleted") != "f"
+                    or row.get("dlesession") not in ("0", "-1")
+                    or row.get("editingsession") not in (None, "0", "-1", "{0}", "{-1}"))
+        if excluded or (versions is not None and _revision_state(row, versions) != "candidate"):
+            # All fields have already been decoded and charged against the
+            # original retention budget. Keep metadata used by all revision modes.
+            return {key: value for key, value in row.items() if key in historical_fields}
+        return row
+
     def store(row):
+        domain = row.get("domainid")
+        if isinstance(domain, str):
+            if len(domain_pool) < 4096:
+                row["domainid"] = domain_pool.setdefault(domain, domain)
+            elif domain in domain_pool:
+                row["domainid"] = domain_pool[domain]
         if count_only:
             buckets[selected][tuple(row.get(field) for field in _REVISION_BUCKET_FIELDS)] += 1
         else:
-            if (versions is not None and selected not in {"domainversion", "linkschema"}
-                    and _revision_state(row, versions) != "candidate"):
-                # All fields have already been decoded and charged against the
-                # original retention budget. Only non-selected payload is dropped.
-                row = {key: value for key, value in row.items() if key in historical_fields}
+            if prune_historical and selected not in {"domainversion", "linkschema"}:
+                row = prune(row)
             rows[selected].append(row)
 
     def flush():
@@ -397,6 +413,11 @@ def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | Non
                 flush()
                 if prune_historical and selected == "domainversion":
                     versions = _domain_versions(rows)
+                    # Dumps need not place domainversion before object tables.
+                    for table, earlier in rows.items():
+                        if table not in {"domainversion", "linkschema"}:
+                            for i, row in enumerate(earlier):
+                                earlier[i] = prune(row)
                 in_copy = False
                 selected = None
                 deref_meta = None
