@@ -460,3 +460,23 @@ def test_reasoning_provisioning_validation(imported_profile):
         assert metadata["reasoning_effort"] == provider.reasoning_effort == effort
     with pytest.raises(ValueError):
         chat_providers.parse_provisioning({**imported_profile, "reasoning_effort": "invalid"})
+
+
+def test_vip_relationship_prioritizes_exact_scoped_policy():
+    from fwmigrate.web_support.chat_analysis import matched_vip_rows, related_policy_keys
+
+    vips = [{"name": "External SSH", "vdom": "branch", "mappedip": ["192.0.2.5"], "vip_policy_ids": [123]}]
+    question = "Can SSH reach 192.0.2.5?"
+    keys = related_policy_keys(matched_vip_rows(vips, question))
+    assert keys == {("branch", "123")}
+    policies = [{"policy_id": 123, "vdom": "other"}, {"policy_id": 123, "vdom": "branch"}]
+    assert chat_service._rank_rows(policies, "policies", question, keys) == [policies[1]]
+
+
+def test_packet_trace_requires_unambiguous_inputs():
+    from fwmigrate.web_support.chat_analysis import _packet_inputs
+
+    assert _packet_inputs("Can SSH reach 192.0.2.5?") is None
+    assert _packet_inputs("SSH from 198.51.100.1 to 192.0.2.5") == {
+        "src_ip": "198.51.100.1", "dst_ip": "192.0.2.5", "dst_port": "22", "protocol": "tcp"}
+    assert _packet_inputs("SSH from 198.51.100.1 to 192.0.2.5 and source 198.51.100.2") is None

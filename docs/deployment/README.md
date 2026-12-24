@@ -55,3 +55,6 @@ Legacy non-secret `%LOCALAPPDATA%\FirewallMigrationTool\ai\provider.json` is sti
 
 
 Reasoning defaults to `medium` for chat requests. Provisioning accepts `low`, `medium`, `high` or `off`. A minimal connection test does not establish model support. An explicit unsupported-parameter response permits one retry without the field; that endpoint/model/effort combination omits it until process restart. Successful requests do not prove the inference server honours the field. Do not increase effort or token budgets without measuring the approved model's latency and context limits.
+
+
+Chat focuses configuration retrieval on the current question and recent user context, prioritises typed entities and scoped VIP policy references, and can attach configuration-only simulator evidence. Automatic FortiGate VIP analysis uses the existing inbound NAT audit and route lookup. Explicit packet traces require an unambiguous source, destination, transport, port and scope. No live probes run automatically. The model must distinguish parsed facts, user-reported topology, simulator results and unknown operational state.

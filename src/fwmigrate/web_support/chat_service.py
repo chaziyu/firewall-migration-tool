@@ -11,6 +11,8 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any
 
+from fwmigrate.web_support.chat_analysis import entity_pattern, matched_vip_rows, related_policy_keys
+
 MAX_SUMMARY_CHARS = 50_000
 MAX_HISTORY_CHARS = 24_000
 DEFAULT_OUTPUT_TOKENS = 2048
@@ -186,7 +188,7 @@ _CONTEXT_GROUPS = (
       "globalprotect_gateways", "interfaces", "routes", "policies", "security_rules")),
     (r"\b(ssh|https?|expos\w*|public|management|dnat|vip[s]?|port.forward\w*)\b",
      ("vips", "nat", "nat_rules", "policies", "security_rules", "interfaces", "routes", "services",
-      "service_groups", "address_groups", "addresses", "interface_topology", "zones", "sdwan")),
+      "service_groups", "address_groups", "addresses", "interface_topology", "zones", "sdwan", "vip_groups")),
     (r"\b(policy|policies|rule[s]?|security|inspection|allow|deny|nat|snat|dnat|vip[s]?)\b",
      ("policies", "security_rules", "nat", "nat_rules", "central_snat", "vips", "ip_pools", "addresses",
       "address_groups", "services", "profile_groups", "security_profile_groups", "ips_sensors", "vulnerability_profiles", "idp_rules")),
@@ -210,6 +212,9 @@ _OVERVIEW_SECTIONS = ("validation", "unresolved_references", "interfaces", "zone
 def context_sections(question: str) -> tuple[str, ...]:
     matches = [section for pattern, sections in _CONTEXT_GROUPS
                if re.search(pattern, question, re.IGNORECASE) for section in sections]
+    if not matches and re.search(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", question):
+        matches = ["interfaces", "vips", "nat", "nat_rules", "routes", "policies", "security_rules",
+                   "addresses", "address_groups", "services", "service_groups"]
     return tuple(dict.fromkeys(matches or _OVERVIEW_SECTIONS))
 
 
@@ -247,32 +252,32 @@ def bounded_history(history: list[dict[str, str]]) -> list[dict[str, str]]:
     return list(reversed(result))
 
 
-def _rank_rows(rows: list[Any], section: str, question: str) -> list[Any]:
-    """Prioritize explicit entity matches in typed fields; preserve policy order."""
-    terms = {term.lower() for term in re.findall(r"[\w.:-]{3,}", question)
-             if any(c.isdigit() or c in "-_." for c in term)}
+def _rank_rows(rows: list[Any], section: str, question: str,
+               policy_keys: set[tuple[str, str]] | None = None) -> list[Any]:
+    """Prioritize typed matches; keep the relative order of selected policies."""
+    pattern = entity_pattern(question)
     matched = []
     for index, row in enumerate(rows):
         if not isinstance(row, dict):
             continue
-        value = json.dumps(_strip_raw_fields(row), ensure_ascii=False).lower()
-        if any(re.search(r"(?<![\w.])" + re.escape(term) + r"(?![\w.])", value) for term in terms):
+        key = (str(row.get("vdom") or "root"), str(row.get("policy_id") or ""))
+        value = json.dumps(_strip_raw_fields(row), ensure_ascii=False)
+        name = row.get("name")
+        exact_name = isinstance(name, str) and len(name) >= 3 and bool(
+            re.search(r"(?<![\w.])" + re.escape(name) + r"(?![\w.])", question, re.I))
+        if (section == "policies" and policy_keys and key in policy_keys
+                or exact_name or (pattern and pattern.search(value))):
             matched.append(index)
     if section == "validation":
-        severity = {"critical": 0, "error": 1, "high": 2, "warning": 3, "medium": 4, "low": 5, "info": 6}
-        indices = set(matched)
-        if terms:
+        if pattern:
             return [rows[index] for index in matched]
-        return [row for _, row in sorted(enumerate(rows), key=lambda pair: (
-            pair[0] not in indices,
-            severity.get(str(pair[1].get("severity", "")).lower(), 7) if isinstance(pair[1], dict) else 7))]
+        severity = {"critical": 0, "error": 1, "high": 2, "warning": 3, "medium": 4, "low": 5, "info": 6}
+        return sorted(rows, key=lambda row: severity.get(str(row.get("severity", "")).lower(), 7)
+                      if isinstance(row, dict) else 7)
     if not matched:
         return rows
     if section in ("policies", "security_rules", "nat_rules", "central_snat"):
-        # Include earlier rules as context; a sample is not a policy verdict.
-        chosen = set(matched[:100])
-        chosen.update(range(min(5, len(rows))))
-        return [row for index, row in enumerate(rows) if index in chosen]
+        return [rows[index] for index in matched]
     chosen = set(matched)
     return [rows[index] for index in matched] + [row for index, row in enumerate(rows) if index not in chosen]
 
@@ -284,6 +289,7 @@ def build_config_summary(
     preview: dict[str, Any] | None = None,
     source_text: str | None = None,
     question: str = "",
+    analysis_evidence: list[dict[str, Any]] | None = None,
 ) -> str:
     out: list[str] = [f"=== {vendor} Config Summary ({filename}) ==="]
     summary = (preview or {}).get("summary") or {}
@@ -303,6 +309,14 @@ def build_config_summary(
             if non_zero:
                 out.append(f"Object counts: {non_zero}")
 
+    if analysis_evidence:
+        out.append("\n[Configuration-only analysis] — not live status or a reachability guarantee")
+        for line in _fmt_rows(analysis_evidence, max_rows=16):
+            if len("\n".join(out)) + len(line) > 9000:
+                out.append("  ... additional analysis evidence omitted")
+                break
+            out.append(line)
+
     sections = (preview or {}).get("sections") or {}
     deferred = (preview or {}).get("deferred_sections") or {}
     if isinstance(sections, dict):
@@ -316,6 +330,8 @@ def build_config_summary(
         if not selected:
             selected = [key for key in sections if sections.get(key) and key not in {"source_inventory", "extraction_coverage"}][:8]
         selected = selected[:16]
+        related = matched_vip_rows(sections.get("vips") or [], question) if vendor == "fortigate" else []
+        policy_keys = related_policy_keys(related)
         counts = [f"{key}={len(value)}" for key, value in sections.items() if isinstance(value, list) and value]
         out.append("Available section counts (not all rows included): " + ", ".join(counts)[:4000])
         remaining = max(0, MAX_SUMMARY_CHARS - len("\n".join(out)) - 3000)
@@ -332,9 +348,11 @@ def build_config_summary(
             if section_budget < 200:
                 out.append(f"\n[{key}] — {len(rows)} entries; omitted due to context budget.")
                 continue
-            rank = _rank_rows(rows, key, question)
+            rank = _rank_rows(rows, key, question, policy_keys)
             head = f"\n[{key}] — {len(rows)} entries (sample, not exhaustive)"
             lines = [head]
+            if key == "policies" and policy_keys:
+                lines.append("  Scoped VIP policy references prioritized; earlier omitted rules may affect the verdict.")
             used = len(head)
             included = 0
             for line in _fmt_rows(rank, max_rows=min(len(rank), 100)):
@@ -406,7 +424,7 @@ def build_system_prompt(
         "4. Classify findings: distinguish source configuration findings, possible operational impact, migration compatibility, "
         "parser/extraction limits, and insufficient evidence. Preserve exact reported severity and identifiers. Disabled objects may be intentional; "
         "a missing static route does not prove missing reachability; derived translation limitations do not prove unsupported vendor features. "
-        "Never infer live status from a backup. A reference does not prove an effective allow or live connectivity. Do not link unrelated validation warnings to the question. Distinguish technically valid behavior from intended or safe design; a routed interface can expose a management service. Cite relevant report section and object names; do not invent counts.\n"
+        "Never infer live status from a backup. A reference does not prove an effective allow or live connectivity. Do not link unrelated validation warnings to the question. Treat configuration-only simulator results as scoped evidence, never as confirmation of live reachability. Distinguish the firewall local-in plane from a downstream device management plane. A missing exposure finding is not proof of safety. Distinguish technically valid behavior from intended or safe design; a routed interface can expose a management service. Cite relevant report section and object names; do not invent counts.\n"
         "5. Formatting: answer directly, normally in 3–6 concise bullets or short sections. Use standard Markdown headings, "
         "inline code and bullets without decorative emojis or escaped Markdown markers. State coverage limitations where relevant.\n\n"
         f"=== CONFIG SUMMARY ===\n{config_summary}\n=== END CONFIG SUMMARY ==="

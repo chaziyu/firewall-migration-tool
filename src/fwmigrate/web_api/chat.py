@@ -365,7 +365,10 @@ def register_chat_routes(app) -> None:
                     context_hit = True
                     sess.context_cache.move_to_end(cache_key)
                 else:
-                    service = SourcePreviewService(build_app_dependencies(use_cache=True))
+                    from fwmigrate.web_support.chat_analysis import build_analysis_evidence
+
+                    deps = build_app_dependencies(use_cache=True)
+                    service = SourcePreviewService(deps)
                     report = service.build_preview(entry, defer_details=True)
                     sections = report.get("sections") or {}
                     deferred = report.get("deferred_sections") or {}
@@ -384,8 +387,10 @@ def register_chat_routes(app) -> None:
                             except (ValueError, KeyError):
                                 # Retain deferred coverage indicator on failure.
                                 continue
+                    analysis_evidence = build_analysis_evidence(entry, deps, sections, focus)
                     summary = chat_service.build_config_summary(vendor=vendor, filename=filename,
-                                                                preview=report, question=focus)
+                                                                preview=report, question=focus,
+                                                                analysis_evidence=analysis_evidence)
                     sess.context_cache[cache_key] = summary
                     while len(sess.context_cache) > 4:
                         sess.context_cache.popitem(last=False)
