@@ -184,26 +184,27 @@ def test_update_shutdown_gate_blocks_and_resumes_loopback_api_work():
 
 
 def test_chat_endpoints_key_isolation_summary_and_history(monkeypatch):
-    monkeypatch.setenv("GEMINI_API_KEY", "AIzaENV_KEY_LOCAL_ONLY_123456")
+    from fwmigrate.web_support import chat_providers
 
+    monkeypatch.setenv("FWMIGRATE_AI_CTC_ENABLED", "1")
+    monkeypatch.setenv("FWMIGRATE_AI_CTC_BASE_URL", "https://inference.example.invalid/api")
+    monkeypatch.setenv("FWMIGRATE_AI_CTC_MODEL", "synthetic")
+    monkeypatch.setenv("FWMIGRATE_AI_CTC_ALLOW_HTTP", "0")
     public_client = create_app({"TESTING": True, "WEB_MODE": "public"}).test_client()
-    state_pub = public_client.get("/api/chat").get_json()
-    assert state_pub["key_status"]["configured"] is False
+    assert public_client.get("/api/chat").get_json()["key_status"]["configured"] is False
+    assert public_client.post("/api/chat/key", json={"api_key": "synthetic"}).status_code == 403
 
     local_client = create_app({"TESTING": True, "WEB_MODE": "local"}).test_client()
-    state_loc = local_client.get("/api/chat", base_url="http://127.0.0.1:5000").get_json()
-    assert state_loc["key_status"]["configured"] is True
-    assert state_loc["key_status"]["source"] == "local-env"
-
-    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    set_res = public_client.post("/api/chat/key", json={"api_key": "AIzaSessionKey_999999"})
+    local = "http://127.0.0.1:5000"
+    assert local_client.get("/api/chat", base_url=local).get_json()["key_status"]["configured"] is False
+    set_res = local_client.post("/api/chat/key", base_url=local, json={"api_key": "synthetic-token"})
     assert set_res.status_code == 200
     assert set_res.get_json()["key_status"]["configured"] is True
     assert set_res.get_json()["key_status"]["source"] == "session"
 
-    monkeypatch.setattr(chat_service, "_call_gemini", lambda **_kwargs: "**ALLOW** via `port1`.")
-    ask_res = public_client.post(
-        "/api/chat",
+    monkeypatch.setattr(chat_providers, "call_ctc", lambda **_kwargs: "**ALLOW** via `port1`.")
+    ask_res = local_client.post(
+        "/api/chat", base_url=local,
         json={
             "question": "Which policy matches?",
             "vendor": "palo_alto",
@@ -222,9 +223,9 @@ def test_chat_endpoints_key_isolation_summary_and_history(monkeypatch):
     assert len(data["history"]) == 2
     assert "Looks like fortigate" in (data["vendor_mismatch"] or "").replace("looks like fortigate", "Looks like fortigate")
 
-    del_res = public_client.delete("/api/chat")
+    del_res = local_client.delete("/api/chat", base_url=local)
     assert del_res.status_code == 200
-    assert public_client.get("/api/chat").get_json()["history"] == []
+    assert local_client.get("/api/chat", base_url=local).get_json()["history"] == []
 
 
 def test_chat_session_store_ttl_and_clear_all(monkeypatch):
@@ -242,7 +243,7 @@ def test_chat_session_store_ttl_and_clear_all(monkeypatch):
     assert store.get(sess.session_id) is None
 
     sess2, _ = store.get_or_create(None)
-    sess2.gemini_api_key = "synthetic-key"
+    sess2.ctc_api_key = "synthetic-key"
     store.clear_all()
     assert store.get(sess2.session_id) is None
 
@@ -391,32 +392,6 @@ def test_native_installer_update_stages_and_safely_resumes_after_reopen(tmp_path
     assert (resumed["attempt_id"] == result["attempt_id"]) == (staged_change is None)
     assert len(downloads) == (1 if staged_change is None else 2)
     assert not (attempt.parent / ".staging-lock").exists()
-
-
-def test_gemini_rest_uses_header_key_not_query_param(monkeypatch):
-    captured = {}
-
-    class FakeResp(io.BytesIO):
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return False
-
-    def fake_urlopen(req, timeout=45.0):
-        captured["url"] = req.full_url
-        captured["headers"] = {k.lower(): v for k, v in req.header_items()}
-        return FakeResp(json.dumps({"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}).encode("utf-8"))
-
-    monkeypatch.setattr(chat_service.urllib.request, "urlopen", fake_urlopen)
-    reply = chat_service._call_gemini_rest(
-        api_key="AIzaHeaderOnlyTestKey",
-        system_prompt="sys",
-        contents=[{"role": "user", "parts": [{"text": "hi"}]}],
-    )
-    assert reply == "ok"
-    assert "key=" not in captured["url"]
-    assert captured["headers"].get("x-goog-api-key") == "AIzaHeaderOnlyTestKey"
 
 
 def test_update_dns_failure_is_sanitized_and_retryable(monkeypatch, caplog):

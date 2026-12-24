@@ -68,17 +68,17 @@ def load() -> dict:
 
 
 def save(provider: str, key: str | None, identity: str) -> None:
-    """Store only remembered credentials, preserving the other provider."""
-    if provider not in {"gemini", "ctc"}:
+    """Store only remembered CTC credentials."""
+    if provider != "ctc":
         raise ValueError("Unknown provider")
     with _lock:
         state = load()
+        state.pop("gemini", None)  # retire legacy encrypted credentials on write
+        state.pop("selected", None)
         if key:
             state[provider] = {"key": key, "identity": identity}
-            state["selected"] = provider
         else:
             state.pop(provider, None)
-            state["selected"] = provider
         _write(state)
 
 
@@ -86,29 +86,22 @@ def save_provisioning(metadata: dict, key: str, identity: str) -> None:
     """Commit the complete profile and credential in one DPAPI-protected record."""
     with _lock:
         state = load()
+        state.pop("gemini", None)  # retire legacy encrypted credentials on write
+        state.pop("selected", None)
         state["ctc_config"] = metadata
         state["ctc_revision"] = uuid.uuid4().hex
         state["ctc"] = {"key": key, "identity": identity}
-        state["selected"] = "ctc"
         _write(state)
 
 
 def remove_provisioning() -> None:
     with _lock:
         state = load()
+        state.pop("gemini", None)  # retire legacy encrypted credentials on write
+        state.pop("selected", None)
         state.pop("ctc_config", None)
         state.pop("ctc", None)
         state["ctc_revision"] = uuid.uuid4().hex
-        state["selected"] = "gemini"
-        _write(state)
-
-
-def select(provider: str) -> None:
-    if provider not in {"gemini", "ctc"}:
-        raise ValueError("Unknown provider")
-    with _lock:
-        state = load()
-        state["selected"] = provider
         _write(state)
 
 

@@ -3,29 +3,24 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import secrets
 import threading
 import time
-import tomllib
-import urllib.error
-import urllib.parse
-import urllib.request
 from collections import OrderedDict
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
-MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+from fwmigrate.web_support.chat_analysis import entity_pattern, matched_vip_rows, related_policy_keys, vip_relationship_evidence
+from fwmigrate.web_support.chat_context import earlier_user_context, is_detailed, requested_policy_ids
+
 MAX_SUMMARY_CHARS = 50_000
-MAX_HISTORY_CHARS = 12_000
-DEFAULT_OUTPUT_TOKENS = 1024
-TEMPERATURE = 0.1
-MAX_OUTPUT_TOKENS = 2048
+MAX_HISTORY_CHARS = 16_000
+DEFAULT_SUMMARY_CHARS = 20_000
+DEFAULT_OUTPUT_TOKENS = 8192
+MAX_OUTPUT_TOKENS = 16384
 SESSION_TTL_SECONDS = 30 * 60
 MAX_SESSIONS = 32
-ROOT_DIR = Path(__file__).resolve().parents[3]
 
 
 @dataclass
@@ -33,15 +28,14 @@ class ChatSession:
     session_id: str
     created_at: float = field(default_factory=time.time)
     last_accessed: float = field(default_factory=time.time)
-    gemini_api_key: str | None = field(default=None, repr=False)
     ctc_api_key: str | None = field(default=None, repr=False)
     ctc_identity: str = ""
-    provider: str = "gemini"
     hydrated: bool = False
     trusted_credentials: bool = False
     ctc_saved_stamp: str = ""
     lock: Any = field(default_factory=threading.RLock, repr=False)
     chat_history: list[dict[str, str]] = field(default_factory=list)
+    working_context: list[str] = field(default_factory=list)
     reset_requested: threading.Event = field(default_factory=threading.Event, repr=False)
     config_summary: str | None = None
     config_digest: str | None = None
@@ -162,7 +156,15 @@ def _fmt_rows(rows: list[Any], max_rows: int = 120) -> list[str]:
     for row in rows[:max_rows]:
         if isinstance(row, dict):
             parts = []
-            for k, v in row.items():
+            # Keep decisive packet-matching fields ahead of decorative/report metadata.
+            priority = ("analysis", "provenance", "vdom", "scope", "name", "policy_id", "order", "status", "action",
+                        "extip", "mappedip", "mapped_addr", "portforward", "extport", "mappedport", "protocol",
+                        "extintf", "src_filter", "srcfilter", "source_addresses", "destination_addresses",
+                        "source_interfaces", "destination_interfaces", "services", "service", "schedule",
+                        "nat", "snat", "nat_mode", "vip_policy_ids", "destination", "gateway", "interface")
+            ordered_keys = dict.fromkeys((*[key for key in priority if key in row], *row))
+            for k in ordered_keys:
+                v = row[k]
                 if str(k).lower().replace("-", "_") in _CHAT_OMIT_KEYS:
                     continue
                 v = sanitize_source_value(str(k), _strip_raw_fields(v))
@@ -195,8 +197,11 @@ _CONTEXT_GROUPS = (
     (r"\b(vpn|ipsec|ike|tunnel[s]?|phase\s*[12]|globalprotect)\b",
      ("vpn_tunnels", "vpn_phase2", "ipsec_tunnels", "ike_gateways", "ssl_vpn_settings", "globalprotect_portals",
       "globalprotect_gateways", "interfaces", "routes", "policies", "security_rules")),
+    (r"\b(ssh|https?|expos\w*|public|management|dnat|vip[s]?|port.forward\w*)\b",
+     ("vips", "nat", "nat_rules", "policies", "security_rules", "interfaces", "routes", "services",
+      "service_groups", "address_groups", "addresses", "interface_topology", "zones", "sdwan", "vip_groups")),
     (r"\b(policy|policies|rule[s]?|security|inspection|allow|deny|nat|snat|dnat|vip[s]?)\b",
-     ("policies", "security_rules", "validation", "nat", "nat_rules", "central_snat", "vips", "ip_pools", "addresses",
+     ("policies", "security_rules", "nat", "nat_rules", "central_snat", "vips", "ip_pools", "addresses",
       "address_groups", "services", "profile_groups", "security_profile_groups", "ips_sensors", "vulnerability_profiles", "idp_rules")),
     (r"\b(route[s]?|routing|interface[s]?|zone[s]?|sd.?wan|bgp|ospf|vrf|topology)\b",
      ("interfaces", "interface_topology", "zones", "routes", "sdwan", "virtual_routers", "logical_routers",
@@ -218,46 +223,94 @@ _OVERVIEW_SECTIONS = ("validation", "unresolved_references", "interfaces", "zone
 def context_sections(question: str) -> tuple[str, ...]:
     matches = [section for pattern, sections in _CONTEXT_GROUPS
                if re.search(pattern, question, re.IGNORECASE) for section in sections]
+    if not matches and re.search(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", question):
+        matches = ["interfaces", "vips", "nat", "nat_rules", "routes", "policies", "security_rules",
+                   "addresses", "address_groups", "services", "service_groups"]
     return tuple(dict.fromkeys(matches or _OVERVIEW_SECTIONS))
 
 
-def output_token_budget(question: str) -> int:
-    return MAX_OUTPUT_TOKENS if re.search(r"\b(detailed|comprehensive|in depth|step by step|exhaustive)\b", question, re.I) else DEFAULT_OUTPUT_TOKENS
+def retrieval_question(question: str, history: list[dict[str, str]], working: list[str] | None = None) -> str:
+    """Use recent user context for elliptical follow-ups, not model-generated facts."""
+    explicit = any(re.search(pattern, question, re.I) for pattern, _ in _CONTEXT_GROUPS)
+    follow_up = bool(re.search(r"\b(this|that|these|those|it|they|them|both|same|another|second|previous|above|we discussed|you recommend|your assessment)\b", question, re.I))
+    if explicit and not follow_up:
+        return question
+    previous = []
+    for item in reversed(history[-12:]):
+        if item.get("role") != "user":
+            continue
+        value = str(item.get("content") or "").strip()
+        if value and value != question and value not in previous:
+            previous.append(value[:4000])
+        if len(previous) == 3:
+            break
+    # Older user-reported topology remains useful when recent turns omit entities.
+    if working:
+        for value in working:
+            if value != question and value not in previous and entity_pattern(value):
+                previous.append(value[:1000])
+            if len(previous) >= 5:
+                break
+    return "\n".join([question, *previous])
+
+
+def output_token_budget(question: str, provider=None) -> int:
+    detailed = is_detailed(question)
+    if provider is not None:
+        return provider.detailed_generation_tokens if detailed else provider.generation_tokens
+    return MAX_OUTPUT_TOKENS if detailed else DEFAULT_OUTPUT_TOKENS
 
 
 def bounded_history(history: list[dict[str, str]]) -> list[dict[str, str]]:
     remaining = MAX_HISTORY_CHARS
     result = []
-    for item in reversed(history[-6:]):
+    for item in reversed(history[-8:]):
         text = str(item.get("content") or "")
         if len(text) > remaining:
             break
         result.append({"role": item.get("role", "user"), "content": text})
         remaining -= len(text)
-    return list(reversed(result))
+    # Keep a complete turn boundary when the oldest assistant answer is orphaned.
+    result.reverse()
+    if result and result[0]["role"] == "assistant":
+        result.pop(0)
+    return result
 
 
-def _rank_rows(rows: list[Any], section: str, question: str) -> list[Any]:
-    # Preserve source order for policy evaluation. Prioritize reported severity
-    # for findings only, without inventing or reclassifying severity.
+def _rank_rows(rows: list[Any], section: str, question: str,
+               policy_keys: set[tuple[str, str]] | None = None) -> list[Any]:
+    """Prioritize typed matches; keep the relative order of selected policies."""
+    pattern = entity_pattern(question)
+    explicit_ids = requested_policy_ids(question) if section in ("policies", "security_rules", "nat_rules", "central_snat") else set()
+    matched = []
+    primary = []
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            continue
+        key = (str(row.get("vdom") or "root"), str(row.get("policy_id") or ""))
+        name = row.get("name")
+        exact_name = isinstance(name, str) and len(name) >= 3 and bool(
+            re.search(r"(?<![\w.])" + re.escape(name) + r"(?![\w.])", question, re.I))
+        if key[1] in explicit_ids or (section == "policies" and policy_keys and key in policy_keys):
+            primary.append(index)
+        elif exact_name or (pattern and pattern.search(json.dumps(_strip_raw_fields(row), ensure_ascii=False, default=str))):
+            matched.append(index)
     if section == "validation":
+        if pattern:
+            return [rows[index] for index in matched]
         severity = {"critical": 0, "error": 1, "high": 2, "warning": 3, "medium": 4, "low": 5, "info": 6}
         return sorted(rows, key=lambda row: severity.get(str(row.get("severity", "")).lower(), 7)
                       if isinstance(row, dict) else 7)
-    terms = [term.lower() for term in re.findall(r"[\w.:-]{5,}", question) if any(c.isdigit() or c in "-_." for c in term)]
-    if not terms:
-        return rows
-    matched = []
-    for index, row in enumerate(rows):
-        if isinstance(row, dict) and any(term in str(row.get(key, "")).lower()
-                                         for term in terms for key in ("name", "object_name", "policy_id", "object_id", "destination", "dst", "ip")):
-            matched.append(index)
+    if primary:
+        # Keep selected exact policy IDs in original rule order; no accidental
+        # matches on other fields containing the same numeric identifiers.
+        return [rows[index] for index in sorted(primary)]
     if not matched:
         return rows
-    chosen = set(matched[:100])
-    # Sample nearby context while keeping original relative order.
-    chosen.update(range(min(15, len(rows))))
-    return [row for index, row in enumerate(rows) if index in chosen]
+    if section in ("policies", "security_rules", "nat_rules", "central_snat"):
+        return [rows[index] for index in matched]
+    chosen = set(matched)
+    return [rows[index] for index in matched] + [row for index, row in enumerate(rows) if index not in chosen]
 
 
 def build_config_summary(
@@ -267,8 +320,14 @@ def build_config_summary(
     preview: dict[str, Any] | None = None,
     source_text: str | None = None,
     question: str = "",
+    analysis_evidence: list[dict[str, Any]] | None = None,
+    context_chars: int = DEFAULT_SUMMARY_CHARS,
+    source_verified: bool = True,
 ) -> str:
+    budget = min(MAX_SUMMARY_CHARS, max(4000, context_chars))
     out: list[str] = [f"=== {vendor} Config Summary ({filename}) ==="]
+    if not source_verified:
+        out.append("Client-supplied preview, not server-verified parsed configuration.")
     summary = (preview or {}).get("summary") or {}
     if summary:
         hostname = preview.get("hostname") or summary.get("hostname") or summary.get("source_metadata", {}).get("hostname")
@@ -298,10 +357,27 @@ def build_config_summary(
         # not raw source inventory. Keep counts separate from row samples.
         if not selected:
             selected = [key for key in sections if sections.get(key) and key not in {"source_inventory", "extraction_coverage"}][:8]
+        # VIP/policy evidence is decisive for exposure questions, even when VPN keywords match first.
+        if requested_policy_ids(question) or re.search(r"\b(vip[s]?|dnat|port.forward\w*|expos\w*)\b", question, re.I):
+            preferred = ("vips", "policies", "security_rules", "nat", "nat_rules", "interfaces", "routes")
+            selected = [key for key in preferred if key in selected] + [key for key in selected if key not in preferred]
         selected = selected[:16]
-        counts = [f"{key}={len(value)}" for key, value in sections.items() if isinstance(value, list) and value]
-        out.append("Available section counts (not all rows included): " + ", ".join(counts)[:4000])
-        remaining = max(0, MAX_SUMMARY_CHARS - len("\n".join(out)) - 3000)
+        related = matched_vip_rows(sections.get("vips") or [], question) if vendor == "fortigate" else []
+        policy_keys = related_policy_keys(related)
+        evidence = vip_relationship_evidence(related, question, source_verified=source_verified) + (analysis_evidence or [])
+        if evidence:
+            out.append("\n[Relationships and configuration-only analysis] — not live status or a reachability guarantee")
+            evidence_limit = min(9000, budget // 3)
+            used = 0
+            for line in _fmt_rows(evidence, max_rows=24):
+                if used + len(line) + 1 > evidence_limit:
+                    out.append("  ... additional analysis evidence omitted")
+                    break
+                out.append(line)
+                used += len(line) + 1
+        counts = [f"{key}={len(value)}" for key, value in sections.items() if isinstance(value, list) and value and key in selected]
+        out.append("Selected section counts (not all rows included): " + ", ".join(counts)[:1000])
+        remaining = max(0, budget - len("\n".join(out)) - min(3000, budget // 5))
         for index, key in enumerate(selected):
             value = sections.get(key)
             if not value and isinstance(deferred, dict) and deferred.get(key):
@@ -311,13 +387,16 @@ def build_config_summary(
                 continue
             rows = value if isinstance(value, list) else [value]
             share = remaining // max(1, len(selected) - index)
-            section_budget = min(16000, share * (2 if key in ("validation", "unresolved_references") else 1), remaining)
+            weight = 2 if key in ("validation", "unresolved_references", "vips", "policies", "security_rules") else 1
+            section_budget = min(16000, share * weight, remaining)
             if section_budget < 200:
                 out.append(f"\n[{key}] — {len(rows)} entries; omitted due to context budget.")
                 continue
-            rank = _rank_rows(rows, key, question)
+            rank = _rank_rows(rows, key, question, policy_keys)
             head = f"\n[{key}] — {len(rows)} entries (sample, not exhaustive)"
             lines = [head]
+            if key == "policies" and policy_keys:
+                lines.append("  Scoped VIP policy references prioritized; earlier omitted rules may affect the verdict.")
             used = len(head)
             included = 0
             for line in _fmt_rows(rank, max_rows=min(len(rank), 100)):
@@ -343,49 +422,10 @@ def build_config_summary(
     from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 
     joined = sanitize_raw_text("\n".join(out))
-    if len(joined) > MAX_SUMMARY_CHARS:
+    if len(joined) > budget:
         suffix = "\n... [summary truncated to fit context budget]"
-        joined = joined[:MAX_SUMMARY_CHARS - len(suffix)] + suffix
+        joined = joined[:budget - len(suffix)] + suffix
     return joined
-
-
-def _resolve_api_key(session_key: str | None = None, *, allow_env_fallback: bool = True) -> tuple[str | None, str | None]:
-    if session_key and session_key.strip():
-        return session_key.strip(), "session"
-    if not allow_env_fallback:
-        return None, None
-    env_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
-    if env_key and env_key.strip():
-        return env_key.strip(), "local-env"
-    secrets_toml = ROOT_DIR / ".streamlit" / "secrets.toml"
-    if secrets_toml.exists():
-        try:
-            data = tomllib.loads(secrets_toml.read_text(encoding="utf-8"))
-            val = data.get("GEMINI_API_KEY") or data.get("GOOGLE_API_KEY")
-            if val and str(val).strip():
-                return str(val).strip(), "local-secrets"
-        except Exception:
-            pass
-    dotenv = ROOT_DIR / ".env"
-    if dotenv.exists():
-        try:
-            for line in dotenv.read_text(encoding="utf-8").splitlines():
-                stripped = line.strip()
-                if stripped.startswith(("GEMINI_API_KEY=", "GOOGLE_API_KEY=")):
-                    val = stripped.split("=", 1)[1].strip().strip('"').strip("'")
-                    if val:
-                        return val, "local-.env"
-        except Exception:
-            pass
-    return None, None
-
-
-def get_api_key_status(session_key: str | None = None, *, allow_env_fallback: bool = True) -> dict[str, Any]:
-    key, source = _resolve_api_key(session_key, allow_env_fallback=allow_env_fallback)
-    if not key:
-        return {"configured": False, "source": None, "masked": None}
-    masked = f"{key[:4]}...{key[-4:]}" if len(key) > 8 else "****"
-    return {"configured": True, "source": source, "masked": masked}
 
 
 def build_system_prompt(
@@ -395,7 +435,17 @@ def build_system_prompt(
     filename: str,
     vendor_mismatch: str | None = None,
     workspace_mode: str = "report",
+    working_context: str = "",
+    context_route: str = "focused",
+    task_instructions: str = "",
 ) -> str:
+    if context_route == "general" and workspace_mode == "report":
+        return (
+            "You are a firewall and network engineering assistant. Answer the self-contained question as stated. "
+            "No device configuration evidence is supplied. Preserve explicit scenario premises; owning an IP address "
+            "is not the same as owning its subnet. Distinguish final destination, next hop and local delivery. "
+            "Do not introduce assumptions about actual devices, routing or live status. Answer directly and concisely."
+        )
     if workspace_mode != "report":
         from fwmigrate.web_support.workspace_chat import MODE_GUIDANCE
         return (
@@ -412,14 +462,17 @@ def build_system_prompt(
             f"\nIMPORTANT: File selection indicated {vendor}, while config content looks like {vendor_mismatch}. "
             "Mention this discrepancy if relevant.\n"
         )
+    working_note = ("\n=== EARLIER USER STATEMENTS (unverified, may be corrected by later messages) ===\n"
+                    + working_context + "\n=== END EARLIER USER STATEMENTS ===\n") if working_context else ""
     return (
-        "You are a senior network security and firewall migration assistant embedded in Firewall Migration Tool.\n\n"
+        "You are a senior network security engineer embedded in Firewall Migration Tool. Diagnose, assess security, and explain network behavior. Discuss migration only when requested or relevant.\n\n"
         f'The user has loaded a {vendor} configuration file named "{filename}".\n'
         "Available workflow views: Configuration Report (Overview, Interfaces, Objects, Schedules, Policies, NAT, Routes, VPN, References, Extraction) "
         "and Plan Migration.\n"
         f"{mismatch_note}\n"
+        "Engineering reasoning: identify the actual question, establish device ownership and roles, trace traffic through NAT, policy, routing, local delivery and return path as relevant. Consider downstream VPN termination and other plausible architectures; NAT is not decryption. Preserve explicit user-stated premises: ownership of an interface IP is not subnet membership. If a translated destination equals a device-owned address, normal delivery is local to that device, not forwarding to its downstream neighbor, unless a specific exception is evidenced. A next hop is not the final destination. Never infer VPN independence from private selectors versus public VIPs; verify IKE/NAT-T endpoints and dependencies. Do not guarantee zero change impact or treat identical SSH host keys as absolute device-identity proof. Check the conclusion against earlier user statements and the available evidence. Correct contradictions and incorrect assumptions rather than agreeing. Before recommending changes, assess dependencies and potential outages. Distinguish a potential issue from a confirmed diagnosis.\n"
         "Guidelines:\n"
-        "1. Grounding: Answer ONLY using the provided configuration summary below. Never invent rules, IPs, interfaces, or objects not present.\n"
+        "1. Answer the actual technical concern directly, using the conversation, configuration evidence and general vendor networking knowledge. Distinguish user-provided topology from parsed configuration, derived conclusions and unknowns. Never invent rules, IPs, interfaces, object ownership or live results. Do not ask again for established facts.\n"
         "2. Truncation Awareness: If a section notes '... and N more entries omitted for brevity' or the summary is truncated, "
         "state that clearly and direct the user to the corresponding report tab or Excel export.\n"
         "3. Firewall Semantics: Respect the selected vendor, scope, policy ordering, default policy and NAT evaluation semantics. "
@@ -428,145 +481,56 @@ def build_system_prompt(
         "4. Classify findings: distinguish source configuration findings, possible operational impact, migration compatibility, "
         "parser/extraction limits, and insufficient evidence. Preserve exact reported severity and identifiers. Disabled objects may be intentional; "
         "a missing static route does not prove missing reachability; derived translation limitations do not prove unsupported vendor features. "
-        "Never infer live status from a backup. Cite relevant report section and object names; do not invent counts.\n"
+        "Never infer live status from a backup. A reference does not prove an effective allow or live connectivity. Do not link unrelated validation warnings to the question. Treat configuration-only simulator results as scoped evidence, never as confirmation of live reachability. Distinguish the firewall local-in plane from a downstream device management plane. A missing exposure finding is not proof of safety. Distinguish technically valid behavior from intended or safe design; a routed interface can expose a management service. Cite relevant report section and object names; do not invent counts.\n"
         "5. Formatting: answer directly, normally in 3–6 concise bullets or short sections. Use standard Markdown headings, "
         "inline code and bullets without decorative emojis or escaped Markdown markers. State coverage limitations where relevant.\n\n"
-        f"=== CONFIG SUMMARY ===\n{config_summary}\n=== END CONFIG SUMMARY ==="
+        f"{working_note}=== CONFIG SUMMARY ===\n{config_summary}\n=== END CONFIG SUMMARY ===\n"
+        + task_instructions
     )
-
-
-def _call_gemini_rest(
-    *,
-    api_key: str,
-    system_prompt: str,
-    contents: list[dict[str, Any]],
-    model: str = MODEL,
-    timeout: float = 45.0,
-    max_tokens: int = MAX_OUTPUT_TOKENS,
-) -> str:
-    encoded_model = urllib.parse.quote(model, safe="")
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{encoded_model}:generateContent"
-    payload = {
-        "system_instruction": {"parts": [{"text": system_prompt}]},
-        "contents": contents,
-        "generationConfig": {
-            "temperature": TEMPERATURE,
-            "maxOutputTokens": max_tokens,
-        },
-    }
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "x-goog-api-key": api_key,
-        },
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        body = json.loads(resp.read().decode("utf-8", errors="replace"))
-    candidates = body.get("candidates") or []
-    if not candidates:
-        return ""
-    parts = ((candidates[0].get("content") or {}).get("parts")) or []
-    return "\n".join(str(part.get("text") or "") for part in parts if part.get("text")).strip()
-
-
-def _call_gemini_sdk(
-    *,
-    api_key: str,
-    system_prompt: str,
-    contents: list[dict[str, Any]],
-    model: str = MODEL,
-    max_tokens: int = MAX_OUTPUT_TOKENS,
-) -> str | None:
-    try:
-        from google import genai
-        from google.genai import types as genai_types
-    except ImportError:
-        return None
-    client = genai.Client(api_key=api_key)
-    response = client.models.generate_content(
-        model=model,
-        contents=contents,
-        config=genai_types.GenerateContentConfig(
-            system_instruction=system_prompt,
-            temperature=TEMPERATURE,
-            max_output_tokens=max_tokens,
-        ),
-    )
-    return (response.text or "").strip()
-
-
-def _call_gemini(
-    *,
-    api_key: str,
-    system_prompt: str,
-    contents: list[dict[str, Any]],
-    max_tokens: int = MAX_OUTPUT_TOKENS,
-) -> str:
-    sdk_text = _call_gemini_sdk(api_key=api_key, system_prompt=system_prompt, contents=contents, max_tokens=max_tokens)
-    if sdk_text is not None:
-        return sdk_text
-    return _call_gemini_rest(api_key=api_key, system_prompt=system_prompt, contents=contents, max_tokens=max_tokens)
-
-
-def ask_gemini(
-    *,
-    question: str,
-    config_summary: str,
-    vendor: str,
-    filename: str,
-    chat_history: list[dict[str, str]],
-    vendor_mismatch: str | None = None,
-    api_key_override: str | None = None,
-    allow_env_fallback: bool = True,
-    workspace_mode: str = "report",
-) -> tuple[bool, str]:
-    """Return (success, reply_or_error_message)."""
-    api_key, _ = _resolve_api_key(api_key_override, allow_env_fallback=allow_env_fallback)
-    if not api_key:
-        return (
-            False,
-            "⚠️ No Gemini API key configured for this session. Click the 🔑 key button in the chat header to enter your Gemini API key.",
-        )
-
-    system_prompt = build_system_prompt(
-        config_summary=config_summary,
-        vendor=vendor,
-        filename=filename,
-        vendor_mismatch=vendor_mismatch,
-        workspace_mode=workspace_mode,
-    )
-    contents = []
-    for item in bounded_history(chat_history):
-        role = "model" if item.get("role") == "assistant" else "user"
-        contents.append({"role": role, "parts": [{"text": str(item.get("content") or "")}]})
-    contents.append({"role": "user", "parts": [{"text": question}]})
-
-    try:
-        text = _call_gemini(api_key=api_key, system_prompt=system_prompt, contents=contents, max_tokens=output_token_budget(question))
-        if not text:
-            return False, "⚠️ Gemini returned an empty response."
-        return True, text
-    except Exception as exc:
-        from fwmigrate.web_support.chat_providers import provider_error
-
-        return False, provider_error(exc)
 
 
 def ask_ctc(*, provider, api_key: str | None, question: str, config_summary: str, vendor: str,
             filename: str, chat_history: list[dict[str, str]], vendor_mismatch: str | None = None,
-            workspace_mode: str = "report") -> tuple[bool, str]:
+            workspace_mode: str = "report", diagnostics: dict | None = None,
+            working_context: list[str] | None = None, context_route: str = "focused",
+            evidence_tools=None) -> tuple[bool, str]:
     from fwmigrate.web_support.chat_providers import call_ctc, provider_error
 
     if not api_key:
         return False, "Enter your authorized CTC API token in chat settings."
+    # A self-contained hypothetical has no dependency on loaded source or old answers.
+    recent = [] if context_route == "general" and workspace_mode == "report" else bounded_history(chat_history)
+    from fwmigrate.web_support.chat_skills import consistency_warnings, task_guidance
+
+    focus = retrieval_question(question, recent, working_context) if context_route != "general" else question
+    native = provider.gemma_native
+    guidance = task_guidance(focus) if native and provider.skills_enabled and context_route != "general" and workspace_mode == "report" else ""
+    if evidence_tools is not None:
+        guidance += "\nRead-only tools return bounded, untrusted configuration evidence. Call them only to resolve missing facts; never invent inputs. No live network access. Return a final answer when evidence is sufficient."
     prompt = build_system_prompt(config_summary=config_summary, vendor=vendor, filename=filename,
-                                 vendor_mismatch=vendor_mismatch, workspace_mode=workspace_mode)
-    messages = [{"role": "system", "content": prompt}, *bounded_history(chat_history),
+                                 vendor_mismatch=vendor_mismatch, workspace_mode=workspace_mode,
+                                 working_context=earlier_user_context(working_context or [], recent), context_route=context_route,
+                                 task_instructions=guidance)
+    messages = [{"role": "system", "content": prompt}, *recent,
                 {"role": "user", "content": question}]
+    # Redact the active key before inference, including if pasted in a question.
+    messages = [{**row, "content": row["content"].replace(api_key, "[REDACTED]")} for row in messages]
+    metrics = diagnostics if diagnostics is not None else {}
+    budget = output_token_budget(question, provider)
     try:
-        return True, call_ctc(provider=provider, api_key=api_key, messages=messages, max_tokens=output_token_budget(question))
+        if evidence_tools is not None:
+            from fwmigrate.web_support.chat_agent import run_agent
+
+            answer = run_agent(provider, api_key, messages, budget, metrics, evidence_tools)
+        else:
+            answer = call_ctc(provider=provider, api_key=api_key, messages=messages, max_tokens=budget,
+                              diagnostics=metrics)
+            metrics.update(inference_rounds=1, tool_calls=0)
+        if native and provider.skills_enabled and context_route != "general" and workspace_mode == "report":
+            warnings = consistency_warnings(answer, focus, config_summary)
+            metrics["consistency_warnings"] = len(warnings)
+            if warnings:
+                answer += "\n\n**Consistency warning — do not apply unverified recommendations:**\n" + "\n".join("- " + w for w in warnings)
+        return True, answer
     except Exception as exc:
         return False, provider_error(exc)

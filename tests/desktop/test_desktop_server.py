@@ -38,7 +38,7 @@ def test_desktop_server_clears_chat_and_closes_on_shutdown(monkeypatch, tmp_path
     monkeypatch.delenv("FWMIGRATE_DESKTOP_ACTIVITY", raising=False)
     chat_store.clear_all()
     session, _ = chat_store.get_or_create(None)
-    session.gemini_api_key = "synthetic-key"
+    session.ctc_api_key = "synthetic-key"
     try:
         assert desktop_server.main(["--browser-mode"]) == 0
         assert chat_store.get(session.session_id) is None
