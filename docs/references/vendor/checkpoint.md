@@ -2394,7 +2394,14 @@ network/interface/topology/anti-spoofing rows are candidate inventory records;
 their owner may be a host, not a managed gateway. Legacy C/FWS occurrences alone do not establish interface ownership. The
 streamed objects_5_0.C reader now considers bounded, complete direct
 network_objects entries with explicit gateway class and direct admin UID
-and ngmdomain. The existing FWSET parser validates candidate record nesting.
+and ngmdomain. Record boundaries are tracked from raw archive chunks with
+quote-aware parentheses and escaped-character handling, independent of
+indentation or line length. The existing FWSET parser validates candidate
+record nesting. Balanced oversized or unparsable records are skipped without
+discarding neighboring records; unclosed structures and exhausted candidate
+budgets remain fail-closed. Distinct-member diagnostic counters identify
+section, object, gateway, interface and candidate counts, as well as rejection
+reasons (including UID, domain, interface name and address mismatch).
 Only an existing uniquely matched management gateway interface with the exact
 domain, object UID and interface name can receive native interface evidence.
 Different explicit addresses, duplicate identities and conflicting field
