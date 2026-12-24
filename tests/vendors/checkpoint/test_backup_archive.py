@@ -451,3 +451,29 @@ def test_native_management_uid_comparison_requires_explicit_domain():
     assert rules["management_uid_single_domain_candidates"] == 1
     assert rules["management_uid_ambiguous_candidates"] == 1
     assert not rules["domain_membership_verified"]
+
+
+def test_exact_native_copies_reuse_scan_but_preserve_logical_budgets(monkeypatch):
+    from fwmigrate.collection.checkpoint import backup_native_evidence as native
+
+    data = _native_members()[0][1]
+    original = native._read_evidence
+    calls = []
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(native, "_read_evidence", counted)
+    evidence = native.NativeEvidence()
+    evidence.add("first", "objects", len(data), io.BytesIO(data))
+    first = evidence.records()[0]
+    assert first["uid_field_count"] > 0
+    monkeypatch.setattr(native, "MAX_NATIVE_UIDS", first["uid_field_count"])
+    evidence.add("second", "objects", len(data), io.BytesIO(data))
+    assert len(calls) == 1
+    records = evidence.records()
+    assert records[0]["byte_identical_copies"] == records[1]["byte_identical_copies"] == 2
+    assert records[0]["uid_field_count"] == first["uid_field_count"]
+    assert records[1]["uid_field_count"] is None
+    assert evidence.diagnostics()["identity-comparison-limit"] == 1
