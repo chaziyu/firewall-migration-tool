@@ -65,7 +65,7 @@ def probe_capabilities(provider, api_key: str) -> dict:
                 messages.extend([{"role": "assistant", "content": None, "tool_calls": [call]},
                                  {"role": "tool", "tool_call_id": call["id"], "content": marker}])
                 reply = call_ctc(provider=provider, api_key=api_key, messages=messages,
-                                 max_tokens=1024, deadline=deadline)
+                                 tools=tools, tool_choice="none", max_tokens=1024, deadline=deadline)
                 result["tools_verified"] = reply.strip() == marker
     except Exception:
         # Unsupported, malformed, or unsuccessful probe: fail closed.

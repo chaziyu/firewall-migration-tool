@@ -18,12 +18,17 @@ export interface KeyStatus {
   remembered?: boolean
 }
 
+type CapabilityChecks = { connection?: boolean; thinking_requested?: boolean; reasoning_observed?: boolean; sampling_sent?: boolean; tools_verified?: boolean; structured_verified?: boolean }
+
 type Settings = {
   ctc_available?: boolean
   ctc_import_allowed?: boolean
   ctc_imported?: boolean
   ctc_insecure_http?: boolean
   ctc_reasoning_effort?: string | null
+  ctc_inference_profile?: string | null
+  ctc_capabilities?: CapabilityChecks
+  capabilities?: CapabilityChecks
   ctc_generation_tokens?: number | null
   ctc_detailed_generation_tokens?: number | null
   can_remember?: boolean
@@ -77,6 +82,8 @@ export function ConfigChatWidget({
     context_route?: string; context_budget_chars?: number | null
     reasoning_fallback?: boolean; finish_reason?: string; prompt_tokens?: number; completion_tokens?: number
     reasoning_tokens?: number; total_tokens?: number; truncated?: boolean
+    inference_profile?: string; temperature_sent?: number; top_p_sent?: number | null; top_k_sent?: number | null
+    reasoning_observed?: boolean; inference_rounds?: number; tool_calls?: number; consistency_warnings?: number
   } | null>(null)
   const [vendorMismatch, setVendorMismatch] = useState<string | null>(null)
   const [keyStatus, setKeyStatus] = useState<KeyStatus>({ configured: false, source: null, masked: null })
@@ -87,6 +94,8 @@ export function ConfigChatWidget({
   const [ctcImported, setCtcImported] = useState(false)
   const [ctcInsecureHttp, setCtcInsecureHttp] = useState(false)
   const [reasoningEffort, setReasoningEffort] = useState<string | null>(null)
+  const [inferenceProfile, setInferenceProfile] = useState<string | null>(null)
+  const [capabilities, setCapabilities] = useState<CapabilityChecks>({})
   const [generationBudget, setGenerationBudget] = useState<string | null>(null)
   const [canRemember, setCanRemember] = useState(false)
   const [remember, setRemember] = useState(false)
@@ -110,6 +119,8 @@ export function ConfigChatWidget({
     if (data.ctc_imported !== undefined) setCtcImported(data.ctc_imported)
     if (data.ctc_insecure_http !== undefined) setCtcInsecureHttp(data.ctc_insecure_http)
     if (data.ctc_reasoning_effort !== undefined) setReasoningEffort(data.ctc_reasoning_effort)
+    if (data.ctc_inference_profile !== undefined) setInferenceProfile(data.ctc_inference_profile)
+    if (data.ctc_capabilities !== undefined) setCapabilities(data.ctc_capabilities)
     if (data.ctc_generation_tokens !== undefined) setGenerationBudget(data.ctc_generation_tokens == null ? null : `${data.ctc_generation_tokens.toLocaleString()} / ${data.ctc_detailed_generation_tokens?.toLocaleString() ?? "—"}`)
     if (data.can_remember !== undefined) setCanRemember(data.can_remember)
     if (data.key_status) {
@@ -350,10 +361,11 @@ export function ConfigChatWidget({
       const res = await chatFetch('/api/chat/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ api_key: keyInput.trim() || undefined }),
+        body: JSON.stringify({ api_key: keyInput.trim() || undefined, capabilities: inferenceProfile === 'gemma' }),
       })
       const data = (await res.json()) as Settings
-      setSettingsMessage(res.ok && data.ok ? 'Connection verified.' : data.error || 'Connection failed.')
+      if (data.capabilities) setCapabilities(data.capabilities)
+      setSettingsMessage(res.ok && data.ok ? (data.capabilities ? 'Capability probe completed.' : 'Connection verified.') : data.error || 'Connection failed.')
     } catch {
       setSettingsMessage('Connection failed.')
     } finally {
@@ -544,7 +556,8 @@ export function ConfigChatWidget({
           {settingsOpen && readyToChat && (
             <div id="fw-chat-key-drawer" className="fw-chat-key-drawer">
               <div className="fw-chat-key-row"><strong>{providerLabel}</strong><span className="fw-chat-key-hint">{keyStatus.remembered ? 'Saved on this device' : 'Current session only'}</span></div>
-              {reasoningEffort && <div className="fw-chat-key-hint">Reasoning request: {reasoningEffort === 'off' ? 'omitted' : reasoningEffort + ' (provider support not verified)'}</div>}
+              {reasoningEffort && <div className="fw-chat-key-hint">{inferenceProfile === 'gemma' ? 'Gemma native thinking: ' + (reasoningEffort === 'off' ? 'disabled' : 'requested') : 'Reasoning request: ' + (reasoningEffort === 'off' ? 'omitted' : reasoningEffort + ' (provider support not verified)')}</div>}
+              {inferenceProfile === 'gemma' && <div className="fw-chat-key-hint">{capabilities.connection ? 'Probe — reasoning observed: ' + (capabilities.reasoning_observed ? 'yes' : 'not reported') + ' · Tools: ' + (capabilities.tools_verified ? 'verified' : 'not verified') + ' · JSON: ' + (capabilities.structured_verified ? 'verified' : 'not verified') : 'Test connection to verify native capabilities and enable supported investigation tools.'}</div>}
               {generationBudget && <div className="fw-chat-key-hint">Generation budget: {generationBudget} tokens</div>}
               {ctcImportAllowed ? (
                 <div className="fw-chat-settings-actions">
@@ -614,6 +627,9 @@ export function ConfigChatWidget({
                timing.request_chars != null ? `Request: ${timing.request_chars.toLocaleString()} chars` : '',
                timing.generation_budget != null ? `Budget: ${timing.generation_budget.toLocaleString()} tokens` : '',
                timing.reasoning_sent != null ? `Reasoning requested: ${timing.reasoning_requested ?? 'unknown'} · Sent: ${timing.reasoning_sent}${timing.reasoning_fallback ? ' (fallback)' : ''}` : '',
+               timing.inference_profile ? `Profile: ${timing.inference_profile} · Temperature: ${timing.temperature_sent ?? 'default'} · Top P: ${timing.top_p_sent ?? 'default'} · Top K: ${timing.top_k_sent ?? 'default'}` : '',
+               timing.reasoning_observed != null ? `Reasoning output observed: ${timing.reasoning_observed ? 'yes' : 'not reported'}` : '',
+               timing.inference_rounds != null ? `Inference rounds: ${timing.inference_rounds} · Tool calls: ${timing.tool_calls ?? 0} · Consistency warnings: ${timing.consistency_warnings ?? 0}` : '',
                timing.prompt_tokens != null ? `Input tokens: ${timing.prompt_tokens.toLocaleString()}` : '',
                timing.completion_tokens != null ? `Completion tokens: ${timing.completion_tokens.toLocaleString()}` : '',
                timing.reasoning_tokens != null ? `Reasoning tokens: ${timing.reasoning_tokens.toLocaleString()}` : '',

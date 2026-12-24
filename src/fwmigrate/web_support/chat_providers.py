@@ -301,6 +301,7 @@ def _completion(body: object, diagnostics: dict, tool_calls_out: list | None = N
 def call_ctc(*, provider: CtcProvider, api_key: str, messages: list[dict],
              max_tokens: int | None = None, diagnostics: dict | None = None,
              tools: list | None = None, tool_calls_out: list | None = None,
+             tool_choice: str = "auto",
              response_format: dict | None = None, deadline: float | None = None) -> str:
     max_tokens = provider.generation_tokens if max_tokens is None else max_tokens
     metrics = diagnostics if diagnostics is not None else {}
@@ -333,7 +334,7 @@ def call_ctc(*, provider: CtcProvider, api_key: str, messages: list[dict],
     else:
         metrics["reasoning_fallback"] = True
     if tools:
-        payload.update(tools=tools, tool_choice="auto")
+        payload.update(tools=tools, tool_choice=tool_choice)
     if response_format is not None:
         payload["response_format"] = response_format
     # Never forward credentials to a redirect target or an inherited HTTP proxy.

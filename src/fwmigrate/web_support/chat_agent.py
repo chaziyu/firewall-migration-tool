@@ -211,7 +211,8 @@ def run_agent(provider, api_key, messages, budget, diagnostics, evidence):
         rounds += 1
         # The final round must produce a final answer; no new tools.
         reply = call_ctc(provider=provider, api_key=api_key, messages=messages, max_tokens=budget,
-                         diagnostics=metrics, tools=TOOLS if index < MAX_ROUNDS - 1 and calls_used < MAX_CALLS else None,
+                         diagnostics=metrics, tools=TOOLS,
+                         tool_choice="auto" if index < MAX_ROUNDS - 1 and calls_used < MAX_CALLS else "none",
                          tool_calls_out=requests, deadline=deadline)
         for name in ("prompt_tokens", "completion_tokens", "reasoning_tokens", "total_tokens"):
             if name in metrics:
