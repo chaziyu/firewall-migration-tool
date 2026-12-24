@@ -35,7 +35,7 @@ def worker(vendor, size, repeat):
         raise RuntimeError("Wrong backend import: " + str(fwmigrate.__file__))
     source, label = build_source(vendor, size)
     raw = source.encode("utf-8")
-    app = create_app({"TESTING": True, "WEB_MODE": "local", "REQUIRE_WEB_AUTH": False,
+    app = create_app({"TESTING": True, "WEB_MODE": "local",
                       "API_RATE_LIMIT_PER_MINUTE": 100000})
     cache = app.extensions["analysis_cache"]
     coordinator = app.extensions["source_session_coordinator"]

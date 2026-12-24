@@ -1,7 +1,7 @@
 """Public CVE Monitor dataset validation, vendor mapping and normalization.
 
 Strictly handles public reference advisory data retrieved from
-https://chaziyu.github.io/security-cve-monitor/. Never inspects customer
+https://security-cve-api.23120943.workers.dev/. Never inspects customer
 configurations, firmware applicability, or security audit findings.
 """
 
@@ -13,14 +13,15 @@ import re
 from typing import Any
 from urllib.parse import urlparse
 
-CVE_MONITOR_BASE_URL = "https://chaziyu.github.io/security-cve-monitor"
-CVE_MONITOR_MANIFEST_URL = f"{CVE_MONITOR_BASE_URL}/data/published/manifest.json"
+CVE_MONITOR_BASE_URL = "https://security-cve-monitor.23120943.workers.dev"
+CVE_API_BASE_URL = "https://security-cve-api.23120943.workers.dev"
+CVE_MONITOR_MANIFEST_URL = f"{CVE_API_BASE_URL}/manifest.json"
 EXPECTED_MANIFEST_SCHEMA_VERSION = 1
 EXPECTED_INDEX_SCHEMA_VERSION = 2
 MAX_MANIFEST_BYTES = 64 * 1024
 MAX_INDEX_BYTES = 5 * 1024 * 1024
 
-_RELEASE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,128}$")
+_RELEASE_ID_RE = re.compile(r"^[a-f0-9]{64}$")
 _CVE_ID_RE = re.compile(r"^CVE-\d{4}-\d{4,}$")
 
 
@@ -75,10 +76,10 @@ VENDOR_CVE_MAPPINGS: dict[str, VendorCveMapping] = {
 
 
 def build_release_index_url(release: str) -> str:
-    """Return the immutable GitHub Pages URL for a validated release ID."""
+    """Return the immutable CVE API URL for a validated release ID."""
     if not _RELEASE_ID_RE.fullmatch(release):
         raise ValueError("Invalid CVE Monitor release identifier.")
-    return f"{CVE_MONITOR_BASE_URL}/data/published/releases/{release}/index.json"
+    return f"{CVE_API_BASE_URL}/releases/{release}/index.json"
 
 
 def build_cve_org_url(cve_id: str) -> str:
@@ -254,6 +255,7 @@ def cve_sort_key(record: dict[str, Any]) -> tuple[Any, ...]:
 
 
 __all__ = [
+    "CVE_API_BASE_URL",
     "CVE_MONITOR_BASE_URL",
     "CVE_MONITOR_MANIFEST_URL",
     "EXPECTED_INDEX_SCHEMA_VERSION",

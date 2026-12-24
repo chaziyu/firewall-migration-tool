@@ -1,7 +1,6 @@
 """Command-line entry point for the Firewall Migration Tool."""
 
 from pathlib import Path
-import os
 import click
 
 from fwmigrate.application.errors import ApplicationError
@@ -176,79 +175,18 @@ def commit(host, port, username, password):
 
 
 @cli.command()
-@click.option('--port', default=None, type=click.IntRange(0, 65535),
-              help='Port (default: 5000 locally; 0 for OS-assigned LAN port).')
+@click.option('--port', default=5000, show_default=True, type=click.IntRange(1, 65535))
 @click.option('--host', default='127.0.0.1', show_default=True,
-              help='Interface to bind. Live device access is available only on loopback.')
-@click.option('--lan', is_flag=True, default=False,
-              help='Enable isolated LAN lab hosting with Waitress, no login, and conservative limits.')
-@click.option('--threads', default=4, show_default=True, type=click.IntRange(1, 32),
-              help='Waitress worker threads for LAN/public hosting.')
-@click.option('--interface-name', default=None, help='Interface label for the LAN startup banner.')
-@click.option('--dns-hostname', default=None, help='Optional internal DNS hostname to allow and display.')
-@click.option('--open-browser', is_flag=True, help='Open the LAN URL after the server is ready.')
-def serve(port, host, lan, threads, interface_name, dns_hostname, open_browser):
-    """Start the migration web interface."""
+              type=click.Choice(['127.0.0.1', '::1', 'localhost']))
+def serve(port, host):
+    """Start the loopback-only development web interface."""
     from fwmigrate.web import create_app
-    from fwmigrate.web_support.lan_server import (
-        build_lan_app_config,
-        format_lan_banner,
-        is_loopback_host,
-        run_waitress_server,
-    )
 
-    port = (0 if lan else 5000) if port is None else port
-    if port == 0 and not lan:
-        raise click.ClickException('Automatic port selection is available only in LAN mode.')
-    if open_browser and not lan:
-        raise click.ClickException('--open-browser requires --lan.')
-
-    if is_loopback_host(host):
-        if lan:
-            raise click.ClickException("LAN hosting mode requires a non-loopback --host address.")
-        context = click.get_current_context().obj or {}
-        app = create_app({'WEB_MODE': 'local', 'LOCAL_AI_TOKEN': context.get('local_ai_token')})
-        click.echo(f"Starting web server on http://{host}:{port}")
-        app.run(host=host, port=port, debug=False)
-        return
-
-    try:
-        config = build_lan_app_config(host=host, lan_mode=lan, dns_hostname=dns_hostname)
-        context = click.get_current_context().obj or {}
-        token = context.get('lan_ctc_test_token')
-        host_token = context.get('lan_ctc_host_token')
-        if lan and token:
-            from ipaddress import IPv4Address, IPv4Network
-            if not any(IPv4Address(host) in IPv4Network(net) for net in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')):
-                raise click.ClickException('CTC test mode requires an RFC1918 LAN address.')
-            if not host_token or host_token == token:
-                raise click.ClickException('CTC test mode requires separate host and tester authorization.')
-            config.update(LAN_CTC_TEST_MODE=True, LAN_CTC_TEST_TOKEN=token,
-                          LAN_CTC_HOST_TOKEN=host_token, MAX_CONCURRENT_AI_REQUESTS=3)
-            if not os.environ.get('FWMIGRATE_MAX_CONCURRENT_REQUESTS'):
-                config['MAX_CONCURRENT_REQUESTS'] = 4
-        app = create_app(config)
-    except (RuntimeError, ValueError) as exc:
-        raise click.ClickException(str(exc)) from exc
-
-    if lan:
-        def report_bound_port(bound_port: int) -> None:
-            click.echo(format_lan_banner(
-                host=host,
-                port=bound_port,
-                interface_name=interface_name,
-                dns_hostname=dns_hostname,
-            ))
-            if config.get('LAN_CTC_TEST_MODE'):
-                click.echo('CTC AI : Import once in the automatically opened host browser; authorized testers share the temporary provider.')
-                click.echo('Private tester link (not the host management link; share only with approved testers):')
-                click.echo(f'http://{host}:{bound_port}/#fw-lan-ctc={token}')
-
-        run_waitress_server(app, host=host, port=port, threads=threads,
-                            on_bound=report_bound_port, open_browser=open_browser)
-    else:
-        click.echo(f"Starting web server on http://{host}:{port}")
-        run_waitress_server(app, host=host, port=port, threads=threads)
+    context = click.get_current_context().obj or {}
+    app = create_app({'WEB_MODE': 'local', 'LOCAL_AI_TOKEN': context.get('local_ai_token')})
+    url_host = f'[{host}]' if ':' in host else host
+    click.echo(f"Starting development server on http://{url_host}:{port}")
+    app.run(host=host, port=port, debug=False)
 
 
 if __name__ == '__main__':

@@ -232,22 +232,19 @@ def test_native_collectors_reach_preview_and_excel(monkeypatch):
 
 def test_remote_live_collection_is_disabled_without_explicit_opt_in(monkeypatch):
     client = create_app({"TESTING": True, "WEB_MODE": "local", "ALLOW_REMOTE_COLLECTION": False}).test_client()
-    called = False
 
-    def test_connection(_options):
-        nonlocal called
-        called = True
+    def unexpected(_options):
+        pytest.fail("Non-loopback requests must not reach device transport")
 
-    monkeypatch.setattr(source_collectors.get("cisco_asa"), "test_connection", test_connection)
+    monkeypatch.setattr(source_collectors.get("cisco_asa"), "test_connection", unexpected)
     remote = {"REMOTE_ADDR": "198.51.100.20"}
 
-    sources = {item["vendor_id"]: item for item in client.get("/api/vendors", environ_base=remote).get_json()["sources"]}
-    assert sources["cisco_asa"]["live_collection"] is False
-
-    response = client.post("/api/collection/test", json=_payload(), environ_base=remote)
-    assert response.status_code == 403
-    assert response.get_json()["error"] == "Remote live collection is disabled on this server."
-    assert called is False
+    for response in (
+        client.get("/api/vendors", environ_base=remote),
+        client.post("/api/collection/test", json=_payload(), environ_base=remote),
+    ):
+        assert response.status_code == 403
+        assert response.get_json()["error"] == "Only loopback HTTP requests are supported"
 
 
 def test_legacy_remote_live_collection_opt_in_cannot_enable_access(monkeypatch):
@@ -257,18 +254,21 @@ def test_legacy_remote_live_collection_opt_in_cannot_enable_access(monkeypatch):
         "ALLOW_REMOTE_COLLECTION": True,
         "WEB_AUTH_PASSWORD": "test-web-secret",
     }).test_client()
-    monkeypatch.setattr(source_collectors.get("cisco_asa"), "test_connection", lambda _options: None)
+
+    def unexpected(_options):
+        pytest.fail("Legacy hosted settings must not enable device transport")
+
+    monkeypatch.setattr(source_collectors.get("cisco_asa"), "test_connection", unexpected)
     remote = {"REMOTE_ADDR": "198.51.100.20"}
     token = base64.b64encode(b"fwmigrate:test-web-secret").decode()
-    headers = {"Authorization": f"Basic {token}"}
+    headers = {"Authorization": f"Basic {token}", "X-Forwarded-For": "127.0.0.1"}
 
-    sources = {item["vendor_id"]: item for item in client.get(
-        "/api/vendors", headers=headers, environ_base=remote
-    ).get_json()["sources"]}
-    assert sources["cisco_asa"]["live_collection"] is False
-    assert client.post(
-        "/api/collection/test", json=_payload(), headers=headers, environ_base=remote
-    ).status_code == 403
+    for response in (
+        client.get("/api/vendors", headers=headers, environ_base=remote),
+        client.post("/api/collection/test", json=_payload(), headers=headers, environ_base=remote),
+    ):
+        assert response.status_code == 403
+        assert response.get_json()["error"] == "Only loopback HTTP requests are supported"
 
 
 def test_remote_live_collection_opt_in_without_web_auth_stays_disabled():

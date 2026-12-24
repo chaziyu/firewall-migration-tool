@@ -14,7 +14,6 @@ on:
           - fallback
           - frontend
           - desktop
-          - docker
           - performance
         default: all
 
@@ -162,18 +161,6 @@ jobs:
           uv run --python 3.14 python scripts/acceptance/validate_desktop_acceptance_evidence.py `
             --evidence-dir "$env:RUNNER_TEMP\desktop-acceptance" `
             --step-outcome "$env:ACCEPTANCE_STEP_OUTCOME"
-
-  docker:
-    if: inputs.scope == 'all' || inputs.scope == 'docker'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.14"
-      - run: python -m pip install "openpyxl>=3.1.0"
-      - run: python scripts/acceptance/docker_image_smoke.py
 
   performance:
     if: inputs.scope == 'all' || inputs.scope == 'performance'
