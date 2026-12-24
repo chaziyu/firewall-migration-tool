@@ -144,8 +144,6 @@ def _candidate_rows(raw, counts, skips):
     for interface in _interface_entries(obj.get("interfaces")):
         found = True
         counts["interface_entries"] += 1
-        names = {name for field in ("officialname", "interface_name", "name")
-                 if (name := _name(interface.get(field)))}
         # Prefer officialname as before, but do not accept conflicting explicit
         # official/interface names as an unambiguous interface identity.
         official = _name(interface.get("officialname"))
@@ -154,7 +152,7 @@ def _candidate_rows(raw, counts, skips):
             skips["interface-name-conflict"] += 1
             continue
         name = official or native or _name(interface.get("name"))
-        if not name or not names:
+        if not name:
             skips["interface-name-missing"] += 1
             continue
         attributes = {}
@@ -344,6 +342,7 @@ class NativeInterfaceScanner:
 def reconcile_native_interfaces(responses, members):
     """Attach only candidate evidence to uniquely matching scoped interfaces."""
     targets = defaultdict(list)
+    gateway_scopes = defaultdict(set)
     for response in responses or ():
         if response.get("command") not in {"show-gateways-and-servers", "show-simple-clusters", "show-interoperable-devices"}:
             continue
@@ -353,6 +352,7 @@ def reconcile_native_interfaces(responses, members):
             uid = _uid(obj.get("uid"))
             if not domain or not uid:
                 continue
+            gateway_scopes[uid].add(domain)
             for interface in obj.get("interfaces") or ():
                 if isinstance(interface, dict) and (name := _name(interface.get("name"))):
                     targets[(domain, uid, name)].append(interface)
@@ -367,6 +367,13 @@ def reconcile_native_interfaces(responses, members):
                 candidates[key].append(row)
             else:
                 counts["unmatched_candidate_interfaces"] += 1
+                domain, uid, _ = key
+                if uid not in gateway_scopes:
+                    counts["candidate_gateway_uid_unmatched"] += 1
+                elif domain not in gateway_scopes[uid]:
+                    counts["candidate_gateway_domain_unmatched"] += 1
+                else:
+                    counts["candidate_interface_name_unmatched"] += 1
     for key, rows in candidates.items():
         if len(targets[key]) != 1 or any(row is None for row in rows):
             counts["ambiguous_interface_identity"] += 1
