@@ -567,6 +567,17 @@ def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, di
                 )
                 if anti_spoofing is not None:
                     item["anti-spoofing"] = anti_spoofing
+                # Keep only explicit native topology fields; do not derive VLAN,
+                # bond or security-zone membership from interface names.
+                settings = {}
+                for field in ("parentinterfacename", "interface_type", "linkduplex", "linkspeed", "state"):
+                    if (value := _fwset_scalar(interface.get(field))) is not None:
+                        settings[field] = value
+                for field in ("clusterinterface", "monitoredbycluster", "primaryvip", "vpntrusted"):
+                    if (flag := _fwset_flag(interface.get(field))) is not None:
+                        settings[field] = flag
+                if settings:
+                    item["backup-interface-settings"] = settings
                 mapped_interfaces.append(item)
             if mapped_interfaces:
                 obj["interfaces"] = mapped_interfaces
