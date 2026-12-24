@@ -16,11 +16,13 @@ from .backup_fwset import FWSETParseError, parse_fwset
 MAX_NATIVE_INTERFACE_RECORDS = 8192
 _MAX_MEMBER_RECORDS = 2048
 _MAX_OBJECT_BYTES = 256 * 1024
-_SECTION = re.compile(rb"^([ \t]*):network_objects[ \t]*\([ \t]*\r?$", re.I)
-_ENTRY = re.compile(rb"^([ \t]*):[^ \t()]*[ \t]*\(", re.I)
-_CLOSE = re.compile(rb"^[ \t]*\)[ \t]*\r?$")
-_INTERFACES = re.compile(rb"(?im)^[ \t]*:interfaces[ \t]*\(")
-_ATTRIBUTES = re.compile(rb"(?im)^[ \t]*:(?:mtu|vlan_id|macaddress|parentinterfacename|interface_type|vpn_trusted|vpntrusted|linkduplex|linkspeed)[ \t]*\(")
+# Scan complete byte chunks, not indentation. Quotes and backslash escapes
+# are handled separately so values cannot manufacture structural boundaries.
+_SECTION_KEY = b":network_objects"
+_EVENT = re.compile(rb'(?<![^\s()]):network_objects(?=[ \t\r\n(])|[()"]', re.I)
+_QUOTED_EVENT = re.compile(rb'["\\]')
+_INTERFACES = re.compile(rb"(?i)(?<![^\s()]):interfaces\s*\(\s*(?![\s)])")
+_ATTRIBUTES = re.compile(rb"(?i)(?<![^\s()]):(?:mtu|vlan_id|macaddress|parentinterfacename|interface_type|vpn_trusted|vpntrusted|linkduplex|linkspeed)\s*\(")
 _UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", re.I)
 _NAME = re.compile(r"[A-Za-z0-9_.:/@+-]{1,128}")
 _MAC = re.compile(r"(?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}")
@@ -79,57 +81,81 @@ def _address(value):
     return None
 
 
-def _interface_entries(value):
-    # Anonymous or named direct entries only. Do not recursively walk nested
-    # topology, VPN or reference objects looking for coincidental interface names.
+def _interface_entries(value, depth=0):
+    # Walk only anonymous list frames and explicit interface containers.
+    # Do not recurse into arbitrary topology/reference objects.
+    if depth > 4:
+        return
     if isinstance(value, list):
         for entry in value:
-            if isinstance(entry, dict):
-                yield _mapping(entry)
+            yield from _interface_entries(entry, depth + 1)
     elif isinstance(value, dict):
         value = _mapping(value)
         if any(key in value for key in ("officialname", "interface_name", "name")):
             yield value
         else:
             for key, entry in value.items():
-                if key in {"admininfo", "_type"}:
-                    continue
-                if isinstance(entry, dict):
-                    yield _mapping(entry)
-                elif isinstance(entry, list):
-                    for item in entry:
-                        if isinstance(item, dict):
-                            yield _mapping(item)
+                if key in {"_items", "interface", "interfaces"}:
+                    yield from _interface_entries(entry, depth + 1)
+                elif key not in {"admininfo", "_type"} and isinstance(entry, dict):
+                    mapped = _mapping(entry)
+                    if any(name in mapped for name in ("officialname", "interface_name", "name")):
+                        yield mapped
 
 
 _GATEWAY_MARKER = re.compile(
-    rb'(?im)^[ \t]*:type[ \t]*\([ \t]*"?(?:' +
+    rb'(?i)(?<![^\s()]):type\s*\(\s*"?(?:' +
     b"|".join(name.encode("ascii") for name in sorted(_GATEWAY_TYPES)) +
-    rb')"?[ \t]*\)[ \t]*\r?$'
+    rb')"?\s*\)'
 )
 
 
-def _candidate_rows(raw):
-    if not _GATEWAY_MARKER.search(raw) or not _INTERFACES.search(raw) or not _ATTRIBUTES.search(raw):
+def _candidate_rows(raw, counts, skips):
+    if not _INTERFACES.search(raw):
         return
-    # Strip the entry's leading colon, not the enclosing parentheses. The
-    # existing bounded parser proves balance and direct field ownership.
-    first, _, rest = raw.partition(b"\n")
-    opening = first.find(b"(")
-    if opening < 0:
+    counts["objects_with_interface_branch"] += 1
+    if not _GATEWAY_MARKER.search(raw):
+        skips["gateway-class-marker-missing"] += 1
         return
+    if not _ATTRIBUTES.search(raw):
+        skips["interface-attribute-marker-missing"] += 1
+        return
+    counts["gateway_candidate_records"] += 1
+    # The existing bounded parser verifies nesting and direct field ownership.
     try:
-        obj = _mapping(parse_fwset((first[opening:] + b"\n" + rest).decode("utf-8")))
+        obj = _mapping(parse_fwset(raw.decode("utf-8")))
     except (FWSETParseError, UnicodeError):
+        skips["interface-object-parse-failed"] += 1
         return
     admin = _mapping(obj.get("admininfo"))
     uid, domain = _uid(admin.get("chkpf_uid")), _uid(admin.get("ngmdomain"))
     kind = obj.get("type")
-    if not uid or not domain or not isinstance(kind, str) or kind.lower() not in _GATEWAY_TYPES:
+    if not isinstance(kind, str) or kind.lower() not in _GATEWAY_TYPES:
+        skips["gateway-class-rejected"] += 1
         return
+    if not uid:
+        skips["gateway-admin-uid-missing"] += 1
+        return
+    if not domain:
+        skips["gateway-admin-domain-missing"] += 1
+        return
+    counts["scoped_gateway_definitions"] += 1
+    found = False
     for interface in _interface_entries(obj.get("interfaces")):
-        name = _name(interface.get("officialname") or interface.get("interface_name") or interface.get("name"))
-        if not name:
+        found = True
+        counts["interface_entries"] += 1
+        names = {name for field in ("officialname", "interface_name", "name")
+                 if (name := _name(interface.get(field)))}
+        # Prefer officialname as before, but do not accept conflicting explicit
+        # official/interface names as an unambiguous interface identity.
+        official = _name(interface.get("officialname"))
+        native = _name(interface.get("interface_name"))
+        if official and native and official != native:
+            skips["interface-name-conflict"] += 1
+            continue
+        name = official or native or _name(interface.get("name"))
+        if not name or not names:
+            skips["interface-name-missing"] += 1
             continue
         attributes = {}
         for key, minimum, maximum in (("mtu", 1, 65535), ("vlan_id", 0, 4094)):
@@ -145,98 +171,174 @@ def _candidate_rows(raw):
             if (value := _boolean(interface.get(key))) is not None:
                 attributes[key] = value
         if attributes:
+            counts["candidate_interfaces"] += 1
             yield (domain, uid, name), {
                 "attributes": attributes,
                 "ipv4": _address(interface.get("ipaddr")),
                 "ipv6": _address(interface.get("ipaddr6")),
             }
+        else:
+            skips["interface-attributes-empty"] += 1
+    if not found:
+        skips["interface-entries-missing"] += 1
 
 
 class NativeInterfaceScanner:
-    """Stream direct object entries; buffer at most one size-limited entry."""
+    """Stream quote-aware direct object records with bounded memory.
+
+    A balanced record that fails FWSET parsing or exceeds its budget is
+    isolated. A lost structural boundary, unclosed section, or exhausted
+    candidate budget invalidates the member instead of guessing recovery.
+    """
 
     def __init__(self, budget):
         self.budget = min(budget, _MAX_MEMBER_RECORDS)
         self.rows = {}
         self.skips = Counter()
+        self.counts = Counter()
+        self.depth = 0
         self.section = None
-        self.entry = None
-        self.entry_indent = None
+        self.pending_section = False
+        self.record_depth = None
         self.buffer = None
         self.overflow = False
+        self.quoted = False
+        self.escaped = False
+        self.carry = b""
+        self.previous = b""
 
     def invalidate(self):
-        self.section = self.entry = self.entry_indent = self.buffer = None
-        self.overflow = False
+        self.rows = None
+        self.buffer = self.carry = None
         self.skips["interface-structure-interrupted"] += 1
 
-    def _finish(self):
-        if self.buffer is not None and not self.overflow:
-            for key, row in _candidate_rows(self.buffer):
+    def _append(self, data):
+        if self.buffer is None or self.overflow:
+            return
+        if len(self.buffer) + len(data) > _MAX_OBJECT_BYTES:
+            self.buffer.clear()
+            self.overflow = True
+            self.skips["interface-object-size-limit"] += 1
+        else:
+            self.buffer.extend(data)
+
+    def _finish_record(self):
+        if not self.overflow:
+            self.counts["complete_object_records"] += 1
+            for key, row in _candidate_rows(self.buffer, self.counts, self.skips):
                 if key in self.rows:
                     self.rows[key] = None
                     self.skips["duplicate-native-interface-identity"] += 1
                 elif len(self.rows) < self.budget:
                     self.rows[key] = row
                 else:
-                    # An incomplete member cannot prove agreement across copies.
                     self.rows = None
                     self.skips["interface-record-limit"] += 1
                     break
         self.buffer = None
+        self.record_depth = None
         self.overflow = False
 
     def consume(self, lines):
-        if self.rows is None:
+        # Line-batch compatibility for tests; production passes raw chunks.
+        self.consume_bytes(b"\n".join(lines) + b"\n")
+
+    def consume_bytes(self, chunk):
+        if self.rows is None or not chunk:
             return
-        if self.section is None and b":network_objects" not in b"\n".join(lines).lower():
-            return
-        for line in lines:
-            if self.rows is None:
-                return
-            if self.section is None:
-                if b"network_objects" in line.lower() and (match := _SECTION.fullmatch(line)):
-                    self.section = match[1]
-                continue
-            if line.startswith(b")", len(self.section)) and _CLOSE.fullmatch(line):
-                if self.buffer is not None:
-                    self.invalidate()
-                    self.rows = None
-                    return
-                self.section = self.entry = self.entry_indent = None
-                continue
-            if self.entry is None:
-                match = _ENTRY.match(line)
-                if (match and match[1].startswith(self.section) and len(match[1]) > len(self.section)
-                        and (self.entry_indent is None or match[1] == self.entry_indent)):
-                    self.entry = self.entry_indent = match[1]
-                    self.buffer = bytearray()
-                else:
+        data = self.carry + chunk
+        self.carry = b""
+        # A section marker may straddle any byte boundary. Keep only a possible
+        # suffix of the fixed marker, not an unbounded line or object.
+        tail = data.rfind(b":", max(0, len(data) - len(_SECTION_KEY)))
+        if tail >= 0 and _SECTION_KEY.startswith(data[tail:].lower()):
+            self.carry = data[tail:]
+            data = data[:tail]
+        self._consume_data(data)
+
+    def _consume_data(self, data):
+        pos = 0
+        start = 0 if self.buffer is not None else None
+        n = len(data)
+        while pos < n and self.rows is not None:
+            if self.quoted:
+                if self.escaped:
+                    pos += 1
+                    self.escaped = False
                     continue
-            elif line.startswith(b":", len(self.entry)) and line.startswith(self.entry):
-                # A new sibling before the explicit close is malformed.
-                # Do not use this incomplete member to corroborate evidence.
-                self.invalidate()
-                self.rows = None
-                return
-            if self.buffer is None:
-                continue
-            if not self.overflow:
-                if len(self.buffer) + len(line) + 1 > _MAX_OBJECT_BYTES:
-                    self.buffer.clear()
-                    self.overflow = True
-                    self.skips["interface-object-size-limit"] += 1
+                match = _QUOTED_EVENT.search(data, pos)
+                if match is None:
+                    break
+                pos = match.end()
+                if match[0] == b"\\":
+                    if pos < n:
+                        pos += 1
+                    else:
+                        self.escaped = True
                 else:
-                    self.buffer.extend(line)
-                    self.buffer.extend(b"\n")
-            if line.startswith(self.entry + b")") and _CLOSE.fullmatch(line):
-                self._finish()
-                self.entry = None
+                    self.quoted = False
+                continue
+            match = _EVENT.search(data, pos)
+            if match is None:
+                if self.pending_section and data[pos:].strip():
+                    self.pending_section = False
+                break
+            token = match[0]
+            offset = match.start()
+            if self.pending_section and data[pos:offset].strip():
+                self.pending_section = False
+            pos = match.end()
+            if token == b'"':
+                self.pending_section = False
+                self.quoted = True
+                continue
+            if token.lower() == _SECTION_KEY:
+                # Only a root-level named section; never one inside an object
+                # or quoted string. Verify the left delimiter across chunks.
+                self.pending_section = (
+                    self.depth == 1 and self.section is None
+                    and (offset != 0 or not self.previous or self.previous in b" \t\r\n()")
+                )
+                continue
+            if token == b"(":
+                self.depth += 1
+                if self.depth > 4096:
+                    self.invalidate()
+                    return
+                if self.pending_section:
+                    self.section = self.depth
+                    self.counts["network_object_sections"] += 1
+                elif self.section is not None and self.depth == self.section + 1:
+                    self.record_depth = self.depth
+                    self.buffer = bytearray()
+                    self.overflow = False
+                    start = offset
+                self.pending_section = False
+            else:
+                self.pending_section = False
+                if self.depth <= 0:
+                    self.invalidate()
+                    return
+                if self.record_depth == self.depth:
+                    self._append(data[start:pos])
+                    self._finish_record()
+                    start = None
+                if self.section == self.depth:
+                    self.section = None
+                self.depth -= 1
+        if self.rows is not None and start is not None:
+            self._append(data[start:])
+        if data:
+            self.previous = data[-1:]
 
     def finish(self):
-        if self.section is not None or self.buffer is not None:
+        if self.rows is None:
+            return
+        if self.carry:
+            self._consume_data(self.carry)
+            self.carry = b""
+        if self.depth or self.section is not None or self.record_depth is not None or self.quoted:
             self.invalidate()
-            self.rows = None
 
 
 def reconcile_native_interfaces(responses, members):
