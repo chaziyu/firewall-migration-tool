@@ -50,8 +50,8 @@
 
 - Never expose or persist passwords, hashes, tokens, private keys, PSKs or equivalent secrets. Safe presence metadata (e.g. Password Configured = Yes) is allowed.
 - Preserve sanitization, session authorization and provenance isolation, access controls, artifact integrity and fail-closed behavior.
-- Live collection is restricted to authorized local/desktop access. Do not bypass public-mode restrictions, trust checks or release signing.
-- Local Mode Web.bat binds loopback; LAN Hosting CTC Test.bat enables session-only, capability-protected CTC AI automatically; the workspace is unauthenticated, private-IPv4, OS-assigned-port lab hosting for isolated synthetic data only. Never use it for customer data or internet exposure. Preserve public-mode restrictions, explicit host allowlisting and disabled proxy trust; do not weaken normal public authentication. See the [deployment guide](docs/deployment/README.md).
+- Live collection is restricted to authorized local/desktop access. Do not bypass static runtime restrictions, trust checks or release signing.
+- Local Mode Web.bat is for loopback development only. Desktop and Static Web are the supported editions; do not reintroduce LAN/public Flask hosting. Preserve host/origin validation, desktop authentication, disabled proxy trust and browser-local processing. See the [deployment guide](docs/deployment/README.md).
 - Keep customer configurations, credentials and signing material out of repository files, logs and generated audit evidence.
 - For the experimental browser build, keep API processing local, allowlist only immutable static assets for caching, and retain blocked AI, live-device, exposure-probe, TSF and native updater capabilities. Do not persist customer payloads for recovery or weaken approval/integrity checks. CSV is not anonymization.
 

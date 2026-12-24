@@ -42,7 +42,7 @@ def summarize(samples):
 
 def make_app(mode="local"):
     return create_app({"TESTING": True, "WEB_MODE": mode,
-                       "REQUIRE_WEB_AUTH": False, "API_RATE_LIMIT_PER_MINUTE": 100000})
+                       "API_RATE_LIMIT_PER_MINUTE": 100000})
 
 
 def timed(call):

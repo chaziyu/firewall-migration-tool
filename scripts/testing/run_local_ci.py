@@ -16,7 +16,7 @@ FRONTEND = ROOT / "src/frontend"
 PYTHON = sys.executable
 SCOPES = {
     "1": "quick", "2": "full", "3": "backend", "4": "frontend",
-    "5": "native", "6": "desktop", "7": "docker", "8": "performance",
+    "5": "native", "6": "desktop", "7": "performance",
     "9": "all",
 }
 
@@ -203,8 +203,6 @@ def main():
             runner.frontend(build=scope != "quick")
         if scope in {"desktop", "all"}:
             runner.desktop()
-        if scope in {"docker", "all"}:
-            runner.python("Docker image smoke", "scripts/acceptance/docker_image_smoke.py")
         if scope in {"performance", "all"}:
             runner.python("Quick local performance benchmark", "scripts/benchmarks/benchmark_local_quick.py")
         result = runner.summary()

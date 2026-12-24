@@ -72,7 +72,6 @@ def measure_flask_startup(*, browser_runtime: bool) -> dict:
         {
             "WEB_MODE": "public",
             "ALLOWED_HOSTS": ["localhost"],
-            "REQUIRE_WEB_AUTH": False,
             "BROWSER_RUNTIME": browser_runtime,
         }
     )

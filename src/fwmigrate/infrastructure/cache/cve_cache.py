@@ -73,7 +73,10 @@ def clear_cve_cache() -> None:
 def _default_fetch(url: str, timeout: float, max_bytes: int) -> bytes:
     if not url.startswith("https://"):
         raise ValueError("Refusing non-HTTPS CVE Monitor request.")
-    req = Request(url, headers={"User-Agent": _USER_AGENT, "Accept": "application/json"}, method="GET")
+    headers = {"User-Agent": _USER_AGENT, "Accept": "application/json"}
+    if url == CVE_MONITOR_MANIFEST_URL:
+        headers["Cache-Control"] = "no-cache"
+    req = Request(url, headers=headers, method="GET")
     with urlopen(req, timeout=timeout) as response:  # noqa: S310 - validated HTTPS URL
         data = response.read(max_bytes + 1)
     if len(data) > max_bytes:
@@ -204,8 +207,9 @@ def get_cve_reference_dataset(
             if not force_refresh and is_fresh:
                 return _build_response(
                     _cached_dataset,
-                    status="cached",
+                    status="stale" if _last_error else "cached",
                     checked_at=_last_checked_wall,
+                    error=_last_error,
                 )
             if _in_flight is not None:
                 wait_event = _in_flight
@@ -232,18 +236,25 @@ def get_cve_reference_dataset(
     status = "unavailable"
 
     try:
-        manifest_raw = active_fetcher(CVE_MONITOR_MANIFEST_URL, timeout, MAX_MANIFEST_BYTES)
-        manifest = validate_manifest(_read_json_bytes(manifest_raw))
-        target_release = manifest["release"]
-        if current_dataset is not None and current_dataset.get("release") == target_release:
-            new_dataset = current_dataset
-            status = "cached"
-        else:
-            index_url = build_release_index_url(target_release)
-            index_raw = active_fetcher(index_url, timeout, MAX_INDEX_BYTES)
+        for attempt in range(2):
+            manifest_raw = active_fetcher(CVE_MONITOR_MANIFEST_URL, timeout, MAX_MANIFEST_BYTES)
+            manifest = validate_manifest(_read_json_bytes(manifest_raw))
+            target_release = manifest["release"]
+            if current_dataset is not None and current_dataset.get("release") == target_release:
+                new_dataset = current_dataset
+                status = "cached"
+                break
+            try:
+                index_raw = active_fetcher(build_release_index_url(target_release), timeout, MAX_INDEX_BYTES)
+            except HTTPError as exc:
+                # The API only retains the current release; publication can race this read.
+                if attempt == 0 and exc.code in (404, 410):
+                    continue
+                raise
             new_dataset = validate_and_normalize_index(_read_json_bytes(index_raw), target_release)
             _save_persistent_cache(new_dataset)
             status = "fresh"
+            break
     except (HTTPError, URLError, TimeoutError, OSError):
         fetch_error = "Unable to retrieve CVE advisory data from CVE Monitor."
     except ValueError as exc:

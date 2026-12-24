@@ -26,8 +26,6 @@ type Settings = {
   ctc_imported?: boolean
   ctc_insecure_http?: boolean
   can_remember?: boolean
-  lan_ctc_test?: boolean
-  lan_ctc_host?: boolean
   key_status?: KeyStatus
   providers?: Record<Provider, KeyStatus>
   ok?: boolean
@@ -84,8 +82,6 @@ export function ConfigChatWidget({
   const [ctcImported, setCtcImported] = useState(false)
   const [ctcInsecureHttp, setCtcInsecureHttp] = useState(false)
   const [canRemember, setCanRemember] = useState(false)
-  const [lanCtcTest, setLanCtcTest] = useState(false)
-  const [lanCtcHost, setLanCtcHost] = useState(false)
   const [remember, setRemember] = useState(false)
   const [settingsBusy, setSettingsBusy] = useState(false)
   const [settingsReady, setSettingsReady] = useState(false)
@@ -108,8 +104,6 @@ export function ConfigChatWidget({
     if (data.ctc_imported !== undefined) setCtcImported(data.ctc_imported)
     if (data.ctc_insecure_http !== undefined) setCtcInsecureHttp(data.ctc_insecure_http)
     if (data.can_remember !== undefined) setCanRemember(data.can_remember)
-    if (data.lan_ctc_test !== undefined) setLanCtcTest(data.lan_ctc_test)
-    if (data.lan_ctc_host !== undefined) setLanCtcHost(data.lan_ctc_host)
     if (data.key_status) {
       setKeyStatus(data.key_status)
       setRemember(data.key_status.remembered || (!data.key_status.configured && data.can_remember === true))
@@ -120,7 +114,7 @@ export function ConfigChatWidget({
   const dialogRef = useRef<HTMLDialogElement>(null)
   const readyToChat = settingsReady && keyStatus.configured && (provider !== 'ctc' || ctcAvailable)
   const busy = sending || settingsBusy || waitingForSession
-  const showManualKey = provider === 'gemini' || (ctcAvailable && !ctcImportAllowed && !lanCtcTest)
+  const showManualKey = provider === 'gemini' || (ctcAvailable && !ctcImportAllowed)
 
   useEffect(() => {
     mounted.current = true
@@ -263,7 +257,7 @@ export function ConfigChatWidget({
   function selectProvider(next: Provider) {
     setKeyInput('')
     setSettingsMessage('')
-    if (next === 'ctc' && !ctcAvailable && (ctcImportAllowed || lanCtcTest)) {
+    if (next === 'ctc' && !ctcAvailable && ctcImportAllowed) {
       // Show setup before a server-side provider can be selected.
       setProvider('ctc')
       setSettingsOpen(false)
@@ -299,7 +293,7 @@ export function ConfigChatWidget({
       }
       const warning = profile.base_url.toLowerCase().startsWith('http://')
         ? '\nHTTP is unencrypted. Use approved synthetic test data only.' : ''
-      if (!window.confirm((lanCtcTest ? 'Import shared CTC test settings for authorized LAN testers until server shutdown? LAN HTTP is unencrypted.' : 'Import or replace CTC provider settings for this Windows account?') + '\nEndpoint: ' +
+      if (!window.confirm('Import or replace CTC provider settings for this Windows account?' + '\nEndpoint: ' +
           profile.base_url + '\nModel: ' + profile.model + warning +
           '\nOnly import a file supplied by your department.')) return
       const res = await chatFetch('/api/chat/provisioning', {
@@ -318,7 +312,7 @@ export function ConfigChatWidget({
       setTiming(null)
       setVendorMismatch(null)
       setSettingsOpen(false)
-      setSettingsMessage(lanCtcTest ? 'Shared test provider ready. Authorized testers can open Config Assistant without importing JSON.' : 'Provider imported and saved on this device. Test connection before sending data.')
+      setSettingsMessage('Provider imported and saved on this device. Test connection before sending data.')
     } catch {
       // Never echo file contents or parsing exceptions: the document contains a token.
       setSettingsMessage('Provider import failed. Check the approved JSON file.')
@@ -330,7 +324,7 @@ export function ConfigChatWidget({
 
   async function removeProvider() {
     if (!ctcImported || settingsInFlight.current || sending || !settingsReady ||
-        !window.confirm(lanCtcTest ? 'Remove the shared CTC test provider for all authorized testers?' : 'Remove the imported CTC settings and saved token from this Windows account?')) return
+        !window.confirm('Remove the imported CTC settings and saved token from this Windows account?')) return
     settingsInFlight.current = true
     setSettingsBusy(true)
     try {
@@ -546,7 +540,7 @@ export function ConfigChatWidget({
               <select id="fw-chat-provider" className="fw-chat-input fw-chat-provider-select" aria-label="AI provider" value={provider}
                 disabled={busy || !settingsReady} onChange={(e) => selectProvider(e.target.value as Provider)}>
                 <option value="gemini">Google Gemini</option>
-                <option value="ctc" disabled={!ctcAvailable && !ctcImportAllowed && !lanCtcTest}>CTC Internal AI{ctcAvailable ? '' : ctcImportAllowed ? ' (Setup required)' : lanCtcTest ? ' (Waiting for host)' : ' (Unavailable)'}</option>
+                <option value="ctc" disabled={!ctcAvailable && !ctcImportAllowed}>CTC Internal AI{ctcAvailable ? '' : ctcImportAllowed ? ' (Setup required)' : ' (Unavailable)'}</option>
               </select>
               <button type="button" id="fw-chat-clear" className="fw-chat-icon-btn" aria-label="New chat" title="New chat"
                 disabled={busy || !readyToChat} onClick={() => void clearConversation()}>
@@ -563,7 +557,7 @@ export function ConfigChatWidget({
           </header>
           {settingsOpen && readyToChat && (
             <div id="fw-chat-key-drawer" className="fw-chat-key-drawer">
-              <div className="fw-chat-key-row"><strong>{providerLabel}</strong><span className="fw-chat-key-hint">{lanCtcTest && provider === 'ctc' ? 'Host-provisioned · Server memory only' : keyStatus.remembered ? 'Saved on this device' : 'Current session only'}</span></div>
+              <div className="fw-chat-key-row"><strong>{providerLabel}</strong><span className="fw-chat-key-hint">{keyStatus.remembered ? 'Saved on this device' : 'Current session only'}</span></div>
               {provider === 'ctc' && ctcImportAllowed ? (
                 <div className="fw-chat-settings-actions">
                   {importControl(true)}
@@ -581,8 +575,8 @@ export function ConfigChatWidget({
           )}
           {settingsMessage && <div className="fw-chat-settings-message" role="status">{settingsMessage}</div>}
           {vendorMismatch && <div className="fw-chat-mismatch">{vendorMismatch}</div>}
-          <div className="fw-chat-privacy-notice" role={lanCtcTest || (provider === 'ctc' && ctcInsecureHttp) ? 'alert' : 'note'}>
-            {lanCtcTest ? 'LAN AI test mode · Unencrypted browser connection. Temporary test credentials and synthetic data only.' : provider === 'ctc' && ctcInsecureHttp
+          <div className="fw-chat-privacy-notice" role={provider === 'ctc' && ctcInsecureHttp ? 'alert' : 'note'}>
+            {provider === 'ctc' && ctcInsecureHttp
               ? 'HTTP test mode · Token and config summary unencrypted. Use approved non-sensitive test data.'
               : <>Questions and {sourcePreview ? 'redacted configuration summaries' : 'limited workspace metadata'} sent to {providerLabel} · Do not paste secrets.</>}
           </div>
@@ -598,12 +592,9 @@ export function ConfigChatWidget({
               <div className="fw-chat-setup">
                 <h3>Configure {providerLabel}</h3>
                 {provider === 'ctc' && ctcImportAllowed ? <>
-                  <p>{lanCtcTest ? 'Import approved test provider JSON once for authorized LAN testers. The shared credential stays in server memory until removal or shutdown.' : 'Import the JSON supplied by your department. The profile and token are protected on this device.'}</p>
+                  <p>Import the JSON supplied by your department. The profile and token are protected on this device.</p>
                   {importControl(false)}
-                  <span className="fw-chat-key-hint">JSON only · Maximum 16 KB · {lanCtcTest ? 'Shared test provider · RAM only' : 'Windows DPAPI'}</span>
-                </> : lanCtcTest && !lanCtcHost && provider === 'ctc' ? <>
-                  <p>Waiting for the host to import the shared CTC test provider.</p>
-                  <button type="button" className="fw-chat-btn-secondary" disabled={busy} onClick={() => setSettingsLoadAttempt(attempt => attempt + 1)}>Refresh provider</button>
+                  <span className="fw-chat-key-hint">JSON only · Maximum 16 KB · Windows DPAPI</span>
                 </> : showManualKey ? <>
                   <p>Enter your authorized API credential to start chatting.</p>
                   {manualKeyControl}

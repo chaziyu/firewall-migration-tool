@@ -5,10 +5,9 @@ from __future__ import annotations
 from hashlib import sha256
 import json
 import secrets
-import threading
 from time import perf_counter
 
-from flask import g, jsonify, make_response, request
+from flask import jsonify, make_response, request
 
 from fwmigrate.web_support.request_controls import live_device_access_allowed
 
@@ -29,57 +28,10 @@ def _mismatch_message(sess) -> str | None:
 
 
 def register_chat_routes(app) -> None:
-    lan_test_mode = (app.config.get("WEB_MODE") == "public"
-                     and app.config.get("LAN_LAB_MODE") is True
-                     and app.config.get("LAN_CTC_TEST_MODE") is True)
-    # Separate store prevents a cookie from unlocking a local/desktop chat session.
-    if lan_test_mode:
-        from fwmigrate.web_support.chat_service import ChatSessionStore
-        lan_store = ChatSessionStore()
-    else:
-        lan_store = None
-
-    # One process-local provider, never persisted or returned to clients.
-    shared_lock = threading.Lock()
-    shared_profile = (0, None, None)
-
-    def matches_capability(config_key, header):
-        expected = app.config.get(config_key)
-        supplied = request.headers.get(header, "")
-        return bool(lan_test_mode and isinstance(expected, str) and len(expected) == 43
-                    and supplied.isascii() and secrets.compare_digest(supplied, expected))
-
-    def trusted_lan_host():
-        return matches_capability("LAN_CTC_HOST_TOKEN", "X-FWMigrate-LAN-CTC-Host")
-
-    def trusted_lan_test():
-        return trusted_lan_host() or matches_capability("LAN_CTC_TEST_TOKEN", "X-FWMigrate-LAN-CTC")
-
-    def replace_shared_profile(provider, key):
-        nonlocal shared_profile
-        with shared_lock:
-            shared_profile = (shared_profile[0] + 1, provider, key)
-
-    def hydrate_shared(sess):
-        with shared_lock:
-            revision, provider, key = shared_profile
-        # Snapshot inside the session lock: rotations affect subsequent requests;
-        # already admitted inference may finish with its original credential.
-        g.lan_ctc_key = key
-        if sess.ctc_test_revision != revision:
-            sess.ctc_test_revision = revision
-            sess.provider = "ctc"
-            sess.ctc_identity = provider.identity if provider else ""
-            sess.chat_history = []
-            sess.context_cache.clear()
-            sess.config_summary = None
-            sess.config_digest = None
-        return provider
-
     def active_ctc_key(sess, ctc):
         if not ctc or sess.ctc_identity != ctc.identity:
             return None
-        return g.get("lan_ctc_key") if trusted_lan_test() else sess.ctc_api_key
+        return sess.ctc_api_key
 
     # The native launcher authenticates desktop requests before Flask. Local
     # browser persistence requires the separate ephemeral launch capability.
@@ -96,10 +48,6 @@ def register_chat_routes(app) -> None:
     def protect_local_chat():
         if not (request.path == "/api/chat" or request.path.startswith("/api/chat/")):
             return None
-        if lan_test_mode and not trusted_lan_test():
-            response = jsonify({"ok": False, "error": "Open the authorized LAN CTC test link to access AI."})
-            response.headers["Cache-Control"] = "no-store"
-            return response, 403
         if live_device_access_allowed(app):
             if app.config.get("LOCAL_AI_TOKEN") and not trusted_local():
                 return jsonify({"ok": False, "error": "Open the browser launched by Local Mode Web.bat to access AI settings."}), 403
@@ -119,7 +67,7 @@ def register_chat_routes(app) -> None:
         saved = chat_credentials.load() if remember else {}
         imported = saved.get("ctc_config")
         ctc = chat_providers.ctc_provider(imported if isinstance(imported, dict) else None) if local else None
-        store = lan_store if trusted_lan_test() else chat_service.chat_store
+        store = chat_service.chat_store
         sess, created = store.get_or_create(request.cookies.get(_SESSION_COOKIE))
         if not created and sess.trusted_credentials != trusted:
             sess, created = store.get_or_create(None)
@@ -144,8 +92,6 @@ def register_chat_routes(app) -> None:
             clear_context(sess)
         from fwmigrate.web_support import chat_credentials
 
-        if trusted_lan_test():
-            return hydrate_shared(sess)
         if not remember:
             return ctc
         saved = chat_credentials.load()
@@ -185,7 +131,7 @@ def register_chat_routes(app) -> None:
 
         gemini = chat_service.get_api_key_status(sess.gemini_api_key, allow_env_fallback=local)
         ctc_key = active_ctc_key(sess, ctc)
-        ctc_status = {"configured": bool(ctc_key), "source": ("host" if trusted_lan_test() else "session") if ctc_key else None,
+        ctc_status = {"configured": bool(ctc_key), "source": "session" if ctc_key else None,
                       "masked": "****" if ctc_key else None}
         saved = chat_credentials.load() if remember else {}
         for name, value, identity in (("gemini", gemini, "gemini"), ("ctc", ctc_status, ctc.identity if ctc else None)):
@@ -194,9 +140,8 @@ def register_chat_routes(app) -> None:
                                        and entry.get("key") == getattr(sess, name + "_api_key"))
         return {"provider": sess.provider, "providers": {"gemini": gemini, "ctc": ctc_status},
                 "ctc_available": ctc is not None, "ctc_insecure_http": bool(ctc and ctc.insecure_http),
-                "can_remember": remember, "ctc_import_allowed": remember or trusted_lan_host(),
-                "ctc_imported": isinstance(saved.get("ctc_config"), dict) or (trusted_lan_test() and ctc is not None),
-                "lan_ctc_test": trusted_lan_test(), "lan_ctc_host": trusted_lan_host(),
+                "can_remember": remember, "ctc_import_allowed": remember,
+                "ctc_imported": isinstance(saved.get("ctc_config"), dict),
                 "key_status": gemini if sess.provider == "gemini" else ctc_status}
 
     def respond(sess, created, data, code=200):
@@ -263,13 +208,6 @@ def register_chat_routes(app) -> None:
             persist = payload.get("remember") is True
             if persist and not remember:
                 return respond(sess, created, {"ok": False, "error": "Persistent credentials require authenticated desktop or Local Mode Web on Windows."}, 403)
-            if trusted_lan_test() and provider == "ctc":
-                if raw is not None or clearing:
-                    return respond(sess, created, {"ok": False, "error": "The shared CTC credential is managed by the host."}, 403)
-                if sess.provider != provider:
-                    sess.chat_history = []
-                sess.provider = provider
-                return respond(sess, created, {"ok": True, **status(sess, local, remember, ctc)})
             clear = clearing
             attr = provider + "_api_key"
             old = getattr(sess, attr)
@@ -301,49 +239,39 @@ def register_chat_routes(app) -> None:
         from fwmigrate.web_support import chat_credentials, chat_providers
 
         sess, created, local, remember, ctc = context()
-        temporary = trusted_lan_host()
-        if not remember and not temporary:
-            return respond(sess, created, {"ok": False, "error": "Provider import requires authenticated local Windows access or authorized LAN test mode."}, 403)
+        if not remember:
+            return respond(sess, created, {"ok": False, "error": "Provider import requires authenticated local Windows access."}, 403)
         if not sess.lock.acquire(blocking=False):
             return busy(sess, created)
         try:
             ctc = hydrate(sess, remember, ctc)
             if request.method == "DELETE":
-                if temporary:
-                    replace_shared_profile(None, None)
-                else:
-                    try:
-                        chat_credentials.remove_provisioning()
-                    except OSError:
-                        return respond(sess, created, {"ok": False, "error": "Could not remove local provider settings."}, 500)
+                try:
+                    chat_credentials.remove_provisioning()
+                except OSError:
+                    return respond(sess, created, {"ok": False, "error": "Could not remove local provider settings."}, 500)
                 sess.provider = "gemini"
                 sess.ctc_api_key = None
                 sess.ctc_identity = ""
-                ctc = None if temporary else chat_providers.ctc_provider()
+                ctc = chat_providers.ctc_provider()
             else:
                 if not request.is_json or not request.content_length or request.content_length > 16384:
                     return respond(sess, created, {"ok": False, "error": "Select a JSON provisioning file up to 16 KB."}, 400)
                 try:
                     metadata, imported, key = chat_providers.parse_provisioning(request.get_json(silent=True))
-                    effective = imported if temporary else chat_providers.ctc_provider(metadata)
+                    effective = chat_providers.ctc_provider(metadata)
                     if effective != imported:
                         raise ValueError("Remove conflicting CTC environment overrides before importing.")
                 except ValueError as exc:
                     return respond(sess, created, {"ok": False, "error": str(exc)}, 400)
-                if temporary:
-                    replace_shared_profile(imported, key)
-                else:
-                    try:
-                        chat_credentials.save_provisioning(metadata, key, imported.identity)
-                    except OSError:
-                        return respond(sess, created, {"ok": False, "error": "Could not protect provider settings using Windows DPAPI."}, 500)
+                try:
+                    chat_credentials.save_provisioning(metadata, key, imported.identity)
+                except OSError:
+                    return respond(sess, created, {"ok": False, "error": "Could not protect provider settings using Windows DPAPI."}, 500)
                 ctc = imported
                 sess.provider = "ctc"
-                if not temporary:
-                    sess.ctc_api_key = key
-                    sess.ctc_identity = imported.identity
-            if temporary:
-                ctc = hydrate_shared(sess)
+                sess.ctc_api_key = key
+                sess.ctc_identity = imported.identity
             if remember:
                 sess.ctc_saved_stamp = saved_stamp(chat_credentials.load())
             sess.chat_history = []
@@ -374,8 +302,6 @@ def register_chat_routes(app) -> None:
                 return respond(sess, created, {"ok": False, "error": "Provider unavailable."}, 403)
             try:
                 if provider == "ctc":
-                    if trusted_lan_test() and raw is not None:
-                        return respond(sess, created, {"ok": False, "error": "The shared CTC credential is managed by the host."}, 403)
                     key = raw or active_ctc_key(sess, ctc)
                     if not key:
                         return respond(sess, created, {"ok": False, "error": "Enter an authorized CTC token."}, 400)

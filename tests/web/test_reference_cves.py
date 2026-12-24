@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 import pytest
 
 from fwmigrate.analysis.maintenance.cve_reference import (
     CVE_MONITOR_MANIFEST_URL,
+    CVE_MONITOR_BASE_URL,
     VENDOR_CVE_MAPPINGS,
     build_release_index_url,
     validate_and_normalize_index,
@@ -83,6 +84,12 @@ def _reset_cache():
 
 
 def test_manifest_and_index_validation():
+    assert CVE_MONITOR_BASE_URL == "https://security-cve-monitor.23120943.workers.dev"
+    assert CVE_MONITOR_MANIFEST_URL == "https://security-cve-api.23120943.workers.dev/manifest.json"
+    assert build_release_index_url(RELEASE_A) == "https://security-cve-api.23120943.workers.dev/releases/" + RELEASE_A + "/index.json"
+    for invalid in ("smoke-release", "A" * 64, "a" * 63, "../escape"):
+        with pytest.raises(ValueError):
+            build_release_index_url(invalid)
     assert set(VENDOR_CVE_MAPPINGS) == {"fortigate", "palo_alto", "juniper_srx", "checkpoint", "cisco_asa", "cisco_ftd"}
     with pytest.raises(ValueError):
         validate_manifest({"schemaVersion": 99, "release": RELEASE_A})
@@ -149,6 +156,46 @@ def test_cache_uses_immutable_release_url_and_skips_unchanged_index(tmp_path: Pa
     assert fourth["status"] == "fresh"
     assert fourth["release"] == RELEASE_B
     assert calls[-2:] == [CVE_MONITOR_MANIFEST_URL, build_release_index_url(RELEASE_B)]
+
+
+def test_release_disappears_retries_manifest_once():
+    calls = []
+
+    def fetcher(url, timeout, max_bytes):
+        calls.append(url)
+        if url == CVE_MONITOR_MANIFEST_URL:
+            return _manifest(RELEASE_A if len(calls) == 1 else RELEASE_B)
+        if url == build_release_index_url(RELEASE_A):
+            raise HTTPError(url, 404, "missing", {}, None)
+        assert url == build_release_index_url(RELEASE_B)
+        return _index(RELEASE_B)
+
+    result = get_cve_reference_dataset(fetcher=fetcher)
+    assert result["status"] == "fresh"
+    assert result["release"] == RELEASE_B
+    assert calls == [CVE_MONITOR_MANIFEST_URL, build_release_index_url(RELEASE_A),
+                     CVE_MONITOR_MANIFEST_URL, build_release_index_url(RELEASE_B)]
+
+
+def test_missing_release_retry_is_bounded_and_preserves_cache():
+    def good_fetcher(url, timeout, max_bytes):
+        return _manifest() if url == CVE_MONITOR_MANIFEST_URL else _index()
+
+    assert get_cve_reference_dataset(fetcher=good_fetcher)["status"] == "fresh"
+    calls = []
+
+    def missing_fetcher(url, timeout, max_bytes):
+        calls.append(url)
+        if url == CVE_MONITOR_MANIFEST_URL:
+            return _manifest(RELEASE_B)
+        raise HTTPError(url, 404, "missing", {}, None)
+
+    result = get_cve_reference_dataset(force_refresh=True, fetcher=missing_fetcher)
+    assert result["status"] == "stale"
+    assert result["release"] == RELEASE_A
+    assert calls == [CVE_MONITOR_MANIFEST_URL, build_release_index_url(RELEASE_B)] * 2
+    assert get_cve_reference_dataset(fetcher=missing_fetcher)["status"] == "stale"
+    assert len(calls) == 4
 
 
 def test_offline_and_malformed_preserve_last_known_good_cache(tmp_path: Path):

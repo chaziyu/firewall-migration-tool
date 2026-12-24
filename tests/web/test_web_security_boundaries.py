@@ -1,4 +1,3 @@
-import base64
 import io
 
 import pytest
@@ -6,35 +5,6 @@ from flask import request
 
 from fwmigrate.web import create_app
 from fwmigrate.web_support.public_errors import safe_validation_message
-
-
-def _basic(username: str, password: str) -> dict[str, str]:
-    token = base64.b64encode(f"{username}:{password}".encode()).decode()
-    return {"Authorization": f"Basic {token}"}
-
-
-def test_hosted_web_auth_protects_application():
-    client = create_app({
-        "TESTING": True,
-        "REQUIRE_WEB_AUTH": True,
-        "WEB_AUTH_USERNAME": "engineer",
-        "WEB_AUTH_PASSWORD": "strong-test-password",
-    }).test_client()
-
-    unauthenticated = client.get("/api/vendors")
-    assert unauthenticated.status_code == 401
-    assert "Basic" in unauthenticated.headers["WWW-Authenticate"]
-
-    authenticated = client.get(
-        "/api/vendors",
-        headers=_basic("engineer", "strong-test-password"),
-    )
-    assert authenticated.status_code == 200
-
-
-def test_required_hosted_web_auth_fails_closed_without_password():
-    with pytest.raises(RuntimeError, match="FWMIGRATE_WEB_PASSWORD"):
-        create_app({"TESTING": True, "REQUIRE_WEB_AUTH": True})
 
 
 def test_global_request_size_limit_is_enforced():
@@ -77,15 +47,13 @@ def test_api_responses_disable_storage_and_add_browser_security_headers():
     assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
 
 
-@pytest.mark.parametrize('scheme,trust,forwarded,secure', [
-    ('https', 0, None, True),
-    ('http', 0, None, False),
-    ('http', 0, 'https', False),
-    ('http', 1, 'https', True),
-    ('http', 1, 'https, http', False),
+@pytest.mark.parametrize('scheme,forwarded,secure', [
+    ('https', None, True),
+    ('http', None, False),
+    ('http', 'https', False),
 ])
-def test_hsts_uses_only_the_effective_trusted_scheme(scheme, trust, forwarded, secure):
-    client = create_app({'TESTING': True, 'TRUSTED_PROXY_PROTO': trust}).test_client()
+def test_hsts_uses_only_the_actual_scheme(scheme, forwarded, secure):
+    client = create_app({'TESTING': True}).test_client()
     headers = {'X-Forwarded-Proto': forwarded} if forwarded else {}
     response = client.get('/api/vendors', base_url=f'{scheme}://localhost', headers=headers)
     assert response.status_code == 200

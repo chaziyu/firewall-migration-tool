@@ -24,6 +24,7 @@ from fwmigrate.infrastructure.artifact_storage import (
 def live_device_access_allowed(app):
     return (
         app.config['WEB_MODE'] == 'local'
+        and not app.config.get('BROWSER_RUNTIME', False)
         and request.remote_addr in {'127.0.0.1', '::1'}
         and urlsplit(request.host_url).hostname in {'localhost', '127.0.0.1', '::1'}
     )
@@ -118,9 +119,6 @@ def register_request_controls(app):
     if maximum < 1:
         raise ValueError('Request control limits must be positive')
     semaphore = threading.BoundedSemaphore(maximum)
-    lan_ctc = (app.config.get('WEB_MODE') == 'public' and app.config.get('LAN_LAB_MODE') is True
-               and app.config.get('LAN_CTC_TEST_MODE') is True)
-    ai_semaphore = threading.BoundedSemaphore(int(app.config.get('MAX_CONCURRENT_AI_REQUESTS', 3))) if lan_ctc else None
     shutdown_gate = ApiShutdownGate()
     app.extensions['request_controls'] = {
         'rate_limiter': limiter,
@@ -144,6 +142,8 @@ def register_request_controls(app):
 
     @app.before_request
     def protect_browser_requests():
+        if not app.config.get('BROWSER_RUNTIME', False) and request.remote_addr not in {'127.0.0.1', '::1'}:
+            return jsonify({'success': False, 'error': 'Only loopback HTTP requests are supported'}), 403
         # Exact hostname checks also cover Flask 3.0 and IPv6 loopback.
         hostname = urlsplit('//' + get_host(request.environ)).hostname
         if hostname not in app.config['ALLOWED_HOSTS']:
@@ -196,13 +196,9 @@ def register_request_controls(app):
         retry_after = limiter.retry_after(request.remote_addr or '')
         if retry_after:
             return rejected('rate_limit_exceeded', 'API request rate limit exceeded', retry_after)
-        # Long-running chat requests have a separate bounded budget only in LAN CTC test mode.
-        is_ai = ai_semaphore is not None and request.path in {'/api/chat', '/api/chat/test'}
-        permit = ai_semaphore if is_ai else semaphore
-        if not permit.acquire(blocking=False):
-            return rejected('ai_busy' if is_ai else 'server_busy',
-                            'AI requests are busy; retry later' if is_ai else 'Server is busy; retry later', 1)
-        g.api_processing_permit = permit
+        if not semaphore.acquire(blocking=False):
+            return rejected('server_busy', 'Server is busy; retry later', 1)
+        g.api_processing_permit = semaphore
         return None
 
     @app.teardown_request

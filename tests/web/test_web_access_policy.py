@@ -21,33 +21,12 @@ def test_local_mode_cannot_trust_proxy_headers(setting):
         create_app({'TESTING': True, 'WEB_MODE': 'local', setting: 1})
 
 
-@pytest.mark.parametrize('route', DEVICE_ROUTES)
-def test_public_proxy_cannot_enable_device_access(route):
-    client = create_app({'TESTING': True, 'TRUSTED_PROXY_FOR': 1,
-                         'TRUSTED_PROXY_PROTO': 1}).test_client()
-    response = client.post(route, json={}, headers={
-        'X-Forwarded-For': '127.0.0.1', 'X-Forwarded-Proto': 'https',
-    })
-    assert response.status_code == 403
-
-
-def test_forwarded_host_port_and_prefix_are_not_trusted():
-    client = create_app({'TESTING': True, 'TRUSTED_PROXY_FOR': 1,
-                         'TRUSTED_PROXY_PROTO': 1}).test_client()
-    headers = {'X-Forwarded-Host': 'localhost', 'X-Forwarded-Port': '5000',
-               'X-Forwarded-Prefix': '/trusted', 'X-Forwarded-Proto': 'https'}
+def test_forwarded_headers_cannot_change_host_or_remote_address():
+    client = create_app({'TESTING': True, 'WEB_MODE': 'local'}).test_client()
+    headers = {'X-Forwarded-For': '127.0.0.1', 'X-Forwarded-Host': 'localhost'}
+    assert client.get('/api/vendors', headers=headers,
+                      environ_overrides={'REMOTE_ADDR': '192.0.2.1'}).status_code == 403
     assert client.get('/api/vendors', base_url='http://attacker.example', headers=headers).status_code == 400
-    headers['Origin'] = 'https://attacker.example'
-    assert client.post('/api/preview', headers=headers).status_code == 403
-
-
-def test_public_hostname_requires_explicit_configuration(monkeypatch):
-    monkeypatch.delenv('FWMIGRATE_ALLOWED_HOSTS', raising=False)
-    monkeypatch.delenv('RENDER_EXTERNAL_HOSTNAME', raising=False)
-    host = 'https://firewall-migration-tool.onrender.com'
-    assert create_app({'TESTING': True}).test_client().get('/api/vendors', base_url=host).status_code == 400
-    monkeypatch.setenv('RENDER_EXTERNAL_HOSTNAME', 'firewall-migration-tool.onrender.com')
-    assert create_app({'TESTING': True}).test_client().get('/api/vendors', base_url=host).status_code == 200
 
 
 @pytest.mark.parametrize('remote_addr', ['127.0.0.1', '::1', '198.51.100.20'])
@@ -149,16 +128,6 @@ def test_same_origin_and_local_vite_requests(mode, allow_dev, origin, status):
     assert client.post('/api/preview', headers={'Origin': origin}).status_code == status
 
 
-def test_public_https_origin_and_custom_hostname(monkeypatch):
-    monkeypatch.setenv('FWMIGRATE_ALLOWED_HOSTS', 'reports.example.com')
-    client = create_app({'TESTING': True}).test_client()
-    assert client.get('/api/vendors', base_url='https://reports.example.com').status_code == 200
-    assert client.post('/api/preview', base_url='https://reports.example.com',
-                       headers={'Origin': 'https://reports.example.com'}).status_code == 400
-    assert client.post('/api/preview', base_url='https://reports.example.com',
-                       headers={'Origin': 'http://reports.example.com'}).status_code == 403
-
-
 def test_public_mode_still_processes_uploads_and_downloads_without_login():
     client = create_app({'TESTING': True}).test_client()
     source = b'config firewall address\n edit host-a\n set subnet 192.0.2.1 255.255.255.255\n next\nend\n'
@@ -172,35 +141,28 @@ def test_public_mode_still_processes_uploads_and_downloads_without_login():
     assert workbook.headers['Cache-Control'] == 'no-store, private'
 
 
-@pytest.mark.parametrize('host,mode', [('127.0.0.1', 'local'), ('::1', 'local'),
-                                      ('localhost', 'local'), ('0.0.0.0', 'public')])
-def test_serve_selects_mode_from_bind_address(host, mode, monkeypatch):
+@pytest.mark.parametrize('host', ['127.0.0.1', '::1', 'localhost'])
+def test_serve_is_loopback_only(host, monkeypatch):
     calls = []
-    waitress_calls = []
 
     class App:
-        config = {'MAX_CONTENT_LENGTH': 1024, 'TSF_MAX_ZIP_MB': 100}
-
         def run(self, **kwargs):
             calls.append(kwargs)
 
     def factory(config):
-        assert config == ({'WEB_MODE': mode, 'LOCAL_AI_TOKEN': None} if mode == 'local' else {'WEB_MODE': mode})
+        assert config == {'WEB_MODE': 'local', 'LOCAL_AI_TOKEN': None}
         return App()
 
-    def fake_waitress(app, *, host, port, threads=4):
-        waitress_calls.append({'host': host, 'port': port, 'threads': threads})
-
     monkeypatch.setattr('fwmigrate.web.create_app', factory)
-    monkeypatch.setattr('fwmigrate.web_support.lan_server.run_waitress_server', fake_waitress)
     result = CliRunner().invoke(cli, ['serve', '--host', host])
     assert result.exit_code == 0, result.output
-    if mode == 'local':
-        assert calls == [{'host': host, 'port': 5000, 'debug': False}]
-        assert waitress_calls == []
-    else:
-        assert calls == []
-        assert waitress_calls == [{'host': host, 'port': 5000, 'threads': 4}]
+    assert calls == [{'host': host, 'port': 5000, 'debug': False}]
+
+
+@pytest.mark.parametrize('args', [['--host', '0.0.0.0'], ['--host', '192.168.1.5'], ['--lan']])
+def test_serve_rejects_remote_hosting(args):
+    result = CliRunner().invoke(cli, ['serve', *args])
+    assert result.exit_code != 0
 
 
 def test_invalid_web_mode_fails_closed():

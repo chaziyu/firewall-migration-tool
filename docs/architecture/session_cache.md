@@ -15,7 +15,7 @@
 ## Current runtime behavior
 
 - The analysis cache uses bounded LRU/TTL storage, single-flight loading and bounded concurrent loads. Core analysis and derived entries share an estimated retained-byte budget. Derived admission may reclaim older derived entries but must never evict a core analysis; core admission reclaims derived entries before older cores when necessary.
-- Local/desktop default analysis budget: 350 MiB and four entries. Public defaults: 512 MiB and 16 entries before deployment overrides. LAN lab mode uses its own defaults (256 MiB and four entries). Default TTL is 1800 seconds, subject to configuration. See infrastructure/cache/settings.py and web_support/lan_server.py for authoritative settings.
+- Local/desktop default analysis budget: 350 MiB and four entries. The in-process restricted test profile has separate defaults; Static Web overrides these with 128 MiB and four entries. Default TTL is 1800 seconds, subject to configuration. See infrastructure/cache/settings.py and browser-runtime/wsgi_adapter.py for authoritative settings.
 - Sealed source storage has a separate budget (local/desktop default 64 MiB, public default 128 MiB). It holds compressed, authenticated-encrypted source bytes. It is not the same as analysis cache occupancy.
 - Memory estimation has byte and traversal limits. Estimated retained bytes are not a process RSS limit. Track cache admission, derived/core evictions, single-flight waits and estimation cost separately.
 - Deferred preview sections use the per-vendor support contract and direct detail paths where implemented. Preserve initial counts and full/deferred row parity. Do not rebuild unrelated sections to serve a deferred request.

@@ -270,7 +270,6 @@ def test_decomposed_module_owners_and_layout_are_preserved():
         scripts_root / "benchmarks" / "benchmark_excel_exports.py",
         scripts_root / "audits" / "audit_juniper_coverage.py",
         scripts_root / "release" / "sign_release_manifest.py",
-        scripts_root / "acceptance" / "docker_image_smoke.py",
         scripts_root / "acceptance" / "run_native_manifest_acceptance.py",
         scripts_root / "acceptance" / "validate_desktop_acceptance_evidence.py",
     )

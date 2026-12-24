@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import threading
+import time
+import urllib.request
+import webbrowser
 from typing import Any
 
 from werkzeug.serving import BaseWSGIServer, WSGIRequestHandler, make_server
@@ -78,6 +81,8 @@ def create_local_server(
     port: int = 5000,
 ) -> LocalServer:
     """Bind a threaded HTTP/1.1 server on host plus its loopback family companion."""
+    if host not in {"127.0.0.1", "::1", "localhost"}:
+        raise ValueError("Development server must bind to loopback.")
     primary = make_server(
         host,
         port,
@@ -110,3 +115,18 @@ def run_local_server(app: Any, host: str = "127.0.0.1", port: int = 5000) -> Non
         pass
     finally:
         server.shutdown()
+
+
+def open_when_ready(url: str, stop: threading.Event, *, browser_url: str | None = None) -> None:
+    """Open the actual bound URL only after a successful app readiness request."""
+    deadline = time.monotonic() + 30
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    while not stop.is_set() and time.monotonic() < deadline:
+        try:
+            with opener.open(url + "api/capabilities", timeout=1) as response:
+                if response.status == 200 and not stop.is_set():
+                    webbrowser.open(browser_url or url)
+                    return
+        except OSError:
+            pass
+        stop.wait(0.2)

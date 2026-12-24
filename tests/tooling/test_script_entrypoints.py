@@ -15,7 +15,6 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
     ("module_name", "script_rel"),
     [
         ("scripts.acceptance.desktop_smoke", "scripts/acceptance/desktop_smoke.py"),
-        ("scripts.acceptance.docker_image_smoke", "scripts/acceptance/docker_image_smoke.py"),
         ("scripts.acceptance.run_native_manifest_acceptance", "scripts/acceptance/run_native_manifest_acceptance.py"),
         ("scripts.acceptance.validate_desktop_acceptance_evidence", "scripts/acceptance/validate_desktop_acceptance_evidence.py"),
         ("scripts.audits.audit_fortigate_coverage", "scripts/audits/audit_fortigate_coverage.py"),

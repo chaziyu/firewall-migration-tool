@@ -2,10 +2,6 @@
 function requestChat(path: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers)
   try {
-    const hostToken = sessionStorage.getItem('fw-lan-ctc-host')
-    if (hostToken && /^[A-Za-z0-9_-]{43}$/.test(hostToken)) headers.set('X-FWMigrate-LAN-CTC-Host', hostToken)
-    const lanToken = sessionStorage.getItem('fw-lan-ctc')
-    if (lanToken && /^[A-Za-z0-9_-]{43}$/.test(lanToken)) headers.set('X-FWMigrate-LAN-CTC', lanToken)
     const token = sessionStorage.getItem('fw-local-ai')
     if (token && /^[A-Za-z0-9_-]{43}$/.test(token)) headers.set('X-FWMigrate-Local-AI', token)
   } catch {
