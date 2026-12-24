@@ -2429,8 +2429,14 @@ native field and UID scanning, and ASCII FWSET tokenization. Python retains
 all archive, revision, scope, policy, secret-redaction and validation logic.
 Native API v2 also projects and compacts allowlisted COPY fields in bounded
 batches (128 rows / 512 KiB, or one existing size-bounded large row) and
-accelerates the candidate rule-order state machine. JSON references and
-comment sanitization still use the Python implementations. Non-ASCII and
+accelerates the candidate rule-order state machine. Native API v3 adds
+quote-aware structural scanning of raw native object chunks, returning
+only direct record boundaries and section events. Python retains bounded
+object buffering, candidate prefilters, FWSET validation and scoped
+interface reconciliation. Older optional kernels use the Python structural
+fallback; the benchmark requires API v3 and reports interface scan time
+separately. JSON references and comment sanitization still use the Python
+implementations. Non-ASCII and
 large FWSET inputs use the streaming Python tokenizer. Exceptionally wide
 COPY schemas retain the Python row path. The extension is registered in
 the existing native build and packaging manifest. The Python fallback
@@ -2446,7 +2452,7 @@ backup, build the extension using the repository Python environment, then
 run the isolated benchmark:
 
 ```powershell
-python scripts/build/build_native_exts.py --extension _checkpoint_native
+python scripts/build/build_native_exts.py --extension _checkpoint_native --force
 python scripts/benchmarks/benchmark_checkpoint_backup.py --archive "backup.tgz" --output "checkpoint-native-ab.json" --repeat 3 --excel
 ```
 
