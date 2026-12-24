@@ -124,10 +124,10 @@ def test_installer_paths_are_unified_across_packaging_configs():
     assert r"..\..\installer" in iss_text
     assert "Compression=lzma2/fast" in iss_text
     assert "FastCompression" not in iss_text
-    ci_text = (root / ".github/workflows/release-desktop.yml").read_text(encoding="utf-8")
-    assert "installer/FirewallMigrationTool-Setup-*.exe" in ci_text
-    assert "installer/SHA256SUMS.txt" in ci_text
-    assert "installer/SHA256SUMS.txt.sig" in ci_text
+    publisher = (root / "scripts/release/publish_local.ps1").read_text(encoding="utf-8")
+    assert "FirewallMigrationTool-Setup-$version.exe" in publisher
+    assert "SHA256SUMS.txt" in publisher
+    assert "SHA256SUMS.txt.sig" in publisher
     assert "UPDATE_MANIFEST_PRIVATE_KEY_PEM" in ci_text
     assert "Sign release manifest" in ci_text
     assert "dist/FirewallMigrationTool-Setup-" not in ci_text
