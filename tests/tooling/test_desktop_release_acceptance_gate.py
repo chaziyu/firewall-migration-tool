@@ -149,12 +149,23 @@ def test_update_wait_only_accepts_interrupted_attempt(tmp_path, monkeypatch) -> 
     assert acceptance.wait_for_update("NativeTest", "healthy", expected_attempt=expected) == expected
 
 
-def test_desktop_release_is_manual_only_and_restricts_signing_to_main() -> None:
+def test_release_triggers_and_signing_are_restricted_to_main() -> None:
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     # PyYAML uses YAML 1.1 and parses the unquoted 'on' key as True.
     triggers = workflow.get("on", workflow.get(True))
-    assert list(triggers.keys()) == ["workflow_dispatch"]
+    assert set(triggers) == {"push", "workflow_dispatch"}
+    assert triggers["push"]["branches"] == ["main"]
+    assert "pyproject.toml" in triggers["push"]["paths"]
+    assert triggers["workflow_dispatch"]["inputs"]["action"]["default"] == "build"
     assert "github.ref == 'refs/heads/main'" in workflow["jobs"]["publish-release"]["if"]
+    check = next(step for step in workflow["jobs"]["check-release"]["steps"] if step.get("id") == "meta")
+    assert check["env"]["RELEASE_ACTION"] == "${{ github.event_name == 'push' && 'publish' || inputs.action }}"
+    assert 'should_build=false' in check["run"]
+    assert 'git ls-remote --exit-code' in check["run"]
+    build = next(step for step in workflow["jobs"]["build-desktop"]["steps"] if step.get("name") == "Build Windows installer")
+    assert "inputs.mode || 'production'" in build["run"]
+    static = yaml.safe_load((WORKFLOW.parent / "build-static-web.yml").read_text(encoding="utf-8"))
+    assert "github.workflow" in static["concurrency"]["group"]
     steps = workflow["jobs"]["build-desktop"]["steps"]
     for name in ("Prepare optional signing identity", "Sign Windows installer", "Sign release manifest"):
         step = next(step for step in steps if step.get("name") == name)
