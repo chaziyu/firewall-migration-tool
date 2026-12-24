@@ -277,8 +277,17 @@ class _ObjectIndex:
         key = (row.get("domainid") or "", row.get("objid"))
         if key not in self.app_by_scoped_uid:
             return None
-        # The application index corroborates identity, not category/group semantics.
-        return "application"
+        # A service must remain a service even if another index also lists it.
+        section = (row.get("cpmitable") or "").strip().lower()
+        if section and section != "appfw_objects":
+            return None
+        source_class = (row.get("cpmitype") or "").strip().lower()
+        return {
+            "appfw_application": "application",
+            "appfw_site": "application-site",
+            "appfw_category": "application-site-category",
+            "appfw_application_group": "application-site-group",
+        }.get(source_class, "application")
 
     def resolve_ref(
         self,
@@ -461,10 +470,12 @@ def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, di
                 obj["backup-" + field.replace("_", "-")] = flag
         if (timeout := _number(fw.get("aggressive_aging_timeout"))) is not None:
             obj["backup-aggressive-aging-timeout"] = timeout
-    elif api_type == "time":
+    elif api_type in ("time", "scheduled-event"):
         recurrence = {}
         for field in ("days_specification", "day_of_week", "month", "day_of_month"):
             value = fw.get(field)
+            if isinstance(value, dict):
+                value = value.get("_items")
             values = value if isinstance(value, list) else [value]
             scalars = [scalar for item in values if (scalar := _fwset_scalar(item)) is not None]
             if scalars:
@@ -474,6 +485,23 @@ def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, di
         for field in ("start_time", "end_time"):
             if (value := _number(fw.get(field))) is not None:
                 obj["backup-" + field.replace("_", "-")] = value
+        # The native time period may contain zero/default or epoch-like values.
+        # Keep the stored integers without assuming units, timezone or activation.
+        periods = fw.get("time_period")
+        if isinstance(periods, dict):
+            periods = [periods]
+        if isinstance(periods, list):
+            stored = []
+            for period in periods:
+                if not isinstance(period, dict):
+                    continue
+                values = {field: value for field in ("start_time", "end_time")
+                          if (value := _number(period.get(field))) is not None}
+                if values:
+                    stored.append(values)
+            if stored:
+                obj["backup-time-periods"] = stored
+                obj["backup-time-encoding"] = "unverified"
     elif api_type == "service-icmp":
         obj["protocol"] = "icmp"
         if fw.get("icmp_type") is not None:
@@ -576,6 +604,10 @@ def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, di
     elif api_type == "vpn-community":
         # Internal community types do not establish the VPN topology.
         obj["backup-community-type"] = ct
+        if ct == "intranet_community" and isinstance(fw.get("topology"), str):
+            topology = fw["topology"].strip().lower()
+            if topology in {"meshed", "star"}:
+                obj["community-type"] = topology
         for field, target in (("gateways", "participating-gateways"), ("center_gateways", "center"),
                               ("satellite_gateways", "satellites")):
             refs = _extract_fwset_refs(fw.get(field))
@@ -1671,7 +1703,19 @@ def build_management_responses(
                               "domain_uid": domain, "layer": name, "layer_uid": layer_id,
                               "data": {"uid": layer_id, "name": name, "rulebase": tree}})
 
+    # Emit candidate profile identities, not inferred enabled blades or settings.
+    for row in active.get("threatpreventionprofile_data", ()):
+        uid = _source_uid(row)
+        if not uid:
+            continue
+        profile = {"uid": uid, "name": row.get("name") or uid,
+                   "type": "threat-profile", "backup-profile-semantics": "candidate-identity-only"}
+        if domain := index.domain_meta(row.get("domainid")):
+            profile["domain"] = domain
+        by_command["show-threat-profiles"].append(profile)
+
     # Retain only application identities actually referenced by candidate rules.
+    app_evidence = Counter()
     for table, fields in (("accessctrlrule_data", ("applications", "svcs")),
                           ("mobileapplicationsrule_data", ("applications",)),
                           ("tlsrule_data", ("sitecategories", "svcs"))):
@@ -1682,22 +1726,36 @@ def build_management_responses(
                     continue
                 for uid in values:
                     candidate = index.lookup(uid, row.get("domainid"))
-                    if candidate is None or not index.application_type(candidate):
+                    if candidate is None:
+                        if any(index.application_type(item) for item in index.by_uid.get(uid, ())):
+                            app_evidence["unresolved_scope"] += 1
                         continue
+                    application_type = index.application_type(candidate)
+                    if not application_type:
+                        continue
+                    app_evidence["scoped_reference_occurrences"] += 1
                     key = (candidate.get("domainid") or "", candidate["objid"])
                     if key in emitted_keys:
                         continue
                     application = {
                         "uid": _source_uid(candidate) or candidate["objid"],
                         "name": candidate.get("name") or candidate["objid"],
-                        "type": "application",
+                        "type": application_type,
                         "backup-application-class": candidate.get("cpmitype"),
                         "backup-application-identity": "index-corroborated",
                     }
                     if domain := index.domain_meta(candidate.get("domainid")):
                         application["domain"] = domain
-                    by_command["show-application-sites"].append(application)
+                    command = {"application-site-category": "show-application-site-categories",
+                               "application-site-group": "show-application-site-groups"}.get(
+                                   application_type, "show-application-sites")
+                    by_command[command].append(application)
                     emitted_keys.add(key)
+                    app_evidence["emitted_identities"] += 1
+    if diagnostics is not None and app_evidence:
+        diagnostics.append({"type": "backup-application-reference-coverage",
+                            "name": "Referenced application identities", "counts": dict(app_evidence),
+                            "semantics": "candidate-identity-matches"})
 
     # Emit object commands in deterministic order
     for cmd in sorted(by_command):
