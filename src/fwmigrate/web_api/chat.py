@@ -321,11 +321,10 @@ def register_chat_routes(app) -> None:
             if payload.get("provider", "ctc") != "ctc":
                 return respond(sess, created, {"ok": False, "error": "AI provider changed. Reopen chat settings before sending.",
                                               **status(sess, local, remember, ctc)}, 409)
-            if not ctc or sess.ctc_identity != ctc.identity:
-                return respond(sess, created, {"ok": False, "error": "CTC AI is unavailable or its configuration changed."}, 403)
             started = perf_counter()
             context_hit = False
-            context_budget = min(chat_service.MAX_SUMMARY_CHARS, ctc.context_chars * (2 if is_detailed(question) else 1))
+            base_budget = ctc.context_chars if ctc else chat_service.DEFAULT_SUMMARY_CHARS
+            context_budget = min(chat_service.MAX_SUMMARY_CHARS, base_budget * (2 if is_detailed(question) else 1))
             workspace_mode = payload.get("workspace_mode")
             if workspace_mode is not None:
                 from fwmigrate.web_support.workspace_chat import workspace_identity, workspace_summary
@@ -391,7 +390,14 @@ def register_chat_routes(app) -> None:
                             break
                         if deferred.get(key) and is_supported_preview_section(vendor, key):
                             try:
-                                result = service.build_section(entry, key)
+                                if (entry.cache_key and deps.analysis_cache is not None
+                                        and key in {"policies", "security_rules", "addresses", "address_groups", "services", "service_groups"}):
+                                    result = deps.analysis_cache.get_or_build_derived(
+                                        *entry.cache_key, f"chat.section.{key}",
+                                        lambda: service.build_section(entry, key),
+                                    )
+                                else:
+                                    result = service.build_section(entry, key)
                                 if isinstance(result.get("rows"), list):
                                     sections[key] = result["rows"]
                                     deferred.pop(key, None)
@@ -438,6 +444,8 @@ def register_chat_routes(app) -> None:
                         working_context=sess.working_context)
             if workspace_mode is not None:
                 args["workspace_mode"] = workspace_mode
+            if not ctc or sess.ctc_identity != ctc.identity:
+                return respond(sess, created, {"ok": False, "error": "CTC AI is unavailable or its configuration changed."}, 403)
             diagnostics = {}
             ok, reply = chat_service.ask_ctc(provider=ctc, api_key=active_ctc_key(sess, ctc),
                                              diagnostics=diagnostics, **args)

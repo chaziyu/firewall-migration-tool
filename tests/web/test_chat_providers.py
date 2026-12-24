@@ -541,3 +541,12 @@ def test_working_context_preserves_earlier_user_topology_only():
     assert "Unverified model claim" not in earlier_user_context(working, recent)
     assert earlier_user_context(working, [{"role": "user", "content": fact}]) == ""
     assert fact in chat_service.retrieval_question("Can both VIPs reach it?", recent, working)
+
+
+def test_reverse_vip_lookup_by_explicit_policy_ids():
+    from fwmigrate.web_support.chat_analysis import matched_vip_rows
+
+    rows = [{"name": "unrelated", "vip_policy_ids": [300]},
+            {"name": "vip-a", "vip_policy_ids": [3]},
+            {"name": "vip-b", "vip_policy_ids": [22]}]
+    assert matched_vip_rows(rows, "Confirm policies 3 and 22") == rows[1:]

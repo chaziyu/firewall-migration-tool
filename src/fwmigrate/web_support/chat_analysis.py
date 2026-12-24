@@ -112,7 +112,14 @@ def build_analysis_evidence(entry, deps, sections: dict[str, Any], question: str
     config = entry.analysis.extracted.config
     selected = {(str(row.get("vdom") or "root"), row.get("name")) for row in vips}
     # Reuse the existing audit; absence of a candidate does not establish safety.
-    risks = [row for row in find_fortigate_inbound_nat_risks(config)
+    if entry.cache_key and deps.analysis_cache is not None:
+        configured_risks = deps.analysis_cache.get_or_build_derived(
+            *entry.cache_key, "chat.fortigate.inbound_nat_risks",
+            lambda: find_fortigate_inbound_nat_risks(config),
+        )
+    else:
+        configured_risks = find_fortigate_inbound_nat_risks(config)
+    risks = [row for row in configured_risks
              if (str(row.get("vdom") or "root"), row.get("name")) in selected]
     for risk in risks[:8]:
         evidence.append({"analysis": "Configured inbound NAT risk candidate", **risk})
