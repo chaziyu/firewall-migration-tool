@@ -32,6 +32,8 @@ class FGInterfaceIPv6(BaseModel):
 
 
 class FGInterface(BaseModel):
+    remote_ip: str | None = None
+    ike_saml_server: str | None = None
     """
     Small FortiGate source interface model.
 

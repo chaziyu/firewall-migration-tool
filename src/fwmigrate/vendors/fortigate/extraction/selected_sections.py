@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ..model.selected_sections import (
+    FGAuthenticationRule, FGAuthenticationScheme, FGSessionTTLPort,
     FGNACPolicy, FGAddress6Template, FGAddress6TemplateSegment, FGAddress6TemplateValue,
     FGIPSSettings, FGKMIPServer, FGKMIPServerEntry, FGKerberosKeytab, FGRouterSettings,
     FGSDNProxy, FGOnDemandSniffer, FGAffinityInterrupt, FGSerialPort,
@@ -19,6 +20,9 @@ from ..model.selected_sections import (
     FGRouterMulticast, FGMulticastInterface, FGSystemIPAM, FGIPAMPool, FGIPAMRule, FGIPAMExclusion, FGFortiExtender,
     FGProxyPolicy, FGProxyAddress, FGAuthPolicy, FGTrafficShaper, FGLDBMonitor,
     FGAntivirusProfile, FGAntivirusSettings, FGAVProtocolConfig,
+    FGWebFilterOverrideSettings,
+    FGDNSDomainSettings,
+    FGDNSFortiGuardSettings,
     FGWebFilterProfile, FGWebFilterFTGDFilter, FGWebFilterFTGDSettings,
     FGURLFilterTable, FGURLFilterEntry, FGDNSDomainFilterTable, FGDNSDomainFilterEntry,
     FGWebFilterLocalCategory, FGWebFilterLocalRating, FGWebFilterOverride,
@@ -59,6 +63,17 @@ if TYPE_CHECKING:
 
 
 def extract_selected_sections(tree: SectionIndex, config: FGConfig) -> None:
+    _simple_edits(tree, config, "authentication rule", "fortigate_auth_rules", FGAuthenticationRule)
+    _simple_edits(tree, config, "authentication scheme", "auth_schemes", FGAuthenticationScheme)
+    for source in iter_section_configs(tree, "system session-ttl"):
+        for child in source.config.children:
+            if child.name != "port":
+                continue
+            for edit in child.edits:
+                evaluation = evaluate_edit("system session-ttl port", edit)
+                values = source_model_kwargs(evaluation, model_type=FGSessionTTLPort, vdom=source.vdom)
+                _assign_numeric_id(values, edit.name)
+                config.session_ttl_ports.append(FGSessionTTLPort(**values))
     _simple_edits(tree, config, "user nac-policy", "nac_policies", FGNACPolicy)
     _extract_nac_settings(tree, config)
     _extract_address6_templates(tree, config)
@@ -686,6 +701,11 @@ def _extract_webfilter_profiles(tree, config):
                 if key in web_eval.values:
                     values[target] = web_eval.values[key]
                     values["explicit_fields"].add(target)
+        override = get_child_config(source.edit, "override")
+        if override is not None:
+            values["override_settings"] = FGWebFilterOverrideSettings(**source_model_kwargs(
+                evaluate_config(f"{path} override", override), model_type=FGWebFilterOverrideSettings,
+            ))
         ftgd_child = get_child_config(source.edit, "ftgd-wf")
         if ftgd_child is not None:
             ftgd_eval = evaluate_config(f"{path} ftgd-wf", ftgd_child)
@@ -865,12 +885,18 @@ def _extract_dnsfilter_profiles(tree, config):
         dom_child = get_child_config(source.edit, "domain-filter")
         if dom_child is not None:
             dom_eval = evaluate_config(f"{path} domain-filter", dom_child)
+            values["domain_filter"] = FGDNSDomainSettings(**source_model_kwargs(dom_eval, model_type=FGDNSDomainSettings))
             if "domain-filter-table" in dom_eval.values:
                 values["domain_filter_table"] = dom_eval.values["domain-filter-table"]
                 values["explicit_fields"].add("domain_filter_table")
         ftgd_child = get_child_config(source.edit, "ftgd-dns")
         if ftgd_child is not None:
             ftgd_eval = evaluate_config(f"{path} ftgd-dns", ftgd_child)
+            # A filters-only container has no settings record of its own.
+            if ftgd_child.commands:
+                values["ftgd_dns"] = FGDNSFortiGuardSettings(**source_model_kwargs(
+                    ftgd_eval, model_type=FGDNSFortiGuardSettings,
+                ))
             if "options" in ftgd_eval.values:
                 values["ftgd_options"] = ftgd_eval.values["options"]
                 values["explicit_fields"].add("ftgd_options")

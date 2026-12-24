@@ -4,8 +4,19 @@ from ..model.dlp import FGDLPRecord
 from .common import evaluate_edit, get_child_config, iter_section_edits, source_model_kwargs
 
 
+def _record_fields(evaluation, name, vdom):
+    fields = source_model_kwargs(
+        evaluation, model_type=FGDLPRecord, name=name, vdom=vdom,
+        field_map={"proto": "protocol", "file-pattern": "filepattern"},
+    )
+    # Older exports can carry a single protocol instead of a proto list.
+    if isinstance(fields.get("protocol"), str):
+        fields["protocol"] = [fields["protocol"]]
+    return fields
+
+
 def extract_dlp(tree, config) -> None:
-    for path in ("dlp profile", "dlp sensor", "dlp dictionary", "dlp data-type", "dlp filepattern"):
+    for path in ("dlp profile", "dlp sensor", "dlp dictionary", "dlp data-type", "dlp filepattern", "dlp sensitivity"):
         destination = config.dlp_profiles if path == "dlp profile" else config.dlp_dependencies
         for source in iter_section_edits(tree, path):
             evaluation = evaluate_edit(path, source.edit)
@@ -17,7 +28,7 @@ def extract_dlp(tree, config) -> None:
                 for edit in child_config.edits:
                     child_path = f"{path} {child_name}"
                     child_eval = evaluate_edit(child_path, edit)
-                    child_values = source_model_kwargs(child_eval, model_type=FGDLPRecord, name=edit.name, vdom=source.vdom)
+                    child_values = _record_fields(child_eval, edit.name, source.vdom)
                     if child_path == "dlp filepattern entries" and "file_type" in child_values:
                         child_values["file_type"] = [int(value) if value.isdecimal() else value for value in child_values["file_type"]]
                     child_values["id"] = int(edit.name) if edit.name.isdigit() else None
@@ -25,7 +36,7 @@ def extract_dlp(tree, config) -> None:
                     child_values["values"] = dict(child_eval.values)
                     child_values["explicit_fields"] = set(child_eval.explicit_fields)
                     children.append(FGDLPRecord(**child_values))
-            record_values = source_model_kwargs(evaluation, model_type=FGDLPRecord, name=source.edit.name, vdom=source.vdom)
+            record_values = _record_fields(evaluation, source.edit.name, source.vdom)
             record_values["id"] = int(source.edit.name) if source.edit.name.isdigit() else None
             record_values["source_path"] = path
             record_values.update(values=values, explicit_fields=set(evaluation.explicit_fields), children=children)

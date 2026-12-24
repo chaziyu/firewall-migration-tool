@@ -33,6 +33,40 @@ class FGSystemNetflow(BaseModel):
     explicit_fields: set[str] = Field(default_factory=set)
 
 
+class FGAuthenticationRule(BaseModel):
+    name: str
+    status: str | None = None
+    srcintf: list[str] | None = None
+    srcaddr: list[str] | None = None
+    dstaddr: list[str] | None = None
+    protocol: str | None = None
+    active_auth_method: str | None = None
+    sso_auth_method: str | None = None
+    vdom: str | None = "root"
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
+class FGAuthenticationScheme(BaseModel):
+    name: str
+    method: str | None = None
+    user_database: list[str] | None = None
+    vdom: str | None = "root"
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
+class FGSessionTTLPort(BaseModel):
+    id: int | None = None
+    protocol: int | None = None
+    start_port: int | None = None
+    end_port: int | None = None
+    timeout: int | None = None
+    vdom: str | None = "root"
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
 class FGNACPolicy(BaseModel):
     name: str
     vdom: str | None = "root"
@@ -217,6 +251,11 @@ class FGVendorMAC(BaseModel):
 
 
 class FGSystemGlobal(BaseModel):
+    snat_route_change: str | None = None
+    auth_ike_saml_port: int | None = None
+    sslvpn_web_mode: str | None = None
+    ip_src_port_range: str | None = None
+    management_port_use_admin_sport: str | None = None
     vdom: str | None = "root"
     hostname: str | None = None
     alias: str | None = None
@@ -1092,6 +1131,7 @@ class FGAVProtocolConfig(BaseModel):
 
 
 class FGAntivirusProfile(BaseModel):
+    external_blocklist_enable_all: str | None = None
     name: str
     vdom: str | None = "root"
     comment: str | None = None
@@ -1139,7 +1179,14 @@ class FGWebFilterFTGDSettings(BaseModel):
     explicit_fields: set[str] = Field(default_factory=set)
 
 
+class FGWebFilterOverrideSettings(BaseModel):
+    ovrd_scope: str | None = None
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
 class FGWebFilterProfile(BaseModel):
+    override_settings: FGWebFilterOverrideSettings | None = None
     name: str
     vdom: str | None = "root"
     comment: str | None = None
@@ -1246,7 +1293,21 @@ class FGDNSFilterFTGDFilter(BaseModel):
     explicit_fields: set[str] = Field(default_factory=set)
 
 
+class FGDNSDomainSettings(BaseModel):
+    domain_filter_table: int | None = None
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
+class FGDNSFortiGuardSettings(BaseModel):
+    options: list[str] | None = None
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
 class FGDNSFilterProfile(BaseModel):
+    ftgd_dns: FGDNSFortiGuardSettings | None = None
+    domain_filter: FGDNSDomainSettings | None = None
     name: str
     vdom: str | None = "root"
     comment: str | None = None

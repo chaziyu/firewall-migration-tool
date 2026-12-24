@@ -43,7 +43,7 @@ def get_app_version() -> str:
     try:
         return metadata.version("firewall-migration-tool")
     except Exception:
-        return "0.0.12"
+        return "0.0.13"
 
 
 APP_VERSION = get_app_version()

@@ -70,13 +70,15 @@ def _extract_phase1(
         attributes = source_model_kwargs(
             evaluation,
             model_type=model_type,
+            review_keys=(
+                "mode-cfg", "eap", "eap-identity", "xauthtype",
+                "authusrgrp", "ipv4-start-ip", "ipv4-end-ip", "ipv4-split-include",
+                "ipv4-split-exclude", "dns-mode", "npu-offload", "peertype",
+                "net-device", "transport",
+            ),
             name=source.edit.name,
             vdom=source.vdom,
         )
-        # Preserve existing conversion review gates while exposing these fields in reports.
-        for key in ("peertype", "net-device", "transport"):
-            if key in evaluation.values:
-                attributes["raw_extra"][key] = evaluation.values[key]
 
         secret_state = _evaluate_secret_state(
             (command for edit in edits for command in edit.commands),
@@ -133,6 +135,7 @@ def _extract_phase2(
         attributes = source_model_kwargs(
             evaluation,
             model_type=model_type,
+            review_keys=("keepalive",),
             name=source.edit.name,
             vdom=source.vdom,
         )

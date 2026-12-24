@@ -40,6 +40,7 @@ def _policy_has_profile(pol: Any) -> bool:
             "application_list",
             "webfilter_profile",
             "dnsfilter_profile",
+            "dlp_profile",
             "ssl_ssh_profile",
             "file_filter_profile",
             "emailfilter_profile",
@@ -476,7 +477,7 @@ def analyze_fortigate_hygiene(
             _ref(vdom, lip.schedule)
 
     for grp in config.address_groups:
-        for member in grp.members or ():
+        for member in (*(grp.members or ()), *(grp.exclude_members or ())):
             _ref(grp.vdom, member)
 
     for sgrp in config.service_groups:
@@ -492,6 +493,23 @@ def analyze_fortigate_hygiene(
         _ref(p2.vdom, p2.dst_name)
         _ref(p2.vdom, p2.src_name6)
         _ref(p2.vdom, p2.dst_name6)
+
+    for phase1 in config.ipsec_phase1:
+        _ref(phase1.vdom, phase1.ipv4_split_include)
+        _ref(phase1.vdom, phase1.ipv4_split_exclude)
+
+    for rule in config.fortigate_auth_rules:
+        for name in (*(rule.srcaddr or ()), *(rule.dstaddr or ())):
+            _ref(rule.vdom, name)
+
+    for sdwan in config.sdwans:
+        for service in sdwan.services:
+            for name in (*service.src, *service.dst):
+                _ref(sdwan.vdom, name)
+
+    for policy in (*config.shaping_policies, *config.dos_policies):
+        for name in (*policy.srcaddr, *policy.dstaddr, *policy.service):
+            _ref(policy.vdom, name)
 
     for portal in config.ssl_vpn_portals:
         for tok in (*(portal.ip_pools or ()), *(portal.split_tunneling_routing_address or ())):

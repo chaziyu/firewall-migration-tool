@@ -20,6 +20,7 @@ class FGVIPRealServer(BaseModel):
     explicit_fields: set[str] = Field(default_factory=set)
 
 class FGVIP(BaseModel):
+    portmapping_type: str | None = None
     name: str
     vdom: str | None = "root"
     address_family: Literal["ipv4"] = "ipv4"

@@ -14,7 +14,7 @@ const SECTION_KEYS: Record<string, string[]> = {
   'Policies & NAT': [
     'policies', 'proxy_addresses', 'security_policies', 'security_rules', 'default_security_rules',
     'nat', 'nat_rules', 'translations', 'central_snat', 'vips', 'vip_groups', 'ip_pools', 'dos_policies', 'dos_policy_anomalies', 'shaping_policies',
-    'proxy_policies', 'auth_policies', 'local_in_policies', 'access_control_policies', 'access_rules',
+    'fortigate_auth_rules', 'auth_schemes', 'proxy_policies', 'auth_policies', 'local_in_policies', 'access_control_policies', 'access_rules',
     'sdwan_rules', 'qos_rules', 'pbf_rules', 'decryption_rules',
     'tunnel_inspect_rules', 'app_override_rules', 'authentication_rules', 'dos_rules',
   ],
@@ -26,7 +26,7 @@ const SECTION_KEYS: Record<string, string[]> = {
     'protocol_options', 'per_ip_shapers', 'traffic_shapers', 'virtual_servers', 'ldb_monitors',
     'applications', 'application_groups', 'regions', 'external_lists', 'custom_url_categories',
     'data_patterns', 'custom_threats', 'tags', 'device_objects', 'hip_objects', 'hip_profiles',
-    'session_helpers', 'external_resources', 'firewall_regions', 'vendor_macs',
+    'session_ttl_ports', 'session_helpers', 'external_resources', 'firewall_regions', 'vendor_macs',
   ],
   'Interfaces & Network': [
     'interfaces', 'interface_topology', 'sdwan', 'system_netflow', 'system_ipam', 'interface_imports', 'zones', 'vlans', 'virtual_wires',

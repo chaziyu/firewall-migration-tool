@@ -243,7 +243,7 @@ export const FORTIGATE_DETAILS: Record<string, Array<[string, string[]]>> = {
     ['Authentication', ['groups', 'users']],
     ['Inspection', ['utm_status', 'inspection_mode', 'profile_type', 'profile_group', 'av_profile', 'ips_sensor', 'webfilter_profile', 'dnsfilter_profile', 'application_list', 'ssl_ssh_profile', 'casb_profile', 'icap_profile', 'virtual_patch_profile']],
     ['Logging', ['logtraffic', 'comments']],
-    ['Reported action/settings', ['action', 'status', 'nat', 'per_ip_shaper', 'profile_protocol_options']],
+    ['Reported action/settings', ['action', 'status', 'nat', 'match_vip', 'match_vip_only', 'traffic_shaper', 'traffic_shaper_reverse', 'session_ttl', 'ztna_status', 'ztna_ems_tag', 'per_ip_shaper', 'profile_protocol_options']],
     ['Internet Service mapping', ['internet_service', 'internet_service_name', 'internet_service_src', 'internet_service_src_name', 'internet_service_catalog']],
   ],
   dos_policies: [['Policy & anomaly state', ['policy_id', 'status', 'interface', 'srcaddr', 'dstaddr', 'service', 'anomalies']]],
@@ -268,7 +268,7 @@ export const FORTIGATE_DETAILS: Record<string, Array<[string, string[]]>> = {
   services: [['Protocol and ports', ['protocol', 'protocol_number', 'port', 'source_port', 'icmp_code', 'icmp_type']], ['Reported settings', ['generated', 'comment', 'review']]],
   routes: [['Routing', ['address_family', 'destination', 'destination_address', 'gateway', 'device', 'distance', 'priority']], ['Reported settings', ['status', 'review']]],
   nat: [['Translation', ['translation_type', 'egress_interfaces', 'pool_names', 'translated_addresses']], ['Reported settings', ['review']]],
-  vpn_tunnels: [['Endpoints', ['interface', 'remote_gateway', 'physical_interfaces', 'topology_path', 'aggregate']], ['Reported protection', ['ike_version', 'proposal', 'type', 'peertype', 'net_device', 'transport', 'review']]],
+  vpn_tunnels: [['Endpoints', ['interface', 'remote_gateway', 'physical_interfaces', 'topology_path', 'aggregate']], ['Remote access', ['mode_cfg', 'authusrgrp', 'xauthtype', 'eap', 'eap_identity', 'ipv4_start_ip', 'ipv4_end_ip', 'ipv4_split_include', 'ipv4_split_exclude', 'dns_mode']], ['Reported protection', ['ike_version', 'proposal', 'type', 'peertype', 'net_device', 'transport', 'review']]],
   vpn_phase2: [['Selectors', ['phase1', 'source_range', 'source_range6', 'destination_range', 'destination_range6']], ['Reported protection', ['proposal', 'pfs', 'dh_groups', 'review']]],
   wireless_wtps: [
     ['Identity & Profile', ['wtp_id', 'name', 'vdom', 'admin', 'wtp_profile', 'wtp_mode', 'location', 'comment']],

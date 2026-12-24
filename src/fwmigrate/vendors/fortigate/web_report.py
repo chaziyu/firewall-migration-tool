@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from .report_values import address_value, policy_nat_entries, policy_nat_review
 from .derived import DerivedViews
-from .relationships.references import ReferenceKind, resolve_internet_service_name, resolve_scoped_reference, resolve_sdwan_service_sla, resolve_dns_domain_filter_table, index_dns_domain_filter_tables, ReferenceIndex
+from .relationships.references import ReferenceKind, resolve_auth_schemes, resolve_internet_service_name, resolve_scoped_reference, resolve_sdwan_service_sla, resolve_dns_domain_filter_table, index_dns_domain_filter_tables, ReferenceIndex
 from .model.source import FGConfig
 from .validation.index import ValidationIssueIndex
 from .validation.models import ValidationResult
@@ -272,6 +272,9 @@ def _object_counts(config: FGConfig) -> dict[str, int]:
         "security_policies": len(config.security_policies),
         "protocol_options": len(config.protocol_options),
         "per_ip_shapers": len(config.per_ip_shapers),
+        "fortigate_auth_rules": len(config.fortigate_auth_rules),
+        "auth_schemes": len(config.auth_schemes),
+        "session_ttl_ports": len(config.session_ttl_ports),
         "session_helpers": len(config.session_helpers),
         "ssl_vpn_realms": len(config.ssl_vpn_realms),
         "ssl_vpn_clients": len(config.ssl_vpn_clients),
@@ -501,6 +504,8 @@ def _address_rows(config: FGConfig, issue_index: ValidationIssueIndex) -> list[d
             "address_family": item.address_family,
             "type": item.type,
             "value": address_value(item),
+            "selector_interface": item.interface, "country": item.country, "macaddr": item.macaddr,
+            "sub_type": item.sub_type, "obj_tag": item.obj_tag, "obj_type": item.obj_type, "tag_type": item.tag_type,
             "associated_interface": item.associated_interface,
             "comment": item.comment,
             "review": _review(
@@ -573,7 +578,7 @@ def build_web_report(
             "alias", "description", "mode", "dedicated_to", "mtu_override", "dhcp_relay_service",
             "allowaccess", "vlanid", "vrf", "secondary_ips", "members", "ipv6",
             "cli_scope", "cli_vdom", "unset_fields",
-            "netflow_sampler", "speed", "src_check", "secondary_ip", "ip_managed_by_fortiipam",
+            "remote_ip", "ike_saml_server", "netflow_sampler", "speed", "src_check", "secondary_ip", "ip_managed_by_fortiipam",
         ))[0]
         extra_settings = source.get("additional_settings") or {}
         extra_projected = {
@@ -721,6 +726,7 @@ def build_web_report(
         "utm_status", "inspection_mode", "profile_type", "profile_group", "av_profile", "ips_sensor",
         "webfilter_profile", "dnsfilter_profile", "application_list", "ssl_ssh_profile", "vpntunnel",
         "nat64", "nat46", "natinbound", "natoutbound", "natip", "ippool", "poolname", "poolname6",
+        "dlp_profile", "match_vip", "match_vip_only", "traffic_shaper", "traffic_shaper_reverse", "ztna_status", "timeout_send_rst", "auto_asic_offload", "np_acceleration", "session_ttl", "ztna_ems_tag", "per_ip_shaper",
         "fixedport", "port_preserve", "internet_service", "internet_service_name", "internet_service_group",
         "internet_service_custom", "internet_service_src", "internet_service_src_name",
         "internet_service_src_group", "internet_service_src_custom",
@@ -842,6 +848,17 @@ def build_web_report(
                 "interface": item.interface,
                 "remote_gateway": item.remote_gw or item.remotegw_ddns,
                 "ike_version": item.ike_version,
+                "mode_cfg": item.mode_cfg,
+                "eap": item.eap,
+                "eap_identity": item.eap_identity,
+                "xauthtype": item.xauthtype,
+                "authusrgrp": item.authusrgrp,
+                "ipv4_start_ip": item.ipv4_start_ip,
+                "ipv4_end_ip": item.ipv4_end_ip,
+                "ipv4_split_include": item.ipv4_split_include,
+                "ipv4_split_exclude": item.ipv4_split_exclude,
+                "dns_mode": item.dns_mode,
+                "npu_offload": item.npu_offload,
                 "peertype": item.peertype, "net_device": item.net_device, "transport": item.transport,
                 "type": item.type,
                 "proposal": list(item.proposal),
@@ -869,6 +886,7 @@ def build_web_report(
                 "vdom": item.vdom,
                 "phase1": item.phase1name,
                 "proposal": list(item.proposal),
+                "keepalive": item.keepalive, "auto_negotiate": item.auto_negotiate,
                 "pfs": item.pfs,
                 "dh_groups": list(item.dhgrp) if item.dhgrp is not None else None,
                 "source_range": normalized.source_range if normalized else None,
@@ -956,7 +974,18 @@ def build_web_report(
 
     sdwan_rows = _source_rows(config.sdwans, ("vdom", "status", "load_balance_mode", "zones", "members", "health_checks", "services"))
     for source, sdwan in zip(sdwan_rows, config.sdwans):
+        for health_row, health in zip(source.get("health_checks") or (), sdwan.health_checks):
+            health_row["review"] = _review(_messages(
+                issue_index, vdom=sdwan.vdom, names=(health.name,), domains=("sdwan_health_check",),
+            ))
         for rule_row, rule in zip(source.get("services") or (), sdwan.services):
+            rule_row["internet_service_resolution"] = {
+                name: resolve_internet_service_name(derived.references, vdom=sdwan.vdom, name=name)[0]
+                for name in rule.internet_service_name or ()
+            }
+            rule_row["review"] = _review(_messages(
+                issue_index, vdom=sdwan.vdom, names=(rule.id,), domains=("sdwan_rule",),
+            ))
             for sla_row, sla in zip(rule_row.get("sla") or (), rule.sla):
                 status, target = resolve_sdwan_service_sla(sdwan, sla)
                 sla_row["resolution_status"] = status
@@ -1061,11 +1090,12 @@ def build_web_report(
         ],
         "ssl_vpn_settings": _source_rows(config.ssl_vpn_settings, ("vdom", "status", "source_interface", "source_address",
             "source_address6", "tunnel_ip_pools", "tunnel_ipv6_pools", "default_portal", "port", "servercert",
-            "dns_server1", "dns_server2", "ssl_min_proto_ver", "ssl_max_proto_ver", "auth_timeout", "idle_timeout", "authentication_rules")),
+            "dns_server1", "dns_server2", "ssl_min_proto_ver", "ssl_max_proto_ver", "auth_timeout", "idle_timeout", "login_attempt_limit", "login_block_time", "login_timeout",
+            "reqclientcert", "banned_cipher", "authentication_rules")),
         "vips": _source_rows(
             (*config.vips, *config.vips6),
             ("name", "vdom", "address_family", "type", "status", "extip", "extaddr", "extintf",
-             "mappedip", "mapped_addr", "portforward", "protocol", "extport", "mappedport",
+             "mappedip", "mapped_addr", "portforward", "portmapping_type", "protocol", "extport", "mappedport",
              "arp_reply", "nat_source_vip", "service", "ldb_method", "server_type", "monitor",
              "nat64", "nat66", "ndp_reply", "ipv4_mappedip", "ipv4_mappedport", "comment", "realservers"),
         ),
@@ -1089,6 +1119,7 @@ def build_web_report(
         "dhcp_servers": _source_rows(
             config.dhcp_servers,
             ("id", "vdom", "interface", "status", "server_type", "ip_mode", "default_gateway",
+             "ntp_service", "ntp_server1", "ntp_server2", "ntp_server3", "vci_match", "vci_string",
              "netmask", "lease_time", "dns_service", "dns_server1", "dns_server2", "dns_server3",
              "dns_server4", "timezone_option", "timezone", "relay_agent", "ip_ranges", "exclude_ranges", "reserved_addresses"),
         ),
@@ -1097,8 +1128,14 @@ def build_web_report(
             ("name", "vdom", "tunnel_mode", "ipv6_tunnel_mode", "ip_pools", "ipv6_pools", "web_mode",
              "split_tunneling", "split_tunneling_routing_address", "ipv6_split_tunneling",
              "ipv6_split_tunneling_routing_address", "limit_user_logins", "forticlient_download",
-             "host_check", "host_check_policy"),
+             "host_check", "host_check_policy", "dns_server1", "dns_server2"),
         ),
+        "fortigate_auth_rules": [
+            {**_source_details(rule), "scheme_resolution": resolve_auth_schemes(derived.references, rule)}
+            for rule in config.fortigate_auth_rules
+        ],
+        "auth_schemes": _source_rows(config.auth_schemes, ("name", "method", "user_database", "vdom")),
+        "session_ttl_ports": _source_rows(config.session_ttl_ports, ("id", "protocol", "start_port", "end_port", "timeout", "vdom")),
         "session_helpers": _source_rows(config.session_helpers, ("id", "name", "vdom", "protocol", "port")),
         "ssl_vpn_clients": _source_rows(
             config.ssl_vpn_clients,

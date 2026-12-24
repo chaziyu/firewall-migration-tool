@@ -19,6 +19,22 @@ export interface DesktopUpdateResult {
   ok: boolean
   message?: string
   error?: string
+  staged?: boolean
+  attempt_id?: string
+}
+
+export interface DesktopUpdateCheckResult {
+  mode: 'desktop'
+  checked: boolean
+  current_version: string
+  latest_version?: string
+  update_available: boolean
+  release_url?: string
+  release_notes?: string
+  can_auto_install: boolean
+  native_update_staging?: boolean
+  install_method?: 'installer' | null
+  error?: string
 }
 
 export interface PyWebViewApi {
@@ -26,6 +42,9 @@ export interface PyWebViewApi {
   save_file?: (filename: string, contentBase64: string) => Promise<DesktopSaveResult>
   open_file?: (accept?: string) => Promise<DesktopOpenResult>
   install_update?: (attemptId: string) => Promise<DesktopUpdateResult>
+  update_check?: () => Promise<DesktopUpdateCheckResult>
+  update_download?: () => Promise<DesktopUpdateResult>
+  update_cancel?: () => Promise<boolean>
   app_rendered?: () => Promise<boolean>
 }
 

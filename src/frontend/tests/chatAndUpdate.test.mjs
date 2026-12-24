@@ -77,7 +77,7 @@ test('ConfigChatWidget toggles panel, saves session key, and sends chat prompt',
   }
 })
 
-test('UpdateChecker checks releases and automatically installs an available desktop update', async () => {
+test('UpdateChecker waits for approval before downloading an available desktop update', async () => {
   const { UpdateChecker } = await vite.load('/src/components/layout/UpdateChecker.tsx')
   assert.ok(renderToStaticMarkup(createElement(UpdateChecker, { collapsed: false })).includes('Check update'))
 
@@ -85,6 +85,7 @@ test('UpdateChecker checks releases and automatically installs an available desk
   const modExports = loadCjs('../src/components/layout/UpdateChecker.tsx', {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
+    '../../utils/desktop': { getDesktopApi: () => globalThis.window?.pywebview?.api },
   })
   const originalStorage = globalThis.sessionStorage
   const originalFetch = globalThis.fetch
@@ -108,6 +109,11 @@ test('UpdateChecker checks releases and automatically installs an available desk
     const tree = nodes(modExports.UpdateChecker({ collapsed: false }))
     await tree.find((node) => node.props?.className === 'fw-update-check-link').props.onClick()
     await new Promise((resolve) => setTimeout(resolve, 10))
+    assert.deepEqual(calls, ['GET /api/update/check'])
+    resetCursor()
+    const downloadButton = nodes(modExports.UpdateChecker({ collapsed: false })).find((node) => node.type === 'button' && node.props?.children === 'Download Update')
+    await downloadButton.props.onClick()
+    await new Promise((resolve) => setTimeout(resolve, 10))
     assert.deepEqual(calls, ['GET /api/update/check', 'POST /api/update/install'])
   } finally {
     globalThis.fetch = originalFetch
@@ -115,11 +121,12 @@ test('UpdateChecker checks releases and automatically installs an available desk
   }
 })
 
-test('UpdateChecker sends only the staged attempt ID through the native bridge', async () => {
+test('UpdateChecker stages first and sends only the staged attempt ID after install approval', async () => {
   const { hooks, resetCursor } = createHookHarness()
   const modExports = loadCjs('../src/components/layout/UpdateChecker.tsx', {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
+    '../../utils/desktop': { getDesktopApi: () => globalThis.window?.pywebview?.api },
   })
   const originalStorage = globalThis.sessionStorage
   const originalFetch = globalThis.fetch
@@ -132,17 +139,75 @@ test('UpdateChecker sends only the staged attempt ID through the native bridge',
     ok: true,
     json: async () => url === '/api/update/check'
       ? { mode: 'desktop', checked: true, current_version: '0.0.9', latest_version: '1.0.0', update_available: true, can_auto_install: true, install_method: 'installer' }
-      : { ok: true, staged: true, attempt_id: 'a'.repeat(32), message: 'Ready' },
+      : url === '/api/update/prepare-shutdown'
+        ? { success: true, drained: true }
+        : { ok: true, staged: true, attempt_id: 'a'.repeat(32), message: 'Ready' },
   })
   try {
     resetCursor()
-    const tree = nodes(modExports.UpdateChecker({ collapsed: false }))
+    let tree = nodes(modExports.UpdateChecker({ collapsed: false }))
     await tree.find((node) => node.props?.className === 'fw-update-check-link').props.onClick()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    resetCursor()
+    tree = nodes(modExports.UpdateChecker({ collapsed: false }))
+    await tree.find((node) => node.type === 'button' && node.props?.children === 'Download Update').props.onClick()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    assert.deepEqual(bridgeCalls, [])
+    resetCursor()
+    tree = nodes(modExports.UpdateChecker({ collapsed: false }))
+    await tree.find((node) => node.type === 'button' && node.props?.children === 'Install Update').props.onClick()
     await new Promise((resolve) => setTimeout(resolve, 10))
     assert.deepEqual(bridgeCalls, [['a'.repeat(32)]])
   } finally {
     globalThis.fetch = originalFetch
     globalThis.sessionStorage = originalStorage
+    globalThis.window = originalWindow
+  }
+})
+
+test('UpdateChecker uses native release checking and download staging in the desktop app', async () => {
+  const { hooks, resetCursor } = createHookHarness()
+  const modExports = loadCjs('../src/components/layout/UpdateChecker.tsx', {
+    react: hooks,
+    'react/jsx-runtime': jsxRuntime,
+    '../../utils/desktop': { getDesktopApi: () => globalThis.window?.pywebview?.api },
+  })
+  const originalStorage = globalThis.sessionStorage
+  const originalFetch = globalThis.fetch
+  const originalWindow = globalThis.window
+  const calls = []
+  globalThis.sessionStorage = { getItem: () => null, setItem: () => undefined }
+  globalThis.window = {
+    pywebview: { api: {
+      update_check: async () => {
+        calls.push('native-check')
+        return { mode: 'desktop', checked: true, current_version: '1.0.0', latest_version: '1.0.1', update_available: true, can_auto_install: true, install_method: 'installer' }
+      },
+      update_download: async () => {
+        calls.push('native-download')
+        return { ok: true, staged: true, attempt_id: 'b'.repeat(32), message: 'Verified' }
+      },
+      install_update: async () => ({ ok: true }),
+    } },
+    setTimeout: (fn) => setTimeout(fn, 0),
+  }
+  globalThis.fetch = async () => { throw new Error('Desktop update should not call Flask check or download routes') }
+  try {
+    resetCursor()
+    let tree = nodes(modExports.UpdateChecker({ collapsed: false }))
+    await tree.find((node) => node.props?.className === 'fw-update-check-link').props.onClick()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    assert.deepEqual(calls, ['native-check'])
+    resetCursor()
+    tree = nodes(modExports.UpdateChecker({ collapsed: false }))
+    await tree.find((node) => node.type === 'button' && node.props?.children === 'Download Update').props.onClick()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    assert.deepEqual(calls, ['native-check', 'native-download'])
+    resetCursor()
+    assert.ok(nodes(modExports.UpdateChecker({ collapsed: false })).some((node) => node.type === 'button' && node.props?.children === 'Install Update'))
+  } finally {
+    globalThis.sessionStorage = originalStorage
+    globalThis.fetch = originalFetch
     globalThis.window = originalWindow
   }
 })

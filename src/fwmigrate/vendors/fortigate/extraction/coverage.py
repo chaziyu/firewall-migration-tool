@@ -35,6 +35,12 @@ TypedSourceIdentityIndex = dict[TypedSourceIdentity, TypedSourceObject]
 
 
 _SPECS = (
+    TypedSourceSpec("dnsfilter profile ftgd-dns", "dnsfilter_profiles", ("ftgd_dns",), ("name",), None),
+    TypedSourceSpec("dnsfilter profile domain-filter", "dnsfilter_profiles", ("domain_filter",), ("name",), None),
+    TypedSourceSpec("webfilter profile override", "webfilter_profiles", ("override_settings",), ("name",), None),
+    TypedSourceSpec("system session-ttl port", "session_ttl_ports", object_field="id"),
+    TypedSourceSpec("authentication scheme", "auth_schemes", object_field="name"),
+    TypedSourceSpec("authentication rule", "fortigate_auth_rules", object_field="name"),
     TypedSourceSpec("firewall central-snat-map", "central_snat", object_field="policy_id"),
     TypedSourceSpec("system interface", "interfaces"),
     TypedSourceSpec("system settings", "system_settings", object_field=None),
@@ -210,6 +216,7 @@ _SPECS = (
     TypedSourceSpec("webfilter urlfilter entries", "urlfilter_tables", ("entries",), ("id",), "id"),
     TypedSourceSpec("dnsfilter domain-filter", "dns_domain_filter_tables", object_field="id"),
     TypedSourceSpec("dnsfilter domain-filter entries", "dns_domain_filter_tables", ("entries",), ("id",), "id"),
+    TypedSourceSpec("dlp sensitivity", "dlp_dependencies", filter_field="source_path", filter_value="dlp sensitivity"),
     TypedSourceSpec("dlp profile", "dlp_profiles"),
     TypedSourceSpec("dlp profile rule", "dlp_profiles", ("children",), ("name",)),
     TypedSourceSpec("dlp sensor", "dlp_dependencies", filter_field="source_path", filter_value="dlp sensor"),

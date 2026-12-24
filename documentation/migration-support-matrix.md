@@ -46,6 +46,15 @@ All pairs emit `migration_report.json` alongside their target artifacts.
 
 ### From FortiGate (4 Pairs)
 
+#### Reading FortiGate source reports
+
+Read Config, Fast Excel and Full Excel show explicit settings from the backup. A typed record does not guarantee equivalent target configuration. The four conversion scopes below remain unchanged.
+
+- **Policy and NAT** — Review `match-vip`, `match-vip-only`, ZTNA tags, session timeouts, shapers and VIP port mapping before relying on target rule order or translated traffic. A selector interface defines an interface-subnet address. An associated interface is a separate restriction.
+- **Routing and VPN** — Check SD-WAN member IDs, zones, health checks, SLA targets and Internet Service names within the source VDOM. An unavailable catalog cannot establish service equivalence. For IPsec remote access, verify authentication, address pools and split routes separately from site-to-site selector conversion.
+- **Access and inspection** — Use Authentication Rule Bindings and Authentication Schemes together. Check SSL VPN login restrictions, DHCP client matching, session TTL overrides, DNS and web overrides, DLP conditions, antivirus blocklists and WAF actions against the target. Missing definitions can indicate an incomplete backup.
+- **Coverage** — Some typed fields also remain in `raw_extra` because conversion planners check original CLI keys before allowing automation. UUIDs and display options can also produce `TYPED_WITH_RAW_EXTRA`. Review Source Inventory for unmodeled settings and explicit unsets. Empty routing sections do not prove that a protocol is active.
+
 | Target | Converted Scope | Manual / Blocked | Destination Comparison & Apply |
 | :--- | :--- | :--- | :--- |
 | **Palo Alto PAN-OS** (`fortigate_to_palo_alto`) | Explicit VDOM → VSYS; virtual routers, interfaces, zones, device management profiles; FortiOS 7.2.13 defaults with provenance; bounded object naming; `ssl-ssh-profile` `no-inspection`; `tunnel.N` + unnumbered static routes + non-secret IPsec crypto (`AES-128/256-CBC`, `SHA-256/384/512`); scoped users/groups; bounded SNAT/VIP expansion, isolated SNAT+VIP, single TCP/UDP port VIPs, flat disjoint VIP groups. | Gateway auth, peer identity, Phase 2 selectors, secrets, custom all-protocol services, unverified port preservation, decryption profiles, DHCP/route-priority/VRF differences, IPv6/mixed-family policies, Central-SNAT / NGFW-mode VDOMs. | Offline proposes `ethernet1/N`. PAN-OS XML validates `REUSE`/`CONFIGURE`/`CREATE`/`BLOCK` and optional PA-820 port range (`ethernet1/1`–`ethernet1/12`). Load and commit `.set` manually. |

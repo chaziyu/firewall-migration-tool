@@ -42,6 +42,12 @@ class FGDHCPReservedAddress(BaseModel):
 
 
 class FGDHCPServer(BaseModel):
+    ntp_service: str | None = None
+    ntp_server1: str | None = None
+    ntp_server2: str | None = None
+    ntp_server3: str | None = None
+    vci_match: str | None = None
+    vci_string: list[str] | None = None
     id: int | None = None
     vdom: str | None = "root"
 

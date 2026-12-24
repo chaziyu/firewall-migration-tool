@@ -50,6 +50,7 @@ from .session_helper import FGSessionHelper
 from .dlp import FGDLPRecord
 from .automation import FGAutomationAction, FGAutomationStitch, FGAutomationTrigger
 from .selected_sections import (
+    FGAuthenticationRule, FGAuthenticationScheme, FGSessionTTLPort,
     FGNACPolicy, FGAddress6Template, FGIPSSettings, FGKMIPServer, FGKerberosKeytab,
     FGRouterSettings, FGSDNProxy, FGOnDemandSniffer, FGAffinityInterrupt,
     FGSerialPort, FGFirewallRegion, FGVendorMAC,
@@ -121,6 +122,9 @@ class FGConfig(BaseModel):
     dos_policies: list[FGDoSPolicy] = Field(default_factory=list)
     internet_service_names: list[FGInternetServiceName] = Field(default_factory=list)
     session_helpers: list[FGSessionHelper] = Field(default_factory=list)
+    fortigate_auth_rules: list[FGAuthenticationRule] = Field(default_factory=list)
+    auth_schemes: list[FGAuthenticationScheme] = Field(default_factory=list)
+    session_ttl_ports: list[FGSessionTTLPort] = Field(default_factory=list)
     nac_policies: list[FGNACPolicy] = Field(default_factory=list)
     address6_templates: list[FGAddress6Template] = Field(default_factory=list)
     ips_settings: list[FGIPSSettings] = Field(default_factory=list)

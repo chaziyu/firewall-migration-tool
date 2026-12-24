@@ -57,6 +57,8 @@ class FGSDWANHealthCheckSLA(BaseModel):
 
 
 class FGSDWANHealthCheck(BaseModel):
+    update_static_route: str | None = None
+    probe_packets: str | None = None
     name: str
 
     protocol: str | None = None
@@ -95,6 +97,11 @@ class FGSDWANServiceSLA(BaseModel):
 
 
 class FGSDWANService(BaseModel):
+    internet_service: str | None = None
+    internet_service_name: list[str] | None = None
+    internet_service_app_ctrl: list[int] | None = None
+    use_shortcut_sla: str | None = None
+    load_balance: str | None = None
     id: int | None = None
 
     name: str | None = None

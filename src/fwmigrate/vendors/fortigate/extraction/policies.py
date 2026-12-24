@@ -44,6 +44,11 @@ def extract_policies(
         attributes = source_model_kwargs(
             evaluation,
             model_type=FGPolicy,
+            review_keys=(
+                "dlp-profile", "match-vip", "match-vip-only", "traffic-shaper",
+                "traffic-shaper-reverse", "ztna-status", "timeout-send-rst", "auto-asic-offload",
+                "np-acceleration", "session-ttl", "ztna-ems-tag",
+            ),
             vdom=source.vdom,
         )
 

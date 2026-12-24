@@ -4,6 +4,17 @@ from pydantic import BaseModel, Field
 
 
 class FGIPsecPhase1(BaseModel):
+    mode_cfg: str | None = None
+    eap: str | None = None
+    eap_identity: str | None = None
+    xauthtype: str | None = None
+    authusrgrp: str | None = None
+    ipv4_start_ip: str | None = None
+    ipv4_end_ip: str | None = None
+    ipv4_split_include: str | None = None
+    ipv4_split_exclude: str | None = None
+    dns_mode: str | None = None
+    npu_offload: str | None = None
     peertype: str | None = None
     net_device: str | None = None
     transport: str | None = None
@@ -58,6 +69,7 @@ class FGIPsecPhase1(BaseModel):
 
 
 class FGIPsecPhase2(BaseModel):
+    keepalive: str | None = None
     name: str
     vdom: str | None = "root"
 
