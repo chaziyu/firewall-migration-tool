@@ -112,7 +112,9 @@ def _worker(archive, mode, excel, profile):
             with archive.open("rb") as stream:
                 collected = stage("archive_read_seconds", lambda: backup_archive.read_checkpoint_backup(stream))
             # Hashes remain in the parent process for equality checks only.
-            result["_source_digest"] = hashlib.sha256(collected.source_text.encode()).hexdigest()
+            canonical = json.dumps(json.loads(collected.source_text), sort_keys=True, separators=(",", ":"))
+            result["_source_digest"] = hashlib.sha256(canonical.encode()).hexdigest()
+            del canonical
             snapshot = stage("snapshot_create_seconds", lambda: make_snapshot(collected))
             data = stage("snapshot_json_seconds", lambda: json.dumps(snapshot).encode())
             restored = stage("snapshot_validation_seconds", lambda: parse_snapshot(data))
@@ -166,7 +168,7 @@ def main(argv=None):
         # Alternate order to reduce warm-cache bias.
         for mode in (("python", "native") if repeat % 2 == 0 else ("native", "python")):
             print(f"Run {repeat + 1}/{args.repeat}: {mode}", flush=True)
-            env = dict(os.environ, FWMIGRATE_NATIVE_MODE="auto",
+            env = dict(os.environ, FWMIGRATE_NATIVE_MODE="auto", PYTHONHASHSEED="0",
                        FWMIGRATE_NATIVE_CHECKPOINT_BACKUP="1" if mode == "native" else "0")
             command = [sys.executable, str(Path(__file__).resolve()), "--archive", str(args.archive),
                        "--worker", mode]
