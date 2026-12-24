@@ -12,9 +12,11 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from fwmigrate.web_support.chat_analysis import entity_pattern, matched_vip_rows, related_policy_keys
+from fwmigrate.web_support.chat_context import earlier_user_context, is_detailed, requested_policy_ids
 
 MAX_SUMMARY_CHARS = 50_000
-MAX_HISTORY_CHARS = 24_000
+MAX_HISTORY_CHARS = 16_000
+DEFAULT_SUMMARY_CHARS = 20_000
 DEFAULT_OUTPUT_TOKENS = 8192
 MAX_OUTPUT_TOKENS = 16384
 SESSION_TTL_SECONDS = 30 * 60
@@ -33,6 +35,7 @@ class ChatSession:
     ctc_saved_stamp: str = ""
     lock: Any = field(default_factory=threading.RLock, repr=False)
     chat_history: list[dict[str, str]] = field(default_factory=list)
+    working_context: list[str] = field(default_factory=list)
     reset_requested: threading.Event = field(default_factory=threading.Event, repr=False)
     config_summary: str | None = None
     config_digest: str | None = None
@@ -218,10 +221,10 @@ def context_sections(question: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(matches or _OVERVIEW_SECTIONS))
 
 
-def retrieval_question(question: str, history: list[dict[str, str]]) -> str:
+def retrieval_question(question: str, history: list[dict[str, str]], working: list[str] | None = None) -> str:
     """Use recent user context for elliptical follow-ups, not model-generated facts."""
     explicit = any(re.search(pattern, question, re.I) for pattern, _ in _CONTEXT_GROUPS)
-    follow_up = bool(re.search(r"\b(this|that|those|it|they|same|another|second|previous|above)\b", question, re.I))
+    follow_up = bool(re.search(r"\b(this|that|these|those|it|they|them|both|same|another|second|previous|above|we discussed|you recommend|your assessment)\b", question, re.I))
     if explicit and not follow_up:
         return question
     previous = []
@@ -233,11 +236,18 @@ def retrieval_question(question: str, history: list[dict[str, str]]) -> str:
             previous.append(value[:4000])
         if len(previous) == 3:
             break
+    # Older user-reported topology remains useful when recent turns omit entities.
+    if working:
+        for value in working:
+            if value != question and value not in previous and entity_pattern(value):
+                previous.append(value[:1000])
+            if len(previous) >= 5:
+                break
     return "\n".join([question, *previous])
 
 
 def output_token_budget(question: str, provider=None) -> int:
-    detailed = bool(re.search(r"\b(detailed|comprehensive|in depth|step by step|exhaustive)\b", question, re.I))
+    detailed = is_detailed(question)
     if provider is not None:
         return provider.detailed_generation_tokens if detailed else provider.generation_tokens
     return MAX_OUTPUT_TOKENS if detailed else DEFAULT_OUTPUT_TOKENS
@@ -246,30 +256,36 @@ def output_token_budget(question: str, provider=None) -> int:
 def bounded_history(history: list[dict[str, str]]) -> list[dict[str, str]]:
     remaining = MAX_HISTORY_CHARS
     result = []
-    for item in reversed(history[-12:]):
+    for item in reversed(history[-8:]):
         text = str(item.get("content") or "")
         if len(text) > remaining:
             break
         result.append({"role": item.get("role", "user"), "content": text})
         remaining -= len(text)
-    return list(reversed(result))
+    # Keep a complete turn boundary when the oldest assistant answer is orphaned.
+    result.reverse()
+    if result and result[0]["role"] == "assistant":
+        result.pop(0)
+    return result
 
 
 def _rank_rows(rows: list[Any], section: str, question: str,
                policy_keys: set[tuple[str, str]] | None = None) -> list[Any]:
     """Prioritize typed matches; keep the relative order of selected policies."""
     pattern = entity_pattern(question)
+    explicit_ids = requested_policy_ids(question) if section in ("policies", "security_rules", "nat_rules", "central_snat") else set()
     matched = []
+    primary = []
     for index, row in enumerate(rows):
         if not isinstance(row, dict):
             continue
         key = (str(row.get("vdom") or "root"), str(row.get("policy_id") or ""))
-        value = json.dumps(_strip_raw_fields(row), ensure_ascii=False)
         name = row.get("name")
         exact_name = isinstance(name, str) and len(name) >= 3 and bool(
             re.search(r"(?<![\w.])" + re.escape(name) + r"(?![\w.])", question, re.I))
-        if (section == "policies" and policy_keys and key in policy_keys
-                or exact_name or (pattern and pattern.search(value))):
+        if key[1] in explicit_ids or (section == "policies" and policy_keys and key in policy_keys):
+            primary.append(index)
+        elif exact_name or (pattern and pattern.search(json.dumps(_strip_raw_fields(row), ensure_ascii=False, default=str))):
             matched.append(index)
     if section == "validation":
         if pattern:
@@ -277,6 +293,10 @@ def _rank_rows(rows: list[Any], section: str, question: str,
         severity = {"critical": 0, "error": 1, "high": 2, "warning": 3, "medium": 4, "low": 5, "info": 6}
         return sorted(rows, key=lambda row: severity.get(str(row.get("severity", "")).lower(), 7)
                       if isinstance(row, dict) else 7)
+    if primary:
+        # Keep selected exact policy IDs in original rule order; no accidental
+        # matches on other fields containing the same numeric identifiers.
+        return [rows[index] for index in sorted(primary)]
     if not matched:
         return rows
     if section in ("policies", "security_rules", "nat_rules", "central_snat"):
@@ -293,7 +313,9 @@ def build_config_summary(
     source_text: str | None = None,
     question: str = "",
     analysis_evidence: list[dict[str, Any]] | None = None,
+    context_chars: int = DEFAULT_SUMMARY_CHARS,
 ) -> str:
+    budget = min(MAX_SUMMARY_CHARS, max(4000, context_chars))
     out: list[str] = [f"=== {vendor} Config Summary ({filename}) ==="]
     summary = (preview or {}).get("summary") or {}
     if summary:
@@ -337,7 +359,7 @@ def build_config_summary(
         policy_keys = related_policy_keys(related)
         counts = [f"{key}={len(value)}" for key, value in sections.items() if isinstance(value, list) and value]
         out.append("Available section counts (not all rows included): " + ", ".join(counts)[:4000])
-        remaining = max(0, MAX_SUMMARY_CHARS - len("\n".join(out)) - 3000)
+        remaining = max(0, budget - len("\n".join(out)) - 3000)
         for index, key in enumerate(selected):
             value = sections.get(key)
             if not value and isinstance(deferred, dict) and deferred.get(key):
@@ -381,9 +403,9 @@ def build_config_summary(
     from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 
     joined = sanitize_raw_text("\n".join(out))
-    if len(joined) > MAX_SUMMARY_CHARS:
+    if len(joined) > budget:
         suffix = "\n... [summary truncated to fit context budget]"
-        joined = joined[:MAX_SUMMARY_CHARS - len(suffix)] + suffix
+        joined = joined[:budget - len(suffix)] + suffix
     return joined
 
 
@@ -394,6 +416,7 @@ def build_system_prompt(
     filename: str,
     vendor_mismatch: str | None = None,
     workspace_mode: str = "report",
+    working_context: str = "",
 ) -> str:
     if workspace_mode != "report":
         from fwmigrate.web_support.workspace_chat import MODE_GUIDANCE
@@ -411,12 +434,15 @@ def build_system_prompt(
             f"\nIMPORTANT: File selection indicated {vendor}, while config content looks like {vendor_mismatch}. "
             "Mention this discrepancy if relevant.\n"
         )
+    working_note = ("\n=== EARLIER USER STATEMENTS (unverified, may be corrected by later messages) ===\n"
+                    + working_context + "\n=== END EARLIER USER STATEMENTS ===\n") if working_context else ""
     return (
         "You are a senior network security engineer embedded in Firewall Migration Tool. Diagnose, assess security, and explain network behavior. Discuss migration only when requested or relevant.\n\n"
         f'The user has loaded a {vendor} configuration file named "{filename}".\n'
         "Available workflow views: Configuration Report (Overview, Interfaces, Objects, Schedules, Policies, NAT, Routes, VPN, References, Extraction) "
         "and Plan Migration.\n"
         f"{mismatch_note}\n"
+        "Engineering reasoning: identify the actual question, establish device ownership and roles, trace traffic through NAT, policy, routing, local delivery and return path as relevant. Consider downstream VPN termination and other plausible architectures; NAT is not decryption. Check the conclusion against earlier user statements and the available evidence. Correct contradictions and incorrect assumptions rather than agreeing. Before recommending changes, assess dependencies and potential outages. Distinguish a potential issue from a confirmed diagnosis.\n"
         "Guidelines:\n"
         "1. Answer the actual technical concern directly, using the conversation, configuration evidence and general vendor networking knowledge. Distinguish user-provided topology from parsed configuration, derived conclusions and unknowns. Never invent rules, IPs, interfaces, object ownership or live results. Do not ask again for established facts.\n"
         "2. Truncation Awareness: If a section notes '... and N more entries omitted for brevity' or the summary is truncated, "
@@ -430,20 +456,23 @@ def build_system_prompt(
         "Never infer live status from a backup. A reference does not prove an effective allow or live connectivity. Do not link unrelated validation warnings to the question. Treat configuration-only simulator results as scoped evidence, never as confirmation of live reachability. Distinguish the firewall local-in plane from a downstream device management plane. A missing exposure finding is not proof of safety. Distinguish technically valid behavior from intended or safe design; a routed interface can expose a management service. Cite relevant report section and object names; do not invent counts.\n"
         "5. Formatting: answer directly, normally in 3–6 concise bullets or short sections. Use standard Markdown headings, "
         "inline code and bullets without decorative emojis or escaped Markdown markers. State coverage limitations where relevant.\n\n"
-        f"=== CONFIG SUMMARY ===\n{config_summary}\n=== END CONFIG SUMMARY ==="
+        f"{working_note}=== CONFIG SUMMARY ===\n{config_summary}\n=== END CONFIG SUMMARY ==="
     )
 
 
 def ask_ctc(*, provider, api_key: str | None, question: str, config_summary: str, vendor: str,
             filename: str, chat_history: list[dict[str, str]], vendor_mismatch: str | None = None,
-            workspace_mode: str = "report", diagnostics: dict | None = None) -> tuple[bool, str]:
+            workspace_mode: str = "report", diagnostics: dict | None = None,
+            working_context: list[str] | None = None) -> tuple[bool, str]:
     from fwmigrate.web_support.chat_providers import call_ctc, provider_error
 
     if not api_key:
         return False, "Enter your authorized CTC API token in chat settings."
+    recent = bounded_history(chat_history)
     prompt = build_system_prompt(config_summary=config_summary, vendor=vendor, filename=filename,
-                                 vendor_mismatch=vendor_mismatch, workspace_mode=workspace_mode)
-    messages = [{"role": "system", "content": prompt}, *bounded_history(chat_history),
+                                 vendor_mismatch=vendor_mismatch, workspace_mode=workspace_mode,
+                                 working_context=earlier_user_context(working_context or [], recent))
+    messages = [{"role": "system", "content": prompt}, *recent,
                 {"role": "user", "content": question}]
     try:
         return True, call_ctc(provider=provider, api_key=api_key, messages=messages, max_tokens=output_token_budget(question, provider),

@@ -16,14 +16,18 @@ def entity_pattern(question: str) -> re.Pattern | None:
 
 
 def matched_vip_rows(rows: list[Any], question: str) -> list[dict[str, Any]]:
+    from fwmigrate.web_support.chat_context import requested_policy_ids
+
     pattern = entity_pattern(question)
+    policy_ids = requested_policy_ids(question)
     matches = []
     for row in rows:
         if not isinstance(row, dict):
             continue
         name = str(row.get("name") or "")
         fields = (row.get("extip"), row.get("mappedip"), row.get("name"), row.get("mapped_addr"))
-        if (name and re.search(r"(?<![\w.])" + re.escape(name) + r"(?![\w.])", question, re.I)
+        if (policy_ids.intersection(str(value) for value in (row.get("vip_policy_ids") or []))
+                or name and re.search(r"(?<![\w.])" + re.escape(name) + r"(?![\w.])", question, re.I)
                 or pattern and any(pattern.search(str(field)) for field in fields)):
             matches.append(row)
         if len(matches) == 8:

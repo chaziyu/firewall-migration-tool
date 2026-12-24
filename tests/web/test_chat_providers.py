@@ -329,7 +329,7 @@ def test_focused_context_prioritizes_findings_and_reports_omissions():
     assert chat_service.output_token_budget("Summarize routes") == 8192
     assert chat_service.output_token_budget("Detailed analysis") == 16384
     history = [{"role": "user", "content": "x" * 4000} for _ in range(10)]
-    assert len(chat_service.bounded_history(history)) == 6
+    assert len(chat_service.bounded_history(history)) == 4
 
 
 def test_chat_uses_authorized_source_digest_and_reuses_focused_context(provisioned, monkeypatch):
@@ -514,3 +514,30 @@ def test_generation_budget_provisioning_and_legacy_profile(imported_profile, mon
         chat_providers.parse_provisioning({**imported_profile, "generation_tokens": 20000, "detailed_generation_tokens": 8192})
     monkeypatch.setenv("FWMIGRATE_AI_CTC_REASONING_EFFORT", "low")
     assert chat_providers.ctc_provider(legacy).reasoning_effort == "low"
+
+
+def test_compact_context_and_explicit_policy_ids():
+    from fwmigrate.web_support.chat_context import requested_policy_ids
+
+    assert requested_policy_ids("Confirm policies 3 and 22") == {"3", "22"}
+    rows = [{"policy_id": 300, "vdom": "root", "comment": "22"},
+            {"policy_id": 22, "vdom": "root", "services": ["ALL"]},
+            {"policy_id": 3, "vdom": "root", "services": ["IKE"]}]
+    assert chat_service._rank_rows(rows, "policies", "Confirm policies 3 and 22") == rows[1:]
+    preview = {"sections": {"policies": [{"policy_id": i, "name": f"policy-{i}", "comment": "x" * 400} for i in range(500)]}}
+    summary = chat_service.build_config_summary(vendor="fortigate", filename="synthetic.conf",
+                                               preview=preview, question="List policies", context_chars=8000)
+    assert len(summary) <= 8000
+    assert "omitted" in summary
+
+
+def test_working_context_preserves_earlier_user_topology_only():
+    from fwmigrate.web_support.chat_context import earlier_user_context, retain_user_context
+
+    fact = "The core switch owns 192.0.2.5"
+    working = retain_user_context([], fact)
+    recent = [{"role": "user", "content": "Explain NAT-T"}, {"role": "assistant", "content": "Unverified model claim"}]
+    assert fact in earlier_user_context(working, recent)
+    assert "Unverified model claim" not in earlier_user_context(working, recent)
+    assert earlier_user_context(working, [{"role": "user", "content": fact}]) == ""
+    assert fact in chat_service.retrieval_question("Can both VIPs reach it?", recent, working)

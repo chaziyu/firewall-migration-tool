@@ -61,3 +61,6 @@ Reasoning defaults to `high` for the current harness experiment. Previously impo
 
 
 Chat focuses configuration retrieval on the current question and recent user context, prioritises typed entities and scoped VIP policy references, and can attach configuration-only simulator evidence. Automatic FortiGate VIP analysis uses the existing inbound NAT audit and route lookup. Explicit packet traces require an unambiguous source, destination, transport, port and scope. No live probes run automatically. The model must distinguish parsed facts, user-reported topology, simulator results and unknown operational state.
+
+
+The V2 harness uses eight recent messages (16,000 characters maximum) plus a bounded session-local buffer of earlier user statements, not AI-generated facts. Report context targets 20,000 characters by default and may expand for detailed questions up to the 50,000-character hard limit. Explicit policy IDs and scoped VIP references are prioritised; the model receives a coverage warning for omitted records. Earlier statements are unverified and may be superseded by later corrections. No additional inference requests, live probes or persistent conversation storage are introduced.

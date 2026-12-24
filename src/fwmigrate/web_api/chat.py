@@ -77,6 +77,7 @@ def register_chat_routes(app) -> None:
     def clear_context(sess):
         sess.reset_requested.clear()
         sess.chat_history = []
+        sess.working_context.clear()
         sess.config_summary = None
         sess.config_digest = None
         sess.context_cache.clear()
@@ -110,6 +111,7 @@ def register_chat_routes(app) -> None:
                     sess.ctc_identity = ctc.identity
             if not first and (old_identity or sess.ctc_api_key):
                 sess.chat_history = []
+                sess.working_context.clear()
                 sess.context_cache.clear()
             sess.ctc_saved_stamp = stamp
         return ctc
@@ -257,6 +259,7 @@ def register_chat_routes(app) -> None:
             if remember:
                 sess.ctc_saved_stamp = saved_stamp(chat_credentials.load())
             sess.chat_history = []
+            sess.working_context.clear()
             sess.context_cache.clear()
             sess.config_summary = None
             sess.config_digest = None
@@ -298,6 +301,7 @@ def register_chat_routes(app) -> None:
     @app.route("/api/chat", methods=["POST"])
     def chat_ask():
         from fwmigrate.web_support import chat_service
+        from fwmigrate.web_support.chat_context import is_detailed, retain_user_context
 
         payload = request.get_json(silent=True)
         if not isinstance(payload, dict):
@@ -317,8 +321,11 @@ def register_chat_routes(app) -> None:
             if payload.get("provider", "ctc") != "ctc":
                 return respond(sess, created, {"ok": False, "error": "AI provider changed. Reopen chat settings before sending.",
                                               **status(sess, local, remember, ctc)}, 409)
+            if not ctc or sess.ctc_identity != ctc.identity:
+                return respond(sess, created, {"ok": False, "error": "CTC AI is unavailable or its configuration changed."}, 403)
             started = perf_counter()
             context_hit = False
+            context_budget = min(chat_service.MAX_SUMMARY_CHARS, ctc.context_chars * (2 if is_detailed(question) else 1))
             workspace_mode = payload.get("workspace_mode")
             if workspace_mode is not None:
                 from fwmigrate.web_support.workspace_chat import workspace_identity, workspace_summary
@@ -334,6 +341,7 @@ def register_chat_routes(app) -> None:
                     return respond(sess, created, {"ok": False, "error": str(exc)}, 400)
                 if identity != sess.config_digest or summary != sess.config_summary:
                     sess.chat_history = []
+                    sess.working_context.clear()
                     sess.context_cache.clear()
                     sess.vendor_mismatch = None
                 sess.config_digest = identity
@@ -356,12 +364,13 @@ def register_chat_routes(app) -> None:
                 identity = source_identity(vendor, entry.source_digest, entry.evidence_id, filename)
                 if identity != sess.config_digest:
                     sess.chat_history = []
+                    sess.working_context.clear()
                     sess.context_cache.clear()
                 sess.config_digest = identity
                 sess.vendor, sess.filename = vendor, filename
                 sess.vendor_mismatch = None
-                focus = chat_service.retrieval_question(question, sess.chat_history)
-                cache_key = sha256(focus.encode()).hexdigest()
+                focus = chat_service.retrieval_question(question, sess.chat_history, sess.working_context)
+                cache_key = sha256(json.dumps([focus, context_budget]).encode()).hexdigest()
                 summary = sess.context_cache.get(cache_key)
                 if summary is not None:
                     context_hit = True
@@ -376,8 +385,9 @@ def register_chat_routes(app) -> None:
                     deferred = report.get("deferred_sections") or {}
                     report["sections"], report["deferred_sections"] = sections, deferred
                     loaded = 0
+                    section_limit = 6 if context_budget >= 40000 else 4
                     for key in chat_service.context_sections(focus):
-                        if loaded >= 4:
+                        if loaded >= section_limit:
                             break
                         if deferred.get(key) and is_supported_preview_section(vendor, key):
                             try:
@@ -392,7 +402,8 @@ def register_chat_routes(app) -> None:
                     analysis_evidence = build_analysis_evidence(entry, deps, sections, focus)
                     summary = chat_service.build_config_summary(vendor=vendor, filename=filename,
                                                                 preview=report, question=focus,
-                                                                analysis_evidence=analysis_evidence)
+                                                                analysis_evidence=analysis_evidence,
+                                                                context_chars=context_budget)
                     sess.context_cache[cache_key] = summary
                     while len(sess.context_cache) > 4:
                         sess.context_cache.popitem(last=False)
@@ -404,10 +415,12 @@ def register_chat_routes(app) -> None:
                                            ensure_ascii=False).encode("utf-8")).hexdigest()
                 if sess.config_digest != digest:
                     sess.chat_history = []
+                    sess.working_context.clear()
                     sess.context_cache.clear()
                 sess.config_digest = digest
                 sess.config_summary = chat_service.build_config_summary(vendor=vendor, filename=filename,
-                                                                        preview=preview, question=chat_service.retrieval_question(question, sess.chat_history))
+                                                                        preview=preview, question=chat_service.retrieval_question(question, sess.chat_history, sess.working_context),
+                                                                        context_chars=context_budget)
                 sess.vendor, sess.filename = vendor, filename
                 detected = chat_service.detect_vendor_from_content(source_text or "")
                 sess.vendor_mismatch = detected if detected and detected != vendor else None
@@ -421,15 +434,20 @@ def register_chat_routes(app) -> None:
             context_ms = (perf_counter() - started) * 1000
             inference_started = perf_counter()
             args = dict(question=question, config_summary=sess.config_summary, vendor=vendor, filename=filename,
-                        chat_history=sess.chat_history, vendor_mismatch=sess.vendor_mismatch)
+                        chat_history=sess.chat_history, vendor_mismatch=sess.vendor_mismatch,
+                        working_context=sess.working_context)
             if workspace_mode is not None:
                 args["workspace_mode"] = workspace_mode
-            if not ctc or sess.ctc_identity != ctc.identity:
-                return respond(sess, created, {"ok": False, "error": "CTC AI is unavailable or its configuration changed."}, 403)
             diagnostics = {}
             ok, reply = chat_service.ask_ctc(provider=ctc, api_key=active_ctc_key(sess, ctc),
                                              diagnostics=diagnostics, **args)
             inference_ms = (perf_counter() - inference_started) * 1000
+            if workspace_mode is None:
+                # Even a failed completion must not lose user-provided topology.
+                # Never retain the active credential if pasted accidentally.
+                active = active_ctc_key(sess, ctc)
+                safe_question = question.replace(active, "[REDACTED]") if active else question
+                sess.working_context = retain_user_context(sess.working_context, safe_question)
             if ok:
                 # A provider must never echo the active credential into chat history.
                 active_key = active_ctc_key(sess, ctc)
