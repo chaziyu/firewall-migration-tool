@@ -183,6 +183,8 @@ PyObject* scan_fields(PyObject*, PyObject* args) {
     if (!PyArg_ParseTuple(args, "Op", &lines, &collect_uids)) return nullptr;
     if (!PyList_Check(lines)) { PyErr_SetString(PyExc_TypeError, "Expected native line list."); return nullptr; }
     std::array<Py_ssize_t, fields.size()> counts{};
+    std::array<size_t, fields.size()> order{};
+    size_t order_size = 0;
     PyObject* identities = PySet_New(nullptr);
     if (!identities) return nullptr;
     PyObject* result = nullptr;
@@ -203,6 +205,7 @@ PyObject* scan_fields(PyObject*, PyObject* args) {
         if (p == line.size() || line[p++] != '(') continue;
         for (size_t k = 0; k < fields.size(); ++k) {
             if (!equal_ci(field, fields[k])) continue;
+            if (!counts[k]) order[order_size++] = k;
             ++counts[k];
             if (k == 0 && collect_uids) {
                 PyObject* uid = uid_value(line, p);
@@ -216,8 +219,8 @@ PyObject* scan_fields(PyObject*, PyObject* args) {
     }
     counter = PyDict_New();
     if (!counter) goto fail;
-    for (size_t k = 0; k < fields.size(); ++k) {
-        if (!counts[k]) continue;
+    for (size_t index = 0; index < order_size; ++index) {
+        size_t k = order[index];
         PyObject* value = PyLong_FromSsize_t(counts[k]);
         if (!value) goto fail;
         int status = PyDict_SetItemString(counter, fields[k].data(), value);
