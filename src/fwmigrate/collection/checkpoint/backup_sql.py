@@ -449,7 +449,7 @@ def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | Non
                 if count > MAX_ROWS:
                     raise CollectionError("Check Point management dump has too many selected rows.")
                 totals[selected] += 1
-                if native_batch is not None:
+                if native_batch is not None and len(columns) <= 512:
                     if batch and batch_bytes + len(line) > _COPY_BATCH_BYTES:
                         flush()
                     batch.append(line)
