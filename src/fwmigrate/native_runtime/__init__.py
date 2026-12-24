@@ -7,6 +7,7 @@ import os
 from types import ModuleType
 
 _FEATURE_ENV = {
+    "checkpoint_backup": "FWMIGRATE_NATIVE_CHECKPOINT_BACKUP",
     "fortigate_extraction": "FWMIGRATE_NATIVE_FG_EXTRACTION",
     "palo_alto_extraction": "FWMIGRATE_NATIVE_PAN_EXTRACTION",
     "excel_rows": "FWMIGRATE_NATIVE_EXCEL_ROWS",
