@@ -723,3 +723,51 @@ end
     assert [row["Configuration State"] for row in excel] == [row["configuration_state"] for row in rows]
     assert "synthetic-secret" not in str(excel)
     assert config.model_dump() == before
+
+
+def test_ips_settings_typed_fields_preview_and_excel():
+    from tests.support.workbooks import export_sheet_rows
+
+    source = """config ips settings
+    set proxy-inline-ips disable
+    set ha-session-pickup security
+    set packet-log-memory 256
+    set packet-log-post-attack 0
+    set future-setting preserve-me
+end
+"""
+    analysis = _analysis(source)
+    settings = analysis.extracted.config.ips_settings[0]
+    assert settings.proxy_inline_ips == "disable"
+    assert settings.ha_session_pickup == "security"
+    assert settings.packet_log_memory == 256
+    assert settings.packet_log_post_attack == 0
+    assert settings.ips_packet_quota is None
+    for defer in (False, True):
+        row = FortiGateSourceReporter().build_preview(analysis, defer_details=defer)["sections"]["ips_settings"][0]
+        assert row["proxy_inline_ips"] == "disable"
+        assert row["ha_session_pickup"] == "security"
+        assert row["packet_log_memory"] == 256
+        assert row["packet_log_post_attack"] == 0
+        assert "preserve-me" in str(row["additional_settings"])
+    rows = export_sheet_rows("fortigate", source, "IPS Settings")
+    assert any("proxy-inline-ips" in str(row.get("Setting")) and row.get("Value") == "disable" for row in rows)
+
+
+def test_ips_settings_vdom_scope_and_missing_values():
+    source = """config vdom
+    edit root
+        config ips settings
+            set proxy-inline-ips disable
+        end
+    next
+    edit tenant
+        config ips settings
+            set proxy-inline-ips enable
+        end
+    next
+end
+"""
+    analysis = _analysis(source)
+    assert {row.vdom: row.proxy_inline_ips for row in analysis.extracted.config.ips_settings} == {"root": "disable", "tenant": "enable"}
+    assert all(row.packet_log_memory is None for row in analysis.extracted.config.ips_settings)
