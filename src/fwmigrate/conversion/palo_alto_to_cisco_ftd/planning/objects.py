@@ -128,6 +128,16 @@ def plan_addresses(source, selected, domain_id):
     return result
 
 
+def _is_inactive_override(override):
+    return (
+        override is not None
+        and override.enabled == "no"
+        and override.explicit_fields == {"enabled"}
+        and not override.raw_extra
+        and all(getattr(override, field) is None for field in ("timeout", "halfclose_timeout", "timewait_timeout"))
+    )
+
+
 def plan_services(source, selected, domain_id):
     result, refs = [], {}
     for obj in (obj for obj in source.services if in_scope(obj, selected)):
@@ -136,7 +146,7 @@ def plan_services(source, selected, domain_id):
             if obj.raw_extra or (obj.tcp is None) == (obj.udp is None):
                 raise ValueError("SERVICE_PROTOCOL_OR_SETTINGS_UNSUPPORTED")
             branch = obj.tcp or obj.udp
-            if branch.raw_extra or branch.override:
+            if branch.raw_extra or (branch.override is not None and not _is_inactive_override(branch.override)):
                 raise ValueError("SERVICE_OVERRIDE_OR_UNKNOWN_SETTINGS_UNSUPPORTED")
             protocol = "TCP" if obj.tcp else "UDP"
             destinations = _ports(branch.port)

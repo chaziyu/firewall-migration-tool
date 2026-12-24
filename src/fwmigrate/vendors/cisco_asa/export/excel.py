@@ -84,9 +84,7 @@ def export_asa_excel(
     from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
 
     profile = ExcelExportProfile(profile)
-    with report_workbook(new_report_workbook(write_only=profile is ExcelExportProfile.FAST)) as workbook:
-        if not workbook.write_only:
-            workbook.remove(workbook.active)
+    with report_workbook(new_report_workbook(write_only=True)) as workbook:
         config = result.config
         for name in SHEET_ORDER:
             if profile is ExcelExportProfile.FAST and name in {"Source Inventory", "Extraction Coverage"}:

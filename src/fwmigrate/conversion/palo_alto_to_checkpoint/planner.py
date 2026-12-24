@@ -57,7 +57,7 @@ class PaloAltoToCheckPointPlanner:
         for obj in source.interfaces:
             manual.append(item(obj, "interface", blockers=("GAIA_INTERFACE_TOPOLOGY_AND_EVIDENCE_REQUIRED",)))
         for router in source.virtual_routers:
-            for obj in router.static_routes:
+            for obj in (router.static_routes or ()):
                 manual.append(item(obj, "static_route", blockers=("GAIA_ROUTING_AND_EVIDENCE_REQUIRED",)))
         rows = [*objects, *packages, *policies, *manual]
         findings = [CPFinding("OFFLINE_MANAGEMENT_ONLY", "Gaia, zone assignment, activation and live acceptance remain manual.", blocking=False)]

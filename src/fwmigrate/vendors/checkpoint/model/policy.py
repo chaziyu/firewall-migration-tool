@@ -7,10 +7,21 @@ from .common import CheckPointObjectReference, CheckPointSourceObject
 
 class CPPolicyPackage(CheckPointSourceObject):
     access_layers: list[CheckPointObjectReference | str] | None = None
+    installation_targets: list[CheckPointObjectReference | str] | None = Field(
+        default=None, alias="installation-targets"
+    )
+    access: bool | None = None
+    nat_policy: bool | None = Field(default=None, alias="nat-policy")
 
 
 class CPAccessLayer(CheckPointSourceObject):
-    pass
+    implicit_cleanup_action: str | None = Field(default=None, alias="implicit-cleanup-action")
+    shared: bool | None = None
+    firewall: bool | None = None
+    applications_and_url_filtering: bool | None = Field(
+        default=None, alias="applications-and-url-filtering"
+    )
+    add_default_rule: bool | None = Field(default=None, alias="add-default-rule")
 
 
 class CPAccessSection(CheckPointSourceObject):
@@ -31,9 +42,12 @@ class CPAccessRule(_CPOrderedPolicyRule):
     content: list[CheckPointObjectReference | str] | None = None
     source_negate: bool | None = Field(default=None, alias="source-negate")
     destination_negate: bool | None = Field(default=None, alias="destination-negate")
+    service_negate: bool | None = Field(default=None, alias="service-negate")
+    content_negate: bool | None = Field(default=None, alias="content-negate")
     install_on: list[CheckPointObjectReference | str] | None = Field(default=None, alias="install-on")
     time: list[CheckPointObjectReference | str] | None = None
     action: CheckPointObjectReference | str | None = None
+    action_settings: dict | None = Field(default=None, alias="action-settings")
     track: CheckPointObjectReference | str | None = None
     inline_layer: CheckPointObjectReference | str | None = Field(default=None, alias="inline-layer")
 
@@ -55,6 +69,8 @@ class CPManualNATRule(_CPOrderedPolicyRule):
 class CPNATRule(CPManualNATRule):
     method: str | None = None
     translation_metadata: dict | None = None
+    auto_generated: bool | None = Field(default=None, alias="auto-generated")
+    automatic: bool | None = None
 
 
 __all__ = [

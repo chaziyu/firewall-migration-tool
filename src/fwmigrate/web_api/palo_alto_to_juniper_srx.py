@@ -2,7 +2,6 @@
 
 from functools import lru_cache
 import io
-import json
 import zipfile
 
 from flask import Response, jsonify, request, send_file
@@ -43,7 +42,6 @@ def register_palo_alto_to_juniper_srx_routes(app):
                 source_reporters.get("palo_alto").export_excel(entry.analysis, workbook, source_name=entry.source_name)
                 with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as archive:
                     archive.writestr("juniper_config.set", artifact["command_text"].encode("utf-8"))
-                    archive.writestr("migration_report.json", json.dumps(artifact["report"], indent=2))
                     archive.writestr("source_inventory.xlsx", workbook.getvalue())
                 bundle.seek(0)
                 return send_file(bundle, mimetype="application/zip", as_attachment=True,

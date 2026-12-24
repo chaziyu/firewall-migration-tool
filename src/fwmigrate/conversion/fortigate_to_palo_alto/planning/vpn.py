@@ -55,7 +55,7 @@ def validate_vpn_parameters(source, settings, derived=None):
             raise ValueError('Reviewed VPN values may only fill current absent source parameters')
         vdom, kind, name = key.split('/', 2)
         for field, value in fields.items():
-            source_field = 'keylifeseconds' if field == 'lifetime_seconds' and kind == 'ipsec_phase2' else field
+            source_field = ('keylifeseconds' if kind == 'ipsec_phase2' else 'keylife') if field == 'lifetime_seconds' else field
             derived_value = effective_value(derived, vdom, kind, name, source_field)
             if derived_value is not None and value != derived_value:
                 raise ValueError('Reviewed VPN values cannot replace verified effective source values')

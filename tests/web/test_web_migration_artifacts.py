@@ -1,7 +1,6 @@
 from tests.approved_design import approved_migrate, approved_payload
 import hashlib
 import io
-import json
 import zipfile
 from pathlib import Path
 
@@ -69,9 +68,8 @@ def test_mixed_policy_match_stays_blocked_and_visible_in_review_and_bundle():
     bundle = client.post('/api/migration/bundle', json={'source': source, 'artifact': result['artifact']})
     assert bundle.status_code == 200
     with zipfile.ZipFile(io.BytesIO(bundle.data)) as archive:
-        report = json.loads(archive.read('migration_report.json'))
-        assert report['items'] == result['report']['items']
-        assert b'v6-source' in archive.read('migration_report.json')
+        assert set(archive.namelist()) == {'palo_alto_config.set', 'source_inventory.xlsx'}
+        assert archive.read('source_inventory.xlsx').startswith(b'PK')
 
 
 def test_duplicate_interface_imports_cannot_reach_reviewed_artifact_commands():
@@ -124,8 +122,8 @@ def test_preview_download_and_bundle_share_one_rendered_artifact():
     assert plan["report"]["summary"]["render_dispositions"] == plan["render_dispositions"]
     assert preview_data["command_text"].encode() == download.data
     with zipfile.ZipFile(io.BytesIO(bundle_response.data)) as archive:
+        assert set(archive.namelist()) == {"palo_alto_config.set", "source_inventory.xlsx"}
         assert archive.read("palo_alto_config.set") == download.data
-        assert json.loads(archive.read("migration_report.json"))["command_sha256"] == preview_data["command_sha256"]
 
 
 def test_preview_and_download_block_empty_migration_artifact():
@@ -213,5 +211,5 @@ def test_compact_plan_keeps_identical_signed_evidence_and_exports(monkeypatch):
     assert preview['command_text'].encode() == download.data
     bundle = client.post('/api/migration/bundle', json=artifact)
     with zipfile.ZipFile(io.BytesIO(bundle.data)) as archive:
+        assert set(archive.namelist()) == {'palo_alto_config.set', 'source_inventory.xlsx'}
         assert archive.read('palo_alto_config.set') == download.data
-        assert json.loads(archive.read('migration_decisions.json')) == full['decision_document']

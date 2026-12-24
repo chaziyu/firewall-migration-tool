@@ -108,20 +108,34 @@ def plan_dhcp(source: Any, options: Any, derived=None) -> tuple[PlannedDHCPServe
         lease_timeout = None
         lease = _server_value(server, "lease_time", derived)
         if lease is not None:
-            try:
-                lease_value = int(lease)
-            except (TypeError, ValueError):
+            if isinstance(lease, bool):
                 blockers.append("DHCP lease-time is not a valid integer")
             else:
-                if lease_value == 0:
-                    lease_type = "unlimited"
-                elif 300 <= lease_value <= 1_000_000:
-                    lease_type = "timeout"
-                    lease_timeout = lease_value
+                try:
+                    lease_value = int(lease)
+                except (TypeError, ValueError):
+                    blockers.append("DHCP lease-time is not a valid integer")
                 else:
-                    blockers.append(
-                        "DHCP lease-time is outside the supported PAN-OS timeout range"
-                    )
+                    if lease_value == 0:
+                        lease_type = "unlimited"
+                    elif 300 <= lease_value <= 8_640_000:
+                        if lease_value % 60 != 0:
+                            blockers.append(
+                                "DHCP lease-time in seconds is not an exact whole number of minutes for PAN-OS"
+                            )
+                        else:
+                            minutes = lease_value // 60
+                            if 1 <= minutes <= 1_000_000:
+                                lease_type = "timeout"
+                                lease_timeout = minutes
+                            else:
+                                blockers.append(
+                                    "DHCP lease-time is outside the supported PAN-OS timeout range"
+                                )
+                    else:
+                        blockers.append(
+                            "DHCP lease-time is outside the supported PAN-OS timeout range"
+                        )
 
         gateway = None
         gateway_value = _source_value(server, "default_gateway")

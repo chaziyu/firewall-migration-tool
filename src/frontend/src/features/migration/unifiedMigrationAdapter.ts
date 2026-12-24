@@ -4,6 +4,14 @@ import { buildPlan, downloadBundle, downloadCommands } from './migrationApi'
 import { draftDependencies, readyConfigurationKeys, readyDecisionKeys } from './reviewDrafts'
 import type { DecisionDocument, ReviewData } from './reviewTypes'
 import type { DraftRow, MigrationDraft } from './types'
+import * as cpFgApi from './checkpointToFortigate/migrationApi'
+import { approvalSelection as cpFgApprovalSelection } from './checkpointToFortigate/reviewSelection'
+import * as cpPaApi from './checkpointToPaloAlto/migrationApi'
+import { approvalSelection as cpPaApprovalSelection } from './checkpointToPaloAlto/reviewSelection'
+import * as asaFtdApi from './ciscoAsaToCiscoFtd/migrationApi'
+import { approvalSelection as asaFtdApprovalSelection } from './ciscoAsaToCiscoFtd/reviewSelection'
+import * as asaFgApi from './ciscoAsaToFortigate/migrationApi'
+import * as asaPaApi from './ciscoAsaToPaloAlto/migrationApi'
 import * as fgAsaApi from './fortigateToCiscoAsa/migrationApi'
 import * as fgCpApi from './fortigateToCheckPoint/migrationApi'
 import * as fgSrxApi from './fortigateToJuniperSrx/migrationApi'
@@ -122,7 +130,7 @@ export type UnifiedConversionResult = {
 
 export type UnifiedPairMeta = {
   id: string
-  sourceVendor: 'fortigate' | 'palo_alto'
+  sourceVendor: 'fortigate' | 'palo_alto' | 'cisco_asa' | 'checkpoint'
   targetVendor: string
   targetLabel: string
   baseline: string
@@ -139,6 +147,11 @@ export const UNIFIED_PAIR_CATALOG: UnifiedPairMeta[] = [
   { id: 'palo_alto_to_cisco_asa', sourceVendor: 'palo_alto', targetVendor: 'cisco_asa', targetLabel: 'Cisco ASA', baseline: 'ASA 9.20', format: '.cfg' },
   { id: 'palo_alto_to_checkpoint', sourceVendor: 'palo_alto', targetVendor: 'checkpoint', targetLabel: 'Check Point R81', baseline: 'R81.10 / API 1.8.1', format: '.json + .clish' },
   { id: 'palo_alto_to_cisco_ftd', sourceVendor: 'palo_alto', targetVendor: 'cisco_ftd', targetLabel: 'Cisco FTD (FMC)', baseline: 'FMC 7.7.0', format: '.json + .sh' },
+  { id: 'cisco_asa_to_fortigate', sourceVendor: 'cisco_asa', targetVendor: 'fortigate', targetLabel: 'FortiGate FortiOS', baseline: 'FortiOS 7.4.6', format: '.conf' },
+  { id: 'cisco_asa_to_palo_alto', sourceVendor: 'cisco_asa', targetVendor: 'palo_alto', targetLabel: 'Palo Alto PAN-OS', baseline: 'PAN-OS 11.1', format: '.set' },
+  { id: 'cisco_asa_to_cisco_ftd', sourceVendor: 'cisco_asa', targetVendor: 'cisco_ftd', targetLabel: 'Cisco FTD (FMC)', baseline: 'FMC 7.7.0', format: '.json + .sh' },
+  { id: 'checkpoint_to_palo_alto', sourceVendor: 'checkpoint', targetVendor: 'palo_alto', targetLabel: 'Palo Alto PAN-OS', baseline: 'PAN-OS 11.1', format: '.set' },
+  { id: 'checkpoint_to_fortigate', sourceVendor: 'checkpoint', targetVendor: 'fortigate', targetLabel: 'FortiGate FortiOS', baseline: 'FortiOS 7.4.6', format: '.conf' },
 ]
 
 const FAMILY_LABELS: Array<[string, string[]]> = [
@@ -462,6 +475,7 @@ function detectFieldRole(key: string, targetField?: string, label?: string): Uni
     || keyLower.endsWith('.target_zone')
     || keyLower.endsWith('.zone')
     || keyLower.startsWith('zones.')
+    || keyLower.startsWith('zone_mapping.')
     || keyLower.startsWith('interface_zones.')
     || keyLower.includes('target_zone')
     || labelLower.includes('zone')
@@ -475,6 +489,7 @@ function detectFieldRole(key: string, targetField?: string, label?: string): Uni
     || keyLower.endsWith('.target_interface')
     || keyLower.endsWith('.interface')
     || keyLower.startsWith('interfaces.')
+    || keyLower.startsWith('interface_mapping.')
     || keyLower.includes('target_interface')
     || labelLower.includes('interface')
   ) {
@@ -491,7 +506,9 @@ function isMappingField(key: string, sourceKind?: string | null): boolean {
   }
   if (
     keyLower.startsWith('interfaces.')
+    || keyLower.startsWith('interface_mapping.')
     || keyLower.startsWith('zones.')
+    || keyLower.startsWith('zone_mapping.')
     || keyLower.startsWith('interface_zones.')
   ) {
     return true
@@ -500,6 +517,8 @@ function isMappingField(key: string, sourceKind?: string | null): boolean {
 }
 
 function sourceNameFromKey(key: string, role: UnifiedFieldRole): string | undefined {
+  if (key.startsWith('interface_mapping.')) return key.slice('interface_mapping.'.length)
+  if (key.startsWith('zone_mapping.')) return key.slice('zone_mapping.'.length)
   const parts = key.split('.')
   if (parts.length < 2) return undefined
   if (role === 'nameif' || role === 'security_level' || role === 'unit') {
@@ -646,6 +665,150 @@ function expandGenericDispositionSelection(
   return items.filter((item) => eligible.has(item.key)).map((item) => item.key)
 }
 
+function buildAsaPairOptions(pairId: string, matchValues: Record<string, string>): Record<string, unknown> {
+  const interfaceMapping: Record<string, string> = {}
+  const zoneMapping: Record<string, string> = {}
+  for (const [key, value] of Object.entries(matchValues)) {
+    const trimmed = value.trim()
+    if (!trimmed) continue
+    if (key.startsWith('interface_mapping.')) {
+      interfaceMapping[key.slice('interface_mapping.'.length)] = trimmed
+    } else if (key.startsWith('zone_mapping.')) {
+      zoneMapping[key.slice('zone_mapping.'.length)] = trimmed
+    }
+  }
+  const sourceContext = matchValues.source_context?.trim()
+  const base: Record<string, unknown> = pairId === 'cisco_asa_to_palo_alto'
+    ? {
+        target_vsys: matchValues.target_vsys?.trim() || 'vsys1',
+        virtual_router: matchValues.virtual_router?.trim() || 'default',
+        interface_mapping: interfaceMapping,
+        zone_mapping: zoneMapping,
+        allow_default_route_egress: true,
+      }
+    : {
+        target_vdom: matchValues.target_vdom?.trim() || 'root',
+        interface_mapping: interfaceMapping,
+        zone_mapping: zoneMapping,
+        allow_default_route_egress: true,
+      }
+  if (sourceContext) {
+    base.source_context = sourceContext
+  }
+  return base
+}
+
+function normalizeAsaPlanItems(items: asaFgApi.AsaMigrationPlanItem[]): PlanItemLike[] {
+  const blockedValidation = new Set(['BLOCKED', 'CONFLICT', 'DEPENDENCY_BLOCKED', 'SEMANTIC_BLOCKED'])
+  return items.map((item) => {
+    const planningStatus = (item.planning_status ?? '').toUpperCase()
+    const targetAction = (item.target_action ?? '').toUpperCase()
+    const validationStatus = (item.validation_status ?? '').toUpperCase()
+    let renderDisposition = 'MANUAL'
+    if (planningStatus === 'SUPPORTED') {
+      if (blockedValidation.has(validationStatus)) {
+        renderDisposition = 'BLOCK'
+      } else if (targetAction === 'NONE') {
+        renderDisposition = 'MANUAL'
+      } else {
+        renderDisposition = targetAction || 'CREATE'
+      }
+    }
+    const isBlocked = planningStatus !== 'SUPPORTED' || blockedValidation.has(validationStatus)
+    const blockers = isBlocked
+      ? (item.reasons?.length ? item.reasons : item.decision_codes)
+      : []
+    return {
+      item_key: item.item_id,
+      family: item.family,
+      render_disposition: renderDisposition,
+      source_name: item.source_references?.join(', ') || item.target_name || item.item_id,
+      target_name: item.target_name ?? null,
+      source_scope: item.source_context ?? null,
+      target_vdom: item.target_vdom ?? null,
+      target_vsys: item.target_vsys ?? null,
+      settings: (item.settings ?? item.canonical_fields) as Record<string, unknown> | undefined,
+      blockers,
+      reasons: item.reasons,
+    }
+  })
+}
+
+function extractAsaMatchFields(
+  pairId: string,
+  review: asaFgApi.AsaMigrationReview,
+  matchValues: Record<string, string>,
+): UnifiedMatchField[] {
+  const fields: UnifiedMatchField[] = []
+  const allDecisions = [
+    ...(review.decisions?.decisions ?? []),
+    ...(review.plan?.decisions ?? []),
+  ]
+  const availableContexts = review.plan?.scope?.available_contexts ?? []
+  const needsContext = availableContexts.length > 0 && (
+    allDecisions.some((d) => d.code === 'SOURCE_CONTEXT_REQUIRED')
+    || (review.plan?.scope?.mode === 'multiple' && !review.plan?.scope?.selected_context)
+  )
+  if (needsContext && !matchValues.source_context?.trim()) {
+    fields.push({
+      key: 'source_context',
+      label: 'ASA Security Context',
+      value: matchValues.source_context ?? '',
+      choices: availableContexts,
+      groupKind: 'global',
+      fieldRole: 'value',
+    })
+  }
+
+  const seenIfaces = new Set<string>()
+  for (const dec of allDecisions) {
+    if (dec.code !== 'MISSING_INTERFACE_MAPPING') continue
+    const ref = (dec.source_reference || '').trim()
+    if (!ref || seenIfaces.has(ref)) continue
+    seenIfaces.add(ref)
+    const ifKey = `interface_mapping.${ref}`
+    if (!matchValues[ifKey]?.trim()) {
+      fields.push({
+        key: ifKey,
+        label: ref,
+        scope: dec.source_context ?? undefined,
+        value: matchValues[ifKey] ?? '',
+        placeholder: pairId === 'cisco_asa_to_palo_alto' ? 'e.g. ethernet1/1' : 'e.g. port1',
+        groupKind: 'mapping',
+        sourceName: ref,
+        fieldRole: 'target_interface',
+      })
+    }
+    if (pairId === 'cisco_asa_to_palo_alto') {
+      const zoneKey = `zone_mapping.${ref}`
+      if (!matchValues[zoneKey]?.trim()) {
+        fields.push({
+          key: zoneKey,
+          label: ref,
+          scope: dec.source_context ?? undefined,
+          value: matchValues[zoneKey] ?? '',
+          placeholder: 'e.g. trust',
+          groupKind: 'mapping',
+          sourceName: ref,
+          fieldRole: 'target_zone',
+        })
+      }
+    }
+  }
+  return fields
+}
+
+const PA_FG_DEFAULT_OPTIONS = {
+  source_scope: '',
+  vdom: 'root',
+  interfaces: {},
+  zones: {},
+  routers: {},
+  profile: {},
+  timezone: '',
+  policy_settings: {},
+}
+
 /** Prepare a migration pair and return only the minimal fields that need user matching (with vendor defaults pre-filled). */
 export async function prepareUnifiedMigration(
   pairId: string,
@@ -716,10 +879,7 @@ async function prepareUnifiedMigrationRaw(
   }
 
   if (pairId === 'palo_alto_to_fortigate') {
-    const baseOptions = buildOptionsFromValues(
-      { source_scope: '', vdom: 'root', interfaces: {}, zones: {}, routers: {}, profile: {}, timezone: '', policy_settings: {} },
-      matchValues,
-    )
+    const baseOptions = buildOptionsFromValues(PA_FG_DEFAULT_OPTIONS, matchValues)
     const result = await paFgApi.prepare(source, baseOptions)
     const fields: UnifiedMatchField[] = (result.requirements.decisions ?? [])
       .filter((req) => req.mode !== 'AUTO' && (req.value === null || req.value === undefined || String(req.value).trim() === '') && !matchValues[req.key]?.trim())
@@ -839,6 +999,87 @@ async function prepareUnifiedMigrationRaw(
     return { pairId, targetLabel: meta.targetLabel, fields, scopeFamilies: summarizePreparedScope(items), readyCount, blockedCount: items.length - readyCount - manualCount, manualCount, totalCount: items.length, raw: result }
   }
 
+  if (pairId === 'cisco_asa_to_fortigate' || pairId === 'cisco_asa_to_palo_alto') {
+    const api = pairId === 'cisco_asa_to_fortigate' ? asaFgApi : asaPaApi
+    const options = buildAsaPairOptions(pairId, matchValues)
+    const result = await api.review(source, options)
+    const fields = extractAsaMatchFields(pairId, result, matchValues)
+    const items = normalizeAsaPlanItems(result.plan?.items ?? [])
+    const readyCount = items.filter((i) => ['CREATE', 'CONFIGURE', 'REUSE'].includes(i.render_disposition ?? '') && !(i.blockers?.length ?? 0)).length
+    const manualCount = items.filter((i) => ['MANUAL', 'UNSUPPORTED', 'SKIP'].includes(i.render_disposition ?? '')).length
+    return {
+      pairId,
+      targetLabel: meta.targetLabel,
+      fields,
+      scopeFamilies: summarizePreparedScope(items),
+      readyCount,
+      blockedCount: items.length - readyCount - manualCount,
+      manualCount,
+      totalCount: items.length,
+      raw: result,
+    }
+  }
+
+  if (pairId === 'cisco_asa_to_cisco_ftd') {
+    const baseOptions = buildOptionsFromValues(
+      {
+        source_context: '',
+        target_mode: 'new',
+        manager_target: '',
+        domain_id: '',
+        domain_name: '',
+        fmc_api_version: '7.7.0',
+        policy_name: '',
+        nat_policy_name: '',
+        target_device_id: '',
+        target_device_name: '',
+      },
+      matchValues,
+    )
+    const result = await asaFtdApi.prepare(source, baseOptions as Parameters<typeof asaFtdApi.prepare>[1])
+    const fields = extractGenericRequirements(result.requirements, matchValues)
+    const items = result.report.items ?? []
+    const readyCount = items.filter((i) => ['CREATE', 'REUSE'].includes(i.render_disposition) && !i.blockers.length).length
+    const manualCount = items.filter((i) => ['MANUAL', 'UNSUPPORTED'].includes(i.render_disposition)).length
+    return {
+      pairId,
+      targetLabel: meta.targetLabel,
+      fields,
+      scopeFamilies: summarizePreparedScope(items),
+      readyCount,
+      blockedCount: items.length - readyCount - manualCount,
+      manualCount,
+      totalCount: items.length,
+      raw: result,
+    }
+  }
+
+  if (pairId === 'checkpoint_to_palo_alto') {
+    const baseOptions = buildOptionsFromValues(
+      { source_domain: '', policy_package: '', access_layer: '', target_vsys: 'vsys1', virtual_router: 'default', target_version: '11.1', interface_mapping: {}, zone_mapping: {} },
+      matchValues,
+    )
+    const result = await cpPaApi.prepare(source, baseOptions as Parameters<typeof cpPaApi.prepare>[1])
+    const fields = extractGenericRequirements(result.requirements, matchValues)
+    const items = result.report.items ?? []
+    const readyCount = items.filter((i) => ['CREATE', 'REUSE'].includes(i.render_disposition) && !i.blockers.length).length
+    const manualCount = items.filter((i) => ['MANUAL', 'UNSUPPORTED'].includes(i.render_disposition)).length
+    return { pairId, targetLabel: meta.targetLabel, fields, scopeFamilies: summarizePreparedScope(items), readyCount, blockedCount: items.length - readyCount - manualCount, manualCount, totalCount: items.length, raw: result }
+  }
+
+  if (pairId === 'checkpoint_to_fortigate') {
+    const baseOptions = buildOptionsFromValues(
+      { source_domain: '', policy_package: '', access_layer: '', target_vdom: 'root', target_version: '7.4.6', interface_mapping: {}, zone_mapping: {} },
+      matchValues,
+    )
+    const result = await cpFgApi.prepare(source, baseOptions as Parameters<typeof cpFgApi.prepare>[1])
+    const fields = extractGenericRequirements(result.requirements, matchValues)
+    const items = result.report.items ?? []
+    const readyCount = items.filter((i) => ['CREATE', 'CONFIGURE', 'REUSE'].includes(i.render_disposition) && !i.blockers.length).length
+    const manualCount = items.filter((i) => ['MANUAL', 'UNSUPPORTED'].includes(i.render_disposition)).length
+    return { pairId, targetLabel: meta.targetLabel, fields, scopeFamilies: summarizePreparedScope(items), readyCount, blockedCount: items.length - readyCount - manualCount, manualCount, totalCount: items.length, raw: result }
+  }
+
   // palo_alto_to_cisco_ftd
   const baseOptions = buildOptionsFromValues(
     { source_scope: '', target_mode: 'new', manager_target: '', domain_id: '', domain_name: '', fmc_api_version: '7.7.0', policy_name: '', target_device_id: '', target_device_name: '' },
@@ -908,11 +1149,25 @@ export async function executeUnifiedConversion(
 
   if (pairId === 'palo_alto_to_fortigate') {
     const review = prepared.raw as Awaited<ReturnType<typeof paFgApi.prepare>>
-    const options = buildOptionsFromValues(review.resolved_options as unknown as Record<string, unknown>, matchValues) as Parameters<typeof paFgApi.approve>[1]
-    const eligible = paFgApi.approvalSelection(
-      review.draft.configuration,
-      review.draft.configuration.filter((r) => ['CREATE', 'REUSE'].includes(r.render_disposition) && !r.blocking_reasons.length).map((r) => r.key),
-    )
+    const options = buildOptionsFromValues(PA_FG_DEFAULT_OPTIONS, matchValues) as Parameters<typeof paFgApi.approve>[1]
+    const eligibleKeys = review.draft.configuration
+      .filter((r) => ['CREATE', 'REUSE'].includes(r.render_disposition) && !r.blocking_reasons.length)
+      .map((r) => r.key)
+    if (eligibleKeys.length === 0) {
+      const summary = summarizePlanItems(review.draft.configuration ?? [])
+      const status = resolveSimpleStatus('NO_CHANGES', summary.convertedTotal, summary.excludedCount)
+      return {
+        pairId,
+        targetLabel: meta.targetLabel,
+        status,
+        statusLabel: statusLabelFor(status),
+        ...summary,
+        commandCount: 0,
+        commandPreview: '',
+        downloads: [],
+      }
+    }
+    const eligible = paFgApi.approvalSelection(review.draft.configuration, eligibleKeys)
     const { approval } = await paFgApi.approve(source, options, null, review.draft, eligible)
     const { artifact } = await paFgApi.build(source, options, null, approval)
     const summary = summarizePlanItems(artifact.report.items ?? [])
@@ -1077,6 +1332,111 @@ export async function executeUnifiedConversion(
       commandPreview: previewText,
       downloads: [
         { id: 'bundle', label: 'Download bundle (.zip)', filename: 'migration_palo_alto_to_checkpoint.zip', primary: true, download: () => paCpApi.download(source, artifact, 'bundle') },
+      ],
+    }
+  }
+
+  if (pairId === 'cisco_asa_to_fortigate' || pairId === 'cisco_asa_to_palo_alto') {
+    const isFg = pairId === 'cisco_asa_to_fortigate'
+    const api = isFg ? asaFgApi : asaPaApi
+    const options = buildAsaPairOptions(pairId, matchValues)
+    const review = await api.review(source, options)
+    const items = normalizeAsaPlanItems(review.plan?.items ?? [])
+    const summary = summarizePlanItems(items)
+    const planStatus = review.deployment_ready ? 'READY' : (summary.convertedTotal > 0 ? 'PARTIAL' : 'BLOCKED')
+    const status = resolveSimpleStatus(planStatus, summary.convertedTotal, summary.excludedCount)
+    const commands = review.deployable_commands?.length ? review.deployable_commands : (review.candidate_commands ?? [])
+    const ext = isFg ? 'conf' : 'set'
+    const primaryFilename = review.deployment_ready ? `deployable_config.${ext}` : `candidate_config.${ext}`
+    return {
+      pairId,
+      targetLabel: meta.targetLabel,
+      status,
+      statusLabel: statusLabelFor(status),
+      ...summary,
+      commandCount: commands.length,
+      commandPreview: commands.join('\n'),
+      downloads: [
+        { id: 'commands', label: `Download .${ext}`, filename: primaryFilename, primary: true, download: () => api.download(source, options, 'commands') },
+        { id: 'bundle', label: 'Download bundle (.zip)', filename: `migration_${pairId}.zip`, download: () => api.download(source, options, 'bundle') },
+      ],
+    }
+  }
+
+  if (pairId === 'cisco_asa_to_cisco_ftd') {
+    const review = prepared.raw as Awaited<ReturnType<typeof asaFtdApi.prepare>>
+    const options = buildOptionsFromValues(review.options as unknown as Record<string, unknown>, matchValues) as Parameters<typeof asaFtdApi.approve>[1]
+    const eligible = asaFtdApprovalSelection(
+      review.report.items,
+      review.report.items.filter((i) => ['CREATE', 'REUSE'].includes(i.render_disposition) && !i.blockers.length).map((i) => i.key),
+    )
+    const { approval } = await asaFtdApi.approve(source, options, review.draft, eligible)
+    const { artifact } = await asaFtdApi.build(source, options, approval)
+    const summary = summarizePlanItems(artifact.report.items ?? [])
+    const status = resolveSimpleStatus(artifact.report.plan_status, summary.convertedTotal, summary.excludedCount)
+    const previewText = Object.entries(artifact.files ?? {}).map(([name, file]) => `# === ${name} ===\n${file.content}`).join('\n\n')
+    return {
+      pairId,
+      targetLabel: meta.targetLabel,
+      status,
+      statusLabel: statusLabelFor(status),
+      ...summary,
+      commandCount: Object.keys(artifact.files ?? {}).length,
+      commandPreview: previewText,
+      downloads: [
+        { id: 'bundle', label: 'Download bundle (.zip)', filename: 'migration_cisco_asa_to_cisco_ftd.zip', primary: true, download: () => asaFtdApi.download(source, artifact, 'bundle') },
+      ],
+    }
+  }
+
+  if (pairId === 'checkpoint_to_palo_alto') {
+    const review = prepared.raw as Awaited<ReturnType<typeof cpPaApi.prepare>>
+    const options = buildOptionsFromValues(review.options as unknown as Record<string, unknown>, matchValues) as Parameters<typeof cpPaApi.approve>[1]
+    const eligible = cpPaApprovalSelection(
+      review.report.items,
+      review.report.items.filter((i) => ['CREATE', 'REUSE'].includes(i.render_disposition) && !i.blockers.length).map((i) => i.key),
+    )
+    const { approval } = await cpPaApi.approve(source, options, review.draft, eligible)
+    const { artifact } = await cpPaApi.build(source, options, approval)
+    const summary = summarizePlanItems(artifact.report.items ?? [])
+    const status = resolveSimpleStatus(artifact.report.plan_status, summary.convertedTotal, summary.excludedCount)
+    return {
+      pairId,
+      targetLabel: meta.targetLabel,
+      status,
+      statusLabel: statusLabelFor(status),
+      ...summary,
+      commandCount: artifact.command_count,
+      commandPreview: artifact.command_text,
+      downloads: [
+        { id: 'commands', label: 'Download .set', filename: 'palo_alto_config.set', primary: true, download: () => cpPaApi.download(source, artifact, 'commands') },
+        { id: 'bundle', label: 'Download bundle (.zip)', filename: 'migration_checkpoint_to_palo_alto.zip', download: () => cpPaApi.download(source, artifact, 'bundle') },
+      ],
+    }
+  }
+
+  if (pairId === 'checkpoint_to_fortigate') {
+    const review = prepared.raw as Awaited<ReturnType<typeof cpFgApi.prepare>>
+    const options = buildOptionsFromValues(review.options as unknown as Record<string, unknown>, matchValues) as Parameters<typeof cpFgApi.approve>[1]
+    const eligible = cpFgApprovalSelection(
+      review.report.items,
+      review.report.items.filter((i) => ['CREATE', 'CONFIGURE', 'REUSE'].includes(i.render_disposition) && !i.blockers.length).map((i) => i.key),
+    )
+    const { approval } = await cpFgApi.approve(source, options, review.draft, eligible)
+    const { artifact } = await cpFgApi.build(source, options, approval)
+    const summary = summarizePlanItems(artifact.report.items ?? [])
+    const status = resolveSimpleStatus(artifact.report.plan_status, summary.convertedTotal, summary.excludedCount)
+    return {
+      pairId,
+      targetLabel: meta.targetLabel,
+      status,
+      statusLabel: statusLabelFor(status),
+      ...summary,
+      commandCount: artifact.command_count,
+      commandPreview: artifact.command_text,
+      downloads: [
+        { id: 'commands', label: 'Download .conf', filename: 'fortigate_config.conf', primary: true, download: () => cpFgApi.download(source, artifact, 'commands') },
+        { id: 'bundle', label: 'Download bundle (.zip)', filename: 'migration_checkpoint_to_fortigate.zip', download: () => cpFgApi.download(source, artifact, 'bundle') },
       ],
     }
   }

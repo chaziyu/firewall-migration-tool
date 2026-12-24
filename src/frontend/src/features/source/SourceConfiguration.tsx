@@ -151,11 +151,11 @@ export function SourceConfiguration({
       setWorkspaceMeta(null)
       return
     }
-    if (view === 'migration') {
+    if (view === 'migration' || view === 'portable_cli') {
       setWorkspaceMeta({
         vendorLabel: VENDOR_LABELS[vendor] ?? 'Firewall',
         filename: String(preview.source_evidence?.source_name || file?.name || 'config'),
-        activeSection: 'Convert Config',
+        activeSection: view === 'portable_cli' ? 'Portable CLI' : 'Convert Config',
         reportSections: [],
       })
     }

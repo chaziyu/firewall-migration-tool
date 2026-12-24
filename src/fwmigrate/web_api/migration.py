@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from functools import lru_cache
 import io
-import json
 import logging
 import time
 import zipfile
@@ -821,19 +820,12 @@ def register_migration_routes(
         if entry.source_digest != rendered.report['source']['digest']:
             raise ValueError('Bundle source does not match the signed artifact')
         analysis, source_name = entry.analysis, entry.source_name
-        mapping = payload['artifact']['mapping']
-        decision_document = payload['artifact']['decision_document']
         bundle = io.BytesIO()
         workbook = io.BytesIO()
         try:
-            import yaml
-
             source_reporters.get('fortigate').export_excel(analysis, workbook, source_name=source_name)
             with zipfile.ZipFile(bundle, 'w', zipfile.ZIP_DEFLATED) as archive:
                 archive.writestr('palo_alto_config.set', '\n'.join(rendered.commands))
-                archive.writestr('migration_report.json', json.dumps(rendered.report, indent=2))
-                archive.writestr('migration_decisions.json', json.dumps(decision_document, indent=2))
-                archive.writestr('target_mapping.yaml', yaml.safe_dump(mapping, sort_keys=False))
                 archive.writestr('source_inventory.xlsx', workbook.getvalue())
             bundle.seek(0)
             return send_file(bundle, mimetype='application/zip', as_attachment=True, download_name='migration_fortigate_to_palo_alto.zip')

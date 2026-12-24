@@ -17,12 +17,24 @@ class FGEffectiveValue:
     origin: str = 'FORTIOS_DEFAULT'
 
 
+_VERSION_REFERENCES = {
+    '7.2.13': (
+        'https://docs2.fortinet.com/document/fortigate/7.2.13/cli-reference/333889629/config-firewall-policy',
+        'https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/9b85aed5-fafc-11f0-8b43-d2943efe5b2f/FortiOS-7.2.13-CLI_Reference.pdf',
+    ),
+    '7.4.6': (
+        'https://docs.fortinet.com/document/fortigate/7.4.6/cli-reference/333889629/config-firewall-policy',
+        'documentation/official-cli-references-selected version/FortiGate Selected CLI References.md',
+    ),
+}
+
+
 def derive_effective_values(config, source_metadata=None):
     version = getattr(source_metadata, 'fortios_version', None)
-    if version != '7.2.13':
+    refs = _VERSION_REFERENCES.get(version)
+    if refs is None:
         return ()
-    policy_reference = 'https://docs2.fortinet.com/document/fortigate/7.2.13/cli-reference/333889629/config-firewall-policy'
-    vip_reference = 'https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/9b85aed5-fafc-11f0-8b43-d2943efe5b2f/FortiOS-7.2.13-CLI_Reference.pdf'
+    policy_reference, vip_reference = refs
     result = [FGEffectiveValue(item.vdom or 'root', 'policy', str(item.policy_id), 'action',
         effective_policy_action(item.action), version, policy_reference)
         for item in config.policies if item.action is None]

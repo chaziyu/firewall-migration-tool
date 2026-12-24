@@ -9,6 +9,11 @@ import re
 import xml.etree.ElementTree as ET
 
 from fwmigrate.extraction.sanitize import is_sensitive_key
+
+try:
+    from fwmigrate.extraction import _sanitize_native
+except ImportError:  # pragma: no cover - pure-Python fallback when native extension is absent
+    _sanitize_native = None
 from fwmigrate.vendors.fortigate.parser import FortiGateParser
 from fwmigrate.vendors.fortigate.security.extraction import (
     _classify_source_key,
@@ -283,6 +288,37 @@ class _DeterministicMapper:
         if not text:
             return text
 
+        if _sanitize_native is not None:
+            tokens = _sanitize_native.scan_ipv4_tokens(text)
+            if tokens is not None:
+                if not tokens:
+                    return text
+                parts_out: list[str] = []
+                cursor = 0
+                shift_priv = self.options.shift_private_ips
+                for start, end, ip_str, cidr, a, b, c, d, is_priv in tokens:
+                    if is_priv:
+                        if not shift_priv:
+                            continue
+                        if ip_str not in self.mapping["private_ips"]:
+                            base = self._next_private_prefix((a, b, c))
+                            self.mapping["private_ips"][ip_str] = f"{base}.{d}"
+                        self.counts["private_ips"] += 1
+                        mapped = self.mapping["private_ips"][ip_str]
+                    else:
+                        if ip_str not in self.mapping["public_ips"]:
+                            base = self._next_public_prefix((a, b, c))
+                            self.mapping["public_ips"][ip_str] = f"{base}.{d}"
+                        self.counts["public_ips"] += 1
+                        mapped = self.mapping["public_ips"][ip_str]
+                    parts_out.append(text[cursor:start])
+                    parts_out.append(f"{mapped}/{cidr}" if cidr >= 0 else mapped)
+                    cursor = end
+                if cursor == 0:
+                    return text
+                parts_out.append(text[cursor:])
+                return "".join(parts_out)
+
         def _repl(match: re.Match[str]) -> str:
             ip_str = match.group(1)
             cidr = match.group(2)
@@ -333,18 +369,63 @@ class _DeterministicMapper:
         if not text:
             return text
 
-        def _email_repl(match: re.Match[str]) -> str:
-            full = match.group(0)
-            dom = match.group(1)
-            if _is_allowlisted_domain(dom):
-                return full
-            if full not in self.mapping["domains"]:
-                idx = len(self.mapping["domains"]) + 1
-                self.mapping["domains"][full] = f"user-{idx:02d}@example.invalid"
-            self.counts["domains"] += 1
-            return self.mapping["domains"][full]
+        out: str
+        etokens = _sanitize_native.scan_email_tokens(text) if _sanitize_native is not None else None
+        if etokens is not None:
+            if not etokens:
+                out = text
+            else:
+                parts_out: list[str] = []
+                cursor = 0
+                for start, end, full, dom in etokens:
+                    if _is_allowlisted_domain(dom):
+                        continue
+                    if full not in self.mapping["domains"]:
+                        idx = len(self.mapping["domains"]) + 1
+                        self.mapping["domains"][full] = f"user-{idx:02d}@example.invalid"
+                    self.counts["domains"] += 1
+                    parts_out.append(text[cursor:start])
+                    parts_out.append(self.mapping["domains"][full])
+                    cursor = end
+                if cursor == 0:
+                    out = text
+                else:
+                    parts_out.append(text[cursor:])
+                    out = "".join(parts_out)
+        else:
+            def _email_repl(match: re.Match[str]) -> str:
+                full = match.group(0)
+                dom = match.group(1)
+                if _is_allowlisted_domain(dom):
+                    return full
+                if full not in self.mapping["domains"]:
+                    idx = len(self.mapping["domains"]) + 1
+                    self.mapping["domains"][full] = f"user-{idx:02d}@example.invalid"
+                self.counts["domains"] += 1
+                return self.mapping["domains"][full]
 
-        out = _EMAIL_RE.sub(_email_repl, text)
+            out = _EMAIL_RE.sub(_email_repl, text)
+
+        ftokens = _sanitize_native.scan_fqdn_tokens(out) if _sanitize_native is not None else None
+        if ftokens is not None:
+            if not ftokens:
+                return out
+            parts_out = []
+            cursor = 0
+            for start, end, fqdn in ftokens:
+                if _is_allowlisted_domain(fqdn):
+                    continue
+                if fqdn not in self.mapping["domains"]:
+                    idx = len(self.mapping["domains"]) + 1
+                    self.mapping["domains"][fqdn] = f"host-{idx:02d}.corp.example.invalid"
+                self.counts["domains"] += 1
+                parts_out.append(out[cursor:start])
+                parts_out.append(self.mapping["domains"][fqdn])
+                cursor = end
+            if cursor == 0:
+                return out
+            parts_out.append(out[cursor:])
+            return "".join(parts_out)
 
         def _fqdn_repl(match: re.Match[str]) -> str:
             fqdn = match.group(0)

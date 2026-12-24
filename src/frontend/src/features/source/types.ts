@@ -494,3 +494,60 @@ export type SanitizeResponse = {
   parser_valid: boolean
   pre_redacted: boolean
 }
+
+export type PortableCliSecretMode = 'comment_todo' | 'omit' | 'redact_marker'
+
+export type PortableCliRisk = 'safe' | 'warn' | 'model_dependent' | 'danger'
+
+export type PortableCliCategory = {
+  id: string
+  label: string
+  description: string
+  risk: PortableCliRisk
+  default_selected: boolean
+  section_count: number
+  entry_count: number
+}
+
+export type PortableCliBlock = {
+  id: string
+  label: string
+  risk: PortableCliRisk
+  sections: string[]
+  entry_count: number
+  line_count: number
+  secret_count: number
+  cli_text: string
+}
+
+export type PortableCliSkippedSecret = {
+  vdom: string
+  section: string
+  object_name: string
+  key: string
+}
+
+export type PortableCliRequestOptions = {
+  categories?: string[]
+  secret_mode: PortableCliSecretMode
+  vdoms?: string[]
+  strip_vdom_wrapper: boolean
+  interface_map: Record<string, string>
+}
+
+export type PortableCliResponse = {
+  success: boolean
+  vendor: 'fortigate'
+  filename: string
+  output_filename: string
+  secret_mode: PortableCliSecretMode
+  has_vdom_wrapper: boolean
+  vdoms: string[]
+  discovered_interfaces: string[]
+  available_categories: PortableCliCategory[]
+  blocks: PortableCliBlock[]
+  combined_cli: string
+  combined_line_count: number
+  skipped_secrets: PortableCliSkippedSecret[]
+  warnings: string[]
+}

@@ -89,12 +89,6 @@ def register_fortigate_to_checkpoint_routes(app):
                 with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as archive:
                     for name in artifact["files"]:
                         archive.writestr(name, artifact["files"][name]["content"].encode("utf-8"))
-                    archive.writestr("migration_report.json",
-                                     json.dumps(artifact["report"], ensure_ascii=False,
-                                                sort_keys=True, indent=2) + "\n")
-                    archive.writestr("migration_decisions.json", json.dumps(
-                        app_mod.export_decisions(artifact["source_digest"], artifact["options"]),
-                        ensure_ascii=False, sort_keys=True, indent=2) + "\n")
                 bundle.seek(0)
                 return send_file(bundle, mimetype="application/zip", as_attachment=True,
                                  download_name="migration_fortigate_to_checkpoint.zip")

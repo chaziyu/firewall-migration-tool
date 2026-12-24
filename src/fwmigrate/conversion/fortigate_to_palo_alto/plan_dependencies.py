@@ -36,17 +36,50 @@ class PANPlanDependencyIndex:
     dependents_by_item: dict[str, tuple[str, ...]]
 
 
+def _rules_zone_disjoint(earlier, later) -> bool:
+    return bool(
+        earlier.from_zones
+        and earlier.to_zones
+        and later.from_zones
+        and later.to_zones
+        and "any" not in (*earlier.from_zones, *earlier.to_zones, *later.from_zones, *later.to_zones)
+        and (
+            set(earlier.from_zones).isdisjoint(later.from_zones)
+            or set(earlier.to_zones).isdisjoint(later.to_zones)
+        )
+    )
+
+
 def policy_order_predecessors(plan: PANMigrationPlan):
-    """Link active rules in source order without ordering merged source scopes."""
-    previous = {}
+    """Link active rules in source order when their zones can overlap."""
+    by_scope: dict[tuple, list] = {}
+    reachable_by_scope: dict[tuple, list[int]] = {}
     predecessors = {}
     for rule in plan.security_rules:
         if rule.disabled:
             continue
         scope = (rule.source_vdom, rule.target_vsys)
-        if scope in previous:
-            predecessors[item_key(rule)] = previous[scope]
-        previous[scope] = rule
+        prior = by_scope.setdefault(scope, [])
+        masks = reachable_by_scope.setdefault(scope, [])
+        index = len(prior)
+        mask = 1 << index
+        direct = []
+        all_prior_mask = mask - 1
+        for prev_index in range(index - 1, -1, -1):
+            if (mask & all_prior_mask) == all_prior_mask:
+                break
+            if (mask >> prev_index) & 1:
+                continue
+            earlier = prior[prev_index]
+            if _rules_zone_disjoint(earlier, rule):
+                continue
+            direct.append(earlier)
+            mask |= masks[prev_index]
+        if direct:
+            direct.reverse()
+            predecessors[item_key(rule)] = tuple(direct)
+        prior.append(rule)
+        masks.append(mask)
     return predecessors
 
 
@@ -61,8 +94,9 @@ def build_plan_dependency_index(plan: PANMigrationPlan, decisions) -> PANPlanDep
         return [entry for family in families for entry in identities.get((None if family == 'management_profile' else vsys, family, name), ())]
 
     dependents = {keys[id(item)]: [] for item in items}
-    for child, parent in policy_order_predecessors(plan).items():
-        dependents[item_key(parent)].append(child)
+    for child, parents in policy_order_predecessors(plan).items():
+        for parent in parents:
+            dependents[item_key(parent)].append(child)
     direct_decisions = {keys[id(item)]: [] for item in items}
     items_by_decision = {}
     for item in items:

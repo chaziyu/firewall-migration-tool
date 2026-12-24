@@ -392,7 +392,6 @@ def test_offline_unapproved_port_proposals_allow_only_independently_approved_obj
 @pytest.mark.parametrize('issue', ['unmapped', 'management', 'malformed_ip', 'excluded'])
 def test_partial_approval_preserves_unplanned_source_interfaces_in_report_and_bundle(issue):
     import hashlib
-    import json
     import zipfile
 
     source = '''config system interface
@@ -437,8 +436,8 @@ end
     bundle = client.post('/api/migration/bundle', json={'source': payload['source'], 'artifact': artifact})
     assert bundle.status_code == 200
     with zipfile.ZipFile(io.BytesIO(bundle.data)) as archive:
+        assert set(archive.namelist()) == {'palo_alto_config.set', 'source_inventory.xlsx'}
         assert archive.read('palo_alto_config.set') == expected
-        assert json.loads(archive.read('migration_report.json'))['coverage'] == report['coverage']
 
 
 def test_offline_does_not_parse_or_discover_supplied_destination(monkeypatch):

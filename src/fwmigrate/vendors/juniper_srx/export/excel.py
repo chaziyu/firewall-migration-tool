@@ -788,9 +788,7 @@ def export_juniper_excel(
     collection_warnings: Any = None,
 ) -> Any:
     profile = ExcelExportProfile(profile)
-    with report_workbook(new_report_workbook(write_only=profile is ExcelExportProfile.FAST)) as workbook:
-        if not workbook.write_only:
-            workbook.remove(workbook.active)
+    with report_workbook(new_report_workbook(write_only=True)) as workbook:
         views = result.derived
         rows = {"Interfaces": views.interface_topology, "Zones": views.zone_memberships,
                 "Routing Instances": views.routing_instances, "Address Books": views.address_books,

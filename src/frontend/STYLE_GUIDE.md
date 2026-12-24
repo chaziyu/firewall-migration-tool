@@ -33,7 +33,7 @@ Before adding custom CSS classes, check and reuse:
   - `src/components/layout/AppShell.css`: shared shell, sidebar, workspace header bar, and responsive layout.
 - **Component & feature stylesheets** (colocated next to their components):
   - Prefer CSS Modules (`*.module.css`) for self-contained components (`DataTable.module.css`, `Toast.module.css`, `Sidebar.module.css`, `UnifiedMigrationWorkflow.module.css`).
-  - Or place styles in a feature-scoped CSS file imported by the component or `src/main.tsx` (such as `UpdateChecker.css`, `SourceConfiguration.css`, `SourceReport.css`, `Overview.css`, `ReportTabs.css`, `ReportDetails.css`, `WhereUsedPanel.css`, `QuickSearchModal.css`, `VpnInspectorView.css`, `SecurityAuditPanel.css`, `PmLookupPanel.css`, `SingletonPropertyGrid.css`, `SdwanView.css`, `SslToIpsecPanel.css`, `simulatorsAndDiff.css`, `ConfigurationSanitizerPanel.css`, `ConfigChatWidget.css`, `TsfExplorer.css`).
+  - Or place styles in a feature-scoped CSS file imported by the component or `src/main.tsx` (such as `SourceConfiguration.css`, `SourceReport.css`, `Overview.css`, `ReportTabs.css`, `ReportDetails.css`, `WhereUsedPanel.css`, `QuickSearchModal.css`, `VpnInspectorView.css`, `SecurityAuditPanel.css`, `PmLookupPanel.css`, `SingletonPropertyGrid.css`, `SdwanView.css`, `SslToIpsecPanel.css`, `simulatorsAndDiff.css`, `ConfigurationSanitizerPanel.css`, `ConfigChatWidget.css`, `TsfExplorer.css`).
 
 ## 4. Desktop Behavior, Visual Effects & Verification
 

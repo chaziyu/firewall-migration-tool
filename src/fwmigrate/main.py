@@ -36,7 +36,12 @@ def vendors():
             f"(Ext: {', '.join(s.supported_extensions)})"
         )
 
-    click.echo("\nMigration planning: FortiGate -> Palo Alto PAN-OS / Juniper SRX / Cisco ASA / Check Point; Palo Alto PAN-OS -> FortiGate / Juniper SRX / Cisco ASA / Check Point / Cisco FTD (CLI export)")
+    click.echo("\n--- Migration Planning Pairs (Offline Export) ---")
+    grouped: dict[str, list[str]] = {}
+    for w in migration_workflows.list():
+        grouped.setdefault(w.source_vendor, []).append(w.target_vendor)
+    for src, targets in grouped.items():
+        click.echo(f"  • {src:<15} -> {', '.join(targets)}")
 
 @cli.command()
 @click.option('--input', '-i', required=True, type=click.Path(exists=True), help='Vendor-native source configuration file')
@@ -54,7 +59,7 @@ def vendors():
     show_default=True,
     help='Deterministic mapping automation policy',
 )
-@click.option('--format', type=click.Choice(['xml', 'set', 'cli', 'cfg', 'bundle', 'json']), default='set', show_default=True, help='Output format')
+@click.option('--format', type=click.Choice(['xml', 'set', 'cli', 'conf', 'cfg', 'bundle', 'json']), default='set', show_default=True, help='Output format')
 @click.pass_context
 def migrate(ctx, input, output, source_vendor, target_vendor, zone_map, target_config,
             target_device, target_intent, automation_mode, format):

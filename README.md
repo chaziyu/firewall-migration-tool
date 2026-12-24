@@ -13,7 +13,7 @@ Inspect firewall configurations, export vendor-native Excel reports, collect sna
 - **Palo Alto TSF Explorer**: Inspect PAN-OS Tech Support File (TSF) archives with archive browsing, search, health checks, and log analysis.
 - **Config Sanitizer**: Redact credentials, keys, IP addresses, and sensitive identifiers from firewall configurations for safe sharing.
 - **Live Collection (`local` / Desktop mode)**: Pull sanitized configuration snapshots directly from Cisco ASA, Cisco FTD, Juniper SRX, and Check Point devices/managers.
-- **Convert Configurations**: Generate reviewed target configurations, coverage reports, and downloadable artifact bundles across 9 directional vendor pairs.
+- **Convert Configurations**: Generate reviewed target configurations, coverage reports, and downloadable artifact bundles across 14 directional vendor pairs.
 - **AI Config Assistant**: Built-in assistant for configuration Q&A and review (bring your own Gemini API key).
 
 ---
@@ -44,7 +44,7 @@ cd firewall-migration-tool
 
 - **Configuration Report**: Upload a firewall config or sanitized snapshot to inspect parsed objects, review validation findings, and download an Excel workbook.
 - **Live Collection** *(local / Desktop mode only)*: Connect via SSH or HTTPS API to capture a sanitized snapshot directly from a device or manager.
-- **Plan Migration**: Follow the 4-stage flow (**Source → Target setup → Review conversion → Download**) to map zones/interfaces, review dispositions, approve, and download the output bundle.
+- **Convert Configurations**: Follow the 4-stage flow (**Source → Target setup → Review conversion → Download**) to map zones/interfaces, review dispositions, approve, and download the output bundle.
 
 ---
 
@@ -54,24 +54,28 @@ cd firewall-migration-tool
 
 | Vendor | ID | Accepted Input | Live Collection (`local` mode) |
 | :--- | :--- | :--- | :--- |
-| **Fortinet FortiGate** | `fortigate` | `.conf`, `.cfg`, `.txt` | — |
+| **Fortinet FortiGate** | `fortigate` | `.conf`, `.cfg` | — |
 | **Cisco ASA** | `cisco_asa` | `.cfg`, `.txt`, `.conf` | SSH |
 | **Cisco FTD** | `cisco_ftd` | `.cfg`, `.txt`, `.conf`, `.json` | FMC REST API |
 | **Juniper SRX** | `juniper_srx` | `.set`, `.txt`, `.conf` | SSH |
 | **Check Point R81** | `checkpoint` | `.json`, `.txt`, `.cfg` | Management API |
-| **Palo Alto PAN-OS** | `palo_alto` | `.xml` (XML only) | — |
+| **Palo Alto PAN-OS** | `palo_alto` | `.xml` (TSF Explorer: `.tgz`, `.zip`) | — |
 
-### Directional Migration Pairs (9 Offline Reviewed Exports)
+### Directional Migration Pairs (14 Offline Exports)
 
-- **FortiGate →** Palo Alto PAN-OS (`.set`), Cisco ASA (`.cfg`), Juniper SRX (`.set`), Check Point R81 (`.json`/`.sh`/`.clish`)
-- **PAN-OS →** FortiGate (`.conf`), Juniper SRX (`.set`), Cisco ASA (`.cfg`), Check Point R81 (`.json`/`.sh`/`.clish`), Cisco FTD (`.json`/`.sh`/`.txt`)
+| Source Vendor | Supported Targets & Output Formats |
+| :--- | :--- |
+| **FortiGate** | Palo Alto PAN-OS (`.set`), Cisco ASA (`.cfg`), Juniper SRX (`.set`), Check Point R81 (`.json` / `.sh` / `.clish`) |
+| **Palo Alto PAN-OS** | FortiGate (`.conf`), Juniper SRX (`.set`), Cisco ASA (`.cfg`), Check Point R81 (`.json` / `.sh` / `.clish`), Cisco FTD (`.json` / `.sh` / `.txt`) |
+| **Cisco ASA** | FortiGate (`.conf`), Palo Alto PAN-OS (`.set`), Cisco FTD (`.json` / `.sh` / `.txt`) |
+| **Check Point R81** | Palo Alto PAN-OS (`.set`), FortiGate (`.conf`) |
 
-See the [Migration Support Matrix](documentation/migration-support-matrix.md) for target baselines, supported object subsets, NAT/routing limits, and manual application steps.
+All pairs produce offline, reviewed exports only (`deployment_available=False`). See the [Migration Support Matrix](documentation/migration-support-matrix.md) for target baselines, converted scope, blockers, and apply steps.
 
 ---
 
 ## Documentation & Development
 
 - **Migration capabilities & limits**: [`documentation/migration-support-matrix.md`](documentation/migration-support-matrix.md)
-- **Deployment, packaging, env vars & architecture**: [`documentation/deployment-and-architecture.md`](documentation/deployment-and-architecture.md) (and [`.env.example`](.env.example))
+- **Environment & runtime configuration**: [`.env.example`](.env.example)
 - **Contributor rules & architecture boundaries**: [`AGENTS.md`](AGENTS.md) and [`src/fwmigrate/conversion/README.md`](src/fwmigrate/conversion/README.md)

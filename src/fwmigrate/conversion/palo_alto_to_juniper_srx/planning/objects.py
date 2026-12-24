@@ -83,6 +83,16 @@ def _ports(value):
     return tuple(values)
 
 
+def _is_inactive_override(override):
+    return (
+        override is not None
+        and override.enabled == "no"
+        and override.explicit_fields == {"enabled"}
+        and not override.raw_extra
+        and all(getattr(override, field) is None for field in ("timeout", "halfclose_timeout", "timewait_timeout"))
+    )
+
+
 def plan_services(source, selected):
     result, refs = [], {}
     services = [item for item in source.services if in_scope(item, selected)]
@@ -92,7 +102,7 @@ def plan_services(source, selected):
         if obj.raw_extra or (obj.tcp is None) == (obj.udp is None):
             blockers.append("SERVICE_SOURCE_OR_PROTOCOL_UNSUPPORTED")
         branch = obj.tcp or obj.udp
-        if branch and (branch.raw_extra or branch.override):
+        if branch and (branch.raw_extra or (branch.override is not None and not _is_inactive_override(branch.override))):
             blockers.append("SERVICE_OVERRIDE_OR_UNKNOWN_SETTINGS_UNSUPPORTED")
         try:
             settings = {"protocol": "tcp" if obj.tcp else "udp", "destination_ports": _ports(branch.port)}

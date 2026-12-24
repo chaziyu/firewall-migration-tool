@@ -52,7 +52,11 @@ def _extract_structured(
     })
     if response.command.lower() == "show-access-rulebase" and response.data.get("uid"):
         root_layer = {"uid": response.data.get("uid"), "name": response.data.get("name"), "type": "access-layer"}
-        for key in ("package", "package-uid", "parent-layer-uid", "parent-rule-uid"):
+        for key in (
+            "package", "package-uid", "parent-layer-uid", "parent-rule-uid",
+            "implicit-cleanup-action", "shared", "firewall",
+            "applications-and-url-filtering", "add-default-rule",
+        ):
             if key in response.data:
                 root_layer[key] = response.data[key]
         layer_response = root_response.model_copy(update={"parent_layer_uid": None, "parent_rule_uid": None})
@@ -118,8 +122,6 @@ def _extract_structured(
 
 
 def _nat_rule(value: dict[str, Any]):
-    if value.get("automatic") or str(value.get("type") or "").lower() in {"automatic-nat-rule", "auto-nat-rule"}:
-        return None
     return CPNATRule
 
 

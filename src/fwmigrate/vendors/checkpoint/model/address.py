@@ -34,6 +34,7 @@ class CPAddressRange(CPAddress):
 
 class CPDNSDomain(CPAddress):
     domain_name: str | None = None
+    is_sub_domain: bool | None = Field(default=None, alias="is-sub-domain")
 
 
 class CPWildcardAddress(CPAddress):

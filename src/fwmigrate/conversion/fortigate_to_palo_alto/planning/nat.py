@@ -5,6 +5,7 @@ from dataclasses import replace
 from ipaddress import IPv4Address, IPv4Network
 
 from fwmigrate.conversion.fortigate_to_palo_alto.models import PANMigrationStatus, PlannedNATRule
+from fwmigrate.vendors.fortigate.fortios.predefined_services import FORTIOS_PREDEFINED_TCP_UDP_SPECS
 from .policies import ipv6_match_warnings, snat_precedence_warnings
 from .services import service_target
 from .addresses import address_references, explicit_all_vdoms
@@ -34,9 +35,10 @@ def _service_matches(names, vdom, views):
         if name in services:
             item = services[name]
             return [name] if item.protocol in {'tcp', 'udp'} and item.port is not None else None
-        if name == 'DNS':
-            return ['FG-DNS-TCP', 'FG-DNS-UDP']
-        return [name] if name in {'ALL', 'HTTP', 'HTTPS'} else None
+        if name in FORTIOS_PREDEFINED_TCP_UDP_SPECS:
+            entries = FORTIOS_PREDEFINED_TCP_UDP_SPECS[name]
+            return [name] if len(entries) == 1 else [f'FG-{name}-{proto.upper()}' for proto, _ in entries]
+        return [name] if name in {'ALL', 'HTTPS'} else None
     result = []
     for name in names or ():
         values = visit(name, set())
@@ -50,7 +52,7 @@ def _service_matches(names, vdom, views):
     return tuple(dict.fromkeys(result)) or None
 
 
-def _packet_disjoint_test(source, derived=None):
+def _packet_disjoint_test(source, derived=None, *, vip_server_zones=None, vip_ext_zones=None):
     """Prove disjoint matches; unresolved names and cycles are never disjoint."""
     objects = {}
     for family in ('addresses', 'address_groups', 'vips', 'vip_groups'):
@@ -127,6 +129,9 @@ def _packet_disjoint_test(source, derived=None):
             vip_port_cache[key] = vip_port_translation(vip, derived)
         return vip_port_cache[key]
 
+    def zones_disjoint(left, right):
+        return bool(left and right and 'any' not in (*left, *right) and set(left).isdisjoint(right))
+
     def independent(first, second):
         # FortiGate VIP eligibility precedes policy matching. Consumer policy zones
         # and addresses alone cannot prove that an SNAT flow avoids the VIP.
@@ -144,10 +149,25 @@ def _packet_disjoint_test(source, derived=None):
             return False
         if first.source_kind != 'source_nat':
             return False
-        # Also exclude VIP reverse-SNAT of the mapped server, even for other destinations.
+        vip_key = (second.source_vdom or 'root', second.source_name)
+        ext_zones = (vip_ext_zones or {}).get(vip_key, ())
+        server_zones = (vip_server_zones or {}).get(vip_key, ())
         destination = (second_vip.extip, second_vip.mappedip[0])
-        return disjoint(first, second, first.source_addresses, (second_vip.mappedip[0],)) and disjoint(
-            first, second, first.destination_addresses, destination)
+        forward_independent = (
+            disjoint(first, second, first.destination_addresses, destination)
+            or (
+                second_vip.extintf not in {None, 'any'}
+                and zones_disjoint(first.from_zones, second.from_zones)
+                and zones_disjoint(first.from_zones, ext_zones)
+            )
+        )
+        # Also exclude VIP reverse-SNAT of the mapped server, even for other destinations.
+        reverse_independent = (
+            disjoint(first, second, first.source_addresses, (second_vip.mappedip[0],))
+            or (get_vip_port_translation(second_vip) is not None and getattr(second_vip, 'nat_source_vip', None) != 'enable')
+            or zones_disjoint(first.from_zones, server_zones)
+        )
+        return forward_independent and reverse_independent
     return independent
 
 
@@ -189,9 +209,10 @@ def plan_nat(source: Any, derived: Any, options: Any, *, explicit_all=None, sour
         vdom = item.vdom or "root"
         policy = policies.get((vdom, item.policy_id))
         matches = _service_matches(policy.service, vdom, service_views) if policy else None
+        egress_is_zone = len(item.egress_interfaces) == 1 and (vdom, item.egress_interfaces[0]) in zone_names
         egress_mapping = (
             getattr(options, "interfaces", {}).get(vdom, {}).get(item.egress_interfaces[0])
-            if len(item.egress_interfaces) == 1 else None
+            if len(item.egress_interfaces) == 1 and not (item.translation_type == "ip_pool" and egress_is_zone) else None
         )
         warnings = list(item.issues)
         if vdom in central_review or None in central_review:
@@ -220,7 +241,9 @@ def plan_nat(source: Any, derived: Any, options: Any, *, explicit_all=None, sour
                     warnings.append(f"NAT {field} zone mapping is incomplete")
             if not policy.srcaddr or not policy.dstaddr:
                 warnings.append("source NAT policy is missing explicit address match")
-        if item.egress_interfaces and (egress_mapping is None or not getattr(egress_mapping, "target_interface", None)):
+        if item.egress_interfaces and not (item.translation_type == "ip_pool" and egress_is_zone) and (
+            egress_mapping is None or not getattr(egress_mapping, "target_interface", None)
+        ):
             warnings.append("missing mapped target interface for NAT egress")
         if item.translation_type == "ip_pool" and (
             len(getattr(item, "pool_types", ())) != len(getattr(item, "pool_names", ()))
@@ -262,6 +285,8 @@ def plan_nat(source: Any, derived: Any, options: Any, *, explicit_all=None, sour
                 service=service_target(name, service_names.get(vdom, ()), getattr(options, 'service_names', {}).get(vdom, {})))
                 for number, name in enumerate(matches, 1))
     vip_consumers = vip_policy_consumers(source, derived)
+    vip_server_zones = {}
+    vip_ext_zones = {}
     for vip in getattr(source, "vips", ()):
         vdom = vip.vdom or "root"
         consumers = vip_consumers.get((vdom, vip.name), ())
@@ -330,6 +355,10 @@ def plan_nat(source: Any, derived: Any, options: Any, *, explicit_all=None, sour
         external_zone = external_zone or choice
         if not external_zone:
             warnings.append("VIP external interface has no mapped original-packet destination zone")
+        else:
+            vip_ext_zones[(vdom, vip.name)] = (external_zone,)
+        if len(to_contexts) == len(referencing) and len(set(to_contexts)) == 1:
+            vip_server_zones[(vdom, vip.name)] = to_contexts[0]
         result.append(PlannedNATRule(
             source_vdom=vip.vdom, source_kind="vip", source_object_type="nat_rule", source_name=vip.name,
             target_vsys=getattr(getattr(options, "vdoms", {}).get(vip.vdom), "vsys", None), target_name=vip.name,
@@ -348,7 +377,7 @@ def plan_nat(source: Any, derived: Any, options: Any, *, explicit_all=None, sour
                 for number, (zones, addresses, service) in enumerate(variants, 1))
     result = _combine_policy_nat(source, result)
     # FortiGate can apply SNAT and VIP translation together; PAN-OS stops at one NAT rule.
-    independent = _packet_disjoint_test(source, derived)
+    independent = _packet_disjoint_test(source, derived, vip_server_zones=vip_server_zones, vip_ext_zones=vip_ext_zones)
     mixed = set()
     for first_index, first in enumerate(result):
         if first.source_kind != 'source_nat':
@@ -478,4 +507,4 @@ def _policy_zones(policy, names, options, zone_names=()):
     if "any" in names:
         return ("any",) if len(names) == 1 else ()
     vdom = getattr(policy, "vdom", None) or "root"
-    return tuple(zone for name in names if (zone := _target_zone(options, vdom, name, zone_names)))
+    return tuple(dict.fromkeys(zone for name in names if (zone := _target_zone(options, vdom, name, zone_names))))

@@ -474,7 +474,8 @@ def _route_collisions(planned, target, device):
             status = "AMBIGUOUS" if len(existing) > 1 or same or not differs else "NAME_CONFLICT"
             result.append({"status": status,
                 "family": "static_route", "source_name": route.source_name, "source_vdom": route.source_vdom or "root",
-                "source_kind": route.source_kind, "target_vsys": route.target_vsys, "target_name": existing[0].name})
+                "source_kind": route.source_kind, "target_vsys": route.target_vsys, "target_name": route.target_name,
+                "evidence": [f"Collides with existing target static route {entry.name!r} ({entry.destination})" for entry in existing]})
     return result
 
 
@@ -616,9 +617,16 @@ def classify_target_object_reuse(plan: PANMigrationPlan, target, device: str | N
         ("source", "source", rule.source_addresses), ("destination", "destination", rule.destination_addresses),
         ("service", "service", rule.service), ("to_interface", "to_interface", rule.to_interface)))
     result.extend(nat_collision_results)
+    nat_collided = {
+        (item["source_vdom"], item.get("source_kind"), item.get("target_vsys"), item["source_name"], item.get("target_name"))
+        for item in nat_collision_results
+    }
     nat_records = [item for item in getattr(target.config, "nat_rules", ()) if item.name and _device(item) == device]
     for rule in plan.nat_rules:
         if not rule.target_name:
+            continue
+        identity = (rule.source_vdom or "root", rule.source_kind, rule.target_vsys, rule.source_name, rule.target_name)
+        if identity in nat_collided:
             continue
         overlaps = [item for item in nat_records if item.name != rule.target_name
                     and (not rule.target_vsys or not item.scope or item.scope.vsys == rule.target_vsys)
@@ -628,8 +636,16 @@ def classify_target_object_reuse(plan: PANMigrationPlan, target, device: str | N
                     and rule.destination_addresses and item.destination and set(rule.destination_addresses) & set(item.destination)
                     and rule.service and item.service == rule.service]
         if overlaps:
-            result.append({"status": "AMBIGUOUS", "family": "nat_rule", "source_name": rule.source_name,
-                           "source_vdom": rule.source_vdom or "root", "target_name": overlaps[0].name})
+            result.append({
+                "status": "AMBIGUOUS",
+                "family": "nat_rule",
+                "source_name": rule.source_name,
+                "source_vdom": rule.source_vdom or "root",
+                "source_kind": rule.source_kind,
+                "target_vsys": rule.target_vsys,
+                "target_name": rule.target_name,
+                "evidence": [f"Overlaps existing target NAT rule {item.name!r}" for item in overlaps],
+            })
     security_collision_results = _rule_collisions(plan.security_rules, target, device, "security_rule", "security_rules", lambda rule: (
         ("from_zones", "from_zones", rule.from_zones), ("to_zones", "to_zones", rule.to_zones),
         ("source", "source", rule.sources), ("destination", "destination", rule.destinations),

@@ -29,9 +29,25 @@ class FGPlannedItem:
 
 
 @dataclass(frozen=True, slots=True)
+class FGScopedFinding:
+    code: str
+    message: str
+    severity: str
+    scope: str
+    affected_families: tuple[str, ...] = ()
+    affected_item_keys: tuple[str, ...] = ()
+    source_path: str | None = None
+    source_scope: str | None = None
+
+    def to_dict(self):
+        return asdict(self)
+
+
+@dataclass(frozen=True, slots=True)
 class FGMigrationPlan:
     items: tuple[FGPlannedItem, ...] = ()
     findings: tuple[str, ...] = ()
+    scoped_findings: tuple[FGScopedFinding, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

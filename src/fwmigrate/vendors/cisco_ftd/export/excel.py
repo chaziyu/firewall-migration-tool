@@ -145,9 +145,7 @@ def export_ftd_excel(
     collection_parts: Any = (), collection_warnings: Any = (),
 ) -> Any:
     profile = ExcelExportProfile(profile)
-    with report_workbook(new_report_workbook(write_only=profile is ExcelExportProfile.FAST)) as workbook:
-        if not workbook.write_only:
-            workbook.remove(workbook.active)
+    with report_workbook(new_report_workbook(write_only=True)) as workbook:
         config = result.config
         derived = getattr(result, "derived", None)
         inventory_items = getattr(result, "inventory_items", None)

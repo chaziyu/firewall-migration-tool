@@ -7,6 +7,10 @@ from .context import unsupported_fields
 from .source_scope import in_scope
 
 
+def sanitize_comment(text: str) -> str:
+    return re.sub(r"[\x00-\x1f\x7f]+", " ", text).strip()[:4096]
+
+
 def plan_addresses(ctx):
     result = []
     for obj in ctx.source.addresses:
@@ -32,7 +36,9 @@ def plan_addresses(ctx):
         except ValueError:
             reasons.append("Malformed IPv4 address value.")
         if obj.description is not None:
-            settings["comment"] = obj.description
+            comment = sanitize_comment(obj.description)
+            if comment:
+                settings["comment"] = comment
         result.append(ctx.item(obj, "address", "firewall address", settings, reasons=reasons))
     for obj in ctx.source.address_groups:
         if not in_scope(obj, ctx.scope):

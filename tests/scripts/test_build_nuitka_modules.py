@@ -1,0 +1,113 @@
+"""Tests for Nuitka module staging, AST hidden-import collection, and packaging paths."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from scripts import build_native_exts, build_nuitka_modules
+
+
+def test_target_modules_all_exist_as_single_files():
+    src_root = build_nuitka_modules.ROOT / "src"
+    for mod in build_nuitka_modules.TARGET_MODULES:
+        target = src_root.joinpath(*mod.split(".")).with_suffix(".py")
+        assert target.is_file(), f"Missing target module source: {target}"
+
+
+def test_extract_hidden_imports_resolves_absolute_and_relative(tmp_path: Path):
+    src = tmp_path / "sample.py"
+    src.write_text(
+        "from __future__ import annotations\n"
+        "import json\n"
+        "from collections import Counter\n"
+        "from . import _fortigate_native\n"
+        "from ..nodes import FortiGateConfigTree\n"
+        "from fwmigrate.source_reporting import metrics\n",
+        encoding="utf-8",
+    )
+    imports = build_nuitka_modules.extract_hidden_imports(
+        "fwmigrate.vendors.fortigate.extraction.sample",
+        src,
+    )
+    assert "__future__" not in imports
+    assert "json" in imports
+    assert "collections" in imports
+    assert "collections.Counter" not in imports
+    assert "fwmigrate.vendors.fortigate.extraction._fortigate_native" in imports
+    assert "fwmigrate.vendors.fortigate.nodes" in imports
+    assert "fwmigrate.source_reporting" in imports
+    assert "fwmigrate.source_reporting.metrics" in imports
+
+
+def test_stage_workspace_replaces_only_compiled_modules_and_writes_hidden_imports(tmp_path: Path):
+    src_pkg = tmp_path / "src/fwmigrate"
+    sub_pkg = src_pkg / "subpkg"
+    sub_pkg.mkdir(parents=True)
+    (src_pkg / "__init__.py").write_text("", encoding="utf-8")
+    compiled_src = sub_pkg / "hot.py"
+    compiled_src.write_text("import decimal\n", encoding="utf-8")
+    sibling_src = sub_pkg / "keep.py"
+    sibling_src.write_text("x = 1\n", encoding="utf-8")
+    native_pyd = sub_pkg / "_native.cp314-win_amd64.pyd"
+    native_pyd.write_bytes(b"MZ-native")
+
+    fake_pyd = tmp_path / "cache/hot.cp314-win_amd64.pyd"
+    fake_pyd.parent.mkdir(parents=True)
+    fake_pyd.write_bytes(b"MZ-fake-pyd")
+
+    staged_src = tmp_path / "installer/build/staged_src"
+    staged_deps = tmp_path / "installer/build/staged_deps"
+    hidden_file = tmp_path / "installer/build/nuitka_hidden_imports.txt"
+
+    build_nuitka_modules.stage_workspace(
+        src_package_dir=src_pkg,
+        staged_src=staged_src,
+        staged_deps=staged_deps,
+        hidden_imports_file=hidden_file,
+        compiled_first_party={"fwmigrate.subpkg.hot": (compiled_src, fake_pyd)},
+        compiled_third_party={},
+    )
+
+    assert not (staged_src / "fwmigrate/subpkg/hot.py").exists()
+    assert (staged_src / "fwmigrate/subpkg/hot.cp314-win_amd64.pyd").is_file()
+    assert (staged_src / "fwmigrate/subpkg/keep.py").is_file()
+    assert (staged_src / "fwmigrate/subpkg/_native.cp314-win_amd64.pyd").is_file()
+    assert compiled_src.is_file()  # Original src/ must never be mutated.
+    assert not staged_deps.exists()
+    assert hidden_file.read_text(encoding="utf-8").splitlines() == ["decimal"]
+
+
+def test_verify_frozen_backend_checks_pyd_presence(tmp_path: Path):
+    backend = tmp_path / "backend"
+    internal = backend / "_internal"
+    mod_dir = internal / "fwmigrate/subpkg"
+    mod_dir.mkdir(parents=True)
+    (mod_dir / "hot.cp314-win_amd64.pyd").write_bytes(b"pyd")
+
+    build_nuitka_modules.verify_frozen_backend(
+        backend,
+        expected_modules=("fwmigrate.subpkg.hot",),
+        nuitka_modules=("fwmigrate.subpkg.hot",),
+    )
+
+    with pytest.raises(RuntimeError, match="Missing compiled .pyd files"):
+        build_nuitka_modules.verify_frozen_backend(
+            backend,
+            expected_modules=("fwmigrate.subpkg.hot", "fwmigrate.subpkg.missing"),
+            nuitka_modules=("fwmigrate.subpkg.hot",),
+        )
+
+
+def test_installer_paths_are_unified_across_packaging_configs():
+    root = build_nuitka_modules.ROOT
+    assert build_native_exts.DEFAULT_OBJ_ROOT == root / "installer/build/native_exts"
+    iss_text = (root / "scripts/installer/FirewallMigrationTool.iss").read_text(encoding="utf-8")
+    assert r"..\..\installer\dist\FirewallMigrationTool" in iss_text
+    assert r"..\..\installer" in iss_text
+    assert "FastCompression" in iss_text
+    ci_text = (root / ".github/workflows/release-desktop.yml").read_text(encoding="utf-8")
+    assert "installer/FirewallMigrationTool-Setup-*.exe" in ci_text
+    assert "installer/SHA256SUMS.txt" in ci_text
+    assert "dist/FirewallMigrationTool-Setup-" not in ci_text

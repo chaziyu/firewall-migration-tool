@@ -6,6 +6,11 @@ from functools import lru_cache
 import re
 from typing import Any, Dict
 
+try:
+    from . import _sanitize_native
+except ImportError:  # pragma: no cover - pure-Python fallback when native extension is absent
+    _sanitize_native = None
+
 SENSITIVE_KEY_PREFIXES = (
     "password",
     "passphrase",
@@ -70,7 +75,7 @@ _CAMEL_TO_KEBAB_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 
 
 @lru_cache(maxsize=4096)
-def is_sensitive_key(key: str) -> bool:
+def _py_is_sensitive_key(key: str) -> bool:
     """Check if a dictionary key name matches sensitive prefixes/names."""
     k = _CAMEL_TO_KEBAB_RE.sub("-", key.strip()).lower().replace("_", "-")
     if k in {"community-type", "vpn-community", "vpn-community-type", "key-length", "password-date"}:
@@ -88,9 +93,18 @@ def is_sensitive_key(key: str) -> bool:
     return False
 
 
+def is_sensitive_key(key: str) -> bool:
+    """Check if a dictionary key name matches sensitive prefixes/names."""
+    if _sanitize_native is not None:
+        res = _sanitize_native.is_sensitive_key(key)
+        if res is not None:
+            return bool(res)
+    return _py_is_sensitive_key(key)
+
+
 def sanitize_source_value(key: str, value: Any) -> Any:
     """Sanitize a value if its key is sensitive, or recursively sanitize dicts and lists."""
-    normalized_key = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "-", key.strip()).lower().replace("_", "-")
+    normalized_key = _CAMEL_TO_KEBAB_RE.sub("-", key.strip()).lower().replace("_", "-")
     if isinstance(value, bool) and normalized_key.endswith(("configured", "present")):
         return value
     if is_sensitive_key(key):
@@ -117,7 +131,7 @@ def sanitize_source_attributes(attrs: Dict[str, Any]) -> Dict[str, Any]:
             else sanitize_source_value(str(key), value) for key, value in attrs.items()}
 
 
-def sanitize_raw_text(text: str) -> str:
+def _py_sanitize_raw_text(text: str) -> str:
     """Sanitize secrets in raw command output, Gaia lines, or config text."""
     if not text or text.isspace():
         return text
@@ -170,10 +184,19 @@ def sanitize_raw_text(text: str) -> str:
         sanitized,
         flags=re.IGNORECASE,
     )
-    return _sanitize_xml_secret_text(sanitized)
+    return _py_sanitize_xml_secret_text(sanitized)
 
 
-def _sanitize_xml_secret_text(text: str) -> str:
+def sanitize_raw_text(text: str) -> str:
+    """Sanitize secrets in raw command output, Gaia lines, or config text."""
+    if _sanitize_native is not None and isinstance(text, str):
+        res = _sanitize_native.sanitize_raw_text(text)
+        if res is not None:
+            return res
+    return _py_sanitize_raw_text(text)
+
+
+def _py_sanitize_xml_secret_text(text: str) -> str:
     """Redact XML element text with a single pass, preserving other evidence."""
     output = []
     stack = []
@@ -243,6 +266,15 @@ def _sanitize_xml_secret_text(text: str) -> str:
     if stack and secret_start is not None:
         return text[:secret_start] + text[secret_start:secret_open_end] + REDACTED_PLACEHOLDER
     return "".join(output)
+
+
+def _sanitize_xml_secret_text(text: str) -> str:
+    """Redact XML element text with a single pass, preserving other evidence."""
+    if _sanitize_native is not None and isinstance(text, str):
+        res = _sanitize_native.sanitize_xml_secret_text(text)
+        if res is not None:
+            return res
+    return _py_sanitize_xml_secret_text(text)
 
 
 def _redact_xml_attributes(tag: str) -> tuple[str, bool]:

@@ -53,6 +53,7 @@ export function SourceReport({
   liveDeviceAccess = false,
   initialSection = 'Overview',
   allowMigration = false,
+  onOpenPortableCli,
 }: {
   data: SourcePreviewData
   activeSection?: string
@@ -67,6 +68,7 @@ export function SourceReport({
   liveDeviceAccess?: boolean
   initialSection?: string
   allowMigration?: boolean
+  onOpenPortableCli?: () => void
 }) {
   const workspace = useWorkspaceOptional()
   const setWorkspaceMeta = workspace?.setWorkspaceMeta
@@ -75,9 +77,10 @@ export function SourceReport({
   const summary = asRecord(data.summary)
   const supportsSecurityAudit = (data.vendor === 'fortigate' || data.vendor === 'palo_alto') && Boolean(data.source_evidence)
   const supportsUnifiedMigration = Boolean(
-    data.source_evidence && (data.vendor === 'fortigate' || data.vendor === 'palo_alto'),
+    data.source_evidence && (data.vendor === 'fortigate' || data.vendor === 'palo_alto' || data.vendor === 'cisco_asa'),
   )
   const showConvertSection = allowMigration && supportsUnifiedMigration
+  const showPortableCliSection = Boolean(onOpenPortableCli && data.vendor === 'fortigate' && data.source_evidence)
   const [internalActiveSection, setInternalActiveSection] = useState(() => (
     initialSection === 'Convert / Migrate' && showConvertSection ? 'Convert / Migrate' : 'Overview'
   ))
@@ -315,10 +318,11 @@ export function SourceReport({
         ...(hasSection('System & Logs') ? ['System & Logs'] : []),
         ...(sections.some((item) => item.label === 'Diagnostics & Coverage' && item.rows.length > 0) || validationRows.length > 0 ? ['Diagnostics & Coverage'] : []),
         ...(hasSection('Additional sections') ? ['Additional sections'] : []),
+        ...(showPortableCliSection ? ['Portable CLI'] : []),
         ...(showConvertSection ? ['Convert / Migrate'] : []),
       ]
     },
-    [sections, supportsSecurityAudit, showConvertSection, validationRows.length],
+    [sections, supportsSecurityAudit, showConvertSection, showPortableCliSection, validationRows.length],
   )
   const baseObjectTabs = isFortiGateWifiSwitch
     ? sourceSections
@@ -405,7 +409,9 @@ export function SourceReport({
   const [handledSectionSeq, setHandledSectionSeq] = useState(0)
   if (selectedReportRequest && selectedReportRequest.seq !== handledSectionSeq) {
     setHandledSectionSeq(selectedReportRequest.seq)
-    if (reportTabs.includes(selectedReportRequest.section)) {
+    if (selectedReportRequest.section === 'Portable CLI' && onOpenPortableCli) {
+      queueMicrotask(() => onOpenPortableCli())
+    } else if (reportTabs.includes(selectedReportRequest.section)) {
       if (!onSectionChange) setInternalActiveSection(selectedReportRequest.section)
       else queueMicrotask(() => onSectionChange(selectedReportRequest.section))
       setSelectedRow(null)
@@ -439,7 +445,7 @@ export function SourceReport({
           tone: fail > 0 ? ('danger' as const) : warn > 0 ? ('warning' as const) : undefined,
         }
       }
-      if (label === 'Convert / Migrate') {
+      if (label === 'Convert / Migrate' || label === 'Portable CLI') {
         return { label, count: null, group: 'migration' as const }
       }
       if (label === 'Diagnostics & Coverage') {
@@ -448,7 +454,7 @@ export function SourceReport({
       const grp = sections.find((s) => s.label === label)
       return { label, count: reportSectionRowCount(grp) }
     }).filter((sec) => {
-      if (sec.label === 'Overview' || sec.label === 'Security Audit' || sec.label === 'PM Lookup' || sec.label === 'Convert / Migrate' || sec.label === 'Diagnostics & Coverage') return true
+      if (sec.label === 'Overview' || sec.label === 'Security Audit' || sec.label === 'PM Lookup' || sec.label === 'Convert / Migrate' || sec.label === 'Portable CLI' || sec.label === 'Diagnostics & Coverage') return true
       return sec.count !== 0
     })
     setWorkspaceMeta({

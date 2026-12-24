@@ -12,6 +12,10 @@ class CPGaiaInterface(CheckPointSourceObject):
     state: str | None = None
     zone: CheckPointObjectReference | str | None = None
     topology: str | None = None
+    vlan_id: int | None = None
+    parent_interface: str | None = None
+    bond_members: list[str] | None = None
+    bond_mode: str | None = None
 
 
 class CPGaiaRouteNextHop(CheckPointSourceObject):

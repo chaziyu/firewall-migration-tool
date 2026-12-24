@@ -102,27 +102,10 @@ def register_palo_alto_to_cisco_ftd_routes(app):
                         mimetype=mimetype,
                         headers={"Content-Disposition": f'attachment; filename="{name}"'},
                     )
-                import yaml
-
                 bundle = io.BytesIO()
                 with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as archive:
                     for name in artifact["files"]:
                         archive.writestr(name, artifact["files"][name]["content"].encode("utf-8"))
-                    archive.writestr(
-                        "migration_report.json",
-                        json.dumps(artifact["report"], ensure_ascii=False, sort_keys=True, indent=2) + "\n",
-                    )
-                    archive.writestr(
-                        "migration_decisions.json",
-                        json.dumps(
-                            app_mod.export_decisions(artifact["source_digest"], artifact["options"]),
-                            ensure_ascii=False,
-                            sort_keys=True,
-                            indent=2,
-                        )
-                        + "\n",
-                    )
-                    archive.writestr("target_mapping.yaml", yaml.safe_dump(artifact["options"], sort_keys=True))
                     workbook = io.BytesIO()
                     source_reporters.get("palo_alto").export_excel(entry.analysis, workbook, source_name=entry.source_name)
                     archive.writestr("source_inventory.xlsx", workbook.getvalue())

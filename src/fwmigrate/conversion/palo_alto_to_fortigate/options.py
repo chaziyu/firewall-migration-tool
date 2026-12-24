@@ -4,7 +4,7 @@ import re
 
 
 POLICY_CHOICES = {"schedule": ("always",), "disabled": ("yes", "no"), "log_start": ("yes", "no"), "log_end": ("yes", "no"),
-                  "negate_source": ("yes", "no"), "negate_destination": ("yes", "no"), "rule_type": ("universal",),
+                  "negate_source": ("yes", "no"), "negate_destination": ("yes", "no"), "rule_type": ("universal", "interzone", "intrazone"),
                   "source_user": ("any",), "category": ("any",)}
 
 
@@ -24,6 +24,7 @@ class FGMigrationOptions:
     profile: dict = field(default_factory=dict)
     timezone: str = ""
     policy_settings: dict = field(default_factory=dict)
+    security_profiles: dict = field(default_factory=dict)
 
     def __post_init__(self):
         for name in ("source_scope", "vdom", "timezone"):
@@ -34,7 +35,7 @@ class FGMigrationOptions:
                 raise ValueError(f"{name} must be a string")
         if self.vdom and not re.fullmatch(r"[A-Za-z0-9_.-]{1,31}", self.vdom):
             raise ValueError("Invalid target VDOM name")
-        for name in ("interfaces", "zones", "routers", "profile", "policy_settings"):
+        for name in ("interfaces", "zones", "routers", "profile", "policy_settings", "security_profiles"):
             value = getattr(self, name)
             if not isinstance(value, dict):
                 raise ValueError(f"{name} must be an object")
@@ -61,7 +62,11 @@ class FGMigrationOptions:
             safe_text(key)
             if type(value) is not int or not 0 <= value <= 251:
                 raise ValueError("Target VRF must be an integer from 0 to 251")
-        allowed = {"fortios_version", "operating_mode", "ngfw_mode", "nat_mode", "vdom_mode", "ports", "pool_return_routing", "traffic_baseline", "vip_arp_reply"}
+        for key, value in self.security_profiles.items():
+            safe_text(key)
+            if not re.fullmatch(r"[A-Za-z0-9_ .-]{1,35}", safe_text(value)):
+                raise ValueError("Invalid target security profile name")
+        allowed = {"fortios_version", "operating_mode", "ngfw_mode", "nat_mode", "vdom_mode", "ports", "pool_return_routing", "traffic_baseline", "vip_arp_reply", "intrazone_fallback"}
         if set(self.profile) - allowed:
             raise ValueError("Unknown FortiGate target profile setting")
         for key, value in self.profile.items():
@@ -70,6 +75,8 @@ class FGMigrationOptions:
                     raise ValueError("Target ports must be explicit interface names")
             else:
                 safe_text(value)
+                if key == "intrazone_fallback" and value not in {"manual", "generate"}:
+                    raise ValueError("Unsupported intrazone_fallback profile setting")
 
     def to_dict(self):
         return asdict(self)

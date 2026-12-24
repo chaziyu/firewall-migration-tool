@@ -8,6 +8,11 @@ WEB_PATHS = (
     *(ROOT / "src" / "fwmigrate" / "web_api").glob("*.py"),
 )
 PAIR_PACKAGES = (
+    "fwmigrate.conversion.checkpoint_to_fortigate",
+    "fwmigrate.conversion.checkpoint_to_palo_alto",
+    "fwmigrate.conversion.cisco_asa_to_cisco_ftd",
+    "fwmigrate.conversion.cisco_asa_to_fortigate",
+    "fwmigrate.conversion.cisco_asa_to_palo_alto",
     "fwmigrate.conversion.fortigate_to_palo_alto",
     "fwmigrate.conversion.palo_alto_to_fortigate",
     "fwmigrate.conversion.fortigate_to_juniper_srx",

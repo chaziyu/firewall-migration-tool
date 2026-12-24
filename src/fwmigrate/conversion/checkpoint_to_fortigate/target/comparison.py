@@ -1,0 +1,67 @@
+"""Fail-closed FortiOS 7.4.6 Central NAT target comparison for Check Point migrations."""
+
+from dataclasses import replace
+
+from ..models import CPFGFinding
+from ..plan_dependencies import ordered_items
+
+
+def _tokens(key, value):
+    if isinstance(value, (list, tuple)):
+        return tuple(str(v) for v in value)
+    if key in {"subnet", "ip", "dst", "start", "end"}:
+        return tuple(str(value).split())
+    return (str(value),)
+
+
+def classify_target_reuse(plan, evidence, options):
+    records = evidence["records"]
+    vdom = options.target_vdom
+    mode_records = [r for r in records if r.source_path == "system settings" and r.vdom == vdom]
+    profile_errors: list[str] = []
+    if len(mode_records) != 1 or mode_records[0].values.get("central-nat") != "enable":
+        profile_errors.append("Destination target snapshot must explicitly verify Central NAT mode is enabled.")
+    if evidence["validation_errors"]:
+        profile_errors.append("Destination FortiGate snapshot contains validation errors.")
+
+    completed = {}
+    for row in ordered_items(plan):
+        blockers = list(row.blockers)
+        blockers.extend(profile_errors)
+        disposition = row.target_disposition
+        relevant = [
+            r
+            for r in records
+            if r.source_path == row.section and (r.vdom == row.target_vdom or r.cli_scope == "global")
+        ]
+        matches = [r for r in relevant if r.object_name == row.target_name]
+
+        if len(matches) > 1 or any((r.cli_scope, r.vdom, r.source_path, r.object_name) in evidence["duplicates"] for r in matches):
+            blockers.append("TARGET_OBJECT_AMBIGUOUS")
+        elif matches:
+            rec = matches[0]
+            settings_dict = dict(row.settings)
+            equal = all(k in rec.values and _tokens(k, rec.values[k]) == v for k, v in settings_dict.items())
+            if equal:
+                disposition = "REUSE"
+            else:
+                blockers.append("TARGET_OBJECT_CONFLICT")
+        elif row.family in {"policy", "nat", "vip", "static_route"} and any(r.object_name is not None for r in relevant):
+            blockers.append("TARGET_TRAFFIC_TABLE_NOT_EMPTY")
+
+        completed[row.key] = replace(
+            row,
+            blockers=tuple(dict.fromkeys(blockers)),
+            target_disposition=disposition,
+        )
+
+    findings = [
+        *plan.findings,
+        CPFGFinding(
+            code="DESTINATION_SNAPSHOT_COMPARED",
+            severity="info",
+            message="Target FortiOS 7.4.6 Central NAT snapshot compared for object reuse and empty traffic tables.",
+            blocking=False,
+        ),
+    ]
+    return replace(plan, items=tuple(completed[r.key] for r in plan.items), findings=tuple(findings))

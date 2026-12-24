@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import os
 import shutil
 import subprocess
@@ -10,6 +11,7 @@ import sysconfig
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_OBJ_ROOT = ROOT / "installer/build/native_exts"
 
 
 def _find_vcvars64() -> Path | None:
@@ -56,12 +58,14 @@ def _python_lib_dir() -> Path:
 _EXTENSIONS: tuple[tuple[str, Path], ...] = (
     ("_tsf_native", ROOT / "src/fwmigrate/tsf/_tsf_native.cpp"),
     ("_fast_xlsx_native", ROOT / "src/fwmigrate/source_reporting/_fast_xlsx_native.cpp"),
+    ("_ip_native", ROOT / "src/fwmigrate/source_reporting/_ip_native.cpp"),
+    ("_sanitize_native", ROOT / "src/fwmigrate/extraction/_sanitize_native.cpp"),
     ("_fortigate_native", ROOT / "src/fwmigrate/vendors/fortigate/_fortigate_native.cpp"),
     ("_juniper_native", ROOT / "src/fwmigrate/vendors/juniper_srx/_juniper_native.cpp"),
 )
 
 
-def build_extension(name: str, src: Path) -> Path:
+def build_extension(name: str, src: Path, obj_root: Path = DEFAULT_OBJ_ROOT) -> Path:
     ext_suffix = sysconfig.get_config_var("EXT_SUFFIX") or (".pyd" if os.name == "nt" else ".so")
     out = src.with_name(f"{name}{ext_suffix}")
     if out.is_file() and out.stat().st_mtime >= src.stat().st_mtime:
@@ -69,7 +73,7 @@ def build_extension(name: str, src: Path) -> Path:
     include_dir = Path(sysconfig.get_path("include"))
 
     if os.name == "nt":
-        obj_dir = ROOT / "build/native_exts" / name
+        obj_dir = obj_root / name
         obj_dir.mkdir(parents=True, exist_ok=True)
         lib_dir = _python_lib_dir()
         py_lib = lib_dir / f"python{sys.version_info.major}{sys.version_info.minor}.lib"
@@ -113,9 +117,18 @@ def build_extension(name: str, src: Path) -> Path:
     return out
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--obj-dir",
+        type=Path,
+        default=DEFAULT_OBJ_ROOT,
+        help="Directory for intermediate C++ object and import library files.",
+    )
+    args = parser.parse_args(argv)
+    obj_root = args.obj_dir if args.obj_dir.is_absolute() else (ROOT / args.obj_dir)
     for name, src in _EXTENSIONS:
-        out = build_extension(name, src)
+        out = build_extension(name, src, obj_root=obj_root)
         print(f"Built {out.relative_to(ROOT)}")
     return 0
 

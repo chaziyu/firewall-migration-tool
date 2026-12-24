@@ -151,9 +151,7 @@ def export_checkpoint_excel(
     collection_parts: Any = (), collection_warnings: Any = (),
 ) -> Any:
     profile = ExcelExportProfile(profile)
-    with report_workbook(new_report_workbook(write_only=profile is ExcelExportProfile.FAST)) as workbook:
-        if not workbook.write_only:
-            workbook.remove(workbook.active)
+    with report_workbook(new_report_workbook(write_only=True)) as workbook:
         validation = CheckPointValidationIndex(result.validation.issues)
         for name in SHEET_ORDER:
             sheet = workbook.create_sheet(name)

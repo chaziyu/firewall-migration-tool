@@ -1,13 +1,14 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Badge } from '../../components/common/Badge'
 import { Button } from '../../components/common/Button'
+import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { LoadingState } from '../../components/common/LoadingState'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import type { SourcePreviewData } from '../source/types'
 import { saveBlobWithFallback } from '../../utils/desktop'
 import { buildMigrationHtmlReport, downloadHtmlReport } from './migrationHtmlReport'
-import { buildConvertedSectionTables } from './migrationResultTables'
+import { buildConvertedSectionTables, type ResultTableRow } from './migrationResultTables'
 import {
   executeUnifiedConversion,
   groupUnifiedFields,
@@ -31,8 +32,6 @@ type Props = {
 
 type RowFilter = 'all' | 'missing' | 'edited'
 type ResultTab = 'converted' | 'excluded' | 'config'
-
-const INITIAL_RESULT_ROW_LIMIT = 250
 
 function isFieldEdited(
   field: UnifiedMatchField,
@@ -70,7 +69,7 @@ function filterResultItems(items: UnifiedResultItem[], query: string, category: 
   })
 }
 
-/** Unified, linear 3-step conversion workflow across all 9 supported migration pairs. */
+/** Unified, linear 3-step conversion workflow across all 11 supported migration pairs. */
 export function UnifiedMigrationWorkflow({
   preview,
   sourceEvidence,
@@ -102,7 +101,6 @@ export function UnifiedMigrationWorkflow({
   const [selectedSectionCategory, setSelectedSectionCategory] = useState('')
   const [resultSearch, setResultSearch] = useState('')
   const [resultCategory, setResultCategory] = useState('')
-  const [showAllResultRows, setShowAllResultRows] = useState(false)
   const [copiedOutput, setCopiedOutput] = useState(false)
 
   const requestSeq = useRef(0)
@@ -192,7 +190,6 @@ export function UnifiedMigrationWorkflow({
     setSelectedSectionCategory('')
     setResultSearch('')
     setResultCategory('')
-    setShowAllResultRows(false)
     setPhase('preparing')
     try {
       const nextPrepared = await prepareUnifiedMigration(pairId, sourceEvidence, values)
@@ -305,9 +302,27 @@ export function UnifiedMigrationWorkflow({
     return activeSection.rows.filter((row) => row.searchText.includes(q))
   }, [activeSection, resultSearch])
 
-  const visibleSectionRows = showAllResultRows
-    ? filteredSectionRows
-    : filteredSectionRows.slice(0, INITIAL_RESULT_ROW_LIMIT)
+  const convertedColumns = useMemo<DataTableColumn<ResultTableRow>[]>(() => {
+    if (!activeSection) return []
+    const shortKeys = new Set(['type', 'action', 'log', 'metric', 'vr', 'protocol', 'ports'])
+    const identityKeys = new Set(['source', 'target', 'rule'])
+    return activeSection.columns.map((col) => ({
+      key: col.key,
+      label: col.label,
+      mono: col.mono,
+      widthKind: col.badge || shortKeys.has(col.key)
+        ? 'short'
+        : identityKeys.has(col.key)
+          ? 'identity'
+          : 'content',
+      cellText: (row) => row.cells[col.key] ?? '—',
+      renderCell: col.badge === 'action'
+        ? (_row, _idx, text) => <Badge variant={actionBadgeVariant(text)}>{text}</Badge>
+        : col.badge === 'status'
+          ? (_row, _idx, text) => <Badge variant="allow">{text}</Badge>
+          : undefined,
+    }))
+  }, [activeSection])
 
   const excludedItems = useMemo(() => result?.excludedItems ?? [], [result?.excludedItems])
 
@@ -322,16 +337,41 @@ export function UnifiedMigrationWorkflow({
     [excludedItems, resultSearch, resultCategory],
   )
 
-  const visibleExcludedItems = showAllResultRows
-    ? filteredExcludedItems
-    : filteredExcludedItems.slice(0, INITIAL_RESULT_ROW_LIMIT)
+  const excludedColumns = useMemo<DataTableColumn<UnifiedResultItem>[]>(() => [
+    {
+      key: 'category',
+      label: 'Category',
+      widthKind: 'short',
+      cellText: (item) => item.category,
+    },
+    {
+      key: 'sourceName',
+      label: 'Source Name',
+      widthKind: 'identity',
+      mono: true,
+      cellText: (item) => item.sourceName,
+    },
+    {
+      key: 'disposition',
+      label: 'Status',
+      widthKind: 'short',
+      cellText: (item) => item.disposition,
+      renderCell: (_item, _idx, text) => <Badge variant="warn">{text}</Badge>,
+    },
+    {
+      key: 'detail',
+      label: 'Reason',
+      widthKind: 'content',
+      cellText: (item) => item.detail || '—',
+    },
+  ], [])
 
   if (!availablePairs.length || !activeMeta) {
     return (
       <section className={styles.card} aria-label="Migration">
         <h3 className={styles.cardTitle}>Migration</h3>
         <p className={styles.muted}>
-          Automated target conversion is currently available for FortiGate and Palo Alto PAN-OS source configurations.
+          Automated target conversion is currently available for FortiGate, Palo Alto PAN-OS, and Cisco ASA source configurations.
         </p>
       </section>
     )
@@ -391,7 +431,6 @@ export function UnifiedMigrationWorkflow({
     setResultTab(nextTab)
     setResultSearch('')
     setResultCategory('')
-    setShowAllResultRows(false)
   }
 
   function renderFieldControl(field: UnifiedMatchField, compact = false) {
@@ -436,51 +475,53 @@ export function UnifiedMigrationWorkflow({
 
   return (
     <section className={styles.container} aria-label="Convert configuration">
-      <div className={styles.targetBar}>
-        <div className={styles.targetMeta}>
-          <h3 className={styles.cardTitle}>
-            {onSidebarSlotChange ? `Target: ${activeMeta.targetLabel}` : 'Target Platform'}
-          </h3>
-          <p className={styles.muted}>
-            Baseline: {activeMeta.baseline} · Output: {activeMeta.format}
-          </p>
+      {(!onSidebarSlotChange || phase !== 'done') && (
+        <div className={styles.targetBar}>
+          <div className={styles.targetMeta}>
+            <h3 className={styles.cardTitle}>
+              {onSidebarSlotChange ? `Target: ${activeMeta.targetLabel}` : 'Target Platform'}
+            </h3>
+            <p className={styles.muted}>
+              Baseline: {activeMeta.baseline} · Output: {activeMeta.format}
+            </p>
+          </div>
+
+          {!onSidebarSlotChange && (
+            <div className={styles.targetGrid} role="radiogroup" aria-label="Target platform">
+              {availablePairs.map((pair) => {
+                const active = pair.id === activePairId
+                return (
+                  <button
+                    key={pair.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    className={`${styles.targetChip} ${active ? styles.targetChipActive : ''}`}
+                    onClick={() => handleSelectPair(pair.id)}
+                  >
+                    <span>{pair.targetLabel}</span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+
+          {phase === 'matching' && prepared && (
+            <div className={styles.headerActions}>
+              <Badge variant={missingRequired ? 'warn' : 'allow'}>
+                {missingRequired ? `Missing ${missingCount}` : 'Ready · Auto-filled'}
+              </Badge>
+              <Button
+                type="button"
+                disabled={missingRequired}
+                onClick={() => void handleConvertClick()}
+              >
+                Convert to {activeMeta.targetLabel}
+              </Button>
+            </div>
+          )}
         </div>
-
-        {!onSidebarSlotChange && (
-          <div className={styles.targetGrid} role="radiogroup" aria-label="Target platform">
-            {availablePairs.map((pair) => {
-              const active = pair.id === activePairId
-              return (
-                <button
-                  key={pair.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  className={`${styles.targetChip} ${active ? styles.targetChipActive : ''}`}
-                  onClick={() => handleSelectPair(pair.id)}
-                >
-                  <span>{pair.targetLabel}</span>
-                </button>
-              )
-            })}
-          </div>
-        )}
-
-        {phase === 'matching' && prepared && (
-          <div className={styles.headerActions}>
-            <Badge variant={missingRequired ? 'warn' : 'allow'}>
-              {missingRequired ? `Missing ${missingCount}` : 'Ready · Auto-filled'}
-            </Badge>
-            <Button
-              type="button"
-              disabled={missingRequired}
-              onClick={() => void handleConvertClick()}
-            >
-              Convert to {activeMeta.targetLabel}
-            </Button>
-          </div>
-        )}
-      </div>
+      )}
 
       {error && <ErrorBanner message={error} />}
 
@@ -742,17 +783,38 @@ export function UnifiedMigrationWorkflow({
         <div className={styles.card}>
           <div className={styles.cardHeader}>
             <div>
-              <h4 className={styles.cardTitle}>
-                {activeMeta.targetLabel} — {result.statusLabel}
-              </h4>
+              <div className={styles.resultTitleRow}>
+                <h4 className={styles.cardTitle}>{activeMeta.targetLabel}</h4>
+                <Badge variant={result.status === 'READY' ? 'allow' : result.status === 'PARTIAL' ? 'warn' : 'info'}>
+                  {result.status === 'READY' ? 'Ready' : result.status === 'PARTIAL' ? 'Partial' : 'No changes'}
+                </Badge>
+              </div>
               <p className={styles.muted}>
-                Baseline: {activeMeta.baseline} · Format: {activeMeta.format}
+                Baseline: {activeMeta.baseline} · {activeMeta.format} · {result.statusLabel}
               </p>
             </div>
             <div className={styles.headerActions}>
-              <Badge variant={result.status === 'READY' ? 'allow' : result.status === 'PARTIAL' ? 'warn' : 'info'}>
-                {result.status === 'READY' ? 'Ready' : result.status === 'PARTIAL' ? 'Partial' : 'No changes'}
-              </Badge>
+              {result.downloads.map((item) => (
+                <Button
+                  key={item.id}
+                  type="button"
+                  size="compact"
+                  variant={item.primary ? 'primary' : 'secondary'}
+                  disabled={downloadingId !== null}
+                  onClick={() => void handleDownload(item)}
+                >
+                  {downloadingId === item.id ? 'Downloading…' : item.label}
+                </Button>
+              ))}
+              <Button
+                type="button"
+                variant="secondary"
+                size="compact"
+                disabled={downloadingId !== null}
+                onClick={handleDownloadHtmlReport}
+              >
+                HTML report (.html)
+              </Button>
               {(prepared?.fields.length ?? 0) > 0 && (
                 <Button
                   type="button"
@@ -767,52 +829,31 @@ export function UnifiedMigrationWorkflow({
           </div>
 
           <div className={styles.kpiStrip} aria-label="Conversion metrics">
-            <div className={styles.kpiTile}>
+            <button
+              type="button"
+              className={`${styles.kpiTile} ${resultTab === 'converted' ? styles.kpiTileActive : ''}`}
+              onClick={() => switchResultTab('converted')}
+            >
               <span className={styles.kpiLabel}>Converted</span>
               <span className={styles.kpiValue}>{result.convertedTotal}</span>
-            </div>
-            <div className={styles.kpiTile}>
+            </button>
+            <button
+              type="button"
+              className={`${styles.kpiTile} ${resultTab === 'excluded' ? styles.kpiTileActive : ''}`}
+              onClick={() => switchResultTab('excluded')}
+            >
               <span className={styles.kpiLabel}>Excluded / Manual</span>
               <span className={styles.kpiValue}>{result.excludedCount}</span>
-            </div>
-            <div className={styles.kpiTile}>
+            </button>
+            <button
+              type="button"
+              className={`${styles.kpiTile} ${resultTab === 'config' ? styles.kpiTileActive : ''}`}
+              onClick={() => switchResultTab('config')}
+            >
               <span className={styles.kpiLabel}>Commands / Files</span>
               <span className={styles.kpiValue}>{result.commandCount}</span>
-            </div>
+            </button>
           </div>
-
-          <div className={styles.actions}>
-            {result.downloads.map((item) => (
-              <Button
-                key={item.id}
-                type="button"
-                variant={item.primary ? 'primary' : 'secondary'}
-                disabled={downloadingId !== null}
-                onClick={() => void handleDownload(item)}
-              >
-                {downloadingId === item.id ? 'Downloading…' : item.label}
-              </Button>
-            ))}
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={downloadingId !== null}
-              onClick={handleDownloadHtmlReport}
-            >
-              Download HTML report (.html)
-            </Button>
-          </div>
-
-          {result.convertedFamilies.length > 0 && (
-            <div className={styles.summaryGrid} aria-label="Converted summary">
-              {result.convertedFamilies.map((item) => (
-                <div key={item.family} className={styles.summaryTile}>
-                  <span>{item.label}</span>
-                  <span className={styles.summaryCount}>{item.count}</span>
-                </div>
-              ))}
-            </div>
-          )}
 
           <div className={styles.tabBar} role="tablist" aria-label="Conversion result details">
             <button
@@ -822,7 +863,8 @@ export function UnifiedMigrationWorkflow({
               className={`${styles.tabButton} ${resultTab === 'converted' ? styles.tabButtonActive : ''}`}
               onClick={() => switchResultTab('converted')}
             >
-              Converted Items ({result.convertedItems.length})
+              <span>Converted Items</span>
+              <span className={styles.tabCount}>{result.convertedItems.length}</span>
             </button>
             <button
               type="button"
@@ -831,7 +873,8 @@ export function UnifiedMigrationWorkflow({
               className={`${styles.tabButton} ${resultTab === 'excluded' ? styles.tabButtonActive : ''}`}
               onClick={() => switchResultTab('excluded')}
             >
-              Manual / Excluded ({result.excludedItems.length})
+              <span>Manual / Excluded</span>
+              <span className={styles.tabCount}>{result.excludedItems.length}</span>
             </button>
             <button
               type="button"
@@ -840,7 +883,8 @@ export function UnifiedMigrationWorkflow({
               className={`${styles.tabButton} ${resultTab === 'config' ? styles.tabButtonActive : ''}`}
               onClick={() => switchResultTab('config')}
             >
-              Generated Config ({result.commandCount})
+              <span>Generated Config</span>
+              <span className={styles.tabCount}>{result.commandCount}</span>
             </button>
           </div>
 
@@ -864,7 +908,6 @@ export function UnifiedMigrationWorkflow({
                         onClick={() => {
                           setSelectedSectionCategory(section.category)
                           setResultSearch('')
-                          setShowAllResultRows(false)
                         }}
                       >
                         <span>{section.category}</span>
@@ -877,15 +920,17 @@ export function UnifiedMigrationWorkflow({
                 <div className={styles.resultToolbar}>
                   <input
                     type="search"
-                    className={styles.searchInput}
+                    className={styles.resultSearchInput}
                     aria-label={`Filter ${activeSection.category}`}
                     placeholder={`Filter ${activeSection.category.toLowerCase()}…`}
                     value={resultSearch}
-                    onChange={(e) => {
-                      setResultSearch(e.target.value)
-                      setShowAllResultRows(false)
-                    }}
+                    onChange={(e) => setResultSearch(e.target.value)}
                   />
+                  <span className={styles.resultCount}>
+                    {filteredSectionRows.length === activeSection.rows.length
+                      ? `${activeSection.rows.length} items`
+                      : `${filteredSectionRows.length} of ${activeSection.rows.length} items`}
+                  </span>
                 </div>
 
                 {filteredSectionRows.length === 0 ? (
@@ -903,63 +948,14 @@ export function UnifiedMigrationWorkflow({
                     )}
                   </div>
                 ) : (
-                  <>
-                    <div className={styles.tableScroll}>
-                      <table className={styles.resultTable}>
-                        <thead>
-                          <tr>
-                            {activeSection.columns.map((col) => (
-                              <th key={col.key} scope="col">{col.label}</th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {visibleSectionRows.map((row) => (
-                            <tr key={row.id}>
-                              {activeSection.columns.map((col) => {
-                                const val = row.cells[col.key] ?? '—'
-                                if (col.badge === 'action') {
-                                  return (
-                                    <td key={col.key}>
-                                      <Badge variant={actionBadgeVariant(val)}>{val}</Badge>
-                                    </td>
-                                  )
-                                }
-                                if (col.badge === 'status') {
-                                  return (
-                                    <td key={col.key}>
-                                      <Badge variant="allow">{val}</Badge>
-                                    </td>
-                                  )
-                                }
-                                return (
-                                  <td key={col.key} className={col.mono ? styles.sourceCell : undefined}>
-                                    {val}
-                                  </td>
-                                )
-                              })}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-
-                    {filteredSectionRows.length > INITIAL_RESULT_ROW_LIMIT && !showAllResultRows && (
-                      <div className={styles.footerRow}>
-                        <span className={styles.muted}>
-                          Showing first {INITIAL_RESULT_ROW_LIMIT} of {filteredSectionRows.length} items in {activeSection.category}.
-                        </span>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="compact"
-                          onClick={() => setShowAllResultRows(true)}
-                        >
-                          Show all {filteredSectionRows.length} items
-                        </Button>
-                      </div>
-                    )}
-                  </>
+                  <DataTable
+                    rows={filteredSectionRows}
+                    columns={convertedColumns}
+                    rowKey={(row) => row.id}
+                    resizable
+                    resetKey={`${activePairId}:${activeSection.category}:${resultSearch}`}
+                    ariaLabel={activeSection.category}
+                  />
                 )}
               </>
             )
@@ -980,29 +976,28 @@ export function UnifiedMigrationWorkflow({
               <div className={styles.resultToolbar}>
                 <input
                   type="search"
-                  className={styles.searchInput}
+                  className={styles.resultSearchInput}
                   aria-label="Filter excluded items"
                   placeholder="Filter by name or reason…"
                   value={resultSearch}
-                  onChange={(e) => {
-                    setResultSearch(e.target.value)
-                    setShowAllResultRows(false)
-                  }}
+                  onChange={(e) => setResultSearch(e.target.value)}
                 />
                 <select
                   className={styles.categorySelect}
                   aria-label="Filter excluded by category"
                   value={resultCategory}
-                  onChange={(e) => {
-                    setResultCategory(e.target.value)
-                    setShowAllResultRows(false)
-                  }}
+                  onChange={(e) => setResultCategory(e.target.value)}
                 >
                   <option value="">All categories ({excludedItems.length})</option>
                   {excludedCategories.map((cat) => (
                     <option key={cat} value={cat}>{cat}</option>
                   ))}
                 </select>
+                <span className={styles.resultCount}>
+                  {filteredExcludedItems.length === excludedItems.length
+                    ? `${excludedItems.length} items`
+                    : `${filteredExcludedItems.length} of ${excludedItems.length} items`}
+                </span>
               </div>
 
               {filteredExcludedItems.length === 0 ? (
@@ -1027,48 +1022,15 @@ export function UnifiedMigrationWorkflow({
                   )}
                 </div>
               ) : (
-                <>
-                  <div className={styles.tableScroll}>
-                    <table className={styles.resultTable}>
-                      <thead>
-                        <tr>
-                          <th scope="col">Category</th>
-                          <th scope="col">Source Name</th>
-                          <th scope="col">Status</th>
-                          <th scope="col">Reason</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {visibleExcludedItems.map((item, idx) => (
-                          <tr key={`${item.family}-${item.sourceName}-${idx}`}>
-                            <td>{item.category}</td>
-                            <td className={styles.sourceCell}>{item.sourceName}</td>
-                            <td>
-                              <Badge variant="warn">{item.disposition}</Badge>
-                            </td>
-                            <td>{item.detail}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  {filteredExcludedItems.length > INITIAL_RESULT_ROW_LIMIT && !showAllResultRows && (
-                    <div className={styles.footerRow}>
-                      <span className={styles.muted}>
-                        Showing first {INITIAL_RESULT_ROW_LIMIT} of {filteredExcludedItems.length} matching items.
-                      </span>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="compact"
-                        onClick={() => setShowAllResultRows(true)}
-                      >
-                        Show all {filteredExcludedItems.length} items
-                      </Button>
-                    </div>
-                  )}
-                </>
+                <DataTable
+                  rows={filteredExcludedItems}
+                  columns={excludedColumns}
+                  rowKey={(item, idx) => `${item.family}-${item.sourceName}-${idx}`}
+                  resizable
+                  wrapRows
+                  resetKey={`${activePairId}:excluded:${resultCategory}:${resultSearch}`}
+                  ariaLabel="Manual or excluded items"
+                />
               )}
             </>
           )}

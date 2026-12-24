@@ -198,6 +198,7 @@ test('Sidebar renders pre-upload Workspace Mode navigation when workspaceMeta is
   assert.ok(publicHtml.includes('2. Live Collect'))
   assert.ok(publicHtml.includes('3. Convert Config'))
   assert.ok(publicHtml.includes('4. Sanitize Config'))
+  assert.ok(publicHtml.includes('5. Portable CLI'))
   assert.ok(publicHtml.includes('Local'))
 
   const localHtml = renderToStaticMarkup(createElement(Sidebar, {

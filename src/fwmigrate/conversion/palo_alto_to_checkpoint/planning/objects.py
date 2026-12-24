@@ -98,6 +98,16 @@ def plan_addresses(source, selected):
     return result
 
 
+def _is_inactive_override(override):
+    return (
+        override is not None
+        and override.enabled == "no"
+        and override.explicit_fields == {"enabled"}
+        and not override.raw_extra
+        and all(getattr(override, field) is None for field in ("timeout", "halfclose_timeout", "timewait_timeout"))
+    )
+
+
 def plan_services(source, selected):
     result, refs = [], {}
     for obj in (obj for obj in source.services if in_scope(obj, selected)):
@@ -107,17 +117,21 @@ def plan_services(source, selected):
             if obj.raw_extra or (obj.tcp is None) == (obj.udp is None):
                 raise ValueError("SERVICE_PROTOCOL_OR_SETTINGS_UNSUPPORTED")
             branch = obj.tcp or obj.udp
-            if branch.raw_extra or branch.override:
+            if branch.raw_extra or (branch.override is not None and not _is_inactive_override(branch.override)):
                 raise ValueError("SERVICE_OVERRIDE_OR_UNKNOWN_SETTINGS_UNSUPPORTED")
-            sources, destinations = _ports(branch.source_port), _ports(branch.port)
+            sources = _ports(branch.source_port) if branch.source_port is not None else (None,)
+            destinations = _ports(branch.port)
             if len(sources) * len(destinations) > 256:
                 raise ValueError("SERVICE_EXPANSION_LIMIT")
             protocol = "tcp" if obj.tcp else "udp"
             for index, (src, dst) in enumerate(product(sources, destinations)):
                 leaf = item(obj, "service", suffix=f":{index}")
+                body = {"name": leaf.target_name, "port": dst,
+                        "match-for-any": False, "match-by-protocol-signature": False}
+                if src is not None:
+                    body["source-port"] = src
                 leaves.append(item(obj, "service", suffix=f":{index}", settings=(operation(leaf.key,
-                    "add-service-" + protocol, {"name": leaf.target_name, "source-port": src, "port": dst,
-                        "match-for-any": False, "match-by-protocol-signature": False}),)))
+                    "add-service-" + protocol, body),)))
         except ValueError as exc:
             blockers.append(str(exc))
         deps = tuple(leaf.key for leaf in leaves)

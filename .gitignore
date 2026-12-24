@@ -25,6 +25,7 @@ htmlcov/
 # Build and packaging output
 build/
 dist/
+installer/
 pip-wheel-metadata/
 
 # Local secrets and customer data: never commit actual configurations
@@ -35,7 +36,7 @@ pip-wheel-metadata/
 *.xlsx
 *.xml
 examples/
-config file example/
+Config File/
 migration_output/
 
 # Sanitized test fixtures are intentionally committed

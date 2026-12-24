@@ -1,7 +1,7 @@
 """Deterministic FortiGate address mappings for Palo Alto."""
 
 from typing import Any
-from ipaddress import IPv4Interface
+from ipaddress import IPv4Address, IPv4Interface
 
 from fwmigrate.conversion.fortigate_to_palo_alto.models import (
     MigrationIssue,
@@ -131,6 +131,14 @@ def _plan_address(source: Any, options: Any, derived=None, config=None):
         if subnet is None:
             subnet = effective_value(derived, source.vdom, 'address', source.name, 'subnet')
         representations['ipmask'] = bool(subnet)
+        if (
+            getattr(source, "name", None) == "all"
+            and selected in {None, "ipmask"}
+            and not any(representations.values())
+        ):
+            selected = "ipmask"
+            subnet = "0.0.0.0 0.0.0.0"
+            representations["ipmask"] = True
     if selected is None:
         candidates = [kind for kind, present in representations.items() if present]
         selected = candidates[0] if len(candidates) == 1 else None
@@ -146,7 +154,12 @@ def _plan_address(source: Any, options: Any, derived=None, config=None):
     elif selected == "fqdn" and representations["fqdn"]:
         address_type, value = "fqdn", source.fqdn
     elif selected == "wildcard" and representations["wildcard"]:
-        address_type, value = "ip-wildcard", source.wildcard
+        converted = _fortigate_wildcard_to_pan(source.wildcard)
+        if converted:
+            address_type, value = "ip-wildcard", converted
+        else:
+            status = PANMigrationStatus.UNSUPPORTED
+            warnings = (*warnings, "address wildcard is not a valid explicit IPv4 wildcard mask")
     elif selected == "wildcard-fqdn":
         status = PANMigrationStatus.UNSUPPORTED
         warnings = (*warnings, "wildcard FQDN requires manual target semantics")
@@ -187,8 +200,7 @@ def _plan_address(source: Any, options: Any, derived=None, config=None):
         status = PANMigrationStatus.UNSUPPORTED
         warnings = (*warnings, "IPv6 address semantics require manual design")
     if getattr(source, "tagging", ()):
-        status = PANMigrationStatus.MANUAL_REVIEW
-        warnings = (*warnings, "Source address tagging requires manual metadata review")
+        warnings = (*warnings, "Source address tagging is preserved as source-only evidence")
     if description_issue := object_description_issue(getattr(source, "comment", None)):
         status = PANMigrationStatus.MANUAL_REVIEW
         warnings = (*warnings, description_issue)
@@ -208,6 +220,25 @@ def _plan_address(source: Any, options: Any, derived=None, config=None):
         ),
         issue,
     )
+
+
+def _fortigate_wildcard_to_pan(value: str | None) -> str | None:
+    if not isinstance(value, str):
+        return None
+    parts = value.split()
+    if len(parts) == 2:
+        raw_ip, raw_mask = parts
+    elif len(parts) == 1 and parts[0].count("/") == 1:
+        raw_ip, raw_mask = parts[0].split("/")
+    else:
+        return None
+    try:
+        ip_addr = IPv4Address(raw_ip)
+        mask_addr = IPv4Address(raw_mask)
+    except ValueError:
+        return None
+    inverted = IPv4Address(int(mask_addr) ^ 0xFFFFFFFF)
+    return f"{ip_addr}/{inverted}"
 
 
 def _plan_group(source: Any, options: Any):
@@ -235,8 +266,7 @@ def _plan_group(source: Any, options: Any):
         status = PANMigrationStatus.MANUAL_REVIEW
         warnings = (*warnings, "address-group membership is not explicit in the source")
     if getattr(source, "tagging", ()):
-        status = PANMigrationStatus.MANUAL_REVIEW
-        warnings = (*warnings, "Source address-group tagging requires manual metadata review")
+        warnings = (*warnings, "Source address-group tagging is preserved as source-only evidence")
     if description_issue := object_description_issue(getattr(source, "comment", None)):
         status = PANMigrationStatus.MANUAL_REVIEW
         warnings = (*warnings, description_issue)

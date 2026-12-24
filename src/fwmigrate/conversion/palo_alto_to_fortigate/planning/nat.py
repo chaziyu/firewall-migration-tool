@@ -1,47 +1,108 @@
-"""Restricted isolated central NAT; unknown overlaps remain manual."""
+"""Overlap-aware central SNAT, DNAT/VIP, and NAT-to-policy linking."""
+from dataclasses import replace
 from ipaddress import IPv4Address, IPv4Interface, IPv4Network
+import re
 
 from ..models import digest
 from .context import unsupported_fields
+from .match_overlap import OverlapResult, nat_affects_policy, nat_rules_overlap
 from .source_scope import identity, in_scope
 
 
-def _disjoint_source_rules(ctx, rules):
-    """Prove independence only for explicit, direct IPv4 source prefixes."""
-    prefixes = []
-    for rule in rules:
-        if rule.destination_translation is not None or not rule.source:
-            return False
-        current = []
-        for name in rule.source:
-            addresses = [obj for obj in ctx.source.addresses if in_scope(obj, ctx.scope) and obj.name == name]
-            if len(addresses) != 1 or not addresses[0].ip_netmask or addresses[0].raw_extra:
-                return False
+def _resolve_snat_pool_range(ctx, spec: str) -> tuple[str, str] | None:
+    try:
+        addr = str(IPv4Address(spec))
+        return addr, addr
+    except ValueError:
+        pass
+    matches = [obj for obj in ctx.source.addresses if in_scope(obj, ctx.scope) and obj.name == spec and not obj.raw_extra]
+    if len(matches) != 1:
+        return None
+    obj = matches[0]
+    if obj.ip_netmask is not None:
+        try:
+            net = IPv4Network(obj.ip_netmask, strict=False)
+            return str(net.network_address), str(net.broadcast_address)
+        except ValueError:
+            return None
+    if obj.ip_range is not None and "-" in obj.ip_range:
+        parts = obj.ip_range.split("-")
+        if len(parts) == 2:
             try:
-                current.append(IPv4Network(addresses[0].ip_netmask, strict=False))
-            except (ValueError, TypeError):
-                return False
-        if any(left.overlaps(right) for left in current for previous in prefixes for right in previous):
-            return False
-        prefixes.append(current)
-    return True
+                start, end = IPv4Address(parts[0]), IPv4Address(parts[1])
+                if start <= end:
+                    return str(start), str(end)
+            except ValueError:
+                return None
+    return None
 
 
-def plan_dnat(ctx, obj, rule_count):
-    """One address-only VIP and one ingress rule on an explicitly empty traffic baseline."""
+def _resolve_dnat_mapped_host(ctx, spec: str) -> str | None:
+    try:
+        return str(IPv4Address(spec))
+    except (ValueError, TypeError):
+        pass
+    matches = [obj for obj in ctx.source.addresses if in_scope(obj, ctx.scope) and obj.name == spec and not obj.raw_extra]
+    if len(matches) == 1 and matches[0].ip_netmask is not None:
+        try:
+            net = IPv4Network(matches[0].ip_netmask, strict=False)
+            if net.prefixlen == 32:
+                return str(net.network_address)
+        except ValueError:
+            return None
+    return None
+
+
+def _resolve_dnat_ports(ctx, obj, translation) -> tuple[dict[str, str], list[str]]:
+    reasons: list[str] = []
+    if translation is None:
+        return {}, reasons
+    tport = translation.translated_port
+    if obj.service in {None, "any"} and tport is None:
+        return {"portforward": "disable"}, reasons
+    if obj.service in {None, "any"} or tport is None:
+        reasons.append("Port-forwarded DNAT requires both an explicit single TCP/UDP service and a translated_port.")
+        return {"portforward": "disable"}, reasons
+    services = [s for s in ctx.source.services if in_scope(s, ctx.scope) and s.name == obj.service]
+    if len(services) != 1 or services[0].raw_extra or (services[0].tcp is None) == (services[0].udp is None):
+        reasons.append("Port-forwarded DNAT requires one explicit single-protocol TCP/UDP service object.")
+        return {"portforward": "disable"}, reasons
+    proto = "tcp" if services[0].tcp is not None else "udp"
+    branch = getattr(services[0], proto)
+    if branch.source_port is not None or branch.raw_extra or branch.override is not None:
+        reasons.append("Port-forwarded DNAT does not support service source-port or overrides.")
+        return {"portforward": "disable"}, reasons
+    if not branch.port or not re.fullmatch(r"\d+(?:-\d+)?", branch.port):
+        reasons.append("Port-forwarded DNAT requires a single port or contiguous port range.")
+        return {"portforward": "disable"}, reasons
+    mapped_str = str(tport).strip()
+    if not re.fullmatch(r"\d+(?:-\d+)?", mapped_str):
+        reasons.append("Port-forwarded DNAT requires a valid translated port or contiguous port range.")
+        return {"portforward": "disable"}, reasons
+    for expr in (branch.port, mapped_str):
+        nums = [int(n) for n in expr.split("-")]
+        if any(not 1 <= n <= 65535 for n in nums) or nums[0] > nums[-1]:
+            reasons.append("Port-forwarded DNAT port range is out of bounds.")
+            return {"portforward": "disable"}, reasons
+    return {"portforward": "enable", "protocol": proto, "extport": branch.port, "mappedport": mapped_str}, reasons
+
+
+def plan_dnat(ctx, obj, seen_vips):
+    """Build VIP + mapped host items for a PAN-OS destination NAT rule."""
     reasons = unsupported_fields(obj, {"from_zones", "to_zones", "source", "destination", "service", "disabled", "destination_translation"})
     translation = obj.destination_translation
-    policies = [p for p in ctx.source.security_rules if in_scope(p, ctx.scope)]
-    if (rule_count != 1 or len(policies) != 1 or obj.source_translation is not None or obj.dynamic_destination_translation is not None
-            or obj.disabled != "no" or obj.source != ["any"] or obj.service != "any" or obj.rulebase_position not in {None, "local"}):
-        reasons.append("DNAT requires one active address-only NAT rule, one security rule, unrestricted source/service and local ordering.")
+    if (obj.source_translation is not None or obj.dynamic_destination_translation is not None
+            or obj.disabled != "no" or obj.source != ["any"] or obj.rulebase_position not in {None, "local"}):
+        reasons.append("DNAT requires active rule, unrestricted source, no mixed SNAT, and local ordering.")
     if ctx.options.profile.get("nat_mode") != "central" or ctx.options.profile.get("traffic_baseline") != "empty":
         reasons.append("DNAT requires explicit central NAT and an empty target traffic baseline.")
     arp = ctx.options.profile.get("vip_arp_reply")
     if arp not in {"enable", "disable"}:
         reasons.append("Choose explicit VIP proxy ARP behavior for the destination network.")
-    if translation is None or translation.translated_port is not None or translation.dns_rewrite is not None or translation.raw_extra:
-        reasons.append("Port-translated, DNS-rewriting and unknown DNAT settings remain manual.")
+    if translation is None or translation.dns_rewrite is not None or translation.raw_extra:
+        reasons.append("DNS-rewriting and unknown DNAT settings remain manual.")
+    port_settings, port_reasons = _resolve_dnat_ports(ctx, obj, translation)
+    reasons.extend(port_reasons)
     _, address_deps, errors = ctx.resolve(obj, "destination", obj.destination, ("address", "address_group"))
     reasons.extend(errors)
     external = [a for a in ctx.source.addresses if identity(a, "address") in address_deps]
@@ -53,11 +114,11 @@ def plan_dnat(ctx, obj, rule_count):
         if network.prefixlen != 32:
             raise ValueError
         public = str(network.network_address)
-        mapped = str(IPv4Address(translation.translated_address))
-        if public == mapped:
+        mapped = _resolve_dnat_mapped_host(ctx, getattr(translation, "translated_address", None)) or ""
+        if not mapped or public == mapped:
             raise ValueError
     except (ValueError, TypeError, AttributeError):
-        reasons.append("DNAT requires one explicit public IPv4 host object and a distinct literal mapped IPv4 host.")
+        reasons.append("DNAT requires one explicit public IPv4 host object and a distinct mapped IPv4 host.")
     zones = [z for z in ctx.source.zones if in_scope(z, ctx.scope) and z.name in (obj.from_zones or ())]
     ingress = ""
     _, zone_deps, errors = ctx.resolve(obj, "from_zones", obj.from_zones, ("zone",))
@@ -68,26 +129,15 @@ def plan_dnat(ctx, obj, rule_count):
         ingress = ctx.options.interfaces.get(zones[0].members[0], "")
         if not ingress:
             reasons.append("DNAT ingress interface mapping is required.")
-    if len(policies) == 1:
-        policy = policies[0]
-        if (policy.source != ["any"] or policy.destination != obj.destination or policy.from_zones != obj.from_zones
-                or policy.service != ["any"] or policy.action != "allow" or policy.disabled != "no"
-                or policy.negate_source != "no" or policy.negate_destination != "no"):
-            reasons.append("DNAT security match must exactly cover the original host, ingress, source and service.")
-        egress_zones = [z for z in ctx.source.zones if in_scope(z, ctx.scope) and z.name in (policy.to_zones or ())]
-        egress_interfaces = [i for i in (*ctx.source.interfaces, *ctx.source.interface_units)
-                             if i.scope and i.scope.device_name == ctx.scope.device_name and any(i.name in (z.members or ()) for z in egress_zones)]
-        try:
-            if (len(egress_zones) != 1 or len(egress_interfaces) != 1 or len(egress_interfaces[0].ipv4_addresses or ()) != 1
-                    or IPv4Address(mapped) not in IPv4Interface(egress_interfaces[0].ipv4_addresses[0]).network
-                    or policy.to_zones == obj.from_zones):
-                raise ValueError
-        except (ValueError, TypeError):
-            reasons.append("Mapped host must have one verified connected post-NAT zone, separate from ingress.")
+    vip_sig = (ingress, public, port_settings.get("protocol", ""), port_settings.get("extport", ""))
+    if public and ingress:
+        if vip_sig in seen_vips:
+            reasons.append("Colliding DNAT VIP external IP/port mapping requires manual disambiguation.")
+        seen_vips.add(vip_sig)
     name = "dnat_" + digest(identity(obj, "nat"))[:12]
     host = ctx.item(obj, "dnat_address", "firewall address", {"type": "ipmask", "subnet": (mapped, "255.255.255.255")} if mapped else {},
                     reasons=reasons, target_name=name + "_host")
-    settings = {"type": "static-nat", "status": "enable", "portforward": "disable", "nat-source-vip": "disable"}
+    settings = {"type": "static-nat", "status": "enable", "nat-source-vip": "disable", **port_settings}
     if public:
         settings["extip"] = public
     if mapped:
@@ -100,24 +150,130 @@ def plan_dnat(ctx, obj, rule_count):
     return [host, vip]
 
 
+def plan_bidirectional_static_nat(ctx, obj, seen_vips, number):
+    """Build paired VIP + one-to-one IP pool + central SNAT for bidirectional 1:1 static NAT."""
+    reasons = unsupported_fields(obj, {"from_zones", "to_zones", "source", "destination", "service", "disabled", "source_translation"})
+    translation = obj.source_translation
+    if (obj.destination_translation is not None or obj.dynamic_destination_translation is not None
+            or obj.disabled != "no" or obj.service != "any" or obj.rulebase_position not in {None, "local"}):
+        reasons.append("Bidirectional 1:1 NAT requires active rule, unrestricted service, no mixed DNAT, and local ordering.")
+    if ctx.options.profile.get("nat_mode") != "central" or ctx.options.profile.get("traffic_baseline") != "empty":
+        reasons.append("Bidirectional 1:1 NAT requires explicit central NAT and an empty target traffic baseline.")
+    arp = ctx.options.profile.get("vip_arp_reply")
+    if arp not in {"enable", "disable"}:
+        reasons.append("Choose explicit VIP proxy ARP behavior for bidirectional 1:1 NAT.")
+    if ctx.options.profile.get("pool_return_routing") != "confirmed":
+        reasons.append("Confirm return routing for the translated 1:1 IP pool.")
+    if translation is None or translation.raw_extra or getattr(translation, "bi_directional", None) != "yes":
+        reasons.append("Bidirectional 1:1 NAT requires explicit bi_directional=yes.")
+
+    _, src_deps, src_errs = ctx.resolve(obj, "source", obj.source, ("address", "address_group"))
+    reasons.extend(src_errs)
+    src_objs = [a for a in ctx.source.addresses if identity(a, "address") in src_deps]
+    orig_ip, trans_ip = "", ""
+    try:
+        if len(src_objs) != 1 or len(obj.source or ()) != 1 or not src_objs[0].ip_netmask:
+            raise ValueError
+        net = IPv4Network(src_objs[0].ip_netmask, strict=False)
+        if net.prefixlen != 32:
+            raise ValueError
+        orig_ip = str(net.network_address)
+        trans_ip = _resolve_dnat_mapped_host(ctx, getattr(translation, "translated_address", None)) or ""
+        if not trans_ip or orig_ip == trans_ip:
+            raise ValueError
+    except (ValueError, TypeError, AttributeError):
+        reasons.append("Bidirectional 1:1 NAT requires one explicit IPv4 host source object and a distinct translated IPv4 host.")
+
+    dst_vals, dst_deps, dst_errs = ctx.resolve(obj, "destination", getattr(obj, "destination"), ("address", "address_group"))
+    reasons.extend(dst_errs)
+
+    from_zones = [z for z in ctx.source.zones if in_scope(z, ctx.scope) and z.name in (obj.from_zones or ())]
+    to_zones = [z for z in ctx.source.zones if in_scope(z, ctx.scope) and z.name in (obj.to_zones or ())]
+    _, fz_deps, fz_errs = ctx.resolve(obj, "from_zones", obj.from_zones, ("zone",))
+    _, tz_deps, tz_errs = ctx.resolve(obj, "to_zones", obj.to_zones, ("zone",))
+    reasons.extend((*fz_errs, *tz_errs))
+
+    src_if = ""
+    dst_if = ""
+    if len(from_zones) != 1 or len(from_zones[0].members or ()) != 1 or from_zones[0].members[0] not in ctx.options.interfaces:
+        reasons.append("Bidirectional 1:1 NAT requires one explicit source zone with one mapped interface.")
+    else:
+        src_if = ctx.options.interfaces[from_zones[0].members[0]]
+    if len(to_zones) != 1 or len(to_zones[0].members or ()) != 1 or to_zones[0].members[0] not in ctx.options.interfaces:
+        reasons.append("Bidirectional 1:1 NAT requires one explicit destination zone with one mapped interface.")
+    else:
+        dst_if = ctx.options.interfaces[to_zones[0].members[0]]
+    if src_if and dst_if and src_if == dst_if:
+        reasons.append("Bidirectional 1:1 NAT source and destination interfaces must be distinct.")
+
+    vip_sig = (dst_if, trans_ip, "", "")
+    if trans_ip and dst_if:
+        if vip_sig in seen_vips:
+            reasons.append("Colliding bidirectional NAT VIP external IP mapping requires manual disambiguation.")
+        seen_vips.add(vip_sig)
+
+    base_name = "bi_" + digest(identity(obj, "nat"))[:12]
+    vip_settings = {
+        "type": "static-nat",
+        "status": "enable",
+        "nat-source-vip": "enable",
+        "portforward": "disable",
+        **({"extip": trans_ip} if trans_ip else {}),
+        **({"mappedip": orig_ip} if orig_ip else {}),
+        **({"extintf": dst_if, "srcintf-filter": (dst_if,)} if dst_if else {}),
+        **({"arp-reply": arp} if arp in {"enable", "disable"} else {}),
+    }
+    vip_key = identity(obj, "nat") + ":vip"
+    from ..models import FGPlannedItem
+    vip = FGPlannedItem(
+        vip_key, "nat", ctx.item(obj, "nat", "firewall vip").source_scope, obj.name or "unnamed", obj.source_path,
+        base_name + "_vip", ctx.options.vdom, "firewall vip",
+        tuple((k, tuple(str(x) for x in (v if isinstance(v, (list, tuple)) else (v,)))) for k, v in vip_settings.items()),
+        tuple(dict.fromkeys((*src_deps, *tz_deps))), tuple(dict.fromkeys(reasons)),
+    )
+    pool = ctx.item(
+        obj, "ip_pool", "firewall ippool",
+        {"type": "one-to-one", "startip": trans_ip, "endip": trans_ip, "arp-reply": arp if arp in {"enable", "disable"} else "disable"} if trans_ip else {},
+        reasons=reasons, target_name=base_name + "_pool",
+    )
+    snat_settings = {
+        "orig-addr": (src_objs[0].name,) if src_objs else (),
+        "dst-addr": dst_vals,
+        "srcintf": (src_if,) if src_if else (),
+        "dstintf": (dst_if,) if dst_if else (),
+        "nat": "enable",
+        "status": "enable",
+        **({"nat-ippool": pool.target_name} if trans_ip else {}),
+    }
+    if src_objs:
+        snat_settings["orig-addr"] = (ctx.name(src_objs[0]),)
+    snat = ctx.item(
+        obj, "nat", "firewall central-snat-map", snat_settings,
+        (*src_deps, *dst_deps, *fz_deps, *tz_deps, pool.key, vip.key), reasons, target_name=str(number),
+    )
+    return [vip, pool, snat]
+
+
 def plan_nat(ctx):
     rules = [r for r in ctx.source.nat_rules if in_scope(r, ctx.scope)]
-    active = [r for r in rules if r.disabled != "yes"]
-    independent = len(active) == 1 or _disjoint_source_rules(ctx, active)
     result = []
+    active_snat = []
+    seen_vips = set()
     for number, obj in enumerate(rules, 1):
         if obj.disabled == "yes":
             result.append(ctx.item(obj, "inactive_nat", "", disposition="BLOCK", reasons=(
                 "Explicitly disabled source NAT rule retained as inactive evidence; no target activation or traffic dependency.",)))
             continue
         if obj.destination_translation is not None:
-            result.extend(plan_dnat(ctx, obj, len(active)))
+            result.extend(plan_dnat(ctx, obj, seen_vips))
+            continue
+        translation = obj.source_translation
+        if translation is not None and getattr(translation, "translation_type", None) == "static-ip" and getattr(translation, "bi_directional", None) == "yes":
+            result.extend(plan_bidirectional_static_nat(ctx, obj, seen_vips, number))
             continue
         reasons = unsupported_fields(obj, {"from_zones", "to_zones", "source", "destination", "service", "disabled", "source_translation"})
-        settings, dependencies = {}, []
-        # shortcut: multiple SNAT rules require disjoint literal source prefixes; groups and exceptions need packet partitioning.
-        if not independent:
-            reasons.append("Multiple NAT rules need verified first-match overlap and no-NAT handling.")
+        settings, dependencies = {}, [prev_item.key for prev_rule, prev_item in active_snat
+                                          if nat_rules_overlap(ctx, prev_rule, obj) != OverlapResult.DISJOINT]
         if ctx.options.profile.get("nat_mode") != "central":
             reasons.append("Restricted SNAT requires an explicitly confirmed central NAT target.")
         if obj.rulebase_position not in {None, "local"} or obj.disabled not in {"yes", "no"} or obj.service != "any":
@@ -133,29 +289,49 @@ def plan_nat(ctx):
             if getattr(translation, "translated_addresses", None):
                 if ctx.options.profile.get("pool_return_routing") != "confirmed":
                     reasons.append("Confirm return routing for the translated pool; proxy ARP is deliberately disabled.")
-                addresses = translation.translated_addresses
-                if len(addresses) != 1:
-                    reasons.append("Only a single explicit pool IPv4 address is supported.")
-                else:
-                    try:
-                        address = str(IPv4Address(addresses[0]))
-                        pool = ctx.item(obj, "ip_pool", "firewall ippool", {"type": "overload", "startip": address, "endip": address, "arp-reply": "disable"}, reasons=reasons,
-                                        target_name=ctx.name(obj)[:50] + "_pool")
+                addresses = list(translation.translated_addresses)
+                if len(addresses) == 1:
+                    pool_range = _resolve_snat_pool_range(ctx, addresses[0])
+                    if pool_range is None:
+                        reasons.append("Pool references must resolve to an explicit IPv4 host, subnet, or range.")
+                    else:
+                        pool = ctx.item(obj, "ip_pool", "firewall ippool",
+                                        {"type": "overload", "startip": pool_range[0], "endip": pool_range[1], "arp-reply": "disable"},
+                                        reasons=reasons, target_name=ctx.name(obj)[:50] + "_pool")
                         result.append(pool)
                         settings["nat-ippool"] = pool.target_name
                         dependencies.append(pool.key)
-                    except ValueError:
-                        reasons.append("Pool object references and non-IPv4 translations require manual conversion.")
+                else:
+                    pool_names = []
+                    from ..models import FGPlannedItem
+                    for p_idx, addr_spec in enumerate(addresses):
+                        pool_range = _resolve_snat_pool_range(ctx, addr_spec)
+                        if pool_range is None:
+                            reasons.append("Pool references must resolve to an explicit IPv4 host, subnet, or range.")
+                        else:
+                            p_key = identity(obj, "ip_pool") + f":p{p_idx}"
+                            p_name = ctx.name(obj)[:46] + f"_p{p_idx}"
+                            pool = FGPlannedItem(
+                                p_key, "ip_pool", ctx.item(obj, "ip_pool", "firewall ippool").source_scope,
+                                obj.name or "unnamed", obj.source_path, p_name, ctx.options.vdom, "firewall ippool",
+                                (("type", ("overload",)), ("startip", (pool_range[0],)), ("endip", (pool_range[1],)), ("arp-reply", ("disable",))),
+                                (), tuple(dict.fromkeys(reasons)),
+                            )
+                            result.append(pool)
+                            pool_names.append(pool.target_name)
+                            dependencies.append(pool.key)
+                    if pool_names:
+                        settings["nat-ippool"] = tuple(pool_names)
             elif getattr(translation, "interface", None):
                 target = ctx.options.interfaces.get(translation.interface)
-                source_interfaces = [i for i in (*ctx.source.interfaces, *ctx.source.interface_units) if i.name == translation.interface and i.scope and i.scope.device_name == ctx.scope.device_name]
+                source_interfaces = [i for i in (*ctx.source.interfaces, *ctx.source.interface_units)
+                                     if i.name == translation.interface and i.scope and i.scope.device_name == ctx.scope.device_name]
                 try:
                     if (not target or len(source_interfaces) != 1 or len(source_interfaces[0].ipv4_addresses or ()) != 1
                             or IPv4Address(translation.ip) != IPv4Interface(source_interfaces[0].ipv4_addresses[0]).ip):
                         raise ValueError
                 except (ValueError, TypeError):
                     reasons.append("Interface SNAT needs an explicit translated IP equal to the mapped interface's sole IPv4 address.")
-                # Match zones are expanded to their explicit interface members below.
                 if obj.to_zones is None or len(obj.to_zones) != 1:
                     reasons.append("Interface SNAT requires one explicit outgoing zone.")
                 zones = [z for z in ctx.source.zones if in_scope(z, ctx.scope) and z.name in (obj.to_zones or ())]
@@ -177,5 +353,77 @@ def plan_nat(ctx):
             dependencies.extend(deps)
             reasons.extend(errors)
         settings.update({"nat": "enable", "status": "disable" if obj.disabled == "yes" else "enable"})
-        result.append(ctx.item(obj, "nat", "firewall central-snat-map", settings, dependencies, reasons, target_name=str(number)))
+        item = ctx.item(obj, "nat", "firewall central-snat-map", settings, dependencies, reasons, target_name=str(number))
+        result.append(item)
+        active_snat.append((obj, item))
     return result
+
+
+def _mapped_host_in_egress_zone(ctx, policy_rule, dnat_rule, mapped_ip: str) -> bool:
+    egress_zones = [z for z in ctx.source.zones if in_scope(z, ctx.scope) and z.name in (policy_rule.to_zones or ())]
+    egress_interfaces = [i for i in (*ctx.source.interfaces, *ctx.source.interface_units)
+                         if i.scope and i.scope.device_name == ctx.scope.device_name and any(i.name in (z.members or ()) for z in egress_zones)]
+    try:
+        return (len(egress_zones) == 1 and len(egress_interfaces) == 1 and len(egress_interfaces[0].ipv4_addresses or ()) == 1
+                and IPv4Address(mapped_ip) in IPv4Interface(egress_interfaces[0].ipv4_addresses[0]).network
+                and policy_rule.to_zones != dnat_rule.from_zones)
+    except (ValueError, TypeError):
+        return False
+
+
+def link_nat_and_policies(ctx, nat_items, policies):
+    """Attach overlap-scoped NAT dependencies and rewrite exclusively matched DNAT policies."""
+    nat_rules = {identity(r, "nat"): r for r in ctx.source.nat_rules if in_scope(r, ctx.scope) and r.disabled != "yes"}
+    pol_rules = {identity(r, "policy"): r for r in ctx.source.security_rules if in_scope(r, ctx.scope)}
+    nat_by_key = {item.key: item for item in nat_items if item.family == "nat"}
+    dnat_host_by_nat_key = {}
+    for item in nat_items:
+        if item.family == "dnat_address":
+            nat_key = "nat:" + item.key.split(":", 1)[1]
+            dnat_host_by_nat_key[nat_key] = item
+
+    updated = []
+    for pol_item in policies:
+        pol_rule = pol_rules.get(pol_item.key)
+        if pol_rule is None:
+            updated.append(pol_item)
+            continue
+        deps = list(pol_item.dependencies)
+        reasons = list(pol_item.reasons)
+        settings = dict(pol_item.settings)
+        affecting_dnats = []
+        for nat_key, nat_rule in nat_rules.items():
+            if nat_affects_policy(ctx, nat_rule, pol_rule) == OverlapResult.DISJOINT:
+                continue
+            nat_item = nat_by_key.get(nat_key)
+            if nat_item is not None:
+                deps.append(nat_item.key)
+            if nat_rule.destination_translation is not None:
+                dnat_host = dnat_host_by_nat_key.get(nat_key)
+                if dnat_host is not None:
+                    deps.append(dnat_host.key)
+                affecting_dnats.append((nat_rule, nat_item, dnat_host))
+        if len(affecting_dnats) == 1:
+            dnat_rule, vip_item, dnat_host = affecting_dnats[0]
+            exclusive = (
+                dnat_host is not None
+                and pol_rule.destination == dnat_rule.destination
+                and pol_rule.from_zones == dnat_rule.from_zones
+                and pol_rule.negate_destination == "no"
+                and pol_rule.negate_source == "no"
+                and pol_rule.action == "allow"
+                and (dnat_rule.service in {None, "any"} or pol_rule.service == [dnat_rule.service])
+            )
+            if exclusive:
+                mapped_ip = dict(vip_item.settings).get("mappedip", ("",))[0] if vip_item else ""
+                if mapped_ip and not _mapped_host_in_egress_zone(ctx, pol_rule, dnat_rule, mapped_ip):
+                    reasons.append("Mapped host must have one verified connected post-NAT zone, separate from ingress.")
+                settings["dstaddr"] = (dnat_host.target_name,)
+                settings["match-vip-only"] = ("enable",)
+            else:
+                reasons.append("Policy overlaps destination NAT without exclusive VIP match; split direct and DNAT rules.")
+        elif len(affecting_dnats) > 1:
+            reasons.append("Policy overlaps multiple destination NAT rules; split direct and DNAT rules.")
+        updated.append(replace(pol_item, settings=tuple(settings.items()),
+                               dependencies=tuple(dict.fromkeys(deps)), reasons=tuple(dict.fromkeys(reasons))))
+    return updated
