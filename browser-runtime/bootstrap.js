@@ -101,7 +101,11 @@
     try {
       const instance = new Worker(workerUrl, {type: 'module'});
       worker = instance;
-      instance.addEventListener('error', () => failure(gen));
+      instance.addEventListener('error', event => {
+        // Module loading failures occur before the worker's own startup handler.
+        console.error('Static Web worker failed to load:', event.message || 'Worker error');
+        failure(gen);
+      });
       instance.addEventListener('messageerror', () => failure(gen));
       instance.addEventListener('message', ({data}) => {
         if (gen !== workerGeneration) return;
