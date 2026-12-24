@@ -287,6 +287,7 @@ class SourceIntakeService:
                 collection_status=collection_status,
                 evidence_metadata=evidence_meta,
             )
+            del text_bytes
             evidence_id = (
                 prov.evidence_id
                 if prov is not None
@@ -327,6 +328,7 @@ class SourceIntakeService:
                     metrics.add("cache_estimation", est_delta)
                 metrics.set_metadata("cache_hit", cache_hit)
         else:
+            del text_bytes
             if source_name is not None or collection_status is not None or evidence_meta is not None:
                 evidence_id = compute_evidence_identity(
                     source_name=source_name,
@@ -430,6 +432,7 @@ class SourceIntakeService:
                 text = _timed(metrics, "source_sanitization", lambda: sanitize_source(vendor, raw_text))
                 name = os.path.basename(source_input.filename) if source_input.filename else name
                 evidence = {"vendor": vendor, "source_text": text, "source_name": name}
+            del raw_text, stripped_upload, parsed_upload
         elif source_input.source_digest is not None:
             digest_arg = source_input.source_digest
             if not isinstance(digest_arg, str) or not _DIGEST_RE.fullmatch(digest_arg.strip()):

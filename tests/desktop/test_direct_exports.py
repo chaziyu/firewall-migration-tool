@@ -22,10 +22,18 @@ AUTH = {"X-Desktop-Token": "test"}
 DIRECT = {**AUTH, "Origin": "http://localhost", "X-Desktop-Transfer": "1"}
 
 
+class LoopbackClient(Client):
+    """Simulate the peer address normally supplied by the desktop HTTP server."""
+
+    def open(self, *args, **kwargs):
+        kwargs["environ_overrides"] = {"REMOTE_ADDR": "127.0.0.1", **(kwargs.get("environ_overrides") or {})}
+        return super().open(*args, **kwargs)
+
+
 def desktop(app, store, tmp_path):
     ready = threading.Event()
     ready.set()
-    return Client(_LazyFlaskWSGI(tmp_path, ready, {"app": app}, transfer_store=store,
+    return LoopbackClient(_LazyFlaskWSGI(tmp_path, ready, {"app": app}, transfer_store=store,
                                  desktop_token="test", require_desktop_token=True))
 
 
@@ -42,7 +50,11 @@ def test_generated_exports_use_one_time_desktop_stream(tmp_path):
     payload = {"source_vendor": "fortigate", "source": source}
     denied = client.post("/api/extract/excel", headers={**DIRECT, "Origin": "http://other.invalid"}, json=payload)
     assert denied.status_code == 403
+    remote = client.post("/api/extract/excel", headers=AUTH, json=payload,
+                         environ_overrides={"REMOTE_ADDR": "192.0.2.1"})
+    assert remote.status_code == 403
     fallback = client.post("/api/extract/excel", headers=AUTH, json=payload)
+    assert fallback.status_code == 200
     assert fallback.data.startswith(b"PK")
     fallback.close()
     assert budget.reserved_bytes == 0
@@ -119,6 +131,7 @@ def test_tsf_reports_keep_session_checks_and_release_storage(tmp_path):
         log_path: SAMPLE_TSF_LOG.encode(),
     })
     upload = client.post("/api/tsf/upload", headers=AUTH, data={"file": (io.BytesIO(archive), "tsf.zip")})
+    assert upload.status_code == 202, upload.json
     job = upload.json["job_id"]
     deadline = time.monotonic() + 10
     while True:

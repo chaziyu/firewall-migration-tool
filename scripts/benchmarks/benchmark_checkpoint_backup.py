@@ -133,10 +133,10 @@ def _worker(archive, mode, excel, profile, prepared=False):
             result["_source_digest"] = hashlib.sha256(canonical.encode()).hexdigest()
             del canonical
             if prepared:
-                snapshot, restored = stage("prepared_snapshot_seconds", lambda: prepare_collected_snapshot(collected))
+                snapshot, restored = stage("prepared_snapshot_seconds", lambda collected=collected: prepare_collected_snapshot(collected))
             else:
-                snapshot = stage("snapshot_create_seconds", lambda: make_snapshot(collected))
-                data = stage("snapshot_json_seconds", lambda: json.dumps(snapshot).encode())
+                snapshot = stage("snapshot_create_seconds", lambda collected=collected: make_snapshot(collected))
+                data = stage("snapshot_json_seconds", lambda snapshot=snapshot: json.dumps(snapshot).encode())
                 restored = stage("snapshot_validation_seconds", lambda: parse_snapshot(data))
                 del data
             del collected, snapshot

@@ -173,9 +173,9 @@ function isVendorResponse(value: unknown): value is { sources: SourceVendorOptio
       && vendor.file_extensions.every((extension: unknown) => typeof extension === 'string'))
 }
 
-export async function previewCheckpointBackup(file: File): Promise<SourcePreviewData> {
+export async function previewCheckpointBackup(file: File, signal?: AbortSignal): Promise<SourcePreviewData> {
   const expectedEpoch = getSessionEpoch()
-  const result = await uploadCheckpointBackup(file)
+  const result = await uploadCheckpointBackup(file, signal)
   assertCurrentSession(expectedEpoch)
   rememberReturnedDigest(result.source_evidence, result)
   return result
@@ -197,6 +197,24 @@ export async function fetchPreviewSection(vendor: SourceVendor, source: SourceEv
     return postJson<{ rows: Record<string, unknown>[] }>('/api/fmc-backup/section', { backup_id: source.backup_id, backup_revision_token: source.backup_revision_token, section }, options?.signal)
   }
   return postSourceJson<{ rows: Record<string, unknown>[] }>('/api/preview/section', vendor, source, { section }, options)
+}
+
+export type ReportPage = {
+  rows: Record<string, unknown>[]
+  total: number
+  total_unfiltered: number
+  offset: number
+  next_offset: number | null
+}
+
+export function fetchPreviewSectionPage(vendor: SourceVendor, source: SourceEvidence, section: string,
+  page: { offset: number; limit: number; search: string }, options: { signal?: AbortSignal; evidenceId?: string | null } = {}) {
+  if (source.format === 'fmc-backup-session-v1') {
+    return postJson<ReportPage>('/api/fmc-backup/section', {
+      backup_id: source.backup_id, backup_revision_token: source.backup_revision_token, section, page,
+    }, options.signal)
+  }
+  return postSourceJson<ReportPage>('/api/preview/section', vendor, source, { section, page }, options)
 }
 
 export interface IdentityReference {

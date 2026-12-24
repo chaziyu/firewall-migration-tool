@@ -6,7 +6,7 @@
 - Native C++17 updater (`scripts/native_launcher/update_helper.cpp`) verifies signed release manifests using RSA-3072 public keys (`scripts/release/`).
 - During rollback, the updater retries removal of the failed installation for up to five seconds on sharing violations, access denial or a nonempty directory. A persistent failure stops restoration before copying the backup.
 - Packaging builds:
-  - Canonical hybrid Nuitka + PyInstaller bundle: `Build Desktop App.bat [fast|production|release]` (+ `scripts/build/build_nuitka_modules.py`)
+  - Canonical hybrid Nuitka + PyInstaller bundle: `scripts/build/desktop.ps1 -Mode <fast|production|release>` (+ `scripts/build/build_nuitka_modules.py`)
   - Windows installer: `scripts/installer/FirewallMigrationTool.iss`
 - Startup benchmark and trace utilities live in `scripts/benchmarks/benchmark_desktop_startup.py` and `scripts/startup_trace.py`.
 

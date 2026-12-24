@@ -6,6 +6,7 @@ set "TOOLS_DIR=%CD%\.tools"
 set "STATE=%CD%\src\frontend\dist\.web-build.fingerprint"
 set "DEPS_STATE=%CD%\src\frontend\node_modules\.web-dependencies.fingerprint"
 
+if /i "%~1"=="--static" goto :rebuild
 if /i "%~1"=="--rebuild" goto :rebuild
 "%PYTHON%" scripts\build\desktop_build_state.py web-check --state "%STATE%" >nul 2>&1
 if not errorlevel 1 (
@@ -73,6 +74,11 @@ if errorlevel 1 exit /b 1
 if errorlevel 1 exit /b 1
 
 :build
+if /i "%~1"=="--static" (
+    "%PYTHON%" -u browser-runtime\build.py --serve
+    if errorlevel 1 exit /b 1
+    exit /b 0
+)
 call npm.cmd --prefix src\frontend run build
 if errorlevel 1 exit /b 1
 "%PYTHON%" scripts\build\desktop_build_state.py web-write --state "%STATE%"

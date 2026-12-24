@@ -339,6 +339,29 @@ def _compact_delegated(field, raw):
     return _compact(field, raw, json_refs=True)
 
 
+def _selected_copy_cells(line: bytes, column_count: int, wanted: set[int]):
+    """Avoid copying large unneeded COPY fields; validate every delimiter."""
+    if len(line) <= 64 * 1024:
+        cells = line.split(b"\t")
+        if len(cells) != column_count:
+            raise CollectionError("Malformed Check Point COPY row.")
+        return cells
+    cells = {}
+    start = 0
+    for index in range(column_count):
+        end = line.find(b"\t", start)
+        if index == column_count - 1:
+            if end != -1:
+                raise CollectionError("Malformed Check Point COPY row.")
+            end = len(line)
+        elif end == -1:
+            raise CollectionError("Malformed Check Point COPY row.")
+        if index in wanted:
+            cells[index] = line[start:end]
+        start = end + 1
+    return cells
+
+
 def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | None = None,
           prune_historical: bool = False):
     rows = defaultdict(list)
@@ -350,6 +373,7 @@ def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | Non
     current_db: str | None = None
     columns = []
     indexes = []
+    wanted_positions = set()
     json_table = False
     count_only = False
     deref_meta: tuple[int, int, int] | None = None
@@ -468,9 +492,7 @@ def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | Non
                     if len(batch) >= _COPY_BATCH_ROWS or batch_bytes >= _COPY_BATCH_BYTES:
                         flush()
                     continue
-                cells = line.split(b"\t")
-                if len(cells) != len(columns):
-                    raise CollectionError("Malformed Check Point COPY row.")
+                cells = _selected_copy_cells(line, len(columns), wanted_positions)
                 retain_fwset = False
                 if include_fwset and deref_meta is not None:
                     i_del, i_sess, i_tbl = deref_meta
@@ -550,6 +572,9 @@ def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | Non
                 )
             else:
                 deref_meta = None
+            wanted_positions = {index for index, _, _ in indexes}
+            if deref_meta is not None:
+                wanted_positions.update(deref_meta)
             totals[name] = 0
     if in_copy:
         raise CollectionError("Truncated Check Point COPY block.")

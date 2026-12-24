@@ -548,3 +548,16 @@ def test_normalized_network_interface_evidence_does_not_create_gateway():
     assert record["source_fields"]["mtu"] == "1500"
     assert record["semantics"] == "candidate-fields-not-verified-interface-ownership"
     assert not any(r["command"] == "show-gateways-and-servers" for r in responses)
+
+
+def test_large_copy_row_retains_only_requested_columns():
+    from fwmigrate.collection.checkpoint.backup_sql import _selected_copy_cells
+    from fwmigrate.collection.contracts import CollectionError
+    import pytest
+
+    row = b"first\t" + b"x" * (128 * 1024) + b"\tlast"
+    assert _selected_copy_cells(row, 3, {0, 2}) == {0: b"first", 2: b"last"}
+    with pytest.raises(CollectionError):
+        _selected_copy_cells(row, 2, {0})
+    with pytest.raises(CollectionError):
+        _selected_copy_cells(row, 4, {0})

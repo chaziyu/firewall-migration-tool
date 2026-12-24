@@ -9,7 +9,9 @@ _origin = None
 
 # Browser-only conservative retention budgets, not a process memory limit.
 MIB = 1024 * 1024
-MAX_SOURCE_BYTES = 16 * MIB
+from fwmigrate.collection.source_limits import DEFAULT_CONFIG_MIB
+
+MAX_SOURCE_BYTES = DEFAULT_CONFIG_MIB * MIB
 MAX_REQUEST_BYTES = 64 * MIB
 MAX_RESPONSE_BYTES = 48 * MIB
 
@@ -28,7 +30,7 @@ def initialize(origin):
         "MAX_CONCURRENT_REQUESTS": 1,
         "MAX_CONCURRENT_EXPORTS": 1,
         "TSF_MAX_ZIP_MB": 1,
-        "MAX_UPLOAD_MB": 16,
+        "MAX_UPLOAD_MB": MAX_SOURCE_BYTES // MIB,
         "MAX_SOURCE_BYTES": MAX_SOURCE_BYTES,
         "MAX_CONTENT_LENGTH": MAX_REQUEST_BYTES,
         "ANALYSIS_CACHE_MAX_ENTRIES": 4,
@@ -36,6 +38,20 @@ def initialize(origin):
         "SEALED_SOURCE_MAX_BYTES": 32 * MIB,
         "ANALYSIS_CACHE_MAX_CONCURRENT_LOADS": 1,
     })
+    from flask import request
+    from werkzeug.datastructures import FileStorage, MultiDict
+
+    @app.before_request
+    def mounted_preview():
+        mounted = request.environ.get("fwmigrate.browser_mount")
+        if mounted and request.path == "/api/preview":
+            form = request.environ["fwmigrate.browser_form"]
+            if os.stat(mounted).st_size > MAX_SOURCE_BYTES:
+                return {"success": False, "error": "Source exceeds the upload size limit."}, 413
+            request.__dict__["form"] = MultiDict({k: v for k, v in form.items() if k != "filename"})
+            request.__dict__["files"] = MultiDict({"file": FileStorage(
+                stream=open(mounted, "rb"), filename=form.get("filename", "configuration"))})
+
     from migration_transport import install
     install(app)
     # Cookie jar is private to this Python worker, not exposed to the browser.
@@ -58,13 +74,21 @@ def _reset_workspace_caches():
             store = app.extensions.get(key)
             if store is not None:
                 store.clear()
+    backup = app.extensions.get("fmc_backup_workspace")
+    if backup is not None:
+        backup.clear()
     migration_store = app.extensions.get("browser_migration_store")
     if migration_store is not None:
         migration_store.clear()
     gc.collect()
 
 
-def dispatch(metadata, body):
+def active_archive_path():
+    workspace = _client.application.extensions.get('fmc_backup_workspace')
+    return workspace.active_path() if workspace else None
+
+
+def dispatch(metadata, body, mounted=None, progress=None):
     request = json.loads(metadata)
     path = request["path"]
     parsed = urlsplit(path)
@@ -94,9 +118,17 @@ def dispatch(metadata, body):
         gc.collect()
     headers = [(key, value) for key, value in request["headers"]
                if key.lower() not in {"host", "cookie", "content-length", "authorization"}]
+    environ = {"REMOTE_ADDR": "192.0.2.1", "fwmigrate.browser_progress": progress}
+    if mounted is not None and not isinstance(mounted, str):
+        return reply(400, {"success": False, "error": "Invalid mounted file path"})
+    if mounted:
+        if request["method"] != "POST" or route not in {"/api/fmc-backup/upload", "/api/checkpoint-backup/upload", "/api/preview"}:
+            return reply(403, {"success": False, "error": "Unsupported mounted file operation"})
+        environ["fwmigrate.browser_mount"] = mounted
+        environ["fwmigrate.browser_progress"] = progress
+        environ["fwmigrate.browser_form"] = request.get("form", {})
     response = _client.open(path, method=request["method"], data=body, headers=headers,
-                            base_url=_origin, environ_overrides={"REMOTE_ADDR": "192.0.2.1"},
-                            buffered=True)
+                            base_url=_origin, environ_overrides=environ, buffered=True)
     try:
         payload = response.get_data()
         if len(payload) > MAX_RESPONSE_BYTES:

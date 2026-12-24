@@ -20,7 +20,7 @@ import { useReportFilters } from './hooks/useReportFilters'
 import { useDeferredSectionLoader, useReportSections } from './hooks/useReportSections'
 import { useActiveSubsectionState, useReportSelection, useWorkspaceReportSync } from './hooks/useReportSelection'
 import { isInterfaceSection } from './reportFormatting'
-import { EMPTY_ROWS, type SourceReportProps } from './types'
+import { EMPTY_ROWS, canFetchDeferredSection, type SourceReportProps } from './types'
 
 const PmLookupPanel = lazy(() =>
   import('./PmLookupPanel').then((module) => ({ default: module.PmLookupPanel })),
@@ -147,6 +147,16 @@ export function SourceReport({
     activeObjectSection,
   } = subsectionState
 
+  const [fullSections, setFullSections] = useState<Record<string, boolean>>({})
+  const fullKey = (section: string) => sourceIdentity + ':' + section
+  const useFullSection = (section: string) => setFullSections(current => ({ ...current, [fullKey(section)]: true }))
+  const pagedSection = Boolean(data.source_evidence && data.vendor &&
+    canFetchDeferredSection(data.vendor, activeObjectSection) &&
+    (deferred?.[activeObjectSection] ?? 0) > 1000 &&
+    !['checkpoint_vpn_inspector', 'system_settings'].includes(activeObjectSection) &&
+    !fullSections[fullKey(activeObjectSection)] &&
+    !pendingObjectTarget && !pendingUserGroupTarget &&
+    !Array.isArray(sectionResults[activeObjectSection]))
   const awaitingSection = Boolean(deferred?.[activeObjectSection]) && !Array.isArray(sectionResults[activeObjectSection])
   const activeSectionError = sectionResults[activeObjectSection]
 
@@ -155,6 +165,7 @@ export function SourceReport({
     sourceIdentity,
     activeSection,
     activeObjectSection,
+    skipActive: pagedSection,
     sections,
     sectionResults,
     setSectionState,
@@ -229,6 +240,7 @@ export function SourceReport({
   const analysisOpen = analysisAvailable && analysisSource === sourceIdentity
   const [origin, setOrigin] = useState<{ source: string; section: string; id: string } | null>(null)
   function navigateToObject(objectId: string, section: string) {
+    useFullSection(section)
     // The unified topology replaces the separate interface inventory tab.
     if (section === 'interfaces') {
       const network = sections.find(item => item.label === 'Interfaces & Network')
@@ -483,6 +495,8 @@ export function SourceReport({
                 }))
               }
             }}
+            pagedSection={pagedSection}
+            onOpenFullSection={() => useFullSection(activeObjectSection)}
             awaitingSection={awaitingSection}
             activeSectionError={activeSectionError}
             onRetrySection={() => retrySection(activeObjectSection)}

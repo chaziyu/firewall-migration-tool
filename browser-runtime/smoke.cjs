@@ -28,10 +28,10 @@ const assert = require('node:assert/strict');
     await page.goto('http://127.0.0.1:8765/firewall-migration-tool/');
     const result = await page.evaluate(async () => {
       const caps = await fetch('/api/capabilities');
-      if (!caps.ok) throw new Error('Capabilities: ' + caps.status);
+      if (!caps.ok) throw new Error('Capabilities: ' + caps.status + ' ' + (await caps.text()).slice(0, 500));
       const capabilities = await caps.json();
       const vendors = await fetch('/api/vendors');
-      if (!vendors.ok) throw new Error('Vendors: ' + vendors.status);
+      if (!vendors.ok) throw new Error('Vendors: ' + vendors.status + ' ' + (await vendors.text()).slice(0, 500));
       const sources = (await vendors.json()).sources;
       const form = new FormData();
       const source = '#config-version=FGT60F-7.2.0-FW-build1157-220331:opmode=0:vdom=0\n' +
@@ -44,7 +44,7 @@ const assert = require('node:assert/strict');
       form.append('source_vendor', 'fortigate');
       form.append('defer_details', 'true');
       const preview = await fetch('/api/preview', {method: 'POST', body: form});
-      if (!preview.ok) throw new Error('Preview: ' + preview.status);
+      if (!preview.ok) throw new Error('Preview: ' + preview.status + ' ' + (await preview.text()).slice(0, 500));
       const data = await preview.json();
       if (data.success === false || !data.source_digest) throw new Error('Preview contract failed');
       const assessment = await fetch('/api/source/overview', {method: 'POST',
@@ -52,26 +52,41 @@ const assert = require('node:assert/strict');
           source_vendor: 'fortigate', source_digest: data.source_digest,
           evidence_id: data.evidence_id, source_name: 'synthetic.conf',
         })});
-      if (!assessment.ok) throw new Error('Overview: ' + assessment.status);
+      if (!assessment.ok) throw new Error('Overview: ' + assessment.status + ' ' + (await assessment.text()).slice(0, 500));
       const exposure = (await assessment.json()).exposure.map(row => ({
         interface: row.interface, severity: row.severity, targets: row.targets.length,
       })).sort((a,b) => a.interface.localeCompare(b.interface));
+      const previewPage = await fetch('/api/preview/section', {method: 'POST',
+        headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
+          source_vendor: 'fortigate', source_digest: data.source_digest,
+          evidence_id: data.evidence_id, section: 'addresses', page: {offset: 0, limit: 1, search: 'wasm-test'},
+        })});
+      if (!previewPage.ok || (await previewPage.json()).rows.length !== 1) throw new Error('Report page contract failed');
+      if (globalThis.fwmigrateBrowserDiagnostics().some(row => row.excelPackageLoaded)) {
+        throw new Error('Excel package was loaded before export');
+      }
       const exportResponse = await fetch('/api/extract/excel', {method: 'POST',
         headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
           source_vendor: 'fortigate', source_digest: data.source_digest,
           evidence_id: data.evidence_id, source_name: 'synthetic.conf', excel_profile: 'fast',
         })});
-      if (!exportResponse.ok) throw new Error('Excel: ' + exportResponse.status);
+      if (!exportResponse.ok) throw new Error('Excel: ' + exportResponse.status + ' ' + (await exportResponse.text()).slice(0, 500));
       const bytes = new Uint8Array(await exportResponse.arrayBuffer());
+      if (!globalThis.fwmigrateBrowserDiagnostics().some(row => row.excelPackageLoaded)) throw new Error('Excel package did not load on export');
       const fullResponse = await fetch('/api/extract/excel', {method: 'POST',
         headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
           source_vendor: 'fortigate', source_digest: data.source_digest,
           evidence_id: data.evidence_id, source_name: 'synthetic.conf', excel_profile: 'full',
         })});
-      if (!fullResponse.ok) throw new Error('Full Excel: ' + fullResponse.status);
+      if (!fullResponse.ok) throw new Error('Full Excel: ' + fullResponse.status + ' ' + (await fullResponse.text()).slice(0, 500));
       const fullBytes = new Uint8Array(await fullResponse.arrayBuffer());
       if (fullBytes[0] !== 80 || fullBytes[1] !== 75 || fullBytes[2] !== 3 || fullBytes[3] !== 4) {
         throw new Error('Full Excel ZIP signature missing');
+      }
+      for (const path of ['/api/fmc-backup/upload', '/api/checkpoint-backup/upload']) {
+        const invalid = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/octet-stream'},
+          body: new File(['invalid archive'], 'invalid.tar')});
+        if (invalid.status !== 400) throw new Error('Mounted invalid archive status: ' + invalid.status + ' ' + (await invalid.text()).slice(0, 500));
       }
       const denied = await fetch('/api/collection/test', {method: 'POST'});
       const ai = [];
@@ -88,7 +103,9 @@ const assert = require('node:assert/strict');
     });
     assert.equal(result.capabilities.live_device_access, false);
     assert.equal(result.capabilities.tsf_enabled, false);
-    assert.equal(result.capabilities.max_upload_mb, 16);
+    assert.equal(result.capabilities.max_upload_mb, 500);
+    assert.equal(result.capabilities.fmc_backup_enabled, true);
+    assert.equal(result.capabilities.checkpoint_backup_enabled, true);
     assert.equal(await page.getByRole('button', {name: 'Check update'}).count(), 0);
     assert.ok(result.vendors > 0);
     assert.deepEqual(result.excel, [80, 75, 3, 4]);
@@ -143,8 +160,9 @@ const assert = require('node:assert/strict');
         await drawer.waitFor({state:'detached'});
       }
     }
-    assert.equal(await strip.locator('input[value="fmc_backup"], input[value="tsf"]').count(), 0);
-    assert.ok(!(await page.locator('.dropzone').innerText()).includes('FMC TAR'));
+    assert.equal(await strip.locator('input[value="fmc_backup"]').count(), 1);
+    assert.equal(await strip.locator('input[value="tsf"]').count(), 0);
+    assert.ok((await page.locator('.dropzone').innerText()).includes('FMC TAR'));
     // Safari's system picker can disable unknown extensions when accept is set.
     // All static configuration choices must leave the picker unrestricted.
     for (const vendor of ['fortigate', 'palo_alto', 'checkpoint', 'cisco_asa', 'juniper_srx']) {

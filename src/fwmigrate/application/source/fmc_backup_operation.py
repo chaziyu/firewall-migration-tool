@@ -9,8 +9,9 @@ from fwmigrate.collection.contracts import CollectionError
 
 
 class BackupOperation:
-    def __init__(self, owner):
+    def __init__(self, owner, progress=None):
         self.owner = owner
+        self.progress = progress
         self.started = monotonic()
         self.cancelled = threading.Event()
         self.lock = threading.Lock()
@@ -26,6 +27,8 @@ class BackupOperation:
         with self.lock:
             self.stage = stage
             self.fraction = fraction
+        if self.progress is not None:
+            self.progress(stage, fraction)
 
     def snapshot(self):
         with self.lock:

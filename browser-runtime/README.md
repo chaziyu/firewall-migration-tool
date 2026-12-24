@@ -6,28 +6,30 @@ Static Web is a packaging target for the shared React/Vite frontend and Flask mo
 
 Open the [Pages application](https://chaziyu.github.io/firewall-migration-tool/). Repository Settings > Pages > Source must be GitHub Actions. If the github-pages environment restricts deployment branches, allow main in Settings > Environments > github-pages > Deployment branches and tags. The [Pages workflow](../.github/workflows/pages.yml) deploys main using the shared static web build. Manual dispatch may require the workflow on the default branch. A failed workflow leaves the last successful deployment online.
 
-Use the repository's configured Python and Node versions on Linux. From the repository root run:
+On Windows, double-click [Run Static Web.bat](../Run%20Static%20Web.bat). It reuses the project Python 3.14 environment and Node dependency preparation, runs the browser transport unit tests, builds the static artifact, and opens http://127.0.0.1:8765/. A failed step stops the launcher. Press Ctrl+C to stop the loopback static server. The launcher rebuilds the artifact each time; it does not start a Flask HTTP server.
+
+For manual builds, use the repository's configured Python and Node versions and install the project dependencies into the selected Python environment first. From the repository root run:
 
 ```sh
+python -m pip install -e '.[dev,collection]'
 python -m unittest discover -s browser-runtime -p 'test_*.py'
-python browser-runtime/build.py
-python -m http.server 8765 --bind 127.0.0.1 --directory dist-web
+python browser-runtime/build.py --serve
 ```
 
-Open http://127.0.0.1:8765/ for a local static build. The CI workflow separately mounts the artifact at the project subdirectory and checks navigation there. Do not open the site using file://. The generated `dist-web/` directory is ignored by Git; regenerate it with the build script instead of committing deployment output.
+Open http://127.0.0.1:8765/ for a local static build. The Pages build separately mounts the artifact at the project subdirectory and checks navigation there. Do not open the site using file://. The generated `dist-web/` directory is ignored by Git; regenerate it with the build script instead of committing deployment output.
 
 ## Startup and caching
 
 `build.py` splits the artifact into independently cached immutable tiers so updating `src/fwmigrate/` never invalidates Pyodide WASM or pure-Python package caches:
 
 - `runtime/pyodide-<version>/`: pinned Pyodide WASM core and essential built wheels (`lxml`, `pillow`, and `charset-normalizer` excluded after import audit).
-- `packages/core-<hash>.zip`: core pure-Python dependencies, including `openpyxl` and `et-xmlfile` required by shared reporting imports. `reportlab` and `python-docx` are excluded (TSF-only).
+- `packages/core-<hash>.zip`: core pure-Python runtime dependencies; a separate immutable Excel package contains `openpyxl` and `et-xmlfile` and loads on first import. `reportlab` and `python-docx` are excluded (TSF-only).
 - `engine/<hash>/`: `application.zip`, `bootstrap.js`, `python-worker.mjs`, `wsgi_adapter.py`, `migration_transport.py`, and `manifest.json`.
 - `version.json` and `web.config`: root release metadata and IIS static hosting configuration.
 
 The optional Service Worker caches only exact allowlisted URLs in per-tier buckets (`runtime`, `packages`, `engine`, `assets`). It never caches HTML, `version.json`, API responses, or customer files. Updating `engine/` preserves cached `runtime/` and `packages/` buckets.
 
-The worker initializes with `BROWSER_RUNTIME=True` in `create_app()`, skipping unsupported route registrations (`tsf`, `update`, `chat`, `fmc_backup`, `checkpoint_backup`) while preserving fail-closed 403 responses in `wsgi_adapter.py`. File selection is available during startup. Calling `Reset Workspace` invokes `fwmigrateResetBrowserWorker()` to terminate the worker (reclaiming WebAssembly linear memory) and start a fresh worker. Request abort signals forward `{type: 'cancel', id}` to skip queued work before Python executes.
+The worker initializes with `BROWSER_RUNTIME=True` in `create_app()`, skipping unsupported route registrations (`tsf`, `update`, `chat`) while preserving fail-closed 403 responses in `wsgi_adapter.py`. File selection is available during startup. Calling `Reset Workspace` invokes `fwmigrateResetBrowserWorker()` to terminate the worker (reclaiming WebAssembly linear memory) and start a fresh worker. Request abort signals forward `{type: 'cancel', id}` to skip queued work before Python executes.
 
 Run `python browser-runtime/build.py --pack-zip` to emit `FirewallMigrationTool-Web.zip` and `SHA256SUMS.txt` for [Windows Server IIS deployment](../docs/deployment/windows_server.md).
 
@@ -35,7 +37,9 @@ Run `python browser-runtime/build.py --pack-zip` to emit `FirewallMigrationTool-
 
 | Guard | Browser value |
 | --- | --- |
-| Source upload | 16 MiB |
+| Configuration intake | 500 MiB (acceptance limit; not a memory guarantee) |
+| Check Point native backup | 500 MiB effective (512 MiB parser ceiling) |
+| FMC native backup | 4 GiB (large-offset support requires local validation) |
 | Request body | 64 MiB |
 | Individual API response | 48 MiB |
 | Analysis cache | 4 entries / estimated 128 MiB |
@@ -44,17 +48,17 @@ Run `python browser-runtime/build.py --pack-zip` to emit `FirewallMigrationTool-
 | Migration retained graph | estimated 128 MiB per retained envelope |
 | Result page | up to 2,048 rows; normally up to 4 MiB |
 
-The limits in [WSGI adapter](wsgi_adapter.py) and [migration transport](migration_transport.py) are authoritative. They are not a total process memory cap. Parsing, approval, rendering, integrity checks and serialization can allocate additional memory before a guard is reached.
+Mounted inputs bypass the transport body limit but not the shared source and archive limits. No OPFS or persistent customer-data storage is used. The limits in [WSGI adapter](wsgi_adapter.py) and [migration transport](migration_transport.py) are authoritative. They are not a total process memory cap. Parsing, approval, rendering, integrity checks and serialization can allocate additional memory before a guard is reached.
 
 Derived report caches are reclaimed before migration preparation, approval and generation. Core analysis, session authorization and signed evidence are retained as required. Stale browser drafts are released on revalidation. The browser reuses migration catalog metadata and avoids normalizing intermediate review rows; all original planner and revalidation passes remain required.
 
-For reviewed approval-and-build pairs, the browser transport retains the full approval and generated artifact in the tab-local worker and uses random pair-scoped references. New preparation, approval or session reset clears prior retained envelopes. Lightweight result projections and paged command/review arrays avoid transferring full signed evidence to React and back. The current UI collects the result pages; it is not true on-demand UI pagination. The FortiGate-to-PAN-OS download closures retain only the opaque reference. Existing backend artifact verification remains in effect. The legacy ASA review-only paths do not use this protocol. Large individual records or files can still exceed the hard response limit.
+For reviewed approval-and-build pairs, the browser transport retains the full approval and generated artifact in the tab-local worker and uses random pair-scoped references. New preparation, approval or session reset clears prior retained envelopes. Lightweight result projections and paged command/review arrays avoid transferring full signed evidence to React and back. Migration result pages are still collected by the existing migration adapter. Read Config uses shared server-side report pages for large deferred inventory sections (250 rows per request, up to 4 MiB); search scans the full section, and full-table filters remain available explicitly. The existing bounded analysis cache may retain a projection; the underlying vendor model is not lazily parsed by page. The Excel bundle is loaded by an import-triggered, same-origin worker request and verified against the build manifest. The FortiGate-to-PAN-OS download closures retain only the opaque reference. Existing backend artifact verification remains in effect. The legacy ASA review-only paths do not use this protocol. Large individual records or files can still exceed the hard response limit.
 
 See [migration exports](../docs/architecture/migration.md) for filtered planned/final review CSV and other export contracts.
 
 ## Security and limitations
 
-The site serves static build assets from the same origin and does not provide server authentication. Live collection, active exposure probing, Ask AI (including CTC AI over LAN/VPN), native update operations and TSF indexing are blocked. Static navigation omits Live Collect; supported offline configuration snapshot imports remain available through Read Config. FMC and TSF mounted archives are unavailable in the current browser worker/adapter. The static Read Config selector omits these archive choices; use local or desktop mode for them. General external network requests remain blocked except credential-free GET requests for the dedicated [CVE API](https://security-cve-api.23120943.workers.dev/manifest.json) manifest and immutable release index (`/releases/{64-character lowercase SHA-256}/index.json`). The separate [CVE Monitor website](https://security-cve-monitor.23120943.workers.dev/) is only a navigation link. If an index disappears during publication, the client re-reads the manifest and retries once before using last-known-good data. Related CVEs are fetched and validated directly in the browser; no customer configuration or firmware information is sent. Ask AI displays local setup guidance only: use the Windows desktop app or Local Mode Web.bat, connect to CTC LAN/VPN, and import the approved provider JSON. Direct browser CTC integration is not included. Lifecycle network refresh is not guaranteed; bundled catalogs are available. Never embed credentials or customer configuration samples in static assets, repository files, caches or diagnostics. Use synthetic inputs; customer use and cross-vendor workloads remain unvalidated. CSV output is not sanitization.
+The site serves static build assets from the same origin and does not provide server authentication. Live collection, active exposure probing, Ask AI (including CTC AI over LAN/VPN), native update operations and TSF indexing are blocked. Static navigation omits Live Collect; supported offline configuration snapshot imports remain available through Read Config. FMC and Check Point offline native backups use the same parsers and report services as Local / Desktop. The worker mounts selected File objects read-only via WORKERFS instead of buffering the archive as an HTTP body. FMC mounts remain available during revision selection; other mounts are released after processing. Cancellation of an active mounted operation terminates the worker. PAN-OS TSF remains unavailable. Browser memory, parser fallbacks and large-file offsets still require laptop acceptance testing; use Local / Desktop if processing exceeds browser capacity. General external network requests remain blocked except credential-free GET requests for the dedicated [CVE API](https://security-cve-api.23120943.workers.dev/manifest.json) manifest and immutable release index (`/releases/{64-character lowercase SHA-256}/index.json`). The separate [CVE Monitor website](https://security-cve-monitor.23120943.workers.dev/) is only a navigation link. If an index disappears during publication, the client re-reads the manifest and retries once before using last-known-good data. Related CVEs are fetched and validated directly in the browser; no customer configuration or firmware information is sent. Ask AI displays local setup guidance only: use the Windows desktop app or Local Mode Web.bat, connect to CTC LAN/VPN, and import the approved provider JSON. Direct browser CTC integration is not included. Lifecycle network refresh is not guaranteed; bundled catalogs are available. Never embed credentials or customer configuration samples in static assets, repository files, caches or diagnostics. Use synthetic inputs; customer use and cross-vendor workloads remain unvalidated. CSV output is not sanitization.
 
 ## Verification and troubleshooting
 
@@ -62,7 +66,7 @@ The Pages gate runs browser migration transport unit tests, targeted review CSV 
 
 - README or 404 instead of the app: check Pages Source is GitHub Actions and project-subpath navigation.
 - Old UI or old error wording: check the last successful deployment and sidebar build identifier; reopen the page and reselect the file after a successful deployment.
-- Runtime startup failure: use explicit retry. If a reload interruption marker survives, it identifies the previous operation class, not proof of a crash.
+- Runtime startup failure: use explicit retry. For local Windows builds use the launcher (explicit JavaScript module and WASM MIME types); if an older service worker cached incompatible responses, test in a fresh InPrivate window or clear site data for 127.0.0.1:8765. Check DevTools Console for worker initialization errors. If a reload interruption marker survives, it identifies the previous operation class, not proof of a crash.
 - HTTP 413: response guards can report a fixed operation class and response size; use a smaller test configuration or native desktop for workloads beyond the browser budget.
 
 The bounded in-memory `fwmigrateBrowserDiagnostics()` function reports operation classes, timings, response sizes and optional WASM linear-memory capacity, not total browser RSS. The recovery sessionStorage marker stores only an operation class. Neither diagnostic mechanism stores or transmits customer payloads or filenames, and it does not persist configurations for recovery. Report only measured results and use synthetic data for shared diagnostics.
