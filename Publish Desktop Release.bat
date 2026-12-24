@@ -20,7 +20,12 @@ if /i "%~1"=="--publish-only" (
     shift
     goto :parse_args
 )
-echo Usage: "%~nx0" [--dry-run ^| --build-only ^| --publish-only]
+if /i "%~1"=="--replace-existing" (
+    set "PS_ARGS=%PS_ARGS% -ReplaceExisting"
+    shift
+    goto :parse_args
+)
+echo Usage: "%~nx0" [--dry-run] [--build-only ^| --publish-only] [--replace-existing]
 exit /b 1
 
 :run
