@@ -66,6 +66,7 @@ _EXTENSIONS: tuple[tuple[str, tuple[Path, ...]], ...] = (
     ("_sanitize_native", (ROOT / "src/fwmigrate/sanitization/_sanitize_native.cpp",)),
     ("_fortigate_native", (ROOT / "src/fwmigrate/vendors/fortigate/_fortigate_native.cpp",)),
     ("_juniper_native", (ROOT / "src/fwmigrate/vendors/juniper_srx/_juniper_native.cpp",)),
+    ("_checkpoint_native", (ROOT / "src/fwmigrate/collection/checkpoint/_checkpoint_native.cpp",)),
 )
 
 
