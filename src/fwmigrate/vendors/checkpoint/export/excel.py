@@ -6,12 +6,14 @@ import json
 from pathlib import Path
 from typing import Any, get_args
 
+from openpyxl.cell import WriteOnlyCell
 from openpyxl.utils import get_column_letter
 
+from fwmigrate.analysis.traffic.checkpoint_route_lookup import configured_route_prefix
 from fwmigrate.sanitization.secret_redaction import sanitize_source_attributes
 from fwmigrate.source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
 from fwmigrate.source_reporting.options import ExcelExportProfile
-from fwmigrate.source_reporting.excel_style import append_report_row, excel_safe_value, finish_report_workbook, write_report_summary
+from fwmigrate.source_reporting.excel_style import _LINK_FONT, append_report_row, excel_safe_value, finish_report_workbook, write_report_summary
 from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
 from ..validation.index import CheckPointValidationIndex
 from .excel_schema import DERIVED_SHEETS, SHEET_HEADERS, SHEET_ORDER, SOURCE_SHEETS
@@ -35,14 +37,46 @@ _SOURCE_LABELS = {
     "inline_layer": "Inline Layer", "install_on": "Install On", "explicit_fields": "Source Explicit Fields",
     "raw_extra": "Additional Settings",
 }
+_HIDDEN_TECHNICAL_COLUMNS = frozenset({
+    "raw_extra",
+    "explicit_fields",
+    "Source Explicit Fields",
+    "Additional Settings",
+    "Domain UID",
+    "UID",
+    "Package UID",
+    "Layer UID",
+    "Parent Layer Uid",
+    "Parent Rule Uid",
+    "Gateway Uid",
+    "Section Uids",
+})
+_REF_DICT_KEYS = frozenset({
+    "uid",
+    "name",
+    "object_type",
+    "type",
+    "domain",
+    "domain_uid",
+    "reference",
+    "resolved_uid",
+    "resolved_name",
+    "status",
+    "resolution_status",
+    "backup-layer-order",
+    "backup-ordering",
+    "backup-layer-link-status",
+})
 _SOURCE_PREFERRED = {
-    "Hosts": ("name", "domain", "domain_uid", "uid", "object_type", "ipv4_address", "ipv6_address", "comments", "nat_settings"),
-    "Networks": ("name", "domain", "domain_uid", "uid", "object_type", "subnet4", "mask_length4", "subnet6", "mask_length6", "comments", "nat_settings"),
-    "Access Rules": ("name", "domain", "domain_uid", "uid", "package", "package_uid", "layer", "layer_uid", "order", "rule_number", "enabled", "source", "destination", "service", "services_and_applications", "content", "content_negate", "action", "inline_layer", "install_on"),
-    "NAT Rules": ("name", "domain", "domain_uid", "uid", "package", "package_uid", "layer", "layer_uid", "order", "rule_number", "enabled", "original_source", "original_destination", "original_service", "translated_source", "translated_destination", "translated_service", "method", "hide_behind", "install_on"),
-    "HTTPS Inspection": ("name", "domain", "uid", "layer", "section_path", "rule_number", "enabled", "source", "destination", "service", "site_categories", "action", "blades", "track", "install_on"),
-    "Implied Rules": ("name", "domain", "uid", "layer", "section_path", "position_code", "enabled", "source", "destination", "service", "action", "track", "install_on"),
-    "Mobile Access Rules": ("name", "domain", "uid", "layer", "section_path", "policy_kind", "rule_type", "condition", "enabled", "mobile_profile", "applications", "user_groups", "install_on"),
+    "Gaia Routes": ("name", "routing_instance", "address_family", "configured_prefix", "default", "enabled", "next_hops"),
+    "Gaia Interfaces": ("name", "routing_instance", "state", "ipv4_address", "mask_length", "mtu", "bond_members", "bond_mode"),
+    "Hosts": ("name", "domain", "object_type", "ipv4_address", "ipv6_address", "comments", "nat_settings", "domain_uid", "uid"),
+    "Networks": ("name", "domain", "object_type", "subnet4", "mask_length4", "subnet6", "mask_length6", "comments", "nat_settings", "domain_uid", "uid"),
+    "Access Rules": ("name", "domain", "package", "layer", "order", "rule_number", "enabled", "source", "destination", "service", "services_and_applications", "content", "content_negate", "action", "inline_layer", "install_on", "domain_uid", "uid", "package_uid", "layer_uid"),
+    "NAT Rules": ("name", "domain", "package", "layer", "order", "rule_number", "enabled", "original_source", "original_destination", "original_service", "translated_source", "translated_destination", "translated_service", "method", "hide_behind", "install_on", "domain_uid", "uid", "package_uid", "layer_uid"),
+    "HTTPS Inspection": ("name", "domain", "layer", "section_path", "rule_number", "enabled", "source", "destination", "service", "site_categories", "action", "blades", "track", "install_on", "uid"),
+    "Implied Rules": ("name", "domain", "layer", "section_path", "position_code", "enabled", "source", "destination", "service", "action", "track", "install_on", "uid"),
+    "Mobile Access Rules": ("name", "domain", "layer", "section_path", "policy_kind", "rule_type", "condition", "enabled", "mobile_profile", "applications", "user_groups", "install_on", "uid"),
 }
 
 
@@ -57,11 +91,43 @@ def _excel_safe(value: Any) -> Any:
     return excel_safe_value(value)
 
 
+def _domain_name_map(result: Any) -> dict[str, str]:
+    return {
+        domain.uid: domain.name
+        for domain in getattr(result.config, "domains", ())
+        if getattr(domain, "uid", None) and getattr(domain, "name", None)
+    }
+
+
+def _display_domain(value: str | None, domain_names: dict[str, str]) -> str | None:
+    if not value:
+        return value
+    return domain_names.get(value, value)
+
+
+def _is_reference_dict(value: dict[Any, Any]) -> bool:
+    if not value:
+        return False
+    keys = {str(k) for k in value}
+    if not keys.issubset(_REF_DICT_KEYS):
+        return False
+    return bool(value.get("name") or value.get("uid") or value.get("reference") or value.get("resolved_uid"))
+
+
+def _reference_label(value: Any) -> Any:
+    if isinstance(value, dict) and _is_reference_dict(value):
+        return value.get("resolved_name") or value.get("name") or value.get("uid") or value.get("reference") or value.get("resolved_uid")
+    return value
+
+
 def _plain_value(value: Any) -> Any:
     if isinstance(value, Enum): return value.value
     if hasattr(value, "model_dump"): value = value.model_dump(mode="python", by_alias=False)
     elif is_dataclass(value): value = asdict(value)
-    if isinstance(value, dict): return sanitize_source_attributes({str(k): _plain_value(v) for k, v in value.items()})
+    if isinstance(value, dict):
+        if _is_reference_dict(value):
+            return _reference_label(value)
+        return sanitize_source_attributes({str(k): _plain_value(v) for k, v in value.items()})
     if isinstance(value, (tuple, list, set)): return ", ".join(str(_plain_value(v)) for v in value)
     return value
 
@@ -85,8 +151,21 @@ def _source_headers(result: Any, field: str) -> tuple[str, ...]:
     sheet = next((name for name, model_field in SOURCE_SHEETS.items() if model_field == field), "")
     preferred = _SOURCE_PREFERRED.get(sheet, ())
     ordered = (*preferred, *(key for key in fields if key not in preferred))
-    labels = (_source_label(key) for key in ordered)
-    return tuple(dict.fromkeys(("Domain", "Domain UID", "UID", "Object Type", "Source Plane", "Source Command", "Package", "Layer", "Source Order", "Analysis Status", "Review Reasons", "Source Explicit Fields", "Additional Settings", *labels)))
+    labels = tuple(_source_label(key) for key in ordered)
+    visible_front = ("Name", "Domain", "Package", "Layer", "Object Type", "Source Order")
+    technical_tail = ("Source Plane", "Source Command", "Domain UID", "UID", "Package UID", "Layer UID",
+                      "Parent Layer Uid", "Parent Rule Uid", "Gateway Uid", "Section Uids",
+                      "Source Explicit Fields", "Additional Settings")
+    combined = tuple(dict.fromkeys((
+        *visible_front,
+        *labels,
+        "Analysis Status",
+        "Review Reasons",
+        *technical_tail,
+    )))
+    ordered_front = [h for h in combined if h not in _HIDDEN_TECHNICAL_COLUMNS]
+    ordered_hidden = [h for h in combined if h in _HIDDEN_TECHNICAL_COLUMNS]
+    return (*ordered_front, *ordered_hidden)
 
 
 def _source_rows(items: Any, headers: tuple[str, ...], validation: CheckPointValidationIndex, sheet_name: str):
@@ -94,6 +173,8 @@ def _source_rows(items: Any, headers: tuple[str, ...], validation: CheckPointVal
     for item in items:
         issues = (*validation.issues_for_uid(item.uid or ""), *validation.issues_for_object(type(item).__name__, item.name or ""))
         values = item.model_dump(mode="python", by_alias=False)
+        if sheet_name == "Gaia Routes":
+            values["configured_prefix"] = configured_route_prefix(item)
         if item.raw_extra.get("backup-ordering"):
             values["order"] = None
         row = {"Domain": item.domain or item.domain_uid, "UID": item.uid, "Object Type": item.object_type or type(item).__name__,
@@ -108,12 +189,41 @@ def _source_rows(items: Any, headers: tuple[str, ...], validation: CheckPointVal
     return result
 
 
-def _issue_rows(result: Any):
-    names = {type(item).__name__: sheet for sheet, field in SOURCE_SHEETS.items()
+def _issue_target_sheet(issue: Any, object_sheets: dict[str, str]) -> str:
+    if issue.object_type and issue.object_type in object_sheets:
+        return object_sheets[issue.object_type]
+    if issue.category == "collection" or issue.code in {"collection_coverage_unknown", "collection_incomplete"} or issue.field == "collection":
+        return "Collection"
+    if issue.category == "scope":
+        return "Scope"
+    if issue.category == "reference":
+        return "Unresolved References"
+    if issue.category == "unsupported":
+        return "Unsupported"
+    return ""
+
+
+def _issue_rows(result: Any, sheet: Any = None):
+    names = {type(item).__name__: sheet_name for sheet_name, field in SOURCE_SHEETS.items()
              for item in getattr(result.config, field)}
-    return [tuple(_excel_safe(value) for value in (
-        i.severity, i.category, i.code, i.domain, i.object_type, i.object_name, i.object_uid,
-        i.field, i.message, i.reference, names.get(i.object_type or "", ""))) for i in result.validation.issues]
+    valid_sheets = set(SHEET_ORDER)
+    rows = []
+    for i in result.validation.issues:
+        target = _issue_target_sheet(i, names)
+        values = [
+            _excel_safe(value) for value in (
+                i.severity, i.category, i.code, i.domain, i.object_type, i.object_name, i.object_uid,
+                i.field, i.command, i.message, i.reference, target,
+            )
+        ]
+        if sheet is not None and target and target in valid_sheets:
+            link = WriteOnlyCell(sheet, target)
+            escaped = target.replace("'", "''")
+            link.hyperlink = f"#'{escaped}'!A1"
+            link.font = _LINK_FONT
+            values[-1] = link
+        rows.append(tuple(values))
+    return rows
 
 
 def _unsupported_inventory(result: Any):
@@ -133,6 +243,7 @@ def _derived_completeness_rows(result: Any):
 
 
 def _derived_rows(result: Any, sheet: str):
+    domain_names = _domain_name_map(result)
     if sheet == "NAT Migration Views":
         backup_rules = {(r.uid, r.domain_uid or r.domain): r for r in result.config.nat_rules
                         if r.raw_extra.get("backup-ordering")}
@@ -143,7 +254,7 @@ def _derived_rows(result: Any, sheet: str):
 
         return [(v.source_kind, v.owner_name or v.source_name, v.translation_method,
                  _plain_value(v.original_source), _plain_value(v.original_destination), _plain_value(v.translated_source),
-                 "; ".join(i.message for i in v.issues), v.domain, v.package_name, source_order(v)[0], v.enabled,
+                 "; ".join(i.message for i in v.issues), _display_domain(v.domain, domain_names), v.package_name, source_order(v)[0], v.enabled,
                  _plain_value(v.original_service), _plain_value(v.translated_destination),
                  _plain_value(v.translated_service), _plain_value(v.install_on), v.reconciled_owner_uid,
                  _plain_value(v.reconciled_rule_uids), source_order(v)[1], v.ordering_evidence,
@@ -153,7 +264,7 @@ def _derived_rows(result: Any, sheet: str):
                  e.source_rule.rule_number if e.source_rule.raw_extra.get("backup-ordering") else e.rule_order,
                  e.traversal_position,
                  e.parent_rule_uid, e.inline_depth, "; ".join(i.message for i in e.issues),
-                 e.domain, e.rule_uid, e.source_rule.enabled, _plain_value(e.source_rule.vpn),
+                 _display_domain(e.domain, domain_names), e.rule_uid, e.source_rule.enabled, _plain_value(e.source_rule.vpn),
                  _plain_value(e.source_rule.track), _plain_value(e.source_rule.time),
                  _plain_value(e.source_rule.install_on), e.source_rule.source_negate,
                  e.source_rule.destination_negate, e.source_rule.service_negate,
@@ -167,7 +278,21 @@ def _derived_rows(result: Any, sheet: str):
                  getattr(v.gaia_source, "parent_interface", None), getattr(v.gaia_source, "vlan_id", None),
                  _plain_value(getattr(v.gaia_source, "bond_members", None)),
                  getattr(v.gaia_source, "bond_mode", None),
-                 getattr(v.management_source, "anti_spoofing", None)) for v in result.derived.interface_views.views]
+                 getattr(v.management_source, "anti_spoofing", None),
+                 getattr(v.gaia_source, "routing_instance", None),
+                 getattr(v.gaia_source, "ipv6_mask_length", None),
+                 getattr(v.gaia_source, "link_speed", None), getattr(v.gaia_source, "speed", None),
+                 getattr(v.gaia_source, "duplex", None), getattr(v.gaia_source, "auto_negotiation", None),
+                 getattr(v.gaia_source, "mtu", None), getattr(v.gaia_source, "label", None),
+                 getattr(v.gaia_source, "depend_on", None), getattr(v.gaia_source, "monitor_mode", None),
+                 getattr(v.gaia_source, "original_macaddr", None), getattr(v.gaia_source, "bond_group", None),
+                 getattr(v.gaia_source, "bond_member_of", None), getattr(v.gaia_source, "bond_ports", None),
+                 getattr(v.gaia_source, "bond_lacp_rate", None),
+                 getattr(v.gaia_source, "bond_xmit_hash_policy", None),
+                 getattr(v.gaia_source, "bond_mii_interval", None), getattr(v.gaia_source, "bond_up_delay", None),
+                 getattr(v.gaia_source, "bond_down_delay", None), getattr(v.gaia_source, "bond_primary", None),
+                 getattr(v.gaia_source, "duplicity", None))
+                for v in result.derived.interface_views.views]
     if sheet == "VPN Views":
         return [(v.community_name, v.community_type, _plain_value(v.member_gateways), _plain_value(v.member_clusters),
                  _plain_value(v.member_interoperable_devices), _plain_value(v.center_members), _plain_value(v.satellite_members),
@@ -192,7 +317,7 @@ def export_checkpoint_excel(
                 field = SOURCE_SHEETS[name]
                 headers = _source_headers(result, field)
                 for col, header in enumerate(headers, 1):
-                    if header in {"raw_extra", "explicit_fields", "Source Explicit Fields", "Additional Settings"}:
+                    if header in _HIDDEN_TECHNICAL_COLUMNS:
                         sheet.column_dimensions[get_column_letter(col)].hidden = True
                 append_report_row(sheet, headers)
                 for row in _source_rows(getattr(result.config, field), headers, validation, name): append_report_row(sheet, row)
@@ -212,7 +337,7 @@ def export_checkpoint_excel(
                 for key, value in scope.items(): append_report_row(sheet, (_excel_safe(key), _excel_safe(value)))
             elif name == "Review Required":
                 append_report_row(sheet, SHEET_HEADERS[name])
-                for row in _issue_rows(result): append_report_row(sheet, row)
+                for row in _issue_rows(result, sheet): append_report_row(sheet, row)
             elif name == "Check Point Source Inventory":
                 append_report_row(sheet, SHEET_HEADERS[name])
                 for item in result.source_inventory:

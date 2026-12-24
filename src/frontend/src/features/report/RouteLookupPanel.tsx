@@ -139,7 +139,8 @@ export function RouteLookupPanel({
             <DataTable
               rows={candidates}
               columns={[
-                { key: 'routing_instance', label: isCheckpoint ? 'Gateway / member' : 'Routing Instance', widthPx: 130, mono: true, cellText: (cand) => String(isCheckpoint ? cand.context ?? '-' : cand.routing_instance ?? '-') },
+                ...(isCheckpoint ? [{ key: 'gateway_owner', label: 'Gateway / member', widthPx: 130, mono: true, cellText: (cand: (typeof candidates)[number]) => String(cand.context ?? '-') }] : []),
+                { key: 'routing_instance', label: 'Routing Instance', widthPx: 130, mono: true, cellText: (cand) => String(cand.routing_instance ?? '-') },
                 ...(isCheckpoint ? [{ key: 'type', label: 'Route Type', widthPx: 120, cellText: (cand: (typeof candidates)[number]) => cand.type }] : []),
                 { key: 'destination', label: 'Configured Destination', widthPx: 145, mono: true, cellText: (cand) => cand.destination },
                 { key: 'prefix_len', label: 'Prefix', widthPx: 60, widthKind: 'short', mono: true, cellText: (cand) => `/${cand.prefix_len}` },

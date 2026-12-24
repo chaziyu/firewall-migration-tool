@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from ..object_evidence import address_definition, object_id
-from .shared import _project
+from .shared import _project, build_domain_names, display_scope
 
 
 def build_addresses_rows(*, config, reference_fields):
+    domain_names = build_domain_names(config)
     addresses = []
     address_kinds = {
         "hosts": "ip_host",
@@ -80,7 +81,7 @@ def build_addresses_rows(*, config, reference_fields):
                     "ipv6_mask_length": item.mask_length6,
                     "ipv6_range_end": item.ipv6_address_last,
                     "address_family": address_family,
-                    "scope": item.domain_uid or item.domain,
+                    "scope": display_scope(item.domain, item.domain_uid, domain_names),
                     "domain": item.domain,
                     "uid": item.uid,
                     "domain_uid": item.domain_uid,
@@ -97,12 +98,13 @@ def build_addresses_rows(*, config, reference_fields):
 
 
 def build_address_groups_rows(*, config, ref_names, reference_fields):
+    domain_names = build_domain_names(config)
     address_groups = [
         {
             "name": item.name,
             "members": ref_names(item.members),
             "exclude_members": [],
-            "scope": item.domain_uid or item.domain,
+            "scope": display_scope(item.domain, item.domain_uid, domain_names),
             "uid": item.uid,
             "domain": item.domain,
             "object_id": object_id("groups", item, position),
@@ -115,7 +117,7 @@ def build_address_groups_rows(*, config, ref_names, reference_fields):
             "name": item.name,
             "members": ref_names((item.include,)),
             "exclude_members": ref_names((item.except_,)),
-            "scope": item.domain_uid or item.domain,
+            "scope": display_scope(item.domain, item.domain_uid, domain_names),
             "uid": item.uid,
             "domain": item.domain,
             **reference_fields(item),
@@ -127,13 +129,14 @@ def build_address_groups_rows(*, config, ref_names, reference_fields):
 
 
 def build_services_rows(*, config, reference_fields):
+    domain_names = build_domain_names(config)
     services = [
         {
             "name": item.name,
             "protocol": item.protocol or item.ip_protocol,
             "port": item.port,
             "source_port": item.source_port,
-            "scope": item.domain_uid or item.domain,
+            "scope": display_scope(item.domain, item.domain_uid, domain_names),
             "uid": item.uid,
             "domain": item.domain,
             **reference_fields(item),
@@ -144,11 +147,12 @@ def build_services_rows(*, config, reference_fields):
 
 
 def build_service_groups_rows(*, config, ref_names, reference_fields):
+    domain_names = build_domain_names(config)
     service_groups = [
         {
             "name": item.name,
             "members": ref_names(item.members),
-            "scope": item.domain_uid or item.domain,
+            "scope": display_scope(item.domain, item.domain_uid, domain_names),
             "uid": item.uid,
             "domain": item.domain,
             **reference_fields(item),

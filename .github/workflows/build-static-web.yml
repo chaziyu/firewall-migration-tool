@@ -1,0 +1,106 @@
+name: Build Static Web Edition
+
+on:
+  workflow_call:
+    inputs:
+      pack_zip:
+        description: Build FirewallMigrationTool-Web.zip and SHA256SUMS.txt
+        type: boolean
+        default: true
+      upload_release_artifact:
+        description: Upload ZIP and checksums as a workflow artifact
+        type: boolean
+        default: true
+      upload_pages_artifact:
+        description: Upload dist-web as a GitHub Pages artifact
+        type: boolean
+        default: false
+      smoke_address_count:
+        description: Number of synthetic addresses for Playwright smoke test
+        type: number
+        default: 12000
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-static-web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+
+      - name: Test browser migration transport
+        run: python -m unittest discover -s browser-runtime -p 'test_*.py'
+
+      - name: Test FortiGate route and packet trace regressions
+        env:
+          FWMIGRATE_NATIVE_MODE: off
+        run: |
+          python -m pip install -e . pytest
+          python -m pytest -q tests/analysis/test_route_lookup.py tests/analysis/test_packet_trace.py tests/vendors/fortigate/test_management_exposure.py tests/vendors/fortigate/test_vip_exposure.py
+
+      - name: Build static web artifact
+        shell: bash
+        run: |
+          if [ "${{ inputs.pack_zip || github.event_name != 'workflow_call' }}" = "true" ]; then
+            python browser-runtime/build.py --pack-zip --zip-out dist-release/FirewallMigrationTool-Web.zip
+          else
+            python browser-runtime/build.py
+          fi
+
+      - name: Test review CSV components
+        working-directory: src/frontend
+        run: node --test --test-name-pattern='review records CSV|planned review shares|final review CSV' tests/features/migration/unifiedMigrationWorkflow.test.mjs tests/features/migration/conversionLayout.test.mjs
+
+      - name: Install Chromium and WebKit smoke-test tooling
+        run: |
+          npm install --prefix "$RUNNER_TEMP/web-smoke" playwright
+          "$RUNNER_TEMP/web-smoke/node_modules/.bin/playwright" install --with-deps chromium webkit
+
+      - name: Run static web smoke and privacy checks
+        env:
+          NODE_PATH: ${{ runner.temp }}/web-smoke/node_modules
+          SMOKE_ADDRESS_COUNT: ${{ inputs.smoke_address_count || 12000 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/pages-root"
+          ln -s "$PWD/dist-web" "$RUNNER_TEMP/pages-root/firewall-migration-tool"
+          python -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/pages-root" &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8765/firewall-migration-tool/version.json > /dev/null; then break; fi
+            sleep 1
+          done
+          BROWSER_ENGINE=chromium node browser-runtime/smoke.cjs
+          BROWSER_ENGINE=webkit node browser-runtime/smoke.cjs
+
+      - name: Upload static web release package
+        if: ${{ inputs.upload_release_artifact || github.event_name != 'workflow_call' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: FirewallMigrationTool-Web
+          path: |
+            dist-release/FirewallMigrationTool-Web.zip
+            dist-release/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Upload GitHub Pages artifact
+        if: ${{ inputs.upload_pages_artifact == true }}
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist-web

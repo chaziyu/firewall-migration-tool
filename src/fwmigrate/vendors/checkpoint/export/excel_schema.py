@@ -31,16 +31,17 @@ SHEET_ORDER = ("Summary", "Review Required", "Collection", "Scope", *SOURCE_SHEE
 SHEET_HEADERS = {
     "Collection": ("Command", "Source Plane", "Domain", "Package", "Layer", "Status", "Complete", "Error"),
     "Scope": ("Selected Scope", "Value"),
-    "Review Required": ("Severity", "Category", "Code", "Domain", "Object Type", "Object", "UID", "Field", "Issue / Review Reason", "Reference", "Source Sheet"),
+    "Review Required": ("Severity", "Category", "Code", "Domain", "Object Type", "Object", "UID", "Field", "Command", "Issue / Review Reason", "Reference", "Source Sheet"),
     "Derived Completeness": ("Derived View", "Source Complete", "Coverage Unknown", "Incomplete Commands"),
     "NAT Migration Views": ("Source Kind", "Source Owner", "Translation Classification", "Resolved Source", "Resolved Destination", "Resolved Translation", "Issues", "Domain", "Package", "Rule Order", "Enabled", "Original Service", "Translated Destination", "Translated Service", "Install On", "Reconciled Owner UID", "Reconciled Rule UIDs", "Effective Precedence", "Ordering Evidence", "Stored Position"),
     "Policy Traversal": ("Package", "Layer", "Section", "Rule", "Source Rule Order", "Derived Traversal Position", "Parent Rule", "Inline Depth", "Issues", "Domain", "Rule UID", "Enabled", "VPN", "Track", "Time", "Install On", "Source Negated", "Destination Negated", "Service Negated", "Content Negated", "Ordering Evidence", "Stored Position"),
-    "Interface Views": ("Device", "Device Kind", "Interface", "Resolved Zone", "Zone Assignment Source", "Management Source Present", "Gaia Source Present", "Topology Issues", "IPv4", "IPv6", "Gaia State", "Parent Interface", "VLAN ID", "Bond Members", "Bond Mode", "Anti-Spoofing"),
+    "Interface Views": ("Device", "Device Kind", "Interface", "Resolved Zone", "Zone Assignment Source", "Management Source Present", "Gaia Source Present", "Topology Issues", "IPv4", "IPv6", "Gaia State", "Parent Interface", "VLAN ID", "Bond Members", "Bond Mode", "Anti-Spoofing", "Routing Instance", "IPv6 Mask Length", "Link Speed", "Speed", "Duplex", "Auto Negotiation", "MTU", "Label", "Depend On", "Monitor Mode", "Original MAC Address", "Bond Group", "Bond Member Of", "Bond Ports", "Bond LACP Rate", "Bond Xmit Hash Policy", "Bond MII Interval", "Bond Up Delay", "Bond Down Delay", "Bond Primary", "Duplicity"),
     "VPN Views": ("Community", "Community Type", "Gateways", "Clusters", "Interoperable Devices", "Centers", "Satellites", "VPN Domains", "VTIs", "Route Based", "Issues"),
     "Unresolved References": ("Source", "Field", "Reference", "Status", "Issue"),
     "Check Point Source Inventory": ("Source Plane", "Domain", "Domain UID", "Command", "Object Type", "UID", "Name", "Package", "Layer", "Gateway", "Order", "Explicit Fields", "Source Values", "Additional Settings"),
     "Unsupported": ("Source Area / Command", "Scope", "Object Count", "Reason / Status", "Inventory Reference"),
 }
 TECHNICAL_COLUMNS_BY_SHEET = {sheet: ("Source Explicit Fields", "Additional Settings") for sheet in SOURCE_SHEETS}
-HIDDEN_COLUMNS_BY_DEFAULT = TECHNICAL_COLUMNS_BY_SHEET
+HIDDEN_UID_COLUMNS = ("Domain UID", "UID", "Package UID", "Layer UID", "Parent Layer Uid", "Parent Rule Uid", "Gateway Uid", "Section Uids")
+HIDDEN_COLUMNS_BY_DEFAULT = {sheet: (*HIDDEN_UID_COLUMNS, *TECHNICAL_COLUMNS_BY_SHEET[sheet]) for sheet in SOURCE_SHEETS}
 DERIVED_COLUMNS_BY_SHEET = {sheet: headers for sheet, headers in SHEET_HEADERS.items() if sheet in DERIVED_SHEETS}

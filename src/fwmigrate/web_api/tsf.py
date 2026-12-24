@@ -44,16 +44,19 @@ def register_tsf_routes(app) -> None:
     log_service_holder: list[TsfLogService] = []
     job_owners: dict[str, str] = {}
     session_owners: dict[str, str] = {}
+    session_info: dict[str, dict] = {}
     scan_owners: dict[str, str] = {}
 
     def _on_session_deleted(sid: str) -> None:
         session_owners.pop(sid, None)
+        session_info.pop(sid, None)
         if log_service_holder:
             log_service_holder[0].drop_session_scans(sid)
 
     def _on_cleanup_all() -> None:
         job_owners.clear()
         session_owners.clear()
+        session_info.clear()
         scan_owners.clear()
         if log_service_holder:
             log_service_holder[0].clear()
@@ -143,7 +146,10 @@ def register_tsf_routes(app) -> None:
             if tsf_sid:
                 with shared_lock:
                     owner = job_owners.get(job_id) or _source_session_id()
-                    if owner:
+                    if tsf_sid in sessions.active_sessions:
+                        session_info.setdefault(tsf_sid, {"filename": prog.get("filename"),
+                                                          "skipped_count": prog.get("skipped_count", 0)})
+                    if owner and tsf_sid in sessions.active_sessions:
                         session_owners.setdefault(tsf_sid, owner)
             return jsonify(prog)
         except (ValidationError, NotFoundError, AccessDeniedError) as exc:
@@ -285,6 +291,66 @@ def register_tsf_routes(app) -> None:
         except (ValidationError, NotFoundError, AccessDeniedError) as exc:
             return _error_response(exc)
 
+    @app.route("/api/tsf/timeline", methods=["POST"])
+    def tsf_timeline():
+        from fwmigrate.application.tsf.investigation import investigate_incident
+
+        payload = request.get_json(silent=True, cache=False) or {}
+        try:
+            if not isinstance(payload, dict):
+                raise ValidationError("Invalid timeline request.")
+            sid = str(payload.get("session_id") or "")
+            _require_session_owner(sid)
+            return jsonify(investigate_incident(sessions.require_index(sid), categories=payload.get("categories"),
+                                                start=payload.get("start", "") if payload.get("start") is not None else "",
+                                                end=payload.get("end", "") if payload.get("end") is not None else "",
+                                                continuation=payload.get("continuation"), source=payload.get("source")))
+        except (ValidationError, NotFoundError, AccessDeniedError) as exc:
+            return _error_response(exc)
+
+    @app.route("/api/tsf/scenario", methods=["POST"])
+    def tsf_scenario():
+        from fwmigrate.application.tsf.investigation import investigate_log_scenario
+
+        payload = request.get_json(silent=True, cache=False) or {}
+        try:
+            if not isinstance(payload, dict):
+                raise ValidationError("Invalid investigation request.")
+            sid = str(payload.get("session_id") or "")
+            _require_session_owner(sid)
+            return jsonify(investigate_log_scenario(
+                sessions.require_index(sid), kind=payload.get("kind"), filters=payload.get("filters"),
+                start=payload.get("start") or "", end=payload.get("end") or "",
+                continuation=payload.get("continuation"), source=payload.get("source"),
+            ))
+        except (ValidationError, NotFoundError, AccessDeniedError) as exc:
+            return _error_response(exc)
+
+    @app.route("/api/tsf/overview", methods=["GET"])
+    def tsf_overview():
+        from fwmigrate.application.tsf.overview import evaluate_tsf_overview
+
+        try:
+            sid = request.args.get("session_id", "")
+            _require_session_owner(sid)
+            return jsonify(evaluate_tsf_overview(sessions.require_index(sid), inspect=request.args.get("inspect") == "1"))
+        except (ValidationError, NotFoundError, AccessDeniedError) as exc:
+            return _error_response(exc)
+
+    @app.route("/api/tsf/coverage", methods=["POST"])
+    def tsf_log_coverage():
+        from fwmigrate.application.tsf.search import check_tsf_log_coverage
+
+        payload = request.get_json(silent=True, cache=False) or {}
+        try:
+            if not isinstance(payload, dict):
+                raise ValidationError("Invalid coverage request.")
+            sid = str(payload.get("session_id") or "")
+            _require_session_owner(sid)
+            return jsonify(check_tsf_log_coverage(sessions.require_index(sid), continuation=payload.get("continuation")))
+        except (ValueError, ValidationError, NotFoundError, AccessDeniedError) as exc:
+            return _error_response(exc)
+
     @app.route("/api/tsf/health", methods=["GET"])
     def tsf_health():
         try:
@@ -312,6 +378,108 @@ def register_tsf_routes(app) -> None:
         except (ValidationError, NotFoundError, AccessDeniedError) as exc:
             return _error_response(exc)
 
+    @app.route("/api/tsf/tac/preflight", methods=["POST"])
+    def tsf_tac_preflight():
+        from fwmigrate.application.tsf.export import preflight_tsf_tac_evidence
+
+        payload = request.get_json(silent=True, cache=False)
+        if not isinstance(payload, dict):
+            return _error_response(ValidationError("Invalid report request."))
+        try:
+            sid = str(payload.get("session_id") or "")
+            _require_session_owner(sid)
+            return jsonify(preflight_tsf_tac_evidence(sessions.require_index(sid), payload.get("evidence", [])))
+        except (ValidationError, NotFoundError, AccessDeniedError) as exc:
+            return _error_response(exc)
+
+    @app.route("/api/tsf/tac/export", methods=["POST"])
+    @limit_export_response
+    def tsf_tac_export():
+        from fwmigrate.application.tsf.export import export_tsf_tac_report
+
+        payload = request.get_json(silent=True, cache=False)
+        if not isinstance(payload, dict):
+            return _error_response(ValidationError("Invalid report request."))
+        try:
+            sid = str(payload.get("session_id") or "")
+            _require_session_owner(sid)
+            idx = sessions.require_index(sid)
+            with shared_lock:
+                info = dict(session_info.get(sid, {}))
+            return artifact_response(export_tsf_tac_report(idx, payload, info))
+        except (ValidationError, NotFoundError, AccessDeniedError) as exc:
+            return _error_response(exc)
+
+    @app.route("/api/tsf/network/investigate", methods=["POST"])
+    def tsf_network_investigate():
+        from fwmigrate.application.tsf.network import investigate_network
+
+        payload = request.get_json(silent=True, cache=False)
+        if not isinstance(payload, dict):
+            return _error_response(ValidationError("Invalid investigation request."))
+        try:
+            sid = str(payload.get("session_id") or "")
+            _require_session_owner(sid)
+            return jsonify(investigate_network(sessions.require_index(sid), payload))
+        except (ValidationError, NotFoundError, AccessDeniedError) as exc:
+            return _error_response(exc)
+
+    @app.route("/api/tsf/configuration", methods=["GET"])
+    def tsf_configuration_catalog():
+        from fwmigrate.application.tsf.configuration import configuration_catalog
+        from fwmigrate.web_support.request_source import build_app_dependencies
+
+        try:
+            sid = request.args.get("session_id", "")
+            _require_session_owner(sid)
+            idx = sessions.require_index(sid)
+            return jsonify({"success": True, **configuration_catalog(idx, build_app_dependencies().max_source_bytes)})
+        except (ValidationError, NotFoundError, AccessDeniedError) as exc:
+            return _error_response(exc)
+
+    @app.route("/api/tsf/configuration/open", methods=["POST"])
+    def tsf_configuration_open():
+        from fwmigrate.application.tsf.configuration import open_configuration
+        from fwmigrate.web_support.request_source import build_app_dependencies
+
+        payload = request.get_json(silent=True, cache=False)
+        if not isinstance(payload, dict):
+            return _error_response(ValidationError("Invalid configuration request."))
+        try:
+            sid = str(payload.get("session_id") or "")
+            _require_session_owner(sid)
+            return jsonify(open_configuration(sessions.require_index(sid), payload.get("path"),
+                                              build_app_dependencies(), _source_session_id()))
+        except (ValidationError, NotFoundError, AccessDeniedError) as exc:
+            return _error_response(exc)
+        except (ValueError, SyntaxError):
+            return _error_response(ValidationError("Invalid running configuration XML."))
+
+    @app.route("/api/tsf/configuration/compare", methods=["POST"])
+    def tsf_configuration_compare():
+        from fwmigrate.application.tsf.configuration import compare_configurations
+        from fwmigrate.web_support.request_source import build_app_dependencies
+
+        payload = request.get_json(silent=True, cache=False)
+        if not isinstance(payload, dict):
+            return _error_response(ValidationError("Invalid comparison request."))
+        try:
+            first = str(payload.get("session_id") or "")
+            second = str(payload.get("comparison_session_id") or "")
+            _require_session_owner(first)
+            _require_session_owner(second)
+            if first == second:
+                raise ValidationError("Select two separate TSF sessions.")
+            return jsonify(compare_configurations(
+                sessions.require_index(first), payload.get("path"),
+                sessions.require_index(second), payload.get("comparison_path"),
+                build_app_dependencies(), _source_session_id(),
+            ))
+        except (ValidationError, NotFoundError, AccessDeniedError) as exc:
+            return _error_response(exc)
+        except (ValueError, SyntaxError):
+            return _error_response(ValidationError("Invalid running configuration XML."))
+
     @app.route("/api/tsf/events/search", methods=["POST"])
     def tsf_events_search():
         payload = request.get_json(silent=True, cache=False) or {}
@@ -321,7 +489,11 @@ def register_tsf_routes(app) -> None:
             idx = sessions.require_index(sid)
             path_filter = str(payload.get("path_filter") if payload.get("path_filter") is not None else "show_log_system")
             query = str(payload.get("query") if payload.get("query") is not None else "critical,error,warning,failed")
-            return jsonify(search_tsf_events(idx, path_filter=path_filter, query=query))
+            return jsonify(search_tsf_events(
+                idx, path_filter=path_filter, query=query,
+                from_ts=payload.get("from_ts"), to_ts=payload.get("to_ts"), levels=payload.get("levels"),
+                cursor=payload.get("cursor"),
+            ))
         except (ValidationError, NotFoundError, AccessDeniedError) as exc:
             return _error_response(exc)
 
@@ -347,6 +519,9 @@ def register_tsf_routes(app) -> None:
                 result = log_service.analyze_session_file(
                     sid,
                     str(payload.get("rel_path") or ""),
+                    start=payload.get("start") if payload.get("start") is not None else "",
+                    end=payload.get("end") if payload.get("end") is not None else "",
+                    cursor=payload.get("cursor"),
                 )
             if owner and result.get("scan_id"):
                 with shared_lock:
@@ -409,6 +584,7 @@ def register_tsf_routes(app) -> None:
                 query=str(payload.get("query") or ""),
                 fmt=str(payload.get("format") or "excel"),
                 customer=str(payload.get("customer") or ""),
+                content=payload.get("content", "findings"),
             )
             return artifact_response(artifact)
         except (ValidationError, NotFoundError, AccessDeniedError) as exc:

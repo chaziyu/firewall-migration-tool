@@ -63,13 +63,13 @@ export function useWorkspaceLifecycle(params: {
 
   useEffect(() => {
     if (workspaceReady) {
-      void saveWorkspace({ preview: preview?.source_evidence?.format === 'fmc-backup-session-v1' ? null : preview }).catch((cause) => onError(`Workspace save failed: ${String(cause)}`))
+      void saveWorkspace({ preview: preview?.source_evidence?.format === 'fmc-backup-session-v1' || preview?.tsf_origin ? null : preview }).catch((cause) => onError(`Workspace save failed: ${String(cause)}`))
     }
   }, [workspaceReady, preview, onError])
 
   useEffect(() => {
     if (!setWorkspaceMeta) return
-    if (tsfSession) {
+    if (tsfSession && !preview) {
       setWorkspaceMeta({
         vendorLabel: 'Palo Alto TSF',
         filename: tsfSession.filename,

@@ -26,6 +26,12 @@ const TSF_COLUMN_WIDTHS: Record<string, number> = {
   Line: 70,
 }
 
+const COVERAGE_REASONS: Record<string, string> = {
+  byte_limit: 'the 32 MiB limit', line_limit: 'the line limit', row_limit: 'the 50,000 event limit',
+  binary: 'binary content', line_length: 'an oversized line', record_length: 'an oversized record',
+  malformed_rows: 'malformed rows', unsupported_header: 'an unsupported table header',
+}
+
 function dynamicColumns(rows: Record<string, unknown>[], preferred?: string[]): DataTableColumn<Record<string, unknown>>[] {
   const keys = preferred ?? (rows[0] ? Object.keys(rows[0]) : [])
   return keys.map((key) => ({
@@ -37,7 +43,10 @@ function dynamicColumns(rows: Record<string, unknown>[], preferred?: string[]): 
   }))
 }
 
-export function TsfLogAnalyzerPanel({ sessionId }: { sessionId: string }) {
+export function TsfLogAnalyzerPanel({ sessionId, onOpenInExplorer }: {
+  sessionId: string
+  onOpenInExplorer: (path: string, line: number) => void
+}) {
   const {
     tsfFiles,
     selectedTsfPath,
@@ -47,6 +56,11 @@ export function TsfLogAnalyzerPanel({ sessionId }: { sessionId: string }) {
     loading,
     error,
     analysis,
+    windowStart,
+    setWindowStart,
+    windowEnd,
+    analyzedWindow,
+    setWindowEnd,
     selectedCategories,
     setSelectedCategories,
     selectedLevels,
@@ -67,6 +81,8 @@ export function TsfLogAnalyzerPanel({ sessionId }: { sessionId: string }) {
     setReportCustomer,
     reportFmt,
     setReportFmt,
+    reportContent,
+    setReportContent,
     exporting,
     dlStatus,
     setDlStatus,
@@ -91,10 +107,17 @@ export function TsfLogAnalyzerPanel({ sessionId }: { sessionId: string }) {
   const [fileQuery, setFileQuery] = useState('')
   const archiveFiles = tsfFiles.filter(path => path === selectedTsfPath || path.toLowerCase().includes(fileQuery.toLowerCase()))
 
-  const timelineCols = useMemo(
-    () => dynamicColumns([], ['File', 'Timestamp', 'Level', 'Category', 'Event', 'State', 'Source', 'Destination', 'Session', 'Trace', 'Line']),
-    [],
-  )
+  const timelineCols = useMemo(() =>
+    dynamicColumns([], ['File', 'Timestamp', 'Level', 'Category', 'Event', 'State', 'Source', 'Destination', 'Session', 'Trace', 'Line'])
+      .map(col => col.key === 'File' && inputMode === 'archive' ? {
+        ...col,
+        renderCell: (row: Record<string, unknown>) => (
+          <button type="button" className="text-button" onClick={() => onOpenInExplorer(String(row.File), Number(row.Line))}>
+            {String(row.File)}
+          </button>
+        ),
+      } : col),
+  [inputMode, onOpenInExplorer])
 
   return (
     <div className="tsf-subpanel tsf-tool-panel">
@@ -127,6 +150,25 @@ export function TsfLogAnalyzerPanel({ sessionId }: { sessionId: string }) {
           if (file) void handleAnalyze(file, '')
           else clearAnalysis()
         }} />}
+        {inputMode === 'archive' && <div role="group" aria-label="Archive time window" className="tsf-form-row">
+          <label className="tsf-field"><span>Start time (optional)</span>
+            <input type="datetime-local" step="1" value={windowStart} disabled={loading} onChange={e => setWindowStart(e.target.value)} />
+          </label>
+          <label className="tsf-field"><span>End time (optional)</span>
+            <input type="datetime-local" step="1" value={windowEnd} disabled={loading} onChange={e => setWindowEnd(e.target.value)} />
+          </label>
+          <div className="tsf-field-action">
+            <Button type="button" variant="secondary" disabled={loading || !selectedTsfPath}
+              onClick={() => void handleAnalyze(null, selectedTsfPath)}>Apply time window</Button>
+            <Button type="button" variant="secondary" disabled={loading || !selectedTsfPath}
+              onClick={() => {
+                setWindowStart('')
+                setWindowEnd('')
+                void handleAnalyze(null, selectedTsfPath, { start: '', end: '' })
+              }}>Clear window</Button>
+          </div>
+          <p className="tsf-muted-note">Times use the source clock. Both boundaries are included. Events without timestamps are excluded when a window is set.</p>
+        </div>}
         {loading && <LoadingState label="Analyzing diagnostic log…" />}
         {error && !loading && (selectedTsfPath || standaloneFile) && <div><Button type="button" variant="secondary" className="button-compact" onClick={() => void handleAnalyze()}>Retry analysis</Button></div>}
         <p className="tsf-muted-note">
@@ -139,17 +181,32 @@ export function TsfLogAnalyzerPanel({ sessionId }: { sessionId: string }) {
 
       {analysis && (
         <>
+          {analysis.coverage && <div role="status" className="tsf-muted-note">
+            Scanned {analysis.coverage.lines_read.toLocaleString()} lines
+            {' · '}{analysis.coverage.events_seen.toLocaleString()} events examined
+            {' · '}{analysis.coverage.retained.toLocaleString()} retained
+            {analysis.coverage.first_timestamp && <> · {analysis.coverage.first_timestamp} to {analysis.coverage.last_timestamp}</>}
+            {' · '}{analysis.coverage.unknown_timestamps.toLocaleString()} unknown timestamps
+            {analysis.coverage.unknown_excluded > 0 && <> ({analysis.coverage.unknown_excluded.toLocaleString()} excluded)</>}
+            {analysis.coverage.outside_window > 0 && <> · {analysis.coverage.outside_window.toLocaleString()} outside window</>}
+          </div>}
           {analysis.limited && (
             <AlertBox tone="warn" title="Partial Scan">
-              Input limit (32 MiB / 50,000 rows) or binary/oversized line encountered. Results are partial.
+              {analysis.coverage
+                ? `Coverage limited by ${analysis.coverage.reasons.map(reason => COVERAGE_REASONS[reason] ?? reason).join(', ')}. Results cover the scanned portion only.`
+                : 'Input limit (32 MiB / 50,000 rows) or binary/oversized line encountered. Results are partial.'}
             </AlertBox>
           )}
+          {inputMode === 'archive' && analysis.coverage?.continuation && <Button type="button" disabled={loading}
+            onClick={() => void handleAnalyze(null, selectedTsfPath, analyzedWindow, analysis.coverage?.continuation ?? undefined)}>
+            Continue diagnostic scan
+          </Button>}
 
           <section className="tsf-section">
             <MetricGrid
               columns={3}
               items={[
-                { id: 'rows', label: 'Parsed lines', value: analysis.total_rows.toLocaleString() },
+                { id: 'rows', label: 'Retained events', value: analysis.total_rows.toLocaleString() },
                 { id: 'files', label: 'Source files', value: analysis.source_files.length.toLocaleString() },
                 { id: 'categories', label: 'Categories', value: analysis.categories.length.toLocaleString() },
               ]}
@@ -428,9 +485,11 @@ export function TsfLogAnalyzerPanel({ sessionId }: { sessionId: string }) {
                     {((pagedData?.rows ?? analysis.raw_preview) as Record<string, unknown>[]).map((r, idx) => (
                       <details key={`${String(r.File)}:${String(r.Line)}:${idx}`} className="tsf-context-card">
                         <summary className="tsf-context-summary fw-mono">
-                          {String(r.File)}:{String(r.Line)} | {String(r.Event || '').slice(0, 120)}
+                          {String(r.File)}:{String(r.Line)}{Number(r.EndLine) > Number(r.Line) ? `–${String(r.EndLine)}` : ''} | {String(r.Event || '').slice(0, 120)}
                         </summary>
                         <pre className="tsf-context-pre">{String(r.Text || '')}</pre>
+                        {inputMode === 'archive' && <Button type="button" variant="secondary"
+                          onClick={() => onOpenInExplorer(String(r.File), Number(r.Line))}>Open source line</Button>}
                       </details>
                     ))}
                   </div>
@@ -458,8 +517,18 @@ export function TsfLogAnalyzerPanel({ sessionId }: { sessionId: string }) {
                 <input type="text" value={reportCustomer} onChange={(e) => setReportCustomer(e.target.value)} />
               </label>
               <label className="tsf-field">
+                <span>Report content</span>
+                <select value={reportContent} onChange={e => setReportContent(e.target.value as typeof reportContent)}>
+                  <option value="findings">Diagnostic findings</option>
+                  <option value="events">Filtered structured events</option>
+                  <option value="groups">Grouped observations</option>
+                  <option value="timeline">Investigation timeline</option>
+                </select>
+              </label>
+              <label className="tsf-field">
                 <span>Format</span>
-                <select value={reportFmt} onChange={(e) => setReportFmt(e.target.value as 'excel' | 'word' | 'pdf')}>
+                <select value={reportFmt} onChange={(e) => setReportFmt(e.target.value as typeof reportFmt)}>
+                  <option value="text">Text (.txt)</option>
                   <option value="excel">Excel (.xlsx)</option>
                   <option value="word">Word (.docx)</option>
                   <option value="pdf">PDF (.pdf)</option>

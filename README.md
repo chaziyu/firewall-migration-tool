@@ -39,11 +39,7 @@ cd firewall-migration-tool
 & '.\Local Mode Web.bat'
 ```
 
-The launcher prepares the isolated Python environment, installs backend dependencies, builds the frontend only when missing or stale (use `--rebuild` to force it). Both web launchers accept `--fast` to reuse a prepared runtime and frontend without content fingerprint checks; use normal startup after source or dependency changes, and opens the local workspace at http://127.0.0.1:5000. See the [development guide](docs/development/README.md) for prerequisites and CLI/developer workflows.
-
-### LAN Hosting
-
-Double-click [LAN Hosting CTC Test.bat](LAN%20Hosting%20CTC%20Test.bat) for isolated synthetic lab testing with temporary CTC AI enabled automatically. It binds a private IPv4 address on an OS-assigned port without authentication or transport encryption. Do not use it for real customer configurations, production or internet exposure. See the [deployment guide](docs/deployment/README.md).
+The launcher prepares the isolated Python environment, installs backend dependencies, builds the frontend only when missing or stale (use `--rebuild` to force it). It accepts `--fast` to reuse a prepared runtime and frontend without content fingerprint checks; use normal startup after source or dependency changes, and opens the local workspace at http://127.0.0.1:5000. See the [development guide](docs/development/README.md) for prerequisites and CLI/developer workflows.
 
 ## Supported Vendors
 

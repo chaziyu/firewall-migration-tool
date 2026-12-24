@@ -42,6 +42,36 @@ class MigrationTransportTests(unittest.TestCase):
         self.assertEqual(route_identity("/api/migration/fortigate_to_cisco_asa/build"), ("fortigate_to_cisco_asa", "build"))
         self.assertEqual(route_identity("/api/migration/browser-artifact-page"), (None, None))
 
+    def test_artifact_page_supports_limit_search_and_status(self):
+        from flask import Flask
+        from migration_transport import install
+
+        app = Flask(__name__)
+        store = install(app)
+        rows = [
+            {"source_name": "web-srv-1", "status": "mapped"},
+            {"source_name": "db-srv-1", "status": "attention"},
+            {"source_name": "web-srv-2", "status": "attention"},
+        ]
+        view, _ = store.project_artifact("fortigate_to_palo_alto", {"report": {"items": rows}})
+        self.assertIs(app.extensions["browser_migration_store"], store)
+        client = app.test_client()
+        resp = client.post("/api/migration/browser-artifact-page", json={
+            "ref": view[REF], "field": "items", "offset": 0, "limit": 1, "search": "web", "status": "attention",
+        })
+        self.assertEqual(resp.status_code, 200)
+        data = resp.get_json()
+        self.assertEqual(data["total"], 1)
+        self.assertEqual(data["total_unfiltered"], 3)
+        self.assertEqual(data["rows"], [{"source_name": "web-srv-2", "status": "attention"}])
+
+        empty = client.post("/api/migration/browser-artifact-page", json={
+            "ref": view[REF], "field": "items", "offset": 0, "search": "does-not-exist",
+        })
+        self.assertEqual(empty.status_code, 200)
+        self.assertEqual(empty.get_json()["rows"], [])
+        self.assertEqual(empty.get_json()["total"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

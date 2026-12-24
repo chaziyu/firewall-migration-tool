@@ -52,6 +52,36 @@ def _scope(item: CheckPointSourceObject) -> str | None:
     return item.domain_uid or item.domain or "global"
 
 
+_SOURCE_ONLY_NAMES = frozenset({
+    "any",
+    "original",
+    "policy targets",
+    "policy https targets",
+    "internet",
+})
+_SOURCE_ONLY_UIDS = frozenset({
+    "6c488338-8eec-4103-ad21-cd461ac2c476",  # Policy Targets
+    "213f0a22-49da-4719-94b3-f2d74623f3fb",  # Policy HTTPS Targets
+    "f99b1488-7510-11e2-8668-87656188709b",  # Internet
+    "97aeb36a-9aea-11d5-bd16-0090272ccb30",  # Any
+})
+_EXTERNAL_IDENTITY_TYPES = frozenset({
+    "ad-user",
+    "ad-group",
+    "ad-machine",
+    "ldap-group",
+    "external-user",
+    "external-group",
+})
+_BUILTIN_SHARED_SCOPES = frozenset({
+    "a0bbbc99-adef-4ef8-bb6d-defdefdefdef",  # Check Point Data
+    "a0eebc99-afed-4ef8-bb6d-fedfedfedfed",  # System Data
+    "a0bbbc99-adef-4ef8-bb6d-cebcebcebceb",  # IPS Data
+    "8bf4ac51-2df7-40e1-9bce-bedbedbedbed",  # APPI Data
+    "31ab94da-4ab1-5da9-a03d-ddddddaaaaaa",  # LOG Data
+})
+
+
 def _key(value: Any) -> str | None:
     if isinstance(value, dict): return value.get("uid") or value.get("name")
     if isinstance(value, CheckPointObjectReference): return value.uid or value.name
@@ -96,7 +126,17 @@ class CPReferenceIndex:
             else value.name if isinstance(value, CheckPointObjectReference)
             else getattr(value, "name", None)
         )
-        if not key or key.casefold() in {"any", "original"} or (isinstance(ref_name, str) and ref_name.casefold() in {"any", "original"}):
+        ref_type = (
+            value.get("type") if isinstance(value, dict)
+            else value.object_type if isinstance(value, CheckPointObjectReference)
+            else getattr(value, "object_type", None) or getattr(value, "type", None)
+        )
+        if (
+            not key
+            or key.casefold() in _SOURCE_ONLY_NAMES
+            or key.casefold() in _SOURCE_ONLY_UIDS
+            or (isinstance(ref_name, str) and ref_name.casefold() in _SOURCE_ONLY_NAMES)
+        ):
             return CPResolvedReference(ref_name or key or "", None, None, scope, "source_only", source_field)
 
         def resolve_candidates(candidates: tuple[CheckPointSourceObject, ...] | list[CheckPointSourceObject]):
@@ -129,6 +169,13 @@ class CPReferenceIndex:
             name_result = resolve_candidates(self.by_name.get((scope, key), ()))
             if name_result is not None:
                 return name_result
+            if isinstance(ref_type, str) and ref_type.casefold() in _EXTERNAL_IDENTITY_TYPES:
+                return CPResolvedReference(ref_name or key, None, None, scope, "external_identity", source_field)
+            for shared_scope in _BUILTIN_SHARED_SCOPES:
+                if shared_scope != scope:
+                    shared_result = resolve_candidates(self.by_scoped_uid.get((shared_scope, key), ()))
+                    if isinstance(shared_result, CPResolvedReference):
+                        return shared_result
             if self._scopes_by_uid or self._scopes_by_name:
                 exists_other_scope = any(candidate_scope != scope for candidate_scope in self._scopes_by_uid.get(key, ()))
                 exists_other_scope = exists_other_scope or any(candidate_scope != scope for candidate_scope in self._scopes_by_name.get(key, ()))
@@ -151,6 +198,8 @@ class CPReferenceIndex:
         result = resolve_candidates(global_name_candidates)
         if result is not None:
             return result
+        if isinstance(ref_type, str) and ref_type.casefold() in _EXTERNAL_IDENTITY_TYPES:
+            return CPResolvedReference(ref_name or key, None, None, scope, "external_identity", source_field)
         return CPBrokenReference(owner, source_field or "", key, expected, "missing", scope)
 
 
@@ -226,8 +275,8 @@ def build_memberships(config: CheckPointConfig, index: CPReferenceIndex) -> tupl
 def iter_rule_references(config: CheckPointConfig, index: CPReferenceIndex):
     """Yield the same scoped rule-reference resolutions used by validation."""
     rule_fields = {
-        "source": (CPReferenceKind.HOST, CPReferenceKind.NETWORK, CPReferenceKind.ADDRESS_RANGE, CPReferenceKind.ADDRESS, CPReferenceKind.GROUP, CPReferenceKind.GROUP_WITH_EXCLUSION, CPReferenceKind.SECURITY_ZONE, CPReferenceKind.ACCESS_ROLE),
-        "destination": (CPReferenceKind.HOST, CPReferenceKind.NETWORK, CPReferenceKind.ADDRESS_RANGE, CPReferenceKind.ADDRESS, CPReferenceKind.GROUP, CPReferenceKind.GROUP_WITH_EXCLUSION, CPReferenceKind.SECURITY_ZONE, CPReferenceKind.ACCESS_ROLE),
+        "source": (CPReferenceKind.HOST, CPReferenceKind.NETWORK, CPReferenceKind.ADDRESS_RANGE, CPReferenceKind.ADDRESS, CPReferenceKind.GROUP, CPReferenceKind.GROUP_WITH_EXCLUSION, CPReferenceKind.SECURITY_ZONE, CPReferenceKind.ACCESS_ROLE, CPReferenceKind.GATEWAY, CPReferenceKind.CLUSTER, CPReferenceKind.INTEROPERABLE_DEVICE),
+        "destination": (CPReferenceKind.HOST, CPReferenceKind.NETWORK, CPReferenceKind.ADDRESS_RANGE, CPReferenceKind.ADDRESS, CPReferenceKind.GROUP, CPReferenceKind.GROUP_WITH_EXCLUSION, CPReferenceKind.SECURITY_ZONE, CPReferenceKind.ACCESS_ROLE, CPReferenceKind.GATEWAY, CPReferenceKind.CLUSTER, CPReferenceKind.INTEROPERABLE_DEVICE),
         "service": (CPReferenceKind.SERVICE, CPReferenceKind.SERVICE_GROUP, CPReferenceKind.APPLICATION_SITE), "services_and_applications": (CPReferenceKind.SERVICE, CPReferenceKind.SERVICE_GROUP, CPReferenceKind.APPLICATION_SITE),
         "vpn": (CPReferenceKind.VPN_COMMUNITY,),
         "install_on": (CPReferenceKind.GATEWAY, CPReferenceKind.CLUSTER, CPReferenceKind.INTEROPERABLE_DEVICE), "time": (CPReferenceKind.TIME, CPReferenceKind.TIME_GROUP),

@@ -147,6 +147,12 @@ export function createSourceReportMocks(hooks, overrides = {}) {
   const PropertyTable = loadCjs('../src/components/common/PropertyTable.tsx', {
     'react/jsx-runtime': jsxRuntime,
   }).PropertyTable
+  const policyColumns = loadCjs('../src/features/report/schemas/policyColumns.ts', {
+    '../reportFormatting.ts': reportShared,
+  })
+  const policyOrder = loadCjs('../src/features/report/presentation/policyOrder.ts', {
+    '../schemas/policyColumns.ts': policyColumns,
+  })
   const SingletonPropertyGrid = loadCjs('../src/features/report/SingletonPropertyGrid.tsx', {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
@@ -167,6 +173,7 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     '../../components/templates/FilterToolbar': { FilterToolbar },
     '../../components/templates/ToolbarDisclosure': { ToolbarDisclosure: 'details' },
     './presentation/columns': presentation,
+    './presentation/securityAudit': loadCjs('../src/features/report/presentation/securityAudit.ts', {}),
     './reportFormatting': reportShared,
     '../source/sourceApi': overrides['../source/sourceApi'] ?? {},
     './validationTargets': presentation,
@@ -178,6 +185,7 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     'react/jsx-runtime': jsxRuntime,
     '../../components/common/DataTable': { DataTable },
     './presentation/columns': presentation,
+    './presentation/securityAudit': loadCjs('../src/features/report/presentation/securityAudit.ts', {}),
     './reportFormatting': reportShared,
     './reportPresentation': presentation,
   }).SourceRowsTable
@@ -224,7 +232,10 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     '../presentation/columns': presentation,
     './presentation/sectionGrouping': presentation,
     '../presentation/sectionGrouping': presentation,
+    './presentation/singleton': presentation,
     '../presentation/singleton': presentation,
+    './presentation/policyOrder': policyOrder,
+    '../presentation/policyOrder': policyOrder,
     './presentation/systemOverview': presentation,
     '../presentation/systemOverview': presentation,
     './presentation/topology': presentation,
@@ -237,6 +248,7 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     '../types': reportTypes,
     './ConfigDiffPanel': { ConfigDiffPanel: 'ConfigDiffPanel' },
     '../ConfigDiffPanel': { ConfigDiffPanel: 'ConfigDiffPanel' },
+    '../cve/RelatedCvesPanel': { RelatedCvesPanel: 'RelatedCvesPanel' },
     './PacketTracePanel': { PacketTracePanel: 'PacketTracePanel' },
     '../PacketTracePanel': { PacketTracePanel: 'PacketTracePanel' },
     './PmLookupPanel': { PmLookupPanel: 'PmLookupPanel' },

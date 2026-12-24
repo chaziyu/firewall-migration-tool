@@ -17,7 +17,7 @@ import type {
 } from '../types'
 
 export type SearchMode = 'filename' | 'content'
-export type WorkbenchTab = 'explorer' | 'smart_search' | 'health' | 'evidence' | 'logs'
+export type WorkbenchTab = 'overview' | 'explorer' | 'smart_search' | 'health' | 'evidence' | 'logs' | 'timeline' | 'globalprotect' | 'config' | 'running_config'
 
 export function useTsfExplorer(
   session: TsfSessionInfo,
@@ -25,7 +25,7 @@ export function useTsfExplorer(
   initialStatus?: TsfStatusResponse,
 ) {
   const [searchMode, setSearchMode] = useState<SearchMode>('filename')
-  const [workbenchTab, setWorkbenchTab] = useState<WorkbenchTab>('explorer')
+  const [workbenchTab, setWorkbenchTab] = useState<WorkbenchTab>('overview')
   const [query, setQuery] = useState('')
   const [searching, setSearching] = useState(false)
   const [searchError, setSearchError] = useState<string | null>(null)

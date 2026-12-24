@@ -31,6 +31,7 @@ _PRIMARY_OBJECT_TABLES = frozenset({
 
 _UUID = re.compile(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
 MAX_SECURITY_REFERENCE_OCCURRENCES = 100_000
+MAX_UNMATCHED_NAT_OWNERS = 2048
 
 
 def _uid(value: Any) -> str | None:
@@ -551,6 +552,14 @@ def _build_eli_tree(
                 "backup-parent-placement-uid": eli.get("parenteli"),
                 "backup-parent-entity-uid": eli.get("parententity"),
             }
+            for field, key in (("policypackageid", "backup-placement-package-uid"),
+                               ("overriddeneliid", "backup-overridden-placement-uid")):
+                if uid := _uid(eli.get(field)):
+                    placement_evidence[key] = uid
+            for field, key in (("overrideenabled", "backup-placement-override-enabled"),
+                               ("shared", "backup-placement-shared")):
+                if (flag := _flag(eli.get(field))) is not None:
+                    placement_evidence[key] = flag
             if etype == "SECTION" or entity_id in sections_by_id:
                 sec = sections_by_id.get(entity_id)
                 if sec is None:
@@ -594,6 +603,164 @@ def _number(value):
 def _rule_number(value):
     number = _number(value)
     return number if number and number > 0 else None
+
+
+def _backup_scalar_fields(row, fields):
+    """Keep bounded source flags and numeric codes without interpreting their semantics."""
+    return {field: value if value in {"t", "f"} or re.fullmatch(r"\.?[0-9]{1,12}(?:\.[0-9]{1,12}){0,7}", value)
+            else "[UNREPORTED]" for field in fields if isinstance(value := row.get(field), str) and value}
+
+
+def _policy_placement_coverage(active, responses, elis_by_owner, package_scopes, nat_relations, diagnostics):
+    """Account for candidate identities and placements without assigning unplaced rules to layers."""
+    families = {
+        "show-access-rulebase": ("access", "accessctrlrule_data"),
+        "show-nat-rulebase": ("nat", "natrule_data"),
+        "show-threat-rulebase": ("threat", "threatrule_data"),
+        "show-threat-rule-exception-rulebase": ("threat-exception", "threatexceptionrule_data"),
+        "show-https-rulebase": ("https", "tlsrule_data"),
+        "backup/implied-rulebase": ("implied", "impliedrule_data"),
+        "backup/mobile-applications-rulebase": ("mobile-applications", "mobileapplicationsrule_data"),
+        "backup/mobile-profile-rulebase": ("mobile-profile", "mobileprofilerule_data"),
+    }
+    identities = {}
+    for family, table in families.values():
+        by_domain = defaultdict(set)
+        for row in active.get(table, ()):
+            if row.get("objid"):
+                by_domain[row.get("domainid")].add(row["objid"])
+        identities[family] = by_domain
+
+    families_by_identity = defaultdict(set)
+    for family, domains in identities.items():
+        for domain, rules in domains.items():
+            for uid in rules:
+                families_by_identity[(domain, uid)].add(family)
+    placed_by_domain = defaultdict(set)
+    placement_counts = Counter()
+    ambiguous_placements = Counter()
+    for (domain, _owner), placements in elis_by_owner.items():
+        for placement in placements:
+            if (placement.get("entitytype") or "").upper() in {"PLACE_HOLDER", "PLACEHOLDER", "SECTION"}:
+                continue
+            uid = placement.get("entity")
+            candidate_families = families_by_identity.get((domain, uid), ())
+            if len(candidate_families) == 1:
+                family = next(iter(candidate_families))
+                placed_by_domain[(family, domain)].add(uid)
+                placement_counts[(family, domain)] += 1
+            elif len(candidate_families) > 1:
+                ambiguous_placements[domain] += 1
+    emitted_by_domain = defaultdict(set)
+    emitted_placements_by_domain = defaultdict(set)
+    known_scopes = set()
+    for response in responses:
+        family_info = families.get(response.get("command"))
+        if not family_info:
+            continue
+        family, _ = family_info
+        domain = response.get("domain_uid")
+        owner = response.get("layer_uid") or response.get("data", {}).get("uid")
+        known_scopes.add((domain, owner))
+        rules = identities[family].get(domain, set())
+        placements = elis_by_owner.get((domain, owner), ())
+        placed = {p.get("entity") for p in placements if p.get("entity") in rules
+                  and (p.get("entitytype") or "").upper() not in {"PLACE_HOLDER", "PLACEHOLDER", "SECTION"}}
+        emitted, emitted_placements, emitted_scope_placements = set(), set(), set()
+        pending = list(response.get("data", {}).get("rulebase", ()))
+        while pending:
+            node = pending.pop()
+            if not isinstance(node, dict):
+                continue
+            children = node.get("rulebase")
+            if isinstance(children, list):
+                pending.extend(children)
+            elif node.get("uid") in rules:
+                emitted.add(node["uid"])
+                placement_id = node.get("backup-placement-uid")
+                if placement_id and len(families_by_identity[(domain, node["uid"])]) == 1:
+                    emitted_placements_by_domain[(family, domain)].add((owner, placement_id))
+                    emitted_scope_placements.add(placement_id)
+            if node.get("backup-placement-uid"):
+                emitted_placements.add(node["backup-placement-uid"])
+        emitted_by_domain[(family, domain)].update(emitted)
+        diagnostics.append({
+            "type": "backup-policy-scope-coverage", "name": family, "domainid": domain,
+            "owner_uid": owner, "package_uids": list(package_scopes.get((domain, owner), ())),
+            "counts": {"placements": len(placements), "placed": len(placed), "emitted": len(emitted),
+                       "emitted_rule_placements": len(emitted_scope_placements),
+                       "placed_not_emitted": len(placed - emitted),
+                       "unresolved_placements": sum(p.get("objid") not in emitted_placements for p in placements)},
+            "semantics": "candidate-identity-matches",
+        })
+
+    for family, domains in identities.items():
+        for domain, rules in domains.items():
+            placed = placed_by_domain[(family, domain)]
+            emitted = emitted_by_domain[(family, domain)]
+            diagnostics.append({
+                "type": "backup-policy-domain-coverage", "name": family, "domainid": domain,
+                "counts": {"rule_identities": len(rules), "rule_placements": placement_counts[(family, domain)],
+                           "emitted_rule_placements": len(emitted_placements_by_domain[(family, domain)]),
+                           "unemitted_rule_placements": (
+                               placement_counts[(family, domain)] - len(emitted_placements_by_domain[(family, domain)])
+                           ),
+                           "placed": len(placed), "emitted": len(emitted), "unplaced": len(rules - placed),
+                           "placed_not_emitted": len(placed - emitted)},
+                "semantics": "candidate-identity-matches",
+            })
+    for domain, count in ambiguous_placements.items():
+        diagnostics.append({"type": "backup-policy-ambiguous-placement", "name": "rulebaseentitylocalinstance_data",
+                            "domainid": domain, "count": count, "semantics": "ambiguous-rule-family"})
+
+    owner_tables: dict[tuple[str | None, str], list[str]] = defaultdict(list)
+    for table_name, table_rows in active.items():
+        if not isinstance(table_rows, list) or not table_name.endswith("_data"):
+            continue
+        for row in table_rows:
+            if not isinstance(row, dict):
+                continue
+            uid = row.get("objid")
+            if uid:
+                key = (row.get("domainid"), uid)
+                if table_name not in owner_tables[key]:
+                    owner_tables[key].append(table_name)
+
+    unknown_scopes = [(key, placements) for key, placements in elis_by_owner.items() if key not in known_scopes]
+    for (domain, owner), placements in unknown_scopes[:MAX_UNMATCHED_NAT_OWNERS]:
+        entity_types = sorted({str(p.get("entitytype")) for p in placements if p.get("entitytype")})
+        sample_entity = next((p.get("entity") for p in placements if p.get("entity")), None)
+        resolved_families = sorted({
+            fam for p in placements if p.get("entity")
+            for fam in families_by_identity.get((domain, p["entity"]), ())
+        })
+        matched_tables = owner_tables.get((domain, owner), [])
+        diagnostics.append({
+            "type": "backup-policy-unresolved-owner",
+            "name": "rulebaseentitylocalinstance_data",
+            "domainid": domain,
+            "owner_uid": owner,
+            "count": len(placements),
+            "entity_types": entity_types,
+            "sample_entity_uid": sample_entity,
+            "resolved_families": resolved_families,
+            "owner_tables": matched_tables,
+            "semantics": "unscoped-owner-table" if matched_tables else "missing-in-known-scopes",
+        })
+    if len(unknown_scopes) > MAX_UNMATCHED_NAT_OWNERS:
+        diagnostics.append({"type": "backup-policy-unresolved-owner-overflow", "name": "rulebaseentitylocalinstance_data",
+                            "count": len(unknown_scopes) - MAX_UNMATCHED_NAT_OWNERS})
+
+    nat_rules = {(row.get("domainid"), row.get("objid")) for row in active.get("natrule_data", ())
+                 if row.get("objid")}
+    unmatched = [(key, fields) for key, fields in nat_relations.items() if key not in nat_rules]
+    for (domain, owner), fields in unmatched[:MAX_UNMATCHED_NAT_OWNERS]:
+        diagnostics.append({"type": "backup-nat-unmatched-owner", "name": "natrule_data", "domainid": domain,
+                            "owner_uid": owner, "counts": {field: len(values) for field, values in fields.items()},
+                            "semantics": "missing-in-scope"})
+    if len(unmatched) > MAX_UNMATCHED_NAT_OWNERS:
+        diagnostics.append({"type": "backup-nat-unmatched-owner-overflow", "name": "natrule_data",
+                            "count": len(unmatched) - MAX_UNMATCHED_NAT_OWNERS})
 
 
 def build_management_responses(
@@ -757,8 +924,7 @@ def build_management_responses(
     elis_by_owner: dict[tuple, list[dict[str, Any]]] = defaultdict(list)
     for eli in active.get("rulebaseentitylocalinstance_data", ()):
         owner = eli.get("owner")
-        if owner:
-            elis_by_owner[(eli.get("domainid"), owner)].append(eli)
+        elis_by_owner[(eli.get("domainid"), owner)].append(eli)
 
     # NAT relation tables: owner_id -> list of target UIDs
     nat_field_map = {
@@ -801,6 +967,7 @@ def build_management_responses(
     packages_payload: list[dict[str, Any]] = []
     emitted_access_layers: set[tuple[str | None, str]] = set()
     emitted_nat_rulebases: set[tuple[str | None, str]] = set()
+    package_scopes: dict[tuple, list[str]] = defaultdict(list)
     placement_diagnostics: dict[str, int] = {}
 
     def missing_policy_link(domain, owner, field, target):
@@ -869,6 +1036,11 @@ def build_management_responses(
             rule_obj["services-and-applications"] = apps
         if rule_row.get("comments"):
             rule_obj["comments"] = rule_row["comments"]
+        source_fields = _backup_scalar_fields(rule_row, ("useaccounting", "uselogperconnection", "uselogpersession",
+                                                        "enablefirewallsession", "alerttype", "vpnmode",
+                                                        "datatypedirection", "numhierarchical"))
+        if source_fields:
+            rule_obj["backup-source-fields"] = source_fields
         inline_id = rule_row.get("inlinelayer")
         if inline_id:
             inline_layer = layers_by_id.get((dom_id, inline_id))
@@ -910,6 +1082,8 @@ def build_management_responses(
         }
         if rule_row.get("comments"):
             nat_obj["comments"] = rule_row["comments"]
+        if source_fields := _backup_scalar_fields(rule_row, ("ruleblocknumber",)):
+            nat_obj["backup-source-fields"] = source_fields
         return nat_obj
 
     def build_threat_rule(rule_row: dict[str, Any], eli: dict[str, Any], rule_num: int) -> dict[str, Any]:
@@ -1056,6 +1230,7 @@ def build_management_responses(
                     missing_policy_link(pkg_dom_id, access_policy_id, "access-layer", layer_id)
                     continue
                 layer_name = layer_row.get("name") or layer_id
+                package_scopes[(pkg_dom_id, layer_id)].append(pkg_uid)
                 pkg_layers.append({"uid": layer_id, "name": layer_name, "type": "access-layer",
                                    "backup-layer-order": layer_order, "backup-ordering": "unverified"})
                 if (pkg_dom_id, layer_id) not in emitted_access_layers:
@@ -1090,13 +1265,21 @@ def build_management_responses(
                             "rulebase": rulebase,
                         },
                     })
+                    if layer_row.get("comments"):
+                        responses[-1]["data"]["comments"] = sanitize_raw_text(str(layer_row["comments"]))
+                    if source_fields := _backup_scalar_fields(layer_row, ("dataawarenesson", "mobileaccesson",
+                                                                          "simplifiedvpnmode", "xffdetectionon")):
+                        responses[-1]["data"]["backup-source-fields"] = source_fields
 
+        nat_rb_id = None
         if nat_policy_id:
             nat_pol = nat_policies_by_id.get((pkg_dom_id, nat_policy_id))
             nat_rb_id = nat_pol.get("rulebase") if nat_pol else None
             if nat_rb_id and (pkg_dom_id, nat_rb_id) not in nat_rulebases_by_id:
                 missing_policy_link(pkg_dom_id, nat_policy_id, "nat-rulebase", nat_rb_id)
                 nat_rb_id = None
+            if nat_rb_id:
+                package_scopes[(pkg_dom_id, nat_rb_id)].append(pkg_uid)
             if nat_rb_id and (pkg_dom_id, nat_rb_id) not in emitted_nat_rulebases:
                 emitted_nat_rulebases.add((pkg_dom_id, nat_rb_id))
                 nat_rb_row = nat_rulebases_by_id.get((pkg_dom_id, nat_rb_id), {})
@@ -1140,7 +1323,17 @@ def build_management_responses(
             "installation-targets": targets,
             "backup-access-policy-uid": access_policy_id,
             "backup-nat-policy-uid": nat_policy_id,
+            "backup-nat-rulebase-uid": nat_rb_id,
         }
+        if pkg.get("comments"):
+            pkg_obj["comments"] = sanitize_raw_text(str(pkg["comments"]))
+        if source_fields := _backup_scalar_fields(pkg, ("usethreatpolicy", "usetlspolicy", "usedesktopsecuritypolicy",
+                                                         "useqospolicy", "traditionalvpn")):
+            pkg_obj["backup-source-fields"] = source_fields
+        policy_links = {field: uid for field in ("threatpolicy", "tlsinspectionpolicy", "simplifiedthreatpolicy")
+                        if (uid := _uid(pkg.get(field)))}
+        if policy_links:
+            pkg_obj["backup-policy-links"] = policy_links
         if dom_meta:
             pkg_obj["domain"] = dom_meta
         packages_payload.append(pkg_obj)
@@ -1177,6 +1370,11 @@ def build_management_responses(
                 "rulebase": rulebase,
             },
         })
+        if layer_row.get("comments"):
+            responses[-1]["data"]["comments"] = sanitize_raw_text(str(layer_row["comments"]))
+        if source_fields := _backup_scalar_fields(layer_row, ("dataawarenesson", "mobileaccesson",
+                                                              "simplifiedvpnmode", "xffdetectionon")):
+            responses[-1]["data"]["backup-source-fields"] = source_fields
 
     # Threat layers have their own rulebases. Package association is not inferred.
     for (domain, layer_id), layer in threat_layers.items():
@@ -1262,4 +1460,7 @@ def build_management_responses(
             "type": "backup-policy-placement-coverage", "name": "rulebaseentitylocalinstance_data",
             "counts": placement_diagnostics, "semantics": "position-encoding-unverified",
         })
+    if diagnostics is not None:
+        _policy_placement_coverage(active, responses, elis_by_owner, package_scopes, nat_relations, diagnostics)
+
     return responses

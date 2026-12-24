@@ -1,11 +1,14 @@
 import io
 from pathlib import Path
+from types import SimpleNamespace
 
 from fwmigrate.tsf.connection_view import conversations
 from fwmigrate.tsf.diagnostic_findings import findings
 from fwmigrate.tsf.extractor import cleanup_session, validate_and_extract
 from fwmigrate.tsf.health import analyze as analyze_health
 from fwmigrate.application.tsf.health import evaluate_tsf_health
+from fwmigrate.application.tsf.search import search_tsf_events
+from fwmigrate.tsf.diagnostic_scan import local_window, scan_diagnostic
 from fwmigrate.tsf.health_exports import excel_report, pdf_report, word_report
 from fwmigrate.tsf.indexer import build_file_index, drop_index
 from fwmigrate.tsf.log_bundle import bundle
@@ -96,3 +99,83 @@ def test_tsf_readable_logs_bundle_findings_stages_and_connections():
     b_rows, b_limited = bundle(io.BytesIO(zip_bytes), "bundle.zip")
     assert b_limited is False
     assert len(b_rows) == 8
+
+
+def test_cli_window_before_retention_and_coverage():
+    header = f"{'Time':20}{'Severity':9}{'Subtype':26}Description"
+    lines = [
+        header,
+        f"{'2026/12/04 11:59:59':20}{'info':9}{'general':26}before",
+        f"{'2026/12/04 12:00:00':20}{'high':9}{'general':26}state changed",
+        f"{'2026/12/04 12:00:01':20}{'critical':9}{'general':26}state changed",
+        "2026/99/04 12:00:02  malformed",
+    ]
+    data = "\n".join(lines).encode()
+    rows, coverage = scan_diagnostic(
+        io.BytesIO(data), "show_log_system.txt",
+        start="2026-12-04T12:00:00", end="2026-12-04T12:00:01", max_rows=2,
+    )
+    assert [r["Level"] for r in rows] == ["high", "critical"]
+    assert coverage["outside_window"] == 1
+    assert coverage["unknown_excluded"] == 1
+    assert coverage["unknown_timestamps"] == 1
+    assert coverage["malformed_rows"] == 1
+    assert coverage["reasons"] == ["malformed_rows"]
+    assert coverage["first_timestamp"] == "2026-12-04 11:59:59"
+    assert coverage["last_timestamp"] == "2026-12-04 12:00:01"
+    rows, coverage = scan_diagnostic(io.BytesIO(data), "show_log_system.txt", max_rows=1)
+    assert len(rows) == 1 and "row_limit" in coverage["reasons"]
+    rows, coverage = scan_diagnostic(io.BytesIO(data), "show_log_system.txt", start="2027-01-01T00:00")
+    assert rows == [] and coverage["unknown_excluded"] == 1
+
+
+def test_scan_limits_generic_fallback_and_time_validation():
+    import pytest
+
+    rows, coverage = scan_diagnostic(io.BytesIO(b"plain log\nnext line\n"), "generic.log")
+    assert len(rows) == 2 and coverage["parser"] == "generic"
+    assert coverage["unknown_timestamps"] == 2 and coverage["complete"]
+    rows, coverage = scan_diagnostic(io.BytesIO(b"plain log\nnext line\n"), "generic.log", max_bytes=10)
+    assert len(rows) == 1 and coverage["reasons"] == ["byte_limit"]
+    _, coverage = scan_diagnostic(io.BytesIO(b"abc\x00def\n"), "generic.log")
+    assert coverage["reasons"] == ["binary"]
+    _, coverage = scan_diagnostic(io.BytesIO(b"one\ntwo\n"), "generic.log", max_lines=1)
+    assert coverage["reasons"] == ["line_limit"]
+    _, coverage = scan_diagnostic(io.BytesIO(b"x" * 65537), "generic.log")
+    assert coverage["reasons"] == ["line_length"]
+    _, coverage = scan_diagnostic(io.BytesIO(b"unexpected header\n"), "show_log_system.txt")
+    assert coverage["parser"] == "unsupported_header"
+    assert "unsupported_header" in coverage["reasons"]
+    _, coverage = scan_diagnostic(io.BytesIO(b""), "show_log_system.txt")
+    assert coverage["reasons"] == ["unsupported_header"]
+    with pytest.raises(ValueError):
+        local_window("2026-12-05T00:00", "2026-12-04T00:00")
+    with pytest.raises(ValueError):
+        local_window("2026-12-04T00:00Z")
+    with pytest.raises(ValueError):
+        local_window("2026-02-30T00:00")
+
+
+def test_event_search_uses_system_column_and_keeps_keyword_search(tmp_path):
+    path = "tmp/cli/logs/show_log_system.txt"
+    source = tmp_path / "system.txt"
+    header = f"{'Time':20}{'Severity':9}{'Subtype':26}Description"
+    source.write_text("\n".join([
+        header,
+        f"{'2026/12/04 12:00:00':20}{'high':9}{'general':26}state changed",
+        f"{'2026/12/04 12:00:01':20}{'info':9}{'general':26}error password=synthetic",
+    ]), encoding="utf-8")
+    idx = SimpleNamespace(session_root=tmp_path, file_index={
+        path: SimpleNamespace(rel_path=path, name="show_log_system.txt", abs_path=source),
+    })
+    result = search_tsf_events(idx, query="critical,error,warning,failed")
+    assert [r["Level hint"] for r in result["events"]] == ["high", "info"]
+    assert "synthetic" not in str(result)
+    custom = search_tsf_events(idx, query="state changed")
+    assert len(custom["events"]) == 1 and custom["events"][0]["Level hint"] == "high"
+    generic = tmp_path / "generic.log"
+    generic.write_text("2026-12-04 12:00:00 warning example", encoding="utf-8")
+    idx.file_index = {"generic.log": SimpleNamespace(rel_path="generic.log", name="generic.log", abs_path=generic)}
+    assert search_tsf_events(idx, path_filter="", query="warning")["events"][0]["Level hint"] == "warning"
+    idx.file_index = {path: SimpleNamespace(rel_path=path, name="show_log_system.txt", abs_path=generic)}
+    assert search_tsf_events(idx, query="warning")["events"][0]["Level hint"] == "unknown"

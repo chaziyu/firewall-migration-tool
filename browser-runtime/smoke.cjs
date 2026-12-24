@@ -277,7 +277,7 @@ const assert = require('node:assert/strict');
       }
       return urls;
     });
-    assert.ok(cached.every(path => /\/browser-runtime-[a-f0-9]{20}\//.test(path)));
+    assert.ok(cached.every(path => /\/(?:runtime|packages|engine|assets|fonts)\//.test(path)));
     assert.deepEqual(errors, []);
     assert.deepEqual(forbidden, []);
     console.log('Browser-local preview, Excel, home navigation and migration workspace smoke passed.');

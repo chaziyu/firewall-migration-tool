@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { WorkspaceMode } from '../../../components/layout/Sidebar'
 import { deleteTsfSession, fetchTsfProgress, uploadTsfArchive } from '../../tsf/tsfApi'
 import type { TsfSessionInfo } from '../../tsf/types'
-import { detectUploadKindFromContent, detectUploadKind } from '../autoDetect'
+import { detectArchiveKind, detectUploadKindFromContent, detectUploadKind } from '../autoDetect'
 import { isCheckpointBackupArchive } from '../checkpointBackupApi'
 import { getDesktopApi } from '../../../platform/desktop/bridge'
 import { openNativeFmcBackup, deleteFmcBackup, selectFmcBackupRevision, uploadFmcBackup, type FmcBackupCatalog } from '../fmcBackupApi'
@@ -163,6 +163,32 @@ export function useSourceIntake(params: {
     const detected = detectUploadKind(sourceFile.name) === 'fmc_backup'
       ? 'fmc_backup' : detectUploadKindFromContent(sourceFile.name, await sourceFile.slice(0, 16384).text())
     if (request !== analysisRequest.current) return
+    if (
+      selectedVendor === 'auto'
+      && detected === 'tsf'
+      && liveDeviceAccess
+      && import.meta.env.VITE_BROWSER_RUNTIME !== '1'
+      && view === 'report'
+      && isCheckpointBackupArchive(sourceFile.name)
+    ) {
+      const archiveKind = await detectArchiveKind(sourceFile)
+      if (request !== analysisRequest.current) return
+      if (archiveKind === 'checkpoint_backup') {
+        setLoading(true)
+        setError(null)
+        try {
+          const result = await previewCheckpointBackup(sourceFile)
+          if (request !== analysisRequest.current) return
+          setVendor('checkpoint')
+          setPreview({ ...result, vendor: 'checkpoint', acquisition: 'Check Point backup (partial)' })
+        } catch (cause) {
+          if (request === analysisRequest.current) setError(cause instanceof Error ? cause.message : 'Check Point backup upload failed')
+        } finally {
+          if (request === analysisRequest.current) setLoading(false)
+        }
+        return
+      }
+    }
     if (detected === 'unknown' && selectedVendor === 'auto') {
       setError(
         'Unsupported file type. Upload a FortiGate (.conf, .cfg, .txt), Palo Alto PAN-OS (.xml), Check Point (initial, .json, .txt, .cfg), Cisco ASA (.cfg, .txt, .conf), Cisco FMC (.json), Juniper SRX (.set, .txt, .conf), or Palo Alto TSF (.zip, .tgz, .tar.gz) archive.',

@@ -75,7 +75,11 @@ def build_log_analysis_payload(
         "review_checks": review_checks(rows),
         "conversations": conv_groups,
         "timeline_preview": ordered_timeline[:250],
-        "raw_preview": [{"File": r["File"], "Line": r["Line"], "Event": r["Event"], "Text": r["Text"]} for r in rows[:100]],
+        "raw_preview": [
+            {"File": r["File"], "Line": r["Line"], "Event": r["Event"], "Text": r["Text"],
+             **({"EndLine": r["EndLine"]} if "EndLine" in r else {})}
+            for r in rows[:100]
+        ],
     }
 
 
@@ -143,8 +147,11 @@ class TsfLogService:
         scan_id = self._store_scan(rows, limited, session_id)
         return build_log_analysis_payload(scan_id, rows, limited, session_id=session_id)
 
-    def analyze_session_file(self, session_id: str, rel_path: str) -> dict[str, Any]:
-        from fwmigrate.tsf.readable_logs import scan as scan_log
+    def analyze_session_file(
+        self, session_id: str, rel_path: str, *, start: str = "", end: str = "", cursor: str | None = None
+    ) -> dict[str, Any]:
+        from fwmigrate.tsf.diagnostic_scan import MAX_LINE_BYTES, MAX_RETAINED_ROWS, MAX_SCAN_BYTES, MAX_SCAN_LINES, local_window
+        from fwmigrate.tsf.event_search import search_events
 
         idx = self._sessions.require_index(session_id)
         entry = idx.file_index.get(rel_path)
@@ -155,10 +162,40 @@ class TsfLogService:
             resolved.relative_to(idx.session_root.resolve())
         except ValueError as exc:
             raise AccessDeniedError("File path is outside session root.") from exc
-        with resolved.open("rb") as fh:
-            rows, limited = scan_log(fh, rel_path)
+        try:
+            start, end = local_window(start, end)
+            rows, stats, continuation = search_events(
+                idx, path_filter=rel_path, query="", start=start, end=end, levels=None, cursor=cursor,
+                max_bytes=MAX_SCAN_BYTES, max_results=MAX_RETAINED_ROWS, max_line=MAX_LINE_BYTES,
+                analysis=True, max_lines=MAX_SCAN_LINES,
+            )
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+        reasons = []
+        if stats["stop_reason"] != "complete":
+            reasons.append("row_limit" if stats["stop_reason"] == "result_limit" else stats["stop_reason"])
+        if stats["parser"] == "unsupported_header":
+            reasons.append("unsupported_header")
+        if stats["malformed_rows"]:
+            reasons.append("malformed_rows")
+        if stats["oversized_records"]:
+            reasons.append("record_length")
+        if stats["long_lines"]:
+            reasons.append("line_length")
+        if stats["skipped"]:
+            reasons.append("skipped")
+        coverage = {
+            "bytes_read": stats["bytes"], "lines_read": stats["lines_read"], "events_seen": stats["events_examined"],
+            "retained": len(rows), "unknown_timestamps": stats["unknown_timestamps"],
+            "unknown_excluded": stats["unknown_excluded"], "outside_window": stats["outside_window"],
+            "first_timestamp": stats["first_timestamp"], "last_timestamp": stats["last_timestamp"],
+            "parser": stats["parser"], "malformed_rows": stats["malformed_rows"],
+            "oversized_records": stats["oversized_records"], "reasons": reasons, "complete": not reasons,
+            "continuation": continuation, "checkpoint_bytes": stats["checkpoint_bytes"],
+        }
+        limited = bool(reasons)
         scan_id = self._store_scan(rows, limited, session_id)
-        return build_log_analysis_payload(scan_id, rows, limited, session_id=session_id)
+        return {**build_log_analysis_payload(scan_id, rows, limited, session_id=session_id), "coverage": coverage}
 
     def get_scan_rows(self, scan_id: str) -> list[dict[str, Any]]:
         with self.lock:
@@ -197,7 +234,8 @@ class TsfLogService:
             bounded_page = min(bounded_page, total_pages)
             start = (bounded_page - 1) * bounded_size
             items = [
-                {"File": r["File"], "Line": r["Line"], "Event": r["Event"], "Text": r["Text"]}
+                {"File": r["File"], "Line": r["Line"], "Event": r["Event"], "Text": r["Text"],
+                 **({"EndLine": r["EndLine"]} if "EndLine" in r else {})}
                 for r in filtered[start : start + bounded_size]
             ]
         else:

@@ -267,3 +267,145 @@ def test_archive_accepts_short_stream_reads(zipped):
             return self.stream.read(min(size, 3))
 
     assert read_checkpoint_backup(ShortReader()).status == CollectionStatus.PARTIAL
+
+
+def _native_members():
+    prefix = "var/opt/synthetic/fw1/conf/"
+    objects = (
+        f'(\n :network_objects (\n : (private-object-name\n'
+        f' :Uid ("{{{OBJECT}}}")\n :type (host)\n :password (private-value)\n )\n )\n'
+        ' :services (\n )\n)\n'
+    ).encode()
+    rules = (
+        f'(\n :rule (\n : (private-rule-name\n :Uid ("{{{RULE}}}")\n'
+        f' :type (rule)\n :source (\n :Uid ("{{{OBJECT}}}")\n )\n )\n )\n)\n'
+    ).encode()
+    return [
+        (prefix + "objects_5_0.C", objects),
+        (prefix + "rulebases_5_0.fws", rules),
+        (prefix + "other/objects_5_0.C", objects),
+    ]
+
+
+@pytest.mark.parametrize("layout", ["tar", "zip", "wrapped"])
+def test_native_evidence_is_scoped_sanitized_and_never_policy(layout):
+    members = [
+        ("config/db/initial", INITIAL),
+        ("var/log/mgmt_backup_dump_gaia.gz", gzip.compress(_dump())),
+        *_native_members(),
+    ]
+    archive = (_archive(members) if layout == "tar" else _zip(members) if layout == "zip"
+               else _zip([("backup.tgz", _archive(members).getvalue())]))
+    source = read_checkpoint_backup(archive)
+    assert source.status == CollectionStatus.PARTIAL
+    for secret in ("private-object-name", "private-rule-name", "private-value", "synthetic-secret",
+                   "var/opt/synthetic", OBJECT, RULE):
+        # Management candidates may contain UUIDs, native evidence may not.
+        if secret not in (OBJECT, RULE):
+            assert secret not in source.source_text
+    bundle = json.loads(source.source_text)
+    response = next(r for r in bundle["responses"] if r["command"] == "backup/native-evidence")
+    rows = response["data"]["objects"]
+    assert len(rows) == 3
+    objects = [r for r in rows if r["member_kind"] == "objects"]
+    rules = next(r for r in rows if r["member_kind"] == "rulebases")
+    assert all(r["byte_identical_copies"] == 2 for r in objects)
+    assert rules["same_scope_uid_field_overlap"]["objects"] == 1
+    assert not any(r["membership_verified"] for r in rows)
+    assert OBJECT not in json.dumps(rows) and RULE not in json.dumps(rows)
+    assert not bundle["collection_completeness"]["backup/native-evidence"]["complete"]
+    assert bundle["collection_completeness"]["backup/native-evidence"]["status"] == "UNKNOWN"
+    assert bundle["collection_completeness"]["backup/native-evidence"]["error_code"] == "BACKUP_NATIVE_STRUCTURE_ONLY"
+
+    from fwmigrate.vendors.checkpoint.source_report import CheckPointSourceReporter
+    from openpyxl import load_workbook
+
+    reporter = CheckPointSourceReporter()
+    analysis = reporter.analyze_source(source.source_text)
+    assert not analysis.config.access_rules
+    assert sum(r.object_type == "backup-native-evidence" for r in analysis.source_inventory) == 3
+    preview = reporter.build_preview(analysis)
+    assert "Native backup scope" in json.dumps(preview, default=str)
+    output = io.BytesIO()
+    reporter.export_excel(analysis, output)
+    output.seek(0)
+    workbook = load_workbook(output, read_only=True)
+    try:
+        sheet = workbook["Check Point Source Inventory"]
+        assert any("Native backup scope" in str(cell) for row in sheet.values for cell in row)
+    finally:
+        workbook.close()
+
+
+def test_optional_native_evidence_skips_invalid_and_duplicate_members(monkeypatch):
+    from fwmigrate.collection.checkpoint import backup_native_evidence as native
+
+    valid = _native_members()[0]
+    monkeypatch.setattr(native, "MAX_NATIVE_FILE_BYTES", len(valid[1]) + 1)
+    members = [
+        ("config/db/initial", INITIAL),
+        valid, valid,
+        ("var/opt/synthetic/fw1/conf/rulebases_5_0.fws", b"x" * (len(valid[1]) + 2)),
+        ("var/opt/synthetic/fw1/conf/policy", b""),
+        ("var/opt/synthetic/fw1/conf/rulebase", b"unrecognized"),
+    ]
+    source = read_checkpoint_backup(_archive(members))
+    bundle = json.loads(source.source_text)
+    rows = next(r for r in bundle["responses"] if r["command"] == "backup/native-evidence")["data"]["objects"]
+    assert len(rows) == 1
+    assert rows[0]["skipped_members"] == {
+        "duplicate-scope-member": 1, "size-or-member-limit": 2, "unrecognized-structure": 1,
+    }
+    assert not any(r["command"] == "backup/management-inventory" for r in bundle["responses"])
+
+
+def test_native_uid_budget_disables_comparison_without_rejecting_backup(monkeypatch):
+    from fwmigrate.collection.checkpoint import backup_native_evidence as native
+
+    monkeypatch.setattr(native, "MAX_NATIVE_UIDS", 0)
+    source = read_checkpoint_backup(_archive([("config/db/initial", INITIAL), *_native_members()]))
+    bundle = json.loads(source.source_text)
+    rows = next(r for r in bundle["responses"] if r["command"] == "backup/native-evidence")["data"]["objects"]
+    evidence = [r for r in rows if r["type"] == "backup-native-evidence"]
+    assert len(evidence) == 3
+    assert all(r["uid_field_count"] is None and not r["same_scope_uid_field_overlap"] for r in evidence)
+
+
+def test_native_evidence_alone_does_not_validate_archive():
+    with pytest.raises(CollectionError, match="No recognized"):
+        read_checkpoint_backup(_archive(_native_members()))
+
+
+def test_zip_native_from_another_root_is_not_combined():
+    archive = _zip([
+        ("one/config/db/initial", INITIAL),
+        *[("two/" + name, data) for name, data in _native_members()],
+    ])
+    source = read_checkpoint_backup(archive)
+    bundle = json.loads(source.source_text)
+    rows = next(r for r in bundle["responses"] if r["command"] == "backup/native-evidence")["data"]["objects"]
+    assert rows[0]["skipped_members"] == {"unmatched-root": 3}
+
+
+def test_native_management_uid_comparison_requires_explicit_domain():
+    from fwmigrate.collection.checkpoint.backup_native_evidence import NativeEvidence
+
+    evidence = NativeEvidence()
+    for name, data in _native_members()[:2]:
+        evidence.add("scope", "objects" if name.endswith(".C") else "rulebases", len(data), io.BytesIO(data))
+    unknown = evidence.records(responses=[{"data": {"objects": [{"uid": OBJECT}]}}])
+    assert all(r["management_uid_comparison"] == "unknown-no-scoped-management-identities" for r in unknown)
+    assert all(r["management_uid_single_domain_candidates"] is None for r in unknown)
+
+    other_domain = "44444444-4444-4444-4444-444444444444"
+    responses = [
+        {"data": {"objects": [{"uid": OBJECT, "domain": {"uid": DOMAIN}}]}},
+        {"domain_uid": other_domain, "data": {"uid": RULE}},
+        {"domain_uid": DOMAIN, "data": {"uid": RULE}},
+    ]
+    records = evidence.records(responses=responses)
+    objects, rules = records
+    assert objects["management_uid_single_domain_candidates"] == 1
+    assert rules["management_uid_single_domain_candidates"] == 1
+    assert rules["management_uid_ambiguous_candidates"] == 1
+    assert not rules["domain_membership_verified"]

@@ -72,6 +72,10 @@ def _extract_structured(
         ):
             if key in response.data:
                 root_layer[key] = response.data[key]
+        if any(key.startswith("backup-") for key in response.data):
+            for key in ("comments", "backup-source-fields"):
+                if key in response.data:
+                    root_layer[key] = response.data[key]
         layer_response = root_response.model_copy(update={"parent_layer_uid": None, "parent_rule_uid": None})
         results.append(("access_layers", build_typed_object(
             layer_response,

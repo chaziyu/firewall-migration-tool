@@ -38,6 +38,63 @@
 - **Cross-domain imports**: Use absolute `fwmigrate.*` imports when crossing architectural domains.
 - **Script imports**: Use absolute `scripts.*` imports between `scripts/` packages.
 - **Frozen desktop exception**: `scripts/desktop_server.py` retains `try: from desktop_runtime ... except ImportError: from scripts.desktop_runtime ...` and its `startup_trace` fallback for PyInstaller bundle compatibility.
+## TSF diagnostic log analysis
+
+Session-file analysis recognizes named PAN-OS system, config, GlobalProtect and
+alarm CLI tables when their headers match supported layouts. System severity
+comes from the Severity column. GlobalProtect continuation lines retain their
+source line range. Alarm tables may contain only a header. Unsupported headers
+fall back to generic line analysis with a coverage warning.
+
+Event search preserves keyword matching. Its default system query also includes
+rows with explicit high or critical severity. Recognized system columns provide
+verified levels. Generic text matches provide hints, and other levels remain unknown.
+
+The event search API accepts optional `from_ts`, `to_ts` and `levels` filters.
+Time bounds use the source clock and are inclusive. Unknown timestamps are excluded
+when either bound is set. Omitted or null levels include all levels, while an empty
+list selects no events. Filters apply before the 1,000-match limit. Search reports
+the stop reason, scanned bytes, skipped files and oversized lines. The scan is
+bounded to 256 MiB. Event text and context use best-effort credential masking.
+
+Session-file analysis reads up to 32 MiB and 500,000 physical lines and retains
+at most 50,000 matching events. Optional start and end times are inclusive and
+use the source clock without an assumed timezone. Events with unknown timestamps
+are excluded when either boundary is set. Coverage reports the scanned prefix,
+observed timestamps, excluded events and reasons for partial results. The
+timeline and original evidence can open the source line in Explorer.
+
+Standalone uploads and bundles retain their existing scan behavior. Credential
+masking is best effort. Review evidence before sharing exports.
+
+## TSF operational snapshots
+
+Health Check reads captured `show interface all`, `show interface management`,
+`show routing route`, `show vpn ike-sa`, `show vpn ipsec-sa` and
+`show vpn flow` sections from indexed `techsupport*` files during the existing
+bounded health scan. It recognizes explicit table headers and management fields
+from the observed PAN-OS 11.1 format. Other layouts remain available in File
+Explorer through the captured command link.
+
+Each row retains its source file, line and capture number. Route rows retain the
+virtual router when the source names it. The parser keeps repeated captures
+separate and returns up to 200 rows per table and 20 command links per table.
+The UI and health reports disclose omitted rows and lines that could not be
+parsed under recognized headers. CSV downloads contain the displayed table.
+
+These are offline observations. They do not establish current tunnel health,
+forwarding behavior or configuration equivalence. The parser returns only
+recognized fields and does not modify source configuration or migration plans.
+See the [PAN-OS 11.1 operational command hierarchy](https://docs.paloaltonetworks.com/ngfw/pan-os-cli-quick-start/cli-command-hierarchy/pan-os-11-1-cli-ops-command-hierarchy)
+and [VPN troubleshooting guide](https://docs.paloaltonetworks.com/network-security/ipsec-vpn/administration/troubleshooting/troubleshooting-site-to-site-vpn-issues-using-cli)
+for command context.
+
+## TSF configuration and TAC reports
+
+`application/tsf/configuration.py` opens explicitly selected running configurations through the shared source intake and preview services. Both archive sessions are authorized before comparison. Typed fields retain scope and duplicate ambiguity. Archived serial evidence can establish a matching device identity. Merge snapshots and credentials are excluded.
+
+`tsf/tac_report.py` verifies selected evidence against indexed session files under bounded scan limits. The existing health export renderers also accept structured report sections for TAC exports. The routes own session authorization and artifact delivery. The limits and verification are documented in `docs/development/tsf_investigation.md`.
+
 ## Backend Consolidation Standards
 
 See [backend refactor baseline](../baselines/backend_refactor.md) for evidence and audit commands.
