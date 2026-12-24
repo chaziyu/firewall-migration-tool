@@ -35,7 +35,9 @@ class CPThreatPreventionRule(CheckPointSourceObject):
 
 
 class CPThreatRule(CPThreatPreventionRule):
-    pass
+    backup_exception_rulebase_evidence: dict | None = Field(
+        default=None, alias="backup-exception-rulebase-evidence"
+    )
 
 
 class CPThreatRuleException(CPThreatPreventionRule):
