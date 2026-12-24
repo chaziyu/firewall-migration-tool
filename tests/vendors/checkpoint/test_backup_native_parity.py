@@ -5,7 +5,7 @@ import random
 
 import pytest
 
-from fwmigrate.collection.checkpoint import backup_fwset, backup_native_evidence, backup_sql
+from fwmigrate.collection.checkpoint import backup_fwset, backup_native_evidence, backup_native_interfaces, backup_sql
 
 pytestmark = [pytest.mark.native, pytest.mark.parity]
 
@@ -135,3 +135,81 @@ def test_rule_order_state_preserves_ambiguity_and_indentation(native, monkeypatc
         accelerated.consume_batch(lines[i:i + batch_size])
     accelerated.finish()
     assert accelerated.uids == python.uids
+
+
+
+@pytest.mark.parametrize("chunk_size", [1, 2, 15, 64, 4096, 65536])
+@pytest.mark.parametrize("budget", [0, 100])
+def test_interface_structural_kernel_parity(native, monkeypatch, chunk_size, budget):
+    uid = "12345678-1234-1234-1234-123456789abc"
+    domain = "12345678-1234-1234-1234-123456789abd"
+    valid = (
+        f'(:type (gateway) :admininfo (:chkpf_uid ("{{{uid}}}") :ngmdomain ("{{{domain}}}")) '
+        ':interfaces (: (:officialname (eth0.10) :mtu (1500) :vlan_id (10) '
+        ':vpn_trusted (false) :comments ("escaped \\" quote and ) ( :network_objects ("))))'
+    ).encode()
+    oversized = b'(:comments ("' + b"x" * (270 * 1024) + b'"))'
+    fixtures = [
+        b"(\n:NeTwOrK_ObJeCtS\n(\n: " + valid + b"\n: " + valid + b"\n))",
+        b"(:network_objects (: " + valid + b"))",
+        b"(:network_objects (: " + valid + b")",
+        b"(:network_objects (: " + valid + b")) )",
+        b"(:other (:network_objects (: " + valid + b")))",
+        b"(:network_objects (: " + valid + b" : " + oversized + b"))",
+        b"(:network_objects :not_a_section (: " + valid + b"))",
+        b"(:description (\":network_objects (\") :network_objects (: " + valid + b"))",
+        b"(:prefix_network_objects (: " + valid + b"))",
+        b"(:network_objects (: " + valid + b" : (unterminated \")))",
+        b"(" * 4097,
+        b"(:network_objects (: (:interfaces ()) : (:interfaces ( \n\t )) "
+        b": (:interfacesX (abc)) : (:prefix:interfaces (abc)) "
+        b': (:comments (" :InTeRfAcEs (not-empty)")) : ' + valid + b"))",
+        b"(:network_objects (: (:interfaces ( \v\f abc)) : (:interfaces \n( ))) )",
+    ]
+    # Large malformed fixtures need not run byte by byte; the smaller
+    # fixtures above already exercise split markers and escapes.
+    if chunk_size < 64:
+        fixtures = [data for data in fixtures if len(data) < 4097]
+    for data in fixtures:
+        outputs = []
+        for kernel in (None, native):
+            monkeypatch.setattr(backup_native_interfaces, "NATIVE", kernel)
+            monkeypatch.setattr(backup_fwset, "NATIVE", kernel)
+            scanner = backup_native_interfaces.NativeInterfaceScanner(budget)
+            for start in range(0, len(data), chunk_size):
+                scanner.consume_bytes(data[start:start + chunk_size])
+            scanner.finish()
+            outputs.append((scanner.rows, scanner.counts, scanner.skips))
+        assert outputs[1] == outputs[0]
+
+
+def test_native_interface_kernel_rejects_unbounded_inputs(native):
+    with pytest.raises(ValueError, match="interface scan state"):
+        native.scan_interface_boundaries(b"x" * (1024 * 1024 + 1), (0, -1, False, -1, False, False), b"")
+    with pytest.raises(ValueError, match="interface scan state"):
+        native.scan_interface_boundaries(b"(", (4097, -1, False, -1, False, False), b"")
+
+
+
+@pytest.mark.parametrize("raw", [
+    b"(:interfaces ())", b"(:InTeRfAcEs ( \v\t\r\n\f ))",
+    b"(:interfaces (x))", b"(:interfaces(\n x))",
+    b"(:interfacesX (x))", b"(prefix:interfaces (x))",
+    b'(:comments (" :interfaces (x)"))',
+    b"(prefix:interfaces (x) :interfaces (y))",
+    b"(:interfaces ( ) :interfaces (x))",
+])
+def test_interface_prefilter_preserves_original_lexical_grammar(native, raw):
+    import re
+
+    expected = bool(re.search(rb"(?i)(?<![^\s()]):interfaces\s*\(\s*(?![\s)])", raw))
+    assert backup_native_interfaces._has_marker(
+        backup_native_interfaces._INTERFACES, raw.lower()
+    ) == expected
+    data = b"(:network_objects (: " + raw + b"))"
+    state = (0, -1, False, -1, False, False)
+    original_state, original_events, original_invalid = native.scan_interface_boundaries(data, state, b"")
+    filtered_state, filtered_events, filtered_invalid = native.scan_interface_candidates(data, state, b"")
+    assert filtered_state == original_state and filtered_invalid == original_invalid
+    assert [kind for kind, _ in original_events] == [2, 0, 1]
+    assert [kind for kind, _ in filtered_events] == ([2, 0, 1] if expected else [2, 3])
