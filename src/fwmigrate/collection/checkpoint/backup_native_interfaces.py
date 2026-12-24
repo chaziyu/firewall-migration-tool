@@ -22,8 +22,9 @@ _MAX_OBJECT_BYTES = 256 * 1024
 _SECTION_KEY = b":network_objects"
 _EVENT = re.compile(rb'(?<![^\s()]):network_objects(?=[ \t\r\n(])|[()"]', re.I)
 _QUOTED_EVENT = re.compile(rb'["\\]')
-_INTERFACES = re.compile(rb"(?i)(?<![^\s()]):interfaces\s*\(\s*(?![\s)])")
-_ATTRIBUTES = re.compile(rb"(?i)(?<![^\s()]):(?:mtu|vlan_id|macaddress|parentinterfacename|interface_type|vpn_trusted|vpntrusted|linkduplex|linkspeed)\s*\(")
+_INTERFACES = re.compile(rb":interfaces\s*\(\s*(?![\s)])")
+_LEFT_DELIMITERS = b" \t\r\n\v\f()"
+_ATTRIBUTES = re.compile(rb":(?:mtu|vlan_id|macaddress|parentinterfacename|interface_type|vpn_trusted|vpntrusted|linkduplex|linkspeed)\s*\(")
 _UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", re.I)
 _NAME = re.compile(r"[A-Za-z0-9_.:/@+-]{1,128}")
 _MAC = re.compile(r"(?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}")
@@ -105,23 +106,33 @@ def _interface_entries(value, depth=0):
 
 
 _GATEWAY_MARKER = re.compile(
-    rb'(?i)(?<![^\s()]):type\s*\(\s*"?(?:' +
+    rb':type\s*\(\s*"?(?:' +
     b"|".join(name.encode("ascii") for name in sorted(_GATEWAY_TYPES)) +
     rb')"?\s*\)'
 )
 
 
+def _has_marker(pattern, normalized):
+    # A literal prefix lets the regex engine skip unrelated bytes. Test the
+    # original ASCII left delimiter outside the regex to preserve its grammar.
+    pos = 0
+    while (match := pattern.search(normalized, pos)) is not None:
+        start = match.start()
+        if not start or normalized[start - 1] in _LEFT_DELIMITERS:
+            return True
+        pos = start + 1
+    return False
+
+
 def _candidate_rows(raw, counts, skips):
-    # Avoid expensive regular expressions on the majority of non-interface
-    # objects. The literal check is a necessary condition, not a replacement
-    # for the existing lexical prefilter or structural FWSET validation.
-    if b":interfaces" not in raw.lower() or not _INTERFACES.search(raw):
+    normalized = raw.lower()
+    if not _has_marker(_INTERFACES, normalized):
         return
     counts["objects_with_interface_branch"] += 1
-    if not _GATEWAY_MARKER.search(raw):
+    if not _has_marker(_GATEWAY_MARKER, normalized):
         skips["gateway-class-marker-missing"] += 1
         return
-    if not _ATTRIBUTES.search(raw):
+    if not _has_marker(_ATTRIBUTES, normalized):
         skips["interface-attribute-marker-missing"] += 1
         return
     counts["gateway_candidate_records"] += 1
@@ -259,7 +270,9 @@ class NativeInterfaceScanner:
         self._consume_data(data)
 
     def _consume_data(self, data):
-        scan = getattr(NATIVE, "scan_interface_boundaries", None)
+        scan = getattr(NATIVE, "scan_interface_candidates", None) or getattr(
+            NATIVE, "scan_interface_boundaries", None
+        )
         if scan is None or len(data) > 1024 * 1024:
             self._consume_data_python(data)
             return
@@ -273,6 +286,10 @@ class NativeInterfaceScanner:
         for kind, offset in events:
             if kind == 2:
                 self.counts["network_object_sections"] += 1
+            elif kind == 3:
+                # C++ checked the same necessary lexical predicate on a
+                # complete in-chunk record within the object size limit.
+                self.counts["complete_object_records"] += 1
             elif kind == 0:
                 self.buffer = bytearray()
                 self.overflow = False
