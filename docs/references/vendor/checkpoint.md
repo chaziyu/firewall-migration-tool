@@ -2374,3 +2374,32 @@ does not establish that a feature is unconfigured.
 Native backup snapshots remain PARTIAL. Management commands are marked
 NOT_ATTEMPTED for completeness purposes, so migration remains blocked until
 the source semantics are verified.
+
+### Optional native acceleration
+
+The C++17 Check Point extension accelerates COPY text decoding, bounded
+native field and UID scanning, and ASCII FWSET tokenization. Python retains
+all archive, revision, scope, policy, secret-redaction and validation logic.
+Rule ordering stays in the existing Python state machine. Non-ASCII and
+large FWSET inputs use the streaming Python tokenizer. The extension is
+registered in the existing native build and packaging manifest.
+
+To compare the native and Python Check Point kernels on the same local
+backup, build the extension using the repository Python environment, then
+run the isolated benchmark:
+
+```powershell
+python scripts/build/build_native_exts.py --extension _checkpoint_native
+python scripts/benchmarks/benchmark_checkpoint_backup.py --archive "backup.tgz" --output "checkpoint-native-ab.json" --repeat 3 --excel
+```
+
+The benchmark alternates modes in fresh processes, reports median timings
+and checks canonical source-bundle parity without exporting source values,
+paths or digests. The optional `--profile` flag measures per-field COPY
+overhead and is not suitable for throughput comparisons. Set
+`FWMIGRATE_NATIVE_CHECKPOINT_BACKUP=0` to use only the Python Check Point
+kernels. Successful local upload responses expose archive, snapshot,
+analysis and preview durations in the standard Server-Timing header.
+The archive duration includes reading the request stream, and the header
+does not measure browser rendering. Native local-file bypass is not yet
+part of this change.
