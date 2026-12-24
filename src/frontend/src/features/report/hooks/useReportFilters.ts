@@ -3,6 +3,7 @@ import type { SourcePreviewData } from '../../source/types'
 import { defaultColumns, restoreColumnSelection, rowColumns } from '../presentation/columns'
 import { rowSubtypeId, subtypeFilterTabs } from '../presentation/sectionGrouping'
 import { isScopedSettingsSection } from '../presentation/singleton'
+import { defaultPolicyOrder } from '../presentation/policyOrder'
 import { compareInterfaceNames, interfaceTopologyRows, interfaceTopologyViewRows } from '../presentation/topology'
 import { cellSummary, reportSearchText } from '../reportFormatting'
 import { numericAddressKey } from '../objects/objectTypes'
@@ -160,7 +161,12 @@ export function useReportFilters({
       }
       return reportSearchText(row).includes(query)
     }
-    let rows = subsectionRows.filter((row) => {
+    // Restore evaluation order before filtering, independently of visible columns.
+    // User-selected column sorting remains a presentation-only override.
+    const sourceRows = sortCol && columns.includes(sortCol)
+      ? subsectionRows
+      : defaultPolicyOrder(subsectionRows, activeObjectSection, data.vendor)
+    let rows = sourceRows.filter((row) => {
       if (pendingUserGroupTarget && activeSection === 'Users & Auth' && activeObjectSection === 'user_groups'
         && row.name === pendingUserGroupTarget.name && row.vdom === pendingUserGroupTarget.vdom) return true
       if (effectiveScope && String(row.scope ?? row.vdom ?? '') !== effectiveScope) return false
@@ -227,7 +233,7 @@ export function useReportFilters({
   }
 
   function clearFilters() {
-    updateView({ search: '', searchCol: '__all__', sortCol: null, checkpointContext: '' })
+    updateView({ search: '', searchCol: '__all__', sortCol: null, sortAsc: true, checkpointContext: '' })
     changeScope('')
     setAddressFilters((current) => ({ ...current, [addressFilterKey]: [] }))
   }

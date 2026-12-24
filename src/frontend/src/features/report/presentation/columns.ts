@@ -149,7 +149,7 @@ export function fieldLabel(key: string) {
 }
 
 const POLICY_TABLE_LABELS: Record<string, string> = {
-  rule_order: '#', position: '#', collection_order: '#', source_interfaces: 'From', destination_interfaces: 'To',
+  rule_order: 'Order', position: 'Order', collection_order: 'Order', source_interfaces: 'From', destination_interfaces: 'To',
   from_zones: 'From Zone', to_zones: 'To Zone', source_zones: 'From Zone', destination_zones: 'To Zone',
   source_addresses: 'Source', destination_addresses: 'Destination', effective_action: 'Action',
   effective_status: 'Status', enabled: 'Status', disabled: 'Status', inactive: 'Status', effective_state: 'Status',

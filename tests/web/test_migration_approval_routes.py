@@ -1,0 +1,376 @@
+from copy import deepcopy
+import io
+import pytest
+from tests.web.migration_design_fixtures import SOURCE, TARGET, setup, prepare, allocate, approve
+
+@pytest.mark.parametrize('legacy', ['mapping', 'decisions', 'decision_set', 'decision_document'])
+def test_legacy_inputs_cannot_issue_executable_artifacts(legacy):
+    client, payload = setup()
+    data, payload = allocate(client, payload)
+    document = payload.pop('decision_document')
+    payload[legacy] = ({'vdoms': {'root': {'vsys': 'vsys1'}}} if legacy == 'mapping' else
+                       document if legacy == 'decision_document' else {'decisions': document['decisions']})
+    response = client.post('/api/migrate', json=payload)
+    assert response.status_code == 400
+    assert 'artifact' not in response.get_json()
+
+
+def test_hostname_evidence_does_not_allow_live_candidate_preparation():
+    client, payload = setup()
+    data, payload = allocate(client, payload)
+    payload['decision_document'] = approve(client, payload, data).get_json()['decision_document']
+    artifact = client.post('/api/migrate', json=payload).get_json()['artifact']
+    assert artifact['report']['plan_status'] == 'READY'
+    assert artifact['report']['deployment_eligibility']['eligible'] is False
+    assert 'serial evidence' in artifact['report']['deployment_eligibility']['reason']
+
+
+def test_serial_evidence_enables_candidate_preparation():
+    client, payload = setup(TARGET.replace('name="fw"', 'name="fw" serial="012345678901"'))
+    data, payload = allocate(client, payload)
+    payload['decision_document'] = approve(client, payload, data).get_json()['decision_document']
+    payload['compact_response'] = True
+    result = client.post('/api/migrate', json=payload).get_json()
+    assert result['artifact']['report']['deployment_eligibility'] == {'eligible': True, 'reason': None}
+
+def test_conversion_settings_are_bound_to_approval_and_rechecked_at_export():
+    client, payload = setup(None)
+    data, payload = allocate(client, {**payload, 'workflow_mode': 'OFFLINE_EXPORT',
+        'conversion_settings': {'target_model': 'PA-820', 'panos_version': '11.1'}})
+    response = approve(client, payload, data)
+    assert response.status_code == 200, response.get_json()
+    approved = {**payload, 'decision_document': response.get_json()['decision_document']}
+    assert client.post('/api/migrate', json=approved).status_code == 200
+    changed = {**approved, 'conversion_settings': {'panos_version': '11.1'}}
+    assert client.post('/api/migrate', json=changed).status_code == 400
+    rebuilt = client.post('/api/migration/design/prepare', json=changed).get_json()
+    assert not rebuilt['approval_readiness']['current']
+    assert all(not row['approved'] for row in rebuilt['draft']['decisions'])
+
+@pytest.mark.parametrize('settings', [{'target_model': 'guessed'}, {'panos_version': '99'},
+    {'vpn_parameters': {'root/ipsec_phase1/site': {'psk': 'must-not-be-accepted'}}},
+    {'existing_vpns': ['root/missing']}, {'excluded_interfaces': ['root/missing']},
+    {'security_profiles': {'root/missing': 'unreviewed'}}])
+def test_conversion_settings_reject_unsupported_fields_and_stale_source_identities(settings):
+    client, payload = setup(None)
+    response = client.post('/api/migration/design/prepare', json={**payload, 'workflow_mode': 'OFFLINE_EXPORT', 'conversion_settings': settings})
+    assert response.status_code == 400
+
+def test_offline_source_upload_approval_and_identical_exports():
+    import hashlib
+    import zipfile
+
+    client, payload = setup(None)
+    payload['workflow_mode'] = 'OFFLINE_EXPORT'
+    data, payload = allocate(client, payload)
+    assert data['draft']['context']['workflow_mode'] == 'OFFLINE_EXPORT'
+    assert not data['draft']['destination_verified']
+    assert all(row['review_state'] == 'PENDING' for row in data['decisions']['decisions'])
+    assert not any(row['operation'] in {'REUSE', 'CONFIGURE'} for row in data['draft']['decisions'])
+    assert client.post('/api/migrate', json=payload).status_code == 400
+    approved = approve(client, payload, data)
+    assert approved.status_code == 200, approved.get_json()
+    payload['decision_document'] = approved.get_json()['decision_document']
+    response = client.post('/api/migrate', json=payload)
+    assert response.status_code == 200, response.get_json()
+    plan = response.get_json()
+    assert plan['plan_status'] == 'READY'
+    assert plan['report']['readiness']['migration']['complete']
+    assert not plan['report']['destination_verified']
+    assert not plan['report']['deployment_eligibility']['eligible']
+    assert plan['target_object_reuse'] == []
+    assert any('units ethernet1/1.10 tag 10' in command for command in plan['commands'])
+    artifact = plan['artifact']
+    request = {'source': payload['source'], 'artifact': artifact}
+    preview = client.post('/api/migration/command-preview', json=request)
+    download = client.post('/api/migration/download', json=request)
+    bundle = client.post('/api/migration/bundle', json=request)
+    assert preview.status_code == download.status_code == bundle.status_code == 200
+    expected = '\n'.join(plan['commands']).encode()
+    assert download.data == expected
+    assert hashlib.sha256(expected).hexdigest() == artifact['command_sha256']
+    assert preview.get_json()['commands'] == plan['commands']
+    with zipfile.ZipFile(io.BytesIO(bundle.data)) as archive:
+        commands = next(name for name in archive.namelist() if name.endswith('.set'))
+        assert archive.read(commands) == expected
+
+def test_partial_approval_explains_supported_unselected_and_unsupported_items():
+    source = SOURCE + '''config firewall address
+edit another
+set subnet 198.51.100.0 255.255.255.0
+next
+edit unsupported
+set wildcard-fqdn *.example.com
+next
+end
+'''
+    client, payload = setup(None, source=source)
+    payload['workflow_mode'] = 'OFFLINE_EXPORT'
+    data, payload = prepare(client, payload)
+    address = next(row for row in data['draft']['configuration'] if row['family'] == 'address' and row['source_name'] == 'net')
+    approved = approve(client, payload, data, [address['group_key'], *address['dependencies']])
+    assert approved.status_code == 200
+    payload['decision_document'] = approved.get_json()['decision_document']
+    result = client.post('/api/migrate', json={**payload, 'compact_response': True}).get_json()
+    report = result['artifact']['report']
+    addresses = {row['source_name']: row for row in report['items'] if row['source_object_type'] == 'address'}
+    assert addresses['net']['export_category'] == 'INCLUDED'
+    assert addresses['another']['export_category'] == 'NOT_APPROVED'
+    assert addresses['unsupported']['export_category'] == 'UNSUPPORTED'
+    assert addresses['another']['commands'] == addresses['unsupported']['commands'] == []
+    assert sum(report['export_counts'].values()) == len(report['items'])
+    assert len(result['artifact']['commands']) == 1
+    downloaded = client.post('/api/migration/download', json={'artifact': result['artifact']})
+    assert downloaded.status_code == 200
+    assert downloaded.data.decode() == result['artifact']['commands'][0]
+
+
+@pytest.mark.parametrize('change', ['mode', 'source', 'mapping', 'configuration'])
+def test_offline_approval_rejects_changed_context(change):
+    client, payload = setup(None)
+    payload['workflow_mode'] = 'OFFLINE_EXPORT'
+    data, payload = allocate(client, payload)
+    payload['decision_document'] = approve(client, payload, data).get_json()['decision_document']
+    if change == 'mode':
+        payload['workflow_mode'] = 'DESTINATION_AWARE'
+    elif change == 'source':
+        payload['source'] = {**payload['source'], 'source_text': SOURCE.replace('192.0.2.0', '203.0.113.0')}
+    elif change == 'mapping':
+        payload['draft_overrides'] = {key: 'ethernet1/2' for key in payload['draft_overrides']}
+    else:
+        payload['service_name_overrides'] = {'root': {'new': 'changed'}}
+    assert client.post('/api/migrate', json=payload).status_code == 400
+
+@pytest.mark.parametrize('mode', ['', 'unknown', False, [], {}])
+def test_invalid_workflow_mode_is_rejected(mode):
+    client, payload = setup(None)
+    assert client.post('/api/migration/design/prepare', json={**payload, 'workflow_mode': mode}).status_code == 400
+
+@pytest.mark.parametrize('predecessor', ['unsupported', 'invalid', 'supported', 'disabled'])
+def test_policy_predecessors_gate_signed_approval_and_all_exports(predecessor):
+    import zipfile
+
+    policies = 'config firewall policy\n'
+    for policy_id, name, action in [(20, 'deny-first', 'deny'), (1, 'allow-later', 'accept'),
+                                    (2, 'allow-third', 'accept')]:
+        extra = ''
+        address = 'all'
+        if policy_id == 20:
+            extra = ('set logtraffic utm\n' if predecessor in {'unsupported', 'disabled'} else '')
+            if predecessor == 'disabled':
+                extra += 'set status disable\n'
+            if predecessor == 'invalid':
+                address = 'missing'
+        policies += (f'edit {policy_id}\nset name {name}\nset srcintf any\nset dstintf any\n'
+                     f'set srcaddr {address}\nset dstaddr all\nset service ALL\n'
+                     f'set schedule always\nset action {action}\n{extra}next\n')
+    client, payload = setup(None, source=SOURCE + policies + 'end\n')
+    data, payload = prepare(client, {**payload, 'workflow_mode': 'OFFLINE_EXPORT'})
+    rules = {row['source_name']: row for row in data['draft']['configuration'] if row['family'] == 'security_rule'}
+    first, later = rules['deny-first'], rules['allow-later']
+    blocked = predecessor in {'unsupported', 'invalid'}
+    assert (later['status'] != 'READY') == blocked
+    if predecessor != 'disabled':
+        assert first['group_key'] in later['dependencies']
+    if blocked:
+        assert any('deny-first' in reason for reason in later['blocking_reasons'])
+    keys = [row['decision_key'] for row in data['draft']['decisions'] if row['status'] == 'READY'] + [
+        row['group_key'] for row in data['draft']['configuration'] if row['status'] == 'READY']
+    if predecessor != 'disabled':
+        without_first = [key for key in keys if key != first['group_key']]
+        assert approve(client, payload, data, list(dict.fromkeys(without_first + [later['group_key']]))).status_code == 409
+    approved = approve(client, payload, data)
+    assert approved.status_code == 200, approved.get_json()
+    response = client.post('/api/migrate', json={**payload, 'decision_document': approved.get_json()['decision_document']})
+    assert response.status_code == 200, response.get_json()
+    result = response.get_json()
+    for name in ('allow-later', 'allow-third'):
+        assert any(f'rules {name} ' in command for command in result['commands']) != blocked
+    assert any('address net ' in command for command in result['commands'])
+    request = {'source': payload['source'], 'artifact': result['artifact']}
+    preview = client.post('/api/migration/command-preview', json=request)
+    download = client.post('/api/migration/download', json=request)
+    bundle = client.post('/api/migration/bundle', json=request)
+    assert preview.status_code == download.status_code == bundle.status_code == 200
+    assert preview.get_json()['commands'] == result['commands']
+    assert download.data == '\n'.join(result['commands']).encode()
+    with zipfile.ZipFile(io.BytesIO(bundle.data)) as archive:
+        filename = next(name for name in archive.namelist() if name.endswith('.set'))
+        assert archive.read(filename) == download.data
+
+def test_prepare_repeatable_no_authoritative_confirmation():
+    client, payload = setup()
+    data, payload = prepare(client, payload)
+    again, _ = prepare(client, payload)
+    assert again['draft'] == data['draft']
+    assert all(row['review_state'] == 'PENDING' for row in data['decisions']['decisions'])
+    assert 'commands' not in data['draft'] and 'artifact' not in data
+    assert any(row['family'] == 'address' and row['status'] == 'READY' for row in data['draft']['configuration'])
+    assert any(row['source_name'] == 'port1' and row['status'] == 'NEEDS_INPUT' for row in data['draft']['decisions'])
+    port = next(row['decision_key'] for row in data['draft']['decisions']
+                if row['source_name'] == 'port1' and row['target_field'] == 'target_interface')
+    route = next(row for row in data['draft']['configuration'] if row['family'] == 'static_route')
+    assert port in route['dependencies']
+
+@pytest.mark.parametrize('change', ['role', 'override', 'selection', 'parent'])
+def test_approval_rejects_forged_stale_and_incomplete_selection_atomically(change):
+    client, payload = setup()
+    data, payload = allocate(client, payload)
+    if change == 'role':
+        payload['reference_role'] = 'TEMPLATE'
+    elif change == 'override':
+        payload['draft_overrides'] = {key: 'ethernet1/2' for key in payload['draft_overrides']}
+    elif change == 'parent':
+        payload['decision_document']['decisions'][0]['value'] = 'changed'
+        payload['decision_document']['decisions'][0]['review_state'] = 'CONFIRMED'
+    groups = None
+    if change == 'selection':
+        groups = [next(row['decision_key'] for row in data['draft']['decisions'] if row['source_name'] == 'vlan10')]
+    response = approve(client, payload, data, groups)
+    assert response.status_code == 409, response.get_json()
+
+
+def test_signed_draft_cannot_be_deployed_and_unsigned_operations_cannot_render():
+    client, payload = setup()
+    data, payload = allocate(client, payload)
+    response = client.post('/api/migration/command-preview', json={'artifact': data['draft']})
+    assert response.status_code == 400
+    row = payload['decision_document']['decisions'][0]
+    row.update(value='vsys1', review_state='CONFIRMED', approved_operation='CREATE')
+    assert client.post('/api/migrate', json=payload).status_code == 400
+
+
+def test_template_and_source_only_cannot_establish_destination_reuse():
+    for target, role in [(TARGET, 'TEMPLATE'), (None, None)]:
+        client, payload = setup(target, role)
+        data, payload = allocate(client, payload)
+        assert not data['draft']['destination_verified']
+        assert all(row['operation'] != 'REUSE' for row in data['draft']['decisions'])
+        assert any(row['code'] == 'DESTINATION_UNVERIFIED' for row in data['draft']['findings'])
+
+
+def test_changed_approved_parent_and_reference_invalidate_approval():
+    client, payload = setup()
+    data, payload = allocate(client, payload)
+    response = approve(client, payload, data)
+    assert response.status_code == 200, response.get_json()
+    payload['decision_document'] = response.get_json()['decision_document']
+    changed = deepcopy(payload)
+    changed['reference_role'] = 'TEMPLATE'
+    assert client.post('/api/migrate', json=changed).status_code == 400
+    data, _ = prepare(client, changed)
+    assert 'design_approval' not in data['decision_document']
+    assert not any(row['approved_operation'] for row in data['decisions']['decisions'])
+    row = next(row for row in payload['decision_document']['decisions'] if row['source_name'] == 'port1')
+    row['value'] = 'ethernet1/2'
+    assert client.post('/api/migrate', json=payload).status_code == 400
+
+
+def test_partial_group_approval_and_decision_export_import_keep_the_boundary():
+    client, payload = setup()
+    data, payload = allocate(client, payload)
+    scope = next(row['decision_key'] for row in data['draft']['decisions'] if row['target_field'] == 'vsys')
+    address = next(row['group_key'] for row in data['draft']['configuration'] if row['family'] == 'address')
+    response = approve(client, payload, data, [scope, address])
+    assert response.status_code == 200, response.get_json()
+    document = response.get_json()['decision_document']
+    partial = client.post('/api/migrate', json={**payload, 'decision_document': document}).get_json()
+    assert partial['plan_status'] != 'READY'
+    assert partial['commands'] == ['set vsys vsys1 address net ip-netmask 192.0.2.0/24']
+    exported = client.post('/api/migration/decisions/export', json={**payload, 'decision_document': document}).get_json()['document']
+    assert exported['design_approval'] == document['design_approval']
+    imported = client.post('/api/migration/decisions/import', json={**payload, 'document': exported}).get_json()['decision_document']
+    assert imported['design_approval'] == document['design_approval']
+    data, payload = prepare(client, {**payload, 'decision_document': imported})
+    remaining = [row['decision_key'] for row in data['draft']['decisions'] if row['status'] == 'READY' and not row['approved']]
+    remaining += [row['group_key'] for row in data['draft']['configuration'] if row['status'] == 'READY' and row['group_key'] != address]
+    response = approve(client, payload, data, remaining)
+    assert response.status_code == 200, response.get_json()
+    final = client.post('/api/migrate', json={**payload, 'decision_document': response.get_json()['decision_document']})
+    assert final.get_json()['plan_status'] == 'READY', final.get_json()
+
+def test_manual_interface_edit_revokes_operations_without_losing_allocations():
+    client, payload = setup()
+    data, payload = allocate(client, payload)
+    response = approve(client, payload, data)
+    payload['decision_document'] = response.get_json()['decision_document']
+    data, payload = prepare(client, payload)
+    interface = next(row for row in data['decisions']['decisions']
+                     if row['source_name'] == 'port1' and row['target_field'] == 'target_interface')
+    response = client.post('/api/migration/interfaces/confirm', json={**payload,
+        'selections': [{'decision_key': interface['key'], 'value': interface['value']}],
+        'reviewed_target_evidence': data['target_evidence']})
+    assert response.status_code == 200, response.get_json()
+    document = response.get_json()['decision_document']
+    assert document['draft_required']
+    assert 'design_approval' not in document
+    assert not any(row['approved_operation'] or row['approval_context'] for row in document['decisions'])
+    assert client.post('/api/migrate', json={**payload, 'decision_document': document}).status_code == 400
+    refreshed, payload = prepare(client, {**payload, 'decision_document': document})
+    assert next(row['value'] for row in refreshed['decisions']['decisions'] if row['key'] == interface['key']) == interface['value']
+    approved = approve(client, payload, refreshed)
+    assert approved.status_code == 200, approved.get_json()
+    assert client.post('/api/migrate', json={**payload,
+        'decision_document': approved.get_json()['decision_document']}).get_json()['plan_status'] == 'READY'
+
+
+def test_template_manual_allocation_survives_refresh_without_destination_provenance():
+    client, payload = setup(role='TEMPLATE')
+    data, payload = allocate(client, payload)
+    interface = next(row for row in data['decisions']['decisions']
+                     if row['source_name'] == 'port1' and row['target_field'] == 'target_interface')
+    selection = {'decision_key': interface['key'], 'value': 'ethernet1/1'}
+    response = client.post('/api/migration/interfaces/confirm', json={**payload,
+        'selections': [selection], 'reviewed_target_evidence': data['target_evidence']})
+    assert response.status_code == 200, response.get_json()
+    document = response.get_json()['decision_document']
+    row = next(row for row in document['decisions'] if row['key'] == interface['key'])
+    assert row['evidence_type'] == 'MANUAL'
+    assert row['evidence_target_digest'] is None and row['evidence_target_device'] is None
+    refreshed, _ = prepare(client, {**payload, 'decision_document': document})
+    assert next(row['value'] for row in refreshed['decisions']['decisions'] if row['key'] == interface['key']) == 'ethernet1/1'
+    assert not refreshed['draft']['destination_verified']
+    stale = {**data['target_evidence'], 'config_digest': 'changed'}
+    assert client.post('/api/migration/interfaces/confirm', json={**payload,
+        'selections': [selection], 'reviewed_target_evidence': stale}).status_code == 400
+
+
+def test_proposal_edit_after_approval_requires_reapproval_and_keeps_new_value():
+    client, payload = setup()
+    data, payload = allocate(client, payload)
+    payload['decision_document'] = approve(client, payload, data).get_json()['decision_document']
+    zone = next(row['decision_key'] for row in data['draft']['decisions'] if row['target_field'] == 'target_zone')
+    data, payload = prepare(client, {**payload, 'draft_overrides': {**payload['draft_overrides'], zone: 'new-zone'}})
+    assert 'design_approval' not in data['decision_document']
+    assert next(row['proposed_value'] for row in data['draft']['decisions'] if row['decision_key'] == zone) == 'new-zone'
+    assert client.post('/api/migrate', json=payload).status_code == 400
+    response = approve(client, payload, data)
+    assert response.status_code == 200, response.get_json()
+    plan = client.post('/api/migrate', json={**payload, 'decision_document': response.get_json()['decision_document']})
+    assert plan.status_code == 200, plan.get_json()
+    assert any('zone new-zone' in command for command in plan.get_json()['commands'])
+
+
+@pytest.mark.parametrize('change', ['unsigned', 'role'])
+def test_manual_confirmation_cannot_launder_invalid_design_approval(change):
+    client, payload = setup()
+    data, payload = allocate(client, payload)
+    payload['decision_document'] = approve(client, payload, data).get_json()['decision_document']
+    interface = next(row for row in payload['decision_document']['decisions']
+                     if row['source_name'] == 'port1' and row['target_field'] == 'target_interface')
+    if change == 'unsigned':
+        payload['decision_document'].pop('design_approval')
+    else:
+        payload['reference_role'] = 'UNKNOWN'
+    response = client.post('/api/migration/interfaces/confirm', json={**payload,
+        'selections': [{'decision_key': interface['key'], 'value': interface['value']}],
+        'reviewed_target_evidence': data['target_evidence']})
+    assert response.status_code == 400, response.get_json()
+
+def test_pre_artifact_readiness_never_authorizes_a_template():
+    client, payload = setup(role='TEMPLATE')
+    data, _ = prepare(client, payload)
+    readiness = data['draft']['readiness']['deployment']
+    assert readiness['assessment'] == 'PRE_ARTIFACT'
+    assert readiness['eligible'] is False
+    assert 'destination_evidence' in readiness['missing_prerequisites']
