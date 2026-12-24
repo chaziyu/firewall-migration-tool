@@ -91,6 +91,7 @@ def _worker(archive, mode, excel, profile, prepared=False):
             from fwmigrate.collection.checkpoint import backup_archive, backup_mgmt, backup_sql
             from fwmigrate.collection.checkpoint.backup_kernels import NATIVE
             from fwmigrate.collection.checkpoint.backup_native_evidence import NativeEvidence
+            from fwmigrate.collection.checkpoint.backup_native_interfaces import NativeInterfaceScanner
             from fwmigrate.collection.snapshot import make_snapshot, parse_snapshot, prepare_collected_snapshot
             from fwmigrate.vendors.checkpoint import source_report
 
@@ -98,16 +99,21 @@ def _worker(archive, mode, excel, profile, prepared=False):
             result["native_api_version"] = getattr(NATIVE, "API_VERSION", None)
             result["native_batch_available"] = callable(getattr(NATIVE, "compact_copy_rows", None))
             result["native_rule_scan_available"] = callable(getattr(NATIVE, "scan_rule_lines", None))
+            result["native_interface_scan_available"] = callable(getattr(NATIVE, "scan_interface_boundaries", None))
             if (mode == "native") != (NATIVE is not None):
                 raise RuntimeError("Requested Check Point kernel mode is unavailable.")
-            if mode == "native" and not (result["native_batch_available"] and result["native_rule_scan_available"]):
-                raise RuntimeError("Rebuild the Check Point native extension for the current API.")
+            if mode == "native" and not (
+                result["native_api_version"] == 3 and result["native_batch_available"]
+                and result["native_rule_scan_available"] and result["native_interface_scan_available"]
+            ):
+                raise RuntimeError("Rebuild the Check Point native extension for API v3.")
             for module, name, label in (
                 (backup_sql, "_scan", "copy_scan"),
                 (backup_sql, "_select_revisions", "revision_selection"),
                 (backup_sql, "build_management_responses", "management_reconstruction"),
                 (backup_mgmt, "parse_fwset", "fwset_parse"),
                 (NativeEvidence, "add", "native_scan"),
+                (NativeInterfaceScanner, "consume_bytes", "native_interface_scan"),
             ):
                 wrap(module, name, label)
             if profile:
