@@ -285,11 +285,21 @@ def register_source_routes(app, collector_registry=None) -> None:
         if not isinstance(payload, dict):
             return jsonify({'error': 'Preview section request must be an object'}), 400
         vendor, section = payload.get('source_vendor'), payload.get('section')
-        if vendor not in ('fortigate', 'palo_alto') or section not in ('addresses', 'source_inventory'):
+        if vendor not in ('fortigate', 'palo_alto') or section not in ('addresses', 'source_inventory', 'policies'):
             return jsonify({'error': 'Unsupported preview section'}), 400
         try:
             entry = analyze_request_source(payload, vendor, use_cache=True)
-            return jsonify(source_reporters.get(vendor).build_preview(
+            reporter = source_reporters.get(vendor)
+            if section == 'policies':
+                report = normalize_web_report(
+                    reporter.build_preview(
+                        entry.analysis, defer_details=True, include_source_commands=False,
+                    ),
+                    vendor,
+                    copy=False,
+                )
+                return jsonify({'rows': report['sections']['policies']})
+            return jsonify(reporter.build_preview(
                 entry.analysis, detail_section=section, include_source_commands=False,
             ))
         except (SourceSizeError, SourceCacheExpiredError):

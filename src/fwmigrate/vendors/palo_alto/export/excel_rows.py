@@ -162,6 +162,26 @@ def _object_rows(context: _PANExcelContext, items: Iterable[Any], object_type: s
         yield row
 
 
+def _anti_spyware_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
+    fields = {"Cloud Inline Analysis": "cloud_inline_analysis", "Botnet Domains": "botnet_domains",
+              "Rules": "rules", "Threat Exceptions": "threat_exceptions", "Description": "description"}
+    for item in context.config.anti_spyware_profiles:
+        row = _base(context, item, "anti-spyware-profile")
+        row.update({header: _text(getattr(item, attribute, None)) for header, attribute in fields.items()})
+        for header, attribute in (("DNS Security Categories", "dns_security_categories"),
+                              ("Advanced DNS Security Categories", "advanced_dns_security_categories"),
+                              ("DNS Signature Lists", "dns_signature_lists"),
+                              ("DNS Allow List", "dns_allow_list"),
+                              ("DNS Threat Exceptions", "dns_threat_exceptions"),
+                              ("Inline Cloud Models", "inline_cloud_models"),
+                              ("Signature Exceptions", "signature_exceptions")):
+            categories = getattr(item, attribute)
+            row[header] = "; ".join(_text(category.model_dump(exclude_none=True, exclude={"explicit_fields"}))
+                                    for category in categories) if categories else None
+        row["DNS Sinkhole"] = _text(item.dns_sinkhole.model_dump(exclude_none=True, exclude={"explicit_fields"})) if item.dns_sinkhole else None
+        yield row
+
+
 def _virtual_router_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
     fields = {"Interfaces": "interfaces", "BGP": "bgp", "OSPF": "ospf", "OSPFv3": "ospfv3", "RIP": "rip",
               "ECMP": "ecmp", "Admin Distances": "admin_dists"}
@@ -230,7 +250,7 @@ def _sdwan_interface_binding_rows(context: _PANExcelContext) -> Iterator[dict[st
 def _vulnerability_profile_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
     for item in context.config.vulnerability_profiles:
         row = _base(context, item, "vulnerability-profile")
-        row.update({"Rule Count": len(item.rules or ()), "Exception Count": len(item.exceptions or ())})
+        row.update({"Rule Count": len(item.rules or ()), "Exception Count": len(item.exceptions or ()), "Inline Models": _text(item.inline_models)})
         yield row
     return
 
@@ -244,7 +264,7 @@ def _vulnerability_child_rows(context: _PANExcelContext, child_attr: str) -> Ite
             row.update({"Profile": profile.name,
                         "Rule Name" if not is_exception else "Exception Name": child.name,
                         "Threat Name": getattr(child, "threat_name", None), "Host": getattr(child, "host", None),
-                        "Vendor IDs": _text(getattr(child, "vendor_ids", None)), "Severities": _text(getattr(child, "severities", None)),
+                        "Vendor IDs": _text(getattr(child, "vendor_ids", None)), "CVEs": _text(getattr(child, "cves", None)), "Severities": _text(getattr(child, "severities", None)),
                         "Category": getattr(child, "category", None), "Action": child.action,
                         "Block IP Track By": block_ip.track_by if block_ip else None,
                         "Block IP Duration": block_ip.duration if block_ip else None,
@@ -258,10 +278,13 @@ def _vulnerability_child_rows(context: _PANExcelContext, child_attr: str) -> Ite
 
 
 def _address_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
+    from ..relationships.address_interfaces import address_interface_associations
+
+    interfaces = address_interface_associations(context.config)
     for item in context.config.addresses:
         variants = [(name, getattr(item, name)) for name in ("ip_netmask", "ip_range", "ip_wildcard", "fqdn") if getattr(item, name) is not None]
         row = _base(context, item, "address")
-        row.update({"Type": _text(name.replace("_", "-") for name, _ in variants), "Value": _text(value for _, value in variants), "Tags": _text(item.tags), "Description": item.description})
+        row.update({"Type": _text(name.replace("_", "-") for name, _ in variants), "Value": _text(value for _, value in variants), "Interface": _text(interfaces.get(source_identity(item)[:4], ())), "Tags": _text(item.tags), "Description": item.description})
         yield row
 
 
@@ -399,7 +422,8 @@ def _interface_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
                     "Zone": _text(view.zones if view else ()), "Virtual Router": _text(view.virtual_routers if view else ()),
                     "Topology Issues": _text(view.issues if view else ()), "Description": item.comment,
                     "SD-WAN Enabled": item.sdwan_enabled, "IPv6 SD-WAN Enabled": item.ipv6_sdwan_enabled,
-                    "SD-WAN Interface Profile": item.sdwan_interface_profile, "Upstream NAT": item.upstream_nat})
+                    "SD-WAN Interface Profile": item.sdwan_interface_profile, "Upstream NAT": item.upstream_nat, "NetFlow Profile": item.netflow_profile,
+                    "NDP Proxy Enabled": item.ndp_proxy_enabled, "LLDP Enabled": item.lldp_enable, "Upstream NAT Static IP": item.upstream_nat_static_ip})
         yield row
         for unit in units_by_parent.get((_scope_key(item.scope), item.name), ()):
             if unit.parent == item.name:
@@ -416,7 +440,8 @@ def _interface_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
                                  "Imported VSYS": _text(unit_view.imported_vsys if unit_view else ()), "Zone": _text(unit_view.zones if unit_view else ()),
                                  "Virtual Router": _text(unit_view.virtual_routers if unit_view else ()), "Topology Issues": _text(unit_view.issues if unit_view else ())})
                 unit_row.update({"SD-WAN Enabled": unit.sdwan_enabled, "IPv6 SD-WAN Enabled": unit.ipv6_sdwan_enabled,
-                                 "SD-WAN Interface Profile": unit.sdwan_interface_profile, "Upstream NAT": unit.upstream_nat})
+                                 "SD-WAN Interface Profile": unit.sdwan_interface_profile, "Upstream NAT": unit.upstream_nat, "NetFlow Profile": unit.netflow_profile,
+                                 "NDP Proxy Enabled": unit.ndp_proxy_enabled, "LLDP Enabled": unit.lldp_enable, "Upstream NAT Static IP": unit.upstream_nat_static_ip})
                 yield unit_row
     for unit in context.config.interface_units:
         if unit.parent and (_scope_key(unit.scope), unit.parent) in parents:
@@ -434,7 +459,8 @@ def _interface_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
                     "Imported VSYS": _text(unit_view.imported_vsys if unit_view else ()), "Zone": _text(unit_view.zones if unit_view else ()),
                     "Virtual Router": _text(unit_view.virtual_routers if unit_view else ()), "Topology Issues": _text(unit_view.issues if unit_view else ())})
         row.update({"SD-WAN Enabled": unit.sdwan_enabled, "IPv6 SD-WAN Enabled": unit.ipv6_sdwan_enabled,
-                    "SD-WAN Interface Profile": unit.sdwan_interface_profile, "Upstream NAT": unit.upstream_nat})
+                    "SD-WAN Interface Profile": unit.sdwan_interface_profile, "Upstream NAT": unit.upstream_nat, "NetFlow Profile": unit.netflow_profile,
+                    "NDP Proxy Enabled": unit.ndp_proxy_enabled, "LLDP Enabled": unit.lldp_enable, "Upstream NAT Static IP": unit.upstream_nat_static_ip})
         yield row
     return
 
@@ -607,7 +633,7 @@ ROW_BUILDERS: dict[str, Callable[[_PANExcelContext], Iterable[dict[str, Any]]]] 
     "Administrators": lambda c: _object_rows(c, c.config.administrators, "administrator", {"Role Type": "role_type", "Built-In Role": "built_in_role", "Custom Admin Role": "custom_admin_role", "Authentication Profile": "authentication_profile", "Password Configured": "password_configured"}),
     "Admin Roles": lambda c: _object_rows(c, c.config.admin_roles, "admin-role", {"Role Scope": "role_scope"}),
     "Admin Role Permissions": lambda c: _child_rows(c, c.config.admin_roles, "permissions", "admin-role-permission", {"Role Scope": "role_scope", "Channel": "channel", "Permission Path": "permission_path", "Setting": "setting", "Value": "value"}, "Role"),
-    "IKE Gateways": lambda c: _object_rows(c, c.config.ike_gateways, "ike-gateway", {"Local Interface": "local_interface", "Local IP": "local_ip", "Peer Address Type": "peer_address_type", "Peer Address": "peer_address", "IKE Version": "ike_version", "IKEv1 Exchange Mode": "ikev1_exchange_mode", "IKEv1 Crypto Profile": "ikev1_crypto_profile", "IKEv2 Crypto Profile": "ikev2_crypto_profile", "Authentication Method": "authentication_method", "Pre-Shared Key Configured": "pre_shared_key_configured", "Local ID": "local_id", "Peer ID": "peer_id", "IKEv1 DPD Enabled": "ikev1_dpd_enabled", "IKEv1 DPD Interval": "ikev1_dpd_interval", "IKEv1 DPD Retry": "ikev1_dpd_retry", "IKEv2 DPD Enabled": "ikev2_dpd_enabled", "IKEv2 DPD Interval": "ikev2_dpd_interval", "NAT Traversal": "nat_traversal", "NAT Traversal Keepalive": "nat_traversal_keepalive", "Passive Mode": "passive_mode", "Fragmentation": "fragmentation"}),
+    "IKE Gateways": lambda c: _object_rows(c, c.config.ike_gateways, "ike-gateway", {"Local Interface": "local_interface", "Local IP": "local_ip", "Peer Address Type": "peer_address_type", "Peer Address": "peer_address", "IKE Version": "ike_version", "IKEv1 Exchange Mode": "ikev1_exchange_mode", "IKEv1 Crypto Profile": "ikev1_crypto_profile", "IKEv2 Crypto Profile": "ikev2_crypto_profile", "Authentication Method": "authentication_method", "Pre-Shared Key Configured": "pre_shared_key_configured", "Local ID": "local_id", "Local ID Type": "local_id_type", "Peer ID": "peer_id", "Peer ID Type": "peer_id_type", "IKEv1 DPD Enabled": "ikev1_dpd_enabled", "IKEv1 DPD Interval": "ikev1_dpd_interval", "IKEv1 DPD Retry": "ikev1_dpd_retry", "IKEv2 DPD Enabled": "ikev2_dpd_enabled", "IKEv2 DPD Interval": "ikev2_dpd_interval", "NAT Traversal": "nat_traversal", "NAT Traversal Keepalive": "nat_traversal_keepalive", "NAT Traversal UDP Checksum": "nat_traversal_udp_checksum", "Passive Mode": "passive_mode", "Fragmentation": "fragmentation"}),
     "IKE Crypto Profiles": lambda c: _object_rows(c, c.config.ike_crypto_profiles, "ike-crypto-profile", {"Encryption Algorithms": "encryption_algorithms", "Authentication Algorithms": "authentication_algorithms", "DH / AKE Groups": "dh_groups", "Lifetime Value": "lifetime_value", "Lifetime Unit": "lifetime_unit", "Authentication Multiple": "authentication_multiple"}),
     "IPsec Crypto Profiles": lambda c: _object_rows(c, c.config.ipsec_crypto_profiles, "ipsec-crypto-profile", {"Protocol": "protocol", "ESP Encryption": "esp_encryption", "ESP Authentication": "esp_authentication", "AH Authentication": "ah_authentication", "DH Group": "dh_group", "Lifetime Value": "lifetime_value", "Lifetime Unit": "lifetime_unit"}),
     "IPsec Tunnels": lambda c: _object_rows(c, c.config.ipsec_tunnels, "ipsec-tunnel", {"Disabled": "disabled", "Tunnel Interface": "tunnel_interface", "Key Type": "key_type", "IKE Gateways": "ike_gateways", "IPsec Crypto Profile": "ipsec_crypto_profile", "Tunnel Monitor": "tunnel_monitor", "Tunnel Monitor Destination IP": "tunnel_monitor_destination_ip", "Tunnel Monitor Profile": "tunnel_monitor_profile", "Tunnel Monitor Proxy ID": "tunnel_monitor_proxy_id", "GlobalProtect Satellite": "globalprotect_satellite", "Manual Key Configured": "manual_key_configured"}),
@@ -627,14 +653,14 @@ ROW_BUILDERS: dict[str, Callable[[_PANExcelContext], Iterable[dict[str, Any]]]] 
     "GP Gateway Client Auth": lambda c: _child_rows(c, c.config.globalprotect_gateways, "client_authentication", "globalprotect-gateway-client-auth", {"Auth Name": "name", "OS": "operating_system", "Authentication Profile": "authentication_profile", "Auto Retrieve Passcode": "auto_retrieve_passcode"}, "Gateway"),
     "GP Remote User Tunnels": lambda c: _child_rows(c, c.config.globalprotect_gateways, "remote_user_tunnels", "globalprotect-remote-user-tunnel", {"Config Name": "name", "IP Pools": "ip_pools", "Authentication Server IP Pools": "authentication_server_ip_pools", "Split Tunneling": "split_tunneling", "Split Tunnel Include Domains": "split_tunnel_include_domains", "No Direct Access To Local Network": "no_direct_access_to_local_network", "Retrieve Framed IP": "retrieve_framed_ip"}, "Gateway"),
     "QoS Rules": lambda c: _simple_rows(c, c.config.qos_rules, "qos-rule", {"Rulebase Position": "rulebase_position", "Source Order": "source_order", "From Zones": "from_zones", "To Zones": "to_zones", "Source Addresses": "source", "Destination Addresses": "destination", "Services": "service", "QoS Class": "qos_class", "Schedule": "schedule", "Disabled": "disabled", "Tags": "tags", "Description": "description"}),
-    "PBF Rules": lambda c: _simple_rows(c, c.config.pbf_rules, "pbf-rule", {"Rulebase Position": "rulebase_position", "Source Order": "source_order", "From Zones": "from_zones", "From Interfaces": "from_interfaces", "Source Addresses": "source", "Destination Addresses": "destination", "Applications": "application", "Services": "service", "Action": "action", "Egress Interface": "egress_interface", "Nexthop": "nexthop", "Disabled": "disabled", "Description": "description"}),
+    "PBF Rules": lambda c: _simple_rows(c, c.config.pbf_rules, "pbf-rule", {"Rulebase Position": "rulebase_position", "Source Order": "source_order", "From Zones": "from_zones", "From Interfaces": "from_interfaces", "Source Addresses": "source", "Destination Addresses": "destination", "Source User": "source_user", "Applications": "application", "Services": "service", "Schedule": "schedule", "Action": "action", "Egress Interface": "egress_interface", "Nexthop Type": "nexthop_type", "Nexthop": "nexthop", "Forwarding Monitor": "forwarding_monitor", "Enforce Symmetric Return": "enforce_symmetric_return", "Active-Active Device Binding": "active_active_device_binding", "Negate Source": "negate_source", "Negate Destination": "negate_destination", "Disabled": "disabled", "Tags": "tags", "Description": "description"}),
     "Decryption Rules": lambda c: _simple_rows(c, c.config.decryption_rules, "decryption-rule", {"Rulebase Position": "rulebase_position", "Source Order": "source_order", "From Zones": "from_zones", "To Zones": "to_zones", "Source Addresses": "source", "Destination Addresses": "destination", "Services": "service", "Action": "action", "Profile": "profile", "Log Setting": "log_setting", "Disabled": "disabled", "Description": "description"}),
     "Tunnel Inspect Rules": lambda c: _simple_rows(c, c.config.tunnel_inspect_rules, "tunnel-inspect-rule", {"Rulebase Position": "rulebase_position", "Source Order": "source_order", "From Zones": "from_zones", "To Zones": "to_zones", "Source Addresses": "source", "Destination Addresses": "destination", "Tunnel Protocol": "tunnel_protocol", "Action": "action", "Profile": "profile", "Disabled": "disabled", "Description": "description"}),
     "App Override Rules": lambda c: _simple_rows(c, c.config.app_override_rules, "app-override-rule", {"Rulebase Position": "rulebase_position", "Source Order": "source_order", "From Zones": "from_zones", "To Zones": "to_zones", "Source Addresses": "source", "Destination Addresses": "destination", "Protocol": "protocol", "Port": "port", "Application": "application", "Disabled": "disabled", "Description": "description"}),
     "Authentication Rules": lambda c: _simple_rows(c, c.config.authentication_rules, "authentication-rule", {"Rulebase Position": "rulebase_position", "Source Order": "source_order", "From Zones": "from_zones", "To Zones": "to_zones", "Source Addresses": "source", "Destination Addresses": "destination", "Services": "service", "Authentication Enforcement": "authentication_enforcement", "Action": "action", "Timeout": "timeout", "Disabled": "disabled", "Description": "description"}),
     "DoS Rules": lambda c: _simple_rows(c, c.config.dos_rules, "dos-rule", {"Rulebase Position": "rulebase_position", "Source Order": "source_order", "From Zones": "from_zones", "To Zones": "to_zones", "Source Addresses": "source", "Destination Addresses": "destination", "Services": "service", "Schedule": "schedule", "Log Setting": "log_setting", "Disabled": "disabled", "Description": "description"}),
     "Application Groups": lambda c: _simple_rows(c, c.config.application_groups, "application-group", {"Members": "members", "Disable Override": "disable_override"}),
-    "Custom Applications": lambda c: _simple_rows(c, c.config.custom_applications, "application", {"Category": "category", "Subcategory": "subcategory", "Technology": "technology", "Risk": "risk", "Description": "description"}),
+    "Custom Applications": lambda c: _simple_rows(c, c.config.custom_applications, "application", {"Category": "category", "Subcategory": "subcategory", "Technology": "technology", "Risk": "risk", "Description": "description", "Signature": "signature", "Default": "default", "Tunnel Other Application": "tunnel_other_application"}),
     "Regions": lambda c: _simple_rows(c, c.config.regions, "region", {"Addresses": "addresses", "Geo Location": "geo_location"}),
     "Dynamic User Groups": lambda c: _simple_rows(c, c.config.dynamic_user_groups, "dynamic-user-group", {"Filter": "filter", "Tags": "tags", "Description": "description"}),
     "Device Objects": lambda c: _simple_rows(c, c.config.device_objects, "device-object", {"Source": "source", "Tags": "tags", "Description": "description"}),
@@ -644,8 +670,8 @@ ROW_BUILDERS: dict[str, Callable[[_PANExcelContext], Iterable[dict[str, Any]]]] 
     "Custom URL Categories": lambda c: _simple_rows(c, c.config.custom_url_categories, "custom-url-category", {"Type": "type", "List Entries": "list_entries", "Description": "description"}),
     "Data Patterns": lambda c: _simple_rows(c, c.config.data_patterns, "data-pattern", {"Pattern Type": "pattern_type", "Description": "description"}),
     "Custom Threats": lambda c: _simple_rows(c, c.config.custom_threats, "custom-threat", {"Threat Type": "threat_type", "Threat Name": "threatname", "Severity": "severity", "Category": "category", "Comment": "comment"}),
-    "Antivirus Profiles": lambda c: _simple_rows(c, c.config.antivirus_profiles, "antivirus-profile", {"Packet Capture": "packet_capture", "Decoders": "decoders", "Applications": "applications", "Threat Exceptions": "threat_exceptions", "Description": "description"}),
-    "Anti-Spyware Profiles": lambda c: _simple_rows(c, c.config.anti_spyware_profiles, "anti-spyware-profile", {"Cloud Inline Analysis": "cloud_inline_analysis", "Botnet Domains": "botnet_domains", "Rules": "rules", "Threat Exceptions": "threat_exceptions", "Description": "description"}),
+    "Antivirus Profiles": lambda c: _simple_rows(c, c.config.antivirus_profiles, "antivirus-profile", {"Packet Capture": "packet_capture", "Decoders": "decoders", "Applications": "applications", "Threat Exceptions": "threat_exceptions", "Inline File Models": "inline_file_models", "WildFire Hold Mode": "wildfire_hold_mode", "Description": "description"}),
+    "Anti-Spyware Profiles": _anti_spyware_rows,
     "URL Filtering Profiles": lambda c: _simple_rows(c, c.config.url_filtering_profiles, "url-filtering-profile", {"Allow": "allow", "Alert": "alert", "Block": "block", "Continue": "continue_categories", "Override": "override_categories", "Local Inline Category": "local_inline_cat", "Cloud Inline Category": "cloud_inline_cat", "Safe Search Enforcement": "safe_search_enforcement", "Description": "description"}),
     "File Blocking Profiles": lambda c: _simple_rows(c, c.config.file_blocking_profiles, "file-blocking-profile", {"Rules": "rules", "Description": "description"}),
     "WildFire Profiles": lambda c: _simple_rows(c, c.config.wildfire_profiles, "wildfire-analysis-profile", {"Rules": "rules", "Description": "description"}),
@@ -663,7 +689,7 @@ ROW_BUILDERS: dict[str, Callable[[_PANExcelContext], Iterable[dict[str, Any]]]] 
     "DNS Proxies": lambda c: _simple_rows(c, c.config.dns_proxies, "dns-proxy", {"Interfaces": "interfaces", "Default Primary": "default_primary", "Default Secondary": "default_secondary", "Domain Servers": "domain_servers"}),
     "QoS Interfaces": lambda c: _simple_rows(c, c.config.qos_interfaces, "qos-interface", {"Regular Traffic": "regular_traffic", "Tunnel Traffic": "tunnel_traffic"}),
     "QoS Profiles": lambda c: _simple_rows(c, c.config.qos_profiles, "qos-profile", {"Class Bandwidth Type": "class_bandwidth_type"}),
-    "Zone Protection Profiles": lambda c: _simple_rows(c, c.config.zone_protection_profiles, "zone-protection-profile", {"Discard IP Spoof": "discard_ip_spoof", "TCP Reject Non-SYN": "tcp_reject_non_syn", "Asymmetric Path": "asymmetric_path", "Flood": "flood", "Scan": "scan", "Description": "description"}),
+    "Zone Protection Profiles": lambda c: _simple_rows(c, c.config.zone_protection_profiles, "zone-protection-profile", {"Discard IP Spoof": "discard_ip_spoof", "TCP Reject Non-SYN": "tcp_reject_non_syn", "Asymmetric Path": "asymmetric_path", "Flood": "flood", "Scan": "scan", "Network Inspection": "net_inspection", "Non-IP Protocol": "non_ip_protocol", "Discard IP Fragments": "discard_ip_frag", "Strict IP Check": "strict_ip_check", "Description": "description"}),
     "Monitor Profiles": lambda c: _simple_rows(c, c.config.monitor_profiles, "monitor-profile", {"Interval": "interval", "Threshold": "threshold", "Action": "action"}),
     "LLDP Profiles": lambda c: _simple_rows(c, c.config.lldp_profiles, "lldp-profile", {"Mode": "mode", "SNMP Syslog Notification": "snmp_syslog_notification", "Option TLVs": "option_tlvs"}),
     "BFD Profiles": lambda c: _simple_rows(c, c.config.bfd_profiles, "bfd-profile", {"Mode": "mode", "Min Tx Interval": "min_tx_interval", "Min Rx Interval": "min_rx_interval", "Multiplier": "multiplier", "Detection Mode": "detection_mode", "Hold Time": "hold_time"}),
@@ -672,7 +698,7 @@ ROW_BUILDERS: dict[str, Callable[[_PANExcelContext], Iterable[dict[str, Any]]]] 
     "GP Clientless Apps": lambda c: _simple_rows(c, c.config.gp_clientless_apps, "gp-clientless-app", {"App URL": "app_url", "Description": "description"}),
     "GP Clientless App Groups": lambda c: _simple_rows(c, c.config.gp_clientless_app_groups, "gp-clientless-app-group", {"Members": "members", "Description": "description"}),
     "GP MDM Servers": lambda c: _simple_rows(c, c.config.gp_mdms, "gp-mdm", {"Server": "server", "Port": "port", "Description": "description"}),
-    "System Settings": lambda c: _simple_rows(c, c.config.system_settings, "system-settings", {"Hostname": "hostname", "IP Address": "ip_address", "Netmask": "netmask", "Default Gateway": "default_gateway", "Timezone": "timezone", "Domain": "domain", "Advanced Routing": "advanced_routing", "DNS Setting": "dns_setting", "NTP Servers": "ntp_servers"}),
+    "System Settings": lambda c: _simple_rows(c, c.config.system_settings, "system-settings", {"Hostname": "hostname", "IP Address": "ip_address", "Netmask": "netmask", "Default Gateway": "default_gateway", "Timezone": "timezone", "Domain": "domain", "Advanced Routing": "advanced_routing", "DNS Setting": "dns_setting", "NTP Servers": "ntp_servers", "Service Routes": "service_routes", "SSH": "ssh", "Update Schedule": "update_schedule"}),
     "High Availability": lambda c: _simple_rows(c, c.config.ha_configs, "ha-config", {"Enabled": "enabled", "Mode": "mode", "Group": "group", "Interface": "interface", "Election Option": "election_option", "State Synchronization": "state_synchronization"}),
     "Device Setup Settings": lambda c: _simple_rows(c, c.config.device_setup_settings, "device-setup-setting", {"Config": "config", "Management": "management", "WildFire": "wildfire", "TCP": "tcp", "Session": "session", "Logging": "logging", "Alarm": "alarm"}),
     "RADIUS Server Profiles": lambda c: _simple_rows(c, c.config.radius_server_profiles, "radius-server-profile", {"Protocol": "protocol", "Timeout": "timeout", "Retries": "retries", "Servers": "servers", "Secret Configured": "secret_configured"}),
@@ -687,7 +713,7 @@ ROW_BUILDERS: dict[str, Callable[[_PANExcelContext], Iterable[dict[str, Any]]]] 
     "Email Server Profiles": lambda c: _simple_rows(c, c.config.email_server_profiles, "email-server-profile", {"Servers": "servers"}),
     "SNMP Trap Profiles": lambda c: _simple_rows(c, c.config.snmptrap_server_profiles, "snmptrap-server-profile", {"Version": "version"}),
     "HTTP Server Profiles": lambda c: _simple_rows(c, c.config.http_server_profiles, "http-server-profile", {"Tag Registration": "tag_registration", "Servers": "servers"}),
-    "NetFlow Server Profiles": lambda c: _simple_rows(c, c.config.netflow_server_profiles, "netflow-server-profile", {"Active Timeout": "active_timeout", "Export PAN Fields": "export_pan_fields", "Servers": "servers"}),
+    "NetFlow Server Profiles": lambda c: _simple_rows(c, c.config.netflow_server_profiles, "netflow-server-profile", {"Active Timeout": "active_timeout", "Export PAN Fields": "export_pan_fields", "Export Enterprise Fields": "export_enterprise_fields", "Template Refresh Rate": "template_refresh_rate", "Servers": "servers"}),
     "SCP Server Profiles": lambda c: _simple_rows(c, c.config.scp_server_profiles, "scp-server-profile", {"Hostname": "hostname", "Port": "port", "Username": "username", "Password Configured": "password_configured", "Protocol": "protocol"}),
     "SSH Server Profiles": lambda c: _simple_rows(c, c.config.ssh_server_profiles, "ssh-server-profile", {"Hostname": "hostname", "Port": "port", "Username": "username", "Password Configured": "password_configured", "Protocol": "protocol"}),
     "Password Complexity": lambda c: _simple_rows(c, c.config.password_complexities, "password-complexity", {"Enabled": "enabled", "Minimum Length": "minimum_length", "Min Uppercase": "minimum_uppercase_letters", "Min Lowercase": "minimum_lowercase_letters", "Min Numeric": "minimum_numeric_letters", "Min Special": "minimum_special_characters", "Password History Count": "password_history_count"}),

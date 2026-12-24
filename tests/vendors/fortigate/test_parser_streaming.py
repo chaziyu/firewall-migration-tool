@@ -5,6 +5,7 @@ from itertools import product
 import pytest
 
 from fwmigrate.vendors.fortigate.nodes import UnknownCommandNode
+from fwmigrate.vendors.fortigate import parser as parser_module
 from fwmigrate.vendors.fortigate.parser import (
     FortiGateParser,
     ParserError,
@@ -14,6 +15,15 @@ from fwmigrate.vendors.fortigate.tokenizer import (
     FortiGateTokenizer,
     TokenType,
 )
+
+_BACKENDS = [("python", None)]
+if parser_module._fortigate_native is not None:
+    _BACKENDS.append(("native", parser_module._fortigate_native))
+
+
+def _parse_with_backend(monkeypatch, backend):
+    monkeypatch.setattr(parser_module, "_fortigate_native", backend)
+    return parser_module.parse_fortigate_config
 
 
 def test_simple_commands_use_split_without_changing_tokens(monkeypatch):
@@ -252,3 +262,53 @@ def test_next_token_handles_direct_consumption_lookahead_and_eof():
     assert parser.next_token() is None
     assert parser.peek() is None
     assert parser.next_token() is None
+
+
+@pytest.mark.parametrize("backend_name", [name for name, _ in _BACKENDS])
+def test_vdom_edit_accepts_implicit_end_and_preserves_following_section(monkeypatch, backend_name):
+    backend = dict(_BACKENDS)[backend_name]
+    parse = _parse_with_backend(monkeypatch, backend)
+    source = (
+        "config vdom\n"
+        "edit root\n"
+        "config system global\n"
+        "set hostname edge\n"
+        "end\n"
+        "end\n"
+        "config vdom\n"
+        "edit branch\n"
+        "set description branch\n"
+        "next\n"
+        "end\n"
+        "config router static\n"
+        "edit 1\n"
+        "set dst 192.0.2.0 255.255.255.0\n"
+        "next\n"
+        "end\n"
+    )
+
+    tree = parse(source)
+
+    first_vdom = tree.configs[0]
+    assert (first_vdom.end_line_number, first_vdom.edits[0].end_line_number) == (6, 6)
+    assert first_vdom.edits[0].children[0].end_line_number == 5
+    assert tree.configs[1].edits[0].end_line_number == 10
+    assert (tree.configs[2].name, tree.configs[2].start_line_number) == ("router static", 12)
+
+
+@pytest.mark.parametrize("backend_name", [name for name, _ in _BACKENDS])
+@pytest.mark.parametrize(
+    "source",
+    [
+        "config system global\nedit root\nset hostname edge\nend\n",
+        "config vdom\nedit root\nedit branch\n",
+        "config vdom\nedit root\nset alias root\n",
+        "config vdom\nedit root\nconfig router static\nedit 1\nset dst 192.0.2.0 255.255.255.0\nend\n",
+    ],
+    ids=["outside-vdom", "nested-edit", "eof", "nested-section"],
+)
+def test_implicit_end_remains_rejected_outside_direct_vdom_edit(monkeypatch, backend_name, source):
+    backend = dict(_BACKENDS)[backend_name]
+    parse = _parse_with_backend(monkeypatch, backend)
+    with pytest.raises(ParserError):
+        parse(source)

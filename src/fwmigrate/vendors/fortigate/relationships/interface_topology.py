@@ -21,6 +21,14 @@ class InterfaceTopologyEntry:
 
     parent: str | None
 
+    hierarchy_parent: str | None
+
+    hierarchy_parent_index: int | None
+
+    security_zones: tuple[str, ...]
+
+    sdwan_zones: tuple[str, ...]
+
     # Object → parent → parent's parent.
     path: tuple[str, ...]
 
@@ -73,6 +81,77 @@ def build_interface_topology(
         or build_reference_index(config)
     )
 
+    scoped_interfaces: dict[tuple[str, str], list[int]] = {}
+    for index, item in enumerate(config.interfaces):
+        if item.vdom is not None:
+            scoped_interfaces.setdefault((item.vdom, item.name), []).append(index)
+    aggregate_members: dict[tuple[str, str], list[str]] = {}
+    for item in config.interfaces:
+        if item.vdom is None or not _is_aggregate(item):
+            continue
+        for member in _deduplicate(item.members):
+            aggregate_members.setdefault((item.vdom, member), []).append(item.name)
+    switch_members: dict[tuple[str, str], list[str]] = {}
+    for switch in config.virtual_switches:
+        if switch.vdom is None:
+            continue
+        for port in switch.ports:
+            switch_members.setdefault((switch.vdom, port.name), []).append(switch.name)
+    security_zones: dict[tuple[str, str], list[str]] = {}
+    for zone in config.zones:
+        if zone.vdom is None:
+            continue
+        for member in zone.members:
+            security_zones.setdefault((zone.vdom, member), []).append(zone.name)
+    sdwan_zones: dict[tuple[str, str], list[str]] = {}
+    for sdwan in config.sdwans:
+        if sdwan.vdom is None:
+            continue
+        for member in sdwan.members:
+            if member.interface and member.zone:
+                sdwan_zones.setdefault((sdwan.vdom, member.interface), []).append(member.zone)
+
+    hierarchy_parent_indexes: dict[int, int] = {}
+    hierarchy_issues: dict[int, list[str]] = {}
+    for index, item in enumerate(config.interfaces):
+        if item.vdom is None:
+            continue
+        parent_names = [item.interface] if item.interface else []
+        parent_names.extend(aggregate_members.get((item.vdom, item.name), ()))
+        parent_names.extend(switch_members.get((item.vdom, item.name), ()))
+        candidates: list[int] = []
+        for parent_name in dict.fromkeys(parent_names):
+            matches = scoped_interfaces.get((item.vdom, parent_name), [])
+            if len(matches) == 1:
+                if matches[0] not in candidates:
+                    candidates.append(matches[0])
+            elif len(matches) > 1:
+                hierarchy_issues.setdefault(index, []).append(
+                    f"Topology parent {parent_name!r} is ambiguous in VDOM {item.vdom!r}."
+                )
+            else:
+                hierarchy_issues.setdefault(index, []).append(
+                    f"Topology parent {parent_name!r} was not found in VDOM {item.vdom!r}."
+                )
+        if len(candidates) == 1:
+            hierarchy_parent_indexes[index] = candidates[0]
+        elif len(candidates) > 1:
+            hierarchy_issues.setdefault(index, []).append(
+                "Multiple topology parents were configured; no parent was selected."
+            )
+
+    for child, parent in tuple(hierarchy_parent_indexes.items()):
+        cursor = parent
+        visited = {child}
+        while cursor in hierarchy_parent_indexes and cursor not in visited:
+            visited.add(cursor)
+            cursor = hierarchy_parent_indexes[cursor]
+        if cursor in visited:
+            hierarchy_parent_indexes.pop(child, None)
+            hierarchy_issues.setdefault(child, []).append(
+                "Interface parent cycle detected; this edge was left unresolved."
+            )
+
     aggregate_owners: dict[tuple[str, str], list[str]] = {}
     physical_cache: dict[
         tuple[str, str],
@@ -93,13 +172,21 @@ def build_interface_topology(
         _resolve_interface(
             interface,
             references,
+            hierarchy_parent=(
+                config.interfaces[hierarchy_parent_indexes[index]].name
+                if index in hierarchy_parent_indexes else None
+            ),
+            hierarchy_parent_index=hierarchy_parent_indexes.get(index),
+            hierarchy_issues=hierarchy_issues.get(index, ()),
+            security_zones=tuple(dict.fromkeys(security_zones.get((interface.vdom, interface.name), ()))),
+            sdwan_zones=tuple(dict.fromkeys(sdwan_zones.get((interface.vdom, interface.name), ()))),
             aggregate_owners=aggregate_owners.get(
                 (interface.vdom, interface.name),
                 (),
             ),
             physical_cache=physical_cache,
         )
-        for interface in config.interfaces
+        for index, interface in enumerate(config.interfaces)
     )
 
     by_key = {
@@ -187,6 +274,11 @@ def _resolve_interface(
     interface: FGInterface,
     references: ReferenceIndex,
     *,
+    hierarchy_parent: str | None,
+    hierarchy_parent_index: int | None,
+    hierarchy_issues: tuple[str, ...] | list[str],
+    security_zones: tuple[str, ...],
+    sdwan_zones: tuple[str, ...],
     aggregate_owners: tuple[str, ...] | list[str] = (),
     physical_cache: dict[
         tuple[str, str],
@@ -197,7 +289,7 @@ def _resolve_interface(
         interface.name
     ]
 
-    issues: list[str] = []
+    issues: list[str] = list(hierarchy_issues)
     aggregate_owners = tuple(aggregate_owners)
 
     aggregate: str | None = (
@@ -288,6 +380,10 @@ def _resolve_interface(
         name=interface.name,
         kind=_interface_kind(interface),
         parent=interface.interface,
+        hierarchy_parent=hierarchy_parent,
+        hierarchy_parent_index=hierarchy_parent_index,
+        security_zones=security_zones,
+        sdwan_zones=sdwan_zones,
         path=tuple(path),
         aggregate=aggregate,
         physical_interfaces=tuple(

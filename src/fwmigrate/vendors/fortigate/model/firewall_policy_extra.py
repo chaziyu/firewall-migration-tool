@@ -12,10 +12,26 @@ class FGSecurityPolicy(BaseModel):
     explicit_fields: set[str] = Field(default_factory=set)
 
 
+class FGProtocolOptionsProtocol(BaseModel):
+    protocol: str
+    ports: list[int] = Field(default_factory=list)
+    status: str | None = None
+    options: list[str] = Field(default_factory=list)
+    inspect_all: str | None = None
+    oversize_limit: int | None = None
+    uncompressed_oversize_limit: int | None = None
+    uncompressed_nest_limit: int | None = None
+    scan_bzip2: str | None = None
+    unset_fields: set[str] = Field(default_factory=set)
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
 class FGProtocolOptionsProfile(BaseModel):
     name: str
     vdom: str | None = "root"
     comment: str | None = None
+    protocols: list[FGProtocolOptionsProtocol] = Field(default_factory=list)
     raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)
 

@@ -1,7 +1,39 @@
 from __future__ import annotations
 from typing import Any, Dict, List, Optional
 from pydantic import Field
-from .base import CiscoSourceModel
+from .base import CiscoSourceModel, CiscoSourceRecord
+
+
+class CiscoBGPNeighbor(CiscoSourceModel):
+    address: str
+    remote_as: Optional[int] = None
+    active: Optional[bool] = None
+    raw_lines: List[str] = Field(default_factory=list)
+
+
+class CiscoBGPNetwork(CiscoSourceModel):
+    network: str
+    mask: Optional[str] = None
+    raw_line: str = ""
+
+
+class CiscoBGPAddressFamily(CiscoSourceModel):
+    name: str
+    neighbors: List[CiscoBGPNeighbor] = Field(default_factory=list)
+    networks: List[CiscoBGPNetwork] = Field(default_factory=list)
+    maximum_paths: Optional[int] = None
+    auto_summary: Optional[bool] = None
+    synchronization: Optional[bool] = None
+    raw_lines: List[str] = Field(default_factory=list)
+
+
+class CiscoBGPProcess(CiscoSourceRecord):
+    autonomous_system: int
+    log_neighbor_changes: Optional[bool] = None
+    graceful_restart: Optional[bool] = None
+    address_families: List[CiscoBGPAddressFamily] = Field(default_factory=list)
+    raw_lines: List[str] = Field(default_factory=list)
+    review_reasons: List[str] = Field(default_factory=list)
 
 
 class CiscoStaticRoute(CiscoSourceModel):

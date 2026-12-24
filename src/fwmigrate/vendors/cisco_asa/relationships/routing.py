@@ -76,7 +76,12 @@ def build_routing_relationships(config: Any, references: ASAReferenceIndex) -> A
         if result.status is not ASAReferenceStatus.RESOLVED:
             issues.append(ASAReferenceIssue(ctx, kind, source, str(name), result.status, f"Unresolved {kind.value} reference", field))
         return result.target
-    routes = tuple(ASAStaticRouteRelationship(route, get(route.source_context, ASAReferenceKind.INTERFACE, route.raw_line or "static route", route.interface, "static-route"), get(route.source_context, ASAReferenceKind.TRACK, route.raw_line or "static route", route.track_id, "static-route")) for route in config.static_routes)
+    routes = tuple(ASAStaticRouteRelationship(
+        route,
+        None if (route.interface or "").casefold() == "null0" else
+        get(route.source_context, ASAReferenceKind.INTERFACE, route.raw_line or "static route", route.interface, "static-route"),
+        get(route.source_context, ASAReferenceKind.TRACK, route.raw_line or "static route", route.track_id, "static-route"),
+    ) for route in config.static_routes)
     tracks = tuple(ASATrackRelationship(item, get(item.source_context, ASAReferenceKind.SLA_MONITOR, item.name, item.sla_id, "track")) for item in config.tracks)
     slas = tuple(ASASLARelationship(item, get(item.source_context, ASAReferenceKind.INTERFACE, item.name, item.interface, "sla-interface")) for item in config.sla_monitors)
     maps = []

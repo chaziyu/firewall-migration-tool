@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from fwmigrate.extraction.sanitize import sanitize_raw_text
 from fwmigrate.vendors.cisco_asa.model.acl import CiscoACLBinding, CiscoACLEndpoint, CiscoAccessRule
@@ -348,4 +348,26 @@ def parse_acl_line(
             mark(f"Unmodeled ACL token '{tokens[index]}'")
             index = len(tokens)
     return rule, None
+
+
+def reconcile_acl_object_service_operands(config: Any) -> None:
+    """Correct object operands whose service-group interpretation needs config context."""
+    network_names = {item.name for item in config.network_objects}
+    service_group_names = {item.name for item in config.service_groups}
+    for rule in config.access_rules:
+        source_port = rule.source_port
+        destination = rule.destination_endpoint
+        if (source_port is None or source_port.operator != "object" or not source_port.object_name
+                or source_port.object_name not in network_names or destination is None
+                or destination.type != "object-group" or destination.value not in service_group_names):
+            continue
+        endpoint, endpoint_index = parse_endpoint(source_port.raw.split(), 0)
+        service, _ = parse_port_spec(destination.raw.split(), 0)
+        if endpoint_index != len(source_port.raw.split()) or service is None or service.object_name != destination.value:
+            continue
+        rule.destination_endpoint = endpoint
+        rule.destination_port = service
+        rule.source_port = None
+        rule.explicit_fields.discard("source_port")
+        rule.explicit_fields.update(("destination_endpoint", "destination_port"))
 

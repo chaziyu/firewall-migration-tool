@@ -5,7 +5,7 @@ import re
 from datetime import date
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from fwmigrate.vendors.cisco_asa.acl_parser import parse_acl_binding, parse_acl_line
+from fwmigrate.vendors.cisco_asa.acl_parser import parse_acl_binding, parse_acl_line, reconcile_acl_object_service_operands
 from fwmigrate.vendors.cisco_asa.model.acl import CiscoACLRemark
 from fwmigrate.vendors.cisco_asa.model.address import CiscoNetworkGroup, CiscoNetworkGroupMember, CiscoNetworkObject
 from fwmigrate.vendors.cisco_asa.model.context import CiscoMultiContextSystem
@@ -506,6 +506,10 @@ class CiscoASAParser(InterfaceEvaluator, ManagementEvaluator, RoutingEvaluator, 
                 continue
             if line.lower().startswith("hostname "):
                 self._parse_hostname_line(line, line_number)
+                i += 1
+                continue
+
+            if self._parse_additional_source_setting(line, line_number):
                 i += 1
                 continue
 
@@ -1123,10 +1127,14 @@ class CiscoASAParser(InterfaceEvaluator, ManagementEvaluator, RoutingEvaluator, 
                 continue
             self._record_unsupported(line_number, line, "No Cisco ASA extraction handler")
             i += 1
+        reconcile_acl_object_service_operands(self.config)
         handled_line_numbers = self._parse_source_only_records(lines)
         self.config.unsupported_commands = [item for item in self.config.unsupported_commands
             if not (item.get("reason") == "No Cisco ASA extraction handler"
                     and item.get("line_number") in handled_line_numbers)]
+        self.config.unsupported_commands = [item for item in self.config.unsupported_commands
+            if not (item.get("reason") == "crypto-map ACL consumer is preserved as extract-only"
+                    and self._crypto_map_acl_is_typed(item))]
         for command in pending_global_mtu:
             candidates = [item for item in self.config.interfaces
                           if getattr(item, "source_context", None) == command["source_context"]
@@ -1142,6 +1150,18 @@ class CiscoASAParser(InterfaceEvaluator, ManagementEvaluator, RoutingEvaluator, 
             else:
                 self._record_unsupported(command["line_number"], command["raw_command"], "Global MTU target is unresolved or ambiguous")
         return self.config
+
+    def _crypto_map_acl_is_typed(self, item: Dict[str, Any]) -> bool:
+        match = re.fullmatch(
+            r"crypto\s+map\s+(\S+)\s+(\d+)\s+match\s+address\s+(\S+)",
+            str(item.get("raw_line", "")), re.IGNORECASE,
+        )
+        return bool(match and any(
+            row.name == match.group(1) and row.sequence == int(match.group(2))
+            and row.acl_name == match.group(3)
+            and row.source_context == item.get("source_context")
+            for row in self.config.crypto_maps
+        ))
 
 
     def _parse_class_map_block(self, lines: List[str], index: int) -> CiscoClassMap:

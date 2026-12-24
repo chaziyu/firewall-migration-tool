@@ -100,6 +100,8 @@ class PANBGPConfig(BaseModel):
     peer_groups: list[PANBGPPeerGroup] | None = None
     import_rules: list[PANBGPPolicyRule] | None = None
     export_rules: list[PANBGPPolicyRule] | None = None
+    dampening_profiles: dict[str, Any] | None = None
+    routing_options: dict[str, Any] | None = None
     raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)
 

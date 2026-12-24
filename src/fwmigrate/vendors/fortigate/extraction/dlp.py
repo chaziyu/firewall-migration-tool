@@ -18,6 +18,8 @@ def extract_dlp(tree, config) -> None:
                     child_path = f"{path} {child_name}"
                     child_eval = evaluate_edit(child_path, edit)
                     child_values = source_model_kwargs(child_eval, model_type=FGDLPRecord, name=edit.name, vdom=source.vdom)
+                    if child_path == "dlp filepattern entries" and "file_type" in child_values:
+                        child_values["file_type"] = [int(value) if value.isdecimal() else value for value in child_values["file_type"]]
                     child_values["id"] = int(edit.name) if edit.name.isdigit() else None
                     child_values["source_path"] = child_path
                     child_values["values"] = dict(child_eval.values)

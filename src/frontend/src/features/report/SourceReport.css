@@ -918,6 +918,91 @@ body:has(.finding-inspector[open]) {
   flex-wrap: wrap;
 }
 
+.source-report .fw-legend-item {
+  gap: 5px;
+  padding: 1px 7px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-small);
+  cursor: default;
+  user-select: none;
+}
+
+.source-report .topology-name-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--text-heading);
+  font-weight: 600;
+}
+
+.source-report .topology-name-cell.wrapped {
+  min-height: 44px;
+}
+
+.source-report .report-table button:has(.topology-name-cell) {
+  overflow: visible;
+}
+
+.source-report .topology-connector {
+  position: absolute;
+  top: -10px;
+  height: calc(100% + 20px);
+  overflow: visible;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.source-report .topology-connector path {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 1;
+  stroke-opacity: 0.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.source-report .topology-expand-toggle,
+.source-report .topology-expand-spacer {
+  position: relative;
+  z-index: 1;
+  width: 16px;
+  height: 20px;
+  flex: 0 0 16px;
+}
+
+.source-report .topology-expand-toggle {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  line-height: 1;
+}
+
+.source-report .topology-expand-toggle:hover {
+  color: var(--text-main);
+}
+
+.source-report .topology-secondary-cell {
+  flex: 1 1 auto;
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: inherit;
+}
+
+.source-report .topology-child-count {
+  position: relative;
+  z-index: 1;
+  margin-left: 2px;
+  color: inherit;
+  font-size: var(--font-size-small);
+}
+
 .fw-legend-bar .fw-empty-tabs-toggle {
   margin-left: auto;
 }

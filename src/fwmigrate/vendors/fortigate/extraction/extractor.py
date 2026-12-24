@@ -19,6 +19,7 @@ from .ips import extract_ips
 from .policies import extract_policies
 from .dos_policy import extract_dos_policies
 from .internet_service import extract_internet_service_names
+from .multicast import extract_multicast
 from .protocol_options import extract_protocol_options
 from .security_policy import extract_security_policies
 from .session_helper import extract_session_helpers
@@ -85,6 +86,7 @@ def extract_fortigate_config(
         extract_internet_service_names(index, source)
         extract_dos_policies(index, source)
         extract_security_policies(index, source)
+        extract_multicast(index, source)
         extract_protocol_options(index, source)
         extract_per_ip_shapers(index, source)
         extract_shaping_policies(index, source)

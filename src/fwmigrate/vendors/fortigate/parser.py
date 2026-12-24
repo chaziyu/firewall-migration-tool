@@ -125,7 +125,7 @@ class FortiGateParser:
                 return node
 
             if token_type is _EDIT:
-                node.edits.append(self.parse_edit())
+                node.edits.append(self.parse_edit(section_name=node.name))
                 continue
 
             if token_type is _CONFIG:
@@ -161,7 +161,7 @@ class FortiGateParser:
             f"starting at line {node.start_line_number}"
         )
 
-    def parse_edit(self) -> EditNode:
+    def parse_edit(self, *, section_name: str) -> EditNode:
         edit_token = self.consume(_EDIT)
 
         values = self.read_line_values(
@@ -189,6 +189,10 @@ class FortiGateParser:
                 node.end_line_number = self.consume(
                     _NEXT
                 ).line_number
+                return node
+
+            if token_type is _END and section_name == "vdom":
+                node.end_line_number = token.line_number
                 return node
 
             if token_type is _CONFIG:

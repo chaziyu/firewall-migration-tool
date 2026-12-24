@@ -41,6 +41,7 @@ class CiscoLocalUser(CiscoSourceRecord):
     username: str
     privilege: Optional[int] = None
     authentication_type: Optional[str] = None
+    service_type: Optional[str] = None
     password_present: bool = False
     secret_present: bool = False
     encrypted: bool = False

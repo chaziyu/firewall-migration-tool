@@ -13,6 +13,7 @@ from ...source_reporting.lifecycle import (
     evaluate_paloalto_lifecycle,
 )
 from .vpn_inspector import build_paloalto_vpn_inspector
+from .relationships.address_interfaces import address_interface_associations
 
 
 _PREVIEW_RECORD_LIMIT = 200
@@ -105,6 +106,7 @@ def build_panos_preview(
             yield {**source_row(item), "policy_id": item.source_order, "rule_order": positions[key],
                    "rule_uuid": item.raw_extra.get("@attributes", {}).get("uuid")}
 
+    address_interfaces = {} if defer_details else address_interface_associations(config)
     addresses = [] if defer_details else [
         {
             **source_row(item),
@@ -112,7 +114,7 @@ def build_panos_preview(
             "value": item.ip_netmask or item.ip_range or item.ip_wildcard or item.fqdn,
             "type": next((field for field in ("ip_netmask", "ip_range", "ip_wildcard", "fqdn") if getattr(item, field)), None),
             "address_family": "IPv6" if ":" in (item.ip_netmask or item.ip_range or item.ip_wildcard or "") else "IPv4" if item.ip_netmask or item.ip_range or item.ip_wildcard else None,
-            "associated_interface": None,
+            "associated_interface": ", ".join(address_interfaces.get(source_identity(item)[:4], ())) or None,
         }
         for item in config.addresses
     ]

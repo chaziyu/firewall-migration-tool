@@ -57,6 +57,11 @@ class FGInterface(BaseModel):
     status: str | None = None
     mtu_override: str | None = None
     dhcp_relay_service: str | None = None
+    netflow_sampler: str | None = None
+    speed: str | None = None
+    src_check: str | None = None
+    secondary_ip: str | None = None
+    ip_managed_by_fortiipam: str | None = None
 
     # Addressing
     ip: str | None = None

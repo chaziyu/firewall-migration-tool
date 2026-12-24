@@ -337,7 +337,10 @@ def test_installer_update_restarts_native_launcher(tmp_path, monkeypatch):
     assert str(backend).encode() not in script
 
 
-def test_native_installer_update_stages_verified_attempt_without_exit_or_setup(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "staged_change", [None, "tampered", "forged_digest", "missing", "invalid_record", "older_version"],
+)
+def test_native_installer_update_stages_and_safely_resumes_after_reopen(tmp_path, monkeypatch, staged_change):
     installer = "FirewallMigrationTool-Setup-9.9.9.exe"
     payload = b"MZ" + b"\x00" * 2048
     digest = hashlib.sha256(payload).hexdigest()
@@ -352,7 +355,13 @@ def test_native_installer_update_stages_verified_attempt_without_exit_or_setup(t
         "sums_asset": {"url": "https://example.invalid/checksums"},
     })
     monkeypatch.setattr(update_service, "_download_bytes", lambda *_args, **_kw: f"{digest}  {installer}\n".encode())
-    monkeypatch.setattr(update_service, "_download_asset", lambda _url, path: (path.write_bytes(payload) or len(payload), digest, payload[:2]))
+    downloads = []
+
+    def download_asset(_url, path):
+        downloads.append(path)
+        return path.write_bytes(payload), digest, payload[:2]
+
+    monkeypatch.setattr(update_service, "_download_asset", download_asset)
     monkeypatch.setattr(update_service, "_verify_authenticode_if_required", lambda _path: None)
     monkeypatch.setattr(update_service.subprocess, "Popen", lambda *_args, **_kwargs: pytest.fail("staging must not launch setup"))
     monkeypatch.setattr(update_service.threading.Timer, "start", lambda *_args: pytest.fail("staging must not exit the backend"))
@@ -370,8 +379,28 @@ def test_native_installer_update_stages_verified_attempt_without_exit_or_setup(t
     }
     assert (attempt / installer).read_bytes() == payload
 
-    with pytest.raises(RuntimeError, match="already staged"):
-        update_service.download_and_trigger_install()
+    if staged_change in {"tampered", "forged_digest"}:
+        tampered = payload + b"tampered"
+        (attempt / installer).write_bytes(tampered)
+        if staged_change == "forged_digest":
+            record["sha256"] = hashlib.sha256(tampered).hexdigest()
+            (attempt / "handoff.json").write_text(json.dumps(record), encoding="utf-8")
+    elif staged_change == "missing":
+        (attempt / installer).unlink()
+    elif staged_change == "invalid_record":
+        (attempt / "handoff.json").write_text("{", encoding="utf-8")
+    elif staged_change == "older_version":
+        record["target_version"] = "9.9.8"
+        (attempt / "handoff.json").write_text(json.dumps(record), encoding="utf-8")
+
+    local_client = create_app({"TESTING": True, "WEB_MODE": "local"}).test_client()
+    retry = local_client.post("/api/update/install", base_url="http://127.0.0.1:5000")
+    assert retry.status_code == 200
+    resumed = retry.get_json()
+    assert resumed["staged"] is True
+    assert (resumed["attempt_id"] == result["attempt_id"]) == (staged_change is None)
+    assert len(downloads) == (1 if staged_change is None else 2)
+    assert not (attempt.parent / ".staging-lock").exists()
 
 
 def test_gemini_rest_uses_header_key_not_query_param(monkeypatch):

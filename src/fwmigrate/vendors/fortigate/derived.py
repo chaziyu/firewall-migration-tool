@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field as dataclass_field
 
 from .model.source import FGConfig
 from .relationships.interface_topology import (
@@ -8,10 +8,13 @@ from .relationships.interface_topology import (
     build_interface_topology,
 )
 from .relationships.references import (
+    AdministratorRemoteGroupResolution,
     BrokenReference,
     ReferenceIndex,
+    ReferenceKind,
     build_reference_index,
     collect_broken_references,
+    resolve_administrator_remote_groups,
 )
 from .transform.nat import (
     NormalizedSourceNAT,
@@ -35,6 +38,7 @@ class DerivedViews:
     references: ReferenceIndex
     broken_references: tuple[BrokenReference, ...]
     topology: InterfaceTopology
+    administrator_remote_groups: dict[tuple[str, str], AdministratorRemoteGroupResolution]
 
     services: ServiceTransformResult
 
@@ -43,6 +47,53 @@ class DerivedViews:
     vpn: VPNTransformResult
     effective_values: tuple[FGEffectiveValue, ...] = ()
     central_nat: tuple[NormalizedCentralSNAT, ...] = ()
+    fsso_group_evidence: tuple["FSSOGroupEvidence", ...] = ()
+    multicast_policy_references: dict[tuple[str, int | None], dict[str, tuple[tuple[str, str], ...]]] = dataclass_field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class FSSOGroupEvidence:
+    name: str
+    vdom: str
+    server_name: str | None
+    server_resolution: str
+    user_groups: tuple[str, ...]
+    policy_ids: tuple[int, ...]
+
+
+def _fsso_group_evidence(config: FGConfig, references: ReferenceIndex) -> tuple[FSSOGroupEvidence, ...]:
+    result = []
+    for group in config.fsso_groups:
+        vdom = group.vdom or "root"
+        linked_groups = tuple(
+            user_group for user_group in config.user_groups
+            if (user_group.vdom or "root") == vdom and group.name in (user_group.members or ())
+        )
+        policies = tuple(sorted({
+            policy.policy_id for policy in config.policies
+            if (policy.vdom or "root") == vdom
+            and any(user_group.name in (policy.groups or ()) for user_group in linked_groups)
+            and policy.policy_id is not None
+        }))
+        server = references.get(ReferenceKind.FSSO_SERVER, vdom=vdom, name=group.server_name or "") if group.server_name else None
+        result.append(FSSOGroupEvidence(
+            group.name, vdom, group.server_name,
+            "Resolved" if server else ("Not configured" if not group.server_name else "Missing"),
+            tuple(item.name for item in linked_groups), policies,
+        ))
+    return tuple(result)
+
+
+def _multicast_policy_references(config: FGConfig, references: ReferenceIndex):
+    result = {}
+    source_kinds = (ReferenceKind.ADDRESS, ReferenceKind.ADDRESS_GROUP, ReferenceKind.WILDCARD_FQDN, ReferenceKind.EXTERNAL_ADDRESS)
+    for policy in config.multicast_policies:
+        vdom = policy.vdom or "root"
+        result[(vdom, policy.policy_id)] = {
+            "srcaddr": tuple((name, "Resolved" if references.resolve_any(vdom=vdom, name=name, kinds=source_kinds) else "Missing") for name in (policy.srcaddr or ())),
+            "dstaddr": tuple((name, "Resolved" if references.resolve_any(vdom=vdom, name=name, kinds=(ReferenceKind.MULTICAST_ADDRESS,)) else "Missing") for name in (policy.dstaddr or ())),
+        }
+    return result
 
 
 def build_derived_views(
@@ -52,6 +103,9 @@ def build_derived_views(
     references = build_reference_index(
         config
     )
+    administrator_remote_groups = resolve_administrator_remote_groups(config, references)
+    fsso_group_evidence = _fsso_group_evidence(config, references)
+    multicast_policy_references = _multicast_policy_references(config, references)
     effective_values = derive_effective_values(config, source_metadata)
 
     return DerivedViews(
@@ -66,6 +120,9 @@ def build_derived_views(
             config,
             references=references,
         ),
+        administrator_remote_groups=administrator_remote_groups,
+        fsso_group_evidence=fsso_group_evidence,
+        multicast_policy_references=multicast_policy_references,
         services=transform_services(
             config
         ),

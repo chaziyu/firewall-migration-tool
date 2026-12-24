@@ -12,7 +12,7 @@ export const FORTIGATE_CORE_WIFI_SWITCH_TABS = [
 
 const SECTION_KEYS: Record<string, string[]> = {
   'Policies & NAT': [
-    'policies', 'security_policies', 'security_rules', 'default_security_rules',
+    'policies', 'proxy_addresses', 'security_policies', 'security_rules', 'default_security_rules',
     'nat', 'nat_rules', 'translations', 'central_snat', 'vips', 'vip_groups', 'ip_pools', 'dos_policies', 'dos_policy_anomalies', 'shaping_policies',
     'proxy_policies', 'auth_policies', 'local_in_policies', 'access_control_policies', 'access_rules',
     'sdwan_rules', 'qos_rules', 'pbf_rules', 'decryption_rules',
@@ -29,16 +29,16 @@ const SECTION_KEYS: Record<string, string[]> = {
     'session_helpers', 'external_resources', 'firewall_regions', 'vendor_macs',
   ],
   'Interfaces & Network': [
-    'interfaces', 'interface_topology', 'sdwan', 'interface_imports', 'zones', 'vlans', 'virtual_wires',
+    'interfaces', 'interface_topology', 'sdwan', 'system_netflow', 'system_ipam', 'interface_imports', 'zones', 'vlans', 'virtual_wires',
     'routes', 'static_routes', 'routing_instances', 'virtual_routers', 'logical_routers',
     'router_settings', 'router_bgp', 'router_ospf', 'router_ospf6', 'router_rip',
-    'policy_routes', 'prefix_lists', 'route_maps', 'aspath_lists', 'community_lists', 'router_multicast',
+    'policy_routes', 'prefix_lists', 'route_maps', 'aspath_lists', 'community_lists', 'router_multicast', 'multicast_addresses', 'multicast_policies',
     'dhcp_servers', 'dns_proxies', 'management_profiles', 'qos_interfaces', 'qos_profiles',
     'zone_protection_profiles', 'monitor_profiles', 'lldp_profiles', 'bfd_profiles',
   ],
   'Security Profiles': [
     'security_profile_groups', 'profile_groups', 'vulnerability_profiles', 'ips_sensors', 'ips_settings',
-    'antivirus_profiles', 'anti_spyware_profiles', 'webfilter_profiles', 'urlfilter_tables',
+    'antivirus_profiles', 'antivirus_settings', 'anti_spyware_profiles', 'webfilter_profiles', 'urlfilter_tables',
     'webfilter_local_categories', 'webfilter_local_ratings', 'webfilter_overrides',
     'dnsfilter_profiles', 'dns_domain_filter_tables', 'application_lists', 'file_filter_profiles', 'emailfilter_profiles',
     'voip_profiles', 'waf_profiles', 'ssl_ssh_profiles', 'dlp_profiles', 'dlp_dependencies',
@@ -47,7 +47,7 @@ const SECTION_KEYS: Record<string, string[]> = {
     'dos_protection_profiles', 'decryption_profiles',
   ],
   VPN: [
-    'vpn_inspector', 'vpn_tunnels', 'vpn_phase2', 'policy_vpn_phase1', 'policy_vpn_phase2',
+    'vpn_inspector', 'vpn_tunnels', 'vpn_phase2', 'policy_vpn_phase1', 'policy_vpn_phase2', 'ipsec_profiles',
     'ssl_vpn_settings', 'ssl_vpn_realms', 'ssl_vpn_bookmarks', 'ssl_vpn_portals',
     'ssl_vpn_clients', 'ssl_vpn_host_check_software',
     'ike_gateways', 'ike_crypto_profiles', 'ipsec_crypto_profiles', 'ipsec_tunnels', 'gre_tunnels',
@@ -56,7 +56,7 @@ const SECTION_KEYS: Record<string, string[]> = {
   ],
   'Users & Auth': [
     'local_users', 'guest_users', 'local_user_groups', 'user_groups', 'dynamic_user_groups', 'group_mappings',
-    'ldap_servers', 'radius_servers', 'tacacs_servers', 'fsso_servers', 'fsso_pollings',
+    'ldap_servers', 'radius_servers', 'tacacs_servers', 'fsso_servers', 'fsso_groups', 'fsso_pollings',
     'fortitokens', 'user_settings', 'password_policies',
     'radius_server_profiles', 'ldap_server_profiles', 'tacplus_server_profiles',
     'kerberos_server_profiles', 'saml_idp_server_profiles', 'mfa_server_profiles',
@@ -66,6 +66,7 @@ const SECTION_KEYS: Record<string, string[]> = {
   ],
   'WiFi & Switch': [
     ...FORTIGATE_CORE_WIFI_SWITCH_TABS,
+    'switch_8021x_policies', 'switch_local_access_policies',
     'switch_lldp_profiles', 'switch_qos_policies', 'switch_vlan_policies',
   ],
   'System & Logs': [

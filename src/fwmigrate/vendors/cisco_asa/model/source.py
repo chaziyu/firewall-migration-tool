@@ -14,10 +14,10 @@ from .interface import CiscoInterface
 from .management import CiscoConnectionControl, CiscoDNSServerGroup, CiscoDNSSettings, CiscoEnableCredential, CiscoHTTPServerConfig, CiscoICMPManagementRule, CiscoLoggingSetting, CiscoManagementAccessRule, CiscoManagementSetting, CiscoNTPServer, CiscoSNMPSetting, CiscoSystemSettings
 from .mpf import CiscoClassMap, CiscoPolicyMap, CiscoServicePolicy, CiscoTCPMap
 from .nat import CiscoNATRule
-from .routing import CiscoRouteMap, CiscoSLAMonitor, CiscoStaticRoute, CiscoTrack
+from .routing import CiscoBGPProcess, CiscoRouteMap, CiscoSLAMonitor, CiscoStaticRoute, CiscoTrack
 from .schedule import CiscoTimeRange
 from .service import CiscoNetworkServiceObject, CiscoServiceGroup, CiscoServiceObject
-from .vpn import CiscoCryptoMap, CiscoGroupPolicy, CiscoIKEPolicy, CiscoIKEv2Proposal, CiscoIPsecProfile, CiscoIPsecTransformSet, CiscoTrustpointRecord, CiscoTunnelGroup, CiscoVPNAddressAssignment, CiscoVPNAddressPool, CiscoWebVPNConfig
+from .vpn import CiscoCryptoGlobalSetting, CiscoCryptoMap, CiscoDynamicAccessPolicy, CiscoGroupPolicy, CiscoIKEPolicy, CiscoIKEv2Proposal, CiscoIPsecProfile, CiscoIPsecTransformSet, CiscoTrustpointRecord, CiscoTunnelGroup, CiscoVPNAddressAssignment, CiscoVPNAddressPool, CiscoWCCPSetting, CiscoWebVPNConfig
 from .zone import CiscoTrafficZone
 
 
@@ -45,10 +45,14 @@ class CiscoASAConfig(CiscoSourceModel):
     tracks: List[CiscoTrack] = Field(default_factory=list)
     sla_monitors: List[CiscoSLAMonitor] = Field(default_factory=list)
     dynamic_routing: List[CiscoSourceRecord] = Field(default_factory=list)
+    bgp_processes: List[CiscoBGPProcess] = Field(default_factory=list)
     route_maps: List[CiscoRouteMap] = Field(default_factory=list)
     time_ranges: List[CiscoTimeRange] = Field(default_factory=list)
     ike_policies: List[CiscoIKEPolicy] = Field(default_factory=list)
     ikev2_proposals: List[CiscoIKEv2Proposal] = Field(default_factory=list)
+    crypto_settings: List[CiscoCryptoGlobalSetting] = Field(default_factory=list)
+    wccp_settings: List[CiscoWCCPSetting] = Field(default_factory=list)
+    dynamic_access_policies: List[CiscoDynamicAccessPolicy] = Field(default_factory=list)
     ipsec_transform_sets: List[CiscoIPsecTransformSet] = Field(default_factory=list)
     ipsec_profiles: List[CiscoIPsecProfile] = Field(default_factory=list)
     vpn_address_pools: List[CiscoVPNAddressPool] = Field(default_factory=list)

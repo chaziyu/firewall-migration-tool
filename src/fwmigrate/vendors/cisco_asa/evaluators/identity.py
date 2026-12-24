@@ -11,12 +11,13 @@ from . import _mark_explicit
 
 class IdentityEvaluator:
 
-    def _aaa_record(self, line: str, index: int, name: Optional[str] = None) -> None:
+    def _aaa_record(self, line: str, index: int, name: Optional[str] = None, extraction_status: str = "SOURCE_ONLY") -> None:
         safe = sanitize_raw_text(line)
         parts = line.split()
         self.config.aaa_records.append(self._with_source_context(CiscoAAARecord(
             name=name or (parts[1] if len(parts) > 1 else f"line-{index + 1}"),
             raw_lines=[safe],
+            extraction_status=extraction_status,
             has_secret=any(token.lower() in {"key", "password", "secret", "encrypted", "login-password", "common-password"} for token in parts),
             source_attributes={"raw_command": safe, "secret_present": any(token.lower() in {"key", "password", "secret", "login-password", "common-password"} for token in parts)},
         ), index + 1))
@@ -25,7 +26,7 @@ class IdentityEvaluator:
         parts = line.split()
         if len(parts) < 3 or parts[1].lower() == "protocol":
             self._record_diagnostic(index + 1, line, "Malformed aaa-server declaration", "aaa-server")
-            self._aaa_record(line, index)
+            self._aaa_record(line, index, extraction_status="EXTRACTED")
             return
         group_name = parts[1]
         if len(parts) >= 4 and parts[2].lower() == "protocol":
@@ -98,7 +99,7 @@ class IdentityEvaluator:
         target_collection = {"authentication": self.config.aaa_authentication_rules, "authorization": self.config.aaa_authorization_rules, "accounting": self.config.aaa_accounting_rules}.get(family)
         if target_collection is None or len(parts) < 3:
             self._record_diagnostic(index + 1, line, "Malformed AAA rule", "aaa")
-            self._aaa_record(line, index)
+            self._aaa_record(line, index, extraction_status="EXTRACTED")
             return
         values = parts[2:]
         service = values[0] if values else None
@@ -149,22 +150,49 @@ class IdentityEvaluator:
             record.requires_manual_review = True
             record.review_reasons.append("AAA rule has no resolvable server group or LOCAL fallback")
         target_collection.append(self._with_source_context(record, index + 1))
-        self._aaa_record(line, index)
+        self._aaa_record(line, index, extraction_status="EXTRACTED")
 
-    def _parse_local_username(self, line: str, index: int) -> None:
+    def _parse_local_username(self, line: str, index: int, children: List[str] | None = None) -> None:
         parts = line.split()
         if len(parts) < 2:
             self._record_diagnostic(index + 1, line, "Malformed username command", "username")
-            self._aaa_record(line, index)
+            self._aaa_record(line, index, extraction_status="EXTRACTED")
             return
         source_context = self._line_contexts.get(index + 1)
         previous = next((item for item in self.config.local_users if item.username == parts[1] and item.source_context == source_context), None)
+        if len(parts) >= 3 and parts[2].lower() == "attributes":
+            if previous is None:
+                previous = CiscoLocalUser(
+                    name=parts[1], username=parts[1], raw_line=sanitize_raw_text(line),
+                    raw_lines=[], source_attributes={"raw_command": sanitize_raw_text(line)},
+                    extraction_status="PARTIAL", requires_manual_review=True,
+                    review_reasons=["Username attributes have no preceding username definition"],
+                )
+                self.config.local_users.append(self._with_source_context(previous, index + 1))
+            previous.raw_lines.append(sanitize_raw_text(line))
+            previous.source_attributes.setdefault("attribute_commands", []).append(sanitize_raw_text(line))
+            for child in children or ():
+                safe = sanitize_raw_text(child)
+                previous.raw_lines.append(safe)
+                child_parts = child.split()
+                if len(child_parts) == 2 and child_parts[0].lower() == "service-type":
+                    previous.service_type = child_parts[1]
+                    _mark_explicit(previous, "service_type")
+                else:
+                    previous.raw_extra.setdefault("unmodeled_lines", []).append(safe)
+                    previous.extraction_status = "PARTIAL"
+                    previous.requires_manual_review = True
+                    previous.review_reasons.append("Unsupported local-user attribute was preserved")
+            previous.extraction_status = "PARTIAL" if previous.raw_extra.get("unmodeled_lines") else "EXTRACTED"
+            previous.requires_manual_review = previous.extraction_status != "EXTRACTED"
+            self._aaa_record(line, index, extraction_status="EXTRACTED")
+            return
         if len(parts) >= 3 and parts[2].lower() == "password-date" and previous is not None:
             previous.raw_lines.append(sanitize_raw_text(line))
             previous.source_attributes["password_date"] = " ".join(parts[3:])
             self._aaa_record(line, index)
             return
-        record = CiscoLocalUser(name=parts[1], username=parts[1], raw_line=sanitize_raw_text(line), raw_lines=[sanitize_raw_text(line)], source_attributes={"raw_command": sanitize_raw_text(line)})
+        record = CiscoLocalUser(name=parts[1], username=parts[1], raw_line=sanitize_raw_text(line), raw_lines=[sanitize_raw_text(line)], extraction_status="EXTRACTED", requires_manual_review=False, source_attributes={"raw_command": sanitize_raw_text(line)})
         pos = 2
         while pos < len(parts):
             key = parts[pos].lower()
@@ -190,4 +218,4 @@ class IdentityEvaluator:
             record.review_reasons.append("Conflicting duplicate local-user definition")
             previous.review_reasons.append("Conflicting duplicate local-user definition")
         self.config.local_users.append(self._with_source_context(record, index + 1))
-        self._aaa_record(line, index)
+        self._aaa_record(line, index, extraction_status="EXTRACTED")

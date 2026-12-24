@@ -15,7 +15,8 @@ from fwmigrate.vendors.fortigate.model.route_static import FGStaticRoute
 from fwmigrate.vendors.fortigate.model.sdwan import FGSDWAN, FGSDWANZone
 from fwmigrate.vendors.fortigate.model.service import FGServiceGroup
 from fwmigrate.vendors.fortigate.model.vip import FGVIPGroup
-from fwmigrate.vendors.fortigate.model.user import FGLocalUser, FGUserGroup
+from fwmigrate.vendors.fortigate.model.user import FGLocalUser, FGUserGroup, FGUserGroupMatch
+from fwmigrate.vendors.fortigate.model.selected_sections import FGLDAPServer
 from fwmigrate.vendors.fortigate.model.vpn import FGIPsecPhase1
 from fwmigrate.vendors.fortigate.relationships.references import (
     ReferenceKind,
@@ -25,6 +26,54 @@ from fwmigrate.vendors.fortigate.relationships.references import (
 
 
 class ReferenceSemanticsTest(unittest.TestCase):
+    def test_administrator_remote_groups_are_scoped_and_report_matches(self):
+        config = FGConfig(
+            administrators=[
+                FGAdministrator(name="local"),
+                FGAdministrator(name="scoped", cli_vdom="root", remote_group="ops"),
+                FGAdministrator(name="no-ldap", cli_vdom="root", remote_group="local-only"),
+                FGAdministrator(name="missing", cli_vdom="root", remote_group="absent"),
+                FGAdministrator(name="global-assigned", cli_vdom=None, vdoms=["root"], remote_group="ops"),
+                FGAdministrator(name="global-ambiguous", cli_vdom=None, vdoms=["root", "branch"], remote_group="ops"),
+                FGAdministrator(name="outside", cli_vdom=None, vdoms=["root"], remote_group="branch-only"),
+                FGAdministrator(name="scope-unknown", cli_vdom=None, vdoms=[], remote_group="ops"),
+            ],
+            user_groups=[
+                FGUserGroup(name="ops", vdom="root", matches=[
+                    FGUserGroupMatch(server_name="directory", group_name="CN=Ops"),
+                    FGUserGroupMatch(server_name="radius", group_name="engineering"),
+                    FGUserGroupMatch(server_name="directory", group_name="CN=Admins"),
+                ]),
+                FGUserGroup(name="local-only", vdom="root"),
+                FGUserGroup(name="ops", vdom="branch"),
+                FGUserGroup(name="branch-only", vdom="branch"),
+            ],
+            ldap_servers=[FGLDAPServer(name="directory", vdom="root"), FGLDAPServer(name="directory", vdom="branch")],
+        )
+        derived = build_derived_views(config)
+        resolutions = derived.administrator_remote_groups
+
+        self.assertEqual("not_configured", resolutions[("root", "local")].status)
+        self.assertEqual("resolved", resolutions[("root", "scoped")].status)
+        self.assertEqual("resolved", resolutions[("root", "no-ldap")].status)
+        self.assertEqual((), resolutions[("root", "no-ldap")].ldap_matches)
+        self.assertEqual(("ops", "root"), (resolutions[("root", "scoped")].resolved_name, resolutions[("root", "scoped")].resolved_vdom))
+        self.assertEqual([("directory", "CN=Ops"), ("directory", "CN=Admins")], [
+            (match.server_name, match.group_name) for match in resolutions[("root", "scoped")].ldap_matches
+        ])
+        self.assertEqual([True, False, True], [match.is_ldap for match in resolutions[("root", "scoped")].matches])
+        self.assertEqual("missing", resolutions[("root", "missing")].status)
+        self.assertEqual("resolved", resolutions[("global", "global-assigned")].status)
+        self.assertEqual("root", resolutions[("global", "global-assigned")].resolved_vdom)
+        self.assertEqual("ambiguous", resolutions[("global", "global-ambiguous")].status)
+        self.assertEqual("missing", resolutions[("global", "outside")].status)
+        self.assertEqual("scope_unverified", resolutions[("global", "scope-unknown")].status)
+
+        validation = validate_config(config, derived=derived)
+        missing = [issue for issue in validation.issues if issue.domain == "administrator" and issue.field == "remote_group"]
+        self.assertEqual({"missing", "outside"}, {issue.object_name for issue in missing})
+        self.assertTrue(all("Missing from source" in issue.message for issue in missing))
+
     def test_policy_users_and_groups_resolve_within_vdom(self):
         config = FGConfig(
             local_users=[FGLocalUser(name="alice", vdom="root")],

@@ -79,6 +79,11 @@ class CiscoConnectionControl(CiscoSourceRecord):
 class CiscoManagementSetting(CiscoSourceRecord):
     setting: Optional[str] = None
     enabled: Optional[bool] = None
+    negated: bool = False
+    values: List[str] = Field(default_factory=list)
+    raw_line: Optional[str] = None
+    source_order: int = 0
+    review_reasons: List[str] = Field(default_factory=list)
 
 
 class CiscoSystemSettings(CiscoSourceRecord):

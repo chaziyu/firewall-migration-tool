@@ -10,14 +10,27 @@ from ..fortios.predefined_services import (
 from ..model.source import FGConfig
 
 
+def resolve_ipam_pool(ipam, name):
+    if not name:
+        return None
+    matches = [pool for pool in ipam.pools if pool.name == name]
+    if len(matches) == 1:
+        return "MATCHED"
+    if len(matches) > 1:
+        return "AMBIGUOUS"
+    return "Missing from source (backup may be incomplete)"
+
+
 class ReferenceKind(str, Enum):
     INTERFACE = "interface"
     ZONE = "zone"
 
     ADDRESS = "address"
+    PROXY_ADDRESS = "proxy_address"
     ADDRESS6 = "address6"
     ADDRESS_GROUP = "address_group"
     ADDRESS_GROUP6 = "address_group6"
+    MULTICAST_ADDRESS = "multicast_address"
     WILDCARD_FQDN = "wildcard_fqdn"
     EXTERNAL_ADDRESS = "external_address"
 
@@ -36,6 +49,8 @@ class ReferenceKind(str, Enum):
 
     LOCAL_USER = "local_user"
     USER_GROUP = "user_group"
+    FSSO_GROUP = "fsso_group"
+    FSSO_SERVER = "fsso_server"
 
     SSL_VPN_PORTAL = "ssl_vpn_portal"
 
@@ -235,6 +250,100 @@ class ReferenceIndex:
         return None
 
 
+@dataclass(frozen=True, slots=True)
+class RemoteGroupMatch:
+    server_name: str | None
+    group_name: str | None
+    is_ldap: bool
+
+
+@dataclass(frozen=True, slots=True)
+class AdministratorRemoteGroupResolution:
+    status: str
+    resolved_name: str | None = None
+    resolved_vdom: str | None = None
+    matches: tuple[RemoteGroupMatch, ...] = ()
+    ldap_matches: tuple[RemoteGroupMatch, ...] = ()
+
+
+def resolve_administrator_remote_groups(
+    config: FGConfig,
+    index: ReferenceIndex,
+) -> dict[tuple[str, str], AdministratorRemoteGroupResolution]:
+    """Resolve configured administrator groups using explicit CLI scope only."""
+    result: dict[tuple[str, str], AdministratorRemoteGroupResolution] = {}
+    group_objects = index.objects.get(ReferenceKind.USER_GROUP, {})
+    for administrator in config.administrators:
+        scope = administrator.cli_vdom if administrator.cli_vdom is not None else "global"
+        key = (scope, administrator.name)
+        if not administrator.remote_group:
+            result[key] = AdministratorRemoteGroupResolution("not_configured")
+            continue
+
+        if administrator.cli_vdom is not None:
+            search_vdoms = (administrator.cli_vdom,)
+        else:
+            assigned = tuple(dict.fromkeys(
+                vdom for vdom in administrator.vdoms
+                if vdom and vdom.strip().lower() not in {"all", "none"}
+            ))
+            if not assigned:
+                result[key] = AdministratorRemoteGroupResolution("scope_unverified")
+                continue
+            search_vdoms = assigned
+
+        candidates = [
+            (vdom, group_objects[(vdom, administrator.remote_group)])
+            for vdom in search_vdoms
+            if (vdom, administrator.remote_group) in group_objects
+        ]
+        duplicates = {
+            (duplicate.vdom, duplicate.name)
+            for duplicate in index.duplicates
+            if duplicate.kind is ReferenceKind.USER_GROUP
+        }
+        for vdom, _ in candidates:
+            if (vdom, administrator.remote_group) in duplicates:
+                candidates.extend(
+                    (vdom, group)
+                    for group in config.user_groups
+                    if group.vdom == vdom and group.name == administrator.remote_group
+                    and all(candidate is not group for _, candidate in candidates)
+                )
+
+        if not candidates:
+            result[key] = AdministratorRemoteGroupResolution("missing")
+            continue
+        if len(candidates) != 1:
+            result[key] = AdministratorRemoteGroupResolution("ambiguous")
+            continue
+
+        vdom, group = candidates[0]
+        matches = tuple(
+            RemoteGroupMatch(
+                server_name=match.server_name,
+                group_name=match.group_name,
+                is_ldap=bool(
+                    match.server_name
+                    and index.get(
+                        ReferenceKind.LDAP_SERVER,
+                        vdom=vdom,
+                        name=match.server_name,
+                    ) is not None
+                ),
+            )
+            for match in group.matches
+        )
+        result[key] = AdministratorRemoteGroupResolution(
+            "resolved",
+            resolved_name=group.name,
+            resolved_vdom=vdom,
+            matches=matches,
+            ldap_matches=tuple(match for match in matches if match.is_ldap),
+        )
+    return result
+
+
 def build_reference_index(
     config: FGConfig,
 ) -> ReferenceIndex:
@@ -325,10 +434,18 @@ def build_reference_index(
     _add_named(index, ReferenceKind.IP_POOL6, config.ip_pools6)
 
     _add_named(index, ReferenceKind.LOCAL_USER, config.local_users)
+    _add_named(index, ReferenceKind.PROXY_ADDRESS, config.proxy_addresses)
     _add_named(
         index,
         ReferenceKind.USER_GROUP,
         config.user_groups,
+    )
+    _add_named(index, ReferenceKind.FSSO_GROUP, config.fsso_groups)
+    _add_named(index, ReferenceKind.FSSO_SERVER, config.fsso_servers)
+    _add_named(
+        index,
+        ReferenceKind.MULTICAST_ADDRESS,
+        (item for item in config.multicast_addresses if item.family == "ipv4"),
     )
 
     _add_named(
@@ -429,6 +546,37 @@ def resolve_scoped_reference(
         return "Ambiguous", None
     target = index.get(kind, vdom=vdom, name=name)
     return ("Resolved", target) if target is not None else ("Missing", None)
+
+
+def resolve_switch_8021x_refs(index: ReferenceIndex, policy) -> dict[str, Any]:
+    if policy.vdom is None:
+        return {"user_groups": {name: "Scope not established" for name in policy.user_group},
+                "vlans": {name: "Scope not established" for name in (policy.guest_vlan, policy.auth_fail_vlan, policy.authserver_timeout_vlan) if name}}
+    def resolve(kind, name):
+        status, target = resolve_scoped_reference(index, kind=kind, vdom=policy.vdom, name=name)
+        if status == "Missing":
+            return "Missing from source (backup may be incomplete)"
+        if kind == ReferenceKind.INTERFACE and status == "Resolved" and not (getattr(target, "vlanid", None) is not None or getattr(target, "type", None) == "vlan"):
+            return "Target type not verified"
+        return status
+    return {"user_groups": {name: resolve(ReferenceKind.USER_GROUP, name) for name in policy.user_group},
+            "vlans": {name: resolve(ReferenceKind.INTERFACE, name) for name in (policy.guest_vlan, policy.auth_fail_vlan, policy.authserver_timeout_vlan) if name}}
+
+
+def resolve_proxy_address_refs(index: ReferenceIndex, policy) -> dict[str, Any]:
+    def resolve(name, kinds):
+        if policy.vdom is None:
+            return "Scope not established"
+        results = [resolve_scoped_reference(index, kind=kind, vdom=policy.vdom, name=name)[0] for kind in kinds]
+        if "Ambiguous" in results or results.count("Resolved") > 1:
+            return "Ambiguous"
+        if "Resolved" in results or index.resolve_any(vdom=policy.vdom, name=name, kinds=kinds):
+            return "Resolved"
+        return "Missing from source (backup may be incomplete)"
+    src_kinds = (ReferenceKind.ADDRESS, ReferenceKind.ADDRESS_GROUP, ReferenceKind.PROXY_ADDRESS)
+    dst_kinds = (*src_kinds, ReferenceKind.VIP, ReferenceKind.VIP_GROUP)
+    return {"srcaddr": {name: resolve(name, src_kinds) for name in policy.srcaddr},
+            "dstaddr": {name: resolve(name, dst_kinds) for name in policy.dstaddr}}
 
 
 def index_dns_domain_filter_tables(config: FGConfig) -> dict[tuple[str, int | None], list[Any]]:
@@ -895,8 +1043,8 @@ def collect_broken_references(
         for field, names, kinds in (
             ("srcintf", proxy.srcintf, policy_interface_like),
             ("dstintf", proxy.dstintf, policy_interface_like),
-            ("srcaddr", proxy.srcaddr, ipv4_address_like),
-            ("dstaddr", proxy.dstaddr, destination_address_like),
+            ("srcaddr", proxy.srcaddr, (*ipv4_address_like, ReferenceKind.PROXY_ADDRESS)),
+            ("dstaddr", proxy.dstaddr, (*destination_address_like, ReferenceKind.PROXY_ADDRESS)),
             ("srcaddr6", proxy.srcaddr6, ipv6_address_like),
             ("dstaddr6", proxy.dstaddr6, ipv6_address_like),
             ("service", proxy.service, service_like),
@@ -1366,6 +1514,9 @@ def _implicit_reference(
     if ReferenceKind.ADDRESS6 in kinds:
         if name.lower() in {"all", "all6"}:
             return ReferenceKind.ADDRESS6
+
+    if ReferenceKind.MULTICAST_ADDRESS in kinds and name.lower() in {"any", "all"}:
+        return ReferenceKind.MULTICAST_ADDRESS
 
     if (
         ReferenceKind.ADDRESS in kinds

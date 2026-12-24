@@ -47,6 +47,74 @@ test('Overview prefetches deferred sections while the active section remains ava
   assert.equal(requests.length, 2)
 })
 
+test('Overview loads static exposure after its first frame and shares the audit across tabs', async (t) => {
+  const harness = createHookHarness()
+  const requests = []
+  const frames = new Map()
+  let frameId = 0
+  globalThis.requestAnimationFrame = (callback) => { frames.set(++frameId, callback); return frameId }
+  globalThis.cancelAnimationFrame = (id) => frames.delete(id)
+  t.after(() => {
+    delete globalThis.requestAnimationFrame
+    delete globalThis.cancelAnimationFrame
+  })
+
+  const { SourceReport } = loadSourceReport(harness.hooks, { overrides: {
+    '../source/sourceApi': {
+      fetchSecurityAudit: (_vendor, source, { signal }) =>
+        new Promise((resolve) => requests.push({ source, signal, resolve })),
+    },
+    './SecurityAuditPanel': { PublicExposureCard: 'PublicExposureCard', SecurityAuditPanel: 'SecurityAuditPanel' },
+  } })
+  const data = { vendor: 'palo_alto', source_evidence: { source_name: 'first.xml' }, sections: {} }
+  const replacement = { ...data, source_evidence: { source_name: 'second.xml' } }
+  const audit = {
+    exposure: [{ interface: 'wan', severity: 'critical' }],
+    certificate_summary: { expired: 0, expiring_soon: 0 },
+    quick_audit: { high_count: 0, med_count: 0 },
+    posture: {},
+  }
+  function render(activeSection, report = data) {
+    harness.resetCursor()
+    const tree = nodes(SourceReport({ data: report, activeSection, exportStatus: '' }))
+    harness.flushEffects()
+    return tree
+  }
+
+  assert.equal(render('Overview').find((node) => node.type === 'PublicExposureCard').props.audit, null)
+  assert.equal(requests.length, 0)
+  assert.equal(frames.size, 1)
+  frames.get(frameId)()
+  assert.equal(requests.length, 0)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.equal(requests.length, 1)
+
+  assert.equal(render('Security Audit').find((node) => node.type === 'SecurityAuditPanel').props.externalLoading, true)
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].signal.aborted, false)
+  requests[0].resolve(audit)
+  await Promise.resolve()
+  assert.equal(render('Overview').find((node) => node.type === 'PublicExposureCard').props.audit, audit)
+  assert.equal(render('Security Audit').find((node) => node.type === 'SecurityAuditPanel').props.initialAudit, audit)
+  assert.equal(requests.length, 1)
+
+  render('Overview', replacement)
+  assert.equal(frames.size, 1)
+  const panel = render('Security Audit', replacement).find((node) => node.type === 'SecurityAuditPanel')
+  assert.equal(frames.size, 0)
+  assert.equal(panel.props.initialAudit, null)
+  assert.equal(requests.length, 2)
+  assert.equal(requests[1].source, replacement.source_evidence)
+
+  render('Overview')
+  assert.equal(requests[1].signal.aborted, true)
+  requests[1].resolve({ ...audit })
+  await Promise.resolve()
+  assert.equal(render('Overview').find((node) => node.type === 'PublicExposureCard').props.audit, audit)
+  render('Objects')
+  assert.equal(frames.size, 0)
+})
+
 test('active deferred tabs get a priority slot and source changes abort stale requests', async () => {
   const harness = createHookHarness()
   const requests = []
@@ -62,20 +130,20 @@ test('active deferred tabs get a priority slot and source changes abort stale re
   const replacement = { ...initial, source_evidence: { source_name: 'second.xml' } }
   function render(data) {
     harness.resetCursor()
-    const tree = nodes(SourceReport({ data, activeSection: 'Policies & NAT', exportStatus: '' }))
+    const tree = nodes(SourceReport({ data, activeSection: 'Objects', exportStatus: '' }))
     harness.flushEffects()
     return tree
   }
   render(initial)
-  assert.equal(requests.length, 3)
-  assert.deepEqual(requests.map(({ section }) => section), ['policies', 'nat', 'addresses'])
+  assert.deepEqual(requests.map(({ section }) => section), ['addresses', 'source_inventory'])
   render(replacement)
-  assert.equal(requests.slice(0, 3).every(({ signal }) => signal.aborted), true)
-  requests[0].resolve({ rows: [{ name: 'stale-policy' }] })
+  assert.equal(requests.slice(0, 2).every(({ signal }) => signal.aborted), true)
+  assert.deepEqual(requests.slice(2).map(({ section }) => section), ['addresses', 'source_inventory'])
+  requests[0].resolve({ rows: [{ name: 'stale-address' }] })
   await Promise.resolve()
   const next = render(replacement)
-  assert.notEqual(next.find((node) => node.type?.name === 'SourceRowsTable')?.props.rows[0]?.name, 'stale-policy')
-  assert.ok(requests.length <= 6, 'priority plus background fetches stay within three concurrent requests')
+  assert.notEqual(next.find((node) => node.type?.name === 'SourceRowsTable')?.props.rows[0]?.name, 'stale-address')
+  assert.equal(requests.length, 4)
 })
 
 test('CSV export neutralizes formula prefixes and report helpers keep sensitive values out of search', async () => {
@@ -102,6 +170,25 @@ test('PAN-OS details use logical groups and omit sensitive fields', () => {
     assert.equal(groups.some((group) => group.title === expectedGroup), true)
     assert.equal(groups.flatMap((group) => group.fields).some(([key]) => key.includes('password') || key.includes('pre_shared_key')), false)
   }
+})
+
+test('PAN-OS interface details expose NDP, LLDP and upstream NAT settings', () => {
+  const groups = presentation.detailGroups({ name: 'ethernet1/1', ndp_proxy_enabled: 'no', lldp_enable: 'yes', upstream_nat_static_ip: '192.0.2.10' }, 'interface_topology', 'palo_alto')
+  const fields = groups.flatMap((group) => group.fields.map(([key]) => key))
+  assert.ok(fields.includes('ndp_proxy_enabled'))
+  assert.ok(fields.includes('lldp_enable'))
+  assert.ok(fields.includes('upstream_nat_static_ip'))
+})
+
+test('ASA IPsec profiles appear in the VPN report group as source rows', () => {
+  const profiles = [{ name: 'profile-a', sa_lifetime_kilobytes: 'unlimited' }]
+  const vpn = presentation.reportSections({ ipsec_profiles: profiles })
+  assert.equal(vpn.length, 1)
+  assert.equal(vpn[0].label, 'VPN')
+  assert.equal(vpn[0].subsections[0].key, 'ipsec_profiles')
+  assert.deepEqual(vpn[0].subsections[0].rows[0], {
+    name: 'profile-a', sa_lifetime_kilobytes: 'unlimited', 'Source section': 'ipsec_profiles',
+  })
 })
 
 test('topology rows render without load-more truncation, reset on filters, and keep full inspector values', () => {
@@ -156,6 +243,93 @@ test('topology rows render without load-more truncation, reset on filters, and k
   assert.equal(table().props.rows.length, 1)
   assert.equal(tree.some((node) => node.props.children === 'Load more rows'), false)
   assert.deepEqual(data, beforeData)
+})
+
+test('administrator remote groups navigate to the exact VDOM row and reset destination filters', () => {
+  const harness = createHookHarness()
+  const exports = loadSourceReport(harness.hooks, { overrides: { './ReportDetails': { ReportDetails: 'ReportDetails' } } })
+  const admin = { name: 'global-admin', vdom: null, remote_group: 'operators', remote_group_status: 'resolved', remote_group_resolved_name: 'operators', remote_group_resolved_vdom: 'branch' }
+  const rootGroup = { name: 'operators', vdom: 'root' }
+  const branchGroup = { name: 'operators', vdom: 'branch' }
+  const data = { vendor: 'fortigate', sections: { administrators: [admin], user_groups: [rootGroup, branchGroup] } }
+  let activeSection = 'Users & Auth'
+  function render() {
+    let tree
+    for (let attempt = 0; attempt < 8; attempt++) {
+      harness.resetCursor()
+      tree = nodes(exports.SourceReport({ data, activeSection, onSectionChange(next) { activeSection = next }, exportStatus: '' }))
+      harness.flushEffects()
+    }
+    return tree
+  }
+  let tree = render()
+  tree.find((node) => node.props.id === 'subsection-tab-user_groups')?.props.onClick()
+  tree = render()
+  tree.find((node) => node.props['aria-label'] === 'Filter report scope')?.props.onChange({ target: { value: 'root' } })
+  tree = render()
+  tree.find((node) => node.type === 'input' && node.props.type === 'search')?.props.onChange({ target: { value: 'no matching group' } })
+  tree = render()
+  assert.equal(tree.find((node) => node.type?.name === 'SourceRowsTable').props.rows.length, 0)
+  tree.find((node) => node.props['aria-label'] === 'Filter report scope')?.props.onChange({ target: { value: '' } })
+  tree = render()
+  tree.find((node) => node.props.id === 'subsection-tab-administrators')?.props.onClick()
+  tree = render()
+  const table = () => tree.find((node) => node.type?.name === 'SourceRowsTable')
+  assert.equal(table().props.rows[0].name, 'global-admin')
+  table().props.onSelect(table().props.rows[0])
+  tree = render()
+  let details = tree.find((node) => node.type === 'ReportDetails')
+  assert.equal(details.props.target.label, 'User group')
+  assert.equal(typeof details.props.onNavigate, 'function')
+  details.props.onNavigate()
+  tree = render()
+  details = tree.find((node) => node.type === 'ReportDetails')
+  assert.equal(activeSection, 'Users & Auth')
+  assert.equal(details.props.subsection, 'user_groups')
+  assert.equal(details.props.row.vdom, 'branch')
+  assert.equal(details.props.row.name, 'operators')
+
+  const older = { name: 'old-preview', vdom: 'root', remote_group: 'operators' }
+  const missing = { name: 'missing-admin', vdom: 'root', remote_group: 'absent', remote_group_status: 'missing', review: 'Missing from source' }
+  const olderHarness = createHookHarness()
+  const olderExports = loadSourceReport(olderHarness.hooks, { overrides: { './ReportDetails': { ReportDetails: 'ReportDetails' } } })
+  const olderData = { vendor: 'fortigate', sections: { administrators: [older], user_groups: [rootGroup, branchGroup] } }
+  let olderTree
+  for (let attempt = 0; attempt < 8; attempt++) {
+    olderHarness.resetCursor()
+    olderTree = nodes(olderExports.SourceReport({ data: olderData, activeSection: 'Users & Auth', exportStatus: '' }))
+    olderHarness.flushEffects()
+  }
+  olderTree.find((node) => node.props.id === 'subsection-tab-administrators')?.props.onClick()
+  for (let attempt = 0; attempt < 8; attempt++) {
+    olderHarness.resetCursor()
+    olderTree = nodes(olderExports.SourceReport({ data: olderData, activeSection: 'Users & Auth', exportStatus: '' }))
+    olderHarness.flushEffects()
+  }
+  olderTree.find((node) => node.type?.name === 'SourceRowsTable').props.onSelect(olderTree.find((node) => node.type?.name === 'SourceRowsTable').props.rows[0])
+  for (let attempt = 0; attempt < 8; attempt++) {
+    olderHarness.resetCursor()
+    olderTree = nodes(olderExports.SourceReport({ data: olderData, activeSection: 'Users & Auth', exportStatus: '' }))
+    olderHarness.flushEffects()
+  }
+  details = olderTree.find((node) => node.type === 'ReportDetails')
+  assert.equal(details.props.target, undefined)
+  assert.equal(details.props.onNavigate, undefined)
+  olderData.sections = { ...olderData.sections, administrators: [missing] }
+  for (let attempt = 0; attempt < 8; attempt++) {
+    olderHarness.resetCursor()
+    olderTree = nodes(olderExports.SourceReport({ data: olderData, activeSection: 'Users & Auth', exportStatus: '' }))
+    olderHarness.flushEffects()
+  }
+  olderTree.find((node) => node.type?.name === 'SourceRowsTable').props.onSelect(olderTree.find((node) => node.type?.name === 'SourceRowsTable').props.rows[0])
+  for (let attempt = 0; attempt < 8; attempt++) {
+    olderHarness.resetCursor()
+    olderTree = nodes(olderExports.SourceReport({ data: olderData, activeSection: 'Users & Auth', exportStatus: '' }))
+    olderHarness.flushEffects()
+  }
+  details = olderTree.find((node) => node.type === 'ReportDetails')
+  assert.equal(details.props.row.remote_group_status, 'missing')
+  assert.equal(details.props.target, undefined)
 })
 
 test('Excel controls explain vendor evidence and retain progress and disabled states', async () => {

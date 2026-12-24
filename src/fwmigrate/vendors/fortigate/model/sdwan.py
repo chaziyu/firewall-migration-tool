@@ -69,6 +69,7 @@ class FGSDWANHealthCheck(BaseModel):
     )
 
     interval: int | None = None
+    probe_timeout: int | None = None
     failtime: int | None = None
     recoverytime: int | None = None
     latency_threshold: int | None = None

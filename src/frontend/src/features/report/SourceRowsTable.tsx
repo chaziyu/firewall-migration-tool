@@ -8,7 +8,9 @@ import {
   estimateColumnWidthPx,
   fieldLabel,
   isMonoColumn,
+  interfaceAddressDisplay,
   rowSemanticClass,
+  topologyRowIdentity,
   tableColumnLabel,
 } from './reportPresentation'
 
@@ -42,6 +44,8 @@ export function SourceRowsTable({
   sortAsc = true,
   onSort,
   onSelect,
+  collapsedTopologyIds,
+  onToggleTopology,
 }: {
   rows: ReportRowRecord[]
   columns: string[]
@@ -54,8 +58,51 @@ export function SourceRowsTable({
   sortAsc?: boolean
   onSort?: (col: string) => void
   onSelect: (row: ReportRowRecord) => void
+  collapsedTopologyIds?: Set<string>
+  onToggleTopology?: (id: string) => void
 }) {
   const hasSort = Boolean(onSort)
+  const topologyConnectors = useMemo(() => {
+    const byId = new Map(rows.map((row, index) => [topologyRowIdentity(row, index), row]))
+    const idByRow = new Map(rows.map((row, index) => [row, topologyRowIdentity(row, index)]))
+    const siblings = new Map<string, string[]>()
+    for (let index = 0; index < rows.length; index += 1) {
+      const row = rows[index]
+      const parentId = typeof row.topology_parent_id === 'string' ? row.topology_parent_id : ''
+      const ids = siblings.get(parentId) ?? []
+      ids.push(topologyRowIdentity(row, index))
+      siblings.set(parentId, ids)
+    }
+    const hasFollowingSibling = new Map<string, boolean>()
+    for (const ids of siblings.values()) ids.forEach((id, index) => hasFollowingSibling.set(id, index < ids.length - 1))
+    const guides = new Map<string, { width: number; path: string }>()
+    if (!topology) return guides
+    for (let index = 0; index < rows.length; index += 1) {
+      const row = rows[index]
+      const id = topologyRowIdentity(row, index)
+      const depth = Math.max(0, Number(row.topology_depth ?? 0))
+      const parentId = typeof row.topology_parent_id === 'string' ? row.topology_parent_id : ''
+      const segments: string[] = []
+      if (siblings.get(id)?.length) segments.push(`M${depth * 16 + 8} 50 V100`)
+      if (depth && parentId && byId.has(parentId)) {
+        segments.push(`M${(depth - 1) * 16 + 8} 0 V50`)
+        if (hasFollowingSibling.get(id)) segments.push(`M${(depth - 1) * 16 + 8} 50 V100`)
+        segments.push(`M${(depth - 1) * 16 + 8} 50 H${depth * 16 + 8}`)
+        let ancestor = byId.get(parentId)
+        while (ancestor) {
+          const ancestorId = idByRow.get(ancestor) ?? ''
+          const ancestorDepth = Math.max(0, Number(ancestor.topology_depth ?? 0))
+          if (ancestorDepth > 0 && hasFollowingSibling.get(ancestorId)) {
+            segments.push(`M${(ancestorDepth - 1) * 16 + 8} 0 V100`)
+          }
+          const nextParentId = typeof ancestor.topology_parent_id === 'string' ? ancestor.topology_parent_id : ''
+          ancestor = byId.get(nextParentId)
+        }
+      }
+      if (segments.length) guides.set(id, { width: depth * 16 + 12, path: segments.join(' ') })
+    }
+    return guides
+  }, [rows, topology])
   const estimatedWidths = useMemo(() => Object.fromEntries(columns.map((key) => {
     const label = topology && key === 'name' ? 'Interface' : tableColumnLabel(key)
     return [key, estimateColumnWidthPx(key, rows, {
@@ -74,27 +121,48 @@ export function SourceRowsTable({
       widthKind: columnWidth(key),
       mono: isMonoColumn(key),
       sortable: hasSort,
-      cellText: (row) => cellSummary(topology && key === 'name' ? row.display_name ?? row.name : row[key]),
-      cellTitle: (row, summaryText) => cellTooltip(topology && key === 'name' ? row.display_name ?? row.name : row[key], summaryText),
+      cellText: (row) => cellSummary(topology && key === 'ip'
+        ? interfaceAddressDisplay(row[key])
+        : topology && key === 'alias' && !String(row.alias ?? '').trim() ? row.description : row[key]),
+      cellTitle: (row, summaryText) => cellTooltip(topology && key === 'ip'
+        ? interfaceAddressDisplay(row[key])
+        : topology && key === 'alias' && !String(row.alias ?? '').trim() ? row.description : row[key], summaryText),
       isMuted: (row) => {
-        const value = topology && key === 'name' ? row.display_name ?? row.name : row[key]
+        const value = topology && key === 'name' ? row.display_name ?? row.name
+          : topology && key === 'alias' && !String(row.alias ?? '').trim() ? row.description : row[key]
         if (value == null) return true
         if (typeof value === 'object' && !Array.isArray(value)) return Object.keys(value).length === 0
         return false
       },
       renderCell: (row, _idx, summaryText) => {
         const value = topology && key === 'name' ? row.display_name ?? row.name : row[key]
-        const badgeVariant = cellBadgeVariant(key, value)
-        return badgeVariant ? <span className={`fw-badge fw-badge-${badgeVariant}`}>{summaryText}</span> : summaryText
+        if (topology && key === 'name') {
+          const identity = topologyRowIdentity(row, _idx)
+          const childCount = Number(row.topology_child_count ?? 0)
+          const depth = Math.max(0, Number(row.topology_depth ?? 0))
+          const guide = topologyConnectors.get(identity)
+          return <div className={`topology-name-cell${wrapRows ? ' wrapped' : ''}`} style={{ marginInlineStart: `${depth * 16}px` }}>
+            {guide && <svg className="topology-connector" aria-hidden="true" focusable="false" viewBox={`0 0 ${guide.width} 100`} preserveAspectRatio="none" style={{ left: `${-depth * 16}px`, width: `${guide.width}px` }}><path d={guide.path} /></svg>}
+            {childCount > 0 ? <button type="button" className="topology-expand-toggle" aria-label={`${collapsedTopologyIds?.has(identity) ? 'Expand' : 'Collapse'} ${summaryText}; ${childCount} resolved direct children`} aria-expanded={!collapsedTopologyIds?.has(identity)} onClick={(event) => { event.stopPropagation(); onToggleTopology?.(identity) }}>{collapsedTopologyIds?.has(identity) ? '▸' : '▾'}</button> : <span className="topology-expand-spacer" aria-hidden="true" />}
+            <span className="topology-secondary-cell">{row.name == null ? summaryText : String(row.name)}</span>
+            {childCount > 0 && <span className="topology-child-count">{childCount}</span>}
+          </div>
+        }
+        const shownText = topology && key === 'ip' ? cellSummary(interfaceAddressDisplay(value)) : summaryText
+        if (topology && ['alias', 'description', 'security_zone', 'sdwan_zone', 'vdom', 'scope', 'role', 'vrf'].includes(key)) return <span className="topology-secondary-cell">{shownText}</span>
+        const badgeVariant = topology && key === 'status'
+          ? (['disable', 'disabled'].includes(String(value ?? '').trim().toLowerCase()) ? 'deny' : ['enable', 'enabled'].includes(String(value ?? '').trim().toLowerCase()) ? 'allow' : null)
+          : cellBadgeVariant(key, value)
+        return badgeVariant ? <span className={`fw-badge fw-badge-${badgeVariant}`}>{shownText}</span> : shownText
       },
     }
-  }), [columns, estimatedWidths, topology, hasSort])
+  }), [columns, estimatedWidths, topology, hasSort, wrapRows, collapsedTopologyIds, onToggleTopology, topologyConnectors])
 
   return (
     <DataTable
       rows={rows}
       columns={tableColumns}
-      rowKey={(row, rowIndex) => `${row.name ?? row.policy_id ?? rowIndex}-${rowIndex}`}
+      rowKey={(row, rowIndex) => topology ? topologyRowIdentity(row, rowIndex) : `${row.name ?? row.policy_id ?? rowIndex}-${rowIndex}`}
       rowHeight={wrapRows ? SOURCE_WRAPPED_ROW_HEIGHT : SOURCE_ROW_HEIGHT}
       wrapRows={wrapRows}
       resizable

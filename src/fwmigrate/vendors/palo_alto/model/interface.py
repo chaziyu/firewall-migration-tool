@@ -25,6 +25,10 @@ class PANInterfaceUnit(BaseModel):
     ipv4_addresses: list[str] | None = None
     ipv6_addresses: list[PANInterfaceIPv6Address] | None = None
     management_profile: str | None = None
+    netflow_profile: str | None = None
+    ndp_proxy_enabled: str | None = None
+    lldp_enable: str | None = None
+    upstream_nat_static_ip: str | None = None
     sdwan_enabled: str | None = None
     ipv6_sdwan_enabled: str | None = None
     sdwan_interface_profile: str | None = None
@@ -48,6 +52,9 @@ class PANInterface(BaseModel):
     speed: str | None = None
     duplex: str | None = None
     management_profile: str | None = None
+    netflow_profile: str | None = None
+    ndp_proxy_enabled: str | None = None
+    upstream_nat_static_ip: str | None = None
     mtu: str | None = None
     ipv4_addresses: list[str] | None = None
     ipv6_addresses: list[PANInterfaceIPv6Address] | None = None

@@ -54,8 +54,13 @@ def extract_interfaces(
             vdom=vdom,
             field_map={
                 "member": "members",
+                "secondary-IP": "secondary_ip",
             },
         )
+        # Conversion planners still use raw source keys to detect unsupported semantics.
+        for key in ("netflow-sampler", "speed", "src-check", "secondary-IP", "ip-managed-by-fortiipam"):
+            if key in evaluation.values:
+                attributes["raw_extra"][key] = evaluation.values[key]
 
         attributes["cli_vdom"] = vdom
         attributes["cli_scope"] = cli_scope

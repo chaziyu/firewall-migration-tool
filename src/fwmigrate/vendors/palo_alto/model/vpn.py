@@ -16,7 +16,9 @@ class PANIKEGateway(PANNamedSourceModel):
     authentication_method: str | None = None
     pre_shared_key_configured: bool | None = None
     local_id: str | None = None
+    local_id_type: str | None = None
     peer_id: str | None = None
+    peer_id_type: str | None = None
     ikev1_dpd_enabled: str | None = None
     ikev1_dpd_interval: str | None = None
     ikev1_dpd_retry: str | None = None

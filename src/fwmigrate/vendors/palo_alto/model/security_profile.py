@@ -13,6 +13,7 @@ class PANVulnerabilityRule(PANNestedSourceModel):
     threat_name: str | None = None
     host: str | None = None
     vendor_ids: list[str] | None = None
+    cves: list[str] | None = None
     severities: list[str] | None = None
     category: str | None = None
     action: str | None = None
@@ -34,6 +35,7 @@ class PANVulnerabilityException(PANNestedSourceModel):
 class PANVulnerabilityProfile(PANNamedSourceModel):
     rules: list[PANVulnerabilityRule] | None = None
     exceptions: list[PANVulnerabilityException] | None = None
+    inline_models: list[dict] | None = None
 
 
 class PANSecurityProfileGroup(PANNamedSourceModel):

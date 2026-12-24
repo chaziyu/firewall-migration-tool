@@ -33,6 +33,7 @@ from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_c
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.vendors.fortigate.validation.validator import validate_config
 from fwmigrate.vendors.fortigate.model.policy import FGPolicy
+from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 from fwmigrate.source_reporting import ExcelExportProfile
 from fwmigrate.source_reporting import ExcelExportMetrics
 
@@ -250,6 +251,64 @@ class ExcelReportTest(unittest.TestCase):
         )
         output.seek(0)
         return load_workbook(output, data_only=False)
+
+    def test_administrator_remote_group_columns_match_preview_in_both_profiles(self):
+        source = '''config user ldap
+ edit directory
+  set server 192.0.2.10
+ next
+end
+config user group
+ edit operators
+  config match
+   edit 1
+    set server-name directory
+    set group-name "CN=Operators"
+   next
+  end
+ next
+end
+config global
+ config system admin
+  edit global-admin
+   set vdom root
+   set remote-auth enable
+   set remote-group operators
+  next
+  edit missing-admin
+   set vdom root
+   set remote-auth enable
+   set remote-group absent
+  next
+ end
+end
+'''
+        reporter = FortiGateSourceReporter()
+        analysis = reporter.analyze_source(source)
+        self.assertIsNone(analysis.extracted.config.administrators[0].cli_vdom)
+        self.assertEqual(["root"], analysis.extracted.config.administrators[0].vdoms)
+        preview = reporter.build_preview(analysis)
+        preview_by_name = {row["name"]: row for row in preview["sections"]["administrators"]}
+        outputs = []
+        for profile in (ExcelExportProfile.FULL, ExcelExportProfile.FAST):
+            workbook = self._workbook(source, profile)
+            headers, rows = self._rows(workbook["Administrators"])
+            by_name = {row[headers.index("Name")]: dict(zip(headers, row)) for row in rows}
+            self.assertEqual("operators", by_name["global-admin"]["Remote Group"])
+            self.assertEqual("root", by_name["global-admin"]["Remote Group VDOM"])
+            self.assertEqual("resolved", by_name["global-admin"]["Remote Group Status"])
+            self.assertIn("Server Name = directory", by_name["global-admin"]["LDAP Group Matches"])
+            self.assertIn("Group Name = CN=Operators", by_name["global-admin"]["LDAP Group Matches"])
+            self.assertIn(by_name["missing-admin"]["LDAP Group Matches"], (None, ""))
+            self.assertEqual("missing", by_name["missing-admin"]["Remote Group Status"])
+            self.assertIn("Missing from source", by_name["missing-admin"]["Review Reasons"])
+            self.assertEqual(preview_by_name["global-admin"]["remote_group_status"], by_name["global-admin"]["Remote Group Status"])
+            self.assertEqual(preview_by_name["global-admin"]["remote_group_resolved_vdom"], by_name["global-admin"]["Remote Group VDOM"])
+            self.assertIn("User Groups", workbook.sheetnames)
+            self.assertIn("User Group Matches", workbook.sheetnames)
+            outputs.append({name: by_name[name] for name in by_name})
+            workbook.close()
+        self.assertEqual(outputs[0], outputs[1])
 
     def test_fast_excludes_traceability_appendices_and_keeps_full_intact(self):
         full = self._workbook(profile=ExcelExportProfile.FULL)
@@ -974,6 +1033,37 @@ end
             headers, rows = self._rows(workbook[sheet_name])
             row = next(row for row in rows if row[headers.index(identity_header)] == identity)
             self.assertEqual("ipv6", row[headers.index("Address Family")], sheet_name)
+
+    def test_full_excel_static_route_coverage_scopes_shared_ids_by_family(self):
+        workbook = self._workbook('''config router static
+    edit 1
+        set dst 192.0.2.0 255.255.255.0
+    next
+    edit 2
+        set dst 198.51.100.0 255.255.255.0
+    next
+end
+config router static6
+    edit 1
+        set dst 2001:db8::/64
+    next
+end
+''')
+
+        route_headers, route_rows = self._rows(workbook["Routes"])
+        routes = [
+            (row[route_headers.index("Route ID")], row[route_headers.index("Address Family")])
+            for row in route_rows
+        ]
+        self.assertEqual([(1, "ipv4"), (2, "ipv4"), (1, "ipv6")], routes)
+
+        coverage_headers, coverage_rows = self._rows(workbook["Extraction Coverage"])
+        coverage = {row[coverage_headers.index("Source Section")]: row for row in coverage_rows}
+        for path, count in (("router static", 2), ("router static6", 1)):
+            row = coverage[path]
+            self.assertEqual(count, row[coverage_headers.index("Source Records")])
+            self.assertEqual(count, row[coverage_headers.index("Typed Objects")])
+            self.assertEqual(0, row[coverage_headers.index("Model Gaps")])
 
     def test_ssl_vpn_client_secret_presence_reaches_workbook(self):
         workbook = self._workbook('''config vpn ssl client

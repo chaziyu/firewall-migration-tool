@@ -122,6 +122,31 @@ def test_progressive_preview_matches_full_and_restores_expired_source(vendor, fi
     assert initial == full
 
 
+@pytest.mark.parametrize(("vendor", "fixture"), [
+    ("fortigate", "example_fortigate.conf"),
+    ("palo_alto", "example_palo_alto.xml"),
+])
+def test_policy_section_preserves_rows_and_can_restore_source(vendor, fixture):
+    source = (Path(__file__).resolve().parents[1] / "fixtures" / fixture).read_bytes()
+    client = create_app({"TESTING": True}).test_client()
+    response = client.post("/api/preview", data={
+        "source_vendor": vendor, "file": (io.BytesIO(source), fixture),
+    })
+    assert response.status_code == 200
+    full = response.get_json()
+    assert full["sections"]["policies"]
+    request = {"source_vendor": vendor, "source_digest": full["source_digest"], "section": "policies"}
+    section = client.post("/api/preview/section", json=request)
+    assert section.status_code == 200
+    assert section.get_json()["rows"] == full["sections"]["policies"]
+    restored_client = create_app({"TESTING": True}).test_client()
+    assert restored_client.post("/api/preview/section", json=request).status_code == 410
+    request.pop("source_digest")
+    restored = restored_client.post("/api/preview/section", json={**request, "source": full["source_evidence"]})
+    assert restored.status_code == 200
+    assert restored.get_json()["rows"] == full["sections"]["policies"]
+
+
 @pytest.mark.parametrize('profile', ['fast', 'full'])
 @pytest.mark.parametrize('vendor,source', EXCEL_SOURCE_CASES, ids=[case[0] for case in EXCEL_SOURCE_CASES])
 def test_all_vendor_exports_preserve_oversized_sanitized_evidence(profile, vendor, source):

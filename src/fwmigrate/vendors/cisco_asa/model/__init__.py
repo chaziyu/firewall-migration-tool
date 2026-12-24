@@ -8,9 +8,9 @@ from .service import CiscoNetworkServiceObject, CiscoPortSpec, CiscoServicePort,
 from .acl import CiscoACLEndpoint, CiscoACLBinding, CiscoAccessRule, CiscoACLRemark
 from .nat import CiscoNATRule
 from .schedule import CiscoTimeRangeClause, CiscoTimeRange
-from .routing import CiscoStaticRoute, CiscoTrack, CiscoSLAMonitor, CiscoRouteMapRule, CiscoRouteMap, CiscoPolicyRoutePathMonitor
+from .routing import CiscoStaticRoute, CiscoTrack, CiscoSLAMonitor, CiscoRouteMapRule, CiscoRouteMap, CiscoPolicyRoutePathMonitor, CiscoBGPProcess, CiscoBGPAddressFamily, CiscoBGPNeighbor, CiscoBGPNetwork
 from .identity import CiscoAAARecord, CiscoAAAServerGroup, CiscoAAAServerHost, CiscoLocalUser, CiscoAAAAuthenticationRule, CiscoAAAAuthorizationRule, CiscoAAAAccountingRule, CiscoCommandPrivilege
-from .vpn import CiscoIKEPolicy, CiscoIKEv2Proposal, CiscoIPsecTransformSet, CiscoIPsecProfile, CiscoVPNAddressPool, CiscoCryptoMap, CiscoTunnelGroup, CiscoGroupPolicy, CiscoTrustpointRecord, CiscoWebVPNConfig, CiscoVPNAddressAssignment
+from .vpn import CiscoIKEPolicy, CiscoIKEv2Proposal, CiscoCryptoGlobalSetting, CiscoWCCPSetting, CiscoDynamicAccessPolicy, CiscoIPsecTransformSet, CiscoIPsecProfile, CiscoVPNAddressPool, CiscoCryptoMap, CiscoTunnelGroup, CiscoGroupPolicy, CiscoTrustpointRecord, CiscoWebVPNConfig, CiscoVPNAddressAssignment
 from .mpf import CiscoInspectionPolicySection, CiscoTCPMapSetting, CiscoClassMapMatch, CiscoClassMap, CiscoInspectAction, CiscoMPFConnectionAction, CiscoMPFPoliceAction, CiscoPolicyMapClass, CiscoPolicyMap, CiscoTCPMap, CiscoServicePolicy, CiscoIPSAction
 from .dhcp import CiscoDHCPOption, CiscoDHCPGlobalSettings, CiscoDHCPServer, CiscoDHCPRelayServer, CiscoDHCPReservation, CiscoDHCPRelay
 from .management import CiscoHTTPServerConfig, CiscoDNSServerGroup, CiscoDNSSettings, CiscoConnectionControl, CiscoManagementSetting, CiscoSystemSettings, CiscoNTPServer, CiscoManagementAccessRule, CiscoICMPManagementRule, CiscoSNMPSetting, CiscoLoggingSetting, CiscoEnableCredential
@@ -45,12 +45,19 @@ __all__ = [
     'CiscoRouteMapRule',
     'CiscoRouteMap',
     'CiscoPolicyRoutePathMonitor',
+    'CiscoBGPProcess',
+    'CiscoBGPAddressFamily',
+    'CiscoBGPNeighbor',
+    'CiscoBGPNetwork',
     'CiscoTimeRangeClause',
     'CiscoTimeRange',
     'CiscoSourceRecord',
     'CiscoTrafficZone',
     'CiscoIKEPolicy',
     'CiscoIKEv2Proposal',
+    'CiscoCryptoGlobalSetting',
+    'CiscoWCCPSetting',
+    'CiscoDynamicAccessPolicy',
     'CiscoIPsecTransformSet',
     'CiscoIPsecProfile',
     'CiscoVPNAddressPool',

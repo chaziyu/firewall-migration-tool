@@ -86,10 +86,33 @@ def source_for(args):
             'validation': '        set srcaddr missing-address\n',
         }[args.workload]
         return source.replace('        set action accept\n', '        set action accept\n' + extra)
+    if args.vendor == 'palo_alto' and args.workload == 'synthetic':
+        return make_palo_alto_source(args.scale)
     if args.vendor == 'juniper_srx':
         return '\n'.join(['set system host-name benchmark-srx'] + [
             f'set security address-book global address host-{i} 192.0.2.1/32' for i in range(1000 * args.scale)])
     return (Path(__file__).resolve().parents[1] / 'tests/fixtures' / FIXTURES[args.vendor]).read_text(encoding='utf-8')
+
+
+def make_palo_alto_source(scale):
+    address_count = 1000 * scale
+    policy_count = 2000 * scale
+    addresses = ''.join(
+        f'<entry name="bench-address-{i}"><ip-netmask>10.{(i >> 16) & 255}.{(i >> 8) & 255}.{i & 255}/32</ip-netmask></entry>'
+        for i in range(address_count)
+    )
+    policies = ''.join(
+        f'<entry name="bench-rule-{i}"><from><member>any</member></from><to><member>any</member></to>'
+        f'<source><member>bench-address-{i % address_count}</member></source>'
+        f'<destination><member>any</member></destination><service><member>any</member></service>'
+        f'<application><member>any</member></application><action>allow</action></entry>'
+        for i in range(policy_count)
+    )
+    return (
+        '<config version="11.1.0"><devices><entry name="localhost.localdomain"><vsys><entry name="vsys1">'
+        f'<address>{addresses}</address><rulebase><security><rules>{policies}</rules></security></rulebase>'
+        '</entry></vsys></entry></devices></config>'
+    )
 
 
 def worker(args):
@@ -205,7 +228,7 @@ def main():
     parser.add_argument('--profile', choices=['both', 'fast', 'full'], default='fast')
     parser.add_argument('--input', type=Path)
     parser.add_argument('--scale', type=int, default=1)
-    parser.add_argument('--workload', choices=['basic', 'wrapped', 'nat', 'validation'], default='basic')
+    parser.add_argument('--workload', choices=['basic', 'wrapped', 'nat', 'validation', 'synthetic'], default='basic')
     parser.add_argument('--repeat', type=int, default=5)
     parser.add_argument('--warmup', type=int, default=1)
     parser.add_argument('--http', action='store_true')
@@ -223,8 +246,10 @@ def main():
         parser.error('counts must be positive; warmup nonnegative; read delay between 0 and 1000 ms')
     if args.input and args.vendor == 'all':
         parser.error('--input requires one vendor')
-    if args.workload != 'basic' and args.vendor != 'fortigate':
-        parser.error('synthetic workload variants require --vendor fortigate')
+    if args.workload in {'wrapped', 'nat', 'validation'} and args.vendor != 'fortigate':
+        parser.error('wrapped, nat, and validation workloads require --vendor fortigate')
+    if args.workload == 'synthetic' and args.vendor != 'palo_alto':
+        parser.error('the synthetic workload requires --vendor palo_alto')
     if args.worker:
         print(json.dumps(worker(args)))
         return

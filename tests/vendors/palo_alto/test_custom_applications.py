@@ -23,7 +23,8 @@ def test_custom_applications_extract_only_from_supported_contexts():
     item = config.custom_applications[0]
     assert (item.category, item.subcategory, item.technology, item.risk, item.description) == (
         "business-systems", "web-based", "browser-based", "3", "Example app")
-    assert item.raw_extra["signature"]["and-condition"]["or-condition"] == {"member": "synthetic-member"}
+    assert item.signature["and-condition"]["or-condition"] == {"member": "synthetic-member"}
+    assert "signature" not in item.raw_extra
 
 
 def test_custom_application_references_resolve_by_scope_and_keep_predefined_fallback():
