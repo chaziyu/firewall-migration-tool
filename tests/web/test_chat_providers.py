@@ -550,3 +550,61 @@ def test_reverse_vip_lookup_by_explicit_policy_ids():
             {"name": "vip-a", "vip_policy_ids": [3]},
             {"name": "vip-b", "vip_policy_ids": [22]}]
     assert matched_vip_rows(rows, "Confirm policies 3 and 22") == rows[1:]
+
+
+def test_report_context_intent_routing():
+    from fwmigrate.web_support.chat_context import context_route, report_context_budget
+
+    scenario = ("Router A performs DNAT to 192.0.2.5. Router B owns 192.0.2.5. "
+                "Firewall C is behind Router B. Assuming ordinary forwarding, who receives the packet?")
+    assert context_route(scenario) == "general"
+    assert context_route("What is DNAT?") == "general"
+    assert context_route("Explain policy 3") == "focused"
+    assert context_route("Can both VIPs reach it?") == "focused"
+    assert context_route("Conduct a comprehensive assessment of the uploaded configuration") == "comprehensive"
+    assert context_route("Router A and Router B: assuming normal routing, compare with the actual configuration") == "focused"
+    assert report_context_budget(scenario, "general", 20000, False) == 0
+    assert report_context_budget("Explain policy 3", "focused", 20000, False) == 8000
+    assert report_context_budget("Explain policy 3", "focused", 20000, True) == 20000
+    assert report_context_budget("Comprehensive assessment", "comprehensive", 30000, False) == 50000
+
+
+def test_report_hypothetical_omits_source_and_prior_history(provisioned, monkeypatch):
+    from fwmigrate.application.source.preview import SourcePreviewService
+
+    chat_service.chat_store.clear_all()
+    prompts = []
+    monkeypatch.setattr(chat_providers, "call_ctc", lambda **kwargs: prompts.append(kwargs) or "OK")
+    app = create_app({"TESTING": True, "WEB_MODE": "local"})
+    client = app.test_client()
+    assert client.post("/api/chat/settings", base_url=LOCAL, json={"api_key": "synthetic-token"}).status_code == 200
+    upload = client.post("/api/preview", base_url=LOCAL, data={
+        "file": (io.BytesIO(b"config system global\n    set hostname FG-PRIVATE-SYNTHETIC\nend\n"), "private.conf"),
+        "source_vendor": "fortigate", "defer_details": "true",
+    }).get_json()
+    payload = {"vendor": "fortigate", "filename": "private.conf",
+               "source_digest": upload["source_digest"], "evidence_id": upload.get("evidence_id")}
+    first = client.post("/api/chat", base_url=LOCAL, json={**payload, "question": "Summarize routing"}).get_json()
+    assert first["ok"] and first["timing"]["context_route"] == "focused"
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("General question must not build a report")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(SourcePreviewService, "build_preview", unexpected)
+        scenario = ("Router A performs DNAT to 192.0.2.5. Router B owns 192.0.2.5. "
+                    "Firewall C is behind Router B. Assuming ordinary forwarding, who receives the packet?")
+        result = client.post("/api/chat", base_url=LOCAL, json={**payload, "question": scenario}).get_json()
+        assert result["ok"] and result["timing"]["context_route"] == "general"
+        assert result["timing"]["context_chars"] == 0
+        messages = prompts[-1]["messages"]
+        assert len(messages) == 2
+        assert "FG-PRIVATE-SYNTHETIC" not in messages[0]["content"]
+        assert "private.conf" not in messages[0]["content"]
+        assert scenario == messages[-1]["content"]
+        outsider = app.test_client()
+        assert outsider.post("/api/chat", base_url=LOCAL, json={**payload, "question": scenario}).status_code == 410
+    third = client.post("/api/chat", base_url=LOCAL, json={**payload, "question": "Summarize routing"}).get_json()
+    assert third["ok"] and third["timing"]["context_route"] == "focused"
+    assert all("192.0.2.5" not in message["content"] for message in prompts[-1]["messages"])
+    chat_service.chat_store.clear_all()

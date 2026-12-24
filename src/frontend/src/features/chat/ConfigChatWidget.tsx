@@ -74,6 +74,7 @@ export function ConfigChatWidget({
   const [timing, setTiming] = useState<{
     context_ms: number; inference_ms: number; total_ms: number; context_chars: number; context_cache_hit: boolean
     request_chars?: number; generation_budget?: number; reasoning_requested?: string; reasoning_sent?: string
+    context_route?: string; context_budget_chars?: number | null
     reasoning_fallback?: boolean; finish_reason?: string; prompt_tokens?: number; completion_tokens?: number
     reasoning_tokens?: number; total_tokens?: number; truncated?: boolean
   } | null>(null)
@@ -608,7 +609,8 @@ export function ConfigChatWidget({
             {sending && <div className="fw-chat-progress" role="status">Processing request… {elapsed}s</div>}
              {timing && !sending && <div className="fw-chat-timing" title={[
                `Context: ${timing.context_ms} ms · Inference: ${timing.inference_ms} ms`,
-               `Config: ${timing.context_chars.toLocaleString()} chars · Cache: ${timing.context_cache_hit ? 'hit' : 'miss'}`,
+               timing.context_route ? `Context route: ${timing.context_route}` : '',
+               `Config: ${timing.context_chars.toLocaleString()} chars${timing.context_budget_chars == null ? '' : ` / ${timing.context_budget_chars.toLocaleString()} budget`} · Cache: ${timing.context_route === 'general' ? 'skipped' : timing.context_cache_hit ? 'hit' : 'miss'}`,
                timing.request_chars != null ? `Request: ${timing.request_chars.toLocaleString()} chars` : '',
                timing.generation_budget != null ? `Budget: ${timing.generation_budget.toLocaleString()} tokens` : '',
                timing.reasoning_sent != null ? `Reasoning requested: ${timing.reasoning_requested ?? 'unknown'} · Sent: ${timing.reasoning_sent}${timing.reasoning_fallback ? ' (fallback)' : ''}` : '',

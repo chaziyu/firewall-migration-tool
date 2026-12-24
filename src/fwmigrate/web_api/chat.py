@@ -301,7 +301,7 @@ def register_chat_routes(app) -> None:
     @app.route("/api/chat", methods=["POST"])
     def chat_ask():
         from fwmigrate.web_support import chat_service
-        from fwmigrate.web_support.chat_context import is_detailed, retain_user_context
+        from fwmigrate.web_support.chat_context import context_route, report_context_budget, report_history, retain_user_context
 
         payload = request.get_json(silent=True)
         if not isinstance(payload, dict):
@@ -324,8 +324,9 @@ def register_chat_routes(app) -> None:
             started = perf_counter()
             context_hit = False
             base_budget = ctc.context_chars if ctc else chat_service.DEFAULT_SUMMARY_CHARS
-            context_budget = min(chat_service.MAX_SUMMARY_CHARS, base_budget * (2 if is_detailed(question) else 1))
             workspace_mode = payload.get("workspace_mode")
+            route = "workspace" if workspace_mode is not None else context_route(question)
+            context_budget = report_context_budget(question, route, base_budget, bool(sess.working_context))
             if workspace_mode is not None:
                 from fwmigrate.web_support.workspace_chat import workspace_identity, workspace_summary
                 if request.content_length and request.content_length > 32768:
@@ -368,10 +369,13 @@ def register_chat_routes(app) -> None:
                 sess.config_digest = identity
                 sess.vendor, sess.filename = vendor, filename
                 sess.vendor_mismatch = None
-                focus = chat_service.retrieval_question(question, sess.chat_history, sess.working_context)
-                cache_key = sha256(json.dumps([focus, context_budget]).encode()).hexdigest()
+                focus = chat_service.retrieval_question(question, report_history(sess.chat_history), sess.working_context)
+                cache_key = sha256(json.dumps([route, focus, context_budget]).encode()).hexdigest()
                 summary = sess.context_cache.get(cache_key)
-                if summary is not None:
+                if route == "general":
+                    # Still resolve/authorize the active source; skip report and simulator work.
+                    summary = ""
+                elif summary is not None:
                     context_hit = True
                     sess.context_cache.move_to_end(cache_key)
                 else:
@@ -424,9 +428,10 @@ def register_chat_routes(app) -> None:
                     sess.working_context.clear()
                     sess.context_cache.clear()
                 sess.config_digest = digest
-                sess.config_summary = chat_service.build_config_summary(vendor=vendor, filename=filename,
-                                                                        preview=preview, question=chat_service.retrieval_question(question, sess.chat_history, sess.working_context),
-                                                                        context_chars=context_budget)
+                sess.config_summary = "" if route == "general" else chat_service.build_config_summary(
+                    vendor=vendor, filename=filename, preview=preview,
+                    question=chat_service.retrieval_question(question, report_history(sess.chat_history), sess.working_context),
+                    context_chars=context_budget)
                 sess.vendor, sess.filename = vendor, filename
                 detected = chat_service.detect_vendor_from_content(source_text or "")
                 sess.vendor_mismatch = detected if detected and detected != vendor else None
@@ -435,13 +440,14 @@ def register_chat_routes(app) -> None:
             else:
                 # Do not reuse a previous question's focused evidence for a new question.
                 return respond(sess, created, {"ok": False, "error": "Source evidence is required for this question."}, 400)
-            if not sess.config_summary:
+            if not sess.config_summary and route != "general":
                 return respond(sess, created, {"ok": False, "error": "No active firewall configuration context provided."}, 404)
             context_ms = (perf_counter() - started) * 1000
             inference_started = perf_counter()
             args = dict(question=question, config_summary=sess.config_summary, vendor=vendor, filename=filename,
-                        chat_history=sess.chat_history, vendor_mismatch=sess.vendor_mismatch,
-                        working_context=sess.working_context)
+                        chat_history=sess.chat_history if route == "workspace" else report_history(sess.chat_history),
+                        vendor_mismatch=sess.vendor_mismatch, working_context=sess.working_context,
+                        context_route=route)
             if workspace_mode is not None:
                 args["workspace_mode"] = workspace_mode
             if not ctc or sess.ctc_identity != ctc.identity:
@@ -450,7 +456,7 @@ def register_chat_routes(app) -> None:
             ok, reply = chat_service.ask_ctc(provider=ctc, api_key=active_ctc_key(sess, ctc),
                                              diagnostics=diagnostics, **args)
             inference_ms = (perf_counter() - inference_started) * 1000
-            if workspace_mode is None:
+            if workspace_mode is None and route != "general":
                 # Even a failed completion must not lose user-provided topology.
                 # Never retain the active credential if pasted accidentally.
                 active = active_ctc_key(sess, ctc)
@@ -463,8 +469,12 @@ def register_chat_routes(app) -> None:
                     reply = reply.replace(active_key, "[REDACTED]")
                 if diagnostics.get("truncated"):
                     reply += "\n\n[Response truncated at the model generation limit.]"
-                sess.chat_history.extend([{"role": "user", "content": question},
-                                          {"role": "assistant", "content": reply}])
+                safe_question = question.replace(active_key, "[REDACTED]") if active_key else question
+                turn = [{"role": "user", "content": safe_question}, {"role": "assistant", "content": reply}]
+                if route == "general":
+                    for message in turn:
+                        message["context_route"] = "general"
+                sess.chat_history.extend(turn)
                 sess.chat_history = sess.chat_history[-20:]
             if sess.reset_requested.is_set():
                 clear_context(sess)
@@ -474,6 +484,7 @@ def register_chat_routes(app) -> None:
                                           "timing": {"context_ms": round(context_ms), "inference_ms": round(inference_ms),
                                                      "total_ms": round((perf_counter() - started) * 1000),
                                                      "context_chars": len(sess.config_summary), "context_cache_hit": context_hit,
+                                                     "context_route": route, "context_budget_chars": context_budget if route != "workspace" else None,
                                                      **diagnostics},
                                           **status(sess, local, remember, ctc)})
         finally:

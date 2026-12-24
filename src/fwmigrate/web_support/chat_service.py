@@ -156,7 +156,15 @@ def _fmt_rows(rows: list[Any], max_rows: int = 120) -> list[str]:
     for row in rows[:max_rows]:
         if isinstance(row, dict):
             parts = []
-            for k, v in row.items():
+            # Keep decisive packet-matching fields ahead of decorative/report metadata.
+            priority = ("analysis", "provenance", "vdom", "scope", "name", "policy_id", "order", "status", "action",
+                        "extip", "mappedip", "mapped_addr", "portforward", "extport", "mappedport", "protocol",
+                        "extintf", "src_filter", "srcfilter", "source_addresses", "destination_addresses",
+                        "source_interfaces", "destination_interfaces", "services", "service", "schedule",
+                        "nat", "snat", "nat_mode", "vip_policy_ids", "destination", "gateway", "interface")
+            ordered_keys = dict.fromkeys((*[key for key in priority if key in row], *row))
+            for k in ordered_keys:
+                v = row[k]
                 if str(k).lower().replace("-", "_") in _CHAT_OMIT_KEYS:
                     continue
                 v = sanitize_source_value(str(k), _strip_raw_fields(v))
@@ -355,11 +363,15 @@ def build_config_summary(
         if not selected:
             selected = [key for key in sections if sections.get(key) and key not in {"source_inventory", "extraction_coverage"}][:8]
         selected = selected[:16]
+        # VIP/policy evidence is decisive for exposure questions, even when VPN keywords match first.
+        if requested_policy_ids(question) or re.search(r"\b(vip[s]?|dnat|port.forward\w*|expos\w*)\b", question, re.I):
+            preferred = ("vips", "policies", "security_rules", "nat", "nat_rules", "interfaces", "routes")
+            selected = [key for key in preferred if key in selected] + [key for key in selected if key not in preferred]
         related = matched_vip_rows(sections.get("vips") or [], question) if vendor == "fortigate" else []
         policy_keys = related_policy_keys(related)
         counts = [f"{key}={len(value)}" for key, value in sections.items() if isinstance(value, list) and value]
         out.append("Available section counts (not all rows included): " + ", ".join(counts)[:4000])
-        remaining = max(0, budget - len("\n".join(out)) - 3000)
+        remaining = max(0, budget - len("\n".join(out)) - min(3000, budget // 5))
         for index, key in enumerate(selected):
             value = sections.get(key)
             if not value and isinstance(deferred, dict) and deferred.get(key):
@@ -369,7 +381,8 @@ def build_config_summary(
                 continue
             rows = value if isinstance(value, list) else [value]
             share = remaining // max(1, len(selected) - index)
-            section_budget = min(16000, share * (2 if key in ("validation", "unresolved_references") else 1), remaining)
+            weight = 2 if key in ("validation", "unresolved_references", "vips", "policies", "security_rules") else 1
+            section_budget = min(16000, share * weight, remaining)
             if section_budget < 200:
                 out.append(f"\n[{key}] — {len(rows)} entries; omitted due to context budget.")
                 continue
@@ -417,7 +430,15 @@ def build_system_prompt(
     vendor_mismatch: str | None = None,
     workspace_mode: str = "report",
     working_context: str = "",
+    context_route: str = "focused",
 ) -> str:
+    if context_route == "general" and workspace_mode == "report":
+        return (
+            "You are a firewall and network engineering assistant. Answer the self-contained question as stated. "
+            "No device configuration evidence is supplied. Preserve explicit scenario premises; owning an IP address "
+            "is not the same as owning its subnet. Distinguish final destination, next hop and local delivery. "
+            "Do not introduce assumptions about actual devices, routing or live status. Answer directly and concisely."
+        )
     if workspace_mode != "report":
         from fwmigrate.web_support.workspace_chat import MODE_GUIDANCE
         return (
@@ -442,7 +463,7 @@ def build_system_prompt(
         "Available workflow views: Configuration Report (Overview, Interfaces, Objects, Schedules, Policies, NAT, Routes, VPN, References, Extraction) "
         "and Plan Migration.\n"
         f"{mismatch_note}\n"
-        "Engineering reasoning: identify the actual question, establish device ownership and roles, trace traffic through NAT, policy, routing, local delivery and return path as relevant. Consider downstream VPN termination and other plausible architectures; NAT is not decryption. Check the conclusion against earlier user statements and the available evidence. Correct contradictions and incorrect assumptions rather than agreeing. Before recommending changes, assess dependencies and potential outages. Distinguish a potential issue from a confirmed diagnosis.\n"
+        "Engineering reasoning: identify the actual question, establish device ownership and roles, trace traffic through NAT, policy, routing, local delivery and return path as relevant. Consider downstream VPN termination and other plausible architectures; NAT is not decryption. Preserve explicit user-stated premises: ownership of an interface IP is not subnet membership. If a translated destination equals a device-owned address, normal delivery is local to that device, not forwarding to its downstream neighbor, unless a specific exception is evidenced. A next hop is not the final destination. Never infer VPN independence from private selectors versus public VIPs; verify IKE/NAT-T endpoints and dependencies. Do not guarantee zero change impact or treat identical SSH host keys as absolute device-identity proof. Check the conclusion against earlier user statements and the available evidence. Correct contradictions and incorrect assumptions rather than agreeing. Before recommending changes, assess dependencies and potential outages. Distinguish a potential issue from a confirmed diagnosis.\n"
         "Guidelines:\n"
         "1. Answer the actual technical concern directly, using the conversation, configuration evidence and general vendor networking knowledge. Distinguish user-provided topology from parsed configuration, derived conclusions and unknowns. Never invent rules, IPs, interfaces, object ownership or live results. Do not ask again for established facts.\n"
         "2. Truncation Awareness: If a section notes '... and N more entries omitted for brevity' or the summary is truncated, "
@@ -463,15 +484,16 @@ def build_system_prompt(
 def ask_ctc(*, provider, api_key: str | None, question: str, config_summary: str, vendor: str,
             filename: str, chat_history: list[dict[str, str]], vendor_mismatch: str | None = None,
             workspace_mode: str = "report", diagnostics: dict | None = None,
-            working_context: list[str] | None = None) -> tuple[bool, str]:
+            working_context: list[str] | None = None, context_route: str = "focused") -> tuple[bool, str]:
     from fwmigrate.web_support.chat_providers import call_ctc, provider_error
 
     if not api_key:
         return False, "Enter your authorized CTC API token in chat settings."
-    recent = bounded_history(chat_history)
+    # A self-contained hypothetical has no dependency on loaded source or old answers.
+    recent = [] if context_route == "general" and workspace_mode == "report" else bounded_history(chat_history)
     prompt = build_system_prompt(config_summary=config_summary, vendor=vendor, filename=filename,
                                  vendor_mismatch=vendor_mismatch, workspace_mode=workspace_mode,
-                                 working_context=earlier_user_context(working_context or [], recent))
+                                 working_context=earlier_user_context(working_context or [], recent), context_route=context_route)
     messages = [{"role": "system", "content": prompt}, *recent,
                 {"role": "user", "content": question}]
     try:
