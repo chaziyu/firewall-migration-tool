@@ -235,19 +235,33 @@ class _ObjectIndex:
             existing = self.by_scoped_uid.get(key)
             if existing is None or (is_primary and (existing.get("cpmitable") or "").lower() not in _PRIMARY_OBJECT_TABLES):
                 self.by_scoped_uid[key] = row
+        alias_rows = defaultdict(list)
         for row in list(self.by_scoped_uid.values()):
             uid = row["objid"]
             dom = row.get("domainid") or ""
-            for alias in {uid, _source_uid(row)} - {None}:
-                self.by_uid[alias].append(row)
-                self.by_scoped_uid.setdefault((dom, alias), row)
+            self.by_uid[uid].append(row)
+            alias = _source_uid(row)
+            if alias and alias != uid:
+                alias_rows[(dom, alias)].append(row)
             tbl = (row.get("cpmitable") or "").strip().lower()
             if tbl in _PRIMARY_OBJECT_TABLES and (row.get("cpmitype") or "").strip():
                 self.primary_rows.append(row)
+        self.ambiguous_aliases = set()
+        for (dom, alias), candidates in alias_rows.items():
+            # Exact object IDs take precedence. Do not choose a conflicting alias.
+            if (dom, alias) in self.by_scoped_uid:
+                continue
+            if len(candidates) == 1:
+                self.by_scoped_uid[(dom, alias)] = candidates[0]
+                self.by_uid[alias].append(candidates[0])
+            else:
+                self.ambiguous_aliases.add((dom, alias))
 
     def lookup(self, uid: str, domain_id: str | None = None) -> dict[str, Any] | None:
         uid = _uid(uid) or ""
         if domain_id:
+            if (domain_id, uid) in self.ambiguous_aliases:
+                return None
             row = self.by_scoped_uid.get((domain_id, uid))
             if row is not None:
                 return row
@@ -357,7 +371,7 @@ def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, di
                     index.resolve_ref(ref["uid"], dom_id, name_hint=ref["name"])
                     for ref in targets if ref["uid"]
                 ]
-        if isinstance(nat, dict):
+        if nat_flag is not False and isinstance(nat, dict):
             source_nat = {}
             for field in ("generate_nat_rules", "communicate_with_server_behind_nat", "netobj_adtr_method"):
                 value = _fwset_scalar(nat.get(field))
