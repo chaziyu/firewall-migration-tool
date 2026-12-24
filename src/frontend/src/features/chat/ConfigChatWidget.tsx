@@ -24,6 +24,8 @@ type Settings = {
   ctc_imported?: boolean
   ctc_insecure_http?: boolean
   ctc_reasoning_effort?: string | null
+  ctc_generation_tokens?: number | null
+  ctc_detailed_generation_tokens?: number | null
   can_remember?: boolean
   key_status?: KeyStatus
   ok?: boolean
@@ -69,7 +71,12 @@ export function ConfigChatWidget({
   const requestInFlight = useRef(false)
   const loadedState = useRef<{ path: string; attempt: number } | null>(null)
   const [elapsed, setElapsed] = useState(0)
-  const [timing, setTiming] = useState<{ context_ms: number; inference_ms: number; total_ms: number; context_chars: number; context_cache_hit: boolean } | null>(null)
+  const [timing, setTiming] = useState<{
+    context_ms: number; inference_ms: number; total_ms: number; context_chars: number; context_cache_hit: boolean
+    request_chars?: number; generation_budget?: number; reasoning_requested?: string; reasoning_sent?: string
+    reasoning_fallback?: boolean; finish_reason?: string; prompt_tokens?: number; completion_tokens?: number
+    reasoning_tokens?: number; total_tokens?: number; truncated?: boolean
+  } | null>(null)
   const [vendorMismatch, setVendorMismatch] = useState<string | null>(null)
   const [keyStatus, setKeyStatus] = useState<KeyStatus>({ configured: false, source: null, masked: null })
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -79,6 +86,7 @@ export function ConfigChatWidget({
   const [ctcImported, setCtcImported] = useState(false)
   const [ctcInsecureHttp, setCtcInsecureHttp] = useState(false)
   const [reasoningEffort, setReasoningEffort] = useState<string | null>(null)
+  const [generationBudget, setGenerationBudget] = useState<string | null>(null)
   const [canRemember, setCanRemember] = useState(false)
   const [remember, setRemember] = useState(false)
   const [settingsBusy, setSettingsBusy] = useState(false)
@@ -101,6 +109,7 @@ export function ConfigChatWidget({
     if (data.ctc_imported !== undefined) setCtcImported(data.ctc_imported)
     if (data.ctc_insecure_http !== undefined) setCtcInsecureHttp(data.ctc_insecure_http)
     if (data.ctc_reasoning_effort !== undefined) setReasoningEffort(data.ctc_reasoning_effort)
+    if (data.ctc_generation_tokens !== undefined) setGenerationBudget(data.ctc_generation_tokens == null ? null : `${data.ctc_generation_tokens.toLocaleString()} / ${data.ctc_detailed_generation_tokens?.toLocaleString() ?? "—"}`)
     if (data.can_remember !== undefined) setCanRemember(data.can_remember)
     if (data.key_status) {
       setKeyStatus(data.key_status)
@@ -535,6 +544,7 @@ export function ConfigChatWidget({
             <div id="fw-chat-key-drawer" className="fw-chat-key-drawer">
               <div className="fw-chat-key-row"><strong>{providerLabel}</strong><span className="fw-chat-key-hint">{keyStatus.remembered ? 'Saved on this device' : 'Current session only'}</span></div>
               {reasoningEffort && <div className="fw-chat-key-hint">Reasoning request: {reasoningEffort === 'off' ? 'omitted' : reasoningEffort + ' (provider support not verified)'}</div>}
+              {generationBudget && <div className="fw-chat-key-hint">Generation budget: {generationBudget} tokens</div>}
               {ctcImportAllowed ? (
                 <div className="fw-chat-settings-actions">
                   {importControl(true)}
@@ -596,7 +606,17 @@ export function ConfigChatWidget({
               ))
             )}
             {sending && <div className="fw-chat-progress" role="status">Processing request… {elapsed}s</div>}
-            {timing && !sending && <div className="fw-chat-timing" title={`Context: ${timing.context_ms} ms · Provider: ${timing.inference_ms} ms · ${timing.context_chars.toLocaleString()} characters · Context cache: ${timing.context_cache_hit ? "hit" : "miss"}`}>Completed in {(timing.total_ms / 1000).toFixed(1)}s</div>}
+             {timing && !sending && <div className="fw-chat-timing" title={[
+               `Context: ${timing.context_ms} ms · Inference: ${timing.inference_ms} ms`,
+               `Config: ${timing.context_chars.toLocaleString()} chars · Cache: ${timing.context_cache_hit ? 'hit' : 'miss'}`,
+               timing.request_chars != null ? `Request: ${timing.request_chars.toLocaleString()} chars` : '',
+               timing.generation_budget != null ? `Budget: ${timing.generation_budget.toLocaleString()} tokens` : '',
+               timing.reasoning_sent != null ? `Reasoning requested: ${timing.reasoning_requested ?? 'unknown'} · Sent: ${timing.reasoning_sent}${timing.reasoning_fallback ? ' (fallback)' : ''}` : '',
+               timing.prompt_tokens != null ? `Input tokens: ${timing.prompt_tokens.toLocaleString()}` : '',
+               timing.completion_tokens != null ? `Completion tokens: ${timing.completion_tokens.toLocaleString()}` : '',
+               timing.reasoning_tokens != null ? `Reasoning tokens: ${timing.reasoning_tokens.toLocaleString()}` : '',
+               timing.finish_reason ? `Finish: ${timing.finish_reason}` : '',
+             ].filter(Boolean).join('\n')}>{timing.truncated || timing.finish_reason === 'length' ? 'Generation limit reached in' : 'Finished in'} {(timing.total_ms / 1000).toFixed(1)}s</div>}
             <div ref={messagesEndRef} />
           </div>
           {readyToChat && <form className="fw-chat-input-bar" onSubmit={(e) => { e.preventDefault(); void sendQuestion(question) }}>

@@ -45,7 +45,7 @@ def test_ctc_transport_uses_fixed_endpoint_and_bearer_header(provisioned, monkey
     assert captured["auth"] == "Bearer synthetic-token"
     assert captured["payload"]["model"] == "synthetic-model"
     assert captured["payload"]["stream"] is False
-    assert captured["payload"]["reasoning_effort"] == "medium"
+    assert captured["payload"]["reasoning_effort"] == "high"
     assert "synthetic-token" not in json.dumps(captured["payload"])
 
 
@@ -326,8 +326,8 @@ def test_focused_context_prioritizes_findings_and_reports_omissions():
     assert "synthetic-secret" not in summary
     assert "address-2999" not in summary
     assert "policies=2000" in summary
-    assert chat_service.output_token_budget("Summarize routes") == 2048
-    assert chat_service.output_token_budget("Detailed analysis") == 4096
+    assert chat_service.output_token_budget("Summarize routes") == 8192
+    assert chat_service.output_token_budget("Detailed analysis") == 16384
     history = [{"role": "user", "content": "x" * 4000} for _ in range(10)]
     assert len(chat_service.bounded_history(history)) == 6
 
@@ -448,7 +448,7 @@ def test_reasoning_falls_back_only_on_explicit_rejection(provisioned, monkeypatc
     args = {"provider": provider, "api_key": "synthetic-token", "messages": [{"role": "user", "content": "Hello"}]}
     assert chat_providers.call_ctc(**args) == "OK"
     assert chat_providers.call_ctc(**args) == "OK"
-    assert captured[0]["reasoning_effort"] == "medium"
+    assert captured[0]["reasoning_effort"] == "high"
     assert all("reasoning_effort" not in row for row in captured[1:])
     assert len(captured) == 3
     assert chat_providers.effective_reasoning_effort(provider) == "off"
@@ -480,3 +480,37 @@ def test_packet_trace_requires_unambiguous_inputs():
     assert _packet_inputs("SSH from 198.51.100.1 to 192.0.2.5") == {
         "src_ip": "198.51.100.1", "dst_ip": "192.0.2.5", "dst_port": "22", "protocol": "tcp"}
     assert _packet_inputs("SSH from 198.51.100.1 to 192.0.2.5 and source 198.51.100.2") is None
+
+
+def test_completion_diagnostics_and_truncation():
+    diagnostics = {}
+    body = {"choices": [{"finish_reason": "length", "message": {"content": "Partial answer", "reasoning_content": "never expose"}}],
+            "usage": {"prompt_tokens": 100, "completion_tokens": 200, "total_tokens": 300,
+                      "completion_tokens_details": {"reasoning_tokens": 150}}}
+    assert chat_providers._completion(body, diagnostics) == "Partial answer"
+    assert diagnostics == {"prompt_tokens": 100, "completion_tokens": 200, "total_tokens": 300,
+                           "reasoning_tokens": 150, "finish_reason": "length", "truncated": True}
+    body["choices"][0]["message"]["content"] = None
+    with pytest.raises(chat_providers.CtcResponseError, match="generation limit"):
+        chat_providers._completion(body, {})
+    with pytest.raises(chat_providers.CtcResponseError, match="did not contain"):
+        chat_providers._completion({"choices": []}, {})
+
+
+def test_generation_budget_provisioning_and_legacy_profile(imported_profile, monkeypatch):
+    metadata, provider, _ = chat_providers.parse_provisioning(imported_profile)
+    assert provider.reasoning_effort == "high"
+    assert provider.generation_tokens == 8192 and provider.detailed_generation_tokens == 16384
+    assert provider.context_chars == 20000
+    legacy = {key: value for key, value in metadata.items()
+              if key not in ("generation_tokens", "detailed_generation_tokens", "context_chars")}
+    legacy["reasoning_effort"] = "medium"
+    assert chat_providers.ctc_provider(legacy).reasoning_effort == "high"
+    configured, medium, _ = chat_providers.parse_provisioning({**imported_profile, "reasoning_effort": "medium",
+                                                               "generation_tokens": 4096, "detailed_generation_tokens": 8192})
+    assert chat_providers.ctc_provider(configured) == medium
+    assert chat_service.output_token_budget("Explain", medium) == 4096
+    with pytest.raises(ValueError):
+        chat_providers.parse_provisioning({**imported_profile, "generation_tokens": 20000, "detailed_generation_tokens": 8192})
+    monkeypatch.setenv("FWMIGRATE_AI_CTC_REASONING_EFFORT", "low")
+    assert chat_providers.ctc_provider(legacy).reasoning_effort == "low"

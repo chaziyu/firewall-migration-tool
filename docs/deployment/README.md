@@ -35,7 +35,10 @@ Keep one complete provisioning JSON in an approved department-restricted company
   "model": "approved-model-id",
   "api_key": "REPLACE_WITH_APPROVED_DEDICATED_TOKEN",
   "timeout": 300,
-  "reasoning_effort": "medium",
+  "reasoning_effort": "high",
+  "generation_tokens": 8192,
+  "detailed_generation_tokens": 16384,
+  "context_chars": 20000,
   "allow_http": 0
 }
 ```
@@ -54,7 +57,7 @@ Imports permit only literal RFC1918 IPv4 endpoints; hostname-based imports requi
 Legacy non-secret `%LOCALAPPDATA%\FirewallMigrationTool\ai\provider.json` is still supported as a fallback. Environment variables from [the example](../../.env.example) are optional explicit overrides, not automatically loaded from .env. Conflicting overrides reject import; saved tokens are bound to endpoint and model. No external AI provider fallback. Legacy Gemini credentials are ignored and removed on the next credential-store write. Structured summaries use existing redaction but arbitrary names/comments may still be confidential. Never commit real provisioning JSON, credentials or customer data to GitHub or include them in an installer.
 
 
-Reasoning defaults to `medium` for chat requests. Provisioning accepts `low`, `medium`, `high` or `off`. A minimal connection test does not establish model support. An explicit unsupported-parameter response permits one retry without the field; that endpoint/model/effort combination omits it until process restart. Successful requests do not prove the inference server honours the field. Do not increase effort or token budgets without measuring the approved model's latency and context limits.
+Reasoning defaults to `high` for the current harness experiment. Previously imported V1 profiles containing the old persisted `medium` default but no generation budget are treated as high in memory; reimport with explicit generation budgets and `medium` to retain that setting. Environment overrides take precedence. Generation budgets default to 8,192 / 16,384 tokens and are bounded at 32,768; configuration context defaults to 20,000 characters (maximum 50,000). These requested limits are not proof of model support. The timing tooltip includes provider-reported usage and finish reason when available; partial length-limited responses are labelled and empty/malformed completions receive specific safe errors. Provisioning accepts `low`, `medium`, `high` or `off`. A minimal connection test does not establish model support. An explicit unsupported-parameter response permits one retry without the field; that endpoint/model/effort combination omits it until process restart. Successful requests do not prove the inference server honours the field. Do not increase effort or token budgets without measuring the approved model's latency and context limits.
 
 
 Chat focuses configuration retrieval on the current question and recent user context, prioritises typed entities and scoped VIP policy references, and can attach configuration-only simulator evidence. Automatic FortiGate VIP analysis uses the existing inbound NAT audit and route lookup. Explicit packet traces require an unambiguous source, destination, transport, port and scope. No live probes run automatically. The model must distinguish parsed facts, user-reported topology, simulator results and unknown operational state.

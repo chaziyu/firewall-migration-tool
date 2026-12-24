@@ -15,8 +15,8 @@ from fwmigrate.web_support.chat_analysis import entity_pattern, matched_vip_rows
 
 MAX_SUMMARY_CHARS = 50_000
 MAX_HISTORY_CHARS = 24_000
-DEFAULT_OUTPUT_TOKENS = 2048
-MAX_OUTPUT_TOKENS = 4096
+DEFAULT_OUTPUT_TOKENS = 8192
+MAX_OUTPUT_TOKENS = 16384
 SESSION_TTL_SECONDS = 30 * 60
 MAX_SESSIONS = 32
 
@@ -236,8 +236,11 @@ def retrieval_question(question: str, history: list[dict[str, str]]) -> str:
     return "\n".join([question, *previous])
 
 
-def output_token_budget(question: str) -> int:
-    return MAX_OUTPUT_TOKENS if re.search(r"\b(detailed|comprehensive|in depth|step by step|exhaustive)\b", question, re.I) else DEFAULT_OUTPUT_TOKENS
+def output_token_budget(question: str, provider=None) -> int:
+    detailed = bool(re.search(r"\b(detailed|comprehensive|in depth|step by step|exhaustive)\b", question, re.I))
+    if provider is not None:
+        return provider.detailed_generation_tokens if detailed else provider.generation_tokens
+    return MAX_OUTPUT_TOKENS if detailed else DEFAULT_OUTPUT_TOKENS
 
 
 def bounded_history(history: list[dict[str, str]]) -> list[dict[str, str]]:
@@ -433,7 +436,7 @@ def build_system_prompt(
 
 def ask_ctc(*, provider, api_key: str | None, question: str, config_summary: str, vendor: str,
             filename: str, chat_history: list[dict[str, str]], vendor_mismatch: str | None = None,
-            workspace_mode: str = "report") -> tuple[bool, str]:
+            workspace_mode: str = "report", diagnostics: dict | None = None) -> tuple[bool, str]:
     from fwmigrate.web_support.chat_providers import call_ctc, provider_error
 
     if not api_key:
@@ -443,6 +446,7 @@ def ask_ctc(*, provider, api_key: str | None, question: str, config_summary: str
     messages = [{"role": "system", "content": prompt}, *bounded_history(chat_history),
                 {"role": "user", "content": question}]
     try:
-        return True, call_ctc(provider=provider, api_key=api_key, messages=messages, max_tokens=output_token_budget(question))
+        return True, call_ctc(provider=provider, api_key=api_key, messages=messages, max_tokens=output_token_budget(question, provider),
+                              diagnostics=diagnostics)
     except Exception as exc:
         return False, provider_error(exc)

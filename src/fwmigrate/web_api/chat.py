@@ -127,6 +127,8 @@ def register_chat_routes(app) -> None:
         return {"provider": "ctc", "providers": {"ctc": ctc_status},
                 "ctc_available": ctc is not None, "ctc_insecure_http": bool(ctc and ctc.insecure_http),
                 "ctc_reasoning_effort": chat_providers.effective_reasoning_effort(ctc) if ctc else None,
+                "ctc_generation_tokens": ctc.generation_tokens if ctc else None,
+                "ctc_detailed_generation_tokens": ctc.detailed_generation_tokens if ctc else None,
                 "can_remember": remember, "ctc_import_allowed": remember,
                 "ctc_imported": isinstance(saved.get("ctc_config"), dict),
                 "key_status": ctc_status}
@@ -424,13 +426,17 @@ def register_chat_routes(app) -> None:
                 args["workspace_mode"] = workspace_mode
             if not ctc or sess.ctc_identity != ctc.identity:
                 return respond(sess, created, {"ok": False, "error": "CTC AI is unavailable or its configuration changed."}, 403)
-            ok, reply = chat_service.ask_ctc(provider=ctc, api_key=active_ctc_key(sess, ctc), **args)
+            diagnostics = {}
+            ok, reply = chat_service.ask_ctc(provider=ctc, api_key=active_ctc_key(sess, ctc),
+                                             diagnostics=diagnostics, **args)
             inference_ms = (perf_counter() - inference_started) * 1000
             if ok:
                 # A provider must never echo the active credential into chat history.
                 active_key = active_ctc_key(sess, ctc)
                 if active_key:
                     reply = reply.replace(active_key, "[REDACTED]")
+                if diagnostics.get("truncated"):
+                    reply += "\n\n[Response truncated at the model generation limit.]"
                 sess.chat_history.extend([{"role": "user", "content": question},
                                           {"role": "assistant", "content": reply}])
                 sess.chat_history = sess.chat_history[-20:]
@@ -441,7 +447,8 @@ def register_chat_routes(app) -> None:
                                           "vendor_mismatch": _mismatch_message(sess),
                                           "timing": {"context_ms": round(context_ms), "inference_ms": round(inference_ms),
                                                      "total_ms": round((perf_counter() - started) * 1000),
-                                                     "context_chars": len(sess.config_summary), "context_cache_hit": context_hit},
+                                                     "context_chars": len(sess.config_summary), "context_cache_hit": context_hit,
+                                                     **diagnostics},
                                           **status(sess, local, remember, ctc)})
         finally:
             sess.lock.release()

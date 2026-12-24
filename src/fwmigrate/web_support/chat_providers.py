@@ -14,12 +14,21 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
+DEFAULT_GENERATION_TOKENS = 8192
+DETAILED_GENERATION_TOKENS = 16384
+DEFAULT_CONTEXT_CHARS = 20000
+MAX_CONTEXT_CHARS = 50000
+
+
 @dataclass(frozen=True)
 class CtcProvider:
     base_url: str
     model: str
     timeout: float
-    reasoning_effort: str = "medium"
+    reasoning_effort: str = "high"
+    generation_tokens: int = DEFAULT_GENERATION_TOKENS
+    detailed_generation_tokens: int = DETAILED_GENERATION_TOKENS
+    context_chars: int = DEFAULT_CONTEXT_CHARS
 
     @property
     def insecure_http(self) -> bool:
@@ -43,7 +52,8 @@ def _private_ipv4_literal(host: str) -> bool:
     return any(address in network for network in _HTTP_PRIVATE_NETWORKS)
 
 
-_PROVIDER_FIELDS = frozenset({"enabled", "base_url", "model", "timeout", "allow_http", "reasoning_effort"})
+_PROVIDER_FIELDS = frozenset({"enabled", "base_url", "model", "timeout", "allow_http", "reasoning_effort",
+                              "generation_tokens", "detailed_generation_tokens", "context_chars"})
 
 
 def provider_config_path() -> Path | None:
@@ -66,6 +76,11 @@ def read_provider_config(path: Path) -> dict:
 def ctc_provider(imported_config: dict | None = None) -> CtcProvider | None:
     """Load local deployment settings. Caller must enforce local-only access."""
     config = dict(imported_config) if imported_config is not None else {}
+    # V1 imports persisted the old medium default even when omitted from JSON.
+    # Upgrade that legacy profile for the high-reasoning experiment; explicit V2
+    # settings and process overrides still take precedence. No credential rewrite.
+    if imported_config is not None and config.get("reasoning_effort") == "medium" and "generation_tokens" not in config:
+        config["reasoning_effort"] = "high"
     path = provider_config_path()
     if imported_config is None and path is not None:
         try:
@@ -102,10 +117,18 @@ def parse_provider_config(config: dict) -> CtcProvider | None:
             return None
     except ValueError:
         return None
-    reasoning = str(config.get("reasoning_effort", "medium")).strip().lower()
+    reasoning = str(config.get("reasoning_effort", "high")).strip().lower()
     if reasoning not in {"off", "low", "medium", "high"}:
         return None
-    return CtcProvider(url, model, timeout, reasoning)
+    try:
+        generation = int(str(config.get("generation_tokens", DEFAULT_GENERATION_TOKENS)))
+        detailed = int(str(config.get("detailed_generation_tokens", DETAILED_GENERATION_TOKENS)))
+        context = int(str(config.get("context_chars", DEFAULT_CONTEXT_CHARS)))
+    except ValueError:
+        return None
+    if not (256 <= generation <= detailed <= 32768 and 4000 <= context <= MAX_CONTEXT_CHARS):
+        return None
+    return CtcProvider(url, model, timeout, reasoning, generation, detailed, context)
 
 
 def parse_provisioning(payload: object) -> tuple[dict, CtcProvider, str]:
@@ -137,7 +160,8 @@ def parse_provisioning(payload: object) -> tuple[dict, CtcProvider, str]:
         raise ValueError("Invalid or missing API token.")
     metadata = {"enabled": 1, "base_url": provider.base_url, "model": provider.model,
                 "timeout": provider.timeout, "allow_http": int(provider.insecure_http),
-                "reasoning_effort": provider.reasoning_effort}
+                "reasoning_effort": provider.reasoning_effort, "generation_tokens": provider.generation_tokens,
+                "detailed_generation_tokens": provider.detailed_generation_tokens, "context_chars": provider.context_chars}
     return metadata, provider, key
 
 
@@ -175,16 +199,58 @@ def _reasoning_rejected(exc: urllib.error.HTTPError) -> bool:
         return False
 
 
+class CtcResponseError(ValueError):
+    """Safe, fixed response category; never contains upstream text."""
+
+
+def _completion(body: object, diagnostics: dict) -> str:
+    if not isinstance(body, dict):
+        raise CtcResponseError("AI provider returned malformed JSON response.")
+    usage = body.get("usage")
+    if isinstance(usage, dict):
+        details = usage.get("completion_tokens_details")
+        for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+            value = usage.get(key)
+            if type(value) is int and 0 <= value <= 100000000:
+                diagnostics[key] = value
+        reasoning = details.get("reasoning_tokens") if isinstance(details, dict) else usage.get("reasoning_tokens")
+        if type(reasoning) is int and 0 <= reasoning <= 100000000:
+            diagnostics["reasoning_tokens"] = reasoning
+    choices = body.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        raise CtcResponseError("AI provider response did not contain a completion.")
+    choice = choices[0]
+    reason = choice.get("finish_reason")
+    if isinstance(reason, str):
+        diagnostics["finish_reason"] = reason if reason in {"stop", "length", "content_filter", "tool_calls", "function_call"} else "other"
+    message = choice.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    if reason == "content_filter":
+        raise CtcResponseError("AI provider filtered the response.")
+    if reason in ("tool_calls", "function_call"):
+        raise CtcResponseError("AI provider requested an unsupported tool call.")
+    if not isinstance(content, str) or not content.strip():
+        if reason == "length":
+            raise CtcResponseError("AI generation limit reached before a final answer. Increase the supported token budget or reduce reasoning effort.")
+        raise CtcResponseError("AI provider returned no final answer.")
+    diagnostics["truncated"] = reason == "length"
+    return content.strip()
+
+
 def call_ctc(*, provider: CtcProvider, api_key: str, messages: list[dict[str, str]],
-             max_tokens: int = 2048) -> str:
+             max_tokens: int | None = None, diagnostics: dict | None = None) -> str:
+    max_tokens = provider.generation_tokens if max_tokens is None else max_tokens
+    metrics = diagnostics if diagnostics is not None else {}
     payload = {
         "model": provider.model, "messages": messages, "temperature": 0.1,
         "max_tokens": max_tokens, "stream": False,
     }
     effort = effective_reasoning_effort(provider)
-    # A minimal connection probe is not a reasoning capability check.
+    metrics.update(generation_budget=max_tokens, reasoning_requested=provider.reasoning_effort,
+                   reasoning_sent="off", reasoning_fallback=False, request_chars=sum(len(row["content"]) for row in messages))
     if effort != "off" and max_tokens > 16:
         payload["reasoning_effort"] = effort
+        metrics["reasoning_sent"] = effort
     # Never forward credentials to a redirect target or an inherited HTTP proxy.
     opener = urllib.request.build_opener(_NoRedirect(), urllib.request.ProxyHandler({}))
 
@@ -198,8 +264,11 @@ def call_ctc(*, provider: CtcProvider, api_key: str, messages: list[dict[str, st
         with opener.open(req, timeout=provider.timeout) as response:
             data = response.read(2_000_001)
             if len(data) > 2_000_000:
-                raise ValueError("AI response too large")
-            return json.loads(data)
+                raise CtcResponseError("AI provider response exceeded the size limit.")
+            try:
+                return json.loads(data)
+            except (ValueError, UnicodeError):
+                raise CtcResponseError("AI provider returned invalid JSON.") from None
 
     try:
         body = send()
@@ -214,20 +283,22 @@ def call_ctc(*, provider: CtcProvider, api_key: str, messages: list[dict[str, st
             while len(_rejected_reasoning) > 32:
                 _rejected_reasoning.popitem(last=False)
         del payload["reasoning_effort"]
+        metrics.update(reasoning_sent="off", reasoning_fallback=True)
         body = send()
-    reply = body["choices"][0]["message"]["content"]
-    if not isinstance(reply, str) or not reply.strip():
-        raise ValueError("Empty model reply")
-    return reply.strip()
+    return _completion(body, metrics)
 
 
 def provider_error(exc: Exception) -> str:
     """Never return upstream response bodies, URLs or credentials."""
+    if isinstance(exc, CtcResponseError):
+        return str(exc)
     if isinstance(exc, urllib.error.HTTPError):
         return {
+            400: "AI provider rejected the request (HTTP 400). Check supported generation budget and reasoning settings.",
             401: "Authentication failed. Check your API credential.",
             403: "Access denied by the AI provider.",
             404: "AI endpoint or model unavailable.",
+            422: "AI provider rejected the request parameters (HTTP 422). Check model limits.",
             429: "AI provider rate limit reached. Retry later.",
         }.get(exc.code, f"AI provider request failed (HTTP {exc.code}).")
     if isinstance(exc, (TimeoutError, urllib.error.URLError, OSError)):
