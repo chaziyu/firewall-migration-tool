@@ -162,6 +162,8 @@ class _LocalFlask(Flask):
     def run(self, host=None, port=None, debug=None, load_dotenv=True, **options):
         resolved_host = host or '127.0.0.1'
         resolved_port = int(port or 5000)
+        if resolved_host not in {'127.0.0.1', '::1', 'localhost'}:
+            raise ValueError('Development server must bind to loopback.')
         if not debug and not options and resolved_host in {'127.0.0.1', '::1', 'localhost'}:
             from fwmigrate.web_support.local_server import run_local_server
 

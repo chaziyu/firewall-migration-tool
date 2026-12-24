@@ -172,35 +172,28 @@ def test_public_mode_still_processes_uploads_and_downloads_without_login():
     assert workbook.headers['Cache-Control'] == 'no-store, private'
 
 
-@pytest.mark.parametrize('host,mode', [('127.0.0.1', 'local'), ('::1', 'local'),
-                                      ('localhost', 'local'), ('0.0.0.0', 'public')])
-def test_serve_selects_mode_from_bind_address(host, mode, monkeypatch):
+@pytest.mark.parametrize('host', ['127.0.0.1', '::1', 'localhost'])
+def test_serve_is_loopback_only(host, monkeypatch):
     calls = []
-    waitress_calls = []
 
     class App:
-        config = {'MAX_CONTENT_LENGTH': 1024, 'TSF_MAX_ZIP_MB': 100}
-
         def run(self, **kwargs):
             calls.append(kwargs)
 
     def factory(config):
-        assert config == ({'WEB_MODE': mode, 'LOCAL_AI_TOKEN': None} if mode == 'local' else {'WEB_MODE': mode})
+        assert config == {'WEB_MODE': 'local', 'LOCAL_AI_TOKEN': None}
         return App()
 
-    def fake_waitress(app, *, host, port, threads=4):
-        waitress_calls.append({'host': host, 'port': port, 'threads': threads})
-
     monkeypatch.setattr('fwmigrate.web.create_app', factory)
-    monkeypatch.setattr('fwmigrate.web_support.lan_server.run_waitress_server', fake_waitress)
     result = CliRunner().invoke(cli, ['serve', '--host', host])
     assert result.exit_code == 0, result.output
-    if mode == 'local':
-        assert calls == [{'host': host, 'port': 5000, 'debug': False}]
-        assert waitress_calls == []
-    else:
-        assert calls == []
-        assert waitress_calls == [{'host': host, 'port': 5000, 'threads': 4}]
+    assert calls == [{'host': host, 'port': 5000, 'debug': False}]
+
+
+@pytest.mark.parametrize('args', [['--host', '0.0.0.0'], ['--host', '192.168.1.5'], ['--lan']])
+def test_serve_rejects_remote_hosting(args):
+    result = CliRunner().invoke(cli, ['serve', *args])
+    assert result.exit_code != 0
 
 
 def test_invalid_web_mode_fails_closed():
