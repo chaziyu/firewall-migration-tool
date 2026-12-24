@@ -88,7 +88,7 @@ def _worker(archive, mode, excel, profile, prepared=False):
 
     try:
         with open(os.devnull, "w", encoding="utf-8") as quiet, redirect_stdout(quiet), redirect_stderr(quiet):
-            from fwmigrate.collection.checkpoint import backup_archive, backup_mgmt, backup_sql
+            from fwmigrate.collection.checkpoint import backup_archive, backup_mgmt, backup_native_interfaces, backup_sql
             from fwmigrate.collection.checkpoint.backup_kernels import NATIVE
             from fwmigrate.collection.checkpoint.backup_native_evidence import NativeEvidence
             from fwmigrate.collection.checkpoint.backup_native_interfaces import NativeInterfaceScanner
@@ -100,13 +100,15 @@ def _worker(archive, mode, excel, profile, prepared=False):
             result["native_batch_available"] = callable(getattr(NATIVE, "compact_copy_rows", None))
             result["native_rule_scan_available"] = callable(getattr(NATIVE, "scan_rule_lines", None))
             result["native_interface_scan_available"] = callable(getattr(NATIVE, "scan_interface_boundaries", None))
+            result["native_interface_prefilter_available"] = callable(getattr(NATIVE, "scan_interface_candidates", None))
             if (mode == "native") != (NATIVE is not None):
                 raise RuntimeError("Requested Check Point kernel mode is unavailable.")
             if mode == "native" and not (
                 result["native_api_version"] == 3 and result["native_batch_available"]
                 and result["native_rule_scan_available"] and result["native_interface_scan_available"]
+                and result["native_interface_prefilter_available"]
             ):
-                raise RuntimeError("Rebuild the Check Point native extension for API v3.")
+                raise RuntimeError("Rebuild the Check Point native extension for the refined API v3.")
             for module, name, label in (
                 (backup_sql, "_scan", "copy_scan"),
                 (backup_sql, "_select_revisions", "revision_selection"),
@@ -114,10 +116,14 @@ def _worker(archive, mode, excel, profile, prepared=False):
                 (backup_mgmt, "parse_fwset", "fwset_parse"),
                 (NativeEvidence, "add", "native_scan"),
                 (NativeInterfaceScanner, "consume_bytes", "native_interface_scan"),
+                (backup_native_interfaces, "parse_fwset", "native_interface_fwset_parse"),
             ):
                 wrap(module, name, label)
+            if mode == "native":
+                wrap(NATIVE, "scan_interface_candidates", "native_interface_boundary_prefilter")
             if profile:
-                # Per-field timers perturb throughput; enable only for diagnosis.
+                # Per-record/per-field timers perturb throughput; enable only for diagnosis.
+                wrap(NativeInterfaceScanner, "_finish_record", "native_interface_finish_record")
                 wrap(backup_sql, "_copy_text", "copy_text")
                 wrap(backup_sql, "_compact", "compact")
             with archive.open("rb") as stream:
