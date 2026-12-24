@@ -103,6 +103,14 @@ const assert = require('node:assert/strict');
     // Column counts follow available workspace width rather than the viewport alone.
     const strip = page.locator('.fw-read-source-options .fw-supported-chips');
     await strip.waitFor({state:'visible'});
+    const expectedModes = ['1. Read Config', '2. Convert Config', '3. Sanitize Config', '4. Portable CLI'];
+    const checkOfflineModes = async (nav) => {
+      const tabs = nav.getByRole('tab');
+      assert.equal(await tabs.count(), expectedModes.length);
+      for (const name of expectedModes) assert.equal(await nav.getByRole('tab', {name, exact:true}).count(), 1);
+      assert.equal(await nav.getByRole('tab', {name:/Live Collect/}).count(), 0);
+    };
+    await checkOfflineModes(page.getByRole('complementary', {name:'Main navigation'}).getByRole('tablist', {name:'Workspace mode navigation'}));
     const viewport = page.viewportSize();
     for (const {width, height} of [
       {width:1920, height:900},
@@ -149,6 +157,7 @@ const assert = require('node:assert/strict');
         await page.getByRole('button', {name:'Open navigation menu'}).click();
         const drawer = page.getByRole('complementary', {name:'Mobile navigation'});
         assert.ok(await drawer.isVisible(), context);
+        await checkOfflineModes(drawer.getByRole('tablist', {name:'Workspace mode navigation'}));
         await drawer.getByRole('button', {name:'Close navigation menu'}).click();
         assert.equal(await drawer.count(), 0, context);
       }
