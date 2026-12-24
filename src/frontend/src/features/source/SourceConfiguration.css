@@ -922,18 +922,35 @@
 }
 
 
+/* Adapt to the actual workspace width, including an expanded sidebar. */
+.fw-read-source-options { container-type: inline-size; }
 .fw-read-source-options .fw-supported-chips {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
+.fw-source-choice { min-width: 0; }
+.fw-source-choice code { overflow-wrap: anywhere; }
 
-@media (max-width: 1000px) {
+@container (max-width: 760px) {
+  .fw-read-source-options .fw-supported-chips {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container (max-width: 540px) {
   .fw-read-source-options .fw-supported-chips {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+@container (max-width: 270px) {
+  .fw-read-source-options .fw-supported-chips { grid-template-columns: 1fr; }
+}
 
-@media (max-width: 460px) {
-  .fw-read-source-options .fw-supported-chips {
-    grid-template-columns: 1fr;
-  }
+@media (max-width: 600px) {
+  .fw-landing-panel { gap: 12px; }
+  .fw-source-choice { min-height: 64px; padding: 8px 6px; }
+  .file-upload .dropzone { min-height: 150px; padding: 14px 10px; }
+  .file-upload .dropzone small { margin-top: 6px; overflow-wrap: anywhere; }
+  .file-upload .drop-illustration { transform: scale(.75); transform-origin: center; margin-bottom: 0; }
+  .fw-migration-pairs-grid { grid-template-columns: minmax(0, 1fr); }
+  .selected-file-header { flex-wrap: wrap; }
+  .selected-file-details { min-width: 0; overflow-wrap: anywhere; }
 }

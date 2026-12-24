@@ -700,7 +700,7 @@
   line-height: 1.3;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 900px), (max-width: 1280px) and (pointer: coarse) {
   body,
   #root {
     height: auto;
@@ -724,6 +724,35 @@
 
   .sidebar-mobile-backdrop {
     display: flex;
+  }
+
+  .sidebar-mobile-drawer {
+    width: min(var(--sidebar-width), calc(100vw - 48px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    padding-bottom: max(var(--space-3), env(safe-area-inset-bottom));
+  }
+
+  .sidebar-mobile-close {
+    align-self: flex-end;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .sidebar-mobile-drawer .fw-nav-btn {
+    min-height: 44px;
+  }
+
+  .page-header.fw-workspace-bar .sidebar-toggle,
+  .page-header.fw-workspace-bar .fw-topbar-btn,
+  .page-header.fw-workspace-bar .fw-topbar-profile-select {
+    min-height: 44px;
+  }
+
+  .page-header.fw-workspace-bar .sidebar-toggle {
+    min-width: 44px;
   }
 
   .sidebar-menu-toggle {
@@ -755,6 +784,21 @@
   .page-header-actions .new-workspace span {
     font-size: 18px;
   }
+}
+
+@media (max-width: 600px) {
+  .app-layout { --page-gutter: 12px; }
+  .page-header.fw-workspace-bar {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .page-header.fw-workspace-bar .page-header-leading {
+    flex: 1 1 180px;
+  }
+  .page-header.fw-workspace-bar .page-header-actions {
+    max-width: 100%;
+  }
+  .page-header.fw-workspace-bar .fw-kbd { display: none; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

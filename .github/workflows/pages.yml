@@ -1,8 +1,8 @@
-name: Experimental browser-local GitHub Pages
+name: GitHub Pages
 
 on:
   push:
-    branches: [feature/vpn-object-relationships]
+    branches: [main]
     paths:
       - 'src/**'
       - 'browser-runtime/**'
@@ -11,18 +11,19 @@ on:
       - '.node-version'
       - '.github/workflows/pages.yml'
       - '.github/workflows/build-static-web.yml'
+      - 'scripts/deployment/windows-server/web.config'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: experimental-github-pages
+  group: github-pages
   cancel-in-progress: true
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/feature/vpn-object-relationships'
+    if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/build-static-web.yml
     with:
       pack_zip: false
@@ -31,7 +32,7 @@ jobs:
       smoke_address_count: 12000
 
   deploy:
-    if: github.ref == 'refs/heads/feature/vpn-object-relationships'
+    if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     permissions:

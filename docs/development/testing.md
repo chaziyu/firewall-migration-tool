@@ -26,9 +26,9 @@ Frontend (from src/frontend): `npm test`, `npm run lint`, `npm run build`.
 | --- | --- |
 | [CI](../../.github/workflows/ci.yml) | Lightweight Python compilation, TOML/JSON/YAML validation and Markdown link audit on main pushes and PRs. |
 | [Regression](../../.github/workflows/regression.yml) | Manual scoped backend, native parity, fallback, frontend, desktop, Docker and performance verification. |
-| [Desktop and Static Web Release](../../.github/workflows/release-desktop.yml) | Manual parallel EXE and static ZIP builds, verified publication. |
+| [Desktop and Static Web Release](../../.github/workflows/release-desktop.yml) | Automatic release on main metadata changes for an unpublished version; manual build/publish also supported. |
 | [Build Static Web](../../.github/workflows/build-static-web.yml) | Standalone or reusable static ZIP build and browser checks. |
-| [Experimental Pages](../../.github/workflows/pages.yml) | Feature-branch-only browser packaging, transport unit tests, review CSV component checks, Chromium/WebKit smoke tests and gated static deployment. |
+| [GitHub Pages](../../.github/workflows/pages.yml) | Main-branch browser packaging, transport unit tests, review CSV component checks, Chromium/WebKit smoke tests and gated static deployment. |
 
 Workflow YAML is authoritative; historical CI descriptions are not current policy.
 

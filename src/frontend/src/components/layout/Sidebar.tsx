@@ -321,6 +321,7 @@ export function Sidebar({
         <div className="sidebar-mobile-backdrop" role="presentation">
           <div className="sidebar-mobile-scrim" onClick={onClose} />
           <aside className="sidebar-mobile-drawer" aria-label="Mobile navigation">
+            <Button type="button" variant="secondary" className="sidebar-mobile-close" aria-label="Close navigation menu" onClick={onClose}>Close</Button>
             {renderSidebarBody({
               collapsed: false,
               isDrawer: true,

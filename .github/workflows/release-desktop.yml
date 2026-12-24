@@ -1,6 +1,11 @@
 name: Desktop and Static Web Release
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'pyproject.toml'
+      - '.github/workflows/release-desktop.yml'
   workflow_dispatch:
     inputs:
       action:
@@ -45,15 +50,21 @@ jobs:
       - name: Check version and existing tag
         id: meta
         shell: bash
+        env:
+          RELEASE_ACTION: ${{ github.event_name == 'push' && 'publish' || inputs.action }}
         run: |
           VERSION=$(python3 -c "import tomllib, pathlib; print(tomllib.loads(pathlib.Path('pyproject.toml').read_text(encoding='utf-8'))['project']['version'])")
-          TAG="v${VERSION}"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid release version: $VERSION" >&2
+            exit 1
+          fi
+          TAG="v$VERSION"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "commit=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
 
           if [ "$GITHUB_REF" != "refs/heads/main" ]; then
-            if [ "${{ inputs.action }}" = "publish" ]; then
+            if [ "$RELEASE_ACTION" = "publish" ]; then
               echo "Release publication is restricted to main." >&2
               exit 1
             fi
@@ -62,22 +73,36 @@ jobs:
             exit 0
           fi
 
-          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null || [ -n "$(git ls-remote --tags origin "refs/tags/${TAG}")" ]; then
-            echo "Tag ${TAG} already exists."
-            if [ "${{ inputs.action }}" = "publish" ]; then
-              echo "Refusing duplicate release publication for ${TAG}." >&2
+          # Fail closed if the remote tag lookup fails for any reason other than absence.
+          tag_exists=false
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
+            tag_exists=true
+          else
+            status=$?
+            if [ "$status" -ne 2 ]; then
+              echo "Unable to verify release tag $TAG." >&2
               exit 1
             fi
-            echo "should_release=false" >> "$GITHUB_OUTPUT"
-            echo "should_build=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "New version ${TAG} detected."
-            echo "should_build=true" >> "$GITHUB_OUTPUT"
-            if [ "${{ inputs.action }}" = "publish" ]; then
-              echo "should_release=true" >> "$GITHUB_OUTPUT"
-            else
+          fi
+
+          if [ "$tag_exists" = true ]; then
+            echo "Tag $TAG already exists."
+            if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+              echo "should_build=false" >> "$GITHUB_OUTPUT"
               echo "should_release=false" >> "$GITHUB_OUTPUT"
+              exit 0
             fi
+            if [ "$RELEASE_ACTION" = "publish" ]; then
+              echo "Refusing duplicate release publication for $TAG." >&2
+              exit 1
+            fi
+          fi
+
+          echo "should_build=true" >> "$GITHUB_OUTPUT"
+          if [ "$RELEASE_ACTION" = "publish" ]; then
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
           fi
 
   build-desktop:
@@ -135,7 +160,7 @@ jobs:
         shell: cmd
         env:
           FWMIGRATE_SIGNING_CERT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.WINDOWS_CERTIFICATE_PASSWORD || '' }}
-        run: call "Build Desktop App.bat" "${{ inputs.mode }}"
+        run: call "Build Desktop App.bat" "${{ inputs.mode || 'production' }}"
 
       - name: Sign Windows installer
         if: github.ref == 'refs/heads/main'
