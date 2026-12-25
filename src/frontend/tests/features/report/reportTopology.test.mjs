@@ -332,7 +332,7 @@ test('PAN-OS interface quick view prioritizes management access and routing cont
       zone: ['Untrust'], tag: null, virtual_routers: ['vr1'], status: 'EXTRACTED',
       interface_management_access: 'HTTPS, SSH, PING', management_profile: 'mgmt',
       management_permitted_ips: ['192.0.2.0/24'], lacp: {}, mtu: 1500, parent: null },
-    { name: 'ethernet1/1.10', scope: 'device:fw', kind: 'subinterface', ip: [], tag: 10,
+    { name: 'ethernet1/1.10', scope: 'device:fw', kind: 'subinterface', ip: [], tag: 10, parent: 'ethernet1/1',
       zone: [], virtual_routers: [], interface_management_access: 'Not configured', status: 'EXTRACTED' },
   ]
   for (const section of ['interfaces', 'interface_topology']) {

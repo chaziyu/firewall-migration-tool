@@ -31,7 +31,7 @@ export function addressKind(row: ObjectRow): string {
     return 'ip_subnet'
   }
   if (/^(iprange|ip_range|ip-range|range|ranges|address-range)$/.test(raw)) return 'ip_range'
-  if (/^(fqdn|dns-domain|domain)$/.test(raw)) return /[*?\[\]]/.test(value) ? 'wildcard_fqdn' : 'fqdn'
+  if (/^(fqdn|dns-domain|domain)$/.test(raw)) return /[*?[\]]/.test(value) ? 'wildcard_fqdn' : 'fqdn'
   if (/^(wildcard-fqdn|wildcard_fqdn|host-regex)$/.test(raw)) return 'wildcard_fqdn'
   if (/^(interface-subnet|interface_subnet)$/.test(raw)) return 'interface_subnet'
   if (/^(wildcard|ip-wildcard|ip_wildcard|wildcardmask)$/.test(raw)) return 'ip_wildcard'

@@ -12,7 +12,7 @@ import {
 } from '../reportFormatting.ts'
 import { CORE_COLUMNS } from '../schemas/coreColumns.ts'
 import { JUNIPER_COLUMNS, JUNIPER_DETAILS } from '../schemas/juniper.ts'
-import { isPolicyDefaultSection, policyColumnOrder, policyDefaultColumns } from '../schemas/policyColumns.ts'
+import { hasDistinctValues, isPolicyDefaultSection, isPolicySection, policyColumnOrder, policyDefaultColumns } from '../schemas/policyColumns.ts'
 import { writeCsvRows } from '../reportCsv.ts'
 import { identityDefaultColumns, identityFieldLabels } from '../identity/columns.ts'
 import {
@@ -20,7 +20,10 @@ import {
   CISCO_FTD_COLUMNS,
   FORTIGATE_COLUMNS,
   PANOS_COLUMNS,
+  POLICY_TABLE_LABELS,
+  SECTION_TABLE_LABELS,
   TABLE_COLUMN_LABELS,
+  VENDOR_POLICY_TABLE_LABELS,
 } from '../schemas/columns.ts'
 import {
   FORTIGATE_DETAILS,
@@ -162,40 +165,14 @@ export function fieldLabel(key: string) {
   return labels[key] ?? key.replace(/_/g, ' ').replace(/\b\w+\b/g, word => ACRONYMS[word.toLowerCase()] ?? word.charAt(0).toUpperCase() + word.slice(1))
 }
 
-const POLICY_TABLE_LABELS: Record<string, string> = {
-  rule_order: 'Order', position: 'Order', collection_order: 'Order', source_interfaces: 'From', destination_interfaces: 'To',
-  match_conditions: 'Match Conditions',
-  from_zones: 'From Zone', to_zones: 'To Zone', source_zones: 'From Zone', destination_zones: 'To Zone',
-  source_addresses: 'Source', destination_addresses: 'Destination', effective_action: 'Action',
-  effective_status: 'Status', enabled: 'Status', disabled: 'Status', inactive: 'Status', effective_state: 'Status',
-  services: 'Service', applications: 'Application', application: 'Application',
-}
 export function tableColumnLabel(key: string, subsection = '', vendor = ''): string {
   if (isPolicyDefaultSection(subsection, vendor)) {
-    if (vendor === 'cisco_asa' && key === 'name') return 'ACL Name'
-    if (vendor === 'cisco_asa' && key === 'source_sequence') return 'Sequence'
-    if (vendor === 'cisco_asa' && key === 'source_order') return 'Source Order'
-    if (vendor === 'checkpoint' && key === 'policy_id') return 'Rule Number'
-    if (vendor === 'checkpoint' && key === 'services') return 'Services & Applications'
-    if (vendor === 'checkpoint' && key === 'backup_ordering') return 'Ordering Evidence'
+    const vendorLabel = VENDOR_POLICY_TABLE_LABELS[vendor]?.[key]
+    if (vendorLabel) return vendorLabel
   }
-  if (vendor === 'palo_alto' && subsection === 'nat') {
-    if (key === 'source_translation_display') return 'Source Translation'
-    if (key === 'destination_translation_display') return 'Destination Translation'
-  }
-  if (vendor === 'cisco_ftd' && subsection === 'vpn_tunnels') {
-    if (key === 'kind') return 'VPN Type'
-    if (key === 'peer') return 'Peer'
-  }
-  if (vendor === 'cisco_ftd' && subsection === 'policies') {
-    if (key === 'source_interfaces') return 'Source Zones'
-    if (key === 'destination_interfaces') return 'Destination Zones'
-  }
-  if (['addresses', 'addresses_ipv6'].includes(subsection)) {
-    if (key === 'address_kind') return 'Type'
-    if (key === 'type') return 'Native type'
-  }
-  return (['policies', 'security_policies', 'security_rules', 'access_rules', 'access_control_policies'].includes(subsection) ? POLICY_TABLE_LABELS[key] : undefined) ?? TABLE_COLUMN_LABELS[key] ?? fieldLabel(key)
+  const sectionLabel = SECTION_TABLE_LABELS[`${vendor}:${subsection}`]?.[key] ?? SECTION_TABLE_LABELS[subsection]?.[key]
+  if (sectionLabel) return sectionLabel
+  return (isPolicySection(subsection) ? POLICY_TABLE_LABELS[key] : undefined) ?? TABLE_COLUMN_LABELS[key] ?? fieldLabel(key)
 }
 
 const ID_WIDTH_KEYS = new Set([
@@ -319,9 +296,23 @@ const FORTIGATE_POLICY_DETAILS = new Set(['object_id', 'action_origin', 'status_
   'explicit_fields', 'additional_settings', 'internet_service_catalog'])
 
 type ColumnAlias = readonly [raw: string, preferred: string, canonical?: boolean]
+const EFFECTIVE_POLICY_ALIASES: readonly ColumnAlias[] = [
+  ['action', 'effective_action', true],
+  ['status', 'effective_status', true],
+]
+const FORTIGATE_NAT_RENAMED_ALIASES: readonly ColumnAlias[] = [
+  ['translation_type', 'snat_type_display'],
+  ['pool_names', 'snat_pool_display'],
+  ['translated_addresses', 'snat_address_display'],
+]
+const PANOS_NAT_DISPLAY_ALIASES: readonly ColumnAlias[] = [
+  ['source_translation', 'source_translation_display'],
+  ['destination_translation', 'destination_translation_display'],
+  ['dynamic_destination_translation', 'destination_translation_display'],
+]
 function columnAliases(subsection: string, vendor: string): ColumnAlias[] {
   if (isPolicyDefaultSection(subsection, vendor)) {
-    if (vendor === 'fortigate') return [['action', 'effective_action', true], ['status', 'effective_status', true], ['source_name', 'name']]
+    if (vendor === 'fortigate') return [...EFFECTIVE_POLICY_ALIASES, ['source_name', 'name']]
     if (vendor === 'palo_alto') return [['source_interfaces', 'from_zones'], ['destination_interfaces', 'to_zones'], ['source', 'source_addresses'], ['destination', 'destination_addresses'], ['service', 'services']]
     if (vendor === 'cisco_asa') return [['acl_name', 'name']]
     if (vendor === 'checkpoint') return [['domain', 'scope']]
@@ -559,7 +550,7 @@ export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', 
   const diagnostic = ['unresolved_references', 'extraction_coverage', 'source_inventory', 'collection_coverage', 'fmc_coverage', 'group_inheritance', 'inheritance', 'juniper_reference_compatibility'].includes(subsection)
   const meaningfulContext = (key: string) => {
     if (key === 'vdom') return !shouldHideRootOnlyVdom(rows) && rows.some(row => hasReportedValue(row[key]))
-    return rows.some(row => hasReportedValue(row[key])) && (diagnostic || new Set(rows.map(row => hasReportedValue(row[key]) ? JSON.stringify(row[key]) : '')).size > 1)
+    return rows.some(row => hasReportedValue(row[key])) && (diagnostic || hasDistinctValues(rows, key))
   }
   const technical = new Set(['source_id', 'source_plane', 'source_context', 'source_attributes', 'source_identity', 'source_line_number', 'start_line_number', 'end_line_number', 'additional_settings', 'explicit_fields', 'native_rule_id', 'native_source_id', 'topology_issues', 'topology_relationships', 'topology_id', 'source_evidence', 'uuid', 'object_id', 'description', 'comment', 'comments'])
   const selected = (configured ?? (semanticAddress ? ['name', 'address_kind', 'value', 'normalized_value'] : defaults)).filter(key => available.includes(key) && (!context.has(key) || meaningfulContext(key))
@@ -579,7 +570,7 @@ export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', 
     if (!selected.includes('value') && !selected.includes('normalized_value') && available.includes('normalized_value')) selected.push('normalized_value')
   }
   if (vendor === 'palo_alto' && subsection === 'nat') {
-    for (const [raw, display] of [['source_translation', 'source_translation_display'], ['destination_translation', 'destination_translation_display'], ['dynamic_destination_translation', 'destination_translation_display']]) {
+    for (const [raw, display] of PANOS_NAT_DISPLAY_ALIASES) {
       if (!available.includes(display) || !rows.every(row => !hasReportedValue(row[raw]) || hasReportedValue(row[display]))) continue
       const index = selected.indexOf(raw)
       if (index >= 0) selected.splice(index, 1, display)
@@ -601,13 +592,14 @@ export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', 
 
 export function restoreColumnSelection(saved: string[] | undefined, available: string[], preferred: string[], subsection = '', vendor = ''): string[] {
   if (!saved) return preferred
-  const renamed: Record<string, string> = {
-    ...(preferred.includes('snat_address_display') ? { translation_type: 'snat_type_display', pool_names: 'snat_pool_display', translated_addresses: 'snat_address_display' } : {}),
-    ...(preferred.includes('effective_action') ? { action: 'effective_action', status: 'effective_status' } : {}),
-  }
+  const renamed = [
+    ...(preferred.includes('snat_address_display') ? FORTIGATE_NAT_RENAMED_ALIASES : []),
+    ...(preferred.includes('effective_action') ? EFFECTIVE_POLICY_ALIASES : []),
+  ]
   const aliases = columnAliases(subsection, vendor)
   const selected = saved.map(key => {
-    if (renamed[key] && available.includes(renamed[key])) return renamed[key]
+    const renamedTarget = renamed.find(([raw, target]) => raw === key && available.includes(target))?.[1]
+    if (renamedTarget) return renamedTarget
     if (available.includes(key)) return key
     return aliases.find(([raw, target]) => raw === key && available.includes(target))?.[1] ?? key
   }).filter(key => available.includes(key))

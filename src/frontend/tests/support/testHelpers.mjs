@@ -182,6 +182,7 @@ export function createSourceReportMocks(hooks, overrides = {}) {
   })
   const objectTypes = loadCjs('../src/features/report/objects/objectTypes.ts', {})
   const SourceRowsTable = loadCjs('../src/features/report/SourceRowsTable.tsx', {
+    './schemas/policyColumns': policyColumns,
     './objects/objectTypes': objectTypes,
     react: hooks,
     'react/jsx-runtime': jsxRuntime,

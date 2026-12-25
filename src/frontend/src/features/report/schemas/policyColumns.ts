@@ -37,9 +37,15 @@ function flag(value: unknown): boolean {
   if (typeof value === 'string') return !['false', 'no', '0', 'disable', 'disabled', 'off', 'none'].includes(value.trim().toLowerCase())
   return true
 }
-function ambiguousContext(rows: ReportRow[], key: string): boolean {
-  const values = new Set(rows.map(row => hasReportedValue(row[key]) ? JSON.stringify(row[key]) : ''))
-  return values.size > 1
+export function hasDistinctValues(rows: ReportRow[], key: string): boolean {
+  let first: string | undefined
+  for (let i = 0; i < rows.length; i += 1) {
+    const raw = rows[i][key]
+    const value = hasReportedValue(raw) ? JSON.stringify(raw) : ''
+    if (first === undefined) first = value
+    else if (value !== first) return true
+  }
+  return false
 }
 function needsFallback(rows: ReportRow[], preferred: string, fallback: string): boolean {
   return rows.some(row => !hasReportedValue(row[preferred]) && hasReportedValue(row[fallback]))
@@ -47,6 +53,10 @@ function needsFallback(rows: ReportRow[], preferred: string, fallback: string): 
 
 const COMMON_SELECTORS = ['source_user', 'source_users', 'users', 'user', 'groups', 'source_groups', 'source_ports', 'source_port', 'source_addresses_ipv6', 'destination_addresses_ipv6', 'hip_profiles', 'source_hip', 'destination_hip', 'category', 'url_categories', 'urls', 'content', 'source_dynamic_objects', 'destination_dynamic_objects', 'source_security_group_tags', 'destination_security_group_tags', 'vlan_tags', 'inline_application_filters', 'application_filters']
 const NEGATION_FIELDS = ['source_negate', 'destination_negate', 'service_negate', 'source_address_negate', 'destination_address_negate', 'source_address_negate_ipv6', 'destination_address_negate_ipv6', 'srcaddr_negate', 'dstaddr_negate', 'backup_application_negate', 'negate_source', 'negate_destination']
+
+export function isPolicySection(subsection: string): boolean {
+  return POLICY_SECTIONS.has(subsection)
+}
 
 export function isPolicyDefaultSection(subsection: string, vendor: string): boolean {
   return POLICY_SECTIONS.has(subsection) && Object.hasOwn(POLICY_CORE, vendor)
@@ -62,7 +72,7 @@ export function policyDefaultColumns(rows: ReportRow[], available: string[], ven
   const has = (key: string) => present.has(key)
   const restricted = (key: string, universal: readonly string[] = ANY) => has(key) && rows.some(row => restricts(row[key], universal))
   const activeFlag = (key: string) => has(key) && rows.some(row => flag(row[key]))
-  const context = (CONTEXT_FIELDS[vendor] ?? []).filter(key => has(key) && ambiguousContext(rows, key) && !(vendor === 'fortigate' && key === 'vdom' && rows.every(row => !hasReportedValue(row.vdom) || String(row.vdom).trim().toLowerCase() === 'root')))
+  const context = (CONTEXT_FIELDS[vendor] ?? []).filter(key => has(key) && hasDistinctValues(rows, key) && !(vendor === 'fortigate' && key === 'vdom' && rows.every(row => !hasReportedValue(row.vdom) || String(row.vdom).trim().toLowerCase() === 'root')))
   const core = [...(POLICY_CORE[vendor] ?? [])]
   if (vendor === 'fortigate') {
     for (const [preferred, fallback] of [['effective_action', 'action'], ['effective_status', 'status']]) {

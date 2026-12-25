@@ -262,7 +262,7 @@ end
         headers = [cell.value for cell in sheet[3]]
         for values in sheet.iter_rows(min_row=4, values_only=True):
             row = dict(zip(headers, values))
-            assert row['SNAT Type'] is None
+            assert row.get('SNAT Type') is None
             assert 'Ambiguous policy identity' in row['Review Reasons']
         assert workbook['NAT Rules'].max_row == 5
 

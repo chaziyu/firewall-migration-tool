@@ -62,7 +62,7 @@ interface SectionContentProps {
   sortCol: string | null
   sortAsc: boolean
   onSort: (col: string) => void
-  onUpdateView: (change: Partial<import('../types').SectionViewState>) => void
+  onUpdateView: (change: import('../types').SectionViewUpdate) => void
   onClearFilters: () => void
   collapsedTopologyIds: Set<string>
   onToggleTopology: (id: string) => void

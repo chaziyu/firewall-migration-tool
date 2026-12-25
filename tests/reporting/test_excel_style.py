@@ -165,7 +165,7 @@ def test_shared_dimensions_preserve_explicit_widths_and_unstyled_source_cells(wr
 def test_vendor_excel_guards_use_shared_policy_without_double_escaping(value):
     converters = (
         ("fortigate.export.excel_common", "_excel_safe"),
-        ("palo_alto.export.excel", "_excel_safe"),
+        ("palo_alto.export.excel", "excel_safe_value"),
     )
     expected = excel_safe_value(value)
     assert excel_safe_value(expected) == expected

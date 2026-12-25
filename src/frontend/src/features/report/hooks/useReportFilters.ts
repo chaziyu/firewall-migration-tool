@@ -14,6 +14,7 @@ import {
   SORT_COLLATOR,
   type Finding,
   type SectionViewState,
+  type SectionViewUpdate,
 } from '../types'
 import { resetPreference, updatePreferences } from '../../../storage/preferencesStore'
 import { useUserPreferences } from '../../../storage/useUserPreferences'
@@ -111,16 +112,23 @@ export function useReportFilters({
   const preferredColumns = useMemo(() => defaultColumns(subsectionRows, activeObjectSection, data.vendor, allColumns), [subsectionRows, activeObjectSection, data.vendor, allColumns])
   const preferenceKey = `${data.vendor ?? ''}:${activeObjectSection}`
   const savedColumns = userPreferences.report_columns[preferenceKey]
-  const restoredColumns = restoreColumnSelection(savedColumns, allColumns, preferredColumns, activeObjectSection, data.vendor)
-  const columns = view.columns ? restoreColumnSelection(view.columns, allColumns, preferredColumns, activeObjectSection, data.vendor) : restoredColumns
+  const columns = useMemo(
+    () => restoreColumnSelection(savedColumns, allColumns, preferredColumns, activeObjectSection, data.vendor),
+    [savedColumns, allColumns, preferredColumns, activeObjectSection, data.vendor],
+  )
 
-  function updateView(change: Partial<SectionViewState>) {
+  function updateView(change: SectionViewUpdate) {
     if (Object.hasOwn(change, 'columns')) {
       if (change.columns === undefined) void resetPreference(`report_columns:${preferenceKey}`)
       else if (change.columns.length) void updatePreferences({ report_columns: { [preferenceKey]: [...change.columns, ...(savedColumns ?? []).filter(key => !allColumns.includes(key))] } })
     }
-    const viewChange = { ...change }
-    delete viewChange.columns
+    const viewChange: Partial<SectionViewState> = {
+      ...(Object.hasOwn(change, 'search') ? { search: change.search } : {}),
+      ...(Object.hasOwn(change, 'searchCol') ? { searchCol: change.searchCol } : {}),
+      ...(Object.hasOwn(change, 'checkpointContext') ? { checkpointContext: change.checkpointContext } : {}),
+      ...(Object.hasOwn(change, 'sortCol') ? { sortCol: change.sortCol } : {}),
+      ...(Object.hasOwn(change, 'sortAsc') ? { sortAsc: change.sortAsc } : {}),
+    }
     if (Object.keys(viewChange).length) setViews((current) => ({ ...current, [activeObjectSection]: { ...view, ...viewChange } }))
     setSelectedRow(null)
   }

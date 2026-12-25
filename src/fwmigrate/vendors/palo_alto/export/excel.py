@@ -31,10 +31,6 @@ _LINK_FONT = Font(color="0563C1", underline="single")
 _TITLE_ALIGNMENT = Alignment(vertical="center")
 
 
-def _excel_safe(value: Any) -> Any:
-    return excel_safe_value(value)
-
-
 def _write_summary(
     workbook: Workbook, context: _PANExcelContext, row_counts: Mapping[str, int], profile: ExcelExportProfile,
 ) -> None:
@@ -163,10 +159,14 @@ def _write_table(
                 values.append(value)
             native = False
         if name == "Review Summary" and row.get("First Detail"):
-            cell = FastCell("Open detail", font=_LINK_FONT, alignment=Alignment(vertical="top", wrap_text=True), hyperlink=f"#'Review Required'!{row['First Detail'].split('!', 1)[1]}") if streaming else WriteOnlyCell(sheet, "Open detail")
-            if not streaming:
-                cell.alignment = Alignment(vertical="top", wrap_text=True)
-                cell.hyperlink = f"#'Review Required'!{row['First Detail'].split('!', 1)[1]}"
+            target = f"#'Review Required'!{row['First Detail'].split('!', 1)[1]}"
+            align = Alignment(vertical="top", wrap_text=True)
+            if streaming:
+                cell = FastCell("Open detail", font=_LINK_FONT, alignment=align, hyperlink=target)
+            else:
+                cell = WriteOnlyCell(sheet, "Open detail")
+                cell.alignment = align
+                cell.hyperlink = target
             values[headers.index("First Detail")] = cell
         style_severity(sheet, values, headers)
         remember_source_link(sheet, row_number, headers, row)

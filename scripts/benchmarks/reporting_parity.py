@@ -131,6 +131,7 @@ def _sources() -> dict[str, tuple[str, str]]:
         ],
     }
     return {
+        "fortigate": ((ROOT / "tests/fixtures/fortigate/multi_vendor_explicit.conf").read_text(encoding="utf-8"), "fortigate.conf"),
         "cisco_ftd": (json.dumps(fmc), "fmc.json"),
         "checkpoint": (json.dumps(checkpoint), "checkpoint.json"),
         "palo_alto": ((ROOT / "tests/fixtures/palo_alto/integrated_firewall.xml").read_text(encoding="utf-8"), "pan.xml"),
@@ -145,6 +146,7 @@ def _sources() -> dict[str, tuple[str, str]]:
 
 def capture() -> dict[str, Any]:
     from fwmigrate.application.source.preview import DEFERRED_PREVIEW_SECTIONS_BY_VENDOR
+    from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
     from fwmigrate.vendors.cisco_ftd.source_report import CiscoFTDSourceReporter
     from fwmigrate.vendors.checkpoint.source_report import CheckPointSourceReporter
     from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceReporter
@@ -152,6 +154,7 @@ def capture() -> dict[str, Any]:
     from fwmigrate.vendors.cisco_asa.source_report import CiscoASASourceReporter
 
     reporters = {
+        "fortigate": FortiGateSourceReporter(),
         "cisco_ftd": CiscoFTDSourceReporter(), "checkpoint": CheckPointSourceReporter(),
         "palo_alto": PaloAltoSourceReporter(), "juniper_srx": JuniperSRXSourceReporter(),
         "cisco_asa": CiscoASASourceReporter(),
@@ -190,14 +193,20 @@ def capture() -> dict[str, Any]:
         _, peak = tracemalloc.get_traced_memory()
         tracemalloc.stop()
         derived = _derived_value(analysis, vendor)
+        config = getattr(analysis, "config", None)
+        if config is None and hasattr(analysis, "extracted"):
+            config = analysis.extracted.config
+        inventory = getattr(analysis, "source_inventory", None)
+        if inventory is None and hasattr(analysis, "extracted"):
+            inventory = getattr(analysis.extracted, "source_objects", None)
         result[vendor] = {
             "semantic": {
-                "config": _digest(analysis.config),
+                "config": _digest(config),
                 "derived": _digest(derived),
                 "object_counts": _value(full.get("summary", {}).get("objects", {})),
                 "reference_counts": _reference_counts(derived, full),
                 "validation": _digest(getattr(analysis, "validation", None)),
-                "inventory": _digest(getattr(analysis, "source_inventory", None)),
+                "inventory": _digest(inventory),
                 "full_preview": _digest(full), "initial_preview": _digest(initial),
                 "deferred_sections": sections, "excel": exports,
             },
@@ -228,9 +237,12 @@ def main() -> int:
     args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     if args.compare:
         baseline = json.loads(args.compare.read_text(encoding="utf-8"))
-        changed = [vendor for vendor in result if result[vendor]["semantic"] != baseline[vendor]["semantic"]]
+        changed = [vendor for vendor in result if vendor in baseline and result[vendor]["semantic"] != baseline[vendor]["semantic"]]
+        missing = [vendor for vendor in result if vendor not in baseline]
         print("Semantic differences:", ", ".join(changed) or "none")
-        return int(bool(changed))
+        if missing:
+            print("Not in baseline:", ", ".join(missing))
+        return int(bool(changed or missing))
     return 0
 
 

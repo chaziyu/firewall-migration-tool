@@ -5,7 +5,7 @@ import { downloadCsvRows, tableColumnLabel } from '../presentation/columns'
 import { TabBar } from '../../../components/templates/TabBar'
 import { FilterToolbar } from '../../../components/templates/FilterToolbar'
 import { ToolbarDisclosure } from '../../../components/templates/ToolbarDisclosure'
-import type { Finding, SectionViewState } from '../types'
+import type { Finding, SectionViewUpdate } from '../types'
 import { CertificateLifecycle } from '../identity/CertificateLifecycle'
 
 interface ReportFiltersProps {
@@ -37,7 +37,7 @@ interface ReportFiltersProps {
   effectiveContext?: string
   onScopeChange: (value: string) => void
   sortCol: string | null
-  onUpdateView: (change: Partial<SectionViewState>) => void
+  onUpdateView: (change: SectionViewUpdate) => void
   onClearFilters: () => void
 }
 

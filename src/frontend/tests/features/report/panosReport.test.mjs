@@ -141,7 +141,7 @@ test('PAN-OS topology CSV includes stable edges, parent IDs, and unresolved warn
       'topology_relation_type', 'topology_issues', 'topology_relationships'])]
     presentation.downloadCsvRows(columns, [row], 'panos_topology.csv')
     const csv = await exported.text()
-    assert.ok(csv.includes('Topology Id'))
+    assert.ok(csv.includes('Topology ID'))
     assert.ok(csv.includes('if-tunnel'))
     assert.ok(csv.includes('UNRESOLVED'))
     assert.ok(csv.includes('ike-a'))

@@ -595,41 +595,6 @@ def _write_source_inventory_sheet(
     sheet.auto_filter.ref = f"A3:{last_col_letter}{row_count + 3}"
 
 
-def _add_back_link(sheet) -> None:
-    if sheet.max_column <= 1:
-        return
-
-    cell = sheet.cell(2, sheet.max_column)
-    cell.value = "Back to Summary"
-    cell.hyperlink = "#'Summary'!A1"
-    cell.font = _LINK_FONT
-    cell.alignment = Alignment(horizontal="right")
-
-
-def _apply_review_colors(
-    sheet,
-    headers: Sequence[str],
-    row_count: int,
-    *,
-    fast: bool = False,
-) -> None:
-    if "Severity" not in headers:
-        return
-
-    severity_col = headers.index("Severity") + 1
-
-    for row in range(4, row_count + 4):
-        severity = str(sheet.cell(row, severity_col).value or "").lower()
-        fill = _ERROR_FILL if severity == "error" else _REVIEW_FILL
-
-        if fast:
-            sheet.cell(row, severity_col).fill = fill
-            continue
-
-        for column in range(1, len(headers) + 1):
-            sheet.cell(row, column).fill = fill
-
-
 def _apply_widths(
     sheet,
     headers: Sequence[str],

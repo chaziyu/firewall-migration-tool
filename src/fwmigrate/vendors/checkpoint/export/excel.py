@@ -17,7 +17,14 @@ from fwmigrate.source_reporting.excel_style import _LINK_FONT, append_report_row
 from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
 from ..validation.index import CheckPointValidationIndex
 from ..extraction.source_inventory import is_unsupported_inventory_item
-from .excel_schema import DERIVED_SHEETS, SHEET_HEADERS, SHEET_ORDER, SOURCE_SHEETS
+from .excel_schema import (
+    DERIVED_REQUIRED_COLUMNS,
+    DERIVED_SHEETS,
+    REQUIRED_COLUMNS_BY_SHEET,
+    SHEET_HEADERS,
+    SHEET_ORDER,
+    SOURCE_SHEETS,
+)
 
 
 _SOURCE_LABELS = {
@@ -317,14 +324,7 @@ def export_checkpoint_excel(
             if name in SOURCE_SHEETS:
                 field = SOURCE_SHEETS[name]
                 headers = _source_headers(result, field)
-                required = ("Name", "Analysis Status")
-                if name in {"Access Rules", "NAT Rules"}:
-                    required += ("Domain", "Package", "Layer", "Rule Number", "Source Order", "Enabled")
-                if name == "Access Rules":
-                    required += ("Source", "Destination", "Service", "Action")
-                if name == "NAT Rules":
-                    required += ("Original Source", "Original Destination", "Original Service",
-                                 "Translated Source", "Translated Destination", "Translated Service")
+                required = REQUIRED_COLUMNS_BY_SHEET.get(name, ("Name", "Analysis Status"))
                 write_compact_report_sheet(workbook, name, headers,
                     _source_rows(getattr(result.config, field), headers, validation, name),
                     required=required, format_value=_excel_safe, hidden=_HIDDEN_TECHNICAL_COLUMNS)
@@ -334,8 +334,7 @@ def export_checkpoint_excel(
                     append_report_row(sheet, tuple(_excel_safe(v) for v in row))
             elif name in DERIVED_SHEETS:
                 write_compact_report_sheet(workbook, name, SHEET_HEADERS[name], _derived_rows(result, name),
-                    required=("Domain", "Package", "Layer", "Rule UID", "Rule Order", "Ordering Evidence", "Stored Position",
-                              "Source Rule Order", "Derived Traversal Position", "Parent Rule", "Inline Depth", "Enabled", "Issues"),
+                    required=DERIVED_REQUIRED_COLUMNS,
                     format_value=_excel_safe, fixed=name == "Unresolved References", keep_empty=name == "Unresolved References")
             elif name == "Collection":
                 append_report_row(sheet, SHEET_HEADERS[name])

@@ -585,7 +585,9 @@ test('policy defaults preserve active match restrictions and hide technical meta
     for (const key of required) assert.ok(defaults.includes(key), vendor + ': missing ' + key)
     for (const key of optional) {
       assert.ok(!defaults.includes(key), vendor + ': unexpected ' + key)
-      if ((vendor === 'cisco_ftd' && ['rule_id', 'policy_id', 'acl_evidence'].includes(key)) || (vendor === 'fortigate' && ['action', 'internet_service_catalog'].includes(key))) {
+      if ((vendor === 'cisco_ftd' && ['rule_id', 'policy_id', 'acl_evidence'].includes(key))
+        || (vendor === 'fortigate' && ['action', 'internet_service_catalog'].includes(key))
+        || (vendor === 'checkpoint' && ['rule_uid'].includes(key))) {
         assert.ok(!all.includes(key), vendor + ': evidence belongs in row details ' + key)
         assert.ok(detailGroups(row, 'policies', vendor).some(group => group.fields.some(([field]) => field === key)))
       } else assert.ok(all.includes(key), vendor + ': hidden field inaccessible ' + key)
@@ -704,4 +706,13 @@ test('policy aliases restore older selections without hiding distinct values', a
   const columns = defaultColumns(fmc, 'policies', 'cisco_ftd')
   assert.ok(columns.includes('match_conditions'))
   assert.ok(!columns.includes('applications'))
+})
+
+
+test('hasDistinctValues preserves primitive type distinction and short-circuits', async () => {
+  const { hasDistinctValues } = await vite.load('/src/features/report/schemas/policyColumns.ts')
+  assert.equal(hasDistinctValues([{ scope: 1 }, { scope: '1' }], 'scope'), true)
+  assert.equal(hasDistinctValues([{ flag: true }, { flag: 'true' }], 'flag'), true)
+  assert.equal(hasDistinctValues([{ scope: 'root' }, { scope: 'root' }], 'scope'), false)
+  assert.equal(hasDistinctValues([{ scope: '' }, { scope: null }], 'scope'), false)
 })
