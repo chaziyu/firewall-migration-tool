@@ -351,6 +351,7 @@ export type RouteCandidate = {
   context?: string | null
   type: string
   route_name?: string
+  route_id?: number | string
   destination: string
   prefix_len: number
   gateway?: string
@@ -374,6 +375,10 @@ export type RouteLookupResponse = {
   dest_ip?: string
   winner?: RouteCandidate | null
   candidates?: RouteCandidate[]
+  best_candidates?: RouteCandidate[]
+  ambiguous?: boolean
+  dynamic_routing?: boolean
+  unresolved_routes?: string[]
   active_policy_routes?: number
   candidate_interfaces?: string[]
   virtual_routers?: string[]
