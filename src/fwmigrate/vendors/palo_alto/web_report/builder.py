@@ -90,7 +90,7 @@ def build_panos_preview(
     rule_rows = partial(_section_rule_rows, source_row=source_row)
 
     build_policy_rows = partial(
-        _section_build_policy_rows, config=config, rule_rows=rule_rows
+        _section_build_policy_rows, config=config, rule_rows=rule_rows, derived=analysis.derived
     )
 
     vulnerability_rows = partial(
@@ -129,7 +129,7 @@ def build_panos_preview(
         config, analysis, source_row
     )
     policies = [] if defer_details else build_policy_rows()
-    nat_rows = build_nat_rows(config, rule_rows)
+    nat_rows = build_nat_rows(config, rule_rows, analysis.derived)
     interface_rows, topology_relationships, relationships_by_id, vpn_tunnels, routes = (
         build_network_rows(config, analysis, source_row, scope_fields)
     )

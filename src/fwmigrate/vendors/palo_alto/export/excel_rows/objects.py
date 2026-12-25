@@ -5,14 +5,13 @@ from __future__ import annotations
 from typing import Any, Iterator
 
 from ...identity import source_identity
-from ...address_semantics import classify_address
-from fwmigrate.source_reporting.address_presentation import address_object_id, project_address
+from ...address_semantics import address_report_values
+from fwmigrate.source_reporting.address_presentation import address_object_id
 
 from .shared import (
     _PANExcelContext,
     _additional_settings,
     _base,
-    _scope_id,
     _text,
 )
 
@@ -22,21 +21,9 @@ def _address_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
 
     interfaces = address_interface_associations(context.config)
     for item in context.config.addresses:
-        variants = [(name, getattr(item, name)) for name in ("ip_netmask", "ip_range", "ip_wildcard", "fqdn") if getattr(item, name) is not None]
-        semantics = classify_address(item)
-        metadata = project_address(
-            vendor="palo_alto",
-            identity=("palo_alto", *source_identity(item)),
-            name=item.name or "",
-            scope_id=_scope_id(item.scope),
-            source_section="address",
-            source_path=item.source_path,
-            source_type=semantics.effective_vendor_type,
-            configured_family=None,
-            semantics=semantics,
-        )
+        metadata = address_report_values(item)
         row = _base(context, item, "address")
-        row.update({"Type": _text(name.replace("_", "-") for name, _ in variants), "Value": _text(value for _, value in variants),
+        row.update({"Type": metadata["type"], "Value": metadata["value"],
                     "Address Kind": metadata["address_kind"], "Normalized Value": metadata["normalized_value"],
                     "Effective Type": metadata["effective_vendor_type"], "Type Origin": metadata["type_origin"],
                     "Definition Status": metadata["definition_status"], "Resolution Status": metadata["resolution_status"],
@@ -54,7 +41,7 @@ def _address_group_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
 
 def _service_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
     for item in context.config.services:
-        protocols = [(name, value) for name, value in (("tcp", item.tcp), ("udp", item.udp)) if value is not None] or [(None, None)]
+        protocols = [(name, value) for name, value in (("tcp", item.tcp), ("udp", item.udp), ("sctp", item.sctp)) if value is not None] or [(None, None)]
         for protocol, value in protocols:
             override = value.override if value else None
             row = _base(context, item, "service")

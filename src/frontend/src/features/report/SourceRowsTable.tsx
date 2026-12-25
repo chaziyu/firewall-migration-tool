@@ -71,7 +71,7 @@ export function SourceRowsTable({
   onToggleTopology?: (id: string) => void
 }) {
   const hasSort = Boolean(onSort)
-  const compactPolicy = vendor === 'fortigate' && subsection === 'policies'
+  const compactPolicy = (['fortigate', 'palo_alto'].includes(vendor) && subsection === 'policies') || (vendor === 'palo_alto' && subsection === 'nat')
   const interfaceView = topology || isInterfaceSection(subsection)
   const issueColumn = columns.includes('name') ? 'name' : columns[0]
   const topologyConnectors = useMemo(() => {
@@ -141,7 +141,7 @@ export function SourceRowsTable({
       widthKind: columnWidth(key),
       customIdentityCell: topology && key === 'name',
       mono: isMonoColumn(key),
-      singleLine: compactPolicy && ['rule_order', 'policy_id', 'action', 'effective_action', 'nat', 'status', 'effective_status'].includes(key),
+      singleLine: compactPolicy && ['rule_order', 'policy_id', 'action', 'effective_action', 'nat', 'status', 'effective_status', 'disabled'].includes(key),
       sortable: hasSort,
       cellText: (row) => key === 'address_kind' ? addressKindLabel(row) : (topology || subsection === 'interfaces') && ['ip', 'zone', 'security_zone', 'virtual_routers'].includes(key) && Array.isArray(row[key]) && row[key].length === 0 ? '—' : isCoverageSection(subsection) && ['status', 'extraction_status'].includes(key) ? coverageStatusLabel(row[key]) : isCoverageSection(subsection) && Array.isArray(row[key]) && row[key].length === 0 ? '—' : cellSummary(topology && key === 'ip'
         ? interfaceAddressDisplay(row[key])

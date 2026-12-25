@@ -82,9 +82,9 @@ export function policyDefaultColumns(rows: ReportRow[], available: string[], ven
   if (vendor === 'checkpoint' && has('policy_id') && !rows.some(row => hasReportedValue(row.policy_id))) {
     core.splice(core.indexOf('policy_id'), 1)
   }
-  // New FortiGate rows carry a compact selector summary. Keep the existing
+  // New policy rows may carry a compact selector summary. Keep the existing
   // individual restriction defaults only for older previews without it.
-  const summarized = vendor === 'fortigate' && rows.length > 0 && rows.every(row => Object.hasOwn(row, 'match_conditions'))
+  const summarized = ['fortigate', 'palo_alto'].includes(vendor) && rows.length > 0 && rows.every(row => Object.hasOwn(row, 'match_conditions'))
   const matches = summarized ? [] : COMMON_SELECTORS.filter(key => restricted(key))
   const flags = summarized ? [] : NEGATION_FIELDS.filter(activeFlag)
   const extra: string[] = []
@@ -106,7 +106,11 @@ export function policyDefaultColumns(rows: ReportRow[], available: string[], ven
     }
   }
   if (vendor === 'palo_alto') {
-    if (restricted('target')) extra.push('target')
+    if (!summarized && restricted('target')) extra.push('target')
+    if (rows.some(row => ['pre', 'post'].includes(String(row.rulebase_position)) || hasReportedValue(row.device_group))) {
+      for (const key of ['scope', 'rulebase_position']) if (has(key) && !context.includes(key) && rows.some(row => hasReportedValue(row[key]))) context.push(key)
+    }
+    if (context.includes('scope') && context.includes('device_group') && rows.every(row => !hasReportedValue(row.device_group) || hasReportedValue(row.scope))) context.splice(context.indexOf('device_group'), 1)
   }
   if (vendor === 'juniper_srx' && restricted('dynamic_applications')) extra.push('dynamic_applications')
   if (vendor === 'cisco_ftd') {

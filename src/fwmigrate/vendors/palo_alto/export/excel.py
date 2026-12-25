@@ -14,6 +14,7 @@ from openpyxl.utils import get_column_letter
 
 from fwmigrate.analysis.maintenance.lifecycle import evaluate_paloalto_lifecycle
 from fwmigrate.source_reporting.options import ExcelExportProfile
+from fwmigrate.source_reporting.cell_values import populated_column_indices
 from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
 from fwmigrate.source_reporting.excel_style import check_report_dimensions, REPORT_BODY_NOTE, excel_safe_value, report_cell_value, append_readable_report_row, prepare_report_values, report_column_width, style_report_header, write_report_summary
 from fwmigrate.source_reporting.fast_xlsx import FastCell, FastWorksheet
@@ -21,7 +22,7 @@ from fwmigrate.source_reporting.engineer_excel import ENGINEER_HEADERS, configur
 from fwmigrate.source_reporting.lifecycle import build_paloalto_lifecycle_excel_rows
 
 from .excel_rows import ROW_BUILDERS, _PANExcelContext
-from .excel_schema import SHEET_ORDER, HIDDEN_COLUMNS_BY_DEFAULT, SHEET_HEADERS, OWNER_COLUMNS
+from .excel_schema import SHEET_ORDER, HIDDEN_COLUMNS_BY_DEFAULT, SHEET_HEADERS, OWNER_COLUMNS, REQUIRED_COLUMNS_BY_SHEET
 from ..source_report import PaloAltoSourceResult
 
 _TITLE_FILL = PatternFill("solid", fgColor="17324D")
@@ -85,8 +86,9 @@ def _write_summary(
 
 def _write_table(
     workbook: Workbook, name: str, rows: Iterable[Mapping[str, Any]], *, full: bool = False,
+    headers: tuple[str, ...] | None = None,
 ) -> int:
-    headers = SHEET_HEADERS[name]
+    headers = SHEET_HEADERS[name] if headers is None else headers
     sheet = workbook.create_sheet(name)
     configure_engineer_sheet(sheet)
     streaming = isinstance(sheet, FastWorksheet)
@@ -107,7 +109,8 @@ def _write_table(
         dimension.width = report_column_width(header)
         dimension.hidden = header in HIDDEN_COLUMNS_BY_DEFAULT.get(name, ())
     if full:
-        sheet.merged_cells.add(f"A1:{get_column_letter(len(headers))}1")
+        if len(headers) > 1:
+            sheet.merged_cells.add(f"A1:{get_column_letter(len(headers))}1")
         if len(headers) > 2:
             sheet.merged_cells.add(f"B2:{get_column_letter(len(headers))}2")
         sheet.row_dimensions[1].height = 24
@@ -181,20 +184,25 @@ def _build_workbook(context: _PANExcelContext, profile: ExcelExportProfile, work
     workbook = workbook if workbook is not None else new_report_workbook(write_only=True)
     workbook.create_sheet("Summary")
     counts = {}
-    no_rows = object()
+    full = profile is ExcelExportProfile.FULL
+    full_only = {"PAN-OS Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"}
+    required_sheets = {"Review Required", "Review Summary"} | full_only
+    fixed_schema = required_sheets | {"Unsupported", "Unresolved References", *ENGINEER_HEADERS}
     for name in SHEET_ORDER:
-        if name == "Summary":
-            continue
-        if profile is ExcelExportProfile.FULL:
-            counts[name] = _write_table(workbook, name, ROW_BUILDERS[name](context), full=True)
-            continue
-        if name in {"PAN-OS Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"}:
+        if name == "Summary" or (not full and name in full_only):
             continue
         rows = iter(ROW_BUILDERS[name](context))
-        first = next(rows, no_rows)
-        if first is no_rows and name not in {"Review Required", "Review Summary"}:
+        first = next(rows, None)
+        if first is None and name not in required_sheets:
             continue
-        counts[name] = _write_table(workbook, name, () if first is no_rows else chain((first,), rows))
+        records = () if first is None else chain((first,), rows)
+        headers = SHEET_HEADERS[name]
+        if name not in fixed_schema:
+            records = list(records)
+            required = (*REQUIRED_COLUMNS_BY_SHEET.get(name, (headers[0],)), "Name", "Scope Identity", "Source Record")
+            headers = tuple(headers[i] for i in populated_column_indices(headers, records, required))
+        counts[name] = _write_table(workbook, name, records, full=full, headers=headers)
+        del records
     finish_source_links(workbook)
     _write_summary(workbook, context, counts, profile)
     return workbook

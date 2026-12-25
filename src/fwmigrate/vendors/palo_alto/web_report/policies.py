@@ -1,31 +1,59 @@
 from __future__ import annotations
 
-from collections import defaultdict
 from typing import Any
 
 from fwmigrate.source_reporting.address_presentation import address_object_id
 
 from ..identity import source_identity
-from .scopes import _scope_id
+from ..relationships.policy_order import effective_order_index, reported_effective_order, rule_positions
 
 
 def rule_rows(items, *, source_row):
-    positions = defaultdict(int)
-    for item in items:
-        scope_id = _scope_id(item.scope)
-        key = (scope_id, item.rulebase_position)
-        positions[key] += 1
+    for item, position in rule_positions(items):
         # Keep the old API alias; the UI uses source_order and rule_uuid instead.
         row = source_row(item)
         row["policy_id"] = item.source_order
-        row["rule_order"] = positions[key]
+        row["rule_order"] = position
         row["rule_uuid"] = item.raw_extra.get("@attributes", {}).get("uuid")
         yield row
 
 
-def build_policy_rows(*, config, rule_rows) -> list[dict[str, Any]]:
+def _match_conditions(item):
+    conditions = []
+    for key, label in (("source_user", "Users"), ("category", "URL categories"),
+                       ("source_hip", "Source HIP"), ("destination_hip", "Destination HIP"),
+                       ("hip_profiles", "HIP profiles"), ("saas_user_list", "SaaS users"),
+                       ("saas_tenant_list", "SaaS tenants")):
+        values = [value for value in getattr(item, key) or () if value.strip().lower() not in {"", "any", "all"}]
+        if values:
+            conditions.append(f"{label}: {', '.join(values)}")
+    if item.schedule and item.schedule.lower() not in {"none", "always"}:
+        conditions.append(f"Schedule: {item.schedule}")
+    if item.rule_type and item.rule_type.lower() != "universal":
+        conditions.append(f"Rule type: {item.rule_type}")
+    for key, label in (("negate_source", "Source negate"), ("negate_destination", "Destination negate")):
+        value = getattr(item, key)
+        if value and value.lower() not in {"no", "false", "disable", "disabled", "0"}:
+            conditions.append(f"{label}: {value}")
+    target = item.target
+    if target is not None:
+        devices = [f"{device.name or 'Unnamed device'}" + (f" ({', '.join(device.vsys)})" if device.vsys else "")
+                   for device in target.devices or ()]
+        details = ([f"Devices: {', '.join(devices)}"] if devices else [])
+        if target.tags:
+            details.append(f"Tags: {', '.join(target.tags)}")
+        if target.negate is not None:
+            details.append(f"Negate: {target.negate}")
+        if target.raw_extra or any(device.raw_extra for device in target.devices or ()):
+            details.append("Additional target evidence")
+        conditions.append("Target: " + ("; ".join(details) if details else "configured"))
+    return "; ".join(conditions) or None
+
+
+def build_policy_rows(*, config, rule_rows, derived) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for row in rule_rows(config.security_rules):
+    order = effective_order_index(derived.policy_order)
+    for item, row in zip(config.security_rules, rule_rows(config.security_rules)):
         row["object_id"] = address_object_id(
             ("palo_alto", "policy", *row["source_identity"])
         )
@@ -34,12 +62,15 @@ def build_policy_rows(*, config, rule_rows) -> list[dict[str, Any]]:
         row["source_addresses"] = row["source"]
         row["destination_addresses"] = row["destination"]
         row["services"] = row["service"]
+        row["effective_order"] = reported_effective_order(item, order, "security")
+        row["match_conditions"] = _match_conditions(item)
         rows.append(row)
     return rows
 
 
-def build_nat_rows(config, rule_rows):
+def build_nat_rows(config, rule_rows, derived):
     nat_rows = []
+    order = effective_order_index(derived.nat_order)
     for item, row in zip(config.nat_rules, rule_rows(config.nat_rules)):
         source_translation = item.source_translation
         translated_addresses = []
@@ -69,6 +100,25 @@ def build_nat_rows(config, rule_rows):
             or ("destination-translation" if item.destination_translation else None)
             or item.nat_type
         )
+        source_details = []
+        if source_translation is not None:
+            source_details = [getattr(source_translation, 'translation_type', None) or 'Configured']
+            for field, label in (("translated_addresses", "Addresses"), ("translated_address", "Address"),
+                                 ("interface", "Interface"), ("ip", "Interface IP"), ("bi_directional", "Bi-directional")):
+                value = getattr(source_translation, field, None)
+                if value is not None and value != []:
+                    source_details.append(f"{label}: {', '.join(value) if isinstance(value, list) else value}")
+        destination_details = []
+        for label, translation in (("Static", item.destination_translation), ("Dynamic", item.dynamic_destination_translation)):
+            if translation is None:
+                continue
+            details = [label]
+            for field, field_label in (("translated_address", "Address"), ("translated_addresses", "Addresses"),
+                                       ("translated_port", "Port"), ("distribution", "Distribution")):
+                value = getattr(translation, field, None)
+                if value is not None and value != []:
+                    details.append(f"{field_label}: {', '.join(value) if isinstance(value, list) else value}")
+            destination_details.append('; '.join(details))
         nat_rows.append(
             {
                 "object_id": address_object_id(
@@ -76,6 +126,9 @@ def build_nat_rows(config, rule_rows):
                 ),
                 **row,
                 "policy_name": item.name,
+                "effective_order": reported_effective_order(item, order, "nat"),
+                "source_translation_display": "; ".join(source_details) or None,
+                "destination_translation_display": "; ".join(destination_details) or None,
                 "source_addresses": item.source,
                 "destination_addresses": item.destination,
                 "translation_type": translation_type,

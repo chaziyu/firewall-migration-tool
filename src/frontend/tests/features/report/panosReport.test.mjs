@@ -212,3 +212,30 @@ test('switching from scoped inventory to aggregate coverage does not filter away
   assert.equal(table.props.rows.length, 1)
   assert.equal(table.props.rows[0].domain, 'application')
 })
+
+
+test('PAN-OS compact defaults preserve scope and summarize additional match conditions', () => {
+  const row = { rule_order: 1, source_order: 14, name: 'rule', from_zones: ['trust'],
+    to_zones: ['untrust'], source_addresses: ['any'], source: ['any'],
+    source_interfaces: ['trust'], destination_addresses: ['any'], destination: ['any'],
+    destination_interfaces: ['untrust'], application: ['ssl'], services: ['application-default'],
+    service: ['application-default'], action: 'allow', disabled: 'no', source_user: ['alice'],
+    target: { tags: ['production'] }, rule_uuid: 'native-id', scope: 'device-group:dg',
+    rulebase_position: 'pre', device_group: 'dg', match_conditions: 'Users: alice; Target: Tags: production' }
+  const available = rowColumns([row], 'policies', 'palo_alto')
+  const defaults = defaultColumns([row], 'policies', 'palo_alto', available)
+  assert.deepEqual(defaults, ['rule_order', 'name', 'scope', 'rulebase_position', 'from_zones', 'source_addresses',
+    'to_zones', 'destination_addresses', 'application', 'services', 'action', 'disabled', 'match_conditions'])
+  for (const key of ['source', 'destination', 'service', 'source_interfaces', 'destination_interfaces', 'source_order', 'rule_uuid']) assert.ok(!available.includes(key), key)
+  for (const key of ['source_user', 'target']) {
+    assert.ok(available.includes(key))
+    assert.ok(!defaults.includes(key))
+  }
+  const nat = { ...row, source_translation: { translation_type: 'static-ip' },
+    destination_translation: { translated_address: '192.0.2.10' },
+    source_translation_display: 'static-ip; Address: 198.51.100.10',
+    destination_translation_display: 'Static; Address: 192.0.2.10' }
+  const natColumns = defaultColumns([nat], 'nat', 'palo_alto')
+  assert.ok(natColumns.includes('source_translation_display') && natColumns.includes('destination_translation_display'))
+  assert.ok(!natColumns.includes('source_translation') && !natColumns.includes('destination_translation'))
+})

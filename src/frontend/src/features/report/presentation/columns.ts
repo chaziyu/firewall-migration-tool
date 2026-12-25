@@ -171,6 +171,10 @@ const POLICY_TABLE_LABELS: Record<string, string> = {
   services: 'Service', applications: 'Application', application: 'Application',
 }
 export function tableColumnLabel(key: string, subsection = '', vendor = ''): string {
+  if (vendor === 'palo_alto' && subsection === 'nat') {
+    if (key === 'source_translation_display') return 'Source Translation'
+    if (key === 'destination_translation_display') return 'Destination Translation'
+  }
   if (vendor === 'cisco_ftd' && subsection === 'vpn_tunnels') {
     if (key === 'kind') return 'VPN Type'
     if (key === 'peer') return 'Peer'
@@ -222,6 +226,8 @@ const POLICY_WIDTH_BOUNDS: Record<string, [number, number]> = {
   rule_order: [60, 88], policy_id: [72, 112], name: [100, 220],
   source_interfaces: [90, 140], destination_interfaces: [90, 140],
   source_addresses: [120, 220], destination_addresses: [120, 220], services: [100, 175],
+  from_zones: [90, 140], to_zones: [90, 140], application: [100, 175], service: [100, 175],
+  disabled: [90, 108], source_translation_display: [150, 240], destination_translation_display: [150, 240],
   action: [90, 108], effective_action: [90, 108], nat: [70, 90],
   status: [90, 108], effective_status: [90, 108], match_conditions: [150, 240],
 }
@@ -299,6 +305,8 @@ const FMC_POLICY_DETAILS = new Set(['rule_id', 'policy_id', 'native_rule_id', 'c
   'source_context', 'scope_details', 'domain_id', 'device_id', 'virtual_router_id', 'virtual_router_name',
   'parent_policy_id', 'parent_policy_name', 'acl_evidence', 'default_settings', 'default_action', 'additional_settings'])
 
+const PAN_POLICY_DETAILS = new Set(['source_identity', 'source_path', 'source_order', 'rule_uuid', 'object_id', 'explicit_fields', 'additional_settings', 'raw_extra', 'schema_version'])
+
 const FORTIGATE_POLICY_DETAILS = new Set(['object_id', 'action_origin', 'status_origin',
   'explicit_fields', 'additional_settings', 'internet_service_catalog'])
 
@@ -308,10 +316,21 @@ export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
     ...(subsection === 'interface_topology' ? INTERFACE_DEFAULT_COLUMNS : [])])
   const fmcPolicy = vendor === 'cisco_ftd' && subsection === 'policies'
   const fortigatePolicy = vendor === 'fortigate' && subsection === 'policies'
+  const panPolicy = vendor === 'palo_alto' && policy
+  const panNat = vendor === 'palo_alto' && subsection === 'nat'
+  const panHasPositions = (panPolicy || panNat) && rows.every(row => !hasReportedValue(row.source_order) || hasReportedValue(row.rule_order))
+  if (panNat) for (const key of ['source_translation', 'destination_translation', 'dynamic_destination_translation']) required.delete(key)
   const redundant = new Set<string>()
   if (fortigatePolicy) {
     for (const [raw, preferred] of [['action', 'effective_action'], ['status', 'effective_status'], ['source_name', 'name']]) {
       if (rows.some(row => hasReportedValue(row[preferred])) && rows.every(row => !hasReportedValue(row[raw]) || (hasReportedValue(row[preferred]) && (raw !== 'source_name' || row[raw] === row[preferred])))) redundant.add(raw)
+    }
+  }
+  if (panPolicy || panNat) {
+    const aliases = panPolicy ? [['source_interfaces', 'from_zones'], ['destination_interfaces', 'to_zones'], ['source', 'source_addresses'], ['destination', 'destination_addresses'], ['service', 'services']]
+      : [['source', 'source_addresses'], ['destination', 'destination_addresses'], ['policy_name', 'name']]
+    for (const [raw, preferred] of aliases) {
+      if (rows.some(row => hasReportedValue(row[preferred])) && rows.every(row => !hasReportedValue(row[raw]) || JSON.stringify(row[raw]) === JSON.stringify(row[preferred]))) redundant.add(raw)
     }
   }
   const hasPosition = fmcPolicy && rows.some(row => hasReportedValue(row.position))
@@ -322,6 +341,7 @@ export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
       if (
         seen.has(key)
         || (fortigatePolicy && (FORTIGATE_POLICY_DETAILS.has(key) || redundant.has(key)))
+        || ((panPolicy || panNat) && (redundant.has(key) || PAN_POLICY_DETAILS.has(key) && (key !== 'source_order' || panHasPositions)))
         || (fmcPolicy && FMC_POLICY_DETAILS.has(key) && !(key === 'collection_order' && !hasPosition && hasCollectionOrder) && !(key === 'rule_id' && !hasPosition && !hasCollectionOrder))
         || (vendor === 'cisco_ftd' && subsection === 'vpn_tunnels' && key === 'endpoint_details')
         || (!required.has(key) && !hasReportedValue(row[key]))
@@ -346,7 +366,7 @@ export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
   if (!keys.length && rows.length) return ['Source section']
   if (rows[0]?.usage_status && keys.includes('name')) return ['name', ...keys.filter(key => key !== 'name')]
   const identity = isPolicyDefaultSection(subsection, vendor)
-    ? [...policyColumnOrder(vendor), ...(fortigatePolicy ? ['match_conditions'] : [])]
+    ? [...policyColumnOrder(vendor), ...(fortigatePolicy || panPolicy ? ['match_conditions'] : [])]
     : subsection === 'interface_topology'
     ? ['name', 'display_name', 'alias', 'description', 'vdom', 'domain_id', 'device_name', 'device_id', 'scope', 'kind', 'role', 'ip', 'vlanid', 'tag', 'zone', 'security_zone', 'sdwan_zone', 'vrf', 'status', 'allowaccess', 'issues', 'topology_issues', 'prefix', 'parent', 'members', 'aggregate', 'physical_interfaces', 'path', 'topology_path', 'topology_id', 'topology_parent_id', 'topology_child_count', 'topology_depth']
     : (vendor === 'palo_alto' && PANOS_COLUMNS[subsection])
@@ -540,6 +560,14 @@ export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', 
     else if (!selected.includes('address_kind')) selected.splice(Math.min(1, selected.length), 0, 'address_kind')
     if (selected.includes('value') && selected.includes('normalized_value')) selected.splice(selected.indexOf('normalized_value'), 1)
     if (!selected.includes('value') && !selected.includes('normalized_value') && available.includes('normalized_value')) selected.push('normalized_value')
+  }
+  if (vendor === 'palo_alto' && subsection === 'nat') {
+    for (const [raw, display] of [['source_translation', 'source_translation_display'], ['destination_translation', 'destination_translation_display'], ['dynamic_destination_translation', 'destination_translation_display']]) {
+      if (!available.includes(display) || !rows.every(row => !hasReportedValue(row[raw]) || hasReportedValue(row[display]))) continue
+      const index = selected.indexOf(raw)
+      if (index >= 0) selected.splice(index, 1, display)
+    }
+    for (const key of ['scope', 'rulebase_position']) if (available.includes(key) && !selected.includes(key) && rows.some(row => ['pre', 'post'].includes(String(row.rulebase_position)) || hasReportedValue(row.device_group))) selected.splice(1, 0, key)
   }
   if (vendor === 'cisco_ftd' && subsection === 'vpn_tunnels' && selected.includes('endpoints') && rows.every(row => hasReportedValue(row.endpoints))) {
     const peer = selected.indexOf('peer')

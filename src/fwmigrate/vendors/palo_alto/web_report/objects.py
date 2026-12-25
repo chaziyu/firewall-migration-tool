@@ -20,11 +20,10 @@ from collections import defaultdict
 
 from fwmigrate.source_reporting.address_presentation import (
     address_object_id,
-    project_address,
 )
 from fwmigrate.source_reporting.object_relationships import palo_alto_address_references
 
-from ..address_semantics import classify_address
+from ..address_semantics import address_report_values, classify_address
 from ..identity import source_identity
 from ..relationships.address_interfaces import address_interface_associations
 from .scopes import _scope_id
@@ -46,46 +45,15 @@ def build_address_rows(config, analysis, defer_details, source_row):
         addresses = []
         for item in config.addresses:
             identity = source_identity(item)
-            semantics = classify_address(item)
-            pan_identity = ("palo_alto", *identity)
-            obj_id = address_object_id(pan_identity)
+            metadata = address_report_values(item)
+            obj_id = metadata["object_id"]
             scope_str = _scope_id(item.scope)
-            address_kind_counts[semantics.address_kind.value] += 1
+            address_kind_counts[metadata["address_kind"]] += 1
             address_scope_counts[scope_str] += 1
             row = source_row(item)
-            row["object_id"] = obj_id
-            row["incoming_references"] = address_references.get(obj_id, [])
-            row.update(
-                project_address(
-                    vendor="palo_alto",
-                    identity=pan_identity,
-                    name=item.name or "",
-                    scope_id=scope_str,
-                    source_section="address",
-                    source_path=item.source_path,
-                    source_type=semantics.effective_vendor_type,
-                    configured_family=None,
-                    semantics=semantics,
-                )
-            )
-            val = item.ip_netmask or item.ip_range or item.ip_wildcard or item.fqdn
+            row.update(metadata)
             row["name"] = item.name
-            row["value"] = val
-            row["type"] = next(
-                (
-                    field
-                    for field in ("ip_netmask", "ip_range", "ip_wildcard", "fqdn")
-                    if getattr(item, field)
-                ),
-                None,
-            )
-            row["address_family"] = (
-                "IPv6"
-                if ":" in (item.ip_netmask or item.ip_range or item.ip_wildcard or "")
-                else "IPv4"
-                if (item.ip_netmask or item.ip_range or item.ip_wildcard)
-                else None
-            )
+            row["incoming_references"] = address_references.get(obj_id, [])
             row["associated_interface"] = (
                 ", ".join(address_interfaces.get(identity[:4], ())) or None
             )
@@ -130,12 +98,16 @@ def build_group_service_rows(config, analysis, source_row):
         address_groups.append(row)
     services = []
     for item in config.services:
-        protocol = item.tcp or item.udp
+        protocols = [(name, getattr(item, name)) for name in ("tcp", "udp", "sctp") if getattr(item, name) is not None]
         row = source_row(item)
         row["object_id"] = address_object_id(("palo_alto", *row["source_identity"]))
-        row["protocol"] = "tcp" if item.tcp else "udp" if item.udp else None
-        row["port"] = protocol.port if protocol else None
-        row["source_port"] = protocol.source_port if protocol else None
+        row["protocol"] = ", ".join(name for name, _ in protocols) or None
+        for field in ("port", "source_port"):
+            row[field] = (
+                getattr(protocols[0][1], field) if len(protocols) == 1 else
+                "; ".join(f"{name.upper()}: {getattr(value, field)}" for name, value in protocols
+                          if getattr(value, field) is not None) or None
+            )
         row["generated"] = False
         services.append(row)
     service_groups = []
