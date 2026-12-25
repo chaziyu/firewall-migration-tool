@@ -216,7 +216,7 @@ end
         interface = next(row for row in interface_rows if row[interfaces.index("Name")] == "BCA_INF")
         self.assertEqual("● BCA_INF", interface[interfaces.index("Display Name")])
         self.assertEqual("EXTRACTED", interface[interfaces.index("Analysis Status")])
-        self.assertFalse(interface[interfaces.index("Review Reasons")])
+        self.assertNotIn("Review Reasons", interfaces)
 
         phase2, phase2_rows = self._rows(workbook["VPN Phase 2"])
         phase2_row = next(row for row in phase2_rows if row[phase2.index("Name")] == "BCA_INF")
@@ -244,7 +244,7 @@ end
         services, service_rows = self._rows(workbook["Services"])
         service = next(row for row in service_rows if row[services.index("Name")] == "shared-name")
         self.assertEqual("EXTRACTED", service[services.index("Analysis Status")])
-        self.assertFalse(service[services.index("Review Reasons")])
+        self.assertNotIn("Review Reasons", services)
 
         vips, vip_rows = self._rows(workbook["Virtual IPs"])
         vip = next(row for row in vip_rows if row[vips.index("Name")] == "shared-name")

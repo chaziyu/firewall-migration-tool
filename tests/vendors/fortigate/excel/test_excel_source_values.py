@@ -166,7 +166,7 @@ end
         headers, rows = self._rows(workbook["Interfaces"])
         interfaces = [row for row in rows if str(row[headers.index("Name")]).endswith("INFUAT-BIBDUAT")]
         self.assertEqual(len(interfaces), 1)
-        self.assertNotIn("Multiple explicit objects", str(interfaces[0][headers.index("Review Reasons")]))
+        self.assertNotIn("Multiple explicit objects", str(dict(zip(headers, interfaces[0])).get("Review Reasons")))
 
         _, review_rows = self._rows(workbook["Review Required"])
         interface_reviews = [row for row in review_rows if "INFUAT-BIBDUAT" in str(row)]
@@ -503,13 +503,8 @@ end
             {"ntpsync", "server_mode", "interface"},
         )
         self.assertTrue(all(row[settings_headers.index("Analysis Status")] == "EXTRACTED" for row in settings_rows))
-        self.assertTrue(all(not row[settings_headers.index("Review Reasons")] for row in settings_rows))
-        server_headers, server_rows = self._rows(workbook["NTP Servers"])
-        self.assertEqual(server_rows, [])
-        self.assertEqual(
-            list(SHEET_HEADERS["NTP Servers"]),
-            server_headers,
-        )
+        self.assertNotIn("Review Reasons", settings_headers)
+        self.assertNotIn("NTP Servers", workbook.sheetnames)
 
     def test_unnamed_settings_do_not_inherit_vdom_validation_issues(self):
         workbook = self._workbook('''config system global
@@ -535,7 +530,7 @@ end
             headers, rows = self._rows(workbook[sheet_name])
             self.assertTrue(rows, sheet_name)
             self.assertTrue(all(row[headers.index("Analysis Status")] == "EXTRACTED" for row in rows), sheet_name)
-            self.assertTrue(all(not row[headers.index("Review Reasons")] for row in rows), sheet_name)
+            self.assertNotIn("Review Reasons", headers, sheet_name)
 
         headers, rows = self._rows(workbook["DNS Settings"])
         self.assertEqual({"primary", "secondary"}, {row[headers.index("Setting")] for row in rows})

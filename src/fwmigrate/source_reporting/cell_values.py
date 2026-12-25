@@ -1,4 +1,5 @@
 """Spreadsheet-safe source values without importing the workbook engine."""
+from collections.abc import Mapping
 from re import compile as compile_regex
 
 _XML_UNSAFE = compile_regex(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
@@ -33,7 +34,7 @@ def has_reported_value(value):
         return False
     if isinstance(value, str):
         return bool(value.strip())
-    if isinstance(value, dict):
+    if isinstance(value, Mapping):
         return any(has_reported_value(item) for item in value.values())
     if isinstance(value, (list, tuple)):
         return any(has_reported_value(item) for item in value)
@@ -44,7 +45,10 @@ def populated_column_indices(headers, rows, required=()):
     """Keep required headers and optional fields reported in at least one record."""
     pending = {i for i, name in enumerate(headers) if name not in required}
     for row in rows:
-        pending = {i for i in pending if not has_reported_value(row[i])}
+        if isinstance(row, Mapping):
+            pending = {i for i in pending if not has_reported_value(row.get(headers[i]))}
+        else:
+            pending = {i for i in pending if not has_reported_value(row[i])}
         if not pending:
             break
     return tuple(i for i in range(len(headers)) if i not in pending)

@@ -30,7 +30,10 @@ class ExcelReportTest(unittest.TestCase):
         return headers, list(sheet.iter_rows(min_row=4, values_only=True))
     def test_workbook_order_headers_and_removed_sheets(self):
         workbook = self._workbook()
-        self.assertEqual(list(SHEET_ORDER), workbook.sheetnames)
+        self.assertEqual([name for name in SHEET_ORDER if name in workbook.sheetnames], workbook.sheetnames)
+        self.assertNotIn("Policies", workbook.sheetnames)
+        self.assertNotIn("VPN Tunnels", workbook.sheetnames)
+        self.assertNotIn("Managed Switch Ports", workbook.sheetnames)
         removed = {
             "System Settings", "Session Helpers", "Router Settings", "IPS Settings",
             "Per-IP Shapers",
@@ -60,32 +63,33 @@ class ExcelReportTest(unittest.TestCase):
         self.assertIn("FortiGate Source Inventory", workbook.sheetnames)
         self.assertNotIn("Source Inventory", workbook.sheetnames)
         self.assertNotIn("FortiGate Source Configuration", workbook.sheetnames)
-        for sheet_name in SHEET_ORDER:
+        for sheet_name in workbook.sheetnames:
             if sheet_name == "Summary":
                 continue
             sheet = workbook[sheet_name]
-            self.assertEqual(
-                list(SHEET_HEADERS[sheet_name]),
-                [sheet.cell(3, column).value for column in range(1, sheet.max_column + 1)],
-                sheet_name,
-            )
+            headers, rows = self._rows(sheet)
+            self.assertEqual([header for header in SHEET_HEADERS[sheet_name] if header in headers], headers, sheet_name)
+            if sheet_name not in {"Review Required", "Review Summary", "Extraction Coverage", "FortiGate Source Inventory"}:
+                self.assertTrue(rows, sheet_name)
     def test_presentation_and_review_contract(self):
         workbook = self._workbook()
         interfaces = workbook["Interfaces"]
         self.assertEqual("B4", interfaces.freeze_panes)
         self.assertEqual("17324D", interfaces["A1"].fill.fgColor.rgb[-6:])
         self.assertEqual("0F766E", interfaces["A3"].fill.fgColor.rgb[-6:])
-        interface_headers = SHEET_HEADERS["Interfaces"]
-        for hidden_header in ("Source Explicit Fields", "Additional Settings"):
-            hidden_column = get_column_letter(interface_headers.index(hidden_header) + 1)
-            self.assertTrue(interfaces.column_dimensions[hidden_column].hidden)
+        interface_headers, _ = self._rows(interfaces)
+        self.assertIn("Source Explicit Fields", interface_headers)
+        if "Additional Settings" in interface_headers:
+            self.assertTrue(interfaces.column_dimensions[get_column_letter(interface_headers.index("Additional Settings") + 1)].hidden)
+        self.assertTrue(interfaces.column_dimensions[get_column_letter(interface_headers.index("Source Explicit Fields") + 1)].hidden)
         self.assertTrue(interfaces.auto_filter.ref.startswith("A3:"))
         self.assertEqual("#'Summary'!A1", interfaces["A2"].hyperlink.target)
 
-        for sheet_name, headers in SHEET_HEADERS.items():
+        for sheet_name in workbook.sheetnames:
             if sheet_name == "Summary":
                 continue
             sheet = workbook[sheet_name]
+            headers, _ = self._rows(sheet)
             for column, header in enumerate(headers, start=1):
                 if header in {"Source Explicit Fields", "Additional Settings"}:
                     self.assertTrue(sheet.column_dimensions[get_column_letter(column)].hidden)
@@ -97,9 +101,6 @@ class ExcelReportTest(unittest.TestCase):
     def test_removed_legacy_target_columns(self):
         workbook = self._workbook()
         self.assertNotIn("System Settings", workbook.sheetnames)
-        policy_headers, _ = self._rows(workbook["Policies"])
-        self.assertNotIn("Source Address (Original)", policy_headers)
-        pool_headers, _ = self._rows(workbook["IP Pools"])
-        self.assertNotIn("Check Point Pool Object Type", pool_headers)
-        security_headers, _ = self._rows(workbook["Security Profiles"])
-        self.assertNotIn("WildFire", security_headers)
+        self.assertNotIn("Source Address (Original)", SHEET_HEADERS["Policies"])
+        self.assertNotIn("Check Point Pool Object Type", SHEET_HEADERS["IP Pools"])
+        self.assertNotIn("WildFire", SHEET_HEADERS["Security Profiles"])

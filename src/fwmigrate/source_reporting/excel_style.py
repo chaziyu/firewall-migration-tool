@@ -91,6 +91,22 @@ def _bounded_wrap_lines(value, width):
     return lines
 
 
+def prepare_report_values(sheet, row_number, values, *, readable=False):
+    """Prepare values once; defer safe scalar sanitation to the native readable writer."""
+    native = (
+        readable and isinstance(sheet, FastWorksheet)
+        and getattr(_fast_xlsx_native, "serialize_readable_row", None) is not None
+    )
+    prepared = [
+        value if native and (not isinstance(value, str)
+                             or len(value) < 5400
+                             or (len(value) < 32700 and value.isprintable()))
+        else report_cell_value(sheet, row_number, column, value)
+        for column, value in enumerate(values, 1)
+    ]
+    return prepared, native
+
+
 def append_readable_report_row(sheet, row_number, values, *, sanitize: bool = False):
     """Release dimensions after a streaming row has consumed its formatting."""
     serialize_fn = getattr(_fast_xlsx_native, "serialize_readable_row", None)
@@ -338,7 +354,7 @@ def append_report_row(sheet, values) -> None:
     header_row = getattr(sheet, "_report_header_row", 1 if sheet.title == "Summary" else 3)
     row = count + header_row
     check_report_dimensions(row, len(values))
-    values = tuple(report_cell_value(sheet, row, column, value) for column, value in enumerate(values, 1))
+    values, _ = prepare_report_values(sheet, row, values)
     if count == 0:
         sheet._report_column_count = len(values)
         sheet._report_header_row = header_row

@@ -12,7 +12,7 @@ import pytest
 
 from fwmigrate.vendors.fortigate.derived import build_derived_views
 from fwmigrate.vendors.fortigate.export import export_excel
-from fwmigrate.vendors.fortigate.export.excel import _build_fast_workbook, _ExcelContext, _model_rows
+from fwmigrate.vendors.fortigate.export.excel import _build_workbook, _ExcelContext, _model_rows
 
 from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
@@ -158,7 +158,8 @@ end
         full = self._workbook(profile=ExcelExportProfile.FULL)
         fast = self._workbook(profile=ExcelExportProfile.FAST)
 
-        common_sheets = (set(full.sheetnames) & set(fast.sheetnames)) - {"Summary", "Unsupported"}
+        assert set(full.sheetnames) - {"FortiGate Source Inventory", "Extraction Coverage"} == set(fast.sheetnames)
+        common_sheets = set(fast.sheetnames) - {"Summary", "Unsupported"}
         styled_sheets = {"Addresses", "Interfaces", "Policies", "NAT Rules", "Routes", "VPN Tunnels"}
         for sheet_name in common_sheets:
             full_rows = list(full[sheet_name].iter_rows(min_row=3, values_only=True))
@@ -209,21 +210,14 @@ end
 end
 ''')
 
-        for sheet_name in ("Administrators", "Policies", "Addresses"):
-            first, second = short[sheet_name], long[sheet_name]
-            headers = [first.cell(3, col).value for col in range(1, first.max_column + 1)]
-            assert [first.column_dimensions[get_column_letter(col)].width for col in range(1, first.max_column + 1)] == [
-                second.column_dimensions[get_column_letter(col)].width for col in range(1, second.max_column + 1)
-            ]
-            if "Additional Settings" in headers:
-                column = headers.index("Additional Settings") + 1
-                assert first.column_dimensions[get_column_letter(column)].hidden is True
-
-        assert short["Addresses"].column_dimensions["A"].width == 28
-        policy_headers = [short["Policies"].cell(3, col).value for col in range(1, short["Policies"].max_column + 1)]
-        for name in ("Source Interface", "Destination Interface"):
-            column = policy_headers.index(name) + 1
-            assert short["Policies"].column_dimensions[get_column_letter(column)].width == 32
+        assert "Policies" not in short.sheetnames and "Administrators" not in short.sheetnames
+        first, second = short["Addresses"], long["Addresses"]
+        def widths(sheet):
+            return {cell.value: sheet.column_dimensions[cell.column_letter].width for cell in sheet[3] if cell.value}
+        first_widths, second_widths = widths(first), widths(second)
+        assert first_widths == {header: second_widths[header] for header in first_widths}
+        assert "Description" not in first_widths and "Description" in second_widths
+        assert first_widths["Name"] == 28
 
     def test_fast_does_not_build_typed_source_inventory(self):
         import fwmigrate.vendors.fortigate.export.excel as fg_excel
@@ -347,7 +341,7 @@ end
             monkeypatch.setattr(fg_excel, "SHEET_ORDER", ("Summary", "Addresses"))
             monkeypatch.setattr(fg_excel, "perf_counter", timed_counter)
             monkeypatch.setattr(fg_excel, "_rows_for_sheet", rows_for_sheet)
-            workbook = _build_fast_workbook(context, metrics=metrics)
+            workbook = _build_workbook(context, metrics=metrics)
 
         workbook.save(io.BytesIO())
         self.assertEqual(["perf", "first_row", "perf"], events[:3])

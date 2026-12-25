@@ -41,3 +41,38 @@ def test_fast_xlsx_batch_parity_native_vs_fallback(monkeypatch: pytest.MonkeyPat
     assert list(ws_nat.iter_rows(values_only=True)) == list(ws_py.iter_rows(values_only=True))
     assert ws_nat.cell(2, 5).hyperlink.target == "https://example.invalid/0"
     assert ws_nat.cell(2501, 5).hyperlink.target == "https://example.invalid/2499"
+
+
+def test_shared_report_preparation_preserves_native_fallback_and_overflow(monkeypatch):
+    import fwmigrate.source_reporting.excel_style as style
+    import fwmigrate.source_reporting.fast_xlsx as fx
+    from fwmigrate.source_reporting.cell_values import populated_column_indices
+
+    headers = ("Name", "Empty", "Enabled", "Count", "Late")
+    records = [{"Name": "one", "Enabled": False, "Empty": []},
+               {"Name": "two", "Count": 0, "Late": {"value": "x"}}]
+    assert populated_column_indices(headers, records, ("Name",)) == (0, 2, 3, 4)
+    assert populated_column_indices(headers, [("one", [], False, 0, None)], ("Name",)) == (0, 2, 3)
+    def build():
+        workbook = FastStreamWorkbook()
+        sheet = workbook.create_sheet("Values")
+        sheet.append(["Text", "False", "Zero", "Overflow"])
+        values, native = style.prepare_report_values(sheet, 2, (" =1+1", False, 0, "\x01" * 7000), readable=True)
+        style.append_readable_report_row(sheet, 2, values, sanitize=native)
+        output = io.BytesIO()
+        workbook.save(output)
+        return openpyxl.load_workbook(io.BytesIO(output.getvalue()))
+    # An XML-prohibited control character may expand during sanitation.
+    native = build()
+    monkeypatch.setattr(style, "_fast_xlsx_native", None)
+    monkeypatch.setattr(fx, "_fast_xlsx_native", None)
+    fallback = build()
+    assert native.sheetnames == fallback.sheetnames
+    for name in native.sheetnames:
+        assert list(native[name].values) == list(fallback[name].values)
+    assert native["Values"]["A2"].value == "' =1+1"
+    assert native["Values"]["B2"].value is False
+    assert native["Values"]["C2"].value == 0
+    assert "Text Overflow" in native.sheetnames
+    native.close()
+    fallback.close()

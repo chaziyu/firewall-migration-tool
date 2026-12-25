@@ -15,7 +15,7 @@ from openpyxl.utils import get_column_letter
 from fwmigrate.analysis.maintenance.lifecycle import evaluate_paloalto_lifecycle
 from fwmigrate.source_reporting.options import ExcelExportProfile
 from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
-from fwmigrate.source_reporting.excel_style import check_report_dimensions, REPORT_BODY_NOTE, excel_safe_value, report_cell_value, append_readable_report_row, report_column_width, style_report_header, write_report_summary
+from fwmigrate.source_reporting.excel_style import check_report_dimensions, REPORT_BODY_NOTE, excel_safe_value, report_cell_value, append_readable_report_row, prepare_report_values, report_column_width, style_report_header, write_report_summary
 from fwmigrate.source_reporting.fast_xlsx import FastCell, FastWorksheet
 from fwmigrate.source_reporting.engineer_excel import ENGINEER_HEADERS, configure_engineer_sheet, finish_source_links, remember_source_link, style_severity
 from fwmigrate.source_reporting.lifecycle import build_paloalto_lifecycle_excel_rows
@@ -150,15 +150,16 @@ def _write_table(
             row = {**row, "Source Evidence": "PAN-OS Source Inventory" if full else "Not included in FAST"}
         row_number = row_count + 3
         check_report_dimensions(row_number, len(headers))
-        values = []
-        for column, header in enumerate(headers, 1):
-            value = row.get(header)
-            if isinstance(value, str):
-                if len(value) <= 512:
-                    value = safe_short_text(value)
-                else:
-                    value = report_cell_value(sheet, row_number, column, value)
-            values.append(value)
+        if readable:
+            values, native = prepare_report_values(sheet, row_number, (row.get(header) for header in headers), readable=True)
+        else:
+            values = []
+            for column, header in enumerate(headers, 1):
+                value = row.get(header)
+                if isinstance(value, str):
+                    value = safe_short_text(value) if len(value) <= 512 else report_cell_value(sheet, row_number, column, value)
+                values.append(value)
+            native = False
         if name == "Review Summary" and row.get("First Detail"):
             cell = FastCell("Open detail", font=_LINK_FONT, alignment=Alignment(vertical="top", wrap_text=True), hyperlink=f"#'Review Required'!{row['First Detail'].split('!', 1)[1]}") if streaming else WriteOnlyCell(sheet, "Open detail")
             if not streaming:
@@ -168,7 +169,7 @@ def _write_table(
         style_severity(sheet, values, headers)
         remember_source_link(sheet, row_number, headers, row)
         if readable:
-            append_readable_report_row(sheet, row_number, values)
+            append_readable_report_row(sheet, row_number, values, sanitize=native)
         else:
             sheet.append(values)
     if row_count:

@@ -234,3 +234,32 @@ HIDDEN_COLUMNS_BY_DEFAULT = {
 
 
 SHEET_ORDER = order_engineer_sheets(SHEET_ORDER)
+
+
+# Required identity and decision columns remain even when unreported; the
+# shared value-presence helper chooses every other populated configuration field.
+REQUIRED_COLUMNS_BY_SHEET = {
+    "Policies": ("Rule #", "Policy Order", "Policy Name", "Source Interface",
+                 "Source Addresses", "Destination Interface", "Destination Addresses",
+                 "Services", "Action", "Status", "NAT Enabled"),
+    "NAT Rules": ("Rule #", "Policy Order", "Policy Name", "Source Interface",
+                  "Destination Interface", "Source Addresses", "Destination Addresses",
+                  "Services", "NAT Enabled", "SNAT Type", "NAT Applicability"),
+    "Interfaces": ("Name", "Display Name", "Interface Type", "IP / Prefix", "Status"),
+    "Addresses": ("Name", "Address Kind", "Type", "Value"),
+    "Address Groups": ("Name", "Members"),
+    "Services": ("Name", "Protocol"),
+    "Service Groups": ("Name", "Members"),
+    "Routes": ("Route ID", "Destination", "Interface", "Gateway", "Distance", "Status"),
+    "VPN Tunnels": ("Name", "Type", "Local Interface", "Remote Gateway IPv4",
+                    "IKE Version", "Phase 1 Proposal", "Authentication Method"),
+    "VPN Phase 2": ("Name", "Phase 1", "Source Range", "Destination Range", "Proposal"),
+    "Policy IPsec Phase 1": ("Name", "IKE Version", "Phase 1 Proposal", "Authentication Method"),
+    "Policy IPsec Phase 2": ("Name", "Phase 1", "Source Range", "Destination Range", "Proposal"),
+    "Central SNAT": ("Rule #", "Source Order", "Source Interface", "Destination Interface",
+                     "Original Addresses", "Destination Addresses", "Status"),
+    "DHCP Servers": ("Server ID", "Interface", "Status", "Default Gateway", "Netmask"),
+    "SD-WAN Members": ("ID", "Interface", "Zone", "Gateway", "Status"),
+    "Virtual IPs": ("Name", "Type", "External IP", "Mapped IPs"),
+    "IP Pools": ("Name", "Type", "Start IP", "End IP"),
+}

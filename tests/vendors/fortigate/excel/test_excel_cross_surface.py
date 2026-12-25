@@ -276,11 +276,8 @@ def test_empty_routing_containers_do_not_export_phantom_configuration_rows(profi
     output.seek(0)
     workbook = load_workbook(output, read_only=True)
     try:
-        # Workbook schemas may retain an empty sheet, but no VDOM-only data row.
         for sheet_name in ("BGP Configuration", "OSPF Configuration"):
-            if sheet_name in workbook.sheetnames:
-                rows = list(workbook[sheet_name].iter_rows(min_row=4, values_only=True))
-                assert not any(any(value is not None for value in row) for row in rows)
+            assert sheet_name not in workbook.sheetnames
         assert not analysis.extracted.config.router_bgp
         assert not analysis.extracted.config.router_ospf
     finally:
@@ -333,3 +330,43 @@ end
             assert "Source Name" not in header
         finally:
             with_context.close()
+
+
+def test_compact_policy_columns_are_identical_for_fast_and_full():
+    reporter = FortiGateSourceReporter()
+    analysis = reporter.analyze_source("""config firewall policy
+edit 10
+set name first
+set action accept
+next
+edit 20
+set name second
+set status disable
+set nat disable
+set comments late-comment
+set future-setting retained
+next
+end
+""")
+    tables = []
+    for profile in (ExcelExportProfile.FAST, ExcelExportProfile.FULL):
+        output = io.BytesIO()
+        reporter.export_excel(analysis, output, profile=profile)
+        book = load_workbook(io.BytesIO(output.getvalue()), read_only=True)
+        try:
+            assert "VPN Phase 2" not in book.sheetnames
+            header, *records = book["Policies"].iter_rows(min_row=3, values_only=True)
+            assert "Source IPv6 Addresses" not in header
+            assert "CASB Profile" not in header
+            assert "Comments" in header
+            assert "Additional Settings" in header
+            assert "Policy Order" in header
+            second = dict(zip(header, records[1]))
+            assert second["Status"] == "No"
+            assert second["NAT Enabled"] == "No"
+            assert second["Comments"] == "late-comment"
+            assert "retained" in second["Additional Settings"]
+            tables.append((header, records))
+        finally:
+            book.close()
+    assert tables[0] == tables[1]
