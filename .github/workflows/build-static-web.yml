@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - 'browser-runtime/**'
+      - 'src/frontend/src/features/report/**'
+      - 'src/frontend/tests/features/report/**'
+      - 'src/fwmigrate/vendors/cisco_asa/web_report/**'
       - 'scripts/build/build_wasm_exts.py'
       - 'scripts/build/build_native_exts.py'
       - 'src/fwmigrate/native_runtime/**'
@@ -107,6 +110,10 @@ jobs:
           if len(files) > 20_000:
               raise SystemExit("Cloudflare free-plan static asset count exceeded")
           PY
+
+      - name: Test cross-vendor reporting and overview
+        working-directory: src/frontend
+        run: node --test tests/features/report/reportOverview.test.mjs tests/features/report/fmcBackupReport.test.mjs
 
       - name: Test review CSV components
         working-directory: src/frontend

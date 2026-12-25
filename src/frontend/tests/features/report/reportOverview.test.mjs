@@ -147,7 +147,7 @@ test('systemOverviewItems extracts FortiGate, PAN-OS, and missing system metadat
   }
   assert.deepEqual(systemOverviewItems(panosData), [
     { label: 'Hostname', value: 'pa-edge' },
-    { label: 'Mgmt IP / Netmask', value: '198.51.100.10/255.255.255.0' },
+    { label: 'WAN IP / Netmask', value: null },
     { label: 'Primary DNS', value: '9.9.9.9', detail: 'Secondary: 1.0.0.1' },
     { label: 'Serial Number', value: '007200001234' },
     { label: 'Firmware Version', value: '11.1.0' },

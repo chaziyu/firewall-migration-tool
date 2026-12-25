@@ -288,7 +288,6 @@ function ntpOverview(data: ReportRow, sections: ReportRow): SystemOverviewItem {
 
 function configuredManagementIp(data: ReportRow, sections: ReportRow): SystemOverviewItem {
   const vendor = String(data.vendor)
-  const source = asRecord(data.source)
   const interfaces = asRows(sections.interfaces)
   const globals = asRows(sections.system_global)
   const settings = asRows(sections.system_settings)
@@ -305,7 +304,7 @@ function configuredManagementIp(data: ReportRow, sections: ReportRow): SystemOve
   if (vendor === 'fortigate') return extractFortiGateMgmtIp(sections)
   const candidates = (interfaces.length ? interfaces : asRows(sections.interface_topology)).filter(row => {
     if (isInactiveInterface(row)) return false
-    if (vendor === 'juniper_srx') return /^(fxp0|em0|me0)(?:\\.\\d+)?$/.test(String(row.name ?? ''))
+    if (vendor === 'juniper_srx') return /^(fxp0|em0|me0)(?:\.\d+)?$/.test(String(row.name ?? ''))
     if (vendor === 'cisco_asa') return row.management_only === true
     if (vendor === 'checkpoint' && globals.length === 1) {
       return row.gaia_source_present === true && row.name === globals[0].management_interface
@@ -611,8 +610,6 @@ export function extendedSystemOverviewItems(
   // Palo Alto PAN-OS
   const settings = asRows(sections.system_settings)
   const sysSettings = settings.length === 1 ? settings[0] : {}
-  const mgmtIp = nonEmptyText(sysSettings.ip_address)
-  const netmask = nonEmptyText(sysSettings.netmask)
   const routeNode = asRecord(sysSettings.route)
   const routeEntry = Array.isArray(routeNode.entry) ? asRecord(routeNode.entry[0]) : asRecord(routeNode.entry)
   const routeNexthop = asRecord(routeEntry.nexthop)
@@ -635,7 +632,7 @@ export function extendedSystemOverviewItems(
 
   const items: SystemOverviewItem[] = [
     base.hostname,
-    { label: 'Management IP', value: mgmtIp, detail: netmask ? `Netmask: ${netmask}` : null },
+    configuredManagementIp(data, sections),
     { label: 'Management Gateway', value: defaultGw },
     { label: 'IPv6 Address', value: ipv6Addr, detail: ipv6Gw ? `Default GW: ${ipv6Gw}` : null },
     { label: 'Software Version', value: swVersion },
@@ -673,7 +670,6 @@ export function applianceHeroInfo(
 ): ApplianceHeroInfo {
   const vendor = String(data.vendor ?? '').toLowerCase()
   const summary = asRecord(data.summary)
-  const sections = asRecord(data.sections)
   const summaryMeta = asRecord(summary.source_metadata)
   const base = systemOverviewFields(data)
   const hostname = base.hostname.value ?? 'Unknown'
@@ -699,7 +695,6 @@ export function applianceHeroInfo(
     ].filter(Boolean)
     if (parts.length) subtitle = parts.join(' · ')
   } else if (vendor === 'palo_alto') {
-    const sysSettings = asRows(sections.system_settings)[0] ?? {}
     const swVersion = firstText(data.detail_version, data.source_version, summary.source_version)
     const parts = [
       swVersion ? `PAN-OS ${swVersion}` : null,

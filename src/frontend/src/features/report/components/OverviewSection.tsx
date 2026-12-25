@@ -125,7 +125,7 @@ export function OverviewSection({
       label: item.label,
       value: <>
         <span className={item.value == null ? 'fw-overview-missing' : /(?:\bIP\b|DNS|Serial Number|Gateway|IPv6)/i.test(item.label) ? 'fw-overview-technical' : undefined}>
-          {item.value ?? (['Internet Connectivity', 'Local Hard Disk'].includes(item.label) && supportsAssessment ? (overviewLoading ? 'Checking…' : overviewError ? 'Unavailable' : 'Not assessed') : item.missing ?? 'Not reported')}
+          {item.value ?? (['Internet Connectivity', 'Storage Evidence', 'Configured routing'].includes(item.label) && supportsAssessment ? (overviewLoading ? 'Checking…' : overviewError ? 'Unavailable' : 'Not assessed') : item.missing ?? 'Not reported')}
         </span>
         {item.detail && <span className="fw-overview-detail">{item.detail}</span>}
       </>,
