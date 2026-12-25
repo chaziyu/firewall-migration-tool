@@ -146,7 +146,7 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
   assert.ok(!auditHtml.includes('audit-summary-strip'))
   assert.ok(auditHtml.includes('Findings (1)'))
   assert.ok(auditHtml.includes('Certificates (2)'))
-  assert.ok(auditHtml.includes('Rule Hygiene'))
+  assert.ok(auditHtml.includes('Rule &amp; Object Hygiene'))
   assert.ok(auditHtml.includes('R10 WAN'))
   assert.ok(!auditHtml.includes('vpn.example.test'), 'Inactive certificate table is not mounted')
   assert.equal((auditHtml.match(/<table /g) ?? []).length, 1)

@@ -3,6 +3,8 @@
 from pathlib import Path
 import re
 
+from fwmigrate.tsf.archive_storage import entry_path
+
 from fwmigrate.tsf.cli_snapshots import COMMANDS
 from fwmigrate.tsf.health import MAX_FILE, MAX_TOTAL
 
@@ -28,7 +30,7 @@ def inspect_captures(index):
         if not entry.name.lower().startswith("techsupport"):
             continue
         try:
-            path = Path(entry.abs_path).resolve()
+            path = Path(entry_path(entry)).resolve()
             if not path.is_relative_to(root) or not path.is_file():
                 skipped += 1
                 continue

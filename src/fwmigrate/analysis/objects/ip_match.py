@@ -7,9 +7,9 @@ import ipaddress
 import re
 from typing import Iterable, Literal
 
-from fwmigrate.native_runtime import load_extension
+from fwmigrate.native_runtime import extension_reference
 
-_ip_native = load_extension("fwmigrate.analysis.objects._ip_native")
+_ip_native = extension_reference("fwmigrate.analysis.objects._ip_native")
 
 QueryMode = Literal["ip", "cidr", "range", "name"]
 
@@ -74,7 +74,7 @@ def _py_parse_ipv4_range(text: str | None) -> tuple[int, int] | None:
 
 def parse_ipv4_range(text: str | None) -> tuple[int, int] | None:
     """Parse an IPv4 address, CIDR, space-netmask, or dash-range into inclusive integer bounds."""
-    if _ip_native is not None:
+    if _ip_native:
         return _ip_native.parse_ipv4_range(text)
     return _py_parse_ipv4_range(text)
 

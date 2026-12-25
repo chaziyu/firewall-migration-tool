@@ -1,7 +1,40 @@
-// Runs against the actual generated Pages artifact at a project subpath.
+// Runs against the generated static artifact at the deployment base URL.
 const { chromium } = require('playwright');
+const projectUrl = process.env.SMOKE_BASE_URL || 'http://127.0.0.1:8765/firewall-migration-tool/';
+const projectOrigin = new URL(projectUrl).origin;
 const addressCount = Number(process.env.SMOKE_ADDRESS_COUNT || 1000);
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+
+function syntheticFmcArchive() {
+  // Host-side fixture creation only; no customer configuration or network use.
+  return execFileSync(process.env.PYTHON || 'python', ['-c', [
+    'import gzip, io, json, pathlib, sqlite3, sys, tarfile, tempfile',
+    'def pack(entries):',
+    '    out = io.BytesIO()',
+    '    with tarfile.open(fileobj=out, mode="w") as t:',
+    '        for name, data in entries:',
+    '            member = tarfile.TarInfo(name); member.size = len(data)',
+    '            t.addfile(member, io.BytesIO(data))',
+    '    return out.getvalue()',
+    'entries = []',
+    'with tempfile.TemporaryDirectory() as directory:',
+    '    for i in (1, 2):',
+    '        path = pathlib.Path(directory) / f"{i}.db"',
+    '        conn = sqlite3.connect(path)',
+    '        for table in ("objects", "policies"):',
+    '            conn.execute(f"CREATE TABLE {table}(uuid TEXT, name TEXT, type TEXT, data TEXT)")',
+    '        uid = f"00000000-0000-4000-8000-{i:012d}"',
+    '        name = f"synthetic-object-{i}"',
+    '        conn.execute("INSERT INTO objects VALUES (?, ?, ?, ?)", (uid, name, "NetworkObject", json.dumps({"uuid": uid, "name": name, "isGroup": "false", "ip": [f"192.0.2.{i}"]})))',
+    '        conn.commit(); conn.close()',
+    '        prefix = f"var/opt/CSCOpx/files/vms/archive/devfiles/{i}/PRIMARY/RUNNING/1/"',
+    '        entries.append((prefix + "assoc/policy_deployment.tgz", gzip.compress(pack([("deployment.db", path.read_bytes())]))))',
+    '        entries.append((prefix + "config", f"hostname synthetic-fw-{i}\\ninterface Ethernet1/1\\n".encode()))',
+    'sys.stdout.buffer.write(pack([("var/tmp/synthetic/0/vms/filebackup.tar.gz", gzip.compress(pack(entries)))]))',
+  ].join('\n')], {maxBuffer: 1024 * 1024}).toString('base64');
+}
+
 
 (async () => {
   const browser = await chromium.launch({headless: true});
@@ -22,10 +55,45 @@ const assert = require('node:assert/strict');
     page.on('request', request => {
       const url = new URL(request.url());
       if ([cveManifest, cveIndex, missingIndex].includes(url.href) && request.method() === 'GET') { cveRequests.push(url.href); return; }
-      if (url.protocol.startsWith('http') && (url.origin !== 'http://127.0.0.1:8765' ||
+      if (url.protocol.startsWith('http') && (url.origin !== projectOrigin ||
           url.pathname.startsWith('/api/') || request.method() !== 'GET')) forbidden.push(url.pathname);
     });
-    await page.goto('http://127.0.0.1:8765/firewall-migration-tool/');
+    const initialResponse = await page.goto(projectUrl);
+    assert.ok(initialResponse.ok(), 'Initial document loads');
+    if (process.env.EXPECT_CLOUDFLARE === '1') {
+      assert.equal(initialResponse.headers()['cache-control'], 'no-store');
+      assert.equal(initialResponse.headers()['x-frame-options'], 'DENY');
+      assert.match(initialResponse.headers()['content-security-policy'], /frame-ancestors 'none'/);
+    }
+    const bootstrapUrl = await page.locator('script[src$="/bootstrap.js"]').evaluate(script => script.src);
+    const runtimeManifestResponse = await page.request.get(new URL('manifest.json', bootstrapUrl).href);
+    assert.ok(runtimeManifestResponse.ok(), 'Engine manifest is published');
+    const runtimeManifest = await runtimeManifestResponse.json();
+    assert.match(runtimeManifest.runtimeUrl, /\/runtime\/pyodide-[^/]+-[a-f0-9]{16}\/$/, 'Runtime assets have an immutable content-versioned URL');
+    const lockResponse = await page.request.get(new URL('pyodide-lock.json', new URL(runtimeManifest.runtimeUrl, bootstrapUrl)).href);
+    assert.ok(lockResponse.ok(), 'Versioned runtime lock is published');
+    const manifestUrl = await page.locator('link[rel="manifest"]').evaluate(link => link.href);
+    const appManifestResponse = await page.request.get(manifestUrl);
+    assert.ok(appManifestResponse.ok(), 'PWA manifest resolves at the project subpath');
+    const appManifest = await appManifestResponse.json();
+    assert.equal(appManifest.short_name, 'Firewall Tool');
+    assert.equal(new URL(appManifest.start_url, manifestUrl).href, page.url());
+    for (const icon of appManifest.icons) {
+      const response = await page.request.get(new URL(icon.src, manifestUrl).href);
+      assert.ok(response.ok(), 'PWA icon is published');
+      const body = await response.body();
+      assert.equal(body.readUInt32BE(16), Number(icon.sizes.split('x')[0]));
+      assert.equal(body.readUInt32BE(20), Number(icon.sizes.split('x')[1]));
+    }
+    const touchUrl = await page.locator('link[rel="apple-touch-icon"]').evaluate(link => link.href);
+    const touchResponse = await page.request.get(touchUrl);
+    assert.ok(touchResponse.ok());
+    const touchBody = await touchResponse.body();
+    assert.equal(touchBody.readUInt32BE(16), 180);
+    assert.equal(touchBody.readUInt32BE(20), 180);
+    const startupChoices = page.locator('.fw-read-source-options .fw-supported-chips');
+    await startupChoices.locator('input[value="fmc_backup"]').waitFor({state:'attached'});
+    assert.equal(await startupChoices.locator('input[value="tsf"]').count(), 1);
     const result = await page.evaluate(async () => {
       const caps = await fetch('/api/capabilities');
       if (!caps.ok) throw new Error('Capabilities: ' + caps.status + ' ' + (await caps.text()).slice(0, 500));
@@ -102,7 +170,13 @@ const assert = require('node:assert/strict');
       return {capabilities, exposure, vendors: sources.length, excel: [...bytes.slice(0, 4)], denied: denied.status, ai};
     });
     assert.equal(result.capabilities.live_device_access, false);
-    assert.equal(result.capabilities.tsf_enabled, false);
+    assert.equal(result.capabilities.tsf_enabled, true);
+    assert.equal(result.capabilities.tsf_max_zip_mb, 500);
+    assert.deepEqual(result.capabilities.tsf_export_formats, ['text', 'excel', 'word', 'pdf']);
+    if (process.env.EXPECT_WASM === '1') {
+      const pending = Object.values(result.capabilities.acceleration).filter(item => item.fallback_reason === 'pending_package');
+      assert.equal(pending.length, 8, 'WASM packages must not load during capability discovery');
+    }
     assert.equal(result.capabilities.max_upload_mb, 500);
     assert.equal(result.capabilities.fmc_backup_enabled, true);
     assert.equal(result.capabilities.checkpoint_backup_enabled, true);
@@ -116,12 +190,83 @@ const assert = require('node:assert/strict');
     assert.equal(result.denied, 403);
     assert.deepEqual(result.ai,Array(8).fill(403));
     assert.deepEqual(forbidden, []);
+    // A valid two-device archive must discover both groups before mapping either.
+    const fmc = await page.evaluate(async encoded => {
+      const file = new File([Uint8Array.from(atob(encoded), c => c.charCodeAt(0))], 'synthetic-fmc.tar');
+      const upload = await fetch('/api/fmc-backup/upload', {method: 'POST',
+        headers: {'Content-Type': 'application/octet-stream'}, body: file});
+      if (!upload.ok) throw new Error('FMC discovery: ' + upload.status + ' ' + await upload.text());
+      const catalog = await upload.json();
+      const jsonPost = async (path, body) => {
+        const res = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(body)});
+        if (!res.ok) throw new Error(path + ': ' + res.status + ' ' + await res.text());
+        return res.json();
+      };
+      try {
+        const report = await jsonPost('/api/fmc-backup/select', {backup_id: catalog.backup_id,
+          archive_id: '2', revision: '1', cli_member: ''});
+        const section = await jsonPost('/api/fmc-backup/section', {backup_id: catalog.backup_id,
+          backup_revision_token: report.source_evidence.backup_revision_token, section: 'addresses'});
+        return {groups: catalog.archive_groups, candidates: catalog.revisions.map(row => ({
+          name: row.hostname_candidate, scope: row.profile_scope, hasCounts: 'source_rules' in row
+        })), names: section.rows.map(row => row.name)};
+      } finally {
+        await fetch('/api/fmc-backup/' + encodeURIComponent(catalog.backup_id), {method: 'DELETE'});
+      }
+    }, syntheticFmcArchive());
+    assert.equal(fmc.groups, 2);
+    assert.deepEqual(fmc.candidates, [
+      {name: 'synthetic-fw-1', scope: 'CATALOG_ONLY', hasCounts: false},
+      {name: 'synthetic-fw-2', scope: 'CATALOG_ONLY', hasCounts: false},
+    ]);
+    assert.deepEqual(fmc.names, ['synthetic-object-2']);
+    const tsfArchive = execFileSync(process.env.PYTHON || 'python', ['-c',
+      'import io, zipfile, sys; b=io.BytesIO(); z=zipfile.ZipFile(b,"w"); z.writestr("show_system_info.txt","hostname: synthetic-tsf\\nmodel: PA-VM\\n"); z.close(); sys.stdout.buffer.write(b.getvalue())'
+    ]).toString('base64');
+    const tsf = await page.evaluate(async encoded => {
+      const file = new File([Uint8Array.from(atob(encoded), c => c.charCodeAt(0))], 'synthetic-tsf.zip');
+      const get = async (path, init) => {
+        const response = await fetch(path, init);
+        if (!response.ok) throw new Error(path + ': ' + response.status + ' ' + await response.text());
+        return response;
+      };
+      const jsonPost = (path, payload) => get(path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+      const upload = await (await get('/api/tsf/upload', {method:'POST',
+        headers:{'Content-Type':'application/octet-stream'}, body:file})).json();
+      const job = await (await get('/api/tsf/progress/' + upload.job_id)).json();
+      if (job.status !== 'done') throw new Error('TSF job: ' + JSON.stringify(job));
+      const sid = job.session_id;
+      try {
+        const files = await (await get('/api/tsf/files?session_id=' + sid)).json();
+        const preview = await (await get('/api/tsf/file?session_id=' + sid + '&path=show_system_info.txt')).json();
+        const downloaded = await (await get('/api/tsf/download?session_id=' + sid + '&path=show_system_info.txt')).text();
+        const signatures = {};
+        for (const format of ['excel','word','pdf']) {
+          const out = await jsonPost('/api/tsf/health/export', {session_id:sid, format});
+          signatures[format] = [...new Uint8Array(await out.arrayBuffer()).slice(0,4)];
+        }
+        return {files: files.files, signatures, preview: preview.lines, downloaded};
+      } finally {
+        await get('/api/tsf/session/' + sid, {method:'DELETE'});
+      }
+    }, tsfArchive);
+    assert.ok(tsf.files.includes('show_system_info.txt'));
+    assert.deepEqual(tsf.preview, [[1,'hostname: synthetic-tsf'],[2,'model: PA-VM']]);
+    assert.ok(tsf.downloaded.includes('hostname: synthetic-tsf'));
+    assert.deepEqual(tsf.signatures, {excel:[80,75,3,4],word:[80,75,3,4],pdf:[37,80,68,70]});
+    if (process.env.EXPECT_WASM === '1') {
+      const caps = await page.evaluate(async () => (await fetch('/api/capabilities')).json());
+      const active = Object.values(caps.acceleration).filter(item => item.available && item.target === 'wasm');
+      assert.equal(active.length, 8, 'All eight WASM extensions must import after their first feature request');
+    }
+    assert.deepEqual(forbidden, []);
     await page.locator('#root').waitFor({state: 'visible'});
     // Ask AI is a local explanatory dialog, not a provisioning or inference UI.
     await page.getByRole('button',{name:'Ask AI about the current workspace',exact:true}).click();
     const notice = page.getByRole('dialog',{name:'CTC Internal AI'});
     await notice.waitFor({state:'visible'});
-    assert.ok(await notice.getByText('CTC AI is unavailable on GitHub Pages.',{exact:true}).isVisible());
+    assert.ok(await notice.getByText('CTC AI is unavailable in Static Web.',{exact:true}).isVisible());
     assert.ok(await notice.getByRole('link',{name:'Download Desktop'}).isVisible());
     assert.ok(await notice.getByText(/Local Mode Web\.bat/).isVisible());
     assert.equal(await notice.locator('input,textarea,select').count(),0);
@@ -161,7 +306,7 @@ const assert = require('node:assert/strict');
       }
     }
     assert.equal(await strip.locator('input[value="fmc_backup"]').count(), 1);
-    assert.equal(await strip.locator('input[value="tsf"]').count(), 0);
+    assert.equal(await strip.locator('input[value="tsf"]').count(), 1);
     assert.ok((await page.locator('.dropzone').innerText()).includes('FMC TAR'));
     // Safari's system picker can disable unknown extensions when accept is set.
     // All static configuration choices must leave the picker unrestricted.
@@ -179,7 +324,6 @@ const assert = require('node:assert/strict');
     // The brand link must stay inside the project site, not navigate to the host root.
     const home = page.getByRole('link', {name: 'Firewall Tool home'});
     await home.waitFor({state: 'visible'});
-    const projectUrl = 'http://127.0.0.1:8765/firewall-migration-tool/';
     assert.equal(await home.evaluate(link => link.href), projectUrl);
     const navigation = page.waitForNavigation({waitUntil: 'domcontentloaded'});
     await home.click();
@@ -296,6 +440,20 @@ const assert = require('node:assert/strict');
     await profile.waitFor({state:'hidden'});
     await page.setViewportSize({width:1366,height:768});
     await page.getByRole('tab', {name:/^Overview(?:\s|\(|$)/}).first().click();
+    await page.getByRole('tab', {name:'Compare Config',exact:true}).click();
+    const compareInput = page.locator('.fw-compare-upload input[type=file]');
+    await compareInput.waitFor({state:'attached'});
+    assert.equal(await compareInput.getAttribute('accept'), null, 'Compare uses the same unrestricted static file picker');
+    await compareInput.setInputFiles({name:'invalid.pdf', mimeType:'application/pdf', buffer:Buffer.from('not a configuration')});
+    await page.locator('.fw-compare-upload [role=alert]').waitFor({state:'visible'});
+    assert.match(await page.locator('.fw-compare-upload [role=alert]').innerText(), /supported native/);
+    await compareInput.setInputFiles({
+      name: 'comparison.CONF', mimeType: 'application/octet-stream',
+      buffer: Buffer.from('#config-version=FGT60F-7.2.0-FW-build1157-220331:opmode=0:vdom=0\n' +
+        'config system global\n set hostname "wasm-smoke"\nend\n' +
+        'config firewall address\n' + addresses + 'end\n'),
+    });
+    await page.getByRole('button', {name:'Replace file',exact:true}).waitFor({state:'visible', timeout:120000});
     await page.getByRole('tab', {name:'Related CVEs',exact:true}).click();
     await page.getByText('CVE-2026-12345', {exact:true}).waitFor({state:'visible'});
     assert.deepEqual(cveRequests, [cveManifest, missingIndex, cveManifest, cveIndex]);
@@ -320,6 +478,55 @@ const assert = require('node:assert/strict');
     assert.ok(cached.every(path => /\/(?:runtime|packages|engine|assets|fonts)\//.test(path)));
     assert.deepEqual(errors, []);
     assert.deepEqual(forbidden, []);
+
+    // Fresh navigation, normal reload, and reopening with existing browser storage.
+    const startupContext = await browser.newContext();
+    try {
+      const first = await startupContext.newPage();
+      const ready = target => target.locator('.fw-read-source-options input[value="fmc_backup"]').waitFor({state:'attached', timeout:60000});
+      await first.goto(projectUrl);
+      await ready(first);
+      await first.reload();
+      await ready(first);
+      await first.close();
+      const reopened = await startupContext.newPage();
+      await reopened.goto(projectUrl);
+      await ready(reopened);
+      assert.equal(await reopened.locator('#fmt-startup').count(), 0);
+    } finally { await startupContext.close(); }
+
+    // A failed first entry module should trigger one fresh navigation, not a blank page.
+    const recoveryContext = await browser.newContext({serviceWorkers:'block'});
+    try {
+      const recovery = await recoveryContext.newPage();
+      let failedOnce = false;
+      const entry = await page.locator('script[type="module"][src]').first().getAttribute('src');
+      assert.ok(entry, 'React entry module is present');
+      const entryUrl = new URL(entry, projectUrl).href;
+      await recovery.route(url => url.href === entryUrl, async route => {
+        if (!failedOnce) {
+          failedOnce = true;
+          await route.abort('failed');
+        } else await route.continue();
+      });
+      await recovery.goto(projectUrl).catch(error => {
+        if (!String(error).includes('ERR_ABORTED')) throw error;
+      });
+      await recovery.locator('.fw-read-source-options input[value="fmc_backup"]').waitFor({state:'attached', timeout:60000});
+      assert.ok(failedOnce, 'Initial script failure was exercised');
+      await recovery.waitForFunction(() => !new URL(location.href).searchParams.has('__fmt_retry'));
+      assert.equal(await recovery.locator('#fmt-startup').count(), 0);
+      // Persistent failure is visible after one retry; never enter a reload loop.
+      const broken = await recoveryContext.newPage();
+      let documentRequests = 0;
+      broken.on('request', request => { if (request.isNavigationRequest() && request.frame() === broken.mainFrame()) documentRequests++; });
+      await broken.route(url => url.href === entryUrl, route => route.abort('failed'));
+      await broken.goto(projectUrl).catch(error => {
+        if (!String(error).includes('ERR_ABORTED')) throw error;
+      });
+      await broken.locator('#fmt-startup[role="alert"]').waitFor({state:'visible', timeout:35000});
+      assert.equal(documentRequests, 2, 'Persistent entry failure triggers only one retry');
+    } finally { await recoveryContext.close(); }
     console.log('Browser-local preview, Excel, home navigation and migration workspace smoke passed.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

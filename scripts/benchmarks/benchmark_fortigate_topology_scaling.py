@@ -2,7 +2,7 @@
 
 Runs sanitized deterministic synthetic configurations in fresh child processes.
 The candidate and baseline use the same interpreter, environment, source text,
-native-mode setting, warmups and measured repetitions.
+warmups and measured repetitions, reporting actual native runtime status.
 
 Example:
   python -m scripts.benchmarks.benchmark_fortigate_topology_scaling --compare-root C:/repo-main
@@ -187,7 +187,8 @@ def _worker(args: argparse.Namespace) -> dict[str, Any]:
     }
     output_sizes = {"web_preview": [], "fast_excel": [], "full_excel": []}
     counts: dict[str, int] = {}
-    native_mode = os.environ.get("FWMIGRATE_NATIVE_MODE", "auto")
+    from fwmigrate.native_runtime import native_status
+    native_runtime = native_status()
     for iteration in range(args.warmup + args.repeat):
         report_metrics = SourceReportMetrics()
         started = perf_counter()
@@ -242,7 +243,7 @@ def _worker(args: argparse.Namespace) -> dict[str, Any]:
         "configuration_bytes": len(source.encode("utf-8")),
         "warmups": args.warmup,
         "measured_runs": args.repeat,
-        "native_mode": native_mode,
+        "native_runtime": native_runtime,
         "times_seconds": {name: _stats(values) if values else None for name, values in metrics.items()},
         "output_payload_bytes": {
             name: _stats([float(value) for value in values]) for name, values in output_sizes.items()
@@ -255,9 +256,7 @@ def _worker(args: argparse.Namespace) -> dict[str, Any]:
 def _run_worker(script: Path, root: Path, switch_count: int, warmup: int, repeat: int) -> dict[str, Any]:
     command = [sys.executable, str(script), "--worker", "--root", str(root), "--switch-count", str(switch_count),
                "--warmup", str(warmup), "--repeat", str(repeat)]
-    environment = dict(os.environ)
-    environment["FWMIGRATE_NATIVE_MODE"] = "off"
-    result = subprocess.run(command, capture_output=True, text=True, env=environment, check=False)
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
     if result.returncode:
         raise RuntimeError(f"Benchmark worker failed for {root} with {switch_count} switches: {result.stderr[-2000:]}")
     return json.loads(result.stdout)
@@ -349,7 +348,10 @@ def main() -> None:
     result = {
         "baseline_revision": _revision_label(args.compare_root.resolve()),
         "candidate_revision": _revision_label(args.root.resolve()),
-        "native_mode": "off for both checkouts",
+        "native_runtime": {
+            "baseline": next(iter(cases.values()))["baseline"]["native_runtime"] if cases else None,
+            "candidate": next(iter(cases.values()))["candidate"]["native_runtime"] if cases else None,
+        },
         "workload_definition": "8 physical ports and 2 trunks per managed switch; 4 VDOMs; 8 VLAN interfaces per VDOM; 3 VLAN references per port; paired explicit MCLAG trunks and configured ISL peer metadata.",
         "cases": cases,
     }

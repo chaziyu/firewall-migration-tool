@@ -491,12 +491,8 @@
 .selected-file-actions {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: var(--space-2);
   margin-left: auto;
-}
-
-.selected-file-actions button {
-  min-width: 36px;
 }
 
 .selected-file-status {
@@ -509,6 +505,8 @@
   border-top: 1px solid var(--line);
   font-size: 13px;
 }
+
+.selected-file-status .ui-linear-progress { flex: 1 1 220px; min-width: 0; }
 
 .selected-file-status .loading-state {
   display: inline-flex;
@@ -542,10 +540,8 @@
 
 .fmc-workspace > .file-upload,
 .fmc-selection-heading,
-.fmc-selection-toolbar,
 .fmc-selection-options,
-.fmc-selection-footer,
-.fmc-selection-note {
+.fmc-selection-footer {
   flex: 0 0 auto;
 }
 
@@ -573,7 +569,6 @@
 }
 
 .fmc-selection-heading,
-.fmc-selection-toolbar,
 .fmc-selection-footer,
 .fmc-selection-options,
 .fmc-selection-footer > div {
@@ -585,6 +580,7 @@
 .fmc-selection-heading,
 .fmc-selection-footer {
   justify-content: space-between;
+  flex-wrap: wrap;
 }
 
 .fmc-selection-heading h2 {
@@ -593,22 +589,14 @@
   font-weight: 600;
 }
 
-.fmc-selection-heading span,
-.fmc-selection-note,
 .fmc-selection-count {
   color: var(--text-muted);
   font-size: var(--font-size-small, 12px);
 }
 
-.fmc-selection-toolbar input[type="search"] {
-  flex: 1 1 0;
+.fmc-selection-footer > div {
+  flex-wrap: wrap;
   min-width: 0;
-  min-height: var(--control-height);
-  padding-inline: var(--space-3);
-  background: var(--bg-input);
-  color: var(--text-main);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
 }
 
 .fmc-selection-options {

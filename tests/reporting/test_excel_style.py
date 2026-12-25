@@ -165,7 +165,7 @@ def test_shared_dimensions_preserve_explicit_widths_and_unstyled_source_cells(wr
 def test_vendor_excel_guards_use_shared_policy_without_double_escaping(value):
     converters = (
         ("fortigate.export.excel_common", "_excel_safe"),
-        ("palo_alto.export.excel", "_excel_safe"),
+        ("palo_alto.export.excel", "excel_safe_value"),
     )
     expected = excel_safe_value(value)
     assert excel_safe_value(expected) == expected
@@ -292,7 +292,7 @@ def test_fortigate_inventory_escapes_cli_scope_after_reload():
     output = BytesIO()
     reporter.export_excel(analysis, output, profile="full")
     workbook = load_workbook(BytesIO(output.getvalue()))
-    sheet = workbook["FortiGate Source Inventory"]
+    sheet = workbook["Source Inventory"]
     column = next(cell.column for cell in sheet[3] if cell.value == "CLI Scope")
     assert sheet.max_row > 3
     assert all(sheet.cell(row, column).value == "'\t=1+1" for row in range(4, sheet.max_row + 1))

@@ -148,10 +148,12 @@ class SimulatorsService:
                 cfg,
                 src_ip=str(params.get("src_ip") or ""),
                 dst_ip=str(params.get("dst_ip") or ""),
-                dst_port=str(params.get("dst_port") or "443"),
+                dst_port=str(params.get("dst_port") if params.get("dst_port") is not None else "443"),
                 protocol=str(params.get("protocol") or "tcp"),
                 vdom=params.get("vdom"),
                 ingress_interface=params.get("ingress_interface"),
+                effective_values=entry.analysis.derived.effective_values,
+                source_nat=entry.analysis.derived.nat,
                 check_return=check_return_flag,
             )
         elif vendor == "cisco_asa":
@@ -160,9 +162,10 @@ class SimulatorsService:
                 derived=entry.analysis.derived,
                 src_ip=str(params.get("src_ip") or ""),
                 dst_ip=str(params.get("dst_ip") or ""),
-                dst_port=str(params.get("dst_port") or "443"),
+                dst_port=str(params.get("dst_port") if params.get("dst_port") is not None else "443"),
                 protocol=str(params.get("protocol") or "tcp"),
                 context=params.get("context") or params.get("virtual_router"),
+                ingress_interface=params.get("ingress_interface"),
                 check_return=check_return_flag,
             )
         else:
@@ -170,7 +173,7 @@ class SimulatorsService:
                 cfg,
                 src_ip=str(params.get("src_ip") or ""),
                 dst_ip=str(params.get("dst_ip") or ""),
-                dst_port=str(params.get("dst_port") or "443"),
+                dst_port=str(params.get("dst_port") if params.get("dst_port") is not None else "443"),
                 protocol=str(params.get("protocol") or "tcp"),
                 virtual_router=str(params.get("virtual_router") or "all"),
                 scope=params.get("scope"),

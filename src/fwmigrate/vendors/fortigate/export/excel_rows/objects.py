@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
 from typing import TYPE_CHECKING, Any, Iterator, Sequence
 
 
 from ...security.extraction import sanitize_source_attributes
-from ...report_values import address_value
-from ...address_semantics import classify_address
-from fwmigrate.source_reporting.address_presentation import project_address, address_object_id
+from ...report_values import address_report_records
+from fwmigrate.source_reporting.address_presentation import address_object_id
 from ...relationships.references import (
     resolve_internet_service_name,
 )
@@ -25,27 +23,8 @@ if TYPE_CHECKING:
 
 
 def _address_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    occurrences: dict[tuple[str | None, str, str], int] = defaultdict(int)
     version = context.extracted.source_metadata.fortios_version
-    for item in context.config.addresses:
-        value = address_value(item)
-        section = "firewall address6" if item.address_family == "ipv6" else "firewall address"
-        occurrence_key = (item.vdom, section, item.name)
-        occurrence = occurrences[occurrence_key]
-        occurrences[occurrence_key] += 1
-        metadata = project_address(
-            vendor="fortigate",
-            identity=("fortigate", item.vdom, section, item.address_family, item.name, occurrence),
-            name=item.name,
-            scope_id=item.vdom,
-            source_section=section,
-            source_path=None,
-            source_type=item.type,
-            configured_family=item.address_family,
-            semantics=classify_address(item, fortios_version=version),
-            selector_interface=item.interface,
-            associated_interface=item.associated_interface,
-        )
+    for item, value, metadata in address_report_records(context.config.addresses, version):
         row = {
             "Name": item.name,
             "Type": item.type,

@@ -52,7 +52,7 @@ from .identity import identity_rows
 
 ROW_BUILDERS: dict[str, Callable[[_PANExcelContext], Iterable[dict[str, Any]]]] = {
     "Panorama Scopes": _panorama_scope_rows,
-    "Review Required": _validation_rows,
+    "Config Findings": _validation_rows,
     "Review Summary": _review_summary_rows,
     **{name: (lambda c, name=name: audit_rows(c.engineer_audit, name)) for name in ENGINEER_HEADERS if name != "Address Analysis"},
     "Address Analysis": lambda c: address_analysis_rows(_address_rows(c)),
@@ -70,8 +70,8 @@ ROW_BUILDERS: dict[str, Callable[[_PANExcelContext], Iterable[dict[str, Any]]]] 
     "Zones": lambda c: _simple_rows(c, c.config.zones, "zone", {"Network Type": "network_type", "Members": "members", "Zone Protection Profile": "zone_protection_profile", "Packet Buffer Protection": "packet_buffer_protection", "Network Inspection": "network_inspection", "Pre-NAT User Identification": "pre_nat_user_identification", "Pre-NAT Device Identification": "pre_nat_device_identification", "Pre-NAT Source Policy Lookup": "pre_nat_source_policy_lookup", "Pre-NAT Source IP Downstream": "pre_nat_source_ip_downstream", "Log Setting": "log_setting", "User Identification": "user_identification", "Device Identification": "device_identification", "User ACL Include": "user_acl_include", "User ACL Exclude": "user_acl_exclude", "Device ACL Include": "device_acl_include", "Device ACL Exclude": "device_acl_exclude"}),
     "Virtual Router Routes": lambda c: _route_rows(c, False), "Logical Router Routes": lambda c: _route_rows(c, True),
     "Unresolved References": _unresolved_rows,
-    "Unsupported": _unsupported_rows,
-    "PAN-OS Source Inventory": _inventory_rows, "PAN-OS Source Appendix": _source_appendix_rows, "Extraction Coverage": _coverage_rows,
+    "Unsupported Source": _unsupported_rows,
+    "Source Inventory": _inventory_rows, "PAN-OS Source Appendix": _source_appendix_rows, "Extraction Coverage": _coverage_rows,
     "Vulnerability Profiles": _vulnerability_profile_rows,
     "Vulnerability Rules": lambda c: _vulnerability_child_rows(c, "rules"),
     "Vulnerability Exceptions": lambda c: _vulnerability_child_rows(c, "exceptions"),

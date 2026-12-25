@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 import re
+from fwmigrate.tsf.archive_storage import entry_path
+
 from fwmigrate.tsf.ha_fields import ha_value
 
 MAX_FILE = 20 * 1024 * 1024
@@ -169,7 +171,7 @@ def analyze(state, *, snapshots=None) -> tuple[list[dict], int, int]:
         if not initial and not name.startswith("techsupport"):
             continue
         try:
-            path = Path(entry.abs_path).resolve()
+            path = Path(entry_path(entry)).resolve()
             if not path.is_relative_to(root) or not path.is_file():
                 skipped += 1
                 continue

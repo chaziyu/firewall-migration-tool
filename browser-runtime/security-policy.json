@@ -1,0 +1,3 @@
+{
+  "contentSecurityPolicy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' https://security-cve-api.23120943.workers.dev/; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'"
+}

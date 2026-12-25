@@ -994,7 +994,7 @@ body:has(.finding-inspector[open]) {
 
 .source-report .report-table[data-shared-table] .topology-name-cell.wrapped {
   min-height: 0;
-  height: calc(var(--data-row-height, 35px) - 3px);
+  min-height: calc(var(--data-row-height, 35px) - 3px);
 }
 
 .source-report .report-table button:has(.topology-name-cell) {

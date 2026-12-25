@@ -38,11 +38,11 @@ The existing policy and NAT row inspector exposes a lazy Relationships disclosur
 
 NAT mappings use explicitly reported source/destination branches, addresses, pools, interfaces and port settings. They are configuration associations, not an effective translation or packet-processing simulation. Existing report review messages are shown separately. FortiGate VIP/group and pool records also expose explicit reverse consumers. Derived FortiGate NAT rows show their existing translation summary; additional reference evidence is available from the original policy or NAT objects. No new frontend runtime dependency, migration behavior, or initial full relationship graph is introduced. Other vendors are unchanged.
 
-### Interface topology and FortiGate SD-WAN diagrams
+### Interface topology and FortiGate SD-WAN tables
 
-Topology retains its existing table, filters and CSV behavior. FortiGate and PAN-OS can switch to a focused logical diagram using existing topology parent IDs, with bounded children, search and scope selection. The relationship evidence disclosure reuses the shared viewer, including explicit PAN-OS typed edges, reported associations and existing findings. It never infers physical cabling or live forwarding. Duplicate IDs are not used for links.
+All vendors use the existing interface topology table, with reported hierarchy indentation, individual collapse, scope filters, CSV export and selected-record inspection. Reported parent names are visible by default when present. No standalone topology diagram or expanded topology canvas is maintained. No physical links or operational state are inferred.
 
-FortiGate SD-WAN retains its tables and adds a diagram for one selected configuration entry at a time. It uses explicitly configured member, zone, service rule, health-check and SLA references; unresolved or ambiguous targets remain non-navigable. The source-bound preview-section request returns explicit policy and static route zone consumers on demand, not effective rule matches. Omitted membership and live member health are not inferred. PAN-OS SD-WAN-specific visualization is deferred until its extracted evidence supports an equivalent domain model.
+FortiGate SD-WAN opens Members, with Rules, Performance SLA and References available. The source-bound preview-section request returns explicit policy and static route zone consumers on demand. Unresolved or ambiguous targets remain non-navigable. Configuration status, priorities and SLA thresholds are not live measurements.
 
 ### Static route relationships
 
@@ -66,21 +66,13 @@ The common viewer preserves category selection by label, resets occurrence pagin
 
 Scope: FortiGate/PAN-OS relationship coverage only. Source-level review does not establish WCAG conformance, effective firewall behavior, or successful full application builds. Full backend/frontend regression (S1), representative large-config measurements (S6), actual browser/WebView2 testing (S7) and merge-readiness review (S8) remain separate gates.
 
-### Logical topology overview (T1–T9)
+### Interface topology evidence
 
-Topology starts with a scoped overview instead of implicitly focusing the first interface. The segmented Table/Diagram control, search, scope/type selectors, Route Lookup and zoom controls share the main toolbar. Table filters, virtualized rows and CSV remain unchanged. Hierarchies use only reported parent identities, grouped as connected logical trees; standalone records are grouped by scope/type without invented links. Cyclic edges are withheld. Search/type filtering retains matching context. Six groups are mounted per page, with at most twelve child records plus the hierarchy root per group. Off-page parents are explicitly named, not connected to an unrelated root.
-
-Selecting a node highlights its immediate visible hierarchy and shows one contextual detail panel with existing reported associations/findings and navigation. No nested generic relationship diagram is rendered. The expanded native dialog preserves the same overview state, and Fit width resets responsive zoom to 100%. The shared segmented view control is also applied to SD-WAN and generic relationship viewers. Configuration evidence does not prove physical cabling, live connectivity, or forwarding.
-
-### Topology layout stability
-
-Selecting a topology node opens a non-modal native popover inspector without changing the diagram's available width or group positions. The inspector has a bounded width and independent scrolling; close/Escape restores focus without scrolling the canvas. The grouped overview uses independent column packing, compact node labels and continuous CSS hierarchy rails with a shared indent and anchor, terminating at the final child. Per-group collapse remains available; the bulk action is removed.
-
-FortiGate tunnel interface rows and IPsec Phase 1 definitions are separate source records, even when their scoped names match. Interface inventory enrichment does not overwrite a Phase 1 row. The diagram distinguishes both record types and does not discard either record. Valid IPv4 address/netmask pairs are formatted as CIDR for display only.
+FortiGate tunnel interfaces and IPsec Phase 1 definitions remain separate source records, even when their scoped names match. Interface inventory enrichment does not overwrite a Phase 1 row. Reported relationships and source identities are preserved. Valid IPv4 address/netmask pairs are formatted as CIDR for display only.
 
 ### Task-focused configuration inspectors
 
-The shared ReportDetails drawer exposes fixed Details, Relationships (when supported), and All Fields tabs, with an additional Analysis tab for supported address overlap analysis. Only the active tab is mounted, so selected-record requests are initiated on demand. Findings retain their dedicated validation view. The existing specialized VPN, topology and SD-WAN workspaces remain intact. All Fields uses existing sanitized detail groups, searchable by field name or reported value, with optional empty fields and bounded top-level paging. Its source view is sanitized report fields on the current page, not raw device configuration.
+The shared ReportDetails drawer exposes fixed Details, Relationships (when supported), and All Fields tabs, with an additional Related Addresses tab for supported selected-address overlap analysis. Only the active tab is mounted, so selected-record requests are initiated on demand. Findings retain their dedicated validation view. VPN inspection, topology inventory and SD-WAN reference tables retain their existing source evidence. All Fields uses existing sanitized detail groups, searchable by field name or reported value, with optional empty fields and bounded top-level paging. Its source view is sanitized report fields on the current page, not raw device configuration.
 
 The shared relationship viewer defaults to a flat list, omits zero-evidence categories without inferring complete coverage, and provides category selection, local search, pagination, and direct navigation where resolved. Server-paged reference searches are explicitly page-local; full backend occurrence totals and pagination remain unchanged. Diagram mode remains optional, with a selected-node panel only when a record is selected.
 
@@ -93,3 +85,6 @@ TSF panels retain their state for the active archive session after first use. So
 Running Configuration opens an explicitly selected candidate through the normal Read Config report. The original TSF session remains available for return navigation. Comparison archives are released when the panel closes. Embedded previews are excluded from workspace persistence.
 
 The evidence bundle submits source references and the engineer's report fields to the authorized export route. Text, Excel, Word and PDF downloads use the shared desktop and browser transfer flow. The workflow is documented in `docs/development/tsf_investigation.md`.
+
+
+Packet Trace uses the existing lookup engines and shared network symbols. It presents the configured packet path and ordered processing evidence, not captured traffic. Denied or unresolved forwarding is distinguished from a permitted modeled policy; configured reverse routes do not establish session symmetry. PAN-OS literal static DNAT uses an additional destination-route lookup with original policy address criteria and post-NAT zone. FortiGate source NAT mode uses existing VDOM effective values. Dynamic translation allocation, central SNAT rule selection and SD-WAN member selection are not inferred.

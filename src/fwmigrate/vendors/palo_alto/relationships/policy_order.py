@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass, replace
 
 from ..model.source import PANOSConfig
@@ -213,3 +214,38 @@ def _build_rule_order(config, hierarchy, security, defaults):
         )
 
     return tuple(result)
+
+
+def rule_positions(items):
+    """Configured sequence within each source scope and rulebase, not runtime order."""
+    positions = defaultdict(int)
+    for item in items:
+        key = (pan_scope_identity(item.scope) if item.scope else None, item.rulebase_position)
+        positions[key] += 1
+        yield item, positions[key]
+
+
+def rule_order_key(name, scope, position, order, kind):
+    return (name, pan_scope_identity(scope) if scope else None, position, order, kind)
+
+
+def effective_order_index(entries):
+    index = defaultdict(list)
+    for entry in entries:
+        index[rule_order_key(entry.rule_name, entry.source_scope, entry.rulebase_position,
+                             entry.source_order, entry.rule_kind)].append(entry)
+    return index
+
+
+def reported_effective_order(item, index, kind):
+    entries = index.get(rule_order_key(item.name, item.scope, item.rulebase_position, item.source_order, kind), ())
+    if not entries:
+        return "Not determined (source order retained)"
+    if len({entry.target_scope for entry in entries}) != len(entries):
+        return "Not determined (ambiguous source identity; source order retained)"
+    prefix = "Not determined; " if not any(entry.complete for entry in entries) else ""
+    return prefix + "; ".join(
+        f"{entry.target_scope}: {entry.effective_order} (configured scope order)" if entry.complete
+        else f"{entry.target_scope}: not determined (incomplete; source-only; source order retained)"
+        for entry in entries
+    )

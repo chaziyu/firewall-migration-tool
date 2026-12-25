@@ -13,6 +13,7 @@ export function packetTracePresentation(result: PacketTraceResponse) {
   const title = local
     ? verdict === 'DENY' || verdict === 'DROP' ? 'Local-In — denied by modeled configuration' : 'Local-In — access unverified'
     : noRoute ? 'No configured route found'
+    : verdict === 'INDETERMINATE' && result.policy_verdict ? (result.policy_verdict === 'ALLOW' ? 'Policy allows — forwarding unverified' : 'Policy denies candidate path — forwarding unverified')
     : verdict === 'ALLOW' ? 'Allowed by modeled policy'
     : verdict === 'DENY' ? 'Denied by modeled policy'
     : verdict === 'DROP' ? 'Dropped in modeled trace'
@@ -43,7 +44,7 @@ export function packetTraceInspectorTargets(result: PacketTraceResponse, section
   const view = packetTracePresentation(result)
   const inScope = (row: ReportRow) => !vdom || String(row.vdom ?? row.scope ?? '') === vdom
   const interfaceTarget = (name?: string) => name && name !== '-'
-    ? uniqueTarget(sections, 'interfaces', row => inScope(row) && row.name === name) : undefined
+    ? uniqueTarget(sections, 'interfaces', row => inScope(row) && (row.name === name || row.display_name === name)) : undefined
   let policy: TraceInspectorTarget | undefined
   if (!view.local && result.vendor === 'fortigate') {
     const match = /^#(\d+) — (.+) \((?:accept|allow|deny|drop|ipsec)\)$/i.exec(result.policy ?? '')
@@ -55,5 +56,12 @@ export function packetTraceInspectorTargets(result: PacketTraceResponse, section
       policy = uniqueTarget(sections, 'security_rules', row => row.name === match[1])
     }
   }
-  return { ingress: interfaceTarget(result.ingress), destination: interfaceTarget(view.destination), policy }
+  if (result.policy_identity && !view.local) {
+    const identity = result.policy_identity
+    const section = result.vendor === 'fortigate' ? 'policies' : result.vendor === 'palo_alto' ? 'security_rules' : ''
+    if (section) policy = uniqueTarget(sections, section, row => inScope(row) && row.name === identity.name &&
+      (!identity.id || String(row.policy_id ?? '') === identity.id) &&
+      (!identity.scope || [row.vdom, row.scope, row.scope_name, row.vsys, row.device_group].some(value => value === identity.scope)))
+  }
+  return { ingress: interfaceTarget(result.ingress_name || result.ingress), destination: interfaceTarget(result.egress_name || view.destination), policy }
 }

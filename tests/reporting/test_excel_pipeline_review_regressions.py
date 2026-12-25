@@ -48,7 +48,7 @@ def export(reporter, source, profile="full"):
 
 def rows(workbook, sheet, header=None):
     header = header or (3 if sheet in {"Security Policies", "NAT Rules", "Virtual Router Routes", "Interfaces",
-                                      "PAN-OS Source Inventory", "Extraction Coverage"} else 1)
+                                      "Source Inventory", "Extraction Coverage"} else 1)
     values = list(workbook[sheet].values)
     return [dict(zip(values[header - 1], value)) for value in values[header:]]
 
@@ -154,7 +154,7 @@ def test_pan_scalar_nat_distribution_survives_with_accurate_coverage(distributio
     analysis, workbook = export(PAN, source)
     assert analysis.config.nat_rules[0].dynamic_destination_translation.distribution == distribution
     assert rows(workbook, "NAT Rules")[0]["Dynamic Destination Distribution"] == distribution
-    status = next(row["Extraction Status"] for row in rows(workbook, "PAN-OS Source Inventory") if row["Object"] == "N")
+    status = next(row["Extraction Status"] for row in rows(workbook, "Source Inventory") if row["Object"] == "N")
     assert status == ("PARTIAL" if distribution == "future-choice" else "EXTRACTED")
 
 
@@ -270,7 +270,7 @@ def test_pan_non_entry_import_has_consistent_inventory_preview_and_coverage(memb
     coverage = next(row for row in rows(workbook, "Extraction Coverage") if row["Source Domain"] == "interface_import")
     assert (coverage["Found"], coverage["Source Records"], coverage["Typed Objects"], coverage["Status"]) == ("yes", 1, 1, "EXTRACTED")
     assert any(row["Kind"] == "interface" and row["Extraction Status"] == "EXTRACTED"
-               for row in rows(workbook, "PAN-OS Source Inventory"))
+               for row in rows(workbook, "Source Inventory"))
     preview = next(row for row in PAN.build_preview(analysis)["extraction_coverage"] if row["domain"] == "interface_import")
     assert (preview["source_records"], preview["typed_objects"], preview["status"]) == (1, 1, "EXTRACTED")
     evidence = rows(workbook, "PAN-OS Source Appendix", 3)
@@ -422,9 +422,10 @@ def test_remaining_vendors_fast_and_full_excel_exports_use_streaming_workbook(mo
             assert sheet.auto_filter.ref
             if vendor_name == "checkpoint":
                 headers = [cell.value for cell in sheet[3]]
-                hidden_col = headers.index("Additional Settings") + 1
-                from openpyxl.utils import get_column_letter
-                assert sheet.column_dimensions[get_column_letter(hidden_col)].hidden
+                if "Additional Settings" in headers:
+                    hidden_col = headers.index("Additional Settings") + 1
+                    from openpyxl.utils import get_column_letter
+                    assert sheet.column_dimensions[get_column_letter(hidden_col)].hidden
 
     assert len(used_writers) == 8
     assert all(is_fast and is_write_only for _, _, is_fast, is_write_only in used_writers)

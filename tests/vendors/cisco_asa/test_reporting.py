@@ -561,3 +561,13 @@ arp timeout 14400
     assert "Negated" in device_headers
     assert not any("********" in str(cell.value)
                    for sheet in workbook.worksheets for row in sheet.iter_rows() for cell in row)
+
+
+def test_compact_acl_preview_preserves_port_operators():
+    from fwmigrate.vendors.cisco_asa.source_report import CiscoASASourceReporter
+    reporter = CiscoASASourceReporter()
+    analysis = reporter.analyze_source("access-list outside extended permit tcp any range 1024 65535 any eq 443\n")
+    row = reporter.build_preview(analysis)["sections"]["policies"][0]
+    assert "range 1024 65535" in row["source_port"]
+    assert "eq 443" in row["destination_port"]
+    assert "Source port" in row["match_conditions"]

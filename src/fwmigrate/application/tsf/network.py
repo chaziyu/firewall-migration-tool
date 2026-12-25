@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+from fwmigrate.tsf.archive_storage import entry_path
+
 from fwmigrate.application.errors import ValidationError
 from fwmigrate.tsf.cli_snapshots import SnapshotCollector
 from fwmigrate.tsf.ha_investigation import HaReader
@@ -54,7 +56,7 @@ def investigate_network(index, payload: dict) -> dict:
             skipped += 1
             continue
         try:
-            path = Path(entry.abs_path).resolve()
+            path = Path(entry_path(entry)).resolve()
             if not path.is_relative_to(root) or not path.is_file():
                 skipped += 1
                 continue

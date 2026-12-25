@@ -8,7 +8,7 @@ import ipaddress
 import re
 import xml.etree.ElementTree as ET
 
-from fwmigrate.native_runtime import load_extension
+from fwmigrate.native_runtime import extension_reference
 from fwmigrate.sanitization.secret_redaction import is_sensitive_key
 from fwmigrate.vendors.cisco_asa.sanitizer import sanitize_cisco_asa_source
 from fwmigrate.vendors.cisco_asa.section_scanner import scan_cisco_asa_sections
@@ -21,7 +21,7 @@ from fwmigrate.vendors.fortigate.tokenizer import FortiGateTokenizer
 from fwmigrate.vendors.palo_alto.sanitization import _is_metadata_node
 from fwmigrate.vendors.palo_alto.xml_loader import reject_unsafe_xml_declarations
 
-_sanitize_native = load_extension("fwmigrate.sanitization._sanitize_native")
+_sanitize_native = extension_reference("fwmigrate.sanitization._sanitize_native")
 
 _SECRET_KEYS_FG = frozenset({
     "password",
@@ -313,7 +313,7 @@ class _DeterministicMapper:
         if self.options.mode != "full_anonymize" or not text:
             return text
 
-        if _sanitize_native is not None:
+        if _sanitize_native:
             tokens = _sanitize_native.scan_ipv4_tokens(text)
             if tokens is not None:
                 if not tokens:
@@ -395,7 +395,7 @@ class _DeterministicMapper:
             return text
 
         out: str
-        etokens = _sanitize_native.scan_email_tokens(text) if _sanitize_native is not None else None
+        etokens = _sanitize_native.scan_email_tokens(text) if _sanitize_native else None
         if etokens is not None:
             if not etokens:
                 out = text
@@ -431,7 +431,7 @@ class _DeterministicMapper:
 
             out = _EMAIL_RE.sub(_email_repl, text)
 
-        ftokens = _sanitize_native.scan_fqdn_tokens(out) if _sanitize_native is not None else None
+        ftokens = _sanitize_native.scan_fqdn_tokens(out) if _sanitize_native else None
         if ftokens is not None:
             if not ftokens:
                 return out

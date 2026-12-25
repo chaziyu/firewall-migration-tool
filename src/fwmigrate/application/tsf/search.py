@@ -7,6 +7,8 @@ from datetime import datetime
 import re
 from typing import Any
 
+from fwmigrate.tsf.archive_storage import entry_path
+
 from fwmigrate.application.errors import NotFoundError, ValidationError
 
 SEARCH_LIMIT = 300
@@ -55,7 +57,10 @@ def search_tsf_file(
         return {"success": True, "rel_path": rel_path, "matches": []}
 
     bounded = max(1, min(500, int(max_matches)))
-    res = preview_file(entry.abs_path, index_pages=False)
+    try:
+        res = preview_file(entry_path(entry), index_pages=False)
+    except OSError as exc:
+        raise ValidationError('Indexed TSF file could not be read safely.') from exc
     if not res.success:
         raise ValidationError(res.error or "File cannot be searched.")
 

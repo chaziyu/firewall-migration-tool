@@ -69,3 +69,24 @@ def static_interval(row: dict[str, Any]) -> tuple[int, int, int] | None:
         return network.version, int(network.network_address), int(network.broadcast_address)
     except ValueError:
         return None
+
+
+def duplicate_hygiene_findings(objects: Iterable[dict[str, Any]]) -> list[dict[str, str]]:
+    """Informational, scoped review candidates; never proof of redundancy."""
+    rows = list(objects)
+    by_id = {row["object_id"]: row for row in rows}
+    results = []
+    for group in find_potential_duplicates(rows):
+        members = [by_id[oid] for oid in group["object_ids"]]
+        names = ", ".join(str(row.get("name") or "") for row in members)
+        values = ", ".join(dict.fromkeys(str(row.get("normalized_value") or row.get("value") or "Not reported") for row in members))
+        finding = ("Duplicate address name" if group["duplicate_kind"] == "duplicate_name"
+                   else "Equivalent static address range")
+        results.append({
+            "finding": finding,
+            "target": names,
+            "details": f"{group['scope_id']} · {values}. Review references, interface bindings and metadata before changes.",
+            "severity": "Info",
+            "tone": "info",
+        })
+    return results

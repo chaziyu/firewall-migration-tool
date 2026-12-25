@@ -21,9 +21,10 @@
 ## Native Extension Loading
 
 - All production modules must load compiled C++17 extensions exclusively through `fwmigrate.native_runtime.load_extension()` rather than direct `import ..._native` or ad-hoc `try/except ImportError` fallbacks.
-- `load_extension()` enforces `FWMIGRATE_NATIVE_MODE` (`auto`, `off`, `required`), optional per-feature toggles (`feature_enabled()`), and safe runtime diagnostics via `native_status()`.
-- Native/Python fallback consumers keep pure-Python parity paths for `auto`/`off` modes and defer loading until first module import or explicit index/graph construction (avoiding eager native imports during `create_app()`).
-- `scripts/build/build_native_exts.py` (`native_extension_modules()`) is the single authoritative inventory for all seven C++17 extensions (`_tsf_native`, `_fast_xlsx_native`, `_ip_native`, `_reference_graph_native`, `_sanitize_native`, `_fortigate_native`, `_juniper_native`); `scripts/build/build_nuitka_modules.py` (`NATIVE_EXTENSIONS`) and `scripts/build/verify_native_runtime.py` consume it directly without duplicating module lists.
+- `load_extension()` requires compiled native/WASM extensions (raising explicit `ImportError` when unavailable, preserving lazy WASM deferral via `_PENDING` / `_FAILED`) and exposes safe runtime diagnostics via `native_status()`.
+- Desktop, Local, and LAN deployments require all eight compiled C++17 extensions; Static Web requires the corresponding WASM packages with no silent Python fallback.
+- Narrow Python handlers remain only for specific inputs outside the native kernels' scope: non-ASCII secret redaction (`sanitization/secret_redaction.py`), large/Unicode Check Point fwset tokenization (`collection/checkpoint/backup_fwset.py`), and non-ASCII case-insensitive TSF search (`tsf/file_preview.py`, `tsf/indexer.py`).
+- `scripts/build/build_native_exts.py` (`native_extension_modules()`) is the single authoritative inventory for all eight C++17 extensions (`_tsf_native`, `_fast_xlsx_native`, `_ip_native`, `_reference_graph_native`, `_sanitize_native`, `_fortigate_native`, `_juniper_native`, `_checkpoint_native`); `scripts/build/build_nuitka_modules.py` (`NATIVE_EXTENSIONS`) and `scripts/build/verify_native_runtime.py` consume it directly without duplicating module lists.
 
 ## Python Packaging (`pyproject.toml`)
 
@@ -109,6 +110,8 @@ See [backend refactor baseline](../baselines/backend_refactor.md) for evidence a
   The baseline uses the original reporting modules at `8c88b7c` with the
   Check Point backup changes present during the refactor. The two added Check
   Point presentation sections were also applied to the baseline module.
+  `reporting_parity.py` now covers all six vendors (including FortiGate) for
+  native (`auto`) vs Python (`off`) parity checks.
   Comparison preserves worksheet order, cell values, types and formulas.
   It normalizes export generation time and process-local object IDs only.
   Timings and Python allocation peaks are diagnostic measurements and depend

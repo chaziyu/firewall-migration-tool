@@ -7,7 +7,7 @@ import re
 import tarfile
 from uuid import UUID
 
-from .backup_archive import BackupLimits, BackupTarInfo, checked_members
+from .backup_archive import BackupLimits, outer_members
 from .backup_sensor import _COLUMN, _values
 from fwmigrate.collection.contracts import CollectionError
 
@@ -41,11 +41,11 @@ def _rows(raw, table):
     return result
 
 
-def read_manager_links(path, limits=BackupLimits()):
+def read_manager_links(path, limits=BackupLimits(), *, outer_index=None):
     result = {}
     try:
-        with tarfile.open(path, "r:", tarinfo=BackupTarInfo) as archive:
-            for name, member in checked_members(archive, limits):
+        with outer_members(path, limits, outer_index) as (archive, entries):
+            for name, member in entries:
                 match = re.fullmatch(r"var/tmp/[^/]+/db\.([A-Za-z_]+)\.dump\.gz", name)
                 table = match[1] if match else None
                 if table not in _TABLES or not member.isreg() or member.size > _LIMIT:

@@ -144,7 +144,7 @@ export function TsfConfigurationPanel({ sessionId, onOpenConfiguration }: {
 
   function selector(label: string, data: ConfigurationCatalog | null, selected: string, change: (value: string) => void) {
     return <label className="tsf-field tsf-field-grow"><span>{label}</span>
-      <select value={selected} onChange={event => { invalidateComparison(); change(event.target.value) }} disabled={Boolean(busy)}>
+      <select className="ui-compact-select" value={selected} onChange={event => { invalidateComparison(); change(event.target.value) }} disabled={Boolean(busy)}>
         <option value="">Select a running configuration</option>
         {data?.candidates.map(candidate => <option key={candidate.path} value={candidate.path} disabled={!candidate.eligible}>
           {candidate.path}{candidate.reason ? ` — ${candidate.reason}` : ''}
@@ -161,7 +161,7 @@ export function TsfConfigurationPanel({ sessionId, onOpenConfiguration }: {
     {catalog && !catalog.candidates.length && <p>No running configuration candidates were found.</p>}
     <div className="tsf-form-row">
       {selector('Baseline configuration', catalog, path, setPath)}
-      <div className="tsf-field-action"><Button type="button" variant="primary" disabled={!path || Boolean(busy) || !onOpenConfiguration} onClick={event => void open(event.currentTarget)}>
+      <div className="tsf-field-action"><Button size="compact" type="button" variant="primary" disabled={!path || Boolean(busy) || !onOpenConfiguration} onClick={event => void open(event.currentTarget)}>
         Open in Read Config
       </Button></div>
     </div>
@@ -174,8 +174,8 @@ export function TsfConfigurationPanel({ sessionId, onOpenConfiguration }: {
     {otherId && <>
       <div className="tsf-form-row">
         {selector('Comparison configuration', otherCatalog, otherPath, setOtherPath)}
-        <div className="tsf-field-action"><Button type="button" variant="primary" disabled={!path || !otherPath || Boolean(busy)} onClick={() => void compare()}>Compare configurations</Button></div>
-        <div className="tsf-field-action"><Button type="button" variant="secondary" onClick={closeComparison}>Close comparison archive</Button></div>
+        <div className="tsf-field-action"><Button size="compact" type="button" variant="primary" disabled={!path || !otherPath || Boolean(busy)} onClick={() => void compare()}>Compare configurations</Button></div>
+        <div className="tsf-field-action"><Button size="compact" type="button" variant="secondary" onClick={closeComparison}>Close comparison archive</Button></div>
       </div>
       {Boolean(otherCatalog?.excluded.length) && <p className="tsf-muted-note">{otherCatalog?.excluded.length} comparison merge snapshot(s) excluded.</p>}
       {otherCatalog?.limited && <p className="tsf-muted-note">The comparison catalog reached its display limit. Device identity remains unverified.</p>}

@@ -357,6 +357,8 @@ def evaluate_paloalto_policy_lookup(
                 "service": rule.service or "any",
                 "src_translation": src_t,
                 "dst_translation": dst_t,
+                "static_destination_address": rule.destination_translation.translated_address if rule.destination_translation is not None and rule.dynamic_destination_translation is None else None,
+                "static_destination_port": rule.destination_translation.translated_port if rule.destination_translation is not None and rule.dynamic_destination_translation is None else None,
                 "action": "NAT",
             }
         matches.append(record)

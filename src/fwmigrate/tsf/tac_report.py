@@ -7,6 +7,8 @@ from datetime import datetime
 from pathlib import Path
 import re
 
+from fwmigrate.tsf.archive_storage import entry_path
+
 from fwmigrate.application.errors import AccessDeniedError, ValidationError
 from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from fwmigrate.tsf.diagnostic_findings import findings
@@ -41,7 +43,10 @@ def _source_path(index, name):
     entry = index.file_index.get(name)
     if entry is None or not entry.is_text:
         raise ValidationError("Select an indexed text source.")
-    path = Path(entry.abs_path).resolve()
+    try:
+        path = Path(entry_path(entry)).resolve()
+    except OSError as exc:
+        raise ValidationError('Indexed TSF file could not be read safely.') from exc
     if getattr(index, "cancelled", False) or not path.is_relative_to(Path(index.session_root).resolve()):
         raise AccessDeniedError("Source is outside the active TSF session.")
     if not path.is_file():

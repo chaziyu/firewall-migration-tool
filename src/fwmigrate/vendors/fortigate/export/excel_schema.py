@@ -6,7 +6,7 @@ from fwmigrate.source_reporting.engineer_excel import ENGINEER_HEADERS, hidden_e
 
 
 SHEET_ORDER: tuple[str, ...] = (
-    "Summary", "Review Required", "Review Summary",
+    "Summary", "Config Findings", "Review Summary",
     "DNS Settings", "NTP Settings", "NTP Servers", "System Global", "VDOM Operating Settings", "IKE Settings", "NetFlow Collectors", "IPAM Pools", "IPAM Rules",
     "Interfaces", "Interface Secondary IPs", "Zones",
     "Addresses", "Wildcard FQDN", "Address Groups", "Services", "Service Groups",
@@ -38,15 +38,15 @@ SHEET_ORDER: tuple[str, ...] = (
     "Managed Switches", "Managed Switch Ports", "Managed Switch Relationships", "FortiLink Settings", "Switch Port Policies", "Switch 8021X Policies", "Switch Local Access",
     "Switch LLDP Profiles", "Switch QoS Policies", "Switch VLAN Policies", "Authentication Rule Bindings", "Authentication Schemes", "Session TTL Ports", "NAC Policies",
     "Syslog Settings",
-    "External Resources", "Unresolved References", "Unsupported", "FortiGate Source Inventory",
+    "External Resources", "Unresolved References", "Unsupported Source", "Source Inventory",
     "Extraction Coverage",
 )
 
 
 SHEET_HEADERS: dict[str, tuple[str, ...]] = {
     "Summary": (),
-    "Review Required": ("Severity", "Category", "Object", "VDOM", "Field", "Issue / Review Reason", "Source Sheet", "Source Evidence"),
-    "Review Summary": ("Issue Group", "Severity", "Category", "VDOM", "Field", "Issue / Review Reason", "Occurrences", "Affected Objects", "Object Sample", "First Detail"),
+    "Config Findings": ("Severity", "Area", "Object", "VDOM", "Finding", "Field", "Source Sheet", "Source Evidence"),
+    "Review Summary": ("Issue Group", "Severity", "Area", "VDOM", "Field", "Finding", "Occurrences", "Affected Objects", "Object Sample", "First Detail"),
     "DNS Domain Filter Tables": ("ID", "Name", "VDOM", "Comments", "Entry Count", "Additional Settings"),
     "DNS Domain Filter Entries": ("Table ID", "Entry ID", "Domain", "Match Type", "Action", "Status", "VDOM", "Additional Settings"),
     "SSL-SSH Protocol Settings": ("Profile", "Protocol", "Status", "Ports", "Client Certificate", "Unsupported SSL Cipher", "Unsupported SSL Negotiation", "Unsupported SSL Version", "VDOM"),
@@ -91,13 +91,13 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
     "Recurring Schedules": ("Name", "Days", "Start", "End", "Color", "Fabric Object", "VDOM", "Analysis Status", "Review Reasons", "Source Explicit Fields", "Additional Settings"),
     "Schedule Groups": ("Name", "Members", "Color", "Fabric Object", "VDOM", "Analysis Status", "Review Reasons", "Source Explicit Fields", "Additional Settings"),
     "Policies": (
-        "Rule #", "Policy Order", "Action Origin", "Policy Name", "Source Name", "Source Interface", "Source Addresses", "Source Address Negate",
+        "Rule #", "Policy Order", "Action Origin", "Policy Name", "Source Interface", "Source Addresses", "Source Address Negate",
         "Source IPv6 Addresses", "Source IPv6 Address Negate", "Destination Interface", "Destination Addresses",
         "Destination Address Negate", "Destination IPv6 Addresses", "Destination IPv6 Address Negate", "Services", "Service Negate",
-        "Action", "Schedule", "Status", "NAT Enabled", "SNAT Type", "SNAT Address", "IP Pool Name", "NAT Applicability", "VPN Tunnel",
+        "Action", "Schedule", "Status", "Status Origin", "NAT Enabled", "SNAT Type", "SNAT Address", "IP Pool Name", "NAT Applicability", "VPN Tunnel",
         "Internet Service Enabled", "Internet Service Names", "Internet Service Catalog IDs", "Internet Service Mapping Review",
         "Source Internet Service Enabled", "Source Internet Service Names", "Source Internet Service Catalog IDs", "Source Internet Service Mapping Review",
-        "User Groups", "Users", "UTM Status", "Security Profile Group", "Antivirus", "IPS Sensor", "Web Filter",
+        "User Groups", "Users", "UTM Status", "Inspection Mode", "Profile Type", "Security Profile Group", "Antivirus", "IPS Sensor", "Web Filter",
         "Application List", "DNS Filter", "SSL/SSH Profile", "CASB Profile", "ICAP Profile", "Virtual Patch Profile", "Log Setting", "Comments", "VDOM", "Analysis Status",
         "Protocol Options", "Per-IP Shaper", "Match VIP", "DLP Profile", "Match VIP Only", "Forward Shaper", "Reverse Shaper", "ZTNA Status", "Timeout Send RST", "ASIC Offload", "NP Acceleration", "Session TTL", "ZTNA EMS Tags", "Review Reasons", "Source Explicit Fields", "Additional Settings",
     ),
@@ -199,8 +199,8 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
     "Syslog Settings": ("Syslog Name", "Status", "Server", "Mode", "Port", "Facility", "Source IP", "Format", "Interface", "VDOM", "Analysis Status", "Review Reasons", "Source Explicit Fields", "Additional Settings"),
     "External Resources": ("Name", "Resource", "Type", "Refresh Rate", "Comments", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings"),
     "Unresolved References": ("Source VDOM", "Source Type", "Source Object", "Field", "Reference", "Expected Type", "Reason"),
-    "Unsupported": ("Section", "VDOMs", "Source Records", "Primitive Registration", "Model Coverage", "Reason", "Source Evidence", "Raw Capture Location"),
-    "FortiGate Source Inventory": ("Domain", "VDOM", "Scope Type", "Source Path", "Object", "Parent / Subsection", "Operation", "Setting", "Value", "Primitive Registration", "Extraction Status", "Raw Extra Entries", "CLI Scope", "CLI Path", "Line Start", "Line End"),
+    "Unsupported Source": ("Section", "VDOMs", "Source Records", "Primitive Registration", "Model Coverage", "Reason", "Source Evidence", "Raw Capture Location"),
+    "Source Inventory": ("Domain", "VDOM", "Scope Type", "Source Path", "Object", "Parent / Subsection", "Operation", "Setting", "Value", "Primitive Registration", "Extraction Status", "Raw Extra Entries", "CLI Scope", "CLI Path", "Line Start", "Line End"),
     "Extraction Coverage": ("Source Section", "Found", "Source Records", "Primitive Registration", "Model Coverage", "Typed Objects", "Raw Extra Objects", "Raw Extra Entries", "Model Gaps", "Source-only Records", "Line Start", "Line End", "Notes"),
 }
 
@@ -234,3 +234,32 @@ HIDDEN_COLUMNS_BY_DEFAULT = {
 
 
 SHEET_ORDER = order_engineer_sheets(SHEET_ORDER)
+
+
+# Required identity and decision columns remain even when unreported; the
+# shared value-presence helper chooses every other populated configuration field.
+REQUIRED_COLUMNS_BY_SHEET = {
+    "Policies": ("Rule #", "Policy Order", "Policy Name", "Source Interface",
+                 "Source Addresses", "Destination Interface", "Destination Addresses",
+                 "Services", "Action", "Status", "NAT Enabled"),
+    "NAT Rules": ("Rule #", "Policy Order", "Policy Name", "Source Interface",
+                  "Destination Interface", "Source Addresses", "Destination Addresses",
+                  "Services", "NAT Enabled", "SNAT Type", "NAT Applicability"),
+    "Interfaces": ("Name", "Display Name", "Interface Type", "IP / Prefix", "Status"),
+    "Addresses": ("Name", "Address Kind", "Type", "Value"),
+    "Address Groups": ("Name", "Members"),
+    "Services": ("Name", "Protocol"),
+    "Service Groups": ("Name", "Members"),
+    "Routes": ("Route ID", "Destination", "Interface", "Gateway", "Distance", "Status"),
+    "VPN Tunnels": ("Name", "Type", "Local Interface", "Remote Gateway IPv4",
+                    "IKE Version", "Phase 1 Proposal", "Authentication Method"),
+    "VPN Phase 2": ("Name", "Phase 1", "Source Range", "Destination Range", "Proposal"),
+    "Policy IPsec Phase 1": ("Name", "IKE Version", "Phase 1 Proposal", "Authentication Method"),
+    "Policy IPsec Phase 2": ("Name", "Phase 1", "Source Range", "Destination Range", "Proposal"),
+    "Central SNAT": ("Rule #", "Source Order", "Source Interface", "Destination Interface",
+                     "Original Addresses", "Destination Addresses", "Status"),
+    "DHCP Servers": ("Server ID", "Interface", "Status", "Default Gateway", "Netmask"),
+    "SD-WAN Members": ("ID", "Interface", "Zone", "Gateway", "Status"),
+    "Virtual IPs": ("Name", "Type", "External IP", "Mapped IPs"),
+    "IP Pools": ("Name", "Type", "Start IP", "End IP"),
+}

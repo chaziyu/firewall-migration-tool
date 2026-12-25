@@ -5,6 +5,7 @@ from enum import Enum
 
 
 class ValidationSeverity(str, Enum):
+    INFO = "info"
     WARNING = "warning"
     ERROR = "error"
 

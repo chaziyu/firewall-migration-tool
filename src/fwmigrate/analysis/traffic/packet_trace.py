@@ -20,7 +20,9 @@ from fwmigrate.vendors.cisco_asa.derived import ASADerivedViews
 from fwmigrate.vendors.cisco_asa.model.source import CiscoASAConfig
 from fwmigrate.vendors.fortigate.model.source import FGConfig
 from fwmigrate.vendors.fortigate.exposure_context import ExposureContext
+from fwmigrate.vendors.fortigate.transform.nat import nat_modes
 from fwmigrate.vendors.palo_alto.model.source import PANOSConfig
+from fwmigrate.vendors.palo_alto.policy_lookup import _pan_scope_matches
 
 
 def _validate_ipv4(ip_str: str, label: str) -> tuple[str | None, str | None]:
@@ -89,21 +91,21 @@ def _build_return_path_step(
         summary = "No Return Route (RPF / Drop Risk)"
         warn = (
             f"Return path check ({post_dst_ip} → {s_ip}): no connected or static route back to source {s_ip}; "
-            "reply traffic will be blackholed or dropped by Strict RPF."
+            "live return routing and reverse-path handling are unknown."
         )
         step = {
             "step": step_num,
             "stage": "Return Path & Symmetry Check",
             "outcome": summary,
-            "details": f"Reverse LPM lookup for {s_ip} found no active route. Reply packets from {post_dst_ip} cannot return.",
-            "tone": "danger",
+            "details": f"Reverse LPM lookup for {s_ip} found no configured route. Live return reachability is unknown.",
+            "tone": "warn",
         }
         return summary, step, warn
 
     ing_vr = str(ing_winner.get("virtual_router") or "").strip()
     eg_vr = str(eg_winner.get("virtual_router") or "").strip() if eg_winner else ""
     if vendor == "palo_alto" and ing_vr and eg_vr and ing_vr != eg_vr:
-        summary = f"Cross-VR Asymmetry ({eg_vr} ≠ {ing_vr})"
+        summary = f"Different configured router contexts ({eg_vr} ≠ {ing_vr})"
         warn = (
             f"Return path check ({post_dst_ip} → {s_ip}): forward egress is in VR '{eg_vr}' via {dst_iface}, "
             f"while reverse route to {s_ip} is in VR '{ing_vr}' via {src_iface}."
@@ -118,7 +120,7 @@ def _build_return_path_step(
         return summary, step, warn
 
     if src_iface == dst_iface:
-        summary = f"Asymmetric / Hairpin ({dst_iface})"
+        summary = f"Same-interface / hairpin candidate ({dst_iface})"
         warn = (
             f"Return path check ({post_dst_ip} → {s_ip}): forward egress and reverse route both use '{dst_iface}'. "
             "Verify hosts do not bypass the firewall on the return leg (hairpin / asymmetric routing)."
@@ -134,7 +136,7 @@ def _build_return_path_step(
 
     ret_gw = ing_winner.get("gateway") or ing_winner.get("next_hop") or "Directly Connected"
     flow_label = f"{dst_iface} ({dst_zone}) → {src_iface} ({src_zone})" if dst_zone and src_zone else f"{dst_iface} → {src_iface}"
-    summary = f"Symmetric ({flow_label})"
+    summary = f"Configured reverse route ({flow_label}); symmetry unverified"
     extra = f" Note: {active_policy_routes} active policy route(s) may override static return LPM." if active_policy_routes > 0 else ""
     step = {
         "step": step_num,
@@ -144,7 +146,7 @@ def _build_return_path_step(
             f"Reverse LPM for {s_ip} matches {ing_winner.get('destination', '-')} via {src_iface} "
             f"(Next Hop: {ret_gw}, {ing_winner.get('type', 'Route')}).{extra}"
         ),
-        "tone": "success",
+        "tone": "info",
     }
     return summary, step, None
 
@@ -159,6 +161,8 @@ def trace_fortigate_packet(
     vdom: str | None = None,
     check_return: bool = True,
     ingress_interface: str | None = None,
+    effective_values=(),
+    source_nat=(),
 ) -> dict[str, Any]:
     """Simulate end-to-end packet flow through a FortiGate configuration."""
     s_ip, err = _validate_ipv4(src_ip, "Source")
@@ -169,7 +173,7 @@ def trace_fortigate_packet(
         return {"valid": False, "vendor": "fortigate", "error": err}
 
     proto_clean = str(protocol or "tcp").strip().lower()
-    port_clean = str(dst_port or "").strip()
+    port_clean = "" if proto_clean in ("icmp", "any") else str(dst_port or "").strip()
     if proto_clean in ("icmp", "any"):
         svc_query = proto_clean
     elif port_clean:
@@ -190,8 +194,39 @@ def trace_fortigate_packet(
         if not vdom or vdom.lower() == "all":
             vdom = selected[0].vdom or "root"
 
+    # Discover address-matching VIPs independently of reverse routing. A
+    # concrete binding supplies a hypothetical ingress, never observed ingress.
+    def in_scope(vip):
+        return (not vdom or vdom.lower() == "all" or (vip.vdom or "root").lower() == vdom.lower()) and (vip.status or "enable").lower() not in {"disable", "disabled"}
+
+    def vip_evidence(vip):
+        return {"name": vip.name, "external_ip": vip.extip, "mapped_ips": list(vip.mappedip),
+                "interface": vip.extintf or "any", "scope": vip.vdom or "root",
+                "protocol": vip.protocol or "tcp" if vip.portforward == "enable" else "any",
+                "external_port": vip.extport if vip.portforward == "enable" else None}
+
+    address_vips = [vip for vip in config.vips if in_scope(vip) and vip.extip == d_ip]
+    reverse_vips = [vip_evidence(vip) for vip in config.vips if in_scope(vip) and d_ip in vip.mappedip and vip.extip and vip.extip != d_ip]
+    vip_ingresses = set()
+    for vip in address_vips:
+        # Only propose concrete, eligible interface bindings. Zone/any and
+        # duplicate bindings must remain ambiguous, not silently pick a path.
+        if not vip.extintf or vip.extintf.lower() == "any":
+            continue
+        records, reason = context.ingress_selection(vip.extintf, vip.vdom or "root")
+        if not reason and len(records) == 1:
+            vip_ingresses.add((vip.vdom or "root", records[0].name))
+    inferred_vip = False
     # Step 1: Ingress & RPF
     ing_res = lookup_fortigate_route(config, s_ip, vdom=vdom)
+    if not ingress_interface and len(vip_ingresses) == 1 and len(address_vips) == 1:
+        vip_scope, vip_interface = next(iter(vip_ingresses))
+        winner = ing_res.get("winner") or {}
+        if ing_res["ambiguous"] or winner.get("interface") != vip_interface or winner.get("vdom") != vip_scope:
+            vdom, ingress_interface = vip_scope, vip_interface
+            inferred_vip = True
+            ing_res = lookup_fortigate_route(config, s_ip, vdom=vdom)
+            warnings.append("Ingress candidate selected from the destination VIP binding; actual ingress is unverified.")
     ing_winner = ing_res.get("winner")
     reverse_iface = str(ing_winner.get("interface", "-")) if ing_winner else "-"
     reverse_paths = ing_res["candidate_interfaces"]
@@ -205,14 +240,19 @@ def trace_fortigate_packet(
         warnings.append(rejection)
         src_iface = "-"
         selected = []
-    ingress_evidence = {"ingress_candidates": reverse_paths, "trace_vdom": vdom}
+    if selected and (not vdom or vdom.lower() == "all"):
+        vdom = selected[0].vdom or "root"
+        aliases = _fg_interface_aliases(config, vdom)
+    ingress_evidence = {"ingress_candidates": reverse_paths, "trace_vdom": vdom, "ingress_name": src_iface if src_iface != "-" else None,
+                        "vip_candidates": [vip_evidence(vip) for vip in address_vips],
+                        "reverse_vips": reverse_vips, "ingress_basis": "vip_binding" if inferred_vip else "selected" if ingress_interface else "reverse_route"}
     if ing_res["dynamic_routing"]:
         warnings.append("Dynamic routing is configured; learned routes are not available in this backup.")
     warnings.extend(ing_res["unresolved_routes"])
     if not ing_winner:
         warnings.append(f"No configured connected/static route matched {s_ip}; live reverse-path status is unknown.")
     elif ambiguous:
-        warnings.append("Reverse route has SD-WAN/ECMP or unresolved egress; select the actual ingress interface.")
+        warnings.append("Reverse route has SD-WAN/ECMP or unresolved egress; actual ingress and return selection are unverified.")
     if ingress_interface and src_iface not in reverse_paths:
         warnings.append(f"Selected ingress {src_iface} differs from reverse LPM {', '.join(reverse_paths) or reverse_iface}; verify live RPF/SD-WAN routing.")
     # Feasible-path accepts another installed route through ingress; strict
@@ -233,24 +273,37 @@ def trace_fortigate_packet(
         rpf_note = "RPF unverified"
     steps.append({"step": "1", "stage": "Ingress & RPF Check",
                   "outcome": src_iface if src_iface != "-" else "Ingress undetermined",
-                  "details": f"Reverse candidates: {', '.join(reverse_paths) or 'none'}; {rpf_note} ({rpf_mode}). Live route installation unverified.",
+                  "details": ("VIP-bound ingress candidate. " if inferred_vip else "") + f"Reverse candidates: {', '.join(reverse_paths) or 'none'}; {rpf_note} ({rpf_mode}). Live route installation unverified.",
                   "tone": "warn" if src_iface == "-" or rpf_note == "RPF unverified" else "info"})
 
     # Step 2: Pre-NAT / DNAT (VIP)
     vip_name: str | None = None
     post_dst_ip = d_ip
     post_dst_port = port_clean
-    for vip in config.vips:
-        if vdom and vdom.lower() != "all" and (vip.vdom or "root").lower() != vdom.lower():
+    matching_vips = []
+    unresolved_vips = []
+    for vip in address_vips:
+        if not in_scope(vip):
             continue
-        if (vip.status or "enable").lower() == "disable":
-            continue
-        if _bare_ip(vip.extip) != d_ip:
+        if src_iface == "-":
+            unresolved_vips.append(vip.name)
             continue
         # extintf binds policy context; use the selected/inferred ingress and its zones.
         if (vip.extintf or "any").lower() != "any" and vip.extintf not in aliases.get(src_iface, [src_iface]):
             continue
+        if (vip.type or "static-nat") != "static-nat" or vip.extaddr or vip.mapped_addr or vip.service or vip.realservers or len(vip.mappedip) != 1 or any(str(k).replace("_", "-") in {"src-filter", "srcintf-filter", "match-vip-only"} for k in vip.raw_extra):
+            unresolved_vips.append(vip.name)
+            continue
+        try:
+            mapped_ip = str(IPv4Address(vip.mappedip[0]))
+        except ValueError:
+            unresolved_vips.append(vip.name)
+            continue
+        mapped_port = port_clean
         if (vip.portforward or "").lower() == "enable":
+            if proto_clean == "any" or not port_clean:
+                unresolved_vips.append(vip.name)
+                continue
             if proto_clean != (vip.protocol or "tcp").lower():
                 continue
             # For the supported static one-to-one port mappings, map offset
@@ -262,19 +315,26 @@ def trace_fortigate_packet(
                 mapped_start, mapped_end = int(map_lo), int(map_hi or map_lo)
                 incoming = int(port_clean)
             except ValueError:
+                unresolved_vips.append(vip.name)
                 continue
             if not (1 <= start <= incoming <= end <= 65535):
                 continue
             if not (1 <= mapped_start <= mapped_end <= 65535 and end - start == mapped_end - mapped_start):
                 warnings.append(f"VIP {vip.name}: unsupported port mapping; trace cannot establish a verdict.")
                 return {"valid": True, "vendor": "fortigate", **ingress_evidence, "verdict": "INDETERMINATE",
-                        "src": s_ip, "dst": f"{d_ip}:{port_clean}", "ingress": src_iface,
+                        "src": s_ip, "dst": f"{d_ip}:{port_clean}".rstrip(":"), "ingress": src_iface,
                         "policy": "Unsupported VIP port mapping", "steps": steps, "warnings": warnings}
-            post_dst_port = str(mapped_start + incoming - start)
-        vip_name = vip.name
-        if vip.mappedip:
-            post_dst_ip = _bare_ip(vip.mappedip[0]) or d_ip
-        break
+            mapped_port = str(mapped_start + incoming - start)
+        matching_vips.append((vip.name, mapped_ip, mapped_port))
+
+    if unresolved_vips or len(matching_vips) > 1:
+        steps.append({"step": "2", "stage": "Pre-NAT / DNAT (VIP)", "outcome": "VIP selection unverified",
+                      "details": "Potential mappings: " + ", ".join(dict.fromkeys([*unresolved_vips, *(item[0] for item in matching_vips)])) + ". Resolve ingress, protocol, port or mapping ambiguity before selecting a translation.", "tone": "warn"})
+        return {"valid": True, "vendor": "fortigate", **ingress_evidence, "verdict": "INDETERMINATE",
+                "src": s_ip, "dst": f"{d_ip}:{port_clean}".rstrip(":"), "ingress": src_iface,
+                "policy": "Not evaluated (VIP selection unresolved)", "steps": steps, "warnings": warnings}
+    if matching_vips:
+        vip_name, post_dst_ip, post_dst_port = matching_vips[0]
 
     if vip_name:
         steps.append({
@@ -347,15 +407,26 @@ def trace_fortigate_packet(
                     "egress": f"{own_iface.name} (Local-In)", "policy": decision, "nat": "None",
                     "steps": steps, "warnings": warnings, "return_path": ret}
 
+    if vip_name:
+        ingress_evidence["translated_destination"] = f"{post_dst_ip}:{post_dst_port}" if post_dst_port else post_dst_ip
+
     # Step 3: Egress Route (LPM)
     eg_res = lookup_fortigate_route(config, post_dst_ip, vdom=vdom)
+    ingress_evidence["egress_candidates"] = eg_res["candidate_interfaces"]
+    ingress_evidence["sdwan_zones"] = sorted({zone for candidate in eg_res.get("best_candidates", ()) for zone in candidate.get("sdwan_zones", ())})
     eg_winner = eg_res.get("winner")
     dst_iface = str(eg_winner.get("interface", "-")) if eg_winner else "-"
     active_pr = int(eg_res.get("active_policy_routes") or 0)
     if active_pr > 0:
         warnings.append(f"{active_pr} active Policy Route(s) exist and are evaluated before static/connected routes.")
 
-    if src_iface == "-" or eg_res["ambiguous"] or eg_res["dynamic_routing"] or eg_res["unresolved_routes"] or active_pr:
+    warnings.extend(eg_res["unresolved_routes"])
+    if eg_res["dynamic_routing"] and not ing_res["dynamic_routing"]:
+        warnings.append("Dynamic routing is configured; learned routes are not available in this backup.")
+    route_uncertain = bool(eg_res["ambiguous"] or eg_res["dynamic_routing"] or eg_res["unresolved_routes"] or active_pr)
+    # A single configured egress is sufficient to evaluate a conditional
+    # policy match, even if the installed forwarding table is not known.
+    if src_iface == "-" or eg_res["ambiguous"] or (route_uncertain and dst_iface in {"-", "blackhole"}):
         paths = ", ".join(eg_res["candidate_interfaces"]) or "none"
         steps.append({"step": "3", "stage": "Egress Route (LPM)", "outcome": "Path unverified",
                       "details": f"Configured egress candidates: {paths}; actual path requires additional routing evidence.", "tone": "warn"})
@@ -396,8 +467,8 @@ def trace_fortigate_packet(
         "step": "3",
         "stage": "Egress Route (LPM)",
         "outcome": dst_iface,
-        "details": f"Matched {eg_winner.get('destination', '-')} via {dst_iface} (GW: {gw}, {eg_winner.get('type', '-')}).",
-        "tone": "info",
+        "details": f"Matched {eg_winner.get('destination', '-')} via {dst_iface} (GW: {gw}, {eg_winner.get('type', '-')})." + (" Conditional configured path; runtime routing is unverified." if route_uncertain else ""),
+        "tone": "warn" if route_uncertain else "info",
     })
 
     if src_iface != "-" and src_iface == dst_iface:
@@ -435,7 +506,7 @@ def trace_fortigate_packet(
             and src_iface == dst_iface
             and ing_winner.get("destination") == eg_winner.get("destination")
         )
-        if same_connected and not vip_name and src_iface == reverse_iface:
+        if same_connected and not vip_name and src_iface == reverse_iface and not route_uncertain:
             steps.append({
                 "step": "4",
                 "stage": "Firewall Policy",
@@ -467,7 +538,8 @@ def trace_fortigate_packet(
         return {
             "valid": True,
             "vendor": "fortigate", **ingress_evidence,
-            "verdict": "DENY",
+            "verdict": "INDETERMINATE" if route_uncertain or inferred_vip or ambiguous or proto_clean == "any" else "DENY",
+            "policy_verdict": "DENY",
             "src": s_ip,
             "dst": f"{d_ip}:{port_clean or proto_clean}",
             "ingress": src_iface,
@@ -493,42 +565,35 @@ def trace_fortigate_packet(
         "tone": "success" if is_allow else "danger",
     })
 
-    # Step 5: Outbound SNAT
+    # Use the same effective VDOM settings as inventory and Excel.
+    mode = nat_modes(config, effective_values).get(best_match.get("vdom") or vdom or "root")
     nat_flag = str(best_match.get("nat", "disable")).lower()
-    if is_allow and nat_flag == "enable":
-        nat_summary = f"SNAT Enabled (Masquerade / Pool on {dst_iface})"
-        steps.append({
-            "step": "5",
-            "stage": "Outbound SNAT",
-            "outcome": "SNAT Applied",
-            "details": f"Source {s_ip} translated via egress interface {dst_iface} / policy IP Pool.",
-            "tone": "info",
-        })
-    elif is_allow and config.central_snat:
-        nat_summary = "Central SNAT Table Configured (check Central SNAT rules)"
-        steps.append({
-            "step": "5",
-            "stage": "Outbound SNAT",
-            "outcome": "Central SNAT Mode",
-            "details": f"{len(config.central_snat)} Central SNAT rule(s) present in config.",
-            "tone": "info",
-        })
+    if not is_allow:
+        nat_summary = "Source NAT not evaluated (policy denied)"
+    elif mode == "Central NAT":
+        nat_summary = "Central SNAT — rule selection unverified"
+    elif mode != "Policy NAT":
+        nat_summary = "NAT mode unverified; policy SNAT " + ("configured" if nat_flag == "enable" else "not configured")
+    elif nat_flag == "enable":
+        nat_summary = f"Policy SNAT configured (egress interface / pool on {dst_iface}); allocation unverified"
     else:
-        nat_summary = "No SNAT"
-        steps.append({
-            "step": "5",
-            "stage": "Outbound SNAT",
-            "outcome": "No SNAT",
-            "details": "Source IP is preserved (policy NAT disabled).",
-            "tone": "info",
-        })
+        nat_summary = "No policy SNAT configured"
+    if is_allow and mode == "Policy NAT" and nat_flag == "enable":
+        candidates = [row for row in source_nat if (row.vdom or "root") == (best_match.get("vdom") or vdom or "root")
+                      and str(row.policy_id) == str(pol_id) and row.applicability == "Applicable"]
+        if len(candidates) == 1:
+            ingress_evidence["source_nat_candidate"] = candidates[0].source_address_display
+    if is_allow:
+        steps.append({"step": "5", "stage": "Outbound SNAT", "outcome": nat_summary,
+                      "details": "Configured NAT mode: " + (mode or "Unverified") + ". Translation is not a live session observation.",
+                      "tone": "warn" if mode != "Policy NAT" else "info"})
 
     ret_summary: str | None = None
-    if check_return and ingress_interface and (reverse_iface != src_iface or ambiguous or ing_res["dynamic_routing"]):
-        ret_summary = f"Unverified / asymmetric (reverse LPM: {reverse_iface})"
+    if is_allow and check_return and (reverse_iface != src_iface or ambiguous or ing_res["dynamic_routing"] or ing_res["unresolved_routes"]):
+        ret_summary = f"Reverse path unverified (configured candidates: {', '.join(reverse_paths) or 'none'}); potential asymmetric routing"
         steps.append({"step": "6", "stage": "Return Path & Symmetry Check", "outcome": ret_summary,
                       "details": "Selected ingress differs from configured reverse route; live routing and session state are required.", "tone": "warn"})
-    elif check_return:
+    elif is_allow and check_return:
         ret_summary, ret_step, ret_warn = _build_return_path_step(
             "fortigate",
             s_ip,
@@ -547,11 +612,14 @@ def trace_fortigate_packet(
     result: dict[str, Any] = {
         "valid": True,
         "vendor": "fortigate", **ingress_evidence,
-        "verdict": "INDETERMINATE" if is_allow and (rpf_note == "RPF unverified" or ing_res["dynamic_routing"] or ing_res["unresolved_routes"]) else "ALLOW" if is_allow else "DENY",
+        "verdict": "INDETERMINATE" if (route_uncertain or inferred_vip or ambiguous or proto_clean == "any" or rpf_note == "RPF unverified" or ing_res["dynamic_routing"] or ing_res["unresolved_routes"]) else "ALLOW" if is_allow else "DENY",
+        "policy_verdict": "ALLOW" if is_allow else "DENY",
         "src": s_ip,
         "dst": f"{d_ip}:{port_clean or proto_clean}",
         "ingress": src_iface,
         "egress": dst_iface,
+        "egress_name": dst_iface,
+        "policy_identity": {"id": str(pol_id), "name": pol_name, "scope": best_match.get("vdom") or vdom},
         "policy": f"#{pol_id} — {pol_name} ({action})",
         "nat": nat_summary if not vip_name else f"DNAT ({vip_name}) + {nat_summary}",
         "steps": steps,
@@ -581,14 +649,15 @@ def trace_paloalto_packet(
     if err or d_ip is None:
         return {"valid": False, "vendor": "palo_alto", "error": err}
 
-    zone_map: dict[str, str] = {}
+    zone_candidates: dict[str, list[str]] = {}
     for zone in config.zones:
-        if zone.name:
+        if zone.name and _pan_scope_matches(zone.scope, scope):
             for member in zone.members or []:
-                zone_map[member.strip()] = zone.name
+                zone_candidates.setdefault(member.strip(), []).append(zone.name)
+    zone_map = {name: labels[0] for name, labels in zone_candidates.items() if len(labels) == 1}
 
     proto_clean = str(protocol or "tcp").strip().lower()
-    port_clean = str(dst_port or "443").strip()
+    port_clean = "" if proto_clean in ("icmp", "any") else str(dst_port or "").strip()
 
     steps: list[dict[str, Any]] = []
     warnings: list[str] = []
@@ -596,6 +665,12 @@ def trace_paloalto_packet(
     # Step 1: Ingress & RPF
     ing_res = lookup_paloalto_route(config, s_ip, virtual_router=virtual_router)
     ing_w = ing_res.get("winner")
+    if (virtual_router or "all").lower() == "all" and len(ing_res.get("virtual_routers", ())) > 1:
+        return {"valid": True, "vendor": "palo_alto", "verdict": "INDETERMINATE", "src": s_ip,
+                "dst": f"{d_ip}:{port_clean}".rstrip(":"), "policy": "Not evaluated (router context unresolved)",
+                "steps": [{"step": "1", "stage": "Routing context", "outcome": "Select a virtual / logical router",
+                           "details": "Independent routing tables cannot be compared as one forwarding table.", "tone": "warn"}],
+                "warnings": []}
     src_iface = str(ing_w.get("interface", "-")) if ing_w else "-"
     src_zone = zone_map.get(src_iface, "any") if src_iface != "-" else "any"
     if src_iface == "-":
@@ -604,7 +679,7 @@ def trace_paloalto_packet(
             "step": "1",
             "stage": "Ingress & RPF Check",
             "outcome": "Unknown (No Reverse Route)",
-            "details": f"No route matched {s_ip}; Security policy will evaluate with zone 'any'.",
+            "details": f"No route matched {s_ip}; security policy requires a resolved ingress zone.",
             "tone": "warn",
         })
     else:
@@ -653,7 +728,7 @@ def trace_paloalto_packet(
             "vendor": "palo_alto",
             "verdict": "LOCAL-IN",
             "src": s_ip,
-            "dst": f"{d_ip}:{port_clean}",
+            "dst": f"{d_ip}:{port_clean}".rstrip(":"),
             "ingress": f"{src_iface} ({src_zone})",
             "egress": f"{own_iface} (Local-In)",
             "policy": f"Local-In ({own_prof})",
@@ -662,7 +737,12 @@ def trace_paloalto_packet(
             "warnings": warnings,
         }
 
-    # Step 2: Egress Route (LPM)
+    if src_zone == "any":
+        return {"valid": True, "vendor": "palo_alto", "verdict": "INDETERMINATE",
+                "src": s_ip, "dst": f"{d_ip}:{port_clean}".rstrip(":"), "ingress": src_iface,
+                "policy": "Not evaluated (ingress zone unresolved)", "steps": steps, "warnings": warnings}
+
+    # NAT uses the original packet and original egress zone.
     eg_res = lookup_paloalto_route(config, d_ip, virtual_router=virtual_router)
     eg_w = eg_res.get("winner")
     dst_iface = str(eg_w.get("interface", "-")) if eg_w else "-"
@@ -681,7 +761,7 @@ def trace_paloalto_packet(
             "vendor": "palo_alto",
             "verdict": "DROP",
             "src": s_ip,
-            "dst": f"{d_ip}:{port_clean}",
+            "dst": f"{d_ip}:{port_clean}".rstrip(":"),
             "ingress": f"{src_iface} ({src_zone})",
             "egress": "No Route",
             "policy": "Not evaluated (no route)",
@@ -698,6 +778,11 @@ def trace_paloalto_packet(
         "details": f"Matched {eg_w.get('destination', '-')} via {dst_iface} (Next Hop: {nh}).",
         "tone": "info",
     })
+
+    if dst_zone == "any":
+        return {"valid": True, "vendor": "palo_alto", "verdict": "INDETERMINATE",
+                "src": s_ip, "dst": f"{d_ip}:{port_clean}".rstrip(":"), "ingress": src_iface, "egress": dst_iface,
+                "policy": "Not evaluated (egress zone unresolved)", "steps": steps, "warnings": warnings}
 
     # Step 3: NAT Policy Match
     nat_res = evaluate_paloalto_policy_lookup(
@@ -734,7 +819,35 @@ def trace_paloalto_packet(
             "tone": "info",
         })
 
-    # Step 4: Security Policy Match
+    post_dst_ip = d_ip
+    post_dst_port = port_clean
+    if nat_match and nat_match.get("dst_translation") != "None":
+        # Do not guess an address object, range or dynamic allocation.
+        translated = nat_match.get("static_destination_address")
+        try:
+            post_dst_ip = str(IPv4Address(translated))
+        except (ValueError, TypeError):
+            warnings.append("Destination NAT cannot be resolved to a single literal IPv4 address.")
+            return {"valid": True, "vendor": "palo_alto", "verdict": "INDETERMINATE",
+                    "src": s_ip, "dst": f"{d_ip}:{port_clean}".rstrip(":"), "ingress": src_iface,
+                    "policy": "Not evaluated (destination NAT unresolved)", "nat": nat_summary,
+                    "steps": steps, "warnings": warnings}
+        post_dst_port = str(nat_match.get("static_destination_port") or port_clean)
+        eg_res = lookup_paloalto_route(config, post_dst_ip, virtual_router=virtual_router)
+        eg_w = eg_res.get("winner")
+        dst_iface = str(eg_w.get("interface", "-")) if eg_w else "-"
+        dst_zone = zone_map.get(dst_iface, "any")
+        steps.append({"step": "4", "stage": "Post-NAT Route",
+                      "outcome": f"{dst_iface} (Zone: {dst_zone})" if dst_zone != "any" else "Path unverified",
+                      "details": f"Destination {d_ip}:{port_clean} → {post_dst_ip}:{post_dst_port}; post-NAT zone {dst_zone}.",
+                      "tone": "info" if dst_zone != "any" else "warn"})
+        if dst_zone == "any":
+            return {"valid": True, "vendor": "palo_alto", "verdict": "INDETERMINATE",
+                    "src": s_ip, "dst": f"{d_ip}:{port_clean}".rstrip(":"), "ingress": src_iface,
+                    "translated_destination": f"{post_dst_ip}:{post_dst_port}", "policy": "Not evaluated (post-NAT path unresolved)",
+                    "nat": nat_summary, "steps": steps, "warnings": warnings}
+
+    # Security policy uses original addresses and the post-NAT destination zone.
     sec_res = evaluate_paloalto_policy_lookup(
         config,
         scope=scope,
@@ -747,6 +860,7 @@ def trace_paloalto_packet(
         protocol=proto_clean,
     )
     sec_match = sec_res.get("match")
+    security_step = str(len(steps) + 1)
     if sec_match:
         action = str(sec_match.get("action") or "ALLOW").upper()
         is_allow = action == "ALLOW"
@@ -756,7 +870,7 @@ def trace_paloalto_packet(
         if shadowed:
             warnings.append(f"{len(shadowed)} subsequent shadowed rule(s) also match after '{sec_match['name']}'.")
         steps.append({
-            "step": "4",
+            "step": security_step,
             "stage": "Security Policy",
             "outcome": pol_summary,
             "details": f"Zones: {sec_match.get('src_zone', src_zone)} → {sec_match.get('dst_zone', dst_zone)} | App: {sec_match.get('application', '-')}",
@@ -772,11 +886,11 @@ def trace_paloalto_packet(
             and src_iface == dst_iface
             and ing_w.get("destination") == eg_w.get("destination")
         )
-        if same_connected:
+        if same_connected and post_dst_ip == d_ip and post_dst_port == port_clean:
             verdict = "L2 DIRECT"
             pol_summary = "N/A — L2 Switched (Same Connected Subnet)"
             steps.append({
-                "step": "4",
+                "step": security_step,
                 "stage": "Security Policy",
                 "outcome": "L2 Direct (Bypasses L3 Policy)",
                 "details": f"Both {s_ip} and {d_ip} belong to directly connected subnet {eg_w.get('destination')} on {dst_iface}; hosts communicate at L2.",
@@ -786,7 +900,7 @@ def trace_paloalto_packet(
             verdict = "ALLOW"
             pol_summary = "intrazone-default (ALLOW)"
             steps.append({
-                "step": "4",
+                "step": security_step,
                 "stage": "Security Policy",
                 "outcome": pol_summary,
                 "details": f"No explicit rule matched, so traffic within same zone '{src_zone}' hits PAN-OS default intrazone-default (allow).",
@@ -796,7 +910,7 @@ def trace_paloalto_packet(
             verdict = "DENY"
             pol_summary = "Implicit Deny / interzone-default"
             steps.append({
-                "step": "4",
+                "step": security_step,
                 "stage": "Security Policy",
                 "outcome": "No Rule Matched (Deny)",
                 "details": str(sec_res.get("reason", "No matching security rule.")),
@@ -804,18 +918,18 @@ def trace_paloalto_packet(
             })
 
     ret_summary: str | None = None
-    if check_return and verdict != "L2 DIRECT":
+    if check_return and verdict == "ALLOW":
         ret_summary, ret_step, ret_warn = _build_return_path_step(
             "palo_alto",
             s_ip,
-            d_ip,
+            post_dst_ip,
             src_iface,
             dst_iface,
             ing_w,
             eg_w,
             src_zone=src_zone,
             dst_zone=dst_zone,
-            step_num="5",
+            step_num=str(len(steps) + 1),
         )
         steps.append(ret_step)
         if ret_warn:
@@ -826,9 +940,13 @@ def trace_paloalto_packet(
         "vendor": "palo_alto",
         "verdict": verdict,
         "src": s_ip,
-        "dst": f"{d_ip}:{port_clean}",
+        "dst": f"{d_ip}:{port_clean}".rstrip(":"),
         "ingress": f"{src_iface} ({src_zone})",
         "egress": f"{dst_iface} ({dst_zone})",
+        "ingress_name": src_iface,
+        "egress_name": dst_iface,
+        "translated_destination": f"{post_dst_ip}:{post_dst_port}" if (post_dst_ip, post_dst_port) != (d_ip, port_clean) else None,
+        "policy_identity": {"name": sec_match["name"], "scope": sec_match.get("scope")} if sec_match else None,
         "policy": pol_summary,
         "nat": nat_summary,
         "steps": steps,
@@ -871,6 +989,7 @@ def trace_cisco_asa_packet(
     protocol: str = "tcp",
     context: str | None = None,
     check_return: bool = True,
+    ingress_interface: str | None = None,
 ) -> dict[str, Any]:
     """Simulate end-to-end Cisco ASA packet flow: ingress -> un-NAT -> route -> security-level/ACL -> SNAT -> return."""
     s_ip, err = _validate_ipv4(src_ip, "Source")
@@ -885,6 +1004,25 @@ def trace_cisco_asa_packet(
     if proto_clean in ("icmp", "any"):
         port_clean = ""
 
+    if ingress_interface:
+        matches = [iface for iface in config.interfaces
+                   if ingress_interface in {iface.name, iface.nameif}
+                   and (not context or context.lower() == "all" or (iface.source_context or "global").lower() == context.lower())
+                   and not getattr(iface, "shutdown", False)
+                   and str(getattr(iface, "administrative_state", "") or "").lower() != "down"]
+        if len(matches) != 1:
+            return {"valid": False, "vendor": "cisco_asa", "error": "Selected ingress is missing, disabled or ambiguous in this context."}
+        context = matches[0].source_context or "global"
+        ingress_interface = matches[0].nameif or matches[0].name
+    contexts = {iface.source_context or "global" for iface in config.interfaces}
+    if not context or context.lower() == "all":
+        if len(contexts) > 1:
+            return {"valid": True, "vendor": "cisco_asa", "verdict": "INDETERMINATE", "src": s_ip,
+                    "dst": f"{d_ip}:{port_clean}".rstrip(":"), "policy": "Not evaluated (security context unresolved)",
+                    "steps": [{"step": "1", "stage": "Security context", "outcome": "Select a security context",
+                               "details": "Independent firewall contexts cannot be evaluated as one policy table.", "tone": "warn"}],
+                    "warnings": []}
+        context = next(iter(contexts), "global")
     sec_map = _asa_iface_sec_map(config, context)
     steps: list[dict[str, Any]] = []
     warnings: list[str] = []
@@ -892,21 +1030,28 @@ def trace_cisco_asa_packet(
     # Step 1: Ingress interface lookup
     ing_res = lookup_cisco_asa_route(config, s_ip, derived=derived, context=context)
     ing_w = ing_res.get("winner")
-    src_iface = ing_w["interface"] if ing_w else "-"
+    reverse_iface = ing_w["interface"] if ing_w else "-"
+    src_iface = ingress_interface or reverse_iface
     src_sec = sec_map.get(src_iface.lower()) if src_iface != "-" else None
     steps.append({
         "step": "1",
         "stage": "Ingress Interface",
         "outcome": f"{src_iface} (sec {src_sec})" if src_sec is not None else src_iface,
         "details": (
-            f"Reverse LPM for {s_ip} matched {ing_w['type']} {ing_w['destination']} on {src_iface}."
+            f"Reverse LPM for {s_ip} matched {ing_w['type']} {ing_w['destination']} on {reverse_iface}."
             if ing_w
             else f"No route to source {s_ip} (ingress interface unknown; RPF risk)."
         ),
         "tone": "info" if ing_w else "warn",
     })
     if not ing_w:
-        warnings.append(f"No route to source {s_ip}; ingress interface cannot be determined.")
+        warnings.append(f"No configured reverse route to source {s_ip}.")
+    if src_iface == "-":
+        return {"valid": True, "vendor": "cisco_asa", "verdict": "INDETERMINATE",
+                "src": s_ip, "dst": f"{d_ip}:{port_clean}".rstrip(":"), "ingress": src_iface,
+                "policy": "Not evaluated (ingress unresolved)", "steps": steps, "warnings": warnings}
+    if ingress_interface and reverse_iface != src_iface:
+        warnings.append("Selected ingress differs from configured reverse-route candidate; live return path unverified.")
 
     # Step 2: Un-NAT / Destination NAT (VIP)
     post_dst_ip = d_ip
@@ -1055,8 +1200,8 @@ def trace_cisco_asa_packet(
             "tone": "success" if verdict == "ALLOW" else "danger",
         })
 
-    # Step 5: Source NAT check
-    snat_pools = list(derived.nat.source_nat_pools) if derived is not None else []
+    # Source NAT candidates do not establish a matching ordered NAT rule.
+    snat_pools = list(derived.nat.source_nat_pools) if derived is not None and verdict == "ALLOW" else []
     snat_hit = None
     for pool in snat_pools:
         if context and context.lower() != "all" and (pool.source_context or "global").lower() != context.lower():
@@ -1071,26 +1216,30 @@ def trace_cisco_asa_packet(
         break
 
     if snat_hit is not None:
-        snat_desc = f"SNAT ({snat_hit.translation_semantics or snat_hit.pool_type}): {snat_hit.mapped_source or 'interface'}"
+        snat_desc = f"SNAT candidate ({snat_hit.translation_semantics or snat_hit.pool_type}): {snat_hit.mapped_source or 'interface'}"
         nat_summary = snat_desc if nat_summary == "No NAT" else f"{nat_summary} + {snat_desc}"
         steps.append({
             "step": "5",
             "stage": "Source NAT",
             "outcome": snat_desc,
-            "details": f"Matched ASA source NAT pool ({snat_hit.pool_type}) for {src_iface} → {dst_iface}.",
+            "details": f"Configured ASA source NAT candidate ({snat_hit.pool_type}) for {src_iface} → {dst_iface}; full ordered NAT matching is unverified.",
             "tone": "info",
         })
-    else:
+    elif verdict == "ALLOW":
         steps.append({
             "step": "5",
             "stage": "Source NAT",
-            "outcome": "No Source NAT",
-            "details": f"No source NAT rule matched {src_iface} → {dst_iface}.",
+            "outcome": "No source NAT candidate found",
+            "details": f"No configured source NAT pool candidate found for {src_iface} → {dst_iface}.",
             "tone": "info",
         })
 
     ret_summary: str | None = None
-    if check_return and verdict != "L2 DIRECT":
+    if check_return and verdict == "ALLOW" and ingress_interface and reverse_iface != src_iface:
+        ret_summary = f"Configured reverse route: {reverse_iface}; selected ingress: {src_iface}; symmetry unverified"
+        steps.append({"step": "6", "stage": "Return Path & Symmetry Check", "outcome": ret_summary,
+                      "details": "The selected ingress and configured reverse route differ.", "tone": "warn"})
+    elif check_return and verdict == "ALLOW":
         ret_summary, ret_step, ret_warn = _build_return_path_step(
             "cisco_asa",
             s_ip,
@@ -1108,11 +1257,15 @@ def trace_cisco_asa_packet(
     result: dict[str, Any] = {
         "valid": True,
         "vendor": "cisco_asa",
+        "trace_context": context,
         "verdict": verdict,
         "src": s_ip,
         "dst": f"{d_ip}:{port_clean}" if port_clean else d_ip,
         "ingress": f"{src_iface} (sec {src_sec})" if src_sec is not None else src_iface,
         "egress": f"{dst_iface} (sec {dst_sec})" if dst_sec is not None else dst_iface,
+        "ingress_name": src_iface,
+        "egress_name": dst_iface,
+        "translated_destination": f"{post_dst_ip}:{post_dst_port}" if (post_dst_ip, post_dst_port) != (d_ip, port_clean) else None,
         "policy": pol_summary,
         "nat": nat_summary,
         "steps": steps,

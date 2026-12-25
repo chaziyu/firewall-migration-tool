@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter
+from ...report_values import policy_positions
 from typing import TYPE_CHECKING, Any, Iterator, Sequence
 
 from ...relationships.references import (
@@ -191,17 +192,11 @@ def _policy_orders(context: _ExcelContext) -> dict[tuple[str, int], int | str]:
     cached = getattr(context, "_policy_orders_cache", None)
     if cached is not None:
         return cached
-    counts: dict[tuple[str, int], int] = defaultdict(int)
-    orders: dict[tuple[str, int], int] = {}
-    vdom_positions: dict[str, int] = defaultdict(int)
-    for policy in context.config.policies:
-        identity = (policy.vdom, policy.policy_id)
-        counts[identity] += 1
-        vdom_positions[policy.vdom] += 1
-        orders[identity] = vdom_positions[policy.vdom]
+    counts = Counter((policy.vdom, policy.policy_id) for policy in context.config.policies)
     result = {
-        identity: order if identity[1] is not None and counts[identity] == 1 else "Ambiguous identity"
-        for identity, order in orders.items()
+        (policy.vdom, policy.policy_id): position
+        if policy.policy_id is not None and counts[(policy.vdom, policy.policy_id)] == 1 else "Ambiguous identity"
+        for policy, position in policy_positions(context.config.policies)
     }
     context._policy_orders_cache = result
     return result

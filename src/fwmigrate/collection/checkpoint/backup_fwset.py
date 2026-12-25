@@ -102,7 +102,7 @@ def _python_tokens(text: str, limit: int):
 def _tokens(text: str, limit: int):
     # Large or non-ASCII records use the streaming fallback to bound transient
     # token allocation and preserve Unicode behavior exactly.
-    if NATIVE is None or not text.isascii() or len(text) > 128 * 1024 or not 0 <= limit <= 200_000:
+    if not NATIVE or not text.isascii() or len(text) > 128 * 1024 or not 0 <= limit <= 200_000:
         return _python_tokens(text, limit)
     try:
         return NATIVE.fwset_tokens(text, limit)

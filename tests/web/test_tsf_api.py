@@ -188,3 +188,54 @@ def test_tsf_api_accepts_tgz_archive(tmp_path: Path):
 
     deleted = client.delete(f"/api/tsf/session/{session_id}")
     assert deleted.status_code == 200
+
+
+def test_browser_mounted_tsf_preserves_comparison_and_uses_shared_budget(tmp_path, monkeypatch):
+    import threading
+
+    from fwmigrate.web_api import tsf as routes
+
+    monkeypatch.setattr(routes, "BROWSER_TSF_EXTRACT_BYTES", 100)
+    app = create_app({
+        "TESTING": True, "BROWSER_RUNTIME": True, "WEB_MODE": "public",
+        "TSF_SESSIONS_DIR": str(tmp_path / "sessions"), "TSF_MAX_ZIP_MB": 500,
+    })
+    client = app.test_client()
+
+    def no_threads(*args, **kwargs):
+        raise AssertionError("Browser TSF processing must not start an OS thread")
+
+    monkeypatch.setattr(threading.Thread, "start", no_threads)
+
+    def upload(name, size):
+        path = tmp_path / name
+        payload = _make_tsf_zip({"mp-log/test.log": b"x" * size})
+        path.write_bytes(payload)
+        response = client.post("/api/tsf/upload", environ_overrides={
+            "fwmigrate.browser_mount": str(path),
+            "fwmigrate.browser_form": {"filename": name},
+        })
+        assert path.read_bytes() == payload
+        assert response.status_code == 202, response.json
+        return client.get("/api/tsf/progress/" + response.json["job_id"]).json
+
+    try:
+        first = upload("first.zip", 40)
+        assert first["status"] == "done", first
+        over = upload("too-large.zip", 70)
+        assert over["status"] == "error", over
+        second = upload("second.zip", 40)
+        assert second["status"] == "done", second
+        for job in (first, second):
+            sid = job["session_id"]
+            assert client.get("/api/tsf/files?session_id=" + sid).json["files"] == ["mp-log/test.log"]
+            index = app.extensions["tsf_session_manager"].require_index(sid)
+            assert index.parallel_search is False
+            assert index.storage is not None and index.storage.cached_bytes == 0
+            view = client.get("/api/tsf/file", query_string={"session_id": sid, "path": "mp-log/test.log"}).json
+            assert view["success"] and view["lines"] == [[1, "x" * 40]]
+        assert app.extensions["tsf_session_manager"].retained_bytes() == 80
+        assert client.delete("/api/tsf/session/" + first["session_id"]).status_code == 200
+        assert app.extensions["tsf_session_manager"].retained_bytes() == 40
+    finally:
+        app.extensions["tsf_cleanup_all"]()

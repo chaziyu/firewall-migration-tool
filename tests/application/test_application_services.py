@@ -115,7 +115,7 @@ def test_source_intake_preview_export_and_cache_without_flask():
     assert preview["source_digest"] == entry.source_digest
 
     artifact = SourceExportService(deps).export_excel(entry)
-    assert artifact.filename == "firewall_inventory_fortigate.xlsx"
+    assert artifact.filename.endswith("_FortiGate_FAST.xlsx")
     assert artifact.content[:2] == b"PK"
 
 
@@ -157,3 +157,11 @@ def test_diagnostics_simulators_sanitizer_and_portable_cli_without_flask():
         raise AssertionError("Expected ValidationError")
     except ValidationError:
         pass
+
+
+def test_source_workbook_filename_is_profile_specific_and_safe():
+    from fwmigrate.application.source.export import source_workbook_filename
+    from fwmigrate.source_reporting import ExcelExportProfile
+
+    assert source_workbook_filename("C:/backup/FMC Backup.tar.gz", "cisco_ftd", ExcelExportProfile.FULL) == "FMC_Backup_Cisco-FMC_FULL.xlsx"
+    assert source_workbook_filename(None, "palo_alto", ExcelExportProfile.FAST) == "Configuration_PAN-OS_FAST.xlsx"

@@ -163,6 +163,7 @@ test('PAN-OS topology retains individual hierarchy controls without bulk action'
   let tree = render()
   const table = () => tree.find((node) => node.type?.name === 'SourceRowsTable')
   assert.equal(table().props.topology, true)
+  assert.ok(!tree.some(node => node.props['aria-label'] === 'Topology view' || node.props.ariaLabel === 'Topology view'))
   assert.deepEqual(table().props.rows.map((row) => row.topology_id), ['ae1', 'port1'])
   assert.ok(table().props.rows.every((row) => Number.isInteger(row.topology_depth)))
   assert.equal(tree.some(node => ['Collapse All', 'Expand All'].includes(node.props.children)), false)
@@ -457,4 +458,109 @@ test('flow tables render bounded pages without virtual spacer rows', async () =>
   assert.ok(!html.includes('flow-25'))
   assert.ok(html.includes('1–25 of 500 rows'))
   assert.ok(html.includes('Next'))
+})
+
+
+test('large primary inventory has a virtual scroll window instead of a pager', async () => {
+  const { DataTable } = await vite.load('/src/components/common/DataTable.tsx')
+  const rows = Array.from({ length: 7759 }, (_, index) => ({ name: 'host-' + index }))
+  const html = renderToStaticMarkup(createElement(DataTable, {
+    rows, columns: [{ key: 'name', label: 'Name' }], rowKey: row => row.name,
+    layout: 'fill', ariaLabel: 'Primary inventory', totalCount: rows.length,
+  }))
+  assert.match(html, /data-virtualized="true"/)
+  assert.match(html, /report-virtual-spacer/)
+  assert.doesNotMatch(html, /Previous|>Next<|Primary inventory pages/)
+  assert.ok((html.match(/aria-rowindex="/g) ?? []).length < 50)
+  assert.ok(html.includes('7,759 of 7,759 rows'))
+})
+
+
+test('FortiGate policy identifiers and decisions reuse the single-line table cells', () => {
+  const harness = createHookHarness()
+  const { SourceRowsTable } = loadSourceReport(harness.hooks, { extraExports: ['SourceRowsTable'] })
+  const wrapper = SourceRowsTable({
+    rows: [{ rule_order: 1, policy_id: 1470, name: 'Policy', source_addresses: ['LAN', 'VPN'],
+      effective_action: 'accept', nat: 'enable', effective_status: 'enable' }],
+    columns: ['rule_order', 'policy_id', 'name', 'source_addresses', 'effective_action', 'nat', 'effective_status'],
+    vendor: 'fortigate', subsection: 'policies', selected: null, hasSource: true, topology: false, onSelect() {},
+  })
+  const columns = wrapper.props.columns
+  for (const key of ['rule_order', 'policy_id', 'effective_action', 'nat', 'effective_status']) {
+    assert.equal(columns.find(column => column.key === key).singleLine, true, key)
+  }
+  assert.equal(columns.find(column => column.key === 'source_addresses').singleLine, false)
+  assert.ok(columns.find(column => column.key === 'policy_id').widthPx >= 72)
+})
+
+
+test('policy tables show ID and configured order and restore execution sequence after sorting', () => {
+  const harness = createHookHarness()
+  const { SourceReport } = loadSourceReport(harness.hooks)
+  const data = { vendor: 'fortigate', sections: { policies: [
+    { policy_id: 28, rule_order: 3, name: 'Allow DNS', vdom: 'root' },
+    { policy_id: 1470, rule_order: 1, name: 'Allow HTTPS', vdom: 'root' },
+    { policy_id: 50, rule_order: 2, name: 'Allow VPN', vdom: 'root' },
+  ] } }
+  const render = () => {
+    let tree
+    let attempts = 0
+    do {
+      assert.ok(++attempts < 25)
+      harness.clearPending()
+      harness.resetCursor()
+      tree = nodes(SourceReport({ data, activeSection: 'Policies & NAT', exportStatus: '' }))
+    } while (harness.isPending())
+    return tree
+  }
+  const table = tree => tree.find(node => node.type?.name === 'SourceRowsTable')
+  const ids = tree => table(tree).props.rows.map(row => row.policy_id)
+  const restore = tree => tree.find(node => node.type === 'button' && node.props.children === 'Policy order')
+  let tree = render()
+  assert.deepEqual(ids(tree), [1470, 50, 28])
+  assert.deepEqual(table(tree).props.columns.slice(0, 2), ['policy_id', 'rule_order'])
+  assert.deepEqual(table(tree).props.rows.map(row => row.rule_order), [1, 2, 3])
+  assert.equal(restore(tree), undefined)
+  table(tree).props.onSort('policy_id')
+  tree = render()
+  assert.deepEqual(ids(tree), [28, 50, 1470])
+  assert.deepEqual(table(tree).props.rows.map(row => row.rule_order), [3, 2, 1])
+  tree.find(node => node.props.type === 'search').props.onChange({ target: { value: 'Allow' } })
+  tree = render()
+  assert.ok(restore(tree))
+  restore(tree).props.onClick()
+  tree = render()
+  assert.deepEqual(ids(tree), [1470, 50, 28])
+  assert.equal(tree.find(node => node.props.type === 'search').props.value, 'Allow')
+  assert.equal(restore(tree), undefined)
+})
+
+
+test('SD-WAN opens member inventory without a diagram, while retaining other table tabs', async () => {
+  const { SdwanView } = await vite.load('/src/features/report/SdwanView.tsx')
+  const html = renderToStaticMarkup(createElement(SdwanView, { rows: [{
+    vdom: 'root', zones: [{name:'internet'}], members: [
+      {seq_num:1, interface:'wan1', zone:'internet'}, {seq_num:2, interface:'wan2', zone:'missing'}
+    ], services:[{id:1, name:'Internet', priority_members:[1]}],
+    health_checks:[{name:'DNS', members:[1], server:['192.0.2.53']}],
+  }], scope: '' }))
+  assert.ok(html.includes('SD-WAN Zones / Members'))
+  assert.ok(html.includes('wan1'))
+  assert.ok(html.includes('wan2'))
+  assert.ok(html.includes('Performance SLA'))
+  assert.ok(html.includes('References'))
+  assert.ok(!html.includes('Highlight SD-WAN rule'))
+  assert.ok(!html.includes('Configured SD-WAN topology'))
+})
+
+
+test('report export names are source and profile specific; structured CSV values retain complete sanitized evidence', async () => {
+  const { reportExportName } = await import('../../../src/features/source/exportNames.ts')
+  const { csvCell, csvEscape } = await import('../../../src/features/report/reportCsv.ts')
+  assert.equal(reportExportName('C:/backup/FMC Backup.tar.gz', 'cisco_ftd', 'FULL', 'xlsx'), 'FMC_Backup_Cisco-FMC_FULL.xlsx')
+  assert.equal(reportExportName(undefined, 'palo_alto', 'FAST', 'xlsx'), 'Configuration_PAN-OS_FAST.xlsx')
+  assert.equal(reportExportName('edge.conf', 'fortigate', 'Config Findings', 'csv'), 'edge_FortiGate_Config_Findings.csv')
+  const value = Array.from({ length: 12 }, (_, index) => 'member-' + index)
+  assert.equal(csvCell({ members: value }, 'members'), csvEscape(JSON.stringify(value)))
+  assert.equal(csvEscape('  =SUM(A1)'), "'  =SUM(A1)")
 })

@@ -112,3 +112,41 @@ def test_dense_equal_ranges_are_counted_without_pair_materialization():
     assert page["summary"]["equal"] == total and len(page["results"]) == 1
     assert not page["has_more"]
     assert len(workspace.overlaps("", "", "", "").blocks) == count - 1
+
+
+def test_duplicate_hygiene_candidates_preserve_names_scope_and_review_boundary():
+    from fwmigrate.analysis.objects.duplicates import duplicate_hygiene_findings
+
+    rows = [_row("DNS", "a", "192.0.2.10/32", "ip_host"),
+            _row("AD", "b", "192.0.2.10/32", "ip_host"),
+            _row("Remote", "c", "192.0.2.10/32", "ip_host", scope="branch"),
+            _row("Subnet", "d", "192.0.2.0/24")]
+    findings = duplicate_hygiene_findings(rows)
+    assert len(findings) == 1
+    assert findings[0]["target"] == "DNS, AD"
+    assert findings[0]["severity"] == "Info"
+    assert "root · 192.0.2.10/32" in findings[0]["details"]
+    assert "Review references" in findings[0]["details"]
+
+
+def test_focused_workspace_does_not_analyze_every_objects_usage():
+    from fwmigrate.analysis.objects.workspace import AddressWorkspace
+
+    class Usage:
+        complete = True
+        uncertain = ()
+        cycles = ()
+
+        def __init__(self):
+            self.calls = []
+
+        def describe(self, oid, static):
+            self.calls.append(oid)
+            return {"usage_status": "no_references_found", "direct_count": 0, "indirect_count": 0}
+
+    usage = Usage()
+    workspace = AddressWorkspace([_row(str(i), str(i), "192.0.2.1/32") for i in range(10)], usage)
+    assert not usage.calls
+    assert "duplicates" not in workspace.__dict__
+    assert workspace.public("3")["usage_status"] == "no_references_found"
+    assert usage.calls == ["3"]

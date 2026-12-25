@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from ..address_semantics import classify_address
+
 from ..derived.reconciliation import (
     address_reconcile_key,
     fqdn_evidence,
@@ -36,6 +38,7 @@ def address_rows(
             "name": source_name(item),
             "value": item.value if compact else value(item.value),
             "type": item.address_type,
+            **classify_address(item).as_dict(),
             "fqdn_reference_unverified": item.source_attributes.get(
                 "fqdn_reference_unverified"
             ),
@@ -57,7 +60,7 @@ def address_rows(
                 row["fqdn_evidence"] = status
             details = scope_details(item)
             row.update(
-                address_family=item.address_family,
+                address_family=item.address_family or row.get("literal_ip_family"),
                 description=item.description,
                 scope_details=details,
                 **details,
@@ -125,7 +128,10 @@ def build_service_sections(
                 "source_id": item.source_id,
                 "name": source_name(item),
                 "protocol": item.protocol,
-                "port": item.ports or item.port or item.end_port,
+                "port": item.ports if item.ports is not None else item.port if item.port is not None else item.end_port,
+                "end_port": item.end_port,
+                "description": item.description,
+                "overrides": item.override_metadata,
                 "source_port": item.source_attributes.get("source_port"),
                 "destination_port": item.source_attributes.get("destination_port"),
                 "icmp_type": item.icmp_type,
@@ -150,6 +156,8 @@ def build_service_sections(
                 **({"_members": group_evidence(item)} if is_fmc_backup else {}),
                 "name": source_name(item),
                 "members": [ref(member) for member in item.members or ()],
+                "description": item.description,
+                "overrides": item.override_metadata,
                 "scope": scope(item),
                 "scope_details": details,
                 **details,

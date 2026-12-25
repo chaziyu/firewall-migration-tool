@@ -57,6 +57,14 @@ test('metadata-only discovery recommends newest revision with source records', (
   assert.equal(recommended([newer, older]), newer)
 })
 
+test('catalog-only discovery recommends newest deployment without counts', () => {
+  const older = row('1', 'a', { revision: '2', snapshot_epoch_ms: 20 })
+  const newer = row('1', 'a', { revision: '3', snapshot_epoch_ms: 30,
+    profile_scope: 'CATALOG_ONLY', mapped_rules: undefined })
+  assert.equal(recommended([older, newer]), newer)
+  assert.equal(recommended([older, { ...newer, has_deployment: false }]), older)
+})
+
 test('group only unique corroborated archived HA members', () => {
   const a = row('1', 'a')
   const b = row('2', 'b')
@@ -74,6 +82,8 @@ test('selection reads clicked revision and keeps evidence columns optional', asy
     react: harness.hooks, 'react/jsx-runtime': jsxRuntime,
     '../../components/common/Button': { Button },
     '../../components/common/DataTable': { DataTable: Table },
+    '../../components/templates/FilterToolbar': { FilterToolbar: 'FilterToolbar' },
+    '../../components/templates/ToolbarDisclosure': { ToolbarDisclosure: 'ToolbarDisclosure' },
     './fmcBackupCatalog': { archivedHaGroups, recommended, available: r => Boolean(r.mapped_rules) },
   })
   let selection = null
@@ -81,7 +91,12 @@ test('selection reads clicked revision and keeps evidence columns optional', asy
   const catalog = { backup_id: 'test', archive_groups: 2, revisions: [row('1', 'a'), row('2', 'b', { has_deployment: false })] }
   const props = { catalog, onChange: next => { selection = next }, onSelect: async (...args) => { reads.push(args) }, loading: false }
   const render = () => { harness.resetCursor(); return nodes(FmcBackupSelection({ ...props, selection })) }
-  let table = render().find(node => node.type === Table)
+  const initial = render()
+  assert.ok(initial.some(node => node.type === 'FilterToolbar'))
+  assert.ok(initial.some(node => node.type === 'ToolbarDisclosure' || node.props?.filters?.type === 'ToolbarDisclosure'))
+  assert.ok(initial.some(node => node.type === Button && node.props.children === 'Read Config' && node.props.size === 'compact'))
+  assert.ok(!JSON.stringify(initial).includes('Archived identities and deployment state'))
+  let table = initial.find(node => node.type === Table)
   assert.equal(table.props.columns.some(col => col.key === 'objects'), false)
   table.props.onRowClick(catalog.revisions[0])
   table = render().find(node => node.type === Table)

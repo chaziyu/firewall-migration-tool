@@ -29,6 +29,14 @@ _VERSION_REFERENCES = {
 }
 
 
+# Both supported firmware releases use the documented 7.2/7.4 VDOM defaults.
+# Keep this evidence separate from explicitly extracted settings.
+_NAT_SETTINGS_REFERENCES = {
+    '7.2.13': 'https://docs.fortinet.com/document/fortigate/7.2.1/cli-reference/20620/config-system-settings',
+    '7.4.6': 'https://docs.fortinet.com/document/fortigate/7.4.8/cli-reference/130421147/config-system-settings',
+}
+
+
 def derive_effective_values(config, source_metadata=None):
     version = getattr(source_metadata, 'fortios_version', None)
     refs = _VERSION_REFERENCES.get(version)
@@ -76,6 +84,21 @@ def derive_effective_values(config, source_metadata=None):
             if getattr(item, field) is None:
                 result.append(FGEffectiveValue(item.vdom or 'root', 'ipsec_phase2', item.name, field,
                     value, version, vip_reference + '#page=1939'))
+    # A settings block must be present and unambiguous in this VDOM. A
+    # version header alone does not establish settings for a partial backup.
+    settings_by_scope = {}
+    for item in config.system_settings:
+        if item.vdom is not None:
+            settings_by_scope.setdefault(item.vdom, []).append(item)
+    reference = _NAT_SETTINGS_REFERENCES.get(version)
+    if reference:
+        for scope, settings in settings_by_scope.items():
+            if len(settings) != 1:
+                continue
+            item = settings[0]
+            for field, value in (('ngfw_mode', 'profile-based'), ('central_nat', 'disable')):
+                if getattr(item, field) is None and field not in item.explicit_fields and field.replace('_', '-') not in item.explicit_fields:
+                    result.append(FGEffectiveValue(scope, 'system_settings', scope, field, value, version, reference))
     return tuple(result)
 
 

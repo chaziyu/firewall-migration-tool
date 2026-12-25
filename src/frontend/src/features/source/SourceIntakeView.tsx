@@ -7,9 +7,9 @@ import { LoadingState } from '../../components/common/LoadingState'
 import type { WorkspaceMode } from '../../components/layout/Sidebar'
 import { UNIFIED_PAIR_CATALOG } from '../migration/adapters/contracts'
 import { getDesktopApi } from '../../platform/desktop/bridge'
-import { acceptsReadSourceFile, detectUploadKind, readSourceVendor, type ReadSourceChoice } from './autoDetect'
+import { acceptsReadSourceFile, detectUploadKind, readSourceFileAccept, readSourceVendor, type ReadSourceChoice } from './autoDetect'
 import { CHECKPOINT_BACKUP_MAX_BYTES } from './checkpointBackupApi'
-import { FileUpload } from './FileUpload'
+import { FileUpload, SelectedFileCard } from './FileUpload'
 import { FmcBackupSelection, type FmcSelectionState } from './FmcBackupSelection'
 import { FMC_BACKUP_MAX_BYTES, type FmcBackupCatalog } from './fmcBackupApi'
 import type { CollectionResult } from './LiveCollection'
@@ -32,7 +32,7 @@ export type SourceIntakeViewProps = {
   onOpenNativeBackup?: () => Promise<void>
   loading: boolean
   error: string | null
-  tsfProgress: { progress: number; message: string; indeterminate?: boolean } | null
+  tsfProgress: { progress: number; message: string; indeterminate?: boolean; cancelling?: boolean } | null
   backupCatalog?: FmcBackupCatalog | null
   onSelectBackup?: (archiveId: string, revision: string, cliMember?: string) => Promise<void>
   backupSelection: FmcSelectionState | null
@@ -42,6 +42,7 @@ export type SourceIntakeViewProps = {
   maxConfigUploadBytes: number
   liveDeviceAccess: boolean
   offlineBackupEnabled?: boolean
+  tsfEnabled?: boolean
   checkpointBackupMaxBytes?: number
   fmcBackupMaxBytes?: number
   collectVendors: SourceVendorOption[] | null
@@ -74,6 +75,7 @@ export function SourceIntakeView({
   maxConfigUploadBytes,
   liveDeviceAccess,
   offlineBackupEnabled = liveDeviceAccess,
+  tsfEnabled = true,
   checkpointBackupMaxBytes,
   fmcBackupMaxBytes,
   collectVendors,
@@ -103,27 +105,27 @@ export function SourceIntakeView({
   const ciscoAsaPairs = UNIFIED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'cisco_asa')
   const checkpointPairs = UNIFIED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'checkpoint')
 
-  const choices: { id: ReadSourceChoice; label: string; formats: string; accept?: string; logo?: string }[] = [
+  const choices: { id: ReadSourceChoice; label: string; formats: string; logo?: string }[] = [
     { id: 'auto', label: 'Auto Detect', formats: 'All supported formats' },
-    { id: 'fortigate', label: 'FortiGate', formats: '.conf · .cfg · .txt', accept: '.conf,.cfg,.txt,.json', logo: fortigateLogo },
-    { id: 'palo_alto', label: 'PAN-OS', formats: '.xml', accept: '.xml,.json', logo: panOsLogo },
+    { id: 'fortigate', label: 'FortiGate', formats: '.conf · .cfg · .txt', logo: fortigateLogo },
+    { id: 'palo_alto', label: 'PAN-OS', formats: '.xml', logo: panOsLogo },
     { id: 'checkpoint', label: 'Check Point', formats: checkpointEnabled ? 'Config · Native backup' : 'initial · .json · .txt · .cfg', logo: checkpointLogo },
-    { id: 'cisco_asa', label: 'Cisco ASA', formats: '.cfg · .txt · .conf', accept: '.cfg,.txt,.conf,.json', logo: ciscoAsaLogo },
-    { id: 'juniper_srx', label: 'Juniper SRX', formats: '.set · .txt · .conf', accept: '.set,.txt,.conf,.json', logo: juniperLogo },
-    ...(fmcEnabled ? [{ id: 'fmc_backup' as const, label: 'Cisco FMC', formats: '.tar (experimental)', accept: '.tar' }] : []),
-    ...(!browserRuntime ? [{ id: 'tsf' as const, label: 'PA TSF', formats: '.zip · .tgz · .tar.gz', accept: '.zip,.tgz,.tar.gz', logo: panOsLogo }] : []),
+    { id: 'cisco_asa', label: 'Cisco ASA', formats: '.cfg · .txt · .conf', logo: ciscoAsaLogo },
+    { id: 'juniper_srx', label: 'Juniper SRX', formats: '.set · .txt · .conf', logo: juniperLogo },
+    ...(fmcEnabled ? [{ id: 'fmc_backup' as const, label: 'Cisco FMC', formats: '.tar (experimental)' }] : []),
+    ...(tsfEnabled ? [{ id: 'tsf' as const, label: 'PA TSF', formats: '.zip · .tgz · .tar.gz', logo: panOsLogo }] : []),
   ]
   const choice = choices.find(item => item.id === sourceChoice) ?? choices[0]
   const cpNative = choice.id === 'checkpoint' && checkpointEnabled && checkpointBackup
   const selectedLimit = choice.id === 'fmc_backup' ? fmcLimit : choice.id === 'tsf' ? tsfLimit
     : cpNative ? cpLimit : maxConfigUploadBytes
-  const accept = cpNative ? '.zip,.tgz,.tar.gz' : choice.accept
+  const accept = readSourceFileAccept(choice.id, cpNative)
   const sourceTitle = choice.id === 'auto' ? 'Drop a config file or backup archive here'
     : choice.id === 'fmc_backup' ? 'Drop FMC backup archive here'
     : choice.id === 'tsf' ? 'Drop PAN-OS technical support archive here'
     : cpNative ? 'Drop a Check Point native backup here' : 'Drop ' + choice.label + ' configuration here'
   const sourceHelp = choice.id === 'auto'
-    ? `Auto-detects vendor · Configs up to ${maxUploadMb} MiB${browserRuntime ? '' : ` · TSF up to ${tsfMaxZipMb} MiB`}${checkpointEnabled ? ` · Check Point up to ${Math.floor(cpLimit / 1024 ** 2)} MiB` : ''}${fmcEnabled ? ` · FMC TAR up to ${fmcLimit / 1024 ** 3} GiB` : ''}`
+    ? `Auto-detects vendor · Configs up to ${maxUploadMb} MiB${tsfEnabled ? ` · TSF up to ${tsfMaxZipMb} MiB` : ''}${checkpointEnabled ? ` · Check Point up to ${Math.floor(cpLimit / 1024 ** 2)} MiB` : ''}${fmcEnabled ? ` · FMC TAR up to ${fmcLimit / 1024 ** 3} GiB` : ''}`
     : choice.id === 'fmc_backup' ? `.tar · Up to ${fmcLimit / 1024 ** 3} GiB`
     : cpNative ? `.zip · .tgz · .tar.gz · Up to ${Math.floor(selectedLimit / 1024 ** 2)} MiB`
     : `${choice.id === 'checkpoint' ? 'initial · .json · .txt · .cfg' : choice.formats} · Up to ${Math.floor(selectedLimit / 1024 ** 2)} MiB`
@@ -140,24 +142,27 @@ export function SourceIntakeView({
   }
 
   if (view === 'report') {
+    const archiveStatus = (fallback: string, canCancel: boolean) => <>
+      {tsfProgress && !tsfProgress.indeterminate
+        ? <LinearProgress value={tsfProgress.progress} label="Archive processing" detail={tsfProgress.message} />
+        : <LoadingState label={tsfProgress?.message ?? fallback} />}
+      {canCancel && <Button type="button" variant="secondary" size="compact" disabled={tsfProgress?.cancelling} onClick={onCancelArchive}>Cancel</Button>}
+    </>
     if (backupCatalog && (file || nativeArchiveName) && onSelectBackup && fmcEnabled) {
       return (
         <section className="source-configuration fmc-workspace" aria-label="FMC backup selection">
-          {nativeArchiveName ? <div className="selected-file">
-            <div className="selected-file-header">
-              <div className="selected-file-details"><strong>{nativeArchiveName}</strong>
-                <small>{backupCatalog.archive_groups} archive groups · {backupCatalog.revisions.length} revisions</small></div>
-              <Button type="button" variant="secondary" disabled={loading} onClick={() => void onOpenNativeBackup?.()}>Replace</Button>
-              <Button type="button" className="text-button" disabled={loading} onClick={() => onSelectFile(null, false)}>Remove</Button>
-            </div>
-          </div> : <FileUpload file={file} onChange={next => onSelectFile(next, false)} browserPicker disabled={loading || fileSelectionDisabled}
-            onBrowse={nativeFmcAvailable ? onOpenNativeBackup : undefined} accept=".tar"
-            validateFile={selected => acceptsReadSourceFile('fmc_backup', selected.name) ? null : 'Choose an FMC .tar backup.'}
-            maxBytes={fmcLimit}
-            description={backupCatalog.archive_groups + ' archive groups · ' + backupCatalog.revisions.length + ' revisions'} />}
+          {nativeArchiveName ? <SelectedFileCard name={nativeArchiveName}
+            description={backupCatalog.archive_groups + ' archive groups · ' + backupCatalog.revisions.length + ' revisions'}
+            disabled={loading} onReplace={onOpenNativeBackup ? () => void onOpenNativeBackup() : undefined}
+            onRemove={() => onSelectFile(null, false)}>{loading ? archiveStatus('Processing archive…', true) : null}</SelectedFileCard>
+            : <FileUpload file={file} onChange={next => onSelectFile(next, false)} browserPicker disabled={loading || fileSelectionDisabled}
+              onBrowse={nativeFmcAvailable ? onOpenNativeBackup : undefined} accept=".tar"
+              validateFile={selected => acceptsReadSourceFile('fmc_backup', selected.name) ? null : 'Choose an FMC .tar backup.'}
+              maxBytes={fmcLimit}
+              description={backupCatalog.archive_groups + ' archive groups · ' + backupCatalog.revisions.length + ' revisions'}>
+              {loading ? archiveStatus('Processing archive…', true) : null}
+            </FileUpload>}
           {error && <ErrorBanner message={error} />}
-          {loading && <div role="status"><LoadingState label={tsfProgress?.message ?? 'Processing archive…'} />
-            <Button type="button" variant="secondary" onClick={onCancelArchive}>Cancel</Button></div>}
           <FmcBackupSelection key={backupCatalog.backup_id} catalog={backupCatalog} selection={backupSelection}
             onChange={onBackupSelectionChange} onSelect={onSelectBackup} loading={loading} />
         </section>
@@ -198,29 +203,18 @@ export function SourceIntakeView({
           <label><input type="radio" name={checkpointGroup} checked={!cpNative} onChange={() => changeCheckpointMode(false)} /> Configuration export</label>
         </fieldset>}
         <span className="fw-supported-label">2. {choice.id === 'fmc_backup' ? 'Open backup' : 'Upload file'}</span>
-        {nativeArchiveName && <div className="selected-file">
-          <div className="selected-file-header">
-            <div className="selected-file-details"><strong>{nativeArchiveName}</strong><small>Local archive</small></div>
-            {!loading && <Button type="button" className="text-button" onClick={() => onSelectFile(null, false)}>Remove</Button>}
-          </div>
-          {loading ? <div className="selected-file-status">
-            <LoadingState label={tsfProgress?.message ?? 'Indexing FMC archive…'} />
-            <Button type="button" variant="secondary" onClick={onCancelArchive}>Cancel</Button>
-          </div> : error ? <div className="selected-file-status"><ErrorBanner message={error} />
-            <Button type="button" className="text-button" onClick={onRetry}>Retry</Button>
-          </div> : null}
-        </div>}
+        {nativeArchiveName && <SelectedFileCard name={nativeArchiveName} description="Local archive" disabled={loading}
+          onReplace={onOpenNativeBackup ? () => void onOpenNativeBackup() : undefined} onRemove={() => onSelectFile(null, false)}>
+          {loading ? archiveStatus('Indexing FMC archive…', true) : error ? <><ErrorBanner message={error} />
+            <Button type="button" variant="text" size="compact" onClick={onRetry}>Retry</Button></> : null}
+        </SelectedFileCard>}
         {!nativeArchiveName && <FileUpload
           key={choice.id + ':' + String(cpNative)}
-          // Safari on iPadOS may disable proprietary extensions in the native picker.
-          // Keep the existing filename, size and content checks after selection.
-          accept={browserRuntime ? undefined : accept}
+          accept={accept}
           disabled={fileSelectionDisabled || loading}
           browserPicker
           onBrowse={choice.id === 'fmc_backup' && nativeFmcAvailable ? onOpenNativeBackup : undefined}
-          validateFile={selected => browserRuntime && detectUploadKind(selected.name) === 'tsf' && !checkpointEnabled
-            ? 'Select Check Point native backup or use Local / Desktop for TSF.'
-            : acceptsReadSourceFile(choice.id, selected.name, cpNative) ? null
+          validateFile={selected => acceptsReadSourceFile(choice.id, selected.name, cpNative) ? null
             : 'This file does not match ' + choice.label + '. Select a supported format or use Auto Detect.'}
           maxBytes={selectedLimit}
           maxBytesForFile={choice.id === 'auto' ? selected =>
@@ -232,19 +226,12 @@ export function SourceIntakeView({
           helpText={sourceHelp}
         >
           {loading ? (
-            tsfProgress?.indeterminate ? (
-              <><LoadingState label={tsfProgress.message} />
-                {(browserRuntime || detectUploadKind(file?.name ?? '') === 'fmc_backup') && <Button type="button" variant="secondary" onClick={onCancelArchive}>Cancel</Button>}</>
-            ) : tsfProgress ? (
-              <><LinearProgress value={tsfProgress.progress} label="Archive processing" detail={tsfProgress.message} />
-                {(browserRuntime || detectUploadKind(file?.name ?? '') === 'fmc_backup') && <Button type="button" variant="secondary" onClick={onCancelArchive}>Cancel</Button>}</>
-            ) : (
-              <LoadingState label={cpNative ? 'Reading Check Point backup…' : detectUploadKind(file?.name ?? '') === 'fmc_backup' ? 'Processing FMC backup archive…' : 'Detecting vendor and preparing configuration inventory…'} />
-            )
+            archiveStatus(cpNative ? 'Reading Check Point backup…' : detectUploadKind(file?.name ?? '') === 'fmc_backup' ? 'Processing FMC backup archive…' : 'Detecting vendor and preparing configuration inventory…',
+              Boolean(tsfProgress) && (browserRuntime || detectUploadKind(file?.name ?? '') === 'fmc_backup'))
           ) : error ? (
             <>
               <ErrorBanner message={error} />
-              <Button type="button" className="text-button" onClick={onRetry}>Retry</Button>
+              <Button type="button" variant="text" size="compact" onClick={onRetry}>Retry</Button>
             </>
           ) : null}
         </FileUpload>}
@@ -397,7 +384,7 @@ export function SourceIntakeView({
         ) : error ? (
           <>
             <ErrorBanner message={error} />
-            <Button type="button" className="text-button" onClick={onRetry}>Retry</Button>
+            <Button type="button" variant="text" size="compact" onClick={onRetry}>Retry</Button>
           </>
         ) : null}
       </FileUpload>

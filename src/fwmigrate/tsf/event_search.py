@@ -7,6 +7,8 @@ from datetime import datetime
 from pathlib import Path
 import re
 
+from fwmigrate.tsf.archive_storage import entry_path
+
 from fwmigrate.tsf.cli_logs import cli_kind, parse_cli_log, read_cli_header
 from fwmigrate.tsf.log_index import Checkpoint, decode_cursor, encode_cursor, session_log_index
 from fwmigrate.tsf.process_clock import is_process_log, process_clock
@@ -71,7 +73,7 @@ def search_events(state, *, path_filter, query, start, end, levels, cursor, max_
         entry = entries[file_no]
         offset, line_no = position[1:] if file_no == position[0] else (0, 1)
         try:
-            path = Path(entry.abs_path).resolve()
+            path = Path(entry_path(entry)).resolve()
             if not path.is_relative_to(root) or not path.is_file():
                 stats["skipped"] += 1
                 continue

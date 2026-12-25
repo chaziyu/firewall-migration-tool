@@ -59,16 +59,26 @@ export function detectUploadKind(filename: string): DetectedUploadKind {
 
 export type ReadSourceChoice = 'auto' | 'fortigate' | 'palo_alto' | 'checkpoint' | 'cisco_asa' | 'juniper_srx' | 'fmc_backup' | 'tsf'
 
+const SOURCE_FILE_ACCEPT: Record<ReadSourceChoice, string | undefined> = {
+  auto: undefined,
+  fortigate: '.conf,.cfg,.txt,.json',
+  palo_alto: '.xml,.json',
+  checkpoint: undefined, // Gaia initial files may have arbitrary suffixes.
+  cisco_asa: '.cfg,.txt,.conf,.json',
+  juniper_srx: '.set,.txt,.conf,.json',
+  fmc_backup: '.tar',
+  tsf: '.zip,.tgz,.tar.gz',
+}
+
+export function readSourceFileAccept(choice: ReadSourceChoice, checkpointBackup = false): string | undefined {
+  return choice === 'checkpoint' && checkpointBackup ? SOURCE_FILE_ACCEPT.tsf : SOURCE_FILE_ACCEPT[choice]
+}
+
 export function acceptsReadSourceFile(choice: ReadSourceChoice, filename: string, checkpointBackup = false): boolean {
   const name = filename.toLowerCase()
   if (choice === 'auto') return true
-  if (choice === 'fmc_backup') return name.endsWith('.tar')
-  if (choice === 'tsf') return /\.(zip|tgz|tar\.gz)$/.test(name)
-  if (choice === 'checkpoint' && checkpointBackup) return /\.(zip|tgz|tar\.gz)$/.test(name)
-  if (choice === 'checkpoint') return /^initial|\.(json|txt|cfg)$/.test(name)
-  if (choice === 'palo_alto') return /\.(xml|json)$/.test(name)
-  if (choice === 'juniper_srx') return /\.(set|txt|conf|json)$/.test(name)
-  return /\.(conf|cfg|txt|json)$/.test(name)
+  if (choice === 'checkpoint' && !checkpointBackup) return /^initial|\.(json|txt|cfg)$/.test(name)
+  return readSourceFileAccept(choice, checkpointBackup)?.split(',').some(extension => name.endsWith(extension)) ?? false
 }
 
 const CHECKPOINT_ARCHIVE_MARKERS = [

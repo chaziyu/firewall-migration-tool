@@ -9,10 +9,6 @@ from fwmigrate.collection.contracts import CollectionError
 from fwmigrate.collection.cisco_ftd.fmc.backup_archive import (
     BackupLimits, file_identity, index_backup, recommended_cli,
 )
-from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import (
-    deployment_records, open_database, unpack_deployment,
-)
-from fwmigrate.vendors.cisco_ftd.fmc.backup.mapper import profile_deployment_identity
 from fwmigrate.collection.cisco_ftd.fmc.backup_sensor import read_sensor_inventory
 
 _MAX_PACKAGE = 16 * 1024**2
@@ -42,6 +38,9 @@ def _archived_ha_membership(evidence):
 
 
 def _profile_database(path, key, limits):
+    from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import deployment_records, open_database
+    from fwmigrate.vendors.cisco_ftd.fmc.backup.mapper import profile_deployment_identity
+
     accounting = {}
     with open_database(path, limits) as connection:
         evidence = profile_deployment_identity(
@@ -71,6 +70,8 @@ def profile_backup(path, limits=BackupLimits(), *, progress=None, retained=None,
 
     Retain only aggregate metadata; never retain every parsed model or database.
     """
+    from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import unpack_deployment
+
     profiles = {}
     compressed_bytes = database_bytes = packages = 0
     package_seconds = 0.0
@@ -110,7 +111,7 @@ def profile_backup(path, limits=BackupLimits(), *, progress=None, retained=None,
     started = perf_counter()
     if checkpoint is not None:
         checkpoint()
-    sensor_inventory = read_sensor_inventory(path, limits)
+    sensor_inventory = read_sensor_inventory(path, limits, outer_index=catalog.outer_index)
     if file_identity(Path(path)) != catalog.file_identity:
         raise CollectionError("FMC backup changed during profiling.")
     if timings is not None:
@@ -121,13 +122,28 @@ def profile_backup(path, limits=BackupLimits(), *, progress=None, retained=None,
         archive_metadata.clear()
         archive_metadata["file_identity"] = catalog.file_identity
         archive_metadata["sensor_inventory"] = sensor_inventory
+    return catalog, _revision_rows(catalog, profiles, sensor_inventory)
+
+
+def discover_backup(path, limits=BackupLimits(), *, progress=None, checkpoint=None):
+    """Interactive intake: index members and bounded CLI prefixes, never unpack deployment databases."""
+    catalog = index_backup(path, limits, progress=progress, checkpoint=checkpoint)
+    return catalog, _revision_rows(catalog)
+
+
+def _revision_rows(catalog, profiles=None, sensor_inventory=None):
     revisions = []
     for item in catalog.revisions:
-        profile = profiles.get((item.archive_id, item.revision), {"profile_status": "NO_DEPLOYMENT"})
+        has_deployment = any(member.kind == "deployment" for member in item.members)
+        if profiles is None:
+            profile = {"profile_status": "INDEXED" if has_deployment else "NO_DEPLOYMENT",
+                       "profile_scope": "CATALOG_ONLY"}
+        else:
+            profile = profiles.get((item.archive_id, item.revision), {"profile_status": "NO_DEPLOYMENT"})
         hosts = {row["hostname"] for row in item.cli_profiles if row["hostname"]}
         hostname = next(iter(hosts)) if len(hosts) == 1 and not any(row["hostname_conflict"] for row in item.cli_profiles) else None
         candidate, method = recommended_cli(item)
-        sensor = sensor_inventory.get(profile.get("device_uuid_candidate"), {})
+        sensor = (sensor_inventory or {}).get(profile.get("device_uuid_candidate"), {})
         identity = {"device_name": sensor.get("name") or hostname,
                     "management_ip": sensor.get("management_ip"),
                     "model": sensor.get("model") or sensor.get("model_number"),
@@ -137,10 +153,10 @@ def profile_backup(path, limits=BackupLimits(), *, progress=None, retained=None,
                         else "SENSOR_UUID_CANDIDATE" if sensor else "CLI_HOSTNAME_CANDIDATE" if hostname else "UNVERIFIED")}
         revisions.append({
             "archive_id": item.archive_id, "revision": item.revision,
-            "has_deployment": any(member.kind == "deployment" for member in item.members),
+            "has_deployment": has_deployment,
             "has_manifest_candidate": bool(item.manifest_cli_candidate),
             "deployment_verified": False, "cli_candidates": list(item.cli_candidates),
             "hostname_candidate": hostname, "snapshot_epoch_ms": item.snapshot_epoch_ms,
             "recommended_cli": candidate, "cli_selection": method, **profile, **identity,
         })
-    return catalog, revisions
+    return revisions

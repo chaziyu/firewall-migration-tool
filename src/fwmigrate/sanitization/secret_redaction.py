@@ -6,9 +6,9 @@ from functools import lru_cache
 import re
 from typing import Any, Dict
 
-from fwmigrate.native_runtime import load_extension
+from fwmigrate.native_runtime import extension_reference
 
-_sanitize_native = load_extension("fwmigrate.sanitization._sanitize_native")
+_sanitize_native = extension_reference("fwmigrate.sanitization._sanitize_native")
 
 SENSITIVE_KEY_PREFIXES = (
     "password",
@@ -103,7 +103,7 @@ def _py_is_sensitive_key(key: str) -> bool:
 
 def is_sensitive_key(key: str) -> bool:
     """Check if a dictionary key name matches sensitive prefixes/names."""
-    if _sanitize_native is not None:
+    if _sanitize_native:
         res = _sanitize_native.is_sensitive_key(key)
         if res is not None:
             return bool(res)
@@ -174,7 +174,7 @@ def _py_sanitize_raw_text(text: str) -> str:
 
 def sanitize_raw_text(text: str) -> str:
     """Sanitize secrets in raw command output, Gaia lines, or config text."""
-    if _sanitize_native is not None and isinstance(text, str):
+    if _sanitize_native and isinstance(text, str):
         res = _sanitize_native.sanitize_raw_text(text)
         if res is not None:
             return res
@@ -257,7 +257,7 @@ def _py_sanitize_xml_secret_text(text: str) -> str:
 
 def _sanitize_xml_secret_text(text: str) -> str:
     """Redact XML element text with a single pass, preserving other evidence."""
-    if _sanitize_native is not None and isinstance(text, str):
+    if _sanitize_native and isinstance(text, str):
         res = _sanitize_native.sanitize_xml_secret_text(text)
         if res is not None:
             return res

@@ -28,7 +28,7 @@ export default function BrowserChatNotice({ open, onOpenChange }: {
       </header>
       <div className="fw-chat-messages">
         <div className="fw-chat-setup">
-          <p>CTC AI is unavailable on GitHub Pages.</p>
+          <p>CTC AI is unavailable in Static Web.</p>
           <p>Use the Windows desktop app or run <strong>Local Mode Web.bat</strong> on your laptop. Connect to CTC LAN or VPN, open Ask AI and import your approved provider JSON file.</p>
           <a href="https://github.com/chaziyu/firewall-migration-tool/releases/latest" target="_blank" rel="noopener noreferrer">Download Desktop</a>
         </div>

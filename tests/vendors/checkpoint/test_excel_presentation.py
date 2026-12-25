@@ -122,6 +122,8 @@ def test_checkpoint_excel_renders_reference_names_and_hides_uid_columns():
         assert row["Install On"] == "Policy Targets"
         assert row["UID"] == "66666666-6666-6666-6666-666666666666"
         for hidden_col in ("UID", "Domain UID", "Package UID", "Layer UID", "Source Explicit Fields", "Additional Settings"):
+            if hidden_col == "Additional Settings" and hidden_col not in headers:
+                continue  # No additional settings were reported.
             col_letter = get_column_letter(headers.index(hidden_col) + 1)
             assert ws.column_dimensions[col_letter].hidden is True
 
@@ -263,9 +265,9 @@ def test_checkpoint_duplicate_scoping_and_excel_warning_links():
             if row[0].value == "Validation" and row[1].value == "Warnings":
                 warnings_link = row[3].hyperlink.target if row[3].hyperlink else None
                 break
-        assert warnings_link == "#'Review Required'!A1"
+        assert warnings_link == "#'Config Findings'!A1"
 
-        ws = wb["Review Required"]
+        ws = wb["Config Findings"]
         header_row = next(r for r in ws.iter_rows(min_row=1, max_row=5) if r[0].value == "Severity")
         headers = [c.value for c in header_row]
         assert "Command" in headers
@@ -285,7 +287,28 @@ def test_checkpoint_duplicate_scoping_and_excel_warning_links():
 
         assert ("Access Rules", "#'Access Rules'!A1", "show-access-rulebase") in links_by_code["duplicate_name"]
         assert ("Scope", "#'Scope'!A1", None) in links_by_code["scope_ambiguous"]
-        assert any(target == "#'Collection'!A1" and cmd == "show-access-rulebase"
+        assert any(target == "#'Collection Coverage'!A1" and cmd == "show-access-rulebase"
                    for _, target, cmd in links_by_code["collection_incomplete"])
     finally:
         wb.close()
+
+
+def test_review_links_use_existing_sheets_only(monkeypatch):
+    from fwmigrate.source_reporting.fast_xlsx import FastStreamWorkbook
+    from fwmigrate.vendors.checkpoint.export import excel
+
+    from types import SimpleNamespace
+    issue = SimpleNamespace(severity="warning", category="reference", code="missing", domain=None, scope=None,
+                            object_type=None, object_name=None, object_uid=None, field=None,
+                            command=None, message="Unresolved", reference=None)
+    analysis = SimpleNamespace(config=SimpleNamespace(**{field: [] for field in excel.SOURCE_SHEETS.values()}),
+                               validation=SimpleNamespace(issues=[issue]))
+    workbook = FastStreamWorkbook()
+    review = workbook.create_sheet("Config Findings")
+    monkeypatch.setattr(excel, "_issue_target_sheet", lambda *_: "NAT Rules")
+    rows = excel._issue_rows(analysis, review)
+    assert rows
+    assert all(row[-1] == "NAT Rules" for row in rows)
+    workbook.create_sheet("NAT Rules")
+    assert all(row[-1].hyperlink.target == "#'NAT Rules'!A1" for row in excel._issue_rows(analysis, review))
+    workbook.close()

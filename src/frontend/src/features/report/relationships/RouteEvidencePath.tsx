@@ -1,5 +1,5 @@
 import type { RoutePathStep } from './routeModel'
-import styles from './NetworkDiagram.module.css'
+import styles from './RouteEvidencePath.module.css'
 
 export function RouteEvidencePath({ steps, label = 'Configured route relationships' }: { steps: RoutePathStep[]; label?: string }) {
   return <section aria-label={label} className={styles.routeSummary}>

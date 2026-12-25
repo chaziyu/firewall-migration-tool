@@ -59,7 +59,7 @@ export function TsfTimelinePanel({ sessionId, initialWindow, investigation, onOp
         </div>
         <TsfScanSource value={source} onChange={setSource} disabled={loading}
           paths={result?.coverage.map(item => item.file) ?? []} />
-        <Button type="submit" disabled={loading || !categories.length}>Scan timeline</Button>
+        <Button size="compact" type="submit" disabled={loading || !categories.length}>Scan timeline</Button>
       </form>
       <TsfScanControls progress={result?.progress} bytes={scanState.bytes} loading={loading} cancelled={scanState.cancelled}
         continuation={result?.continuation} onCancel={scanState.cancel} onContinue={scanState.continueScan} />
@@ -80,12 +80,12 @@ export function TsfTimelinePanel({ sessionId, initialWindow, investigation, onOp
         <h4>{detail.Timestamp || 'Unknown time'} · {detail.Category}</h4>
         <p>{detail.File}:{detail.Line}-{detail.EndLine ?? detail.Line} · {detail.Clock} {detail['Clock offset']}</p>
         <pre tabIndex={0}>{detail.Text}</pre>
-        <Button type="button" onClick={() => onOpenSource(detail.File, detail.Line)}>Open source line</Button>
-        <Button type="button" disabled={!selected && investigation.evidence.length >= MAX_EVIDENCE_ITEMS}
+        <Button size="compact" type="button" variant="secondary" onClick={() => onOpenSource(detail.File, detail.Line)}>Open source line</Button>
+        <Button size="compact" type="button" variant="secondary" disabled={!selected && investigation.evidence.length >= MAX_EVIDENCE_ITEMS}
           onClick={() => investigation.toggleEvidence(detail)}>{selected ? 'Remove from evidence' : 'Add to evidence'}</Button>
         {detail.Timestamp && <div className="tsf-pill-group">{[5, 15, 30].map(minutes =>
-          <Button type="button" key={minutes} onClick={() => onAround(detail.Timestamp, minutes)}>Investigate +/-{minutes} min</Button>)}</div>}
-        <Button type="button" onClick={() => setDetail(null)}>Close details</Button>
+          <Button size="compact" type="button" variant="secondary" key={minutes} onClick={() => onAround(detail.Timestamp, minutes)}>Investigate +/-{minutes} min</Button>)}</div>}
+        <Button size="compact" type="button" variant="secondary" onClick={() => setDetail(null)}>Close details</Button>
       </section>}
       <h4>Source-local observations</h4>
       <DataTable rows={result.events} columns={columns} rowKey={row => row.File + ':' + row.Line} />

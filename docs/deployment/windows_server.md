@@ -13,7 +13,7 @@ The Static Web Edition runs entirely inside the engineer's browser (Edge or Chro
 | `static-cache.js` | `no-cache, must-revalidate` | Optional per-tier immutable asset Service Worker |
 | `web.config` | Server config | IIS MIME types, compression, cache and security headers |
 | `assets/`, `fonts/` | `public, max-age=31536000, immutable` | Vite hashed JS, CSS, and font bundles |
-| `runtime/pyodide-<ver>/` | `public, max-age=31536000, immutable` | Versioned Pyodide WASM core and built wheels |
+| `runtime/pyodide-<ver>-<hash>/` | `public, max-age=31536000, immutable` | Versioned Pyodide WASM core and built wheels |
 | `packages/core-<hash>.zip` | `public, max-age=31536000, immutable` | Core pure-Python dependencies including OpenPyXL |
 | `engine/<hash>/` | `public, max-age=31536000, immutable` | Application engine (`application.zip`), worker, and adapters |
 

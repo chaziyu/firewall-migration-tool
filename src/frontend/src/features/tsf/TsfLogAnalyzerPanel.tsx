@@ -135,7 +135,7 @@ export function TsfLogAnalyzerPanel({ sessionId, onOpenInExplorer }: {
         {inputMode === 'archive' ? <div className="tsf-form-row">
           <label className="tsf-field"><span>Find archive file</span><input type="search" value={fileQuery} onChange={e => setFileQuery(e.target.value)} placeholder="Filter by path…" disabled={loading} /></label>
           <label className="tsf-field tsf-field-grow"><span>Diagnostic file</span>
-            <select value={selectedTsfPath} disabled={loading} onChange={e => {
+            <select className="ui-compact-select" value={selectedTsfPath} disabled={loading} onChange={e => {
               const path = e.target.value
               setSelectedTsfPath(path)
               if (path) void handleAnalyze(null, path)
@@ -158,9 +158,9 @@ export function TsfLogAnalyzerPanel({ sessionId, onOpenInExplorer }: {
             <input type="datetime-local" step="1" value={windowEnd} disabled={loading} onChange={e => setWindowEnd(e.target.value)} />
           </label>
           <div className="tsf-field-action">
-            <Button type="button" variant="secondary" disabled={loading || !selectedTsfPath}
+            <Button size="compact" type="button" variant="secondary" disabled={loading || !selectedTsfPath}
               onClick={() => void handleAnalyze(null, selectedTsfPath)}>Apply time window</Button>
-            <Button type="button" variant="secondary" disabled={loading || !selectedTsfPath}
+            <Button size="compact" type="button" variant="secondary" disabled={loading || !selectedTsfPath}
               onClick={() => {
                 setWindowStart('')
                 setWindowEnd('')
@@ -170,7 +170,7 @@ export function TsfLogAnalyzerPanel({ sessionId, onOpenInExplorer }: {
           <p className="tsf-muted-note">Times use the source clock. Both boundaries are included. Events without timestamps are excluded when a window is set.</p>
         </div>}
         {loading && <LoadingState label="Analyzing diagnostic log…" />}
-        {error && !loading && (selectedTsfPath || standaloneFile) && <div><Button type="button" variant="secondary" className="button-compact" onClick={() => void handleAnalyze()}>Retry analysis</Button></div>}
+        {error && !loading && (selectedTsfPath || standaloneFile) && <div><Button type="button" variant="secondary" size="compact" onClick={() => void handleAnalyze()}>Retry analysis</Button></div>}
         <p className="tsf-muted-note">
           Credential masking is best effort; review exports before sharing.
         </p>
@@ -197,7 +197,7 @@ export function TsfLogAnalyzerPanel({ sessionId, onOpenInExplorer }: {
                 : 'Input limit (32 MiB / 50,000 rows) or binary/oversized line encountered. Results are partial.'}
             </AlertBox>
           )}
-          {inputMode === 'archive' && analysis.coverage?.continuation && <Button type="button" disabled={loading}
+          {inputMode === 'archive' && analysis.coverage?.continuation && <Button size="compact" type="button" disabled={loading}
             onClick={() => void handleAnalyze(null, selectedTsfPath, analyzedWindow, analysis.coverage?.continuation ?? undefined)}>
             Continue diagnostic scan
           </Button>}
@@ -317,13 +317,13 @@ export function TsfLogAnalyzerPanel({ sessionId, onOpenInExplorer }: {
                   />
                   {pagedData && pagedData.total_pages > 1 && (
                     <div className="tsf-pager" style={{ marginTop: 8 }}>
-                      <Button type="button" disabled={timelinePage <= 1} onClick={() => setTimelinePage(timelinePage - 1)}>
+                      <Button size="compact" type="button" variant="secondary" disabled={timelinePage <= 1} onClick={() => setTimelinePage(timelinePage - 1)}>
                         ← Previous
                       </Button>
                       <span className="tsf-pager-info">
                         Page {pagedData.page} / {pagedData.total_pages} · {pagedData.total_filtered.toLocaleString()} rows
                       </span>
-                      <Button type="button" disabled={timelinePage >= pagedData.total_pages} onClick={() => setTimelinePage(timelinePage + 1)}>
+                      <Button size="compact" type="button" variant="secondary" disabled={timelinePage >= pagedData.total_pages} onClick={() => setTimelinePage(timelinePage + 1)}>
                         Next →
                       </Button>
                     </div>
@@ -355,7 +355,7 @@ export function TsfLogAnalyzerPanel({ sessionId, onOpenInExplorer }: {
                       <Button
                         type="button"
                         variant="secondary"
-                        className="button-compact"
+                        size="compact"
                         onClick={() => downloadCsvRows(Object.keys(effectiveFindings[0]), effectiveFindings, 'diagnostic_findings.csv')}
                       >
                         ⬇ Export Observations CSV
@@ -455,7 +455,7 @@ export function TsfLogAnalyzerPanel({ sessionId, onOpenInExplorer }: {
                       <div className="tsf-form-row">
                         <label className="tsf-field tsf-field-grow">
                           <span>Debug flow trace group</span>
-                          <select
+                          <select className="ui-compact-select"
                             value={selectedTraceIdx}
                             onChange={(e) => setSelectedTraceIdx(Number(e.target.value))}
                           >
@@ -488,18 +488,18 @@ export function TsfLogAnalyzerPanel({ sessionId, onOpenInExplorer }: {
                           {String(r.File)}:{String(r.Line)}{Number(r.EndLine) > Number(r.Line) ? `–${String(r.EndLine)}` : ''} | {String(r.Event || '').slice(0, 120)}
                         </summary>
                         <pre className="tsf-context-pre">{String(r.Text || '')}</pre>
-                        {inputMode === 'archive' && <Button type="button" variant="secondary"
+                        {inputMode === 'archive' && <Button size="compact" type="button" variant="secondary"
                           onClick={() => onOpenInExplorer(String(r.File), Number(r.Line))}>Open source line</Button>}
                       </details>
                     ))}
                   </div>
                   {pagedData && pagedData.total_pages > 1 && (
                     <div className="tsf-pager" style={{ marginTop: 8 }}>
-                      <Button type="button" disabled={rawPage <= 1} onClick={() => setRawPage(rawPage - 1)}>
+                      <Button size="compact" type="button" variant="secondary" disabled={rawPage <= 1} onClick={() => setRawPage(rawPage - 1)}>
                         ← Previous
                       </Button>
                       <span className="tsf-pager-info">Page {pagedData.page} / {pagedData.total_pages}</span>
-                      <Button type="button" disabled={rawPage >= pagedData.total_pages} onClick={() => setRawPage(rawPage + 1)}>
+                      <Button size="compact" type="button" variant="secondary" disabled={rawPage >= pagedData.total_pages} onClick={() => setRawPage(rawPage + 1)}>
                         Next →
                       </Button>
                     </div>
@@ -518,7 +518,7 @@ export function TsfLogAnalyzerPanel({ sessionId, onOpenInExplorer }: {
               </label>
               <label className="tsf-field">
                 <span>Report content</span>
-                <select value={reportContent} onChange={e => setReportContent(e.target.value as typeof reportContent)}>
+                <select className="ui-compact-select" value={reportContent} onChange={e => setReportContent(e.target.value as typeof reportContent)}>
                   <option value="findings">Diagnostic findings</option>
                   <option value="events">Filtered structured events</option>
                   <option value="groups">Grouped observations</option>
@@ -527,7 +527,7 @@ export function TsfLogAnalyzerPanel({ sessionId, onOpenInExplorer }: {
               </label>
               <label className="tsf-field">
                 <span>Format</span>
-                <select value={reportFmt} onChange={(e) => setReportFmt(e.target.value as typeof reportFmt)}>
+                <select className="ui-compact-select" value={reportFmt} onChange={(e) => setReportFmt(e.target.value as typeof reportFmt)}>
                   <option value="text">Text (.txt)</option>
                   <option value="excel">Excel (.xlsx)</option>
                   <option value="word">Word (.docx)</option>
@@ -535,7 +535,7 @@ export function TsfLogAnalyzerPanel({ sessionId, onOpenInExplorer }: {
                 </select>
               </label>
               <div className="tsf-field-action">
-                <Button type="button" variant="primary" disabled={exporting} onClick={() => void handleExportReport()}>
+                <Button size="compact" type="button" variant="primary" disabled={exporting} onClick={() => void handleExportReport()}>
                   {exporting ? 'Preparing…' : 'Download Diagnostic Report'}
                 </Button>
               </div>

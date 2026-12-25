@@ -5,8 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Iterator, Sequence
 
 
-from ...transform.policies import effective_policy_action
-from ...report_values import fctems_configuration_state, policy_nat_entries, policy_nat_review
+from ...report_values import fctems_configuration_state, policy_decision, policy_nat_entries, policy_nat_review, policy_positions
 from ...relationships.references import (
     ReferenceKind,
     build_reference_index,
@@ -26,16 +25,14 @@ from ..excel_common import (
     _overlay_safe_raw,
 )
 
-from .network import _policy_orders
-
 if TYPE_CHECKING:
     from ..excel import _ExcelContext
 
 
 def _policy_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    order_by_identity = _policy_orders(context)
     counts, nat = policy_nat_entries(context.config, context.derived)
-    for item in context.config.policies:
+    for item, position in policy_positions(context.config.policies):
+        decision = policy_decision(item)
         key = (item.vdom, item.policy_id)
         entries = nat.get(key, ())
         reasons = policy_nat_review(key, counts, entries)
@@ -52,10 +49,10 @@ def _policy_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dic
         ]
         row = {
             "Rule #": item.policy_id,
-            "Policy Order": order_by_identity.get((item.vdom, item.policy_id)),
-            "Action Origin": "EXPLICIT" if "action" in item.explicit_fields else "FORTIOS_DEFAULT",
+            "Policy Order": position,
+            "Action Origin": decision["action_origin"].upper().replace(" ", "_"),
+            "Status Origin": decision["status_origin"].upper().replace(" ", "_"),
             "Policy Name": item.name,
-            "Source Name": item.name,
             "Source Interface": item.srcintf,
             "Source Addresses": item.srcaddr,
             "Source IPv6 Addresses": item.srcaddr6,
@@ -65,7 +62,7 @@ def _policy_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dic
             "Destination IPv6 Addresses": item.dstaddr6,
             "Destination IPv6 Address Negate": item.dstaddr6_negate,
             "Services": item.service,
-            "Action": effective_policy_action(item.action),
+            "Action": decision["effective_action"],
             "Schedule": item.schedule,
             "NAT Enabled": _enabled_text(item.nat),
             "UTM Status": item.utm_status,
@@ -100,7 +97,9 @@ def _policy_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dic
             "Virtual Patch Profile": item.virtual_patch_profile,
             "Log Setting": item.logtraffic,
             "Comments": item.comments,
-            "Status": _enabled_text(item.status),
+            "Status": _enabled_text(decision["effective_status"]),
+            "Inspection Mode": item.inspection_mode,
+            "Profile Type": item.profile_type,
             "Internet Service Enabled": item.internet_service,
             "Internet Service Names": item.internet_service_name,
             "Internet Service Catalog IDs": [target.internet_service_id for status, target in destination_services if target and target.internet_service_id is not None],

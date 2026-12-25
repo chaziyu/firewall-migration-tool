@@ -24,6 +24,10 @@ if errorlevel 1 goto :failed
 call scripts\web\prepare_frontend.cmd "%~1"
 if errorlevel 1 goto :failed
 :launch
+".venv\Scripts\python.exe" scripts\build\build_native_exts.py
+if errorlevel 1 goto :failed
+".venv\Scripts\python.exe" scripts\build\verify_native_runtime.py --install-root src
+if errorlevel 1 goto :failed
 ".venv\Scripts\python.exe" scripts\web\launch_web.py local
 if errorlevel 1 goto :failed
 exit /b 0

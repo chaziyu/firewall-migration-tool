@@ -25,13 +25,13 @@ def _review_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dic
     for issue in context.validation.issues:
         row = {
             "Severity": issue.severity.value,
-            "Category": issue.domain,
+            "Area": issue.domain,
             "Object": issue.object_name,
             "VDOM": issue.vdom,
             "Field": issue.field,
-            "Issue / Review Reason": issue.message,
+            "Finding": issue.message,
             "Source Sheet": _sheet_for_domain(issue.domain),
-            "Source Evidence": "FortiGate Source Inventory" if context.profile is ExcelExportProfile.FULL else "Not included in FAST",
+            "Source Evidence": "Source Inventory" if context.profile is ExcelExportProfile.FULL else "Not included in FAST",
         }
         yield row
 
@@ -47,10 +47,10 @@ def _review_summary_rows(context: _ExcelContext, headers: Sequence[str]) -> Iter
         object_sample = ", ".join(map(str, [name for name in objects if name not in (None, "")][:5]))
         yield {
             "Issue Group": " | ".join(str(part) for part in key if part not in (None, "")),
-            "Severity": key[0], "Category": key[1], "VDOM": key[2], "Field": key[3],
-            "Issue / Review Reason": key[4], "Occurrences": len(details),
+            "Severity": key[0], "Area": key[1], "VDOM": key[2], "Field": key[3],
+            "Finding": key[4], "Occurrences": len(details),
             "Affected Objects": len(objects), "Object Sample": object_sample,
-            "First Detail": f"Review Required!A{details[0][0]}",
+            "First Detail": f"Config Findings!A{details[0][0]}",
         }
 
 def _unresolved_reference_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
@@ -83,7 +83,7 @@ def _unsupported_rows(context: _ExcelContext, headers: Sequence[str]) -> list[di
             "Raw Capture Location": (
                 "Full Excel export / sanitized source evidence"
                 if context.profile is ExcelExportProfile.FAST
-                else "FortiGate Source Inventory"
+                else "Source Inventory"
             ),
             "Source Evidence": f"{path}: {count} source record(s)",
         }

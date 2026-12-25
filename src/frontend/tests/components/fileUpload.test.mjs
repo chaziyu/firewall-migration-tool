@@ -42,7 +42,8 @@ test('upload button opens its input and selection forwards the file', async () =
   assert.equal(cardTree.children[0], false, 'selected file replaces the empty dropzone')
   const cardInput = cardTree.children[1]
   cardInput.props.ref.current = { click: () => clicks++, value: 'target.xml' }
-  const card = cardTree.children[2]
+  const cardElement = cardTree.children[2]
+  const card = typeof cardElement.type === 'function' ? cardElement.type({ ...cardElement.props, children: cardElement.children[0] }) : cardElement
   const header = card.children[0]
   assert.equal(header.children[1].children[0].children[0], 'target.xml')
   assert.equal(header.children[1].children[1].children.join(''), '42 Bytes · PAN-OS')
@@ -53,6 +54,7 @@ test('upload button opens its input and selection forwards the file', async () =
   remove.props.onClick()
   assert.equal(selected.at(-1), null)
   assert.equal(cardInput.props.ref.current.value, '')
-  const lockedCard = FileUpload({ file, onChange() {}, disabled: true })
-  for (const action of lockedCard.children[2].children[0].children[2].children) assert.equal(action.props.disabled, true)
+  const lockedCardElement = FileUpload({ file, onChange() {}, disabled: true }).children[2]
+  const lockedCard = typeof lockedCardElement.type === 'function' ? lockedCardElement.type({ ...lockedCardElement.props, children: lockedCardElement.children[0] }) : lockedCardElement
+  for (const action of lockedCard.children[0].children[2].children) assert.equal(action.props.disabled, true)
 })

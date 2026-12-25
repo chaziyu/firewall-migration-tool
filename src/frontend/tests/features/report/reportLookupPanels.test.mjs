@@ -92,7 +92,15 @@ test('Phase 3 panels render forms and results cleanly for FortiGate and Palo Alt
   }))
   assert.ok(juniperDiffHtml.includes('fw-compare-baseline-row'))
   assert.ok(!juniperDiffHtml.includes('Typed Junos Configuration Diff'))
-  assert.ok(juniperDiffHtml.includes('.set,.txt,.conf'))
+  assert.ok(juniperDiffHtml.includes('.set, .txt, .conf'))
+  const isStatic = process.env.VITE_BROWSER_RUNTIME === '1'
+  for (const [vendor, extensions] of [['fortigate', '.conf,.cfg,.txt'], ['cisco_asa', '.cfg,.txt,.conf'], ['juniper_srx', '.set,.txt,.conf'], ['palo_alto', '.xml']]) {
+    const html = renderToStaticMarkup(createElement(ConfigDiffPanel, {
+      vendor, sourceEvidence: { vendor, source_text: '' }, currentFilename: 'baseline.conf',
+    }))
+    assert.equal(html.includes('accept="' + extensions + '"'), !isStatic)
+    assert.ok(!html.includes('.json'), 'Do not advertise unsupported comparison snapshots')
+  }
   assert.ok(juniperDiffHtml.includes('coverage is limited to supported configuration evidence'))
 })
 
@@ -207,7 +215,8 @@ test('packet trace presents Local-In as a local destination and preserves comple
   assert.match(html, /Complete configured access evidence/)
   assert.match(html, /Learned routes are unavailable/)
   assert.match(html, /View interface/)
-  assert.equal((html.match(/<tbody>/g) ?? []).length, 1)
+  assert.match(html, /fw-trace-stages/)
+  assert.match(html, /<details open=""/)
 })
 
 test('packet trace presentation distinguishes deny, unresolved and L2 results without inventing stages', async () => {
@@ -251,6 +260,10 @@ test('packet trace requests return-path evaluation without a checkbox', async ()
   await tree.find(node => node.type === 'form').props.onSubmit({ preventDefault() {} })
   assert.equal(requests.length, 1)
   assert.equal(requests[0].check_return, true)
+  assert.ok(render().props.resultPanel)
+  tree = nodes(render().props.inputPanel)
+  tree.find(node => node.props?.placeholder === 'e.g. 8.8.8.8').props.onChange({ target: { value: '203.0.113.1' } })
+  assert.equal(render().props.resultPanel, undefined)
 })
 
 test('packet trace options reflect backend eligibility and VDOM scope', async () => {

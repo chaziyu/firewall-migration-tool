@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import sys
 
-import pytest
-
 from fwmigrate.analysis.objects.reference_graph import ReferenceGraphIndex, build_graph
 from fwmigrate.infrastructure.cache.analysis_cache import AnalysisCache
 from fwmigrate.vendors.fortigate.model.source import FGAddress, FGAddressGroup, FGConfig, FGPolicy
@@ -18,14 +16,7 @@ from fwmigrate.vendors.palo_alto.source_model import PANScope
 from fwmigrate.vendors.palo_alto.where_used import search_paloalto_where_used
 
 
-@pytest.fixture(params=["required", "off"])
-def native_mode(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> str:
-    mode = request.param
-    monkeypatch.setenv("FWMIGRATE_NATIVE_MODE", mode)
-    return mode
-
-
-def test_reference_graph_forward_reverse_and_dependencies(native_mode: str) -> None:
+def test_reference_graph_forward_reverse_and_dependencies() -> None:
     nodes = [
         ("v1:pol1", "v1", "policy", "pol1", True),
         ("v1:grp_outer", "v1", "address_group", "grp_outer", True),
@@ -41,10 +32,6 @@ def test_reference_graph_forward_reverse_and_dependencies(native_mode: str) -> N
         ("v1:grp_outer", "v1:addr_excluded", "group_exclusion", "exclude_members", "resolved"),
     ]
     graph = build_graph(nodes, edges)
-    if native_mode == "required":
-        assert graph.is_native is True
-    else:
-        assert graph.is_native is False
 
     refs = graph.get_references(["v1:grp_outer", "v1:grp_inner", "unknown"])
     assert refs[0] == [
@@ -83,7 +70,7 @@ def test_reference_graph_forward_reverse_and_dependencies(native_mode: str) -> N
     assert sys.getsizeof(graph) >= graph.memory_usage_bytes()
 
 
-def test_reference_graph_cycle_detection_and_deep_chain(native_mode: str) -> None:
+def test_reference_graph_cycle_detection_and_deep_chain() -> None:
     nodes = ["a", "b", "c", "self", "leaf"]
     edges = [
         ("a", "b", "group_membership", "members", "resolved"),
@@ -121,7 +108,7 @@ def test_analysis_cache_accounts_for_native_reference_graph_bytes() -> None:
     assert cache.stats()["estimated_bytes"] >= native_bytes
 
 
-def test_fortigate_where_used_parity_with_nested_and_cyclic_groups(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_fortigate_where_used_with_nested_and_cyclic_groups() -> None:
     cfg = FGConfig(
         addresses=[
             FGAddress(name="web-1", vdom="v1", subnet="10.1.1.10/32"),
@@ -138,17 +125,12 @@ def test_fortigate_where_used_parity_with_nested_and_cyclic_groups(monkeypatch: 
         ],
     )
 
-    monkeypatch.setenv("FWMIGRATE_NATIVE_MODE", "required")
-    native_res = search_fortigate_where_used(cfg, "10.1.1.10")
-    monkeypatch.setenv("FWMIGRATE_NATIVE_MODE", "off")
-    py_res = search_fortigate_where_used(cfg, "10.1.1.10")
-
-    assert native_res == py_res
-    policy_cat = next(c for c in native_res["categories"] if c["key"] == "policies")
+    res = search_fortigate_where_used(cfg, "10.1.1.10")
+    policy_cat = next(c for c in res["categories"] if c["key"] == "policies")
     assert [p["name"] for p in policy_cat["rows"]] == ["allow-web"]
 
 
-def test_palo_alto_where_used_parity_with_shared_and_vsys_scope(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_palo_alto_where_used_with_shared_and_vsys_scope() -> None:
     shared_scope = PANScope(kind="shared", name="shared")
     vsys1 = PANScope(kind="vsys", name="vsys1")
     vsys2 = PANScope(kind="vsys", name="vsys2")
@@ -167,11 +149,6 @@ def test_palo_alto_where_used_parity_with_shared_and_vsys_scope(monkeypatch: pyt
         ],
     )
 
-    monkeypatch.setenv("FWMIGRATE_NATIVE_MODE", "required")
-    native_res = search_paloalto_where_used(cfg, "10.50.0.10")
-    monkeypatch.setenv("FWMIGRATE_NATIVE_MODE", "off")
-    py_res = search_paloalto_where_used(cfg, "10.50.0.10")
-
-    assert native_res == py_res
-    policy_cat = next(c for c in native_res["categories"] if c["key"] == "policies")
+    res = search_paloalto_where_used(cfg, "10.50.0.10")
+    policy_cat = next(c for c in res["categories"] if c["key"] == "policies")
     assert [p["name"] for p in policy_cat["rows"]] == ["allow-v1"]

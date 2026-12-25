@@ -25,11 +25,13 @@ class AddressWorkspace:
                 normalized_value=item.get("normalized_value") or item.get("value") or "",
                 associated_interface=item.get("associated_interface"),
                 _interval=interval,
-                **usage.describe(oid, bool(interval)),
             )
-        self.duplicates = find_potential_duplicates(self.rows.values())
         self.scopes = sorted({r["scope_id"] for r in self.rows.values()})
         self.overlaps = lru_cache(maxsize=3)(self._overlaps)
+
+    @cached_property
+    def duplicates(self):
+        return find_potential_duplicates(self.rows.values())
 
     def _select(self, scope, family):
         return [
@@ -68,7 +70,9 @@ class AddressWorkspace:
         )
 
     def public(self, oid):
-        return {k: v for k, v in self.rows[oid].items() if not k.startswith("_")}
+        row = self.rows[oid]
+        return {**{k: v for k, v in row.items() if not k.startswith("_")},
+                **self.usage.describe(oid, bool(row["_interval"]))}
 
     def query(self, mode, options, offset, limit, *, flatten=False):
         scope, family, search, focus, kind, parent, sort = (
@@ -139,7 +143,8 @@ class AddressWorkspace:
             total = len(groups)
             results = [dict(g, members=[self.public(oid) for oid in g["object_ids"]]) for g in groups[offset:stop]]
         else:
-            rows = [r for r in rows if self._match(r, search, focus)]
+            rows = [{**r, **self.usage.describe(r["object_id"], bool(r["_interval"]))}
+                    for r in rows if self._match(r, search, focus)]
             summary = dict(Counter(r["usage_status"] for r in rows))
             rows = [r for r in rows if not kind or r["usage_status"] == kind]
             rows.sort(
@@ -150,7 +155,7 @@ class AddressWorkspace:
                 reverse=desc,
             )
             total = len(rows)
-            results = [self.public(r["object_id"]) for r in rows[offset:stop]]
+            results = [{k: v for k, v in r.items() if not k.startswith("_")} for r in rows[offset:stop]]
             if focus and results:
                 direct, indirect = self.usage.references(focus)
                 start = max(0, int(options.get("reference_offset", 0)))

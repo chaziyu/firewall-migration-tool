@@ -250,11 +250,9 @@ end
         )
         headers, rows = self._rows(workbook["VPN Tunnels"])
         row = rows[0]
-        for header in (
-            "IKE Version", "Key Lifetime (Seconds)", "NAT Traversal",
-            "DPD Retry Count",
-        ):
-            self.assertIsNone(row[headers.index(header)])
+        self.assertIsNone(row[headers.index("IKE Version")])
+        for header in ("Key Lifetime (Seconds)", "NAT Traversal", "DPD Retry Count"):
+            self.assertNotIn(header, headers)
         self.assertEqual("Not explicitly configured", row[headers.index("PSK Configured")])
 
     def test_source_and_topology_contract(self):
@@ -431,13 +429,13 @@ end
         self.assertEqual(1, next(row for row in nat_rows if row[nat_headers.index("Rule #")] == 1)[nat_headers.index("Policy Order")])
         self.assertIn("Derived policy NAT view", workbook["NAT Rules"]["B2"].value)
 
-        detail_rows = list(workbook["Review Required"].iter_rows(min_row=4, values_only=True))
+        detail_rows = list(workbook["Config Findings"].iter_rows(min_row=4, values_only=True))
         summary_rows = list(workbook["Review Summary"].iter_rows(min_row=4, values_only=False))
         summary_headers = [cell.value for cell in workbook["Review Summary"][3]]
         occurrence_index = summary_headers.index("Occurrences")
         link_index = summary_headers.index("First Detail")
         self.assertEqual(len(detail_rows), sum(row[occurrence_index].value for row in summary_rows))
-        self.assertTrue(all(row[link_index].hyperlink.target.startswith("#'Review Required'!A") for row in summary_rows))
+        self.assertTrue(all(row[link_index].hyperlink.target.startswith("#'Config Findings'!A") for row in summary_rows))
 
         secondary_headers, secondary_rows = self._rows(workbook["Interface Secondary IPs"])
         self.assertEqual("root", secondary_rows[0][secondary_headers.index("VDOM")])

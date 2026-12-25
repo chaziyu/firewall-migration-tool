@@ -30,10 +30,10 @@ def test_regression_workflow_runs_full_packaged_acceptance_on_manual_dispatch() 
     triggers = regression.get("on", regression.get(True))
     assert list(triggers.keys()) == ["workflow_dispatch"]
     assert set(triggers["workflow_dispatch"]["inputs"]["scope"]["options"]) == {
-        "all", "backend", "native", "fallback", "frontend", "desktop", "performance",
+        "all", "backend", "native", "frontend", "desktop", "performance",
     }
     assert set(regression["jobs"]) == {
-        "backend", "native", "fallback", "frontend", "desktop", "performance",
+        "backend", "native", "frontend", "desktop", "performance",
     }
     desktop_steps = regression["jobs"]["desktop"]["steps"]
     upload = next(step for step in desktop_steps if step.get("uses") == "actions/upload-artifact@v4")
@@ -146,11 +146,11 @@ def test_only_ci_and_pages_trigger_automatically() -> None:
     assert pages["jobs"]["build"]["with"]["pack_zip"] is False
     assert pages["jobs"]["build"]["with"]["upload_pages_artifact"] is True
     _, triggers = read("build-static-web.yml")
-    assert set(triggers) == {"workflow_call"}
+    assert set(triggers) == {"pull_request", "workflow_dispatch", "workflow_call"}
     _, triggers = read("refresh-lifecycle.yml")
     assert set(triggers) == {"workflow_dispatch"}
     regression, triggers = read("regression.yml")
     assert set(triggers) == {"workflow_dispatch"}
     assert "scripts.audits.audit_documentation" in str(regression["jobs"]["backend"])
     assert "pytest -m parity" in str(regression["jobs"]["native"])
-    assert regression["jobs"]["fallback"]["env"]["FWMIGRATE_NATIVE_MODE"] == "off"
+    assert "fallback" not in regression["jobs"]

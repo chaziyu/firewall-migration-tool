@@ -336,7 +336,7 @@ def test_native_evidence_is_scoped_sanitized_and_never_policy(layout):
     output.seek(0)
     workbook = load_workbook(output, read_only=True)
     try:
-        sheet = workbook["Check Point Source Inventory"]
+        sheet = workbook["Source Inventory"]
         assert any("Native backup scope" in str(cell) for row in sheet.values for cell in row)
     finally:
         workbook.close()

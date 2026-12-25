@@ -92,6 +92,14 @@ def _compiler_identity() -> str:
     return "compiler-unavailable"
 
 
+def native_extension_sources() -> tuple[tuple[str, tuple[Path, ...]], ...]:
+    """Shared compiler-independent extension manifest."""
+    return tuple(
+        (".".join((*sources[0].parent.relative_to(ROOT / "src").parts, name)), sources)
+        for name, sources in _EXTENSIONS
+    )
+
+
 def native_extension_modules() -> tuple[str, ...]:
     """Return the import names represented by the native build manifest."""
     return tuple(

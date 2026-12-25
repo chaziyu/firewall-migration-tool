@@ -803,11 +803,24 @@ def verify_disposable_window_lifecycle(install_dir: Path, state_suffix: str, log
     user32.IsZoomed.argtypes = [wintypes.HWND]
     user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
     user32.GetDpiForWindow.argtypes = [wintypes.HWND]
+    user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+    user32.MonitorFromWindow.restype = wintypes.HMONITOR
     user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
     user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
                                    ctypes.c_int, ctypes.c_int, wintypes.UINT]
     user32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
     user32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+
+    class MONITORINFO(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", wintypes.DWORD),
+            ("rcMonitor", wintypes.RECT),
+            ("rcWork", wintypes.RECT),
+            ("dwFlags", wintypes.DWORD),
+        ]
+
+    user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(MONITORINFO)]
+    user32.GetMonitorInfoW.restype = wintypes.BOOL
     previous_dpi = user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
     if not previous_dpi:
         raise ctypes.WinError(ctypes.get_last_error())
@@ -854,7 +867,36 @@ def verify_disposable_window_lifecycle(install_dir: Path, state_suffix: str, log
         hwnd = find_window()
         dpi = user32.GetDpiForWindow(hwnd) or 96
         width, height = rect(hwnd)
-        target = (max(1, width - round(40 * dpi / 96)), max(1, height - round(40 * dpi / 96)))
+        # Match window_manager.cpp WM_GETMINMAXINFO MulDiv(800/600, dpi, 96).
+        min_width = (800 * dpi + 48) // 96
+        min_height = (600 * dpi + 48) // 96
+        monitor = user32.MonitorFromWindow(hwnd, 2)  # MONITOR_DEFAULTTONEAREST
+        info = MONITORINFO(cbSize=ctypes.sizeof(MONITORINFO))
+        if not monitor or not user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        work_width = info.rcWork.right - info.rcWork.left
+        work_height = info.rcWork.bottom - info.rcWork.top
+        delta = max(1, round(40 * dpi / 96))
+
+        def pick_axis(current: int, minimum: int, work_limit: int) -> int:
+            upper = max(minimum, work_limit)
+            shrunk = current - delta
+            if shrunk >= minimum:
+                return shrunk
+            grown = min(upper, max(minimum, current + delta))
+            if grown != current:
+                return grown
+            return minimum
+
+        target = (
+            pick_axis(width, min_width, work_width),
+            pick_axis(height, min_height, work_height),
+        )
+        if target == (width, height):
+            raise RuntimeError(
+                f"Could not compute a resized target from {(width, height)} within "
+                f"min={(min_width, min_height)} and work_area={(work_width, work_height)}."
+            )
         tolerance = max(4, round(4 * dpi / 96))
         def matches_size() -> bool:
             return all(abs(actual - expected) <= tolerance for actual, expected in zip(rect(hwnd), target))
@@ -934,7 +976,8 @@ def verify_disposable_backend_recovery(install_dir: Path, owner: int, log: Path)
             name = ctypes.create_unicode_buffer(256)
             user32.GetClassNameW(hwnd, name, len(name))
             if name.value == "#32770" and user32.GetWindow(hwnd, 4) == owner:  # GW_OWNER
-                button = user32.GetDlgItem(hwnd, 1)  # IDOK
+                # Single-button MB_OK MessageBoxW assigns IDCANCEL (2) to the OK button.
+                button = user32.GetDlgItem(hwnd, 2) or user32.GetDlgItem(hwnd, 1)
                 if button and user32.IsWindowEnabled(button):
                     click_posted = bool(user32.PostMessageW(button, 0x00F5, 0, 0))  # BM_CLICK
             return True

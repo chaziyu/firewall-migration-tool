@@ -45,7 +45,7 @@ interface OverviewSectionProps {
   setSourceSection: (subsection: string, section?: string) => void
 }
 
-const HERO_DUPLICATE_LABELS = new Set(['Hostname', 'Model', 'Firmware Version', 'Software Version', 'Timezone'])
+const HERO_DUPLICATE_LABELS = new Set(['Hostname', 'Model', 'Firmware Version', 'Software Version'])
 
 export function OverviewSection({
   data,
@@ -75,15 +75,16 @@ export function OverviewSection({
   const vendorDisplayName = VENDOR_DISPLAY_NAMES[String(data.vendor ?? '')] || String(data.vendor || 'Configuration')
   const assessment = overviewData ?? auditData
   const exposure = assessment?.exposure ?? null
+  const exposureUnknown = assessment?.exposure_coverage === 'unavailable'
   const systemItems = extendedSystemOverviewItems(data, assessment, activeLifecycle)
   const filteredSystemItems = systemItems.filter((item) => !HERO_DUPLICATE_LABELS.has(item.label))
   const displayItems = overviewPropertyItems(filteredSystemItems.length > 0 ? filteredSystemItems : systemItems)
   const connectivityItems = displayItems.filter(item => item.label === 'Internet Connectivity')
-  const displaySystemItems = displayItems.filter(item => item.label !== 'Internet Connectivity')
+  const displaySystemItems = displayItems.filter(item => item.label !== 'Internet Connectivity').map(item => item.label === 'Local Hard Disk' ? { ...item, label: 'Storage Evidence', detail: [item.detail, item.value ? 'Runtime disk health unverified' : null].filter(Boolean).join(' · ') || null } : item)
   const scopeList = Array.isArray(summary.scopes) && summary.scopes.length > 0 ? summary.scopes.join(', ') : null
   const haInfo = haOverviewInfo(data)
   const heroInfo = applianceHeroInfo(data, vendorDisplayName, activeLifecycle)
-  const supportsAssessment = Boolean(data.source_evidence && ['fortigate', 'palo_alto', 'cisco_asa', 'juniper_srx'].includes(String(data.vendor)))
+  const supportsAssessment = Boolean(data.source_evidence && ['fortigate', 'palo_alto', 'cisco_asa', 'juniper_srx', 'cisco_ftd'].includes(String(data.vendor)))
   const auditFindings = auditData ? auditData.quick_audit.high_count + auditData.quick_audit.med_count : null
   const warningTotal = errorCount + warningCount
 
@@ -124,7 +125,7 @@ export function OverviewSection({
       label: item.label,
       value: <>
         <span className={item.value == null ? 'fw-overview-missing' : /(?:\bIP\b|DNS|Serial Number|Gateway|IPv6)/i.test(item.label) ? 'fw-overview-technical' : undefined}>
-          {item.value ?? (['Internet Connectivity', 'Local Hard Disk'].includes(item.label) && supportsAssessment ? (overviewLoading ? 'Checking…' : overviewError ? 'Unavailable' : 'Not reported') : 'Not reported')}
+          {item.value ?? (['Internet Connectivity', 'Storage Evidence', 'Configured routing'].includes(item.label) && supportsAssessment ? (overviewLoading ? 'Checking…' : overviewError ? 'Unavailable' : 'Not assessed') : item.missing ?? 'Not reported')}
         </span>
         {item.detail && <span className="fw-overview-detail">{item.detail}</span>}
       </>,
@@ -224,7 +225,7 @@ export function OverviewSection({
             onClick={() => document.getElementById('overview-public-exposure')?.scrollIntoView({ block: 'nearest' })}>
             <span className="fw-summary-tile-label">Management exposure</span>
             <strong className={`fw-assessment-value${exposure?.some(item => item.severity === 'critical') ? ' is-danger' : exposure?.length ? ' is-warning' : ''}`}>
-              {exposure !== null ? exposure.length.toLocaleString() : overviewLoading ? 'Checking…' : overviewError ? 'Unavailable' : 'Not assessed'}
+              {exposureUnknown ? 'Not reported' : exposure !== null ? exposure.length.toLocaleString() : overviewLoading ? 'Checking…' : overviewError ? 'Unavailable' : 'Not assessed'}
             </strong>
           </button>
           <button type="button" className="ui-kv-item fw-summary-tile" disabled={!supportsAssessment}
@@ -262,7 +263,7 @@ export function OverviewSection({
                   ? [{ label: 'Group', value: haInfo.subtitle.replace(/^Group(?: ID)?:\s*/, '') }] : []),
                 ...haInfo.items.map(item => ({
                   label: item.label,
-                  value: item.value ?? 'Not reported',
+                  value: <>{item.value ?? item.missing ?? 'Not reported'}{item.detail && <span className="fw-overview-detail">{item.detail}</span>}</>,
                   mono: /(?:\bIP\b|Heartbeat Interfaces|HA1 Interface)/i.test(item.label),
                 })),
               ]} />
@@ -273,8 +274,8 @@ export function OverviewSection({
         {activeLifecycle && <LifecycleCard lifecycle={activeLifecycle} onLifecycleResolved={onLifecycleResolved} overview />}
         {connectivityItems.length > 0 && (
           <section className="fw-overview-panel" aria-labelledby="connectivity-overview-title">
-            <h3 className="fw-overview-panel-title" id="connectivity-overview-title">Internet Connectivity</h3>
-            <PropertyTable columns="single" className="fw-overview-properties" items={propertyItems(connectivityItems.map(item => ({ ...item, label: 'Configured connectivity', value: item.value ?? (supportsAssessment && overviewLoading ? 'Checking…' : supportsAssessment && overviewError ? 'Unavailable' : null) })))} />
+            <h3 className="fw-overview-panel-title" id="connectivity-overview-title">Configured Internet Routing</h3>
+            <PropertyTable columns="single" className="fw-overview-properties" items={propertyItems(connectivityItems.map(item => ({ ...item, label: 'Configured routing', value: item.value ?? (supportsAssessment && overviewLoading ? 'Checking…' : supportsAssessment && overviewError ? 'Unavailable' : null) })))} />
             <p className="fw-overview-detail">Configuration-based assessment; live reachability is not verified.</p>
           </section>
         )}
@@ -288,7 +289,8 @@ export function OverviewSection({
           loading={overviewLoading}
           error={overviewError}
           onRetry={onRetryOverview}
-          liveDeviceAccess={liveDeviceAccess}
+          exposureCoverage={assessment?.exposure_coverage}
+          liveDeviceAccess={liveDeviceAccess && data.vendor !== 'cisco_ftd'}
           exposureWarnings={exposureWarnings}
           onInspectValidation={() => { changeSection('Diagnostics & Coverage'); setSourceSection('config_warnings', 'Diagnostics & Coverage') }}
         />

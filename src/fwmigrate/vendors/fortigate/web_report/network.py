@@ -179,7 +179,7 @@ def build_network_sections(
         ),
     )
     vip_references = vip_policy_references(config, derived.references)
-    modes = nat_modes(config)
+    modes = nat_modes(config, derived.effective_values)
     for i, (item, row) in enumerate(zip(vip_items, vip_rows)):
         row["object_id"] = fortigate_owner_id("vips", item, i)
         scope = item.vdom or "root"

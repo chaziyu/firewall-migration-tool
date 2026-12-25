@@ -66,10 +66,23 @@ def build_addresses_rows(*, config, reference_fields):
                 else None
             )
             _, normalized, _ = address_definition(field, item)
+            def display_address(value, mask, end):
+                if value is None:
+                    return None
+                if end is not None:
+                    return f"{value} - {end}"
+                if mask is not None and "/" not in str(value):
+                    return f"{value}/{mask}"
+                return str(value)
+            display_values = [
+                display_address(ipv4, item.mask_length4 if field == "networks" else None, item.ipv4_address_last if field == "address_ranges" else None),
+                display_address(ipv6, item.mask_length6 if field == "networks" else None, item.ipv6_address_last if field == "address_ranges" else None),
+            ]
+            display_value = ", ".join(value for value in display_values if value) or other
             addresses.append(
                 {
                     "name": item.name,
-                    "value": ipv4 or ipv6 or other,
+                    "value": display_value,
                     "object_id": object_id(field, item, position),
                     "normalized_value": normalized,
                     "ipv4_value": ipv4,

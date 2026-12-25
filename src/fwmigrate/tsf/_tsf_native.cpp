@@ -20,7 +20,9 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#ifndef __EMSCRIPTEN__
 #include <thread>
+#endif
 #include <vector>
 
 namespace {
@@ -311,6 +313,7 @@ PyObject* PySearchFiles(PyObject* /*self*/, PyObject* args) {
     collected.reserve(std::min<size_t>(max_results, 512));
 
     Py_BEGIN_ALLOW_THREADS
+    #ifndef __EMSCRIPTEN__
     unsigned int hw = std::thread::hardware_concurrency();
     if (hw == 0) {
         hw = 4;
@@ -318,6 +321,7 @@ PyObject* PySearchFiles(PyObject* /*self*/, PyObject* args) {
     const size_t num_workers = std::min<size_t>(
         candidates.size(),
         std::min<size_t>(8, std::max<size_t>(2, hw)));
+    #endif
 
     std::atomic<size_t> next_index{0};
     std::atomic<size_t> total_hits{0};
@@ -363,6 +367,9 @@ PyObject* PySearchFiles(PyObject* /*self*/, PyObject* args) {
         }
     };
 
+    #ifdef __EMSCRIPTEN__
+    worker_fn();
+    #else
     if (num_workers <= 1) {
         worker_fn();
     } else {
@@ -375,6 +382,7 @@ PyObject* PySearchFiles(PyObject* /*self*/, PyObject* args) {
             th.join();
         }
     }
+    #endif
     Py_END_ALLOW_THREADS
 
     PyObject* result_list = PyList_New(static_cast<Py_ssize_t>(collected.size()));

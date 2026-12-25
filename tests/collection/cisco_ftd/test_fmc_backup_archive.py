@@ -183,6 +183,40 @@ def test_retained_artifacts_reuse_and_budget_fallback(tmp_path, monkeypatch):
 
 
 
+def test_interactive_discovery_does_not_unpack_any_deployment(tmp_path, monkeypatch):
+    from fwmigrate.application.source.fmc_backup_profile import discover_backup
+    from fwmigrate.collection.cisco_ftd.fmc import backup_deployment
+
+    def unexpected_unpack(*args, **kwargs):
+        raise AssertionError("catalog discovery must not unpack deployment packages")
+
+    monkeypatch.setattr(backup_deployment, "unpack_deployment", unexpected_unpack)
+    path = _backup(tmp_path, [
+        (f"{ROOT}/1/PRIMARY/RUNNING/2/assoc/policy_deployment.tgz", b"opaque package"),
+        (f"{ROOT}/1/PRIMARY/RUNNING/2/config", b"hostname first\ninterface Ethernet1/1\n"),
+        (f"{ROOT}/2/PRIMARY/RUNNING/3/assoc/policy_deployment.tgz", b"opaque package"),
+        (f"{ROOT}/2/PRIMARY/RUNNING/3/config", b"hostname second\ninterface Ethernet1/1\n"),
+    ])
+    catalog, rows = discover_backup(path)
+    assert catalog.archive_group_count == 2
+    assert [row["hostname_candidate"] for row in rows] == ["first", "second"]
+    assert all(row["has_deployment"] and row["profile_scope"] == "CATALOG_ONLY" for row in rows)
+    assert all("source_rules" not in row for row in rows)
+
+    from fwmigrate.collection.cisco_ftd.fmc import backup_archive
+
+    def unexpected_outer_scan(*args, **kwargs):
+        raise AssertionError("selection must reuse validated outer TAR locations")
+
+    monkeypatch.setattr(backup_archive, "index_outer_backup", unexpected_outer_scan)
+    scratch = tmp_path / "selected"
+    scratch.mkdir()
+    with backup_archive.selected_artifacts(path, catalog, "2", "3", scratch,
+                                           cli_member=f"{ROOT}/2/PRIMARY/RUNNING/3/config") as artifacts:
+        assert set(artifacts) == {"deployment", "lina_cli"}
+        assert artifacts["lina_cli"].read_bytes().startswith(b"hostname second")
+
+
 def test_cancelled_mount_cleans_private_artifacts_but_not_original(tmp_path):
     from fwmigrate.application.source.fmc_backup_operation import BackupOperation
     from fwmigrate.application.source.fmc_backup_workspace import BackupWorkspace
@@ -194,7 +228,7 @@ def test_cancelled_mount_cleans_private_artifacts_but_not_original(tmp_path):
     operation.cancelled.set()
     with pytest.raises(CollectionError, match="cancelled"):
         workspace.stage_mounted("owner", path, max_bytes=BackupLimits().archive_bytes,
-                                retain_artifacts=True, operation=operation)
+                                operation=operation)
     assert workspace._directory is None
     assert workspace._path is None
     assert path.read_bytes() == content

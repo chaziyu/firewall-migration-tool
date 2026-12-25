@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from fwmigrate.source_reporting.cell_values import match_conditions_text
+
 from ..object_evidence import object_id
 from .shared import _project, _project_dict, build_domain_names, display_scope
 
@@ -23,9 +25,22 @@ def build_policy_rows(*, config, derived, ref_names) -> list[dict[str, Any]]:
         inline_list = (
             ref_names((rule.inline_layer,)) if rule.inline_layer is not None else ()
         )
+        conditions = []
+        for label, refs in (("VPN", rule.vpn), ("Time", rule.time), ("Install on", rule.install_on), ("Content", rule.content)):
+            names = ref_names(refs)
+            if names and (label == "Install on" or any(str(name).lower() not in {"any", "all", "always", "none"} for name in names)):
+                conditions.append((label, names))
+        for label, enabled in (
+            ("Source negated", rule.source_negate), ("Destination negated", rule.destination_negate),
+            ("Service negated", rule.service_negate), ("Content negated", rule.content_negate),
+            ("Application negated", rule.raw_extra.get("backup-application-negate") if backup_ordering else None),
+        ):
+            if enabled is True or str(enabled).lower() in {"true", "yes", "1"}:
+                conditions.append((None, label))
         rows.append(
             _project_dict(
                 {
+                    "match_conditions": match_conditions_text(conditions),
                     "policy_id": rule.rule_number
                     if backup_ordering
                     else entry.rule_order,

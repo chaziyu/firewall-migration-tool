@@ -118,7 +118,7 @@ export function TsfSmartSearchPanel({
           <div className="tsf-form-row">
             <label className="tsf-field">
               <span>Troubleshooting preset</span>
-              <select
+              <select className="ui-compact-select"
                 value={preset}
                 onChange={(e) => {
                   const next = e.target.value
@@ -142,7 +142,7 @@ export function TsfSmartSearchPanel({
             </label>
             <label className="tsf-field">
               <span>Match type</span>
-              <select value={mode} onChange={(e) => setMode(e.target.value)}>
+              <select className="ui-compact-select" value={mode} onChange={(e) => setMode(e.target.value)}>
                 <option value="Any keyword">Any keyword</option>
                 <option value="All keywords">All keywords</option>
                 <option value="Exact phrase">Exact phrase</option>
@@ -150,7 +150,7 @@ export function TsfSmartSearchPanel({
             </label>
             <label className="tsf-field">
               <span>Search scope</span>
-              <select value={scope} onChange={(e) => setScope(e.target.value)}>
+              <select className="ui-compact-select" value={scope} onChange={(e) => setScope(e.target.value)}>
                 <option value="All files">All files</option>
                 <option value="Filename and path">Filename and path</option>
               </select>
@@ -169,14 +169,14 @@ export function TsfSmartSearchPanel({
             </label>
             <label className="tsf-field">
               <span>Context lines</span>
-              <select value={contextLines} onChange={(e) => setContextLines(Number(e.target.value))}>
+              <select className="ui-compact-select" value={contextLines} onChange={(e) => setContextLines(Number(e.target.value))}>
                 {[0, 5, 10, 20].map((n) => (
                   <option key={n} value={n}>{n} lines</option>
                 ))}
               </select>
             </label>
             <div className="tsf-field-action">
-              <Button type="submit" variant="primary" disabled={loading}>
+              <Button size="compact" type="submit" variant="primary" disabled={loading}>
                 {loading ? 'Scanning…' : 'Search'}
               </Button>
             </div>
@@ -215,7 +215,7 @@ export function TsfSmartSearchPanel({
               <div className="tsf-filter-toolbar">
                 <label className="tsf-field">
                   <span>Filter matching file</span>
-                  <select
+                  <select className="ui-compact-select"
                     value={fileFilter}
                     onChange={(e) => {
                       setFileFilter(e.target.value)
@@ -230,7 +230,7 @@ export function TsfSmartSearchPanel({
                 </label>
                 <label className="tsf-field">
                   <span>Order</span>
-                  <select value={order} onChange={(e) => setOrder(e.target.value as 'file' | 'most')}>
+                  <select className="ui-compact-select" value={order} onChange={(e) => setOrder(e.target.value as 'file' | 'most')}>
                     <option value="file">File and line</option>
                     <option value="most">Most matches per file</option>
                   </select>
@@ -239,7 +239,7 @@ export function TsfSmartSearchPanel({
                   <Button
                     type="button"
                     variant="secondary"
-                    className="button-compact"
+                    size="compact"
                     onClick={() => downloadCsvRows(['File', 'Line', 'Text', 'Context'], filtered, 'tsf_search.csv')}
                   >
                     ⬇ Download CSV
@@ -266,7 +266,7 @@ export function TsfSmartSearchPanel({
                         <Button
                           type="button"
                           variant="secondary"
-                          className="button-compact"
+                          size="compact"
                           onClick={(e) => {
                             e.preventDefault()
                             onOpenInExplorer(hit.File, hit.Line)
@@ -292,13 +292,13 @@ export function TsfSmartSearchPanel({
 
               {totalPages > 1 && (
                 <div className="tsf-pager" style={{ marginTop: 10 }}>
-                  <Button type="button" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}>
+                  <Button size="compact" type="button" variant="secondary" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}>
                     ← Previous
                   </Button>
                   <span className="tsf-pager-info">
                     Page {safePage} / {totalPages} · {filtered.length.toLocaleString()} matches
                   </span>
-                  <Button type="button" disabled={safePage >= totalPages} onClick={() => setPage(safePage + 1)}>
+                  <Button size="compact" type="button" variant="secondary" disabled={safePage >= totalPages} onClick={() => setPage(safePage + 1)}>
                     Next →
                   </Button>
                 </div>

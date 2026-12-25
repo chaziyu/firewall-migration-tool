@@ -66,3 +66,26 @@ def test_ui_preview_and_excel_share_resolved_fmc_data_and_counts():
     assert "complete" in summary_text
     assert preview["summary"]["acp_rules"] == 1
     assert preview["summary"]["nat_rules"] == 1
+
+
+def test_ftd_addresses_project_shared_semantics_in_full_and_deferred_reports():
+    bundle = {
+        "format": "cisco-fmc-rest-export-v1",
+        "source": "fmc-rest-api",
+        "domain": {"id": "dom-1", "name": "Global"},
+        "objects": {"networkaddresses": [
+            {"id": "host", "name": "Host", "type": "Host", "value": "192.0.2.1"},
+            {"id": "subnet", "name": "Subnet", "type": "Network", "value": "192.0.2.0/24"},
+            {"id": "single", "name": "Single", "type": "Network", "value": "2001:db8::1/128"},
+            {"id": "range", "name": "Range", "type": "Range", "value": "192.0.2.1-192.0.2.10"},
+            {"id": "fqdn", "name": "DNS", "type": "FQDN", "value": "example.test"},
+        ]},
+    }
+    result = extract_cisco_ftd_source(json.dumps(bundle))
+    full = build_ftd_preview(result)["sections"]["addresses"]
+    deferred = build_ftd_preview(result, detail_section="addresses")["rows"]
+    expected = {"Host": "ip_host", "Subnet": "ip_subnet", "Single": "ip_host",
+                "Range": "ip_range", "DNS": "fqdn"}
+    assert {row["name"]: row["address_kind"] for row in full} == expected
+    assert {row["name"]: row["address_kind"] for row in deferred} == expected
+    assert next(row for row in deferred if row["name"] == "Host")["type"] == "Host"

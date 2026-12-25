@@ -35,9 +35,13 @@ class TsfIngestionService:
         jobs: TsfJobTracker,
         *,
         max_concurrent_jobs: int | None = None,
+        threaded: bool = True,
+        extraction_limits: dict | None = None,
     ) -> None:
         self._sessions = sessions
         self._jobs = jobs
+        self._threaded = threaded
+        self._extraction_limits = dict(extraction_limits or {})
         if max_concurrent_jobs is not None and max_concurrent_jobs < 1:
             raise ValueError("max_concurrent_jobs must be positive")
         self._semaphore = (
@@ -53,6 +57,9 @@ class TsfIngestionService:
         stream: Any,
         max_zip_mb: int,
         ttl_hours: float,
+        mounted_path: Path | None = None,
+        progress=None,
+        extract_budget: int | None = None,
     ) -> dict[str, Any]:
         from fwmigrate.tsf.extractor import cleanup_old_sessions
 
@@ -73,37 +80,68 @@ class TsfIngestionService:
 
         max_zip_bytes = int(max_zip_mb) * 1024 * 1024
         sessions_root = self._sessions.sessions_root()
-        cleanup_old_sessions(max_age_hours=ttl_hours, sessions_root=sessions_root)
-        sessions_root.mkdir(parents=True, exist_ok=True)
+        try:
+            cleanup_old_sessions(max_age_hours=ttl_hours, sessions_root=sessions_root)
+            self._sessions.prune_missing_sessions()
+            sessions_root.mkdir(parents=True, exist_ok=True)
+        except BaseException:
+            _release_slot()
+            raise
 
         job_id = uuid.uuid4().hex
         tmp_zip = sessions_root / f"_upload_{job_id}{suffix}"
-        total_written = 0
-        try:
-            with tmp_zip.open("wb") as out_fh:
-                while True:
-                    chunk = stream.read(1024 * 1024)
-                    if not chunk:
-                        break
-                    total_written += len(chunk)
-                    if total_written > max_zip_bytes:
-                        raise SourceLimitError(f"TSF archive exceeds the {max_zip_mb} MB upload limit.")
-                    out_fh.write(chunk)
-        except SourceLimitError:
-            tmp_zip.unlink(missing_ok=True)
-            _release_slot()
-            raise
-        except OSError as exc:
-            tmp_zip.unlink(missing_ok=True)
-            _release_slot()
-            raise RuntimeError("Failed to stage uploaded TSF archive.") from exc
+        if mounted_path is not None:
+            # Only a caller-authorized, read-only worker mount may take this path.
+            if self._threaded:
+                _release_slot()
+                raise ValidationError("Mounted TSF archives require inline execution.")
+            tmp_zip = mounted_path
+            try:
+                size = tmp_zip.stat().st_size
+                if not tmp_zip.is_file() or size <= 0:
+                    raise ValidationError("The uploaded archive is empty.")
+                if size > max_zip_bytes:
+                    raise SourceLimitError(f"TSF archive exceeds the {max_zip_mb} MB upload limit.")
+            except BaseException:
+                _release_slot()
+                raise
+        else:
+            total_written = 0
+            try:
+                with tmp_zip.open("wb") as out_fh:
+                    while True:
+                        chunk = stream.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        total_written += len(chunk)
+                        if total_written > max_zip_bytes:
+                            raise SourceLimitError(f"TSF archive exceeds the {max_zip_mb} MB upload limit.")
+                        out_fh.write(chunk)
+            except SourceLimitError:
+                tmp_zip.unlink(missing_ok=True)
+                _release_slot()
+                raise
+            except OSError as exc:
+                tmp_zip.unlink(missing_ok=True)
+                _release_slot()
+                raise RuntimeError("Failed to stage uploaded TSF archive.") from exc
 
-        if total_written == 0:
-            tmp_zip.unlink(missing_ok=True)
-            _release_slot()
-            raise ValidationError("The uploaded archive is empty.")
+            if total_written == 0:
+                tmp_zip.unlink(missing_ok=True)
+                _release_slot()
+                raise ValidationError("The uploaded archive is empty.")
 
+        extraction_limits = dict(self._extraction_limits)
+        if extract_budget is not None:
+            extraction_limits['max_extract_bytes'] = extract_budget
+        if mounted_path is not None:
+            extraction_limits['catalog_only'] = suffix == '.zip'
         self._jobs.create_job(job_id, raw_name)
+
+        def _progress(fraction, message):
+            self._jobs.update_progress(job_id, fraction, message)
+            if progress is not None:
+                progress('tsf_extracting', fraction)
 
         def _worker() -> None:
             from fwmigrate.tsf.extractor import cleanup_session, validate_and_extract
@@ -113,16 +151,18 @@ class TsfIngestionService:
                 try:
                     result = validate_and_extract(
                         tmp_zip,
-                        progress_cb=lambda frac, msg: self._jobs.update_progress(job_id, frac, msg),
+                        progress_cb=_progress,
                         max_zip_mb=max_zip_mb,
                         sessions_root=sessions_root,
+                        **extraction_limits,
                     )
                 except Exception as exc:
                     self._jobs.fail_job(job_id, str(exc) or "TSF extraction failed.")
                     return
                 finally:
                     try:
-                        tmp_zip.unlink(missing_ok=True)
+                        if mounted_path is None:
+                            tmp_zip.unlink(missing_ok=True)
                     except OSError:
                         pass
 
@@ -133,15 +173,21 @@ class TsfIngestionService:
                 self._jobs.set_stage(job_id, 0.95, "Building file directory index…")
 
                 try:
-                    build_file_index(result.session_id, result.session_path)
+                    if progress is not None:
+                        progress('tsf_indexing', 0.95)
+                    index = build_file_index(result.session_id, result.session_path, archive_storage=result.archive_storage)
+                    if not self._threaded:
+                        index.parallel_search = False
                     start_content_indexing(result.session_id)
                 except Exception as exc:
                     drop_index(result.session_id)
+                    if result.archive_storage is not None:
+                        result.archive_storage.close()
                     cleanup_session(result.session_id, sessions_root=sessions_root)
                     self._jobs.fail_job(job_id, str(exc) or "Failed to index TSF archive.")
                     return
 
-                self._sessions.mark_active(result.session_id)
+                self._sessions.mark_active(result.session_id, result.total_bytes)
                 self._jobs.complete_job(
                     job_id,
                     session_id=result.session_id,
@@ -150,6 +196,10 @@ class TsfIngestionService:
                 )
             finally:
                 _release_slot()
+
+        if not self._threaded:
+            _worker()
+            return {"success": True, "job_id": job_id, "filename": raw_name}
 
         try:
             thread = threading.Thread(

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Button } from '../common/Button'
+import { BrandMark } from './BrandMark'
 import { ThemeColorPicker } from './ThemeColorPicker'
 import { UpdateChecker } from './UpdateChecker'
 import { ZoomControl } from './ZoomControl'
@@ -145,9 +146,7 @@ function renderSidebarBody({
       <div className={styles.sidebarHeader}>
         <a className="brand" href={import.meta.env.BASE_URL} aria-label="Firewall Tool home" title="Firewall Tool">
           <span className="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M4 7h16m-4-4 4 4-4 4M20 17H4m4 4-4-4 4-4" />
-            </svg>
+            <BrandMark />
           </span>
           {!collapsed && (
             <span className="brand-wordmark">Firewall Tool</span>
@@ -157,9 +156,9 @@ function renderSidebarBody({
           <button
             type="button"
             className={styles.collapseToggle}
-            aria-expanded={!collapsed}
-            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-expanded={isDrawer ? undefined : !collapsed}
+            aria-label={isDrawer ? 'Close navigation menu' : collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={isDrawer ? 'Close navigation menu' : collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             onClick={onToggleCollapse}
           >
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -321,10 +320,10 @@ export function Sidebar({
         <div className="sidebar-mobile-backdrop" role="presentation">
           <div className="sidebar-mobile-scrim" onClick={onClose} />
           <aside className="sidebar-mobile-drawer" aria-label="Mobile navigation">
-            <Button type="button" variant="secondary" className="sidebar-mobile-close" aria-label="Close navigation menu" onClick={onClose}>Close</Button>
             {renderSidebarBody({
               collapsed: false,
               isDrawer: true,
+              onToggleCollapse: onClose,
               workspaceMeta,
               sidebarContent,
               activeMode,

@@ -229,7 +229,7 @@ test('StepWorkflowTemplate renders stepper states, current step, and step conten
 })
 
 
-test('DataTable defaults to two-line limited wrapping and keeps full text in its title', async () => {
+test('DataTable defaults to four-line limited wrapping and keeps full text in its title', async () => {
   const { DataTable } = await vite.load('/src/components/common/DataTable.tsx')
   const html = renderToStaticMarkup(createElement(DataTable, {
     rows: [{ name: 'A long value for configuration evidence' }],
@@ -350,5 +350,40 @@ test('large inventory ranges remain bounded through repeated scrolling', () => {
       assert.ok(result.visibleRows.length <= 35)
       assert.equal(result.topSpacerHeight + result.visibleRows.length * 35 + result.bottomSpacerHeight, count * 35)
     }
+  }
+})
+
+
+test('virtual row measurements adjust spacer offsets while rendering a bounded window', () => {
+  const oldObserver = globalThis.ResizeObserver
+  const observers = []
+  globalThis.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; observers.push(this) }
+    observe(target) { this.target = target }
+    disconnect() {}
+  }
+  try {
+    const harness = createHookHarness()
+    const { useVirtualRows } = loadCjs('../src/components/common/useVirtualRows.ts', { react: harness.hooks })
+    const rows = Array.from({ length: 1000 }, (_, i) => i)
+    const render = () => { harness.resetCursor(); return useVirtualRows(rows, 35, 50, 8, 'dataset', 'widths') }
+    let view = render()
+    const tallRow = { dataset: { virtualRow: '0' }, getBoundingClientRect: () => ({ height: 67 }) }
+    const viewport = { clientHeight: 600, clientWidth: 800, scrollTop: 0, querySelectorAll: () => [tallRow] }
+    view.wrapRef.current = viewport
+    harness.flushEffects()
+    const observer = observers.find(item => item.target === tallRow)
+    assert.ok(observer)
+    observer.callback([{ target: tallRow }])
+    view = render()
+    viewport.scrollTop = 3532
+    view.onScroll({ currentTarget: viewport })
+    view = render()
+    assert.equal(view.startIndex, 92)
+    assert.equal(view.topSpacerHeight, 92 * 35 + 32)
+    assert.ok(view.visibleRows.length < 50)
+    assert.equal(view.topSpacerHeight + view.visibleRows.length * 35 + view.bottomSpacerHeight, 1000 * 35 + 32)
+  } finally {
+    globalThis.ResizeObserver = oldObserver
   }
 })

@@ -7,6 +7,8 @@ import { FilterToolbar } from '../../components/templates'
 import { ToolbarDisclosure } from '../../components/templates/ToolbarDisclosure'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import { FileUpload } from '../source/FileUpload'
+import { acceptsReadSourceFile, readSourceFileAccept } from '../source/autoDetect'
+import { useWorkspaceOptional } from '../../context/useWorkspace'
 import { runConfigDiff } from '../source/sourceApi'
 import type { ConfigDiffResponse, ConfigDiffRow } from '../source/types'
 import { downloadCsvRows } from './presentation/columns'
@@ -23,7 +25,10 @@ export function ConfigDiffPanel({ vendor, sourceEvidence, currentFilename }: {
   sourceEvidence: SourceEvidence
   currentFilename: string
 }) {
-  const acceptExt = vendor === 'fortigate' || vendor === 'cisco_asa' ? '.conf,.cfg,.txt' : vendor === 'juniper_srx' ? '.set,.txt,.conf' : '.xml'
+  const workspace = useWorkspaceOptional()
+  const choice = vendor === 'fortigate' || vendor === 'cisco_asa' || vendor === 'juniper_srx' || vendor === 'palo_alto' ? vendor : null
+  // The comparison endpoint accepts native configs, not collection JSON or archives.
+  const acceptExt = choice ? readSourceFileAccept(choice)?.split(',').filter(extension => extension !== '.json').join(',') : undefined
   const vendorLabel = VENDOR_DISPLAY_NAMES[vendor] || vendor || 'Current vendor'
   const [compareFile, setCompareFile] = useState<File | null>(null)
   const [filter, setFilter] = useState('all')
@@ -104,9 +109,13 @@ export function ConfigDiffPanel({ vendor, sourceEvidence, currentFilename }: {
           {editing && <Button type="button" variant="secondary" size="compact" onClick={() => setEditing(false)}>Return to results</Button>}
         </div>
         <div className="fw-compare-upload" aria-label="Comparison configuration">
-          <FileUpload file={editing ? null : compareFile} disabled={loading} accept={acceptExt}
+          <FileUpload file={editing ? null : compareFile} disabled={loading || !choice} accept={acceptExt}
+            browserPicker
+            maxBytes={(workspace?.maxUploadMb ?? 500) * 1024 ** 2}
+            validateFile={file => choice && acceptsReadSourceFile(choice, file.name) && !file.name.toLowerCase().endsWith('.json') ? null
+              : 'Choose a supported native ' + vendorLabel + ' configuration file.'}
             title="Drop comparison configuration here"
-            helpText={acceptExt.split(',').join(', ') + ' · Automatically compares on selection'}
+            helpText={(acceptExt?.split(',').join(', ') ?? 'Native configuration') + ' · Automatically compares on selection'}
             onChange={file => void compare(file)} />
         </div>
         <p className="fw-compare-note">Compare snapshots from the same vendor. Changes are relative to the loaded baseline; coverage is limited to supported configuration evidence, not runtime state.</p>

@@ -9,6 +9,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def main():
+    import runpy
+
+    runpy.run_path(str(ROOT / 'scripts/build/generate_runtime_defaults.py'))['check']()
     tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     files = [
         ROOT / "src/frontend/package.json",

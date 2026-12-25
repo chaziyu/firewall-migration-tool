@@ -6,6 +6,8 @@ from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 
+from fwmigrate.tsf.archive_storage import entry_path
+
 MAX_BYTES = 256 * 1024 * 1024
 MAX_LINE = 65536
 MAX_RESULTS = 1000
@@ -62,7 +64,7 @@ def search(
             continue
 
         try:
-            path = Path(entry.abs_path).resolve()
+            path = Path(entry_path(entry)).resolve()
             if not path.is_relative_to(root) or not path.is_file():
                 stats["skipped"] += 1
                 continue

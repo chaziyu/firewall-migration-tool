@@ -5,64 +5,10 @@ import { fetchPolicyRelationships } from '../../source/sourceApi'
 import type { ReportRow } from '../reportFormatting'
 import { networkText, sdwanKindLabel, sdwanModel, sdwanNodes } from './networkModel'
 import { relationshipStatusLabel, type RelationshipNode } from './model'
-import { resolveSdwanMembership, strOrDash } from '../presentation/sdwan'
+import { strOrDash } from '../presentation/sdwan'
 import { DataTable, type DataTableColumn } from '../../../components/common/DataTable'
 import { FilterToolbar } from '../../../components/templates/FilterToolbar'
 import { downloadCsvRows } from '../presentation/columns'
-
-export function SdwanDiagram({ entry, onView, onReferences }: {
-  entry: ReportRow
-  onView: (view: 'members' | 'rules' | 'sla' | 'references') => void
-  onReferences: (id: string) => void
-}) {
-  const { zones, memberships } = useMemo(() => resolveSdwanMembership(entry), [entry])
-  const nodes = useMemo(() => sdwanNodes(entry), [entry])
-  const zoneNodes = nodes.filter(node => node.kind === 'zone')
-  const memberNodes = nodes.filter(node => node.kind === 'member')
-  const unassigned = memberships.filter(item => item.zoneIndex === null)
-  return <section className="sdwan-overview" aria-label="Configured SD-WAN topology">
-    <div className="sdwan-overview-summary">
-      <strong>Configured topology</strong>
-      <span>Scope: {strOrDash(entry.vdom ?? entry.scope)}</span>
-      <button type="button" className="text-button" onClick={() => onView('members')}>{memberships.length} members</button>
-      <button type="button" className="text-button" onClick={() => onView('rules')}>{nodes.filter(n => n.kind === 'rule').length} rules</button>
-      <button type="button" className="text-button" onClick={() => onView('sla')}>{nodes.filter(n => n.kind === 'sla').length} health checks</button>
-    </div>
-    <div className="sdwan-topology-scroll" data-workspace-viewport="fill">
-      {!zones.length && !memberships.length && <p className="sdwan-note">No configured zone or member records reported.</p>}
-      <div className="sdwan-zone-grid">
-        {zones.map((zone, index) => {
-          const assigned = memberships.filter(item => item.zoneIndex === index)
-          return <section key={index} className="sdwan-zone-group" aria-label={'Zone ' + strOrDash(zone.name)}>
-            <div className="sdwan-zone-node">
-              <small>SD-WAN zone · {assigned.length} resolved members</small>
-              <strong>{strOrDash(zone.name)}</strong>
-              {zone.minimum_sla_meet_members != null && <small>Minimum SLA members: {strOrDash(zone.minimum_sla_meet_members)}</small>}
-              <button type="button" className="text-button" onClick={() => onReferences(zoneNodes[index]?.id ?? '')}>View references</button>
-            </div>
-            {assigned.length ? <ul className="sdwan-member-branches">{assigned.map(item => <li key={memberships.indexOf(item)}>
-              <button type="button" className="sdwan-member-node" onClick={() => onReferences(memberNodes[memberships.indexOf(item)]?.id ?? '')}>
-                <strong>{strOrDash(item.member.interface)}</strong>
-                <small>Member #{strOrDash(item.member.seq_num)} · Gateway {strOrDash(item.member.gateway)}</small>
-                <small>Cost {strOrDash(item.member.cost)} · Priority {strOrDash(item.member.priority)}</small>
-                {item.status === 'Default' && <small>Default zone membership</small>}
-              </button>
-            </li>)}</ul> : <p className="sdwan-note">No resolved member links.</p>}
-          </section>
-        })}
-      </div>
-      {unassigned.length > 0 && <section className="sdwan-unresolved" aria-label="Unresolved zone membership">
-        <h4>Zone membership not resolved ({unassigned.length})</h4>
-        <div className="sdwan-unresolved-grid">{unassigned.map(item => <button type="button" key={memberships.indexOf(item)} className="sdwan-member-node" onClick={() => onReferences(memberNodes[memberships.indexOf(item)]?.id ?? '')}>
-          <strong>{strOrDash(item.member.interface)} · #{strOrDash(item.member.seq_num)}</strong>
-          <small>{item.name ? 'Zone: ' + item.name + ' · ' : ''}{item.status}</small>
-          <small>Gateway {strOrDash(item.member.gateway)}</small>
-        </button>)}</div>
-      </section>}
-    </div>
-    <p className="sdwan-note">Configured and vendor-default zone membership; unresolved references are shown separately. Live link health, current ISP and traffic selection are unknown.</p>
-  </section>
-}
 
 type ReferenceRow = { id: string; category: string; name: string; field: string; scope: string; status: string; detail: string; node: RelationshipNode }
 const REF_COLUMNS: DataTableColumn<ReferenceRow>[] = [
@@ -74,11 +20,11 @@ const REF_COLUMNS: DataTableColumn<ReferenceRow>[] = [
   { key: 'detail', label: 'Evidence', widthPx: 240, cellText: r => r.detail },
 ]
 
-export function SdwanReferences({ entry, source, navigate, initialFocus = '' }: {
-  entry: ReportRow; source?: SourceEvidence | null; navigate?: (id: string, section: string) => void; initialFocus?: string
+export function SdwanReferences({ entry, source, navigate }: {
+  entry: ReportRow; source?: SourceEvidence | null; navigate?: (id: string, section: string) => void
 }) {
   const nodes = useMemo(() => sdwanNodes(entry), [entry])
-  const [focus, setFocus] = useState(initialFocus)
+  const [focus, setFocus] = useState('')
   const [category, setCategory] = useState('')
   const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState('')
@@ -114,7 +60,7 @@ export function SdwanReferences({ entry, source, navigate, initialFocus = '' }: 
       <button type="button" className="secondary-button button-compact" disabled={!selectedRow?.node.target || (selectedRow.node.target.section !== 'sdwan-local' && !navigate)} onClick={openSelected}>Open configuration</button>
       <button type="button" className="secondary-button button-compact" disabled={!filtered.length} onClick={() => downloadCsvRows(['name','category','field','scope','status','detail'], filtered.map(row => ({ name: row.name, category: row.category, field: row.field, scope: row.scope, status: row.status, detail: row.detail })), 'sdwan_references.csv')}>CSV</button>
     </>} />
-    {!id || !source ? <p className="sdwan-note">Cross-section policy and route references unavailable.</p> : loading ? <p className="sdwan-note" role="status">Loading policy and route references…</p> : error ? <div className="sdwan-overview-summary" role="alert"><span>{error}</span><button type="button" className="secondary-button button-compact" onClick={retry}>Retry</button></div> : <p className="sdwan-note">Includes reported policy and static route references for the selected zone.</p>}
+    {!id || !source ? <p className="sdwan-note">Cross-section policy and route references unavailable.</p> : loading ? <p className="sdwan-note" role="status">Loading policy and route references…</p> : error ? <div className="sdwan-reference-status" role="alert"><span>{error}</span><button type="button" className="secondary-button button-compact" onClick={retry}>Retry</button></div> : <p className="sdwan-note">Includes reported policy and static route references for the selected zone.</p>}
     <DataTable layout="fill" rows={filtered} totalCount={rows.length} columns={REF_COLUMNS} rowKey={row => row.id} selectedRow={selectedRow ?? null} onRowClick={row => setSelectedId(row.id)}
       resizable resetKey={[selected?.id, category, query].join(':')} ariaLabel="SD-WAN references" emptyMessage={loading ? 'Loading reference evidence…' : 'No matching explicit reference evidence.'} wrapClassName="report-table-wrap" tableClassName="report-table fw-table" />
     {selectedRow && <p className="sdwan-note" role="status">{selectedRow.name} · {selectedRow.detail || selectedRow.status}</p>}

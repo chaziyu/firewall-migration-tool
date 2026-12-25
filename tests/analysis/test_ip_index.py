@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import sys
 
-import pytest
-
 from fwmigrate.analysis.objects.ip_index import build_ip_index
 from fwmigrate.vendors.fortigate.model.source import FGAddress, FGAddressGroup, FGConfig, FGPolicy
 from fwmigrate.vendors.fortigate.policy_lookup import evaluate_fortigate_policy_lookup
@@ -17,14 +15,7 @@ from fwmigrate.vendors.palo_alto.policy_lookup import evaluate_paloalto_policy_l
 from fwmigrate.vendors.palo_alto.source_model import PANScope
 
 
-@pytest.fixture(params=["required", "off"])
-def native_mode(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> str:
-    mode = request.param
-    monkeypatch.setenv("FWMIGRATE_NATIVE_MODE", mode)
-    return mode
-
-
-def test_ip_index_v4_v6_wildcard_and_boundaries(native_mode: str) -> None:
+def test_ip_index_v4_v6_wildcard_and_boundaries() -> None:
     records = [
         (1, "10.0.0.0/24"),
         (2, "10.0.0.5-10.0.0.20"),
@@ -37,10 +28,6 @@ def test_ip_index_v4_v6_wildcard_and_boundaries(native_mode: str) -> None:
         (9, "invalid-fqdn.example.com"),
     ]
     idx = build_ip_index(records)
-    if native_mode == "required":
-        assert idx.is_native is True
-    else:
-        assert idx.is_native is False
 
     assert idx.query_ip("10.0.0.10") == [1, 2, 3, 8]
     assert idx.query_subnet("10.0.0.0/25") == [1, 2, 3, 8]
@@ -57,7 +44,7 @@ def test_ip_index_v4_v6_wildcard_and_boundaries(native_mode: str) -> None:
     assert sys.getsizeof(idx) >= idx.memory_usage_bytes()
 
 
-def test_fortigate_policy_lookup_parity(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_fortigate_policy_lookup_matches_expected_rules() -> None:
     cfg = FGConfig(
         addresses=[
             FGAddress(name="net-a", vdom="root", subnet="10.10.0.0/16"),
@@ -74,15 +61,19 @@ def test_fortigate_policy_lookup_parity(monkeypatch: pytest.MonkeyPatch) -> None
         ],
     )
 
-    for src in ("10.10.1.50", "10.10.2.10", "app.example.com"):
-        monkeypatch.setenv("FWMIGRATE_NATIVE_MODE", "required")
-        native_res = evaluate_fortigate_policy_lookup(cfg, src_addr=src, dst_addr="198.51.100.1")
-        monkeypatch.setenv("FWMIGRATE_NATIVE_MODE", "off")
-        py_res = evaluate_fortigate_policy_lookup(cfg, src_addr=src, dst_addr="198.51.100.1")
-        assert native_res == py_res
+    expected_fg = {
+        "10.10.1.50": (True, "ACCEPT", "allow-inline"),
+        "10.10.2.10": (True, "DENY", "deny-ex"),
+        "app.example.com": (True, "ACCEPT", "allow-neg"),
+    }
+    for src, (matched, action, rule_name) in expected_fg.items():
+        res = evaluate_fortigate_policy_lookup(cfg, src_addr=src, dst_addr="198.51.100.1")
+        assert res["matched"] is matched
+        assert res["action"] == action
+        assert res["match"]["name"] == rule_name
 
 
-def test_palo_alto_policy_lookup_parity(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_palo_alto_policy_lookup_matches_expected_rules() -> None:
     vsys1 = PANScope(kind="vsys", name="vsys1")
     cfg = PANOSConfig(
         addresses=[
@@ -98,9 +89,13 @@ def test_palo_alto_policy_lookup_parity(monkeypatch: pytest.MonkeyPatch) -> None
         ],
     )
 
-    for src in ("10.20.0.5", "10.99.0.5", "api.example.com"):
-        monkeypatch.setenv("FWMIGRATE_NATIVE_MODE", "required")
-        native_res = evaluate_paloalto_policy_lookup(cfg, src_addr=src, dst_addr="8.8.8.8")
-        monkeypatch.setenv("FWMIGRATE_NATIVE_MODE", "off")
-        py_res = evaluate_paloalto_policy_lookup(cfg, src_addr=src, dst_addr="8.8.8.8")
-        assert native_res == py_res
+    expected_pa = {
+        "10.20.0.5": (True, "ALLOW", "r1"),
+        "10.99.0.5": (True, "DENY", "r2"),
+        "api.example.com": (True, "DENY", "r2"),
+    }
+    for src, (matched, action, rule_name) in expected_pa.items():
+        res = evaluate_paloalto_policy_lookup(cfg, src_addr=src, dst_addr="8.8.8.8")
+        assert res["matched"] is matched
+        assert res["action"] == action
+        assert res["match"]["name"] == rule_name

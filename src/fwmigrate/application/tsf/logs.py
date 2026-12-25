@@ -9,6 +9,8 @@ import threading
 from typing import Any
 import uuid
 
+from fwmigrate.tsf.archive_storage import entry_path
+
 from fwmigrate.application.errors import AccessDeniedError, NotFoundError, SourceLimitError, ValidationError
 from fwmigrate.application.tsf.sessions import TsfSessionManager
 
@@ -157,9 +159,11 @@ class TsfLogService:
         entry = idx.file_index.get(rel_path)
         if entry is None:
             raise NotFoundError("Selected TSF file not found.")
-        resolved = entry.abs_path.resolve()
         try:
+            resolved = entry_path(entry).resolve()
             resolved.relative_to(idx.session_root.resolve())
+        except OSError as exc:
+            raise ValidationError('Indexed TSF file could not be read safely.') from exc
         except ValueError as exc:
             raise AccessDeniedError("File path is outside session root.") from exc
         try:

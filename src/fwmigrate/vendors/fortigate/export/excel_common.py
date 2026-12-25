@@ -79,6 +79,10 @@ _VISIBLE_MODEL_FIELDS_BY_SHEET: dict[str, frozenset[str]] = {
         "webfilter_profile", "dnsfilter_profile", "ssl_ssh_profile",
         "logtraffic", "comments", "status", "vdom",
         "internet_service", "internet_service_name", "internet_service_src", "internet_service_src_name",
+        "inspection_mode", "profile_type", "dlp_profile", "match_vip", "match_vip_only",
+        "traffic_shaper", "traffic_shaper_reverse", "ztna_status", "timeout_send_rst",
+        "auto_asic_offload", "np_acceleration", "session_ttl", "ztna_ems_tag",
+        "casb_profile", "icap_profile", "virtual_patch_profile",
     }),
     "VIP Real Servers": frozenset({"id", "ip", "address", "port", "status", "weight", "monitor"}),
     "VPN Tunnels": frozenset({
@@ -487,7 +491,7 @@ def _sheet_for_domain(domain: str) -> str:
         "static_route": "Routes",
         "user_group": "User Groups",
         "ips_sensor": "IPS Sensors",
-    }.get(domain, "FortiGate Source Inventory")
+    }.get(domain, "Source Inventory")
 
 
 def _safe_command_value(

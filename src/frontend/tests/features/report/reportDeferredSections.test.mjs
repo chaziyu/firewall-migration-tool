@@ -370,3 +370,74 @@ test('FortiGate enables deferred policies fetch while keeping Overview NAT and p
   const policiesView = render('Policies & NAT')
   assert.equal(policiesView.find((node) => node.type?.name === 'SourceRowsTable').props.rows[0].name, 'allow-web')
 })
+
+
+test('large deferred address sections load directly into a complete shared table', async () => {
+  const harness = createHookHarness()
+  const requests = []
+  const { SourceReport } = loadSourceReport(harness.hooks, { overrides: {
+    '../source/sourceApi': {
+      fetchPreviewSection: (_vendor, _source, section) => new Promise(resolve => requests.push({ section, resolve })),
+    },
+    '../../components/common/LoadingState': { LoadingState: 'LoadingState' },
+  } })
+  const count = 7759
+  const data = { vendor: 'cisco_ftd', source_evidence: { source_name: 'archive.tar', format: 'fmc-backup-session-v1' },
+    sections: { addresses: [] }, deferred_sections: { addresses: count } }
+  const render = () => {
+    harness.resetCursor()
+    const tree = nodes(SourceReport({ data, activeSection: 'Objects', exportStatus: '' }))
+    harness.flushEffects()
+    return tree
+  }
+  render()
+  assert.deepEqual(requests.map(request => request.section), ['addresses'])
+  requests[0].resolve({ rows: Array.from({ length: count }, (_, index) => ({ name: 'host-' + index, type: 'Host', value: '192.0.2.1' })) })
+  await Promise.resolve()
+  await Promise.resolve()
+  const tree = render()
+  const table = tree.find(node => node.type?.name === 'SourceRowsTable')
+  assert.equal(table.props.rows.length, count)
+  const bar = tree.find(node => node.type?.name === 'ObjectFilterBar')
+  const rendered = nodes(bar.type(bar.props))
+  assert.ok(JSON.stringify(rendered).includes('All (7,759)'))
+  assert.ok(!JSON.stringify(rendered).includes('15,518'))
+  assert.equal(requests.length, 1)
+})
+
+
+test('FMC enables shared overview and on-demand security audit, not PM lookup', async () => {
+  const harness = createHookHarness()
+  const calls = []
+  const overview = { exposure: [], exposure_coverage: 'unavailable', posture: {} }
+  const { useReportSections } = loadCjs('../src/features/report/hooks/useReportSections.ts', {
+    react: harness.hooks,
+    '../../source/sourceApi': {
+      getEvidenceIdentity: () => 'fmc-revision',
+      fetchOverviewAssessment: async (vendor, evidence) => { calls.push(['overview', vendor, evidence]); return overview },
+      fetchSecurityAudit: async (vendor, evidence) => { calls.push(['audit', vendor, evidence]); return null },
+    },
+    '../presentation/sectionGrouping': presentation,
+    '../presentation/systemOverview': presentation,
+    '../reportFormatting': await import('../../../src/features/report/reportFormatting.ts'),
+    '../types': await import('../../../src/features/report/types.ts'),
+  })
+  const evidence = { format: 'fmc-backup-session-v1', backup_id: 'archive', backup_revision_token: 'revision' }
+  const data = { vendor: 'cisco_ftd', source_evidence: evidence, sections: {} }
+  const render = section => {
+    harness.resetCursor()
+    const result = useReportSections(data, section, 'summary')
+    harness.flushEffects()
+    return result
+  }
+  let state = render('Overview')
+  assert.equal(state.supportsSecurityAudit, true)
+  assert.equal(state.supportsPmLookup, false)
+  assert.equal(state.supportsDiagnosticTools, false)
+  assert.deepEqual(calls, [['overview', 'cisco_ftd', evidence]])
+  await Promise.resolve()
+  state = render('Overview')
+  assert.equal(state.overviewData, overview)
+  render('Security Audit')
+  assert.deepEqual(calls, [['overview', 'cisco_ftd', evidence], ['audit', 'cisco_ftd', evidence]])
+})

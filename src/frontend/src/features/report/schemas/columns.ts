@@ -39,6 +39,7 @@ export const FORTIGATE_COLUMNS: Record<string, string[]> = {
   dos_policy_anomalies: ['policy_id', 'policy_status', 'anomaly', 'anomaly_status', 'threshold', 'action', 'action_review', 'log', 'log_packet', 'vdom'],
   shaping_policies: ['order', 'policy_id', 'vdom', 'status', 'srcintf', 'dstintf', 'srcaddr', 'dstaddr', 'service', 'schedule', 'traffic_shaper', 'forward_guaranteed_bandwidth', 'forward_maximum_bandwidth', 'forward_bandwidth_unit', 'traffic_shaper_reverse', 'reverse_guaranteed_bandwidth', 'reverse_maximum_bandwidth', 'reverse_bandwidth_unit', 'per_ip_shaper', 'per_ip_max_bandwidth', 'per_ip_bandwidth_unit', 'reference_status'],
   internet_service_names: ['name', 'vdom', 'internet_service_id', 'resolution_status'],
+  proxy_addresses: ['name', 'type', 'host_regex', 'vdom'],
   proxy_policies: ['policy_id', 'name', 'vdom', 'proxy', 'srcintf', 'srcaddr', 'dstintf', 'dstaddr', 'service', 'action', 'status'],
   auth_policies: ['policy_id', 'name', 'vdom', 'srcintf', 'srcaddr', 'dstaddr', 'active_auth_method', 'sso_auth_method', 'status'],
   interfaces: ['name', 'vdom', 'kind', 'ip', 'parent', 'members', 'role', 'status', 'mtu', 'distance', 'priority'],
@@ -241,6 +242,66 @@ export const PANOS_COLUMNS: Record<string, string[]> = {
   ike_gateways: ['name', 'scope', 'local_interface', 'peer_address', 'ike_version', 'authentication_method', 'pre_shared_key_configured', 'topology_id', 'topology_relationships', 'topology_issues'],
   extraction_coverage: ['domain', 'status', 'source_records', 'typed_objects', 'unknown_paths'],
   source_inventory: ['name', 'scope', 'kind', 'source_path', 'source_order', 'extraction_status', 'values'],
+}
+
+export const POLICY_TABLE_LABELS: Record<string, string> = {
+  rule_order: 'Order',
+  position: 'Order',
+  collection_order: 'Order',
+  source_interfaces: 'From',
+  destination_interfaces: 'To',
+  match_conditions: 'Match Conditions',
+  from_zones: 'From Zone',
+  to_zones: 'To Zone',
+  source_zones: 'From Zone',
+  destination_zones: 'To Zone',
+  source_addresses: 'Source',
+  destination_addresses: 'Destination',
+  effective_action: 'Action',
+  effective_status: 'Status',
+  enabled: 'Status',
+  disabled: 'Status',
+  inactive: 'Status',
+  effective_state: 'Status',
+  services: 'Service',
+  applications: 'Application',
+  application: 'Application',
+}
+
+export const VENDOR_POLICY_TABLE_LABELS: Record<string, Record<string, string>> = {
+  cisco_asa: {
+    name: 'ACL Name',
+    source_sequence: 'Sequence',
+    source_order: 'Source Order',
+  },
+  checkpoint: {
+    policy_id: 'Rule Number',
+    services: 'Services & Applications',
+    backup_ordering: 'Ordering Evidence',
+  },
+  cisco_ftd: {
+    source_interfaces: 'Source Zones',
+    destination_interfaces: 'Destination Zones',
+  },
+}
+
+export const SECTION_TABLE_LABELS: Record<string, Record<string, string>> = {
+  'palo_alto:nat': {
+    source_translation_display: 'Source Translation',
+    destination_translation_display: 'Destination Translation',
+  },
+  'cisco_ftd:vpn_tunnels': {
+    kind: 'VPN Type',
+    peer: 'Peer',
+  },
+  addresses: {
+    address_kind: 'Type',
+    type: 'Native type',
+  },
+  addresses_ipv6: {
+    address_kind: 'Type',
+    type: 'Native type',
+  },
 }
 
 export const TABLE_COLUMN_LABELS: Record<string, string> = {

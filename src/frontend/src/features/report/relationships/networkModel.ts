@@ -61,7 +61,7 @@ export function topologyModel(nodes: TopologyNode[], selected: TopologyNode): Re
   }
   if (evidence.length) groups.push({ label: 'Configured relationship evidence', relation: 'direct', nodes: evidence })
   const associations: RelationshipNode[] = []
-  for (const [label, field] of [['Security zone', 'security_zone'], ['Zone', 'zone'], ['SD-WAN zone', 'sdwan_zone'], ['Virtual router', 'virtual_routers'], ['Imported VSYS', 'imported_vsys']]) {
+  for (const [label, field] of [['Security zone', 'security_zone'], ['Zone', 'zone'], ['SD-WAN zone', 'sdwan_zone'], ['Virtual router', 'virtual_routers'], ['Imported VSYS', 'imported_vsys'], ['Security zone', 'zone_memberships'], ['Routing instance', 'routing_instance_memberships'], ['Aggregate parent', 'aggregate_parent'], ['Aggregate member', 'aggregate_members'], ['Redundant parent', 'redundant_parent'], ['Redundant member', 'redundant_members']]) {
     for (const name of values(selected.row[field])) associations.push({ label: name, detail: label, status: 'reported' })
   }
   if (associations.length) groups.push({ label: 'Reported network associations', relation: 'associated', nodes: associations })

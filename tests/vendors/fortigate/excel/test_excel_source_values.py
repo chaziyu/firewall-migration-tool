@@ -144,7 +144,7 @@ end
         self.assertEqual("REVIEW_REQUIRED", invalid[service_headers.index("Analysis Status")])
         self.assertIn("inactive for protocol IP", invalid[service_headers.index("Review Reasons")])
 
-        _, review_rows = self._rows(workbook["Review Required"])
+        _, review_rows = self._rows(workbook["Config Findings"])
         review_text = " ".join(str(row) for row in review_rows)
         self.assertNotIn("super_admin", review_text)
         self.assertNotIn("webproxy", review_text)
@@ -166,9 +166,9 @@ end
         headers, rows = self._rows(workbook["Interfaces"])
         interfaces = [row for row in rows if str(row[headers.index("Name")]).endswith("INFUAT-BIBDUAT")]
         self.assertEqual(len(interfaces), 1)
-        self.assertNotIn("Multiple explicit objects", str(interfaces[0][headers.index("Review Reasons")]))
+        self.assertNotIn("Multiple explicit objects", str(dict(zip(headers, interfaces[0])).get("Review Reasons")))
 
-        _, review_rows = self._rows(workbook["Review Required"])
+        _, review_rows = self._rows(workbook["Config Findings"])
         interface_reviews = [row for row in review_rows if "INFUAT-BIBDUAT" in str(row)]
         self.assertFalse(any("Multiple explicit objects" in str(row) for row in interface_reviews))
 
@@ -503,13 +503,8 @@ end
             {"ntpsync", "server_mode", "interface"},
         )
         self.assertTrue(all(row[settings_headers.index("Analysis Status")] == "EXTRACTED" for row in settings_rows))
-        self.assertTrue(all(not row[settings_headers.index("Review Reasons")] for row in settings_rows))
-        server_headers, server_rows = self._rows(workbook["NTP Servers"])
-        self.assertEqual(server_rows, [])
-        self.assertEqual(
-            list(SHEET_HEADERS["NTP Servers"]),
-            server_headers,
-        )
+        self.assertNotIn("Review Reasons", settings_headers)
+        self.assertNotIn("NTP Servers", workbook.sheetnames)
 
     def test_unnamed_settings_do_not_inherit_vdom_validation_issues(self):
         workbook = self._workbook('''config system global
@@ -535,7 +530,7 @@ end
             headers, rows = self._rows(workbook[sheet_name])
             self.assertTrue(rows, sheet_name)
             self.assertTrue(all(row[headers.index("Analysis Status")] == "EXTRACTED" for row in rows), sheet_name)
-            self.assertTrue(all(not row[headers.index("Review Reasons")] for row in rows), sheet_name)
+            self.assertNotIn("Review Reasons", headers, sheet_name)
 
         headers, rows = self._rows(workbook["DNS Settings"])
         self.assertEqual({"primary", "secondary"}, {row[headers.index("Setting")] for row in rows})
@@ -544,7 +539,7 @@ end
         service = next(row for row in rows if row[headers.index("Name")] == "invalid-service")
         self.assertEqual("REVIEW_REQUIRED", service[headers.index("Analysis Status")])
 
-        headers, rows = self._rows(workbook["Review Required"])
+        headers, rows = self._rows(workbook["Config Findings"])
         self.assertTrue(any("invalid-service" in str(row) for row in rows))
 
     def test_ntp_server_objects_use_server_ids(self):
@@ -615,15 +610,12 @@ end
         self.assertEqual("No", group["web-services"][groups.index("Generated")])
 
         policies, rows = self._rows(workbook["Policies"])
-        self.assertIsNotNone(rows[0][policies.index("Source Name")])
-        self.assertEqual(rows[0][policies.index("Source Name")], rows[0][policies.index("Policy Name")])
-        self.assertIsNotNone(rows[1][policies.index("Source Name")])
-        self.assertIsNotNone(rows[2][policies.index("Source Name")])
+        self.assertNotIn("Source Name", policies)
+        self.assertTrue(all(rows[index][policies.index("Policy Name")] is not None for index in (0, 1, 2)))
         self.assertNotEqual(
             rows[1][policies.index("Policy Name")],
             rows[2][policies.index("Policy Name")],
         )
-        self.assertTrue(all(rows[index][policies.index("Policy Name")] == rows[index][policies.index("Source Name")] for index in (1, 2)))
         self.assertNotIn(
             "Normalized policy name collision",
             rows[1][policies.index("Review Reasons")] or "",
@@ -632,7 +624,7 @@ end
             "Normalized policy name collision",
             rows[2][policies.index("Review Reasons")] or "",
         )
-        self.assertEqual(rows[3][policies.index("Policy Name")], rows[3][policies.index("Source Name")])
+        self.assertIsNotNone(rows[3][policies.index("Policy Name")])
         self.assertEqual("pool1", rows[1][policies.index("IP Pool Name")])
         self.assertEqual("port1: 192.0.2.1; port2: No configured IPv4", rows[2][policies.index("SNAT Address")])
 
@@ -652,10 +644,10 @@ end
         self.assertEqual("10.100.0.0-10.100.0.255", by_name["VPN-subnet"][phase2.index("Source Range")])
         self.assertEqual("10.100.0.10-10.100.0.20", by_name["VPN-range"][phase2.index("Source Range")])
 
-        inventory = workbook["FortiGate Source Inventory"]
+        inventory = workbook["Source Inventory"]
         inventory_headers, inventory_rows = self._rows(inventory)
         self.assertEqual(
-            list(SHEET_HEADERS["FortiGate Source Inventory"]),
+            list(SHEET_HEADERS["Source Inventory"]),
             inventory_headers,
         )
         self.assertEqual("root", inventory_rows[0][inventory_headers.index("VDOM")])
@@ -676,9 +668,9 @@ end
         self.assertIsNone(
             next(row for row in inventory_rows if row[inventory_headers.index("Object")] == "port2")[inventory_headers.index("Operation")],
         )
-        unsupported, unsupported_rows = self._rows(workbook["Unsupported"])
+        unsupported, unsupported_rows = self._rows(workbook["Unsupported Source"])
         source_only = next(row for row in unsupported_rows if row[unsupported.index("Section")] == "firewall unsupported-section")
-        self.assertEqual("FortiGate Source Inventory", source_only[unsupported.index("Raw Capture Location")])
+        self.assertEqual("Source Inventory", source_only[unsupported.index("Raw Capture Location")])
         self.assertNotIn("do-not-export-this-secret", inventory_values := [cell.value for row in inventory.iter_rows() for cell in row])
         self.assertNotIn("another-do-not-export-secret", inventory_values)
         self.assertIn("2001:db8:100::1/64", inventory_values)
@@ -712,5 +704,5 @@ config firewall unsupported-section
 end
 ''',
         )
-        unknown_headers, unknown_rows = self._rows(unknown_workbook["FortiGate Source Inventory"])
+        unknown_headers, unknown_rows = self._rows(unknown_workbook["Source Inventory"])
         self.assertIn("unknown", {row[unknown_headers.index("Operation")] for row in unknown_rows})

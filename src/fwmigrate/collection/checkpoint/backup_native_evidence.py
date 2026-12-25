@@ -199,7 +199,7 @@ def _read_evidence(stream: BinaryIO, size: int, uid_budget: int,
 
     def consume_lines(lines):
         nonlocal uid_complete
-        if NATIVE is None:
+        if not NATIVE:
             for line in lines:
                 consume(line)
             return

@@ -315,7 +315,7 @@ def test_production_native_extensions_use_centralized_loader():
         SRC_ROOT / "conversion" / "cisco_asa_to_palo_alto" / "semantics" / "address_space.py",
     )
     for target in centralized_targets:
-        assert "fwmigrate.native_runtime.load_extension" in iter_imported_modules(target), (
+        assert {"fwmigrate.native_runtime.load_extension", "fwmigrate.native_runtime.extension_reference"}.intersection(iter_imported_modules(target)), (
             f"{target.relative_to(REPO_ROOT)} must import load_extension from fwmigrate.native_runtime"
         )
         tree = parse_python_ast(target)
@@ -334,7 +334,7 @@ def test_production_native_extensions_use_centralized_loader():
             if (
                 isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Name)
-                and node.func.id == "load_extension"
+                and node.func.id in {"load_extension", "extension_reference"}
                 and node.args
                 and isinstance(node.args[0], ast.Constant)
                 and isinstance(node.args[0].value, str)

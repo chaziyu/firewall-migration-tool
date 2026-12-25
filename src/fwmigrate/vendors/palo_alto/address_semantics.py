@@ -68,3 +68,24 @@ def classify_address(item) -> AddressSemantics:
     return AddressSemantics(AddressKind.FQDN, vendor_type, raw, raw, ValueOrigin.EXPLICIT,
                             DefinitionStatus.VALID if raw else DefinitionStatus.INCOMPLETE,
                             ResolutionStatus.RUNTIME_DEPENDENT)
+
+
+def address_report_values(item):
+    """Canonical presentation of every configured variant and stable ownership."""
+    from fwmigrate.source_reporting.address_presentation import project_address
+    from .identity import source_identity
+    from .source_model import pan_scope_identity
+
+    semantics = classify_address(item)
+    types = [label for field, label in PAN_ADDRESS_TYPE_MAP.items() if getattr(item, field) is not None]
+    return {
+        **project_address(
+            vendor="palo_alto", identity=("palo_alto", *source_identity(item)),
+            name=item.name or "", scope_id=pan_scope_identity(item.scope) if item.scope else "<unscoped>",
+            source_section="address", source_path=item.source_path,
+            source_type=semantics.effective_vendor_type, configured_family=None, semantics=semantics,
+        ),
+        "type": ", ".join(types) or None,
+        "value": semantics.source_value,
+        "address_family": {"ipv4": "IPv4", "ipv6": "IPv6"}.get(semantics.literal_ip_family),
+    }

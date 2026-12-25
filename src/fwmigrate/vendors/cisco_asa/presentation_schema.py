@@ -9,7 +9,7 @@ SOURCE_SECTIONS = {
     "Service Objects": ("service_objects", "name source_context ports description raw_lines raw_extra requires_manual_review review_reasons"),
     "Service Groups": ("service_groups", "name source_context protocol member_entries description raw_extra requires_manual_review review_reasons"),
     "Time Ranges": ("time_ranges", "name source_context clauses raw_lines requires_manual_review review_reasons"),
-    "ACL Rules": ("access_rules", "acl_name source_context source_order source_sequence acl_type action protocol protocol_object protocol_reference_type source_endpoint source_port destination_endpoint destination_port service icmp_type icmp_code icmp_object_group user user_group security_group time_range log_enabled log_level log_interval inactive remark raw_line requires_manual_review review_reasons"),
+    "ACL Rules": ("access_rules", "acl_name source_context source_order source_sequence acl_type action protocol protocol_object protocol_reference_type source_endpoint source_port destination_endpoint destination_port service icmp_type icmp_code icmp_object_group user user_group security_group source_security_group_type source_security_group_value destination_security_group_type destination_security_group_value time_range log_enabled log_level log_interval inactive remark raw_line requires_manual_review review_reasons"),
     "ACL Remarks": ("acl_remarks", "acl_name source_context sequence source_order remark raw_line"),
     "NAT Rules": ("nat_rules", "name source_context syntax_family section source_order source_order_within_section sequence source_sequence type source_interface destination_interface real_source mapped_source source_mode mapped_source_mode real_destination mapped_destination destination_mode original_service translated_service service_protocol service_operand_1 service_operand_2 owning_object access_list pat_pool pat_pool_options identity_nat nat_exemption dns no_proxy_arp route_lookup unidirectional inactive options raw_options raw_line requires_manual_review review_reasons"),
     "Class Maps": ("class_maps", "name source_context class_map_type inspection_protocol typed match_type matches match_any match_all description match_lines requires_manual_review review_reasons"),
@@ -77,7 +77,7 @@ DERIVED_SECTIONS = {
 }
 
 SHEET_ORDER = (
-    "Summary", "Review Required", "Source Inventory", "Interfaces", "Zones", "Name Aliases",
+    "Summary", "Migration Review", "Source Inventory", "Interfaces", "Zones", "Name Aliases",
     "Network Objects", "Network Groups", "Service Objects", "Service Groups", "Time Ranges",
     "ACL Rules", "ACL Remarks", "ACL Bindings", "NAT Rules", "Source NAT Pools", "Published Services - VIPs",
     "Class Maps", "Policy Maps", "Service Policies", "IPS Actions", "DHCP Global Settings", "DHCP Servers", "DHCP Reservations", "DHCP Relays",
@@ -87,14 +87,14 @@ SHEET_ORDER = (
     "IPsec Transform Sets", "IPsec Profiles", "Crypto Settings", "WCCP", "Dynamic Access Policies", "Crypto Maps", "Tunnel Groups", "Group Policies", "VPN Address Pools",
     "VPN Address Assignment", "WebVPN", "IPsec VPN", "Remote Access VPN", "DNS", "DNS Settings", "NTP",
     "Management Access", "HTTP Server", "System Settings", "Device Settings", "SNMP", "Logging", "Failover", "Contexts",
-    "Validation", "Unsupported", "Extraction Coverage",
+    "Config Findings", "Unsupported Source", "Extraction Coverage",
 )
 
 SHEET_HEADERS = {name: tuple(field.replace("_", " ").title() for field in spec[1].split())
                  for name, spec in SOURCE_SECTIONS.items()}
 SHEET_HEADERS.update({
     "Summary": ("Field", "Value"),
-    "Review Required": ("Domain", "Context", "Object", "Source Status", "Reason", "Source Path / Identity"),
+    "Migration Review": ("Area", "Scope", "Object", "Source Status", "Finding", "Source Evidence"),
     "Source Inventory": ("Domain", "Context", "Source Path", "Source ID", "Status", "Review Required", "Notes", "Sanitized Command"),
     "ACL Bindings": ("ACL", "Context", "Scope", "Interface", "Direction", "Resolved ACL", "Resolved Interface", "Issues"),
     "Zones": ("Name", "Context", "Explicit Members", "Resolved Members", "Unresolved Members", "Additional Settings", "Review Required"),
@@ -103,8 +103,8 @@ SHEET_HEADERS.update({
     "Remote Access VPN": ("Connection Profile", "Connection Profile Type", "Group Policy", "Inherited Group Policy", "Authentication Source", "Address Pools", "DHCP Servers", "Address Assignment", "VPN Protocols", "Access Hours", "VPN Filter", "Split Tunnel Policy", "Split Tunnel ACL", "DNS", "WINS", "Default Domain", "Enabled Interfaces", "Trustpoints", "Context", "Resolution Status", "Issues"),
     "Source NAT Pools": ("Source Rule", "Pool Type", "Mapped Source", "Mapped Object", "Mapped Interface", "Address Family", "Translation Semantics", "Source Interface", "Destination Interface", "Context", "Issues"),
     "Published Services - VIPs": ("Source Rule", "Mapped Address", "Real Address", "Mapped Service", "Real Service", "Protocol", "Source NAT Interface", "Destination NAT Interface", "NAT Order", "Context", "Issues"),
-    "Validation": ("Severity", "Category", "Message", "Context", "Object"),
-    "Unsupported": ("Line", "Context", "Command Family", "Reason", "Sanitized Source"),
+    "Config Findings": ("Severity", "Area", "Object", "Scope", "Finding"),
+    "Unsupported Source": ("Line", "Context", "Command Family", "Reason", "Sanitized Source"),
     "Extraction Coverage": ("Selected Area", "ASA Source Family", "Detected", "Structured", "Partial", "Source Only", "Unsupported", "Unknown", "Parse Errors", "Review Required"),
     "Failover": ("Record Type", "Context", "Source Values"),
     "DHCP Reservations": ("IP", "MAC", "Interface", "Context", "Source Order"),
@@ -115,3 +115,16 @@ SHEET_HEADERS["Interfaces"] += ("Topology Kind", "Resolved Parent", "Aggregate",
 SHEET_HEADERS["Interfaces"] = (
     *SHEET_HEADERS["Interfaces"][:2], "Source Explicit Fields", *SHEET_HEADERS["Interfaces"][2:],
 )
+
+
+# Configuration identity and essential selectors are not optional columns.
+_COMMON_REQUIRED = ("Name", "Context", "Source Context", "Acl Name", "Source Order", "Source Sequence",
+                    "Section", "Effective Order", "Order Status", "Action", "Protocol", "Source Endpoint",
+                    "Destination Endpoint", "Inactive", "Real Source", "Mapped Source", "Real Destination",
+                    "Mapped Destination", "Source Interface", "Destination Interface", "Translation Semantics",
+                    "Destination", "Gateway", "Interface", "Type", "Value", "Ports")
+REQUIRED_COLUMNS_BY_SHEET = {
+    name: tuple(header for header in headers if header in _COMMON_REQUIRED)
+    for name, headers in SHEET_HEADERS.items()
+}
+REQUIRED_COLUMNS_BY_SHEET['ACL Rules'] += ('Destination Port', 'Service')

@@ -1,4 +1,6 @@
 import { useMemo } from 'react'
+import { isPolicyDefaultSection } from './schemas/policyColumns'
+import { addressKindLabel } from './objects/objectTypes'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { estimateColumnWidthPx, fieldLabel, tableColumnLabel } from './presentation/columns'
 import {
@@ -45,6 +47,7 @@ export function SourceRowsTable({
   emptyMessage,
   topology,
   subsection = '',
+  vendor = '',
   sortCol = null,
   sortAsc = true,
   onSort,
@@ -60,6 +63,7 @@ export function SourceRowsTable({
   emptyMessage?: string
   topology: boolean
   subsection?: string
+  vendor?: string
   sortCol?: string | null
   sortAsc?: boolean
   onSort?: (col: string) => void
@@ -68,6 +72,7 @@ export function SourceRowsTable({
   onToggleTopology?: (id: string) => void
 }) {
   const hasSort = Boolean(onSort)
+  const compactPolicy = isPolicyDefaultSection(subsection, vendor) || (['palo_alto', 'cisco_asa'].includes(vendor) && subsection === 'nat')
   const interfaceView = topology || isInterfaceSection(subsection)
   const issueColumn = columns.includes('name') ? 'name' : columns[0]
   const topologyConnectors = useMemo(() => {
@@ -115,18 +120,19 @@ export function SourceRowsTable({
     return guides
   }, [rows, topology])
   const estimatedWidths = useMemo(() => Object.fromEntries(columns.map((key) => {
-    const label = topology && key === 'name' ? 'Interface' : tableColumnLabel(key, subsection)
+    const label = topology && key === 'name' ? 'Interface' : tableColumnLabel(key, subsection, vendor)
     return [key, estimateColumnWidthPx(key, rows, {
       label,
       flatStatus: true,
+      policy: compactPolicy,
       getValue: (row: ReportRowRecord) => {
         const value = topology && key === 'name' ? row.display_name ?? row.name : row[key]
         return inventoryDisplayText(key, value, subsection)
       },
     })]
-  })), [columns, rows, topology, subsection])
+  })), [columns, rows, topology, subsection, vendor, compactPolicy])
   const tableColumns = useMemo<DataTableColumn<ReportRowRecord>[]>(() => columns.map((key) => {
-    const label = topology && key === 'name' ? 'Interface' : tableColumnLabel(key, subsection)
+    const label = topology && key === 'name' ? 'Interface' : tableColumnLabel(key, subsection, vendor)
     const fullLabel = topology && key === 'name' ? 'Interface' : fieldLabel(key)
     return {
       key,
@@ -136,8 +142,9 @@ export function SourceRowsTable({
       widthKind: columnWidth(key),
       customIdentityCell: topology && key === 'name',
       mono: isMonoColumn(key),
+      singleLine: compactPolicy && ['rule_order', 'policy_id', 'action', 'effective_action', 'nat', 'status', 'effective_status', 'disabled', 'enabled', 'inactive', 'effective_state', 'position', 'source_sequence', 'source_order'].includes(key),
       sortable: hasSort,
-      cellText: (row) => (topology || subsection === 'interfaces') && ['ip', 'zone', 'security_zone', 'virtual_routers'].includes(key) && Array.isArray(row[key]) && row[key].length === 0 ? '—' : isCoverageSection(subsection) && ['status', 'extraction_status'].includes(key) ? coverageStatusLabel(row[key]) : isCoverageSection(subsection) && Array.isArray(row[key]) && row[key].length === 0 ? '—' : cellSummary(topology && key === 'ip'
+      cellText: (row) => key === 'address_kind' ? addressKindLabel(row) : (topology || subsection === 'interfaces') && ['ip', 'zone', 'security_zone', 'virtual_routers'].includes(key) && Array.isArray(row[key]) && row[key].length === 0 ? '—' : isCoverageSection(subsection) && ['status', 'extraction_status'].includes(key) ? coverageStatusLabel(row[key]) : isCoverageSection(subsection) && Array.isArray(row[key]) && row[key].length === 0 ? '—' : cellSummary(topology && key === 'ip'
         ? interfaceAddressDisplay(row[key])
         : topology && key === 'alias' && !String(row.alias ?? '').trim() ? row.description : row[key]),
       cellTitle: (row, summaryText) => cellTooltip(topology && key === 'ip'
@@ -173,7 +180,7 @@ export function SourceRowsTable({
             {issueLabel && <span className="interface-issue-text" title={issueLabel}>{issueLabel === 'Topology issue' ? 'Issue' : issueLabel}<span className="visually-hidden">{issueLabel === 'Topology issue' ? ' (topology)' : ' (extraction coverage)'}</span></span>}
           </div>
         }
-        const shownText = inventoryDisplayText(key, value, subsection, topology && key === 'ip' && !(Array.isArray(value) && !value.length) ? cellSummary(interfaceAddressDisplay(value)) : summaryText)
+        const shownText = key === 'address_kind' ? addressKindLabel(row) : inventoryDisplayText(key, value, subsection, topology && key === 'ip' && !(Array.isArray(value) && !value.length) ? cellSummary(interfaceAddressDisplay(value)) : summaryText)
         if (topology && !issueLabel && ['alias', 'description', 'security_zone', 'sdwan_zone', 'vdom', 'scope', 'role', 'vrf'].includes(key)) return <span className="topology-secondary-cell">{shownText}</span>
         if (isCoverageSection(subsection) && ['status', 'extraction_status'].includes(key)) {
           const status = String(value ?? '').toUpperCase()
@@ -191,7 +198,7 @@ export function SourceRowsTable({
         return review ? <>{content}{' '}<span className={`inventory-tone-${review.tone} inventory-review-text`}>({review.text})</span></> : content
       },
     }
-  }), [columns, estimatedWidths, topology, hasSort, collapsedTopologyIds, onToggleTopology, onSelect, topologyConnectors, subsection, interfaceView, issueColumn])
+  }), [columns, estimatedWidths, topology, hasSort, collapsedTopologyIds, onToggleTopology, onSelect, topologyConnectors, subsection, interfaceView, issueColumn, vendor, compactPolicy])
 
   return (
     <DataTable

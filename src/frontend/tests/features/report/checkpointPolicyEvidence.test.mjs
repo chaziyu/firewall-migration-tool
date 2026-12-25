@@ -1,14 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { reportSections } from '../../../src/features/report/presentation/sectionGrouping.ts'
-import { defaultColumns, fieldLabel } from '../../../src/features/report/presentation/columns.ts'
+import { defaultColumns, fieldLabel, rowColumns } from '../../../src/features/report/presentation/columns.ts'
 
-test('Check Point routing scope and bond settings are visible in report tables', () => {
+test('Check Point routing scope is visible and advanced bond settings remain selectable', () => {
   const row = { routing_instance: 'example', mtu: 1500, bond_mode: 'active-backup' }
   for (const section of ['interfaces', 'interface_topology', 'routes']) {
     const columns = defaultColumns([row], section, 'checkpoint')
     assert.ok(columns.includes('routing_instance'))
-    if (section !== 'routes') assert.ok(columns.includes('mtu') && columns.includes('bond_mode'))
+    if (section !== 'routes') {
+      const available = rowColumns([row], section, 'checkpoint')
+      assert.ok(available.includes('mtu') && available.includes('bond_mode'))
+      assert.ok(!columns.includes('mtu') && !columns.includes('bond_mode'))
+    }
   }
 })
 

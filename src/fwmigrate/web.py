@@ -234,7 +234,7 @@ def create_app(test_config=None):
         'MAX_CONCURRENT_EXPORTS',
         int(os.environ.get('FWMIGRATE_MAX_CONCURRENT_EXPORTS', '3' if is_local_mode else '2')),
     )
-    from fwmigrate.collection.source_limits import DEFAULT_CONFIG_MIB
+    from fwmigrate.collection.source_limits import DEFAULT_CONFIG_MIB, DEFAULT_TSF_MIB
     default_max_upload_mb = str(DEFAULT_CONFIG_MIB) if is_local_mode else '50'
     app.config.setdefault('MAX_UPLOAD_MB', int(os.environ.get('FWMIGRATE_MAX_UPLOAD_MB', default_max_upload_mb)))
     app.config.setdefault(
@@ -248,7 +248,7 @@ def create_app(test_config=None):
     )
     if app.config.get('MAX_CONTENT_LENGTH') is None:
         app.config['MAX_CONTENT_LENGTH'] = default_max_content_length
-    default_tsf_max_mb = '500' if app.config['WEB_MODE'] == 'local' else '100'
+    default_tsf_max_mb = str(DEFAULT_TSF_MIB) if is_local_mode else '100'
     app.config.setdefault('TSF_MAX_ZIP_MB', int(os.environ.get('FWMIGRATE_TSF_MAX_ZIP_MB', default_tsf_max_mb)))
     app.config.setdefault('TSF_SESSION_TTL_HOURS', int(os.environ.get('FWMIGRATE_TSF_SESSION_TTL_HOURS', '6')))
     app.config.setdefault(
@@ -344,8 +344,8 @@ def create_app(test_config=None):
     register_sanitizer_routes(app)
     register_portable_cli_routes(app)
     register_simulator_routes(app)
+    register_tsf_routes(app)
     if not is_browser_runtime:
-        register_tsf_routes(app)
         register_update_routes(app)
     register_reference_routes(app)
     if not is_browser_runtime:

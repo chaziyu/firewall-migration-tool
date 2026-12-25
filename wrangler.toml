@@ -1,0 +1,10 @@
+name = "firewall-migration-tool"
+main = "browser-runtime/cloudflare/worker.mjs"
+compatibility_date = "2026-12-25"
+workers_dev = true
+preview_urls = false
+
+[assets]
+directory = "./dist-web"
+binding = "ASSETS"
+run_worker_first = true

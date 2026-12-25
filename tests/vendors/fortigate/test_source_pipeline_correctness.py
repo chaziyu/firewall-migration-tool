@@ -381,9 +381,9 @@ end
         reporter.export_excel(analysis, output, profile=profile)
         workbook = load_workbook(io.BytesIO(output.getvalue()))
         if profile is ExcelExportProfile.FAST:
-            assert "FortiGate Source Inventory" not in workbook.sheetnames
+            assert "Source Inventory" not in workbook.sheetnames
             continue
-        sheet = workbook["FortiGate Source Inventory"]
+        sheet = workbook["Source Inventory"]
         headers = [cell.value for cell in sheet[3]]
         rows = [dict(zip(headers, row)) for row in sheet.iter_rows(min_row=4, values_only=True)]
         assert len(rows) == 3 and all(row["Extraction Status"] == "EMPTY_SECTION" for row in rows)
@@ -421,8 +421,8 @@ end
         assert response.status_code == 200
         if route.endswith("excel"):
             workbook = load_workbook(io.BytesIO(response.data))
-            assert "FortiGate Source Inventory" in workbook.sheetnames
-            assert "Review Required" in workbook.sheetnames
+            assert "Source Inventory" in workbook.sheetnames
+            assert "Config Findings" in workbook.sheetnames
 
 
 def test_repeated_native_edits_preserve_final_state_and_source_inventory():

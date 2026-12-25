@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from 'react'
 import { apiFetch } from '../api/client'
+import runtimeDefaults from '../platform/runtimeDefaults.json'
 import { markStartupMilestone } from '../utils/startupTelemetry.js'
 import { notifyDesktopBackendReady, subscribeToDesktopReset } from '../platform/desktop/lifecycle'
 import {
@@ -40,12 +41,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [backendStartupState, setBackendStartupState] = useState<'starting' | 'ready' | 'failed'>('starting')
   const [capabilitiesAttempt, setCapabilitiesAttempt] = useState(0)
   const [liveDeviceAccess, setLiveDeviceAccess] = useState(false)
-  const [offlineBackupEnabled, setOfflineBackupEnabled] = useState(false)
-  const [checkpointBackupMaxBytes, setCheckpointBackupMaxBytes] = useState<number>()
-  const [fmcBackupMaxBytes, setFmcBackupMaxBytes] = useState<number>()
+  const [offlineBackupEnabled, setOfflineBackupEnabled] = useState(runtimeDefaults.offlineBackupEnabled)
+  const [tsfEnabled, setTsfEnabled] = useState(runtimeDefaults.tsfEnabled)
+  const [checkpointBackupMaxBytes, setCheckpointBackupMaxBytes] = useState(runtimeDefaults.checkpointBackupMaxBytes)
+  const [fmcBackupMaxBytes, setFmcBackupMaxBytes] = useState(runtimeDefaults.fmcBackupMaxBytes)
   const browserRuntime = import.meta.env.VITE_BROWSER_RUNTIME === '1'
-  const [tsfMaxZipMb, setTsfMaxZipMb] = useState(browserRuntime ? 1 : 500)
-  const [maxUploadMb, setMaxUploadMb] = useState(500)
+  const [tsfMaxZipMb, setTsfMaxZipMb] = useState(runtimeDefaults.tsfMaxZipMb)
+  const [maxUploadMb, setMaxUploadMb] = useState(runtimeDefaults.maxUploadMb)
   const [workspaceMeta, setWorkspaceMeta] = useState<SidebarWorkspaceMeta | null>(null)
   const [workspaceActions, setWorkspaceActions] = useState<WorkspaceTopbarActions | null>(null)
   const [sidebarSlot, setSidebarSlot] = useState<SidebarSlot | null>(null)
@@ -107,6 +109,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         notifyDesktopBackendReady()
         setLiveDeviceAccess(capabilities.live_device_access === true)
         setOfflineBackupEnabled(capabilities.fmc_backup_enabled === true && capabilities.checkpoint_backup_enabled === true)
+        setTsfEnabled(capabilities.tsf_enabled === true)
         if (typeof capabilities.checkpoint_backup_max_bytes === 'number') setCheckpointBackupMaxBytes(capabilities.checkpoint_backup_max_bytes)
         if (typeof capabilities.fmc_backup_max_bytes === 'number') setFmcBackupMaxBytes(capabilities.fmc_backup_max_bytes)
         if (typeof capabilities.tsf_max_zip_mb === 'number' && capabilities.tsf_max_zip_mb > 0) {
@@ -222,6 +225,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       retryCapabilities,
       liveDeviceAccess,
       offlineBackupEnabled,
+      tsfEnabled,
       checkpointBackupMaxBytes,
       fmcBackupMaxBytes,
       tsfMaxZipMb,
@@ -248,6 +252,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       retryCapabilities,
       liveDeviceAccess,
       offlineBackupEnabled,
+      tsfEnabled,
       checkpointBackupMaxBytes,
       fmcBackupMaxBytes,
       tsfMaxZipMb,

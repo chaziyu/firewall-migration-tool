@@ -176,11 +176,15 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     './presentation/securityAudit': loadCjs('../src/features/report/presentation/securityAudit.ts', {}),
     './reportFormatting': reportShared,
     '../source/sourceApi': overrides['../source/sourceApi'] ?? {},
+    '../source/exportNames': loadCjs('../src/features/source/exportNames.ts', {}),
     './validationTargets': presentation,
     './reportPresentation': presentation,
     './ReportDetails': {},
   })
+  const objectTypes = loadCjs('../src/features/report/objects/objectTypes.ts', {})
   const SourceRowsTable = loadCjs('../src/features/report/SourceRowsTable.tsx', {
+    './schemas/policyColumns': policyColumns,
+    './objects/objectTypes': objectTypes,
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
     '../../components/common/DataTable': { DataTable },
@@ -189,7 +193,6 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     './reportFormatting': reportShared,
     './reportPresentation': presentation,
   }).SourceRowsTable
-  const objectTypes = loadCjs('../src/features/report/objects/objectTypes.ts', {})
   const objectStyles = new Proxy({}, { get: (_target, property) => String(property) })
   const TabBar = loadCjs('../src/components/templates/TabBar.tsx', {
     'react/jsx-runtime': jsxRuntime,
@@ -234,6 +237,8 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     '../presentation/sectionGrouping': presentation,
     './presentation/singleton': presentation,
     '../presentation/singleton': presentation,
+    './schemas/policyColumns': policyColumns,
+    '../schemas/policyColumns': policyColumns,
     './presentation/policyOrder': policyOrder,
     '../presentation/policyOrder': policyOrder,
     './presentation/systemOverview': presentation,
@@ -270,13 +275,10 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     '../objects/objectTypes': objectTypes,
     './objects/ObjectFilterBar': { ObjectFilterBar },
     '../objects/ObjectFilterBar': { ObjectFilterBar },
-    './objects/ObjectAnalysisPanel': { ObjectAnalysisPanel: 'ObjectAnalysisPanel' },
-    '../objects/ObjectAnalysisPanel': { ObjectAnalysisPanel: 'ObjectAnalysisPanel' },
     './ValidationFindingsView': validationModule,
     '../ValidationFindingsView': validationModule,
     './VpnInspectorView': { VpnInspectorView: 'VpnInspectorView' },
     '../VpnInspectorView': { VpnInspectorView: 'VpnInspectorView' },
-    '../relationships/NetworkDiagram': { TopologyDiagram: 'TopologyDiagram' },
     '../relationships/RelationshipInspector': { RelationshipInspector: 'RelationshipInspector' },
     '../relationships/systemModel': { isSystemRelationshipSection: (vendor, section) => (vendor === 'fortigate' && section === 'ha_config') || (vendor === 'palo_alto' && ['ha_configs', 'system_settings'].includes(section)) },
     './SecurityAuditPanel': { PublicExposureCard: 'PublicExposureCard', SecurityAuditPanel: 'SecurityAuditPanel' },
@@ -309,6 +311,7 @@ export function createSourceReportMocks(hooks, overrides = {}) {
       fetchOverviewAssessment: async () => ({ exposure: [], posture: { internet: 'Unknown', internet_sub: '', disk: 'Unknown', disk_sub: '' } }),
       ...overrides['../source/sourceApi'],
     },
+    '../../source/exportNames': loadCjs('../src/features/source/exportNames.ts', {}),
     '../../source/sourceApi': {
       getEvidenceIdentity,
       fetchObjectAnalysis: async () => ({ results: [] }),

@@ -136,15 +136,18 @@ def group_reconcile_key(row: dict[str, Any]) -> tuple[Any, ...] | None:
     return (name.strip().casefold(), _norm_members(row.get("members") or ()))
 
 
-def service_reconcile_key(row: dict[str, Any]) -> tuple[str, str, str] | None:
+def service_reconcile_key(row: dict[str, Any]) -> tuple[Any, ...] | None:
     name = row.get("name")
     if not isinstance(name, str) or not name.strip():
         return None
-    if row.get("source_port"):
+    if row.get("source_port") is not None:
         return None
     proto = str(row.get("protocol") or "").strip().casefold()
     port = str(row.get("port") or "").strip().casefold()
-    return (name.strip().casefold(), proto, port)
+    return (name.strip().casefold(), proto, port, *(
+        str(row[key]).casefold() if row.get(key) is not None else None
+        for key in ("end_port", "icmp_type", "icmp_code")
+    ))
 
 
 def _format_ip(ip: str | None, mask: str | None) -> str | None:
@@ -246,6 +249,8 @@ def build_reconciled_interfaces(
         ips = []
         if formatted := _format_ip(item.ip, item.mask):
             ips.append(formatted)
+        elif matched is not None and matched.address and verified.get(item.source_attributes.get("source_line_number")) == matched.source_id:
+            ips.append(matched.address)
         if getattr(item, "standby_ip", None):
             ips.append(f"standby:{item.standby_ip}")
         ips.extend(getattr(item, "ipv6_addresses", ()) or ())
@@ -311,7 +316,7 @@ def build_reconciled_interfaces(
             "ip": [item.address] if item.address else [],
             "zone": zones,
             "source_id": item.source_id,
-            "status": "EXTRACTED",
+            "status": "SHUTDOWN" if getattr(item, "shutdown", False) else "EXTRACTED",
             "scope": scope_fn(item),
             "scope_details": details,
             **details,

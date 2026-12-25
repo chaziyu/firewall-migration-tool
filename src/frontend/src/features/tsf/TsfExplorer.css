@@ -13,7 +13,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  min-height: 36px;
+  min-height: var(--control-height-compact);
   padding: 0;
 }
 
@@ -44,12 +44,7 @@
   font-weight: 600;
 }
 
-.tsf-search-controls {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1 1 320px;
-}
+.tsf-search-controls { flex: 1 1 320px; min-width: 0; }
 
 .tsf-search-input {
   flex: 1 1 auto;
@@ -357,8 +352,7 @@
   color: var(--text-heading);
 }
 
-.tsf-field input,
-.tsf-field select,
+.tsf-field input:not([type='checkbox']):not([type='radio']),
 .tsf-field textarea {
   padding: 6px 10px;
   border: 1px solid var(--line-strong);
@@ -745,7 +739,7 @@
 
 /* File explorer: compact controls and bounded viewer scrolling. */
 .tsf-explorer-file-mode { gap: var(--space-3); }
-.tsf-explorer-file-mode .tsf-toolbar { min-height: 30px; gap: var(--space-2); }
+.tsf-explorer-file-mode .tsf-toolbar { gap: var(--space-2); }
 .tsf-explorer-file-mode .tsf-mode-btn { min-height: var(--control-height-compact); padding: 3px 10px; }
 .tsf-explorer-file-mode .tsf-search-input, .tsf-jump-form input { box-sizing: border-box; min-height: var(--control-height-compact); height: var(--control-height-compact); font-size: 12px; padding: 4px 8px; }
 .tsf-explorer-file-mode .tsf-viewer-wrap, .tsf-explorer-file-mode .tsf-split { min-height: 0; min-width: 0; }
@@ -801,4 +795,10 @@
   border-radius: var(--radius-sm);
   max-block-size: 24rem;
   overflow: auto;
+}
+
+@media (pointer: coarse) {
+  .tsf-explorer-file-mode .tsf-mode-btn,
+  .tsf-explorer-file-mode .tsf-search-input,
+  .tsf-jump-form input, .tsf-tree-filter input { min-height: var(--control-height); }
 }
