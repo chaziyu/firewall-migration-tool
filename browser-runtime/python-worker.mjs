@@ -197,7 +197,11 @@ async function lifecycleText(name, maxBytes, signal) {
 async function refreshLifecycle() {
   const due = python.runPython('from fwmigrate.analysis.maintenance import catalog_snapshot; catalog_snapshot.due()');
   if (!due) return;
-  const signal = AbortSignal.timeout(5000);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+  const signal = controller.signal;
+  python.globals.set('lifecycle_manifest_text', '');
+  python.globals.set('lifecycle_catalog_texts', '{}');
   try {
     const manifestText = await lifecycleText('manifest.json', 16 * 1024, signal);
     python.globals.set('lifecycle_manifest_text', manifestText);
@@ -209,6 +213,7 @@ async function refreshLifecycle() {
   } catch {
     python.runPython('catalog_snapshot.failed()');
   } finally {
+    clearTimeout(timeout);
     python.globals.delete('lifecycle_manifest_text');
     python.globals.delete('lifecycle_catalog_texts');
   }

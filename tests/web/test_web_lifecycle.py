@@ -63,6 +63,8 @@ def test_preview_includes_nonblocking_lifecycle_without_network(monkeypatch):
     def _fail_network(*_args, **_kwargs):
         raise AssertionError("Preview must not perform outbound HTTP calls")
 
+    monkeypatch.setattr(catalog_snapshot, "_fetch", _fail_network)
+
     monkeypatch.setattr(lifecycle_eval, "_fetch_endoflife_branches", _fail_network)
     monkeypatch.setattr(lifecycle_eval, "_fetch_fortinet_rss_latest", _fail_network)
     monkeypatch.setattr(lifecycle_eval, "_fetch_panos_endoflife_branches", _fail_network)
@@ -137,6 +139,8 @@ def test_get_lifecycle_endpoint_fetches_live_and_rejects_unknown_vendor(monkeypa
     fg_card = fg_live.get_json()["lifecycle"]
     assert fg_card["needs_live_refresh"] is False
     assert fg_card["badge"]["text"] == "Hardware Unverified"
+    assert fg_card["source_label"] == "Online catalog"
+    assert any("7.4.99" in row["value"] for row in fg_card["rows"])
 
     pa_live = client.get("/api/lifecycle?vendor=palo_alto&version=11.1.4-h1&exact=true")
     assert pa_live.status_code == 200
@@ -145,6 +149,7 @@ def test_get_lifecycle_endpoint_fetches_live_and_rejects_unknown_vendor(monkeypa
     assert pa_card["badge"]["text"] == "Hardware Compatibility Unverified"
     assert pa_card["badge"]["variant"] == "muted"
     assert pa_card["data_freshness"] == "fresh"
+    assert any("11.1.99" in row["value"] for row in pa_card["rows"])
 
     pa_model = client.get(
         "/api/lifecycle?vendor=palo_alto&model=PA220&version=10.2.10-h4&exact=true"
@@ -164,6 +169,8 @@ def test_get_lifecycle_endpoint_fetches_live_and_rejects_unknown_vendor(monkeypa
 def test_excel_export_writes_offline_lifecycle_rows_without_network(monkeypatch):
     def _fail_network(*_args, **_kwargs):
         raise AssertionError("Excel export must not perform outbound HTTP calls")
+
+    monkeypatch.setattr(catalog_snapshot, "_fetch", _fail_network)
 
     monkeypatch.setattr(lifecycle_eval, "_fetch_endoflife_branches", _fail_network)
     monkeypatch.setattr(lifecycle_eval, "_fetch_fortinet_rss_latest", _fail_network)
@@ -205,9 +212,8 @@ def test_excel_export_writes_offline_lifecycle_rows_without_network(monkeypatch)
 
 
 def test_persistent_lifecycle_cache_is_local_deployment_only(tmp_path, monkeypatch):
-    from fwmigrate.analysis.maintenance import lifecycle as lifecycle_eval
     configured = []
-    monkeypatch.setattr(lifecycle_eval, "configure_persistent_lifecycle_cache", configured.append)
+    monkeypatch.setattr(catalog_snapshot, "configure", lambda storage_dir, **kwargs: configured.append(storage_dir))
     create_app({"TESTING": True, "WEB_MODE": "public"})
     assert configured[-1] is None
     create_app({"TESTING": True, "WEB_MODE": "local", "LIFECYCLE_CACHE_DIR": str(tmp_path)})

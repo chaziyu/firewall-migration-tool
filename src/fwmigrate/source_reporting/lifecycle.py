@@ -84,6 +84,7 @@ def _fortigate_display_rows(result: dict[str, Any]) -> list[dict[str, str]]:
         {"label": "Latest Compatible Patch", "value": compatible},
         {"label": "Recommended Firmware", "value": recommended},
         {"label": "Firmware Status", "value": str(result.get("branch_status") or "unknown").replace("_", " ").title()},
+        {"label": "Catalog Updated", "value": str(result.get("snapshot_updated_at") or "Unknown")},
         {"label": "Data Freshness", "value": str(result.get("data_freshness") or "offline").title()},
         {"label": "Last Successful Update", "value": last_updated},
         {"label": "Branch End of Engineering Support (EOES)", "value": str(branch_eoes)},
@@ -202,6 +203,7 @@ def _paloalto_display_rows(result: dict[str, Any]) -> list[dict[str, str]]:
         {"label": "TAC Preferred Release", "value": str(result.get("preferred_release") or "Unverified")},
         {"label": "Support Entitlement", "value": str(result.get("support_entitlement") or "Unknown").title()},
         {"label": "Recommended Firmware", "value": recommended},
+        {"label": "Catalog Updated", "value": str(result.get("snapshot_updated_at") or "Unknown")},
         {"label": "Data Freshness", "value": str(result.get("data_freshness") or "offline").title()},
         {"label": "Last Successful Update", "value": str(result.get("last_successful_update") or "Unknown")},
         {"label": "Latest Release Date", "value": latest_date},
@@ -296,6 +298,7 @@ def _asa_display_rows(result: dict[str, Any]) -> list[dict[str, str]]:
         {"label": "Hardware / Platform", "value": str(result.get("platform_hint") or "Unknown")},
         {"label": "Latest Release in Branch", "value": latest_val},
         {"label": "Branch End of Life (EOL)", "value": branch_eos_val},
+        {"label": "Catalog Updated", "value": str(result.get("snapshot_updated_at") or "Unknown")},
         {"label": "Data Freshness", "value": str(result.get("data_freshness") or "offline").title()},
         {"label": "Last Successful Update", "value": str(result.get("last_successful_update") or "Unknown")},
     ]

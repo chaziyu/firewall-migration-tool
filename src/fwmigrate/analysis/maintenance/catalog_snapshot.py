@@ -5,13 +5,14 @@ Browser JavaScript supplies same-origin bytes to the same Python validator.
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import re
-from threading import RLock
+from threading import Lock, RLock
 from time import time
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 import tempfile
@@ -27,6 +28,7 @@ TTL = 86400
 RETRY = 300
 
 _lock = RLock()
+_refresh_lock = Lock()
 _enabled = False
 _browser = False
 _online = False
@@ -142,6 +144,8 @@ def _candidate(manifest, texts, *, previous=None):
     raws = {}
     data = {}
     bundled = _bundled_raws()
+    if not isinstance(texts, dict) or not set(texts).issubset(NAMES) or not all(isinstance(value, str) for value in texts.values()):
+        raise ValueError("invalid lifecycle catalog payload")
     for name in NAMES:
         entry = manifest["files"][name]
         if name in texts:
@@ -162,6 +166,17 @@ def _candidate(manifest, texts, *, previous=None):
             for key in ("branches", "models"):
                 if isinstance(old.get(key), dict) and not set(old[key]).issubset(data[name].get(key, {})):
                     raise ValueError("incomplete lifecycle catalog")
+                if not isinstance(old.get(key), dict):
+                    continue
+                for identity, previous_fields in old[key].items():
+                    current_fields = data[name][key][identity]
+                    for field, status in previous_fields.get("field_verification", {}).items():
+                        if status == "verified" and current_fields.get("field_verification", {}).get(field) != "verified":
+                            raise ValueError("verified lifecycle evidence removed")
+                    for field, provenance in previous_fields.get("field_provenance", {}).items():
+                        if isinstance(provenance, dict) and provenance.get("verification_status") == "verified":
+                            if current_fields.get("field_provenance", {}).get(field, {}).get("verification_status") != "verified":
+                                raise ValueError("verified lifecycle provenance removed")
         raws[name] = raw.decode("utf-8")
     return {"manifest": manifest, "texts": raws, "data": data}
 
@@ -298,12 +313,18 @@ def refresh():
     """Called only by explicit local lifecycle refresh; preview/export never fetch."""
     if _browser or not due():
         return
-    with _lock:
+    # Serialize refresh requests, not reads: preview/export can use the last
+    # complete snapshot while an explicit lifecycle GET downloads a candidate.
+    with _refresh_lock:
         if not due():
             return
         try:
             manifest = json.loads(_fetch("manifest.json", MAX_MANIFEST))
-            texts = {name: _fetch(name, manifest["files"][name]["bytes"]).decode("utf-8") for name in missing(manifest)}
+            names = missing(manifest)
+            def download(name):
+                return name, _fetch(name, manifest["files"][name]["bytes"]).decode("utf-8")
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                texts = dict(pool.map(download, names))
             accept(manifest, texts)
         except (OSError, ValueError, TypeError, KeyError, UnicodeError):
             failed()

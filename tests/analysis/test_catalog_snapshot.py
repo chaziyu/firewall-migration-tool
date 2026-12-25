@@ -72,3 +72,22 @@ def test_manifest_rejects_unexpected_files():
     manifest["files"]["../../secret"] = manifest["files"][cs.NAMES[0]]
     with pytest.raises(ValueError):
         cs.validate_manifest(manifest)
+
+def test_preview_can_read_snapshot_while_network_refresh_is_blocked(monkeypatch):
+    from threading import Event, Thread
+    cs.configure()
+    started, release = Event(), Event()
+    def fetch(name, limit):
+        started.set()
+        assert release.wait(3)
+        raise OSError("offline")
+    monkeypatch.setattr(cs, "_fetch", fetch)
+    thread = Thread(target=cs.refresh)
+    thread.start()
+    try:
+        assert started.wait(3)
+        assert cs.read(cs.NAMES[0], {"bundled": True})[0] == {"bundled": True}
+    finally:
+        release.set()
+        thread.join(3)
+    assert not thread.is_alive()
