@@ -1,24 +1,95 @@
 name: Lifecycle snapshot review
 on:
   workflow_dispatch:
+    inputs:
+      hardware:
+        description: Also check hardware and compatibility (normally Monday UTC)
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - 'scripts/maintenance/refresh_lifecycle.py'
+      - 'src/fwmigrate/analysis/maintenance/lifecycle.py'
+      - 'src/fwmigrate/analysis/maintenance/lifecycle_data/**'
+      - 'tests/analysis/test_lifecycle.py'
+      - 'tests/analysis/test_refresh_lifecycle.py'
+      - '.github/workflows/refresh-lifecycle.yml'
+
 permissions:
   contents: read
+concurrency:
+  group: lifecycle-review-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  refresh:
+  validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.14'
-      - name: Fetch and validate candidate snapshots
+          cache: pip
+      - run: python -m pip install -e ".[dev]"
+      - name: Test lifecycle code and fixtures
+        run: python -m pytest -q tests/analysis/test_lifecycle.py tests/analysis/test_refresh_lifecycle.py tests/reporting/test_excel_export_lifecycle.py tests/vendors/cisco_asa/test_security_and_lifecycle.py tests/web/test_web_lifecycle.py
+
+  refresh:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+          cache: pip
+      - run: python -m pip install -e ".[dev]"
+      - name: Fetch candidate snapshots
         env:
-          PYTHONPATH: src
-        run: python scripts/maintenance/refresh_lifecycle.py --write
-      - name: Upload candidate snapshots for review
+          CHECK_HARDWARE: ${{ inputs.hardware }}
+        run: |
+          args=(--write --report lifecycle-review.json)
+          if [[ "$CHECK_HARDWARE" == true || "$(date -u +%u)" == 1 ]]; then
+            args+=(--hardware)
+          fi
+          python scripts/maintenance/refresh_lifecycle.py "${args[@]}"
+      - name: Test candidate catalogs
+        run: python -m pytest -q tests/analysis/test_lifecycle.py tests/analysis/test_refresh_lifecycle.py tests/reporting/test_excel_export_lifecycle.py tests/vendors/cisco_asa/test_security_and_lifecycle.py tests/web/test_web_lifecycle.py
+      - name: Upload evidence and candidate catalogs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: lifecycle-candidate
-          path: src/fwmigrate/analysis/maintenance/lifecycle_data/*.json
+          path: |
+            lifecycle-review.json
+            src/fwmigrate/analysis/maintenance/lifecycle_data/*.json
+      - name: Publish review pull request only if catalogs changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dir=src/fwmigrate/analysis/maintenance/lifecycle_data
+          if git diff --quiet -- "$dir"; then
+            echo "No catalog changes." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          branch=automation/lifecycle-snapshot-$GITHUB_RUN_ID
+          existing=$(gh pr list --state open --base main --json headRefName,url --jq '[.[] | select(.headRefName | startswith("automation/lifecycle-snapshot-"))][0].url // empty')
+          if [[ -n "$existing" ]]; then
+            echo "Existing review PR retained: $existing. Latest candidate is in the artifact." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add -- "$dir"
+          git commit -m "Refresh lifecycle catalog snapshots"
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" --title "Refresh lifecycle catalog snapshots" --body "Validated candidate lifecycle data. Review source conflicts and hardware evidence in the lifecycle-candidate artifact for this workflow run. No auto-merge."

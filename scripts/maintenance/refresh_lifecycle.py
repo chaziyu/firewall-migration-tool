@@ -1,103 +1,423 @@
-"""Refresh public lifecycle snapshots without changing verified hardware fields.
+"""Check public lifecycle evidence and prepare review-only catalog changes.
 
-Run from repository root: python scripts/maintenance/refresh_lifecycle.py --write
-Default is dry run. Runtime user caches are not touched.
+No credentials, customer data or runtime caches are used. Missing evidence never
+deletes catalog entries. --write changes only the checked-out JSON catalogs.
 """
 from __future__ import annotations
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
+from urllib.parse import urljoin, urlparse
+from urllib.request import Request, urlopen
+from xml.etree import ElementTree as ET
 
+from lxml import html
 from fwmigrate.analysis.maintenance import lifecycle as lc
+
+FG_SOFTWARE = "https://support.fortinet.com/rss/Software.xml"
+FG_HARDWARE = "https://support.fortinet.com/rss/Hardware.xml"
+PA_SOFTWARE = "https://www.paloaltonetworks.com/services/support/end-of-life-announcements/end-of-life-summary"
+PA_HARDWARE = "https://www.paloaltonetworks.com/services/support/end-of-life-announcements/hardware-end-of-life-dates"
+PA_COMPAT = "https://docs.paloaltonetworks.com/compatibility-matrix/reference/supported-os-releases-by-model/palo-alto-networks-next-gen-firewalls"
+FG_COMPAT = "https://docs.fortinet.com/document/fortigate/latest/fortios-release-notes/760203/introduction-and-supported-models"
+ASA_INDEX = "https://www.cisco.com/c/en/us/support/security/adaptive-security-appliance-asa-software/series.html"
+ASA_COMPAT = "https://www.cisco.com/c/en/us/td/docs/security/asa/compatibility/asamatrx.html"
+ASA_EOL = "https://www.cisco.com/c/en/us/products/collateral/security/asa-firepower-services/asa-release-9-23-asav-asdm-release-7-23-eol.html"
+
+
+def fetch(url):
+    with urlopen(Request(url, headers={"User-Agent": "FirewallMigrationTool lifecycle review"}), timeout=20) as response:
+        raw = response.read(12_000_001)
+    if not raw or len(raw) > 12_000_000:
+        raise ValueError("empty or oversized source")
+    return raw
+
+
+def clean(value):
+    return " ".join(value.replace("\xa0", " ").split())
+
+
+def date_value(value):
+    value = re.sub(r"(?<=\d)(?:st|nd|rd|th)\b", "", clean(value)).rstrip("^*+ ")
+    for fmt in ("%Y-%m-%d", "%B %d, %Y", "%b %d, %Y", "%m/%d/%Y"):
+        try:
+            return datetime.strptime(value, fmt).date().isoformat()
+        except ValueError:
+            pass
+    return None
+
+
+def rows(raw):
+    document = html.fromstring(raw)
+    return [[ [clean(cell.text_content()) for cell in row.xpath("./th|./td")]
+              for row in table.xpath(".//tr")] for table in document.xpath("//table")]
+
+
+def unique_records(records):
+    """Reject conflicting duplicate identities, rather than choosing first/last."""
+    out, conflicts = {}, set()
+    for key, values in records:
+        if key in out and out[key] != values:
+            conflicts.add(key)
+        out[key] = values
+    for key in conflicts:
+        del out[key]
+    if not out:
+        raise ValueError("no unambiguous records")
+    return out
+
+
+def rss_records(raw, hardware=False):
+    root = ET.fromstring(raw)
+    if root.tag != "rss" or root.find("channel") is None:
+        raise ValueError("not an RSS feed")
+    fields = ({"End of Order": "eoo", "Last Service Extension": "lsed", "End of Support": "eos",
+               "Last Supported Software Version": "last_supported_firmware"} if hardware else
+              {"Release": "release_date", "End of Engineering Support": "eoes", "End of Support": "eos"})
+    records = []
+    for item in root.findall("./channel/item"):
+        title = (item.findtext("title") or "").strip()
+        description = item.findtext("description") or ""
+        parts = dict((key.strip(), value.strip().rstrip(",")) for key, value in
+                     re.findall(r"([^:<>,]+):\s*([^<]+)", description))
+        if hardware:
+            match = re.fullmatch(r"(FortiGate|FortiWiFi|FortiGate Rugged)-([0-9][A-Z0-9-]+)", title, re.I)
+            if not match or parts.get("Category") not in ("FortiGate", "FortiWiFi", "FortiGate Rugged"):
+                continue
+            prefix = {"fortigate": "FG", "fortiwifi": "FWF", "fortigate rugged": "FGR"}[match[1].lower()]
+            key = prefix + "-" + match[2].upper()
+        else:
+            match = re.fullmatch(r"FortiOS (\d+\.\d+)", title)
+            if not match:
+                continue
+            key = match[1]
+        values = {}
+        for label, field in fields.items():
+            value = parts.get(label, "")
+            if field == "last_supported_firmware":
+                if re.fullmatch(r"\d+\.\d+(?:\.(?:\d+|x))?", value):
+                    values[field] = value
+            elif parsed := date_value(value):
+                values[field] = parsed
+        if values:
+            records.append((key, values))
+    return unique_records(records)
+
+
+def firmware_dates(raw):
+    records = []
+    for item in ET.fromstring(raw).findall("./channel/item"):
+        match = re.fullmatch(r"FortiOS (\d+\.\d+\.\d+)", item.findtext("title") or "")
+        if not match:
+            continue
+        try:
+            published = parsedate_to_datetime(item.findtext("pubDate")).date().isoformat()
+        except (TypeError, ValueError, OverflowError):
+            continue
+        records.append((match[1], published))
+    return unique_records(records)
+
+
+def panos_software(raw):
+    records = []
+    for table in rows(raw):
+        if not any("PAN-OS & Panorama" in cell for row in table for cell in row):
+            continue
+        for row in table:
+            if len(row) < 3 or not re.fullmatch(r"\d+\.\d+", row[0]):
+                continue
+            values = {"release_date": date_value(row[1]), "standard_support_end": date_value(row[2])}
+            if len(row) >= 5:
+                values["extended_support_end"] = date_value(row[4])
+            if values["release_date"] and values["standard_support_end"]:
+                values["eos"] = values["standard_support_end"]
+                records.append((row[0], {k: v for k, v in values.items() if v}))
+    return unique_records(records)
+
+
+def panos_hardware(raw):
+    records = []
+    for table in rows(raw):
+        if not any("End-of-Sale Product" in row for row in table):
+            continue
+        for row in table:
+            if len(row) < 5:
+                continue
+            # Exact appliance SKUs only, not series, components or suffix variants.
+            names = re.findall(r"\bPAN-(PA-\d+[A-Z]?)\b", row[0])
+            if not names:
+                continue
+            eoo, eos = date_value(row[1]), date_value(row[2])
+            if not (eoo and eos and eoo <= eos):
+                continue
+            values = {"end_of_sale": eoo, "end_of_life": eos}
+            match = re.match(r"PAN-OS (\d+\.\d+)\b", row[4])
+            if match:
+                values["last_supported_os"] = match[1]
+            for name in names:
+                records.append((name, values.copy()))
+    return unique_records(records)
+
+
+def fortios_models(raw):
+    document = html.fromstring(raw)
+    title = clean(document.xpath("string(//title)"))
+    match = re.search(r"FortiOS (\d+\.\d+)\.\d+", title)
+    if not match:
+        raise ValueError("missing release-specific supported-model title")
+    models = set()
+    for table in rows(raw):
+        for row in table:
+            if len(row) == 2 and row[0] in ("FortiGate", "FortiWiFi", "FortiGate Rugged", "FortiFirewall"):
+                models.update(re.findall(r"\b(?:FG|FWF|FGR|FFW)-[A-Z0-9]+(?:-[A-Z0-9]+)*\b", row[1]))
+    if len(models) < 20:
+        raise ValueError("incomplete supported-model table")
+    return {"branch": match[1], "models": sorted(models)}
+
+
+def panos_compat(raw):
+    records = []
+    for table in rows(raw):
+        if not table or not table[0] or table[0][0] != "Palo Alto Networks Firewall Model":
+            continue
+        branches = [re.match(r"PAN-OS (\d+\.\d+)", cell) for cell in table[0][1:]]
+        for row in table[1:]:
+            if len(row) != len(branches) + 1 or not re.fullmatch(r"PA-\d+[A-Z]?(?:-[A-Z0-9]+)*", row[0]):
+                continue
+            # Only explicit checkmarks establish positive branch compatibility.
+            supported = [m[1] for m, value in zip(branches, row[1:]) if m and value in ("√", "✓", "✔")]
+            if supported:
+                records.append((row[0], supported))
+    return unique_records(records)
+
+
+def asa_releases(raw, branch):
+    document = html.fromstring(raw)
+    releases = []
+    for heading in document.xpath("//h2|//h3|//h4|//h5|//h6"):
+        match = re.fullmatch(r"New Features in ASA (" + re.escape(branch) + r"\(\d+(?:\.\d+)?\))", clean(heading.text_content()))
+        if not match:
+            continue
+        version = match[1]
+        # Cisco's parenthesized dotted maintenance notation maps to interim.
+        version = re.sub(r"\((\d+)\.(\d+)\)", r"(\1)\2", version)
+        next_heading = heading.xpath("following::*[self::h2 or self::h3 or self::h4 or self::h5 or self::h6][1]")
+        released = clean(next_heading[0].text_content()) if next_heading else ""
+        published = date_value(released.removeprefix("Released: ")) if released.startswith("Released: ") else None
+        if published and lc._parse_asa_version(version)[1]:
+            releases.append((version, published))
+    if not releases:
+        raise ValueError("no dated ASA release headings")
+    version, published = max(releases, key=lambda item: lc._parse_asa_version(item[0])[1])
+    return {"latest": version, "latest_date": published}
+
+
+def asa_links(raw):
+    links = {}
+    for href in html.fromstring(raw).xpath("//a/@href"):
+        url = urljoin(ASA_INDEX, href)
+        parsed = urlparse(url)
+        match = re.fullmatch(r"/c/en/us/td/docs/security/asa/asa(\d{3})/release/notes/asarn\1\.html", parsed.path)
+        if parsed.scheme == "https" and parsed.hostname == "www.cisco.com" and match:
+            digits = match[1]
+            links[digits[0] + "." + digits[1:]] = "https://www.cisco.com" + parsed.path
+    if not links:
+        raise ValueError("no ASA release-note links")
+    return links
+
+
+def asa_eol(raw):
+    fields = {}
+    for table in rows(raw):
+        for row in table:
+            if len(row) < 3:
+                continue
+            label = row[0].lower()
+            if label.startswith("last date of support"):
+                field = "eos"
+            elif label.startswith("end of sw maintenance") or label.startswith("end of software maintenance"):
+                field = "maintenance_end"
+            elif label.startswith("end of vulnerability/security support"):
+                field = "security_support_end"
+            elif label.startswith("end-of-sale date"):
+                field = "end_of_sale"
+            else:
+                continue
+            value = date_value(row[-1])
+            if value:
+                if field in fields and fields[field] != value:
+                    raise ValueError("conflicting ASA milestones")
+                fields[field] = value
+    if "eos" not in fields:
+        raise ValueError("no final support date")
+    return fields
+
+
+def patch(entry, values, source, parser, *, official=False, verified=False, findings=None):
+    """Non-regressing updates, with release-date pairs and reviewable provenance."""
+    version = values.get("latest")
+    old = parser(entry.get("latest"))
+    new = parser(version)
+    if not new:
+        return
+    if old and new < old:
+        if findings is not None:
+            findings.append(f"Older release {version} from {source}; retained {entry['latest']}")
+        return
+    if verified and not official:
+        return
+    if new == old and not values.get("latest_date"):
+        return
+    date = values.get("latest_date")
+    if new != old:
+        entry["latest"] = version
+        entry["latest_date"] = date
+    elif date:
+        entry["latest_date"] = date
+    else:
+        return
+    entry.setdefault("field_provenance", {})["latest"] = {
+        "source": source, "verification_status": "verified" if official else "source_snapshot"}
+    if date:
+        entry["field_provenance"]["latest_date"] = entry["field_provenance"]["latest"].copy()
 
 
 def update_catalog(path, changes, *, write):
     data = json.loads(path.read_text(encoding="utf-8"))
-    if not changes(data):
-        return
+    original = json.dumps(data, sort_keys=True)
+    changes(data)
+    if json.dumps(data, sort_keys=True) == original:
+        return False
     data["updated_at"] = datetime.now(timezone.utc).date().isoformat()
     if path == lc._PA_CATALOG_PATH and not lc._valid_pa_catalog(data):
         raise ValueError("Invalid PAN-OS candidate")
     print(f"{'Updating' if write else 'Would update'} {path.name}")
-    if not write:
-        return
-    fd, temp = tempfile.mkstemp(dir=path.parent, prefix=".lifecycle-", suffix=".json")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            json.dump(data, stream, indent=2, ensure_ascii=False)
-            stream.write("\n")
-        os.replace(temp, path)
-    finally:
-        Path(temp).unlink(missing_ok=True)
+    if write:
+        fd, temp = tempfile.mkstemp(dir=path.parent, prefix=".lifecycle-", suffix=".json")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump(data, stream, indent=2, ensure_ascii=False)
+                stream.write("\n")
+            os.replace(temp, path)
+        finally:
+            Path(temp).unlink(missing_ok=True)
+    return True
 
 
-def refresh(write=False):
-    fetchers = {
-        "endoflife": lc._fetch_endoflife_branches,
-        "rss": lc._fetch_fortinet_rss_latest,
-        lc._PA_LIVE_SOURCE: lc._fetch_panos_endoflife_branches,
+def refresh(write=False, hardware=False, report_path=None):
+    results, failures, findings = {}, [], []
+    def checked(name, call):
+        try:
+            result = call()
+            if not result:
+                raise ValueError("empty source")
+            results[name] = result
+        except Exception as exc:
+            failures.append(name)
+            print(f"{name}: {type(exc).__name__}; retaining snapshot")
+    def cached(name, call):
+        result = call()
+        if not lc._valid_cached_source_data(name, result):
+            raise ValueError("invalid source response")
+        return result
+
+    jobs = {
+        "endoflife": lambda: cached("endoflife", lc._fetch_endoflife_branches),
+        "rss": lambda: cached("rss", lc._fetch_fortinet_rss_latest),
+        "fg_dates": lambda: firmware_dates(fetch(lc._FORTINET_RSS_URL)),
+        "fg_software": lambda: rss_records(fetch(FG_SOFTWARE)),
+        "panos": lambda: cached(lc._PA_LIVE_SOURCE, lc._fetch_panos_endoflife_branches),
+        "pa_software": lambda: panos_software(fetch(PA_SOFTWARE)),
+        "asa_index": lambda: asa_links(fetch(ASA_INDEX)),
+        "asa_eol_9.23": lambda: asa_eol(fetch(ASA_EOL)),
     }
-    results = {}
-    failures = []
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        futures = {name: pool.submit(fetch) for name, fetch in fetchers.items()}
-        for name, future in futures.items():
-            try:
-                result = future.result()
-                if not lc._valid_cached_source_data(name, result):
-                    raise ValueError("Invalid source response")
-                results[name] = result
-            except Exception as exc:
-                failures.append(name)
-                print(f"{name}: {type(exc).__name__}; retaining snapshot")
+    if hardware:
+        jobs.update({"fg_hardware": lambda: rss_records(fetch(FG_HARDWARE), True),
+                     "pa_hardware": lambda: panos_hardware(fetch(PA_HARDWARE)),
+                     "fg_compat": lambda: fortios_models(fetch(FG_COMPAT)),
+                     "pa_compat": lambda: panos_compat(fetch(PA_COMPAT)),
+                     "asa_compat": lambda: {"tables": len(rows(fetch(ASA_COMPAT)))}})
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(lambda pair: checked(*pair), jobs.items()))
+    links = results.get("asa_index", {})
+    # Known official pages remain usable even if the discovery index is unavailable.
+    for branch in ("9.22", "9.23", "9.24", "9.20", "9.18"):
+        digits = branch.replace(".", "")
+        links.setdefault(branch, f"https://www.cisco.com/c/en/us/td/docs/security/asa/asa{digits}/release/notes/asarn{digits}.html")
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(lambda pair: checked("asa:" + pair[0], lambda: asa_releases(fetch(pair[1]), pair[0])), sorted(links.items())))
+
+    def dates(entry, fields, source, official):
+        for key, value in fields.items():
+            if key in ("latest", "latest_date") or not value:
+                continue
+            provenance = entry.get("field_provenance", {}).get(key, {})
+            verified = provenance.get("verification_status") == "verified" or entry.get("field_verification", {}).get(key) == "verified"
+            if verified and entry.get(key) != value:
+                findings.append(f"Verified field conflict: {source} {key}: {entry.get(key)} -> {value}; retained for review")
+                continue
+            if entry.get(key) != value or (official and not verified):
+                entry[key] = value
+                entry.setdefault("field_provenance", {})[key] = {"source": source, "verification_status": "verified" if official else "source_snapshot"}
+                if "field_verification" in entry:
+                    entry["field_verification"][key] = "verified" if official else "source_snapshot"
+
     def fortigate(data):
-        changed = False
+        for branch, fields in results.get("fg_software", {}).items():
+            dates(data["branches"].setdefault(branch, {}), fields, FG_SOFTWARE, True)
         for branch, fields in results.get("endoflife", {}).items():
             entry = data["branches"].setdefault(branch, {})
-            for field in ("release_date", "eoes", "eos"):
-                value = fields.get(field)
-                provenance = entry.setdefault("field_provenance", {})
-                if value and provenance.get(field, {}).get("verification_status") != "verified" and entry.get(field) != value:
-                    entry[field] = value
-                    provenance[field] = {"source": lc._ENDOFLIFE_URL, "verification_status": "source_snapshot"}
-                    changed = True
+            dates(entry, fields, lc._ENDOFLIFE_URL, False)
+            patch(entry, {"latest": fields.get("latest")}, lc._ENDOFLIFE_URL, lc._parse_version_tuple,
+                  verified=entry.get("field_provenance", {}).get("latest", {}).get("verification_status") == "verified", findings=findings)
         for branch, version in results.get("rss", {}).items():
-            entry = data["branches"].setdefault(branch, {})
-            old = lc._parse_version_tuple(entry.get("latest"))
-            if old is None or lc._parse_version_tuple(version) > old:
-                entry["latest"] = version
-                entry.setdefault("field_provenance", {})["latest"] = {"source": lc._FORTINET_RSS_URL, "verification_status": "source_snapshot"}
-                changed = True
-        return changed
+            patch(data["branches"].setdefault(branch, {}), {"latest": version, "latest_date": results.get("fg_dates", {}).get(version)},
+                  lc._FORTINET_RSS_URL, lc._parse_version_tuple, official=True, findings=findings)
+        # Hardware evidence is review-only: exact SKU aliases and support exceptions need confirmation.
+
     def panos(data):
-        changed = False
-        for branch, fields in results.get(lc._PA_LIVE_SOURCE, {}).items():
-            version = fields.get("latest")
-            if not version:
-                continue
+        for branch, fields in results.get("pa_software", {}).items():
             entry = data["branches"].setdefault(branch, {"field_verification": {}})
-            verification = entry.setdefault("field_verification", {})
-            if verification.get("latest") == "verified":
-                continue
-            if (entry.get("latest"), entry.get("latest_date")) != (version, fields.get("latest_date")):
-                entry["latest"] = version
-                entry["latest_date"] = fields.get("latest_date")
+            dates(entry, fields, PA_SOFTWARE, True)
+        for branch, fields in results.get("panos", {}).items():
+            entry = data["branches"].setdefault(branch, {"field_verification": {}})
+            verification = entry["field_verification"]
+            before = (entry.get("latest"), entry.get("latest_date"))
+            patch(entry, fields, lc._PA_ENDOFLIFE_URL, lc._parse_panos_version_tuple,
+                  verified=verification.get("latest") == "verified", findings=findings)
+            if before != (entry.get("latest"), entry.get("latest_date")):
                 verification["latest"] = verification["latest_date"] = "source_snapshot"
-                entry["firmware_source"] = {"feed": lc._PA_ENDOFLIFE_URL, "retrieved_at": datetime.now(timezone.utc).isoformat()}
-                changed = True
-        return changed
-    update_catalog(lc._CATALOG_PATH, fortigate, write=write)
-    update_catalog(lc._PA_CATALOG_PATH, panos, write=write)
-    return 1 if failures else 0
+                entry["firmware_source"] = {"feed": lc._PA_ENDOFLIFE_URL}
+
+    def asa(data):
+        for branch, url in links.items():
+            if fields := results.get("asa:" + branch):
+                patch(data["branches"].setdefault(branch, {}), fields, url,
+                      lambda version: lc._parse_asa_version(version)[1], official=True, findings=findings)
+        if fields := results.get("asa_eol_9.23"):
+            dates(data["branches"].setdefault("9.23", {}), fields, ASA_EOL, True)
+
+    changed = [path.name for path, apply in ((lc._CATALOG_PATH, fortigate), (lc._PA_CATALOG_PATH, panos), (lc._ASA_CATALOG_PATH, asa))
+               if update_catalog(path, apply, write=write)]
+    report = {"changed_catalogs": changed, "failed_sources": sorted(failures), "review_findings": sorted(set(findings)),
+              "hardware_review": {name: results[name] for name in ("fg_hardware", "pa_hardware", "fg_compat", "pa_compat", "asa_compat") if name in results}}
+    if report_path:
+        Path(report_path).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps({key: value for key, value in report.items() if key != "hardware_review"}, indent=2))
+    return 0 if any(name in results for name in ("endoflife", "rss", "panos", "fg_software", "pa_software")) or any(name.startswith("asa:") for name in results) else 1
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", action="store_true")
+    parser.add_argument("--hardware", action="store_true", help="Check hardware and compatibility evidence for review")
+    parser.add_argument("--report", type=Path)
     args = parser.parse_args()
-    raise SystemExit(refresh(args.write))
+    raise SystemExit(refresh(args.write, args.hardware, args.report))

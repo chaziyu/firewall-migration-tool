@@ -424,7 +424,7 @@ def _merge_branches(
                 {"release_date": None, "eoes": None, "eos": None, "latest": None},
             )
             for field in ("release_date", "eoes", "eos"):
-                if meta.get(field):
+                if meta.get(field) and (bundled_branches.get(branch, {}).get("field_provenance", {}).get(field, {}).get("verification_status") != "verified"):
                     entry[field] = meta[field]
             live_latest = meta.get("latest")
             if live_latest:
@@ -914,10 +914,13 @@ def _merge_pa_branches(
             live_latest = meta.get("latest")
             if live_latest:
                 live_t = _parse_panos_version_tuple(live_latest)
-                if live_t is not None and ".".join(map(str, live_t[:2])) == branch and entry.get("field_verification", {}).get("latest") != "verified":
+                if (live_t is not None and ".".join(map(str, live_t[:2])) == branch
+                        and entry.get("field_verification", {}).get("latest") != "verified"
+                        and live_t >= (_parse_panos_version_tuple(entry.get("latest")) or ())):
                     entry["latest"] = live_latest
                     # Keep release/version pairs together; never retain a stale date.
-                    entry["latest_date"] = meta.get("latest_date")
+                    if meta.get("latest_date") or live_latest != bundled_branches.get(branch, {}).get("latest"):
+                        entry["latest_date"] = meta.get("latest_date")
     return merged
 
 

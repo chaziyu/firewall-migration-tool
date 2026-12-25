@@ -454,9 +454,9 @@ def test_panos_final_branch_keeps_standard_support():
     assert result["software_status"] == "standard_support"
 
 
-def test_panos_secondary_feed_can_correct_unverified_version():
+def test_panos_secondary_feed_does_not_downgrade_snapshot():
     merged = lifecycle_eval._merge_pa_branches({"11.1": {"latest": "11.1.99"}}, {"11.1": {"latest": "11.1.16-h9", "latest_date": "2026-12-10"}})
-    assert merged["11.1"]["latest"] == "11.1.16-h9"
+    assert merged["11.1"]["latest"] == "11.1.99"
 
 
 def test_cache_rejects_cross_branch_version():
