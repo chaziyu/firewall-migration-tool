@@ -61,7 +61,7 @@ def date_value(value):
 
 def rows(raw):
     document = html.fromstring(raw)
-    return [[ [clean(" ".join(cell.itertext())) for cell in row.xpath("./th|./td")]
+    return [[ [clean(" ".join(cell.itertext())) for cell in row.xpath("./th|./td|./div/th|./div/td")]
               for row in table.xpath(".//tr")] for table in document.xpath("//table")]
 
 

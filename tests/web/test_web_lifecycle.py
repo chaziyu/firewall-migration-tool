@@ -6,7 +6,7 @@ import io
 import pytest
 from openpyxl import load_workbook
 
-from fwmigrate.analysis.maintenance import lifecycle as lifecycle_eval
+from fwmigrate.analysis.maintenance import lifecycle as lifecycle_eval, catalog_snapshot
 from fwmigrate.web import create_app
 
 
@@ -16,6 +16,7 @@ def _reset_cache(monkeypatch):
     monkeypatch.delenv("FWMIGRATE_DISABLE_ONLINE_CHECKS", raising=False)
     monkeypatch.setattr(lifecycle_eval, "_persistent_cache_path", None)
     monkeypatch.setattr(lifecycle_eval, "urlopen", lambda *args, **kwargs: (_ for _ in ()).throw(OSError("Network disabled in web tests")))
+    monkeypatch.setattr(catalog_snapshot, "_fetch", lambda *args: (_ for _ in ()).throw(OSError("Network disabled")))
     lifecycle_eval.clear_lifecycle_cache()
     yield
     lifecycle_eval.clear_lifecycle_cache()
@@ -66,7 +67,7 @@ def test_preview_includes_nonblocking_lifecycle_without_network(monkeypatch):
     monkeypatch.setattr(lifecycle_eval, "_fetch_fortinet_rss_latest", _fail_network)
     monkeypatch.setattr(lifecycle_eval, "_fetch_panos_endoflife_branches", _fail_network)
 
-    client = create_app({"TESTING": True}).test_client()
+    client = create_app({"TESTING": True, "LIFECYCLE_CATALOG_ONLINE": True}).test_client()
 
     fg_resp = client.post(
         "/api/preview",
@@ -117,19 +118,19 @@ def test_preview_includes_nonblocking_lifecycle_without_network(monkeypatch):
 
 
 def test_get_lifecycle_endpoint_fetches_live_and_rejects_unknown_vendor(monkeypatch):
-    monkeypatch.setattr(
-        lifecycle_eval,
-        "_fetch_endoflife_branches",
-        lambda: {"7.4": {"release_date": "2023-05-11", "eoes": "2027-05-11", "eos": "2028-11-11", "latest": "7.4.99"}},
-    )
-    monkeypatch.setattr(lifecycle_eval, "_fetch_fortinet_rss_latest", lambda: {"7.4": "7.4.99"})
-    monkeypatch.setattr(
-        lifecycle_eval,
-        "_fetch_panos_endoflife_branches",
-        lambda: {"11.1": {"release_date": "2023-11-03", "eos": "2027-05-03", "latest": "11.1.99", "latest_date": "2026-11-24"}},
-    )
+    import json
+    raws = catalog_snapshot._bundled_raws()
+    data = json.loads(raws[catalog_snapshot.NAMES[0]])
+    data["branches"]["7.4"]["latest"] = "7.4.99"
+    raws[catalog_snapshot.NAMES[0]] = json.dumps(data).encode()
+    data = json.loads(raws[catalog_snapshot.NAMES[2]])
+    data["branches"]["11.1"]["latest"] = "11.1.99"
+    raws[catalog_snapshot.NAMES[2]] = json.dumps(data).encode()
+    manifest = catalog_snapshot.manifest_for(raws)
+    monkeypatch.setattr(catalog_snapshot, "_fetch", lambda name, limit:
+                        json.dumps(manifest).encode() if name == "manifest.json" else raws[name])
 
-    client = create_app({"TESTING": True}).test_client()
+    client = create_app({"TESTING": True, "LIFECYCLE_CATALOG_ONLINE": True}).test_client()
 
     fg_live = client.get("/api/lifecycle?vendor=fortigate&model=FG-60F&firmware=7.4.13")
     assert fg_live.status_code == 200
@@ -153,7 +154,10 @@ def test_get_lifecycle_endpoint_fetches_live_and_rejects_unknown_vendor(monkeypa
     assert pa_model["rows"]
     assert pa_model["last_successful_update"]
 
-    bad = client.get("/api/lifecycle?vendor=cisco_asa")
+    asa = client.get("/api/lifecycle?vendor=cisco_asa&version=9.22(2)")
+    assert asa.status_code == 200
+    assert asa.get_json()["lifecycle"]["source_label"] == "Online catalog"
+    bad = client.get("/api/lifecycle?vendor=unknown")
     assert bad.status_code == 400
 
 
@@ -165,7 +169,7 @@ def test_excel_export_writes_offline_lifecycle_rows_without_network(monkeypatch)
     monkeypatch.setattr(lifecycle_eval, "_fetch_fortinet_rss_latest", _fail_network)
     monkeypatch.setattr(lifecycle_eval, "_fetch_panos_endoflife_branches", _fail_network)
 
-    client = create_app({"TESTING": True}).test_client()
+    client = create_app({"TESTING": True, "LIFECYCLE_CATALOG_ONLINE": True}).test_client()
 
     fg_xlsx = client.post(
         "/api/extract/excel",

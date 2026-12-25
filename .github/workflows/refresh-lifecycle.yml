@@ -13,6 +13,8 @@ on:
       - 'src/fwmigrate/analysis/maintenance/lifecycle_data/**'
       - 'tests/analysis/test_lifecycle.py'
       - 'tests/analysis/test_refresh_lifecycle.py'
+      - 'tests/analysis/test_catalog_snapshot.py'
+      - 'src/fwmigrate/analysis/maintenance/catalog_snapshot.py'
       - '.github/workflows/refresh-lifecycle.yml'
 
 permissions:
@@ -38,7 +40,7 @@ jobs:
       - run: python scripts/build/build_native_exts.py
       - run: python scripts/build/verify_native_runtime.py --install-root src
       - name: Test lifecycle code and fixtures
-        run: python -m pytest -q tests/analysis/test_lifecycle.py tests/analysis/test_refresh_lifecycle.py tests/reporting/test_excel_export_lifecycle.py tests/vendors/cisco_asa/test_security_and_lifecycle.py tests/web/test_web_lifecycle.py
+        run: python -m pytest -q tests/analysis/test_lifecycle.py tests/analysis/test_refresh_lifecycle.py tests/analysis/test_catalog_snapshot.py tests/reporting/test_excel_export_lifecycle.py tests/vendors/cisco_asa/test_security_and_lifecycle.py tests/web/test_web_lifecycle.py
 
   refresh:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
@@ -82,7 +84,7 @@ jobs:
           PY
           fi
       - name: Test candidate catalogs
-        run: python -m pytest -q tests/analysis/test_lifecycle.py tests/analysis/test_refresh_lifecycle.py tests/reporting/test_excel_export_lifecycle.py tests/vendors/cisco_asa/test_security_and_lifecycle.py tests/web/test_web_lifecycle.py
+        run: python -m pytest -q tests/analysis/test_lifecycle.py tests/analysis/test_refresh_lifecycle.py tests/analysis/test_catalog_snapshot.py tests/reporting/test_excel_export_lifecycle.py tests/vendors/cisco_asa/test_security_and_lifecycle.py tests/web/test_web_lifecycle.py
       - name: Upload evidence and candidate catalogs
         if: always()
         uses: actions/upload-artifact@v4

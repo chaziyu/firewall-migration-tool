@@ -24,6 +24,8 @@ from typing import Any
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree as ET
 
+from . import catalog_snapshot
+
 _DATA_DIR = Path(__file__).resolve().parent / "lifecycle_data"
 _CATALOG_PATH = _DATA_DIR / "fortigate_lifecycle.json"
 _PA_CATALOG_PATH = _DATA_DIR / "paloalto_lifecycle.json"
@@ -83,7 +85,10 @@ _live_cache = {
 
 def clear_lifecycle_cache() -> None:
     """Reset in-memory catalog and live-check caches (primarily for tests)."""
-    global _catalog_cache, _pa_catalog_cache
+    global _catalog_cache, _pa_catalog_cache, _asa_catalog_cache
+    catalog_snapshot.reset()
+    with _asa_catalog_lock:
+        _asa_catalog_cache = None
     with _catalog_lock:
         _catalog_cache = None
     with _pa_catalog_lock:
@@ -604,14 +609,22 @@ def evaluate_fortigate_lifecycle(
     """Evaluate FortiGate hardware & FortiOS branch lifecycle status."""
     ref_today = today or date.today()
     catalog = _load_bundled_catalog()
+    centralized = catalog_snapshot.enabled()
+    if centralized:
+        catalog, catalog_meta = catalog_snapshot.read(catalog_snapshot.NAMES[0], catalog)
+        needs_live_refresh = bool(cache_only and _is_online_allowed(allow_online) and catalog_snapshot.due())
+        eol_data, rss_data = None, None
+        branches = catalog.get("branches") or {}
+        source_label = catalog_meta["source_label"]
+        source_meta = {"sources": catalog_meta["source_updates"], "last_successful_update": catalog_meta["last_successful_update"]}
+    else:
+        needs_live_refresh = bool(cache_only and _is_online_allowed(allow_online) and not is_live_cache_warm())
+        eol_data, rss_data = _get_live_data(allow_online, cache_only=cache_only)
+        branches = _merge_branches(catalog.get("branches") or {}, eol_data, rss_data)
+        source_label = _format_source_label(eol_data, rss_data, str(catalog.get("updated_at") or ""))
+        source_meta = _source_update_metadata()
     updated_at = str(catalog.get("updated_at") or "")
     models = catalog.get("models") or {}
-
-    needs_live_refresh = bool(cache_only and _is_online_allowed(allow_online) and not is_live_cache_warm())
-    eol_data, rss_data = _get_live_data(allow_online, cache_only=cache_only)
-    branches = _merge_branches(catalog.get("branches") or {}, eol_data, rss_data)
-    source_label = _format_source_label(eol_data, rss_data, updated_at)
-    source_meta = _source_update_metadata()
 
     effective_model_raw = str(model_raw or "").strip()
     if not effective_model_raw or effective_model_raw.lower() == "unknown":
@@ -749,7 +762,7 @@ def evaluate_fortigate_lifecycle(
         "badge_text": badge_text,
         "badge_variant": badge_variant,
         "source_label": source_label,
-        "data_freshness": _source_freshness() if eol_data or rss_data else "offline",
+        "data_freshness": catalog_meta["data_freshness"] if centralized else (_source_freshness() if eol_data or rss_data else "offline"),
         "source_updates": source_meta["sources"],
         "last_successful_update": source_meta["last_successful_update"],
         "snapshot_updated_at": updated_at,
@@ -1007,19 +1020,27 @@ def evaluate_paloalto_lifecycle(
     """Evaluate PAN-OS lifecycle using independently verified catalog fields."""
     ref_today = today or date.today()
     catalog = _load_pa_bundled_catalog()
+    centralized = catalog_snapshot.enabled()
+    if centralized:
+        catalog, catalog_meta = catalog_snapshot.read(catalog_snapshot.NAMES[2], catalog)
+        needs_live_refresh = bool(cache_only and _is_online_allowed(allow_online) and catalog_snapshot.due())
+        branches = catalog.get("branches") or {}
+        source_label = catalog_meta["source_label"]
+        freshness = catalog_meta["data_freshness"]
+        source_meta = {"freshness": freshness, "last_success_at": catalog_meta["last_successful_update"]}
+    else:
+        needs_live_refresh = bool(cache_only and _is_online_allowed(allow_online) and not is_pa_live_cache_warm())
+        live_data = _get_pa_live_data(allow_online, cache_only=cache_only)
+        branches = _merge_pa_branches(catalog.get("branches") or {}, live_data)
+        source_meta = _pa_source_metadata()
+        freshness = source_meta["freshness"]
+        source_label = {
+            "live": "Bundled official lifecycle + fresh endoflife.date firmware",
+            "cached": "Bundled official lifecycle + cached endoflife.date firmware",
+            "stale": "Bundled official lifecycle + stale endoflife.date firmware",
+            "offline": "Bundled official lifecycle; firmware feed offline",
+        }[freshness]
     updated_at = str(catalog.get("updated_at") or "")
-
-    needs_live_refresh = bool(cache_only and _is_online_allowed(allow_online) and not is_pa_live_cache_warm())
-    live_data = _get_pa_live_data(allow_online, cache_only=cache_only)
-    branches = _merge_pa_branches(catalog.get("branches") or {}, live_data)
-    source_meta = _pa_source_metadata()
-    freshness = source_meta["freshness"]
-    source_label = {
-        "live": "Bundled official lifecycle + fresh endoflife.date firmware",
-        "cached": "Bundled official lifecycle + cached endoflife.date firmware",
-        "stale": "Bundled official lifecycle + stale endoflife.date firmware",
-        "offline": "Bundled official lifecycle; firmware feed offline",
-    }[freshness]
 
     ver_str = str(version_raw or "").strip()
     ver_match = _PANOS_VERSION_RE.fullmatch(ver_str)
@@ -1205,7 +1226,7 @@ def evaluate_paloalto_lifecycle(
         "badge_variant": badge_variant,
         "source_label": source_label,
         "data_freshness": "fresh" if freshness == "live" else freshness,
-        "source_updates": {_PA_LIVE_SOURCE: {k: v for k, v in source_meta.items() if k != "last_attempt_at"}},
+        "source_updates": catalog_meta["source_updates"] if centralized else {_PA_LIVE_SOURCE: {k: v for k, v in source_meta.items() if k != "last_attempt_at"}},
         "last_successful_update": source_meta["last_success_at"],
         "snapshot_updated_at": updated_at,
         "needs_live_refresh": needs_live_refresh,
@@ -1252,6 +1273,11 @@ def evaluate_cisco_asa_lifecycle(
     """Evaluate Cisco ASA OS branch lifecycle status from the offline snapshot catalog."""
     ref_today = today or date.today()
     catalog = _load_asa_catalog()
+    centralized = catalog_snapshot.enabled()
+    if centralized:
+        catalog, catalog_meta = catalog_snapshot.read(catalog_snapshot.NAMES[3], catalog)
+    else:
+        catalog_meta = {"source_label": "Offline snapshot", "data_freshness": "offline", "last_successful_update": None, "source_updates": {}}
     branches = catalog.get("branches") or {}
     updated_at = str(catalog.get("updated_at") or "")
 
@@ -1307,9 +1333,10 @@ def evaluate_cisco_asa_lifecycle(
         "patch_status": patch_status,
         "badge_text": badge_text,
         "badge_variant": badge_variant,
-        "source_label": f"Offline snapshot ({updated_at})" if updated_at else "Offline snapshot",
+        **catalog_meta,
+        "source_label": catalog_meta["source_label"] if centralized else (f"Offline snapshot ({updated_at})" if updated_at else "Offline snapshot"),
         "snapshot_updated_at": updated_at,
-        "needs_live_refresh": False,
+        "needs_live_refresh": bool(centralized and catalog_snapshot.due()),
         "today": ref_today.isoformat(),
     }
 

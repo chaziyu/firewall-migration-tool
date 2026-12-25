@@ -29,6 +29,7 @@ self.addEventListener('activate', event => event.waitUntil((async () => {
 self.addEventListener('fetch', event => {
   const request = event.request;
   if (request.method !== 'GET' || request.mode === 'navigate' || request.cache === 'reload' || request.cache === 'no-store') return;
+  if (new URL(request.url).pathname.startsWith(new URL('lifecycle/', self.registration.scope).pathname)) return;
   const cacheName = assetToBucket.get(request.url);
   if (!cacheName) return;
   event.respondWith((async () => {
