@@ -9,8 +9,9 @@ from time import perf_counter
 from typing import Any, BinaryIO, Iterable, Mapping, Sequence
 
 from fwmigrate.analysis.maintenance.lifecycle import evaluate_fortigate_lifecycle
-from fwmigrate.source_reporting.excel_style import check_report_dimensions, REPORT_BODY_NOTE, excel_safe_value, report_cell_value, append_readable_report_row, style_report_header, write_report_summary
-from fwmigrate.source_reporting.fast_xlsx import FastCell, FastWorksheet, _fast_xlsx_native
+from fwmigrate.source_reporting.excel_style import check_report_dimensions, REPORT_BODY_NOTE, excel_safe_value, report_cell_value, append_readable_report_row, prepare_report_values, style_report_header, write_report_summary
+from fwmigrate.source_reporting.fast_xlsx import FastCell, FastWorksheet
+from fwmigrate.source_reporting.cell_values import prepare_report_columns
 from fwmigrate.source_reporting.lifecycle import build_fortigate_lifecycle_excel_rows
 
 from fwmigrate.source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
@@ -38,6 +39,7 @@ from ..validation.index import ValidationIssueIndex
 from ..validation.models import ValidationIssue, ValidationResult
 from .excel_schema import (
     HIDDEN_COLUMNS_BY_DEFAULT,
+    REQUIRED_COLUMNS_BY_SHEET,
     SHEET_HEADERS,
     SHEET_ORDER,
 )
@@ -110,53 +112,13 @@ _SOURCE_INVENTORY_WIDTHS = {
     "Line End": 12,
 }
 
-_FAST_REQUIRED_SHEETS = frozenset({"Review Required", "Review Summary"})
-_FAST_EXCLUDED_SHEETS = frozenset({"FortiGate Source Inventory", "Extraction Coverage"})
-_IPV6_COLUMNS_BY_SHEET: dict[str, tuple[str, ...]] = {
-    "Policies": (
-        "Source IPv6 Addresses",
-        "Source IPv6 Address Negate",
-        "Destination IPv6 Addresses",
-        "Destination IPv6 Address Negate",
-    ),
-    "NAT Rules": ("Source IPv6 Addresses", "Destination IPv6 Addresses"),
-    "VPN Phase 2": ("Source Range IPv6", "Destination Range IPv6"),
-    "Policy IPsec Phase 2": ("Source Range IPv6", "Destination Range IPv6"),
-    "SSL VPN Portals": ("IPv6 Tunnel Mode", "IPv6 Pools"),
-}
+_REQUIRED_SHEETS = frozenset({"Review Required", "Review Summary", "Extraction Coverage"})
+_FULL_ONLY_SHEETS = frozenset({"FortiGate Source Inventory", "Extraction Coverage"})
+_FIXED_EVIDENCE_SHEETS = _REQUIRED_SHEETS | {"Unsupported", "Unresolved References", *ENGINEER_HEADERS}
 
 
-def _sheet_has_ipv6_data(sheet_name: str, context: _ExcelContext) -> bool:
-    if not context.ipv6_explicit:
-        return False
-    config = context.config
-    if sheet_name in {"Policies", "NAT Rules"}:
-        return any(
-            p.srcaddr6 or p.dstaddr6 or p.srcaddr6_negate is not None or p.dstaddr6_negate is not None
-            for p in config.policies
-        )
-    if sheet_name == "VPN Phase 2":
-        return any(
-            item.source_range6 or item.destination_range6 or item.source_ranges6 or item.destination_ranges6
-            for item in context.derived.vpn.phase2
-            if item.vpn_type == "route-based"
-        )
-    if sheet_name == "Policy IPsec Phase 2":
-        return any(
-            item.source_range6 or item.destination_range6 or item.source_ranges6 or item.destination_ranges6
-            for item in context.derived.vpn.phase2
-            if item.vpn_type == "policy-based"
-        )
-    if sheet_name == "SSL VPN Portals":
-        return any(p.ipv6_tunnel_mode is not None or p.ipv6_pools for p in config.ssl_vpn_portals)
-    return True
-
-
-def _hidden_headers_for_sheet(sheet_name: str, context: _ExcelContext) -> set[str]:
-    hidden = set(HIDDEN_COLUMNS_BY_DEFAULT.get(sheet_name, ()))
-    if sheet_name in _IPV6_COLUMNS_BY_SHEET and not _sheet_has_ipv6_data(sheet_name, context):
-        hidden.update(_IPV6_COLUMNS_BY_SHEET[sheet_name])
-    return hidden
+def _hidden_headers_for_sheet(sheet_name: str) -> set[str]:
+    return set(HIDDEN_COLUMNS_BY_DEFAULT.get(sheet_name, ()))
 
 
 def _back_to_summary_cell(sheet) -> WriteOnlyCell:
@@ -361,94 +323,55 @@ def _build_workbook(
     metrics: ExcelExportMetrics | None = None,
     workbook: Workbook | None = None,
 ) -> Workbook:
-    if context.profile is ExcelExportProfile.FAST:
-        return _build_fast_workbook(context, metrics=metrics, workbook=workbook)
-
     workbook = workbook if workbook is not None else new_report_workbook(write_only=True)
     if not workbook.write_only and workbook.active is not None:
         workbook.remove(workbook.active)
-
-    order = list(SHEET_ORDER)
-
-    for sheet_name in order:
-        if sheet_name == "Summary":
-            workbook.create_sheet("Summary")
-        elif sheet_name == "FortiGate Source Inventory":
-            _write_source_inventory_sheet(workbook, context)
-        else:
-            headers = list(SHEET_HEADERS[sheet_name])
-            _write_table_sheet(
-                workbook,
-                sheet_name,
-                headers,
-                _rows_for_sheet(sheet_name, context, headers),
-                context=context,
-            )
-
-    finish_source_links(workbook)
-    _build_summary(workbook, context, order)
-    return workbook
-
-
-def _build_fast_workbook(
-    context: _ExcelContext,
-    *,
-    metrics: ExcelExportMetrics | None = None,
-    workbook: Workbook | None = None,
-) -> Workbook:
-    workbook = workbook if workbook is not None else new_report_workbook(write_only=True)
     workbook.create_sheet("Summary")
-    no_rows = object()
+    fast = context.profile is ExcelExportProfile.FAST
     other_sheet_total = 0.0
     measured_sheets: set[str] = set()
-    measured_names = {
-        "Addresses", "Policies", "Interfaces", "NAT Rules", "Routes", "VPN Tunnels"
-    }
+    measured_names = {"Addresses", "Policies", "Interfaces", "NAT Rules", "Routes", "VPN Tunnels"}
 
     for sheet_name in SHEET_ORDER:
-        if sheet_name == "Summary" or sheet_name in _FAST_EXCLUDED_SHEETS:
+        if sheet_name == "Summary" or (fast and sheet_name in _FULL_ONLY_SHEETS):
             continue
-
-        sheet_started = perf_counter()
-        headers = SHEET_HEADERS[sheet_name]
-        rows = iter(_rows_for_sheet(sheet_name, context, headers))
-
-        first = next(rows, no_rows)
-        if first is no_rows and sheet_name not in _FAST_REQUIRED_SHEETS:
-            sheet_elapsed = (perf_counter() - sheet_started) * 1000
-            if metrics is not None and sheet_name in measured_names:
-                metrics.add_sheet(sheet_name, 0, len(headers), sheet_elapsed)
-                measured_sheets.add(sheet_name)
-            if sheet_name not in measured_names:
-                other_sheet_total += sheet_elapsed
+        if sheet_name == "FortiGate Source Inventory":
+            _write_source_inventory_sheet(workbook, context)
             continue
-
-        row_count = _write_table_sheet_fast(
-            workbook,
-            sheet_name,
-            headers,
-            () if first is no_rows else chain((first,), rows),
-            context=context,
+        sheet_started = perf_counter() if metrics is not None else 0.0
+        schema = SHEET_HEADERS[sheet_name]
+        # Build one worksheet at a time, keeping full row mappings for source
+        # links and Additional Settings even when a header is omitted.
+        required = (*REQUIRED_COLUMNS_BY_SHEET.get(sheet_name, ()), "VDOM")
+        prepared = prepare_report_columns(
+            schema, _rows_for_sheet(sheet_name, context, schema), required,
+            fixed=sheet_name in _FIXED_EVIDENCE_SHEETS, keep_empty=sheet_name in _REQUIRED_SHEETS,
         )
-        sheet_elapsed = (perf_counter() - sheet_started) * 1000
+        if prepared is None:
+            row_count, headers = 0, ()
+        else:
+            indices, records = prepared
+            headers = tuple(schema[i] for i in indices)
+            row_count = _write_table_sheet(workbook, sheet_name, headers, records, context=context)
+            del records, prepared
         if metrics is not None:
-            metrics.add_sheet(sheet_name, row_count, len(headers), sheet_elapsed)
+            elapsed = (perf_counter() - sheet_started) * 1000
+            metrics.add_sheet(sheet_name, row_count, len(headers), elapsed)
             measured_sheets.add(sheet_name)
-        if sheet_name not in measured_names:
-            other_sheet_total += sheet_elapsed
+            if sheet_name not in measured_names:
+                other_sheet_total += elapsed
 
     if metrics is not None:
-        for sheet_name in ("Addresses", "Policies", "Interfaces", "NAT Rules", "Routes", "VPN Tunnels"):
-            if sheet_name not in measured_sheets:
-                metrics.add_sheet(sheet_name, 0, len(SHEET_HEADERS[sheet_name]), 0.0)
+        for name in measured_names - measured_sheets:
+            metrics.add_sheet(name, 0, 0, 0.0)
         metrics.add_stage("other_sheet_total", other_sheet_total)
-
-    summary_started = perf_counter()
+    summary_started = perf_counter() if metrics is not None else 0.0
     finish_source_links(workbook)
-    _write_fast_summary(workbook, context)
+    _build_summary(workbook, context)
     if metrics is not None:
         metrics.add_stage("fast_summary", (perf_counter() - summary_started) * 1000)
     return workbook
+
 
 
 _TITLE_ALIGNMENT = Alignment(vertical="center")
@@ -475,14 +398,9 @@ def _fast_cell(
     return cell
 
 
-def _write_fast_summary(workbook: Workbook, context: _ExcelContext) -> None:
-    _build_summary(workbook, context, workbook.sheetnames)
-
-
 def _build_summary(
     workbook: Workbook,
     context: _ExcelContext,
-    order: Sequence[str],
 ) -> None:
     counts = _inventory_counts(context)
     covered = {target for _, _, target in counts}
@@ -532,11 +450,8 @@ def _write_table_sheet(
     rows: Iterable[Mapping[str, Any]],
     *,
     context: _ExcelContext,
-) -> None:
-    if context.profile is ExcelExportProfile.FAST:
-        _write_table_sheet_fast(workbook, sheet_name, headers, rows, context=context)
-        return
-
+) -> int:
+    fast = context.profile is ExcelExportProfile.FAST
     sheet = workbook.create_sheet(sheet_name)
     configure_engineer_sheet(sheet)
     sheet.sheet_view.showGridLines = True
@@ -544,165 +459,71 @@ def _write_table_sheet(
     sheet.sheet_format.defaultRowHeight = 18
     sheet.row_dimensions[1].height = 24
     sheet.row_dimensions[3].height = 30
-
-    max_col = max(len(headers), 1)
-    hidden_headers = _hidden_headers_for_sheet(sheet_name, context)
-    _apply_widths(sheet, headers, sheet_name=sheet_name)
-    for column, header in enumerate(headers, start=1):
-        if header in hidden_headers:
-            sheet.column_dimensions[get_column_letter(column)].hidden = True
-    sheet.freeze_panes = _freeze_pane(sheet_name, headers)
-
+    max_col = len(headers)
     last_col_letter = get_column_letter(max_col)
-    if max_col > 1:
-        sheet.merged_cells.add(f"A1:{last_col_letter}1")
-    if max_col > 2:
-        sheet.merged_cells.add(f"B2:{last_col_letter}2")
-
-    no_rows = object()
-    row_iter = iter(rows)
-    first = next(row_iter, no_rows)
-    has_rows = first is not no_rows
-
-    title_cell = _fast_cell(
-        sheet,
-        sheet_name,
-        font=_TITLE_FONT,
-        fill=_TITLE_FILL,
-        alignment=Alignment(vertical="center"),
-    )
-    sheet.append([title_cell, *([None] * (max_col - 1))])
-
-    note_text = _sheet_note(sheet_name, 1 if has_rows else 0) + " " + REPORT_BODY_NOTE
-    note_cell = _fast_cell(
-        sheet,
-        note_text,
-        font=_MUTED_FONT,
-        alignment=Alignment(wrap_text=True, vertical="top"),
-    )
-    sheet.append([_back_to_summary_cell(sheet), note_cell])
-
-    header_cells = []
-    for header in headers:
-        cell = _fast_cell(sheet, header)
-        style_report_header(cell)
-        header_cells.append(cell)
-    sheet.append(header_cells)
-
-    first_detail_col = headers.index("First Detail") if sheet_name == "Review Summary" and "First Detail" in headers else -1
-    raw_capture_col = (
-        headers.index("Raw Capture Location")
-        if sheet_name == "Unsupported" and context.profile is ExcelExportProfile.FULL and "Raw Capture Location" in headers
-        else -1
-    )
-    row_count = 0
-    for row in (() if not has_rows else chain((first,), row_iter)):
-        row_count += 1
-        row_number = row_count + 3
-        check_report_dimensions(row_number, len(headers))
-        values = [
-            None if (raw := row.get(header)) is None
-            else report_cell_value(sheet, row_number, column, _excel_value(raw))
-            for column, header in enumerate(headers, 1)
-        ]
-        if first_detail_col >= 0 and row.get("First Detail"):
-            target_sheet, target_cell = row["First Detail"].split("!", 1)
-            link_cell = _fast_cell(sheet, "Open detail", font=_LINK_FONT, alignment=_BODY_ALIGNMENT)
-            link_cell.hyperlink = f"#'{target_sheet}'!{target_cell}"
-            values[first_detail_col] = link_cell
-        elif raw_capture_col >= 0 and row.get("Raw Capture Location") == "FortiGate Source Inventory":
-            link_cell = _fast_cell(sheet, values[raw_capture_col], font=_LINK_FONT, alignment=_BODY_ALIGNMENT)
-            link_cell.hyperlink = "#'FortiGate Source Inventory'!A1"
-            values[raw_capture_col] = link_cell
-        style_severity(sheet, values, headers)
-        remember_source_link(sheet, row_number, headers, row)
-        outline = row.get("__outline_level__")
-        if isinstance(outline, int) and outline > 0:
-            sheet.row_dimensions[row_number].outlineLevel = min(outline, 7)
-        append_readable_report_row(sheet, row_number, values)
-
-    if row_count:
-        sheet.auto_filter.ref = f"A3:{last_col_letter}{row_count + 3}"
-
-
-def _write_table_sheet_fast(
-    workbook: Workbook,
-    sheet_name: str,
-    headers: Sequence[str],
-    rows: Iterable[Mapping[str, Any]],
-    *,
-    context: _ExcelContext,
-) -> int:
-    sheet = workbook.create_sheet(sheet_name)
-    configure_engineer_sheet(sheet)
-    sheet.sheet_view.showGridLines = True
-    sheet.sheet_view.zoomScale = 90
-    sheet.sheet_format.defaultRowHeight = 18
-    sheet.row_dimensions[3].height = 30
-    max_col = max(len(headers), 1)
-    hidden_headers = _hidden_headers_for_sheet(sheet_name, context)
-    sheet.freeze_panes = _freeze_pane(sheet_name, headers)
-    _apply_widths(sheet, headers, wide=True)
-    for column, header in enumerate(headers, start=1):
+    hidden_headers = _hidden_headers_for_sheet(sheet_name)
+    _apply_widths(sheet, headers, sheet_name=None if fast else sheet_name, wide=fast)
+    for column, header in enumerate(headers, 1):
         if header in hidden_headers:
             sheet.column_dimensions[get_column_letter(column)].hidden = True
-    sheet.append([
-        _fast_cell(sheet, sheet_name, font=_TITLE_FONT, fill=_TITLE_FILL),
-        *([None] * (max_col - 1)),
-    ])
-    sheet.append([_back_to_summary_cell(sheet), _fast_cell(sheet, _sheet_note(sheet_name, 1, profile=ExcelExportProfile.FAST), font=_MUTED_FONT)] if sheet_name in ENGINEER_HEADERS or sheet_name == "Central SNAT" else [_back_to_summary_cell(sheet), *([None] * (max_col - 1))])
+    sheet.freeze_panes = _freeze_pane(sheet_name, headers)
+    if not fast:
+        if max_col > 1:
+            sheet.merged_cells.add(f"A1:{last_col_letter}1")
+        if max_col > 2:
+            sheet.merged_cells.add(f"B2:{last_col_letter}2")
+    sheet.append([_fast_cell(sheet, sheet_name, font=_TITLE_FONT, fill=_TITLE_FILL,
+                            alignment=_TITLE_ALIGNMENT), *([None] * (max_col - 1))])
+    row_iter = iter(rows)
+    first = next(row_iter, None)
+    if not fast or sheet_name in ENGINEER_HEADERS or sheet_name == "Central SNAT":
+        note = _sheet_note(sheet_name, int(first is not None), profile=context.profile)
+        if not fast:
+            note += " " + REPORT_BODY_NOTE
+        sheet.append([_back_to_summary_cell(sheet), _fast_cell(sheet, note, font=_MUTED_FONT, alignment=_BODY_ALIGNMENT)])
+    else:
+        sheet.append([_back_to_summary_cell(sheet), *([None] * (max_col - 1))])
     cells = []
     for header in headers:
-        cell = WriteOnlyCell(sheet, header)
+        cell = _fast_cell(sheet, header)
         style_report_header(cell)
         cells.append(cell)
     sheet.append(cells)
 
     first_detail_col = headers.index("First Detail") if sheet_name == "Review Summary" and "First Detail" in headers else -1
-    severity_col = headers.index("Severity") if sheet_name == "Review Required" and "Severity" in headers else -1
-
-    use_native_row = getattr(_fast_xlsx_native, "serialize_readable_row", None) is not None and isinstance(sheet, FastWorksheet)
+    raw_capture_col = headers.index("Raw Capture Location") if sheet_name == "Unsupported" and not fast and "Raw Capture Location" in headers else -1
+    severity_col = headers.index("Severity") if fast and sheet_name == "Review Required" and "Severity" in headers else -1
     row_count = 0
-    for row in rows:
+    for row in (() if first is None else chain((first,), row_iter)):
         row_count += 1
         row_number = row_count + 3
-        check_report_dimensions(row_number, len(headers))
-        if use_native_row:
-            values = []
-            for column, header in enumerate(headers, 1):
-                raw = row.get(header)
-                if raw is None:
-                    values.append(None)
-                else:
-                    val = _excel_value(raw)
-                    if type(val) is str and len(val) >= 32700:
-                        val = report_cell_value(sheet, row_number, column, val)
-                    values.append(val)
-        else:
-            values = [
-                None if (raw := row.get(header)) is None
-                else report_cell_value(sheet, row_number, column, _excel_value(raw))
-                for column, header in enumerate(headers, 1)
-            ]
+        check_report_dimensions(row_number, max_col)
+        values, native = prepare_report_values(
+            sheet, row_number, (_excel_value(row.get(header)) for header in headers), readable=True,
+        )
         if first_detail_col >= 0 and row.get("First Detail"):
             target_sheet, target_cell = row["First Detail"].split("!", 1)
             cell = _fast_cell(sheet, "Open detail", font=_LINK_FONT, alignment=_BODY_ALIGNMENT)
             cell.hyperlink = f"#'{target_sheet}'!{target_cell}"
             values[first_detail_col] = cell
+        elif raw_capture_col >= 0 and row.get("Raw Capture Location") == "FortiGate Source Inventory":
+            cell = _fast_cell(sheet, excel_safe_value(values[raw_capture_col]), font=_LINK_FONT, alignment=_BODY_ALIGNMENT)
+            cell.hyperlink = "#'FortiGate Source Inventory'!A1"
+            values[raw_capture_col] = cell
         if severity_col >= 0:
-            sev_val = excel_safe_value(values[severity_col]) if use_native_row else values[severity_col]
-            severity = str(sev_val or "").lower()
-            fill = _ERROR_FILL if severity == "error" else _REVIEW_FILL
-            values[severity_col] = _fast_cell(sheet, sev_val, fill=fill, alignment=_BODY_ALIGNMENT)
-        if severity_col < 0:
+            value = excel_safe_value(values[severity_col])
+            fill = _ERROR_FILL if str(value or "").lower() == "error" else _REVIEW_FILL
+            values[severity_col] = _fast_cell(sheet, value, fill=fill, alignment=_BODY_ALIGNMENT)
+        else:
             style_severity(sheet, values, headers)
         remember_source_link(sheet, row_number, headers, row)
-        append_readable_report_row(sheet, row_number, values, sanitize=use_native_row)
-
+        outline = row.get("__outline_level__")
+        if isinstance(outline, int) and outline > 0:
+            sheet.row_dimensions[row_number].outlineLevel = min(outline, 7)
+        append_readable_report_row(sheet, row_number, values, sanitize=native)
     if row_count:
-        sheet.auto_filter.ref = f"A3:{get_column_letter(max_col)}{row_count + 3}"
+        sheet.auto_filter.ref = f"A3:{last_col_letter}{row_count + 3}"
     return row_count
-
 
 
 def _write_source_inventory_sheet(
@@ -774,41 +595,6 @@ def _write_source_inventory_sheet(
     sheet.auto_filter.ref = f"A3:{last_col_letter}{row_count + 3}"
 
 
-def _add_back_link(sheet) -> None:
-    if sheet.max_column <= 1:
-        return
-
-    cell = sheet.cell(2, sheet.max_column)
-    cell.value = "Back to Summary"
-    cell.hyperlink = "#'Summary'!A1"
-    cell.font = _LINK_FONT
-    cell.alignment = Alignment(horizontal="right")
-
-
-def _apply_review_colors(
-    sheet,
-    headers: Sequence[str],
-    row_count: int,
-    *,
-    fast: bool = False,
-) -> None:
-    if "Severity" not in headers:
-        return
-
-    severity_col = headers.index("Severity") + 1
-
-    for row in range(4, row_count + 4):
-        severity = str(sheet.cell(row, severity_col).value or "").lower()
-        fill = _ERROR_FILL if severity == "error" else _REVIEW_FILL
-
-        if fast:
-            sheet.cell(row, severity_col).fill = fill
-            continue
-
-        for column in range(1, len(headers) + 1):
-            sheet.cell(row, column).fill = fill
-
-
 def _apply_widths(
     sheet,
     headers: Sequence[str],
@@ -847,7 +633,7 @@ def _freeze_pane(sheet_name: str, headers: Sequence[str]) -> str:
     if sheet_name == "Interfaces":
         return "B4"
     if sheet_name == "Policies":
-        return "D4"
+        return "D4" if len(headers) > 3 else "A4"
     if len(headers) > 12:
         return "C4"
     return "A4"
@@ -877,7 +663,7 @@ def _sheet_note(
     if sheet_name == "Policies" and row_count:
         return (
             f"{row_count} record(s). {_POLICY_ACTION_NOTE} "
-            "Policy Order is source sequence within the VDOM; Action Origin distinguishes explicit actions from the FortiOS default. "
+            "Policy Order is source sequence within the VDOM; Action Origin and Status Origin distinguish explicit values from FortiOS defaults. "
             "Other values are explicit source data unless identified as derived or analysis output."
         )
 

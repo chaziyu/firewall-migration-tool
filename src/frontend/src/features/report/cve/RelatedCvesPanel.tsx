@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Button } from '../../../components/common/Button'
+import { SectionHeader } from '../../../components/common/SectionHeader'
 import { DataTable, type DataTableColumn } from '../../../components/common/DataTable'
 import { ErrorBanner } from '../../../components/common/ErrorBanner'
 import { LoadingState } from '../../../components/common/LoadingState'
@@ -163,17 +165,11 @@ export function RelatedCvesPanel({ data, activeLifecycle = null }: RelatedCvesPa
   if (!mapping) {
     return (
       <section className="fw-cve-panel" aria-label="Related CVEs">
-        <div className="fw-cve-header">
-          <div>
-            <h3 className="fw-cve-title">Related CVEs</h3>
-            <p className="fw-cve-subtitle">
-              CVE Monitor coverage is not available for this vendor ({String(data.vendor || 'unknown')}).
-            </p>
-          </div>
-          <a className="fw-cve-monitor-link" href={MONITOR_HOME_URL} target="_blank" rel="noopener noreferrer">
-            CVE Monitor
-          </a>
-        </div>
+        <SectionHeader
+          title="Related CVEs"
+          description={`CVE Monitor coverage is not available for this vendor (${String(data.vendor || 'unknown')}).`}
+          actions={<a className="secondary-button button-compact" href={MONITOR_HOME_URL} target="_blank" rel="noopener noreferrer">CVE Monitor</a>}
+        />
       </section>
     )
   }
@@ -185,17 +181,10 @@ export function RelatedCvesPanel({ data, activeLifecycle = null }: RelatedCvesPa
 
   return (
     <section className="fw-cve-panel" aria-label="Related CVEs">
-      <div className="fw-cve-header">
-        <div>
-          <h3 className="fw-cve-title">{heading}</h3>
-          <p className="fw-cve-subtitle">
-            {firmware ? `Detected firmware: ${firmware}` : 'Detected firmware: Not reported'}
-          </p>
-        </div>
-        <a className="fw-cve-monitor-link" href={monitorHref} target="_blank" rel="noopener noreferrer">
-          CVE Monitor
-        </a>
-      </div>
+      <SectionHeader
+        title={<>{heading}<span className="fw-cve-firmware">{firmware ? `Detected firmware: ${firmware}` : 'Detected firmware: Not reported'}</span></>}
+        actions={<a className="secondary-button button-compact" href={monitorHref} target="_blank" rel="noopener noreferrer">CVE Monitor</a>}
+      />
 
       {dataset?.stale && (
         <p className="fw-cve-stale-note" role="status">
@@ -214,7 +203,7 @@ export function RelatedCvesPanel({ data, activeLifecycle = null }: RelatedCvesPa
           <>
             {mapping.keywords.length > 0 && (
               <select
-                className="fw-cve-filter-select"
+                className="ui-compact-select"
                 aria-label="Product filter"
                 value={productMode}
                 onChange={(event) => setProductMode(event.target.value as 'preferred' | 'all')}
@@ -224,7 +213,7 @@ export function RelatedCvesPanel({ data, activeLifecycle = null }: RelatedCvesPa
               </select>
             )}
             <select
-              className="fw-cve-filter-select"
+              className="ui-compact-select"
               aria-label="Severity filter"
               value={severity}
               onChange={(event) => setSeverity(event.target.value as CveSeverityFilter)}
@@ -239,16 +228,17 @@ export function RelatedCvesPanel({ data, activeLifecycle = null }: RelatedCvesPa
           </>
         }
         actions={
-          <button
+          <Button
             type="button"
-            className="fw-cve-refresh-btn"
+            variant="secondary"
+            size="compact"
             onClick={() => void load(true)}
             disabled={loading}
             aria-label="Refresh CVE advisories"
             title="Refresh CVE advisories"
           >
             {loading ? 'Refreshing…' : 'Refresh'}
-          </button>
+          </Button>
         }
       />
 

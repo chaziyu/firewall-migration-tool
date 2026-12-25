@@ -70,7 +70,7 @@ export function TsfNetworkInvestigationPanel({ sessionId, initial, onOpenSource,
       <form onSubmit={submit}>
         <div className="tsf-form-row">
           <label className="tsf-field"><span>Investigation</span>
-            <select value={kind} onChange={event => setKind(event.target.value as TsfNetworkRequest['kind'])}>
+            <select className="ui-compact-select" value={kind} onChange={event => setKind(event.target.value as TsfNetworkRequest['kind'])}>
               <option value="route">Route lookup</option><option value="vpn">VPN associations</option><option value="ha">HA history</option>
             </select>
           </label>
@@ -84,7 +84,7 @@ export function TsfNetworkInvestigationPanel({ sessionId, initial, onOpenSource,
           </>}
           {kind === 'vpn' && <>
             <label className="tsf-field"><span>Identifier type</span>
-              <select value={identifier} onChange={event => setIdentifier(event.target.value)}>
+              <select className="ui-compact-select" value={identifier} onChange={event => setIdentifier(event.target.value)}>
                 {['Gateway', 'Tunnel', 'Tunnel ID', 'Peer'].map(key => <option key={key}>{key}</option>)}
               </select>
             </label>
@@ -92,7 +92,7 @@ export function TsfNetworkInvestigationPanel({ sessionId, initial, onOpenSource,
               <input required maxLength={128} value={value} onChange={event => setValue(event.target.value)} spellCheck={false} />
             </label>
           </>}
-          <div className="tsf-field-action"><Button type="submit" variant="primary" disabled={loading}>
+          <div className="tsf-field-action"><Button size="compact" type="submit" variant="primary" disabled={loading}>
             {loading ? 'Scanning…' : 'Scan captures'}
           </Button></div>
         </div>
@@ -108,8 +108,8 @@ export function TsfNetworkInvestigationPanel({ sessionId, initial, onOpenSource,
           : <p className="tsf-muted-note">No matching supported observations were found in the scanned captures.</p>}
       </>}
       <div className="action-row">
-        <Button type="button" variant="secondary" onClick={() => onSearchEvents('ike,ipsec')}>Search IKE events</Button>
-        <Button type="button" variant="secondary" onClick={() => onSearchEvents('failover,high-availability,ha1,ha2')}>Search HA events</Button>
+        <Button size="compact" type="button" variant="secondary" onClick={() => onSearchEvents('ike,ipsec')}>Search IKE events</Button>
+        <Button size="compact" type="button" variant="secondary" onClick={() => onSearchEvents('failover,high-availability,ha1,ha2')}>Search HA events</Button>
       </div>
     </section>
   )

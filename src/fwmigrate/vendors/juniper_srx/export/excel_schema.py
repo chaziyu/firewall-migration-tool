@@ -4,7 +4,7 @@ SHEET_ORDER = (
     "Interfaces", "Interface Details", "Interface Addresses", "Zones", "Routing Instances",
     "Address Books", "Addresses", "Address Sets",
     "Applications", "Application Settings", "Application Sets", "Schedulers",
-    "Policies", "Policy Details",
+    "Policies",
     "Administrators", "Login Classes", "IDP Policies", "IDP Rules", "UTM Policies", "UTM Profiles",
     "NAT", "NAT Pools", "NAT Rules",
     "VPN", "IKE Proposals", "IKE Policies", "IKE Gateways",
@@ -33,18 +33,19 @@ SHEET_HEADERS = {
     "Zones": ("Context", "Zone", "Interface"),
     "Routing Instances": ("Context", "Name", "Interfaces"),
     "Address Books": ("Context", "Name", "Zones", "Addresses", "Address Sets"),
-    "Addresses": ("Context", "Address Book", "Name", "Type", "Prefix", "FQDN", "Range Start", "Range End",
+    "Addresses": ("Context", "Address Book", "Name", "Type", "Value", "Address Family", "Prefix", "FQDN", "Range Start", "Range End",
                   "Wildcard", "Zone", "Description", "Effective State"),
     "Address Sets": ("Context", "Address Book", "Name", "Members", "Member Types", "Zone", "Description", "Effective State"),
     "Applications": ("Context", "Name", "Terms"),
     "Application Sets": ("Context", "Name", "Applications", "Description", "Effective State"),
     "Schedulers": ("Context", "Name", "Start Date", "Stop Date", "Daily", "Weekdays",
                    "Daily Windows", "Weekday Windows", "Exclusions", "Description", "Effective State"),
-    "Policies": ("Context", "Policy Scope", "From Zone", "To Zone", "Name", "Order"),
-    "Policy Details": ("Context", "Policy Scope", "Name", "Order", "From Zones", "To Zones",
+    "Policies": ("Context", "Policy Scope", "Name", "Order", "From Zones", "To Zones",
                        "Source Addresses", "Destination Addresses", "Applications", "Dynamic Applications",
-                       "Source Identities", "Scheduler", "Action", "Log Session Init", "Log Session Close",
-                       "Application Services", "Security Profile References", "Description", "Effective State"),
+                       "Source Identities", "Source End User Profiles", "Scheduler", "Action", "Log Session Init", "Log Session Close", "Count",
+                       "Application Services", "Security Profile References", "Description", "Effective State",
+                       "Source Address Excluded", "Destination Address Excluded", "VPN Action", "VPN Reference",
+                       "Unknown Match Conditions", "Unknown Then Options"),
     "Administrators": ("Context", "Name", "Login Class", "Settings"),
     "Login Classes": ("Context", "Name", "Settings"),
     "IDP Policies": ("Context", "Name", "Rulebases", "Source Attributes"),
@@ -101,4 +102,15 @@ SHEET_HEADERS = {
     "Unsupported Source": ("Context", "Source Path", "Source Name", "Reason", "Raw Capture"),
     "Unresolved References": ("Context Type", "Context", "Source Path", "Source Object", "Source Field", "Reference", "Expected Type", "Resolution", "Reason", "Candidate Target Paths"),
     "Additional Settings": ("Context", "Object Type", "Object", "Setting", "Value"),
+}
+
+
+# Protect configuration identity and selectors independently of optional data.
+_COMMON_REQUIRED = ("Context", "Name", "Order", "Policy Scope", "From Zone", "To Zone",
+                    "From Zones", "To Zones", "Source Addresses", "Destination Addresses",
+                    "Applications", "Action", "Effective State", "Address Book", "Type",
+                    "Members", "Destination", "Next Hop", "Routing Instance", "Rule Set", "Rule")
+REQUIRED_COLUMNS_BY_SHEET = {
+    name: tuple(header for header in headers if header in _COMMON_REQUIRED)
+    for name, headers in SHEET_HEADERS.items()
 }

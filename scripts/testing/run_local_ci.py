@@ -27,21 +27,17 @@ class Runner:
         self.results = []
         self.env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8",
                         FWMIGRATE_DISABLE_ONLINE_CHECKS="1", DISABLE_ONLINE_CHECKS="1")
-        self.env.pop("FWMIGRATE_NATIVE_MODE", None)
 
     def emit(self, message):
         print(message, flush=True)
         self.report.write(message + "\n")
         self.report.flush()
 
-    def run(self, label, args, *, cwd=ROOT, mode=None):
+    def run(self, label, args, *, cwd=ROOT):
         self.emit(f"\n=== {label} ===")
         self.emit(f"Command: {subprocess.list2cmdline([str(a) for a in args])}")
         self.emit(f"Directory: {cwd}")
         env = self.env.copy()
-        if mode:
-            env["FWMIGRATE_NATIVE_MODE"] = mode
-            self.emit(f"FWMIGRATE_NATIVE_MODE={mode}")
         start = time.monotonic()
         try:
             with subprocess.Popen(
@@ -65,8 +61,8 @@ class Runner:
         self.results.append((label, "SKIP", None, 0))
         self.emit(f"[SKIP] {label}: {reason}")
 
-    def python(self, label, *args, mode=None):
-        return self.run(label, [PYTHON, *args], mode=mode)
+    def python(self, label, *args):
+        return self.run(label, [PYTHON, *args])
 
     def dependencies(self):
         stamp = ROOT / ".venv/local-ci-dependencies.sha256"
@@ -111,28 +107,20 @@ class Runner:
         else:
             self.npm("TypeScript compilation", "exec", "--", "tsc", "-b")
 
-    def native(self, backend, parity, fallback):
-        built = self.python("Build native extensions", "scripts/build/build_native_exts.py", mode="required")
+    def native(self, backend, parity):
+        built = self.python("Build native extensions", "scripts/build/build_native_exts.py")
         verified = built and self.python("Verify native runtime", "scripts/build/verify_native_runtime.py",
-                                         "--install-root", "src", mode="required")
+                                         "--install-root", "src")
         if backend:
             if verified:
-                self.python("Backend regression", "-m", "pytest", "-m", "not parity", "-n", "2", "-q", mode="required")
+                self.python("Backend regression", "-m", "pytest", "-m", "not parity", "-n", "2", "-q")
             else:
                 self.skip("Backend regression", "native build or verification failed")
         if parity:
             if verified:
-                self.python("Native parity", "-m", "pytest", "-m", "parity", "-n", "2", "-q", mode="required")
+                self.python("Native parity", "-m", "pytest", "-m", "parity", "-n", "2", "-q")
             else:
                 self.skip("Native parity", "native build or verification failed")
-        if fallback:
-            self.python("Python fallback", "-m", "pytest", "--ignore=tests/infrastructure/test_native_common_exts.py",
-                        "-n", "2", "-q", mode="off")
-            if built:
-                self.python("Native runtime fallback checks", "-m", "pytest",
-                            "tests/infrastructure/test_native_runtime.py", "-n", "2", "-q", mode="off")
-            else:
-                self.skip("Native runtime fallback checks", "native build failed")
 
     def desktop(self):
         if os.name != "nt":
@@ -194,8 +182,7 @@ def main():
                 runner.python("Validate repository", "scripts/testing/validate_repository.py")
                 runner.python("Ruff lint", "-m", "ruff", "check", "src", "tests", "scripts")
                 if scope != "quick":
-                    runner.native(scope in {"full", "backend", "all"}, scope in {"full", "native", "all"},
-                                  scope in {"full", "native", "all"})
+                    runner.native(scope in {"full", "backend", "all"}, scope in {"full", "native", "all"})
             else:
                 runner.skip("Backend checks", "dependency setup failed")
         if scope in {"quick", "full", "frontend", "all"}:

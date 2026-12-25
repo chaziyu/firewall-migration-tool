@@ -470,6 +470,9 @@ def worker(args):
             del analysis
     peak_rss = peak_rss_bytes()
     successes = [sample for sample in samples if sample['status'] == 200]
+    from fwmigrate.native_runtime import native_status
+    from fwmigrate.source_reporting.fast_xlsx import _fast_xlsx_native
+    runtime_extensions = native_status()
     result = {'vendor': args.vendor, 'profile': args.profile, 'workload': args.workload, 'scale': args.scale,
               'created_at_utc': datetime.now(timezone.utc).isoformat(),
               'mode': 'http' if args.http else 'pipeline', 'concurrency': args.concurrency,
@@ -481,7 +484,8 @@ def worker(args):
               'cache_hits': cache_stats['hits'], 'cache_misses': cache_stats['misses'],
               'http_transport': 'Flask test client; in-process, no TCP connections' if args.http else None,
               'connection_count': None,
-              'native_mode': os.environ.get('FWMIGRATE_NATIVE_MODE', 'auto') if args.vendor == 'fortigate' else None,
+              'excel_rows_native_active': bool(_fast_xlsx_native),
+              'native_runtime': runtime_extensions,
               'environment': {
                   'python': sys.version.split()[0],
                   'os': platform.platform(),

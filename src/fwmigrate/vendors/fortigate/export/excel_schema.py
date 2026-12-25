@@ -91,13 +91,13 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
     "Recurring Schedules": ("Name", "Days", "Start", "End", "Color", "Fabric Object", "VDOM", "Analysis Status", "Review Reasons", "Source Explicit Fields", "Additional Settings"),
     "Schedule Groups": ("Name", "Members", "Color", "Fabric Object", "VDOM", "Analysis Status", "Review Reasons", "Source Explicit Fields", "Additional Settings"),
     "Policies": (
-        "Rule #", "Policy Order", "Action Origin", "Policy Name", "Source Name", "Source Interface", "Source Addresses", "Source Address Negate",
+        "Rule #", "Policy Order", "Action Origin", "Policy Name", "Source Interface", "Source Addresses", "Source Address Negate",
         "Source IPv6 Addresses", "Source IPv6 Address Negate", "Destination Interface", "Destination Addresses",
         "Destination Address Negate", "Destination IPv6 Addresses", "Destination IPv6 Address Negate", "Services", "Service Negate",
-        "Action", "Schedule", "Status", "NAT Enabled", "SNAT Type", "SNAT Address", "IP Pool Name", "NAT Applicability", "VPN Tunnel",
+        "Action", "Schedule", "Status", "Status Origin", "NAT Enabled", "SNAT Type", "SNAT Address", "IP Pool Name", "NAT Applicability", "VPN Tunnel",
         "Internet Service Enabled", "Internet Service Names", "Internet Service Catalog IDs", "Internet Service Mapping Review",
         "Source Internet Service Enabled", "Source Internet Service Names", "Source Internet Service Catalog IDs", "Source Internet Service Mapping Review",
-        "User Groups", "Users", "UTM Status", "Security Profile Group", "Antivirus", "IPS Sensor", "Web Filter",
+        "User Groups", "Users", "UTM Status", "Inspection Mode", "Profile Type", "Security Profile Group", "Antivirus", "IPS Sensor", "Web Filter",
         "Application List", "DNS Filter", "SSL/SSH Profile", "CASB Profile", "ICAP Profile", "Virtual Patch Profile", "Log Setting", "Comments", "VDOM", "Analysis Status",
         "Protocol Options", "Per-IP Shaper", "Match VIP", "DLP Profile", "Match VIP Only", "Forward Shaper", "Reverse Shaper", "ZTNA Status", "Timeout Send RST", "ASIC Offload", "NP Acceleration", "Session TTL", "ZTNA EMS Tags", "Review Reasons", "Source Explicit Fields", "Additional Settings",
     ),
@@ -234,3 +234,32 @@ HIDDEN_COLUMNS_BY_DEFAULT = {
 
 
 SHEET_ORDER = order_engineer_sheets(SHEET_ORDER)
+
+
+# Required identity and decision columns remain even when unreported; the
+# shared value-presence helper chooses every other populated configuration field.
+REQUIRED_COLUMNS_BY_SHEET = {
+    "Policies": ("Rule #", "Policy Order", "Policy Name", "Source Interface",
+                 "Source Addresses", "Destination Interface", "Destination Addresses",
+                 "Services", "Action", "Status", "NAT Enabled"),
+    "NAT Rules": ("Rule #", "Policy Order", "Policy Name", "Source Interface",
+                  "Destination Interface", "Source Addresses", "Destination Addresses",
+                  "Services", "NAT Enabled", "SNAT Type", "NAT Applicability"),
+    "Interfaces": ("Name", "Display Name", "Interface Type", "IP / Prefix", "Status"),
+    "Addresses": ("Name", "Address Kind", "Type", "Value"),
+    "Address Groups": ("Name", "Members"),
+    "Services": ("Name", "Protocol"),
+    "Service Groups": ("Name", "Members"),
+    "Routes": ("Route ID", "Destination", "Interface", "Gateway", "Distance", "Status"),
+    "VPN Tunnels": ("Name", "Type", "Local Interface", "Remote Gateway IPv4",
+                    "IKE Version", "Phase 1 Proposal", "Authentication Method"),
+    "VPN Phase 2": ("Name", "Phase 1", "Source Range", "Destination Range", "Proposal"),
+    "Policy IPsec Phase 1": ("Name", "IKE Version", "Phase 1 Proposal", "Authentication Method"),
+    "Policy IPsec Phase 2": ("Name", "Phase 1", "Source Range", "Destination Range", "Proposal"),
+    "Central SNAT": ("Rule #", "Source Order", "Source Interface", "Destination Interface",
+                     "Original Addresses", "Destination Addresses", "Status"),
+    "DHCP Servers": ("Server ID", "Interface", "Status", "Default Gateway", "Netmask"),
+    "SD-WAN Members": ("ID", "Interface", "Zone", "Gateway", "Status"),
+    "Virtual IPs": ("Name", "Type", "External IP", "Mapped IPs"),
+    "IP Pools": ("Name", "Type", "Start IP", "End IP"),
+}

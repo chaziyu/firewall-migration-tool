@@ -8,7 +8,7 @@ from threading import Lock
 from flask import jsonify, request
 from werkzeug.exceptions import HTTPException
 
-from fwmigrate.application.diagnostics_contracts import SUPPORTED_DIAGNOSTIC_VENDORS
+from fwmigrate.application.diagnostics_contracts import SUPPORTED_DIAGNOSTIC_VENDORS, SUPPORTED_STATIC_AUDIT_VENDORS
 from fwmigrate.web_support.downloads import artifact_response
 from fwmigrate.web_support.public_errors import safe_validation_message
 from fwmigrate.web_support.reporting import ConfigurationDecodeError, SourceSizeError
@@ -18,13 +18,14 @@ from fwmigrate.web_support.request_source import SourceCacheExpiredError, analyz
 _LOGGER = logging.getLogger(__name__)
 
 
-def _parse_audit_request():
+def _parse_audit_request(*, static=False):
     payload = request.get_json(silent=True, cache=False)
     if not isinstance(payload, dict):
         raise ValueError("Diagnostic request must be a JSON object")
     vendor = str(payload.get("source_vendor") or "").strip().lower()
-    if vendor not in SUPPORTED_DIAGNOSTIC_VENDORS:
-        raise ValueError("Security diagnostics support fortigate, palo_alto, cisco_asa, and juniper_srx only")
+    supported = SUPPORTED_STATIC_AUDIT_VENDORS if static else SUPPORTED_DIAGNOSTIC_VENDORS
+    if vendor not in supported:
+        raise ValueError("Security diagnostics support fortigate, palo_alto, cisco_asa, and juniper_srx only" if not static else "Static security assessment is unsupported for this vendor")
     entry = analyze_request_source(payload, vendor, use_cache=True)
     return vendor, entry
 
@@ -47,7 +48,7 @@ def register_diagnostic_routes(app) -> None:
     def source_overview():
         """Analyze public exposure and system posture without the full audit."""
         try:
-            _vendor, entry = _parse_audit_request()
+            _vendor, entry = _parse_audit_request(static=True)
             return jsonify(get_service().run_overview(entry))
         except ConfigurationDecodeError:
             return jsonify({"success": False, "error": "Configuration file is not valid UTF-8."}), 400
@@ -65,7 +66,7 @@ def register_diagnostic_routes(app) -> None:
     def source_security_audit():
         """Run static security audit (certs, exposure, posture, hygiene, quick audit)."""
         try:
-            _vendor, entry = _parse_audit_request()
+            _vendor, entry = _parse_audit_request(static=True)
             return jsonify(get_service().run_security_audit(entry))
         except ConfigurationDecodeError:
             return jsonify({"success": False, "error": "Configuration file is not valid UTF-8."}), 400

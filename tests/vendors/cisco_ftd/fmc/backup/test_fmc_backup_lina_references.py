@@ -223,8 +223,9 @@ object service S
     output.seek(0)
     book = load_workbook(output, read_only=True, data_only=True)
     try:
-        first = next(book["Managed Objects"].iter_rows(min_row=4, values_only=True))
-        assert first[4] is None and "Office network" in first[10]
+        header, first = book["Managed Objects"].iter_rows(min_row=3, max_row=4, values_only=True)
+        record = dict(zip(header, first))
+        assert record.get("Description") is None and "Office network" in record["LINA Description Evidence"]
     finally:
         book.close()
     assert "synthetic-secret" not in config.model_dump_json()

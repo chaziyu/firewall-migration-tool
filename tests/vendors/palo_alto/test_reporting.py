@@ -495,3 +495,47 @@ def test_preview_resolves_interface_management_access_in_own_scope():
             assert values[("fw-a", "ethernet1/2")]["management_profile_resolution"] == "Unresolved"
             assert values[("fw-a", "ethernet1/3")]["interface_management_access"] == "None enabled"
             assert values[("fw-b", "ethernet1/1")]["interface_management_access"] == "HTTP"
+
+
+def test_pan_compact_report_addresses_protocols_and_excel_parity():
+    from fwmigrate.vendors.palo_alto.model import PANAddress, PANOSConfig
+    from fwmigrate.vendors.palo_alto.model.service import PANService, PANServiceProtocol
+    from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceResult
+    from fwmigrate.vendors.palo_alto.source_model import PANOSDerivedViews
+    from fwmigrate.vendors.palo_alto.validation.models import PANOSValidationResult
+
+    config = PANOSConfig(
+        addresses=[PANAddress(name="ambiguous", source_path="addresses/ambiguous",
+                              ip_netmask="192.0.2.1", fqdn="example.invalid")],
+        services=[PANService(name="multi", source_path="services/multi",
+                             tcp=PANServiceProtocol(port="443"), udp=PANServiceProtocol(port="53"),
+                             sctp=PANServiceProtocol(port="2905"))],
+    )
+    analysis = PaloAltoSourceResult(config, PANOSDerivedViews(), PANOSValidationResult(()))
+    reporter = PaloAltoSourceReporter()
+    preview = reporter.build_preview(analysis)["sections"]
+    address = preview["addresses"][0]
+    assert address["definition_status"] == "ambiguous"
+    assert "192.0.2.1" in address["value"] and "example.invalid" in address["value"]
+    service = preview["services"][0]
+    assert service["protocol"] == "tcp, udp, sctp"
+    assert service["port"] == "TCP: 443; UDP: 53; SCTP: 2905"
+    snapshots = []
+    for profile in ("fast", "full"):
+        output = io.BytesIO()
+        reporter.export_excel(analysis, output, profile=profile)
+        output.seek(0)
+        workbook = load_workbook(output, read_only=True)
+        assert "NAT Rules" not in workbook.sheetnames
+        assert "IKE Gateways" not in workbook.sheetnames
+        def records(name):
+            header, *rows = workbook[name].iter_rows(min_row=3, values_only=True)
+            return [dict(zip(header, row)) for row in rows]
+        addresses, services = records("Addresses"), records("Services")
+        assert addresses[0]["Value"] == address["value"]
+        assert addresses[0]["Object ID"] == address["object_id"]
+        assert "Description" not in addresses[0]
+        assert {(row["Protocol"], row["Destination Port"]) for row in services} == {("tcp", "443"), ("udp", "53"), ("sctp", "2905")}
+        snapshots.append((addresses, services))
+        workbook.close()
+    assert snapshots[0] == snapshots[1]

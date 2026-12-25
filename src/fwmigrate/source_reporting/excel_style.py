@@ -91,6 +91,22 @@ def _bounded_wrap_lines(value, width):
     return lines
 
 
+def prepare_report_values(sheet, row_number, values, *, readable=False):
+    """Prepare values once; defer safe scalar sanitation to the native readable writer."""
+    native = (
+        readable and isinstance(sheet, FastWorksheet)
+        and getattr(_fast_xlsx_native, "serialize_readable_row", None) is not None
+    )
+    prepared = [
+        value if native and (not isinstance(value, str)
+                             or len(value) < 5400
+                             or (len(value) < 32700 and value.isprintable()))
+        else report_cell_value(sheet, row_number, column, value)
+        for column, value in enumerate(values, 1)
+    ]
+    return prepared, native
+
+
 def append_readable_report_row(sheet, row_number, values, *, sanitize: bool = False):
     """Release dimensions after a streaming row has consumed its formatting."""
     serialize_fn = getattr(_fast_xlsx_native, "serialize_readable_row", None)
@@ -338,7 +354,7 @@ def append_report_row(sheet, values) -> None:
     header_row = getattr(sheet, "_report_header_row", 1 if sheet.title == "Summary" else 3)
     row = count + header_row
     check_report_dimensions(row, len(values))
-    values = tuple(report_cell_value(sheet, row, column, value) for column, value in enumerate(values, 1))
+    values, _ = prepare_report_values(sheet, row, values)
     if count == 0:
         sheet._report_column_count = len(values)
         sheet._report_header_row = header_row
@@ -372,6 +388,24 @@ def append_report_row(sheet, values) -> None:
     else:
         sheet.append(values)
     sheet._report_row_count = count + 1
+
+
+def write_compact_report_sheet(workbook, name, headers, rows, *, required=(), format_value=lambda value: value, hidden=(), fixed=False, keep_empty=False):
+    """Select headers on raw projected values before writing a single worksheet."""
+    from .cell_values import prepare_report_columns
+
+    prepared = prepare_report_columns(headers, rows, required, fixed=fixed, keep_empty=keep_empty)
+    if prepared is None:
+        return None
+    indices, records = prepared
+    sheet = workbook.create_sheet(name)
+    for column, index in enumerate(indices, 1):
+        if headers[index] in hidden:
+            sheet.column_dimensions[get_column_letter(column)].hidden = True
+    append_report_row(sheet, tuple(headers[index] for index in indices))
+    for record in records:
+        append_report_row(sheet, tuple(format_value(record[index]) for index in indices))
+    return sheet
 
 
 def append_report_navigation(workbook, *, column: int = 5) -> None:

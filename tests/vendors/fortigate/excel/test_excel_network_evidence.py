@@ -250,11 +250,9 @@ end
         )
         headers, rows = self._rows(workbook["VPN Tunnels"])
         row = rows[0]
-        for header in (
-            "IKE Version", "Key Lifetime (Seconds)", "NAT Traversal",
-            "DPD Retry Count",
-        ):
-            self.assertIsNone(row[headers.index(header)])
+        self.assertIsNone(row[headers.index("IKE Version")])
+        for header in ("Key Lifetime (Seconds)", "NAT Traversal", "DPD Retry Count"):
+            self.assertNotIn(header, headers)
         self.assertEqual("Not explicitly configured", row[headers.index("PSK Configured")])
 
     def test_source_and_topology_contract(self):

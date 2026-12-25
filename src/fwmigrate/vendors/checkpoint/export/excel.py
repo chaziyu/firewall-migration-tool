@@ -7,17 +7,24 @@ from pathlib import Path
 from typing import Any, get_args
 
 from openpyxl.cell import WriteOnlyCell
-from openpyxl.utils import get_column_letter
 
 from fwmigrate.analysis.traffic.checkpoint_route_lookup import configured_route_prefix
 from fwmigrate.sanitization.secret_redaction import sanitize_source_attributes
 from fwmigrate.source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
 from fwmigrate.source_reporting.options import ExcelExportProfile
-from fwmigrate.source_reporting.excel_style import _LINK_FONT, append_report_row, excel_safe_value, finish_report_workbook, write_report_summary
+from fwmigrate.source_reporting.cell_values import has_reported_value
+from fwmigrate.source_reporting.excel_style import _LINK_FONT, append_report_row, excel_safe_value, finish_report_workbook, write_report_summary, write_compact_report_sheet
 from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
 from ..validation.index import CheckPointValidationIndex
 from ..extraction.source_inventory import is_unsupported_inventory_item
-from .excel_schema import DERIVED_SHEETS, SHEET_HEADERS, SHEET_ORDER, SOURCE_SHEETS
+from .excel_schema import (
+    DERIVED_REQUIRED_COLUMNS,
+    DERIVED_SHEETS,
+    REQUIRED_COLUMNS_BY_SHEET,
+    SHEET_HEADERS,
+    SHEET_ORDER,
+    SOURCE_SHEETS,
+)
 
 
 _SOURCE_LABELS = {
@@ -138,7 +145,7 @@ def _additional_settings(item: Any) -> str:
     values = sanitize_source_attributes(getattr(item, "raw_extra", {}) or {})
     return "; ".join(f"{key} = {json.dumps(value, ensure_ascii=False, sort_keys=True) if isinstance(value, (dict, list)) else value}"
                       for key, value in sorted(values.items())
-                      if key not in known and value not in (None, "", [], {}))
+                      if has_reported_value(value) and (key not in known or value != getattr(item, key, None)))
 
 
 def _source_headers(result: Any, field: str) -> tuple[str, ...]:
@@ -170,7 +177,6 @@ def _source_headers(result: Any, field: str) -> tuple[str, ...]:
 
 
 def _source_rows(items: Any, headers: tuple[str, ...], validation: CheckPointValidationIndex, sheet_name: str):
-    result = []
     for item in items:
         issues = (*validation.issues_for_uid(item.uid or ""), *validation.issues_for_object(type(item).__name__, item.name or ""))
         values = item.model_dump(mode="python", by_alias=False)
@@ -181,13 +187,12 @@ def _source_rows(items: Any, headers: tuple[str, ...], validation: CheckPointVal
         row = {"Domain": item.domain or item.domain_uid, "UID": item.uid, "Object Type": item.object_type or type(item).__name__,
                "Source Plane": item.source_plane, "Source Command": item.command, "Package": item.package, "Layer": item.layer,
                "Source Explicit Fields": item.explicit_fields, "Additional Settings": _additional_settings(item)}
-        row.update({_source_label(key): value for key, value in values.items()})
+        row.update({_source_label(key): value for key, value in values.items() if key != "raw_extra"})
         row.update({"Domain": item.domain or item.domain_uid, "Domain UID": item.domain_uid,
                     "UID": item.uid, "Object Type": item.object_type or type(item).__name__})
         row["Analysis Status"] = "Review Required" if issues else "EXTRACTED"
         row["Review Reasons"] = "; ".join(issue.message for issue in issues)
-        result.append(tuple(_excel_safe(row.get(header)) for header in headers))
-    return result
+        yield tuple(row.get(header) for header in headers)
 
 
 def _issue_target_sheet(issue: Any, object_sheets: dict[str, str]) -> str:
@@ -207,7 +212,7 @@ def _issue_target_sheet(issue: Any, object_sheets: dict[str, str]) -> str:
 def _issue_rows(result: Any, sheet: Any = None):
     names = {type(item).__name__: sheet_name for sheet_name, field in SOURCE_SHEETS.items()
              for item in getattr(result.config, field)}
-    valid_sheets = set(SHEET_ORDER)
+    valid_sheets = set(sheet.parent.sheetnames) if sheet is not None else set()
     rows = []
     for i in result.validation.issues:
         target = _issue_target_sheet(i, names)
@@ -254,20 +259,20 @@ def _derived_rows(result: Any, sheet: str):
             return (rule.rule_number, None) if rule else (view.rule_order, view.effective_precedence)
 
         return [(v.source_kind, v.owner_name or v.source_name, v.translation_method,
-                 _plain_value(v.original_source), _plain_value(v.original_destination), _plain_value(v.translated_source),
+                 v.original_source, v.original_destination, v.translated_source,
                  "; ".join(i.message for i in v.issues), _display_domain(v.domain, domain_names), v.package_name, source_order(v)[0], v.enabled,
-                 _plain_value(v.original_service), _plain_value(v.translated_destination),
-                 _plain_value(v.translated_service), _plain_value(v.install_on), v.reconciled_owner_uid,
-                 _plain_value(v.reconciled_rule_uids), source_order(v)[1], v.ordering_evidence,
+                 v.original_service, v.translated_destination,
+                 v.translated_service, v.install_on, v.reconciled_owner_uid,
+                 v.reconciled_rule_uids, source_order(v)[1], v.ordering_evidence,
                  v.stored_position) for v in result.derived.nat.views]
     if sheet == "Policy Traversal":
         return [(e.package_name, e.layer_name, e.section_name, e.rule_name,
                  e.source_rule.rule_number if e.source_rule.raw_extra.get("backup-ordering") else e.rule_order,
                  e.traversal_position,
                  e.parent_rule_uid, e.inline_depth, "; ".join(i.message for i in e.issues),
-                 _display_domain(e.domain, domain_names), e.rule_uid, e.source_rule.enabled, _plain_value(e.source_rule.vpn),
-                 _plain_value(e.source_rule.track), _plain_value(e.source_rule.time),
-                 _plain_value(e.source_rule.install_on), e.source_rule.source_negate,
+                 _display_domain(e.domain, domain_names), e.rule_uid, e.source_rule.enabled, e.source_rule.vpn,
+                 e.source_rule.track, e.source_rule.time,
+                 e.source_rule.install_on, e.source_rule.source_negate,
                  e.source_rule.destination_negate, e.source_rule.service_negate,
                  e.source_rule.content_negate,
                  "source sequence" if e.ordering_verified else "unverified backup row sequence",
@@ -277,7 +282,7 @@ def _derived_rows(result: Any, sheet: str):
                  v.management_source_present, v.gaia_source_present, "; ".join(i.message for i in v.issues),
                  v.explicit_ipv4, v.explicit_ipv6, getattr(v.gaia_source, "state", None),
                  getattr(v.gaia_source, "parent_interface", None), getattr(v.gaia_source, "vlan_id", None),
-                 _plain_value(getattr(v.gaia_source, "bond_members", None)),
+                 getattr(v.gaia_source, "bond_members", None),
                  getattr(v.gaia_source, "bond_mode", None),
                  getattr(v.management_source, "anti_spoofing", None),
                  getattr(v.gaia_source, "routing_instance", None),
@@ -293,12 +298,12 @@ def _derived_rows(result: Any, sheet: str):
                  getattr(v.gaia_source, "bond_mii_interval", None), getattr(v.gaia_source, "bond_up_delay", None),
                  getattr(v.gaia_source, "bond_down_delay", None), getattr(v.gaia_source, "bond_primary", None),
                  getattr(v.gaia_source, "duplicity", None),
-                 _plain_value(getattr(v.management_source, "backup_native_interface_evidence", None)))
+                 getattr(v.management_source, "backup_native_interface_evidence", None))
                 for v in result.derived.interface_views.views]
     if sheet == "VPN Views":
-        return [(v.community_name, v.community_type, _plain_value(v.member_gateways), _plain_value(v.member_clusters),
-                 _plain_value(v.member_interoperable_devices), _plain_value(v.center_members), _plain_value(v.satellite_members),
-                 _plain_value(v.vpn_domains), _plain_value(v.vtis), v.route_based, "; ".join(i.message for i in v.issues)) for v in result.derived.vpn_views.views]
+        return [(v.community_name, v.community_type, v.member_gateways, v.member_clusters,
+                 v.member_interoperable_devices, v.center_members, v.satellite_members,
+                 v.vpn_domains, v.vtis, v.route_based, "; ".join(i.message for i in v.issues)) for v in result.derived.vpn_views.views]
     return [(getattr(i.source, "name", None) or getattr(i.source, "uid", None), i.source_field, i.reference, i.status, i.message)
             for i in result.derived.broken_references]
 
@@ -312,24 +317,25 @@ def export_checkpoint_excel(
     with report_workbook(new_report_workbook(write_only=True)) as workbook:
         validation = CheckPointValidationIndex(result.validation.issues)
         for name in SHEET_ORDER:
-            sheet = workbook.create_sheet(name)
+            if name not in SOURCE_SHEETS and name not in DERIVED_SHEETS:
+                sheet = workbook.create_sheet(name)
             if name == "Summary":
                 continue
             if name in SOURCE_SHEETS:
                 field = SOURCE_SHEETS[name]
                 headers = _source_headers(result, field)
-                for col, header in enumerate(headers, 1):
-                    if header in _HIDDEN_TECHNICAL_COLUMNS:
-                        sheet.column_dimensions[get_column_letter(col)].hidden = True
-                append_report_row(sheet, headers)
-                for row in _source_rows(getattr(result.config, field), headers, validation, name): append_report_row(sheet, row)
+                required = REQUIRED_COLUMNS_BY_SHEET.get(name, ("Name", "Analysis Status"))
+                write_compact_report_sheet(workbook, name, headers,
+                    _source_rows(getattr(result.config, field), headers, validation, name),
+                    required=required, format_value=_excel_safe, hidden=_HIDDEN_TECHNICAL_COLUMNS)
             elif name == "Derived Completeness":
                 append_report_row(sheet, SHEET_HEADERS[name])
                 for row in _derived_completeness_rows(result):
                     append_report_row(sheet, tuple(_excel_safe(v) for v in row))
             elif name in DERIVED_SHEETS:
-                append_report_row(sheet, SHEET_HEADERS[name])
-                for row in _derived_rows(result, name): append_report_row(sheet, tuple(_excel_safe(v) for v in row))
+                write_compact_report_sheet(workbook, name, SHEET_HEADERS[name], _derived_rows(result, name),
+                    required=DERIVED_REQUIRED_COLUMNS,
+                    format_value=_excel_safe, fixed=name == "Unresolved References", keep_empty=name == "Unresolved References")
             elif name == "Collection":
                 append_report_row(sheet, SHEET_HEADERS[name])
                 for i in result.collection: append_report_row(sheet, tuple(_excel_safe(v) for v in (i.command, i.source_plane, i.domain, i.package, i.layer, i.status, i.complete, i.error)))
@@ -338,8 +344,7 @@ def export_checkpoint_excel(
                 scope = getattr(result.scope, "model_dump", lambda: vars(result.scope))()
                 for key, value in scope.items(): append_report_row(sheet, (_excel_safe(key), _excel_safe(value)))
             elif name == "Review Required":
-                append_report_row(sheet, SHEET_HEADERS[name])
-                for row in _issue_rows(result, sheet): append_report_row(sheet, row)
+                continue
             elif name == "Check Point Source Inventory":
                 append_report_row(sheet, SHEET_HEADERS[name])
                 for item in result.source_inventory:
@@ -358,6 +363,10 @@ def export_checkpoint_excel(
                 for (command, scope, status, reason), count in groups.items(): append_report_row(sheet, tuple(_excel_safe(v) for v in (command, scope, count, reason or status, command)))
             else: append_report_row(sheet, SHEET_HEADERS[name])
         write_collection_evidence(workbook, collection_status, collection_parts or (), collection_warnings or ())
+        review_sheet = workbook["Review Required"]
+        append_report_row(review_sheet, SHEET_HEADERS["Review Required"])
+        for row in _issue_rows(result, review_sheet):
+            append_report_row(review_sheet, row)
         write_report_summary(
             workbook["Summary"], title="Check Point Configuration Report", profile=profile.value.upper(),
             metadata=(("Management Server", result.source_metadata.management_server),
@@ -369,10 +378,11 @@ def export_checkpoint_excel(
             validation=(("Errors", len(result.validation.errors)), ("Warnings", len(result.validation.warnings)),
                         ("Unresolved References", len(result.derived.broken_references)),
                         ("Validation Findings", len(result.validation.issues))),
-            inventory=((name, len(getattr(result.config, field)), name) for name, field in SOURCE_SHEETS.items()),
+            inventory=((name, len(getattr(result.config, field)), name) for name, field in SOURCE_SHEETS.items()
+                       if name in workbook.sheetnames),
             coverage=(*collection_summary(collection_status),
                       ("Source Objects", sum(len(getattr(result.config, f)) for f in SOURCE_SHEETS.values())),
-                      ("Derived Views", sum(len(_derived_rows(result, s)) for s in DERIVED_SHEETS)),
+                      ("Derived Views", sum(workbook[s]._report_row_count - 1 for s in DERIVED_SHEETS if s in workbook.sheetnames)),
                       ("Incomplete Collections", len(result.derived.collection_incomplete)),
                       ("Source Inventory Evidence", len(result.source_inventory)),
                       ("Unsupported Source Inventory", len(_unsupported_inventory(result))),

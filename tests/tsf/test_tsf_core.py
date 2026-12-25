@@ -273,3 +273,95 @@ def test_preview_and_index_allow_rcs_and_rotated_text_while_blocking_binary(tmp_
 
     drop_index(res.session_id)
     cleanup_session(res.session_id, sessions_root=tmp_path)
+
+
+def test_zip_catalog_materializes_only_requested_files_and_reuses_preview(tmp_path):
+    from fwmigrate.tsf.archive_storage import entry_path
+    from fwmigrate.tsf.indexer import search_content
+
+    archive = tmp_path / "support.zip"
+    archive.write_bytes(_make_zip_bytes({
+        "mp-log/one.log": b"first\nsecond\n",
+        "mp-log/two.log": b"other\n",
+        "../outside.log": b"unsafe",
+        "blocked.exe": b"MZignored",
+        "masked.txt": b"MZignored",
+    }))
+    original = archive.read_bytes()
+    res = validate_and_extract(archive, sessions_root=tmp_path / "sessions",
+                               catalog_only=True, max_members=20, max_metadata_bytes=4096,
+                               max_extract_bytes=1024, max_single_bytes=128)
+    assert res.success, res.error
+    assert res.archive_storage is not None
+    state = build_file_index(res.session_id, res.session_path, archive_storage=res.archive_storage)
+    state.parallel_search = False
+    try:
+        assert set(state.file_index) == {"mp-log/one.log", "mp-log/two.log"}
+        assert list(res.session_path.iterdir()) == []
+        assert res.archive_storage.cached_bytes == 0
+        first = state.file_index["mp-log/one.log"]
+        preview = state.preview(first)
+        assert read_page(preview, 0) == [(1, "first"), (2, "second")]
+        path = entry_path(first)
+        mtime = path.stat().st_mtime_ns
+        assert not (res.session_path / "mp-log/two.log").exists()
+        res.archive_storage.trim(0)
+        assert not path.exists()
+        assert read_page(state.preview(first), 0) == [(1, "first"), (2, "second")]
+        assert path.stat().st_mtime_ns == mtime
+        hits = search_content(state, "other")
+        assert [(hit.rel_path, hit.line_number) for hit in hits] == [("mp-log/two.log", 1)]
+    finally:
+        drop_index(res.session_id)
+        cleanup_session(res.session_id, sessions_root=tmp_path / "sessions")
+    assert res.archive_storage.closed
+    assert archive.read_bytes() == original
+
+
+def test_zip_catalog_rejects_forged_entry_count_before_indexing(tmp_path):
+    from fwmigrate.tsf.archive_storage import zip_directory_within_limits
+    import struct
+
+    data = bytearray(_make_zip_bytes({"a.txt": b"a", "b.txt": b"b"}))
+    offset = data.rfind(b"PK\x05\x06")
+    struct.pack_into("<HH", data, offset + 8, 1, 1)
+    path = tmp_path / "forged.zip"
+    path.write_bytes(data)
+    assert not zip_directory_within_limits(path, 1, 4096)
+
+
+@pytest.mark.parametrize("mode", ["zip", "tgz", "lazy_zip"])
+def test_executable_signatures_blocked_across_archive_paths(tmp_path, mode):
+    members = {
+        "safe.log": b"ordinary diagnostic log\n",
+        "pe.txt": b"MZignored",
+        "elf.txt": b"\x7fELFignored",
+        "shell.txt": b"#!/bin/sh\n",
+        "php.txt": b"<?PHP ignored",
+    }
+    archive = tmp_path / ("support.tgz" if mode == "tgz" else "support.zip")
+    archive.write_bytes(
+        _make_tgz_bytes([(name, data, None) for name, data in members.items()])
+        if mode == "tgz" else _make_zip_bytes(members)
+    )
+    res = validate_and_extract(
+        archive, sessions_root=tmp_path / "sessions", catalog_only=mode == "lazy_zip",
+    )
+    assert res.success, res.error
+    try:
+        assert res.total_files == 1
+        assert set(res.skipped) == {
+            f"[exec-sig] {name}" for name in members if name != "safe.log"
+        }
+        if mode == "lazy_zip":
+            assert res.archive_storage is not None
+            assert set(res.archive_storage.members) == {"safe.log"}
+            assert not list(res.session_path.iterdir())
+            assert res.archive_storage.materialize("safe.log").read_bytes() == members["safe.log"]
+        else:
+            assert {p.name for p in res.session_path.iterdir()} == {"safe.log"}
+            assert (res.session_path / "safe.log").read_bytes() == members["safe.log"]
+    finally:
+        if res.archive_storage is not None:
+            res.archive_storage.close()
+        cleanup_session(res.session_id, sessions_root=tmp_path / "sessions")

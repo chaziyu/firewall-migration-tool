@@ -99,7 +99,7 @@ test('alphabetically returned empty subsections do not hide populated policies; 
 
 test('columns use the whole subsection and cells preserve empty, false, unknown, and safe presence metadata', () => {
   const rows = [{ name: 'one', password: 'synthetic-secret', members: [] }, { name: 'two', late_field: false, password_configured: true }]
-  assert.deepEqual(rowColumns(rows), ['name', 'members', 'late_field', 'password_configured'])
+  assert.deepEqual(rowColumns(rows), ['name', 'late_field', 'members', 'password_configured'])
   assert.equal(compactValue([]), '(empty list)')
   assert.equal(compactValue(''), '—')
   assert.equal(cellSummary(''), '—')
@@ -152,12 +152,15 @@ test('preferred columns are vendor/subsection specific; all safe late fields sta
 
 test('cell summaries show useful list values and retain explicit empty/false/zero values', () => {
   assert.equal(cellSummary(['all']), 'all')
-  assert.equal(cellSummary(['HTTPS', 'DNS', 'SSH', 'PING']), 'HTTPS, DNS +2 more')
+  assert.equal(cellSummary(['HTTPS', 'DNS', 'SSH', 'PING']), 'HTTPS, DNS, SSH, PING')
   for (const value of [false, 0, '', []]) assert.equal(cellSummary(value), compactValue(value))
   assert.equal(cellSummary(null), '—')
   assert.equal(cellSummary(undefined), '—')
   assert.notEqual(compactValue(null), compactValue(undefined))
-  assert.equal(cellSummary([{ name: 'safe', token: 'synthetic-secret' }]), '1 fields')
+  assert.equal(cellSummary([{ name: 'safe', token: 'synthetic-secret' }]), 'safe')
+  assert.equal(cellSummary({ port: 0, enabled: false, secret: 'hidden' }), 'port: 0; enabled: false')
+  assert.match(cellSummary(Array.from({ length: 110 }, (_, i) => `member-${i}`)), /member-99 \+10 more$/)
+  assert.ok(cellSummary('x'.repeat(5000)).endsWith('…'))
 })
 
 test('details group every safe field exactly once, preserve unknowns and nested evidence without mutation', () => {
@@ -226,7 +229,7 @@ test('Check Point addresses show explicit IPv4 and IPv6 definitions', () => {
     ipv4_value: '192.0.2.4', ipv6_value: '2001:db8::4', value: '192.0.2.4'
   }
   assert.deepEqual(defaultColumns([row], 'addresses', 'checkpoint'), [
-    'name', 'scope', 'type', 'address_family', 'ipv4_value', 'ipv6_value', 'value',
+    'name', 'type', 'value', 'ipv4_value', 'ipv6_value',
   ])
   assert.equal(fieldLabel('ipv4_value'), 'IPv4 definition')
   assert.equal(fieldLabel('ipv6_value'), 'IPv6 definition')
@@ -340,7 +343,8 @@ test('extended FortiGate and PAN-OS subsections route properly and preserve safe
   assert.ok(byLabel.Objects.includes('virtual_servers'))
   assert.ok(byLabel['Interfaces & Network'].includes('management_profiles'))
   assert.ok(byLabel['System & Logs'].includes('system_global'))
-  assert.ok(defaultColumns([{ name: 'port1', vdom: 'root', mtu: 1500 }], 'interfaces', 'fortigate').includes('mtu'))
+  assert.ok(!defaultColumns([{ name: 'port1', vdom: 'root', mtu: 1500 }], 'interfaces', 'fortigate').includes('mtu'))
+  assert.ok(rowColumns([{ name: 'port1', vdom: 'root', mtu: 1500 }], 'interfaces', 'fortigate').includes('mtu'))
 
   const extGroups = reportSections({
     guest_users: [{ id: '1', user_id: 'guest1' }],
@@ -359,7 +363,7 @@ test('extended FortiGate and PAN-OS subsections route properly and preserve safe
     { name: 'rng1', type: 'iprange' },
     { name: 'fqdn1', type: 'fqdn' },
   ])
-  assert.deepEqual(addrTabs.map((t) => t.id), ['all', 'subnet', 'range', 'fqdn'])
+  assert.deepEqual(addrTabs.map((t) => t.id), ['all', 'ip_subnet', 'ip_range', 'fqdn'])
 })
 
 test('tableColumnLabel provides concise table headers while fieldLabel keeps full names', () => {
@@ -472,7 +476,7 @@ test('coverage status filters preserve distinct vendor states and hide technical
   assert.equal(presentation.inventoryCellTone('status', 'EXTRACTED', 'extraction_coverage'), null)
   assert.equal(presentation.inventoryCellTone('status', 'PARTIAL', 'extraction_coverage'), 'warn')
   assert.ok(!defaultColumns(rows, 'extraction_coverage', 'palo_alto').includes('unknown_paths'))
-  assert.ok(rowColumns(rows, 'extraction_coverage', 'palo_alto').includes('unknown_paths'))
+  assert.ok(!rowColumns(rows, 'extraction_coverage', 'palo_alto').includes('unknown_paths'))
 })
 
 test('FortiGate SNAT defaults show candidate addresses and retain saved column preferences', async () => {
@@ -511,7 +515,7 @@ test('only confirmed empty FortiGate routing placeholders are excluded and unkno
   assert.equal(group.subsections[0].rows[1].bgp_as, 0)
   assert.ok(defaultColumns([{ vdom: 'root', bgp_as: 0, router_id: null, ebgp_multipath: false }], 'router_bgp', 'fortigate').includes('ebgp_multipath'))
   assert.ok(!defaultColumns([{ vdom: 'root', bgp_as: 0, router_id: null }], 'router_bgp', 'fortigate').includes('router_id'))
-  assert.ok(rowColumns([{ vdom: 'root', bgp_as: 0, router_id: null }], 'router_bgp', 'fortigate').includes('router_id'))
+  assert.ok(!rowColumns([{ vdom: 'root', bgp_as: 0, router_id: null }], 'router_bgp', 'fortigate').includes('router_id'))
 })
 
 test('deferred completion replaces stale advertised counts and nested tables exclude placeholders', () => {
@@ -581,7 +585,12 @@ test('policy defaults preserve active match restrictions and hide technical meta
     for (const key of required) assert.ok(defaults.includes(key), vendor + ': missing ' + key)
     for (const key of optional) {
       assert.ok(!defaults.includes(key), vendor + ': unexpected ' + key)
-      assert.ok(all.includes(key), vendor + ': hidden field inaccessible ' + key)
+      if ((vendor === 'cisco_ftd' && ['rule_id', 'policy_id', 'acl_evidence'].includes(key))
+        || (vendor === 'fortigate' && ['action', 'internet_service_catalog'].includes(key))
+        || (vendor === 'checkpoint' && ['rule_uid'].includes(key))) {
+        assert.ok(!all.includes(key), vendor + ': evidence belongs in row details ' + key)
+        assert.ok(detailGroups(row, 'policies', vendor).some(group => group.fields.some(([field]) => field === key)))
+      } else assert.ok(all.includes(key), vendor + ': hidden field inaccessible ' + key)
     }
     assert.equal(new Set(defaults).size, defaults.length)
     assert.deepEqual(row, original)
@@ -598,4 +607,112 @@ test('policy defaults preserve active match restrictions and hide technical meta
   assert.equal(format('inactive', true, 'policies'), 'Disabled')
   assert.equal(format('nat', false, 'policies'), 'Off')
   assert.equal(format('disabled', null, 'policies'), '—')
+})
+
+
+test('compact object and network defaults preserve scope, fields and saved preferences', () => {
+  for (const vendor of ['fortigate', 'palo_alto', 'juniper_srx', 'cisco_ftd', 'checkpoint']) {
+    const rows = [{ name: 'host', type: 'host', value: '192.0.2.1', description: 'notes', source_id: 'id', source_plane: 'source' }]
+    const original = structuredClone(rows)
+    const available = rowColumns(rows, 'addresses', vendor)
+    const defaults = defaultColumns(rows, 'addresses', vendor, available)
+    assert.deepEqual(defaults, ['name', 'type', 'value'], vendor)
+    assert.ok(available.includes('description') && available.includes('source_id'), vendor)
+    assert.deepEqual(restoreColumnSelection(['name', 'description'], available, defaults), ['name', 'description'])
+    assert.deepEqual(restoreColumnSelection(undefined, available, defaults), defaults)
+    assert.deepEqual(rows, original)
+  }
+  const scoped = [{ name: 'same', value: '192.0.2.1', domain_id: 'a' }, { name: 'same', value: '192.0.2.2', domain_id: 'b' }]
+  assert.ok(defaultColumns(scoped, 'addresses', 'cisco_ftd').includes('domain_id'))
+  assert.ok(!defaultColumns(scoped.slice(0, 1), 'addresses', 'cisco_ftd').includes('domain_id'))
+  const ports = [{ switch_id: 'switch', port_name: 'port1', vlan: 'vlan10', allowed_vlans: ['vlan20'], configured_trunk: 'trunk', topology_identity: 'id', relationship_issues: ['unresolved'] }]
+  assert.deepEqual(defaultColumns(ports, 'managed_switch_ports', 'fortigate'), ['switch_id', 'port_name', 'vlan', 'allowed_vlans', 'configured_trunk', 'relationship_issues'])
+  assert.ok(rowColumns(ports, 'managed_switch_ports', 'fortigate').includes('topology_identity'))
+})
+
+
+test('FortiGate policy chooser consolidates display aliases while preserving CLI ID and raw evidence', () => {
+  const row = { policy_id: 0, rule_order: 1, name: 'rule', source_name: 'rule', action: 'accept',
+    effective_action: 'accept', status: 'enable', effective_status: 'enable', action_origin: 'Explicit',
+    status_origin: 'FortiOS default', object_id: 'source-id', explicit_fields: ['action'],
+    additional_settings: { future: 'retained' }, casb_profile: 'CASB', logtraffic: 'all' }
+  const columns = rowColumns([row], 'policies', 'fortigate')
+  for (const key of ['policy_id', 'rule_order', 'name', 'effective_action', 'effective_status', 'casb_profile', 'logtraffic']) assert.ok(columns.includes(key))
+  for (const key of ['source_name', 'action', 'status', 'action_origin', 'status_origin', 'object_id', 'explicit_fields', 'additional_settings']) {
+    assert.ok(!columns.includes(key))
+    assert.ok(detailGroups(row, 'policies', 'fortigate').some(group => group.fields.some(([field]) => field === key)))
+  }
+  assert.ok(rowColumns([row, { action: 'deny' }], 'policies', 'fortigate').includes('action'))
+})
+
+
+test('FortiGate policy defaults keep eleven core columns and one conditional match summary', () => {
+  const base = {
+    rule_order: 1, policy_id: 1470, name: 'Internet', vdom: 'root',
+    source_interfaces: ['lan'], source_addresses: ['LAN'], destination_interfaces: ['wan'],
+    destination_addresses: ['all'], services: ['HTTPS'], effective_action: 'accept',
+    nat: 'enable', effective_status: 'enable', match_conditions: null, schedule: 'always',
+  }
+  const core = ['rule_order', 'policy_id', 'name', 'source_interfaces', 'source_addresses',
+    'destination_interfaces', 'destination_addresses', 'services', 'effective_action', 'nat', 'effective_status']
+  assert.deepEqual(defaultColumns([base], 'policies', 'fortigate'), core)
+  assert.ok(!rowColumns([base], 'policies', 'fortigate').includes('match_conditions'))
+  const restricted = { ...base, rule_order: 2, policy_id: 1762,
+    groups: ['Staff'], users: ['alice'], schedule: 'BusinessHours', srcaddr_negate: 'enable',
+    internet_service: 'enable', internet_service_name: ['Microsoft-Web'],
+    source_addresses_ipv6: ['IPv6-LAN'], logtraffic: 'all',
+    match_conditions: 'Groups: Staff; Users: alice; Schedule: BusinessHours; Source negate: enable; Destination ISDB: enable; name: Microsoft-Web; Source IPv6: IPv6-LAN' }
+  const rows = [base, restricted]
+  const available = rowColumns(rows, 'policies', 'fortigate')
+  const preferred = defaultColumns(rows, 'policies', 'fortigate', available)
+  assert.deepEqual(preferred, [...core, 'match_conditions'])
+  for (const key of ['groups', 'users', 'schedule', 'srcaddr_negate', 'internet_service',
+    'internet_service_name', 'source_addresses_ipv6', 'logtraffic']) {
+    assert.ok(available.includes(key), key)
+    assert.ok(!preferred.includes(key), key)
+  }
+  assert.deepEqual(restoreColumnSelection(undefined, available, preferred), preferred)
+  assert.deepEqual(restoreColumnSelection(['rule_order', 'name', 'groups'], available, preferred), ['rule_order', 'name', 'groups'])
+  assert.ok(defaultColumns([base, { ...restricted, vdom: 'branch' }], 'policies', 'fortigate').includes('vdom'))
+  assert.ok(estimateColumnWidthPx('policy_id', rows, { policy: true }) >= 72)
+  assert.ok(estimateColumnWidthPx('rule_order', rows, { policy: true }) >= 60)
+})
+
+
+test('remaining vendor policy defaults use compact match conditions without losing optional selectors', () => {
+  for (const [vendor, row] of [
+    ['juniper_srx', { name: 'allow', rule_order: 1, applications: ['junos-https'], dynamic_applications: ['custom'], schedule: 'work-hours', match_conditions: 'Schedule: work-hours' }],
+    ['cisco_asa', { name: 'outside', acl_name: 'outside', policy_id: 10, source_sequence: 5, source_order: 10, source_port: 'eq 443', schedule: 'work-hours', match_conditions: 'Source port: eq 443' }],
+    ['checkpoint', { name: 'allow', policy_id: 1, services: ['https'], vpn: ['community'], track: 'Log', match_conditions: 'VPN: community' }],
+  ]) {
+    const defaults = defaultColumns([row], 'policies', vendor)
+    assert.ok(defaults.includes('match_conditions'), vendor)
+    assert.ok(!defaults.includes('schedule') && !defaults.includes('dynamic_applications') && !defaults.includes('vpn'), vendor)
+    if (vendor === 'cisco_asa') assert.ok(defaults.includes('source_sequence') && !defaults.includes('policy_id'))
+    if (vendor === 'checkpoint') assert.ok(defaults.includes('track'))
+  }
+})
+
+
+test('policy aliases restore older selections without hiding distinct values', async () => {
+  const { rowColumns, defaultColumns, restoreColumnSelection } = await vite.load('/src/features/report/presentation/columns.ts')
+  const rows = [{name:'rule', rule_order:1, source:['any'], source_addresses:['any'], action:'allow', match_conditions:null}]
+  const available = rowColumns(rows, 'policies', 'palo_alto')
+  assert.ok(!available.includes('source'))
+  const defaults = defaultColumns(rows, 'policies', 'palo_alto', available)
+  assert.ok(restoreColumnSelection(['source'], available, defaults, 'policies', 'palo_alto').includes('source_addresses'))
+  assert.ok(rowColumns([{...rows[0], source:['different']}], 'policies', 'palo_alto').includes('source'))
+  const fmc = [{name:'rule', position:1, applications:['web'], action:'allow', match_conditions:'Applications: web'}]
+  const columns = defaultColumns(fmc, 'policies', 'cisco_ftd')
+  assert.ok(columns.includes('match_conditions'))
+  assert.ok(!columns.includes('applications'))
+})
+
+
+test('hasDistinctValues preserves primitive type distinction and short-circuits', async () => {
+  const { hasDistinctValues } = await vite.load('/src/features/report/schemas/policyColumns.ts')
+  assert.equal(hasDistinctValues([{ scope: 1 }, { scope: '1' }], 'scope'), true)
+  assert.equal(hasDistinctValues([{ flag: true }, { flag: 'true' }], 'flag'), true)
+  assert.equal(hasDistinctValues([{ scope: 'root' }, { scope: 'root' }], 'scope'), false)
+  assert.equal(hasDistinctValues([{ scope: '' }, { scope: null }], 'scope'), false)
 })

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as jsxRuntime from 'react/jsx-runtime'
 import { createHookHarness, loadCjs, nodes } from '../../support/testHelpers.mjs'
-import { addressKind, groupObjectTabs, hasLegacyAddressSemantics, numericAddressKey, objectCategory } from '../../../src/features/report/objects/objectTypes.ts'
+import { addressKind, addressKindLabel, groupObjectTabs, numericAddressKey, objectCategory } from '../../../src/features/report/objects/objectTypes.ts'
 
 test('address filters prefer normalized semantic kinds and retain a legacy fallback', () => {
   assert.equal(addressKind({ address_kind: 'wildcard_fqdn', type: 'fqdn' }), 'wildcard_fqdn')
@@ -10,8 +10,12 @@ test('address filters prefer normalized semantic kinds and retain a legacy fallb
   assert.equal(addressKind({ type: 'ip_netmask' }), 'ip_subnet')
   assert.equal(addressKind({ type: 'fqdn', value: '*.example.test' }), 'wildcard_fqdn')
   assert.equal(addressKind({ type: 'unknown-vendor-type' }), 'unknown')
-  assert.equal(hasLegacyAddressSemantics({ type: 'ipmask' }), true)
-  assert.equal(hasLegacyAddressSemantics({ address_kind: 'ip_host', type: 'ipmask' }), false)
+  assert.equal(addressKind({ type: 'Host', value: '192.0.2.1' }), 'ip_host')
+  assert.equal(addressKind({ type: 'Network', value: '192.0.2.0/24' }), 'ip_subnet')
+  assert.equal(addressKind({ type: 'Network', value: '192.0.2.1/32' }), 'ip_host')
+  assert.equal(addressKind({ type: 'Network', value: '2001:db8::1/128' }), 'ip_host')
+  assert.equal(addressKind({ type: 'Range', value: '192.0.2.1-192.0.2.9' }), 'ip_range')
+  assert.equal(addressKindLabel({ type: 'Network', value: '192.0.2.0/24' }), 'IP Subnet')
 })
 
 test('object navigation groups only known vendor capabilities and keeps unknowns visible', () => {

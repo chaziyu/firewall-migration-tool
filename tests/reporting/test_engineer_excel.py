@@ -43,7 +43,8 @@ def test_pan_review_summary_and_nat_uncertainty(profile):
     rows = list(workbook["NAT Rules"].values)
     headers = rows[2]
     assert rows[3][headers.index("Effective Order")].startswith("Not determined")
-    assert rows[3][headers.index("Source Interface Address")] == rows[3][headers.index("Source IP")]
+    assert rows[3][headers.index("Source Interface Address")] == "192.0.2.1"
+    assert "Source IP" not in headers
     assert "Review Summary" in workbook.sheetnames
 
 def test_address_analysis_reuses_scoped_overlap_engine():

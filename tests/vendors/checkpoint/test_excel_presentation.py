@@ -122,6 +122,8 @@ def test_checkpoint_excel_renders_reference_names_and_hides_uid_columns():
         assert row["Install On"] == "Policy Targets"
         assert row["UID"] == "66666666-6666-6666-6666-666666666666"
         for hidden_col in ("UID", "Domain UID", "Package UID", "Layer UID", "Source Explicit Fields", "Additional Settings"):
+            if hidden_col == "Additional Settings" and hidden_col not in headers:
+                continue  # No additional settings were reported.
             col_letter = get_column_letter(headers.index(hidden_col) + 1)
             assert ws.column_dimensions[col_letter].hidden is True
 
@@ -289,3 +291,24 @@ def test_checkpoint_duplicate_scoping_and_excel_warning_links():
                    for _, target, cmd in links_by_code["collection_incomplete"])
     finally:
         wb.close()
+
+
+def test_review_links_use_existing_sheets_only(monkeypatch):
+    from fwmigrate.source_reporting.fast_xlsx import FastStreamWorkbook
+    from fwmigrate.vendors.checkpoint.export import excel
+
+    from types import SimpleNamespace
+    issue = SimpleNamespace(severity="warning", category="reference", code="missing", domain=None,
+                            object_type=None, object_name=None, object_uid=None, field=None,
+                            command=None, message="Unresolved", reference=None)
+    analysis = SimpleNamespace(config=SimpleNamespace(**{field: [] for field in excel.SOURCE_SHEETS.values()}),
+                               validation=SimpleNamespace(issues=[issue]))
+    workbook = FastStreamWorkbook()
+    review = workbook.create_sheet("Review Required")
+    monkeypatch.setattr(excel, "_issue_target_sheet", lambda *_: "NAT Rules")
+    rows = excel._issue_rows(analysis, review)
+    assert rows
+    assert all(row[-1] == "NAT Rules" for row in rows)
+    workbook.create_sheet("NAT Rules")
+    assert all(row[-1].hyperlink.target == "#'NAT Rules'!A1" for row in excel._issue_rows(analysis, review))
+    workbook.close()

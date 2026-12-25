@@ -384,3 +384,19 @@ test('Ask AI header reflects processing and unread without disabling reopening',
     assert.ok(!html.includes('disabled=""'))
   }
 })
+
+test('mobile drawer reuses the sidebar header and icon toggle', async () => {
+  const { Sidebar } = await vite.load('/src/components/layout/Sidebar.tsx')
+  const html = renderToStaticMarkup(createElement(Sidebar, { mobileOpen: true, onClose() {}, onToggleCollapse() {}, onSelectMode() {} }))
+  const drawer = html.slice(html.indexOf('class="sidebar-mobile-drawer"'))
+  assert.match(drawer, /aria-label="Close navigation menu"/)
+  assert.match(drawer, /Firewall Tool<\/span>[\s\S]*?aria-label="Close navigation menu"/)
+  assert.doesNotMatch(drawer, /sidebar-mobile-close|>Close<\/button>/)
+  const css = readFileSync(new URL('../../../src/components/layout/AppShell.css', import.meta.url), 'utf8')
+  assert.match(css, /--header-control-height: 44px/)
+  for (const selector of ['sidebar-toggle', 'fw-topbar-btn', 'fw-topbar-profile-select']) {
+    const rule = css.match(new RegExp('\\.page-header\\.fw-workspace-bar \\.' + selector + ' \\{([^}]+)\\}'))
+    assert.ok(rule, selector)
+    assert.match(rule[1], /height: var\(--header-control-height\)/)
+  }
+})

@@ -80,8 +80,10 @@ def test_fortigate_excel_keeps_control_characters_and_all_large_group_members(pr
         'file': (io.BytesIO(source.encode()), 'large.conf')}, content_type='multipart/form-data')
     assert response.status_code == 200, response.get_json()
     workbook = load_workbook(io.BytesIO(response.data))
+    addrgrp_headers = [cell.value for cell in workbook['Address Groups'][3]]
+    members_col = chr(ord('A') + addrgrp_headers.index('Members'))
     rows = list(workbook['Text Overflow'].values)[1:]
-    members = ''.join(row[4] for row in rows if row[:2] == ('Address Groups', 'D4'))
+    members = ''.join(row[4] for row in rows if row[:2] == ('Address Groups', f'{members_col}4'))
     assert members.splitlines() == names
     assert any(cell.value == 'visible\\u0001é' for row in workbook['Address Groups'] for cell in row)
     if profile == 'full':

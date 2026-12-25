@@ -6,7 +6,7 @@ import { isScopedSettingsSection } from '../presentation/singleton'
 import { defaultPolicyOrder } from '../presentation/policyOrder'
 import { compareInterfaceNames, interfaceTopologyRows, interfaceTopologyViewRows } from '../presentation/topology'
 import { cellSummary, reportSearchText } from '../reportFormatting'
-import { numericAddressKey } from '../objects/objectTypes'
+import { addressKindLabel, numericAddressKey } from '../objects/objectTypes'
 import {
   EMPTY_ADDRESS_KINDS,
   EMPTY_ROWS,
@@ -14,6 +14,7 @@ import {
   SORT_COLLATOR,
   type Finding,
   type SectionViewState,
+  type SectionViewUpdate,
 } from '../types'
 import { resetPreference, updatePreferences } from '../../../storage/preferencesStore'
 import { useUserPreferences } from '../../../storage/useUserPreferences'
@@ -111,16 +112,23 @@ export function useReportFilters({
   const preferredColumns = useMemo(() => defaultColumns(subsectionRows, activeObjectSection, data.vendor, allColumns), [subsectionRows, activeObjectSection, data.vendor, allColumns])
   const preferenceKey = `${data.vendor ?? ''}:${activeObjectSection}`
   const savedColumns = userPreferences.report_columns[preferenceKey]
-  const restoredColumns = restoreColumnSelection(savedColumns, allColumns, preferredColumns)
-  const columns = view.columns ?? restoredColumns
+  const columns = useMemo(
+    () => restoreColumnSelection(savedColumns, allColumns, preferredColumns, activeObjectSection, data.vendor),
+    [savedColumns, allColumns, preferredColumns, activeObjectSection, data.vendor],
+  )
 
-  function updateView(change: Partial<SectionViewState>) {
+  function updateView(change: SectionViewUpdate) {
     if (Object.hasOwn(change, 'columns')) {
       if (change.columns === undefined) void resetPreference(`report_columns:${preferenceKey}`)
-      else if (change.columns.length) void updatePreferences({ report_columns: { [preferenceKey]: change.columns } })
+      else if (change.columns.length) void updatePreferences({ report_columns: { [preferenceKey]: [...change.columns, ...(savedColumns ?? []).filter(key => !allColumns.includes(key))] } })
     }
-    const viewChange = { ...change }
-    delete viewChange.columns
+    const viewChange: Partial<SectionViewState> = {
+      ...(Object.hasOwn(change, 'search') ? { search: change.search } : {}),
+      ...(Object.hasOwn(change, 'searchCol') ? { searchCol: change.searchCol } : {}),
+      ...(Object.hasOwn(change, 'checkpointContext') ? { checkpointContext: change.checkpointContext } : {}),
+      ...(Object.hasOwn(change, 'sortCol') ? { sortCol: change.sortCol } : {}),
+      ...(Object.hasOwn(change, 'sortAsc') ? { sortAsc: change.sortAsc } : {}),
+    }
     if (Object.keys(viewChange).length) setViews((current) => ({ ...current, [activeObjectSection]: { ...view, ...viewChange } }))
     setSelectedRow(null)
   }
@@ -157,9 +165,10 @@ export function useReportFilters({
     const matchesSearch = (row: Finding) => {
       if (!query) return true
       if (searchCol && searchCol !== '__all__' && columns.includes(searchCol)) {
+        if (isAddressSection && searchCol === 'address_kind') return addressKindLabel(row).toLowerCase().includes(query)
         return cellSummary(row[searchCol]).toLowerCase().includes(query) || String(row[searchCol] ?? '').toLowerCase().includes(query)
       }
-      return reportSearchText(row).includes(query)
+      return (isAddressSection && addressKindLabel(row).toLowerCase().includes(query)) || reportSearchText(row).includes(query)
     }
     // Restore evaluation order before filtering, independently of visible columns.
     // User-selected column sorting remains a presentation-only override.
@@ -181,7 +190,8 @@ export function useReportFilters({
       const cached = sortKeys.get(row)
       if (cached) return cached
       const raw = sortCol ? row[sortCol] : ''
-      const value = sortCol === 'ip' && unifiedInterfaces ? String(row.ip ?? '')
+      const value = sortCol === 'address_kind' && isAddressSection ? addressKindLabel(row)
+        : sortCol === 'ip' && unifiedInterfaces ? String(row.ip ?? '')
         : sortCol === 'name' && unifiedInterfaces ? String(row.name ?? '')
         : raw == null ? '' : typeof raw === 'object' ? cellSummary(raw) : String(raw)
       const key = {

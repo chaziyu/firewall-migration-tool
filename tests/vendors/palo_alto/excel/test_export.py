@@ -60,16 +60,17 @@ def test_supported_fixtures_export_real_workbooks(name):
     assert "Review Required" in workbook.sheetnames
     assert "Validation" not in workbook.sheetnames
     assert "PAN-OS Source Inventory" in workbook.sheetnames
-    assert workbook.sheetnames == list(SHEET_ORDER)
+    assert workbook.sheetnames == [name for name in SHEET_ORDER if name in workbook.sheetnames]
     assert any(row[1].value == "Source File" and row[2].value == name
                for row in workbook["Summary"] if len(row) >= 3)
 
 
-def test_complete_schema_is_retained_and_route_path_monitors_are_implemented():
+def test_optional_empty_sheets_are_omitted_without_removing_schema_definitions():
     workbook = _workbook("objects.xml")
     assert "DHCP Servers" in SHEET_HEADERS
-    assert "DHCP Servers" in workbook.sheetnames
-    assert "Route Path Monitors" in workbook.sheetnames
+    assert "DHCP Servers" not in workbook.sheetnames
+    assert "Route Path Monitors" in SHEET_HEADERS
+    assert "Route Path Monitors" not in workbook.sheetnames
 
 
 def test_virtual_router_redistribution_profiles_are_exported_with_filters():

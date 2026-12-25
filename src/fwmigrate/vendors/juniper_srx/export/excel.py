@@ -9,10 +9,10 @@ from fwmigrate.extraction.models import ExtractionStatus
 from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from fwmigrate.source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
 from fwmigrate.source_reporting.options import ExcelExportProfile
-from fwmigrate.source_reporting.excel_style import append_report_row, finish_report_workbook, write_report_summary
+from fwmigrate.source_reporting.excel_style import append_report_row, finish_report_workbook, write_report_summary, write_compact_report_sheet
 from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
 
-from .excel_schema import SHEET_HEADERS, SHEET_ORDER
+from .excel_schema import SHEET_HEADERS, SHEET_ORDER, REQUIRED_COLUMNS_BY_SHEET
 
 
 from .excel_rows import (
@@ -41,9 +41,9 @@ def export_juniper_excel(
         views = result.derived
         rows = {"Interfaces": views.interface_topology, "Zones": views.zone_memberships,
                 "Routing Instances": views.routing_instances, "Address Books": views.address_books,
-                "Applications": views.applications, "Policies": views.policies, "NAT": views.nat_rule_sets,
+                "Applications": views.applications, "NAT": views.nat_rule_sets,
                 "VPN": views.vpn_relationships,
-                **_native_source_rows(result.config, views.inheritance_view, views.policy_relationships),
+                **_native_source_rows(result.config, views.inheritance_view),
                 "DHCP Local Servers": tuple(item for item in views.dhcp if item["kind"] == "local-server"),
                 "DHCP Relay Groups": tuple(item for item in views.dhcp if item["kind"] == "relay-group"),
                 "DHCP Pools": tuple(item for item in views.dhcp if item["kind"] == "address-assignment-pool"),
@@ -73,7 +73,8 @@ def export_juniper_excel(
         for name in SHEET_ORDER:
             if profile is ExcelExportProfile.FAST and name in {"Source Inventory", "Extraction Coverage"}:
                 continue
-            sheet = workbook.create_sheet(name)
+            if name in {"Summary", "Source Inventory", "Review Required", "Validation", "Extraction Coverage", "Unsupported Source"}:
+                sheet = workbook.create_sheet(name)
             if name == "Summary":
                 continue
             if name == "Source Inventory":
@@ -115,16 +116,22 @@ def export_juniper_excel(
                 for item in result.unsupported_items:
                     append_report_row(sheet, (item.source_context, item.source_path, item.source_name, item.reason, item.raw_capture))
                 continue
-            append_report_row(sheet, SHEET_HEADERS[name])
-            for item in rows[name]:
-                if isinstance(item, tuple):
-                    append_report_row(sheet, tuple(_value(value) for value in item))
-                    continue
-                if hasattr(item, "model_dump"):
-                    item = item.model_dump(mode="python")
-                elif hasattr(item, "__dict__"):
-                    item = item.__dict__
-                append_report_row(sheet, tuple(_value(item.get(header.lower().replace(" ", "_"))) for header in SHEET_HEADERS[name]))
+            headers = SHEET_HEADERS[name]
+            def projected():
+                for item in rows[name]:
+                    if isinstance(item, tuple):
+                        yield item
+                        continue
+                    if hasattr(item, "model_dump"):
+                        item = item.model_dump(mode="python")
+                    elif hasattr(item, "__dict__"):
+                        item = item.__dict__
+                    yield tuple(item.get(header.lower().replace(" ", "_")) for header in headers)
+            write_compact_report_sheet(
+                workbook, name, headers, projected(), required=REQUIRED_COLUMNS_BY_SHEET.get(name, ()), format_value=_value,
+                fixed=name in {"Additional Settings", "Inheritance", "Effective Objects",
+                               "Policy Relationships", "Policy Reference Relationships", "Unresolved References"},
+            )
         coverage = []
         if collection_status is not None:
             parts = tuple(collection_parts or ())

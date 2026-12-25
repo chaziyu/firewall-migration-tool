@@ -10,6 +10,10 @@ before(() => vite.beforeHook())
 after(() => vite.afterHook())
 
 function loadTsfExplorer(hooks, desktopMock, tsfApiMock) {
+  const { FilterToolbar } = loadCjs('../src/components/templates/FilterToolbar.tsx', {
+    'react/jsx-runtime': jsxRuntime,
+  })
+  FilterToolbar.__tsfExpandable = true
   const baseMocks = {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
@@ -20,6 +24,7 @@ function loadTsfExplorer(hooks, desktopMock, tsfApiMock) {
     '../../components/common/Toast': { Toast: 'Toast' },
     '../../../components/common/Toast': { Toast: 'Toast' },
     '../../components/templates/TabBar': { TabBar: 'TabBar' },
+    '../../components/templates/FilterToolbar': { FilterToolbar },
     './hooks/useTsfInvestigation': { useTsfInvestigation: () => ({}) },
     './TsfEvidencePanel': { TsfEvidencePanel: 'TsfEvidencePanel' },
     './TsfConfigurationPanel': { TsfConfigurationPanel: 'TsfConfigurationPanel' },

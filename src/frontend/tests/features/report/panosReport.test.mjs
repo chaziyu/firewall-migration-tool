@@ -79,10 +79,13 @@ test('PAN-OS Panorama scopes and explicit policy targets remain visible', () => 
   const groups = reportSections({ panorama_scopes: scopes }, {}, 'palo_alto')
   assert.equal(groups[0].label, 'System & Logs')
   const columns = defaultColumns(scopes, 'panorama_scopes', 'palo_alto')
-  for (const key of ['kind', 'devices', 'authorization_code_configured']) assert.ok(columns.includes(key))
+  for (const key of ['kind', 'devices']) assert.ok(columns.includes(key))
+  assert.ok(!columns.includes('authorization_code_configured'))
+  assert.ok(rowColumns(scopes, 'panorama_scopes', 'palo_alto').includes('authorization_code_configured'))
   assert.ok(defaultColumns([{ name: 'rule', target: { negate: 'no' } }], 'policies', 'palo_alto').includes('target'))
-  assert.ok(defaultColumns([{ name: 'ae1', lacp: { enable: 'yes' }, ipv6_router_advertisement_enable: 'yes' }],
-    'interfaces', 'palo_alto').includes('lacp'))
+  const interfaces = [{ name: 'ae1', lacp: { enable: 'yes' }, ipv6_router_advertisement_enable: 'yes' }]
+  assert.ok(!defaultColumns(interfaces, 'interfaces', 'palo_alto').includes('lacp'))
+  assert.ok(rowColumns(interfaces, 'interfaces', 'palo_alto').includes('lacp'))
 })
 
 test('PAN-OS portal, URL inline and coverage fields remain available to CSV export', async () => {
@@ -138,7 +141,7 @@ test('PAN-OS topology CSV includes stable edges, parent IDs, and unresolved warn
       'topology_relation_type', 'topology_issues', 'topology_relationships'])]
     presentation.downloadCsvRows(columns, [row], 'panos_topology.csv')
     const csv = await exported.text()
-    assert.ok(csv.includes('Topology Id'))
+    assert.ok(csv.includes('Topology ID'))
     assert.ok(csv.includes('if-tunnel'))
     assert.ok(csv.includes('UNRESOLVED'))
     assert.ok(csv.includes('ike-a'))
@@ -208,4 +211,31 @@ test('switching from scoped inventory to aggregate coverage does not filter away
   const table = tree.find((node) => typeof node.type === 'function' && node.type.name === 'SourceRowsTable')
   assert.equal(table.props.rows.length, 1)
   assert.equal(table.props.rows[0].domain, 'application')
+})
+
+
+test('PAN-OS compact defaults preserve scope and summarize additional match conditions', () => {
+  const row = { rule_order: 1, source_order: 14, name: 'rule', from_zones: ['trust'],
+    to_zones: ['untrust'], source_addresses: ['any'], source: ['any'],
+    source_interfaces: ['trust'], destination_addresses: ['any'], destination: ['any'],
+    destination_interfaces: ['untrust'], application: ['ssl'], services: ['application-default'],
+    service: ['application-default'], action: 'allow', disabled: 'no', source_user: ['alice'],
+    target: { tags: ['production'] }, rule_uuid: 'native-id', scope: 'device-group:dg',
+    rulebase_position: 'pre', device_group: 'dg', match_conditions: 'Users: alice; Target: Tags: production' }
+  const available = rowColumns([row], 'policies', 'palo_alto')
+  const defaults = defaultColumns([row], 'policies', 'palo_alto', available)
+  assert.deepEqual(defaults, ['rule_order', 'name', 'scope', 'rulebase_position', 'from_zones', 'source_addresses',
+    'to_zones', 'destination_addresses', 'application', 'services', 'action', 'disabled', 'match_conditions'])
+  for (const key of ['source', 'destination', 'service', 'source_interfaces', 'destination_interfaces', 'source_order', 'rule_uuid']) assert.ok(!available.includes(key), key)
+  for (const key of ['source_user', 'target']) {
+    assert.ok(available.includes(key))
+    assert.ok(!defaults.includes(key))
+  }
+  const nat = { ...row, source_translation: { translation_type: 'static-ip' },
+    destination_translation: { translated_address: '192.0.2.10' },
+    source_translation_display: 'static-ip; Address: 198.51.100.10',
+    destination_translation_display: 'Static; Address: 192.0.2.10' }
+  const natColumns = defaultColumns([nat], 'nat', 'palo_alto')
+  assert.ok(natColumns.includes('source_translation_display') && natColumns.includes('destination_translation_display'))
+  assert.ok(!natColumns.includes('source_translation') && !natColumns.includes('destination_translation'))
 })

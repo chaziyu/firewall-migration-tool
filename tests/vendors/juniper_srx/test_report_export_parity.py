@@ -37,9 +37,17 @@ def test_juniper_web_deferred_details_and_fast_full_excel_share_source_evidence(
         assert "Extraction Coverage" in workbook.sheetnames if profile == "full" else "Extraction Coverage" not in workbook.sheetnames
         exported[profile] = workbook
 
-    for sheet_name in ("Addresses", "Policy Details", "Application Settings"):
+    for sheet_name in ("Addresses", "Policies", "Application Settings"):
         assert sheet_name in exported["fast"].sheetnames
         assert sheet_name in exported["full"].sheetnames
+        assert list(exported["fast"][sheet_name].values)[2:] == list(exported["full"][sheet_name].values)[2:]
+
+    for workbook in exported.values():
+        assert "Policy Details" not in workbook.sheetnames
+        header, *records = list(workbook["Policies"].values)[2:]
+        assert records[0][header.index("Order")] == preview["sections"]["policies"][0]["rule_order"]
+        assert "Value" in list(workbook["Addresses"].values)[2]
+        workbook.close()
 
 
 def test_vpn_and_administration_secrets_stay_redacted_in_web_and_full_excel():
@@ -147,3 +155,30 @@ def test_juniper_dependency_prefix_index_preserves_old_count_semantics():
                 for section in sections]
     _account_unresolved_dependencies(sections, dependencies)
     assert [section.unresolved_dependencies for section in sections] == expected
+
+
+def test_juniper_policy_order_is_scoped_and_identical_in_excel():
+    source = "\n".join([
+        "set security policies from-zone trust to-zone untrust policy first match source-address any",
+        "set security policies from-zone trust to-zone untrust policy first then permit",
+        "set security policies from-zone trust to-zone untrust policy second match source-address any",
+        "set security policies from-zone trust to-zone untrust policy second then deny",
+        "set security policies from-zone dmz to-zone untrust policy third match source-address any",
+        "set security policies from-zone dmz to-zone untrust policy third then permit",
+        "set security policies global policy global-rule match source-address any",
+        "set security policies global policy global-rule then deny",
+    ]) + "\n"
+    reporter = JuniperSRXSourceReporter()
+    analysis = reporter.analyze_source(source)
+    rows = reporter.build_preview(analysis, detail_section="policies")["rows"]
+    expected = {row["name"]: row["rule_order"] for row in rows}
+    assert expected == {"first": 1, "second": 2, "third": 1, "global-rule": 1}
+    for profile in ("fast", "full"):
+        output = BytesIO()
+        reporter.export_excel(analysis, output, profile=profile)
+        workbook = load_workbook(BytesIO(output.getvalue()), read_only=True)
+        try:
+            header, *records = workbook["Policies"].iter_rows(min_row=3, values_only=True)
+            assert {row[header.index("Name")]: row[header.index("Order")] for row in records} == expected
+        finally:
+            workbook.close()

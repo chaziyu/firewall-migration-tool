@@ -166,7 +166,7 @@ end
         headers, rows = self._rows(workbook["Interfaces"])
         interfaces = [row for row in rows if str(row[headers.index("Name")]).endswith("INFUAT-BIBDUAT")]
         self.assertEqual(len(interfaces), 1)
-        self.assertNotIn("Multiple explicit objects", str(interfaces[0][headers.index("Review Reasons")]))
+        self.assertNotIn("Multiple explicit objects", str(dict(zip(headers, interfaces[0])).get("Review Reasons")))
 
         _, review_rows = self._rows(workbook["Review Required"])
         interface_reviews = [row for row in review_rows if "INFUAT-BIBDUAT" in str(row)]
@@ -503,13 +503,8 @@ end
             {"ntpsync", "server_mode", "interface"},
         )
         self.assertTrue(all(row[settings_headers.index("Analysis Status")] == "EXTRACTED" for row in settings_rows))
-        self.assertTrue(all(not row[settings_headers.index("Review Reasons")] for row in settings_rows))
-        server_headers, server_rows = self._rows(workbook["NTP Servers"])
-        self.assertEqual(server_rows, [])
-        self.assertEqual(
-            list(SHEET_HEADERS["NTP Servers"]),
-            server_headers,
-        )
+        self.assertNotIn("Review Reasons", settings_headers)
+        self.assertNotIn("NTP Servers", workbook.sheetnames)
 
     def test_unnamed_settings_do_not_inherit_vdom_validation_issues(self):
         workbook = self._workbook('''config system global
@@ -535,7 +530,7 @@ end
             headers, rows = self._rows(workbook[sheet_name])
             self.assertTrue(rows, sheet_name)
             self.assertTrue(all(row[headers.index("Analysis Status")] == "EXTRACTED" for row in rows), sheet_name)
-            self.assertTrue(all(not row[headers.index("Review Reasons")] for row in rows), sheet_name)
+            self.assertNotIn("Review Reasons", headers, sheet_name)
 
         headers, rows = self._rows(workbook["DNS Settings"])
         self.assertEqual({"primary", "secondary"}, {row[headers.index("Setting")] for row in rows})
@@ -615,15 +610,12 @@ end
         self.assertEqual("No", group["web-services"][groups.index("Generated")])
 
         policies, rows = self._rows(workbook["Policies"])
-        self.assertIsNotNone(rows[0][policies.index("Source Name")])
-        self.assertEqual(rows[0][policies.index("Source Name")], rows[0][policies.index("Policy Name")])
-        self.assertIsNotNone(rows[1][policies.index("Source Name")])
-        self.assertIsNotNone(rows[2][policies.index("Source Name")])
+        self.assertNotIn("Source Name", policies)
+        self.assertTrue(all(rows[index][policies.index("Policy Name")] is not None for index in (0, 1, 2)))
         self.assertNotEqual(
             rows[1][policies.index("Policy Name")],
             rows[2][policies.index("Policy Name")],
         )
-        self.assertTrue(all(rows[index][policies.index("Policy Name")] == rows[index][policies.index("Source Name")] for index in (1, 2)))
         self.assertNotIn(
             "Normalized policy name collision",
             rows[1][policies.index("Review Reasons")] or "",
@@ -632,7 +624,7 @@ end
             "Normalized policy name collision",
             rows[2][policies.index("Review Reasons")] or "",
         )
-        self.assertEqual(rows[3][policies.index("Policy Name")], rows[3][policies.index("Source Name")])
+        self.assertIsNotNone(rows[3][policies.index("Policy Name")])
         self.assertEqual("pool1", rows[1][policies.index("IP Pool Name")])
         self.assertEqual("port1: 192.0.2.1; port2: No configured IPv4", rows[2][policies.index("SNAT Address")])
 

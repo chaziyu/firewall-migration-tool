@@ -45,3 +45,20 @@ TECHNICAL_COLUMNS_BY_SHEET = {sheet: ("Source Explicit Fields", "Additional Sett
 HIDDEN_UID_COLUMNS = ("Domain UID", "UID", "Package UID", "Layer UID", "Parent Layer Uid", "Parent Rule Uid", "Gateway Uid", "Section Uids")
 HIDDEN_COLUMNS_BY_DEFAULT = {sheet: (*HIDDEN_UID_COLUMNS, *TECHNICAL_COLUMNS_BY_SHEET[sheet]) for sheet in SOURCE_SHEETS}
 DERIVED_COLUMNS_BY_SHEET = {sheet: headers for sheet, headers in SHEET_HEADERS.items() if sheet in DERIVED_SHEETS}
+REQUIRED_COLUMNS_BY_SHEET = {
+    "Access Rules": (
+        "Name", "Analysis Status", "Domain", "Package", "Layer", "Rule Number",
+        "Source Order", "Enabled", "Source", "Destination", "Service", "Action",
+    ),
+    "NAT Rules": (
+        "Name", "Analysis Status", "Domain", "Package", "Layer", "Rule Number",
+        "Source Order", "Enabled", "Original Source", "Original Destination",
+        "Original Service", "Translated Source", "Translated Destination",
+        "Translated Service",
+    ),
+}
+DERIVED_REQUIRED_COLUMNS = (
+    "Domain", "Package", "Layer", "Rule UID", "Rule Order", "Ordering Evidence",
+    "Stored Position", "Source Rule Order", "Derived Traversal Position",
+    "Parent Rule", "Inline Depth", "Enabled", "Issues",
+)

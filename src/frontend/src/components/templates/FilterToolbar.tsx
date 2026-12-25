@@ -5,6 +5,8 @@ export type FilterToolbarProps = {
   query: string
   onQueryChange: (next: string) => void
   placeholder?: string
+  searchLabel?: string
+  onSearchSubmit?: () => void
   resultCount?: number
   totalCount?: number
   filters?: ReactNode
@@ -16,6 +18,8 @@ export function FilterToolbar({
   query,
   onQueryChange,
   placeholder = 'Filter rows…',
+  searchLabel = placeholder,
+  onSearchSubmit,
   resultCount,
   totalCount,
   filters,
@@ -37,7 +41,13 @@ export function FilterToolbar({
             value={query}
             onChange={(event) => onQueryChange(event.target.value)}
             placeholder={placeholder}
-            aria-label={placeholder}
+            aria-label={searchLabel}
+            onKeyDown={onSearchSubmit ? event => {
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
+                event.preventDefault()
+                onSearchSubmit()
+              }
+            } : undefined}
           />
           {query && (
             <button

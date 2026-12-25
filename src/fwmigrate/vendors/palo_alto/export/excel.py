@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from itertools import chain
 from pathlib import Path
 from typing import Any, BinaryIO, Iterable, Mapping
 
@@ -14,14 +13,15 @@ from openpyxl.utils import get_column_letter
 
 from fwmigrate.analysis.maintenance.lifecycle import evaluate_paloalto_lifecycle
 from fwmigrate.source_reporting.options import ExcelExportProfile
+from fwmigrate.source_reporting.cell_values import prepare_report_columns
 from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
-from fwmigrate.source_reporting.excel_style import check_report_dimensions, REPORT_BODY_NOTE, excel_safe_value, report_cell_value, append_readable_report_row, report_column_width, style_report_header, write_report_summary
+from fwmigrate.source_reporting.excel_style import check_report_dimensions, REPORT_BODY_NOTE, excel_safe_value, report_cell_value, append_readable_report_row, prepare_report_values, report_column_width, style_report_header, write_report_summary
 from fwmigrate.source_reporting.fast_xlsx import FastCell, FastWorksheet
 from fwmigrate.source_reporting.engineer_excel import ENGINEER_HEADERS, configure_engineer_sheet, finish_source_links, remember_source_link, style_severity
 from fwmigrate.source_reporting.lifecycle import build_paloalto_lifecycle_excel_rows
 
 from .excel_rows import ROW_BUILDERS, _PANExcelContext
-from .excel_schema import SHEET_ORDER, HIDDEN_COLUMNS_BY_DEFAULT, SHEET_HEADERS, OWNER_COLUMNS
+from .excel_schema import SHEET_ORDER, HIDDEN_COLUMNS_BY_DEFAULT, SHEET_HEADERS, OWNER_COLUMNS, REQUIRED_COLUMNS_BY_SHEET
 from ..source_report import PaloAltoSourceResult
 
 _TITLE_FILL = PatternFill("solid", fgColor="17324D")
@@ -29,10 +29,6 @@ _TITLE_FONT = Font(color="FFFFFF", bold=True, size=14)
 _MUTED_FONT = Font(color="64748B", italic=True)
 _LINK_FONT = Font(color="0563C1", underline="single")
 _TITLE_ALIGNMENT = Alignment(vertical="center")
-
-
-def _excel_safe(value: Any) -> Any:
-    return excel_safe_value(value)
 
 
 def _write_summary(
@@ -85,8 +81,9 @@ def _write_summary(
 
 def _write_table(
     workbook: Workbook, name: str, rows: Iterable[Mapping[str, Any]], *, full: bool = False,
+    headers: tuple[str, ...] | None = None,
 ) -> int:
-    headers = SHEET_HEADERS[name]
+    headers = SHEET_HEADERS[name] if headers is None else headers
     sheet = workbook.create_sheet(name)
     configure_engineer_sheet(sheet)
     streaming = isinstance(sheet, FastWorksheet)
@@ -107,7 +104,8 @@ def _write_table(
         dimension.width = report_column_width(header)
         dimension.hidden = header in HIDDEN_COLUMNS_BY_DEFAULT.get(name, ())
     if full:
-        sheet.merged_cells.add(f"A1:{get_column_letter(len(headers))}1")
+        if len(headers) > 1:
+            sheet.merged_cells.add(f"A1:{get_column_letter(len(headers))}1")
         if len(headers) > 2:
             sheet.merged_cells.add(f"B2:{get_column_letter(len(headers))}2")
         sheet.row_dimensions[1].height = 24
@@ -150,25 +148,30 @@ def _write_table(
             row = {**row, "Source Evidence": "PAN-OS Source Inventory" if full else "Not included in FAST"}
         row_number = row_count + 3
         check_report_dimensions(row_number, len(headers))
-        values = []
-        for column, header in enumerate(headers, 1):
-            value = row.get(header)
-            if isinstance(value, str):
-                if len(value) <= 512:
-                    value = safe_short_text(value)
-                else:
-                    value = report_cell_value(sheet, row_number, column, value)
-            values.append(value)
+        if readable:
+            values, native = prepare_report_values(sheet, row_number, (row.get(header) for header in headers), readable=True)
+        else:
+            values = []
+            for column, header in enumerate(headers, 1):
+                value = row.get(header)
+                if isinstance(value, str):
+                    value = safe_short_text(value) if len(value) <= 512 else report_cell_value(sheet, row_number, column, value)
+                values.append(value)
+            native = False
         if name == "Review Summary" and row.get("First Detail"):
-            cell = FastCell("Open detail", font=_LINK_FONT, alignment=Alignment(vertical="top", wrap_text=True), hyperlink=f"#'Review Required'!{row['First Detail'].split('!', 1)[1]}") if streaming else WriteOnlyCell(sheet, "Open detail")
-            if not streaming:
-                cell.alignment = Alignment(vertical="top", wrap_text=True)
-                cell.hyperlink = f"#'Review Required'!{row['First Detail'].split('!', 1)[1]}"
+            target = f"#'Review Required'!{row['First Detail'].split('!', 1)[1]}"
+            align = Alignment(vertical="top", wrap_text=True)
+            if streaming:
+                cell = FastCell("Open detail", font=_LINK_FONT, alignment=align, hyperlink=target)
+            else:
+                cell = WriteOnlyCell(sheet, "Open detail")
+                cell.alignment = align
+                cell.hyperlink = target
             values[headers.index("First Detail")] = cell
         style_severity(sheet, values, headers)
         remember_source_link(sheet, row_number, headers, row)
         if readable:
-            append_readable_report_row(sheet, row_number, values)
+            append_readable_report_row(sheet, row_number, values, sanitize=native)
         else:
             sheet.append(values)
     if row_count:
@@ -180,20 +183,22 @@ def _build_workbook(context: _PANExcelContext, profile: ExcelExportProfile, work
     workbook = workbook if workbook is not None else new_report_workbook(write_only=True)
     workbook.create_sheet("Summary")
     counts = {}
-    no_rows = object()
+    full = profile is ExcelExportProfile.FULL
+    full_only = {"PAN-OS Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"}
+    required_sheets = {"Review Required", "Review Summary"} | full_only
+    fixed_schema = required_sheets | {"Unsupported", "Unresolved References", *ENGINEER_HEADERS}
     for name in SHEET_ORDER:
-        if name == "Summary":
+        if name == "Summary" or (not full and name in full_only):
             continue
-        if profile is ExcelExportProfile.FULL:
-            counts[name] = _write_table(workbook, name, ROW_BUILDERS[name](context), full=True)
+        schema = SHEET_HEADERS[name]
+        required = (*REQUIRED_COLUMNS_BY_SHEET.get(name, ()), "Name", "Scope Identity", "Source Record")
+        prepared = prepare_report_columns(schema, ROW_BUILDERS[name](context), required,
+                                          fixed=name in fixed_schema, keep_empty=name in required_sheets)
+        if prepared is None:
             continue
-        if name in {"PAN-OS Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"}:
-            continue
-        rows = iter(ROW_BUILDERS[name](context))
-        first = next(rows, no_rows)
-        if first is no_rows and name not in {"Review Required", "Review Summary"}:
-            continue
-        counts[name] = _write_table(workbook, name, () if first is no_rows else chain((first,), rows))
+        indices, records = prepared
+        counts[name] = _write_table(workbook, name, records, full=full, headers=tuple(schema[i] for i in indices))
+        del records, prepared
     finish_source_links(workbook)
     _write_summary(workbook, context, counts, profile)
     return workbook

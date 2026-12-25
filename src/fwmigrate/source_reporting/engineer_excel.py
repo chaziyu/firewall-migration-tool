@@ -29,7 +29,7 @@ ADVANCED = {
                    "Auto Auth Extension Device", "LACP Speed", "Minimum Links", "NetFlow Sampler",
                    "Speed", "Duplex", "MTU", "Source Check", "Remote IP", "IKE SAML Server",
                    "Secondary IP Enabled", "FortiIPAM Managed"},
-    "Policies": {"Action Origin", "Source Name", "Protocol Options", "Per-IP Shaper", "Match VIP",
+    "Policies": {"Action Origin", "Status Origin", "Protocol Options", "Per-IP Shaper", "Match VIP",
                  "DLP Profile", "Match VIP Only", "Forward Shaper", "Reverse Shaper",
                  "ZTNA Status", "Timeout Send RST", "ASIC Offload", "NP Acceleration",
                  "Session TTL", "ZTNA EMS Tags", "CASB Profile", "ICAP Profile", "Virtual Patch Profile"},

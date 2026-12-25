@@ -6,9 +6,9 @@ from dataclasses import dataclass
 from enum import Enum
 from ipaddress import IPv4Address, IPv6Address, ip_address, ip_network
 
-from fwmigrate.native_runtime import load_extension
+from fwmigrate.native_runtime import extension_reference
 
-_ip_native = load_extension("fwmigrate.analysis.objects._ip_native")
+_ip_native = extension_reference("fwmigrate.analysis.objects._ip_native")
 
 
 class TriState(str, Enum):
@@ -85,7 +85,7 @@ class AddressSpace:
             return self
         if self.family != other.family:
             return AddressSpace.unknown("unknown", "Mixed IPv4/IPv6 union")
-        if _ip_native is not None and self.family == "ipv4":
+        if _ip_native and self.family == "ipv4":
             return AddressSpace(self.family, _ip_native.merge_intervals_u64((*self.intervals, *other.intervals)))
         return AddressSpace(self.family, self._normalize([*self.intervals, *other.intervals]))
 
@@ -94,7 +94,7 @@ class AddressSpace:
             return AddressSpace.unknown(self.family if self.family == other.family else "unknown", self.reason or other.reason)
         if self.is_empty or other.is_empty or self.family != other.family:
             return AddressSpace.empty(self.family)
-        if _ip_native is not None and self.family == "ipv4":
+        if _ip_native and self.family == "ipv4":
             return AddressSpace(self.family, _ip_native.intersect_intervals_u64(self.intervals, other.intervals))
         out: list[tuple[int, int]] = []
         i = j = 0
@@ -115,7 +115,7 @@ class AddressSpace:
             return AddressSpace.unknown(self.family, self.reason or other.reason)
         if self.is_empty or other.is_empty or self.family != other.family:
             return self
-        if _ip_native is not None and self.family == "ipv4":
+        if _ip_native and self.family == "ipv4":
             return AddressSpace(self.family, _ip_native.difference_intervals_u64(self.intervals, other.intervals))
         out: list[tuple[int, int]] = []
         for s1, e1 in self.intervals:
@@ -139,7 +139,7 @@ class AddressSpace:
             return TriState.UNKNOWN
         if self.is_empty or other.is_empty or self.family != other.family:
             return TriState.FALSE
-        if _ip_native is not None and self.family == "ipv4":
+        if _ip_native and self.family == "ipv4":
             return TriState.TRUE if _ip_native.intervals_overlap_u64(self.intervals, other.intervals) else TriState.FALSE
         inter = self.intersection(other)
         if inter.is_unknown:

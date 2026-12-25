@@ -9,7 +9,7 @@ SOURCE_SECTIONS = {
     "Service Objects": ("service_objects", "name source_context ports description raw_lines raw_extra requires_manual_review review_reasons"),
     "Service Groups": ("service_groups", "name source_context protocol member_entries description raw_extra requires_manual_review review_reasons"),
     "Time Ranges": ("time_ranges", "name source_context clauses raw_lines requires_manual_review review_reasons"),
-    "ACL Rules": ("access_rules", "acl_name source_context source_order source_sequence acl_type action protocol protocol_object protocol_reference_type source_endpoint source_port destination_endpoint destination_port service icmp_type icmp_code icmp_object_group user user_group security_group time_range log_enabled log_level log_interval inactive remark raw_line requires_manual_review review_reasons"),
+    "ACL Rules": ("access_rules", "acl_name source_context source_order source_sequence acl_type action protocol protocol_object protocol_reference_type source_endpoint source_port destination_endpoint destination_port service icmp_type icmp_code icmp_object_group user user_group security_group source_security_group_type source_security_group_value destination_security_group_type destination_security_group_value time_range log_enabled log_level log_interval inactive remark raw_line requires_manual_review review_reasons"),
     "ACL Remarks": ("acl_remarks", "acl_name source_context sequence source_order remark raw_line"),
     "NAT Rules": ("nat_rules", "name source_context syntax_family section source_order source_order_within_section sequence source_sequence type source_interface destination_interface real_source mapped_source source_mode mapped_source_mode real_destination mapped_destination destination_mode original_service translated_service service_protocol service_operand_1 service_operand_2 owning_object access_list pat_pool pat_pool_options identity_nat nat_exemption dns no_proxy_arp route_lookup unidirectional inactive options raw_options raw_line requires_manual_review review_reasons"),
     "Class Maps": ("class_maps", "name source_context class_map_type inspection_protocol typed match_type matches match_any match_all description match_lines requires_manual_review review_reasons"),
@@ -115,3 +115,16 @@ SHEET_HEADERS["Interfaces"] += ("Topology Kind", "Resolved Parent", "Aggregate",
 SHEET_HEADERS["Interfaces"] = (
     *SHEET_HEADERS["Interfaces"][:2], "Source Explicit Fields", *SHEET_HEADERS["Interfaces"][2:],
 )
+
+
+# Configuration identity and essential selectors are not optional columns.
+_COMMON_REQUIRED = ("Name", "Context", "Source Context", "Acl Name", "Source Order", "Source Sequence",
+                    "Section", "Effective Order", "Order Status", "Action", "Protocol", "Source Endpoint",
+                    "Destination Endpoint", "Inactive", "Real Source", "Mapped Source", "Real Destination",
+                    "Mapped Destination", "Source Interface", "Destination Interface", "Translation Semantics",
+                    "Destination", "Gateway", "Interface", "Type", "Value", "Ports")
+REQUIRED_COLUMNS_BY_SHEET = {
+    name: tuple(header for header in headers if header in _COMMON_REQUIRED)
+    for name, headers in SHEET_HEADERS.items()
+}
+REQUIRED_COLUMNS_BY_SHEET['ACL Rules'] += ('Destination Port', 'Service')

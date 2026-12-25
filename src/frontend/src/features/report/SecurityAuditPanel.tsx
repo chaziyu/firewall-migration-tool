@@ -295,7 +295,7 @@ export function SecurityAuditPanel({
             />
           </>}
         {!findings.length ? (
-          <p className="audit-ok">No risky ANY-ANY rules, unprotected allow rules, weak VPN crypto, or unused objects detected.</p>
+          <p className="audit-ok">{vendor === 'cisco_ftd' ? 'No findings from the available configuration evidence.' : 'No risky ANY-ANY rules, unprotected allow rules, weak VPN crypto, or unused objects detected.'}</p>
         ) : (
           <AuditRecordTable rows={filteredFindings} columns={FINDING_COLUMNS} identityKey="category"
             ariaLabel="Security findings" totalCount={findings.length} renderDetails={row => <QuickFindingDetails row={row} />}
@@ -367,9 +367,9 @@ export function SecurityAuditPanel({
 
       <section id="audit-rule-hygiene" className="audit-section" role="tabpanel" aria-labelledby="audit-tab-hygiene" hidden={activeSection !== 'hygiene'} tabIndex={0}>
         {activeSection === 'hygiene' && <>
-          <p className="audit-card-sub">{unused} unused objects · {disabled} disabled rules · {broad} broad rules · {extra} expired schedules / unlogged</p>
+          <p className="audit-card-sub">{vendor === 'cisco_ftd' ? <>{disabled} disabled rules · {broad} broad rules · {extra} unlogged rules</> : <>{unused} unused objects · {disabled} disabled rules · {broad} broad rules · {extra} expired schedules / unlogged</>}</p>
           {!availableHygieneTabs.length ? (
-            <p className="audit-ok">No rule hygiene issues or unused objects detected.</p>
+            <p className="audit-ok">{vendor === 'cisco_ftd' ? 'No rule hygiene findings from the available evidence.' : 'No rule hygiene issues or unused objects detected.'}</p>
           ) : (
             <>
               <TabBar

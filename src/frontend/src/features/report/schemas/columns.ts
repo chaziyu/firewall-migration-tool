@@ -243,6 +243,66 @@ export const PANOS_COLUMNS: Record<string, string[]> = {
   source_inventory: ['name', 'scope', 'kind', 'source_path', 'source_order', 'extraction_status', 'values'],
 }
 
+export const POLICY_TABLE_LABELS: Record<string, string> = {
+  rule_order: 'Order',
+  position: 'Order',
+  collection_order: 'Order',
+  source_interfaces: 'From',
+  destination_interfaces: 'To',
+  match_conditions: 'Match Conditions',
+  from_zones: 'From Zone',
+  to_zones: 'To Zone',
+  source_zones: 'From Zone',
+  destination_zones: 'To Zone',
+  source_addresses: 'Source',
+  destination_addresses: 'Destination',
+  effective_action: 'Action',
+  effective_status: 'Status',
+  enabled: 'Status',
+  disabled: 'Status',
+  inactive: 'Status',
+  effective_state: 'Status',
+  services: 'Service',
+  applications: 'Application',
+  application: 'Application',
+}
+
+export const VENDOR_POLICY_TABLE_LABELS: Record<string, Record<string, string>> = {
+  cisco_asa: {
+    name: 'ACL Name',
+    source_sequence: 'Sequence',
+    source_order: 'Source Order',
+  },
+  checkpoint: {
+    policy_id: 'Rule Number',
+    services: 'Services & Applications',
+    backup_ordering: 'Ordering Evidence',
+  },
+  cisco_ftd: {
+    source_interfaces: 'Source Zones',
+    destination_interfaces: 'Destination Zones',
+  },
+}
+
+export const SECTION_TABLE_LABELS: Record<string, Record<string, string>> = {
+  'palo_alto:nat': {
+    source_translation_display: 'Source Translation',
+    destination_translation_display: 'Destination Translation',
+  },
+  'cisco_ftd:vpn_tunnels': {
+    kind: 'VPN Type',
+    peer: 'Peer',
+  },
+  addresses: {
+    address_kind: 'Type',
+    type: 'Native type',
+  },
+  addresses_ipv6: {
+    address_kind: 'Type',
+    type: 'Native type',
+  },
+}
+
 export const TABLE_COLUMN_LABELS: Record<string, string> = {
   policy_id: 'ID',
   remote_group: 'Remote Group',

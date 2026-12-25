@@ -2,6 +2,9 @@ let python;
 let manifest;
 let excelPackageLoaded = false;
 const cancelledIds = new Set();
+const loadedDocumentPackages = new Set();
+const completedWasmPackages = new Set();
+const loadedWasmPackages = new Set();
 
 const base = new URL('./', import.meta.url);
 const local = name => new URL(name, base).href;
@@ -13,6 +16,36 @@ const asset = async name => {
 
 // Linear memory capacity is diagnostic only; it is not the browser process RSS.
 const heapBytes = () => python?._module?.HEAPU8?.buffer?.byteLength ?? null;
+
+async function loadDocumentPackage(name) {
+  if (loadedDocumentPackages.has(name)) return;
+  const group = manifest.packages?.[name];
+  if (!group) throw new Error('Optional document package unavailable');
+  const url = new URL(group.url, base);
+  if (url.origin !== self.location.origin || url.search || url.hash ||
+      !url.pathname.endsWith('/' + name + '-' + group.sha256.slice(0, 16) + '.zip')) {
+    throw new Error('Invalid optional document package URL');
+  }
+  const [bytes] = await Promise.all([
+    asset(group.url).then(r => r.arrayBuffer()),
+    python.loadPackage(group.built),
+  ]);
+  // The local runtime also supports HTTP-only intranet static hosting.
+  // Use Python's hash implementation rather than requiring a secure context.
+  python.globals.set('optional_package_bytes', new Uint8Array(bytes));
+  let digest;
+  try {
+    digest = python.runPython("__import__('hashlib').sha256(bytes(optional_package_bytes.to_py())).hexdigest()");
+  } finally {
+    python.globals.delete('optional_package_bytes');
+  }
+  if (bytes.byteLength !== group.bytes || digest !== group.sha256) throw new Error('Document package integrity check failed');
+  const directory = '/optional-' + name;
+  python.FS.mkdirTree(directory);
+  python.unpackArchive(bytes, 'zip', {extractDir: directory});
+  python.runPython('import sys, importlib; sys.path.insert(0, ' + JSON.stringify(directory) + '); importlib.invalidate_caches()');
+  loadedDocumentPackages.add(name);
+}
 
 const init = async () => {
   const started = performance.now();
@@ -32,6 +65,9 @@ const init = async () => {
   python = await runtime;
   const wasmReadyMs = elapsed();
   const [archiveResult] = await Promise.all([archives, python.loadPackage(manifest.built)]);
+  python.globals.set('browser_wasm_enabled', Boolean(manifest.wasmExtensions?.length));
+  python.globals.set('browser_wasm_modules', JSON.stringify(manifest.wasmExtensions || []));
+  python.globals.set('browser_export_formats', JSON.stringify(['text', 'excel', ...['word','pdf'].filter(name => manifest.packages?.[name])]));
   const packagesReadyMs = elapsed();
   const [appArchive, coreArchive, adapter, migrationTransport] = archiveResult.values;
   python.FS.mkdirTree('/app');
@@ -80,10 +116,10 @@ sys.meta_path.insert(0, _LazyExcelPackages())
 `.replace('excel_package_sha', JSON.stringify(excelPackage.sha256)));
   }
   // Do not enable pyodide-http or bridge Python sockets to browser networking.
-  await python.runPythonAsync("import sys; sys.path[:0] = ['/app', '/pure-packages']; import wsgi_adapter; wsgi_adapter.initialize(browser_origin)");
+  await python.runPythonAsync("import sys; sys.path[:0] = ['/app', '/pure-packages']; import wsgi_adapter; wsgi_adapter.initialize(browser_origin, wasm_enabled=browser_wasm_enabled, wasm_modules=browser_wasm_modules, export_formats=browser_export_formats)");
   self.postMessage({type: 'ready', metrics: {elapsedMs: elapsed(), wasmReadyMs,
     assetsReadyMs: archiveResult.assetsReadyMs, packagesReadyMs, archivesExtractedMs,
-    wasmAfterBytes: heapBytes(), excelPackageLoaded}});
+    wasmAfterBytes: heapBytes(), excelPackageLoaded, wasmExtensionsLoaded: false}});
 };
 
 const ready = init();
@@ -92,11 +128,47 @@ ready.catch(error => {
   console.error('Static Web runtime initialization failed:', error);
   self.postMessage({type: 'failed'});
 });
+// Install compiled packages asynchronously before synchronous Flask dispatch.
+async function prepareWasm(request, body) {
+  const groups = manifest.wasmPackages || [];
+  if (!groups.length) return;
+  const route = request.path.split('?')[0].replace(/\/$/, '');
+  const isTsf = route.startsWith('/api/tsf/');
+  let format = '';
+  if (request.method === 'POST' && route.endsWith('/export')) {
+    try { format = String(JSON.parse(new TextDecoder().decode(body)).format || 'excel').toLowerCase(); } catch {}
+  }
+  const isExcel = /\/excel(?:\/|$)/.test(route) || (isTsf && format === 'excel');
+  const compute = (request.method === 'POST' && !/^\/api\/(chat|update|collection|session\/reset)(?:\/|$)/.test(route)) || isTsf;
+  for (const pkg of groups) {
+    if (completedWasmPackages.has(pkg.name)) continue;
+    if (!(pkg.group === 'all' ? compute || isExcel : pkg.group === 'core' ? compute :
+          pkg.group === 'tsf' ? isTsf : isExcel)) continue;
+    let loaded = false;
+    try {
+      await python.loadPackage(pkg.name);
+      loaded = true;
+      loadedWasmPackages.add(pkg.name);
+    } catch (error) {
+      throw new Error(`Required WASM package unavailable: ${pkg.group}`, {cause: error});
+    }
+    python.globals.set('wasm_package_modules', JSON.stringify(pkg.modules));
+    python.globals.set('wasm_package_loaded', loaded);
+    try {
+      python.runPython('wsgi_adapter.complete_wasm_package(wasm_package_modules, wasm_package_loaded)');
+      completedWasmPackages.add(pkg.name);
+    } finally {
+      python.globals.delete('wasm_package_modules');
+      python.globals.delete('wasm_package_loaded');
+    }
+  }
+}
+
 let queue = Promise.resolve();
 const mounts = new Map();
-function releaseMounts(activePath) {
+function releaseMounts(activePaths) {
   for (const [path, directory] of mounts) {
-    if (path === activePath) continue;
+    if (activePaths.includes(path)) continue;
     python.FS.unmount(directory);
     python.FS.rmdir(directory);
     mounts.delete(path);
@@ -128,6 +200,12 @@ self.onmessage = ({data}) => {
     python.globals.set('browser_body', new Uint8Array(body));
     let result;
     try {
+      await prepareWasm(request, body);
+      if (request.method === 'POST' && /^\/api\/tsf\/(health|logs|tac)\/export$/.test(request.path)) {
+        let format;
+        try { format = String(JSON.parse(new TextDecoder().decode(body)).format || '').toLowerCase(); } catch {}
+        if (format === 'word' || format === 'pdf') await loadDocumentPackage(format);
+      }
       if (mountedFile) {
         const directory = '/input-' + id;
         const fs = python.FS.filesystems?.WORKERFS;
@@ -153,7 +231,7 @@ self.onmessage = ({data}) => {
         payload.byteOffset === 0 && payload.byteLength === payload.buffer.byteLength &&
         payload.buffer !== python?._module?.HEAPU8?.buffer ? payload : Uint8Array.from(payload);
       const metrics = { elapsedMs: Math.round(performance.now() - started),
-        wasmBeforeBytes: before, wasmAfterBytes: heapBytes(), responseBytes: bytes.byteLength, excelPackageLoaded };
+        wasmBeforeBytes: before, wasmAfterBytes: heapBytes(), responseBytes: bytes.byteLength, excelPackageLoaded, wasmGroupsLoaded: [...loadedWasmPackages] };
       self.postMessage({id, status, headers: JSON.parse(headers), body: bytes.buffer, metrics}, [bytes.buffer]);
     } finally {
       result?.destroy();
@@ -161,9 +239,10 @@ self.onmessage = ({data}) => {
       python.globals.delete('browser_body');
       python.globals.delete('browser_mount');
       python.globals.delete('browser_progress');
-      releaseMounts(python.runPython('wsgi_adapter.active_archive_path()'));
+      releaseMounts(JSON.parse(python.runPython('wsgi_adapter.finish_archive_request()')));
     }
-  }).catch(() => {
+  }).catch(error => {
+    console.error('Local worker operation failed:', error?.name || 'Error');
     cancelledIds.delete(data?.id);
     self.postMessage({id: data?.id, error: true});
   });

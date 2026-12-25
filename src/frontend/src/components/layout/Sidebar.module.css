@@ -49,6 +49,15 @@
     color var(--duration-fast) var(--ease-standard);
 }
 
+:global(.sidebar-mobile-drawer) .sidebarHeader {
+  grid-template-columns: 32px minmax(0, 1fr) 44px;
+}
+
+:global(.sidebar-mobile-drawer) .collapseToggle {
+  width: 44px;
+  height: 44px;
+}
+
 .collapseToggle:hover {
   background: var(--surface-muted);
   border-color: var(--line);

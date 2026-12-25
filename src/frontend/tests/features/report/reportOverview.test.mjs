@@ -486,7 +486,7 @@ test('singletonPropertyGroups and SingletonPropertyGrid group system_settings by
   const grouped = presentation.singletonPropertyGroups(row, 'system_settings', 'panos')
   assert.deepEqual(
     grouped.groups.map((g) => g.title),
-    ['Device Identity', 'Management Network', 'Updates & Services', 'Login Banner', 'Device Telemetry', 'Additional Settings', 'Service', 'Snmp Setting'],
+    ['Device Identity', 'Management Network', 'Updates & Services', 'Login Banner', 'Device Telemetry', 'Additional Settings', 'Service', 'SNMP Setting'],
   )
   assert.equal(grouped.metadataFields.length, 1)
   assert.equal(grouped.metadataFields[0].label, 'Source Inventory Order')
@@ -502,15 +502,15 @@ test('singletonPropertyGroups and SingletonPropertyGrid group system_settings by
   assert.deepEqual(updateTable.columns, ['component', 'configuration'])
   assert.equal(updateTable.rows.length, 2)
 
-  const snmpField = grouped.groups.find((g) => g.title === 'Snmp Setting')?.fields[0]
+  const snmpField = grouped.groups.find((g) => g.title === 'SNMP Setting')?.fields[0]
   assert.ok(snmpField)
   assert.ok(!snmpField.value.includes('@Attributes'))
   assert.ok(!snmpField.value.includes('Entry:'))
 
   const html = renderToStaticMarkup(createElement(SingletonPropertyGrid, { row, subsection: 'system_settings', vendor: 'panos' }))
   assert.ok(html.includes('fw-property-row-wide'))
-  assert.match(html, /<dt>Http<\/dt><dd[^>]*>(?:<div[^>]*>)?Disabled(?:<\/div>)?<\/dd>/)
-  assert.match(html, /<dt>Https<\/dt><dd[^>]*>(?:<div[^>]*>)?Enabled(?:<\/div>)?<\/dd>/)
+  assert.match(html, /<dt>HTTP<\/dt><dd[^>]*>(?:<div[^>]*>)?Disabled(?:<\/div>)?<\/dd>/)
+  assert.match(html, /<dt>HTTPS<\/dt><dd[^>]*>(?:<div[^>]*>)?Enabled(?:<\/div>)?<\/dd>/)
   assert.ok(html.includes('fw-singleton-datatable-wrap'))
   assert.ok(!html.includes('fw-singleton-subtable'))
 })

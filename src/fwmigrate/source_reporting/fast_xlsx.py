@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import datetime, timezone
-import math
 import re
 import shutil
 from tempfile import SpooledTemporaryFile
@@ -17,12 +16,9 @@ from openpyxl.utils import get_column_letter
 from openpyxl.utils.indexed_list import IndexedList
 from openpyxl.writer.theme import theme_xml
 
-from fwmigrate.native_runtime import feature_enabled, load_extension
+from fwmigrate.native_runtime import extension_reference
 
-_fast_xlsx_native = load_extension(
-    "fwmigrate.source_reporting._fast_xlsx_native", feature="excel_rows"
-)
-_excel_batch_enabled = feature_enabled("excel_batch")
+_fast_xlsx_native = extension_reference("fwmigrate.source_reporting._fast_xlsx_native")
 
 
 _COL_LETTERS: tuple[str, ...] = ("", *(get_column_letter(i) for i in range(1, 257)))
@@ -553,99 +549,14 @@ class FastWorksheet:
                 attrs.append(f'ht="{h_str}" customHeight="1"')
             row_open = f'<row {" ".join(attrs)}>'
 
-        register_cell = self.parent._styles.register_cell
-        hyperlinks = self._hyperlinks
-
-        if _fast_xlsx_native is not None:
-            if _excel_batch_enabled and hasattr(_fast_xlsx_native, "serialize_rows_batch"):
-                row_vals = values if isinstance(values, tuple) else tuple(values)
-                self._pending_batch.append((row_num, row_open, row_vals))
-                if len(self._pending_batch) >= self._batch_size:
-                    self.flush_batch()
-                return
-            self._rows_file.write(
-                _fast_xlsx_native.serialize_row(
-                    row_num,
-                    row_open,
-                    values,
-                    FastCell,
-                    register_cell,
-                    hyperlinks,
-                )
+        if not _fast_xlsx_native:
+            raise ImportError(
+                "Required native extension fwmigrate.source_reporting._fast_xlsx_native is unavailable."
             )
-            return
-
-        row_parts = [row_open]
-
-        for col_idx, item in enumerate(values, 1):
-            if item is None:
-                continue
-            itype = type(item)
-            if itype is str:
-                if item:
-                    coord = _col_letter(col_idx) + row_str
-                    space = ' xml:space="preserve"' if (item[0] in " \t\r\n" or item[-1] in " \t\r\n") else ""
-                    row_parts.append(f'<c r="{coord}" t="inlineStr"><is><t{space}>{_xml_text(item)}</t></is></c>')
-                continue
-            if itype is int:
-                row_parts.append(f'<c r="{_col_letter(col_idx)}{row_str}" t="n"><v>{item}</v></c>')
-                continue
-            if itype is bool:
-                row_parts.append(f'<c r="{_col_letter(col_idx)}{row_str}" t="b"><v>{"1" if item else "0"}</v></c>')
-                continue
-            if itype is float:
-                coord = _col_letter(col_idx) + row_str
-                if math.isnan(item) or math.isinf(item):
-                    row_parts.append(f'<c r="{coord}" t="inlineStr"><is><t>{item}</t></is></c>')
-                else:
-                    row_parts.append(f'<c r="{coord}" t="n"><v>{item}</v></c>')
-                continue
-
-            # Styled / wrapped / cell object (FastCell or openpyxl WriteOnlyCell)
-            if itype is FastCell or hasattr(item, "value"):
-                val = item.value
-                style_id = register_cell(item)
-                hl = getattr(item, "hyperlink", None)
-                coord = _col_letter(col_idx) + row_str
-                if hl:
-                    target = hl if isinstance(hl, str) else (getattr(hl, "target", None) or getattr(hl, "location", None) or "")
-                    if target:
-                        hyperlinks.append((coord, target))
-                s_attr = f' s="{style_id}"' if style_id else ""
-                if val is None:
-                    if style_id:
-                        row_parts.append(f'<c r="{coord}"{s_attr}/>')
-                    continue
-                vtype = type(val)
-                if vtype is str or isinstance(val, str):
-                    if val:
-                        space = ' xml:space="preserve"' if (val[0] in " \t\r\n" or val[-1] in " \t\r\n") else ""
-                        row_parts.append(f'<c r="{coord}"{s_attr} t="inlineStr"><is><t{space}>{_xml_text(val)}</t></is></c>')
-                    elif style_id:
-                        row_parts.append(f'<c r="{coord}"{s_attr}/>')
-                elif vtype is bool:
-                    row_parts.append(f'<c r="{coord}"{s_attr} t="b"><v>{"1" if val else "0"}</v></c>')
-                elif vtype is int:
-                    row_parts.append(f'<c r="{coord}"{s_attr} t="n"><v>{val}</v></c>')
-                elif vtype is float:
-                    if math.isnan(val) or math.isinf(val):
-                        row_parts.append(f'<c r="{coord}"{s_attr} t="inlineStr"><is><t>{val}</t></is></c>')
-                    else:
-                        row_parts.append(f'<c r="{coord}"{s_attr} t="n"><v>{val}</v></c>')
-                else:
-                    text = str(val)
-                    space = ' xml:space="preserve"' if (text and (text[0] in " \t\r\n" or text[-1] in " \t\r\n")) else ""
-                    row_parts.append(f'<c r="{coord}"{s_attr} t="inlineStr"><is><t{space}>{_xml_text(text)}</t></is></c>')
-                continue
-
-            # Fallback scalar/object
-            text = str(item)
-            coord = _col_letter(col_idx) + row_str
-            space = ' xml:space="preserve"' if (text and (text[0] in " \t\r\n" or text[-1] in " \t\r\n")) else ""
-            row_parts.append(f'<c r="{coord}" t="inlineStr"><is><t{space}>{_xml_text(text)}</t></is></c>')
-
-        row_parts.append("</row>")
-        self._rows_file.write("".join(row_parts).encode("utf-8"))
+        row_vals = values if isinstance(values, tuple) else tuple(values)
+        self._pending_batch.append((row_num, row_open, row_vals))
+        if len(self._pending_batch) >= self._batch_size:
+            self.flush_batch()
 
     def close(self) -> None:
         if not self.closed:

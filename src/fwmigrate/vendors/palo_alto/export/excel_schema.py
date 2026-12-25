@@ -343,7 +343,6 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
         "Source Translated Addresses",
         "Source Interface Address",
         "Source Interface",
-        "Source IP",
         "Source Bi-Directional",
 
         "Destination Translation Type",
@@ -1299,31 +1298,10 @@ DERIVED_COLUMNS_BY_SHEET: dict[str, tuple[str, ...]] = {
 }
 
 
-TECHNICAL_COLUMNS_BY_SHEET: dict[str, tuple[str, ...]] = {
-    sheet: tuple(
-        column
-        for column in headers
-        if column in {
-            "Source Explicit Fields",
-            "Additional Settings",
-        }
-    )
-    for sheet, headers in SHEET_HEADERS.items()
-}
-
-
-HIDDEN_COLUMNS_BY_DEFAULT = TECHNICAL_COLUMNS_BY_SHEET
-
 # Engineer analysis sheets retain native worksheets and source evidence.
 SHEET_ORDER = (*SHEET_ORDER[:2], "Review Summary", *ENGINEER_HEADERS, *SHEET_ORDER[2:])
 SHEET_HEADERS.update(ENGINEER_HEADERS)
 SHEET_HEADERS["Review Summary"] = ("Severity", "Category", "Scope", "Field", "Issue / Review Reason", "Occurrences", "First Detail")
-HIDDEN_COLUMNS_BY_DEFAULT = {
-    name: tuple(header for header in headers if header in hidden_engineer_columns(name))
-    for name, headers in SHEET_HEADERS.items()
-}
-
-
 # Keep legacy fields available while promoting engineer-facing columns.
 def _promote_columns(name: str, leading: tuple[str, ...], additions: tuple[str, ...] = ()) -> None:
     headers = (*SHEET_HEADERS[name], *additions)
@@ -1344,10 +1322,14 @@ _promote_columns("Authentication Profiles", (
     "Name", "Authentication", "Authentication Server Profile", "MFA Configuration", "Allow List",
     "Reference Evidence",
 ), ("Authentication", "Authentication Server Profile", "MFA Configuration", "MFA Server Profile", "Reference Evidence", "Referenced By"))
-_promote_columns("Security Policies", ("Source Order", "Rulebase Position", "Effective Order", "Name", "Rule Origin"),
-                 ("Rule Origin", "Unresolved References"))
-_promote_columns("NAT Rules", ("Source Order", "Rulebase Position", "Effective Order", "Name", "Translation Summary"),
-                 ("Translation Summary", "Unresolved References"))
+_promote_columns("Security Policies", ("Rule Position", "Name", "Rulebase Position", "From Zones", "Source Addresses",
+                                      "To Zones", "Destination Addresses", "Applications", "Services", "Action", "Disabled",
+                                      "Source Order", "Effective Order", "Rule Origin"),
+                 ("Rule Position", "Rule Origin", "Unresolved References", "Rule UUID", "HIP Profiles", "SaaS Users",
+                  "SaaS Tenants", "Disable Server Response Inspection"))
+_promote_columns("NAT Rules", ("Rule Position", "Name", "Rulebase Position", "From Zones", "Source Addresses",
+                              "To Zones", "Destination Addresses", "Service", "Translation Summary", "Disabled", "Source Order", "Effective Order"),
+                 ("Rule Position", "Translation Summary", "Unresolved References", "Rule UUID", "Active-Active Device Binding", "Group Tag"))
 _promote_columns("Virtual Router Routes", ("Virtual Router", "Route Name", "Destination", "Next Hop Type", "Next Hop",
                                             "Interface", "Metric", "Admin Distance"), ("Reference Evidence",))
 _promote_columns("Logical Router Routes", ("Logical Router", "VRF", "Route Name", "Destination", "Next Hop Type",
@@ -1361,6 +1343,8 @@ _promote_columns("GlobalProtect Portals", ("Name", "Local Interface", "Local Add
 _promote_columns("GlobalProtect Gateways", ("Name", "Local Interface", "Local Address", "SSL/TLS Service Profile"), ("Reference Evidence",))
 
 _PAN_SECONDARY = {
+    "Security Policies": {"Rule UUID", "Source Order"},
+    "NAT Rules": {"Rule UUID", "Source Order"},
     "Interfaces": {"Topology ID", "Topology Parent ID", "Topology Child Count", "Topology Depth",
                    "Topology Relationships", "Physical Interfaces", "Attached Tunnels", "Unit / Subinterface",
                    "NetFlow Profile", "NDP Proxy Enabled", "LLDP Enabled", "IPv6 Router Advertisement Enabled",
@@ -1376,3 +1360,24 @@ HIDDEN_COLUMNS_BY_DEFAULT = {
 }
 
 SHEET_ORDER = order_engineer_sheets(SHEET_ORDER)
+
+
+# Preserve identity, essential selectors and decision columns even if missing
+# in a sparse source. Ownership evidence is kept whenever it is reported.
+REQUIRED_COLUMNS_BY_SHEET = {
+    "Security Policies": ("Rule Position", "Name", "Source Order", "Rulebase Position", "Effective Order", "Rule Origin",
+                          "From Zones", "Source Addresses", "To Zones", "Destination Addresses", "Applications", "Services",
+                          "Action", "Disabled", "Unresolved References"),
+    "NAT Rules": ("Rule Position", "Name", "Source Order", "Rulebase Position", "Effective Order",
+                  "From Zones", "Source Addresses", "To Zones", "Destination Addresses", "Service", "Disabled",
+                  "Translation Summary", "Unresolved References"),
+    "Addresses": ("Name", "Type", "Value", "Address Kind"),
+    "Address Groups": ("Name", "Group Type", "Static Members"),
+    "Services": ("Name", "Protocol", "Destination Port", "Source Port"),
+    "Service Groups": ("Name", "Members"),
+    "Interfaces": ("Name", "Kind", "Management Access"),
+    "Virtual Router Routes": ("Virtual Router", "Route Name", "Destination", "Next Hop Type", "Next Hop", "Interface"),
+    "Logical Router Routes": ("Logical Router", "VRF", "Route Name", "Destination", "Next Hop Type", "Next Hop", "Interface"),
+    "IKE Gateways": ("Name", "Local Interface", "Peer Address", "IKE Version"),
+    "IPsec Tunnels": ("Name", "Tunnel Interface", "IKE Gateways", "Disabled"),
+}

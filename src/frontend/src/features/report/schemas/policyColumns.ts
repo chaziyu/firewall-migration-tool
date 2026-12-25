@@ -37,9 +37,15 @@ function flag(value: unknown): boolean {
   if (typeof value === 'string') return !['false', 'no', '0', 'disable', 'disabled', 'off', 'none'].includes(value.trim().toLowerCase())
   return true
 }
-function ambiguousContext(rows: ReportRow[], key: string): boolean {
-  const values = new Set(rows.map(row => hasReportedValue(row[key]) ? JSON.stringify(row[key]) : ''))
-  return values.size > 1
+export function hasDistinctValues(rows: ReportRow[], key: string): boolean {
+  let first: string | undefined
+  for (let i = 0; i < rows.length; i += 1) {
+    const raw = rows[i][key]
+    const value = hasReportedValue(raw) ? JSON.stringify(raw) : ''
+    if (first === undefined) first = value
+    else if (value !== first) return true
+  }
+  return false
 }
 function needsFallback(rows: ReportRow[], preferred: string, fallback: string): boolean {
   return rows.some(row => !hasReportedValue(row[preferred]) && hasReportedValue(row[fallback]))
@@ -47,6 +53,10 @@ function needsFallback(rows: ReportRow[], preferred: string, fallback: string): 
 
 const COMMON_SELECTORS = ['source_user', 'source_users', 'users', 'user', 'groups', 'source_groups', 'source_ports', 'source_port', 'source_addresses_ipv6', 'destination_addresses_ipv6', 'hip_profiles', 'source_hip', 'destination_hip', 'category', 'url_categories', 'urls', 'content', 'source_dynamic_objects', 'destination_dynamic_objects', 'source_security_group_tags', 'destination_security_group_tags', 'vlan_tags', 'inline_application_filters', 'application_filters']
 const NEGATION_FIELDS = ['source_negate', 'destination_negate', 'service_negate', 'source_address_negate', 'destination_address_negate', 'source_address_negate_ipv6', 'destination_address_negate_ipv6', 'srcaddr_negate', 'dstaddr_negate', 'backup_application_negate', 'negate_source', 'negate_destination']
+
+export function isPolicySection(subsection: string): boolean {
+  return POLICY_SECTIONS.has(subsection)
+}
 
 export function isPolicyDefaultSection(subsection: string, vendor: string): boolean {
   return POLICY_SECTIONS.has(subsection) && Object.hasOwn(POLICY_CORE, vendor)
@@ -62,7 +72,7 @@ export function policyDefaultColumns(rows: ReportRow[], available: string[], ven
   const has = (key: string) => present.has(key)
   const restricted = (key: string, universal: readonly string[] = ANY) => has(key) && rows.some(row => restricts(row[key], universal))
   const activeFlag = (key: string) => has(key) && rows.some(row => flag(row[key]))
-  const context = (CONTEXT_FIELDS[vendor] ?? []).filter(key => has(key) && ambiguousContext(rows, key) && !(vendor === 'fortigate' && key === 'vdom' && rows.every(row => !hasReportedValue(row.vdom) || String(row.vdom).trim().toLowerCase() === 'root')))
+  const context = (CONTEXT_FIELDS[vendor] ?? []).filter(key => has(key) && hasDistinctValues(rows, key) && !(vendor === 'fortigate' && key === 'vdom' && rows.every(row => !hasReportedValue(row.vdom) || String(row.vdom).trim().toLowerCase() === 'root')))
   const core = [...(POLICY_CORE[vendor] ?? [])]
   if (vendor === 'fortigate') {
     for (const [preferred, fallback] of [['effective_action', 'action'], ['effective_status', 'status']]) {
@@ -82,11 +92,16 @@ export function policyDefaultColumns(rows: ReportRow[], available: string[], ven
   if (vendor === 'checkpoint' && has('policy_id') && !rows.some(row => hasReportedValue(row.policy_id))) {
     core.splice(core.indexOf('policy_id'), 1)
   }
-  const matches = COMMON_SELECTORS.filter(key => restricted(key))
-  const flags = NEGATION_FIELDS.filter(activeFlag)
+  // New policy rows may carry a compact selector summary. Keep the existing
+  // individual restriction defaults only for older previews without it.
+  const summarized = rows.length > 0 && rows.every(row => Object.hasOwn(row, 'match_conditions'))
+  const matches = summarized ? [] : COMMON_SELECTORS.filter(key => restricted(key))
+  const flags = summarized ? [] : NEGATION_FIELDS.filter(activeFlag)
   const extra: string[] = []
-  for (const key of ['schedule', 'time', 'time_range']) if (restricted(key, SCHEDULE_ANY)) extra.push(key)
-  if (vendor === 'fortigate') {
+  if (!summarized) {
+    for (const key of ['schedule', 'time', 'time_range']) if (restricted(key, SCHEDULE_ANY)) extra.push(key)
+  }
+  if (vendor === 'fortigate' && !summarized) {
     for (const [flagKey, names] of [
       ['internet_service', ['internet_service_name', 'internet_service_id', 'internet_service_custom', 'internet_service_group']],
       ['internet_service_src', ['internet_service_src_name', 'internet_service_src_id', 'internet_service_src_custom', 'internet_service_src_group']],
@@ -101,23 +116,36 @@ export function policyDefaultColumns(rows: ReportRow[], available: string[], ven
     }
   }
   if (vendor === 'palo_alto') {
-    if (restricted('target')) extra.push('target')
+    if (!summarized && restricted('target')) extra.push('target')
+    if (rows.some(row => ['pre', 'post'].includes(String(row.rulebase_position)) || hasReportedValue(row.device_group))) {
+      for (const key of ['scope', 'rulebase_position']) if (has(key) && !context.includes(key) && rows.some(row => hasReportedValue(row[key]))) context.push(key)
+    }
+    if (context.includes('scope') && context.includes('device_group') && rows.every(row => !hasReportedValue(row.device_group) || hasReportedValue(row.scope))) context.splice(context.indexOf('device_group'), 1)
   }
-  if (vendor === 'juniper_srx' && restricted('dynamic_applications')) extra.push('dynamic_applications')
+  if (vendor === 'juniper_srx' && !summarized && restricted('dynamic_applications')) extra.push('dynamic_applications')
   if (vendor === 'cisco_ftd') {
-    for (const key of ['applications', 'unsupported_conditions']) if (restricted(key, key === 'unsupported_conditions' ? [] : ANY)) extra.push(key)
-    for (const key of ['native_rule_id', 'acl_status', 'acl_evidence']) if (has(key) && rows.some(row => hasReportedValue(row[key]))) extra.push(key)
+    for (const key of (summarized ? ['unsupported_conditions'] : ['applications', 'unsupported_conditions'])) if (restricted(key, key === 'unsupported_conditions' ? [] : ANY)) extra.push(key)
+    for (const key of ['acl_status']) if (has(key) && rows.some(row => hasReportedValue(row[key]))) extra.push(key)
   }
   if (vendor === 'checkpoint') {
-    for (const key of ['vpn', 'install_on', 'inline_layer']) {
+    for (const key of (summarized ? ['inline_layer'] : ['vpn', 'install_on', 'inline_layer'])) {
       // An installation target can be meaningful even when named 'Policy Targets'.
       if (restricted(key, key === 'install_on' || key === 'inline_layer' ? [] : ANY)) extra.push(key)
     }
   }
+  if (vendor === 'cisco_asa' && rows.some(row => hasReportedValue(row.source_sequence) || hasReportedValue(row.source_order))) {
+    core.splice(0, 1, ...(rows.some(row => hasReportedValue(row.source_sequence)) ? ['source_sequence'] : []),
+      ...(rows.some(row => !hasReportedValue(row.source_sequence) && hasReportedValue(row.source_order)) ? ['source_order'] : []))
+  }
+  if (vendor === 'checkpoint' && summarized) {
+    if (restricted('backup_ordering', [])) extra.push('backup_ordering')
+    if (has('track')) core.push('track')
+  }
   // Context after rule identity. Restrictions before the decision.
-  const identity = core.filter(key => ['rule_order', 'policy_id', 'position', 'collection_order', 'rule_id', 'name'].includes(key))
+  const identity = core.filter(key => ['rule_order', 'policy_id', 'position', 'collection_order', 'rule_id', 'name', 'source_sequence', 'source_order'].includes(key))
   const decision = core.filter(key => ['action', 'effective_action', 'nat', 'status', 'effective_status', 'enabled', 'disabled', 'inactive', 'effective_state'].includes(key))
   const match = core.filter(key => !identity.includes(key) && !decision.includes(key))
-  const selected = [...new Set([...identity, ...context, ...match, ...matches, ...flags, ...extra, ...decision])].filter(has)
+  const selected = [...new Set([...identity, ...context, ...match, ...matches, ...flags, ...extra, ...decision,
+    ...(summarized && has('match_conditions') ? ['match_conditions'] : [])])].filter(has)
   return selected.length ? selected : available.slice(0, 1)
 }

@@ -22,7 +22,10 @@ test('FMC findings retain status, scope and CSV evidence in the shared report', 
   assert.deepEqual(subtypeFilterTabs('unresolved_references', rows, 'cisco_ftd').map(t => t.label),
     ['All', 'Missing from source', 'Ambiguous'])
   const columns = defaultColumns(rows, 'unresolved_references', 'cisco_ftd')
-  for (const key of ['source_id', 'reference', 'status', 'resolution_reason', 'domain_id']) assert.ok(columns.includes(key))
+  for (const key of ['reference', 'status', 'resolution_reason', 'domain_id']) assert.ok(columns.includes(key))
+  const { rowColumns } = await vite.load('/src/features/report/presentation/columns.ts')
+  assert.ok(rowColumns(rows, 'unresolved_references', 'cisco_ftd').includes('source_id'))
+  assert.ok(!columns.includes('source_id'))
   assert.equal(csvEscape(rows[0].reference), "'=unsafe")
   assert.equal(csvEscape('one,"two"'), '"one,""two"""')
   const groups = reportSections({ unresolved_references: rows, inspection_policies: [{}],
@@ -99,11 +102,73 @@ test('FMC backup tables and CSV retain complete safe selector and coverage evide
 })
 
 
-test('FMC evidence columns follow the supplied archived rows', async () => {
-  const { defaultColumns } = await vite.load('/src/features/report/presentation/columns.ts')
+test('FMC policy evidence stays in details rather than the column chooser', async () => {
+  const { defaultColumns, rowColumns } = await vite.load('/src/features/report/presentation/columns.ts')
   const fields = { native_rule_id: 0, acl_status: 'ID_CANDIDATE', acl_evidence: { lines: [3] } }
-  const selected = defaultColumns([{ name: 'example', ...fields }], 'policies', 'cisco_ftd')
-  for (const key of Object.keys(fields)) assert.ok(selected.includes(key))
-  assert.ok(defaultColumns([{ name: 'example', fqdn_evidence: 'NATIVE_ONLY' }], 'addresses', 'cisco_ftd').includes('fqdn_evidence'))
-  assert.ok(!defaultColumns([{ name: 'example' }], 'addresses', 'cisco_ftd').includes('fqdn_evidence'))
+  const rows = [{ name: 'example', position: 1, ...fields }]
+  const selected = defaultColumns(rows, 'policies', 'cisco_ftd')
+  assert.ok(selected.includes('acl_status'))
+  for (const key of ['native_rule_id', 'acl_evidence']) {
+    assert.ok(!selected.includes(key))
+    assert.ok(!rowColumns(rows, 'policies', 'cisco_ftd').includes(key))
+  }
+  const addresses = [{ name: 'example', fqdn_evidence: 'NATIVE_ONLY' }]
+  assert.deepEqual(defaultColumns(addresses, 'addresses', 'cisco_ftd'), ['name'])
+  assert.ok(rowColumns(addresses, 'addresses', 'cisco_ftd').includes('fqdn_evidence'))
+})
+
+
+test('column chooser keeps populated optional values and stable contextual labels', async () => {
+  const { rowColumns, tableColumnLabel, fieldLabel } = await vite.load('/src/features/report/presentation/columns.ts')
+  const rows = [{ name: 'first', position: 1, enabled: false, log_begin: false, native_rule_id: 0,
+    realm_users: [], urls: {}, comments: ' ', source_interfaces: ['inside'] },
+    { name: 'second', position: 2, comments: 'review', log_end: 0 }]
+  const columns = rowColumns(rows, 'policies', 'cisco_ftd')
+  for (const key of ['enabled', 'log_begin', 'log_end', 'comments']) assert.ok(columns.includes(key))
+  for (const key of ['native_rule_id', 'realm_users', 'urls']) assert.ok(!columns.includes(key))
+  assert.equal(tableColumnLabel('source_interfaces', 'policies', 'cisco_ftd'), 'Source Zones')
+  assert.equal(fieldLabel('native_rule_id'), 'Native Rule ID')
+  assert.equal(fieldLabel('acl_status'), 'ACL Status')
+  assert.equal(fieldLabel('url_categories'), 'URL Categories')
+})
+
+
+test('FMC Overview uses archived identity, DNS and logical WAN/default-route evidence', async () => {
+  const { systemOverviewItems, extendedSystemOverviewItems } = await vite.load('/src/features/report/presentation/systemOverview.ts')
+  const data = {
+    vendor: 'cisco_ftd', source_plane: 'fmc-backup', source_version: 'FMC version',
+    source_metadata: {
+      device_identity_evidence: { serial_number: 'archived-serial', firmware: '7.4.2', model: 'FTD', management_ip: '10.1.1.1' },
+      lina_dns_groups: { DefaultDNS: ['10.0.0.53', '10.0.0.54'], Custom: ['10.0.0.55'] },
+    },
+    sections: { interfaces: [
+      { name: 'Ethernet1/1', nameif: 'Internet_Zone', ip: ['198.51.100.2/24', 'standby:198.51.100.3'], status: 'PARTIAL' },
+      { name: 'Ethernet1/2', nameif: 'transit', ip: ['10.0.0.1/24'] },
+    ], routes: [{ destination: '0.0.0.0/0', interface: 'transit' }] },
+  }
+  const items = Object.fromEntries(extendedSystemOverviewItems(data).map(item => [item.label, item.value]))
+  assert.equal(items['WAN IP / Netmask'], '198.51.100.2/24')
+  assert.equal(items['Primary DNS'], '10.0.0.53')
+  assert.equal(items['Serial Number'], 'archived-serial')
+  assert.equal(items['Firmware Version'], '7.4.2')
+  assert.equal(items['Management IP'], '10.1.1.1')
+  const fallback = structuredClone(data)
+  fallback.sections.interfaces.shift()
+  fallback.source_metadata.lina_dns_groups = { Custom: ['10.0.0.55'], Other: ['10.0.0.56'] }
+  const summary = systemOverviewItems(fallback)
+  assert.equal(summary[1].label, 'Default-route Interface IP')
+  assert.equal(summary[1].value, '10.0.0.1/24')
+  assert.equal(summary[2].label, 'DNS Server Groups')
+  delete fallback.source_metadata.device_identity_evidence.firmware
+  assert.equal(systemOverviewItems(fallback)[4].value, null)
+})
+
+test('FMC VPN table defaults show endpoints and retain structured endpoint evidence in details', async () => {
+  const { rowColumns, defaultColumns, tableColumnLabel, detailGroups } = await vite.load('/src/features/report/presentation/columns.ts')
+  const row = { name: 'VPN', kind: 'Site-to-site', peer: 'Local, Remote', endpoints: ['Local', 'Remote'],
+    endpoint_details: [{ name: 'Local', policies: [] }, { name: 'Remote', policies: [] }], parent_policy_name: null }
+  assert.deepEqual(defaultColumns([row], 'vpn_tunnels', 'cisco_ftd'), ['name', 'kind', 'endpoints'])
+  assert.ok(!rowColumns([row], 'vpn_tunnels', 'cisco_ftd').includes('endpoint_details'))
+  assert.ok(detailGroups(row, 'vpn_tunnels', 'cisco_ftd').some(group => group.fields.some(([key]) => key === 'endpoint_details')))
+  assert.equal(tableColumnLabel('kind', 'vpn_tunnels', 'cisco_ftd'), 'VPN Type')
 })

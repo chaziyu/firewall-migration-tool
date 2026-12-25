@@ -102,7 +102,8 @@ next
 end
 ''')
     before = deepcopy(analysis.extracted.config)
-    preview = {item['name']: item['value'] for item in reporter.build_preview(analysis)['sections']['addresses']}
+    projected = {item['name']: item for item in reporter.build_preview(analysis)['sections']['addresses']}
+    preview = {name: item['value'] for name, item in projected.items()}
     assert preview['range'] == '198.51.100.1-198.51.100.2'
     assert preview['ambiguous'] == 'Ambiguous: subnet=192.0.2.0 255.255.255.0; fqdn=example.com'
     assert preview['v6'] == '2001:db8::/64'
@@ -115,6 +116,13 @@ end
         values = {row[headers.index('Name')]: row[headers.index('Value')]
                   for row in sheet.iter_rows(min_row=4, values_only=True)}
         assert values == preview
+        for record in sheet.iter_rows(min_row=4, values_only=True):
+            row = dict(zip(headers, record))
+            expected = projected[row['Name']]
+            assert row['Address Kind'] == expected['address_kind']
+            assert row['Normalized Value'] == expected['normalized_value']
+            assert row['Object ID'] == expected['object_id']
+        workbook.close()
     assert analysis.extracted.config == before
 
 
@@ -254,7 +262,7 @@ end
         headers = [cell.value for cell in sheet[3]]
         for values in sheet.iter_rows(min_row=4, values_only=True):
             row = dict(zip(headers, values))
-            assert row['SNAT Type'] is None
+            assert row.get('SNAT Type') is None
             assert 'Ambiguous policy identity' in row['Review Reasons']
         assert workbook['NAT Rules'].max_row == 5
 
@@ -268,12 +276,97 @@ def test_empty_routing_containers_do_not_export_phantom_configuration_rows(profi
     output.seek(0)
     workbook = load_workbook(output, read_only=True)
     try:
-        # Workbook schemas may retain an empty sheet, but no VDOM-only data row.
         for sheet_name in ("BGP Configuration", "OSPF Configuration"):
-            if sheet_name in workbook.sheetnames:
-                rows = list(workbook[sheet_name].iter_rows(min_row=4, values_only=True))
-                assert not any(any(value is not None for value in row) for row in rows)
+            assert sheet_name not in workbook.sheetnames
         assert not analysis.extracted.config.router_bgp
         assert not analysis.extracted.config.router_ospf
     finally:
         workbook.close()
+
+
+def test_policy_projection_defaults_and_advanced_profiles_match_both_exports():
+    reporter = FortiGateSourceReporter()
+    analysis = reporter.analyze_source("""config firewall policy
+edit 20
+set name first
+set action accept
+set casb-profile casb
+set icap-profile icap
+set virtual-patch-profile patch
+set inspection-mode proxy
+set profile-type single
+set session-ttl 0
+next
+edit 10
+set name second
+set status disable
+next
+end
+""")
+    preview = reporter.build_preview(analysis)["sections"]["policies"]
+    assert [row["rule_order"] for row in preview] == [1, 2]
+    assert [row["effective_status"] for row in preview] == ["enable", "disable"]
+    assert preview[0]["status"] is None
+    for field, value in (("casb_profile", "casb"), ("icap_profile", "icap"), ("virtual_patch_profile", "patch")):
+        assert preview[0][field] == value
+    for profile in (ExcelExportProfile.FAST, ExcelExportProfile.FULL):
+        output = io.BytesIO()
+        reporter.export_excel(analysis, output, profile=profile)
+        output.seek(0)
+        with_context = load_workbook(output, read_only=True)
+        try:
+            header, *records = with_context["Policies"].iter_rows(min_row=3, values_only=True)
+            rows = [dict(zip(header, row)) for row in records]
+            assert [row["Policy Order"] for row in rows] == [1, 2]
+            assert [row["Action"] for row in rows] == [row["effective_action"] for row in preview]
+            assert [row["Status"] for row in rows] == ["Yes", "No"]
+            assert rows[0]["Status Origin"] == "FORTIOS_DEFAULT"
+            assert rows[1]["Status Origin"] == "EXPLICIT"
+            assert rows[0]["CASB Profile"] == "casb"
+            assert rows[0]["ICAP Profile"] == "icap"
+            assert rows[0]["Virtual Patch Profile"] == "patch"
+            assert rows[0]["Inspection Mode"] == "proxy"
+            assert rows[0]["Profile Type"] == "single"
+            assert "Source Name" not in header
+        finally:
+            with_context.close()
+
+
+def test_compact_policy_columns_are_identical_for_fast_and_full():
+    reporter = FortiGateSourceReporter()
+    analysis = reporter.analyze_source("""config firewall policy
+edit 10
+set name first
+set action accept
+next
+edit 20
+set name second
+set status disable
+set nat disable
+set comments late-comment
+set future-setting retained
+next
+end
+""")
+    tables = []
+    for profile in (ExcelExportProfile.FAST, ExcelExportProfile.FULL):
+        output = io.BytesIO()
+        reporter.export_excel(analysis, output, profile=profile)
+        book = load_workbook(io.BytesIO(output.getvalue()), read_only=True)
+        try:
+            assert "VPN Phase 2" not in book.sheetnames
+            header, *records = book["Policies"].iter_rows(min_row=3, values_only=True)
+            assert "Source IPv6 Addresses" not in header
+            assert "CASB Profile" not in header
+            assert "Comments" in header
+            assert "Additional Settings" in header
+            assert "Policy Order" in header
+            second = dict(zip(header, records[1]))
+            assert second["Status"] == "No"
+            assert second["NAT Enabled"] == "No"
+            assert second["Comments"] == "late-comment"
+            assert "retained" in second["Additional Settings"]
+            tables.append((header, records))
+        finally:
+            book.close()
+    assert tables[0] == tables[1]

@@ -10,7 +10,6 @@ import { ObjectAnalysisPanel } from './objects/ObjectAnalysisPanel'
 import { JUNIPER_SECTION_LABELS } from './schemas/juniper'
 import { groupObjectTabs } from './objects/objectTypes'
 import { LoadingState } from '../../components/common/LoadingState'
-import { AlertBox } from '../../components/common/AlertBox'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { Toast } from '../../components/common/Toast'
 import { OverviewSection } from './components/OverviewSection'
@@ -20,7 +19,7 @@ import { useReportFilters } from './hooks/useReportFilters'
 import { useDeferredSectionLoader, useReportSections } from './hooks/useReportSections'
 import { useActiveSubsectionState, useReportSelection, useWorkspaceReportSync } from './hooks/useReportSelection'
 import { isInterfaceSection } from './reportFormatting'
-import { EMPTY_ROWS, canFetchDeferredSection, type SourceReportProps } from './types'
+import { EMPTY_ROWS, type SourceReportProps } from './types'
 
 const PmLookupPanel = lazy(() =>
   import('./PmLookupPanel').then((module) => ({ default: module.PmLookupPanel })),
@@ -147,16 +146,6 @@ export function SourceReport({
     activeObjectSection,
   } = subsectionState
 
-  const [fullSections, setFullSections] = useState<Record<string, boolean>>({})
-  const fullKey = (section: string) => sourceIdentity + ':' + section
-  const useFullSection = (section: string) => setFullSections(current => ({ ...current, [fullKey(section)]: true }))
-  const pagedSection = Boolean(data.source_evidence && data.vendor &&
-    canFetchDeferredSection(data.vendor, activeObjectSection) &&
-    (deferred?.[activeObjectSection] ?? 0) > 1000 &&
-    !['checkpoint_vpn_inspector', 'system_settings'].includes(activeObjectSection) &&
-    !fullSections[fullKey(activeObjectSection)] &&
-    !pendingObjectTarget && !pendingUserGroupTarget &&
-    !Array.isArray(sectionResults[activeObjectSection]))
   const awaitingSection = Boolean(deferred?.[activeObjectSection]) && !Array.isArray(sectionResults[activeObjectSection])
   const activeSectionError = sectionResults[activeObjectSection]
 
@@ -165,7 +154,6 @@ export function SourceReport({
     sourceIdentity,
     activeSection,
     activeObjectSection,
-    skipActive: pagedSection,
     sections,
     sectionResults,
     setSectionState,
@@ -240,7 +228,6 @@ export function SourceReport({
   const analysisOpen = analysisAvailable && analysisSource === sourceIdentity
   const [origin, setOrigin] = useState<{ source: string; section: string; id: string } | null>(null)
   function navigateToObject(objectId: string, section: string) {
-    useFullSection(section)
     // The unified topology replaces the separate interface inventory tab.
     if (section === 'interfaces') {
       const network = sections.find(item => item.label === 'Interfaces & Network')
@@ -289,7 +276,7 @@ export function SourceReport({
   const subtypeTotalCount = filters.activeSubtype === 'all'
     ? filters.subsectionRows.length
     : (filters.subtypeTabs.find((item) => item.id === filters.activeSubtype)?.count ?? filters.subsectionRows.length)
-  const subsectionCount = filters.search || filters.effectiveScope || filters.effectiveContext || filters.activeSubtype !== 'all'
+  const subsectionCount = filters.search || filters.effectiveScope || filters.effectiveContext || filters.activeSubtype !== 'all' || filters.activeAddressKinds.length > 0
     ? `${filters.filteredRows.length} of ${subtypeTotalCount}`
     : filters.subsectionRows.length
 
@@ -381,11 +368,6 @@ export function SourceReport({
   </div> : undefined
   return <section className="source-report" aria-labelledby="report-title">
     <h2 id="report-title" className="visually-hidden">Source inventory</h2>
-    {data.source_evidence?.format === 'fmc-backup-session-v1' && (
-      <AlertBox tone="warn" title="Partial FMC backup">
-        Archived revision only. Missing records and selectors are unknown; deployment, policy behavior and live state are not verified.
-      </AlertBox>
-    )}
     {exportError && <ErrorBanner message={exportError} />}
     {exportStatus && <Toast message={exportStatus} onDismiss={onDismissExportStatus} />}
     <div role="tabpanel" id={`report-panel-${encodeURIComponent(activeSection)}`} aria-label={activeSection} tabIndex={0}>
@@ -495,8 +477,6 @@ export function SourceReport({
                 }))
               }
             }}
-            pagedSection={pagedSection}
-            onOpenFullSection={() => useFullSection(activeObjectSection)}
             awaitingSection={awaitingSection}
             activeSectionError={activeSectionError}
             onRetrySection={() => retrySection(activeObjectSection)}

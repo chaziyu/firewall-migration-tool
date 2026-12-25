@@ -180,7 +180,10 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     './reportPresentation': presentation,
     './ReportDetails': {},
   })
+  const objectTypes = loadCjs('../src/features/report/objects/objectTypes.ts', {})
   const SourceRowsTable = loadCjs('../src/features/report/SourceRowsTable.tsx', {
+    './schemas/policyColumns': policyColumns,
+    './objects/objectTypes': objectTypes,
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
     '../../components/common/DataTable': { DataTable },
@@ -189,7 +192,6 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     './reportFormatting': reportShared,
     './reportPresentation': presentation,
   }).SourceRowsTable
-  const objectTypes = loadCjs('../src/features/report/objects/objectTypes.ts', {})
   const objectStyles = new Proxy({}, { get: (_target, property) => String(property) })
   const TabBar = loadCjs('../src/components/templates/TabBar.tsx', {
     'react/jsx-runtime': jsxRuntime,

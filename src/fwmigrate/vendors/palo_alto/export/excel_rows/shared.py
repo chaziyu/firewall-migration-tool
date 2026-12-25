@@ -14,6 +14,7 @@ from ...source_accounting import _TYPED_COUNT_FIELDS
 from ...identity import source_identity, source_identity_text
 from ...relationships.management_access import InterfaceManagementAccess
 from fwmigrate.source_reporting.identity import identity_projection
+from fwmigrate.source_reporting.cell_values import has_reported_value
 
 
 def _scope_id(scope: PANScope | None) -> str:
@@ -24,13 +25,14 @@ def _scope(scope: PANScope | None) -> tuple[str | None, str | None]:
 
 def _text(value: Any) -> Any:
     if isinstance(value, dict):
-        return "; ".join(f"{key}: {_text(item)}" for key, item in value.items())
+        return "; ".join(f"{key}: {_text(item)}" for key, item in value.items()) if has_reported_value(value) else ""
     if isinstance(value, (list, tuple, set)) or (hasattr(value, "__iter__") and not isinstance(value, (str, bytes))):
-        return ", ".join(str(item) for item in value)
+        return ", ".join(str(item) for item in value) if not isinstance(value, (list, tuple)) or has_reported_value(value) else ""
     return value
 
 def _additional_settings(*settings: dict[str, Any]) -> str:
-    return "; ".join(_text(sanitize_panos_attributes(value)) for value in settings if value)
+    return "; ".join(text for value in settings if value
+                     if (text := _text(sanitize_panos_attributes(value))))
 
 @dataclass(slots=True)
 class _PANExcelContext:
@@ -210,10 +212,6 @@ def _reference_evidence(context: _PANExcelContext, item: Any, family: str, *, un
         if not unresolved_only or ref.status in {"UNRESOLVED", "AMBIGUOUS"}
     )
 
-
-def _effective_order(context: _PANExcelContext, item: Any) -> str:
-    return _text(f"{entry.target_scope}: {entry.effective_order}{'' if entry.complete else ' (incomplete; source-only; source order retained)'}" for entry in context.derived.policy_order
-                 if entry.rule_name == item.name and _scope_id(entry.source_scope) == _scope_id(item.scope) and entry.source_order == item.source_order)
 
 def _unresolved_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
     for item in context.derived.reference_resolutions:

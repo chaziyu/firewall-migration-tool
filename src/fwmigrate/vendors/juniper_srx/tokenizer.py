@@ -9,14 +9,14 @@ import sys
 from typing import List, Optional, Sequence
 
 from fwmigrate.extraction.models import ExtractionStatus
-from fwmigrate.native_runtime import load_extension
+from fwmigrate.native_runtime import extension_reference
 from fwmigrate.vendors.juniper_srx.extraction import (
     has_access_denied_token,
     sanitize_junos_command,
     sanitize_tokens,
 )
 
-_juniper_native = load_extension("fwmigrate.vendors.juniper_srx._juniper_native")
+_juniper_native = extension_reference("fwmigrate.vendors.juniper_srx._juniper_native")
 
 
 class JunosOperation(str, Enum):
@@ -173,7 +173,7 @@ class JuniperSetTokenizer:
 
         content = mask_comments(content)
 
-        if _juniper_native is not None and "\x0b" not in content and "\x0c" not in content:
+        if _juniper_native and "\x0b" not in content and "\x0c" not in content:
             raw_lines = content.splitlines()
             for line_idx, tokens in _juniper_native.tokenize_display_set(content):
                 if tokens is None:

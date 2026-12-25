@@ -1,7 +1,7 @@
 import { COVERAGE_STATUS_LABELS, coverageStatusId, coverageStatusLabel, isCoverageSection } from '../reportFormatting.ts'
 import { asRecord, hasInventoryContent, hasReportedValue, safeValue, type ReportRow } from '../reportFormatting.ts'
 import { JUNIPER_SECTION_GROUPS } from '../schemas/juniper.ts'
-import { addressKind } from '../objects/objectTypes.ts'
+import { ADDRESS_KIND_LABELS, addressKind } from '../objects/objectTypes.ts'
 
 export const FORTIGATE_CORE_WIFI_SWITCH_TABS = [
   'wireless_wtps',
@@ -118,10 +118,15 @@ export function normalizeSectionRows(key: string, value: unknown): ReportRow[] {
     if (cached) return cached
     const rows = value.filter(hasInventoryContent).map((item) => {
       const safe = safeValue(item)
-      if (safe === item && asRecord(item)['Source section'] === key) return item as ReportRow
-      return item === null || typeof item !== 'object' || Array.isArray(item)
-        ? { value: safe, 'Source section': key }
-        : { ...asRecord(safe), 'Source section': key }
+      const row: ReportRow = safe === item && asRecord(item)['Source section'] === key ? item as ReportRow
+        : item === null || typeof item !== 'object' || Array.isArray(item)
+          ? { value: safe, 'Source section': key }
+          : { ...asRecord(safe), 'Source section': key }
+      if (key === 'addresses' || key === 'addresses_ipv6') {
+        const kind = addressKind(row)
+        return row.address_kind === kind ? row : { ...row, address_kind: kind }
+      }
+      return row
     })
     if (!byKey) { byKey = new Map(); normalizedSectionCache.set(value, byKey) }
     byKey.set(key, rows)
@@ -129,7 +134,7 @@ export function normalizeSectionRows(key: string, value: unknown): ReportRow[] {
   }
   if (!hasInventoryContent(value)) return []
   const safe = safeValue(value)
-  return [value === null || typeof value !== 'object' ? { value: safe, 'Source section': key } : { ...asRecord(safe), 'Source section': key }]
+  return normalizeSectionRows(key, [safe])
 }
 
 // Older FortiGate reports may contain a VDOM-only routing row. Suppress it
@@ -164,18 +169,6 @@ export type SubtypeFilter = {
 
 const certificateStatuses = ['Within Validity Period', 'Expiring Soon', 'Expired', 'Not Yet Valid', 'Unverified']
 
-function addressSubtype(row: ReportRow): string {
-  if (typeof row.address_kind === 'string') return addressKind(row)
-  const raw = String(row.type ?? row.address_type ?? '').trim().toLowerCase()
-  if (!raw) return 'other'
-  if (/^(ipmask|subnet|ip-netmask|netmask|cidr|host|ip|ip4|ip6|ip-prefix)$/.test(raw)) return 'subnet'
-  if (/^(iprange|ip-range|range)$/.test(raw)) return 'range'
-  if (raw === 'fqdn') return 'fqdn'
-  if (/^(interface-subnet|interface_subnet)$/.test(raw)) return 'interface_subnet'
-  if (/^(wildcard|wildcard-fqdn|ip-wildcard|host-regex)$/.test(raw)) return 'wildcard'
-  return 'other'
-}
-
 function serviceSubtype(row: ReportRow): string {
   const raw = String(row.protocol ?? row.type ?? '').trim().toLowerCase()
   if (!raw) return 'other'
@@ -206,7 +199,7 @@ export function rowSubtypeId(subsectionKey: string, row: ReportRow, vendor?: str
     return certificateStatuses.includes(status) ? status : 'Unverified'
   }
   if (typeof row.usage_status === 'string' && 'referencing_policies' in row) return row.usage_status
-  if (subsectionKey === 'addresses' || subsectionKey === 'addresses_ipv6') return addressSubtype(row)
+  if (subsectionKey === 'addresses' || subsectionKey === 'addresses_ipv6') return addressKind(row)
   if (subsectionKey === 'services') return serviceSubtype(row)
   return 'all'
 }
@@ -277,46 +270,8 @@ export function subtypeFilterTabs(subsectionKey: string, rows: ReportRow[], vend
     ...(rows[0].referencing_policies ? { [subsectionKey]: {
       Referenced: 'Referenced', 'No References Found': 'No References Found', Unverified: 'Unverified',
     } } : {}),
-    addresses: {
-      subnet: 'Subnet / IP Mask',
-      range: 'IP Range',
-      wildcard: 'Wildcard',
-      other: 'Other',
-      ip_host: 'IP Host',
-      ip_subnet: 'IP Subnet',
-      ip_wildcard: 'IP Wildcard',
-      ip_range: 'IP Range',
-      fqdn: 'FQDN',
-      wildcard_fqdn: 'Wildcard FQDN',
-      interface_subnet: 'Interface Subnet',
-      dynamic: 'Dynamic',
-      geography: 'Geography',
-      mac: 'MAC',
-      route_tag: 'Route Tag',
-      special: 'Special',
-      vendor_specific: 'Vendor Specific',
-      unknown: 'Unknown',
-    },
-    addresses_ipv6: {
-      subnet: 'Subnet / Prefix',
-      range: 'IP Range',
-      wildcard: 'Wildcard',
-      other: 'Other',
-      ip_host: 'IP Host',
-      ip_subnet: 'IP Subnet',
-      ip_range: 'IP Range',
-      ip_wildcard: 'IP Wildcard',
-      fqdn: 'FQDN',
-      wildcard_fqdn: 'Wildcard FQDN',
-      interface_subnet: 'Interface Subnet',
-      dynamic: 'Dynamic',
-      geography: 'Geography',
-      mac: 'MAC',
-      route_tag: 'Route Tag',
-      special: 'Special',
-      vendor_specific: 'Vendor Specific',
-      unknown: 'Unknown',
-    },
+    addresses: ADDRESS_KIND_LABELS,
+    addresses_ipv6: ADDRESS_KIND_LABELS,
     services: {
       tcp_udp: 'TCP / UDP',
       icmp: 'ICMP',

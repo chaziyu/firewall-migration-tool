@@ -16,6 +16,9 @@ export type SectionViewState = {
   checkpointContext?: string
   sortCol?: string | null
   sortAsc?: boolean
+}
+
+export type SectionViewUpdate = Partial<SectionViewState> & {
   columns?: string[]
 }
 

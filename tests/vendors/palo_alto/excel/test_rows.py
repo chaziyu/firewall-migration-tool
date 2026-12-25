@@ -246,18 +246,23 @@ def test_full_streaming_export_preserves_all_rows_layout_and_collection_evidence
                           collection_parts=[{"name": "config", "status": "PARTIAL", "complete": False, "count": 96}],
                           collection_warnings=["Incomplete source"])
     workbook = load_workbook(output)
-    assert workbook.sheetnames == [*SHEET_ORDER, "Collection Evidence"]
+    assert workbook.sheetnames == [*[name for name in SHEET_ORDER if name in workbook.sheetnames], "Collection Evidence"]
+    assert "NAT Rules" not in workbook.sheetnames
     summary_values = [cell.value for row in workbook["Summary"] for cell in row]
     assert "FULL" in summary_values and "FAST" not in summary_values
     assert "FULL includes PAN-OS Source Inventory, Extraction Coverage, and PAN-OS Source Appendix." in summary_values
     for name in SHEET_ORDER:
         if name == "Summary":
             continue
-        headers = SHEET_HEADERS[name]
-        expected = [tuple(None if (value := excel_safe_value(row.get(header))) == "" else value for header in headers)
-                    for row in ROW_BUILDERS[name](context)]
+        records = list(ROW_BUILDERS[name](context))
+        if name not in workbook.sheetnames:
+            assert not records, name
+            continue
         sheet = workbook[name]
-        assert tuple(cell.value for cell in sheet[3]) == headers
+        headers = tuple(cell.value for cell in sheet[3])
+        assert headers == tuple(header for header in SHEET_HEADERS[name] if header in headers)
+        expected = [tuple(None if (value := excel_safe_value(row.get(header))) == "" else value for header in headers)
+                    for row in records]
         assert list(sheet.iter_rows(min_row=4, max_col=len(headers), values_only=True)) == expected
         assert sheet["B2"].value.startswith("FULL report. Row counts are listed in Summary.")
         assert f"A1:{get_column_letter(len(headers))}1" in sheet.merged_cells

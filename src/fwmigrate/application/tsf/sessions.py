@@ -7,6 +7,8 @@ import shutil
 import threading
 from typing import TYPE_CHECKING, Any, Callable
 
+from fwmigrate.tsf.archive_storage import entry_path
+
 from fwmigrate.application.errors import AccessDeniedError, NotFoundError, ValidationError
 
 if TYPE_CHECKING:
@@ -27,6 +29,7 @@ class TsfSessionManager:
         self._sessions_root_provider = sessions_root_provider
         self.lock = lock or threading.Lock()
         self.active_sessions: set[str] = set()
+        self._session_bytes: dict[str, int] = {}
         self._on_session_deleted = on_session_deleted
         self._on_cleanup_all = on_cleanup_all
 
@@ -66,9 +69,27 @@ class TsfSessionManager:
             raise NotFoundError("TSF session expired or not found.")
         return idx
 
-    def mark_active(self, session_id: str) -> None:
+    def mark_active(self, session_id: str, total_bytes: int = 0) -> None:
         with self.lock:
             self.active_sessions.add(session_id)
+            self._session_bytes[session_id] = total_bytes
+
+    def prune_missing_sessions(self):
+        for sid in tuple(self.active_sessions):
+            if self.resolve_session_dir(sid) is None:
+                self.delete_session(sid)
+
+    def archive_storages(self):
+        from fwmigrate.tsf.indexer import get_index
+
+        for sid in tuple(self.active_sessions):
+            index = get_index(sid)
+            if index is not None and index.storage is not None:
+                yield index.storage
+
+    def retained_bytes(self) -> int:
+        with self.lock:
+            return sum(self._session_bytes.values())
 
     def delete_session(self, session_id: str) -> None:
         from fwmigrate.tsf.extractor import cleanup_session
@@ -83,6 +104,7 @@ class TsfSessionManager:
             shutil.rmtree(session_dir, ignore_errors=True)
         with self.lock:
             self.active_sessions.discard(session_id)
+            self._session_bytes.pop(session_id, None)
         if self._on_session_deleted is not None:
             self._on_session_deleted(session_id)
 
@@ -90,6 +112,7 @@ class TsfSessionManager:
         with self.lock:
             session_ids = list(self.active_sessions)
             self.active_sessions.clear()
+            self._session_bytes.clear()
         if self._on_cleanup_all is not None:
             self._on_cleanup_all()
         if not session_ids:
@@ -184,7 +207,7 @@ class TsfSessionManager:
         if entry is None:
             raise NotFoundError("File not found.")
         try:
-            resolved = entry.abs_path.resolve()
+            resolved = entry_path(entry).resolve()
             resolved.relative_to(idx.session_root.resolve())
         except (OSError, ValueError) as exc:
             raise AccessDeniedError("File path is outside session root.") from exc

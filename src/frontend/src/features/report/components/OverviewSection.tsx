@@ -75,6 +75,7 @@ export function OverviewSection({
   const vendorDisplayName = VENDOR_DISPLAY_NAMES[String(data.vendor ?? '')] || String(data.vendor || 'Configuration')
   const assessment = overviewData ?? auditData
   const exposure = assessment?.exposure ?? null
+  const exposureUnknown = assessment?.exposure_coverage === 'unavailable'
   const systemItems = extendedSystemOverviewItems(data, assessment, activeLifecycle)
   const filteredSystemItems = systemItems.filter((item) => !HERO_DUPLICATE_LABELS.has(item.label))
   const displayItems = overviewPropertyItems(filteredSystemItems.length > 0 ? filteredSystemItems : systemItems)
@@ -83,7 +84,7 @@ export function OverviewSection({
   const scopeList = Array.isArray(summary.scopes) && summary.scopes.length > 0 ? summary.scopes.join(', ') : null
   const haInfo = haOverviewInfo(data)
   const heroInfo = applianceHeroInfo(data, vendorDisplayName, activeLifecycle)
-  const supportsAssessment = Boolean(data.source_evidence && ['fortigate', 'palo_alto', 'cisco_asa', 'juniper_srx'].includes(String(data.vendor)))
+  const supportsAssessment = Boolean(data.source_evidence && ['fortigate', 'palo_alto', 'cisco_asa', 'juniper_srx', 'cisco_ftd'].includes(String(data.vendor)))
   const auditFindings = auditData ? auditData.quick_audit.high_count + auditData.quick_audit.med_count : null
   const warningTotal = errorCount + warningCount
 
@@ -224,7 +225,7 @@ export function OverviewSection({
             onClick={() => document.getElementById('overview-public-exposure')?.scrollIntoView({ block: 'nearest' })}>
             <span className="fw-summary-tile-label">Management exposure</span>
             <strong className={`fw-assessment-value${exposure?.some(item => item.severity === 'critical') ? ' is-danger' : exposure?.length ? ' is-warning' : ''}`}>
-              {exposure !== null ? exposure.length.toLocaleString() : overviewLoading ? 'Checking…' : overviewError ? 'Unavailable' : 'Not assessed'}
+              {exposureUnknown ? 'Not reported' : exposure !== null ? exposure.length.toLocaleString() : overviewLoading ? 'Checking…' : overviewError ? 'Unavailable' : 'Not assessed'}
             </strong>
           </button>
           <button type="button" className="ui-kv-item fw-summary-tile" disabled={!supportsAssessment}
@@ -288,7 +289,8 @@ export function OverviewSection({
           loading={overviewLoading}
           error={overviewError}
           onRetry={onRetryOverview}
-          liveDeviceAccess={liveDeviceAccess}
+          exposureCoverage={assessment?.exposure_coverage}
+          liveDeviceAccess={liveDeviceAccess && data.vendor !== 'cisco_ftd'}
           exposureWarnings={exposureWarnings}
           onInspectValidation={() => { changeSection('Diagnostics & Coverage'); setSourceSection('config_warnings', 'Diagnostics & Coverage') }}
         />

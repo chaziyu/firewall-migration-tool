@@ -40,6 +40,7 @@ export function SourceConfiguration({
   const liveDeviceAccess = liveDeviceAccessProp ?? workspace?.liveDeviceAccess ?? false
   const offlineBackupEnabled = workspace?.offlineBackupEnabled ?? liveDeviceAccess
   const backendStartupState = workspace?.backendStartupState ?? 'ready'
+  const tsfEnabled = workspace?.tsfEnabled ?? true
   const retryCapabilities = workspace?.retryCapabilities ?? (() => undefined)
   const tsfMaxZipMb = tsfMaxZipMbProp ?? workspace?.tsfMaxZipMb ?? 500
   const maxUploadMb = maxUploadMbProp ?? workspace?.maxUploadMb ?? 500
@@ -75,6 +76,8 @@ export function SourceConfiguration({
   const intake = useSourceIntake({
     liveDeviceAccess,
     offlineBackupEnabled,
+    tsfEnabled,
+    backendStartupState,
     view,
     onViewChange: handleViewChange,
     onClearExternal: clearExternal,
@@ -229,6 +232,7 @@ export function SourceConfiguration({
           onRetryBackend={retryCapabilities}
           liveDeviceAccess={liveDeviceAccess}
           offlineBackupEnabled={offlineBackupEnabled}
+          tsfEnabled={tsfEnabled}
           checkpointBackupMaxBytes={workspace?.checkpointBackupMaxBytes}
           fmcBackupMaxBytes={workspace?.fmcBackupMaxBytes}
           collectVendors={intake.collectVendors}

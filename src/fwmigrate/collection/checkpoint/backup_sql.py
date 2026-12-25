@@ -188,7 +188,7 @@ _ENUM_FIELDS = frozenset({"type", "condition", "implied", "impliedposition", "en
 
 
 def _copy_text(raw: bytes) -> str | None:
-    if NATIVE is None:
+    if not NATIVE:
         return _copy_text_python(raw)
     try:
         return NATIVE.copy_text(raw)

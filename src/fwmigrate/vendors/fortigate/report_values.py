@@ -1,12 +1,52 @@
 """Read-only presentation helpers shared by FortiGate preview and Excel."""
 from collections import Counter, defaultdict
 
+from fwmigrate.source_reporting.address_presentation import project_address
+from .address_semantics import classify_address
 from .model.priority_sections import FGFCTEMSEntry
+from .transform.policies import effective_policy_action
 from .security.extraction import sanitize_source_attributes
 
 
 def credential_presence(value: bool | None) -> str:
     return "Not explicitly configured" if value is None else "Yes" if value else "Explicitly unset"
+
+
+def policy_positions(policies):
+    """Actual configured sequence within each VDOM, independent of policy ID."""
+    positions = defaultdict(int)
+    for policy in policies:
+        scope = policy.vdom or "root"
+        positions[scope] += 1
+        yield policy, positions[scope]
+
+
+def policy_decision(policy):
+    return {
+        "effective_action": effective_policy_action(policy.action),
+        "action_origin": "Explicit" if "action" in policy.explicit_fields else "FortiOS default",
+        "effective_status": policy.status or "enable",
+        "status_origin": "Explicit" if "status" in policy.explicit_fields else "FortiOS default",
+    }
+
+
+def address_report_records(addresses, version=None):
+    """Stream the canonical address value, classification and occurrence identity."""
+    occurrences = defaultdict(int)
+    for item in addresses:
+        section = "firewall address6" if item.address_family == "ipv6" else "firewall address"
+        key = (item.vdom, section, item.name)
+        occurrence = occurrences[key]
+        occurrences[key] += 1
+        metadata = project_address(
+            vendor="fortigate",
+            identity=("fortigate", item.vdom, section, item.address_family, item.name, occurrence),
+            name=item.name, scope_id=item.vdom, source_section=section, source_path=None,
+            source_type=item.type, configured_family=item.address_family,
+            semantics=classify_address(item, fortios_version=version),
+            selector_interface=item.interface, associated_interface=item.associated_interface,
+        )
+        yield item, address_value(item), metadata
 
 
 def policy_nat_entries(config, derived):

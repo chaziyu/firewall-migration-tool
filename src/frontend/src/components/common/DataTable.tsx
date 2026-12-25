@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import styles from './DataTable.module.css'
 import { useVirtualRows } from './useVirtualRows'
 
-// Keep the virtualizer and CSS row geometry in sync through the table custom property.
+// Minimum row height; the virtualizer measures expanded rows.
 const ROW_HEIGHT = 35
 const DEFAULT_VIRTUAL_OVERSCAN = 8
 const DEFAULT_VIRTUAL_THRESHOLD = 50
@@ -71,7 +71,8 @@ export function DataTable<T>({
 }) {
   const [fallbackFlow, setFallbackFlow] = useState(false)
   const [pageState, setPageState] = useState({ key: resetKey, count: rows.length, page: 0 })
-  const flow = layout === 'flow' || fallbackFlow
+  const flow = layout === 'flow'
+  const scrollFallback = layout === 'fill' && fallbackFlow
   const pageSize = Math.max(1, Math.floor(flowPageSize))
   const pageCount = Math.max(1, Math.ceil(rows.length / pageSize))
   const currentPage = Object.is(pageState.key, resetKey) && pageState.count === rows.length ? Math.min(pageState.page, pageCount - 1) : 0
@@ -116,6 +117,7 @@ export function DataTable<T>({
     virtualThreshold,
     virtualOverscan,
     resetKey,
+    layout === 'fill' ? columns.map((column, index) => column.key + ':' + (colWidths[index] ?? '')).join('|') : undefined,
   )
 
   const hasRows = rows.length > 0
@@ -130,13 +132,12 @@ export function DataTable<T>({
     observer.observe(main, { attributes: true, attributeFilter: ['data-workspace-layout'] })
     return () => { cancelAnimationFrame(frame); observer.disconnect() }
   }, [layout, hasRows, wrapRef])
-  // Keep a bounded virtual range ready while in flow mode, so switching
-  // back to fit mode cannot briefly mount the entire dataset.
+  // Primary inventories always use the same virtualized scroll window.
   const virtualize = !flow && virtualized
   const startIndex = flow ? currentPage * pageSize : virtualStart
   const visibleRows = flow ? rows.slice(startIndex, startIndex + pageSize) : virtualRows
   const pager = flow && pageCount > 1 ? (
-    <div className={styles.pagination} data-workspace-flow-pager={layout === 'fill' ? 'true' : undefined} role="group" aria-label={ariaLabel + ' pages'}>
+    <div className={styles.pagination} role="group" aria-label={ariaLabel + ' pages'}>
       <button type="button" className="secondary-button button-compact" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous</button>
       <span role="status">{(startIndex + 1).toLocaleString()}–{Math.min(rows.length, startIndex + pageSize).toLocaleString()} of {rows.length.toLocaleString()} rows</span>
       <button type="button" className="secondary-button button-compact" disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)}>Next</button>
@@ -204,7 +205,7 @@ export function DataTable<T>({
       ref={wrapRef}
       data-shared-table="true"
       data-workspace-viewport={layout === 'fill' ? 'fill' : undefined}
-      data-table-layout={flow ? 'flow' : 'fill'}
+      data-table-layout={flow ? 'flow' : scrollFallback ? 'scroll' : 'fill'}
       data-virtualized={virtualize ? "true" : undefined}
       className={[styles.wrap, wrapClassName].filter(Boolean).join(' ')}
       role="region"
@@ -296,6 +297,7 @@ export function DataTable<T>({
               <tr
                 key={rowKey(row, rowIndex)}
                 aria-rowindex={rowIndex + 2}
+                data-virtual-row={virtualize ? rowIndex : undefined}
                 className={trClasses || undefined}
                 onClick={onRowClick ? () => onRowClick(row, rowIndex) : undefined}
                 onDoubleClick={onRowDoubleClick ? (event) => {
