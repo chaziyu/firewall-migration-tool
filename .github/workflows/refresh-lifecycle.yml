@@ -23,6 +23,7 @@ concurrency:
 
 jobs:
   validate:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -33,13 +34,14 @@ jobs:
         with:
           python-version: '3.14'
           cache: pip
-      - run: python -m pip install -e ".[dev]"
+      - run: python -m pip install -e ".[dev,collection]"
+      - run: python scripts/build/build_native_exts.py
+      - run: python scripts/build/verify_native_runtime.py --install-root src
       - name: Test lifecycle code and fixtures
         run: python -m pytest -q tests/analysis/test_lifecycle.py tests/analysis/test_refresh_lifecycle.py tests/reporting/test_excel_export_lifecycle.py tests/vendors/cisco_asa/test_security_and_lifecycle.py tests/web/test_web_lifecycle.py
 
   refresh:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -51,7 +53,9 @@ jobs:
         with:
           python-version: '3.14'
           cache: pip
-      - run: python -m pip install -e ".[dev]"
+      - run: python -m pip install -e ".[dev,collection]"
+      - run: python scripts/build/build_native_exts.py
+      - run: python scripts/build/verify_native_runtime.py --install-root src
       - name: Fetch candidate snapshots
         env:
           CHECK_HARDWARE: ${{ inputs.hardware }}
