@@ -5,6 +5,7 @@ const projectOrigin = new URL(projectUrl).origin;
 const addressCount = Number(process.env.SMOKE_ADDRESS_COUNT || 1000);
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
 
 function syntheticFmcArchive() {
   // Host-side fixture creation only; no customer configuration or network use.
@@ -69,6 +70,21 @@ function syntheticFmcArchive() {
     const runtimeManifestResponse = await page.request.get(new URL('manifest.json', bootstrapUrl).href);
     assert.ok(runtimeManifestResponse.ok(), 'Engine manifest is published');
     const runtimeManifest = await runtimeManifestResponse.json();
+    const lifecycleUrl = new URL('lifecycle/manifest.json', projectUrl);
+    const lifecycleResponse = await page.request.get(lifecycleUrl.href);
+    assert.ok(lifecycleResponse.ok(), 'Lifecycle manifest is published');
+    if (process.env.EXPECT_CLOUDFLARE === '1') assert.equal(lifecycleResponse.headers()['cache-control'], 'no-store');
+    const lifecycleManifest = await lifecycleResponse.json();
+    assert.equal(lifecycleManifest.schema_version, 1);
+    assert.deepEqual(Object.keys(lifecycleManifest.files).sort(), ['cisco_asa_lifecycle.json',
+      'fortigate_lifecycle.json', 'fortios_supported_models.json', 'paloalto_lifecycle.json']);
+    for (const [name, entry] of Object.entries(lifecycleManifest.files)) {
+      const assetResponse = await page.request.get(new URL(name, lifecycleUrl).href);
+      assert.ok(assetResponse.ok(), 'Lifecycle catalog is published');
+      const content = await assetResponse.body();
+      assert.equal(content.length, entry.bytes);
+      assert.equal(createHash('sha256').update(content).digest('hex'), entry.sha256);
+    }
     assert.match(runtimeManifest.runtimeUrl, /\/runtime\/pyodide-[^/]+-[a-f0-9]{16}\/$/, 'Runtime assets have an immutable content-versioned URL');
     const lockResponse = await page.request.get(new URL('pyodide-lock.json', new URL(runtimeManifest.runtimeUrl, bootstrapUrl)).href);
     assert.ok(lockResponse.ok(), 'Versioned runtime lock is published');
@@ -115,6 +131,16 @@ function syntheticFmcArchive() {
       if (!preview.ok) throw new Error('Preview: ' + preview.status + ' ' + (await preview.text()).slice(0, 500));
       const data = await preview.json();
       if (data.success === false || !data.source_digest) throw new Error('Preview contract failed');
+      const lifecycle = await fetch('/api/lifecycle?vendor=fortigate&model=FG-60F&firmware=7.2.0');
+      if (!lifecycle.ok) throw new Error('Lifecycle refresh: ' + lifecycle.status);
+      const card = (await lifecycle.json()).lifecycle;
+      if (card.source_label !== 'Online catalog' || card.needs_live_refresh || !card.last_successful_update) {
+        throw new Error('Same-origin lifecycle catalog refresh did not resolve');
+      }
+      const asa = await fetch('/api/lifecycle?vendor=cisco_asa&version=9.22(2)');
+      if (!asa.ok || (await asa.json()).lifecycle.source_label !== 'Online catalog') {
+        throw new Error('ASA did not share resolved catalog');
+      }
       const assessment = await fetch('/api/source/overview', {method: 'POST',
         headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
           source_vendor: 'fortigate', source_digest: data.source_digest,

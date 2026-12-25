@@ -6,7 +6,7 @@ import io
 import pytest
 from openpyxl import load_workbook
 
-from fwmigrate.analysis.maintenance import lifecycle as lifecycle_eval
+from fwmigrate.analysis.maintenance import lifecycle as lifecycle_eval, catalog_snapshot
 from fwmigrate.web import create_app
 
 
@@ -14,8 +14,7 @@ from fwmigrate.web import create_app
 def _reset_cache(monkeypatch):
     monkeypatch.delenv("DISABLE_ONLINE_CHECKS", raising=False)
     monkeypatch.delenv("FWMIGRATE_DISABLE_ONLINE_CHECKS", raising=False)
-    monkeypatch.setattr(lifecycle_eval, "_persistent_cache_path", None)
-    monkeypatch.setattr(lifecycle_eval, "urlopen", lambda *args, **kwargs: (_ for _ in ()).throw(OSError("Network disabled in web tests")))
+    monkeypatch.setattr(catalog_snapshot, "_fetch", lambda *args: (_ for _ in ()).throw(OSError("Network disabled")))
     lifecycle_eval.clear_lifecycle_cache()
     yield
     lifecycle_eval.clear_lifecycle_cache()
@@ -62,11 +61,10 @@ def test_preview_includes_nonblocking_lifecycle_without_network(monkeypatch):
     def _fail_network(*_args, **_kwargs):
         raise AssertionError("Preview must not perform outbound HTTP calls")
 
-    monkeypatch.setattr(lifecycle_eval, "_fetch_endoflife_branches", _fail_network)
-    monkeypatch.setattr(lifecycle_eval, "_fetch_fortinet_rss_latest", _fail_network)
-    monkeypatch.setattr(lifecycle_eval, "_fetch_panos_endoflife_branches", _fail_network)
+    monkeypatch.setattr(catalog_snapshot, "_fetch", _fail_network)
 
-    client = create_app({"TESTING": True}).test_client()
+
+    client = create_app({"TESTING": True, "LIFECYCLE_CATALOG_ONLINE": True}).test_client()
 
     fg_resp = client.post(
         "/api/preview",
@@ -117,25 +115,27 @@ def test_preview_includes_nonblocking_lifecycle_without_network(monkeypatch):
 
 
 def test_get_lifecycle_endpoint_fetches_live_and_rejects_unknown_vendor(monkeypatch):
-    monkeypatch.setattr(
-        lifecycle_eval,
-        "_fetch_endoflife_branches",
-        lambda: {"7.4": {"release_date": "2023-05-11", "eoes": "2027-05-11", "eos": "2028-11-11", "latest": "7.4.99"}},
-    )
-    monkeypatch.setattr(lifecycle_eval, "_fetch_fortinet_rss_latest", lambda: {"7.4": "7.4.99"})
-    monkeypatch.setattr(
-        lifecycle_eval,
-        "_fetch_panos_endoflife_branches",
-        lambda: {"11.1": {"release_date": "2023-11-03", "eos": "2027-05-03", "latest": "11.1.99", "latest_date": "2026-11-24"}},
-    )
+    import json
+    raws = catalog_snapshot._bundled_raws()
+    data = json.loads(raws[catalog_snapshot.NAMES[0]])
+    data["branches"]["7.4"]["latest"] = "7.4.99"
+    raws[catalog_snapshot.NAMES[0]] = json.dumps(data).encode()
+    data = json.loads(raws[catalog_snapshot.NAMES[2]])
+    data["branches"]["11.1"]["latest"] = "11.1.99"
+    raws[catalog_snapshot.NAMES[2]] = json.dumps(data).encode()
+    manifest = catalog_snapshot.manifest_for(raws)
+    monkeypatch.setattr(catalog_snapshot, "_fetch", lambda name, limit:
+                        json.dumps(manifest).encode() if name == "manifest.json" else raws[name])
 
-    client = create_app({"TESTING": True}).test_client()
+    client = create_app({"TESTING": True, "LIFECYCLE_CATALOG_ONLINE": True}).test_client()
 
     fg_live = client.get("/api/lifecycle?vendor=fortigate&model=FG-60F&firmware=7.4.13")
     assert fg_live.status_code == 200
     fg_card = fg_live.get_json()["lifecycle"]
     assert fg_card["needs_live_refresh"] is False
     assert fg_card["badge"]["text"] == "Hardware Unverified"
+    assert fg_card["source_label"] == "Online catalog"
+    assert any("7.4.99" in row["value"] for row in fg_card["rows"])
 
     pa_live = client.get("/api/lifecycle?vendor=palo_alto&version=11.1.4-h1&exact=true")
     assert pa_live.status_code == 200
@@ -144,6 +144,7 @@ def test_get_lifecycle_endpoint_fetches_live_and_rejects_unknown_vendor(monkeypa
     assert pa_card["badge"]["text"] == "Hardware Compatibility Unverified"
     assert pa_card["badge"]["variant"] == "muted"
     assert pa_card["data_freshness"] == "fresh"
+    assert any("11.1.99" in row["value"] for row in pa_card["rows"])
 
     pa_model = client.get(
         "/api/lifecycle?vendor=palo_alto&model=PA220&version=10.2.10-h4&exact=true"
@@ -153,7 +154,10 @@ def test_get_lifecycle_endpoint_fetches_live_and_rejects_unknown_vendor(monkeypa
     assert pa_model["rows"]
     assert pa_model["last_successful_update"]
 
-    bad = client.get("/api/lifecycle?vendor=cisco_asa")
+    asa = client.get("/api/lifecycle?vendor=cisco_asa&version=9.22(2)")
+    assert asa.status_code == 200
+    assert asa.get_json()["lifecycle"]["source_label"] == "Online catalog"
+    bad = client.get("/api/lifecycle?vendor=unknown")
     assert bad.status_code == 400
 
 
@@ -161,11 +165,10 @@ def test_excel_export_writes_offline_lifecycle_rows_without_network(monkeypatch)
     def _fail_network(*_args, **_kwargs):
         raise AssertionError("Excel export must not perform outbound HTTP calls")
 
-    monkeypatch.setattr(lifecycle_eval, "_fetch_endoflife_branches", _fail_network)
-    monkeypatch.setattr(lifecycle_eval, "_fetch_fortinet_rss_latest", _fail_network)
-    monkeypatch.setattr(lifecycle_eval, "_fetch_panos_endoflife_branches", _fail_network)
+    monkeypatch.setattr(catalog_snapshot, "_fetch", _fail_network)
 
-    client = create_app({"TESTING": True}).test_client()
+
+    client = create_app({"TESTING": True, "LIFECYCLE_CATALOG_ONLINE": True}).test_client()
 
     fg_xlsx = client.post(
         "/api/extract/excel",
@@ -201,9 +204,8 @@ def test_excel_export_writes_offline_lifecycle_rows_without_network(monkeypatch)
 
 
 def test_persistent_lifecycle_cache_is_local_deployment_only(tmp_path, monkeypatch):
-    from fwmigrate.analysis.maintenance import lifecycle as lifecycle_eval
     configured = []
-    monkeypatch.setattr(lifecycle_eval, "configure_persistent_lifecycle_cache", configured.append)
+    monkeypatch.setattr(catalog_snapshot, "configure", lambda storage_dir, **kwargs: configured.append(storage_dir))
     create_app({"TESTING": True, "WEB_MODE": "public"})
     assert configured[-1] is None
     create_app({"TESTING": True, "WEB_MODE": "local", "LIFECYCLE_CACHE_DIR": str(tmp_path)})

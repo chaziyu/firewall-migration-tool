@@ -33,7 +33,7 @@ function verifyHeaders(response) {
 test('every asset path fails closed outside Malaysia, even with forged headers', async () => {
   const { env, calls } = fixture();
   for (const country of ['SG', 'US', 'XX', 'T1', '', undefined]) {
-    for (const path of ['/', '/index.html', '/version.json', '/runtime/core.wasm', '/engine/worker.mjs', '/assets/app.js', '/manifest.webmanifest']) {
+    for (const path of ['/', '/index.html', '/version.json', '/runtime/core.wasm', '/engine/worker.mjs', '/assets/app.js', '/manifest.webmanifest', '/lifecycle/manifest.json', '/lifecycle/fortigate_lifecycle.json']) {
       const response = await worker.fetch(request(path, country, { headers: { 'CF-IPCountry': 'MY', 'X-Forwarded-For': '1.2.3.4' } }), env);
       assert.equal(response.status, 403);
       assert.equal(response.headers.get('Cache-Control'), 'no-store');
@@ -83,13 +83,13 @@ test('all static assets must pass the Worker and version previews stay disabled'
 
 test('mutable entry points are never stored; asset revalidation retains cache policy', async () => {
   for (const status of [200, 304]) {
-    for (const path of ['/', '/index.html', '/version.json', '/static-cache.js', '/startup.js', '/theme-init.js']) {
+    for (const path of ['/', '/index.html', '/version.json', '/lifecycle/manifest.json', '/static-cache.js', '/startup.js', '/theme-init.js']) {
       const { env } = fixture(status);
       const response = await worker.fetch(request(path, 'MY'), env);
       assert.equal(response.headers.get('Cache-Control'), 'no-store', path);
       verifyHeaders(response);
     }
-    for (const path of ['/assets/app-hash.js', '/runtime/core.wasm', '/engine/hash/bootstrap.js']) {
+    for (const path of ['/assets/app-hash.js', '/runtime/core.wasm', '/engine/hash/bootstrap.js', '/lifecycle/fortigate_lifecycle.json']) {
       const { env } = fixture(status);
       const response = await worker.fetch(request(path, 'MY'), env);
       assert.equal(response.headers.get('Cache-Control'), 'private, no-cache', path);

@@ -59,6 +59,13 @@ test('Phase 3 panels render forms and results cleanly for FortiGate and Palo Alt
   assert.ok(routeHtml.includes('Route Lookup'))
   assert.ok(routeHtml.includes('Lookup Route'))
   assert.ok(routeHtml.includes('default'))
+  assert.match(routeHtml, /fw-route-form/)
+  assert.match(routeHtml, />Reset<\/button>/)
+  const contextualHtml = renderToStaticMarkup(createElement(RouteLookupPanel, {
+    vendor: 'fortigate', sourceEvidence: { vendor: 'fortigate', source_text: '' }, sections: fgSections, onClose() {},
+  }))
+  assert.match(contextualHtml, /Close Lookup/)
+  assert.doesNotMatch(contextualHtml, /fw-route-context/)
 
   const traceHtml = renderToStaticMarkup(createElement(PacketTracePanel, {
     vendor: 'fortigate',
@@ -289,4 +296,37 @@ test('packet trace options reflect backend eligibility and VDOM scope', async ()
   const html = renderToStaticMarkup(createElement(PacketTracePanel, { vendor: 'fortigate', sourceEvidence: { vendor: 'fortigate', source_text: '' }, sections }))
   assert.match(html, /<option[^>]*disabled[^>]*>PPPoE_V621/)
   assert.match(html, /Unavailable interfaces/)
+})
+
+test('route result preserves configuration ranking and uncertainty without redundant columns', async () => {
+  const { RouteLookupResult } = await vite.load('/src/features/report/RouteLookupPanel.tsx')
+  const connected = { vdom: 'root', type: 'Connected', destination: '192.168.200.0/24', prefix_len: 24, gateway: 'Directly Connected', interface: 'mgmt', distance: 0, priority: 0 }
+  const fallback = { vdom: 'root', type: 'Static', destination: '0.0.0.0/0', prefix_len: 0, gateway: '192.0.2.1', interface: 'wan1', distance: 10, priority: 0 }
+  const result = { valid: true, vendor: 'fortigate', dest_ip: '192.168.200.1', winner: connected, candidates: [connected, fallback], best_candidates: [connected], selection_status: 'unverified', dynamic_routing: true, active_policy_routes: 1 }
+  const render = (response, vendor = 'fortigate') => renderToStaticMarkup(createElement(RouteLookupResult, { result: response, vendor }))
+  const html = render(result)
+  assert.match(html, /Best configured candidate/)
+  assert.match(html, /Best match/)
+  assert.match(html, /Lower rank/)
+  assert.match(html, /Dynamic routing is configured/)
+  assert.match(html, /policy route/)
+  assert.match(html, /Configuration only/)
+  assert.match(html, />CSV<\/button>/)
+  assert.doesNotMatch(html, /title="Prefix"/)
+  const equal = { ...connected, interface: 'mgmt2' }
+  const tied = render({ ...result, candidates: [connected, equal, fallback], best_candidates: [connected, equal], ambiguous: true })
+  assert.match(tied, /Multiple best configured candidates/)
+  assert.match(tied, /Equal rank/)
+  assert.doesNotMatch(tied, /Best match/)
+  const cross = render({ ...result, candidates: [connected, { ...fallback, vdom: 'tenant' }] })
+  assert.match(cross, /independent routing contexts/)
+  assert.doesNotMatch(cross, /Best match|Lower rank/)
+  assert.match(render({ ...result, winner: null, candidates: [], best_candidates: [] }), /No configured match/)
+  for (const vendor of ['juniper_srx', 'checkpoint']) {
+    const row = { type: 'Configured static route', destination: '192.0.2.0/24', prefix_len: 24, routing_instance: 'default', interface: '-', effective_state: 'INACTIVE' }
+    const evidence = render({ valid: true, vendor, dest_ip: '192.0.2.1', winner: null, candidates: [row], selection_status: 'CONFIGURED_CANDIDATES_ONLY' }, vendor)
+    assert.match(evidence, /Configured route candidates/)
+    assert.match(evidence, /INACTIVE/)
+    assert.doesNotMatch(evidence, /Best match|Lower rank/)
+  }
 })

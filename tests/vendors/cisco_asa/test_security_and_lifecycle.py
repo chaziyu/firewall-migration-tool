@@ -102,7 +102,9 @@ def test_cisco_asa_lifecycle_evaluation_and_card() -> None:
     card = build_cisco_asa_lifecycle_card(eol)
     assert card["vendor"] == "cisco_asa"
     assert card["badge"]["text"] == "Branch EOL"
-    assert len(card["rows"]) == 4
+    assert {"Current ASA Software", "Hardware / Platform", "Latest Release in Branch",
+            "Branch End of Life (EOL)", "Catalog Updated", "Data Freshness", "Last Successful Update"} <= {
+                row["label"] for row in card["rows"]}
 
     excel_rows = build_cisco_asa_lifecycle_excel_rows(eol)
     assert any(label == "Current ASA Software" for label, _ in excel_rows)

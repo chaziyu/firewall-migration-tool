@@ -18,7 +18,7 @@ function secure(response, pathname = '') {
   // HTML and mutable entry points must always come from the current deployment.
   // Keep conditional responses consistent with the original asset response.
   const fresh = pathname === '/' || pathname.endsWith('.html') ||
-    ['/version.json', '/static-cache.js', '/startup.js', '/theme-init.js'].includes(pathname) ||
+    ['/version.json', '/lifecycle/manifest.json', '/static-cache.js', '/startup.js', '/theme-init.js'].includes(pathname) ||
     (headers.get('Content-Type') || '').includes('text/html');
   const cacheable = pathname && (response.ok || response.status === 304) && !fresh;
   headers.set('Cache-Control', cacheable ? 'private, no-cache' : 'no-store');

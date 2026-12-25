@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from fwmigrate.analysis.maintenance import catalog_snapshot
 from fwmigrate.analysis.maintenance.lifecycle import (
+    evaluate_cisco_asa_lifecycle,
     evaluate_fortigate_lifecycle,
     evaluate_paloalto_lifecycle,
 )
@@ -14,6 +16,7 @@ from fwmigrate.application.contracts import AnalysisOptions, AnalysisResult
 from fwmigrate.application.dependencies import ApplicationDependencies
 from fwmigrate.application.errors import ValidationError
 from fwmigrate.source_reporting.lifecycle import (
+    build_cisco_asa_lifecycle_card,
     build_fortigate_lifecycle_card,
     build_paloalto_lifecycle_card,
 )
@@ -69,6 +72,9 @@ class SourceAnalysisService:
         is_exact: bool = True,
     ) -> dict[str, Any]:
         normalized = (vendor or "").strip().lower()
+        if normalized not in {"fortigate", "palo_alto", "cisco_asa"}:
+            raise ValidationError("Unsupported lifecycle vendor")
+        catalog_snapshot.refresh()
         if normalized == "fortigate":
             result = evaluate_fortigate_lifecycle(model.strip(), firmware.strip(), cache_only=False)
             return {"success": True, "lifecycle": build_fortigate_lifecycle_card(result)}
@@ -80,7 +86,8 @@ class SourceAnalysisService:
                 cache_only=False,
             )
             return {"success": True, "lifecycle": build_paloalto_lifecycle_card(result)}
-        raise ValidationError("Unsupported lifecycle vendor")
+        result = evaluate_cisco_asa_lifecycle(version.strip(), platform_hint=model.strip())
+        return {"success": True, "lifecycle": build_cisco_asa_lifecycle_card(result)}
 
     def search_where_used(self, entry: AnalysisResult, query: str) -> dict[str, Any]:
         vendor = entry.source_vendor

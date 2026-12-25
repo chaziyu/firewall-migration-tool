@@ -391,6 +391,19 @@ def build(*, skip_frontend: bool = False, pack_zip: bool = False, zip_out: Path 
     engine_stage.rename(engine_dir)
     engine_assets = [path.relative_to(OUT).as_posix() for path in sorted(engine_dir.rglob("*")) if path.is_file()]
 
+    # Independent, mutable reference assets; intentionally not service-worker cached.
+    sys.path.insert(0, str(ROOT / "src"))
+    from fwmigrate.analysis.maintenance import catalog_snapshot
+    catalog_dir = OUT / "lifecycle"
+    catalog_dir.mkdir()
+    raws = {name: (ROOT / "src/fwmigrate/analysis/maintenance/lifecycle_data" / name).read_bytes()
+            for name in catalog_snapshot.NAMES}
+    lifecycle_manifest = catalog_snapshot.manifest_for(raws)
+    for name, raw in raws.items():
+        catalog_snapshot.validate_catalog(name, raw, lifecycle_manifest["files"][name])
+        (catalog_dir / name).write_bytes(raw)
+    (catalog_dir / "manifest.json").write_text(json.dumps(lifecycle_manifest, indent=2) + "\n", encoding="utf-8")
+
     # 4. Frontend hashed assets tier.
     frontend_assets = [
         path.relative_to(OUT).as_posix()

@@ -1,11 +1,21 @@
 {
-  "updated_at": "2026-12-16",
+  "updated_at": "2026-12-25",
   "branches": {
     "9.22": {
       "release_date": "2024-08-01",
       "eos": null,
-      "latest": "9.22(2)",
-      "latest_date": "2025-11-01"
+      "latest": "9.22(3)",
+      "latest_date": "2026-03-26",
+      "field_provenance": {
+        "latest": {
+          "source": "https://www.cisco.com/c/en/us/td/docs/security/asa/asa922/release/notes/asarn922.html",
+          "verification_status": "verified"
+        },
+        "latest_date": {
+          "source": "https://www.cisco.com/c/en/us/td/docs/security/asa/asa922/release/notes/asarn922.html",
+          "verification_status": "verified"
+        }
+      }
     },
     "9.20": {
       "release_date": "2023-08-01",

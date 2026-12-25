@@ -228,14 +228,13 @@ def test_fast_xlsx_theme_part_satisfies_ooxml_drawingml_requirements():
 
 
 def test_fortigate_excel_lifecycle_uses_cache_without_network(monkeypatch):
-    from fwmigrate.analysis.maintenance import lifecycle as lifecycle_eval
+    from fwmigrate.analysis.maintenance import catalog_snapshot
     from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 
-    def no_network():
+    def no_network(*args):
         raise AssertionError('Excel lifecycle export must not fetch external data')
 
-    monkeypatch.setattr(lifecycle_eval, '_fetch_endoflife_branches', no_network)
-    monkeypatch.setattr(lifecycle_eval, '_fetch_fortinet_rss_latest', no_network)
+    monkeypatch.setattr(catalog_snapshot, '_fetch', no_network)
     reporter = FortiGateSourceReporter()
     output = BytesIO()
     reporter.export_excel(reporter.analyze_source(SOURCE), output, profile='fast')

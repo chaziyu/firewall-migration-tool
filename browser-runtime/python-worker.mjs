@@ -164,6 +164,61 @@ async function prepareWasm(request, body) {
   }
 }
 
+// Lifecycle uses a fixed same-origin asset directory, never a device-specific URL.
+const lifecycleBase = new URL('../../lifecycle/', base);
+const lifecycleNames = new Set(['fortigate_lifecycle.json', 'fortios_supported_models.json',
+  'paloalto_lifecycle.json', 'cisco_asa_lifecycle.json']);
+async function lifecycleText(name, maxBytes, signal) {
+  if (name !== 'manifest.json' && !lifecycleNames.has(name)) throw new Error('Invalid catalog name');
+  const url = new URL(name, lifecycleBase);
+  if (url.origin !== self.location.origin) throw new Error('Invalid catalog origin');
+  const response = await fetch(url, {cache: name === 'manifest.json' ? 'no-store' : 'no-cache',
+    credentials: 'omit', redirect: 'error', signal});
+  if (!response.ok || !response.body) throw new Error('Catalog unavailable');
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true});
+  let size = 0;
+  let text = '';
+  try {
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) throw new Error('Oversized catalog');
+      text += decoder.decode(value, {stream: true});
+    }
+    return text + decoder.decode();
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
+async function refreshLifecycle() {
+  const due = python.runPython('from fwmigrate.analysis.maintenance import catalog_snapshot; catalog_snapshot.due()');
+  if (!due) return;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+  const signal = controller.signal;
+  python.globals.set('lifecycle_manifest_text', '');
+  python.globals.set('lifecycle_catalog_texts', '{}');
+  try {
+    const manifestText = await lifecycleText('manifest.json', 16 * 1024, signal);
+    python.globals.set('lifecycle_manifest_text', manifestText);
+    const names = JSON.parse(python.runPython('catalog_snapshot.browser_plan(lifecycle_manifest_text)'));
+    const texts = Object.fromEntries(await Promise.all(names.map(async name =>
+      [name, await lifecycleText(name, 2 * 1024 * 1024, signal)])));
+    python.globals.set('lifecycle_catalog_texts', JSON.stringify(texts));
+    python.runPython('catalog_snapshot.browser_accept(lifecycle_manifest_text, lifecycle_catalog_texts)');
+  } catch {
+    python.runPython('catalog_snapshot.failed()');
+  } finally {
+    clearTimeout(timeout);
+    python.globals.delete('lifecycle_manifest_text');
+    python.globals.delete('lifecycle_catalog_texts');
+  }
+}
+
 let queue = Promise.resolve();
 const mounts = new Map();
 function releaseMounts(activePaths) {
@@ -203,6 +258,9 @@ self.onmessage = ({data}) => {
     const globals = [];
     const setGlobal = (name, value) => { python.globals.set(name, value); globals.push(name); };
     try {
+      if (request.method === 'GET' && request.path.split('?')[0] === '/api/lifecycle') {
+        await refreshLifecycle();
+      }
       await prepareWasm(request, body);
       stage = 'documents';
       if (request.method === 'POST' && /^\/api\/tsf\/(health|logs|tac)\/export$/.test(request.path)) {

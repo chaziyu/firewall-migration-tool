@@ -294,8 +294,8 @@ export async function fetchLifecycleStatus(
 ): Promise<LifecycleCardData> {
   const query = new URLSearchParams()
   query.set('vendor', params.vendor)
+  if (params.model) query.set('model', params.model)
   if (params.vendor === 'fortigate') {
-    if (params.model) query.set('model', params.model)
     if (params.firmware) query.set('firmware', params.firmware)
   } else {
     if (params.version) query.set('version', params.version)
