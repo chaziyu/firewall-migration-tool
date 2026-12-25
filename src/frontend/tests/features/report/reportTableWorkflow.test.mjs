@@ -494,7 +494,7 @@ test('FortiGate policy identifiers and decisions reuse the single-line table cel
 })
 
 
-test('policy tables retain configured order with compact numbering and restore it after sorting', () => {
+test('policy tables show ID and configured order and restore execution sequence after sorting', () => {
   const harness = createHookHarness()
   const { SourceReport } = loadSourceReport(harness.hooks)
   const data = { vendor: 'fortigate', sections: { policies: [
@@ -518,12 +518,13 @@ test('policy tables retain configured order with compact numbering and restore i
   const restore = tree => tree.find(node => node.type === 'button' && node.props.children === 'Policy order')
   let tree = render()
   assert.deepEqual(ids(tree), [1470, 50, 28])
-  assert.equal(table(tree).props.columns[0], 'policy_id')
-  assert.ok(!table(tree).props.columns.includes('rule_order'))
+  assert.deepEqual(table(tree).props.columns.slice(0, 2), ['policy_id', 'rule_order'])
+  assert.deepEqual(table(tree).props.rows.map(row => row.rule_order), [1, 2, 3])
   assert.equal(restore(tree), undefined)
   table(tree).props.onSort('policy_id')
   tree = render()
   assert.deepEqual(ids(tree), [28, 50, 1470])
+  assert.deepEqual(table(tree).props.rows.map(row => row.rule_order), [3, 2, 1])
   tree.find(node => node.props.type === 'search').props.onChange({ target: { value: 'Allow' } })
   tree = render()
   assert.ok(restore(tree))

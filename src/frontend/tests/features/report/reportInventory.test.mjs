@@ -566,7 +566,7 @@ test('policy defaults preserve active match restrictions and hide technical meta
   const common = { name: 'Rule', source_addresses: ['any'], destination_addresses: ['any'], services: ['HTTPS'], action: 'allow' }
   const examples = [
     ['fortigate', { ...common, rule_order: 1, policy_id: 5, vdom: 'root', effective_action: 'accept', effective_status: 'enable', nat: false, internet_service: 'enable', internet_service_name: ['Microsoft-Web'], internet_service_catalog: { large: true }, schedule: 'always', logtraffic: 'all' },
-      ['policy_id', 'internet_service', 'internet_service_name', 'nat', 'effective_action', 'effective_status'], ['rule_order', 'vdom', 'action', 'internet_service_catalog', 'schedule', 'logtraffic']],
+      ['policy_id', 'rule_order', 'internet_service', 'internet_service_name', 'nat', 'effective_action', 'effective_status'], ['vdom', 'action', 'internet_service_catalog', 'schedule', 'logtraffic']],
     ['palo_alto', { ...common, rule_order: 1, scope: 'vsys1', application: ['ssl'], disabled: false, target: ['fw-a'], source_user: ['alice'], category: ['any'] },
       ['application', 'services', 'disabled', 'target', 'source_user'], ['scope', 'category']],
     ['juniper_srx', { ...common, rule_order: 1, policy_scope: 'zone', applications: ['junos-https'], dynamic_applications: ['example'], effective_state: 'active', scope: 'root' },
@@ -646,14 +646,14 @@ test('FortiGate policy chooser consolidates display aliases while preserving CLI
 })
 
 
-test('FortiGate policy defaults keep ten core columns and one conditional match summary', () => {
+test('FortiGate policy defaults keep eleven core columns and one conditional match summary', () => {
   const base = {
     rule_order: 1, policy_id: 1470, name: 'Internet', vdom: 'root',
     source_interfaces: ['lan'], source_addresses: ['LAN'], destination_interfaces: ['wan'],
     destination_addresses: ['all'], services: ['HTTPS'], effective_action: 'accept',
     nat: 'enable', effective_status: 'enable', match_conditions: null, schedule: 'always',
   }
-  const core = ['policy_id', 'name', 'source_interfaces', 'source_addresses',
+  const core = ['policy_id', 'rule_order', 'name', 'source_interfaces', 'source_addresses',
     'destination_interfaces', 'destination_addresses', 'services', 'effective_action', 'nat', 'effective_status']
   assert.deepEqual(defaultColumns([base], 'policies', 'fortigate'), core)
   assert.ok(!rowColumns([base], 'policies', 'fortigate').includes('match_conditions'))
@@ -674,7 +674,8 @@ test('FortiGate policy defaults keep ten core columns and one conditional match 
   assert.deepEqual(restoreColumnSelection(undefined, available, preferred), preferred)
   assert.deepEqual(restoreColumnSelection(['rule_order', 'name', 'groups'], available, preferred), ['policy_id', 'rule_order', 'name', 'groups'])
   assert.ok(available.includes('rule_order'))
-  assert.ok(!preferred.includes('rule_order'))
+  assert.ok(preferred.includes('rule_order'))
+  assert.deepEqual(restoreColumnSelection(['policy_id', 'name'], available, preferred), ['policy_id', 'name'])
   assert.ok(defaultColumns([{ ...base, policy_id: null }], 'policies', 'fortigate').includes('rule_order'))
   assert.ok(defaultColumns([base, { ...restricted, vdom: 'branch' }], 'policies', 'fortigate').includes('vdom'))
   assert.ok(estimateColumnWidthPx('policy_id', rows, { policy: true }) >= 72)

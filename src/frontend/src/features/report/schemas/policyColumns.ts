@@ -75,8 +75,6 @@ export function policyDefaultColumns(rows: ReportRow[], available: string[], ven
   const context = (CONTEXT_FIELDS[vendor] ?? []).filter(key => has(key) && hasDistinctValues(rows, key) && !(vendor === 'fortigate' && key === 'vdom' && rows.every(row => !hasReportedValue(row.vdom) || String(row.vdom).trim().toLowerCase() === 'root')))
   const core = [...(POLICY_CORE[vendor] ?? [])]
   if (vendor === 'fortigate') {
-    // ID identifies the native policy; configured sequence still controls default row ordering.
-    if (has('policy_id') && rows.every(row => hasReportedValue(row.policy_id))) core.splice(core.indexOf('rule_order'), 1)
     for (const [preferred, fallback] of [['effective_action', 'action'], ['effective_status', 'status']]) {
       if (has(preferred) && !needsFallback(rows, preferred, fallback)) {
         core.splice(core.indexOf(fallback), 1)
