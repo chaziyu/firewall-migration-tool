@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Event, Lock
 import pytest
 
-from fwmigrate.analysis.maintenance import lifecycle as lifecycle_eval
+from fwmigrate.analysis.maintenance import lifecycle as lifecycle_eval, catalog_snapshot
 from fwmigrate.source_reporting import lifecycle
 
 
@@ -20,6 +20,7 @@ def _reset_cache(monkeypatch):
     monkeypatch.setattr(lifecycle_eval, "urlopen", lambda *args, **kwargs: (_ for _ in ()).throw(OSError("Network disabled in unit tests")))
     monkeypatch.setattr(lifecycle_eval, "_persistent_cache_path", None)
     lifecycle_eval.clear_lifecycle_cache()
+    catalog_snapshot.reset(legacy=True)
     yield
     lifecycle_eval.clear_lifecycle_cache()
     lifecycle_eval.configure_persistent_lifecycle_cache(None)

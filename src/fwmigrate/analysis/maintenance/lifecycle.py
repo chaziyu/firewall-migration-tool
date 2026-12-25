@@ -1,11 +1,6 @@
-"""Hybrid FortiGate and PAN-OS hardware & firmware lifecycle evaluator.
+"""Evaluate lifecycle against validated centralized or bundled catalog snapshots.
 
-Combines:
-1. Live branch EOS / EOES dates from https://endoflife.date/api/v1/products/fortios/
-   and https://endoflife.date/api/v1/products/pan-os/
-2. Live latest FortiOS patch per branch from https://support.fortinet.com/rss/firmware.xml
-3. Bundled offline snapshots under analysis/maintenance/lifecycle_data/ for hardware EOS,
-   Last Supported Firmware, and air-gapped/fallback branch metadata.
+Vendor source fetch helpers are retained for the maintenance script and legacy regression tests; application evaluators default to catalog-only operation.
 """
 
 from __future__ import annotations

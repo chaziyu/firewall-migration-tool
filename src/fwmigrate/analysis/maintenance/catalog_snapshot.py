@@ -29,7 +29,7 @@ RETRY = 300
 
 _lock = RLock()
 _refresh_lock = Lock()
-_enabled = False
+_enabled = True
 _browser = False
 _online = False
 _cache_path = None
@@ -130,6 +130,10 @@ def validate_catalog(name, raw, entry):
             else:
                 version = lc._parse_panos_version_tuple(latest) if name == NAMES[2] else lc._parse_version_tuple(latest)
                 parsed_branch = ".".join(map(str, version[:2])) if version else None
+            if name == NAMES[0] and not lc._VERSION_RE.fullmatch(str(latest)):
+                raise ValueError("invalid FortiOS release")
+            if name == NAMES[3] and not lc._ASA_VERSION_RE.fullmatch(str(latest)):
+                raise ValueError("invalid ASA release")
             if not version or parsed_branch != branch:
                 raise ValueError("cross-branch lifecycle version")
     return data
@@ -181,10 +185,12 @@ def _candidate(manifest, texts, *, previous=None):
     return {"manifest": manifest, "texts": raws, "data": data}
 
 
-def reset():
+def reset(*, legacy=False):
+    """Reset to bundled-only unless explicitly testing the retired collector."""
     global _enabled, _browser, _online, _cache_path, _snapshot, _next_check, _source
     with _lock:
-        _enabled = _browser = _online = False
+        _enabled = not legacy
+        _browser = _online = False
         _cache_path = _snapshot = None
         _next_check = 0
         _source = "bundled"
