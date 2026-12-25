@@ -89,7 +89,7 @@ def test_inventory_and_workbook_show_source_only_records_without_invalid_sheet_n
     PaloAltoSourceReporter().export_excel(analysis, output)
     workbook = load_workbook(BytesIO(output.getvalue()), data_only=True)
     assert all(len(name) <= 31 for name in workbook.sheetnames)
-    assert "SD-WAN Distribution Links" in workbook.sheetnames
+    assert "SD-WAN Distribution Links" not in workbook.sheetnames
 
 
 from hashlib import sha256

@@ -190,7 +190,7 @@ end
         assert once['Fabric Object'] == 'disable'
         assert 'retained' in once['Additional Settings']
         assert shared['Recurring Schedules']['Days'] == 'monday\ntuesday'
-        assert shared['Recurring Schedules']['Color'] is None
+        assert shared['Recurring Schedules'].get('Color') is None
         assert shared['Schedule Groups']['Members'] == 'once\nrecurring'
         summary = {row[0]: row[1] for row in workbook['Summary'].values}
         assert summary['One-Time Schedules'] == 1

@@ -82,8 +82,8 @@ def test_selected_native_interface_and_dns_evidence_are_projected():
         "source_plane": "fmc-backup",
         "source_metadata": {"archived_device_evidence": {"device_uuid_candidate": device}},
         "device_interfaces": [
-            {"name": "outside", "source_id": "outside", "device_id": device, "address": "8.8.8.8/24"},
-            {"name": "other", "source_id": "other", "device_id": "other-device", "address": "1.1.1.1/24"},
+            {"name": "outside", "source_id": "outside", "source_plane": "fmc-backup", "device_id": device, "address": "8.8.8.8/24"},
+            {"name": "other", "source_id": "other", "source_plane": "fmc-backup", "device_id": "other-device", "address": "1.1.1.1/24"},
         ],
         "management_settings": [
             {"name": "ssh", "setting": "ssh access", "values": ["0.0.0.0", "0.0.0.0", "outside"]},

@@ -84,7 +84,7 @@ python -m scripts.benchmarks.benchmark_desktop_http --help
 python -m scripts.benchmarks.benchmark_excel_exports --help
 ```
 
-Compare the original baseline commit and each refactor on the same machine, interpreter, dependencies, fixtures, native mode, worker count, cache settings, repetitions and build type. Record median/p95, peak RSS, cold/warm startup, analysis, preview/section, export and cache usage. Keep packaged Windows desktop and local web results separate. Use existing Regression workflow for native required/off and parity checks.
+Compare the original baseline commit and each refactor on the same machine, interpreter, dependencies, fixtures, native mode, worker count, cache settings, repetitions and build type. Record median/p95, peak RSS, cold/warm startup, analysis, preview/section, export and cache usage. `benchmark_excel_exports.py` reports `native_mode`, `excel_rows_native_active`, and `native_runtime` (from `fwmigrate.native_runtime.native_status()`) for all six vendors so benchmark results reflect actual native extension activation rather than environment variables alone. Keep packaged Windows desktop and local web results separate. Use existing Regression workflow for native required/off and parity checks.
 
 ## Evidence status
 

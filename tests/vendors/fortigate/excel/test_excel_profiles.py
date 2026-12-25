@@ -7,7 +7,6 @@ import io
 import unittest
 
 from openpyxl import load_workbook
-from openpyxl.utils import get_column_letter
 import pytest
 
 from fwmigrate.vendors.fortigate.derived import build_derived_views

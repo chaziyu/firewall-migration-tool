@@ -441,8 +441,6 @@ def test_managed_switch_relationships_match_native_and_python_execution(monkeypa
     native = pytest.importorskip("fwmigrate.vendors.fortigate._fortigate_native")
     from fwmigrate.sanitization import secret_redaction
     from fwmigrate.analysis.objects import ip_match
-    from fwmigrate.source_reporting import excel_style, fast_xlsx
-    from fwmigrate.vendors.fortigate.export import excel as fortigate_excel
 
     if parser_module._fortigate_native is None:
         pytest.skip("FortiGate native parser is not built in this environment")
@@ -483,17 +481,13 @@ def test_managed_switch_relationships_match_native_and_python_execution(monkeypa
         python_excel = workbook_semantics(python_result, profile)
         assert native_excel == python_excel, f"{profile} Excel semantic content differs by parser path"
 
-    # Exercise the report serializer's real native and Python fallbacks as
-    # separate paths; parser/evaluator parity above uses identical source data.
-    monkeypatch.setattr(fast_xlsx, "_fast_xlsx_native", None)
-    monkeypatch.setattr(excel_style, "_fast_xlsx_native", None)
-    monkeypatch.setattr(fortigate_excel, "_fast_xlsx_native", None)
+    # FastStreamWorkbook requires _fast_xlsx_native; verify non-native helpers still preserve semantics.
     monkeypatch.setattr(secret_redaction, "_sanitize_native", None)
     monkeypatch.setattr(ip_match, "_ip_native", None)
     for profile in ("fast", "full"):
         python_excel = workbook_semantics(python_result, profile)
         assert python_excel == workbook_semantics(native_result, profile), (
-            f"{profile} Excel semantics changed when native reporting helpers were disabled"
+            f"{profile} Excel semantics changed when optional sanitization/IP helpers were disabled"
         )
 
 
