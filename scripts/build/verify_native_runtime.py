@@ -6,7 +6,6 @@ import argparse
 import importlib
 import importlib.machinery
 import json
-import os
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -25,7 +24,7 @@ _REQUIRED_CALLABLES = {
         "index_preview_offsets",
         "search_single_file",
     ),
-    "fwmigrate.source_reporting._fast_xlsx_native": ("serialize_row", "serialize_rows_batch", "serialize_readable_row"),
+    "fwmigrate.source_reporting._fast_xlsx_native": ("serialize_rows_batch", "serialize_readable_row"),
     "fwmigrate.analysis.objects._ip_native": (
         "parse_ipv4_range",
         "merge_intervals_u64",
@@ -75,12 +74,6 @@ _REQUIRED_CALLABLES = {
         "store_memory_usage_bytes",
     ),
 }
-_FEATURES = {
-    "fwmigrate.collection.checkpoint._checkpoint_native": "checkpoint_backup",
-    "fwmigrate.source_reporting._fast_xlsx_native": "excel_rows",
-    "fwmigrate.analysis.objects._reference_graph_native": "reference_graph",
-    "fwmigrate.vendors.fortigate._fortigate_native": "fortigate_extraction",
-}
 
 
 def _validate_module(module: ModuleType, module_name: str, install_root: Path) -> dict[str, object]:
@@ -109,25 +102,16 @@ def _validate_module(module: ModuleType, module_name: str, install_root: Path) -
 def verify_native_runtime(install_root: Path) -> list[dict[str, object]]:
     install_root = install_root.resolve()
     sys.path.insert(0, str(install_root))
-    old_mode = os.environ.get("FWMIGRATE_NATIVE_MODE")
-    os.environ["FWMIGRATE_NATIVE_MODE"] = "required"
     from fwmigrate.native_runtime import load_extension
 
     results = []
     try:
         for module_name in native_extension_modules():
-            module = load_extension(module_name, feature=_FEATURES.get(module_name))
-            if module is None:
-                raise ImportError("native extension unavailable")
+            module = load_extension(module_name)
             results.append(_validate_module(module, module_name, install_root))
     except Exception as exc:
         module_name = native_extension_modules()[len(results)]
         raise RuntimeError(f"Native runtime verification failed for {module_name}: {type(exc).__name__}") from exc
-    finally:
-        if old_mode is None:
-            os.environ.pop("FWMIGRATE_NATIVE_MODE", None)
-        else:
-            os.environ["FWMIGRATE_NATIVE_MODE"] = old_mode
     return results
 
 

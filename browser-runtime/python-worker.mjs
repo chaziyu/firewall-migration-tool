@@ -149,14 +149,14 @@ async function prepareWasm(request, body) {
       await python.loadPackage(pkg.name);
       loaded = true;
       loadedWasmPackages.add(pkg.name);
-    } catch {
-      console.warn('Optional WASM package unavailable; using Python fallback:', pkg.group);
+    } catch (error) {
+      throw new Error(`Required WASM package unavailable: ${pkg.group}`, {cause: error});
     }
-    completedWasmPackages.add(pkg.name);
     python.globals.set('wasm_package_modules', JSON.stringify(pkg.modules));
     python.globals.set('wasm_package_loaded', loaded);
     try {
       python.runPython('wsgi_adapter.complete_wasm_package(wasm_package_modules, wasm_package_loaded)');
+      completedWasmPackages.add(pkg.name);
     } finally {
       python.globals.delete('wasm_package_modules');
       python.globals.delete('wasm_package_loaded');

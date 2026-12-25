@@ -283,32 +283,36 @@ def build(*, skip_frontend: bool = False, pack_zip: bool = False, zip_out: Path 
     packages_lock = lock["packages"]
     wasm_modules = []
     wasm_packages = []
-    if wasm_wheel is not None:
-        # Explicit opt-in: never discover or trust arbitrary local binaries.
-        sys.path.insert(0, str(ROOT))
-        from scripts.build.build_wasm_exts import validate_wheel, wheel_group
+    if wasm_wheel is None:
+        raise ValueError("Static Web requires --wasm-wheel or FWMIGRATE_WASM_WHEEL covering all eight WASM extensions.")
+    sys.path.insert(0, str(ROOT))
+    from scripts.build.build_native_exts import native_extension_modules
+    from scripts.build.build_wasm_exts import validate_wheel, wheel_group
 
-        wheels = sorted(wasm_wheel.glob("*.whl")) if wasm_wheel.is_dir() else [wasm_wheel]
-        if not wheels:
-            raise ValueError("No FMT WASM wheels found.")
-        groups = set()
-        for wheel in wheels:
-            group = wheel_group(wheel)
-            modules = validate_wheel(wheel)
-            if group in groups or set(modules).intersection(wasm_modules):
-                raise ValueError("Duplicate WASM wheel group or extension.")
-            groups.add(group)
-            wasm_modules.extend(modules)
-            destination = runtime_dir / wheel.name
-            shutil.copy2(wheel, destination)
-            package = "fwmigrate-wasm-" + ("extensions" if group == "all" else group)
-            packages_lock[package] = {
-                "name": package, "version": "0.0.1", "file_name": destination.name,
-                "sha256": _sha256_file(destination), "depends": [], "imports": [],
-                "install_dir": "site", "package_type": "package",
-            }
-            wasm_packages.append({"name": package, "group": group, "modules": modules})
-        lock_path.write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
+    wheels = sorted(wasm_wheel.glob("*.whl")) if wasm_wheel.is_dir() else [wasm_wheel]
+    if not wheels:
+        raise ValueError("No FMT WASM wheels found.")
+    groups = set()
+    for wheel in wheels:
+        group = wheel_group(wheel)
+        modules = validate_wheel(wheel)
+        if group in groups or set(modules).intersection(wasm_modules):
+            raise ValueError("Duplicate WASM wheel group or extension.")
+        groups.add(group)
+        wasm_modules.extend(modules)
+        destination = runtime_dir / wheel.name
+        shutil.copy2(wheel, destination)
+        package = "fwmigrate-wasm-" + ("extensions" if group == "all" else group)
+        packages_lock[package] = {
+            "name": package, "version": "0.0.1", "file_name": destination.name,
+            "sha256": _sha256_file(destination), "depends": [], "imports": [],
+            "install_dir": "site", "package_type": "package",
+        }
+        wasm_packages.append({"name": package, "group": group, "modules": modules})
+    missing_wasm = sorted(set(native_extension_modules()) - set(wasm_modules))
+    if missing_wasm:
+        raise ValueError(f"Incomplete WASM wheel coverage; missing: {', '.join(missing_wasm)}")
+    lock_path.write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
     downloaded: set[str] = set()
 
     def fetch_built(pkg_name: str) -> None:

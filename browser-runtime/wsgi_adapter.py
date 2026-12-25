@@ -16,12 +16,12 @@ MAX_REQUEST_BYTES = 64 * MIB
 MAX_RESPONSE_BYTES = 48 * MIB
 
 
-def initialize(origin, *, wasm_enabled=False, wasm_modules='[]', export_formats='["text", "excel"]'):
+def initialize(origin, *, wasm_enabled=True, wasm_modules='[]', export_formats='["text", "excel"]'):
     global _client, _origin
-    os.environ["FWMIGRATE_NATIVE_MODE"] = "auto" if wasm_enabled else "off"
-    if wasm_enabled:
-        from fwmigrate.native_runtime import configure_wasm_extensions
-        configure_wasm_extensions(json.loads(wasm_modules))
+    if not wasm_enabled:
+        raise RuntimeError("Static Web requires compiled WASM extensions.")
+    from fwmigrate.native_runtime import configure_wasm_extensions
+    configure_wasm_extensions(json.loads(wasm_modules))
     from fwmigrate.web import create_app
 
     _origin = origin
@@ -69,9 +69,11 @@ def complete_wasm_package(modules, loaded):
 
     names = json.loads(modules)
     complete(names, loaded=loaded)
-    if loaded:
-        for name in names:
-            load_extension(name)
+    if not loaded:
+        raise RuntimeError(f"Required WASM package failed to load: {', '.join(names)}")
+    for name in names:
+        if load_extension(name) is None:
+            raise ImportError(f"Required WASM extension unavailable: {name}")
 
 
 def reply(status, payload):

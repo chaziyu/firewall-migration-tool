@@ -9,7 +9,7 @@ pytestmark = pytest.mark.packaging
 
 from scripts.build import build_native_exts
 from scripts.build.build_native_exts import ROOT, _EXTENSIONS, _build_fingerprint, _extension_output_path, native_extension_modules
-from scripts.build.verify_native_runtime import _FEATURES, _REQUIRED_CALLABLES, _validate_module
+from scripts.build.verify_native_runtime import _REQUIRED_CALLABLES, _validate_module
 
 
 def test_native_build_fingerprint_tracks_quoted_header_dependencies(tmp_path):
@@ -93,17 +93,11 @@ def test_authoritative_native_manifest_covers_all_cpp_sources_without_duplicates
 
 
 def test_verify_native_runtime_manifest_matches_build_manifest():
-    from fwmigrate.native_runtime import _FEATURE_ENV
-
     modules = native_extension_modules()
     assert set(_REQUIRED_CALLABLES) == set(modules)
     for mod_name, callables in _REQUIRED_CALLABLES.items():
         assert callables, f"{mod_name} must require at least one callable"
         assert len(callables) == len(set(callables)), f"Duplicate callable in {mod_name}"
-
-    assert set(_FEATURES).issubset(set(modules))
-    assert _FEATURES["fwmigrate.analysis.objects._reference_graph_native"] == "reference_graph"
-    assert set(_FEATURES.values()).issubset(set(_FEATURE_ENV))
 
 
 def test_importing_build_manifests_does_not_compile_or_import_runtime():
