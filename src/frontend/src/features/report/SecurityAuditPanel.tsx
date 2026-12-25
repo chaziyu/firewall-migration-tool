@@ -259,7 +259,7 @@ export function SecurityAuditPanel({
           { id: 'findings', label: `Findings (${findings.length})`, domId: 'audit-tab-findings', ariaControls: 'audit-quick-findings' },
           ...(audit.inbound_nat_risks ? [{ id: 'inbound-nat', label: `Inbound NAT Risks (${natRisks.length})`, domId: 'audit-tab-inbound-nat', ariaControls: 'audit-inbound-nat' }] : []),
           { id: 'certificates', label: `Certificates (${audit.certificates.length})`, domId: 'audit-tab-certificates', ariaControls: 'audit-certificates' },
-          { id: 'hygiene', label: 'Rule Hygiene', domId: 'audit-tab-hygiene', ariaControls: 'audit-rule-hygiene' },
+          { id: 'hygiene', label: 'Rule & Object Hygiene', domId: 'audit-tab-hygiene', ariaControls: 'audit-rule-hygiene' },
         ]}
         activeId={activeSection}
         onChange={id => setActiveSection(id as 'findings' | 'certificates' | 'hygiene' | 'inbound-nat')}
@@ -367,7 +367,7 @@ export function SecurityAuditPanel({
 
       <section id="audit-rule-hygiene" className="audit-section" role="tabpanel" aria-labelledby="audit-tab-hygiene" hidden={activeSection !== 'hygiene'} tabIndex={0}>
         {activeSection === 'hygiene' && <>
-          <p className="audit-card-sub">{vendor === 'cisco_ftd' ? <>{disabled} disabled rules · {broad} broad rules · {extra} unlogged rules</> : <>{unused} unused objects · {disabled} disabled rules · {broad} broad rules · {extra} expired schedules / unlogged</>}</p>
+          <p className="audit-card-sub">{vendor === 'cisco_ftd' ? <>{disabled} disabled rules · {broad} broad rules · {extra} unlogged rules</> : <>{unused} potential unused objects · {disabled} disabled rules · {broad} broad rules · {extra} expired schedules / unlogged</>}</p>
           {!availableHygieneTabs.length ? (
             <p className="audit-ok">{vendor === 'cisco_ftd' ? 'No rule hygiene findings from the available evidence.' : 'No rule hygiene issues or unused objects detected.'}</p>
           ) : (
@@ -437,7 +437,7 @@ export function SecurityAuditPanel({
                       ) : undefined}
                     />
                   </div>
-                  {vendor === 'fortigate' && <p className="audit-card-sub">No known configuration references found. Verify live reference counts before deleting any object.</p>}
+                  <p className="audit-card-sub">No known references found in the available configuration. Verify reference coverage and live usage before deleting any object.</p>
                   <AuditRecordTable rows={filteredUnusedObjects} columns={UNUSED_COLUMNS} identityKey="name"
                     ariaLabel="Unused objects" totalCount={unusedObjectsCount}
                     emptyMessage="No unused objects match the current filter." />

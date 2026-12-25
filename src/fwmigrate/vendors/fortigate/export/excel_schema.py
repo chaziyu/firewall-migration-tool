@@ -6,7 +6,7 @@ from fwmigrate.source_reporting.engineer_excel import ENGINEER_HEADERS, hidden_e
 
 
 SHEET_ORDER: tuple[str, ...] = (
-    "Summary", "Review Required", "Review Summary",
+    "Summary", "Config Findings", "Review Summary",
     "DNS Settings", "NTP Settings", "NTP Servers", "System Global", "VDOM Operating Settings", "IKE Settings", "NetFlow Collectors", "IPAM Pools", "IPAM Rules",
     "Interfaces", "Interface Secondary IPs", "Zones",
     "Addresses", "Wildcard FQDN", "Address Groups", "Services", "Service Groups",
@@ -38,15 +38,15 @@ SHEET_ORDER: tuple[str, ...] = (
     "Managed Switches", "Managed Switch Ports", "Managed Switch Relationships", "FortiLink Settings", "Switch Port Policies", "Switch 8021X Policies", "Switch Local Access",
     "Switch LLDP Profiles", "Switch QoS Policies", "Switch VLAN Policies", "Authentication Rule Bindings", "Authentication Schemes", "Session TTL Ports", "NAC Policies",
     "Syslog Settings",
-    "External Resources", "Unresolved References", "Unsupported", "FortiGate Source Inventory",
+    "External Resources", "Unresolved References", "Unsupported Source", "Source Inventory",
     "Extraction Coverage",
 )
 
 
 SHEET_HEADERS: dict[str, tuple[str, ...]] = {
     "Summary": (),
-    "Review Required": ("Severity", "Category", "Object", "VDOM", "Field", "Issue / Review Reason", "Source Sheet", "Source Evidence"),
-    "Review Summary": ("Issue Group", "Severity", "Category", "VDOM", "Field", "Issue / Review Reason", "Occurrences", "Affected Objects", "Object Sample", "First Detail"),
+    "Config Findings": ("Severity", "Area", "Object", "VDOM", "Finding", "Field", "Source Sheet", "Source Evidence"),
+    "Review Summary": ("Issue Group", "Severity", "Area", "VDOM", "Field", "Finding", "Occurrences", "Affected Objects", "Object Sample", "First Detail"),
     "DNS Domain Filter Tables": ("ID", "Name", "VDOM", "Comments", "Entry Count", "Additional Settings"),
     "DNS Domain Filter Entries": ("Table ID", "Entry ID", "Domain", "Match Type", "Action", "Status", "VDOM", "Additional Settings"),
     "SSL-SSH Protocol Settings": ("Profile", "Protocol", "Status", "Ports", "Client Certificate", "Unsupported SSL Cipher", "Unsupported SSL Negotiation", "Unsupported SSL Version", "VDOM"),
@@ -199,8 +199,8 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
     "Syslog Settings": ("Syslog Name", "Status", "Server", "Mode", "Port", "Facility", "Source IP", "Format", "Interface", "VDOM", "Analysis Status", "Review Reasons", "Source Explicit Fields", "Additional Settings"),
     "External Resources": ("Name", "Resource", "Type", "Refresh Rate", "Comments", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings"),
     "Unresolved References": ("Source VDOM", "Source Type", "Source Object", "Field", "Reference", "Expected Type", "Reason"),
-    "Unsupported": ("Section", "VDOMs", "Source Records", "Primitive Registration", "Model Coverage", "Reason", "Source Evidence", "Raw Capture Location"),
-    "FortiGate Source Inventory": ("Domain", "VDOM", "Scope Type", "Source Path", "Object", "Parent / Subsection", "Operation", "Setting", "Value", "Primitive Registration", "Extraction Status", "Raw Extra Entries", "CLI Scope", "CLI Path", "Line Start", "Line End"),
+    "Unsupported Source": ("Section", "VDOMs", "Source Records", "Primitive Registration", "Model Coverage", "Reason", "Source Evidence", "Raw Capture Location"),
+    "Source Inventory": ("Domain", "VDOM", "Scope Type", "Source Path", "Object", "Parent / Subsection", "Operation", "Setting", "Value", "Primitive Registration", "Extraction Status", "Raw Extra Entries", "CLI Scope", "CLI Path", "Line Start", "Line End"),
     "Extraction Coverage": ("Source Section", "Found", "Source Records", "Primitive Registration", "Model Coverage", "Typed Objects", "Raw Extra Objects", "Raw Extra Entries", "Model Gaps", "Source-only Records", "Line Start", "Line End", "Notes"),
 }
 

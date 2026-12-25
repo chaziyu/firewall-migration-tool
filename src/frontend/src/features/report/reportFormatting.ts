@@ -268,6 +268,7 @@ export function inventoryDisplayText(key: string, value: unknown, subsection = '
     return fallback
   }
   const val = normalizedInventoryValue(value)
+  if (subsection === 'proxy_addresses' && col === 'type' && val === 'host_regex') return 'Host Regex Match'
   const policyState = policyStatusLabel(col, value, subsection)
   if (policyState) return policyState
   if (isCoverageSection(subsection) && ['status', 'extraction_status'].includes(col)) return coverageStatusLabel(value)

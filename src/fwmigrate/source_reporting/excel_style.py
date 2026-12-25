@@ -163,6 +163,7 @@ def write_report_summary(
         from .engineer_excel import configure_engineer_sheet, sheet_group, GROUP_ORDER
         configure_engineer_sheet(sheet)
     sheet._report_summary_written = True
+    sheet._report_engineer_layout = engineer_layout
     sheet.sheet_view.showGridLines = True
     sheet.sheet_view.zoomScale = 90
     sheet.sheet_format.defaultRowHeight = 18
@@ -236,11 +237,15 @@ def write_report_summary(
         for label, value in lifecycle:
             append_row(["Lifecycle & Firmware", label, value])
     for label, value in validation:
-        target = "Unresolved References" if label == "Unresolved References" else "Review Required"
+        target = "Unresolved References" if label == "Unresolved References" else "Review Summary" if label == "Finding groups" else "Config Findings"
         if target in sheet.parent.sheetnames:
             append_row(["Validation", label, value, "Open"], link_col=3, link_target=target)
         else:
             append_row(["Validation", label, value])
+    if "Review Summary" in sheet.parent.sheetnames:
+        detail = sheet.parent["Review Summary"]
+        count = getattr(detail, "_report_row_count", None)
+        append_row(["Validation", "Finding groups", max(0, count - 1) if count is not None else None, "Open"], link_col=3, link_target="Review Summary")
     if engineer_layout:
         for label, value in lifecycle:
             append_row(["Lifecycle & Firmware", label, value])
@@ -357,6 +362,8 @@ def append_report_row(sheet, values) -> None:
     values, _ = prepare_report_values(sheet, row, values)
     if count == 0:
         sheet._report_column_count = len(values)
+        if isinstance(sheet, FastWorksheet) and sheet.title in {"Config Findings", "Migration Review", "Review Summary"} and "Severity" in values:
+            sheet._report_severity_headers = values
         sheet._report_header_row = header_row
         sheet.sheet_view.showGridLines = True
         sheet.sheet_view.zoomScale = 90
@@ -386,6 +393,10 @@ def append_report_row(sheet, values) -> None:
             cells.append(cell)
         sheet.append(cells)
     else:
+        if headers := getattr(sheet, "_report_severity_headers", None):
+            from .engineer_excel import style_severity
+            values = list(values)
+            style_severity(sheet, values, headers)
         sheet.append(values)
     sheet._report_row_count = count + 1
 
@@ -430,6 +441,14 @@ def finish_report_workbook(workbook, *, summary_title: str | None = None) -> Non
     Modern summaries get their title from write_report_summary, including streaming exports.
     """
     if getattr(workbook["Summary"], "_report_summary_written", False):
+        if getattr(workbook["Summary"], "_report_engineer_layout", False):
+            from .engineer_excel import configure_engineer_sheet, order_engineer_sheets
+            for sheet in workbook.worksheets:
+                configure_engineer_sheet(sheet)
+            # All six native exporters use the streaming workbook. Preserve
+            # the same sheet objects and their links while ordering the tabs.
+            if isinstance(workbook.worksheets, list) and isinstance(workbook["Summary"], FastWorksheet):
+                workbook.worksheets[:] = [workbook[name] for name in order_engineer_sheets(workbook.sheetnames)]
         for sheet in workbook.worksheets:
             if sheet.title == "Summary":
                 continue

@@ -25,7 +25,7 @@ def test_source_inventory_repeated_text_keeps_cell_safety_and_overflow_coordinat
     output.seek(0)
 
     restored = load_workbook(output)
-    inventory = restored["FortiGate Source Inventory"]
+    inventory = restored["Source Inventory"]
     overflow = restored["Text Overflow"]
     for row in (4, 5):
         assert inventory[f"A{row}"].value == "' =1+1"
@@ -370,3 +370,36 @@ end
         finally:
             book.close()
     assert tables[0] == tables[1]
+
+
+def test_documented_nat_defaults_match_preview_and_excel():
+    from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
+
+    reporter = FortiGateSourceReporter()
+    analysis = reporter.analyze_source("""#config-version=FGT60F-7.4.6-FW-build2726:opmode=0:vdom=0
+config system settings
+    set inspection-mode flow
+end
+config firewall policy
+    edit 1
+        set name "source-nat"
+        set action accept
+        set nat enable
+        set dstintf "wan"
+    next
+end
+""")
+    before = deepcopy(analysis.extracted.config)
+    preview = reporter.build_preview(analysis)['sections']
+    assert preview['policies'][0]['nat_mode'] == 'Policy NAT'
+    assert preview['nat'][0]['nat_applicability'] == 'Applicable'
+    for profile in (ExcelExportProfile.FULL, ExcelExportProfile.FAST):
+        output = io.BytesIO()
+        reporter.export_excel(analysis, output, profile=profile)
+        workbook = load_workbook(output)
+        sheet = workbook['Policies']
+        headers = [cell.value for cell in sheet[3]]
+        row = dict(zip(headers, next(sheet.iter_rows(min_row=4, values_only=True))))
+        assert row['NAT Applicability'] == 'Applicable'
+        workbook.close()
+    assert analysis.extracted.config == before

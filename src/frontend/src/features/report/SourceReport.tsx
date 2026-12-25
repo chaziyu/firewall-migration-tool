@@ -6,7 +6,6 @@ import { fieldLabel, reportCounts, sectionLegend } from './presentation/columns'
 import { singletonTabLabel, isScopedSettingsSection } from './presentation/singleton'
 import { SYSTEM_LOG_CATEGORIES, isSystemInventorySection, systemTabLabels } from './presentation/sectionGrouping'
 import { RouteLookupPanel } from './RouteLookupPanel'
-import { ObjectAnalysisPanel } from './objects/ObjectAnalysisPanel'
 import { JUNIPER_SECTION_LABELS } from './schemas/juniper'
 import { groupObjectTabs } from './objects/objectTypes'
 import { LoadingState } from '../../components/common/LoadingState'
@@ -223,9 +222,6 @@ export function SourceReport({
   const [routeSource, setRouteSource] = useState<string | null>(null)
   const routeAvailable = activeSection === 'Interfaces & Network' && Boolean(data.source_evidence) && (supportsDiagnosticTools || supportsJuniperRouteLookup)
   const routeOpen = routeAvailable && routeSource === sourceIdentity
-  const [analysisSource, setAnalysisSource] = useState<string | null>(null)
-  const analysisAvailable = activeSection === 'Objects' && Boolean(data.source_evidence) && (data.vendor === 'fortigate' || data.vendor === 'palo_alto' || data.vendor === 'checkpoint')
-  const analysisOpen = analysisAvailable && analysisSource === sourceIdentity
   const [origin, setOrigin] = useState<{ source: string; section: string; id: string } | null>(null)
   function navigateToObject(objectId: string, section: string) {
     // The unified topology replaces the separate interface inventory tab.
@@ -237,7 +233,6 @@ export function SourceReport({
       if (candidates.length > 1) return
       if (candidates.length === 1) {
         const target = candidates[0]
-        setAnalysisSource(null)
         setRouteSource(null)
         if (activeSection !== 'Interfaces & Network') changeSection('Interfaces & Network')
         filters.resetObjectView('interface_topology')
@@ -251,7 +246,6 @@ export function SourceReport({
     }
     const owner = sections.find((item) => item.subsections.some((part) => part.key === section))
     if (!owner) return
-    setAnalysisSource(null)
     setRouteSource(null)
     const targets = owner.subsections
       .find((item) => item.key === section)?.rows
@@ -436,7 +430,7 @@ export function SourceReport({
         </Suspense>
       ) : (
         <>
-          <div className={`report-inventory-host${analysisOpen ? ' report-analysis-active' : ''}`}>
+          <div className="report-inventory-host">
           <SectionNavigation
             categoryMapping={categoryMapping}
             hideCategoryCounts={Boolean(systemMapping)}
@@ -447,14 +441,13 @@ export function SourceReport({
             activeObjectSection={activeObjectSection}
             tabRawCount={tabRawCount}
             tabLabel={tabLabel}
-            onSelectSubsection={(item) => { setAnalysisSource(null); setRouteSource(null); setSourceSection(item) }}
+            onSelectSubsection={(item) => { setRouteSource(null); setSourceSection(item) }}
           />
           {objectTabs.filter((item) => item !== activeObjectSection).map((item) => <div key={item} hidden role="tabpanel" id={`subsection-panel-${encodeURIComponent(item)}`} aria-labelledby={`subsection-tab-${encodeURIComponent(item)}`} />)}
-          <div className="report-inventory-body" hidden={analysisOpen || routeOpen}>
+          <div className="report-inventory-body" hidden={routeOpen}>
           <SectionContent
             interfaceLegend={interfaceLegend}
             onOpenRouteLookup={routeAvailable ? () => { setSelectedRow(null); setRouteSource(sourceIdentity) } : undefined}
-            onOpenObjectAnalysis={analysisAvailable ? () => { setSelectedRow(null); setAnalysisSource(sourceIdentity) } : undefined}
             data={data}
             activeSection={activeSection}
             activeObjectSection={activeObjectSection}
@@ -532,9 +525,6 @@ export function SourceReport({
           />
           </div>
           {routeOpen && data.source_evidence && <RouteLookupPanel key={sourceIdentity} vendor={data.vendor ?? ''} sourceEvidence={data.source_evidence} sections={sectionsData} onClose={() => setRouteSource(null)} />}
-          {analysisAvailable && data.source_evidence && (data.vendor === 'fortigate' || data.vendor === 'palo_alto' || data.vendor === 'checkpoint') &&
-            <ObjectAnalysisPanel key={sourceIdentity} active={analysisOpen} onBack={() => setAnalysisSource(null)}
-              vendor={data.vendor} sourceEvidence={data.source_evidence} onNavigateObject={navigateToObject} />}
           </div>
         </>
       )}

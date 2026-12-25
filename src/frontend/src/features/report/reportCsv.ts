@@ -3,7 +3,7 @@ import { addressKindLabel } from './objects/objectTypes.ts'
 
 export function csvEscape(val: unknown): string {
   let s = val == null ? '' : typeof val === 'object' ? cellSummary(val) : String(val)
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`
+  if (/^\s*[=+\-@]|^[\t\r\n]/.test(s)) s = `'${s}`
   if (/[",\n\r]/.test(s)) {
     return '"' + s.replace(/"/g, '""') + '"'
   }
@@ -13,14 +13,8 @@ export function csvEscape(val: unknown): string {
 export function csvCell(row: ReportRow, column: string): string {
   if (column === 'address_kind') return csvEscape(addressKindLabel(row))
   const value = row[column]
-  if (typeof row.source_plane === 'string' && /^fmc-backup(?:$|-)/.test(row.source_plane)) {
-    const safe = safeValue(value, column)
-    return csvEscape(safe != null && typeof safe === 'object' ? JSON.stringify(safe) : safe)
-  }
-  if (column.startsWith('topology_') && value != null && typeof value === 'object') {
-    return csvEscape(JSON.stringify(value))
-  }
-  return csvEscape(value)
+  const safe = safeValue(value, column)
+  return csvEscape(safe != null && typeof safe === 'object' ? JSON.stringify(safe) : safe)
 }
 
 export function writeCsvRows(

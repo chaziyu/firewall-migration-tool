@@ -750,7 +750,7 @@ end
         assert row["packet_log_memory"] == 256
         assert row["packet_log_post_attack"] == 0
         assert "preserve-me" in str(row["additional_settings"])
-    rows = export_sheet_rows("fortigate", source, "FortiGate Source Inventory")
+    rows = export_sheet_rows("fortigate", source, "Source Inventory")
     assert any(
         row.get("Domain") == "ips settings"
         and "proxy-inline-ips" in str(row.get("Setting"))

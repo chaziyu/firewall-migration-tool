@@ -17,6 +17,19 @@ def safe_vendor_filename(vendor_id: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", vendor_id).strip("._") or "source"
 
 
+_VENDOR_EXPORT_NAMES = {
+    "fortigate": "FortiGate", "palo_alto": "PAN-OS", "juniper_srx": "Juniper-SRX",
+    "cisco_asa": "Cisco-ASA", "cisco_ftd": "Cisco-FMC", "checkpoint": "Check-Point",
+}
+
+
+def source_workbook_filename(source_name: str | None, vendor: str, profile: ExcelExportProfile) -> str:
+    name = re.split(r"[/\\]", source_name or "")[-1]
+    stem = re.sub(r"(?i)(?:\.tar\.gz|\.[^.]+)$", "", name)
+    stem = re.sub(r"[^A-Za-z0-9_.-]+", "_", stem).strip("._") or "Configuration"
+    return f"{stem}_{_VENDOR_EXPORT_NAMES.get(vendor, safe_vendor_filename(vendor))}_{profile.value.upper()}.xlsx"
+
+
 class SourceExportService:
     """Builds vendor-native Excel inventory workbooks."""
 
@@ -69,7 +82,7 @@ class SourceExportService:
                 metrics.details["excel_export"] = export_metrics.as_dict()
 
         return ArtifactResult(
-            filename=f"firewall_inventory_{safe_vendor_filename(vendor)}.xlsx",
+            filename=source_workbook_filename(entry.source_name, vendor, profile),
             mimetype=XLSX_MIMETYPE,
             content=content,
         )

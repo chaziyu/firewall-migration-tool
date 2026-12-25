@@ -24,16 +24,8 @@ test('Objects uses shared report tabs and compact multi-select address filters',
   const tree = render()
   const tabs = tree.find((node) => node.props['aria-label'] === 'Source subsections')
   assert.equal(tabs.props.role, 'tablist')
-  assert.equal(tree.find(node => node.type === 'ObjectAnalysisPanel').props.active, false)
-  assert.ok(!tree.some(node => node.props?.className?.split(' ').includes('report-analysis-active')))
+  assert.ok(!tree.some(node => node.type === 'ObjectAnalysisPanel' || node.props.children === 'Object Analysis'))
   assert.ok(!tree.some(node => node.props.id === 'subsection-tab-object_analysis'))
-  tree.find(node => node.type === 'button' && node.props.children === 'Object Analysis').props.onClick()
-  const analysis = render()
-  assert.equal(analysis.find(node => node.type === 'ObjectAnalysisPanel').props.active, true)
-  assert.ok(analysis.some(node => node.props?.className?.split(' ').includes('report-analysis-active')))
-  assert.ok(analysis.some(node => node.props.hidden === true))
-  analysis.find(node => node.type === 'ObjectAnalysisPanel').props.onBack()
-  assert.ok(!render().some(node => node.props?.className?.split(' ').includes('report-analysis-active')))
   const filters = () => {
     const bar = render().find((node) => node.type?.name === 'ObjectFilterBar')
     return nodes(bar.type(bar.props)).filter((node) => node.type === 'button' && node.props['aria-pressed'] !== undefined)
@@ -51,12 +43,12 @@ test('Objects uses shared report tabs and compact multi-select address filters',
 test('Excel controls explain vendor evidence and retain progress and disabled states', async () => {
   const { ExcelExportControls } = await vite.load('/src/features/report/ExcelExportControls.tsx')
   for (const [vendor, evidence] of [
-    ['fortigate', 'FAST omits FortiGate Source Inventory and Extraction Coverage.'],
-    ['palo_alto', 'FAST omits PAN-OS Source Inventory, Extraction Coverage, and PAN-OS Source Appendix'],
-    ['cisco_asa', 'FAST omits Source Inventory and Extraction Coverage.'],
-    ['juniper_srx', 'FAST omits Source Inventory and Extraction Coverage.'],
-    ['cisco_ftd', 'FAST and FULL retain source evidence worksheets.'],
-    ['checkpoint', 'FAST and FULL retain source evidence worksheets.'],
+    ['fortigate', 'FAST omits detailed Source Inventory and Extraction Coverage where available.'],
+    ['palo_alto', 'FAST omits detailed Source Inventory and Extraction Coverage where available.'],
+    ['cisco_asa', 'FAST omits detailed Source Inventory and Extraction Coverage where available.'],
+    ['juniper_srx', 'FAST omits detailed Source Inventory and Extraction Coverage where available.'],
+    ['cisco_ftd', 'FAST omits detailed Source Inventory and Extraction Coverage where available.'],
+    ['checkpoint', 'FAST omits detailed Source Inventory and Extraction Coverage where available.'],
   ]) {
     const html = renderToStaticMarkup(createElement(ExcelExportControls, { vendor, profile: 'full', exporting: true, onProfileChange() {}, onExport() {} }))
     assert.ok(html.includes(evidence), vendor)
@@ -177,7 +169,9 @@ test('FortiGate Interfaces & Network hides empty SD-WAN permanently and shows po
   assert.ok(!fallback.some(node => node.type === 'button' && String(node.props.children ?? '').includes('empty tabs')))
   const { SdwanView } = await vite.load('/src/features/report/SdwanView.tsx')
   const html = renderToStaticMarkup(createElement(SdwanView, { rows: sdwanRows, scope: '' }))
-  assert.ok(html.includes('Configured SD-WAN topology'))
+  assert.ok(html.includes('SD-WAN Zones / Members'))
+  assert.ok(!html.includes('Configured SD-WAN topology'))
+  assert.ok(!html.includes('Highlight SD-WAN rule'))
   assert.ok(html.includes('SD-WAN subsections'))
   assert.ok(html.includes('virtual-wan-link'))
   assert.ok(html.includes('wan1'))

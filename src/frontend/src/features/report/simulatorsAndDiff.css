@@ -238,8 +238,22 @@
 .fw-sim-verdict-reason { overflow-wrap: anywhere; }
 .fw-sim-inspect-value { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
 .fw-sim-inspect { margin-inline-start: 4px; white-space: normal; }
-.fw-trace-path { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); list-style: none; padding: 0; margin: 0; gap: 1px; border: 1px solid var(--table-outer-border); background: var(--table-border); border-radius: var(--radius-sm); overflow: clip; }
-.fw-trace-path > li { min-width: 0; padding: 8px 10px; display: flex; flex-direction: column; gap: 3px; background: var(--surface); overflow-wrap: anywhere; }
+.fw-trace-path { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); list-style: none; padding: 0; margin: 0; gap: var(--space-3); }
+.fw-trace-path > li { position: relative; min-width: 0; padding: var(--space-2); display: flex; flex-direction: column; align-items: center; text-align: center; gap: 3px; overflow-wrap: anywhere; }
+.fw-trace-path > li:not(:last-child)::after { content: ''; position: absolute; inset-inline-start: calc(50% + 20px); inset-block-start: 21px; inline-size: calc(100% + var(--space-3) - 40px); border-block-start: 1px solid var(--line-strong); pointer-events: none; }
+.fw-trace-path[data-stopped='true'] > li:nth-child(3)::after { border-block-start-style: dashed; }
+.fw-trace-path[data-stopped='true'] > li:last-child { color: var(--text-muted); }
+.fw-trace-stages { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--space-2); }
+.fw-trace-stages > li { position: relative; display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: var(--space-2); align-items: start; }
+.fw-trace-stages > li:not(:last-child)::before { content: ''; position: absolute; inset-inline-start: 11px; inset-block: 24px calc(-1 * var(--space-2)); border-inline-start: 1px solid var(--line-strong); }
+.fw-trace-stages .fw-trace-stage-number { border: 1px solid var(--line-strong); border-radius: 50%; min-height: 24px; display: grid; place-items: center; }
+.fw-trace-stages details { min-width: 0; padding: var(--space-1) 0 var(--space-2); border-block-end: 1px solid var(--line-divider); overflow-wrap: anywhere; }
+.fw-trace-stages summary { cursor: pointer; }
+.fw-trace-stages summary > span { display: block; margin-inline-start: var(--space-3); }
+.fw-trace-stages details p { margin: var(--space-2) 0 0 var(--space-3); }
+@container (max-width: 720px) { .fw-trace-path > li::after { display: none; } }
+.fw-trace-path[data-mode='local'] > li:nth-child(3)::after, .fw-trace-path[data-mode='layer2'] > li::after { border-block-start-style: dashed; }
+.fw-trace-stages > li[data-tone='deny'] .fw-trace-stage-number, .fw-trace-stages > li[data-tone='warn'] .fw-trace-stage-number { font-weight: 700; }
 .fw-trace-path small { font-size: var(--font-size-small); color: var(--text-label); }
 .fw-trace-path strong { font-weight: 500; font-size: 13px; color: var(--text-heading); }
 .fw-sim-inline-notice { border-inline-start: 2px solid var(--fw-warn); padding: 4px 10px; color: var(--text-heading); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
@@ -248,8 +262,6 @@
 .fw-sim-processing { min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
 .fw-sim-prose-table { min-width: 0; border: 1px solid var(--table-outer-border); border-radius: var(--radius-sm); overflow: clip; }
 .fw-sim-prose-table table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
-.fw-trace-stage-col { width: 25%; }
-.fw-trace-outcome-col { width: 26%; }
 .fw-sim-prose-table th, .fw-sim-prose-table td { text-align: start; vertical-align: top; height: auto; padding: 7px 10px; white-space: normal; overflow-wrap: anywhere; line-height: 1.5; border-inline-end: 1px solid var(--table-border); border-block-end: 1px solid var(--table-border); }
 .fw-sim-prose-table th { font-weight: 500; color: var(--text-label); background: var(--surface-muted); }
 .fw-sim-prose-table td { color: var(--text-heading); background: var(--surface); }

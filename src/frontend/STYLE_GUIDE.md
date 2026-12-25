@@ -54,7 +54,7 @@ Approved nominal desktop CSS px targets:
 ## 5. Responsive, Accessibility, Specialist Exceptions & Performance
 
 - **Accessibility & Responsiveness**: Follow **WCAG 2.2 AA** (4.5:1 text contrast, 3:1 UI contrast, >= 24x24 targets, keyboard navigation, visible unobscured focus, native `<dialog>` / `<details>` / `role="tablist"` / `role="group"` semantics, status not colour-only, 200% text resize and reflow). Use CSS Grid, Flexbox, and Container Queries; keep Browser and desktop WebView2 implementations shared.
-- **Permitted Specialist Layout Exceptions**: Configuration Diff side-by-side comparison, TSF Explorer file tree & viewer split, topology tree/canvas, Detail Inspector drawer, raw/CLI/log viewers, and meaningful charts.
+- **Permitted Specialist Layout Exceptions**: Configuration Diff side-by-side comparison, TSF Explorer file tree & viewer split, Detail Inspector drawer, raw/CLI/log viewers, and meaningful charts.
 - **Performance Constraints**: Virtualize large tables (`useVirtualRows`) using compact estimated heights, measured visible rows and frame-batched visible-range updates; batch inspector resize updates with `requestAnimationFrame`; introduce no additional UI frameworks or runtime dependencies.
 
 ## 6. Desktop Behavior & Verification
@@ -90,7 +90,7 @@ Configuration summary metrics reuse the same continuous bordered grid and cell s
 
 ### Security Audit layout
 
-Use the standard Explorer layout: borderless workspace header, shared primary subsection tabs (Findings, Certificates, Rule Hygiene), contextual secondary controls, shared search toolbar, and one active result area. Do not render a device hero or separate summary grid. Preserve filter state while switching subsections. Use the shared resizable DataTable for Findings, Certificates, Hygiene Issues and Unused Objects. Give every column an explicit width; preserve measured virtual rows with a 35px minimum and full evidence via the record inspector. Use the shared result count footer. Rule Hygiene is directly accessible, not a disclosure; its internal views are issues, unused objects, and draft cleanup CLI. Keep non-redundant hygiene and certificate statistics in their relevant subsections. Place unused-object category filters in the toolbar rather than creating a third navigation row. Use 24px nominal result footers.
+Use the standard Explorer layout: borderless workspace header, shared primary subsection tabs (Findings, Certificates, Rule & Object Hygiene), contextual secondary controls, shared search toolbar, and one active result area. Do not render a device hero or separate summary grid. Preserve filter state while switching subsections. Use the shared resizable DataTable for Findings, Certificates, Hygiene Issues and Unused Objects. Give every column an explicit width; preserve measured virtual rows with a 35px minimum and full evidence via the record inspector. Use the shared result count footer. Rule Hygiene is directly accessible, not a disclosure; its internal views are issues, unused objects, and draft cleanup CLI. Keep non-redundant hygiene and certificate statistics in their relevant subsections. Place unused-object category filters in the toolbar rather than creating a third navigation row. Use 24px nominal result footers.
 
 ### Secondary controls and audit tables
 
@@ -129,13 +129,12 @@ Use neutral graphite canvas, sidebar, surface and editor roles. Accent text and 
 
 Table and bordered property-grid separators use dedicated `--table-border`, `--table-header-border` and `--table-outer-border` tokens in both themes. Keep existing one-pixel grid geometry and virtualization; do not strengthen unrelated decorative dividers. Dark graphite uses a deeper canvas with brighter body and label text; unavailable values remain dimmer. Custom accents retain neutral surfaces and do not override table separators.
 
-Contextual analysis tools belong in inventory toolbar actions, not inventory subsection tabs. Object Analysis opens a full-width workspace with a return action, retaining the underlying inventory and its filter/column state. Preserve existing analysis modes and on-demand requests.
+Address references and related static ranges belong in the selected-object inspector. Configuration-wide duplicate candidates belong in Security Audit hygiene, not a separate Objects workspace.
 
 Workspace-wide color preferences use a centered native modal dialog in the browser top layer, not an anchored sidebar disclosure. Keep a 320px maximum width, zoom-aware viewport clearance, compact wheel, live preview and automatic saving. Escape, backdrop, close and Done dismiss without undoing saved colors; restore trigger focus. Use shared motion tokens and no arbitrary stacking overrides.
 
-Large report inventory uses a continuous flex/min-height:0 chain through the visible inventory host; hidden Object Analysis inventory must not activate the desktop fill layout. The table owns vertical scrolling, and its footer and toolbars remain outside the scroll region. Equivalent immutable row arrays do not reset virtual scroll; hidden viewport measurements are ignored. Preserve the compact 35px minimum and bounded rendering.
+Large report inventory uses a continuous flex/min-height:0 chain through the visible inventory host; hidden inventory must not activate the desktop fill layout. The table owns vertical scrolling, and its footer and toolbars remain outside the scroll region. Equivalent immutable row arrays do not reset virtual scroll; hidden viewport measurements are ignored. Preserve the compact 35px minimum and bounded rendering.
 
-Object Analysis is an inline configuration-wide address view: retain primary Objects tabs, hide only inventory content, close on subsection selection, and restore inventory on dismissal. Use compact context strip, MetricGrid, coverage disclosure, toolbar exports and paginated fixed-height tables. Open multi-object and reference evidence in the shared inspector, never inside bounded table cells.
 
 Route Lookup is an inline contextual tool for supported Interfaces & Network inventories. Keep primary subsection navigation and inventory state, expose the action in normal, deferred and SD-WAN views, and use Close Lookup to dismiss. Inputs remain vendor-specific; label results as configuration evidence and avoid inferring operational forwarding.
 
@@ -145,7 +144,7 @@ Diagnostics coverage and source inventory use counted status filters instead of 
 
 ### Interface inventory colour restraint
 
-Only interface inventory and interface topology views use the three-accent convention: blue for switch/aggregate, purple for VLAN/sub-interface, and amber for reported issues or partial-source review. Issue/review takes precedence. Use a 3px leading table-cell accent or topology-node border, not coloured row fills or pill badges. Keep type and status as ordinary text; explicitly disabled status is muted, not treated as a failure. Tunnels, VPN records, loopbacks, zones and physical interfaces remain neutral unless a reported issue exists. Render a flat, non-interactive legend only for accent categories present in the section. Retain explicit issue text and hierarchy controls, selected/hover states, existing row geometry, and both themes. Other inventory sections use neutral rows and semantic text without topology accents.
+Only interface inventory and interface topology views use the three-accent convention: blue for switch/aggregate, purple for VLAN/sub-interface, and amber for reported issues or partial-source review. Issue/review takes precedence. Use a 3px leading table-cell accent, not coloured row fills or pill badges. Keep type and status as ordinary text; explicitly disabled status is muted, not treated as a failure. Tunnels, VPN records, loopbacks, zones and physical interfaces remain neutral unless a reported issue exists. Render a flat, non-interactive legend only for accent categories present in the section. Retain explicit issue text and hierarchy controls, selected/hover states, existing row geometry, and both themes. Other inventory sections use neutral rows and semantic text without topology accents.
 
 ### Neutral configuration inventories
 
@@ -179,7 +178,7 @@ Lazy-mount the AI controller on first open and retain it in memory while its dia
 
 ### SD-WAN workspace
 
-SD-WAN uses one flat navigation row (Overview, Members, Rules, Performance SLA, References). Show one selected scoped configuration at a time; the Overview displays only configured zone/member links and explicitly separates unresolved or omitted membership. Policy/route consumers belong in a searchable shared DataTable with on-demand evidence retrieval. Do not nest generic list/diagram controls or render consumers as cards. Use one bounded scrolling content area on desktop with natural flow in smaller windows; never infer live health or default membership from omitted fields.
+SD-WAN uses one flat navigation row (Members, Rules, Performance SLA, References), defaulting to Members. Show one selected scoped configuration at a time; tables retain explicit zone membership and resolution evidence. Policy/route consumers belong in a searchable shared DataTable with on-demand evidence retrieval. Do not nest generic list/diagram controls or render consumers as cards. Use one bounded scrolling content area on desktop with natural flow in smaller windows; never infer live health or default membership from omitted fields.
 
 Compare Config intake uses an unboxed compact baseline row, one full-width shared FileUpload, and a short scope note. Replace file reopens intake with a return-to-results option; cancellation retains existing results. After upload, use the existing compact comparison header and place CSV alongside search and filters. Show Impact/Security navigation only when real backend evidence is available.
 
@@ -199,7 +198,7 @@ Security audit, validation, exposure, lifecycle and inspector views retain label
 
 ### Report navigation density
 
-Hide confirmed empty source subsections automatically; never render an empty-tab toggle. Retain positive deferred counts and configured records, including SD-WAN settings with no service rules. Choose an available subsection when a saved choice becomes empty. Keep functional tools available independently of configuration row counts, and use Diagnostics & Coverage for absence, unsupported records and extraction evidence. Move the interface legend into the wrapping filter toolbar (including the diagram). Report sidebar counts are plain right-aligned text; preserve semantic audit/PM count colours and a visible inset keyboard focus ring. Keep native subsection scrolling, with a compact scrollbar in WebView2/Chromium.
+Hide confirmed empty source subsections automatically; never render an empty-tab toggle. Retain positive deferred counts and configured records, including SD-WAN settings with no service rules. Choose an available subsection when a saved choice becomes empty. Keep functional tools available independently of configuration row counts, and use Diagnostics & Coverage for absence, unsupported records and extraction evidence. Move the interface legend into the wrapping filter toolbar. Report sidebar counts are plain right-aligned text; preserve semantic audit/PM count colours and a visible inset keyboard focus ring. Keep native subsection scrolling, with a compact scrollbar in WebView2/Chromium.
 
 ### Workspace scroll ownership
 
@@ -219,7 +218,7 @@ Use `inventoryDisplayText` and `inventoryCellTone` for passive configuration val
 
 ### Interface ordering
 
-Default interface inventory order is natural name order (port1, port2, port10). The topology table and diagram sort roots and standalone interfaces by natural name; numbered logical siblings follow unnumbered siblings and use explicit VLAN tags or logical units, then natural name. A numeric suffix is used only for an identified sub-interface when no numeric field is reported. Do not infer VLAN IDs or topology links from names. Preserve scope, IDs, attachments, search context, collapse state and user-selected table sorting. This is a display order only: never reorder policy/NAT execution sequences or native configuration records.
+Default interface inventory order is natural name order (port1, port2, port10). The topology table sorts roots and standalone interfaces by natural name; numbered logical siblings follow unnumbered siblings and use explicit VLAN tags or logical units, then natural name. A numeric suffix is used only for an identified sub-interface when no numeric field is reported. Do not infer VLAN IDs or topology links from names. Preserve scope, IDs, attachments, search context, collapse state and user-selected table sorting. This is a display order only: never reorder policy/NAT execution sequences or native configuration records.
 
 ### Security policy default columns
 
@@ -235,6 +234,6 @@ Use Configure and Output only. Inline configuration rows replace metric tiles an
 
 ### Packet Trace and diagnostic results
 
-Use one natural-flow workspace: compact inputs, primary modeled decision, concise property table and processing evidence. Packet Trace uses a compact responsive endpoint/disposition strip, not a live forwarding diagram. Identify Local-In from source trace evidence even when denied or indeterminate; do not label the firewall's local target as an egress. Keep complete stage outcomes and details in a three-column natural-height table using shared table tokens. Show warnings as inline limitations and distinguish configured decisions from operational reachability. Only link loaded policy/interface records when their reported identity matches unambiguously; missing/deferred/ambiguous objects have no inspector action. Route Lookup and Policy Lookup use the same property table and configuration-only language. Keep simulator request contracts and evaluation algorithms unchanged.
+Use one natural-flow workspace: compact inputs, primary modeled decision, concise property table and processing evidence. Packet Trace uses a compact responsive endpoint/disposition strip, not a live forwarding diagram. Identify Local-In from source trace evidence even when denied or indeterminate; do not label the firewall's local target as an egress. Keep complete stage outcomes and details in the expandable processing sequence. Show warnings as inline limitations and distinguish configured decisions from operational reachability. Only link loaded policy/interface records when their reported identity matches unambiguously; missing/deferred/ambiguous objects have no inspector action. Route Lookup and Policy Lookup use the same property table and configuration-only language. Keep simulator request contracts and evaluation algorithms unchanged.
 
 Packet Trace ingress choices use the backend-derived configuration eligibility on interface preview rows. Filter by VDOM, group reverse-route candidates separately, and disable unavailable or ambiguous options with their reason. Legacy preview rows without eligibility evidence remain explicitly unverified. Do not restrict valid manual ingress to reverse-route candidates or equate configuration eligibility with live link state. A manually selected unique interface anchors the trace to its VDOM. Keep trace eligibility metadata out of inventory columns.

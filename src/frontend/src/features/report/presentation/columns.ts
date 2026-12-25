@@ -534,6 +534,8 @@ function schemaDefaultColumns(rows: ReportRow[], subsection = '', vendor = '', p
 export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', precomputedColumns?: string[]): string[] {
   const available = (precomputedColumns ?? rowColumns(rows, subsection, vendor)).filter(key => key !== 'schema_version')
   const defaults = schemaDefaultColumns(rows, subsection, vendor, available)
+  const parentColumn = subsection === 'interface_topology' ? ['hierarchy_parent', 'parent'].find(key => available.includes(key) && rows.some(row => hasReportedValue(row[key]))) : undefined
+  if (parentColumn && !defaults.includes(parentColumn)) defaults.splice(Math.max(1, defaults.indexOf('kind') + 1), 0, parentColumn)
   const addressSection = subsection === 'addresses' || subsection === 'addresses_ipv6'
   const semanticAddress = addressSection && available.includes('address_kind')
   // Policy, projected identity/profile summaries and specialized topology logic
@@ -584,6 +586,7 @@ export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', 
   // Retain meaningful scope even if it is not part of the compact schema.
   const scopes = available.filter(key => context.has(key) && key !== 'device_id' && meaningfulContext(key))
   const result = [...new Set([...selected.slice(0, 1), ...scopes, ...selected.slice(1)])]
+  if (parentColumn && !result.includes(parentColumn)) result.splice(Math.max(1, result.indexOf('kind') + 1), 0, parentColumn)
   if (result.length) return result
   // Sparse reports can contain only optional fields. Keep the table navigable.
   const fallback = defaults.find(key => !context.has(key) && !technical.has(key)) ?? defaults[0] ?? available[0]

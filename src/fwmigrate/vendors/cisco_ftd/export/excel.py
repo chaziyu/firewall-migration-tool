@@ -13,6 +13,7 @@ from fwmigrate.source_reporting.excel_lifecycle import new_report_workbook, repo
 from fwmigrate.source_reporting.options import ExcelExportProfile
 from fwmigrate.source_reporting.excel_style import append_report_row, excel_safe_value, finish_report_workbook, write_report_summary
 from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
+from fwmigrate.source_reporting.engineer_excel import write_findings_summary
 from ..derived.reconciliation import (
     address_reconcile_key,
     fqdn_evidence,
@@ -444,6 +445,8 @@ def export_ftd_excel(
             "inspector_override_configs", "native_resources", "dns_policies", "file_policies", "decryption_policies")
         sheet_order = BACKUP_SHEET_ORDER if is_backup else SHEET_ORDER
         for name in sheet_order:
+            if profile is ExcelExportProfile.FAST and name == "Source Inventory":
+                continue
             # Inspect only one configuration worksheet at a time. Evidence sheets
             # keep their stable schemas for traceability and acceptance checks.
             if is_backup and name in rows:
@@ -489,13 +492,13 @@ def export_ftd_excel(
                         attrs.get("parent_policy_name") or attrs.get("policy_name"),
                         item.status.value, item.requires_manual_review, attrs.get("explicit_fields"),
                     )))
-            elif name == "Collection Completeness":
+            elif name == "Collection Coverage":
                 append_report_row(sheet, SHEET_HEADERS[name])
                 if not config.collection_metadata.provided:
                     append_report_row(sheet, ("Collection metadata", "NOT_PROVIDED", None, None, None))
                 for part in config.collection_metadata.parts:
                     append_report_row(sheet, (part.name, part.status, part.complete, part.count, part.failure_reason))
-            elif name == "Semantic Completeness":
+            elif name == "Derived Coverage":
                 append_report_row(sheet, SHEET_HEADERS[name])
                 completeness = getattr(derived, "source_plane_completeness", {})
                 for family, status in completeness.items():
@@ -522,11 +525,12 @@ def export_ftd_excel(
                 append_report_row(sheet, SHEET_HEADERS[name])
                 for row in _cli_source_rows(config, derived):
                     append_report_row(sheet, tuple(_text(value) for value in row))
-            elif name == "Validation":
+            elif name == "Config Findings":
                 append_report_row(sheet, SHEET_HEADERS[name])
                 for item in result.validation.issues:
-                    append_report_row(sheet, (item.severity, item.category, item.message, item.source_plane,
-                        item.source_object, item.source_id, item.source_context, item.domain_id, item.device_id))
+                    append_report_row(sheet, (item.severity, item.category, item.source_object,
+                        item.source_context or item.domain_id or item.device_id, item.message, item.source_plane,
+                        item.source_id, item.source_context, item.domain_id, item.device_id))
             elif name == "Native Sources":
                 append_report_row(sheet, SHEET_HEADERS[name])
                 for record in config.source_metadata.get("archived_device_evidence", {}).get("ha_records", []):
@@ -559,7 +563,7 @@ def export_ftd_excel(
             append_report_row(sheet, tuple(key.replace("_", " ").title() for key in columns))
             for edge in derived.resolved_references:
                 append_report_row(sheet, tuple(_text(edge.get(key)) for key in columns))
-        if config.source_plane == "fmc-backup" and (fields := config.source_metadata.get("field_accounting")):
+        if profile is ExcelExportProfile.FULL and config.source_plane == "fmc-backup" and (fields := config.source_metadata.get("field_accounting")):
             sheet = workbook.create_sheet("Extraction Coverage")
             append_report_row(sheet, ("Field", "Extraction", "Verification", "Count", "Source Plane", "Target"))
             for field in fields:
@@ -580,11 +584,19 @@ def export_ftd_excel(
         resolved_views = build_fmc_resolved_views(result) if config.source_plane == "fmc-rest-bundle" else {}
         dims = resolved_views.get("completeness_dimensions", {})
         acct = resolved_views.get("extraction_accounting", {})
+        write_findings_summary(workbook, ((issue.severity, issue.category, issue.source_context or issue.domain_id or issue.device_id, issue.message) for issue in result.validation.issues))
+        identity = config.source_metadata.get("device_identity_evidence") or {}
+        managed_source = config.source_plane in {"fmc-backup", "fmc-rest-bundle"}
         write_report_summary(
-            workbook["Summary"], title="Cisco FTD Configuration Report", profile=profile.value.upper(),
+            workbook["Summary"], title="Cisco FTD Configuration Report", profile=profile.value.upper(), engineer_layout=True,
             metadata=(("Hostname", config.source_metadata.get("hostname") or config.source_metadata.get("device_name")),
-                      ("Serial Number", getattr(config, "serial_number", None)),
-                      ("FTD Version", resolved_views.get("fmc_version") or config.version),
+                      ("Serial Number", identity.get("serial_number") if managed_source else getattr(config, "serial_number", None)),
+                      ("FTD Version", identity.get("firmware") if managed_source else config.version),
+                      ("FMC Version", resolved_views.get("fmc_version") if config.source_plane == "fmc-rest-bundle" else config.source_metadata.get("fmc_version") if config.source_plane == "fmc-backup" else None),
+                      ("Management IP", identity.get("management_ip")),
+                      ("Device Model", identity.get("model")),
+                      ("Configured HA Role", identity.get("ha_role")),
+                      ("Identity Evidence", identity.get("status")),
                       ("Domain", resolved_views.get("domain_name")),
                       ("Scopes", "\n".join(scopes) or None), ("Source File", source_name),
                       ("Input Source", config.input_source_type), ("Source Plane", config.source_plane),
@@ -611,10 +623,10 @@ def export_ftd_excel(
                          ("Extracted Records", acct.get("extracted_count"), "Extraction Accounting"),
                          ("Unsupported Records", acct.get("unsupported_count"), "Extraction Accounting"))
                         if dims else ()),
-                      *((f"Coverage: {status}", count, "Semantic Completeness") for status, count in Counter(
+                      *((f"Coverage: {status}", count, "Derived Coverage") for status, count in Counter(
                           status for family, status in getattr(derived, "source_plane_completeness", {}).items()
                           if not family.startswith("collection:")).items()),
-                      ("Export Limitations", "FAST and FULL retain source evidence and collection completeness.")),
+                      ("Export Limitations", "FAST omits Source Inventory and Extraction Coverage; collection and derived coverage remain available." if profile is ExcelExportProfile.FAST else "FULL includes all available source inventory and coverage.")),
         )
         finish_report_workbook(workbook)
         if hasattr(output, "write"):

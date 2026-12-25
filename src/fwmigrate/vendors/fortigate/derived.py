@@ -145,5 +145,5 @@ def build_derived_views(
             references=references,
         ),
         effective_values=effective_values,
-        central_nat=transform_central_nat(config),
+        central_nat=transform_central_nat(config, effective_values=effective_values),
     )

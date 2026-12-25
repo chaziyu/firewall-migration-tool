@@ -1,5 +1,7 @@
-// Runs against the actual generated Pages artifact at a project subpath.
+// Runs against the generated static artifact at the deployment base URL.
 const { chromium } = require('playwright');
+const projectUrl = process.env.SMOKE_BASE_URL || 'http://127.0.0.1:8765/firewall-migration-tool/';
+const projectOrigin = new URL(projectUrl).origin;
 const addressCount = Number(process.env.SMOKE_ADDRESS_COUNT || 1000);
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
@@ -53,10 +55,23 @@ function syntheticFmcArchive() {
     page.on('request', request => {
       const url = new URL(request.url());
       if ([cveManifest, cveIndex, missingIndex].includes(url.href) && request.method() === 'GET') { cveRequests.push(url.href); return; }
-      if (url.protocol.startsWith('http') && (url.origin !== 'http://127.0.0.1:8765' ||
+      if (url.protocol.startsWith('http') && (url.origin !== projectOrigin ||
           url.pathname.startsWith('/api/') || request.method() !== 'GET')) forbidden.push(url.pathname);
     });
-    await page.goto('http://127.0.0.1:8765/firewall-migration-tool/');
+    const initialResponse = await page.goto(projectUrl);
+    assert.ok(initialResponse.ok(), 'Initial document loads');
+    if (process.env.EXPECT_CLOUDFLARE === '1') {
+      assert.equal(initialResponse.headers()['cache-control'], 'no-store');
+      assert.equal(initialResponse.headers()['x-frame-options'], 'DENY');
+      assert.match(initialResponse.headers()['content-security-policy'], /frame-ancestors 'none'/);
+    }
+    const bootstrapUrl = await page.locator('script[src$="/bootstrap.js"]').evaluate(script => script.src);
+    const runtimeManifestResponse = await page.request.get(new URL('manifest.json', bootstrapUrl).href);
+    assert.ok(runtimeManifestResponse.ok(), 'Engine manifest is published');
+    const runtimeManifest = await runtimeManifestResponse.json();
+    assert.match(runtimeManifest.runtimeUrl, /\/runtime\/pyodide-[^/]+-[a-f0-9]{16}\/$/, 'Runtime assets have an immutable content-versioned URL');
+    const lockResponse = await page.request.get(new URL('pyodide-lock.json', new URL(runtimeManifest.runtimeUrl, bootstrapUrl)).href);
+    assert.ok(lockResponse.ok(), 'Versioned runtime lock is published');
     const manifestUrl = await page.locator('link[rel="manifest"]').evaluate(link => link.href);
     const appManifestResponse = await page.request.get(manifestUrl);
     assert.ok(appManifestResponse.ok(), 'PWA manifest resolves at the project subpath');
@@ -251,7 +266,7 @@ function syntheticFmcArchive() {
     await page.getByRole('button',{name:'Ask AI about the current workspace',exact:true}).click();
     const notice = page.getByRole('dialog',{name:'CTC Internal AI'});
     await notice.waitFor({state:'visible'});
-    assert.ok(await notice.getByText('CTC AI is unavailable on GitHub Pages.',{exact:true}).isVisible());
+    assert.ok(await notice.getByText('CTC AI is unavailable in Static Web.',{exact:true}).isVisible());
     assert.ok(await notice.getByRole('link',{name:'Download Desktop'}).isVisible());
     assert.ok(await notice.getByText(/Local Mode Web\.bat/).isVisible());
     assert.equal(await notice.locator('input,textarea,select').count(),0);
@@ -309,7 +324,6 @@ function syntheticFmcArchive() {
     // The brand link must stay inside the project site, not navigate to the host root.
     const home = page.getByRole('link', {name: 'Firewall Tool home'});
     await home.waitFor({state: 'visible'});
-    const projectUrl = 'http://127.0.0.1:8765/firewall-migration-tool/';
     assert.equal(await home.evaluate(link => link.href), projectUrl);
     const navigation = page.waitForNavigation({waitUntil: 'domcontentloaded'});
     await home.click();
@@ -426,6 +440,20 @@ function syntheticFmcArchive() {
     await profile.waitFor({state:'hidden'});
     await page.setViewportSize({width:1366,height:768});
     await page.getByRole('tab', {name:/^Overview(?:\s|\(|$)/}).first().click();
+    await page.getByRole('tab', {name:'Compare Config',exact:true}).click();
+    const compareInput = page.locator('.fw-compare-upload input[type=file]');
+    await compareInput.waitFor({state:'attached'});
+    assert.equal(await compareInput.getAttribute('accept'), null, 'Compare uses the same unrestricted static file picker');
+    await compareInput.setInputFiles({name:'invalid.pdf', mimeType:'application/pdf', buffer:Buffer.from('not a configuration')});
+    await page.locator('.fw-compare-upload [role=alert]').waitFor({state:'visible'});
+    assert.match(await page.locator('.fw-compare-upload [role=alert]').innerText(), /supported native/);
+    await compareInput.setInputFiles({
+      name: 'comparison.CONF', mimeType: 'application/octet-stream',
+      buffer: Buffer.from('#config-version=FGT60F-7.2.0-FW-build1157-220331:opmode=0:vdom=0\n' +
+        'config system global\n set hostname "wasm-smoke"\nend\n' +
+        'config firewall address\n' + addresses + 'end\n'),
+    });
+    await page.getByRole('button', {name:'Replace file',exact:true}).waitFor({state:'visible', timeout:120000});
     await page.getByRole('tab', {name:'Related CVEs',exact:true}).click();
     await page.getByText('CVE-2026-12345', {exact:true}).waitFor({state:'visible'});
     assert.deepEqual(cveRequests, [cveManifest, missingIndex, cveManifest, cveIndex]);
@@ -450,6 +478,55 @@ function syntheticFmcArchive() {
     assert.ok(cached.every(path => /\/(?:runtime|packages|engine|assets|fonts)\//.test(path)));
     assert.deepEqual(errors, []);
     assert.deepEqual(forbidden, []);
+
+    // Fresh navigation, normal reload, and reopening with existing browser storage.
+    const startupContext = await browser.newContext();
+    try {
+      const first = await startupContext.newPage();
+      const ready = target => target.locator('.fw-read-source-options input[value="fmc_backup"]').waitFor({state:'attached', timeout:60000});
+      await first.goto(projectUrl);
+      await ready(first);
+      await first.reload();
+      await ready(first);
+      await first.close();
+      const reopened = await startupContext.newPage();
+      await reopened.goto(projectUrl);
+      await ready(reopened);
+      assert.equal(await reopened.locator('#fmt-startup').count(), 0);
+    } finally { await startupContext.close(); }
+
+    // A failed first entry module should trigger one fresh navigation, not a blank page.
+    const recoveryContext = await browser.newContext({serviceWorkers:'block'});
+    try {
+      const recovery = await recoveryContext.newPage();
+      let failedOnce = false;
+      const entry = await page.locator('script[type="module"][src]').first().getAttribute('src');
+      assert.ok(entry, 'React entry module is present');
+      const entryUrl = new URL(entry, projectUrl).href;
+      await recovery.route(url => url.href === entryUrl, async route => {
+        if (!failedOnce) {
+          failedOnce = true;
+          await route.abort('failed');
+        } else await route.continue();
+      });
+      await recovery.goto(projectUrl).catch(error => {
+        if (!String(error).includes('ERR_ABORTED')) throw error;
+      });
+      await recovery.locator('.fw-read-source-options input[value="fmc_backup"]').waitFor({state:'attached', timeout:60000});
+      assert.ok(failedOnce, 'Initial script failure was exercised');
+      await recovery.waitForFunction(() => !new URL(location.href).searchParams.has('__fmt_retry'));
+      assert.equal(await recovery.locator('#fmt-startup').count(), 0);
+      // Persistent failure is visible after one retry; never enter a reload loop.
+      const broken = await recoveryContext.newPage();
+      let documentRequests = 0;
+      broken.on('request', request => { if (request.isNavigationRequest() && request.frame() === broken.mainFrame()) documentRequests++; });
+      await broken.route(url => url.href === entryUrl, route => route.abort('failed'));
+      await broken.goto(projectUrl).catch(error => {
+        if (!String(error).includes('ERR_ABORTED')) throw error;
+      });
+      await broken.locator('#fmt-startup[role="alert"]').waitFor({state:'visible', timeout:35000});
+      assert.equal(documentRequests, 2, 'Persistent entry failure triggers only one retry');
+    } finally { await recoveryContext.close(); }
     console.log('Browser-local preview, Excel, home navigation and migration workspace smoke passed.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -82,7 +82,7 @@ def test_nested_ike_and_sdwan_hierarchies_are_typed_without_secret_values():
 
 def test_inventory_and_workbook_show_source_only_records_without_invalid_sheet_names():
     analysis = _analyze("<config><shared><unknown-section><entry name='unsupported'><foo>bar</foo></entry></unknown-section></shared></config>")
-    unsupported = _sheet(analysis, "Unsupported")
+    unsupported = _sheet(analysis, "Unsupported Source")
     headers = {cell.value: cell.column for cell in unsupported[3]}
     assert unsupported.cell(4, headers["Status"]).value == "SOURCE_ONLY"
     output = BytesIO()

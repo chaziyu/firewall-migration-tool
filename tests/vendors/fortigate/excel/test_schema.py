@@ -60,8 +60,7 @@ class ExcelReportTest(unittest.TestCase):
         inventory = {summary.cell(row, 1).value for row in range(12, summary.max_row + 1)}
         self.assertTrue(removed.isdisjoint(navigation))
         self.assertTrue(removed.isdisjoint(inventory))
-        self.assertIn("FortiGate Source Inventory", workbook.sheetnames)
-        self.assertNotIn("Source Inventory", workbook.sheetnames)
+        self.assertIn("Source Inventory", workbook.sheetnames)
         self.assertNotIn("FortiGate Source Configuration", workbook.sheetnames)
         for sheet_name in workbook.sheetnames:
             if sheet_name == "Summary":
@@ -69,7 +68,7 @@ class ExcelReportTest(unittest.TestCase):
             sheet = workbook[sheet_name]
             headers, rows = self._rows(sheet)
             self.assertEqual([header for header in SHEET_HEADERS[sheet_name] if header in headers], headers, sheet_name)
-            if sheet_name not in {"Review Required", "Review Summary", "Extraction Coverage", "FortiGate Source Inventory"}:
+            if sheet_name not in {"Config Findings", "Review Summary", "Extraction Coverage", "Source Inventory"}:
                 self.assertTrue(rows, sheet_name)
     def test_presentation_and_review_contract(self):
         workbook = self._workbook()
@@ -94,7 +93,7 @@ class ExcelReportTest(unittest.TestCase):
                 if header in {"Source Explicit Fields", "Additional Settings"}:
                     self.assertTrue(sheet.column_dimensions[get_column_letter(column)].hidden)
 
-        review, rows = self._rows(workbook["Review Required"])
+        review, rows = self._rows(workbook["Config Findings"])
         for row in rows:
             self.assertTrue(row[review.index("VDOM")])
             self.assertTrue(row[review.index("Field")])

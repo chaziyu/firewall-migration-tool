@@ -95,7 +95,7 @@ def build_firewall_policy_rows(
     policies: list[dict[str, Any]] = []
     policy_details = _source_rows(config.policies, _POLICY_DETAIL_FIELDS)
     references = derived.references
-    modes = nat_modes(config)
+    modes = nat_modes(config, derived.effective_values)
     for (item, position), row in zip(policy_positions(config.policies), policy_details):
         scope = item.vdom or "root"
         row["rule_order"] = position

@@ -246,8 +246,8 @@ def _validation_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
         target = _SOURCE_SHEET.get(getattr(issue, "object_type", None) or issue.domain)
         if target == "Virtual Router Routes" and "logical-router" in (issue.source_path or "").split("/"):
             target = "Logical Router Routes"
-        yield {**_owner_columns(issue, scope=issue.source_scope), "Severity": issue.severity, "Domain": issue.domain, "Category": issue.domain, "Object": issue.source_name,
-                     "Scope Type": scope_type, "Scope Name": scope_name, "Field": issue.field, "Issue / Review Reason": issue.message,
+        yield {**_owner_columns(issue, scope=issue.source_scope), "Severity": issue.severity, "Domain": issue.domain, "Area": issue.domain, "Object": issue.source_name,
+                     "Scope Type": scope_type, "Scope Name": scope_name, "Field": issue.field, "Finding": issue.message,
                      "Source Sheet": target, "__exact_source_record__": bool(issue.source_identity), "__review__": True, "__error__": issue.severity == "error"}
     return
 
@@ -329,6 +329,6 @@ def _review_summary_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
         key = (issue.severity, issue.domain, _scope_id(issue.source_scope), issue.field, issue.message)
         groups.setdefault(key, []).append(row_number)
     for key, rows in sorted(groups.items(), key=lambda pair: tuple(str(value or "") for value in pair[0])):
-        yield {"Severity": key[0], "Category": key[1], "Scope": key[2], "Field": key[3],
-               "Issue / Review Reason": key[4], "Occurrences": len(rows),
-               "First Detail": f"Review Required!A{rows[0]}"}
+        yield {"Severity": key[0], "Area": key[1], "Scope": key[2], "Field": key[3],
+               "Finding": key[4], "Occurrences": len(rows),
+               "First Detail": f"Config Findings!A{rows[0]}"}

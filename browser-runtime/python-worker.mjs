@@ -194,18 +194,23 @@ self.onmessage = ({data}) => {
     if (cancelledIds.delete(id)) {
       return;
     }
-    // Use a string sentinel across the JS/Python boundary: JS null is jsnull, not None.
+    // Use fixed diagnostic stages; never expose configuration, filenames,
+    // Python tracebacks or exception messages through worker responses.
+    let stage = 'wasm';
     let mountPath = '';
-    python.globals.set('browser_request', JSON.stringify(request));
-    python.globals.set('browser_body', new Uint8Array(body));
     let result;
+    let response;
+    const globals = [];
+    const setGlobal = (name, value) => { python.globals.set(name, value); globals.push(name); };
     try {
       await prepareWasm(request, body);
+      stage = 'documents';
       if (request.method === 'POST' && /^\/api\/tsf\/(health|logs|tac)\/export$/.test(request.path)) {
         let format;
         try { format = String(JSON.parse(new TextDecoder().decode(body)).format || '').toLowerCase(); } catch {}
         if (format === 'word' || format === 'pdf') await loadDocumentPackage(format);
       }
+      stage = 'mount';
       if (mountedFile) {
         const directory = '/input-' + id;
         const fs = python.FS.filesystems?.WORKERFS;
@@ -218,12 +223,16 @@ self.onmessage = ({data}) => {
         mounts.set(mountPath, directory);
         self.postMessage({type: 'archive-progress', id, stage: 'indexing', fraction: null});
       }
-      python.globals.set('browser_mount', mountPath);
-      python.globals.set('browser_progress', (stage, fraction) => {
+      stage = 'dispatch';
+      setGlobal('browser_request', JSON.stringify(request));
+      setGlobal('browser_body', new Uint8Array(body));
+      setGlobal('browser_mount', mountPath);
+      setGlobal('browser_progress', (stage, fraction) => {
         self.postMessage({type: 'archive-progress', id, stage: String(stage),
           fraction: typeof fraction === 'number' ? fraction : null});
       });
       result = python.runPython("wsgi_adapter.dispatch(browser_request, bytes(browser_body.to_py()), browser_mount, browser_progress)");
+      stage = 'response';
       const [status, headers, payload] = result.toJs({create_pyproxies: false});
       // toJs already copies Python bytes to a JS typed array. Transfer its
       // standalone backing buffer directly; copy only a partial/non-owned view.
@@ -232,18 +241,28 @@ self.onmessage = ({data}) => {
         payload.buffer !== python?._module?.HEAPU8?.buffer ? payload : Uint8Array.from(payload);
       const metrics = { elapsedMs: Math.round(performance.now() - started),
         wasmBeforeBytes: before, wasmAfterBytes: heapBytes(), responseBytes: bytes.byteLength, excelPackageLoaded, wasmGroupsLoaded: [...loadedWasmPackages] };
-      self.postMessage({id, status, headers: JSON.parse(headers), body: bytes.buffer, metrics}, [bytes.buffer]);
+      response = {id, status, headers: JSON.parse(headers), body: bytes.buffer, metrics};
+    } catch (error) {
+      const code = error instanceof WebAssembly.RuntimeError ? 'runtime' : stage;
+      console.error('Local worker operation failed:', code);
+      response = {id, error: code};
     } finally {
-      result?.destroy();
-      python.globals.delete('browser_request');
-      python.globals.delete('browser_body');
-      python.globals.delete('browser_mount');
-      python.globals.delete('browser_progress');
-      releaseMounts(JSON.parse(python.runPython('wsgi_adapter.finish_archive_request()')));
+      // Preserve the original failure and send exactly one response, only
+      // after cleanup. A failed cleanup must not mask an earlier error.
+      try {
+        result?.destroy();
+        for (const name of globals) python.globals.delete(name);
+        releaseMounts(JSON.parse(python.runPython('wsgi_adapter.finish_archive_request()')));
+      } catch {
+        console.error('Local worker operation failed: cleanup');
+        if (!response?.error) response = {id, error: 'cleanup'};
+      }
     }
-  }).catch(error => {
-    console.error('Local worker operation failed:', error?.name || 'Error');
+    if (cancelledIds.delete(id)) return;
+    self.postMessage(response, response.body ? [response.body] : []);
+  }).catch(() => {
+    console.error('Local worker operation failed: runtime');
     cancelledIds.delete(data?.id);
-    self.postMessage({id: data?.id, error: true});
+    self.postMessage({id: data?.id, error: 'runtime'});
   });
 };

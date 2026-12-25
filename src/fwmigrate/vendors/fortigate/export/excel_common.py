@@ -491,7 +491,7 @@ def _sheet_for_domain(domain: str) -> str:
         "static_route": "Routes",
         "user_group": "User Groups",
         "ips_sensor": "IPS Sensors",
-    }.get(domain, "FortiGate Source Inventory")
+    }.get(domain, "Source Inventory")
 
 
 def _safe_command_value(

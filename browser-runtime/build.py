@@ -332,6 +332,11 @@ def build(*, skip_frontend: bool = False, pack_zip: bool = False, zip_out: Path 
             fetch_built(pkg_name)
 
     runtime_hash = _hash_directory(runtime_dir)
+    # The lock and native wheels are part of the runtime. A version-only URL
+    # can serve a previous lock/wheel from an already controlled browser tab.
+    runtime_rel = f"runtime/pyodide-{VERSION}-{runtime_hash[:16]}"
+    runtime_dir.rename(OUT / runtime_rel)
+    runtime_dir = OUT / runtime_rel
     runtime_assets = [path.relative_to(OUT).as_posix() for path in sorted(runtime_dir.rglob("*")) if path.is_file()]
 
     # 2. Independently cached pure-Python dependencies.
@@ -407,6 +412,7 @@ def build(*, skip_frontend: bool = False, pack_zip: bool = False, zip_out: Path 
     )
 
     # 5. Update index.html with strict CSP and independent bootstrap script.
+    shutil.copy2(Path(__file__).with_name("startup.js"), OUT / "startup.js")
     index = OUT / "index.html"
     html = index.read_text(encoding="utf-8").replace('src="/theme-init.js"', 'src="./theme-init.js"')
     html = html.replace('href="/favicon.svg"', 'href="./favicon.svg"')
@@ -416,19 +422,20 @@ def build(*, skip_frontend: bool = False, pack_zip: bool = False, zip_out: Path 
         '    <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />',
         1,
     )
-    policy = (
-        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "
-        "worker-src 'self'; connect-src 'self' https://security-cve-api.23120943.workers.dev/; style-src 'self' 'unsafe-inline'; "
-        "img-src 'self' data: blob:; font-src 'self' data:; "
-        "object-src 'none'; base-uri 'self'; form-action 'none'"
-    )
+    policy = json.loads(Path(__file__).with_name("security-policy.json").read_text(encoding="utf-8"))["contentSecurityPolicy"]
     html = html.replace(
         "<head>",
         '<head>\n    <meta http-equiv="Content-Security-Policy" content="'
         + policy
-        + '">\n    <script src="./'
+        + '">\n    <script src="./startup.js"></script>\n    <script src="./'
         + engine_rel
         + '/bootstrap.js"></script>',
+        1,
+    )
+    html = html.replace(
+        '<div id="root"></div>',
+        '<div id="root"><div id="fmt-startup" role="status" style="padding:2rem;font-family:system-ui">'
+        '<p>Loading Firewall Migration Tool…</p><a href="./">Reload application</a></div></div>',
         1,
     )
     index.write_text(html, encoding="utf-8")

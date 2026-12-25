@@ -223,7 +223,7 @@ def register_source_routes(app, collector_registry=None) -> None:
 
     @app.route("/api/source-objects/analysis", methods=["POST"])
     def analyze_source_objects():
-        """Run bounded address analysis only when requested by the Objects view."""
+        """Run bounded address analysis for selected objects and compatible API clients."""
         payload = request.get_json(silent=True)
         if not isinstance(payload, dict):
             return jsonify({"error": "Object analysis request must be an object"}), 400

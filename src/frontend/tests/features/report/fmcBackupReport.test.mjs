@@ -93,7 +93,10 @@ test('FMC backup tables and CSV retain complete safe selector and coverage evide
     name: '=formula', source_port: 'eq 80', destination_port: 'range 443 445' }
   assert.equal(csvCell(row, 'members'), csvEscape(JSON.stringify(['A', 'B', 'C', { name: 'D' }])))
   assert.equal(csvCell(row, 'name'), "'=formula")
-  assert.equal(csvCell({ members: row.members }, 'members'), csvEscape(row.members))
+  // Every vendor uses the same lossless, secret-safe CSV representation.
+  assert.equal(csvCell({ members: row.members }, 'members'), csvEscape(JSON.stringify(['A', 'B', 'C', { name: 'D' }])))
+  assert.equal(csvCell({ members: [{ name: 'D', uid: 'id-1', password: 'secret' }] }, 'members'),
+    csvEscape(JSON.stringify([{ name: 'D', uid: 'id-1' }])))
   const services = defaultColumns([row], 'services', 'cisco_ftd')
   assert.ok(services.includes('source_port') && services.includes('destination_port'))
   const coverage = defaultColumns([{ name: 'FirewallRule.disabled', target: 'enabled', status: 'Extracted',

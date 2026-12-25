@@ -52,7 +52,7 @@ def test_palo_alto_source_preview_and_excel_are_registered():
         for row in exported["Summary"].iter_rows(values_only=True)
     )
     assert next(exported["Interfaces"].iter_rows(min_row=2, max_row=2, max_col=1, values_only=True))[0] == "Back to Summary"
-    assert {"PAN-OS Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"}.isdisjoint(exported.sheetnames)
+    assert {"Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"}.isdisjoint(exported.sheetnames)
 
 
 from tests.support.analysis import analyze_source_cached, get_reporter, read_fixture

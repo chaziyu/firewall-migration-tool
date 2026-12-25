@@ -7,7 +7,7 @@ from fwmigrate.source_reporting.engineer_excel import ENGINEER_HEADERS, hidden_e
 
 SHEET_ORDER: tuple[str, ...] = (
     "Summary",
-    "Review Required",
+    "Config Findings",
 
     # Objects
     "Tags",
@@ -153,8 +153,8 @@ SHEET_ORDER: tuple[str, ...] = (
 
     # Technical / traceability
     "Unresolved References",
-    "Unsupported",
-    "PAN-OS Source Inventory",
+    "Unsupported Source",
+    "Source Inventory",
     "PAN-OS Source Appendix",
     "Extraction Coverage",
 )
@@ -163,14 +163,14 @@ SHEET_ORDER: tuple[str, ...] = (
 SHEET_HEADERS: dict[str, tuple[str, ...]] = {
     "Summary": (),
 
-    "Review Required": (
+    "Config Findings": (
         "Severity",
-        "Category",
+        "Area",
         "Object",
         "Scope Type",
         "Scope Name",
         "Field",
-        "Issue / Review Reason",
+        "Finding",
         "Source Sheet",
         "Source Evidence",
     ),
@@ -1134,13 +1134,13 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
         "Reason",
     ),
 
-    "Unsupported": (
+    "Unsupported Source": (
         "Source Path",
         "Status",
         "Reason",
     ),
 
-    "PAN-OS Source Inventory": (
+    "Source Inventory": (
         "Scope Type",
         "Scope Name",
         "Device",
@@ -1301,7 +1301,7 @@ DERIVED_COLUMNS_BY_SHEET: dict[str, tuple[str, ...]] = {
 # Engineer analysis sheets retain native worksheets and source evidence.
 SHEET_ORDER = (*SHEET_ORDER[:2], "Review Summary", *ENGINEER_HEADERS, *SHEET_ORDER[2:])
 SHEET_HEADERS.update(ENGINEER_HEADERS)
-SHEET_HEADERS["Review Summary"] = ("Severity", "Category", "Scope", "Field", "Issue / Review Reason", "Occurrences", "First Detail")
+SHEET_HEADERS["Review Summary"] = ("Severity", "Area", "Scope", "Field", "Finding", "Occurrences", "First Detail")
 # Keep legacy fields available while promoting engineer-facing columns.
 def _promote_columns(name: str, leading: tuple[str, ...], additions: tuple[str, ...] = ()) -> None:
     headers = (*SHEET_HEADERS[name], *additions)

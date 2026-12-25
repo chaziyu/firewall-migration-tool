@@ -87,7 +87,7 @@ def test_fortigate_excel_keeps_control_characters_and_all_large_group_members(pr
     assert members.splitlines() == names
     assert any(cell.value == 'visible\\u0001é' for row in workbook['Address Groups'] for cell in row)
     if profile == 'full':
-        inventory = ''.join(row[4] for row in rows if row[0] == 'FortiGate Source Inventory')
+        inventory = ''.join(row[4] for row in rows if row[0] == 'Source Inventory')
         assert all(name in inventory for name in names)
 
 
@@ -171,7 +171,7 @@ def test_panos_fast_does_not_build_source_appendix(monkeypatch):
     workbook = load_workbook(io.BytesIO(response.data))
     try:
         summary = str(list(workbook["Summary"].values))
-        for name in ("PAN-OS Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"):
+        for name in ("Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"):
             assert name not in workbook.sheetnames
             assert name in summary
     finally:
@@ -193,7 +193,7 @@ def test_panos_excel_defaults_to_fast_and_explicit_full_is_preserved():
     assert default.status_code == full.status_code == other.status_code == 200
     default_book, full_book, other_book = [load_workbook(io.BytesIO(item.data), read_only=True) for item in (default, full, other)]
     try:
-        evidence_sheets = {"PAN-OS Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"}
+        evidence_sheets = {"Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"}
         assert evidence_sheets <= set(full_book.sheetnames)
         assert evidence_sheets.isdisjoint(default_book.sheetnames)
         assert default_book["Addresses"]["A2"].value == "Back to Summary"
@@ -262,8 +262,8 @@ def test_palo_alto_excel_preserves_secret_like_object_names_after_upload(profile
 
 @pytest.mark.parametrize("transport", ("upload", "preview"))
 @pytest.mark.parametrize(("vendor", "fixture", "excluded"), (
-    ("fortigate", "example_fortigate.conf", {"FortiGate Source Inventory", "Extraction Coverage"}),
-    ("palo_alto", "example_palo_alto.xml", {"PAN-OS Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"}),
+    ("fortigate", "example_fortigate.conf", {"Source Inventory", "Extraction Coverage"}),
+    ("palo_alto", "example_palo_alto.xml", {"Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"}),
 ))
 def test_excel_selector_reaches_real_vendor_profiles(vendor, fixture, excluded, transport, monkeypatch):
     client = create_app({"TESTING": True}).test_client()
@@ -314,7 +314,7 @@ def test_excel_selector_reaches_real_vendor_profiles(vendor, fixture, excluded, 
         assert "CONFIGURATION INVENTORY" in {row[0] for row in full["Summary"].values}
     if vendor == "palo_alto":
         for workbook in (fast, full):
-            assert "Review Required" in workbook.sheetnames
+            assert "Config Findings" in workbook.sheetnames
             assert "Validation" not in workbook.sheetnames
     assert excluded <= set(full.sheetnames)
     assert excluded.isdisjoint(fast.sheetnames)
@@ -329,14 +329,14 @@ def test_excel_selector_reaches_real_vendor_profiles(vendor, fixture, excluded, 
         assert full_sheet.sheet_view.showGridLines is not False
         fast_rows = list(fast_sheet.iter_rows(min_row=header_row, values_only=True))
         full_rows = list(full_sheet.iter_rows(min_row=header_row, values_only=True))
-        if vendor == "fortigate" and name == "Unsupported":
+        if vendor == "fortigate" and name == "Unsupported Source":
             # FortiGate redirects its inventory reference in FAST exports.
             fast_rows = [row[:-1] for row in fast_rows]
             full_rows = [row[:-1] for row in full_rows]
-        if name == "Review Required" and vendor in {"fortigate", "palo_alto"}:
+        if name == "Config Findings" and vendor in {"fortigate", "palo_alto"}:
             from tests.support.excel import comparable_review_rows
 
-            inventory = "FortiGate Source Inventory" if vendor == "fortigate" else "PAN-OS Source Inventory"
+            inventory = "Source Inventory"
             full_rows = comparable_review_rows(full_rows, inventory)
             fast_rows = comparable_review_rows(fast_rows, "Not included in FAST")
         assert fast_rows == full_rows, (vendor, name)

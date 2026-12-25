@@ -35,8 +35,8 @@ def _write_summary(
     workbook: Workbook, context: _PANExcelContext, row_counts: Mapping[str, int], profile: ExcelExportProfile,
 ) -> None:
     sheet = workbook["Summary"] if "Summary" in workbook.sheetnames else workbook.create_sheet("Summary")
-    coverage_sheets = {"Review Required", "Review Summary", "Unresolved References", "Unsupported",
-                       "PAN-OS Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"}
+    coverage_sheets = {"Config Findings", "Review Summary", "Unresolved References", "Unsupported Source",
+                       "Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"}
     lifecycle_result = evaluate_paloalto_lifecycle(
         context.config.detail_version or context.config.source_version,
         is_exact_version=bool(context.config.detail_version),
@@ -71,9 +71,9 @@ def _write_summary(
                       value == status for values in context.domain_statuses.values() for value in values))
                     for status in ("PARTIAL", "SOURCE_ONLY", "UNSUPPORTED")),
                   ("Export Limitations", (
-                      "FAST omits PAN-OS Source Inventory, Extraction Coverage, and PAN-OS Source Appendix. "
+                      "FAST omits Source Inventory, Extraction Coverage, and PAN-OS Source Appendix. "
                       "Use FULL for complete source traceability." if profile is ExcelExportProfile.FAST else
-                      "FULL includes PAN-OS Source Inventory, Extraction Coverage, and PAN-OS Source Appendix."
+                      "FULL includes Source Inventory, Extraction Coverage, and PAN-OS Source Appendix."
                   ))),
         lifecycle=build_paloalto_lifecycle_excel_rows(lifecycle_result),
     )
@@ -141,11 +141,11 @@ def _write_table(
     sheet.append(cells)
     # Short metadata repeats across rows. Longer values still need cell-level overflow handling.
     safe_short_text = lru_cache(maxsize=256)(excel_safe_value)
-    readable = name not in {"PAN-OS Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"}
+    readable = name not in {"Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"}
     row_count = 0
     for row_count, row in enumerate(rows, 1):
-        if name == "Review Required":
-            row = {**row, "Source Evidence": "PAN-OS Source Inventory" if full else "Not included in FAST"}
+        if name == "Config Findings":
+            row = {**row, "Source Evidence": "Source Inventory" if full else "Not included in FAST"}
         row_number = row_count + 3
         check_report_dimensions(row_number, len(headers))
         if readable:
@@ -159,7 +159,7 @@ def _write_table(
                 values.append(value)
             native = False
         if name == "Review Summary" and row.get("First Detail"):
-            target = f"#'Review Required'!{row['First Detail'].split('!', 1)[1]}"
+            target = f"#'Config Findings'!{row['First Detail'].split('!', 1)[1]}"
             align = Alignment(vertical="top", wrap_text=True)
             if streaming:
                 cell = FastCell("Open detail", font=_LINK_FONT, alignment=align, hyperlink=target)
@@ -184,9 +184,9 @@ def _build_workbook(context: _PANExcelContext, profile: ExcelExportProfile, work
     workbook.create_sheet("Summary")
     counts = {}
     full = profile is ExcelExportProfile.FULL
-    full_only = {"PAN-OS Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"}
-    required_sheets = {"Review Required", "Review Summary"} | full_only
-    fixed_schema = required_sheets | {"Unsupported", "Unresolved References", *ENGINEER_HEADERS}
+    full_only = {"Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"}
+    required_sheets = {"Config Findings", "Review Summary"} | full_only
+    fixed_schema = required_sheets | {"Unsupported Source", "Unresolved References", *ENGINEER_HEADERS}
     for name in SHEET_ORDER:
         if name == "Summary" or (not full and name in full_only):
             continue

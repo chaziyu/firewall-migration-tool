@@ -65,8 +65,6 @@ from .excel_rows import (
 
 
 _TITLE_FILL = PatternFill("solid", fgColor="17324D")
-_REVIEW_FILL = PatternFill("solid", fgColor="FEF3C7")
-_ERROR_FILL = PatternFill("solid", fgColor="FEE2E2")
 _WHITE_FONT = Font(color="FFFFFF", bold=True)
 _TITLE_FONT = Font(color="FFFFFF", bold=True, size=14)
 _MUTED_FONT = Font(color="667085", italic=True, size=9)
@@ -112,9 +110,9 @@ _SOURCE_INVENTORY_WIDTHS = {
     "Line End": 12,
 }
 
-_REQUIRED_SHEETS = frozenset({"Review Required", "Review Summary", "Extraction Coverage"})
-_FULL_ONLY_SHEETS = frozenset({"FortiGate Source Inventory", "Extraction Coverage"})
-_FIXED_EVIDENCE_SHEETS = _REQUIRED_SHEETS | {"Unsupported", "Unresolved References", *ENGINEER_HEADERS}
+_REQUIRED_SHEETS = frozenset({"Config Findings", "Review Summary", "Extraction Coverage"})
+_FULL_ONLY_SHEETS = frozenset({"Source Inventory", "Extraction Coverage"})
+_FIXED_EVIDENCE_SHEETS = _REQUIRED_SHEETS | {"Unsupported Source", "Unresolved References", *ENGINEER_HEADERS}
 
 
 def _hidden_headers_for_sheet(sheet_name: str) -> set[str]:
@@ -335,7 +333,7 @@ def _build_workbook(
     for sheet_name in SHEET_ORDER:
         if sheet_name == "Summary" or (fast and sheet_name in _FULL_ONLY_SHEETS):
             continue
-        if sheet_name == "FortiGate Source Inventory":
+        if sheet_name == "Source Inventory":
             _write_source_inventory_sheet(workbook, context)
             continue
         sheet_started = perf_counter() if metrics is not None else 0.0
@@ -407,8 +405,8 @@ def _build_summary(
     counts.extend((sheet.title, max(0, sheet._row_num - 3), sheet.title)
                   for sheet in workbook.worksheets if isinstance(sheet, FastWorksheet)
                   and sheet.title != "Summary" and sheet.title not in covered)
-    coverage_labels = {"Review Required", "Review Summary", "Source-only Sections",
-                       "Unresolved References", "Extraction Coverage", "FortiGate Source Inventory"}
+    coverage_labels = {"Config Findings", "Review Summary", "Source-only Sections",
+                       "Unresolved References", "Extraction Coverage", "Source Inventory"}
     meta = context.extracted.source_metadata
     lifecycle_result = evaluate_fortigate_lifecycle(
         meta.hardware_model,
@@ -426,6 +424,7 @@ def _build_summary(
         profile=context.profile.value.upper(),
         validation=(("Errors", len(context.validation.errors)),
                     ("Warnings", len(context.validation.warnings)),
+                     ("Informational", sum(issue.severity.value == "info" for issue in context.validation.issues)),
                     ("Unresolved References", len(context.derived.broken_references))),
         inventory=(item for item in counts if item[0] not in coverage_labels),
         coverage=(("Source Sections Found", len(context.source_paths)),
@@ -491,8 +490,7 @@ def _write_table_sheet(
     sheet.append(cells)
 
     first_detail_col = headers.index("First Detail") if sheet_name == "Review Summary" and "First Detail" in headers else -1
-    raw_capture_col = headers.index("Raw Capture Location") if sheet_name == "Unsupported" and not fast and "Raw Capture Location" in headers else -1
-    severity_col = headers.index("Severity") if fast and sheet_name == "Review Required" and "Severity" in headers else -1
+    raw_capture_col = headers.index("Raw Capture Location") if sheet_name == "Unsupported Source" and not fast and "Raw Capture Location" in headers else -1
     row_count = 0
     for row in (() if first is None else chain((first,), row_iter)):
         row_count += 1
@@ -506,16 +504,11 @@ def _write_table_sheet(
             cell = _fast_cell(sheet, "Open detail", font=_LINK_FONT, alignment=_BODY_ALIGNMENT)
             cell.hyperlink = f"#'{target_sheet}'!{target_cell}"
             values[first_detail_col] = cell
-        elif raw_capture_col >= 0 and row.get("Raw Capture Location") == "FortiGate Source Inventory":
+        elif raw_capture_col >= 0 and row.get("Raw Capture Location") == "Source Inventory":
             cell = _fast_cell(sheet, excel_safe_value(values[raw_capture_col]), font=_LINK_FONT, alignment=_BODY_ALIGNMENT)
-            cell.hyperlink = "#'FortiGate Source Inventory'!A1"
+            cell.hyperlink = "#'Source Inventory'!A1"
             values[raw_capture_col] = cell
-        if severity_col >= 0:
-            value = excel_safe_value(values[severity_col])
-            fill = _ERROR_FILL if str(value or "").lower() == "error" else _REVIEW_FILL
-            values[severity_col] = _fast_cell(sheet, value, fill=fill, alignment=_BODY_ALIGNMENT)
-        else:
-            style_severity(sheet, values, headers)
+        style_severity(sheet, values, headers)
         remember_source_link(sheet, row_number, headers, row)
         outline = row.get("__outline_level__")
         if isinstance(outline, int) and outline > 0:
@@ -532,7 +525,7 @@ def _write_source_inventory_sheet(
     *,
     rows: Iterable[tuple[Any, ...]] | None = None,
 ) -> None:
-    sheet_name = "FortiGate Source Inventory"
+    sheet_name = "Source Inventory"
     headers = SHEET_HEADERS[sheet_name]
     sheet = workbook.create_sheet(sheet_name)
     configure_engineer_sheet(sheet)
@@ -648,7 +641,7 @@ def _sheet_note(
         return "Derived configuration analysis only. No live health, reachability, or safe-deletion conclusion. Review the native worksheets for evidence."
     if sheet_name == "Central SNAT":
         return "Explicit ordered Central SNAT source rules; derived translation and review reasons come from the existing transform."
-    if sheet_name == "FortiGate Source Inventory":
+    if sheet_name == "Source Inventory":
         if profile is ExcelExportProfile.FAST:
             return (
                 f"{row_count} selected source row(s). FAST retains source-only, model-gap, "
@@ -740,8 +733,8 @@ def _inventory_counts(context: _ExcelContext) -> list[tuple[str, int, str]]:
         ("IPS Sensors", len(config.ips_sensors), "IPS Sensors"),
         ("External Resources", len(config.external_resources), "External Resources"),
         ("FortiClient EMS Entries", ems["reportable_entries"], "FortiClient EMS"),
-        ("Review Required", len(context.validation.issues), "Review Required"),
-        ("Source-only Sections", len(source_only), "Unsupported"),
+        ("Config Findings", len(context.validation.issues), "Config Findings"),
+        ("Source-only Sections", len(source_only), "Unsupported Source"),
     ]
     return counts
 

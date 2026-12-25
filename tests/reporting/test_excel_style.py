@@ -292,7 +292,7 @@ def test_fortigate_inventory_escapes_cli_scope_after_reload():
     output = BytesIO()
     reporter.export_excel(analysis, output, profile="full")
     workbook = load_workbook(BytesIO(output.getvalue()))
-    sheet = workbook["FortiGate Source Inventory"]
+    sheet = workbook["Source Inventory"]
     column = next(cell.column for cell in sheet[3] if cell.value == "CLI Scope")
     assert sheet.max_row > 3
     assert all(sheet.cell(row, column).value == "'\t=1+1" for row in range(4, sheet.max_row + 1))

@@ -73,8 +73,10 @@ class NormalizedCentralSNAT:
     applicability: str = "Mode unverified"
 
 
-def nat_modes(config):
-    """Resolve explicit VDOM settings only; never infer mode from rule presence."""
+def nat_modes(config, effective_values=()):
+    """Resolve VDOM settings using explicit values and documented defaults."""
+    defaults = {(item.vdom, item.field): item.value for item in effective_values
+                if item.kind == "system_settings"}
     grouped = {}
     for row in config.system_settings:
         if row.vdom is not None:
@@ -84,18 +86,20 @@ def nat_modes(config):
         if len(rows) != 1:
             continue
         row = rows[0]
-        if row.ngfw_mode == "policy-based":
+        ngfw_mode = row.ngfw_mode if row.ngfw_mode is not None else defaults.get((scope, "ngfw_mode"))
+        central_nat = row.central_nat if row.central_nat is not None else defaults.get((scope, "central_nat"))
+        if ngfw_mode == "policy-based":
             modes[scope] = "Central NAT"
-        elif row.central_nat == "enable" and row.ngfw_mode in {None, "profile-based"}:
+        elif central_nat == "enable" and ngfw_mode in {None, "profile-based"}:
             modes[scope] = "Central NAT"
-        elif row.central_nat == "disable" and row.ngfw_mode == "profile-based":
+        elif central_nat == "disable" and ngfw_mode == "profile-based":
             modes[scope] = "Policy NAT"
     return modes
 
 
-def transform_central_nat(config):
+def transform_central_nat(config, *, effective_values=()):
     result = []
-    modes = nat_modes(config)
+    modes = nat_modes(config, effective_values)
     for order, rule in enumerate(config.central_snat):
         issues = []
         if rule.raw_extra:
@@ -136,7 +140,7 @@ def transform_nat(
         or build_reference_index(config)
     )
     sdwan_zone_interfaces = _sdwan_zone_interface_index(config)
-    modes = nat_modes(config)
+    modes = nat_modes(config, effective_values)
     central_scopes = {row.vdom or "root" for row in config.central_snat}
     pool_type_defaults = {}
     for entry in effective_values:

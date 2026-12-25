@@ -566,7 +566,7 @@ test('policy defaults preserve active match restrictions and hide technical meta
   const common = { name: 'Rule', source_addresses: ['any'], destination_addresses: ['any'], services: ['HTTPS'], action: 'allow' }
   const examples = [
     ['fortigate', { ...common, rule_order: 1, policy_id: 5, vdom: 'root', effective_action: 'accept', effective_status: 'enable', nat: false, internet_service: 'enable', internet_service_name: ['Microsoft-Web'], internet_service_catalog: { large: true }, schedule: 'always', logtraffic: 'all' },
-      ['rule_order', 'policy_id', 'internet_service', 'internet_service_name', 'nat', 'effective_action', 'effective_status'], ['vdom', 'action', 'internet_service_catalog', 'schedule', 'logtraffic']],
+      ['policy_id', 'rule_order', 'internet_service', 'internet_service_name', 'nat', 'effective_action', 'effective_status'], ['vdom', 'action', 'internet_service_catalog', 'schedule', 'logtraffic']],
     ['palo_alto', { ...common, rule_order: 1, scope: 'vsys1', application: ['ssl'], disabled: false, target: ['fw-a'], source_user: ['alice'], category: ['any'] },
       ['application', 'services', 'disabled', 'target', 'source_user'], ['scope', 'category']],
     ['juniper_srx', { ...common, rule_order: 1, policy_scope: 'zone', applications: ['junos-https'], dynamic_applications: ['example'], effective_state: 'active', scope: 'root' },
@@ -653,7 +653,7 @@ test('FortiGate policy defaults keep eleven core columns and one conditional mat
     destination_addresses: ['all'], services: ['HTTPS'], effective_action: 'accept',
     nat: 'enable', effective_status: 'enable', match_conditions: null, schedule: 'always',
   }
-  const core = ['rule_order', 'policy_id', 'name', 'source_interfaces', 'source_addresses',
+  const core = ['policy_id', 'rule_order', 'name', 'source_interfaces', 'source_addresses',
     'destination_interfaces', 'destination_addresses', 'services', 'effective_action', 'nat', 'effective_status']
   assert.deepEqual(defaultColumns([base], 'policies', 'fortigate'), core)
   assert.ok(!rowColumns([base], 'policies', 'fortigate').includes('match_conditions'))
@@ -672,7 +672,11 @@ test('FortiGate policy defaults keep eleven core columns and one conditional mat
     assert.ok(!preferred.includes(key), key)
   }
   assert.deepEqual(restoreColumnSelection(undefined, available, preferred), preferred)
-  assert.deepEqual(restoreColumnSelection(['rule_order', 'name', 'groups'], available, preferred), ['rule_order', 'name', 'groups'])
+  assert.deepEqual(restoreColumnSelection(['rule_order', 'name', 'groups'], available, preferred), ['policy_id', 'rule_order', 'name', 'groups'])
+  assert.ok(available.includes('rule_order'))
+  assert.ok(preferred.includes('rule_order'))
+  assert.deepEqual(restoreColumnSelection(['policy_id', 'name'], available, preferred), ['policy_id', 'name'])
+  assert.ok(defaultColumns([{ ...base, policy_id: null }], 'policies', 'fortigate').includes('rule_order'))
   assert.ok(defaultColumns([base, { ...restricted, vdom: 'branch' }], 'policies', 'fortigate').includes('vdom'))
   assert.ok(estimateColumnWidthPx('policy_id', rows, { policy: true }) >= 72)
   assert.ok(estimateColumnWidthPx('rule_order', rows, { policy: true }) >= 60)
@@ -715,4 +719,25 @@ test('hasDistinctValues preserves primitive type distinction and short-circuits'
   assert.equal(hasDistinctValues([{ flag: true }, { flag: 'true' }], 'flag'), true)
   assert.equal(hasDistinctValues([{ scope: 'root' }, { scope: 'root' }], 'scope'), false)
   assert.equal(hasDistinctValues([{ scope: '' }, { scope: null }], 'scope'), false)
+})
+
+
+test('FortiGate proxy addresses belong to Objects and retain raw match evidence', () => {
+  const regex = String.raw`^\\[([0-9a-f:]+)\\]$`
+  const rows = [{ name: 'IPv6-address', type: 'host-regex', host_regex: regex, vdom: 'root' }]
+  const original = structuredClone(rows)
+  const groups = reportSections({
+    proxy_addresses: rows,
+    proxy_policies: [{ policy_id: 1, name: 'proxy-rule' }],
+    addresses: [{ name: 'host', type: 'ipmask' }],
+  }, {}, 'fortigate')
+  assert.deepEqual(groups.find(group => group.label === 'Objects').subsections.map(section => section.key), ['addresses', 'proxy_addresses'])
+  assert.deepEqual(groups.find(group => group.label === 'Policies & NAT').subsections.map(section => section.key), ['proxy_policies'])
+  assert.deepEqual(defaultColumns(rows, 'proxy_addresses', 'fortigate'), ['name', 'type', 'host_regex'])
+  assert.deepEqual(rowColumns(rows, 'proxy_addresses', 'fortigate').slice(0, 3), ['name', 'type', 'host_regex'])
+  assert.equal(presentation.inventoryDisplayText('type', 'host-regex', 'proxy_addresses'), 'Host Regex Match')
+  assert.equal(presentation.inventoryDisplayText('type', 'host-regex', 'addresses'), 'host-regex')
+  assert.equal(presentation.inventoryDisplayText('host_regex', regex, 'proxy_addresses'), regex)
+  assert.deepEqual(rows, original)
+  assert.ok(defaultColumns([...rows, { ...rows[0], vdom: 'branch' }], 'proxy_addresses', 'fortigate').includes('vdom'))
 })

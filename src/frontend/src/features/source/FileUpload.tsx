@@ -89,7 +89,9 @@ export function FileUpload({ file, onChange, accept, title = 'Drop your configur
         id={inputId}
         type="file"
         aria-label={title}
-        accept={accept}
+        // Static Web uses post-selection validation for proprietary extensions:
+        // iOS can disable otherwise valid files when the native picker is filtered.
+        accept={import.meta.env?.VITE_BROWSER_RUNTIME === '1' && validateFile ? undefined : accept}
         disabled={disabled}
         className="visually-hidden"
         aria-describedby={error ? `${inputId}-error` : undefined}

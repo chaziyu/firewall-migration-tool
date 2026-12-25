@@ -1,5 +1,5 @@
 SHEET_ORDER = (
-    "Summary", "Review Required", "Validation", "Source Inventory", "Extraction Coverage",
+    "Summary", "Migration Review", "Config Findings", "Source Inventory", "Extraction Coverage",
     "Unsupported Source", "Unresolved References", "Additional Settings",
     "Interfaces", "Interface Details", "Interface Addresses", "Zones", "Routing Instances",
     "Address Books", "Addresses", "Address Sets",
@@ -96,8 +96,8 @@ SHEET_HEADERS = {
     "APBR Relationships": ("Context", "Source Type", "Source Name", "Relationship", "Target Type", "Target Name", "Resolved", "Source Effective", "Status"),
     "Inheritance": ("Record Type", "Context", "Origin", "Status", "Target Path", "Source Path", "Source Group", "Group Chain", "Source Order", "Active", "Value"),
     "Effective Objects": ("Context", "Object Type", "Name", "Owner", "Source Presence", "Attributes"),
-    "Review Required": ("Severity", "Code", "Category", "Message", "Context", "Source Path", "Object", "Field"),
-    "Validation": ("Code", "Severity", "Category", "Message", "Context Type", "Context", "Source Path", "Object Type", "Object", "Field", "Reference", "Expected Type", "Resolution Status", "Candidate Target Paths"),
+    "Migration Review": ("Severity", "Code", "Area", "Finding", "Scope", "Source Path", "Object", "Field"),
+    "Config Findings": ("Severity", "Area", "Object", "Scope", "Finding", "Code", "Context Type", "Source Path", "Object Type", "Field", "Reference", "Expected Type", "Resolution Status", "Candidate Target Paths"),
     "Extraction Coverage": ("Context", "Source Path", "Source Commands", "Extracted", "Partial", "Source Only", "Unsupported", "Unknown", "Ignored", "Parse Errors", "Unresolved References", "Status", "Review Required"),
     "Unsupported Source": ("Context", "Source Path", "Source Name", "Reason", "Raw Capture"),
     "Unresolved References": ("Context Type", "Context", "Source Path", "Source Object", "Source Field", "Reference", "Expected Type", "Resolution", "Reason", "Candidate Target Paths"),

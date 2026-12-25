@@ -281,8 +281,8 @@ def test_fortigate_full_and_fast_profiles_keep_their_workbook_contracts():
     assert workbooks[ExcelExportProfile.FULL]["Addresses"]["A1"].value == "Addresses"
     assert workbooks[ExcelExportProfile.FAST]["Addresses"]["A1"].value == "Addresses"
     assert workbooks[ExcelExportProfile.FAST]["Addresses"]["A1"].has_style
-    assert "FortiGate Source Inventory" in workbooks[ExcelExportProfile.FULL].sheetnames
-    assert "FortiGate Source Inventory" not in workbooks[ExcelExportProfile.FAST].sheetnames
+    assert "Source Inventory" in workbooks[ExcelExportProfile.FULL].sheetnames
+    assert "Source Inventory" not in workbooks[ExcelExportProfile.FAST].sheetnames
 
 
 def test_shared_web_host_uses_fortigate_reporter_for_preview_and_excel():

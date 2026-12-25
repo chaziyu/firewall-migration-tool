@@ -3,8 +3,8 @@ SHEET_ORDER = (
     "Interfaces", "Routes", "ACP Policies", "ACP Rules", "Object Overrides", "DHCP", "Inspection Policies", "NAT Rules",
     "RA VPN Policies", "RA Connection Profiles", "RA Group Policies", "RA Address Pools",
     "RA Certificates", "RA Certificate Maps", "RA Secure Client", "RA IPsec Settings",
-    "RA Address Assignment", "Source Inventory", "Collection Completeness", "Semantic Completeness",
-    "Native Sources", "CLI Source Evidence", "Source Evidence", "Unresolved References", "Validation",
+    "RA Address Assignment", "Source Inventory", "Collection Coverage", "Derived Coverage",
+    "Native Sources", "CLI Source Evidence", "Source Evidence", "Unresolved References", "Config Findings",
 )
 
 SHEET_HEADERS = {
@@ -64,13 +64,13 @@ SHEET_HEADERS = {
     "Source Inventory": ("Source Path", "Name", "Source ID", "Record ID", "Type", "Source Context",
         "Domain", "Device", "Device Name", "Virtual Router ID", "Virtual Router", "Parent Policy ID",
         "Parent Policy", "Status", "Review Required", "Explicit Fields"),
-    "Collection Completeness": ("Collection Part", "Status", "Complete", "Count", "Failure Reason"),
-    "Semantic Completeness": ("Source Family", "Derived Status"),
+    "Collection Coverage": ("Collection Part", "Status", "Complete", "Count", "Failure Reason"),
+    "Derived Coverage": ("Source Family", "Derived Status"),
     "CLI Source Evidence": ("Record Kind", "Name", "Source Plane", "Source Context", "Line Start", "Line End", "Source Values"),
     "Source Evidence": ("Path", "Reason", "Name", "Source ID", "Source Plane", "Source Context",
         "Domain", "Device", "Line Start", "Line End", "Raw Source"),
     "Native Sources": ("Collection", "Name", "ID", "Source Context", "Source Attributes", "Raw Source"),
-    "Validation": ("Severity", "Category", "Message", "Source Plane", "Object", "Source ID",
+    "Config Findings": ("Severity", "Area", "Object", "Scope", "Finding", "Source Plane", "Source ID",
         "Source Context", "Domain", "Device"),
 }
 

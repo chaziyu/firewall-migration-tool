@@ -1,6 +1,4 @@
-import { useState, type ReactNode } from 'react'
-import { TabBar } from '../../../components/templates/TabBar'
-import { TopologyDiagram } from '../relationships/NetworkDiagram'
+import type { ReactNode } from 'react'
 import { RelationshipInspector } from '../relationships/RelationshipInspector'
 import { isSystemRelationshipSection } from '../relationships/systemModel'
 import type { SourcePreviewData, SslToIpsecResponse } from '../../source/types'
@@ -21,7 +19,6 @@ import { ReportFilters } from './ReportFilters'
 interface SectionContentProps {
   interfaceLegend?: ReactNode
   onOpenRouteLookup?: () => void
-  onOpenObjectAnalysis?: () => void
   data: SourcePreviewData
   activeSection: string
   activeObjectSection: string
@@ -77,7 +74,6 @@ interface SectionContentProps {
 export function SectionContent({
   interfaceLegend,
   onOpenRouteLookup,
-  onOpenObjectAnalysis,
   data,
   activeSection,
   activeObjectSection,
@@ -130,11 +126,7 @@ export function SectionContent({
 }: SectionContentProps) {
   const emsInventory = data.summary?.fctems_inventory as { empty_slots?: number } | undefined
   const emptyEmsSlots = data.vendor === 'fortigate' && activeObjectSection === 'fctems' && typeof emsInventory?.empty_slots === 'number' ? emsInventory.empty_slots : 0
-  const [topologyView, setTopologyView] = useState<'table' | 'diagram'>('table')
-  const topologySupported = activeObjectSection === 'interface_topology' && (data.vendor === 'fortigate' || data.vendor === 'palo_alto')
-  const diagram = topologySupported && topologyView === 'diagram'
-  const viewControl = topologySupported ? <TabBar variant="segmented" selectionMode="filter" ariaLabel="Topology view" activeId={topologyView} onChange={id => { onClearSelection(); setTopologyView(id === 'diagram' ? 'diagram' : 'table') }} tabs={[{ id: 'table', label: 'Table', icon: 'table' }, { id: 'diagram', label: 'Diagram', icon: 'diagram' }]} /> : undefined
-  if (!activeObjectSection) return <div className="report-filter-stack"><p className="report-empty">No reported configuration records in this section.</p>{onOpenRouteLookup && <button type="button" className="secondary-button button-compact" onClick={onOpenRouteLookup}>Route Lookup</button>}{onOpenObjectAnalysis && <button type="button" className="secondary-button button-compact" onClick={onOpenObjectAnalysis}>Object Analysis</button>}</div>
+  if (!activeObjectSection) return <div className="report-filter-stack"><p className="report-empty">No reported configuration records in this section.</p>{onOpenRouteLookup && <button type="button" className="secondary-button button-compact" onClick={onOpenRouteLookup}>Route Lookup</button>}</div>
   return (
     <div key={`${activeSection}:${activeObjectSection}`} className="fw-panel-enter" role="tabpanel" id={`subsection-panel-${encodeURIComponent(activeObjectSection)}`} aria-labelledby={`subsection-tab-${encodeURIComponent(activeObjectSection)}`}>
       {activeObjectSection === 'config_warnings' ? (
@@ -158,7 +150,6 @@ export function SectionContent({
       ) : awaitingSection ? (
         <>
         {onOpenRouteLookup && <div className="report-toolbar"><button type="button" className="secondary-button button-compact" onClick={onOpenRouteLookup}>Route Lookup</button></div>}
-        {onOpenObjectAnalysis && <div className="report-toolbar"><button type="button" className="secondary-button button-compact" onClick={onOpenObjectAnalysis}>Object Analysis</button></div>}
         {typeof activeSectionError === 'string' ? (
           <>
             <ErrorBanner message={activeSectionError} />
@@ -179,11 +170,9 @@ export function SectionContent({
             </button>
           </div>
         )}
-        {!diagram && <ReportFilters
+        <ReportFilters
           interfaceLegend={interfaceLegend}
-          viewControl={viewControl}
           onOpenRouteLookup={onOpenRouteLookup}
-          onOpenObjectAnalysis={onOpenObjectAnalysis}
           data={data}
           activeObjectSection={activeObjectSection}
           subsectionRows={subsectionRows}
@@ -210,11 +199,8 @@ export function SectionContent({
           sortCol={sortCol}
           onUpdateView={onUpdateView}
           onClearFilters={onClearFilters}
-        />}
-        {diagram ? <>
-          <TopologyDiagram key={data.source_digest} rows={subsectionRows} scope={effectiveScope} scopes={scopes} onScopeChange={onScopeChange} onOpen={onSelectRow} viewControl={viewControl} interfaceLegend={interfaceLegend} onOpenRouteLookup={onOpenRouteLookup} />
-          {currentSelected && <ReportDetails sourceEvidence={data.source_evidence} row={currentSelected} subsection={activeObjectSection} vendor={data.vendor} onNavigateObject={onNavigateObject} onClose={onClearSelection} />}
-        </> : activeObjectSection === 'vpn_inspector' ? (
+        />
+        {activeObjectSection === 'vpn_inspector' ? (
           <VpnInspectorView rows={filteredRows} vendor={data.vendor} />
         ) : isSingletonGrid ? (
           <>

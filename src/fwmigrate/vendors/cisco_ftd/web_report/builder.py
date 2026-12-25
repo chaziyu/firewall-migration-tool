@@ -292,6 +292,7 @@ def build_ftd_preview(
         "vendor": "cisco_ftd",
         "input_source_type": config.input_source_type,
         "source_plane": config.source_plane,
+        "source_version": config.version if config.source_plane == "ftd-cli" else None,
         "summary": {
             "generated_objects": generated_count,
             "backup_section_counts": backup_section_counts,

@@ -3,7 +3,7 @@ import { hasReportedValue, type ReportRow } from '../reportFormatting.ts'
 /** Presentation only. The complete vendor schema and row data remain available. */
 const POLICY_SECTIONS = new Set(['policies', 'security_policies', 'security_rules', 'access_rules', 'access_control_policies'])
 const POLICY_CORE: Record<string, string[]> = {
-  fortigate: ['rule_order', 'policy_id', 'name', 'source_interfaces', 'source_addresses', 'destination_interfaces', 'destination_addresses', 'services', 'effective_action', 'action', 'nat', 'effective_status', 'status'],
+  fortigate: ['policy_id', 'rule_order', 'name', 'source_interfaces', 'source_addresses', 'destination_interfaces', 'destination_addresses', 'services', 'effective_action', 'action', 'nat', 'effective_status', 'status'],
   palo_alto: ['rule_order', 'name', 'from_zones', 'source_addresses', 'to_zones', 'destination_addresses', 'application', 'services', 'action', 'disabled'],
   juniper_srx: ['rule_order', 'name', 'source_zones', 'source_addresses', 'destination_zones', 'destination_addresses', 'applications', 'action', 'effective_state'],
   cisco_ftd: ['position', 'name', 'source_interfaces', 'source_addresses', 'destination_interfaces', 'destination_addresses', 'services', 'action', 'enabled'],
