@@ -82,11 +82,16 @@ export function policyDefaultColumns(rows: ReportRow[], available: string[], ven
   if (vendor === 'checkpoint' && has('policy_id') && !rows.some(row => hasReportedValue(row.policy_id))) {
     core.splice(core.indexOf('policy_id'), 1)
   }
-  const matches = COMMON_SELECTORS.filter(key => restricted(key))
-  const flags = NEGATION_FIELDS.filter(activeFlag)
+  // New FortiGate rows carry a compact selector summary. Keep the existing
+  // individual restriction defaults only for older previews without it.
+  const summarized = vendor === 'fortigate' && rows.length > 0 && rows.every(row => Object.hasOwn(row, 'match_conditions'))
+  const matches = summarized ? [] : COMMON_SELECTORS.filter(key => restricted(key))
+  const flags = summarized ? [] : NEGATION_FIELDS.filter(activeFlag)
   const extra: string[] = []
-  for (const key of ['schedule', 'time', 'time_range']) if (restricted(key, SCHEDULE_ANY)) extra.push(key)
-  if (vendor === 'fortigate') {
+  if (!summarized) {
+    for (const key of ['schedule', 'time', 'time_range']) if (restricted(key, SCHEDULE_ANY)) extra.push(key)
+  }
+  if (vendor === 'fortigate' && !summarized) {
     for (const [flagKey, names] of [
       ['internet_service', ['internet_service_name', 'internet_service_id', 'internet_service_custom', 'internet_service_group']],
       ['internet_service_src', ['internet_service_src_name', 'internet_service_src_id', 'internet_service_src_custom', 'internet_service_src_group']],
@@ -118,6 +123,7 @@ export function policyDefaultColumns(rows: ReportRow[], available: string[], ven
   const identity = core.filter(key => ['rule_order', 'policy_id', 'position', 'collection_order', 'rule_id', 'name'].includes(key))
   const decision = core.filter(key => ['action', 'effective_action', 'nat', 'status', 'effective_status', 'enabled', 'disabled', 'inactive', 'effective_state'].includes(key))
   const match = core.filter(key => !identity.includes(key) && !decision.includes(key))
-  const selected = [...new Set([...identity, ...context, ...match, ...matches, ...flags, ...extra, ...decision])].filter(has)
+  const selected = [...new Set([...identity, ...context, ...match, ...matches, ...flags, ...extra, ...decision,
+    ...(summarized && has('match_conditions') ? ['match_conditions'] : [])])].filter(has)
   return selected.length ? selected : available.slice(0, 1)
 }

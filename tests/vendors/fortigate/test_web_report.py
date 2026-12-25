@@ -1155,3 +1155,28 @@ def test_routing_unset_and_unmodeled_commands_are_not_empty_containers():
     preview = reporter.build_preview(analysis)
     assert "future_field" in preview["sections"]["router_ospf"][0]["additional_settings"]
     assert any(row["source_path"] == "router bgp" and "as" in row["unset_fields"] for row in preview["sections"]["source_inventory"])
+
+
+def test_policy_match_conditions_summarize_reported_restrictions_only():
+    config = FGConfig(policies=[
+        FGPolicy(policy_id=1, schedule="always", srcaddr_negate="disable",
+                 internet_service="disable", internet_service_name=["stale"]),
+        FGPolicy(policy_id=2, groups=["staff"], users=["alice"], schedule="work-hours",
+                 srcaddr_negate="enable", srcaddr6=["lan-v6"], service_negate="enable",
+                 internet_service="enable", internet_service_name=["Microsoft-Web"],
+                 internet_service_src_name=["source-catalog"], ztna_ems_tag=["managed"]),
+        FGPolicy(policy_id=3, internet_service="enable"),
+    ])
+    derived = build_derived_views(config)
+    rows = build_web_report(config, derived, validate_config(config, derived=derived),
+                            top_level_sections=1)["sections"]["policies"]
+    assert rows[0]["match_conditions"] is None
+    assert rows[0]["internet_service_name"] == ["stale"]
+    summary = rows[1]["match_conditions"]
+    for expected in ("Groups: staff", "Users: alice", "Schedule: work-hours",
+                     "Source negate: enable", "Source IPv6: lan-v6", "Service negate: enable",
+                     "Destination ISDB: enable; name: Microsoft-Web",
+                     "Source ISDB: mode not reported; name: source-catalog", "ZTNA tags: managed"):
+        assert expected in summary
+    assert rows[1]["groups"] == ["staff"]
+    assert rows[2]["match_conditions"] == "Destination ISDB: enable; selector not reported"

@@ -21,7 +21,8 @@ from .shared import _messages, _review, _source_details, _source_rows
 
 
 _POLICY_DETAIL_FIELDS = (
-    "srcaddr_negate", "dstaddr_negate", "service_negate", "groups", "users", "logtraffic", "comments",
+    "srcaddr_negate", "dstaddr_negate", "service_negate", "groups", "users", "fsso", "fsso_groups",
+    "fsso_agent_for_ntlm", "logtraffic", "comments",
     "utm_status", "inspection_mode", "profile_type", "profile_group", "av_profile", "ips_sensor",
     "webfilter_profile", "dnsfilter_profile", "application_list", "ssl_ssh_profile", "vpntunnel",
     "casb_profile", "icap_profile", "virtual_patch_profile",
@@ -32,6 +33,56 @@ _POLICY_DETAIL_FIELDS = (
     "internet_service_custom", "internet_service_src", "internet_service_src_name",
     "internet_service_src_group", "internet_service_src_custom",
 )
+
+
+def _match_conditions(row: dict[str, Any]) -> str | None:
+    """Summarize reported non-core selectors, not inferred policy behavior."""
+    conditions = []
+
+    def text(value):
+        if isinstance(value, list):
+            return ", ".join(str(part) for part in value if part is not None and str(part).strip())
+        return str(value).strip() if value is not None else ""
+
+    def add(label, value):
+        if rendered := text(value):
+            conditions.append(f"{label}: {rendered}")
+
+    def active(value):
+        return text(value).lower() not in {"", "disable", "disabled", "off", "no", "false", "0", "none"}
+
+    for key, label in (
+        ("users", "Users"), ("groups", "Groups"), ("fsso_groups", "FSSO groups"),
+        ("source_addresses_ipv6", "Source IPv6"), ("destination_addresses_ipv6", "Destination IPv6"),
+        ("ztna_ems_tag", "ZTNA tags"), ("vpntunnel", "IPsec tunnel"),
+    ):
+        add(label, row.get(key))
+    if text(row.get("schedule")).lower() not in {"", "always"}:
+        add("Schedule", row.get("schedule"))
+    for key, label in (
+        ("srcaddr_negate", "Source negate"), ("dstaddr_negate", "Destination negate"),
+        ("service_negate", "Service negate"), ("source_address_negate_ipv6", "Source IPv6 negate"),
+        ("destination_address_negate_ipv6", "Destination IPv6 negate"),
+        ("match_vip_only", "Match VIP only"), ("ztna_status", "ZTNA"), ("fsso", "FSSO"),
+    ):
+        if active(row.get(key)):
+            add(label, row[key])
+    add("Match VIP", row.get("match_vip"))
+
+    # Named selectors remain optional columns. An unreported mode is not
+    # treated as enabled; a disabled mode does not advertise stale selectors.
+    for mode, label in (("internet_service", "Destination ISDB"), ("internet_service_src", "Source ISDB")):
+        state = text(row.get(mode))
+        selectors = [
+            (suffix, text(row.get(f"{mode}_{suffix}")))
+            for suffix in ("name", "id", "group", "custom")
+        ]
+        selectors = [(suffix, value) for suffix, value in selectors if value]
+        if not active(state) and (state or not selectors):
+            continue
+        evidence = "; ".join(f"{suffix}: {value}" for suffix, value in selectors)
+        add(label, f"{state or 'mode not reported'}" + (f"; {evidence}" if evidence else "; selector not reported"))
+    return "; ".join(conditions) or None
 
 
 def build_firewall_policy_rows(
@@ -92,6 +143,7 @@ def build_firewall_policy_rows(
         row["status"] = item.status
         row["snat_type_display"] = "; ".join(n.translation_type for n in nat_items) if nat_counts[key] == 1 and item.policy_id is not None else "Unresolved"
         row["internet_service_catalog"] = service_catalog
+        row["match_conditions"] = _match_conditions(row)
         row["review"] = _review(
             policy_nat_review(key, nat_counts, nat_items),
             _messages(

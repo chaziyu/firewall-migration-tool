@@ -473,3 +473,21 @@ test('large primary inventory has a virtual scroll window instead of a pager', a
   assert.ok((html.match(/aria-rowindex="/g) ?? []).length < 50)
   assert.ok(html.includes('7,759 of 7,759 rows'))
 })
+
+
+test('FortiGate policy identifiers and decisions reuse the single-line table cells', () => {
+  const harness = createHookHarness()
+  const { SourceRowsTable } = loadSourceReport(harness.hooks, { extraExports: ['SourceRowsTable'] })
+  const wrapper = SourceRowsTable({
+    rows: [{ rule_order: 1, policy_id: 1470, name: 'Policy', source_addresses: ['LAN', 'VPN'],
+      effective_action: 'accept', nat: 'enable', effective_status: 'enable' }],
+    columns: ['rule_order', 'policy_id', 'name', 'source_addresses', 'effective_action', 'nat', 'effective_status'],
+    vendor: 'fortigate', subsection: 'policies', selected: null, hasSource: true, topology: false, onSelect() {},
+  })
+  const columns = wrapper.props.columns
+  for (const key of ['rule_order', 'policy_id', 'effective_action', 'nat', 'effective_status']) {
+    assert.equal(columns.find(column => column.key === key).singleLine, true, key)
+  }
+  assert.equal(columns.find(column => column.key === 'source_addresses').singleLine, false)
+  assert.ok(columns.find(column => column.key === 'policy_id').widthPx >= 72)
+})

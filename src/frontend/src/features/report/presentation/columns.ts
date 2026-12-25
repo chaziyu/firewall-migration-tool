@@ -164,6 +164,7 @@ export function fieldLabel(key: string) {
 
 const POLICY_TABLE_LABELS: Record<string, string> = {
   rule_order: 'Order', position: 'Order', collection_order: 'Order', source_interfaces: 'From', destination_interfaces: 'To',
+  match_conditions: 'Match Conditions',
   from_zones: 'From Zone', to_zones: 'To Zone', source_zones: 'From Zone', destination_zones: 'To Zone',
   source_addresses: 'Source', destination_addresses: 'Destination', effective_action: 'Action',
   effective_status: 'Status', enabled: 'Status', disabled: 'Status', inactive: 'Status', effective_state: 'Status',
@@ -217,8 +218,17 @@ const BADGE_POTENTIAL_KEYS = new Set([
   'admin', 'ap_scan', 'mac_auth_bypass', 'eap_passthru', 'radius_timeout_overwrite',
 ])
 
-function columnWidthBounds(key: string): [number, number] {
+const POLICY_WIDTH_BOUNDS: Record<string, [number, number]> = {
+  rule_order: [60, 88], policy_id: [72, 112], name: [100, 220],
+  source_interfaces: [90, 140], destination_interfaces: [90, 140],
+  source_addresses: [120, 220], destination_addresses: [120, 220], services: [100, 175],
+  action: [90, 108], effective_action: [90, 108], nat: [70, 90],
+  status: [90, 108], effective_status: [90, 108], match_conditions: [150, 240],
+}
+
+function columnWidthBounds(key: string, policy = false): [number, number] {
   const normalized = key.toLowerCase()
+  if (policy && POLICY_WIDTH_BOUNDS[normalized]) return POLICY_WIDTH_BOUNDS[normalized]
   if (ID_WIDTH_KEYS.has(normalized)) return [40, 88]
   if (BADGE_FLAG_WIDTH_KEYS.has(normalized) || normalized.endsWith('_configured')) return [54, 108]
   if (INTERFACE_ZONE_WIDTH_KEYS.has(normalized)) return [64, 140]
@@ -234,9 +244,9 @@ function columnWidthBounds(key: string): [number, number] {
 export function estimateColumnWidthPx(
   key: string,
   rows: ReportRow[],
-  options?: { label?: string; getValue?: (row: ReportRow) => unknown; flatStatus?: boolean },
+  options?: { label?: string; getValue?: (row: ReportRow) => unknown; flatStatus?: boolean; policy?: boolean },
 ): number {
-  const [minPx, maxPx] = columnWidthBounds(key)
+  const [minPx, maxPx] = columnWidthBounds(key, options?.policy)
   const sampleLimit = Math.min(rows.length, 200)
   const lengths: number[] = []
   const getValue = options?.getValue
@@ -336,7 +346,7 @@ export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
   if (!keys.length && rows.length) return ['Source section']
   if (rows[0]?.usage_status && keys.includes('name')) return ['name', ...keys.filter(key => key !== 'name')]
   const identity = isPolicyDefaultSection(subsection, vendor)
-    ? policyColumnOrder(vendor)
+    ? [...policyColumnOrder(vendor), ...(fortigatePolicy ? ['match_conditions'] : [])]
     : subsection === 'interface_topology'
     ? ['name', 'display_name', 'alias', 'description', 'vdom', 'domain_id', 'device_name', 'device_id', 'scope', 'kind', 'role', 'ip', 'vlanid', 'tag', 'zone', 'security_zone', 'sdwan_zone', 'vrf', 'status', 'allowaccess', 'issues', 'topology_issues', 'prefix', 'parent', 'members', 'aggregate', 'physical_interfaces', 'path', 'topology_path', 'topology_id', 'topology_parent_id', 'topology_child_count', 'topology_depth']
     : (vendor === 'palo_alto' && PANOS_COLUMNS[subsection])

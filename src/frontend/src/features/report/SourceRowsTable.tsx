@@ -71,6 +71,7 @@ export function SourceRowsTable({
   onToggleTopology?: (id: string) => void
 }) {
   const hasSort = Boolean(onSort)
+  const compactPolicy = vendor === 'fortigate' && subsection === 'policies'
   const interfaceView = topology || isInterfaceSection(subsection)
   const issueColumn = columns.includes('name') ? 'name' : columns[0]
   const topologyConnectors = useMemo(() => {
@@ -122,12 +123,13 @@ export function SourceRowsTable({
     return [key, estimateColumnWidthPx(key, rows, {
       label,
       flatStatus: true,
+      policy: compactPolicy,
       getValue: (row: ReportRowRecord) => {
         const value = topology && key === 'name' ? row.display_name ?? row.name : row[key]
         return inventoryDisplayText(key, value, subsection)
       },
     })]
-  })), [columns, rows, topology, subsection, vendor])
+  })), [columns, rows, topology, subsection, vendor, compactPolicy])
   const tableColumns = useMemo<DataTableColumn<ReportRowRecord>[]>(() => columns.map((key) => {
     const label = topology && key === 'name' ? 'Interface' : tableColumnLabel(key, subsection, vendor)
     const fullLabel = topology && key === 'name' ? 'Interface' : fieldLabel(key)
@@ -139,6 +141,7 @@ export function SourceRowsTable({
       widthKind: columnWidth(key),
       customIdentityCell: topology && key === 'name',
       mono: isMonoColumn(key),
+      singleLine: compactPolicy && ['rule_order', 'policy_id', 'action', 'effective_action', 'nat', 'status', 'effective_status'].includes(key),
       sortable: hasSort,
       cellText: (row) => key === 'address_kind' ? addressKindLabel(row) : (topology || subsection === 'interfaces') && ['ip', 'zone', 'security_zone', 'virtual_routers'].includes(key) && Array.isArray(row[key]) && row[key].length === 0 ? '—' : isCoverageSection(subsection) && ['status', 'extraction_status'].includes(key) ? coverageStatusLabel(row[key]) : isCoverageSection(subsection) && Array.isArray(row[key]) && row[key].length === 0 ? '—' : cellSummary(topology && key === 'ip'
         ? interfaceAddressDisplay(row[key])
@@ -194,7 +197,7 @@ export function SourceRowsTable({
         return review ? <>{content}{' '}<span className={`inventory-tone-${review.tone} inventory-review-text`}>({review.text})</span></> : content
       },
     }
-  }), [columns, estimatedWidths, topology, hasSort, collapsedTopologyIds, onToggleTopology, onSelect, topologyConnectors, subsection, interfaceView, issueColumn, vendor])
+  }), [columns, estimatedWidths, topology, hasSort, collapsedTopologyIds, onToggleTopology, onSelect, topologyConnectors, subsection, interfaceView, issueColumn, vendor, compactPolicy])
 
   return (
     <DataTable

@@ -642,3 +642,36 @@ test('FortiGate policy chooser consolidates display aliases while preserving CLI
   }
   assert.ok(rowColumns([row, { action: 'deny' }], 'policies', 'fortigate').includes('action'))
 })
+
+
+test('FortiGate policy defaults keep eleven core columns and one conditional match summary', () => {
+  const base = {
+    rule_order: 1, policy_id: 1470, name: 'Internet', vdom: 'root',
+    source_interfaces: ['lan'], source_addresses: ['LAN'], destination_interfaces: ['wan'],
+    destination_addresses: ['all'], services: ['HTTPS'], effective_action: 'accept',
+    nat: 'enable', effective_status: 'enable', match_conditions: null, schedule: 'always',
+  }
+  const core = ['rule_order', 'policy_id', 'name', 'source_interfaces', 'source_addresses',
+    'destination_interfaces', 'destination_addresses', 'services', 'effective_action', 'nat', 'effective_status']
+  assert.deepEqual(defaultColumns([base], 'policies', 'fortigate'), core)
+  assert.ok(!rowColumns([base], 'policies', 'fortigate').includes('match_conditions'))
+  const restricted = { ...base, rule_order: 2, policy_id: 1762,
+    groups: ['Staff'], users: ['alice'], schedule: 'BusinessHours', srcaddr_negate: 'enable',
+    internet_service: 'enable', internet_service_name: ['Microsoft-Web'],
+    source_addresses_ipv6: ['IPv6-LAN'], logtraffic: 'all',
+    match_conditions: 'Groups: Staff; Users: alice; Schedule: BusinessHours; Source negate: enable; Destination ISDB: enable; name: Microsoft-Web; Source IPv6: IPv6-LAN' }
+  const rows = [base, restricted]
+  const available = rowColumns(rows, 'policies', 'fortigate')
+  const preferred = defaultColumns(rows, 'policies', 'fortigate', available)
+  assert.deepEqual(preferred, [...core, 'match_conditions'])
+  for (const key of ['groups', 'users', 'schedule', 'srcaddr_negate', 'internet_service',
+    'internet_service_name', 'source_addresses_ipv6', 'logtraffic']) {
+    assert.ok(available.includes(key), key)
+    assert.ok(!preferred.includes(key), key)
+  }
+  assert.deepEqual(restoreColumnSelection(undefined, available, preferred), preferred)
+  assert.deepEqual(restoreColumnSelection(['rule_order', 'name', 'groups'], available, preferred), ['rule_order', 'name', 'groups'])
+  assert.ok(defaultColumns([base, { ...restricted, vdom: 'branch' }], 'policies', 'fortigate').includes('vdom'))
+  assert.ok(estimateColumnWidthPx('policy_id', rows, { policy: true }) >= 72)
+  assert.ok(estimateColumnWidthPx('rule_order', rows, { policy: true }) >= 60)
+})
