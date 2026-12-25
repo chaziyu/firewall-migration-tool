@@ -64,4 +64,5 @@ jobs:
       - name: Report deployment URL
         env:
           DEPLOY_URL: ${{ steps.deploy.outputs.deployment-url }}
-        run: printf 'Cloudflare deployment: %s\n' "$DEPLOY_URL" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          printf 'Cloudflare deployment: %s\n' "$DEPLOY_URL" >> "$GITHUB_STEP_SUMMARY"
