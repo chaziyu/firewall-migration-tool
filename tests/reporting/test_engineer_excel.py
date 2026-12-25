@@ -169,3 +169,44 @@ def test_cross_vendor_diagnostics_profile_and_source_parity(vendor, reporter_nam
     assert "Source Inventory" in names["full"]
     assert "Extraction Coverage" not in names["fast"]
     assert names["fast"] <= names["full"]
+
+
+@pytest.mark.parametrize("profile", ["fast", "full"])
+def test_system_summary_uses_native_junos_evidence_and_separates_fmc_version(profile, monkeypatch):
+    from scripts.benchmarks.reporting_parity import _sources
+    from fwmigrate.vendors.juniper_srx.source_report import JuniperSRXSourceReporter
+    from fwmigrate.vendors.cisco_ftd.source_report import CiscoFTDSourceReporter
+
+    monkeypatch.setenv("FWMIGRATE_DISABLE_ONLINE_CHECKS", "1")
+
+    def summary(reporter, source):
+        analysis = reporter.analyze_source(source)
+        preview = reporter.build_preview(analysis)
+        output = BytesIO()
+        reporter.export_excel(analysis, output, profile=profile)
+        book = load_workbook(BytesIO(output.getvalue()), read_only=True)
+        try:
+            values = {row[1]: row[2] for row in book["Summary"].iter_rows(values_only=True)
+                      if len(row) >= 3 and row[0] == "Source Details"}
+            return preview, values
+        finally:
+            book.close()
+
+    preview, values = summary(JuniperSRXSourceReporter(),
+                              "set system host-name SRX-SYNTHETIC\n"
+                              "set system time-zone Asia/Kuala_Lumpur\n"
+                              "set system name-server 192.0.2.53\n"
+                              "set system name-server 192.0.2.54\n"
+                              "set system ntp server 192.0.2.123\n")
+    assert values["Hostname"] == preview["hostname"] == "SRX-SYNTHETIC"
+    assert values["Timezone"] == preview["source"]["time_zone"] == "Asia/Kuala_Lumpur"
+    assert values["DNS Servers"] == ", ".join(row["name"] for row in preview["sections"]["system_dns"])
+    assert values["DNS Servers"] == "192.0.2.53, 192.0.2.54"
+    assert values["NTP Servers"] == ", ".join(row["name"] for row in preview["sections"]["system_ntp"])
+    assert values["NTP Servers"] == "192.0.2.123"
+
+    preview, values = summary(CiscoFTDSourceReporter(), _sources()["cisco_ftd"][0])
+    assert preview["source_plane"] == "fmc-rest-bundle"
+    assert values["FMC Version"] == "7.6.0"
+    assert values["FTD Version"] == "Not reported"
+    assert values["Serial Number"] == "Not reported"

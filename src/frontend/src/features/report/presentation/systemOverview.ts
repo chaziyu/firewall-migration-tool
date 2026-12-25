@@ -213,6 +213,8 @@ function systemOverviewFields(data: ReportRow) {
   const summaryMeta = asRecord(summary.source_metadata)
   const rootMeta = asRecord(data.source_metadata)
   const ftd = data.vendor === 'cisco_ftd'
+  const sourcePlane = firstText(data.source_plane, rootMeta.source_plane)
+  const managedFtd = ftd && (sourcePlane === 'fmc-backup' || sourcePlane === 'fmc-rest-bundle')
   const identity = ftd ? asRecord(rootMeta.device_identity_evidence) : {}
   const source = asRecord(data.source)
   const asaSystem = asRecord(asRecord(source.management).system)
@@ -232,7 +234,7 @@ function systemOverviewFields(data: ReportRow) {
     asaSystem.hostname,
   )
 
-  const serialNumber = firstText(
+  const serialNumber = managedFtd ? firstText(identity.serial_number) : firstText(
     identity.serial_number,
     data.serial_number,
     summary.serial_number,
@@ -243,8 +245,7 @@ function systemOverviewFields(data: ReportRow) {
     unambiguousText(scopes.map(row => row.device_serial)),
   )
 
-  const sourcePlane = firstText(data.source_plane, rootMeta.source_plane)
-  const firmwareVersion = data.vendor === 'checkpoint' ? null : ftd && (sourcePlane === 'fmc-backup' || sourcePlane === 'fmc-rest-bundle')
+  const firmwareVersion = data.vendor === 'checkpoint' ? null : managedFtd
     ? firstText(identity.firmware)
     : firstText(
     identity.firmware,

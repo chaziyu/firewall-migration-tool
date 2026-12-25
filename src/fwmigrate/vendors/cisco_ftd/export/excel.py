@@ -592,7 +592,7 @@ def export_ftd_excel(
             metadata=(("Hostname", config.source_metadata.get("hostname") or config.source_metadata.get("device_name")),
                       ("Serial Number", identity.get("serial_number") if managed_source else getattr(config, "serial_number", None)),
                       ("FTD Version", identity.get("firmware") if managed_source else config.version),
-                      ("FMC Version", resolved_views.get("fmc_version") if config.source_plane == "fmc-rest-bundle" else config.version if config.source_plane == "fmc-backup" else None),
+                      ("FMC Version", resolved_views.get("fmc_version") if config.source_plane == "fmc-rest-bundle" else config.source_metadata.get("fmc_version") if config.source_plane == "fmc-backup" else None),
                       ("Management IP", identity.get("management_ip")),
                       ("Device Model", identity.get("model")),
                       ("Configured HA Role", identity.get("ha_role")),
