@@ -21,7 +21,7 @@ Two supported deployment editions: Windows Desktop and browser-local Static Web.
 
 For local Static Web testing on Windows, run [Run Static Web.bat](Run%20Static%20Web.bat). It prepares dependencies, runs browser transport tests, builds the artifact and starts a loopback static server.
 
-Open the [Cloudflare application](https://firewall-migration-tool.23120943.workers.dev/). Access is restricted to Malaysian IP geolocation, without user authentication. Python runs in a browser worker; no separate migration server is required. The build is intended for synthetic testing and has browser-specific memory limits. AI (including CTC AI), live device collection, TSF and desktop update checks are unavailable. To use CTC AI, download the Windows desktop app or run Local Mode Web.bat, connect to CTC LAN/VPN and import your approved provider JSON in Ask AI. Check the sidebar build identifier against the latest successful Cloudflare deployment; a failed build leaves the previous version online. See the [browser runtime guide](browser-runtime/README.md) for supported workflows and limitations.
+Open the [Cloudflare application](https://firewall-migration-tool.23120943.workers.dev/). Access is restricted to Malaysian IP geolocation, without user authentication. Python runs in a browser worker; no separate migration server is required. The build is intended for synthetic testing and has browser-specific memory limits. PAN-OS TSF Explorer and supported offline FMC and Check Point backup imports are available, subject to archive-format and browser memory limits. AI (including CTC AI), live device collection and desktop update checks are unavailable. To use CTC AI, download the Windows desktop app or run Local Mode Web.bat, connect to CTC LAN/VPN and import your approved provider JSON in Ask AI. Check the sidebar build identifier against the latest successful Cloudflare deployment; a failed build leaves the previous version online. See the [browser runtime guide](browser-runtime/README.md) for supported workflows and limitations.
 
 ### Windows Desktop
 
@@ -50,7 +50,7 @@ The launcher prepares the isolated Python environment, installs backend dependen
 | Juniper SRX | .set, .txt, .conf | SSH |
 | Check Point R81 | .json, .txt, .cfg | Management API |
 
-PAN-OS TSF Explorer accepts .tgz and .zip archives. Experimental local/desktop archive readers also support FMC .tar backups and Check Point native .tgz/.tar.gz backups. Archive coverage is partial and format-dependent; do not treat a backup report as verified live configuration.
+PAN-OS TSF Explorer accepts .tgz and .zip archives. Experimental archive readers in Desktop and Static Web also support FMC .tar backups and Check Point native .tgz/.tar.gz backups. Archive coverage is partial and format-dependent; do not treat a backup report as verified live configuration.
 
 ## Supported Migration Pairs
 
