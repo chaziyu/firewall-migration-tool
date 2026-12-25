@@ -28,13 +28,13 @@ FIXTURES = Path(__file__).parents[3] / "fixtures" / "palo_alto"
 def test_fast_filter_only_covers_sheets_with_data(row_count):
     workbook = Workbook(write_only=True)
     rows = ({"Name": "object"} for _ in range(row_count))
-    assert _write_table(workbook, "Review Required", rows) == row_count
+    assert _write_table(workbook, "Config Findings", rows) == row_count
     output = BytesIO()
     workbook.save(output)
-    sheet = load_workbook(BytesIO(output.getvalue()))["Review Required"]
-    last_column = get_column_letter(len(SHEET_HEADERS["Review Required"]))
+    sheet = load_workbook(BytesIO(output.getvalue()))["Config Findings"]
+    last_column = get_column_letter(len(SHEET_HEADERS["Config Findings"]))
     assert sheet.auto_filter.ref == (f"A3:{last_column}{row_count + 3}" if row_count else None)
-    assert sheet["A1"].value == "Review Required"
+    assert sheet["A1"].value == "Config Findings"
     assert sheet.freeze_panes
 
 
@@ -57,9 +57,9 @@ def _workbook(name: str, profile=ExcelExportProfile.FULL):
 def test_supported_fixtures_export_real_workbooks(name):
     workbook = _workbook(name)
     assert workbook.sheetnames[0] == "Summary"
-    assert "Review Required" in workbook.sheetnames
+    assert "Config Findings" in workbook.sheetnames
     assert "Validation" not in workbook.sheetnames
-    assert "PAN-OS Source Inventory" in workbook.sheetnames
+    assert "Source Inventory" in workbook.sheetnames
     assert workbook.sheetnames == [name for name in SHEET_ORDER if name in workbook.sheetnames]
     assert any(row[1].value == "Source File" and row[2].value == name
                for row in workbook["Summary"] if len(row) >= 3)

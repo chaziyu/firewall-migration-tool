@@ -15,6 +15,7 @@ from fwmigrate.source_reporting.options import ExcelExportProfile
 from fwmigrate.source_reporting.cell_values import has_reported_value
 from fwmigrate.source_reporting.excel_style import _LINK_FONT, append_report_row, excel_safe_value, finish_report_workbook, write_report_summary, write_compact_report_sheet
 from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
+from fwmigrate.source_reporting.engineer_excel import write_findings_summary
 from ..validation.index import CheckPointValidationIndex
 from ..extraction.source_inventory import is_unsupported_inventory_item
 from .excel_schema import (
@@ -199,13 +200,13 @@ def _issue_target_sheet(issue: Any, object_sheets: dict[str, str]) -> str:
     if issue.object_type and issue.object_type in object_sheets:
         return object_sheets[issue.object_type]
     if issue.category == "collection" or issue.code in {"collection_coverage_unknown", "collection_incomplete"} or issue.field == "collection":
-        return "Collection"
+        return "Collection Coverage"
     if issue.category == "scope":
         return "Scope"
     if issue.category == "reference":
         return "Unresolved References"
     if issue.category == "unsupported":
-        return "Unsupported"
+        return "Unsupported Source"
     return ""
 
 
@@ -218,8 +219,8 @@ def _issue_rows(result: Any, sheet: Any = None):
         target = _issue_target_sheet(i, names)
         values = [
             _excel_safe(value) for value in (
-                i.severity, i.category, i.code, i.domain, i.object_type, i.object_name, i.object_uid,
-                i.field, i.command, i.message, i.reference, target,
+                i.severity, i.category, i.object_name, i.scope or i.domain, i.message, i.code,
+                i.domain, i.object_type, i.object_uid, i.field, i.command, i.reference, target,
             )
         ]
         if sheet is not None and target and target in valid_sheets:
@@ -317,6 +318,8 @@ def export_checkpoint_excel(
     with report_workbook(new_report_workbook(write_only=True)) as workbook:
         validation = CheckPointValidationIndex(result.validation.issues)
         for name in SHEET_ORDER:
+            if profile is ExcelExportProfile.FAST and name == "Source Inventory":
+                continue
             if name not in SOURCE_SHEETS and name not in DERIVED_SHEETS:
                 sheet = workbook.create_sheet(name)
             if name == "Summary":
@@ -328,7 +331,7 @@ def export_checkpoint_excel(
                 write_compact_report_sheet(workbook, name, headers,
                     _source_rows(getattr(result.config, field), headers, validation, name),
                     required=required, format_value=_excel_safe, hidden=_HIDDEN_TECHNICAL_COLUMNS)
-            elif name == "Derived Completeness":
+            elif name == "Derived Coverage":
                 append_report_row(sheet, SHEET_HEADERS[name])
                 for row in _derived_completeness_rows(result):
                     append_report_row(sheet, tuple(_excel_safe(v) for v in row))
@@ -336,21 +339,21 @@ def export_checkpoint_excel(
                 write_compact_report_sheet(workbook, name, SHEET_HEADERS[name], _derived_rows(result, name),
                     required=DERIVED_REQUIRED_COLUMNS,
                     format_value=_excel_safe, fixed=name == "Unresolved References", keep_empty=name == "Unresolved References")
-            elif name == "Collection":
+            elif name == "Collection Coverage":
                 append_report_row(sheet, SHEET_HEADERS[name])
                 for i in result.collection: append_report_row(sheet, tuple(_excel_safe(v) for v in (i.command, i.source_plane, i.domain, i.package, i.layer, i.status, i.complete, i.error)))
             elif name == "Scope":
                 append_report_row(sheet, SHEET_HEADERS[name])
                 scope = getattr(result.scope, "model_dump", lambda: vars(result.scope))()
                 for key, value in scope.items(): append_report_row(sheet, (_excel_safe(key), _excel_safe(value)))
-            elif name == "Review Required":
+            elif name == "Config Findings":
                 continue
-            elif name == "Check Point Source Inventory":
+            elif name == "Source Inventory":
                 append_report_row(sheet, SHEET_HEADERS[name])
                 for item in result.source_inventory:
                     d = item.model_dump(mode="python", by_alias=False)
                     append_report_row(sheet, tuple(_excel_safe(v) for v in (d.get("source_plane"), d.get("domain"), d.get("domain_uid"), d.get("command"), d.get("object_type"), d.get("uid"), d.get("name"), d.get("package"), d.get("layer"), d.get("gateway"), d.get("order"), d.get("explicit_fields"), d.get("values"), _additional_settings(item))))
-            elif name == "Unsupported":
+            elif name == "Unsupported Source":
                 append_report_row(sheet, SHEET_HEADERS[name])
                 groups = {}
                 for item in _unsupported_inventory(result):
@@ -363,12 +366,13 @@ def export_checkpoint_excel(
                 for (command, scope, status, reason), count in groups.items(): append_report_row(sheet, tuple(_excel_safe(v) for v in (command, scope, count, reason or status, command)))
             else: append_report_row(sheet, SHEET_HEADERS[name])
         write_collection_evidence(workbook, collection_status, collection_parts or (), collection_warnings or ())
-        review_sheet = workbook["Review Required"]
-        append_report_row(review_sheet, SHEET_HEADERS["Review Required"])
+        review_sheet = workbook["Config Findings"]
+        append_report_row(review_sheet, SHEET_HEADERS["Config Findings"])
         for row in _issue_rows(result, review_sheet):
             append_report_row(review_sheet, row)
+        write_findings_summary(workbook, ((issue.severity, issue.category, issue.scope or issue.domain, issue.message) for issue in result.validation.issues))
         write_report_summary(
-            workbook["Summary"], title="Check Point Configuration Report", profile=profile.value.upper(),
+            workbook["Summary"], title="Check Point Configuration Report", profile=profile.value.upper(), engineer_layout=True,
             metadata=(("Management Server", result.source_metadata.management_server),
                       ("Serial Number", getattr(result.source_metadata, "serial_number", None)),
                       ("API Version", result.source_metadata.api_version),
@@ -394,7 +398,7 @@ def export_checkpoint_excel(
                       ("Failed Collection Operations", result.source_metadata.failed_command_count),
                       ("Unsupported Collection Operations", result.source_metadata.unsupported_command_count),
                       ("Permission-Denied Collection Operations", result.source_metadata.permission_denied_count),
-                      ("Export Limitations", "FAST and FULL retain Management API and Gaia source worksheets.")),
+                      ("Export Limitations", "FAST omits Source Inventory; collection and derived coverage remain available." if profile is ExcelExportProfile.FAST else "FULL includes Source Inventory and all available collection and derived coverage.")),
         )
         finish_report_workbook(workbook)
         if hasattr(output, "write"):

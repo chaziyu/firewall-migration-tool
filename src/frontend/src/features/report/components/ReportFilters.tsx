@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { SourcePreviewData } from '../../source/types'
+import { reportExportName } from '../../source/exportNames'
 import { ObjectFilterBar } from '../objects/ObjectFilterBar'
 import { downloadCsvRows, tableColumnLabel } from '../presentation/columns'
 import { TabBar } from '../../../components/templates/TabBar'
@@ -138,7 +139,7 @@ export function ReportFilters({
                   ? [...new Set([...columns, 'topology_id', 'topology_parent_id', 'topology_child_count', 'topology_depth', 'topology_relation_type', 'topology_issues', 'topology_relationships'])].filter((key) => filteredRows.some((row) => Object.hasOwn(row, key)))
                   : columns,
                 filteredRows,
-                `${data.vendor || 'firewall'}_${activeObjectSection || 'report'}.csv`,
+                reportExportName(data.source_evidence?.source_name, data.vendor, activeObjectSection || 'Report', 'csv'),
                 key => tableColumnLabel(key, activeObjectSection, data.vendor),
               )}
               title="Export filtered rows to CSV"

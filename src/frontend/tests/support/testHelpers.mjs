@@ -176,6 +176,7 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     './presentation/securityAudit': loadCjs('../src/features/report/presentation/securityAudit.ts', {}),
     './reportFormatting': reportShared,
     '../source/sourceApi': overrides['../source/sourceApi'] ?? {},
+    '../source/exportNames': loadCjs('../src/features/source/exportNames.ts', {}),
     './validationTargets': presentation,
     './reportPresentation': presentation,
     './ReportDetails': {},
@@ -308,6 +309,7 @@ export function createSourceReportMocks(hooks, overrides = {}) {
       fetchOverviewAssessment: async () => ({ exposure: [], posture: { internet: 'Unknown', internet_sub: '', disk: 'Unknown', disk_sub: '' } }),
       ...overrides['../source/sourceApi'],
     },
+    '../../source/exportNames': loadCjs('../src/features/source/exportNames.ts', {}),
     '../../source/sourceApi': {
       getEvidenceIdentity,
       fetchObjectAnalysis: async () => ({ results: [] }),

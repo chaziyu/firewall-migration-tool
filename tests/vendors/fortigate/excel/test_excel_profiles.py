@@ -27,12 +27,12 @@ class TestExcelProfiles(ExcelReportFixture, unittest.TestCase):
         full = self._workbook(profile=ExcelExportProfile.FULL)
         fast = self._workbook(profile=ExcelExportProfile.FAST)
 
-        assert {"FortiGate Source Inventory", "Extraction Coverage"} <= set(full.sheetnames)
-        assert {"FortiGate Source Inventory", "Extraction Coverage"}.isdisjoint(fast.sheetnames)
+        assert {"Source Inventory", "Extraction Coverage"} <= set(full.sheetnames)
+        assert {"Source Inventory", "Extraction Coverage"}.isdisjoint(fast.sheetnames)
         for workbook in (full, fast):
             assert {"SSL VPN Bookmark Owners", "SSL VPN Bookmarks"}.isdisjoint(workbook.sheetnames)
         assert "NTP Servers" not in fast.sheetnames
-        assert {"Summary", "Review Required"} <= set(fast.sheetnames)
+        assert {"Summary", "Config Findings"} <= set(fast.sheetnames)
 
         summary = fast["Summary"]
         limitation = next(row[2] for row in summary if len(row) >= 3 and row[1].value == "Export Limitations")
@@ -46,7 +46,7 @@ class TestExcelProfiles(ExcelReportFixture, unittest.TestCase):
         link_sheets = {target.split("'!")[0].lstrip("#'") for target in links}
         assert links
         assert link_sheets <= set(fast.sheetnames)
-        assert {"FortiGate Source Inventory", "Extraction Coverage"}.isdisjoint(link_sheets)
+        assert {"Source Inventory", "Extraction Coverage"}.isdisjoint(link_sheets)
         assert summary.sheet_view.showGridLines is True
         assert summary.sheet_view.zoomScale == 90
         for column, width in {"A": 30, "B": 36, "C": 54, "D": 16}.items():
@@ -54,7 +54,7 @@ class TestExcelProfiles(ExcelReportFixture, unittest.TestCase):
         assert limitation.alignment.wrap_text is True
         assert summary.row_dimensions[limitation.row].height >= 45
         assert all(cell.value != "Workbook navigation" for row in summary for cell in row)
-        assert list(full["FortiGate Source Inventory"].iter_rows(min_row=3, values_only=True))
+        assert list(full["Source Inventory"].iter_rows(min_row=3, values_only=True))
         assert list(full["Extraction Coverage"].iter_rows(min_row=3, values_only=True))
 
     def test_new_dns_ssl_dlp_and_automation_sheets_keep_summary_links_in_fast_and_full(self):
@@ -157,16 +157,16 @@ end
         full = self._workbook(profile=ExcelExportProfile.FULL)
         fast = self._workbook(profile=ExcelExportProfile.FAST)
 
-        assert set(full.sheetnames) - {"FortiGate Source Inventory", "Extraction Coverage"} == set(fast.sheetnames)
-        common_sheets = set(fast.sheetnames) - {"Summary", "Unsupported"}
+        assert set(full.sheetnames) - {"Source Inventory", "Extraction Coverage"} == set(fast.sheetnames)
+        common_sheets = set(fast.sheetnames) - {"Summary", "Unsupported Source"}
         styled_sheets = {"Addresses", "Interfaces", "Policies", "NAT Rules", "Routes", "VPN Tunnels"}
         for sheet_name in common_sheets:
             full_rows = list(full[sheet_name].iter_rows(min_row=3, values_only=True))
             fast_rows = list(fast[sheet_name].iter_rows(min_row=3, values_only=True))
-            if sheet_name == "Review Required":
+            if sheet_name == "Config Findings":
                 from tests.support.excel import comparable_review_rows
 
-                full_rows = comparable_review_rows(full_rows, "FortiGate Source Inventory")
+                full_rows = comparable_review_rows(full_rows, "Source Inventory")
                 fast_rows = comparable_review_rows(fast_rows, "Not included in FAST")
             assert full_rows == fast_rows, sheet_name
             if sheet_name not in styled_sheets:
@@ -190,8 +190,8 @@ end
         for cell in sheet[4]:
             if cell.has_style:
                 assert cell.alignment.wrap_text and cell.alignment.vertical == "top"
-        assert workbook["FortiGate Source Inventory"].sheet_view.showGridLines is True
-        assert all(not cell.has_style for cell in workbook["FortiGate Source Inventory"][4])
+        assert workbook["Source Inventory"].sheet_view.showGridLines is True
+        assert all(not cell.has_style for cell in workbook["Source Inventory"][4])
         assert "Extraction Coverage" in workbook.sheetnames
 
     def test_full_column_widths_are_schema_based_and_hide_technical_columns(self):

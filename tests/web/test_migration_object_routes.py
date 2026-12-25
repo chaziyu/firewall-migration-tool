@@ -291,5 +291,5 @@ def test_signed_bundle_preserves_oversized_source_evidence():
     rows = list(workbook['Text Overflow'].values)[1:]
     addresses = ''.join(row[4] for row in rows if row[0] == 'Addresses')
     assert evidence.replace('\x01', '\\u0001') in addresses
-    inventory = ''.join(row[4] for row in rows if row[0] == 'FortiGate Source Inventory')
+    inventory = ''.join(row[4] for row in rows if row[0] == 'Source Inventory')
     assert evidence.replace('\x01', '\\u0001') in inventory

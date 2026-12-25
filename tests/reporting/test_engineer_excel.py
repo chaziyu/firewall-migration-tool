@@ -69,11 +69,11 @@ def test_validation_links_to_unique_scoped_row_or_sheet():
     from fwmigrate.source_reporting.fast_xlsx import FastStreamWorkbook
 
     workbook = FastStreamWorkbook()
-    review = workbook.create_sheet("Review Required")
+    review = workbook.create_sheet("Config Findings")
     addresses = workbook.create_sheet("Addresses")
     headers = ("Object", "VDOM", "Source Sheet")
-    remember_source_link(review, 4, headers, {"Object": "a", "VDOM": "root", "Source Sheet": "Addresses", "Category": "address"})
-    remember_source_link(review, 5, headers, {"Object": "b", "VDOM": "root", "Source Sheet": "Addresses", "Category": "address"})
+    remember_source_link(review, 4, headers, {"Object": "a", "VDOM": "root", "Source Sheet": "Addresses", "Area": "address"})
+    remember_source_link(review, 5, headers, {"Object": "b", "VDOM": "root", "Source Sheet": "Addresses", "Area": "address"})
     for row_number, name, scope in ((4, "a", "other"), (5, "a", "root"), (6, "b", "root"), (7, "b", "root")):
         remember_source_link(addresses, row_number, ("Name", "VDOM"), {"Name": name, "VDOM": scope, "Address Family": "ipv4"})
     finish_source_links(workbook)
@@ -107,3 +107,65 @@ def test_pan_nat_order_is_separate_from_security_and_uses_panorama_hierarchy():
     assert all(entry.complete and entry.rule_kind == "nat" for entry in rows)
     assert [entry.effective_order for entry in rows] == list(range(1, 7))
 
+
+
+@pytest.mark.parametrize("vendor,reporter_name", [
+    ("fortigate", "FortiGateSourceReporter"),
+    ("palo_alto", "PaloAltoSourceReporter"),
+    ("juniper_srx", "JuniperSRXSourceReporter"),
+    ("cisco_asa", "CiscoASASourceReporter"),
+    ("cisco_ftd", "CiscoFTDSourceReporter"),
+    ("checkpoint", "CheckPointSourceReporter"),
+])
+def test_cross_vendor_diagnostics_profile_and_source_parity(vendor, reporter_name, monkeypatch):
+    from collections import Counter
+    from importlib import import_module
+    from scripts.benchmarks.reporting_parity import _sources
+    from fwmigrate.source_reporting.cell_values import excel_safe_value
+
+    monkeypatch.setenv("FWMIGRATE_DISABLE_ONLINE_CHECKS", "1")
+    reporter = getattr(import_module(f"fwmigrate.vendors.{vendor}.source_report"), reporter_name)()
+    source, name = _sources()[vendor]
+    analysis = reporter.analyze_source(source)
+    preview = reporter.build_preview(analysis)
+    expected = Counter(tuple(excel_safe_value(row.get(key)) or None
+                             for key in ("severity", "domain", "object_name", "message"))
+                       for row in preview["sections"]["validation"])
+    names = {}
+    for profile in ("fast", "full"):
+        stream = BytesIO()
+        reporter.export_excel(analysis, stream, profile=profile, source_name=name)
+        workbook = load_workbook(BytesIO(stream.getvalue()))
+        try:
+            names[profile] = set(workbook.sheetnames)
+            assert workbook.sheetnames[0] == "Summary"
+            assert {"Config Findings", "Review Summary"} <= names[profile]
+            detail = workbook["Config Findings"]
+            headers = [cell.value for cell in detail[3]]
+            columns = [headers.index(key) for key in ("Severity", "Area", "Object", "Finding")]
+            rows = list(detail.iter_rows(min_row=4, values_only=True))
+            assert Counter(tuple(row[index] or None for index in columns) for row in rows) == expected
+            summary = workbook["Review Summary"]
+            summary_headers = [cell.value for cell in summary[3]]
+            count_index = summary_headers.index("Occurrences")
+            link_index = summary_headers.index("First Detail")
+            groups = list(summary.iter_rows(min_row=4)) if rows else []
+            assert sum(row[count_index].value for row in groups) == len(rows)
+            for row in groups:
+                target = row[link_index].hyperlink.target
+                assert target.startswith("#'Config Findings'!A")
+                assert 4 <= int(target.rsplit("A", 1)[1]) <= len(rows) + 3
+            for sheet in (detail, summary):
+                assert sheet.sheet_properties.tabColor is not None
+                assert sheet.freeze_panes == "A4"
+                for row in sheet.iter_rows():
+                    for cell in row:
+                        if cell.hyperlink and cell.hyperlink.target.startswith("#'"):
+                            target = cell.hyperlink.target.split("'!", 1)[0][2:].replace("''", "'")
+                            assert target in names[profile]
+        finally:
+            workbook.close()
+    assert "Source Inventory" not in names["fast"]
+    assert "Source Inventory" in names["full"]
+    assert "Extraction Coverage" not in names["fast"]
+    assert names["fast"] <= names["full"]

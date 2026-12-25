@@ -3,12 +3,13 @@ import { useEffect, useMemo, useState } from 'react'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { fetchPreviewSection } from '../source/sourceApi'
 import type { SourcePreviewData } from '../source/types'
-import { fieldLabel, findingGroupKey, findingGroups, matchingSourceRows } from './presentation/columns'
+import { downloadCsvRows, fieldLabel, findingGroupKey, findingGroups, matchingSourceRows } from './presentation/columns'
 import { asRecord, asRows, compactValue, reportSearchText, safeValue } from './reportFormatting'
 import { validationTarget } from './validationTargets'
 import { FilterToolbar } from '../../components/templates/FilterToolbar'
 import { ToolbarDisclosure } from '../../components/templates/ToolbarDisclosure'
 import { ReportDetails } from './ReportDetails'
+import { reportExportName } from '../source/exportNames'
 
 type Finding = Record<string, unknown>
 export type ValidationTarget = { section: string; label: string; rows: unknown[] }
@@ -20,18 +21,15 @@ function text(value: unknown): string {
   return String(value)
 }
 
-export function ValidationSummary({ rows, activeGroup, onGroupChange }: {
-  rows: Finding[]
-  activeGroup: string
-  onGroupChange: (key: string) => void
-}) {
-  const ordered = findingGroups(rows)
+export function ValidationSummary({ rows }: { rows: Finding[] }) {
   let errors = 0
   let warnings = 0
+  let others = 0
   for (const row of rows) {
     const sev = String(row.severity).toLowerCase()
     if (sev === 'error') errors += 1
     else if (sev === 'warning') warnings += 1
+    else others += 1
   }
 
   return (
@@ -40,21 +38,15 @@ export function ValidationSummary({ rows, activeGroup, onGroupChange }: {
         <strong>{rows.length} {rows.length === 1 ? 'finding' : 'findings'}</strong>
         <span>{errors} {errors === 1 ? 'error' : 'errors'}</span>
         <span>{warnings} {warnings === 1 ? 'warning' : 'warnings'}</span>
+        {others > 0 && <span>{others} informational / other</span>}
       </div>
-      {ordered.length > 1 && (
-        <select aria-label="Finding type" value={activeGroup} onChange={(event) => onGroupChange(event.target.value)}>
-          <option value="">All finding types</option>
-          {ordered.map((group) => (
-            <option key={group.key} value={group.key}>{group.count} · {text(group.row.message || group.row.field || group.row.domain)}</option>
-          ))}
-        </select>
-      )}
     </section>
   )
 }
 
-function ValidationFilters({ rows, search, scope, severity, activeGroup, onSearch, onScope, onSeverity, onClear }: {
+function ValidationFilters({ rows, groups, search, scope, severity, activeGroup, onSearch, onScope, onSeverity, onGroupChange, onClear, onExport }: {
   rows: Finding[]
+  groups: ReturnType<typeof findingGroups>
   search: string
   scope: string
   severity: string
@@ -62,7 +54,9 @@ function ValidationFilters({ rows, search, scope, severity, activeGroup, onSearc
   onSearch: (value: string) => void
   onScope: (value: string) => void
   onSeverity: (value: string) => void
+  onGroupChange: (value: string) => void
   onClear: () => void
+  onExport: () => void
 }) {
   const scopes = useMemo(
     () => [...new Set(rows.map((row) => String(row.scope || row.vdom || '')).filter(Boolean))].sort(),
@@ -92,6 +86,13 @@ function ValidationFilters({ rows, search, scope, severity, activeGroup, onSearc
               {scopes.map((item) => <option key={item} value={item}>{item}</option>)}
             </select>
           </label>
+          {groups.length > 1 && <label>
+            Finding type
+            <select aria-label="Finding type" value={activeGroup} onChange={event => onGroupChange(event.target.value)}>
+              <option value="">All finding types</option>
+              {groups.map(group => <option key={group.key} value={group.key}>{group.count} · {text(group.row.message || group.row.field || group.row.domain)}</option>)}
+            </select>
+          </label>}
           <button
             type="button"
             className="filter-clear"
@@ -102,6 +103,7 @@ function ValidationFilters({ rows, search, scope, severity, activeGroup, onSearc
           </button>
         </ToolbarDisclosure>
       }
+      actions={<button type="button" className="secondary-button button-compact fw-csv-btn" title="Export filtered findings to CSV" onClick={onExport}>CSV</button>}
     />
   )
 }
@@ -114,7 +116,7 @@ export function ValidationTable({ rows, selected, onSelect, onNavigate, grouped 
   grouped: boolean
 }) {
   const columns: DataTableColumn<Finding>[] = [
-    { key: 'severity', label: 'Type', widthPx: 100, cellText: row => fieldLabel(String(row.severity ?? 'issue')), renderCell: (row, _, text) => <span className={`inventory-tone-${auditSeverityTone(row.severity)}`}>{text}</span> },
+    { key: 'severity', label: 'Severity', widthPx: 100, cellText: row => fieldLabel(String(row.severity ?? 'issue')), renderCell: (row, _, text) => <span className={`inventory-tone-${auditSeverityTone(row.severity)}`}>{text}</span> },
     { key: 'domain', label: 'Area', widthPx: 145, cellText: row => fieldLabel(String(row.domain ?? '')) },
     { key: 'object_name', label: 'Object', widthPx: 230, cellText: row => text(row.object_name),
       customIdentityCell: true,
@@ -149,10 +151,9 @@ export function ValidationReport({ data, reportScope, onReportScope, active }: {
   const [loadError, setLoadError] = useState(false)
   useEffect(() => {
     const vendor = data.vendor
-    if (!requested || requested !== selected || !data.source_evidence || !allRows.includes(requested)
-      || (vendor !== 'fortigate' && vendor !== 'palo_alto')) return
+    if (!requested || requested !== selected || !data.source_evidence || !allRows.includes(requested) || !vendor) return
     const route = validationTarget(requested)
-    if (!route) return
+    if (!route || !data.deferred_sections?.[route[0]]) return
     const controller = new AbortController()
     void fetchPreviewSection(vendor, data.source_evidence, route[0], { signal: controller.signal }).then(result => {
       if (controller.signal.aborted) return
@@ -162,7 +163,7 @@ export function ValidationReport({ data, reportScope, onReportScope, active }: {
       if (!controller.signal.aborted) { setLoadError(true); setRequested(null) }
     })
     return () => controller.abort()
-  }, [requested, selected, data.vendor, data.source_evidence, allRows])
+  }, [requested, selected, data.vendor, data.source_evidence, data.deferred_sections, allRows])
   const scopes = useMemo(() => [...new Set(allRows.map((row) => String(row.scope || row.vdom || '')).filter(Boolean))], [allRows])
   const scope = scopes.includes(reportScope) ? reportScope : ''
   const [requestedScope, setRequestedScope] = useState(reportScope)
@@ -183,6 +184,14 @@ export function ValidationReport({ data, reportScope, onReportScope, active }: {
   const filteredRows = useMemo(() => matchingRows.filter((row) => !activeGroup
     || findingGroupKey(row) === activeGroup), [matchingRows, activeGroup])
 
+  function exportFindings() {
+    const core = ['severity', 'domain', 'object_name', 'scope', 'message']
+    const rows = filteredRows.map(row => ({ ...row, scope: row.scope ?? row.vdom }))
+    const columns = [...new Set([...core, ...rows.flatMap(row => Object.keys(row))])]
+    downloadCsvRows(columns, rows, reportExportName(data.source_evidence?.source_name, data.vendor, 'Config Findings', 'csv'),
+      key => ({ severity: 'Severity', domain: 'Area', object_name: 'Object', scope: 'Scope', message: 'Finding' } as Record<string, string>)[key] ?? fieldLabel(key))
+  }
+
   function clearFilters() {
     setSearch('')
     onReportScope('')
@@ -196,8 +205,7 @@ export function ValidationReport({ data, reportScope, onReportScope, active }: {
     const rows = matchingSourceRows(asRows(sections[route[0]]), finding)
     setSelected(finding)
     setLoadError(false)
-    if (!rows.length && data.deferred_sections?.[route[0]] && data.source_evidence &&
-        (data.vendor === 'fortigate' || data.vendor === 'palo_alto')) {
+    if (!rows.length && data.deferred_sections?.[route[0]] && data.source_evidence && data.vendor) {
       setRequested(finding)
       setTarget(null)
       return
@@ -208,8 +216,8 @@ export function ValidationReport({ data, reportScope, onReportScope, active }: {
 
   return (
     <div className="validation-report">
-      <ValidationFilters rows={allRows} search={search} scope={scope} severity={severity} activeGroup={group?.key ?? ''} onSearch={(value) => { setSearch(value); setActiveGroup(''); setSelected(null) }} onScope={(value) => { onReportScope(value); setActiveGroup(''); setSelected(null) }} onSeverity={(value) => { setSeverity(value); setActiveGroup(''); setSelected(null) }} onClear={() => { clearFilters(); setSelected(null) }} />
-      <ValidationSummary rows={matchingRows} activeGroup={group?.key ?? ''} onGroupChange={(key) => { setActiveGroup(key); setSelected(null) }} />
+      <ValidationFilters rows={allRows} groups={matchingGroups} onGroupChange={(key) => { setActiveGroup(key); setSelected(null) }} onExport={exportFindings} search={search} scope={scope} severity={severity} activeGroup={group?.key ?? ''} onSearch={(value) => { setSearch(value); setActiveGroup(''); setSelected(null) }} onScope={(value) => { onReportScope(value); setActiveGroup(''); setSelected(null) }} onSeverity={(value) => { setSeverity(value); setActiveGroup(''); setSelected(null) }} onClear={() => { clearFilters(); setSelected(null) }} />
+      <ValidationSummary rows={filteredRows} />
       {group && <p className="validation-group-explanation"><strong>{group.count} affected findings</strong> · {text(group.row.message)}</p>}
       <div className={`validation-workspace${selected && filteredRows.includes(selected) ? ' has-details' : ''}`}>
         <ValidationTable rows={filteredRows} selected={selected} grouped={!!group} onSelect={(row) => { setRequested(null); setLoadError(false); setSelected(row); setTarget(null) }} onNavigate={navigateToObject} />

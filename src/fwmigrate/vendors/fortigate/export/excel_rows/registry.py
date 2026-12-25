@@ -171,7 +171,7 @@ def rows_for_sheet(
         return audit_rows(context.engineer_audit, sheet_name)
     builders = {
         "Central SNAT": _central_snat_rows,
-        "Review Required": _review_rows,
+        "Config Findings": _review_rows,
         "Review Summary": _review_summary_rows,
         "Interfaces": _interface_rows,
         "Interface Secondary IPs": _interface_secondary_rows,
@@ -304,7 +304,7 @@ def rows_for_sheet(
         "Syslog Settings": _syslog_setting_rows,
         "External Resources": _external_resource_rows,
         "Unresolved References": _unresolved_reference_rows,
-        "Unsupported": _unsupported_rows,
+        "Unsupported Source": _unsupported_rows,
         "Extraction Coverage": _coverage_rows,
     }
 

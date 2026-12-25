@@ -134,7 +134,7 @@ end
     output = BytesIO()
     reporter.export_excel(analysis, output)
     workbook = load_workbook(output, data_only=True)
-    inventory = list(workbook['FortiGate Source Inventory'].values)
+    inventory = list(workbook['Source Inventory'].values)
     assert any('first' in str(row) for row in inventory)
     assert any('second' in str(row) for row in inventory)
 

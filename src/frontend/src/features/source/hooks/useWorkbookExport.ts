@@ -4,6 +4,7 @@ import { useUserPreferences } from '../../../storage/useUserPreferences'
 import { saveBlobWithFallback } from '../../../platform/desktop/files'
 import { discardTransfer } from '../../../platform/desktop/transfers'
 import { downloadSourceWorkbook } from '../sourceApi'
+import { reportExportName } from '../exportNames'
 import type { SourcePreviewData, SourceVendor } from '../types'
 
 export function useWorkbookExport(params: {
@@ -53,13 +54,7 @@ export function useWorkbookExport(params: {
         if ('token' in blob) await discardTransfer(blob.token)
         return
       }
-      const rawSource = String(preview.source_evidence.source_name || file?.name || '')
-      const stem = rawSource
-        .replace(/^.*[\\/]/, '')
-        .replace(/\.[^.]+$/, '')
-        .replace(/[^A-Za-z0-9._-]+/g, '_')
-        .replace(/^_+|_+$/g, '')
-      const targetName = stem ? `${stem}-${vendor}-report.xlsx` : `${vendor}-source-report.xlsx`
+      const targetName = reportExportName(preview.source_evidence.source_name || file?.name, vendor, excelProfile.toUpperCase(), 'xlsx')
       const result = await saveBlobWithFallback(blob, targetName)
       if (!current()) return
       if (result.status === 'cancelled') setExportStatus('Workbook export cancelled.')

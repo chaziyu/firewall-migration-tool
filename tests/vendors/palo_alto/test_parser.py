@@ -183,7 +183,7 @@ def test_phase1_extracts_typed_references_and_secret_presence_only():
     workbook = load_workbook(BytesIO(output.getvalue()), data_only=True)
     admin_headers = {cell.value: cell.column for cell in workbook["Administrators"][3]}
     assert workbook["Administrators"].cell(4, admin_headers["Password Configured"]).value is True
-    assert not any("unresolved PAN-OS reference" in str(cell.value) for row in workbook["Review Required"] for cell in row)
+    assert not any("unresolved PAN-OS reference" in str(cell.value) for row in workbook["Config Findings"] for cell in row)
     coverage = workbook["Extraction Coverage"]
     assert any("ike_crypto_profile" in str(cell.value) for row in coverage for cell in row)
     assert any("ipsec_crypto_profile" in str(cell.value) for row in coverage for cell in row)

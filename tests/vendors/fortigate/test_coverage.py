@@ -441,7 +441,7 @@ end
         self.assertGreaterEqual(interface[coverage_headers.index("Raw Extra Entries")], 2)
         self.assertEqual(0, interface[coverage_headers.index("Source-only Records")])
 
-        inventory_headers, inventory_rows = self._rows(workbook["FortiGate Source Inventory"])
+        inventory_headers, inventory_rows = self._rows(workbook["Source Inventory"])
         port1 = next(row for row in inventory_rows if row[inventory_headers.index("Object")] == "port1")
         self.assertEqual("TYPED_WITH_RAW_EXTRA", port1[inventory_headers.index("Extraction Status")])
         self.assertGreaterEqual(port1[inventory_headers.index("Raw Extra Entries")], 2)
@@ -450,10 +450,10 @@ end
         generic = next(row for row in inventory_rows if row[inventory_headers.index("Object")] == "source-only")
         self.assertEqual("GENERIC", generic[inventory_headers.index("Primitive Registration")])
         self.assertEqual("SOURCE_ONLY", generic[inventory_headers.index("Extraction Status")])
-        self.assertEqual(list(SHEET_HEADERS["FortiGate Source Inventory"]), inventory_headers)
-        self.assertEqual(f"A3:P{len(inventory_rows) + 3}", workbook["FortiGate Source Inventory"].auto_filter.ref)
+        self.assertEqual(list(SHEET_HEADERS["Source Inventory"]), inventory_headers)
+        self.assertEqual(f"A3:P{len(inventory_rows) + 3}", workbook["Source Inventory"].auto_filter.ref)
 
-        unsupported_headers, unsupported_rows = self._rows(workbook["Unsupported"])
+        unsupported_headers, unsupported_rows = self._rows(workbook["Unsupported Source"])
         source_only = next(row for row in unsupported_rows if row[unsupported_headers.index("Section")] == "firewall unsupported-section")
         self.assertEqual("SOURCE_ONLY", source_only[unsupported_headers.index("Model Coverage")])
         self.assertNotIn("system interface", {row[unsupported_headers.index("Section")] for row in unsupported_rows})
@@ -540,12 +540,12 @@ end
         _, full = self._report(source)
         _, fast = self._report(source, ExcelExportProfile.FAST)
 
-        assert "FortiGate Source Inventory" in full.sheetnames
+        assert "Source Inventory" in full.sheetnames
         assert "Extraction Coverage" in full.sheetnames
-        assert "FortiGate Source Inventory" not in fast.sheetnames
+        assert "Source Inventory" not in fast.sheetnames
         assert "Extraction Coverage" not in fast.sheetnames
 
-        headers, rows = self._rows(fast["Unsupported"])
+        headers, rows = self._rows(fast["Unsupported Source"])
         source_only = next(row for row in rows if row[headers.index("Section")] == "firewall unsupported-section")
         assert source_only[headers.index("Raw Capture Location")] == "Full Excel export / sanitized source evidence"
 

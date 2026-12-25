@@ -43,12 +43,12 @@ test('Objects uses shared report tabs and compact multi-select address filters',
 test('Excel controls explain vendor evidence and retain progress and disabled states', async () => {
   const { ExcelExportControls } = await vite.load('/src/features/report/ExcelExportControls.tsx')
   for (const [vendor, evidence] of [
-    ['fortigate', 'FAST omits FortiGate Source Inventory and Extraction Coverage.'],
-    ['palo_alto', 'FAST omits PAN-OS Source Inventory, Extraction Coverage, and PAN-OS Source Appendix'],
-    ['cisco_asa', 'FAST omits Source Inventory and Extraction Coverage.'],
-    ['juniper_srx', 'FAST omits Source Inventory and Extraction Coverage.'],
-    ['cisco_ftd', 'FAST and FULL retain source evidence worksheets.'],
-    ['checkpoint', 'FAST and FULL retain source evidence worksheets.'],
+    ['fortigate', 'FAST omits detailed Source Inventory and Extraction Coverage where available.'],
+    ['palo_alto', 'FAST omits detailed Source Inventory and Extraction Coverage where available.'],
+    ['cisco_asa', 'FAST omits detailed Source Inventory and Extraction Coverage where available.'],
+    ['juniper_srx', 'FAST omits detailed Source Inventory and Extraction Coverage where available.'],
+    ['cisco_ftd', 'FAST omits detailed Source Inventory and Extraction Coverage where available.'],
+    ['checkpoint', 'FAST omits detailed Source Inventory and Extraction Coverage where available.'],
   ]) {
     const html = renderToStaticMarkup(createElement(ExcelExportControls, { vendor, profile: 'full', exporting: true, onProfileChange() {}, onExport() {} }))
     assert.ok(html.includes(evidence), vendor)

@@ -121,7 +121,7 @@ def validate_config(
                      if getattr(policy, key) == "enable"]
         if selectors:
             issues.append(ValidationIssue(
-                severity=ValidationSeverity.WARNING, domain="policy", vdom=policy.vdom,
+                severity=ValidationSeverity.INFO, domain="policy", vdom=policy.vdom,
                 object_name=policy.name or (str(policy.policy_id) if policy.policy_id is not None else None), field="policy_match",
                 message=f"Migration review required for {', '.join(key.replace('_', '-') for key in selectors)}. "
                         "Verify target rule selection before deployment.",
@@ -130,7 +130,7 @@ def validate_config(
     for tunnel in config.ipsec_phase1:
         if tunnel.mode_cfg == "enable" or tunnel.eap == "enable" or tunnel.authusrgrp:
             issues.append(ValidationIssue(
-                severity=ValidationSeverity.WARNING, domain="ipsec_phase1", vdom=tunnel.vdom,
+                severity=ValidationSeverity.INFO, domain="ipsec_phase1", vdom=tunnel.vdom,
                 object_name=tunnel.name, field="remote_access",
                 message="Migration review required for remote access. Verify authentication, client addressing and split routes on the target.",
             ))
@@ -366,14 +366,12 @@ def validate_config(
                 continue
             issues.append(
                 ValidationIssue(
-                    severity=(
-                        ValidationSeverity.WARNING
-                    ),
+                    severity=(ValidationSeverity.INFO if message == "Source firewall policy is explicitly disabled; activating its NAT is unsafe." else ValidationSeverity.WARNING),
                     domain="nat",
                     vdom=nat.vdom,
                     object_name=object_name,
                     field="nat",
-                    message=message,
+                    message=("Migration consideration: source policy is disabled; keep its NAT inactive on the target." if message == "Source firewall policy is explicitly disabled; activating its NAT is unsafe." else "Modeling limitation: " + message if "unsupported translation-affecting settings" in message else message),
                 )
             )
 

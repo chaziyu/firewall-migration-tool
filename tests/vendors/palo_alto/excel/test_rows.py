@@ -18,7 +18,7 @@ def test_excel_report_contains_native_domain_sheets():
     workbook = export_and_open_workbook("palo_alto", source)
     sheetnames = set(workbook.sheetnames)
     workbook.close()
-    assert {"Summary", "Review Required", "Interfaces", "Security Policies"}.issubset(sheetnames)
+    assert {"Summary", "Config Findings", "Interfaces", "Security Policies"}.issubset(sheetnames)
     assert "Validation" not in sheetnames
 
 
@@ -133,9 +133,9 @@ def test_partial_extraction_status_and_source_appendix_evidence():
     output = io.BytesIO()
     reporter.export_excel(analysis, output)
     workbook = load_workbook(io.BytesIO(output.getvalue()), read_only=True, data_only=True)
-    inventory = list(workbook["PAN-OS Source Inventory"].iter_rows(min_row=4, values_only=True))
+    inventory = list(workbook["Source Inventory"].iter_rows(min_row=4, values_only=True))
     dhcp = next(row for row in inventory if row[7] == "ethernet1/1")
-    inventory_headers = next(workbook["PAN-OS Source Inventory"].iter_rows(min_row=3, max_row=3, values_only=True))
+    inventory_headers = next(workbook["Source Inventory"].iter_rows(min_row=3, max_row=3, values_only=True))
     assert dhcp[inventory_headers.index("Extraction Status")] == "PARTIAL"
     dhcp_sheet = workbook["DHCP Servers"]
     headers = next(dhcp_sheet.iter_rows(min_row=3, max_row=3, values_only=True))
@@ -147,9 +147,9 @@ def test_partial_extraction_status_and_source_appendix_evidence():
     assert any(row[7].endswith("server/future-setting") and row[9] == "retain-me" for row in appendix)
     assert any(row[7].endswith("protocol/tcp/future-tcp-setting") and row[9] == "retain-protocol-source" for row in appendix)
     assert "Services" in workbook.sheetnames and list(workbook["Services"].iter_rows(min_row=4, values_only=True))
-    validation = list(workbook["Review Required"].iter_rows(min_row=4, values_only=True))
+    validation = list(workbook["Config Findings"].iter_rows(min_row=4, values_only=True))
     assert any(row[0] == "warning" and row[1] == "extraction" and "ValidationError" in str(row) for row in validation)
-    unsupported = list(workbook["Unsupported"].iter_rows(min_row=4, values_only=True))
+    unsupported = list(workbook["Unsupported Source"].iter_rows(min_row=4, values_only=True))
     assert any("not-a-scalar" in str(row) for row in unsupported)
 
 
@@ -250,7 +250,7 @@ def test_full_streaming_export_preserves_all_rows_layout_and_collection_evidence
     assert "NAT Rules" not in workbook.sheetnames
     summary_values = [cell.value for row in workbook["Summary"] for cell in row]
     assert "FULL" in summary_values and "FAST" not in summary_values
-    assert "FULL includes PAN-OS Source Inventory, Extraction Coverage, and PAN-OS Source Appendix." in summary_values
+    assert "FULL includes Source Inventory, Extraction Coverage, and PAN-OS Source Appendix." in summary_values
     for name in SHEET_ORDER:
         if name == "Summary":
             continue
@@ -291,7 +291,7 @@ def _workbook(source):
 
 def test_validation_issue_is_exported_to_review_required_sheet():
     workbook = _workbook("<config><shared><address><entry name='bad'><ip-netmask>999.999.999.999</ip-netmask></entry></address></shared></config>")
-    rows = list(workbook["Review Required"].iter_rows(min_row=4, values_only=True))
+    rows = list(workbook["Config Findings"].iter_rows(min_row=4, values_only=True))
     assert any("malformed ip_netmask" in str(row) for row in rows)
 
 

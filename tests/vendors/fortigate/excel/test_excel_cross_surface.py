@@ -25,7 +25,7 @@ def test_source_inventory_repeated_text_keeps_cell_safety_and_overflow_coordinat
     output.seek(0)
 
     restored = load_workbook(output)
-    inventory = restored["FortiGate Source Inventory"]
+    inventory = restored["Source Inventory"]
     overflow = restored["Text Overflow"]
     for row in (4, 5):
         assert inventory[f"A{row}"].value == "' =1+1"

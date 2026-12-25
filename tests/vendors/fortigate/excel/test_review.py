@@ -140,18 +140,18 @@ end
         output = io.BytesIO()
         reporter.export_excel(analysis, output, profile=profile)
         workbook = load_workbook(output, data_only=True)
-        for name in ('IP Pools', 'One-Time Schedules', 'Recurring Schedules', 'Review Required'):
+        for name in ('IP Pools', 'One-Time Schedules', 'Recurring Schedules', 'Config Findings'):
             sheet = workbook[name]
             headers = [cell.value for cell in sheet[3]]
             rows = [dict(zip(headers, row)) for row in sheet.iter_rows(min_row=4, values_only=True)]
-            if name == "Review Required":
-                evidence = "FortiGate Source Inventory" if profile is ExcelExportProfile.FULL else "Not included in FAST"
+            if name == "Config Findings":
+                evidence = "Source Inventory" if profile is ExcelExportProfile.FULL else "Not included in FAST"
                 for row in rows:
                     assert row.pop("Source Evidence") == evidence
             if name in shared:
                 assert rows == shared[name]
             shared[name] = rows
-            if name == 'Review Required':
+            if name == 'Config Findings':
                 assert len(rows) == 4
                 assert {row['Source Sheet'] for row in rows} == {'IP Pools', 'One-Time Schedules', 'Recurring Schedules'}
                 assert all(row['VDOM'] == 'invalid' for row in rows)
@@ -165,10 +165,10 @@ end
         assert shared['One-Time Schedules'][0]['Expiration Days'] == 101
         assert shared['Recurring Schedules'][0]['Days'] == 'everyday'
         if profile == ExcelExportProfile.FULL:
-            assert 'FortiGate Source Inventory' in workbook.sheetnames
+            assert 'Source Inventory' in workbook.sheetnames
             assert 'Extraction Coverage' in workbook.sheetnames
         else:
-            assert 'FortiGate Source Inventory' not in workbook.sheetnames
+            assert 'Source Inventory' not in workbook.sheetnames
             assert 'Extraction Coverage' not in workbook.sheetnames
     assert analysis.extracted.config == before
 
@@ -317,11 +317,11 @@ end
         self.assertTrue(reason)
         self.assertNotIn(source, reason)
 
-        review, review_rows = self._rows(workbook["Review Required"])
-        review_row = next(row for row in review_rows if row[review.index("Category")] == "nat")
-        self.assertEqual(reason, review_row[review.index("Issue / Review Reason")])
+        review, review_rows = self._rows(workbook["Config Findings"])
+        review_row = next(row for row in review_rows if row[review.index("Area")] == "nat")
+        self.assertEqual(reason, review_row[review.index("Finding")])
         severity_column = review.index("Severity") + 1
-        self.assertEqual("solid", workbook["Review Required"].cell(4, severity_column).fill.fill_type)
+        self.assertEqual("solid", workbook["Config Findings"].cell(4, severity_column).fill.fill_type)
     def test_any_nat_runtime_dependency_stays_in_nat_evidence(self):
         source = r'''
 config firewall policy
@@ -342,6 +342,6 @@ end
         reason = nat_row[nat.index("Review Reasons")]
         self.assertTrue(reason)
 
-        review, review_rows = self._rows(workbook["Review Required"])
+        review, review_rows = self._rows(workbook["Config Findings"])
         self.assertIn("runtime egress path", reason)
-        self.assertFalse(any(row[review.index("Category")] == "nat" for row in review_rows))
+        self.assertFalse(any(row[review.index("Area")] == "nat" for row in review_rows))

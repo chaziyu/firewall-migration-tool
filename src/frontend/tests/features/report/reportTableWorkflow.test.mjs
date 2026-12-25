@@ -552,3 +552,15 @@ test('SD-WAN opens member inventory without a diagram, while retaining other tab
   assert.ok(!html.includes('Highlight SD-WAN rule'))
   assert.ok(!html.includes('Configured SD-WAN topology'))
 })
+
+
+test('report export names are source and profile specific; structured CSV values retain complete sanitized evidence', async () => {
+  const { reportExportName } = await import('../../../src/features/source/exportNames.ts')
+  const { csvCell, csvEscape } = await import('../../../src/features/report/reportCsv.ts')
+  assert.equal(reportExportName('C:/backup/FMC Backup.tar.gz', 'cisco_ftd', 'FULL', 'xlsx'), 'FMC_Backup_Cisco-FMC_FULL.xlsx')
+  assert.equal(reportExportName(undefined, 'palo_alto', 'FAST', 'xlsx'), 'Configuration_PAN-OS_FAST.xlsx')
+  assert.equal(reportExportName('edge.conf', 'fortigate', 'Config Findings', 'csv'), 'edge_FortiGate_Config_Findings.csv')
+  const value = Array.from({ length: 12 }, (_, index) => 'member-' + index)
+  assert.equal(csvCell({ members: value }, 'members'), csvEscape(JSON.stringify(value)))
+  assert.equal(csvEscape('  =SUM(A1)'), "'  =SUM(A1)")
+})

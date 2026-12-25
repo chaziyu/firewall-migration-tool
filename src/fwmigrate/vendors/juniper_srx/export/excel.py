@@ -11,6 +11,7 @@ from fwmigrate.source_reporting.excel_lifecycle import new_report_workbook, repo
 from fwmigrate.source_reporting.options import ExcelExportProfile
 from fwmigrate.source_reporting.excel_style import append_report_row, finish_report_workbook, write_report_summary, write_compact_report_sheet
 from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
+from fwmigrate.source_reporting.engineer_excel import write_findings_summary
 
 from .excel_schema import SHEET_HEADERS, SHEET_ORDER, REQUIRED_COLUMNS_BY_SHEET
 
@@ -58,7 +59,6 @@ def export_juniper_excel(
                 "Secure Connect": views.secure_connect_graph, "APBR Relationships": views.apbr_graph,
                 "Inheritance": _inheritance_rows(views.inheritance_view),
                 "Effective Objects": views.effective_objects,
-                "Review Required": result.review_required,
                 "Unresolved References": tuple(_unresolved_reference_row(item) for item in views.dependencies
                                                if item.result in {"UNRESOLVED", "AMBIGUOUS", "UNVERIFIED", "VERSION_UNSUPPORTED"})}
         inventory_by_path = {item.source_path: item for item in result.inventory_items}
@@ -73,7 +73,7 @@ def export_juniper_excel(
         for name in SHEET_ORDER:
             if profile is ExcelExportProfile.FAST and name in {"Source Inventory", "Extraction Coverage"}:
                 continue
-            if name in {"Summary", "Source Inventory", "Review Required", "Validation", "Extraction Coverage", "Unsupported Source"}:
+            if name in {"Summary", "Source Inventory", "Migration Review", "Config Findings", "Extraction Coverage", "Unsupported Source"}:
                 sheet = workbook.create_sheet(name)
             if name == "Summary":
                 continue
@@ -92,17 +92,21 @@ def export_juniper_excel(
                             command.requires_manual_review,
                         ))
                 continue
-            if name == "Review Required":
+            if name == "Migration Review":
                 append_report_row(sheet, SHEET_HEADERS[name])
+                validation_keys = {(item.code, item.context, item.source_path, item.object_name, item.field)
+                                   for item in result.validation.issues}
                 for item in result.review_required:
+                    if (item.code, item.context, item.source_path, item.object_name, item.field) in validation_keys:
+                        continue
                     append_report_row(sheet, (item.severity, item.code, item.category, item.message, item.context,
                                               item.source_path, item.object_name, item.field))
                 continue
-            if name == "Validation":
+            if name == "Config Findings":
                 append_report_row(sheet, SHEET_HEADERS[name])
                 for issue in result.validation.issues:
-                    append_report_row(sheet, (issue.code, issue.severity, issue.category, issue.message, issue.context_type,
-                                  issue.context, issue.source_path, issue.object_type, issue.object_name,
+                    append_report_row(sheet, (issue.severity, issue.category, issue.object_name, issue.context, issue.message,
+                                  issue.code, issue.context_type, issue.source_path, issue.object_type,
                                   issue.field, issue.reference, issue.expected_type, issue.resolution_status,
                                   issue.candidate_target_paths))
                 continue
@@ -143,8 +147,9 @@ def export_juniper_excel(
                                  for part in parts))))
             if warnings:
                 coverage.append(("Collection Warnings", " | ".join(sanitize_raw_text(str(item)) for item in warnings)))
+        write_findings_summary(workbook, ((issue.severity, issue.category, issue.context, issue.message) for issue in result.validation.issues))
         write_report_summary(
-            workbook["Summary"], title="Juniper SRX Configuration Report", profile=profile.value.upper(),
+            workbook["Summary"], title="Juniper SRX Configuration Report", profile=profile.value.upper(), engineer_layout=True,
             metadata=(("Hostname", result.config.hostname),
                       ("Serial Number", getattr(result.config, "serial_number", None)),
                       ("Version", None),
@@ -156,7 +161,7 @@ def export_juniper_excel(
                                                        for item in views.dependencies))),
             inventory=((name, workbook[name]._report_row_count - 1, name) for name in SHEET_ORDER
                        if name in workbook.sheetnames and name not in {
-                           "Summary", "Review Required", "Validation", "Source Inventory",
+                           "Summary", "Migration Review", "Config Findings", "Source Inventory",
                            "Extraction Coverage", "Unsupported Source", "Unresolved References", "Additional Settings",
                        }),
             coverage=(*coverage, ("Contexts", len(result.config.contexts)),

@@ -14,7 +14,7 @@ test('validation count labels distinguish zero, one and multiple findings', () =
   for (const severity of ['error', 'warning']) {
     for (const count of [0, 1, 2]) {
       const rows = Array.from({ length: count }, () => ({ severity, message: 'review source' }))
-      const html = renderToStaticMarkup(exports.ValidationSummary({ rows, activeGroup: '', onGroupChange() {} }))
+      const html = renderToStaticMarkup(exports.ValidationSummary({ rows }))
       assert.ok(html.includes(`<strong>${count} ${count === 1 ? 'finding' : 'findings'}</strong>`))
       const errors = severity === 'error' ? count : 0
       const warnings = severity === 'warning' ? count : 0
@@ -77,4 +77,17 @@ test('overview displays public management exposure warning when interface allowa
   })).replace(/<!-- -->/g, '')
   assert.ok(html.includes('Preliminary configuration warnings (1)'))
   assert.ok(html.includes('wan1'))
+})
+
+test('configuration findings use shared severity, group filters and a CSV action for all vendors', async () => {
+  const { ValidationReport } = await vite.load('/src/features/report/ValidationFindingsView.tsx')
+  for (const vendor of ['fortigate', 'palo_alto', 'juniper_srx', 'cisco_asa', 'cisco_ftd', 'checkpoint']) {
+    const html = renderToStaticMarkup(createElement(ValidationReport, { data: { vendor, sections: { validation: [
+      { severity: 'warning', domain: 'nat', message: 'review translation', object_name: 'one' },
+      { severity: 'error', domain: 'reference', message: 'missing reference', object_name: 'two' },
+    ] } }, reportScope: '', onReportScope() {}, active: true }))
+    assert.match(html, /Export filtered findings to CSV/)
+    assert.match(html, /Severity/)
+    assert.match(html, /2 findings/)
+  }
 })

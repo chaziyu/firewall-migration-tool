@@ -81,6 +81,7 @@ def export_asa_excel(
     collection_warnings: Any = (),
 ) -> Any:
     from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
+from fwmigrate.source_reporting.engineer_excel import write_findings_summary
 
     profile = ExcelExportProfile(profile)
     with report_workbook(new_report_workbook(write_only=True)) as workbook:
@@ -88,7 +89,7 @@ def export_asa_excel(
         for name in SHEET_ORDER:
             if profile is ExcelExportProfile.FAST and name in {"Source Inventory", "Extraction Coverage"}:
                 continue
-            if name in {"Summary", "Source Inventory", "Review Required", "Validation", "Unsupported", "Extraction Coverage"}:
+            if name in {"Summary", "Source Inventory", "Migration Review", "Config Findings", "Unsupported Source", "Extraction Coverage"}:
                 sheet = workbook.create_sheet(name)
             if name == "Summary":
                 continue
@@ -99,27 +100,20 @@ def export_asa_excel(
                                   item.source_id, item.status.value, item.requires_manual_review,
                                   "; ".join(item.notes), excel_value(item.source_attributes.get("raw"))))
                 continue
-            if name == "Review Required":
+            if name == "Migration Review":
                 append_report_row(sheet, SHEET_HEADERS[name])
                 for item in result.inventory_items:
                     if item.requires_manual_review:
                         append_report_row(sheet, (item.domain, item.source_context, item.source_id,
                                       item.status.value, "; ".join(item.notes),
                                       item.source_path or item.source_id))
-                for issue in result.validation.issues:
-                    append_report_row(sheet, ("Validation", issue.source_context, issue.source_object, issue.severity,
-                                  issue.message, issue.source_object))
-                for issue in result.derived.relationship_issues + result.derived.transform_issues:
-                    append_report_row(sheet, ("Derived", getattr(issue, "source_context", None),
-                                  getattr(issue, "source_object", None), "REVIEW_REQUIRED",
-                                  getattr(issue, "message", str(issue)), getattr(issue, "source_object", None)))
                 continue
-            if name == "Validation":
+            if name == "Config Findings":
                 append_report_row(sheet, SHEET_HEADERS[name])
                 for issue in result.validation.issues:
-                    append_report_row(sheet, (issue.severity, issue.category, issue.message, issue.source_context, issue.source_object))
+                    append_report_row(sheet, (issue.severity, issue.category, issue.source_object, issue.source_context, issue.message))
                 continue
-            if name == "Unsupported":
+            if name == "Unsupported Source":
                 append_report_row(sheet, SHEET_HEADERS[name])
                 for item in result.unsupported_items:
                     raw = getattr(item, "raw_capture", None)
@@ -163,8 +157,9 @@ def export_asa_excel(
             write_compact_report_sheet(workbook, name, SHEET_HEADERS[name],
                                        _configuration_rows(result, name), required=REQUIRED_COLUMNS_BY_SHEET.get(name, ()), format_value=excel_value)
         write_collection_evidence(workbook, collection_status, collection_parts or (), collection_warnings or ())
+        write_findings_summary(workbook, ((issue.severity, issue.category, issue.source_context, issue.message) for issue in result.validation.issues))
         write_report_summary(
-            workbook["Summary"], title="Cisco ASA Configuration Report", profile=profile.value.upper(),
+            workbook["Summary"], title="Cisco ASA Configuration Report", profile=profile.value.upper(), engineer_layout=True,
             metadata=(("Hostname", config.hostname),
                       ("Serial Number", getattr(config, "serial_number", None)),
                       ("Version", getattr(config, "version", None)),
@@ -174,8 +169,8 @@ def export_asa_excel(
                         ("Unresolved References", sum(item.status == "UNRESOLVED" for item in result.derived.relationship_issues)), ("Validation Issues", len(result.validation.issues))),
             inventory=((name, workbook[name]._report_row_count - 1, name) for name in SHEET_ORDER
                        if name in workbook.sheetnames and name not in {
-                           "Summary", "Review Required", "Validation", "Source Inventory",
-                           "Extraction Coverage", "Unsupported", "Additional Settings",
+                           "Summary", "Migration Review", "Config Findings", "Source Inventory",
+                           "Extraction Coverage", "Unsupported Source", "Additional Settings",
                        }),
             coverage=(("Unsupported Commands", len(result.unsupported_items)),
                       *collection_summary(collection_status),

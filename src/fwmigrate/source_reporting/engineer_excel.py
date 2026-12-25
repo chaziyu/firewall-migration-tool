@@ -48,15 +48,15 @@ def hidden_engineer_columns(name):
                                       "Template Stack", "Template"}
 
 def sheet_group(name):
-    if name == "Summary" or name.startswith("Review") or name in {"Security Findings", "Public Exposure", "Object Hygiene", "Policy Hygiene", "Unresolved References"}:
+    if name == "Summary" or name.startswith("Review") or name in {"Config Findings", "Migration Review", "Security Findings", "Public Exposure", "Object Hygiene", "Policy Hygiene", "Unresolved References"}:
         return "Findings", "0F766E"
-    if "Source Inventory" in name or "Source Appendix" in name or name in {"Extraction Coverage", "Unsupported", "Text Overflow"}:
+    if "Source Inventory" in name or "Source Appendix" in name or name in {"Extraction Coverage", "Unsupported Source", "Collection Coverage", "Derived Coverage", "Collection Evidence", "Source Evidence", "CLI Source Evidence", "Native Sources", "Text Overflow"}:
         return "Evidence", "64748B"
     if any(word in name for word in ("VPN", "IPsec", "IKE", "GlobalProtect")):
         return "VPN", "0D9488"
     if any(word in name for word in ("Route", "Router", "BGP", "OSPF", "SD-WAN")):
         return "Routing", "0891B2"
-    if name in {"Policies", "Security Policies", "NAT Rules", "Central SNAT", "Virtual IPs", "IP Pools", "VIP Groups", "VIP Real Servers"}:
+    if name in {"Policies", "Security Policies", "Firewall Policies", "ACL Rules", "ACP Rules", "ACP Policies", "Access Rules", "NAT", "NAT Rules", "Central SNAT", "Virtual IPs", "IP Pools", "VIP Groups", "VIP Real Servers", "NAT Pools", "Source NAT Pools", "Policy Traversal"}:
         return "Policy and NAT", "7C3AED"
     if "Profile" in name and name not in {"SD-WAN Interface Profiles"}:
         return "Security and administration", "B45309"
@@ -70,7 +70,7 @@ GROUP_ORDER = ("Findings", "Network and system", "Routing", "Policy and NAT", "O
 
 
 def order_engineer_sheets(names):
-    return tuple(sorted(names, key=lambda name: GROUP_ORDER.index(sheet_group(name)[0])))
+    return tuple(sorted(names, key=lambda name: (GROUP_ORDER.index(sheet_group(name)[0]), 0 if name == "Summary" else 1 if name == "Config Findings" else 2)))
 
 
 def configure_engineer_sheet(sheet):
@@ -163,10 +163,10 @@ def _review_link_key(target, row):
         record = row.get("Source Record")
         return (target, "record", record) if row.get("__exact_source_record__") and record else None
     scope, name = _scope(row), row.get("Object")
-    if scope is None or name is None or target == "FortiGate Source Inventory":
+    if scope is None or name is None or target == "Source Inventory":
         return None
     family = None
-    category = row.get("Category")
+    category = row.get("Area") or row.get("Category")
     if target in {"Addresses", "Address Groups", "Virtual IPs", "IP Pools", "VIP Groups"}:
         family = "ipv6" if str(category or "").endswith("6") else "ipv4"
     return (target, "scoped", str(scope), str(name), family)
@@ -176,7 +176,7 @@ def remember_source_link(sheet, row_number, headers, row):
     if not isinstance(sheet, FastWorksheet):
         return
     workbook = sheet.parent
-    if sheet.title == "Review Required":
+    if sheet.title == "Config Findings":
         pending = getattr(workbook, "_engineer_source_links", None)
         if pending is None:
             pending = workbook._engineer_source_links = []
@@ -241,3 +241,22 @@ def address_analysis_rows(address_rows):
     analyzed = sum(row["_interval"] is not None for row in rows)
     yield {"Finding": "Coverage", "Count": analyzed,
            "Assessment": f"{analyzed} of {len(rows)} static address definitions evaluated; dynamic/unsupported kinds excluded"}
+
+
+def write_findings_summary(workbook, rows):
+    """Group the existing detail findings; never reinterpret their severity or source identity."""
+    from .excel_style import append_report_row, _LINK_FONT
+    from openpyxl.cell import WriteOnlyCell
+
+    groups = {}
+    for number, (severity, area, scope, finding) in enumerate(rows, start=4):
+        key = (severity, area, scope, finding)
+        count, first = groups.get(key, (0, number))
+        groups[key] = count + 1, first
+    sheet = workbook.create_sheet("Review Summary")
+    append_report_row(sheet, ("Severity", "Area", "Scope", "Finding", "Occurrences", "First Detail"))
+    for (severity, area, scope, finding), (count, first) in sorted(groups.items(), key=lambda item: tuple(str(value or "") for value in item[0])):
+        link = WriteOnlyCell(sheet, "Open detail")
+        link.hyperlink = f"#'Config Findings'!A{first}"
+        link.font = _LINK_FONT
+        append_report_row(sheet, (severity, area, scope, finding, count, link))
