@@ -3,6 +3,8 @@ from __future__ import annotations
 from itertools import chain
 from typing import Any
 
+from fwmigrate.source_reporting.cell_values import match_conditions_text
+
 from ..transform.effective_state import EffectivePathStateIndex
 from .shared import _project
 
@@ -37,18 +39,17 @@ def _policy_row(
     for label, values in (("Dynamic applications", item.dynamic_applications),
                           ("Identities", item.source_identities),
                           ("End-user profiles", item.source_end_user_profiles)):
-        if values:
-            conditions.append(f"{label}: {', '.join(values)}")
+        conditions.append((label, values))
     if item.scheduler_name and item.scheduler_name.lower() not in {"always", "none"}:
-        conditions.append(f"Schedule: {item.scheduler_name}")
+        conditions.append(("Schedule", item.scheduler_name))
     if item.source_address_excluded:
-        conditions.append("Source address exclusion")
+        conditions.append((None, "Source address exclusion"))
     if item.destination_address_excluded:
-        conditions.append("Destination address exclusion")
+        conditions.append((None, "Destination address exclusion"))
     if item.unknown_match_conditions:
-        conditions.append("Unverified match conditions (see details)")
+        conditions.append((None, "Unverified match conditions (see details)"))
     return {
-        "match_conditions": "; ".join(conditions) or None,
+        "match_conditions": match_conditions_text(conditions),
         "source_end_user_profiles": item.source_end_user_profiles,
         "policy_id": index,
         "name": item.name,
@@ -85,7 +86,7 @@ def _policy_rows(context: Any, scope: str, state_index: EffectivePathStateIndex)
     positions: dict[tuple, int] = {}
     for index, item in enumerate(chain(context.policies, context.global_policies), 1):
         key = (
-            (item.policy_scope, item.from_zone, item.to_zone)
+            (item.policy_scope, (item.from_zones or [item.from_zone])[0], (item.to_zones or [item.to_zone])[0])
             if item.policy_scope == "zone"
             else (item.policy_scope,)
         )

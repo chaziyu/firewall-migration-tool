@@ -12,7 +12,7 @@ from fwmigrate.source_reporting.options import ExcelExportProfile
 from fwmigrate.source_reporting.excel_style import append_report_row, finish_report_workbook, write_report_summary, write_compact_report_sheet
 from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
 
-from .excel_schema import SHEET_HEADERS, SHEET_ORDER
+from .excel_schema import SHEET_HEADERS, SHEET_ORDER, REQUIRED_COLUMNS_BY_SHEET
 
 
 from .excel_rows import (
@@ -43,7 +43,7 @@ def export_juniper_excel(
                 "Routing Instances": views.routing_instances, "Address Books": views.address_books,
                 "Applications": views.applications, "NAT": views.nat_rule_sets,
                 "VPN": views.vpn_relationships,
-                **_native_source_rows(result.config, views.inheritance_view, views.policy_relationships),
+                **_native_source_rows(result.config, views.inheritance_view),
                 "DHCP Local Servers": tuple(item for item in views.dhcp if item["kind"] == "local-server"),
                 "DHCP Relay Groups": tuple(item for item in views.dhcp if item["kind"] == "relay-group"),
                 "DHCP Pools": tuple(item for item in views.dhcp if item["kind"] == "address-assignment-pool"),
@@ -127,12 +127,8 @@ def export_juniper_excel(
                     elif hasattr(item, "__dict__"):
                         item = item.__dict__
                     yield tuple(item.get(header.lower().replace(" ", "_")) for header in headers)
-            required = ("Context", "Name", "Order", "Policy Scope", "From Zone", "To Zone",
-                        "From Zones", "To Zones", "Source Addresses", "Destination Addresses",
-                        "Applications", "Action", "Effective State", "Address Book", "Type",
-                        "Members", "Destination", "Next Hop", "Routing Instance", "Rule Set", "Rule")
             write_compact_report_sheet(
-                workbook, name, headers, projected(), required=required, format_value=_value,
+                workbook, name, headers, projected(), required=REQUIRED_COLUMNS_BY_SHEET.get(name, ()), format_value=_value,
                 fixed=name in {"Additional Settings", "Inheritance", "Effective Objects",
                                "Policy Relationships", "Policy Reference Relationships", "Unresolved References"},
             )

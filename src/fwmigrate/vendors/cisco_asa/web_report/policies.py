@@ -3,6 +3,8 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
+from fwmigrate.source_reporting.cell_values import match_conditions_text
+
 from ..presentation import source_value, safe_value
 
 
@@ -37,13 +39,12 @@ def _build_policy_rows(*, config, derived) -> list[dict[str, Any]]:
             ("Destination security group", rule.destination_security_group_value),
             ("Time range", rule.time_range),
         ):
-            if value is not None and value != "":
-                conditions.append(f"{label}: {value}")
+            conditions.append((label, value))
         for binding in matching or (None,):
             rows.append(
                 {
                     "policy_id": rule.source_order,
-                    "match_conditions": "; ".join(conditions) or None,
+                    "match_conditions": match_conditions_text(conditions),
                     "source_port": _port_text(rule.source_port),
                     "destination_port": _port_text(rule.destination_port),
                     "source_endpoint": safe_value(src_endpoint),

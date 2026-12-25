@@ -102,3 +102,25 @@ def test_compact_report_sheet_keeps_late_explicit_values_and_required_selectors(
         ]
     finally:
         result.close()
+
+
+def test_shared_column_preparation_keeps_evidence_streaming_and_formats_conditions():
+    from fwmigrate.source_reporting.cell_values import prepare_report_columns, match_conditions_text
+
+    headers = ("Name", "Empty", "Enabled", "Count")
+    rows = ({"Name": str(i), "Empty": {}, "Enabled": False, "Count": 0} for i in range(2))
+    indices, records = prepare_report_columns(headers, rows)
+    assert indices == (0, 2, 3)
+    assert len(records) == 2
+    assert prepare_report_columns(headers, iter(())) is None
+    calls = []
+    def evidence():
+        for i in range(3):
+            calls.append(i)
+            yield (i, None, None, None)
+    indices, records = prepare_report_columns(headers, evidence(), fixed=True)
+    assert calls == [0]
+    assert indices == (0, 1, 2, 3)
+    assert len(list(records)) == 3
+    assert calls == [0, 1, 2]
+    assert match_conditions_text([("Disabled", False), ("Code", 0), ("Empty", []), (None, "Unverified")]) == "Disabled: False; Code: 0; Unverified"

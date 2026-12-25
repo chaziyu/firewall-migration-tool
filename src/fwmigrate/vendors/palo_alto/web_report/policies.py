@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from fwmigrate.source_reporting.address_presentation import address_object_id
+from fwmigrate.source_reporting.cell_values import match_conditions_text
 
 from ..identity import source_identity
 from ..relationships.policy_order import effective_order_index, reported_effective_order, rule_positions
@@ -26,15 +27,15 @@ def _match_conditions(item):
                        ("saas_tenant_list", "SaaS tenants")):
         values = [value for value in getattr(item, key) or () if value.strip().lower() not in {"", "any", "all"}]
         if values:
-            conditions.append(f"{label}: {', '.join(values)}")
+            conditions.append((label, values))
     if item.schedule and item.schedule.lower() not in {"none", "always"}:
-        conditions.append(f"Schedule: {item.schedule}")
+        conditions.append(("Schedule", item.schedule))
     if item.rule_type and item.rule_type.lower() != "universal":
-        conditions.append(f"Rule type: {item.rule_type}")
+        conditions.append(("Rule type", item.rule_type))
     for key, label in (("negate_source", "Source negate"), ("negate_destination", "Destination negate")):
         value = getattr(item, key)
         if value and value.lower() not in {"no", "false", "disable", "disabled", "0"}:
-            conditions.append(f"{label}: {value}")
+            conditions.append((label, value))
     target = item.target
     if target is not None:
         devices = [f"{device.name or 'Unnamed device'}" + (f" ({', '.join(device.vsys)})" if device.vsys else "")
@@ -46,8 +47,8 @@ def _match_conditions(item):
             details.append(f"Negate: {target.negate}")
         if target.raw_extra or any(device.raw_extra for device in target.devices or ()):
             details.append("Additional target evidence")
-        conditions.append("Target: " + ("; ".join(details) if details else "configured"))
-    return "; ".join(conditions) or None
+        conditions.append(("Target", "; ".join(details) if details else "configured"))
+    return match_conditions_text(conditions)
 
 
 def build_policy_rows(*, config, rule_rows, derived) -> list[dict[str, Any]]:

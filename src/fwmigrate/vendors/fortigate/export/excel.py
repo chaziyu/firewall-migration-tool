@@ -11,7 +11,7 @@ from typing import Any, BinaryIO, Iterable, Mapping, Sequence
 from fwmigrate.analysis.maintenance.lifecycle import evaluate_fortigate_lifecycle
 from fwmigrate.source_reporting.excel_style import check_report_dimensions, REPORT_BODY_NOTE, excel_safe_value, report_cell_value, append_readable_report_row, prepare_report_values, style_report_header, write_report_summary
 from fwmigrate.source_reporting.fast_xlsx import FastCell, FastWorksheet
-from fwmigrate.source_reporting.cell_values import populated_column_indices
+from fwmigrate.source_reporting.cell_values import prepare_report_columns
 from fwmigrate.source_reporting.lifecycle import build_fortigate_lifecycle_excel_rows
 
 from fwmigrate.source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
@@ -342,20 +342,18 @@ def _build_workbook(
         schema = SHEET_HEADERS[sheet_name]
         # Build one worksheet at a time, keeping full row mappings for source
         # links and Additional Settings even when a header is omitted.
-        rows = iter(_rows_for_sheet(sheet_name, context, schema))
-        first = next(rows, None)
-        if first is None and sheet_name not in _REQUIRED_SHEETS:
+        required = (*REQUIRED_COLUMNS_BY_SHEET.get(sheet_name, ()), "VDOM")
+        prepared = prepare_report_columns(
+            schema, _rows_for_sheet(sheet_name, context, schema), required,
+            fixed=sheet_name in _FIXED_EVIDENCE_SHEETS, keep_empty=sheet_name in _REQUIRED_SHEETS,
+        )
+        if prepared is None:
             row_count, headers = 0, ()
         else:
-            records = () if first is None else chain((first,), rows)
-            headers = schema
-            if sheet_name not in _FIXED_EVIDENCE_SHEETS:
-                records = list(records)
-                required = REQUIRED_COLUMNS_BY_SHEET.get(sheet_name, (schema[0],))
-                required = (*required, "VDOM")
-                headers = tuple(schema[i] for i in populated_column_indices(schema, records, required))
+            indices, records = prepared
+            headers = tuple(schema[i] for i in indices)
             row_count = _write_table_sheet(workbook, sheet_name, headers, records, context=context)
-            del records
+            del records, prepared
         if metrics is not None:
             elapsed = (perf_counter() - sheet_started) * 1000
             metrics.add_sheet(sheet_name, row_count, len(headers), elapsed)

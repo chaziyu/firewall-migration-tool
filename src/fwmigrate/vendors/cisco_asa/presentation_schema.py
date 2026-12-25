@@ -115,3 +115,16 @@ SHEET_HEADERS["Interfaces"] += ("Topology Kind", "Resolved Parent", "Aggregate",
 SHEET_HEADERS["Interfaces"] = (
     *SHEET_HEADERS["Interfaces"][:2], "Source Explicit Fields", *SHEET_HEADERS["Interfaces"][2:],
 )
+
+
+# Configuration identity and essential selectors are not optional columns.
+_COMMON_REQUIRED = ("Name", "Context", "Source Context", "Acl Name", "Source Order", "Source Sequence",
+                    "Section", "Effective Order", "Order Status", "Action", "Protocol", "Source Endpoint",
+                    "Destination Endpoint", "Inactive", "Real Source", "Mapped Source", "Real Destination",
+                    "Mapped Destination", "Source Interface", "Destination Interface", "Translation Semantics",
+                    "Destination", "Gateway", "Interface", "Type", "Value", "Ports")
+REQUIRED_COLUMNS_BY_SHEET = {
+    name: tuple(header for header in headers if header in _COMMON_REQUIRED)
+    for name, headers in SHEET_HEADERS.items()
+}
+REQUIRED_COLUMNS_BY_SHEET['ACL Rules'] += ('Destination Port', 'Service')

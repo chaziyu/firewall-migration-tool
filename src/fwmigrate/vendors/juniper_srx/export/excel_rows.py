@@ -10,6 +10,7 @@ from fwmigrate.sanitization.secret_redaction import sanitize_source_attributes, 
 
 from ..transform.effective_state import EffectivePathStateIndex
 from ..web_report.objects import _address_row
+from ..web_report.policies import _policy_rows
 
 
 def _value(value: Any) -> Any:
@@ -97,11 +98,11 @@ def _context_scope(context: Any) -> str:
 
 
 def _native_source_rows(
-    config: Any, inheritance_view: dict[str, Any], policy_relationships: Any = ()
+    config: Any, inheritance_view: dict[str, Any]
 ) -> dict[str, Iterator[dict[str, Any]]]:
     """Create lazy presentation streams; no worksheets retain another sheet's rows."""
     return {
-        name: _native_sheet_rows(name, config, inheritance_view, policy_relationships)
+        name: _native_sheet_rows(name, config, inheritance_view)
         for name in (
             "Addresses",
             "Address Sets",
@@ -135,29 +136,7 @@ def _native_sheet_rows(
     sheet_name: str,
     config: Any,
     inheritance_view: dict[str, Any],
-    policy_relationships: Any = (),
 ) -> Iterator[dict[str, Any]]:
-    policy_orders = {}
-    if sheet_name == "Policies":
-        for view in policy_relationships:
-            for group in view["zone_policy_sets"]:
-                for item in group["policies"]:
-                    key = (
-                        item["context"],
-                        "zone",
-                        item["from_zone"],
-                        item["to_zone"],
-                        item["name"],
-                    )
-                    policy_orders[key] = item["order"]
-            for item in view["global_policies"]:
-                policy_orders[
-                    item["context"],
-                    "global",
-                    item["from_zone"],
-                    item["to_zone"],
-                    item["name"],
-                ] = item["order"]
     if sheet_name == "Administrators":
         for item in config.admin_users.values():
             yield {
@@ -363,66 +342,10 @@ def _native_sheet_rows(
                         ),
                     }
             if sheet_name == "Policies":
-                for item in (*context.policies, *context.global_policies):
-                    policy_scope = item.policy_scope
-                    from_zone = (
-                        item.from_zone
-                        if policy_scope == "zone"
-                        else tuple(item.from_zones) or None
-                    )
-                    to_zone = (
-                        item.to_zone
-                        if policy_scope == "zone"
-                        else tuple(item.to_zones) or None
-                    )
-                    order = policy_orders.get(
-                        (scope, policy_scope, from_zone, to_zone, item.name)
-                    )
-                    policy_path = (
-                        ("security", "policies", "global", "policy", item.name)
-                        if item.policy_scope == "global"
-                        else (
-                            "security",
-                            "policies",
-                            "from-zone",
-                            item.from_zone,
-                            "to-zone",
-                            item.to_zone,
-                            "policy",
-                            item.name,
-                        )
-                    )
-                    yield {
-                        "context": scope,
-                        "policy_scope": item.policy_scope,
-                        "name": item.name,
-                        "order": order + 1 if order is not None else None,
-                        "from_zones": list(item.from_zones) or ([item.from_zone] if item.from_zone else []),
-                        "to_zones": list(item.to_zones) or ([item.to_zone] if item.to_zone else []),
-                        "source_addresses": list(item.source_addresses),
-                        "destination_addresses": list(item.destination_addresses),
-                        "applications": list(item.applications),
-                        "dynamic_applications": list(item.dynamic_applications),
-                        "source_identities": list(item.source_identities),
-                        "source_end_user_profiles": list(item.source_end_user_profiles),
-                        "count": item.count,
-                        "source_address_excluded": item.source_address_excluded,
-                        "destination_address_excluded": item.destination_address_excluded,
-                        "vpn_action": item.vpn_action,
-                        "vpn_reference": item.vpn_reference,
-                        "unknown_match_conditions": sanitize_source_attributes(item.unknown_match_conditions),
-                        "unknown_then_options": sanitize_source_attributes(item.unknown_then_options),
-                        "scheduler": item.scheduler_name,
-                        "action": item.action,
-                        "log_session_init": item.log_session_init,
-                        "log_session_close": item.log_session_close,
-                        "application_services": list(item.application_services),
-                        "security_profile_references": dict(
-                            item.security_profile_references
-                        ),
-                        "description": item.description,
-                        "effective_state": state(policy_path),
-                    }
+                for row in _policy_rows(context, scope, state_index):
+                    yield {**row, "context": scope, "order": row["rule_order"],
+                           "from_zones": row["source_zones"], "to_zones": row["destination_zones"],
+                           "scheduler": row["schedule"]}
             if sheet_name in ("IDP Policies", "IDP Rules"):
                 for item in context.idp_policies.values():
                     if sheet_name == "IDP Policies":

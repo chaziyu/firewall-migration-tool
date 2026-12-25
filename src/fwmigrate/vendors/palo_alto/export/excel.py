@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from itertools import chain
 from pathlib import Path
 from typing import Any, BinaryIO, Iterable, Mapping
 
@@ -14,7 +13,7 @@ from openpyxl.utils import get_column_letter
 
 from fwmigrate.analysis.maintenance.lifecycle import evaluate_paloalto_lifecycle
 from fwmigrate.source_reporting.options import ExcelExportProfile
-from fwmigrate.source_reporting.cell_values import populated_column_indices
+from fwmigrate.source_reporting.cell_values import prepare_report_columns
 from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
 from fwmigrate.source_reporting.excel_style import check_report_dimensions, REPORT_BODY_NOTE, excel_safe_value, report_cell_value, append_readable_report_row, prepare_report_values, report_column_width, style_report_header, write_report_summary
 from fwmigrate.source_reporting.fast_xlsx import FastCell, FastWorksheet
@@ -191,18 +190,15 @@ def _build_workbook(context: _PANExcelContext, profile: ExcelExportProfile, work
     for name in SHEET_ORDER:
         if name == "Summary" or (not full and name in full_only):
             continue
-        rows = iter(ROW_BUILDERS[name](context))
-        first = next(rows, None)
-        if first is None and name not in required_sheets:
+        schema = SHEET_HEADERS[name]
+        required = (*REQUIRED_COLUMNS_BY_SHEET.get(name, ()), "Name", "Scope Identity", "Source Record")
+        prepared = prepare_report_columns(schema, ROW_BUILDERS[name](context), required,
+                                          fixed=name in fixed_schema, keep_empty=name in required_sheets)
+        if prepared is None:
             continue
-        records = () if first is None else chain((first,), rows)
-        headers = SHEET_HEADERS[name]
-        if name not in fixed_schema:
-            records = list(records)
-            required = (*REQUIRED_COLUMNS_BY_SHEET.get(name, (headers[0],)), "Name", "Scope Identity", "Source Record")
-            headers = tuple(headers[i] for i in populated_column_indices(headers, records, required))
-        counts[name] = _write_table(workbook, name, records, full=full, headers=headers)
-        del records
+        indices, records = prepared
+        counts[name] = _write_table(workbook, name, records, full=full, headers=tuple(schema[i] for i in indices))
+        del records, prepared
     finish_source_links(workbook)
     _write_summary(workbook, context, counts, profile)
     return workbook

@@ -111,8 +111,8 @@ export function useReportFilters({
   const preferredColumns = useMemo(() => defaultColumns(subsectionRows, activeObjectSection, data.vendor, allColumns), [subsectionRows, activeObjectSection, data.vendor, allColumns])
   const preferenceKey = `${data.vendor ?? ''}:${activeObjectSection}`
   const savedColumns = userPreferences.report_columns[preferenceKey]
-  const restoredColumns = restoreColumnSelection(savedColumns, allColumns, preferredColumns)
-  const columns = view.columns ? restoreColumnSelection(view.columns, allColumns, preferredColumns) : restoredColumns
+  const restoredColumns = restoreColumnSelection(savedColumns, allColumns, preferredColumns, activeObjectSection, data.vendor)
+  const columns = view.columns ? restoreColumnSelection(view.columns, allColumns, preferredColumns, activeObjectSection, data.vendor) : restoredColumns
 
   function updateView(change: Partial<SectionViewState>) {
     if (Object.hasOwn(change, 'columns')) {

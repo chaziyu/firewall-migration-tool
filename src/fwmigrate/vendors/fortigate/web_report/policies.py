@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from fwmigrate.source_reporting.cell_values import match_conditions_text, reported_text
+
 from fwmigrate.source_reporting.address_presentation import address_object_id
 from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
 from ..derived import DerivedViews
@@ -39,14 +41,10 @@ def _match_conditions(row: dict[str, Any]) -> str | None:
     """Summarize reported non-core selectors, not inferred policy behavior."""
     conditions = []
 
-    def text(value):
-        if isinstance(value, list):
-            return ", ".join(str(part) for part in value if part is not None and str(part).strip())
-        return str(value).strip() if value is not None else ""
+    text = reported_text
 
     def add(label, value):
-        if rendered := text(value):
-            conditions.append(f"{label}: {rendered}")
+        conditions.append((label, value))
 
     def active(value):
         return text(value).lower() not in {"", "disable", "disabled", "off", "no", "false", "0", "none"}
@@ -82,7 +80,7 @@ def _match_conditions(row: dict[str, Any]) -> str | None:
             continue
         evidence = "; ".join(f"{suffix}: {value}" for suffix, value in selectors)
         add(label, f"{state or 'mode not reported'}" + (f"; {evidence}" if evidence else "; selector not reported"))
-    return "; ".join(conditions) or None
+    return match_conditions_text(conditions)
 
 
 def build_firewall_policy_rows(

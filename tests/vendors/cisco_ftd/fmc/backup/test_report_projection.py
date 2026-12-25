@@ -110,3 +110,25 @@ def test_populated_columns_keep_false_zero_and_nested_values():
         [(None, None, False, None, None), (None, [], None, 0, "value")],
         ("Identity",),
     ) == (0, 2, 3, 4)
+
+
+def test_inspection_column_presence_uses_raw_archived_values():
+    from fwmigrate.source_reporting.cell_values import prepare_report_columns
+    from fwmigrate.vendors.cisco_ftd.export.excel import _inspection_rows
+    from fwmigrate.vendors.cisco_ftd.export.excel_schema import SHEET_HEADERS
+
+    policy = SimpleNamespace(name="File", source_id="file-1", rules=[], raw_extra={},
+                             source_plane="fmc-backup", source_context=None)
+    config = SimpleNamespace(source_plane="fmc-backup", file_policies=[policy], decryption_policies=[],
+                             dns_policies=[], intrusion_policies=[], network_analysis_policies=[],
+                             identity_policies=[], prefilter_policies=[], variable_sets=[])
+    headers = SHEET_HEADERS["Inspection Policies"]
+    indices, records = prepare_report_columns(headers, _inspection_rows(config))
+    selected = [headers[i] for i in indices]
+    assert "Conditions and Settings" not in selected
+    assert "Policy Behavior" not in selected
+    assert "Additional Settings" not in selected
+    assert records[0][headers.index("Policy")] == "File"
+    policy.raw_extra = {"configured": False}
+    indices, _ = prepare_report_columns(headers, _inspection_rows(config))
+    assert "Additional Settings" in [headers[i] for i in indices]

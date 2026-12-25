@@ -205,7 +205,7 @@ def _issue_target_sheet(issue: Any, object_sheets: dict[str, str]) -> str:
 def _issue_rows(result: Any, sheet: Any = None):
     names = {type(item).__name__: sheet_name for sheet_name, field in SOURCE_SHEETS.items()
              for item in getattr(result.config, field)}
-    valid_sheets = set(SHEET_ORDER)
+    valid_sheets = set(sheet.parent.sheetnames) if sheet is not None else set()
     rows = []
     for i in result.validation.issues:
         target = _issue_target_sheet(i, names)
@@ -345,8 +345,7 @@ def export_checkpoint_excel(
                 scope = getattr(result.scope, "model_dump", lambda: vars(result.scope))()
                 for key, value in scope.items(): append_report_row(sheet, (_excel_safe(key), _excel_safe(value)))
             elif name == "Review Required":
-                append_report_row(sheet, SHEET_HEADERS[name])
-                for row in _issue_rows(result, sheet): append_report_row(sheet, row)
+                continue
             elif name == "Check Point Source Inventory":
                 append_report_row(sheet, SHEET_HEADERS[name])
                 for item in result.source_inventory:
@@ -365,6 +364,10 @@ def export_checkpoint_excel(
                 for (command, scope, status, reason), count in groups.items(): append_report_row(sheet, tuple(_excel_safe(v) for v in (command, scope, count, reason or status, command)))
             else: append_report_row(sheet, SHEET_HEADERS[name])
         write_collection_evidence(workbook, collection_status, collection_parts or (), collection_warnings or ())
+        review_sheet = workbook["Review Required"]
+        append_report_row(review_sheet, SHEET_HEADERS["Review Required"])
+        for row in _issue_rows(result, review_sheet):
+            append_report_row(review_sheet, row)
         write_report_summary(
             workbook["Summary"], title="Check Point Configuration Report", profile=profile.value.upper(),
             metadata=(("Management Server", result.source_metadata.management_server),

@@ -155,3 +155,30 @@ def test_juniper_dependency_prefix_index_preserves_old_count_semantics():
                 for section in sections]
     _account_unresolved_dependencies(sections, dependencies)
     assert [section.unresolved_dependencies for section in sections] == expected
+
+
+def test_juniper_policy_order_is_scoped_and_identical_in_excel():
+    source = "\n".join([
+        "set security policies from-zone trust to-zone untrust policy first match source-address any",
+        "set security policies from-zone trust to-zone untrust policy first then permit",
+        "set security policies from-zone trust to-zone untrust policy second match source-address any",
+        "set security policies from-zone trust to-zone untrust policy second then deny",
+        "set security policies from-zone dmz to-zone untrust policy third match source-address any",
+        "set security policies from-zone dmz to-zone untrust policy third then permit",
+        "set security policies global policy global-rule match source-address any",
+        "set security policies global policy global-rule then deny",
+    ]) + "\n"
+    reporter = JuniperSRXSourceReporter()
+    analysis = reporter.analyze_source(source)
+    rows = reporter.build_preview(analysis, detail_section="policies")["rows"]
+    expected = {row["name"]: row["rule_order"] for row in rows}
+    assert expected == {"first": 1, "second": 2, "third": 1, "global-rule": 1}
+    for profile in ("fast", "full"):
+        output = BytesIO()
+        reporter.export_excel(analysis, output, profile=profile)
+        workbook = load_workbook(BytesIO(output.getvalue()), read_only=True)
+        try:
+            header, *records = workbook["Policies"].iter_rows(min_row=3, values_only=True)
+            assert {row[header.index("Name")]: row[header.index("Order")] for row in records} == expected
+        finally:
+            workbook.close()

@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from fwmigrate.sanitization.secret_redaction import sanitize_source_attributes
+from fwmigrate.sanitization.secret_redaction import sanitize_source_attributes, sanitize_source_value
+from fwmigrate.source_reporting.cell_values import match_conditions_text
 
 
 def build_acp_policy_rows(
@@ -100,6 +101,26 @@ def build_acp_policy_rows(
                     **details,
                 }
             )
+    for row in rows:
+        conditions = []
+        for key, label in (
+            ("source_ports", "Source ports"), ("applications", "Applications"),
+            ("application_filters", "Application filters"), ("inline_application_filters", "Inline application filters"),
+            ("users", "Users"), ("realm_users", "Realm users"), ("user_groups", "User groups"),
+            ("realm", "Realm"), ("urls", "URLs"), ("url_categories", "URL categories"),
+            ("source_dynamic_objects", "Source dynamic objects"), ("destination_dynamic_objects", "Destination dynamic objects"),
+            ("source_security_group_tags", "Source security groups"), ("destination_security_group_tags", "Destination security groups"),
+            ("vlan_tags", "VLAN tags"), ("schedule", "Schedule"), ("unsupported_conditions", "Unverified conditions"),
+        ):
+            value = row.get(key)
+            universal = {"", "any", "all", "always", "none"} if key == "schedule" else {"", "any", "all"}
+            if isinstance(value, str) and value.strip().lower() in universal:
+                continue
+            if isinstance(value, list):
+                value = [item for item in value if not isinstance(item, str) or item.strip().lower() not in universal]
+            # Unknown source port is evidence, not a configured Any selector.
+            conditions.append((label, sanitize_source_value(key, value)))
+        row["match_conditions"] = match_conditions_text(conditions)
     return rows
 
 

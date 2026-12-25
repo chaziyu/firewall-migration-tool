@@ -318,33 +318,35 @@ const PAN_POLICY_DETAILS = new Set(['source_identity', 'source_path', 'source_or
 const FORTIGATE_POLICY_DETAILS = new Set(['object_id', 'action_origin', 'status_origin',
   'explicit_fields', 'additional_settings', 'internet_service_catalog'])
 
+type ColumnAlias = readonly [raw: string, preferred: string, canonical?: boolean]
+function columnAliases(subsection: string, vendor: string): ColumnAlias[] {
+  if (isPolicyDefaultSection(subsection, vendor)) {
+    if (vendor === 'fortigate') return [['action', 'effective_action', true], ['status', 'effective_status', true], ['source_name', 'name']]
+    if (vendor === 'palo_alto') return [['source_interfaces', 'from_zones'], ['destination_interfaces', 'to_zones'], ['source', 'source_addresses'], ['destination', 'destination_addresses'], ['service', 'services']]
+    if (vendor === 'cisco_asa') return [['acl_name', 'name']]
+    if (vendor === 'checkpoint') return [['domain', 'scope']]
+  }
+  if (vendor === 'palo_alto' && subsection === 'nat') return [['source', 'source_addresses'], ['destination', 'destination_addresses'], ['policy_name', 'name']]
+  return []
+}
+
+const POLICY_TECHNICAL_FIELDS = new Set(['object_id', 'provenance', 'rule_uid', 'package_uid', 'layer_uid', 'parent_rule_uid'])
+
 export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
   const policy = isPolicyDefaultSection(subsection, vendor)
   const required = new Set([...REQUIRED_COLUMNS, ...(policy ? policyColumnOrder(vendor) : CORE_COLUMNS[vendor]?.[subsection] ?? []),
     ...(subsection === 'interface_topology' ? INTERFACE_DEFAULT_COLUMNS : [])])
   const fmcPolicy = vendor === 'cisco_ftd' && subsection === 'policies'
-  const fortigatePolicy = vendor === 'fortigate' && subsection === 'policies'
+  const fortigatePolicy = vendor === 'fortigate' && policy
   const panPolicy = vendor === 'palo_alto' && policy
   const panNat = vendor === 'palo_alto' && subsection === 'nat'
   const panHasPositions = (panPolicy || panNat) && rows.every(row => !hasReportedValue(row.source_order) || hasReportedValue(row.rule_order))
   if (panNat) for (const key of ['source_translation', 'destination_translation', 'dynamic_destination_translation']) required.delete(key)
   const redundant = new Set<string>()
-  if (fortigatePolicy) {
-    for (const [raw, preferred] of [['action', 'effective_action'], ['status', 'effective_status'], ['source_name', 'name']]) {
-      if (rows.some(row => hasReportedValue(row[preferred])) && rows.every(row => !hasReportedValue(row[raw]) || (hasReportedValue(row[preferred]) && (raw !== 'source_name' || row[raw] === row[preferred])))) redundant.add(raw)
-    }
-  }
-  if (panPolicy || panNat) {
-    const aliases = panPolicy ? [['source_interfaces', 'from_zones'], ['destination_interfaces', 'to_zones'], ['source', 'source_addresses'], ['destination', 'destination_addresses'], ['service', 'services']]
-      : [['source', 'source_addresses'], ['destination', 'destination_addresses'], ['policy_name', 'name']]
-    for (const [raw, preferred] of aliases) {
-      if (rows.some(row => hasReportedValue(row[preferred])) && rows.every(row => !hasReportedValue(row[raw]) || JSON.stringify(row[raw]) === JSON.stringify(row[preferred]))) redundant.add(raw)
-    }
-  }
-  const aliases = policy && vendor === 'cisco_asa' ? [['acl_name', 'name']]
-    : policy && vendor === 'checkpoint' ? [['domain', 'scope']] : []
-  for (const [raw, preferred] of aliases) {
-    if (rows.some(row => hasReportedValue(row[preferred])) && rows.every(row => !hasReportedValue(row[raw]) || JSON.stringify(row[raw]) === JSON.stringify(row[preferred]))) redundant.add(raw)
+  for (const [raw, preferred, canonical] of columnAliases(subsection, vendor)) {
+    if (rows.some(row => hasReportedValue(row[preferred])) &&
+        rows.every(row => !hasReportedValue(row[raw]) ||
+          (hasReportedValue(row[preferred]) && (canonical || JSON.stringify(row[raw]) === JSON.stringify(row[preferred]))))) redundant.add(raw)
   }
   const hasPosition = fmcPolicy && rows.some(row => hasReportedValue(row.position))
   const hasCollectionOrder = fmcPolicy && rows.some(row => hasReportedValue(row.collection_order))
@@ -353,10 +355,10 @@ export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
     for (const key of Object.keys(row)) {
       if (
         seen.has(key)
-        || (policy && ['juniper_srx', 'cisco_asa', 'checkpoint'].includes(vendor) && redundant.has(key))
-        || (policy && ['juniper_srx', 'cisco_asa', 'checkpoint'].includes(vendor) && ['object_id', 'provenance', 'rule_uid', 'package_uid', 'layer_uid', 'parent_rule_uid'].includes(key))
-        || (fortigatePolicy && (FORTIGATE_POLICY_DETAILS.has(key) || redundant.has(key)))
-        || ((panPolicy || panNat) && (redundant.has(key) || PAN_POLICY_DETAILS.has(key) && (key !== 'source_order' || panHasPositions)))
+        || redundant.has(key)
+        || (policy && ['juniper_srx', 'cisco_asa', 'checkpoint'].includes(vendor) && POLICY_TECHNICAL_FIELDS.has(key))
+        || (fortigatePolicy && FORTIGATE_POLICY_DETAILS.has(key))
+        || ((panPolicy || panNat) && PAN_POLICY_DETAILS.has(key) && (key !== 'source_order' || panHasPositions))
         || (fmcPolicy && FMC_POLICY_DETAILS.has(key) && !(key === 'collection_order' && !hasPosition && hasCollectionOrder) && !(key === 'rule_id' && !hasPosition && !hasCollectionOrder))
         || (vendor === 'cisco_ftd' && subsection === 'vpn_tunnels' && key === 'endpoint_details')
         || (!required.has(key) && !hasReportedValue(row[key]))
@@ -597,13 +599,18 @@ export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', 
   return fallback ? [fallback] : []
 }
 
-export function restoreColumnSelection(saved: string[] | undefined, available: string[], preferred: string[]): string[] {
+export function restoreColumnSelection(saved: string[] | undefined, available: string[], preferred: string[], subsection = '', vendor = ''): string[] {
   if (!saved) return preferred
   const renamed: Record<string, string> = {
     ...(preferred.includes('snat_address_display') ? { translation_type: 'snat_type_display', pool_names: 'snat_pool_display', translated_addresses: 'snat_address_display' } : {}),
     ...(preferred.includes('effective_action') ? { action: 'effective_action', status: 'effective_status' } : {}),
   }
-  const selected = saved.map(key => renamed[key] ?? key).filter((key) => available.includes(key))
+  const aliases = columnAliases(subsection, vendor)
+  const selected = saved.map(key => {
+    if (renamed[key] && available.includes(renamed[key])) return renamed[key]
+    if (available.includes(key)) return key
+    return aliases.find(([raw, target]) => raw === key && available.includes(target))?.[1] ?? key
+  }).filter(key => available.includes(key))
   if (!selected.length) return preferred
   return [...new Set([available[0], ...selected].filter((key): key is string => Boolean(key)))]
 }

@@ -392,19 +392,12 @@ def append_report_row(sheet, values) -> None:
 
 def write_compact_report_sheet(workbook, name, headers, rows, *, required=(), format_value=lambda value: value, hidden=(), fixed=False, keep_empty=False):
     """Select headers on raw projected values before writing a single worksheet."""
-    from itertools import chain
-    from .cell_values import populated_column_indices
+    from .cell_values import prepare_report_columns
 
-    rows = iter(rows)
-    first = next(rows, None)
-    if first is None and not keep_empty:
+    prepared = prepare_report_columns(headers, rows, required, fixed=fixed, keep_empty=keep_empty)
+    if prepared is None:
         return None
-    records = () if first is None else chain((first,), rows)
-    if fixed:
-        indices = tuple(range(len(headers)))
-    else:
-        records = list(records)
-        indices = populated_column_indices(headers, records, (headers[0], *required))
+    indices, records = prepared
     sheet = workbook.create_sheet(name)
     for column, index in enumerate(indices, 1):
         if headers[index] in hidden:

@@ -103,3 +103,14 @@ SHEET_HEADERS = {
     "Unresolved References": ("Context Type", "Context", "Source Path", "Source Object", "Source Field", "Reference", "Expected Type", "Resolution", "Reason", "Candidate Target Paths"),
     "Additional Settings": ("Context", "Object Type", "Object", "Setting", "Value"),
 }
+
+
+# Protect configuration identity and selectors independently of optional data.
+_COMMON_REQUIRED = ("Context", "Name", "Order", "Policy Scope", "From Zone", "To Zone",
+                    "From Zones", "To Zones", "Source Addresses", "Destination Addresses",
+                    "Applications", "Action", "Effective State", "Address Book", "Type",
+                    "Members", "Destination", "Next Hop", "Routing Instance", "Rule Set", "Rule")
+REQUIRED_COLUMNS_BY_SHEET = {
+    name: tuple(header for header in headers if header in _COMMON_REQUIRED)
+    for name, headers in SHEET_HEADERS.items()
+}

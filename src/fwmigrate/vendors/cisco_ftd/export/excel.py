@@ -24,7 +24,7 @@ from ..derived.reconciliation import (
 from ..fmc.resolution.report_views import build_fmc_resolved_views
 from .excel_schema import (ACP_EVIDENCE_COLUMNS, BACKUP_COLUMN_ORDER, BACKUP_COLUMNS,
                            BACKUP_REQUIRED_COLUMNS, BACKUP_SHEET_ORDER, SHEET_HEADERS, SHEET_ORDER)
-from fwmigrate.source_reporting.cell_values import populated_column_indices
+from fwmigrate.source_reporting.cell_values import prepare_report_columns
 from ..reference_reporting import reference_findings
 from ..address_semantics import classify_address
 from ..certificate_reporting import external_ca_rows
@@ -37,7 +37,7 @@ def _text(value: Any) -> Any:
     if isinstance(value, dict) or isinstance(value, (list, tuple)) and (
         not value or any(isinstance(item, (dict, list, tuple)) or item is None for item in value)
     ):
-        value = json.dumps(value, ensure_ascii=False)
+        value = json.dumps(value, ensure_ascii=False, default=str)
     elif isinstance(value, (list, tuple)):
         value = ", ".join(str(item) for item in value)
     return excel_safe_value(value)
@@ -139,6 +139,9 @@ def _nat_row(policy: Any, rule: Any, section: str | None, kind: str) -> tuple[An
 
 
 def _inspection_rows(config: Any, completeness: dict[str, str] | None = None) -> Iterator[tuple[Any, ...]]:
+    def structured(value):
+        return value if config.source_plane == "fmc-backup" else json.dumps(value, default=str)
+
     groups = (("File", "filepolicies", config.file_policies, ()),
               ("Decryption", "decryptionpolicies", config.decryption_policies,
                ("default_action", "undecryptable_action", "advanced_settings")),
@@ -182,8 +185,8 @@ def _inspection_rows(config: Any, completeness: dict[str, str] | None = None) ->
                     rule.source_id if rule else None, status,
                     rule.position if rule else None, rule.collection_order if rule else None,
                     rule.enabled if rule else None, rule.action if rule else None,
-                    json.dumps(condition_fields, default=str), json.dumps(behavior, default=str),
-                    json.dumps({"policy": policy.raw_extra, "rule": rule.raw_extra if rule else {}}, default=str),
+                    structured(condition_fields), structured(behavior),
+                    structured({"policy": policy.raw_extra, "rule": rule.raw_extra if rule else {}}),
                     policy.source_plane, policy.source_context,
                     rule.source_attributes.get("rule_family") if rule else None)
     for kind, policies in (("Intrusion", config.intrusion_policies),
@@ -198,10 +201,9 @@ def _inspection_rows(config: Any, completeness: dict[str, str] | None = None) ->
             for rule in rules or [None]:
                 yield (kind, _source_name(policy), policy.source_id, _source_name(rule) if rule else None,
                     rule.source_id if rule else None, "ARCHIVED_UNVERIFIED", rule.position if rule else None,
-                    None, None, rule.action if rule else None, json.dumps(rule.conditions, default=str) if rule else None,
-                    None, json.dumps({"policy": policy.raw_extra, "attributes": policy.source_attributes,
-                                      **({"rule_attributes": rule.source_attributes} if rule else {})},
-                                     default=str), policy.source_plane, policy.source_context, None)
+                    None, None, rule.action if rule else None, structured(rule.conditions) if rule else None,
+                    None, structured({"policy": policy.raw_extra, "attributes": policy.source_attributes,
+                                      **({"rule_attributes": rule.source_attributes} if rule else {})}), policy.source_plane, policy.source_context, None)
     return
 
 
@@ -380,9 +382,10 @@ def export_ftd_excel(
             "DHCP": chain((("Server", _source_name(item), item.source_id, item.device_id or item.source_attributes.get("device_name"),
                 ref_text(item.interface), item.raw_extra if is_backup else json.dumps(item.raw_extra, default=str), None, item.source_plane)
                 for item in config.dhcp_servers), (("Relay", _source_name(item), item.source_id, item.device_id or item.source_attributes.get("device_name"),
-                    None, None, json.dumps(item.model_dump(exclude_none=True, exclude={"name", "source_id", "source_plane",
-                        "source_context", "domain_id", "device_id", "explicit_fields", "source_attributes", "raw_extra"}), default=str),
-                    item.source_plane) for item in config.dhcp_relay_settings)),
+                    None, None, (relay_data if is_backup else json.dumps(relay_data, default=str)),
+                    item.source_plane) for item in config.dhcp_relay_settings
+                    for relay_data in (item.model_dump(exclude_none=True, exclude={"name", "source_id", "source_plane",
+                        "source_context", "domain_id", "device_id", "explicit_fields", "source_attributes", "raw_extra"}),))),
             "NAT Rules": (_nat_row(policy, rule, section, kind)
                 for policy in config.nat_policies
                 for section, kind, rules in (("BEFORE_AUTO", "manual", policy.manual_rules_before_auto),
@@ -445,11 +448,10 @@ def export_ftd_excel(
             # keep their stable schemas for traceability and acceptance checks.
             if is_backup and name in rows:
                 headers = SHEET_HEADERS[name] + BACKUP_COLUMNS.get(name, ())
-                records = list(rows[name])
-                if not records:
+                prepared = prepare_report_columns(headers, rows[name], BACKUP_REQUIRED_COLUMNS.get(name, ()))
+                if prepared is None:
                     continue
-                required = BACKUP_REQUIRED_COLUMNS.get(name, (headers[0],))
-                indices = populated_column_indices(headers, records, required)
+                indices, records = prepared
                 sheet = workbook.create_sheet(name)
                 if name == "ACP Rules":
                     evidence = tuple(i for i in indices if headers[i] in ACP_EVIDENCE_COLUMNS)
@@ -470,7 +472,7 @@ def export_ftd_excel(
                 append_report_row(sheet, tuple(headers[i] for i in indices))
                 for row in records:
                     append_report_row(sheet, tuple(_text(row[i]) for i in indices))
-                del records
+                del records, prepared
                 continue
             sheet = workbook.create_sheet(name)
             if name == "Summary":

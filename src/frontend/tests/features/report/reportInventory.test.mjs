@@ -690,3 +690,18 @@ test('remaining vendor policy defaults use compact match conditions without losi
     if (vendor === 'checkpoint') assert.ok(defaults.includes('track'))
   }
 })
+
+
+test('policy aliases restore older selections without hiding distinct values', async () => {
+  const { rowColumns, defaultColumns, restoreColumnSelection } = await vite.load('/src/features/report/presentation/columns.ts')
+  const rows = [{name:'rule', rule_order:1, source:['any'], source_addresses:['any'], action:'allow', match_conditions:null}]
+  const available = rowColumns(rows, 'policies', 'palo_alto')
+  assert.ok(!available.includes('source'))
+  const defaults = defaultColumns(rows, 'policies', 'palo_alto', available)
+  assert.ok(restoreColumnSelection(['source'], available, defaults, 'policies', 'palo_alto').includes('source_addresses'))
+  assert.ok(rowColumns([{...rows[0], source:['different']}], 'policies', 'palo_alto').includes('source'))
+  const fmc = [{name:'rule', position:1, applications:['web'], action:'allow', match_conditions:'Applications: web'}]
+  const columns = defaultColumns(fmc, 'policies', 'cisco_ftd')
+  assert.ok(columns.includes('match_conditions'))
+  assert.ok(!columns.includes('applications'))
+})

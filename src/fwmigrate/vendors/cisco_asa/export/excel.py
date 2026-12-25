@@ -6,7 +6,7 @@ from typing import Any
 from fwmigrate.source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
 from fwmigrate.source_reporting.options import ExcelExportProfile
 from fwmigrate.source_reporting.excel_style import append_report_row, finish_report_workbook, write_report_summary, write_compact_report_sheet
-from ..presentation_schema import DERIVED_SECTIONS, SHEET_HEADERS, SHEET_ORDER, SOURCE_SECTIONS
+from ..presentation_schema import DERIVED_SECTIONS, SHEET_HEADERS, SHEET_ORDER, SOURCE_SECTIONS, REQUIRED_COLUMNS_BY_SHEET
 from ..presentation import excel_value, has_source_evidence, management_records, source_explicit_fields, source_value
 
 
@@ -160,13 +160,8 @@ def export_asa_excel(
                                   sum(c for _, s, _, c in matching if s == "PARSE_ERROR"),
                                   sum(c for _, _, r, c in matching if r)))
                 continue
-            required = ("Name", "Context", "Source Context", "Acl Name", "Source Order", "Source Sequence",
-                        "Section", "Effective Order", "Order Status", "Action", "Protocol", "Source Endpoint",
-                        "Destination Endpoint", "Inactive", "Real Source", "Mapped Source", "Real Destination",
-                        "Mapped Destination", "Source Interface", "Destination Interface", "Translation Semantics",
-                        "Destination", "Gateway", "Interface", "Type", "Value", "Ports")
             write_compact_report_sheet(workbook, name, SHEET_HEADERS[name],
-                                       _configuration_rows(result, name), required=required, format_value=excel_value)
+                                       _configuration_rows(result, name), required=REQUIRED_COLUMNS_BY_SHEET.get(name, ()), format_value=excel_value)
         write_collection_evidence(workbook, collection_status, collection_parts or (), collection_warnings or ())
         write_report_summary(
             workbook["Summary"], title="Cisco ASA Configuration Report", profile=profile.value.upper(),
