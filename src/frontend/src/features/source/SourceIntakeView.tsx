@@ -7,7 +7,7 @@ import { LoadingState } from '../../components/common/LoadingState'
 import type { WorkspaceMode } from '../../components/layout/Sidebar'
 import { UNIFIED_PAIR_CATALOG } from '../migration/adapters/contracts'
 import { getDesktopApi } from '../../platform/desktop/bridge'
-import { acceptsReadSourceFile, detectUploadKind, readSourceVendor, type ReadSourceChoice } from './autoDetect'
+import { acceptsReadSourceFile, detectUploadKind, readSourceFileAccept, readSourceVendor, type ReadSourceChoice } from './autoDetect'
 import { CHECKPOINT_BACKUP_MAX_BYTES } from './checkpointBackupApi'
 import { FileUpload, SelectedFileCard } from './FileUpload'
 import { FmcBackupSelection, type FmcSelectionState } from './FmcBackupSelection'
@@ -105,21 +105,21 @@ export function SourceIntakeView({
   const ciscoAsaPairs = UNIFIED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'cisco_asa')
   const checkpointPairs = UNIFIED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'checkpoint')
 
-  const choices: { id: ReadSourceChoice; label: string; formats: string; accept?: string; logo?: string }[] = [
+  const choices: { id: ReadSourceChoice; label: string; formats: string; logo?: string }[] = [
     { id: 'auto', label: 'Auto Detect', formats: 'All supported formats' },
-    { id: 'fortigate', label: 'FortiGate', formats: '.conf · .cfg · .txt', accept: '.conf,.cfg,.txt,.json', logo: fortigateLogo },
-    { id: 'palo_alto', label: 'PAN-OS', formats: '.xml', accept: '.xml,.json', logo: panOsLogo },
+    { id: 'fortigate', label: 'FortiGate', formats: '.conf · .cfg · .txt', logo: fortigateLogo },
+    { id: 'palo_alto', label: 'PAN-OS', formats: '.xml', logo: panOsLogo },
     { id: 'checkpoint', label: 'Check Point', formats: checkpointEnabled ? 'Config · Native backup' : 'initial · .json · .txt · .cfg', logo: checkpointLogo },
-    { id: 'cisco_asa', label: 'Cisco ASA', formats: '.cfg · .txt · .conf', accept: '.cfg,.txt,.conf,.json', logo: ciscoAsaLogo },
-    { id: 'juniper_srx', label: 'Juniper SRX', formats: '.set · .txt · .conf', accept: '.set,.txt,.conf,.json', logo: juniperLogo },
-    ...(fmcEnabled ? [{ id: 'fmc_backup' as const, label: 'Cisco FMC', formats: '.tar (experimental)', accept: '.tar' }] : []),
-    ...(tsfEnabled ? [{ id: 'tsf' as const, label: 'PA TSF', formats: '.zip · .tgz · .tar.gz', accept: '.zip,.tgz,.tar.gz', logo: panOsLogo }] : []),
+    { id: 'cisco_asa', label: 'Cisco ASA', formats: '.cfg · .txt · .conf', logo: ciscoAsaLogo },
+    { id: 'juniper_srx', label: 'Juniper SRX', formats: '.set · .txt · .conf', logo: juniperLogo },
+    ...(fmcEnabled ? [{ id: 'fmc_backup' as const, label: 'Cisco FMC', formats: '.tar (experimental)' }] : []),
+    ...(tsfEnabled ? [{ id: 'tsf' as const, label: 'PA TSF', formats: '.zip · .tgz · .tar.gz', logo: panOsLogo }] : []),
   ]
   const choice = choices.find(item => item.id === sourceChoice) ?? choices[0]
   const cpNative = choice.id === 'checkpoint' && checkpointEnabled && checkpointBackup
   const selectedLimit = choice.id === 'fmc_backup' ? fmcLimit : choice.id === 'tsf' ? tsfLimit
     : cpNative ? cpLimit : maxConfigUploadBytes
-  const accept = cpNative ? '.zip,.tgz,.tar.gz' : choice.accept
+  const accept = readSourceFileAccept(choice.id, cpNative)
   const sourceTitle = choice.id === 'auto' ? 'Drop a config file or backup archive here'
     : choice.id === 'fmc_backup' ? 'Drop FMC backup archive here'
     : choice.id === 'tsf' ? 'Drop PAN-OS technical support archive here'
@@ -210,9 +210,7 @@ export function SourceIntakeView({
         </SelectedFileCard>}
         {!nativeArchiveName && <FileUpload
           key={choice.id + ':' + String(cpNative)}
-          // Safari on iPadOS may disable proprietary extensions in the native picker.
-          // Keep the existing filename, size and content checks after selection.
-          accept={browserRuntime ? undefined : accept}
+          accept={accept}
           disabled={fileSelectionDisabled || loading}
           browserPicker
           onBrowse={choice.id === 'fmc_backup' && nativeFmcAvailable ? onOpenNativeBackup : undefined}

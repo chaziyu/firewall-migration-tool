@@ -92,7 +92,15 @@ test('Phase 3 panels render forms and results cleanly for FortiGate and Palo Alt
   }))
   assert.ok(juniperDiffHtml.includes('fw-compare-baseline-row'))
   assert.ok(!juniperDiffHtml.includes('Typed Junos Configuration Diff'))
-  assert.ok(juniperDiffHtml.includes('.set,.txt,.conf'))
+  assert.ok(juniperDiffHtml.includes('.set, .txt, .conf'))
+  const isStatic = process.env.VITE_BROWSER_RUNTIME === '1'
+  for (const [vendor, extensions] of [['fortigate', '.conf,.cfg,.txt'], ['cisco_asa', '.cfg,.txt,.conf'], ['juniper_srx', '.set,.txt,.conf'], ['palo_alto', '.xml']]) {
+    const html = renderToStaticMarkup(createElement(ConfigDiffPanel, {
+      vendor, sourceEvidence: { vendor, source_text: '' }, currentFilename: 'baseline.conf',
+    }))
+    assert.equal(html.includes('accept="' + extensions + '"'), !isStatic)
+    assert.ok(!html.includes('.json'), 'Do not advertise unsupported comparison snapshots')
+  }
   assert.ok(juniperDiffHtml.includes('coverage is limited to supported configuration evidence'))
 })
 

@@ -440,6 +440,20 @@ function syntheticFmcArchive() {
     await profile.waitFor({state:'hidden'});
     await page.setViewportSize({width:1366,height:768});
     await page.getByRole('tab', {name:/^Overview(?:\s|\(|$)/}).first().click();
+    await page.getByRole('tab', {name:'Compare Config',exact:true}).click();
+    const compareInput = page.locator('.fw-compare-upload input[type=file]');
+    await compareInput.waitFor({state:'attached'});
+    assert.equal(await compareInput.getAttribute('accept'), null, 'Compare uses the same unrestricted static file picker');
+    await compareInput.setInputFiles({name:'invalid.pdf', mimeType:'application/pdf', buffer:Buffer.from('not a configuration')});
+    await page.locator('.fw-compare-upload [role=alert]').waitFor({state:'visible'});
+    assert.match(await page.locator('.fw-compare-upload [role=alert]').innerText(), /supported native/);
+    await compareInput.setInputFiles({
+      name: 'comparison.CONF', mimeType: 'application/octet-stream',
+      buffer: Buffer.from('#config-version=FGT60F-7.2.0-FW-build1157-220331:opmode=0:vdom=0\n' +
+        'config system global\n set hostname "wasm-smoke"\nend\n' +
+        'config firewall address\n' + addresses + 'end\n'),
+    });
+    await page.getByRole('button', {name:'Replace file',exact:true}).waitFor({state:'visible', timeout:120000});
     await page.getByRole('tab', {name:'Related CVEs',exact:true}).click();
     await page.getByText('CVE-2026-12345', {exact:true}).waitFor({state:'visible'});
     assert.deepEqual(cveRequests, [cveManifest, missingIndex, cveManifest, cveIndex]);

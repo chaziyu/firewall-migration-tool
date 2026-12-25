@@ -49,7 +49,7 @@ test('archive intake keeps Check Point local and uses runtime-specific limits', 
 
 
 test('source selection distinguishes backup formats and preserves automatic detection', async () => {
-  const { acceptsReadSourceFile, readSourceVendor } = await vite.load('/src/features/source/autoDetect.ts')
+  const { acceptsReadSourceFile, readSourceFileAccept, readSourceVendor } = await vite.load('/src/features/source/autoDetect.ts')
   assert.ok(acceptsReadSourceFile('auto', 'export.json'))
   assert.ok(acceptsReadSourceFile('fmc_backup', 'backup.TAR'))
   assert.ok(!acceptsReadSourceFile('fmc_backup', 'backup.tgz'))
@@ -62,6 +62,10 @@ test('source selection distinguishes backup formats and preserves automatic dete
   assert.ok(!acceptsReadSourceFile('checkpoint', 'backup.zip', false))
   assert.ok(!acceptsReadSourceFile('checkpoint', 'backup.tgz', false))
   assert.ok(acceptsReadSourceFile('juniper_srx', 'router.conf'))
+  assert.equal(readSourceFileAccept('fortigate'), '.conf,.cfg,.txt,.json')
+  assert.ok(acceptsReadSourceFile('fortigate', 'firewall.CONF'))
+  assert.ok(!acceptsReadSourceFile('fortigate', 'firewall.pdf'))
+  assert.equal(readSourceFileAccept('checkpoint', true), '.zip,.tgz,.tar.gz')
   assert.equal(readSourceVendor('juniper_srx'), 'juniper_srx')
   assert.equal(readSourceVendor('fmc_backup'), 'auto')
   assert.equal(readSourceVendor('auto'), 'auto')
