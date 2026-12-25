@@ -59,3 +59,7 @@ def test_asa_eol_requires_explicit_last_date_of_support():
 def test_panos_hardware_does_not_confuse_components_with_appliances():
     raw = b"<table><tr><th>End-of-Sale Product</th></tr><tr><td>PAN-PA-5450-AC-SYS PAN-PA-410</td><td>Mar 22, 2027</td><td>Mar 21, 2032</td><td></td><td>PAN-OS 12.1</td></tr></table>"
     assert set(refresh.panos_hardware(raw)) == {"PA-410"}
+
+def test_asa_software_eol_discovery_excludes_hardware_notices():
+    raw = b'<html><a href="/c/en/us/products/collateral/security/asa-firepower-services/example.html">End-of-Sale and End-of-Life Announcement for the Cisco Adaptive Security Appliance (ASA) Release 9.23(x)</a><a href="/c/en/us/products/collateral/security/asa-firepower-services/hardware.html">End-of-Life Announcement for the Cisco ASA 5506-X</a></html>'
+    assert list(refresh.asa_eol_links(raw)) == ["9.23"]

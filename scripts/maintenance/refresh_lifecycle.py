@@ -30,6 +30,11 @@ FG_COMPAT = "https://docs.fortinet.com/document/fortigate/latest/fortios-release
 ASA_INDEX = "https://www.cisco.com/c/en/us/support/security/adaptive-security-appliance-asa-software/series.html"
 ASA_COMPAT = "https://www.cisco.com/c/en/us/td/docs/security/asa/compatibility/asamatrx.html"
 ASA_EOL = "https://www.cisco.com/c/en/us/products/collateral/security/asa-firepower-services/asa-release-9-23-asav-asdm-release-7-23-eol.html"
+ASA_EOL_914 = "https://www.cisco.com/c/en/us/products/collateral/security/asa-firepower-services/adaptive-security-appliance-eol.html"
+ASA_HARDWARE_SOURCES = {
+    "ASA 5508-X / 5516-X": "https://www.cisco.com/site/us/en/products/collateral/firewalls/asa-5500-series-next-generation-firewalls/eos-eol-notice-c51-744798.html",
+    "Firepower 2100 series": "https://www.cisco.com/c/en/us/products/collateral/security/firepower-ngfw/firepower-2100-series-sec-app-5-yr-sub-eol.html",
+}
 
 
 def fetch(url):
@@ -56,7 +61,7 @@ def date_value(value):
 
 def rows(raw):
     document = html.fromstring(raw)
-    return [[ [clean(cell.text_content()) for cell in row.xpath("./th|./td")]
+    return [[ [clean(" ".join(cell.itertext())) for cell in row.xpath("./th|./td")]
               for row in table.xpath(".//tr")] for table in document.xpath("//table")]
 
 
@@ -112,6 +117,7 @@ def rss_records(raw, hardware=False):
 
 
 def firmware_dates(raw):
+    """RSS publication dates for exact firmware release titles."""
     records = []
     for item in ET.fromstring(raw).findall("./channel/item"):
         match = re.fullmatch(r"FortiOS (\d+\.\d+\.\d+)", item.findtext("title") or "")
@@ -239,6 +245,20 @@ def asa_links(raw):
     return links
 
 
+def asa_eol_links(raw):
+    found = {}
+    for anchor in html.fromstring(raw).xpath("//a[@href]"):
+        label = clean(" ".join(anchor.itertext()))
+        if not ("End-of-Life Announcement" in label and "Adaptive Security Appliance" in label):
+            continue
+        match = re.search(r"\(ASA\) Release (\d+\.\d+)\(x\)", label)
+        url = urljoin(ASA_INDEX, anchor.get("href"))
+        parsed = urlparse(url)
+        if match and parsed.scheme == "https" and parsed.hostname == "www.cisco.com" and parsed.path.startswith("/c/en/us/products/collateral/") and parsed.path.endswith(".html"):
+            found.setdefault(match[1], set()).add("https://www.cisco.com" + parsed.path)
+    return {branch: next(iter(urls)) for branch, urls in found.items() if len(urls) == 1}
+
+
 def asa_compat(raw):
     evidence = []
     for table in rows(raw):
@@ -286,13 +306,17 @@ def hardware_differences(results):
     return differences
 
 
-def asa_eol(raw):
+def asa_eol(raw, hardware=False):
     fields = {}
     for table in rows(raw):
         for row in table:
             if len(row) < 3:
                 continue
             label = row[0].lower()
+            if hardware and ("app sw" in label or "os sw" in label):
+                continue
+            if not hardware and re.search(r"\bhw\b", label):
+                continue
             if label.startswith("last date of support"):
                 field = "eos"
             elif label.startswith("end of sw maintenance") or label.startswith("end of software maintenance"):
@@ -390,7 +414,7 @@ def refresh(write=False, hardware=False, report_path=None):
         "panos": lambda: cached(lc._PA_LIVE_SOURCE, lc._fetch_panos_endoflife_branches),
         "pa_software": lambda: panos_software(fetch(PA_SOFTWARE)),
         "asa_index": lambda: asa_links(fetch(ASA_INDEX)),
-        "asa_eol_9.23": lambda: asa_eol(fetch(ASA_EOL)),
+        "asa_eol_links": lambda: asa_eol_links(fetch(ASA_INDEX)),
     }
     if hardware:
         jobs.update({"fg_hardware": lambda: rss_records(fetch(FG_HARDWARE), True),
@@ -400,6 +424,14 @@ def refresh(write=False, hardware=False, report_path=None):
                      "asa_compat": lambda: asa_compat(fetch(ASA_COMPAT))})
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(lambda pair: checked(*pair), jobs.items()))
+    eol_links = {"9.23": ASA_EOL, "9.14": ASA_EOL_914, **results.get("asa_eol_links", {})}
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(lambda pair: checked("asa_eol:" + pair[0], lambda: asa_eol(fetch(pair[1]))), sorted(eol_links.items())))
+    if hardware:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(lambda pair: checked("asa_hardware:" + pair[0],
+                                              lambda: {"source": pair[1], **asa_eol(fetch(pair[1]), hardware=True)}),
+                          ASA_HARDWARE_SOURCES.items()))
     links = results.get("asa_index", {})
     # Known official pages remain usable even if the discovery index is unavailable.
     for branch in ("9.22", "9.23", "9.24", "9.20", "9.18"):
@@ -427,6 +459,8 @@ def refresh(write=False, hardware=False, report_path=None):
         for branch, fields in results.get("fg_software", {}).items():
             dates(data["branches"].setdefault(branch, {}), fields, FG_SOFTWARE, True)
         for branch, fields in results.get("endoflife", {}).items():
+            if not any(fields.values()):
+                continue
             entry = data["branches"].setdefault(branch, {})
             dates(entry, fields, lc._ENDOFLIFE_URL, False)
             patch(entry, {"latest": fields.get("latest")}, lc._ENDOFLIFE_URL, lc._parse_version_tuple,
@@ -458,14 +492,16 @@ def refresh(write=False, hardware=False, report_path=None):
             if fields := results.get("asa:" + branch):
                 patch(data["branches"].setdefault(branch, {}), fields, url,
                       lambda version: lc._parse_asa_version(version)[1], official=True, findings=findings)
-        if fields := results.get("asa_eol_9.23"):
-            dates(data["branches"].setdefault("9.23", {}), fields, ASA_EOL, True)
+        for branch, url in eol_links.items():
+            if fields := results.get("asa_eol:" + branch):
+                dates(data["branches"].setdefault(branch, {}), fields, url, True)
 
     changed = [path.name for path, apply in ((lc._CATALOG_PATH, fortigate), (lc._PA_CATALOG_PATH, panos), (lc._ASA_CATALOG_PATH, asa))
                if update_catalog(path, apply, write=write)]
     report = {"changed_catalogs": changed, "failed_sources": sorted(failures), "review_findings": sorted(set(findings)),
               "hardware_differences": hardware_differences(results) if hardware else {},
               "hardware_review": {name: results[name] for name in ("fg_hardware", "pa_hardware", "fg_compat", "pa_compat", "asa_compat") if name in results}}
+    report["hardware_review"].update({name: value for name, value in results.items() if name.startswith("asa_hardware:")})
     if report_path:
         Path(report_path).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({key: value for key, value in report.items() if key not in ("hardware_review", "hardware_differences")}, indent=2))
