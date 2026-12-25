@@ -171,6 +171,14 @@ const POLICY_TABLE_LABELS: Record<string, string> = {
   services: 'Service', applications: 'Application', application: 'Application',
 }
 export function tableColumnLabel(key: string, subsection = '', vendor = ''): string {
+  if (isPolicyDefaultSection(subsection, vendor)) {
+    if (vendor === 'cisco_asa' && key === 'name') return 'ACL Name'
+    if (vendor === 'cisco_asa' && key === 'source_sequence') return 'Sequence'
+    if (vendor === 'cisco_asa' && key === 'source_order') return 'Source Order'
+    if (vendor === 'checkpoint' && key === 'policy_id') return 'Rule Number'
+    if (vendor === 'checkpoint' && key === 'services') return 'Services & Applications'
+    if (vendor === 'checkpoint' && key === 'backup_ordering') return 'Ordering Evidence'
+  }
   if (vendor === 'palo_alto' && subsection === 'nat') {
     if (key === 'source_translation_display') return 'Source Translation'
     if (key === 'destination_translation_display') return 'Destination Translation'
@@ -333,6 +341,11 @@ export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
       if (rows.some(row => hasReportedValue(row[preferred])) && rows.every(row => !hasReportedValue(row[raw]) || JSON.stringify(row[raw]) === JSON.stringify(row[preferred]))) redundant.add(raw)
     }
   }
+  const aliases = policy && vendor === 'cisco_asa' ? [['acl_name', 'name']]
+    : policy && vendor === 'checkpoint' ? [['domain', 'scope']] : []
+  for (const [raw, preferred] of aliases) {
+    if (rows.some(row => hasReportedValue(row[preferred])) && rows.every(row => !hasReportedValue(row[raw]) || JSON.stringify(row[raw]) === JSON.stringify(row[preferred]))) redundant.add(raw)
+  }
   const hasPosition = fmcPolicy && rows.some(row => hasReportedValue(row.position))
   const hasCollectionOrder = fmcPolicy && rows.some(row => hasReportedValue(row.collection_order))
   const seen = new Set<string>()
@@ -340,6 +353,8 @@ export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
     for (const key of Object.keys(row)) {
       if (
         seen.has(key)
+        || (policy && ['juniper_srx', 'cisco_asa', 'checkpoint'].includes(vendor) && redundant.has(key))
+        || (policy && ['juniper_srx', 'cisco_asa', 'checkpoint'].includes(vendor) && ['object_id', 'provenance', 'rule_uid', 'package_uid', 'layer_uid', 'parent_rule_uid'].includes(key))
         || (fortigatePolicy && (FORTIGATE_POLICY_DETAILS.has(key) || redundant.has(key)))
         || ((panPolicy || panNat) && (redundant.has(key) || PAN_POLICY_DETAILS.has(key) && (key !== 'source_order' || panHasPositions)))
         || (fmcPolicy && FMC_POLICY_DETAILS.has(key) && !(key === 'collection_order' && !hasPosition && hasCollectionOrder) && !(key === 'rule_id' && !hasPosition && !hasCollectionOrder))
@@ -366,7 +381,7 @@ export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
   if (!keys.length && rows.length) return ['Source section']
   if (rows[0]?.usage_status && keys.includes('name')) return ['name', ...keys.filter(key => key !== 'name')]
   const identity = isPolicyDefaultSection(subsection, vendor)
-    ? [...policyColumnOrder(vendor), ...(fortigatePolicy || panPolicy ? ['match_conditions'] : [])]
+    ? [...policyColumnOrder(vendor), 'match_conditions']
     : subsection === 'interface_topology'
     ? ['name', 'display_name', 'alias', 'description', 'vdom', 'domain_id', 'device_name', 'device_id', 'scope', 'kind', 'role', 'ip', 'vlanid', 'tag', 'zone', 'security_zone', 'sdwan_zone', 'vrf', 'status', 'allowaccess', 'issues', 'topology_issues', 'prefix', 'parent', 'members', 'aggregate', 'physical_interfaces', 'path', 'topology_path', 'topology_id', 'topology_parent_id', 'topology_child_count', 'topology_depth']
     : (vendor === 'palo_alto' && PANOS_COLUMNS[subsection])
@@ -536,7 +551,7 @@ export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', 
     || (subsection === 'interface_topology' && (available.includes('security_zone') || !['checkpoint', 'juniper_srx'].includes(vendor)))
     || (subsection === 'interfaces' && vendor === 'palo_alto' && available.includes('interface_management_access'))) return defaults
 
-  if (!['fortigate', 'palo_alto', 'juniper_srx', 'cisco_ftd', 'checkpoint'].includes(vendor) && !semanticAddress) return defaults
+  if (!['fortigate', 'palo_alto', 'juniper_srx', 'cisco_ftd', 'checkpoint', 'cisco_asa'].includes(vendor) && !semanticAddress) return defaults
   const configured = CORE_COLUMNS[vendor]?.[subsection]
   const context = new Set(['vdom', 'scope', 'domain_id', 'device_name', 'device_id', 'package', 'layer'])
   const diagnostic = ['unresolved_references', 'extraction_coverage', 'source_inventory', 'collection_coverage', 'fmc_coverage', 'group_inheritance', 'inheritance', 'juniper_reference_compatibility'].includes(subsection)

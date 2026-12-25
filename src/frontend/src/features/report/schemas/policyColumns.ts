@@ -84,7 +84,7 @@ export function policyDefaultColumns(rows: ReportRow[], available: string[], ven
   }
   // New policy rows may carry a compact selector summary. Keep the existing
   // individual restriction defaults only for older previews without it.
-  const summarized = ['fortigate', 'palo_alto'].includes(vendor) && rows.length > 0 && rows.every(row => Object.hasOwn(row, 'match_conditions'))
+  const summarized = rows.length > 0 && rows.every(row => Object.hasOwn(row, 'match_conditions'))
   const matches = summarized ? [] : COMMON_SELECTORS.filter(key => restricted(key))
   const flags = summarized ? [] : NEGATION_FIELDS.filter(activeFlag)
   const extra: string[] = []
@@ -112,19 +112,27 @@ export function policyDefaultColumns(rows: ReportRow[], available: string[], ven
     }
     if (context.includes('scope') && context.includes('device_group') && rows.every(row => !hasReportedValue(row.device_group) || hasReportedValue(row.scope))) context.splice(context.indexOf('device_group'), 1)
   }
-  if (vendor === 'juniper_srx' && restricted('dynamic_applications')) extra.push('dynamic_applications')
+  if (vendor === 'juniper_srx' && !summarized && restricted('dynamic_applications')) extra.push('dynamic_applications')
   if (vendor === 'cisco_ftd') {
     for (const key of ['applications', 'unsupported_conditions']) if (restricted(key, key === 'unsupported_conditions' ? [] : ANY)) extra.push(key)
     for (const key of ['acl_status']) if (has(key) && rows.some(row => hasReportedValue(row[key]))) extra.push(key)
   }
   if (vendor === 'checkpoint') {
-    for (const key of ['vpn', 'install_on', 'inline_layer']) {
+    for (const key of (summarized ? ['inline_layer'] : ['vpn', 'install_on', 'inline_layer'])) {
       // An installation target can be meaningful even when named 'Policy Targets'.
       if (restricted(key, key === 'install_on' || key === 'inline_layer' ? [] : ANY)) extra.push(key)
     }
   }
+  if (vendor === 'cisco_asa' && rows.some(row => hasReportedValue(row.source_sequence) || hasReportedValue(row.source_order))) {
+    core.splice(0, 1, ...(rows.some(row => hasReportedValue(row.source_sequence)) ? ['source_sequence'] : []),
+      ...(rows.some(row => !hasReportedValue(row.source_sequence) && hasReportedValue(row.source_order)) ? ['source_order'] : []))
+  }
+  if (vendor === 'checkpoint' && summarized) {
+    if (restricted('backup_ordering', [])) extra.push('backup_ordering')
+    if (has('track')) core.push('track')
+  }
   // Context after rule identity. Restrictions before the decision.
-  const identity = core.filter(key => ['rule_order', 'policy_id', 'position', 'collection_order', 'rule_id', 'name'].includes(key))
+  const identity = core.filter(key => ['rule_order', 'policy_id', 'position', 'collection_order', 'rule_id', 'name', 'source_sequence', 'source_order'].includes(key))
   const decision = core.filter(key => ['action', 'effective_action', 'nat', 'status', 'effective_status', 'enabled', 'disabled', 'inactive', 'effective_state'].includes(key))
   const match = core.filter(key => !identity.includes(key) && !decision.includes(key))
   const selected = [...new Set([...identity, ...context, ...match, ...matches, ...flags, ...extra, ...decision,

@@ -9,6 +9,7 @@ from fwmigrate.extraction.models import ExtractionStatus
 from fwmigrate.sanitization.secret_redaction import sanitize_source_attributes, sanitize_source_value
 
 from ..transform.effective_state import EffectivePathStateIndex
+from ..web_report.objects import _address_row
 
 
 def _value(value: Any) -> Any:
@@ -109,7 +110,7 @@ def _native_source_rows(
             "Schedulers",
             "Interface Details",
             "Interface Addresses",
-            "Policy Details",
+            "Policies",
             "NAT Pools",
             "NAT Rules",
             "Administrators",
@@ -137,7 +138,7 @@ def _native_sheet_rows(
     policy_relationships: Any = (),
 ) -> Iterator[dict[str, Any]]:
     policy_orders = {}
-    if sheet_name == "Policy Details":
+    if sheet_name == "Policies":
         for view in policy_relationships:
             for group in view["zone_policy_sets"]:
                 for item in group["policies"]:
@@ -189,7 +190,7 @@ def _native_sheet_rows(
         "Interface Details",
         "NAT Pools",
         "NAT Rules",
-        "Policy Details",
+        "Policies",
         "Schedulers",
         "Static Routes",
         "Traffic Selectors",
@@ -310,28 +311,7 @@ def _native_sheet_rows(
                 for book in context.address_books.values():
                     if sheet_name == "Addresses":
                         for item in book.addresses.values():
-                            yield {
-                                "context": scope,
-                                "address_book": book.name,
-                                "name": item.name,
-                                "type": item.type,
-                                "prefix": item.prefix,
-                                "fqdn": item.fqdn,
-                                "range_start": item.range_start,
-                                "range_end": item.range_end,
-                                "wildcard": item.wildcard,
-                                "zone": item.zone,
-                                "description": item.description,
-                                "effective_state": state(
-                                    (
-                                        "security",
-                                        "address-book",
-                                        book.name,
-                                        "address",
-                                        item.name,
-                                    )
-                                ),
-                            }
+                            yield {**_address_row(item, scope, book.name, state_index), "context": scope}
                     if sheet_name == "Address Sets":
                         for item in book.address_sets.values():
                             yield {
@@ -382,7 +362,7 @@ def _native_sheet_rows(
                             ("schedulers", "scheduler", item.name)
                         ),
                     }
-            if sheet_name == "Policy Details":
+            if sheet_name == "Policies":
                 for item in (*context.policies, *context.global_policies):
                     policy_scope = item.policy_scope
                     from_zone = (
@@ -416,14 +396,22 @@ def _native_sheet_rows(
                         "context": scope,
                         "policy_scope": item.policy_scope,
                         "name": item.name,
-                        "order": order,
-                        "from_zones": list(item.from_zones),
-                        "to_zones": list(item.to_zones),
+                        "order": order + 1 if order is not None else None,
+                        "from_zones": list(item.from_zones) or ([item.from_zone] if item.from_zone else []),
+                        "to_zones": list(item.to_zones) or ([item.to_zone] if item.to_zone else []),
                         "source_addresses": list(item.source_addresses),
                         "destination_addresses": list(item.destination_addresses),
                         "applications": list(item.applications),
                         "dynamic_applications": list(item.dynamic_applications),
                         "source_identities": list(item.source_identities),
+                        "source_end_user_profiles": list(item.source_end_user_profiles),
+                        "count": item.count,
+                        "source_address_excluded": item.source_address_excluded,
+                        "destination_address_excluded": item.destination_address_excluded,
+                        "vpn_action": item.vpn_action,
+                        "vpn_reference": item.vpn_reference,
+                        "unknown_match_conditions": sanitize_source_attributes(item.unknown_match_conditions),
+                        "unknown_then_options": sanitize_source_attributes(item.unknown_then_options),
                         "scheduler": item.scheduler_name,
                         "action": item.action,
                         "log_session_init": item.log_session_init,

@@ -675,3 +675,18 @@ test('FortiGate policy defaults keep eleven core columns and one conditional mat
   assert.ok(estimateColumnWidthPx('policy_id', rows, { policy: true }) >= 72)
   assert.ok(estimateColumnWidthPx('rule_order', rows, { policy: true }) >= 60)
 })
+
+
+test('remaining vendor policy defaults use compact match conditions without losing optional selectors', () => {
+  for (const [vendor, row] of [
+    ['juniper_srx', { name: 'allow', rule_order: 1, applications: ['junos-https'], dynamic_applications: ['custom'], schedule: 'work-hours', match_conditions: 'Schedule: work-hours' }],
+    ['cisco_asa', { name: 'outside', acl_name: 'outside', policy_id: 10, source_sequence: 5, source_order: 10, source_port: 'eq 443', schedule: 'work-hours', match_conditions: 'Source port: eq 443' }],
+    ['checkpoint', { name: 'allow', policy_id: 1, services: ['https'], vpn: ['community'], track: 'Log', match_conditions: 'VPN: community' }],
+  ]) {
+    const defaults = defaultColumns([row], 'policies', vendor)
+    assert.ok(defaults.includes('match_conditions'), vendor)
+    assert.ok(!defaults.includes('schedule') && !defaults.includes('dynamic_applications') && !defaults.includes('vpn'), vendor)
+    if (vendor === 'cisco_asa') assert.ok(defaults.includes('source_sequence') && !defaults.includes('policy_id'))
+    if (vendor === 'checkpoint') assert.ok(defaults.includes('track'))
+  }
+})

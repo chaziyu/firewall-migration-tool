@@ -422,9 +422,10 @@ def test_remaining_vendors_fast_and_full_excel_exports_use_streaming_workbook(mo
             assert sheet.auto_filter.ref
             if vendor_name == "checkpoint":
                 headers = [cell.value for cell in sheet[3]]
-                hidden_col = headers.index("Additional Settings") + 1
-                from openpyxl.utils import get_column_letter
-                assert sheet.column_dimensions[get_column_letter(hidden_col)].hidden
+                if "Additional Settings" in headers:
+                    hidden_col = headers.index("Additional Settings") + 1
+                    from openpyxl.utils import get_column_letter
+                    assert sheet.column_dimensions[get_column_letter(hidden_col)].hidden
 
     assert len(used_writers) == 8
     assert all(is_fast and is_write_only for _, _, is_fast, is_write_only in used_writers)

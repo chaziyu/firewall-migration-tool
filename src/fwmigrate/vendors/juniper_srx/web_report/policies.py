@@ -33,11 +33,27 @@ def _policy_row(
             item.name,
         )
     )
+    conditions = []
+    for label, values in (("Dynamic applications", item.dynamic_applications),
+                          ("Identities", item.source_identities),
+                          ("End-user profiles", item.source_end_user_profiles)):
+        if values:
+            conditions.append(f"{label}: {', '.join(values)}")
+    if item.scheduler_name and item.scheduler_name.lower() not in {"always", "none"}:
+        conditions.append(f"Schedule: {item.scheduler_name}")
+    if item.source_address_excluded:
+        conditions.append("Source address exclusion")
+    if item.destination_address_excluded:
+        conditions.append("Destination address exclusion")
+    if item.unknown_match_conditions:
+        conditions.append("Unverified match conditions (see details)")
     return {
+        "match_conditions": "; ".join(conditions) or None,
+        "source_end_user_profiles": item.source_end_user_profiles,
         "policy_id": index,
         "name": item.name,
-        "source_zones": item.from_zones,
-        "destination_zones": item.to_zones,
+        "source_zones": item.from_zones or ([item.from_zone] if item.from_zone else []),
+        "destination_zones": item.to_zones or ([item.to_zone] if item.to_zone else []),
         "source_addresses": item.source_addresses,
         "destination_addresses": item.destination_addresses,
         "services": [*item.applications, *item.dynamic_applications],

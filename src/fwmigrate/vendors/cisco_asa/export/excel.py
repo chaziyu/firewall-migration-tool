@@ -5,7 +5,7 @@ from typing import Any
 
 from fwmigrate.source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
 from fwmigrate.source_reporting.options import ExcelExportProfile
-from fwmigrate.source_reporting.excel_style import append_report_row, finish_report_workbook, write_report_summary
+from fwmigrate.source_reporting.excel_style import append_report_row, finish_report_workbook, write_report_summary, write_compact_report_sheet
 from ..presentation_schema import DERIVED_SECTIONS, SHEET_HEADERS, SHEET_ORDER, SOURCE_SECTIONS
 from ..presentation import excel_value, has_source_evidence, management_records, source_explicit_fields, source_value
 
@@ -88,7 +88,8 @@ def export_asa_excel(
         for name in SHEET_ORDER:
             if profile is ExcelExportProfile.FAST and name in {"Source Inventory", "Extraction Coverage"}:
                 continue
-            sheet = workbook.create_sheet(name)
+            if name in {"Summary", "Source Inventory", "Review Required", "Validation", "Unsupported", "Extraction Coverage"}:
+                sheet = workbook.create_sheet(name)
             if name == "Summary":
                 continue
             if name == "Source Inventory":
@@ -159,130 +160,13 @@ def export_asa_excel(
                                   sum(c for _, s, _, c in matching if s == "PARSE_ERROR"),
                                   sum(c for _, _, r, c in matching if r)))
                 continue
-            if name == "NAT Rules":
-                append_report_row(sheet, SHEET_HEADERS[name])
-                for item in result.derived.nat.rules:
-                    rule = item.source_rule
-                    values = (rule.name, item.source_order, item.effective_order, item.ordering_status,
-                    item.section, rule.source_context, rule.syntax_family, rule.source_order_within_section,
-                              rule.source_sequence, item.translation_semantics, rule.source_interface,
-                              rule.destination_interface, rule.real_source, rule.mapped_source, rule.source_mode,
-                              rule.mapped_source_mode, rule.real_destination, rule.mapped_destination,
-                              rule.destination_mode, rule.original_service, rule.translated_service,
-                              rule.service_protocol, rule.service_operand_1, rule.service_operand_2,
-                              rule.owning_object, rule.access_list, rule.pat_pool,
-                              rule.pat_pool_options, source_value(rule, "identity_nat"),
-                              source_value(rule, "nat_exemption"), source_value(rule, "dns"),
-                              source_value(rule, "no_proxy_arp"), source_value(rule, "route_lookup"),
-                              source_value(rule, "unidirectional"), source_value(rule, "inactive"),
-                              rule.options, item.issues, rule.raw_line)
-                    append_report_row(sheet, tuple(excel_value(value) for value in values))
-                continue
-            if name == "Routes":
-                append_report_row(sheet, SHEET_HEADERS[name])
-                for item in result.derived.routes.routes:
-                    append_report_row(sheet, tuple(excel_value(value) for value in _row(name, item)))
-                continue
-            if name == "Interfaces":
-                append_report_row(sheet, SHEET_HEADERS[name])
-                topology = {(item.source_context, item.name.casefold()): item
-                            for item in result.derived.interface_topology.interfaces}
-                fields = SOURCE_SECTIONS[name][1].split()
-                for item in config.interfaces:
-                    view = topology.get((item.source_context, item.name.casefold()))
-                    source_values = []
-                    for field in fields:
-                        source_values.append(source_value(item, field))
-                        if field == "source_context":
-                            source_values.append(source_explicit_fields(item))
-                    values = (*source_values, getattr(view, "kind", None),
-                              _name(getattr(view, "parent", None)), _name(getattr(view, "aggregate", None)),
-                              tuple(_name(value) for value in getattr(view, "physical_interfaces", ())),
-                              getattr(view, "issues", ()))
-                    append_report_row(sheet, tuple(excel_value(value) for value in values))
-                continue
-            if name == "Zones":
-                append_report_row(sheet, SHEET_HEADERS[name])
-                resolved = {}
-                for entry in result.derived.interface_topology.interfaces:
-                    for zone in entry.zones:
-                        resolved.setdefault((entry.source_context, _name(zone)), set()).add(entry.name)
-                issues = {(getattr(issue, "source_context", None), getattr(issue, "source_object", None))
-                          for issue in result.derived.relationship_issues}
-                for zone in config.traffic_zones:
-                    explicit = list(zone.members)
-                    explicit.extend(interface.name for interface in config.interfaces
-                                    if interface.source_context == zone.source_context
-                                    and zone.name in interface.traffic_zone_members)
-                    explicit = tuple(dict.fromkeys(explicit))
-                    members = resolved.get((zone.source_context, zone.name), set())
-                    unresolved = tuple(member for member in explicit if member not in members)
-                    has_issue = (zone.source_context, zone.name) in issues
-                    append_report_row(sheet, (zone.name, zone.source_context, excel_value(explicit),
-                                  excel_value(tuple(sorted(members))), excel_value(unresolved),
-                                  excel_value(zone.raw_extra), zone.requires_manual_review or has_issue))
-                continue
-            if name == "IPS Actions":
-                append_report_row(sheet, SHEET_HEADERS[name])
-                activations = {}
-                for relationship in result.derived.mpf_relationships.service_policies:
-                    policy_map = getattr(relationship.policy_map, "name", None)
-                    if policy_map:
-                        activations.setdefault(policy_map, []).append(
-                            getattr(relationship.service_policy, "name", None))
-                for policy_map, class_map, action in result.derived.mpf_relationships.external_ips_actions:
-                    append_report_row(sheet, (policy_map.name, class_map.class_name, action.mode, action.failure_mode,
-                                  action.sensor, policy_map.source_context,
-                                  excel_value(tuple(activations.get(policy_map.name, ()))), None))
-                continue
-            if name == "Failover":
-                append_report_row(sheet, ("Record Type", "Context", "Source Values"))
-                if has_source_evidence(result.config.failover_config):
-                    append_report_row(sheet, ("Failover Configuration", None, excel_value(result.config.failover_config)))
-                for item in config.failover_settings:
-                    append_report_row(sheet, ("Failover Setting", item.source_context,
-                                  excel_value({"setting": item.setting})))
-                continue
-            if name == "DHCP Reservations":
-                append_report_row(sheet, SHEET_HEADERS[name])
-                for server in config.dhcp_servers:
-                    for item in server.reservations:
-                        append_report_row(sheet, tuple(excel_value(value) for value in (
-                            item.ip, item.mac, item.interface, server.source_context, item.source_order,
-                        )))
-                continue
-            if name in SOURCE_SECTIONS:
-                append_report_row(sheet, SHEET_HEADERS[name])
-                spec = SOURCE_SECTIONS[name]
-                values = getattr(config, spec[0], ()) or ()
-                singleton = bool(getattr(type(values), "model_fields", None))
-                if singleton:
-                    values = (values,)
-                if name in {"DNS Settings", "System Settings", "HTTP Server"}:
-                    values = management_records(config, spec[0])
-                if name == "Device Settings":
-                    values = (item for item in values
-                              if getattr(item, "name", "").startswith("source-setting:"))
-                if len(spec) == 3:
-                    values = (child for parent in values for child in (getattr(parent, spec[1], ()) or ()))
-                    fields = spec[2].split()
-                else:
-                    fields = spec[1].split()
-                if name == "Policy Routing":
-                    values = (item for item in values if any(getattr(item, key, None)
-                              for key in ("policy_route_maps", "policy_route_cost", "policy_route_path_monitors")))
-                for item in values:
-                    append_report_row(sheet, tuple(excel_value(source_value(item, field)) for field in fields))
-                continue
-            if name in DERIVED_SECTIONS:
-                append_report_row(sheet, SHEET_HEADERS[name])
-                path = DERIVED_SECTIONS[name].split(".")
-                values = result.derived
-                for part in path:
-                    values = getattr(values, part)
-                for item in values:
-                    append_report_row(sheet, tuple(excel_value(value) for value in _derived_row(name, item)))
-                continue
+            required = ("Name", "Context", "Source Context", "Acl Name", "Source Order", "Source Sequence",
+                        "Section", "Effective Order", "Order Status", "Action", "Protocol", "Source Endpoint",
+                        "Destination Endpoint", "Inactive", "Real Source", "Mapped Source", "Real Destination",
+                        "Mapped Destination", "Source Interface", "Destination Interface", "Translation Semantics",
+                        "Destination", "Gateway", "Interface", "Type", "Value", "Ports")
+            write_compact_report_sheet(workbook, name, SHEET_HEADERS[name],
+                                       _configuration_rows(result, name), required=required, format_value=excel_value)
         write_collection_evidence(workbook, collection_status, collection_parts or (), collection_warnings or ())
         write_report_summary(
             workbook["Summary"], title="Cisco ASA Configuration Report", profile=profile.value.upper(),
@@ -321,3 +205,122 @@ def _derived_row(sheet: str, item: Any) -> tuple[Any, ...]:
 
 __all__ = ["export_asa_excel"]
 
+
+
+def _configuration_rows(result, name):
+    config = result.config
+    if name == "NAT Rules":
+        for item in result.derived.nat.rules:
+            rule = item.source_rule
+            values = (rule.name, item.source_order, item.effective_order, item.ordering_status,
+            item.section, rule.source_context, rule.syntax_family, rule.source_order_within_section,
+                      rule.source_sequence, item.translation_semantics, rule.source_interface,
+                      rule.destination_interface, rule.real_source, rule.mapped_source, rule.source_mode,
+                      rule.mapped_source_mode, rule.real_destination, rule.mapped_destination,
+                      rule.destination_mode, rule.original_service, rule.translated_service,
+                      rule.service_protocol, rule.service_operand_1, rule.service_operand_2,
+                      rule.owning_object, rule.access_list, rule.pat_pool,
+                      rule.pat_pool_options, source_value(rule, "identity_nat"),
+                      source_value(rule, "nat_exemption"), source_value(rule, "dns"),
+                      source_value(rule, "no_proxy_arp"), source_value(rule, "route_lookup"),
+                      source_value(rule, "unidirectional"), source_value(rule, "inactive"),
+                      rule.options, item.issues, rule.raw_line)
+            yield values
+        return
+    if name == "Routes":
+        for item in result.derived.routes.routes:
+            yield _row(name, item)
+        return
+    if name == "Interfaces":
+        topology = {(item.source_context, item.name.casefold()): item
+                    for item in result.derived.interface_topology.interfaces}
+        fields = SOURCE_SECTIONS[name][1].split()
+        for item in config.interfaces:
+            view = topology.get((item.source_context, item.name.casefold()))
+            source_values = []
+            for field in fields:
+                source_values.append(source_value(item, field))
+                if field == "source_context":
+                    source_values.append(source_explicit_fields(item))
+            values = (*source_values, getattr(view, "kind", None),
+                      _name(getattr(view, "parent", None)), _name(getattr(view, "aggregate", None)),
+                      tuple(_name(value) for value in getattr(view, "physical_interfaces", ())),
+                      getattr(view, "issues", ()))
+            yield values
+        return
+    if name == "Zones":
+        resolved = {}
+        for entry in result.derived.interface_topology.interfaces:
+            for zone in entry.zones:
+                resolved.setdefault((entry.source_context, _name(zone)), set()).add(entry.name)
+        issues = {(getattr(issue, "source_context", None), getattr(issue, "source_object", None))
+                  for issue in result.derived.relationship_issues}
+        for zone in config.traffic_zones:
+            explicit = list(zone.members)
+            explicit.extend(interface.name for interface in config.interfaces
+                            if interface.source_context == zone.source_context
+                            and zone.name in interface.traffic_zone_members)
+            explicit = tuple(dict.fromkeys(explicit))
+            members = resolved.get((zone.source_context, zone.name), set())
+            unresolved = tuple(member for member in explicit if member not in members)
+            has_issue = (zone.source_context, zone.name) in issues
+            yield (zone.name, zone.source_context, explicit,
+                          tuple(sorted(members)), unresolved,
+                          zone.raw_extra, zone.requires_manual_review or has_issue)
+        return
+    if name == "IPS Actions":
+        activations = {}
+        for relationship in result.derived.mpf_relationships.service_policies:
+            policy_map = getattr(relationship.policy_map, "name", None)
+            if policy_map:
+                activations.setdefault(policy_map, []).append(
+                    getattr(relationship.service_policy, "name", None))
+        for policy_map, class_map, action in result.derived.mpf_relationships.external_ips_actions:
+            yield (policy_map.name, class_map.class_name, action.mode, action.failure_mode,
+                          action.sensor, policy_map.source_context,
+                          tuple(activations.get(policy_map.name, ())), None)
+        return
+    if name == "Failover":
+        if has_source_evidence(result.config.failover_config):
+            yield ("Failover Configuration", None, result.config.failover_config)
+        for item in config.failover_settings:
+            yield ("Failover Setting", item.source_context,
+                          {"setting": item.setting})
+        return
+    if name == "DHCP Reservations":
+        for server in config.dhcp_servers:
+            for item in server.reservations:
+                yield (
+                    item.ip, item.mac, item.interface, server.source_context, item.source_order,
+                )
+        return
+    if name in SOURCE_SECTIONS:
+        spec = SOURCE_SECTIONS[name]
+        values = getattr(config, spec[0], ()) or ()
+        singleton = bool(getattr(type(values), "model_fields", None))
+        if singleton:
+            values = (values,)
+        if name in {"DNS Settings", "System Settings", "HTTP Server"}:
+            values = management_records(config, spec[0])
+        if name == "Device Settings":
+            values = (item for item in values
+                      if getattr(item, "name", "").startswith("source-setting:"))
+        if len(spec) == 3:
+            values = (child for parent in values for child in (getattr(parent, spec[1], ()) or ()))
+            fields = spec[2].split()
+        else:
+            fields = spec[1].split()
+        if name == "Policy Routing":
+            values = (item for item in values if any(getattr(item, key, None)
+                      for key in ("policy_route_maps", "policy_route_cost", "policy_route_path_monitors")))
+        for item in values:
+            yield tuple(source_value(item, field) for field in fields)
+        return
+    if name in DERIVED_SECTIONS:
+        path = DERIVED_SECTIONS[name].split(".")
+        values = result.derived
+        for part in path:
+            values = getattr(values, part)
+        for item in values:
+            yield _derived_row(name, item)
+        return

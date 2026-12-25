@@ -1,6 +1,13 @@
 // Compact initial table visibility, separate from full vendor field ordering.
 // Unlisted subsections retain their existing semantic schema defaults.
 export const CORE_COLUMNS: Record<string, Record<string, string[]>> = {
+  cisco_asa: {
+    nat: ['section', 'effective_order', 'source_order', 'policy_name', 'source_interface', 'destination_interface', 'original_source', 'original_destination', 'translated_source', 'translated_destination', 'original_service', 'translated_service', 'translation_type', 'ordering_status'],
+    addresses: ['name', 'type', 'value'],
+    address_groups: ['name', 'members'],
+    services: ['name', 'protocol', 'port', 'source_port'],
+    service_groups: ['name', 'members'],
+  },
   cisco_ftd: {
     address_pools: ['name', 'address_family', 'details'],
     intrusion_rule_overrides: ['policy_name', 'rule_id', 'action', 'state'],

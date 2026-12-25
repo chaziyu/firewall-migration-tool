@@ -390,6 +390,31 @@ def append_report_row(sheet, values) -> None:
     sheet._report_row_count = count + 1
 
 
+def write_compact_report_sheet(workbook, name, headers, rows, *, required=(), format_value=lambda value: value, hidden=(), fixed=False, keep_empty=False):
+    """Select headers on raw projected values before writing a single worksheet."""
+    from itertools import chain
+    from .cell_values import populated_column_indices
+
+    rows = iter(rows)
+    first = next(rows, None)
+    if first is None and not keep_empty:
+        return None
+    records = () if first is None else chain((first,), rows)
+    if fixed:
+        indices = tuple(range(len(headers)))
+    else:
+        records = list(records)
+        indices = populated_column_indices(headers, records, (headers[0], *required))
+    sheet = workbook.create_sheet(name)
+    for column, index in enumerate(indices, 1):
+        if headers[index] in hidden:
+            sheet.column_dimensions[get_column_letter(column)].hidden = True
+    append_report_row(sheet, tuple(headers[index] for index in indices))
+    for record in records:
+        append_report_row(sheet, tuple(format_value(record[index]) for index in indices))
+    return sheet
+
+
 def append_report_navigation(workbook, *, column: int = 5) -> None:
     """Append sheet links below a streaming summary."""
     summary = workbook["Summary"]

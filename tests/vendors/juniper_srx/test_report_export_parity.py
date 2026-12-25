@@ -37,9 +37,17 @@ def test_juniper_web_deferred_details_and_fast_full_excel_share_source_evidence(
         assert "Extraction Coverage" in workbook.sheetnames if profile == "full" else "Extraction Coverage" not in workbook.sheetnames
         exported[profile] = workbook
 
-    for sheet_name in ("Addresses", "Policy Details", "Application Settings"):
+    for sheet_name in ("Addresses", "Policies", "Application Settings"):
         assert sheet_name in exported["fast"].sheetnames
         assert sheet_name in exported["full"].sheetnames
+        assert list(exported["fast"][sheet_name].values)[2:] == list(exported["full"][sheet_name].values)[2:]
+
+    for workbook in exported.values():
+        assert "Policy Details" not in workbook.sheetnames
+        header, *records = list(workbook["Policies"].values)[2:]
+        assert records[0][header.index("Order")] == preview["sections"]["policies"][0]["rule_order"]
+        assert "Value" in list(workbook["Addresses"].values)[2]
+        workbook.close()
 
 
 def test_vpn_and_administration_secrets_stay_redacted_in_web_and_full_excel():

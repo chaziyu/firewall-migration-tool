@@ -76,3 +76,29 @@ def test_shared_report_preparation_preserves_native_fallback_and_overflow(monkey
     assert "Text Overflow" in native.sheetnames
     native.close()
     fallback.close()
+
+
+def test_compact_report_sheet_keeps_late_explicit_values_and_required_selectors():
+    from fwmigrate.source_reporting.excel_style import write_compact_report_sheet
+
+    workbook = FastStreamWorkbook()
+    workbook.create_sheet("Summary")
+    assert write_compact_report_sheet(workbook, "Unused", ("Name",), []) is None
+    sheet = write_compact_report_sheet(
+        workbook, "Rules", ("Name", "Unused", "Enabled", "Count", "Late", "Selector"),
+        [("first", {}, False, None, None, []), ("second", [None], None, 0, "reported", [])],
+        required=("Selector",), format_value=lambda value: str(value) if isinstance(value, list) else value,
+    )
+    assert sheet is not None
+    output = io.BytesIO()
+    workbook.save(output)
+    result = openpyxl.load_workbook(io.BytesIO(output.getvalue()), read_only=True)
+    try:
+        assert result.sheetnames == ["Summary", "Rules"]
+        assert list(result["Rules"].values)[2:] == [
+            ("Name", "Enabled", "Count", "Late", "Selector"),
+            ("first", False, None, None, "[]"),
+            ("second", None, 0, "reported", "[]"),
+        ]
+    finally:
+        result.close()

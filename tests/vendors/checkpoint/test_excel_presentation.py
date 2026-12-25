@@ -122,6 +122,8 @@ def test_checkpoint_excel_renders_reference_names_and_hides_uid_columns():
         assert row["Install On"] == "Policy Targets"
         assert row["UID"] == "66666666-6666-6666-6666-666666666666"
         for hidden_col in ("UID", "Domain UID", "Package UID", "Layer UID", "Source Explicit Fields", "Additional Settings"):
+            if hidden_col == "Additional Settings" and hidden_col not in headers:
+                continue  # No additional settings were reported.
             col_letter = get_column_letter(headers.index(hidden_col) + 1)
             assert ws.column_dimensions[col_letter].hidden is True
 
