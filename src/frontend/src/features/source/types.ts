@@ -385,6 +385,7 @@ export type RouteLookupResponse = {
 }
 
 export type PacketTraceRequest = {
+  context?: string
   ingress_interface?: string
   src_ip: string
   dst_ip: string
@@ -404,8 +405,30 @@ export type PacketTraceStep = {
   tone: 'info' | 'success' | 'warn' | 'danger' | string
 }
 
+export type PacketTraceVip = {
+  name: string
+  external_ip?: string | null
+  mapped_ips: string[]
+  interface: string
+  scope: string
+  protocol: string
+  external_port?: string | null
+}
+
 export type PacketTraceResponse = {
+  trace_context?: string | null
+  ingress_name?: string | null
+  egress_name?: string | null
+  translated_destination?: string | null
+  source_nat_candidate?: string | null
+  egress_candidates?: string[]
+  sdwan_zones?: string[]
+  policy_identity?: { id?: string; name: string; scope?: string | null } | null
   ingress_candidates?: string[]
+  ingress_basis?: 'vip_binding' | 'selected' | 'reverse_route'
+  policy_verdict?: 'ALLOW' | 'DENY'
+  vip_candidates?: PacketTraceVip[]
+  reverse_vips?: PacketTraceVip[]
   trace_vdom?: string | null
   success?: boolean
   vendor: string

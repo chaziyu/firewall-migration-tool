@@ -51,6 +51,7 @@ export const CORE_COLUMNS: Record<string, Record<string, string[]>> = {
     virtual_servers: ['name', 'extip', 'extport', 'server_type', 'ldb_method', 'status'],
     vip_groups: ['name', 'interface', 'members'],
     ip_pools: ['name', 'type', 'startip', 'endip'],
+    proxy_addresses: ['name', 'type', 'host_regex'],
     traffic_shapers: ['name', 'guaranteed_bandwidth', 'maximum_bandwidth', 'bandwidth_unit', 'priority'],
     webfilter_profiles: ['name', 'feature_set', 'inspection_mode', 'urlfilter_table'],
     dnsfilter_profiles: ['name', 'block_action', 'block_botnet', 'safe_search', 'domain_filter_table_name', 'domain_filter_table'],

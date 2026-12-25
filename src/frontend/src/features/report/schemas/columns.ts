@@ -39,6 +39,7 @@ export const FORTIGATE_COLUMNS: Record<string, string[]> = {
   dos_policy_anomalies: ['policy_id', 'policy_status', 'anomaly', 'anomaly_status', 'threshold', 'action', 'action_review', 'log', 'log_packet', 'vdom'],
   shaping_policies: ['order', 'policy_id', 'vdom', 'status', 'srcintf', 'dstintf', 'srcaddr', 'dstaddr', 'service', 'schedule', 'traffic_shaper', 'forward_guaranteed_bandwidth', 'forward_maximum_bandwidth', 'forward_bandwidth_unit', 'traffic_shaper_reverse', 'reverse_guaranteed_bandwidth', 'reverse_maximum_bandwidth', 'reverse_bandwidth_unit', 'per_ip_shaper', 'per_ip_max_bandwidth', 'per_ip_bandwidth_unit', 'reference_status'],
   internet_service_names: ['name', 'vdom', 'internet_service_id', 'resolution_status'],
+  proxy_addresses: ['name', 'type', 'host_regex', 'vdom'],
   proxy_policies: ['policy_id', 'name', 'vdom', 'proxy', 'srcintf', 'srcaddr', 'dstintf', 'dstaddr', 'service', 'action', 'status'],
   auth_policies: ['policy_id', 'name', 'vdom', 'srcintf', 'srcaddr', 'dstaddr', 'active_auth_method', 'sso_auth_method', 'status'],
   interfaces: ['name', 'vdom', 'kind', 'ip', 'parent', 'members', 'role', 'status', 'mtu', 'distance', 'priority'],

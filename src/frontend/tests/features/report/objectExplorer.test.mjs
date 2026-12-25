@@ -98,38 +98,29 @@ test('analysis cancels replaced requests and ignores stale results', async () =>
   assert.equal((await render(source, false)).data, undefined)
 })
 
-test('analysis distinguishes loading, error, empty results and incomplete coverage', () => {
+test('selected-address analysis distinguishes loading, error, empty and matching relationships', () => {
   const harness = createHookHarness()
   let response = {}
-  const TabBar = loadCjs('../src/components/templates/TabBar.tsx', {
-    'react/jsx-runtime': jsxRuntime,
-    '../common/ScrollableStrip': { ScrollableStrip: 'div' },
-    '../common/tabKeyboard': {},
-    './TabBar.module.css': {},
-  }).TabBar
-  TabBar.__reportExpandable = true
-  const { ObjectAnalysisPanel } = loadCjs('../src/features/report/objects/ObjectAnalysisPanel.tsx', {
+  const calls = []
+  const { ObjectAnalysisDetails } = loadCjs('../src/features/report/objects/analysis/ObjectAnalysisDetails.tsx', {
     react: harness.hooks, 'react/jsx-runtime': jsxRuntime,
-    '../../../components/templates/MetricGrid': { MetricGrid: 'MetricGrid' },
-    '../../../components/templates/TabBar': { TabBar },
-    '../../../components/templates/FilterToolbar': { FilterToolbar: 'div' },
-    '../../../components/templates/ToolbarDisclosure': { ToolbarDisclosure: 'details' },
-    '../../../components/common/tabKeyboard': {}, '../../../platform/desktop/files': {},
-    '../../../platform/desktop/transfers': {}, '../../source/sourceApi': {},
-    './analysis/types': loadCjs('../src/features/report/objects/analysis/types.ts', {}),
-    './analysis/useObjectAnalysis': { useObjectAnalysis: () => response },
-    './analysis/Results': { Pager: 'Pager' }, './analysis/ObjectAnalysis.module.css': {},
+    './Results': { AddressLink: 'AddressLink', Dependencies: 'Dependencies', Pager: 'Pager' },
+    './useObjectAnalysis': { useObjectAnalysis: (_context, mode, query, active) => { calls.push({ mode, query, active }); return response } },
+    './ObjectAnalysis.module.css': {},
   })
-  function render() {
+  const context = { id: 'selected', vendor: 'fortigate', sourceEvidence: {}, onNavigateObject() {} }
+  function render(mode = 'overlaps') {
     harness.resetCursor()
-    return nodes(ObjectAnalysisPanel({ active: true }))
+    return nodes(ObjectAnalysisDetails({ ...context, mode }))
   }
-  assert.ok(render().some(n => n.props.role === 'status'))
-  response = { error: 'Failed' }
-  assert.ok(render().some(n => n.props.role === 'alert'))
-  response = { data: { summary: {}, results: [], coverage: { complete: false, analyzed: 0, excluded: 0, uncertain: 1, cycles: 0 }, pagination: { offset: 0, total: 0, has_more: false }, scopes: [] } }
-  const tree = render()
-  assert.match(tree.find(n => n.props.role === 'status').props.children.join(''), /No matching findings.*incomplete/)
-  assert.deepEqual(tree.filter(n => n.props.role === 'tab').map(n => n.props.children),
-    ['Potential Duplicates', 'Address Overlaps', 'Object Usage'])
+  assert.ok(render().some(n => n.props.role === 'status' && n.props.children === 'Loading related addresses…'))
+  assert.equal(calls.at(-1).query.focus, 'selected')
+  response = { error: 'Failed', retry() {} }
+  assert.ok(render().some(n => n.props.children === 'Analysis failed. Retry'))
+  response = { data: { summary: {}, results: [], pagination: { has_more: false } } }
+  assert.ok(render().some(n => n.props.children === 'No matching objects reported.'))
+  response = { data: { summary: { equal: 1 }, results: [{ left: { object_id: 'selected' }, right: { object_id: 'other' } }], pagination: { has_more: false } } }
+  assert.equal(render().find(n => n.type === 'AddressLink').props.row.object_id, 'other')
+  assert.ok(render('references').some(n => n.type === 'Dependencies' && n.props.focus === 'selected'))
+  assert.equal(calls.at(-1).active, false)
 })

@@ -260,11 +260,6 @@ export function fetchObjectAnalysis<M extends Mode>(
   )
 }
 
-export function exportObjectAnalysis(vendor: SourceVendor, source: SourceEvidence, mode: Mode, query: Query, format: 'csv' | 'xlsx', signal: AbortSignal) {
-  return postSourceBlob('/api/source-objects/analysis', vendor, source, { ...query, analysis_type: mode, export: format },
-    { signal, contentTypes: [format === 'csv' ? 'text/csv' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'], requireNonEmpty: true })
-}
-
 export function downloadSourceWorkbook(vendor: SourceVendor, source: SourceEvidence, profile: 'fast' | 'full', signal?: AbortSignal) {
   if (source.format === 'fmc-backup-session-v1') {
     return postBlob('/api/fmc-backup/excel', { backup_id: source.backup_id, backup_revision_token: source.backup_revision_token, excel_profile: profile }, {

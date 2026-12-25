@@ -126,7 +126,7 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
   const count = profileRelationships ? row.policy_references ?? row.rule_references : identityRelationships ? row.identity_reference_count : undefined
   const tabs = [{ id: 'details', label: 'Details' },
     ...(hasRelationships ? [{ id: 'relationships', label: 'Relationships', count: typeof count === 'number' && count > 0 ? count : undefined }] : []),
-    ...(addressAnalysis ? [{ id: 'analysis', label: 'Analysis' }] : []),
+    ...(addressAnalysis ? [{ id: 'analysis', label: 'Related Addresses' }] : []),
     { id: 'fields', label: 'All Fields' }]
     .map(tab => ({ ...tab, domId: tabId + '-' + tab.id, ariaControls: tabId + '-panel-' + tab.id }))
   const activeTab = tabs.some(t => t.id === requestedTab) ? requestedTab : 'details'
@@ -174,7 +174,7 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
         </>}
         {subsection === 'address_groups' && <AddressGroupExplorer row={row} onNavigateObject={onNavigateObject} />}
         {addressAnalysis && (vendor === 'fortigate' || vendor === 'palo_alto' || vendor === 'checkpoint') && typeof row.object_id === 'string' && sourceEvidence && onNavigateObject &&
-          <ObjectAnalysisDetails mode="references" id={row.object_id} vendor={vendor} sourceEvidence={sourceEvidence} onNavigateObject={onNavigateObject} />}
+          <ObjectAnalysisDetails key={key} mode="references" id={row.object_id} vendor={vendor} sourceEvidence={sourceEvidence} onNavigateObject={onNavigateObject} />}
         {subsection === 'addresses' && !addressAnalysis && (Array.isArray(row.incoming_references) && row.incoming_references.length ? <ObjectReferences row={row} onNavigateObject={onNavigateObject} /> : <p className="inspector-caption">No reference evidence reported. Coverage may be incomplete.</p>)}
         {profileRelationships && <SecurityProfileReferences inline row={row} subsection={subsection} navigate={onNavigateObject} />}
         {identityRelationships && supportedVendor && typeof row.object_id === 'string' && <IdentityReferences inline vendor={vendor} source={sourceEvidence} subsection={subsection}

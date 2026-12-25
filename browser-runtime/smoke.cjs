@@ -57,6 +57,13 @@ function syntheticFmcArchive() {
           url.pathname.startsWith('/api/') || request.method() !== 'GET')) forbidden.push(url.pathname);
     });
     await page.goto('http://127.0.0.1:8765/firewall-migration-tool/');
+    const bootstrapUrl = await page.locator('script[src$="/bootstrap.js"]').evaluate(script => script.src);
+    const runtimeManifestResponse = await page.request.get(new URL('manifest.json', bootstrapUrl).href);
+    assert.ok(runtimeManifestResponse.ok(), 'Engine manifest is published');
+    const runtimeManifest = await runtimeManifestResponse.json();
+    assert.match(runtimeManifest.runtimeUrl, /\/runtime\/pyodide-[^/]+-[a-f0-9]{16}\/$/, 'Runtime assets have an immutable content-versioned URL');
+    const lockResponse = await page.request.get(new URL('pyodide-lock.json', new URL(runtimeManifest.runtimeUrl, bootstrapUrl)).href);
+    assert.ok(lockResponse.ok(), 'Versioned runtime lock is published');
     const manifestUrl = await page.locator('link[rel="manifest"]').evaluate(link => link.href);
     const appManifestResponse = await page.request.get(manifestUrl);
     assert.ok(appManifestResponse.ok(), 'PWA manifest resolves at the project subpath');

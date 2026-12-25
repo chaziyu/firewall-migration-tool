@@ -118,8 +118,8 @@ def test_fortigate_packet_trace_allow_dnat_local_in_l2_and_deny():
     assert allow["verdict"] == "ALLOW"
     assert allow["ingress"] == "internal"
     assert allow["egress"] == "wan1"
-    assert "SNAT Enabled" in allow["nat"]
-    assert "Symmetric" in allow["return_path"]
+    assert "policy SNAT configured" in allow["nat"]
+    assert "symmetry unverified" in allow["return_path"]
 
     dnat = trace_fortigate_packet(cfg, src_ip="203.0.113.5", dst_ip="198.51.100.5", dst_port="443", protocol="tcp")
     assert dnat["verdict"] == "ALLOW"
@@ -146,7 +146,7 @@ def test_paloalto_packet_trace_allow_local_in_l2_and_drop():
     assert "trust" in allow["ingress"]
     assert "untrust" in allow["egress"]
     assert "Outbound_NAT" in allow["nat"]
-    assert "Symmetric" in allow["return_path"]
+    assert "symmetry unverified" in allow["return_path"]
 
     local_in = trace_paloalto_packet(cfg, src_ip="10.10.0.50", dst_ip="10.255.0.10", dst_port="443", protocol="tcp")
     assert local_in["verdict"] == "LOCAL-IN"
@@ -290,3 +290,82 @@ def test_ingress_eligibility_aggregate_and_duplicate_scope():
     assert "Ambiguous" in ctx.ingress_selection("wan1")[1]
     assert ctx.ingress_selection("wan1", "root")[1] is None
     assert ctx.ingress_selection("wan1", "tenant")[1] is None
+
+
+def test_fortigate_trace_central_nat_does_not_claim_policy_snat():
+    cfg = extract_fortigate_config(parse_fortigate_config(_FG_TRACE_CONF + """
+config system settings
+    set ngfw-mode profile-based
+    set central-nat enable
+end
+""")).config
+    result = trace_fortigate_packet(cfg, src_ip="10.10.10.25", dst_ip="8.8.8.8")
+    assert result["verdict"] == "ALLOW"
+    assert "Central SNAT" in result["nat"]
+    assert "unverified" in result["nat"]
+    assert not any(step["outcome"] == "SNAT Applied" for step in result["steps"])
+
+
+def test_panos_dnat_recalculates_egress_zone_with_original_destination():
+    source = _PA_TRACE_XML.replace('<entry name="Allow_HTTPS">', '''<entry name="Inbound">
+        <from><member>untrust</member></from><to><member>trust</member></to>
+        <source><member>any</member></source><destination><member>198.51.100.5</member></destination>
+        <service><member>service-https</member></service><action>allow</action></entry>
+        <entry name="Allow_HTTPS">''').replace('<entry name="Outbound_NAT">', '''<entry name="Inbound_NAT">
+        <from><member>untrust</member></from><to><member>untrust</member></to>
+        <source><member>any</member></source><destination><member>198.51.100.5</member></destination><service>any</service>
+        <destination-translation><translated-address>10.10.0.50</translated-address></destination-translation></entry>
+        <entry name="Outbound_NAT">''')
+    result = trace_paloalto_packet(build_panos_config(source), src_ip="203.0.113.7", dst_ip="198.51.100.5")
+    assert result["verdict"] == "ALLOW"
+    assert result["translated_destination"] == "10.10.0.50:443"
+    assert result["egress_name"] == "ethernet1/2"
+    assert result["policy"].startswith("Inbound ")
+    assert any(step["stage"] == "Post-NAT Route" for step in result["steps"])
+
+
+def test_panos_unresolved_ingress_is_not_a_wildcard():
+    source = _PA_TRACE_XML.replace('<member>ethernet1/2</member></layer3>', '<member>not-the-source-interface</member></layer3>')
+    result = trace_paloalto_packet(build_panos_config(source), src_ip="10.10.0.50", dst_ip="8.8.8.8")
+    assert result["verdict"] == "INDETERMINATE"
+    assert not any(step["stage"] == "Security Policy" for step in result["steps"])
+
+
+def test_fortigate_vip_bound_ingress_with_sdwan_and_dynamic_routing():
+    source = _FG_TRACE_CONF.replace('set device "wan1"', 'set sdwan-zone "virtual-wan-link"').replace(
+        'set gateway 198.51.100.1', '').replace('set srcintf "wan1"', 'set srcintf "virtual-wan-link"')
+    source += """
+config system interface
+    edit "wan2"
+        set vdom "root"
+        set ip 192.0.2.2 255.255.255.0
+    next
+end
+config system sdwan
+    set status enable
+    config members
+        edit 1
+            set interface "wan1"
+        next
+        edit 2
+            set interface "wan2"
+        next
+    end
+end
+config router bgp
+    set as 65000
+end
+"""
+    cfg = extract_fortigate_config(parse_fortigate_config(source)).config
+    result = trace_fortigate_packet(cfg, src_ip="203.0.113.5", dst_ip="198.51.100.5", protocol="tcp", dst_port="443")
+    assert result["ingress"] == "wan1"
+    assert result["ingress_basis"] == "vip_binding"
+    assert result["translated_destination"] == "172.16.10.50:443"
+    assert result["egress"] == "dmz"
+    assert result["policy_identity"]["id"] == "20"
+    assert result["policy_verdict"] == "ALLOW"
+    assert result["verdict"] == "INDETERMINATE"
+    direct = trace_fortigate_packet(cfg, src_ip="203.0.113.5", dst_ip="172.16.10.50", ingress_interface="wan1")
+    assert direct["reverse_vips"][0]["external_ip"] == "198.51.100.5"
+    assert direct["policy_verdict"] == "DENY"
+    assert not direct.get("translated_destination")

@@ -337,7 +337,7 @@ test('PAN-OS interface quick view prioritizes management access and routing cont
   ]
   for (const section of ['interfaces', 'interface_topology']) {
     assert.deepEqual(defaultColumns(rows, section, 'palo_alto'),
-      ['name', 'kind', 'ip', 'tag', 'zone', 'virtual_routers', 'interface_management_access'])
+      ['name', 'kind', ...(section === 'interface_topology' ? ['parent'] : []), 'ip', 'tag', 'zone', 'virtual_routers', 'interface_management_access'])
     const available = rowColumns(rows, section, 'palo_alto')
     for (const key of ['status', 'management_profile', 'management_permitted_ips', 'mtu', 'parent']) assert.ok(available.includes(key), key)
     assert.ok(defaultColumns([...rows, { ...rows[0], scope: 'device:other' }], section, 'palo_alto').includes('scope'))
@@ -382,4 +382,13 @@ test('default topology order sorts roots naturally and numeric logical children 
   assert.deepEqual(ids(interfaceTopologyViewRows(rows, [rows[1], rows[3]], { ...opts, searching: true })), ['p2', 'v10', 'v20'])
   assert.deepEqual(ids(interfaceTopologyViewRows(rows, rows, { ...opts, sortKey: 'name', ascending: false })).slice(0, 2), ['p10', 'p2'])
   assert.deepEqual(rows, before)
+})
+
+
+test('table-first topology exposes reported parent names without inventing attachments across vendors', () => {
+  for (const vendor of ['fortigate', 'palo_alto', 'juniper_srx', 'cisco_asa', 'cisco_ftd', 'checkpoint']) {
+    const rows = [{ name: 'uplink', kind: 'physical', parent: null }, { name: 'vlan20', kind: 'subinterface', parent: 'uplink' }]
+    assert.ok(defaultColumns(rows, 'interface_topology', vendor).includes('parent'), vendor)
+    assert.ok(!defaultColumns([{ name: 'uplink', kind: 'physical', parent: null }], 'interface_topology', vendor).includes('parent'), vendor)
+  }
 })

@@ -132,7 +132,22 @@
         const item = pending.get(data.id);
         if (!item) return;
         pending.delete(data.id);
-        if (data.error) { item.resolve(responseError('Local API request failed.', 500)); return; }
+        if (data.error) {
+          const messages = {
+            wasm: 'Required local processing engine could not load. Retry or reload the page.',
+            documents: 'Required document export package could not load.',
+            mount: 'Unable to access the selected file. Re-select it and retry.',
+            dispatch: 'Local configuration processing failed. Retry or use the desktop application.',
+            response: 'Unable to prepare the local report. Try the desktop application for large configurations.',
+            cleanup: 'Local runtime cleanup failed. Reload the page before retrying.',
+            runtime: 'Local Python runtime failed. Reload the page before retrying.',
+          };
+          const code = Object.hasOwn(messages, data.error) ? data.error : 'runtime';
+          timings.push({stage: stage || 'analysis', errorCode: 'browser_' + code});
+          if (timings.length > 40) timings.shift();
+          item.resolve(responseError(messages[code] + ' [browser_' + code + ']', code === 'wasm' || code === 'runtime' ? 503 : 500));
+          return;
+        }
         try {
           const empty = [204, 205, 304].includes(data.status);
           item.resolve(new Response(empty ? null : data.body,

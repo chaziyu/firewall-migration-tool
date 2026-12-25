@@ -47,17 +47,21 @@ def test_pan_review_summary_and_nat_uncertainty(profile):
     assert "Source IP" not in headers
     assert "Review Summary" in workbook.sheetnames
 
-def test_address_analysis_reuses_scoped_overlap_engine():
+def test_address_analysis_reports_scoped_duplicates_without_global_overlap_pairs():
     from fwmigrate.source_reporting.engineer_excel import address_analysis_rows
 
     native = [
         {"Object ID": "one", "Name": "a", "VDOM": "root", "Address Kind": "ip_subnet", "Normalized Value": "192.0.2.0/24"},
         {"Object ID": "two", "Name": "b", "VDOM": "root", "Address Kind": "ip_host", "Normalized Value": "192.0.2.10/32"},
         {"Object ID": "three", "Name": "c", "VDOM": "other", "Address Kind": "ip_host", "Normalized Value": "192.0.2.10/32"},
+        {"Object ID": "four", "Name": "d", "VDOM": "root", "Address Kind": "ip_host", "Normalized Value": "192.0.2.10/32"},
     ]
     results = list(address_analysis_rows(native))
-    assert next(row["Count"] for row in results if row["Finding"] == "contains pair count") == 1
-    assert next(row["Count"] for row in results if row["Finding"] == "equal pair count") == 0
+    assert len(results) == 2
+    group, coverage = results
+    assert group["Finding"] == "same_static_definition"
+    assert group["Scope"] == "root" and group["Count"] == 2
+    assert coverage["Finding"] == "Coverage" and coverage["Count"] == 4
 
 
 def test_validation_links_to_unique_scoped_row_or_sheet():

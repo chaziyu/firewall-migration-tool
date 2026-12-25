@@ -102,6 +102,11 @@ class DiagnosticsService:
                 entry.analysis.derived,
                 overview=overview,
             )
+        if vendor in {"fortigate", "palo_alto"}:
+            from fwmigrate.analysis.objects.duplicates import duplicate_hygiene_findings
+            from fwmigrate.application.source.object_evidence import address_rows
+
+            audit["hygiene"]["hygiene_issues"].extend(duplicate_hygiene_findings(address_rows(entry)))
         audit.pop("vpn_health", None)
         return {"success": True, **audit}
 

@@ -7,12 +7,11 @@ import { FilterToolbar } from '../../../components/templates/FilterToolbar'
 import { ToolbarDisclosure } from '../../../components/templates/ToolbarDisclosure'
 import type { Finding, SectionViewUpdate } from '../types'
 import { CertificateLifecycle } from '../identity/CertificateLifecycle'
+import { isPolicyDefaultSection } from '../schemas/policyColumns'
 
 interface ReportFiltersProps {
   interfaceLegend?: ReactNode
-  viewControl?: ReactNode
   onOpenRouteLookup?: () => void
-  onOpenObjectAnalysis?: () => void
   data: SourcePreviewData
   activeObjectSection: string
   subsectionRows: Finding[]
@@ -43,9 +42,7 @@ interface ReportFiltersProps {
 
 export function ReportFilters({
   interfaceLegend,
-  viewControl,
   onOpenRouteLookup,
-  onOpenObjectAnalysis,
   data,
   activeObjectSection,
   subsectionRows,
@@ -127,9 +124,11 @@ export function ReportFilters({
             }}>Clear filters</button>
           </ToolbarDisclosure>{interfaceLegend}</>}
           actions={<>
-            {viewControl}
+            {isPolicyDefaultSection(activeObjectSection, data.vendor ?? '') && sortCol && columns.includes(sortCol) && (
+              <button type="button" className="secondary-button button-compact" title="Restore configured policy order" onClick={() => onUpdateView({ sortCol: null, sortAsc: true })}>Policy order</button>
+            )}
             {onOpenRouteLookup && <button type="button" className="secondary-button button-compact" onClick={onOpenRouteLookup}>Route Lookup</button>}
-            {onOpenObjectAnalysis && <button type="button" className="secondary-button button-compact" onClick={onOpenObjectAnalysis}>Object Analysis</button>}
+            
             <ToolbarDisclosure label={`Columns (${columns.length})`} align="end">{allColumns.map((key, index) => <label key={key}><input type="checkbox" checked={columns.includes(key)} disabled={index === 0} onChange={(event) => onUpdateView({ columns: allColumns.filter((column) => column === allColumns[0] || (column === key ? event.target.checked : columns.includes(column))) })} />{tableColumnLabel(key, activeObjectSection, data.vendor)}</label>)}<button className="filter-clear" type="button" onClick={() => onUpdateView({ columns: undefined })}>Reset columns</button></ToolbarDisclosure>
             <button
               type="button"

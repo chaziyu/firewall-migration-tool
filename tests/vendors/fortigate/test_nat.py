@@ -468,3 +468,32 @@ def test_vip_consumer_report_is_scoped_and_group_aware():
     assert vip_policy_references(config, build_reference_index(config)) == {
         ("root", "ipv4", "pub"): (9,), ("other", "ipv4", "pub"): (2,),
     }
+
+
+def test_nat_mode_defaults_are_scoped_and_preserve_explicit_evidence():
+    from fwmigrate.vendors.fortigate.extraction.source_metadata import FortiGateSourceMetadata
+    from fwmigrate.vendors.fortigate.model.priority_sections import FGSystemSettings
+    from fwmigrate.vendors.fortigate.transform.effective_values import derive_effective_values
+    from fwmigrate.vendors.fortigate.transform.nat import nat_modes
+
+    config = FGConfig(system_settings=[
+        FGSystemSettings(vdom="root"),
+        FGSystemSettings(vdom="central", central_nat="enable"),
+        FGSystemSettings(vdom="policy-based", ngfw_mode="policy-based", central_nat="disable"),
+        FGSystemSettings(vdom="profile", ngfw_mode="profile-based"),
+        FGSystemSettings(vdom="explicit", ngfw_mode="profile-based", central_nat="disable"),
+        FGSystemSettings(vdom="ambiguous"),
+        FGSystemSettings(vdom="ambiguous"),
+        FGSystemSettings(vdom="invalid", ngfw_mode="unknown"),
+    ], policies=[FGPolicy(vdom="absent", policy_id=1, nat="enable")])
+    original = config.model_dump()
+    explicit = {"central": "Central NAT", "policy-based": "Central NAT", "explicit": "Policy NAT"}
+    assert nat_modes(config) == explicit
+    for version in ("7.2.13", "7.4.6"):
+        values = derive_effective_values(config, FortiGateSourceMetadata(fortios_version=version))
+        assert nat_modes(config, values) == {**explicit, "root": "Policy NAT", "profile": "Policy NAT"}
+        assert all(item.origin == "FORTIOS_DEFAULT" and item.reference for item in values)
+    for version in (None, "99.0.0"):
+        values = derive_effective_values(config, FortiGateSourceMetadata(fortios_version=version))
+        assert nat_modes(config, values) == explicit
+    assert config.model_dump() == original

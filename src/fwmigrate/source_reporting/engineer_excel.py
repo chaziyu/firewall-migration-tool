@@ -5,7 +5,6 @@ Consumes existing audit/relationship results; never derives vendor semantics.
 from openpyxl.styles import Alignment, PatternFill
 
 from fwmigrate.analysis.objects.duplicates import find_potential_duplicates, static_interval
-from fwmigrate.analysis.objects.overlap_pages import OverlapPages
 from openpyxl.utils import get_column_letter
 
 from .fast_xlsx import FastCell, FastWorksheet
@@ -220,11 +219,8 @@ def finish_source_links(workbook):
             getattr(workbook, attr).clear()
 
 
-ADDRESS_PAIR_SAMPLE_LIMIT = 200
-
-
 def address_analysis_rows(address_rows):
-    """Reuse the address analysis engine; keep overlap expansion bounded."""
+    """Report scoped duplicate candidates without configuration-wide overlap expansion."""
     rows = []
     for native in address_rows:
         row = {
@@ -242,18 +238,6 @@ def address_analysis_rows(address_rows):
                "Object": _display([item["name"] for item in members]),
                "Value": _display([item["normalized_value"] for item in members]),
                "Count": len(members), "Assessment": "Potential conflict or redundancy; review before changes"}
-    overlaps = OverlapPages(rows, lambda _: True)
     analyzed = sum(row["_interval"] is not None for row in rows)
     yield {"Finding": "Coverage", "Count": analyzed,
            "Assessment": f"{analyzed} of {len(rows)} static address definitions evaluated; dynamic/unsupported kinds excluded"}
-    for relation, count in overlaps.summary.items():
-        yield {"Finding": f"{relation} pair count", "Count": count,
-               "Assessment": f"Exact total within supported same-scope definitions; up to {ADDRESS_PAIR_SAMPLE_LIMIT} detailed pairs per relation"}
-        if not count:
-            continue
-        pairs, _ = overlaps.page(relation, "", 0, ADDRESS_PAIR_SAMPLE_LIMIT, flatten=True)
-        for pair in pairs:
-            left, right = by_id[pair["left_object_id"]], by_id[pair["right_object_id"]]
-            yield {"Finding": relation, "Scope": pair["scope_id"], "Object": left["name"],
-                   "Value": left["normalized_value"], "Related Object": right["name"],
-                   "Related Value": right["normalized_value"], "Assessment": "Relationship only; not proof of policy conflict or safe deletion"}

@@ -332,6 +332,11 @@ def build(*, skip_frontend: bool = False, pack_zip: bool = False, zip_out: Path 
             fetch_built(pkg_name)
 
     runtime_hash = _hash_directory(runtime_dir)
+    # The lock and native wheels are part of the runtime. A version-only URL
+    # can serve a previous lock/wheel from an already controlled browser tab.
+    runtime_rel = f"runtime/pyodide-{VERSION}-{runtime_hash[:16]}"
+    runtime_dir.rename(OUT / runtime_rel)
+    runtime_dir = OUT / runtime_rel
     runtime_assets = [path.relative_to(OUT).as_posix() for path in sorted(runtime_dir.rglob("*")) if path.is_file()]
 
     # 2. Independently cached pure-Python dependencies.
