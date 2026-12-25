@@ -14,8 +14,6 @@ from fwmigrate.web import create_app
 def _reset_cache(monkeypatch):
     monkeypatch.delenv("DISABLE_ONLINE_CHECKS", raising=False)
     monkeypatch.delenv("FWMIGRATE_DISABLE_ONLINE_CHECKS", raising=False)
-    monkeypatch.setattr(lifecycle_eval, "_persistent_cache_path", None)
-    monkeypatch.setattr(lifecycle_eval, "urlopen", lambda *args, **kwargs: (_ for _ in ()).throw(OSError("Network disabled in web tests")))
     monkeypatch.setattr(catalog_snapshot, "_fetch", lambda *args: (_ for _ in ()).throw(OSError("Network disabled")))
     lifecycle_eval.clear_lifecycle_cache()
     yield
@@ -65,9 +63,6 @@ def test_preview_includes_nonblocking_lifecycle_without_network(monkeypatch):
 
     monkeypatch.setattr(catalog_snapshot, "_fetch", _fail_network)
 
-    monkeypatch.setattr(lifecycle_eval, "_fetch_endoflife_branches", _fail_network)
-    monkeypatch.setattr(lifecycle_eval, "_fetch_fortinet_rss_latest", _fail_network)
-    monkeypatch.setattr(lifecycle_eval, "_fetch_panos_endoflife_branches", _fail_network)
 
     client = create_app({"TESTING": True, "LIFECYCLE_CATALOG_ONLINE": True}).test_client()
 
@@ -172,9 +167,6 @@ def test_excel_export_writes_offline_lifecycle_rows_without_network(monkeypatch)
 
     monkeypatch.setattr(catalog_snapshot, "_fetch", _fail_network)
 
-    monkeypatch.setattr(lifecycle_eval, "_fetch_endoflife_branches", _fail_network)
-    monkeypatch.setattr(lifecycle_eval, "_fetch_fortinet_rss_latest", _fail_network)
-    monkeypatch.setattr(lifecycle_eval, "_fetch_panos_endoflife_branches", _fail_network)
 
     client = create_app({"TESTING": True, "LIFECYCLE_CATALOG_ONLINE": True}).test_client()
 

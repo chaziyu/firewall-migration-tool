@@ -1,23 +1,13 @@
-"""Evaluate lifecycle against validated centralized or bundled catalog snapshots.
-
-Vendor source fetch helpers are retained for the maintenance script and legacy regression tests; application evaluators default to catalog-only operation.
-"""
+"""Evaluate firmware and hardware lifecycle from validated catalog snapshots."""
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
-from json import dumps as json_dumps, loads as json_loads
-from os import environ as _environ
+from datetime import date
+from json import loads as json_loads
 from pathlib import Path
-import os
-import tempfile
 from re import IGNORECASE as _RE_IGNORECASE, compile as _re_compile, sub as _re_sub
-from threading import Event, Lock
-from dataclasses import dataclass
-from time import monotonic
+from threading import Lock
 from typing import Any
-from urllib.request import Request, urlopen
-from xml.etree import ElementTree as ET
 
 from . import catalog_snapshot
 
@@ -25,23 +15,13 @@ _DATA_DIR = Path(__file__).resolve().parent / "lifecycle_data"
 _CATALOG_PATH = _DATA_DIR / "fortigate_lifecycle.json"
 _PA_CATALOG_PATH = _DATA_DIR / "paloalto_lifecycle.json"
 _ASA_CATALOG_PATH = _DATA_DIR / "cisco_asa_lifecycle.json"
-_ENDOFLIFE_URL = "https://endoflife.date/api/v1/products/fortios/"
-_PA_ENDOFLIFE_URL = "https://endoflife.date/api/v1/products/pan-os/"
-_FORTINET_RSS_URL = "https://support.fortinet.com/rss/firmware.xml"
-_HTTP_TIMEOUT_SECONDS = 3.0
-_LIVE_CACHE_TTL_SECONDS = 86400
 _EOS_SOON_DAYS = 180
-_USER_AGENT = "FirewallMigrationTool"
-_CACHE_SCHEMA_VERSION = 2
-_MAX_PERSISTENT_CACHE_BYTES = 256 * 1024
-_persistent_cache_path: Path | None = None
 
 _VARIANT_SUFFIXES = ("-POE", "-DSL", "-3G4G", "-5G", "-WIFI")
 _SERIAL_MODEL_RE = _re_compile(
     r"^(FGVM\d*|FGT\d+[A-Z]|FG\d+[A-Z]|FWF\d+[A-Z])[A-Z0-9]{8,}$",
     _RE_IGNORECASE,
 )
-_RSS_TITLE_RE = _re_compile(r"^FortiOS\s+(\d+\.\d+\.\d+)$")
 _VERSION_RE = _re_compile(r"(\d+\.\d+\.\d+)")
 _PANOS_VERSION_RE = _re_compile(r"(\d+\.\d+\.\d+)(?:-h(\d+))?", _RE_IGNORECASE)
 _BRANCH_RE = _re_compile(r"(\d+\.\d+)")
@@ -56,145 +36,16 @@ _asa_catalog_lock = Lock()
 _asa_catalog_cache: dict[str, Any] | None = None
 _ASA_VERSION_RE = _re_compile(r"(\d+\.\d+)\((\d+)\)(?:\((\d+)\)|(\d+))?")
 
-@dataclass(slots=True)
-class _SourceCacheState:
-    data: Any = None
-    last_attempt_at: float | None = None
-    last_success_at: float | None = None
-    last_success_wall_at: str | None = None
-    next_retry_at: float | None = None
-    last_error: str | None = None
-    failure_count: int = 0
-    in_flight: Event | None = None
-
-
-_PA_LIVE_SOURCE = "panos_endoflife"
-
-_live_lock = Lock()
-_persist_lock = Lock()
-_live_cache = {
-    "endoflife": _SourceCacheState(),
-    "rss": _SourceCacheState(),
-    _PA_LIVE_SOURCE: _SourceCacheState(),
-}
-
 def clear_lifecycle_cache() -> None:
-    """Reset in-memory catalog and live-check caches (primarily for tests)."""
+    """Reset bundled and resolved catalogs (primarily for tests)."""
     global _catalog_cache, _pa_catalog_cache, _asa_catalog_cache
     catalog_snapshot.reset()
-    with _asa_catalog_lock:
-        _asa_catalog_cache = None
     with _catalog_lock:
         _catalog_cache = None
     with _pa_catalog_lock:
         _pa_catalog_cache = None
-    with _live_lock:
-        for state in _live_cache.values():
-            state.data = None
-            state.last_attempt_at = state.last_success_at = state.next_retry_at = None
-            state.last_success_wall_at = None
-            state.last_error = None
-            state.failure_count = 0
-
-
-def configure_persistent_lifecycle_cache(storage_dir: str | Path | None) -> None:
-    """Load the validated FortiGate lifecycle cache for this application deployment."""
-    global _persistent_cache_path
-    _persistent_cache_path = Path(storage_dir) / "fortigate-lifecycle-cache.json" if storage_dir else None
-    if _persistent_cache_path is None:
-        return
-    try:
-        with _persistent_cache_path.open("rb") as stream:
-            raw = stream.read(_MAX_PERSISTENT_CACHE_BYTES + 1)
-        if len(raw) > _MAX_PERSISTENT_CACHE_BYTES:
-            return
-        payload = json_loads(raw.decode("utf-8"))
-        if not isinstance(payload, dict) or payload.get("schema_version") != _CACHE_SCHEMA_VERSION:
-            return
-        sources = payload.get("sources")
-        if not isinstance(sources, dict):
-            return
-        staged: dict[str, tuple[Any, str, float]] = {}
-        for name in ("endoflife", "rss", _PA_LIVE_SOURCE):
-            record = sources.get(name)
-            if not isinstance(record, dict) or not isinstance(record.get("last_success_at"), str):
-                continue
-            data = record.get("data")
-            if not _valid_cached_source_data(name, data):
-                continue
-            stamp = datetime.fromisoformat(record["last_success_at"])
-            if stamp.tzinfo is None:
-                continue
-            age = (datetime.now(timezone.utc) - stamp.astimezone(timezone.utc)).total_seconds()
-            if age < 0:
-                continue
-            staged[name] = (data, stamp.astimezone(timezone.utc).isoformat(), age)
-        with _live_lock:
-            for name, (data, stamp, age) in staged.items():
-                state = _live_cache[name]
-                state.data = data
-                state.last_success_wall_at = stamp
-                state.last_success_at = monotonic() - age
-    except (OSError, UnicodeError, ValueError, TypeError):
-        return
-
-
-def _valid_cached_source_data(name: str, data: Any) -> bool:
-    if not isinstance(data, dict) or not data:
-        return False
-    if name == "rss":
-        return all(_BRANCH_RE.fullmatch(str(k)) and isinstance(v, str) and _VERSION_RE.fullmatch(v) and v.rsplit(".", 1)[0] == k for k, v in data.items())
-    for branch, fields in data.items():
-        if not _BRANCH_RE.fullmatch(str(branch)) or not isinstance(fields, dict):
-            return False
-        for field in ("release_date", "eoes", "eos"):
-            value = fields.get(field)
-            if value is not None and _valid_iso_date(value) != value:
-                return False
-        version_parser = _parse_panos_version_tuple if name == _PA_LIVE_SOURCE else _parse_version_tuple
-        if fields.get("latest") is not None:
-            parsed = version_parser(fields["latest"])
-            if parsed is None or ".".join(map(str, parsed[:2])) != branch:
-                return False
-        if name == _PA_LIVE_SOURCE and fields.get("latest_date") is not None:
-            if _valid_iso_date(fields["latest_date"]) != fields["latest_date"]:
-                return False
-    return True
-
-
-def _persist_live_cache() -> None:
-    with _persist_lock:
-        _write_live_cache()
-
-
-def _write_live_cache() -> None:
-    path = _persistent_cache_path
-    if path is None:
-        return
-    with _live_lock:
-        sources = {
-            name: {"data": state.data, "last_success_at": state.last_success_wall_at}
-            for name, state in _live_cache.items()
-            if state.data is not None and state.last_success_wall_at is not None
-        }
-    payload = {"schema_version": _CACHE_SCHEMA_VERSION, "sources": sources}
-    raw = json_dumps(payload).encode("utf-8")
-    if len(raw) > _MAX_PERSISTENT_CACHE_BYTES:
-        return
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, temp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
-        try:
-            with os.fdopen(fd, "wb") as stream:
-                stream.write(raw)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temp_name, path)
-        finally:
-            if os.path.exists(temp_name):
-                os.unlink(temp_name)
-    except OSError:
-        return
+    with _asa_catalog_lock:
+        _asa_catalog_cache = None
 
 
 def _load_bundled_catalog() -> dict[str, Any]:
@@ -233,218 +84,11 @@ def _parse_iso_date(val: str | None) -> date | None:
         return None
 
 
-def _is_online_allowed(allow_online: bool | None) -> bool:
-    if allow_online is not None:
-        return bool(allow_online)
-    for var in ("DISABLE_ONLINE_CHECKS", "FWMIGRATE_DISABLE_ONLINE_CHECKS"):
-        disabled = _environ.get(var, "").strip().lower()
-        if disabled in ("1", "true", "yes"):
-            return False
-    return True
-
-
-def _fetch_endoflife_branches() -> dict[str, dict[str, str | None]]:
-    """Fetch FortiOS branch lifecycle dates from endoflife.date."""
-    req = Request(
-        _ENDOFLIFE_URL,
-        headers={"User-Agent": _USER_AGENT, "Accept": "application/json"},
-    )
-    with urlopen(req, timeout=_HTTP_TIMEOUT_SECONDS) as resp:
-        raw = resp.read(1_000_001)
-    if len(raw) > 1_000_000:
-        raise ValueError("endoflife.date response exceeds size limit")
-    payload = json_loads(raw.decode("utf-8"))
-    if not isinstance(payload, dict) or not isinstance(payload.get("result"), dict):
-        raise ValueError("invalid endoflife.date response")
-    releases = payload["result"].get("releases")
-    if not isinstance(releases, list) or not releases:
-        raise ValueError("missing lifecycle releases")
-    out: dict[str, dict[str, str | None]] = {}
-    for rel in releases:
-        if not isinstance(rel, dict):
-            continue
-        name = str(rel.get("name") or "").strip()
-        if not _BRANCH_RE.fullmatch(name):
-            continue
-        latest_raw = rel.get("latest")
-        latest_name: str | None = None
-        if isinstance(latest_raw, dict):
-            latest_name = str(latest_raw.get("name") or "").strip() or None
-        elif isinstance(latest_raw, str):
-            latest_name = latest_raw.strip() or None
-        out[name] = {
-            "release_date": _valid_iso_date(rel.get("releaseDate")),
-            "eoes": _valid_iso_date(rel.get("eoasFrom")),
-            "eos": _valid_iso_date(rel.get("eolFrom")),
-            "latest": latest_name,
-        }
-    if not out:
-        raise ValueError("no valid lifecycle releases")
-    return out
-
-
 def _valid_iso_date(value: Any) -> str | None:
     if not isinstance(value, str):
         return None
     parsed = _parse_iso_date(value)
     return parsed.isoformat() if parsed and len(value) == 10 else None
-
-
-def _fetch_fortinet_rss_latest() -> dict[str, str]:
-    """Fetch latest GA FortiOS patch versions per branch from Fortinet's firmware RSS."""
-    req = Request(
-        _FORTINET_RSS_URL,
-        headers={"User-Agent": _USER_AGENT},
-    )
-    with urlopen(req, timeout=_HTTP_TIMEOUT_SECONDS) as resp:
-        raw = resp.read(1_000_001)
-    if len(raw) > 1_000_000:
-        raise ValueError("Fortinet RSS response exceeds size limit")
-    raw_xml = raw.decode("utf-8-sig", errors="strict")
-
-    root = ET.fromstring(raw_xml)
-    if root.tag.lower() != "rss" or root.find("channel") is None:
-        raise ValueError("invalid Fortinet RSS response")
-    best: dict[str, tuple[tuple[int, ...], str]] = {}
-    for item in root.findall(".//item"):
-        title_el = item.find("title")
-        if title_el is None or not title_el.text:
-            continue
-        title = title_el.text.strip()
-        m = _RSS_TITLE_RE.match(title)
-        if not m:
-            continue
-        ver = m.group(1)
-        ver_tuple = _parse_version_tuple(ver)
-        if ver_tuple is None:
-            continue
-        branch = ".".join(ver.split(".")[:2])
-        prev = best.get(branch)
-        if prev is None or ver_tuple > prev[0]:
-            best[branch] = (ver_tuple, ver)
-
-    if not best:
-        raise ValueError("no GA FortiOS releases in RSS")
-    return {branch: pair[1] for branch, pair in best.items()}
-
-
-def is_live_cache_warm() -> bool:
-    """Return True if the live lifecycle cache was fetched within the TTL window."""
-    now = monotonic()
-    with _live_lock:
-        return all(
-            _live_cache[name].last_success_at is not None
-            and now - _live_cache[name].last_success_at < _LIVE_CACHE_TTL_SECONDS
-            for name in ("endoflife", "rss")
-        )
-
-
-def _get_live_data(
-    allow_online: bool | None,
-    *,
-    cache_only: bool = False,
-) -> tuple[dict[str, Any] | None, dict[str, str] | None]:
-    if not _is_online_allowed(allow_online):
-        return None, None
-
-    if cache_only:
-        with _live_lock:
-            return _live_cache["endoflife"].data, _live_cache["rss"].data
-    return (
-        _refresh_source("endoflife", _fetch_endoflife_branches),
-        _refresh_source("rss", _fetch_fortinet_rss_latest),
-    )
-
-
-def _refresh_source(name: str, fetcher):
-    """Refresh one source without holding the cache lock during I/O."""
-    state = _live_cache[name]
-    while True:
-        with _live_lock:
-            now = monotonic()
-            if state.last_success_at is not None and now - state.last_success_at < _LIVE_CACHE_TTL_SECONDS:
-                return state.data
-            if state.next_retry_at is not None and now < state.next_retry_at:
-                return state.data
-            if state.in_flight is not None:
-                waiter = state.in_flight
-                owner = False
-            else:
-                waiter = Event()
-                state.in_flight = waiter
-                state.last_attempt_at = now
-                owner = True
-        if not owner:
-            waiter.wait(timeout=_HTTP_TIMEOUT_SECONDS + 1)
-            continue
-        try:
-            data = fetcher()
-            if not data or not _valid_cached_source_data(name, data):
-                raise ValueError("empty lifecycle response")
-        except Exception as exc:
-            with _live_lock:
-                state.last_error = type(exc).__name__
-                state.failure_count += 1
-                state.next_retry_at = monotonic() + min(3600, 300 * (2 ** min(state.failure_count - 1, 4)))
-                state.in_flight = None
-                waiter.set()
-                return state.data
-        with _live_lock:
-            state.data = data
-            state.last_success_at = monotonic()
-            state.last_success_wall_at = datetime.now(timezone.utc).isoformat()
-            state.next_retry_at = None
-            state.last_error = None
-            state.failure_count = 0
-            state.in_flight = None
-            waiter.set()
-        _persist_live_cache()
-        return data
-
-
-def _merge_branches(
-    bundled_branches: dict[str, Any],
-    eol_data: dict[str, Any] | None,
-    rss_data: dict[str, str] | None,
-) -> dict[str, dict[str, str | None]]:
-    merged: dict[str, dict[str, str | None]] = {}
-    for branch, meta in (bundled_branches or {}).items():
-        if isinstance(meta, dict):
-            merged[branch] = {
-                "release_date": meta.get("release_date"),
-                "eoes": meta.get("eoes"),
-                "eos": meta.get("eos"),
-                "latest": meta.get("latest"),
-            }
-
-    if eol_data:
-        for branch, meta in eol_data.items():
-            entry = merged.setdefault(
-                branch,
-                {"release_date": None, "eoes": None, "eos": None, "latest": None},
-            )
-            for field in ("release_date", "eoes", "eos"):
-                if meta.get(field) and (bundled_branches.get(branch, {}).get("field_provenance", {}).get(field, {}).get("verification_status") != "verified"):
-                    entry[field] = meta[field]
-            live_latest = meta.get("latest")
-            if live_latest:
-                live_t = _parse_version_tuple(live_latest)
-                cur_t = _parse_version_tuple(entry.get("latest"))
-                if live_t is not None and (cur_t is None or live_t > cur_t):
-                    entry["latest"] = live_latest
-
-    if rss_data:
-        for branch, rss_ver in rss_data.items():
-            entry = merged.setdefault(
-                branch,
-                {"release_date": None, "eoes": None, "eos": None, "latest": None},
-            )
-            rss_t = _parse_version_tuple(rss_ver)
-            cur_t = _parse_version_tuple(entry.get("latest"))
-            if rss_t is not None and (cur_t is None or rss_t > cur_t):
-                entry["latest"] = rss_ver
-
-    return merged
 
 
 def normalize_fortigate_model(raw_model: str | None) -> str:
@@ -522,76 +166,6 @@ def _lookup_model_entry(canonical_model: str, models: dict[str, Any]) -> tuple[s
     return canonical_model, None
 
 
-def _format_source_label(
-    eol_data: dict[str, Any] | None,
-    rss_data: dict[str, str] | None,
-    updated_at: str,
-) -> str:
-    meta = _source_update_metadata()["sources"]
-    active = [(name, meta[name]["freshness"]) for name, data in (("endoflife", eol_data), ("rss", rss_data)) if data is not None]
-    if active:
-        labels = {"endoflife": "endoflife.date", "rss": "Fortinet RSS"}
-        states = {state for _, state in active}
-        if "stale" in states and len(states) > 1:
-            status = "Partial"
-        elif "stale" in states:
-            status = "Stale"
-        elif "live" in states and "cached" in states:
-            status = "Partial"
-        elif "live" in states:
-            status = "Live"
-        else:
-            status = "Cached"
-        source_names = " + ".join(labels[name] for name, _ in active)
-        return f"{status} ({source_names})" + (" · Snapshot fallback" if len(active) < 2 else "")
-    return f"Offline snapshot ({updated_at})" if updated_at else "Offline snapshot"
-
-
-def _source_freshness() -> str:
-    now = monotonic()
-    with _live_lock:
-        states = tuple(_live_cache[name] for name in ("endoflife", "rss"))
-        fresh = [s.last_success_at is not None and now - s.last_success_at < _LIVE_CACHE_TTL_SECONDS for s in states]
-        available = [s.data is not None for s in states]
-    if all(fresh):
-        return "fresh"
-    if any(fresh) and any(available):
-        return "partial"
-    if any(available):
-        return "stale"
-    return "offline"
-
-
-def _source_update_metadata() -> dict[str, Any]:
-    now = monotonic()
-    details: dict[str, Any] = {}
-    with _live_lock:
-        for name in ("endoflife", "rss"):
-            state = _live_cache[name]
-            if state.last_success_at is None:
-                freshness = "offline"
-            elif now - state.last_success_at < _LIVE_CACHE_TTL_SECONDS:
-                freshness = "live" if (state.last_attempt_at is not None and state.last_success_at >= state.last_attempt_at) else "cached"
-            else:
-                freshness = "stale"
-            details[name] = {"freshness": freshness, "last_success_at": state.last_success_wall_at}
-    successful = [v["last_success_at"] for v in details.values() if v["last_success_at"]]
-    values = {v["freshness"] for v in details.values()}
-    if values == {"live"}:
-        aggregate = "fresh"
-    elif values <= {"live", "cached"} and "live" in values:
-        aggregate = "partial"
-    elif values <= {"live", "cached"} and "cached" in values:
-        aggregate = "fresh"
-    elif "stale" in values and values != {"stale"}:
-        aggregate = "partial"
-    elif values == {"stale"}:
-        aggregate = "stale"
-    else:
-        aggregate = "offline"
-    return {"sources": details, "last_successful_update": max(successful) if successful else None, "freshness": aggregate}
-
-
 def evaluate_fortigate_lifecycle(
     model_raw: str | None,
     firmware_raw: str | None,
@@ -603,21 +177,9 @@ def evaluate_fortigate_lifecycle(
 ) -> dict[str, Any]:
     """Evaluate FortiGate hardware & FortiOS branch lifecycle status."""
     ref_today = today or date.today()
-    catalog = _load_bundled_catalog()
-    centralized = catalog_snapshot.enabled()
-    if centralized:
-        catalog, catalog_meta = catalog_snapshot.read(catalog_snapshot.NAMES[0], catalog)
-        needs_live_refresh = bool(cache_only and _is_online_allowed(allow_online) and catalog_snapshot.due())
-        eol_data, rss_data = None, None
-        branches = catalog.get("branches") or {}
-        source_label = catalog_meta["source_label"]
-        source_meta = {"sources": catalog_meta["source_updates"], "last_successful_update": catalog_meta["last_successful_update"]}
-    else:
-        needs_live_refresh = bool(cache_only and _is_online_allowed(allow_online) and not is_live_cache_warm())
-        eol_data, rss_data = _get_live_data(allow_online, cache_only=cache_only)
-        branches = _merge_branches(catalog.get("branches") or {}, eol_data, rss_data)
-        source_label = _format_source_label(eol_data, rss_data, str(catalog.get("updated_at") or ""))
-        source_meta = _source_update_metadata()
+    catalog, catalog_meta = catalog_snapshot.read(catalog_snapshot.NAMES[0], _load_bundled_catalog())
+    needs_live_refresh = bool(cache_only and allow_online is not False and catalog_snapshot.due())
+    branches = catalog.get("branches") or {}
     updated_at = str(catalog.get("updated_at") or "")
     models = catalog.get("models") or {}
 
@@ -756,10 +318,7 @@ def evaluate_fortigate_lifecycle(
         "patch_status": patch_status,
         "badge_text": badge_text,
         "badge_variant": badge_variant,
-        "source_label": source_label,
-        "data_freshness": catalog_meta["data_freshness"] if centralized else (_source_freshness() if eol_data or rss_data else "offline"),
-        "source_updates": source_meta["sources"],
-        "last_successful_update": source_meta["last_successful_update"],
+        **catalog_meta,
         "snapshot_updated_at": updated_at,
         "needs_live_refresh": needs_live_refresh,
         "today": ref_today.isoformat(),
@@ -834,104 +393,6 @@ def _parse_panos_version_tuple(ver: str | None) -> tuple[int, int, int, int] | N
     return (major, minor, patch, hotfix)
 
 
-def is_pa_live_cache_warm() -> bool:
-    """Return True if the PAN-OS live lifecycle cache was fetched within the TTL window."""
-    with _live_lock:
-        state = _live_cache[_PA_LIVE_SOURCE]
-        return state.last_success_at is not None and monotonic() - state.last_success_at < _LIVE_CACHE_TTL_SECONDS
-
-
-def _fetch_panos_endoflife_branches() -> dict[str, dict[str, str | None]]:
-    """Fetch PAN-OS branch EOL dates & latest hotfix patch from endoflife.date."""
-    req = Request(
-        _PA_ENDOFLIFE_URL,
-        headers={"User-Agent": _USER_AGENT, "Accept": "application/json"},
-    )
-    with urlopen(req, timeout=_HTTP_TIMEOUT_SECONDS) as resp:
-        raw = resp.read(1_000_001)
-    if len(raw) > 1_000_000:
-        raise ValueError("endoflife.date PAN-OS response exceeds size limit")
-    payload = json_loads(raw.decode("utf-8"))
-    if not isinstance(payload, dict) or not isinstance(payload.get("result"), dict):
-        raise ValueError("invalid endoflife.date PAN-OS response")
-    releases = payload["result"].get("releases")
-    if not isinstance(releases, list) or not releases:
-        raise ValueError("missing PAN-OS lifecycle releases")
-    out: dict[str, dict[str, str | None]] = {}
-    for rel in releases:
-        if not isinstance(rel, dict):
-            continue
-        name = str(rel.get("name") or "").strip()
-        if not _BRANCH_RE.fullmatch(name):
-            continue
-        latest_raw = rel.get("latest")
-        latest_name: str | None = None
-        latest_date: str | None = None
-        if isinstance(latest_raw, dict):
-            latest_name = str(latest_raw.get("name") or "").strip() or None
-            latest_date = str(latest_raw.get("date") or "").strip() or None
-        elif isinstance(latest_raw, str):
-            latest_name = latest_raw.strip() or None
-        out[name] = {
-            "release_date": _valid_iso_date(rel.get("releaseDate")),
-            "eos": _valid_iso_date(rel.get("eolFrom")),
-            "latest": latest_name,
-            "latest_date": _valid_iso_date(latest_date),
-        }
-    if not out:
-        raise ValueError("no valid PAN-OS lifecycle releases")
-    return out
-
-
-def _get_pa_live_data(
-    allow_online: bool | None,
-    *,
-    cache_only: bool = False,
-) -> dict[str, dict[str, str | None]] | None:
-    if not _is_online_allowed(allow_online):
-        return None
-    if cache_only:
-        with _live_lock:
-            return _live_cache[_PA_LIVE_SOURCE].data
-    return _refresh_source(_PA_LIVE_SOURCE, _fetch_panos_endoflife_branches)
-
-
-def _merge_pa_branches(
-    bundled_branches: dict[str, Any],
-    live_data: dict[str, dict[str, str | None]] | None,
-) -> dict[str, dict[str, str | None]]:
-    merged: dict[str, dict[str, str | None]] = {}
-    for branch, meta in (bundled_branches or {}).items():
-        if isinstance(meta, dict):
-            merged[branch] = {
-                "release_date": meta.get("release_date"),
-                "eos": meta.get("eos"),
-                "standard_support_end": meta.get("standard_support_end"),
-                "extended_support_end": meta.get("extended_support_end"),
-                "latest": meta.get("latest"),
-                "latest_date": meta.get("latest_date"),
-                "field_verification": meta.get("field_verification", {}),
-            }
-
-    if live_data:
-        for branch, meta in live_data.items():
-            entry = merged.setdefault(
-                branch,
-                {"release_date": None, "eos": None, "latest": None, "latest_date": None},
-            )
-            live_latest = meta.get("latest")
-            if live_latest:
-                live_t = _parse_panos_version_tuple(live_latest)
-                if (live_t is not None and ".".join(map(str, live_t[:2])) == branch
-                        and entry.get("field_verification", {}).get("latest") != "verified"
-                        and live_t >= (_parse_panos_version_tuple(entry.get("latest")) or ())):
-                    entry["latest"] = live_latest
-                    # Keep release/version pairs together; never retain a stale date.
-                    if meta.get("latest_date") or live_latest != bundled_branches.get(branch, {}).get("latest"):
-                        entry["latest_date"] = meta.get("latest_date")
-    return merged
-
-
 def _pa_model_indexes(models: dict[str, Any]) -> tuple[dict[str, str], dict[str, list[str]]]:
     aliases: dict[str, str] = {}
     collisions: dict[str, list[str]] = {}
@@ -982,26 +443,6 @@ def derive_paloalto_model_from_serial(serial_raw: str | None, models: dict[str, 
     return next(iter(candidates)) if len(candidates) == 1 else ""
 
 
-def _pa_source_metadata() -> dict[str, Any]:
-    with _live_lock:
-        state = _live_cache[_PA_LIVE_SOURCE]
-        now = monotonic()
-        if state.last_success_at is None:
-            freshness = "offline"
-        elif now - state.last_success_at >= _LIVE_CACHE_TTL_SECONDS:
-            freshness = "stale"
-        elif state.last_attempt_at is not None and state.last_success_at >= state.last_attempt_at:
-            freshness = "live"
-        else:
-            freshness = "cached"
-        return {
-            "freshness": freshness,
-            "last_success_at": state.last_success_wall_at,
-            "last_error": state.last_error,
-            "last_attempt_at": state.last_attempt_at,
-        }
-
-
 def evaluate_paloalto_lifecycle(
     version_raw: str | None,
     *,
@@ -1014,27 +455,9 @@ def evaluate_paloalto_lifecycle(
 ) -> dict[str, Any]:
     """Evaluate PAN-OS lifecycle using independently verified catalog fields."""
     ref_today = today or date.today()
-    catalog = _load_pa_bundled_catalog()
-    centralized = catalog_snapshot.enabled()
-    if centralized:
-        catalog, catalog_meta = catalog_snapshot.read(catalog_snapshot.NAMES[2], catalog)
-        needs_live_refresh = bool(cache_only and _is_online_allowed(allow_online) and catalog_snapshot.due())
-        branches = catalog.get("branches") or {}
-        source_label = catalog_meta["source_label"]
-        freshness = catalog_meta["data_freshness"]
-        source_meta = {"freshness": freshness, "last_success_at": catalog_meta["last_successful_update"]}
-    else:
-        needs_live_refresh = bool(cache_only and _is_online_allowed(allow_online) and not is_pa_live_cache_warm())
-        live_data = _get_pa_live_data(allow_online, cache_only=cache_only)
-        branches = _merge_pa_branches(catalog.get("branches") or {}, live_data)
-        source_meta = _pa_source_metadata()
-        freshness = source_meta["freshness"]
-        source_label = {
-            "live": "Bundled official lifecycle + fresh endoflife.date firmware",
-            "cached": "Bundled official lifecycle + cached endoflife.date firmware",
-            "stale": "Bundled official lifecycle + stale endoflife.date firmware",
-            "offline": "Bundled official lifecycle; firmware feed offline",
-        }[freshness]
+    catalog, catalog_meta = catalog_snapshot.read(catalog_snapshot.NAMES[2], _load_pa_bundled_catalog())
+    needs_live_refresh = bool(cache_only and allow_online is not False and catalog_snapshot.due())
+    branches = catalog.get("branches") or {}
     updated_at = str(catalog.get("updated_at") or "")
 
     ver_str = str(version_raw or "").strip()
@@ -1213,16 +636,14 @@ def evaluate_paloalto_lifecycle(
             "software_lifecycle": catalog.get("sources", {}).get("software"),
             "hardware_lifecycle": (model_entry or {}).get("provenance", {}).get("hardware"),
             "firmware_compatibility": (model_entry or {}).get("provenance", {}).get("compatibility"),
-            "latest_firmware": _PA_ENDOFLIFE_URL if latest_in_branch else None,
+            "latest_firmware": ((branch_meta or {}).get("field_provenance", {}).get("latest", {}).get("source")
+                                or (branch_meta or {}).get("firmware_source", {}).get("feed")) if latest_in_branch else None,
             "preferred_release": None,
         },
         "patch_status": patch_status,
         "badge_text": badge_text,
         "badge_variant": badge_variant,
-        "source_label": source_label,
-        "data_freshness": "fresh" if freshness == "live" else freshness,
-        "source_updates": catalog_meta["source_updates"] if centralized else {_PA_LIVE_SOURCE: {k: v for k, v in source_meta.items() if k != "last_attempt_at"}},
-        "last_successful_update": source_meta["last_success_at"],
+        **catalog_meta,
         "snapshot_updated_at": updated_at,
         "needs_live_refresh": needs_live_refresh,
         "today": ref_today.isoformat(),
@@ -1265,14 +686,9 @@ def evaluate_cisco_asa_lifecycle(
     platform_hint: str | None = None,
     today: date | None = None,
 ) -> dict[str, Any]:
-    """Evaluate Cisco ASA OS branch lifecycle status from the offline snapshot catalog."""
+    """Evaluate Cisco ASA OS branch lifecycle status from the resolved catalog."""
     ref_today = today or date.today()
-    catalog = _load_asa_catalog()
-    centralized = catalog_snapshot.enabled()
-    if centralized:
-        catalog, catalog_meta = catalog_snapshot.read(catalog_snapshot.NAMES[3], catalog)
-    else:
-        catalog_meta = {"source_label": "Offline snapshot", "data_freshness": "offline", "last_successful_update": None, "source_updates": {}}
+    catalog, catalog_meta = catalog_snapshot.read(catalog_snapshot.NAMES[3], _load_asa_catalog())
     branches = catalog.get("branches") or {}
     updated_at = str(catalog.get("updated_at") or "")
 
@@ -1329,9 +745,8 @@ def evaluate_cisco_asa_lifecycle(
         "badge_text": badge_text,
         "badge_variant": badge_variant,
         **catalog_meta,
-        "source_label": catalog_meta["source_label"] if centralized else (f"Offline snapshot ({updated_at})" if updated_at else "Offline snapshot"),
         "snapshot_updated_at": updated_at,
-        "needs_live_refresh": bool(centralized and catalog_snapshot.due()),
+        "needs_live_refresh": catalog_snapshot.due(),
         "today": ref_today.isoformat(),
     }
 

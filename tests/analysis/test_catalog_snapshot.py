@@ -91,3 +91,80 @@ def test_preview_can_read_snapshot_while_network_refresh_is_blocked(monkeypatch)
         release.set()
         thread.join(3)
     assert not thread.is_alive()
+
+def test_panos_persistent_cache_round_trip_and_corruption_recovery(tmp_path):
+    from fwmigrate.analysis.maintenance import lifecycle as lc
+    cs.configure(tmp_path)
+    raws = cs._bundled_raws()
+    name = cs.NAMES[2]
+    data = json.loads(raws[name])
+    data["branches"]["11.2"].update(latest="11.2.16-h9", latest_date="2026-12-23")
+    raws[name] = json.dumps(data).encode()
+    cs.accept(cs.manifest_for(raws), {name: raws[name].decode()})
+    cs.configure(tmp_path)
+    restored = lc.evaluate_paloalto_lifecycle("11.2.16-h9", cache_only=True)
+    assert restored["latest_in_branch"] == "11.2.16-h9"
+    assert restored["source_label"] == "Cached catalog"
+    assert restored["last_successful_update"]
+    (tmp_path / "catalog-snapshot-v1.json").write_text("{corrupt", encoding="utf-8")
+    cs.configure(tmp_path)
+    fallback = lc.evaluate_paloalto_lifecycle("11.2.16-h9", cache_only=True)
+    assert fallback["source_label"] == "Bundled catalog"
+    assert fallback["latest_in_branch"] == lc._load_pa_bundled_catalog()["branches"]["11.2"]["latest"]
+
+
+def test_stale_snapshot_survives_failure_with_retry_interval(monkeypatch):
+    clock = [100000.0]
+    monkeypatch.setattr(cs, "time", lambda: clock[0])
+    cs.configure()
+    manifest = cs.manifest_for(cs._bundled_raws())
+    cs.accept(manifest, {})
+    clock[0] += cs.TTL + 1
+    calls = []
+    def fail(name, limit):
+        calls.append(name)
+        raise OSError("offline")
+    monkeypatch.setattr(cs, "_fetch", fail)
+    cs.refresh()
+    cs.refresh()
+    assert calls == ["manifest.json"]
+    assert cs.read(cs.NAMES[2], {})[1]["data_freshness"] == "stale"
+    assert cs.read(cs.NAMES[2], {})[1]["source_label"] == "Cached catalog"
+    clock[0] += cs.RETRY + 1
+    cs.refresh()
+    assert len(calls) == 2
+
+
+def test_single_flight_manifest_refresh(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    cs.configure()
+    entered, release = Event(), Event()
+    manifest = cs.manifest_for(cs._bundled_raws())
+    calls = []
+    def fetch(name, limit):
+        calls.append(name)
+        entered.set()
+        assert release.wait(3)
+        return json.dumps(manifest).encode()
+    monkeypatch.setattr(cs, "_fetch", fetch)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [pool.submit(cs.refresh) for _ in range(4)]
+        try:
+            assert entered.wait(3)
+        finally:
+            release.set()
+        for future in futures:
+            future.result(timeout=5)
+    assert calls == ["manifest.json"]
+    assert cs.read(cs.NAMES[0], {})[1]["source_label"] == "Online catalog"
+
+
+def test_shared_catalog_rejects_cross_branch_release():
+    raws = cs._bundled_raws()
+    name = cs.NAMES[2]
+    data = json.loads(raws[name])
+    data["branches"]["11.2"]["latest"] = "11.1.99"
+    raws[name] = json.dumps(data).encode()
+    with pytest.raises(ValueError):
+        cs.accept(cs.manifest_for(raws), {name: raws[name].decode()})

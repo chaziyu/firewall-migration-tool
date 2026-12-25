@@ -1,4 +1,6 @@
 from pathlib import Path
+import json
+import pytest
 
 from scripts.maintenance import refresh_lifecycle as refresh
 from fwmigrate.analysis.maintenance import lifecycle as lc
@@ -41,8 +43,11 @@ def test_no_change_does_not_rewrite(tmp_path):
 
 
 def test_live_secondary_does_not_override_verified_fortios_date():
-    data = {"7.4": {"eos": "2028-11-11", "field_provenance": {"eos": {"verification_status": "verified"}}}}
-    assert lc._merge_branches(data, {"7.4": {"eos": "2027-01-01"}}, None)["7.4"]["eos"] == "2028-11-11"
+    data = {"eos": "2028-11-11", "field_provenance": {"eos": {"verification_status": "verified"}}}
+    findings = []
+    refresh.merge_dates(data, {"eos": "2027-01-01"}, refresh.FG_ENDOFLIFE, False, findings)
+    assert data["eos"] == "2028-11-11"
+    assert findings
 
 def test_hardware_differences_do_not_delete_missing_models():
     diff = refresh.hardware_differences({"fg_compat": {"branch": "8.0", "models": ["FG-NEW-SYNTHETIC"]}})
@@ -63,3 +68,33 @@ def test_panos_hardware_does_not_confuse_components_with_appliances():
 def test_asa_software_eol_discovery_excludes_hardware_notices():
     raw = b'<html><a href="/c/en/us/products/collateral/security/asa-firepower-services/example.html">End-of-Sale and End-of-Life Announcement for the Cisco Adaptive Security Appliance (ASA) Release 9.23(x)</a><a href="/c/en/us/products/collateral/security/asa-firepower-services/hardware.html">End-of-Life Announcement for the Cisco ASA 5506-X</a></html>'
     assert list(refresh.asa_eol_links(raw)) == ["9.23"]
+
+def test_recorded_firmware_feeds_and_invalid_response():
+    fg = refresh.endoflife_branches((FIXTURES / "endoflife-fortios.json").read_bytes())
+    assert "7.4" in fg
+    assert refresh.fortios_latest((FIXTURES / "fortinet-firmware.xml").read_bytes())
+    pa = refresh.endoflife_branches((FIXTURES / "paloalto/endoflife-pan-os.json").read_bytes(), panos=True)
+    assert pa["11.2"]["latest"].endswith("-h5")
+    assert pa["11.2"]["latest_date"] == "2026-12-13"
+    for raw in (b'{"result":{"releases":[]}}', b'not-json'):
+        with pytest.raises(ValueError):
+            refresh.endoflife_branches(raw, panos=True)
+    partial = {"result": {"releases": [
+        {"name": "11.1", "releaseDate": "2023-11-03", "eolFrom": "2027-05-03",
+         "latest": {"name": "11.1.16-h9", "date": None}},
+        {"name": "invalid-branch", "latest": {"name": "bad"}},
+    ]}}
+    assert refresh.endoflife_branches(json.dumps(partial).encode(), panos=True) == {
+        "11.1": {"release_date": "2023-11-03", "eos": "2027-05-03", "latest": "11.1.16-h9", "latest_date": None}}
+
+
+def test_source_rejects_cross_branch_version():
+    assert not refresh.valid_source_data("rss", {"7.4": "7.6.1"})
+    assert not refresh.valid_source_data("panos", {"11.1": {"latest": "11.2.1"}})
+
+
+def test_changed_patch_without_date_clears_old_release_date():
+    data = {"latest": "11.2.16-h5", "latest_date": "2026-12-13"}
+    refresh.patch(data, {"latest": "11.2.16-h9", "latest_date": None}, refresh.PA_ENDOFLIFE, lc._parse_panos_version_tuple)
+    assert data["latest"] == "11.2.16-h9"
+    assert data["latest_date"] is None

@@ -29,7 +29,6 @@ RETRY = 300
 
 _lock = RLock()
 _refresh_lock = Lock()
-_enabled = True
 _browser = False
 _online = False
 _cache_path = None
@@ -185,11 +184,10 @@ def _candidate(manifest, texts, *, previous=None):
     return {"manifest": manifest, "texts": raws, "data": data}
 
 
-def reset(*, legacy=False):
-    """Reset to bundled-only unless explicitly testing the retired collector."""
-    global _enabled, _browser, _online, _cache_path, _snapshot, _next_check, _source
+def reset():
+    """Reset to the bundled-only snapshot."""
+    global _browser, _online, _cache_path, _snapshot, _next_check, _source
     with _lock:
-        _enabled = not legacy
         _browser = _online = False
         _cache_path = _snapshot = None
         _next_check = 0
@@ -197,10 +195,10 @@ def reset(*, legacy=False):
 
 
 def configure(storage_dir=None, *, browser=False, online=True):
-    global _enabled, _browser, _online, _cache_path, _snapshot, _next_check, _source
+    global _browser, _online, _cache_path, _snapshot, _next_check, _source
     reset()
     with _lock:
-        _enabled, _browser, _online = True, browser, online
+        _browser, _online = browser, online
         _cache_path = Path(storage_dir) / "catalog-snapshot-v1.json" if storage_dir else None
         if _cache_path is None:
             return
@@ -222,10 +220,6 @@ def configure(storage_dir=None, *, browser=False, online=True):
             pass
 
 
-def enabled():
-    return _enabled
-
-
 def _allowed():
     return _online and not any(os.environ.get(key, "").strip().lower() in ("1", "true", "yes")
                                for key in ("DISABLE_ONLINE_CHECKS", "FWMIGRATE_DISABLE_ONLINE_CHECKS"))
@@ -233,7 +227,7 @@ def _allowed():
 
 def due():
     with _lock:
-        return _enabled and _allowed() and time() >= _next_check
+        return _allowed() and time() >= _next_check
 
 
 def read(name, bundled):

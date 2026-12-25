@@ -21,6 +21,9 @@ from xml.etree import ElementTree as ET
 from lxml import html
 from fwmigrate.analysis.maintenance import lifecycle as lc
 
+FG_ENDOFLIFE = "https://endoflife.date/api/v1/products/fortios/"
+PA_ENDOFLIFE = "https://endoflife.date/api/v1/products/pan-os/"
+FG_FIRMWARE = "https://support.fortinet.com/rss/firmware.xml"
 FG_SOFTWARE = "https://support.fortinet.com/rss/Software.xml"
 FG_HARDWARE = "https://support.fortinet.com/rss/Hardware.xml"
 PA_SOFTWARE = "https://www.paloaltonetworks.com/services/support/end-of-life-announcements/end-of-life-summary"
@@ -43,6 +46,77 @@ def fetch(url):
     if not raw or len(raw) > 12_000_000:
         raise ValueError("empty or oversized source")
     return raw
+
+
+def valid_source_data(name: str, data: Any) -> bool:
+    if not isinstance(data, dict) or not data:
+        return False
+    if name == "rss":
+        return all(lc._BRANCH_RE.fullmatch(str(k)) and isinstance(v, str) and lc._VERSION_RE.fullmatch(v) and v.rsplit(".", 1)[0] == k for k, v in data.items())
+    for branch, fields in data.items():
+        if not lc._BRANCH_RE.fullmatch(str(branch)) or not isinstance(fields, dict):
+            return False
+        for field in ("release_date", "eoes", "eos"):
+            value = fields.get(field)
+            if value is not None and lc._valid_iso_date(value) != value:
+                return False
+        version_parser = lc._parse_panos_version_tuple if name == "panos" else lc._parse_version_tuple
+        if fields.get("latest") is not None:
+            parsed = version_parser(fields["latest"])
+            if parsed is None or ".".join(map(str, parsed[:2])) != branch:
+                return False
+        if name == "panos" and fields.get("latest_date") is not None:
+            if lc._valid_iso_date(fields["latest_date"]) != fields["latest_date"]:
+                return False
+    return True
+
+
+def endoflife_branches(raw, *, panos=False):
+    payload = json.loads(raw)
+    result = payload.get("result") if isinstance(payload, dict) else None
+    releases = result.get("releases") if isinstance(result, dict) else None
+    if not isinstance(releases, list) or not releases:
+        raise ValueError("missing lifecycle releases")
+    out = {}
+    for release in releases:
+        if not isinstance(release, dict):
+            continue
+        branch = str(release.get("name") or "").strip()
+        if not lc._BRANCH_RE.fullmatch(branch):
+            continue
+        latest = release.get("latest")
+        version = (latest.get("name") if isinstance(latest, dict) else latest)
+        fields = {
+            "release_date": lc._valid_iso_date(release.get("releaseDate")),
+            "eos": lc._valid_iso_date(release.get("eolFrom")),
+            "latest": version.strip() or None if isinstance(version, str) else None,
+        }
+        if panos:
+            fields["latest_date"] = lc._valid_iso_date(latest.get("date")) if isinstance(latest, dict) else None
+        else:
+            fields["eoes"] = lc._valid_iso_date(release.get("eoasFrom"))
+        out[branch] = fields
+    if not valid_source_data("panos" if panos else "endoflife", out):
+        raise ValueError("invalid lifecycle releases")
+    return out
+
+
+def fortios_latest(raw):
+    root = ET.fromstring(raw)
+    if root.tag != "rss" or root.find("channel") is None:
+        raise ValueError("invalid firmware RSS")
+    latest = {}
+    for item in root.findall("./channel/item"):
+        match = re.fullmatch(r"FortiOS\s+(\d+\.\d+\.\d+)", (item.findtext("title") or "").strip())
+        if not match:
+            continue
+        version = match[1]
+        branch = version.rsplit(".", 1)[0]
+        if branch not in latest or lc._parse_version_tuple(version) > lc._parse_version_tuple(latest[branch]):
+            latest[branch] = version
+    if not valid_source_data("rss", latest):
+        raise ValueError("no valid GA FortiOS releases")
+    return latest
 
 
 def clean(value):
@@ -337,6 +411,21 @@ def asa_eol(raw, hardware=False):
     return fields
 
 
+def merge_dates(entry, fields, source, official, findings):
+    for key, value in fields.items():
+        if key in ("latest", "latest_date") or not value:
+            continue
+        provenance = entry.get("field_provenance", {}).get(key, {})
+        verified = provenance.get("verification_status") == "verified" or entry.get("field_verification", {}).get(key) == "verified"
+        if verified and entry.get(key) != value:
+            findings.append(f"Verified field conflict: {source} {key}: {entry.get(key)} -> {value}; retained for review")
+            continue
+        if entry.get(key) != value or (official and not verified):
+            entry[key] = value
+            entry.setdefault("field_provenance", {})[key] = {"source": source, "verification_status": "verified" if official else "source_snapshot"}
+            if "field_verification" in entry:
+                entry["field_verification"][key] = "verified" if official else "source_snapshot"
+
 def patch(entry, values, source, parser, *, official=False, verified=False, findings=None):
     """Non-regressing updates, with release-date pairs and reviewable provenance."""
     version = values.get("latest")
@@ -400,18 +489,12 @@ def refresh(write=False, hardware=False, report_path=None):
         except Exception as exc:
             failures.append(name)
             print(f"{name}: {type(exc).__name__}; retaining snapshot")
-    def cached(name, call):
-        result = call()
-        if not lc._valid_cached_source_data(name, result):
-            raise ValueError("invalid source response")
-        return result
-
     jobs = {
-        "endoflife": lambda: cached("endoflife", lc._fetch_endoflife_branches),
-        "rss": lambda: cached("rss", lc._fetch_fortinet_rss_latest),
-        "fg_dates": lambda: firmware_dates(fetch(lc._FORTINET_RSS_URL)),
+        "endoflife": lambda: endoflife_branches(fetch(FG_ENDOFLIFE)),
+        "rss": lambda: fortios_latest(fetch(FG_FIRMWARE)),
+        "fg_dates": lambda: firmware_dates(fetch(FG_FIRMWARE)),
         "fg_software": lambda: rss_records(fetch(FG_SOFTWARE)),
-        "panos": lambda: cached(lc._PA_LIVE_SOURCE, lc._fetch_panos_endoflife_branches),
+        "panos": lambda: endoflife_branches(fetch(PA_ENDOFLIFE), panos=True),
         "pa_software": lambda: panos_software(fetch(PA_SOFTWARE)),
         "asa_index": lambda: asa_links(fetch(ASA_INDEX)),
         "asa_eol_links": lambda: asa_eol_links(fetch(ASA_INDEX)),
@@ -440,52 +523,37 @@ def refresh(write=False, hardware=False, report_path=None):
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(lambda pair: checked("asa:" + pair[0], lambda: asa_releases(fetch(pair[1]), pair[0])), sorted(links.items())))
 
-    def dates(entry, fields, source, official):
-        for key, value in fields.items():
-            if key in ("latest", "latest_date") or not value:
-                continue
-            provenance = entry.get("field_provenance", {}).get(key, {})
-            verified = provenance.get("verification_status") == "verified" or entry.get("field_verification", {}).get(key) == "verified"
-            if verified and entry.get(key) != value:
-                findings.append(f"Verified field conflict: {source} {key}: {entry.get(key)} -> {value}; retained for review")
-                continue
-            if entry.get(key) != value or (official and not verified):
-                entry[key] = value
-                entry.setdefault("field_provenance", {})[key] = {"source": source, "verification_status": "verified" if official else "source_snapshot"}
-                if "field_verification" in entry:
-                    entry["field_verification"][key] = "verified" if official else "source_snapshot"
-
     def fortigate(data):
         for branch, fields in results.get("fg_software", {}).items():
-            dates(data["branches"].setdefault(branch, {}), fields, FG_SOFTWARE, True)
+            merge_dates(data["branches"].setdefault(branch, {}), fields, FG_SOFTWARE, True, findings)
         for branch, fields in results.get("endoflife", {}).items():
             if not any(fields.values()):
                 continue
             entry = data["branches"].setdefault(branch, {})
-            dates(entry, fields, lc._ENDOFLIFE_URL, False)
-            patch(entry, {"latest": fields.get("latest")}, lc._ENDOFLIFE_URL, lc._parse_version_tuple,
+            merge_dates(entry, fields, FG_ENDOFLIFE, False, findings)
+            patch(entry, {"latest": fields.get("latest")}, FG_ENDOFLIFE, lc._parse_version_tuple,
                   verified=entry.get("field_provenance", {}).get("latest", {}).get("verification_status") == "verified", findings=findings)
         for branch, version in results.get("rss", {}).items():
             patch(data["branches"].setdefault(branch, {}), {"latest": version, "latest_date": results.get("fg_dates", {}).get(version)},
-                  lc._FORTINET_RSS_URL, lc._parse_version_tuple, official=True, findings=findings)
+                  FG_FIRMWARE, lc._parse_version_tuple, official=True, findings=findings)
         # Hardware evidence is review-only: exact SKU aliases and support exceptions need confirmation.
 
     def panos(data):
         for branch, fields in results.get("pa_software", {}).items():
             entry = data["branches"].setdefault(branch, {"field_verification": {}})
-            dates(entry, fields, PA_SOFTWARE, True)
+            merge_dates(entry, fields, PA_SOFTWARE, True, findings)
         for branch, fields in results.get("panos", {}).items():
             entry = data["branches"].setdefault(branch, {"field_verification": {}})
             verification = entry["field_verification"]
             # Secondary dates are evidence, not verified PAN-OS support milestones.
             if verification.get("standard_support_end") != "verified":
-                dates(entry, {key: fields.get(key) for key in ("release_date", "eos")}, lc._PA_ENDOFLIFE_URL, False)
+                merge_dates(entry, {key: fields.get(key) for key in ("release_date", "eos")}, PA_ENDOFLIFE, False, findings)
             before = (entry.get("latest"), entry.get("latest_date"))
-            patch(entry, fields, lc._PA_ENDOFLIFE_URL, lc._parse_panos_version_tuple,
+            patch(entry, fields, PA_ENDOFLIFE, lc._parse_panos_version_tuple,
                   verified=verification.get("latest") == "verified", findings=findings)
             if before != (entry.get("latest"), entry.get("latest_date")):
                 verification["latest"] = verification["latest_date"] = "source_snapshot"
-                entry["firmware_source"] = {"feed": lc._PA_ENDOFLIFE_URL}
+                entry["firmware_source"] = {"feed": PA_ENDOFLIFE}
 
     def asa(data):
         for branch, url in links.items():
@@ -494,7 +562,7 @@ def refresh(write=False, hardware=False, report_path=None):
                       lambda version: lc._parse_asa_version(version)[1], official=True, findings=findings)
         for branch, url in eol_links.items():
             if fields := results.get("asa_eol:" + branch):
-                dates(data["branches"].setdefault(branch, {}), fields, url, True)
+                merge_dates(data["branches"].setdefault(branch, {}), fields, url, True, findings)
 
     changed = [path.name for path, apply in ((lc._CATALOG_PATH, fortigate), (lc._PA_CATALOG_PATH, panos), (lc._ASA_CATALOG_PATH, asa))
                if update_catalog(path, apply, write=write)]
