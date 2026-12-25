@@ -154,7 +154,7 @@ def build_source_sections(config, defer_details):
             **source.pop("management_settings"),
             **{
                 key: source.pop(key)
-                for key in ("dns", "ntp", "management_access", "snmp", "logging")
+                for key in ("dns", "dns_settings", "ntp", "management_access", "snmp", "logging")
             },
         },
         "failover": {

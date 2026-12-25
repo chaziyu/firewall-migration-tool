@@ -152,7 +152,10 @@ def export_juniper_excel(
             workbook["Summary"], title="Juniper SRX Configuration Report", profile=profile.value.upper(), engineer_layout=True,
             metadata=(("Hostname", result.config.hostname),
                       ("Serial Number", getattr(result.config, "serial_number", None)),
-                      ("Version", None),
+                      ("Firmware Version", result.config.version),
+                      ("Timezone", result.config.time_zone),
+                      ("DNS Servers", ", ".join(dict.fromkeys(server.server for server in result.config.name_servers if server.server)) or None),
+                      ("NTP Servers", ", ".join(dict.fromkeys(server.address for server in result.config.ntp.servers if server.address)) or None),
                       ("Scopes", "\n".join(f"{context.context_type}: {context.name}"
                                            for context in result.config.iter_contexts()) or None),
                       ("Source File", source_name), ("Source Format", result.source_format)),

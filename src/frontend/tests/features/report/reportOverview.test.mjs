@@ -663,3 +663,23 @@ test('cross-vendor system overview preserves scoped configuration evidence', () 
   assert.equal(haOverviewInfo(multiple).title, 'Multiple HA records')
   assert.equal(item({ vendor: 'fortigate', sections: { system_global: [{ hostname: 'fg' }] } }, 'Admin Ports').value, null)
 })
+
+test('DNS scope conflicts and manager versions are not reported as one firewall identity', () => {
+  const dns = data => systemOverviewItems(data)[2]
+  const scoped = { vendor: 'palo_alto', sections: { system_settings: [
+    { hostname: 'pa-a', dns_setting: { servers: { primary: '192.0.2.53' } } },
+    { hostname: 'pa-b', dns_setting: { servers: { primary: '192.0.2.54' } } },
+  ] } }
+  assert.equal(dns(scoped).value, null)
+  assert.match(dns(scoped).detail, /Conflicting/)
+  const asa = { vendor: 'cisco_asa', source: { management: {
+    dns_settings: [{ context: 'root', name_servers: ['192.0.2.53', '192.0.2.54', '192.0.2.55'] }],
+    dns: [{ name: 'Other', name_servers: ['192.0.2.99'] }],
+  } } }
+  assert.equal(dns(asa).value, '192.0.2.53')
+  assert.equal(dns(asa).detail, 'Secondary: 192.0.2.54, 192.0.2.55')
+  asa.source.management.dns_settings.push({ context: 'other', name_servers: ['192.0.2.99'] })
+  assert.equal(dns(asa).value, null)
+  assert.match(dns(asa).detail, /contexts/)
+  assert.equal(systemOverviewItems({ vendor: 'cisco_ftd', source_plane: 'fmc-rest-bundle', source_version: '7.6.0' })[4].value, null)
+})

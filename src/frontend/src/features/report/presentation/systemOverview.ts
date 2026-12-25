@@ -143,31 +143,19 @@ function extractSystemDns(data: ReportRow, sections: ReportRow): SystemOverviewI
     return { label: 'DNS Servers', value: rows.length === 1 ? joinedValues([rows[0].resolvers ?? [rows[0].primary, rows[0].secondary]]) : null,
       detail: rows.length > 1 ? 'Multiple Gaia system records; inspect source scope.' : null }
   }
-  for (const row of asRows(sections.system_dns)) {
-    const primary = nonEmptyText(row.primary)
-    const secondary = nonEmptyText(row.secondary)
-    const cleanPrimary = primary && !isUnsetAddress(primary) ? primary : null
-    const cleanSecondary = secondary && !isUnsetAddress(secondary) ? secondary : null
-    if (cleanPrimary || cleanSecondary) {
-      return {
-        label: 'Primary DNS',
-        value: cleanPrimary,
-        detail: cleanSecondary ? `Secondary: ${cleanSecondary}` : null,
-      }
-    }
-  }
-  for (const row of asRows(sections.system_settings)) {
-    const dns = asRecord(row.dns_setting)
-    const servers = asRecord(dns.servers)
-    const primary = firstText(servers.primary, dns.primary)
-    const secondary = firstText(servers.secondary, dns.secondary)
-    if (primary || secondary) {
-      return {
-        label: 'Primary DNS',
-        value: primary,
-        detail: secondary ? `Secondary: ${secondary}` : null,
-      }
-    }
+  const dnsRows = [
+    ...asRows(sections.system_dns).map(row => ({ primary: joinedValues([row.primary]), secondary: joinedValues([row.secondary]) })),
+    ...asRows(sections.system_settings).map(row => {
+      const dns = asRecord(row.dns_setting)
+      const servers = asRecord(dns.servers)
+      return { primary: joinedValues([servers.primary ?? dns.primary]), secondary: joinedValues([servers.secondary ?? dns.secondary]) }
+    }),
+  ].filter(row => row.primary || row.secondary)
+  const pairs = [...new Map(dnsRows.map(row => [JSON.stringify(row), row])).values()]
+  if (pairs.length > 1) return { label: 'Primary DNS', value: null, detail: 'Conflicting DNS settings across source records; inspect source scope.' }
+  if (pairs.length === 1) {
+    const { primary, secondary } = pairs[0]
+    return { label: 'Primary DNS', value: primary, detail: secondary ? `Secondary: ${secondary}` : null }
   }
   if (data.vendor === 'cisco_ftd') {
     const groups = asRecord(asRecord(data.source_metadata).lina_dns_groups)
@@ -180,15 +168,26 @@ function extractSystemDns(data: ReportRow, sections: ReportRow): SystemOverviewI
     }
     if (entries.length) return { label: 'DNS Server Groups', value: entries.map(([group, servers]) => group + ': ' + (servers as unknown[]).join(', ')).join('; ') }
   }
-  const asaDns = asRecord(asRecord(asRecord(data.source).management).dns)
-  const asaPrimary = firstText(asaDns.primary, Array.isArray(asaDns.name_servers) ? asaDns.name_servers[0] : null)
-  const asaSecondary = firstText(asaDns.secondary, Array.isArray(asaDns.name_servers) ? joinedValues(asaDns.name_servers.slice(1)) : null)
-  if (asaPrimary || asaSecondary) {
-    return {
-      label: 'Primary DNS',
-      value: asaPrimary,
-      detail: asaSecondary ? `Secondary: ${asaSecondary}` : null,
-    }
+  if (data.vendor === 'cisco_asa') {
+    const source = asRecord(data.source)
+    const management = asRecord(source.management)
+    const legacy = asRecord(management.dns)
+    const settings = asRows(management.dns_settings ?? asRecord(source.other_source).dns_settings)
+    const dnsSettings = settings.length ? settings : [legacy]
+    const groups = asRows(management.dns)
+    const evidence = dnsSettings.map(row => {
+      const direct = textValues(row.name_servers).filter(value => !isUnsetAddress(value))
+      if (direct.length) return { primary: direct[0], secondary: direct.slice(1).join(', ') || null }
+      const groupName = firstText(row.default_server_group)
+      const matches = groups.filter(group => groupName && group.name === groupName &&
+        (group.source_context ?? group.context ?? null) === (row.source_context ?? row.context ?? null))
+      const servers = matches.length === 1 ? textValues(matches[0].name_servers).filter(value => !isUnsetAddress(value)) : []
+      return { primary: servers[0] ?? firstText(row.primary), secondary: servers.slice(1).join(', ') || firstText(row.secondary) }
+    }).filter(row => row.primary || row.secondary)
+    const distinct = [...new Map(evidence.map(row => [JSON.stringify(row), row])).values()]
+    if (distinct.length > 1) return { label: 'Primary DNS', value: null, detail: 'Multiple ASA DNS contexts; inspect source scope.' }
+    if (distinct.length === 1) return { label: 'Primary DNS', value: distinct[0].primary, detail: distinct[0].secondary ? 'Secondary: ' + distinct[0].secondary : null }
+    if (groups.length) return { label: 'DNS Server Groups', value: groups.map(group => [group.name, joinedValues([group.name_servers])].filter(Boolean).join(': ')).join('; ') }
   }
   return { label: 'Primary DNS', value: null }
 }
@@ -244,7 +243,8 @@ function systemOverviewFields(data: ReportRow) {
     unambiguousText(scopes.map(row => row.device_serial)),
   )
 
-  const firmwareVersion = data.vendor === 'checkpoint' ? null : ftd && (rootMeta.source_plane === 'fmc-backup' || data.source_plane === 'fmc-backup')
+  const sourcePlane = firstText(data.source_plane, rootMeta.source_plane)
+  const firmwareVersion = data.vendor === 'checkpoint' ? null : ftd && (sourcePlane === 'fmc-backup' || sourcePlane === 'fmc-rest-bundle')
     ? firstText(identity.firmware)
     : firstText(
     identity.firmware,
@@ -274,6 +274,9 @@ function ntpOverview(data: ReportRow, sections: ReportRow): SystemOverviewItem {
   const source = asRecord(data.source)
   const rows = asRows(sections.system_ntp)
   const asa = asRows(asRecord(source.management).ntp).filter(row => row.negated !== true)
+  if (data.vendor === 'checkpoint' && asRows(sections.system_global).length > 1) {
+    return { label: 'NTP Servers', value: null, detail: 'Multiple Gaia system records; inspect source scope.' }
+  }
   const pan = asRecord(asRows(sections.system_settings).length === 1 ? asRows(sections.system_settings)[0].ntp_servers : null)
   const panServers = ['primary-ntp-server', 'secondary-ntp-server', 'primary_ntp_server', 'secondary_ntp_server'].map(key => {
     const row = asRecord(pan[key])

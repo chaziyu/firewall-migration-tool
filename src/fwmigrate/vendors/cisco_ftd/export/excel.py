@@ -585,11 +585,18 @@ def export_ftd_excel(
         dims = resolved_views.get("completeness_dimensions", {})
         acct = resolved_views.get("extraction_accounting", {})
         write_findings_summary(workbook, ((issue.severity, issue.category, issue.source_context or issue.domain_id or issue.device_id, issue.message) for issue in result.validation.issues))
+        identity = config.source_metadata.get("device_identity_evidence") or {}
+        managed_source = config.source_plane in {"fmc-backup", "fmc-rest-bundle"}
         write_report_summary(
             workbook["Summary"], title="Cisco FTD Configuration Report", profile=profile.value.upper(), engineer_layout=True,
             metadata=(("Hostname", config.source_metadata.get("hostname") or config.source_metadata.get("device_name")),
-                      ("Serial Number", getattr(config, "serial_number", None)),
-                      ("FTD Version", resolved_views.get("fmc_version") or config.version),
+                      ("Serial Number", identity.get("serial_number") if managed_source else getattr(config, "serial_number", None)),
+                      ("FTD Version", identity.get("firmware") if managed_source else config.version),
+                      ("FMC Version", resolved_views.get("fmc_version") if config.source_plane == "fmc-rest-bundle" else config.version if config.source_plane == "fmc-backup" else None),
+                      ("Management IP", identity.get("management_ip")),
+                      ("Device Model", identity.get("model")),
+                      ("Configured HA Role", identity.get("ha_role")),
+                      ("Identity Evidence", identity.get("status")),
                       ("Domain", resolved_views.get("domain_name")),
                       ("Scopes", "\n".join(scopes) or None), ("Source File", source_name),
                       ("Input Source", config.input_source_type), ("Source Plane", config.source_plane),

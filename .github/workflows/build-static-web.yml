@@ -111,9 +111,12 @@ jobs:
               raise SystemExit("Cloudflare free-plan static asset count exceeded")
           PY
 
-      - name: Test cross-vendor reporting and overview
+      - name: Test frontend regressions
         working-directory: src/frontend
-        run: node --test tests/features/report/reportOverview.test.mjs tests/features/report/fmcBackupReport.test.mjs
+        run: npm test
+
+      - name: Test workbook and report parity
+        run: python -m pytest -q tests/reporting/test_engineer_excel.py tests/reporting/test_excel_pipeline_review_regressions.py
 
       - name: Test review CSV components
         working-directory: src/frontend

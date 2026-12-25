@@ -237,6 +237,8 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     '../presentation/sectionGrouping': presentation,
     './presentation/singleton': presentation,
     '../presentation/singleton': presentation,
+    './schemas/policyColumns': policyColumns,
+    '../schemas/policyColumns': policyColumns,
     './presentation/policyOrder': policyOrder,
     '../presentation/policyOrder': policyOrder,
     './presentation/systemOverview': presentation,
