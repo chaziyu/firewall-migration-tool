@@ -338,35 +338,59 @@ export function rowSemanticClass(row: ReportRow, subsection = ''): string {
   return accent ? `row-interface-${accent}` : ''
 }
 
-export function cellSummary(value: unknown): string {
+const CELL_PREVIEW_ITEMS = 100
+const CELL_PREVIEW_CHARS = 4096
+
+/** Compact readable preview; CSS limits visible lines independently of width. */
+function summarizeCell(value: unknown, depth = 0): string {
   if (value == null) return '—'
-  if (typeof value !== 'object') return compactValue(value)
-  if (Array.isArray(value)) {
-    const defined: unknown[] = []
-    for (const item of value) {
-      if (item !== undefined) defined.push(item)
-    }
-    if (!defined.length) return '(empty list)'
-    const shown = defined.slice(0, 2).map((item) => {
-      if (item !== null && typeof item === 'object') return compactValue(safeValue(item))
-      return cellSummary(item)
-    })
-    return `${shown.join(', ')}${defined.length > 2 ? ` +${defined.length - 2} more` : ''}`
+  if (typeof value !== 'object') {
+    const text = compactValue(value)
+    return text.length > CELL_PREVIEW_CHARS ? text.slice(0, CELL_PREVIEW_CHARS - 1) + '…' : text
   }
-  return compactValue(safeValue(value))
+  if (depth >= 3) return Array.isArray(value) ? `${value.length} items` : 'Details'
+  if (Array.isArray(value)) {
+    if (!value.length) return '(empty list)'
+    const shown: string[] = []
+    let length = 0, count = 0
+    for (const item of value) {
+      if (item === undefined) continue
+      count++
+      if (shown.length >= CELL_PREVIEW_ITEMS || length >= CELL_PREVIEW_CHARS) continue
+      const text = summarizeCell(item, depth + 1)
+      shown.push(text)
+      length += text.length + 2
+    }
+    const remaining = count - shown.length
+    return shown.length ? shown.join(', ') + (remaining > 0 ? ` +${remaining} more` : '') : '(empty list)'
+  }
+  const row = asRecord(value)
+  for (const key of ['name', 'display_name', 'label', 'value']) {
+    const item = row[key]
+    if (!sensitiveKey(key, item) && (typeof item === 'string' && item.trim() || typeof item === 'number' || typeof item === 'boolean')) {
+      return summarizeCell(item, depth + 1)
+    }
+  }
+  const fields: string[] = []
+  for (const [key, item] of Object.entries(row)) {
+    if (sensitiveKey(key, item) || !hasReportedValue(item)) continue
+    if (fields.length >= 8 || fields.join('; ').length >= CELL_PREVIEW_CHARS) {
+      fields.push('…')
+      break
+    }
+    fields.push(key.replaceAll('_', ' ') + ': ' + summarizeCell(item, depth + 1))
+  }
+  return fields.join('; ') || '—'
+}
+
+export function cellSummary(value: unknown): string {
+  const text = summarizeCell(value)
+  return text.length > CELL_PREVIEW_CHARS ? text.slice(0, CELL_PREVIEW_CHARS) + '…' : text
 }
 
 export function cellTooltip(value: unknown, summaryText: string): string {
   if (value === '') return 'Empty string in source configuration.'
   if (value == null) return 'Not reported in source configuration. No default is inferred. Open drawer for full record.'
-  if (summaryText === '—' && typeof value === 'object') return 'Empty object (0 reported fields).'
-  if (Array.isArray(value) && value.length > 2) {
-    const defined = value.filter((item) => item !== undefined)
-    if (defined.length > 2) {
-      const limit = 25
-      const shown = defined.slice(0, limit).map((item) => (item !== null && typeof item === 'object' ? compactValue(safeValue(item)) : cellSummary(item)))
-      return `${shown.join(', ')}${defined.length > limit ? ` (+${defined.length - limit} more — open Details)` : ''}`
-    }
-  }
+  if (summaryText === '—' && typeof value === 'object') return 'Empty or unreported fields.'
   return summaryText
 }

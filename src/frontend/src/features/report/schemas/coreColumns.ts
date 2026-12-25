@@ -16,7 +16,7 @@ export const CORE_COLUMNS: Record<string, Record<string, string[]>> = {
     service_groups: ['name', 'members'],
     schedules: ['name', 'value'],
     routes: ['destination', 'gateway', 'interface', 'distance', 'status', 'virtual_router_name'],
-    vpn_tunnels: ['name', 'parent_policy_name', 'kind', 'peer'],
+    vpn_tunnels: ['name', 'kind', 'endpoints', 'protected_networks', 'peer'],
     generated_objects: ['name', 'object_kind', 'type', 'value', 'members'],
     inspection_policies: ['name', 'policy_type', 'details'],
     security_intelligence: ['name', 'type', 'details'],

@@ -5,13 +5,25 @@ const DEFAULT_VIRTUAL_VIEWPORT_HEIGHT = 600
 
 type RowRange = { startIndex: number; endIndex: number }
 
-function visibleRange(count: number, rowHeight: number, threshold: number, overscan: number, top: number, height: number): RowRange {
+// Binary search only when measured heights differ from the compact estimate.
+function rowAt(offsets: Float64Array | null, rowHeight: number, count: number, offset: number): number {
+  if (!offsets) return Math.min(count, Math.max(0, Math.floor(offset / rowHeight)))
+  let low = 0, high = count
+  while (low < high) {
+    const mid = (low + high + 1) >>> 1
+    if (offsets[mid] <= offset) low = mid
+    else high = mid - 1
+  }
+  return low
+}
+
+function visibleRange(count: number, rowHeight: number, threshold: number, overscan: number, top: number, height: number, offsets: Float64Array | null = null): RowRange {
   if (count <= threshold) return { startIndex: 0, endIndex: count }
   // Clamp to the last complete viewport, even if the browser reports an
   // overscrolled position or a transient offset beyond the current row extent.
-  const boundedTop = Math.min(Math.max(0, top), Math.max(0, count * rowHeight - height))
-  const first = Math.min(count, Math.floor(boundedTop / rowHeight))
-  const last = Math.min(count, Math.max(first, Math.floor((boundedTop + height) / rowHeight)))
+  const boundedTop = Math.min(Math.max(0, top), Math.max(0, (offsets?.[count] ?? count * rowHeight) - height))
+  const first = rowAt(offsets, rowHeight, count, boundedTop)
+  const last = Math.max(first, rowAt(offsets, rowHeight, count, boundedTop + height))
   return { startIndex: Math.max(0, first - overscan), endIndex: Math.min(count, last + overscan + 1) }
 }
 
@@ -21,19 +33,30 @@ export function useVirtualRows<T>(
   threshold: number,
   overscan: number,
   resetKey: unknown,
+  layoutKey?: string,
 ) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const frame = useRef<number | null>(null)
   const viewportHeight = useRef(DEFAULT_VIRTUAL_VIEWPORT_HEIGHT)
-  const previousDataset = useRef({ rows, resetKey })
+  const previousDataset = useRef({ rows, resetKey, layoutKey })
+  const lastWidth = useRef(0)
+  const measurements = useRef(new Map<number, number>())
+  const [measurementRevision, setMeasurementRevision] = useState(0)
+  const pendingAnchor = useRef<{ index: number; within: number } | null>(null)
   const count = rows.length
   const virtualize = count > threshold
+  const offsets = useMemo(() => {
+    if (!virtualize || !measurements.current.size) return null
+    const result = new Float64Array(count + 1)
+    for (let i = 0; i < count; i++) result[i + 1] = result[i] + (measurements.current.get(i) ?? rowHeight)
+    return result
+  }, [count, rowHeight, virtualize, measurementRevision])
   const [range, setRange] = useState(() => visibleRange(count, rowHeight, threshold, overscan, 0, DEFAULT_VIRTUAL_VIEWPORT_HEIGHT))
 
   const updateRange = useCallback((top: number, height: number) => {
-    const next = visibleRange(count, rowHeight, threshold, overscan, top, height > 0 ? height : DEFAULT_VIRTUAL_VIEWPORT_HEIGHT)
+    const next = visibleRange(count, rowHeight, threshold, overscan, top, height > 0 ? height : DEFAULT_VIRTUAL_VIEWPORT_HEIGHT, offsets)
     setRange(current => current.startIndex === next.startIndex && current.endIndex === next.endIndex ? current : next)
-  }, [count, rowHeight, threshold, overscan])
+  }, [count, rowHeight, threshold, overscan, offsets])
 
   useEffect(() => {
     const element = wrapRef.current
@@ -42,13 +65,29 @@ export function useVirtualRows<T>(
     const changed = !Object.is(previous.resetKey, resetKey) ||
       (previous.rows !== rows && (previous.rows.length !== rows.length ||
         previous.rows.some((row, index) => !Object.is(row, rows[index]))))
-    previousDataset.current = { rows, resetKey }
+    const geometryChanged = previous.layoutKey !== layoutKey
+    previousDataset.current = { rows, resetKey, layoutKey }
+    const resettingMeasurements = (changed || geometryChanged) && measurements.current.size > 0
+    if (resettingMeasurements) {
+      if (!changed && element) {
+        const index = rowAt(offsets, rowHeight, count, element.scrollTop)
+        pendingAnchor.current = { index, within: element.scrollTop - (offsets?.[index] ?? index * rowHeight) }
+      }
+      measurements.current.clear()
+      setMeasurementRevision(n => n + 1)
+    }
+    if (changed) pendingAnchor.current = null
     if (frame.current !== null && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(frame.current)
       frame.current = null
     }
     if (element) {
       if (changed) element.scrollTop = 0
+      else if (!resettingMeasurements && pendingAnchor.current) {
+        const { index, within } = pendingAnchor.current
+        pendingAnchor.current = null
+        element.scrollTop = (offsets?.[index] ?? index * rowHeight) + within
+      }
       if (element.clientHeight > 0) viewportHeight.current = element.clientHeight
     }
     const reset = () => {
@@ -65,7 +104,7 @@ export function useVirtualRows<T>(
       if (frame.current !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame.current)
       frame.current = null
     }
-  }, [rows, resetKey, updateRange])
+  }, [rows, resetKey, layoutKey, updateRange, offsets, rowHeight, count])
 
   const hasRows = count > 0
   useEffect(() => {
@@ -75,18 +114,25 @@ export function useVirtualRows<T>(
       // A hidden inventory has no viewport; retain its last visible range.
       if (element.clientHeight <= 0) return
       viewportHeight.current = element.clientHeight
+      if (layoutKey !== undefined && lastWidth.current && lastWidth.current !== element.clientWidth && measurements.current.size) {
+        const index = rowAt(offsets, rowHeight, count, element.scrollTop)
+        pendingAnchor.current = { index, within: element.scrollTop - (offsets?.[index] ?? index * rowHeight) }
+        measurements.current.clear()
+        setMeasurementRevision(n => n + 1)
+      }
+      lastWidth.current = element.clientWidth
       updateRange(element.scrollTop, viewportHeight.current)
     })
     observer.observe(element)
     return () => observer.disconnect()
-  }, [hasRows, updateRange])
+  }, [hasRows, updateRange, layoutKey, offsets, rowHeight, count])
 
   function onScroll(event: React.UIEvent<HTMLDivElement>) {
     if (!virtualize || frame.current !== null) return
     const target = event.currentTarget
     const apply = () => {
       frame.current = null
-      // Read the latest position once per frame; never measure individual rows.
+      // Read the latest position once per frame; row sizes are observed separately.
       if (target.clientHeight <= 0) return
       viewportHeight.current = target.clientHeight
       updateRange(target.scrollTop, viewportHeight.current)
@@ -99,13 +145,44 @@ export function useVirtualRows<T>(
   const endIndex = virtualize ? Math.min(count, Math.max(startIndex + 1, range.endIndex)) : count
   const visibleRows = useMemo(() => virtualize ? rows.slice(startIndex, endIndex) : rows, [rows, virtualize, startIndex, endIndex])
 
+  // One observer for the mounted window only. Unknown rows retain the 35px
+  // estimate; measured rows supply exact spacers, including fractional zoom.
+  useEffect(() => {
+    const element = wrapRef.current
+    if (!element || !virtualize || layoutKey === undefined || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(entries => {
+      if (element.clientHeight <= 0) return
+      let changed = false
+      for (const entry of entries) {
+        const node = entry.target as HTMLElement
+        const index = Number(node.dataset.virtualRow)
+        if (!Number.isInteger(index) || index < 0 || index >= count) continue
+        const height = node.getBoundingClientRect().height
+        if (!Number.isFinite(height) || height <= 0) continue
+        const previous = measurements.current.get(index) ?? rowHeight
+        if (Math.abs(previous - height) < 0.1) continue
+        if (Math.abs(height - rowHeight) < 0.1) measurements.current.delete(index)
+        else measurements.current.set(index, height)
+        changed = true
+      }
+      if (changed) {
+        // Preserve the viewport's leading row when heights above it change.
+        const index = rowAt(offsets, rowHeight, count, element.scrollTop)
+        pendingAnchor.current = { index, within: element.scrollTop - (offsets?.[index] ?? index * rowHeight) }
+        setMeasurementRevision(n => n + 1)
+      }
+    })
+    element.querySelectorAll<HTMLElement>('tr[data-virtual-row]').forEach(node => observer.observe(node))
+    return () => observer.disconnect()
+  }, [rows, startIndex, endIndex, virtualize, layoutKey, offsets, count, rowHeight])
+
   return {
     wrapRef,
     onScroll,
     virtualize,
     startIndex,
     visibleRows,
-    topSpacerHeight: startIndex * rowHeight,
-    bottomSpacerHeight: (count - endIndex) * rowHeight,
+    topSpacerHeight: offsets?.[startIndex] ?? startIndex * rowHeight,
+    bottomSpacerHeight: offsets ? offsets[count] - offsets[endIndex] : (count - endIndex) * rowHeight,
   }
 }

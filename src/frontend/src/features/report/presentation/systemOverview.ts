@@ -84,17 +84,25 @@ function isInactiveInterface(row: ReportRow): boolean {
   return row.status === false || status === 'down' || status === 'disable' || status === 'disabled' || status === 'inactive' || status === 'shutdown'
 }
 
-function extractSystemWan(sections: ReportRow): SystemOverviewItem {
+function extractSystemWan(sections: ReportRow, ftd = false): SystemOverviewItem {
   const interfaces = asRows(sections.interfaces)
   const candidates = interfaces.length ? interfaces : asRows(sections.interface_topology)
   const byRole = candidates.filter((row) => String(row.role ?? '').trim().toLowerCase() === 'wan')
   const wanRows = byRole.length ? byRole : candidates.filter((row) => {
     const name = String(row.name ?? row.display_name ?? '').trim().toLowerCase()
     const zones = Array.isArray(row.zone) ? row.zone.map((item) => String(item).trim().toLowerCase()) : []
+    if (ftd) {
+      const labels = [name, row.nameif, row.display_name, ...zones].map(value => String(value ?? '').toLowerCase())
+      return row.mode !== 'management' && !isInactiveInterface(row) && labels.some(label => /(?:^|[^a-z0-9])(?:wan\d*|outside|internet|untrust)(?:$|[^a-z0-9])/.test(label))
+    }
     return /^wan\d*$/.test(name) || name === 'outside' || zones.some((z) => z === 'wan' || z === 'untrust' || z === 'outside')
   })
-  const withIp = wanRows
-    .map((row) => ({ name: nonEmptyText(row.name ?? row.display_name), ip: formatIpMask(row.ip), inactive: isInactiveInterface(row) }))
+  const interfaceIp = (row: ReportRow) => formatIpMask(ftd && Array.isArray(row.ip) ? row.ip.filter(value => typeof value === 'string' && !value.startsWith('standby:')) : row.ip)
+  const defaultInterfaces = new Set(ftd ? asRows(sections.routes).filter(row => ['0.0.0.0/0', '::/0'].includes(String(row.destination)) && row.tunneled !== true && !isInactiveInterface(row)).map(row => String(row.interface ?? '').toLowerCase()).filter(Boolean) : [])
+  const viaDefault = ftd ? candidates.filter(row => row.mode !== 'management' && !isInactiveInterface(row) && [row.nameif, row.name, row.display_name].some(value => defaultInterfaces.has(String(value ?? '').toLowerCase()))) : []
+  const defaultOnly = ftd && !wanRows.some(row => interfaceIp(row)) && viaDefault.length > 0
+  const withIp = (defaultOnly ? viaDefault : wanRows)
+    .map((row) => ({ name: nonEmptyText(ftd ? row.nameif ?? row.display_name ?? row.name : row.name ?? row.display_name), ip: interfaceIp(row), inactive: isInactiveInterface(row) }))
     .filter((item): item is { name: string | null; ip: string; inactive: boolean } => item.ip !== null)
     .sort((a, b) => Number(a.inactive) - Number(b.inactive))
 
@@ -103,7 +111,7 @@ function extractSystemWan(sections: ReportRow): SystemOverviewItem {
     const extras = withIp.slice(1, 3).map((item) => (item.name ? `${item.name}: ${item.ip}` : item.ip))
     const extraDetail = withIp.length > 3 ? `${extras.join(', ')} +${withIp.length - 3} more` : extras.join(', ') || null
     return {
-      label: 'WAN IP / Netmask',
+      label: defaultOnly ? 'Default-route Interface IP' : 'WAN IP / Netmask',
       value: withIp[0].ip,
       detail: extraDetail ?? (withIp[0].name && primaryLabel !== withIp[0].ip ? `Interface: ${withIp[0].name}` : null),
     }
@@ -145,6 +153,17 @@ function extractSystemDns(data: ReportRow, sections: ReportRow): SystemOverviewI
       }
     }
   }
+  if (data.vendor === 'cisco_ftd') {
+    const groups = asRecord(asRecord(data.source_metadata).lina_dns_groups)
+    const entries = Object.entries(groups).filter(([, value]) => Array.isArray(value) && value.length)
+    const primaryGroup = entries.find(([group]) => group.toLowerCase() === 'defaultdns') ?? entries.find(([group]) => group === '')
+    if (primaryGroup) {
+      const servers = (primaryGroup[1] as unknown[]).filter((value): value is string => typeof value === 'string')
+      return { label: 'Primary DNS', value: servers[0] ?? null,
+        detail: servers.length > 1 ? 'Secondary: ' + servers.slice(1).join(', ') : null }
+    }
+    if (entries.length) return { label: 'DNS Server Groups', value: entries.map(([group, servers]) => group + ': ' + (servers as unknown[]).join(', ')).join('; ') }
+  }
   const asaDns = asRecord(asRecord(asRecord(data.source).management).dns)
   const asaPrimary = firstText(asaDns.primary, Array.isArray(asaDns.name_servers) ? asaDns.name_servers[0] : null)
   const asaSecondary = firstText(asaDns.secondary, Array.isArray(asaDns.name_servers) ? asaDns.name_servers[1] : null)
@@ -178,6 +197,8 @@ export function systemOverviewItems(data: ReportRow): SystemOverviewItem[] {
   const sections = asRecord(data.sections)
   const summaryMeta = asRecord(summary.source_metadata)
   const rootMeta = asRecord(data.source_metadata)
+  const ftd = data.vendor === 'cisco_ftd'
+  const identity = ftd ? asRecord(rootMeta.device_identity_evidence) : {}
   const source = asRecord(data.source)
   const asaSystem = asRecord(asRecord(source.management).system)
   const systemGlobal = asRows(sections.system_global)
@@ -197,6 +218,7 @@ export function systemOverviewItems(data: ReportRow): SystemOverviewItem[] {
   )
 
   const serialNumber = firstText(
+    identity.serial_number,
     summaryMeta.serial_number,
     rootMeta.serial_number,
     rootMeta.serial,
@@ -204,7 +226,10 @@ export function systemOverviewItems(data: ReportRow): SystemOverviewItem[] {
     ...scopes.map((row) => row.device_serial),
   )
 
-  const firmwareVersion = firstText(
+  const firmwareVersion = ftd && (rootMeta.source_plane === 'fmc-backup' || data.source_plane === 'fmc-backup')
+    ? firstText(identity.firmware)
+    : firstText(
+    identity.firmware,
     summaryMeta.fortios_version,
     data.source_version,
     summary.source_version,
@@ -216,7 +241,7 @@ export function systemOverviewItems(data: ReportRow): SystemOverviewItem[] {
 
   return [
     { label: 'Hostname', value: hostname },
-    extractSystemWan(sections),
+    extractSystemWan(sections, ftd),
     extractSystemDns(data, sections),
     { label: 'Serial Number', value: serialNumber },
     { label: 'Firmware Version', value: firmwareVersion },
@@ -398,6 +423,13 @@ export function extendedSystemOverviewItems(
 ): SystemOverviewItem[] {
   const vendor = String(data.vendor ?? '').toLowerCase()
   const base = systemOverviewItems(data)
+  if (vendor === 'cisco_ftd') {
+    const identity = asRecord(asRecord(data.source_metadata).device_identity_evidence)
+    const managementIp = firstText(identity.management_ip)
+    const model = firstText(identity.model)
+    return [...base, ...(managementIp ? [{ label: 'Management IP', value: managementIp }] : []),
+      ...(model ? [{ label: 'Device Model', value: model }] : [])]
+  }
   if (vendor !== 'fortigate' && vendor !== 'palo_alto') {
     if (vendor !== 'cisco_asa' && vendor !== 'juniper_srx') return base
     return [...base,
@@ -595,14 +627,14 @@ export function overviewPropertyItems(items: SystemOverviewItem[]): SystemOvervi
     if (item.label === 'Primary DNS' && item.detail?.startsWith('Secondary: ')) {
       return [{ ...item, detail: null }, { label: 'Secondary DNS', value: item.detail.slice('Secondary: '.length) }]
     }
-    if (item.label === 'WAN IP / Netmask') {
+    if (item.label === 'WAN IP / Netmask' || item.label === 'Default-route Interface IP') {
       const value = item.value
       const dottedMask = value?.match(/^(\d{1,3}(?:\.\d{1,3}){3})\/(\d{1,3}(?:\.\d{1,3}){3})$/)
       const converted = dottedMask ? interfaceAddressDisplay(dottedMask[1] + ' ' + dottedMask[2]) : value
       const prefix = typeof converted === 'string' && /^\d{1,3}(?:\.\d{1,3}){3}\/\d{1,2}$/.test(converted) && Number(converted.split('/')[1]) <= 32
-      const displayed = prefix ? { ...item, label: 'WAN IP / Prefix', value: converted as string } : item
+      const displayed = prefix ? { ...item, label: item.label === 'WAN IP / Netmask' ? 'WAN IP / Prefix' : item.label, value: converted as string } : item
       return item.detail?.startsWith('Interface: ')
-        ? [{ ...displayed, detail: null }, { label: 'WAN Interface', value: item.detail.slice('Interface: '.length) }]
+        ? [{ ...displayed, detail: null }, { label: item.label === 'Default-route Interface IP' ? 'Default-route Interface' : 'WAN Interface', value: item.detail.slice('Interface: '.length) }]
         : [displayed]
     }
     if (item.label === 'Internet Connectivity') {

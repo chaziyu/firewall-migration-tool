@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import styles from './DataTable.module.css'
 import { useVirtualRows } from './useVirtualRows'
 
-// Keep the virtualizer and CSS row geometry in sync through the table custom property.
+// Minimum row height; the virtualizer measures expanded rows.
 const ROW_HEIGHT = 35
 const DEFAULT_VIRTUAL_OVERSCAN = 8
 const DEFAULT_VIRTUAL_THRESHOLD = 50
@@ -117,6 +117,7 @@ export function DataTable<T>({
     virtualThreshold,
     virtualOverscan,
     resetKey,
+    layout === 'fill' ? columns.map((column, index) => column.key + ':' + (colWidths[index] ?? '')).join('|') : undefined,
   )
 
   const hasRows = rows.length > 0
@@ -296,6 +297,7 @@ export function DataTable<T>({
               <tr
                 key={rowKey(row, rowIndex)}
                 aria-rowindex={rowIndex + 2}
+                data-virtual-row={virtualize ? rowIndex : undefined}
                 className={trClasses || undefined}
                 onClick={onRowClick ? () => onRowClick(row, rowIndex) : undefined}
                 onDoubleClick={onRowDoubleClick ? (event) => {

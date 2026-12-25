@@ -249,6 +249,8 @@ def build_reconciled_interfaces(
         ips = []
         if formatted := _format_ip(item.ip, item.mask):
             ips.append(formatted)
+        elif matched is not None and matched.address and verified.get(item.source_attributes.get("source_line_number")) == matched.source_id:
+            ips.append(matched.address)
         if getattr(item, "standby_ip", None):
             ips.append(f"standby:{item.standby_ip}")
         ips.extend(getattr(item, "ipv6_addresses", ()) or ())
@@ -314,7 +316,7 @@ def build_reconciled_interfaces(
             "ip": [item.address] if item.address else [],
             "zone": zones,
             "source_id": item.source_id,
-            "status": "EXTRACTED",
+            "status": "SHUTDOWN" if getattr(item, "shutdown", False) else "EXTRACTED",
             "scope": scope_fn(item),
             "scope_details": details,
             **details,

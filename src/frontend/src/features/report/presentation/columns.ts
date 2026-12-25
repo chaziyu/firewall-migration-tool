@@ -170,6 +170,10 @@ const POLICY_TABLE_LABELS: Record<string, string> = {
   services: 'Service', applications: 'Application', application: 'Application',
 }
 export function tableColumnLabel(key: string, subsection = '', vendor = ''): string {
+  if (vendor === 'cisco_ftd' && subsection === 'vpn_tunnels') {
+    if (key === 'kind') return 'VPN Type'
+    if (key === 'peer') return 'Peer'
+  }
   if (vendor === 'cisco_ftd' && subsection === 'policies') {
     if (key === 'source_interfaces') return 'Source Zones'
     if (key === 'destination_interfaces') return 'Destination Zones'
@@ -298,6 +302,7 @@ export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
       if (
         seen.has(key)
         || (fmcPolicy && FMC_POLICY_DETAILS.has(key) && !(key === 'collection_order' && !hasPosition && hasCollectionOrder) && !(key === 'rule_id' && !hasPosition && !hasCollectionOrder))
+        || (vendor === 'cisco_ftd' && subsection === 'vpn_tunnels' && key === 'endpoint_details')
         || (!required.has(key) && !hasReportedValue(row[key]))
         || key === 'summary_fields' || key === 'profile_dependencies' || key === 'referencing_policies' || key === 'referencing_profile_groups'
         || key === 'identity_dependencies' || key === 'identity_consumers' || key === 'identity_reference_coverage'
@@ -514,6 +519,10 @@ export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', 
     else if (!selected.includes('address_kind')) selected.splice(Math.min(1, selected.length), 0, 'address_kind')
     if (selected.includes('value') && selected.includes('normalized_value')) selected.splice(selected.indexOf('normalized_value'), 1)
     if (!selected.includes('value') && !selected.includes('normalized_value') && available.includes('normalized_value')) selected.push('normalized_value')
+  }
+  if (vendor === 'cisco_ftd' && subsection === 'vpn_tunnels' && selected.includes('endpoints') && rows.every(row => hasReportedValue(row.endpoints))) {
+    const peer = selected.indexOf('peer')
+    if (peer >= 0) selected.splice(peer, 1)
   }
   // Retain meaningful scope even if it is not part of the compact schema.
   const scopes = available.filter(key => context.has(key) && key !== 'device_id' && meaningfulContext(key))

@@ -1,6 +1,31 @@
 from __future__ import annotations
 
 
+def _lina_dns_groups(config):
+    """Retain DNS group identity and configured ordering, not DHCP DNS."""
+    from ipaddress import ip_address
+
+    def address(value):
+        try:
+            return str(ip_address(value))
+        except ValueError:
+            return None
+
+    groups = {}
+    for item in config.management_settings:
+        if item.setting != "dns servers" or item.source_attributes.get("source_plane") != "fmc-backup-lina":
+            continue
+        values = item.values
+        if not values:
+            continue
+        group, addresses = ("", values) if address(values[0]) else (values[0], values[1:])
+        servers = groups.setdefault(group, [])
+        for value in addresses:
+            if (ip := address(value)) and ip not in servers:
+                servers.append(ip)
+    return {group: servers for group, servers in groups.items() if servers}
+
+
 def _public_source_metadata(config):
     metadata = {
         key: value
@@ -19,6 +44,7 @@ def _public_source_metadata(config):
         }
     }
     if config.source_plane == "fmc-backup":
+        metadata["lina_dns_groups"] = _lina_dns_groups(config)
         links = metadata.get("revision_link_evidence")
         if isinstance(links, dict) and "links" in links:
             metadata["revision_link_evidence"] = {

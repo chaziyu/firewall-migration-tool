@@ -152,12 +152,15 @@ test('preferred columns are vendor/subsection specific; all safe late fields sta
 
 test('cell summaries show useful list values and retain explicit empty/false/zero values', () => {
   assert.equal(cellSummary(['all']), 'all')
-  assert.equal(cellSummary(['HTTPS', 'DNS', 'SSH', 'PING']), 'HTTPS, DNS +2 more')
+  assert.equal(cellSummary(['HTTPS', 'DNS', 'SSH', 'PING']), 'HTTPS, DNS, SSH, PING')
   for (const value of [false, 0, '', []]) assert.equal(cellSummary(value), compactValue(value))
   assert.equal(cellSummary(null), '—')
   assert.equal(cellSummary(undefined), '—')
   assert.notEqual(compactValue(null), compactValue(undefined))
-  assert.equal(cellSummary([{ name: 'safe', token: 'synthetic-secret' }]), '1 fields')
+  assert.equal(cellSummary([{ name: 'safe', token: 'synthetic-secret' }]), 'safe')
+  assert.equal(cellSummary({ port: 0, enabled: false, secret: 'hidden' }), 'port: 0; enabled: false')
+  assert.match(cellSummary(Array.from({ length: 110 }, (_, i) => `member-${i}`)), /member-99 \+10 more$/)
+  assert.ok(cellSummary('x'.repeat(5000)).endsWith('…'))
 })
 
 test('details group every safe field exactly once, preserve unknowns and nested evidence without mutation', () => {

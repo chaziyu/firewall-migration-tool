@@ -131,3 +131,44 @@ test('column chooser keeps populated optional values and stable contextual label
   assert.equal(fieldLabel('acl_status'), 'ACL Status')
   assert.equal(fieldLabel('url_categories'), 'URL Categories')
 })
+
+
+test('FMC Overview uses archived identity, DNS and logical WAN/default-route evidence', async () => {
+  const { systemOverviewItems, extendedSystemOverviewItems } = await vite.load('/src/features/report/presentation/systemOverview.ts')
+  const data = {
+    vendor: 'cisco_ftd', source_plane: 'fmc-backup', source_version: 'FMC version',
+    source_metadata: {
+      device_identity_evidence: { serial_number: 'archived-serial', firmware: '7.4.2', model: 'FTD', management_ip: '10.1.1.1' },
+      lina_dns_groups: { DefaultDNS: ['10.0.0.53', '10.0.0.54'], Custom: ['10.0.0.55'] },
+    },
+    sections: { interfaces: [
+      { name: 'Ethernet1/1', nameif: 'Internet_Zone', ip: ['198.51.100.2/24', 'standby:198.51.100.3'], status: 'PARTIAL' },
+      { name: 'Ethernet1/2', nameif: 'transit', ip: ['10.0.0.1/24'] },
+    ], routes: [{ destination: '0.0.0.0/0', interface: 'transit' }] },
+  }
+  const items = Object.fromEntries(extendedSystemOverviewItems(data).map(item => [item.label, item.value]))
+  assert.equal(items['WAN IP / Netmask'], '198.51.100.2/24')
+  assert.equal(items['Primary DNS'], '10.0.0.53')
+  assert.equal(items['Serial Number'], 'archived-serial')
+  assert.equal(items['Firmware Version'], '7.4.2')
+  assert.equal(items['Management IP'], '10.1.1.1')
+  const fallback = structuredClone(data)
+  fallback.sections.interfaces.shift()
+  fallback.source_metadata.lina_dns_groups = { Custom: ['10.0.0.55'], Other: ['10.0.0.56'] }
+  const summary = systemOverviewItems(fallback)
+  assert.equal(summary[1].label, 'Default-route Interface IP')
+  assert.equal(summary[1].value, '10.0.0.1/24')
+  assert.equal(summary[2].label, 'DNS Server Groups')
+  delete fallback.source_metadata.device_identity_evidence.firmware
+  assert.equal(systemOverviewItems(fallback)[4].value, null)
+})
+
+test('FMC VPN table defaults show endpoints and retain structured endpoint evidence in details', async () => {
+  const { rowColumns, defaultColumns, tableColumnLabel, detailGroups } = await vite.load('/src/features/report/presentation/columns.ts')
+  const row = { name: 'VPN', kind: 'Site-to-site', peer: 'Local, Remote', endpoints: ['Local', 'Remote'],
+    endpoint_details: [{ name: 'Local', policies: [] }, { name: 'Remote', policies: [] }], parent_policy_name: null }
+  assert.deepEqual(defaultColumns([row], 'vpn_tunnels', 'cisco_ftd'), ['name', 'kind', 'endpoints'])
+  assert.ok(!rowColumns([row], 'vpn_tunnels', 'cisco_ftd').includes('endpoint_details'))
+  assert.ok(detailGroups(row, 'vpn_tunnels', 'cisco_ftd').some(group => group.fields.some(([key]) => key === 'endpoint_details')))
+  assert.equal(tableColumnLabel('kind', 'vpn_tunnels', 'cisco_ftd'), 'VPN Type')
+})

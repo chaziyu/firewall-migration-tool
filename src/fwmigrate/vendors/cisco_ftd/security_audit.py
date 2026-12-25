@@ -42,29 +42,57 @@ def _access_rows(config: CiscoFTDConfig):
 
 
 def _interface_ips(config: CiscoFTDConfig):
-    # Management grants use LINA nameif, not arbitrary FMC object names.
+    """Match explicit management grants to uniquely identified interface IPs."""
+    from functools import partial
+    from .derived.reconciliation import build_reconciled_interfaces
+    from .web_report.shared import ref, scope, scope_details, source_name
+
+    selected_device = (config.source_metadata.get("archived_device_evidence") or {}).get("device_uuid_candidate")
+    conflicts = [row for row in config.source_metadata.get("lina_interface_reconciliation", ())
+                 if row.get("address_conflict")]
+    conflicted_ids = {row["native_source_id"] for row in conflicts if row.get("native_source_id")}
+    conflicted_lines = {row["source_line_number"] for row in conflicts if row.get("source_line_number") is not None}
+    conflicted_names = {iface.nameif.casefold() for iface in config.interfaces
+                        if iface.nameif and iface.source_attributes.get("source_line_number") in conflicted_lines}
+    lina_names = {iface.nameif.casefold() for iface in config.interfaces if iface.nameif}
+    rows = build_reconciled_interfaces(config, scope_fn=scope, scope_details_fn=scope_details,
+                                      ref_fn=partial(ref, name_by_id={}), source_name_fn=source_name)
     candidates = defaultdict(list)
-    for iface in config.interfaces:
-        if iface.nameif:
-            candidates[iface.nameif.casefold()].append(iface)
+    for row in rows:
+        name = row.get("nameif")
+        if not isinstance(name, str) or not name:
+            continue
+        candidates[name.casefold()].append(row)
     result = {}
     for name, items in candidates.items():
-        if len(items) != 1 or items[0].shutdown is True:
+        if len(items) != 1 or name in conflicted_names:
             continue
-        iface = items[0]
-        if any(row.get("address_conflict") and row.get("source_line_number") == iface.source_attributes.get("source_line_number")
-               for row in config.source_metadata.get("lina_interface_reconciliation", ())):
+        row = items[0]
+        if row.get("status") == "SHUTDOWN" or row.get("source_id") in conflicted_ids:
             continue
-        try:
-            address = str(ip_address(str(iface.ip or "").split("/")[0].split()[0]))
-        except (ValueError, IndexError):
-            continue
-        result[name] = address
+        # Native-only addresses must belong to the selected device; do not
+        # assume an arbitrary archive interface represents this firewall.
+        if config.source_plane == "fmc-backup" and name not in lina_names:
+            if not selected_device or row.get("device_id") != selected_device:
+                continue
+        addresses = []
+        for value in row.get("ip") or ():
+            if not isinstance(value, str) or value.startswith("standby:"):
+                continue
+            try:
+                ip = ip_address(value.split("/")[0].split()[0])
+            except (ValueError, IndexError):
+                continue
+            # Current archived SSH/HTTP grant parser reports IPv4 operands.
+            if ip.version == 4 and str(ip) not in addresses:
+                addresses.append(str(ip))
+        if len(addresses) == 1:
+            result[name] = addresses[0]
     return result
 
 
-def find_ftd_exposure(config: CiscoFTDConfig) -> list[dict[str, Any]]:
-    ips = _interface_ips(config)
+def find_ftd_exposure(config: CiscoFTDConfig, *, ips=None) -> list[dict[str, Any]]:
+    ips = _interface_ips(config) if ips is None else ips
     grouped = {}
     for interface, source, unrestricted, protocol, port in _access_rows(config):
         ip = ips.get(interface.casefold())
@@ -95,7 +123,7 @@ def build_ftd_overview(config: CiscoFTDConfig) -> dict[str, Any]:
     ips = _interface_ips(config)
     grants = list(_access_rows(config))
     assessed = any(interface.casefold() in ips for interface, *_ in grants)
-    exposure = find_ftd_exposure(config)
+    exposure = find_ftd_exposure(config, ips=ips)
     public = any(is_public_ip(ip) for ip in ips.values())
     logging = {tuple(item.values) for item in config.management_settings
                if item.setting == "logging enabled" and item.values}

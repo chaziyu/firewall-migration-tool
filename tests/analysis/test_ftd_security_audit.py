@@ -72,3 +72,33 @@ def test_explicit_policy_and_certificate_findings_only():
     assert result["hygiene"]["counts"] == {"unused": 0, "disabled": 1, "broad": 0, "extra": 1}
     assert result["certificate_summary"]["expired"] == 1
     assert result["certificates"][1]["status"] == "Unverified"
+
+
+def test_selected_native_interface_and_dns_evidence_are_projected():
+    from fwmigrate.vendors.cisco_ftd.web_report.shared import _public_source_metadata
+
+    device = "selected-device"
+    config = CiscoFTDConfig.model_validate({
+        "source_plane": "fmc-backup",
+        "source_metadata": {"archived_device_evidence": {"device_uuid_candidate": device}},
+        "device_interfaces": [
+            {"name": "outside", "source_id": "outside", "device_id": device, "address": "8.8.8.8/24"},
+            {"name": "other", "source_id": "other", "device_id": "other-device", "address": "1.1.1.1/24"},
+        ],
+        "management_settings": [
+            {"name": "ssh", "setting": "ssh access", "values": ["0.0.0.0", "0.0.0.0", "outside"]},
+            {"name": "ssh", "setting": "ssh access", "values": ["0.0.0.0", "0.0.0.0", "other"]},
+            {"name": "dns servers", "setting": "dns servers", "values": ["DefaultDNS", "10.0.0.53"],
+             "source_attributes": {"source_plane": "fmc-backup-lina"}},
+            {"name": "dns servers", "setting": "dns servers", "values": ["DefaultDNS", "10.0.0.54"],
+             "source_attributes": {"source_plane": "fmc-backup-lina"}},
+            {"name": "dns", "setting": "dhcp dns", "values": ["10.0.0.99"],
+             "source_attributes": {"source_plane": "fmc-backup-lina"}},
+        ],
+    })
+    overview = build_ftd_overview(config)
+    assert overview["exposure_coverage"] == "limited"
+    assert [row["interface"] for row in overview["exposure"]] == ["outside"]
+    assert _public_source_metadata(config)["lina_dns_groups"] == {"DefaultDNS": ["10.0.0.53", "10.0.0.54"]}
+    config.source_metadata["archived_device_evidence"] = {}
+    assert build_ftd_overview(config)["exposure_coverage"] == "unavailable"
