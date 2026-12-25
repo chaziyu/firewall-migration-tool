@@ -202,14 +202,17 @@ def create_app(test_config=None):
     if not app.config.get('ALLOWED_HOSTS'):
         app.config['ALLOWED_HOSTS'] = ['localhost', '127.0.0.1', '::1']
     is_local_mode = app.config['WEB_MODE'] == 'local'
-    from fwmigrate.analysis.maintenance.lifecycle import configure_persistent_lifecycle_cache
+    from fwmigrate.analysis.maintenance import catalog_snapshot
     lifecycle_cache_dir = app.config.get('LIFECYCLE_CACHE_DIR')
     if is_local_mode and not lifecycle_cache_dir:
         from pathlib import Path
         root = os.environ.get('LOCALAPPDATA') or os.environ.get('XDG_DATA_HOME')
         lifecycle_cache_dir = (Path(root) / 'FirewallMigrationTool' / 'lifecycle'
                                if root else Path.home() / '.local' / 'share' / 'fwmigrate' / 'lifecycle')
-    configure_persistent_lifecycle_cache(lifecycle_cache_dir if is_local_mode else None)
+    browser_runtime = bool(app.config.get('BROWSER_RUNTIME'))
+    catalog_snapshot.configure(lifecycle_cache_dir if is_local_mode else None,
+                               browser=browser_runtime,
+                               online=app.config.get('LIFECYCLE_CATALOG_ONLINE', is_local_mode or browser_runtime))
     from fwmigrate.infrastructure.cache.cve_cache import configure_persistent_cve_cache
     cve_cache_dir = app.config.get('CVE_CACHE_DIR')
     if is_local_mode and not cve_cache_dir:

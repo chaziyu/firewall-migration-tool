@@ -37,7 +37,7 @@ export type LifecycleRow = {
 }
 
 export type LifecycleRefreshParams = {
-  vendor: 'fortigate' | 'palo_alto'
+  vendor: 'fortigate' | 'palo_alto' | 'cisco_asa'
   model?: string
   firmware?: string
   version?: string

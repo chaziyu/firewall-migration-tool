@@ -84,6 +84,7 @@ def _fortigate_display_rows(result: dict[str, Any]) -> list[dict[str, str]]:
         {"label": "Latest Compatible Patch", "value": compatible},
         {"label": "Recommended Firmware", "value": recommended},
         {"label": "Firmware Status", "value": str(result.get("branch_status") or "unknown").replace("_", " ").title()},
+        {"label": "Catalog Updated", "value": str(result.get("snapshot_updated_at") or "Unknown")},
         {"label": "Data Freshness", "value": str(result.get("data_freshness") or "offline").title()},
         {"label": "Last Successful Update", "value": last_updated},
         {"label": "Branch End of Engineering Support (EOES)", "value": str(branch_eoes)},
@@ -104,7 +105,7 @@ def build_fortigate_lifecycle_card(result: dict[str, Any]) -> dict[str, Any]:
 
     if needs_live_refresh:
         snap_note = f"showing snapshot {snapshot_updated_at}" if snapshot_updated_at else "showing snapshot"
-        subtitle = f"Model & FortiOS branch support status · Fetching live data… ({snap_note})"
+        subtitle = f"Model & FortiOS branch support status · Checking lifecycle catalog… ({snap_note})"
     else:
         subtitle = f"Model & FortiOS branch support status · Source: {source_label}"
 
@@ -202,6 +203,7 @@ def _paloalto_display_rows(result: dict[str, Any]) -> list[dict[str, str]]:
         {"label": "TAC Preferred Release", "value": str(result.get("preferred_release") or "Unverified")},
         {"label": "Support Entitlement", "value": str(result.get("support_entitlement") or "Unknown").title()},
         {"label": "Recommended Firmware", "value": recommended},
+        {"label": "Catalog Updated", "value": str(result.get("snapshot_updated_at") or "Unknown")},
         {"label": "Data Freshness", "value": str(result.get("data_freshness") or "offline").title()},
         {"label": "Last Successful Update", "value": str(result.get("last_successful_update") or "Unknown")},
         {"label": "Latest Release Date", "value": latest_date},
@@ -222,7 +224,7 @@ def build_paloalto_lifecycle_card(result: dict[str, Any]) -> dict[str, Any]:
 
     if needs_live_refresh:
         snap_note = f"showing snapshot {snapshot_updated_at}" if snapshot_updated_at else "showing snapshot"
-        subtitle = f"PAN-OS branch support & patch status · Fetching live data… ({snap_note})"
+        subtitle = f"PAN-OS branch support & patch status · Checking lifecycle catalog… ({snap_note})"
     else:
         subtitle = f"PAN-OS branch support & patch status · Source: {source_label}"
 
@@ -296,6 +298,9 @@ def _asa_display_rows(result: dict[str, Any]) -> list[dict[str, str]]:
         {"label": "Hardware / Platform", "value": str(result.get("platform_hint") or "Unknown")},
         {"label": "Latest Release in Branch", "value": latest_val},
         {"label": "Branch End of Life (EOL)", "value": branch_eos_val},
+        {"label": "Catalog Updated", "value": str(result.get("snapshot_updated_at") or "Unknown")},
+        {"label": "Data Freshness", "value": str(result.get("data_freshness") or "offline").title()},
+        {"label": "Last Successful Update", "value": str(result.get("last_successful_update") or "Unknown")},
     ]
 
 
@@ -309,7 +314,12 @@ def build_cisco_asa_lifecycle_card(result: dict[str, Any]) -> dict[str, Any]:
         "subtitle": f"ASA branch support & release status · Source: {source_label}",
         "source_label": source_label,
         "snapshot_updated_at": str(result.get("snapshot_updated_at") or ""),
-        "needs_live_refresh": False,
+        "needs_live_refresh": bool(result.get("needs_live_refresh")),
+        "data_freshness": result.get("data_freshness", "offline"),
+        "last_successful_update": result.get("last_successful_update"),
+        "source_updates": result.get("source_updates", {}),
+        "refresh_params": {"vendor": "cisco_asa", "version": str(result.get("asa_version") or ""),
+                           "model": str(result.get("platform_hint") or "")},
         "badge": {
             "id": "asa_lifecycle_badge",
             "text": str(result.get("badge_text") or "ASA Lifecycle Unknown"),
