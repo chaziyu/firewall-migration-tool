@@ -14,8 +14,7 @@ from ..relationships.references import (
     resolve_proxy_address_refs,
     resolve_scoped_reference,
 )
-from ..report_values import policy_nat_entries, policy_nat_review
-from ..transform.policies import effective_policy_action
+from ..report_values import policy_decision, policy_nat_entries, policy_nat_review, policy_positions
 from ..transform.nat import nat_modes
 from ..validation.index import ValidationIssueIndex
 from .shared import _messages, _review, _source_details, _source_rows
@@ -25,6 +24,7 @@ _POLICY_DETAIL_FIELDS = (
     "srcaddr_negate", "dstaddr_negate", "service_negate", "groups", "users", "logtraffic", "comments",
     "utm_status", "inspection_mode", "profile_type", "profile_group", "av_profile", "ips_sensor",
     "webfilter_profile", "dnsfilter_profile", "application_list", "ssl_ssh_profile", "vpntunnel",
+    "casb_profile", "icap_profile", "virtual_patch_profile",
     "nat64", "nat46", "natinbound", "natoutbound", "natip", "ippool", "poolname", "poolname6",
     "dlp_profile", "match_vip", "match_vip_only", "traffic_shaper", "traffic_shaper_reverse", "ztna_status",
     "timeout_send_rst", "auto_asic_offload", "np_acceleration", "session_ttl", "ztna_ems_tag", "per_ip_shaper",
@@ -47,11 +47,9 @@ def build_firewall_policy_rows(
     policy_details = _source_rows(config.policies, _POLICY_DETAIL_FIELDS)
     references = derived.references
     modes = nat_modes(config)
-    orders: dict[str, int] = {}
-    for item, row in zip(config.policies, policy_details):
+    for (item, position), row in zip(policy_positions(config.policies), policy_details):
         scope = item.vdom or "root"
-        orders[scope] = orders.get(scope, 0) + 1
-        row["rule_order"] = orders[scope]
+        row["rule_order"] = position
         key = (item.vdom, item.policy_id)
         nat_items = nat.get(key, ())
         service_catalog = []
@@ -88,13 +86,10 @@ def build_firewall_policy_rows(
         row["profile_protocol_options"] = item.profile_protocol_options
         row["per_ip_shaper"] = item.per_ip_shaper
         row["action"] = item.action
-        row["effective_action"] = effective_policy_action(item.action)
-        row["action_origin"] = "Explicit" if "action" in item.explicit_fields else "FortiOS default"
+        row.update(policy_decision(item))
         row["nat"] = item.nat
         row["nat_mode"] = modes.get(scope, "Unverified")
         row["status"] = item.status
-        row["effective_status"] = item.status or "enable"
-        row["status_origin"] = "Explicit" if "status" in item.explicit_fields else "FortiOS default"
         row["snat_type_display"] = "; ".join(n.translation_type for n in nat_items) if nat_counts[key] == 1 and item.policy_id is not None else "Unresolved"
         row["internet_service_catalog"] = service_catalog
         row["review"] = _review(

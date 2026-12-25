@@ -289,11 +289,21 @@ const FMC_POLICY_DETAILS = new Set(['rule_id', 'policy_id', 'native_rule_id', 'c
   'source_context', 'scope_details', 'domain_id', 'device_id', 'virtual_router_id', 'virtual_router_name',
   'parent_policy_id', 'parent_policy_name', 'acl_evidence', 'default_settings', 'default_action', 'additional_settings'])
 
+const FORTIGATE_POLICY_DETAILS = new Set(['object_id', 'action_origin', 'status_origin',
+  'explicit_fields', 'additional_settings', 'internet_service_catalog'])
+
 export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
   const policy = isPolicyDefaultSection(subsection, vendor)
   const required = new Set([...REQUIRED_COLUMNS, ...(policy ? policyColumnOrder(vendor) : CORE_COLUMNS[vendor]?.[subsection] ?? []),
     ...(subsection === 'interface_topology' ? INTERFACE_DEFAULT_COLUMNS : [])])
   const fmcPolicy = vendor === 'cisco_ftd' && subsection === 'policies'
+  const fortigatePolicy = vendor === 'fortigate' && subsection === 'policies'
+  const redundant = new Set<string>()
+  if (fortigatePolicy) {
+    for (const [raw, preferred] of [['action', 'effective_action'], ['status', 'effective_status'], ['source_name', 'name']]) {
+      if (rows.some(row => hasReportedValue(row[preferred])) && rows.every(row => !hasReportedValue(row[raw]) || (hasReportedValue(row[preferred]) && (raw !== 'source_name' || row[raw] === row[preferred])))) redundant.add(raw)
+    }
+  }
   const hasPosition = fmcPolicy && rows.some(row => hasReportedValue(row.position))
   const hasCollectionOrder = fmcPolicy && rows.some(row => hasReportedValue(row.collection_order))
   const seen = new Set<string>()
@@ -301,6 +311,7 @@ export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
     for (const key of Object.keys(row)) {
       if (
         seen.has(key)
+        || (fortigatePolicy && (FORTIGATE_POLICY_DETAILS.has(key) || redundant.has(key)))
         || (fmcPolicy && FMC_POLICY_DETAILS.has(key) && !(key === 'collection_order' && !hasPosition && hasCollectionOrder) && !(key === 'rule_id' && !hasPosition && !hasCollectionOrder))
         || (vendor === 'cisco_ftd' && subsection === 'vpn_tunnels' && key === 'endpoint_details')
         || (!required.has(key) && !hasReportedValue(row[key]))

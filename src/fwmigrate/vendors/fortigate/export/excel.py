@@ -877,7 +877,7 @@ def _sheet_note(
     if sheet_name == "Policies" and row_count:
         return (
             f"{row_count} record(s). {_POLICY_ACTION_NOTE} "
-            "Policy Order is source sequence within the VDOM; Action Origin distinguishes explicit actions from the FortiOS default. "
+            "Policy Order is source sequence within the VDOM; Action Origin and Status Origin distinguish explicit values from FortiOS defaults. "
             "Other values are explicit source data unless identified as derived or analysis output."
         )
 

@@ -615,15 +615,12 @@ end
         self.assertEqual("No", group["web-services"][groups.index("Generated")])
 
         policies, rows = self._rows(workbook["Policies"])
-        self.assertIsNotNone(rows[0][policies.index("Source Name")])
-        self.assertEqual(rows[0][policies.index("Source Name")], rows[0][policies.index("Policy Name")])
-        self.assertIsNotNone(rows[1][policies.index("Source Name")])
-        self.assertIsNotNone(rows[2][policies.index("Source Name")])
+        self.assertNotIn("Source Name", policies)
+        self.assertTrue(all(rows[index][policies.index("Policy Name")] is not None for index in (0, 1, 2)))
         self.assertNotEqual(
             rows[1][policies.index("Policy Name")],
             rows[2][policies.index("Policy Name")],
         )
-        self.assertTrue(all(rows[index][policies.index("Policy Name")] == rows[index][policies.index("Source Name")] for index in (1, 2)))
         self.assertNotIn(
             "Normalized policy name collision",
             rows[1][policies.index("Review Reasons")] or "",
@@ -632,7 +629,7 @@ end
             "Normalized policy name collision",
             rows[2][policies.index("Review Reasons")] or "",
         )
-        self.assertEqual(rows[3][policies.index("Policy Name")], rows[3][policies.index("Source Name")])
+        self.assertIsNotNone(rows[3][policies.index("Policy Name")])
         self.assertEqual("pool1", rows[1][policies.index("IP Pool Name")])
         self.assertEqual("port1: 192.0.2.1; port2: No configured IPv4", rows[2][policies.index("SNAT Address")])
 

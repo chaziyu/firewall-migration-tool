@@ -585,7 +585,7 @@ test('policy defaults preserve active match restrictions and hide technical meta
     for (const key of required) assert.ok(defaults.includes(key), vendor + ': missing ' + key)
     for (const key of optional) {
       assert.ok(!defaults.includes(key), vendor + ': unexpected ' + key)
-      if (vendor === 'cisco_ftd' && ['rule_id', 'policy_id', 'acl_evidence'].includes(key)) {
+      if ((vendor === 'cisco_ftd' && ['rule_id', 'policy_id', 'acl_evidence'].includes(key)) || (vendor === 'fortigate' && ['action', 'internet_service_catalog'].includes(key))) {
         assert.ok(!all.includes(key), vendor + ': evidence belongs in row details ' + key)
         assert.ok(detailGroups(row, 'policies', vendor).some(group => group.fields.some(([field]) => field === key)))
       } else assert.ok(all.includes(key), vendor + ': hidden field inaccessible ' + key)
@@ -626,4 +626,19 @@ test('compact object and network defaults preserve scope, fields and saved prefe
   const ports = [{ switch_id: 'switch', port_name: 'port1', vlan: 'vlan10', allowed_vlans: ['vlan20'], configured_trunk: 'trunk', topology_identity: 'id', relationship_issues: ['unresolved'] }]
   assert.deepEqual(defaultColumns(ports, 'managed_switch_ports', 'fortigate'), ['switch_id', 'port_name', 'vlan', 'allowed_vlans', 'configured_trunk', 'relationship_issues'])
   assert.ok(rowColumns(ports, 'managed_switch_ports', 'fortigate').includes('topology_identity'))
+})
+
+
+test('FortiGate policy chooser consolidates display aliases while preserving CLI ID and raw evidence', () => {
+  const row = { policy_id: 0, rule_order: 1, name: 'rule', source_name: 'rule', action: 'accept',
+    effective_action: 'accept', status: 'enable', effective_status: 'enable', action_origin: 'Explicit',
+    status_origin: 'FortiOS default', object_id: 'source-id', explicit_fields: ['action'],
+    additional_settings: { future: 'retained' }, casb_profile: 'CASB', logtraffic: 'all' }
+  const columns = rowColumns([row], 'policies', 'fortigate')
+  for (const key of ['policy_id', 'rule_order', 'name', 'effective_action', 'effective_status', 'casb_profile', 'logtraffic']) assert.ok(columns.includes(key))
+  for (const key of ['source_name', 'action', 'status', 'action_origin', 'status_origin', 'object_id', 'explicit_fields', 'additional_settings']) {
+    assert.ok(!columns.includes(key))
+    assert.ok(detailGroups(row, 'policies', 'fortigate').some(group => group.fields.some(([field]) => field === key)))
+  }
+  assert.ok(rowColumns([row, { action: 'deny' }], 'policies', 'fortigate').includes('action'))
 })

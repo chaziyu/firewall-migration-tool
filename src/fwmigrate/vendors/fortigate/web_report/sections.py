@@ -6,9 +6,7 @@ from collections import defaultdict
 from typing import Any
 
 
-from ..report_values import address_value
-from ..address_semantics import classify_address
-from fwmigrate.source_reporting.address_presentation import address_object_id, project_address
+from ..report_values import address_report_records
 from ..derived import DerivedViews
 from ..relationships.managed_switch_topology import port_identity
 from ..model.source import FGConfig
@@ -155,35 +153,15 @@ def _interface_topology_rows(
 def _address_rows(config: FGConfig, issue_index: ValidationIssueIndex, fortios_version: str | None = None,
                   references: dict[str, list[dict[str, Any]]] | None = None) -> list[dict[str, Any]]:
     rows = []
-    occurrences: dict[tuple[str | None, str, str], int] = defaultdict(int)
-    for item in config.addresses:
-        section = "firewall address6" if item.address_family == "ipv6" else "firewall address"
-        occurrence_key = (item.vdom, section, item.name)
-        occurrence = occurrences.get(occurrence_key, 0)
-        occurrences[occurrence_key] = occurrence + 1
-        semantics = classify_address(item, fortios_version=fortios_version)
+    for item, value, metadata in address_report_records(config.addresses, fortios_version):
         rows.append({
             "name": item.name,
             "vdom": item.vdom,
             "address_family": item.address_family,
             "type": item.type,
-            "value": address_value(item),
-            **project_address(
-                vendor="fortigate",
-                identity=("fortigate", item.vdom, section, item.address_family, item.name, occurrence),
-                name=item.name,
-                scope_id=item.vdom,
-                source_section=section,
-                source_path=None,
-                source_type=item.type,
-                configured_family=item.address_family,
-                semantics=semantics,
-                selector_interface=item.interface,
-                associated_interface=item.associated_interface,
-            ),
-            "incoming_references": (references or {}).get(address_object_id(
-                ("fortigate", item.vdom, section, item.address_family, item.name, occurrence)
-            ), []),
+            "value": value,
+            **metadata,
+            "incoming_references": (references or {}).get(metadata["object_id"], []),
             "selector_interface": item.interface, "country": item.country, "macaddr": item.macaddr,
             "sub_type": item.sub_type, "obj_tag": item.obj_tag, "obj_type": item.obj_type, "tag_type": item.tag_type,
             "associated_interface": item.associated_interface,
