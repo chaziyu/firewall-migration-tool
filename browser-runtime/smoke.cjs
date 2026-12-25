@@ -486,8 +486,11 @@ function syntheticFmcArchive() {
     try {
       const recovery = await recoveryContext.newPage();
       let failedOnce = false;
-      await recovery.route(/\\/assets\\/[^/?]+\\.js(?:\\?.*)?$/, async route => {
-        if (!failedOnce && route.request().resourceType() === 'script') {
+      const entry = await page.locator('script[type="module"][src]').first().getAttribute('src');
+      assert.ok(entry, 'React entry module is present');
+      const entryUrl = new URL(entry, projectUrl).href;
+      await recovery.route(url => url.href === entryUrl, async route => {
+        if (!failedOnce) {
           failedOnce = true;
           await route.abort('failed');
         } else await route.continue();
@@ -499,6 +502,16 @@ function syntheticFmcArchive() {
       assert.ok(failedOnce, 'Initial script failure was exercised');
       await recovery.waitForFunction(() => !new URL(location.href).searchParams.has('__fmt_retry'));
       assert.equal(await recovery.locator('#fmt-startup').count(), 0);
+      // Persistent failure is visible after one retry; never enter a reload loop.
+      const broken = await recoveryContext.newPage();
+      let documentRequests = 0;
+      broken.on('request', request => { if (request.isNavigationRequest() && request.frame() === broken.mainFrame()) documentRequests++; });
+      await broken.route(url => url.href === entryUrl, route => route.abort('failed'));
+      await broken.goto(projectUrl).catch(error => {
+        if (!String(error).includes('ERR_ABORTED')) throw error;
+      });
+      await broken.locator('#fmt-startup[role="alert"]').waitFor({state:'visible', timeout:35000});
+      assert.equal(documentRequests, 2, 'Persistent entry failure triggers only one retry');
     } finally { await recoveryContext.close(); }
     console.log('Browser-local preview, Excel, home navigation and migration workspace smoke passed.');
   } finally { await browser.close(); }

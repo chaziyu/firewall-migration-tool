@@ -98,3 +98,10 @@ test('mutable entry points are never stored; asset revalidation retains cache po
   const { env } = fixture(404);
   assert.equal((await worker.fetch(request('/assets/missing.js', 'MY'), env)).headers.get('Cache-Control'), 'no-store');
 });
+
+test('service worker does not force activation over a live workspace or intercept entry navigations', () => {
+  const source = readFileSync(new URL('../static-cache.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /self\.skipWaiting\s*\(/);
+  assert.match(source, /request\.mode === 'navigate'/);
+  assert.match(source, /request\.cache === 'reload'/);
+});

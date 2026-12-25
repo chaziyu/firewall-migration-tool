@@ -435,7 +435,7 @@ def build(*, skip_frontend: bool = False, pack_zip: bool = False, zip_out: Path 
     html = html.replace(
         '<div id="root"></div>',
         '<div id="root"><div id="fmt-startup" role="status" style="padding:2rem;font-family:system-ui">'
-        '<p>Loading Firewall Migration Tool…</p><a href="./" hidden>Reload application</a></div></div>',
+        '<p>Loading Firewall Migration Tool…</p><a href="./">Reload application</a></div></div>',
         1,
     )
     index.write_text(html, encoding="utf-8")

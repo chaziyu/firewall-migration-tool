@@ -11,7 +11,6 @@
     if (node) {
       node.setAttribute('role', 'alert');
       node.querySelector('p').textContent = 'The application could not start. Reload the page to retry.';
-      node.querySelector('a').hidden = false;
     }
   }
   function recover() {
@@ -27,7 +26,8 @@
   }
   function onAssetError(event) {
     const target = event.target;
-    if (target instanceof HTMLScriptElement && target.type === 'module') recover();
+    if ((target instanceof HTMLScriptElement && target.type === 'module') ||
+        (target instanceof HTMLLinkElement && target.rel === 'modulepreload')) recover();
   }
   function onPreloadError(event) {
     if (mounted) return; // Never reload an active workspace or discard customer data.
