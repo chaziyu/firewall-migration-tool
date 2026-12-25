@@ -61,6 +61,22 @@ jobs:
             args+=(--hardware)
           fi
           python scripts/maintenance/refresh_lifecycle.py "${args[@]}"
+      - name: Summarize source checks
+        if: always()
+        run: |
+          if [[ -f lifecycle-review.json ]]; then
+            python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+          data = json.loads(Path("lifecycle-review.json").read_text())
+          print("### Lifecycle source review")
+          print("Changed catalogs: " + (", ".join(data["changed_catalogs"]) or "none"))
+          print("Failed sources: " + (", ".join(data["failed_sources"]) or "none"))
+          print("Verified-field conflicts / other findings: " + str(len(data["review_findings"])))
+          print("Hardware difference categories: " + (", ".join(data["hardware_differences"]) or "none"))
+          print("See the lifecycle-candidate artifact for the evidence.")
+          PY
+          fi
       - name: Test candidate catalogs
         run: python -m pytest -q tests/analysis/test_lifecycle.py tests/analysis/test_refresh_lifecycle.py tests/reporting/test_excel_export_lifecycle.py tests/vendors/cisco_asa/test_security_and_lifecycle.py tests/web/test_web_lifecycle.py
       - name: Upload evidence and candidate catalogs
@@ -80,7 +96,7 @@ jobs:
             echo "No catalog changes." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          branch=automation/lifecycle-snapshot-$GITHUB_RUN_ID
+          branch=automation/lifecycle-snapshot-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT
           existing=$(gh pr list --state open --base main --json headRefName,url --jq '[.[] | select(.headRefName | startswith("automation/lifecycle-snapshot-"))][0].url // empty')
           if [[ -n "$existing" ]]; then
             echo "Existing review PR retained: $existing. Latest candidate is in the artifact." >> "$GITHUB_STEP_SUMMARY"
@@ -92,4 +108,4 @@ jobs:
           git add -- "$dir"
           git commit -m "Refresh lifecycle catalog snapshots"
           git push origin "$branch"
-          gh pr create --base main --head "$branch" --title "Refresh lifecycle catalog snapshots" --body "Validated candidate lifecycle data. Review source conflicts and hardware evidence in the lifecycle-candidate artifact for this workflow run. No auto-merge."
+          gh pr create --base main --head "$branch" --title "Refresh lifecycle catalog snapshots" --body "Validated candidate lifecycle data. Review source conflicts and hardware evidence in the lifecycle-candidate artifact for workflow run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. No auto-merge."

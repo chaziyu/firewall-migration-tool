@@ -43,3 +43,19 @@ def test_no_change_does_not_rewrite(tmp_path):
 def test_live_secondary_does_not_override_verified_fortios_date():
     data = {"7.4": {"eos": "2028-11-11", "field_provenance": {"eos": {"verification_status": "verified"}}}}
     assert lc._merge_branches(data, {"7.4": {"eos": "2027-01-01"}}, None)["7.4"]["eos"] == "2028-11-11"
+
+def test_hardware_differences_do_not_delete_missing_models():
+    diff = refresh.hardware_differences({"fg_compat": {"branch": "8.0", "models": ["FG-NEW-SYNTHETIC"]}})
+    assert diff["fg_compat"]["new_positive_evidence"] == ["FG-NEW-SYNTHETIC"]
+    assert diff["fg_compat"]["missing_requires_review"]
+    assert "fg_hardware" not in diff
+
+
+def test_asa_eol_requires_explicit_last_date_of_support():
+    source = b"<table><tr><td>Last Date of Support: App SW</td><td>Support ends</td><td>September 30, 2028</td></tr></table>"
+    assert refresh.asa_eol(source)["eos"] == "2028-09-30"
+
+
+def test_panos_hardware_does_not_confuse_components_with_appliances():
+    raw = b"<table><tr><th>End-of-Sale Product</th></tr><tr><td>PAN-PA-5450-AC-SYS PAN-PA-410</td><td>Mar 22, 2027</td><td>Mar 21, 2032</td><td></td><td>PAN-OS 12.1</td></tr></table>"
+    assert set(refresh.panos_hardware(raw)) == {"PA-410"}

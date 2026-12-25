@@ -151,7 +151,8 @@ def panos_hardware(raw):
             if len(row) < 5:
                 continue
             # Exact appliance SKUs only, not series, components or suffix variants.
-            names = re.findall(r"\bPAN-(PA-\d+[A-Z]?)\b", row[0])
+            names = [token.removeprefix("PAN-") for token in row[0].split()
+                     if re.fullmatch(r"PAN-PA-\d+[A-Z]?", token)]
             if not names:
                 continue
             eoo, eos = date_value(row[1]), date_value(row[2])
@@ -179,6 +180,11 @@ def fortios_models(raw):
                 models.update(re.findall(r"\b(?:FG|FWF|FGR|FFW)-[A-Z0-9]+(?:-[A-Z0-9]+)*\b", row[1]))
     if len(models) < 20:
         raise ValueError("incomplete supported-model table")
+    # Chassis member tables are distinct from the main product-family table.
+    for table in rows(raw):
+        for row in table:
+            if len(row) == 2 and re.fullmatch(r"FG-\d+[A-Z]", row[0]):
+                models.update(re.findall(r"\bFG-[A-Z0-9]+(?:-[A-Z0-9]+)*\b", row[1]))
     return {"branch": match[1], "models": sorted(models)}
 
 
@@ -233,6 +239,53 @@ def asa_links(raw):
     return links
 
 
+def asa_compat(raw):
+    evidence = []
+    for table in rows(raw):
+        if not table:
+            continue
+        for row in table:
+            if len(row) > 1 and re.search(r"\b(?:ASA 55\d\d|Firepower|Secure Firewall|ASAv)\b", row[0], re.I):
+                evidence.append(row)
+    if not evidence:
+        raise ValueError("no explicit ASA platform rows")
+    return evidence
+
+
+def hardware_differences(results):
+    """Review positive evidence only; disappearance is not evidence of EOL."""
+    fg = json.loads(lc._CATALOG_PATH.read_text(encoding="utf-8"))
+    pa = json.loads(lc._PA_CATALOG_PATH.read_text(encoding="utf-8"))
+    differences = {}
+    for source, catalog in (("fg_hardware", fg), ("pa_hardware", pa)):
+        records = []
+        for model, values in results.get(source, {}).items():
+            existing = catalog.get("models", {}).get(model, {})
+            for field, value in values.items():
+                if existing.get(field) != value or existing.get("field_verification", {}).get(field) != "verified":
+                    records.append({"model": model, "field": field, "current": existing.get(field),
+                                    "candidate": value, "verification": existing.get("field_verification", {}).get(field, "unverified")})
+        if records:
+            differences[source] = records
+    compat = results.get("fg_compat")
+    if compat:
+        previous = fg.get("supported_models", {}).get(compat["branch"], {}).get("models", [])
+        additions = sorted(set(compat["models"]) - set(previous))
+        missing = sorted(set(previous) - set(compat["models"]))
+        if additions or missing:
+            differences["fg_compat"] = {"branch": compat["branch"], "new_positive_evidence": additions,
+                                        "missing_requires_review": missing}
+    pa_compat_changes = []
+    for model, branches in results.get("pa_compat", {}).items():
+        existing = pa.get("models", {}).get(model, {}).get("supported_branches", {})
+        additions = sorted(set(branches) - set(existing))
+        if additions:
+            pa_compat_changes.append({"model": model, "new_positive_evidence": additions})
+    if pa_compat_changes:
+        differences["pa_compat"] = pa_compat_changes
+    return differences
+
+
 def asa_eol(raw):
     fields = {}
     for table in rows(raw):
@@ -271,7 +324,8 @@ def patch(entry, values, source, parser, *, official=False, verified=False, find
         if findings is not None:
             findings.append(f"Older release {version} from {source}; retained {entry['latest']}")
         return
-    if verified and not official:
+    existing_provenance = entry.get("field_provenance", {}).get("latest", {})
+    if (verified or existing_provenance.get("verification_status") == "verified") and not official:
         return
     if new == old and not values.get("latest_date"):
         return
@@ -343,7 +397,7 @@ def refresh(write=False, hardware=False, report_path=None):
                      "pa_hardware": lambda: panos_hardware(fetch(PA_HARDWARE)),
                      "fg_compat": lambda: fortios_models(fetch(FG_COMPAT)),
                      "pa_compat": lambda: panos_compat(fetch(PA_COMPAT)),
-                     "asa_compat": lambda: {"tables": len(rows(fetch(ASA_COMPAT)))}})
+                     "asa_compat": lambda: asa_compat(fetch(ASA_COMPAT))})
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(lambda pair: checked(*pair), jobs.items()))
     links = results.get("asa_index", {})
@@ -389,6 +443,9 @@ def refresh(write=False, hardware=False, report_path=None):
         for branch, fields in results.get("panos", {}).items():
             entry = data["branches"].setdefault(branch, {"field_verification": {}})
             verification = entry["field_verification"]
+            # Secondary dates are evidence, not verified PAN-OS support milestones.
+            if verification.get("standard_support_end") != "verified":
+                dates(entry, {key: fields.get(key) for key in ("release_date", "eos")}, lc._PA_ENDOFLIFE_URL, False)
             before = (entry.get("latest"), entry.get("latest_date"))
             patch(entry, fields, lc._PA_ENDOFLIFE_URL, lc._parse_panos_version_tuple,
                   verified=verification.get("latest") == "verified", findings=findings)
@@ -407,10 +464,11 @@ def refresh(write=False, hardware=False, report_path=None):
     changed = [path.name for path, apply in ((lc._CATALOG_PATH, fortigate), (lc._PA_CATALOG_PATH, panos), (lc._ASA_CATALOG_PATH, asa))
                if update_catalog(path, apply, write=write)]
     report = {"changed_catalogs": changed, "failed_sources": sorted(failures), "review_findings": sorted(set(findings)),
+              "hardware_differences": hardware_differences(results) if hardware else {},
               "hardware_review": {name: results[name] for name in ("fg_hardware", "pa_hardware", "fg_compat", "pa_compat", "asa_compat") if name in results}}
     if report_path:
         Path(report_path).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({key: value for key, value in report.items() if key != "hardware_review"}, indent=2))
+    print(json.dumps({key: value for key, value in report.items() if key not in ("hardware_review", "hardware_differences")}, indent=2))
     return 0 if any(name in results for name in ("endoflife", "rss", "panos", "fg_software", "pa_software")) or any(name.startswith("asa:") for name in results) else 1
 
 
