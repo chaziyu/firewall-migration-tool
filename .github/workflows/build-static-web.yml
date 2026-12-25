@@ -121,7 +121,7 @@ jobs:
 
       - name: Install Chromium smoke-test tooling
         run: |
-          npm install --prefix "$RUNNER_TEMP/web-smoke" playwright
+          npm install --prefix "$RUNNER_TEMP/web-smoke" playwright wrangler@4.177.0
           "$RUNNER_TEMP/web-smoke/node_modules/.bin/playwright" install --with-deps chromium
 
       - name: Run static web smoke and privacy checks
@@ -130,14 +130,20 @@ jobs:
           SMOKE_ADDRESS_COUNT: ${{ inputs.smoke_address_count || 12000 }}
           EXPECT_WASM: '1'
           SMOKE_BASE_URL: http://127.0.0.1:8765/
+          EXPECT_CLOUDFLARE: '1'
+          WRANGLER_SEND_METRICS: 'false'
         run: |
-          python -m http.server 8765 --bind 127.0.0.1 --directory dist-web &
+          # Local-only simulated edge metadata; production country checks are unchanged.
+          export CLOUDFLARE_CF_FETCH_PATH="$RUNNER_TEMP/fmt-cf.json"
+          printf '{"country":"MY"}\n' > "$CLOUDFLARE_CF_FETCH_PATH"
+          "$RUNNER_TEMP/web-smoke/node_modules/.bin/wrangler" dev --local --ip 127.0.0.1 --port 8765 > "$RUNNER_TEMP/wrangler-smoke.log" 2>&1 &
           server=$!
-          trap 'kill "$server" || true' EXIT
-          for i in $(seq 1 30); do
+          trap 'kill "$server" || true; tail -n 80 "$RUNNER_TEMP/wrangler-smoke.log"' EXIT
+          for i in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:8765/version.json > /dev/null; then break; fi
             sleep 1
           done
+          curl -fsS http://127.0.0.1:8765/version.json > /dev/null
           node browser-runtime/smoke.cjs
 
       - name: Upload static web release package

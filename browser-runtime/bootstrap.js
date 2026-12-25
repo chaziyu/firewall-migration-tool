@@ -7,7 +7,7 @@
   // static-cache.js lives at the app root (two levels above engine/<hash>/bootstrap.js).
   const swUrl = new URL('../../static-cache.js', script.src);
   if ('serviceWorker' in navigator && globalThis.isSecureContext) {
-    navigator.serviceWorker.register(swUrl).catch(() => {});
+    navigator.serviceWorker.register(swUrl, {updateViaCache: 'none'}).catch(() => {});
   }
 
   const pending = new Map();

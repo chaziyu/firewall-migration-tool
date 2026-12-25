@@ -80,3 +80,21 @@ test('all static assets must pass the Worker and version previews stay disabled'
   assert.match(config, /^preview_urls = false$/m);
   assert.match(config, /^binding = "ASSETS"$/m);
 });
+
+test('mutable entry points are never stored; asset revalidation retains cache policy', async () => {
+  for (const status of [200, 304]) {
+    for (const path of ['/', '/index.html', '/version.json', '/static-cache.js', '/startup.js', '/theme-init.js']) {
+      const { env } = fixture(status);
+      const response = await worker.fetch(request(path, 'MY'), env);
+      assert.equal(response.headers.get('Cache-Control'), 'no-store', path);
+      verifyHeaders(response);
+    }
+    for (const path of ['/assets/app-hash.js', '/runtime/core.wasm', '/engine/hash/bootstrap.js']) {
+      const { env } = fixture(status);
+      const response = await worker.fetch(request(path, 'MY'), env);
+      assert.equal(response.headers.get('Cache-Control'), 'private, no-cache', path);
+    }
+  }
+  const { env } = fixture(404);
+  assert.equal((await worker.fetch(request('/assets/missing.js', 'MY'), env)).headers.get('Cache-Control'), 'no-store');
+});

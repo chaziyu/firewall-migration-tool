@@ -58,7 +58,13 @@ function syntheticFmcArchive() {
       if (url.protocol.startsWith('http') && (url.origin !== projectOrigin ||
           url.pathname.startsWith('/api/') || request.method() !== 'GET')) forbidden.push(url.pathname);
     });
-    await page.goto(projectUrl);
+    const initialResponse = await page.goto(projectUrl);
+    assert.ok(initialResponse.ok(), 'Initial document loads');
+    if (process.env.EXPECT_CLOUDFLARE === '1') {
+      assert.equal(initialResponse.headers()['cache-control'], 'no-store');
+      assert.equal(initialResponse.headers()['x-frame-options'], 'DENY');
+      assert.match(initialResponse.headers()['content-security-policy'], /frame-ancestors 'none'/);
+    }
     const bootstrapUrl = await page.locator('script[src$="/bootstrap.js"]').evaluate(script => script.src);
     const runtimeManifestResponse = await page.request.get(new URL('manifest.json', bootstrapUrl).href);
     assert.ok(runtimeManifestResponse.ok(), 'Engine manifest is published');
@@ -458,6 +464,42 @@ function syntheticFmcArchive() {
     assert.ok(cached.every(path => /\/(?:runtime|packages|engine|assets|fonts)\//.test(path)));
     assert.deepEqual(errors, []);
     assert.deepEqual(forbidden, []);
+
+    // Fresh navigation, normal reload, and reopening with existing browser storage.
+    const startupContext = await browser.newContext();
+    try {
+      const first = await startupContext.newPage();
+      const ready = target => target.locator('.fw-read-source-options input[value="fmc_backup"]').waitFor({state:'attached', timeout:60000});
+      await first.goto(projectUrl);
+      await ready(first);
+      await first.reload();
+      await ready(first);
+      await first.close();
+      const reopened = await startupContext.newPage();
+      await reopened.goto(projectUrl);
+      await ready(reopened);
+      assert.equal(await reopened.locator('#fmt-startup').count(), 0);
+    } finally { await startupContext.close(); }
+
+    // A failed first entry module should trigger one fresh navigation, not a blank page.
+    const recoveryContext = await browser.newContext({serviceWorkers:'block'});
+    try {
+      const recovery = await recoveryContext.newPage();
+      let failedOnce = false;
+      await recovery.route(/\\/assets\\/[^/?]+\\.js(?:\\?.*)?$/, async route => {
+        if (!failedOnce && route.request().resourceType() === 'script') {
+          failedOnce = true;
+          await route.abort('failed');
+        } else await route.continue();
+      });
+      await recovery.goto(projectUrl).catch(error => {
+        if (!String(error).includes('ERR_ABORTED')) throw error;
+      });
+      await recovery.locator('.fw-read-source-options input[value="fmc_backup"]').waitFor({state:'attached', timeout:60000});
+      assert.ok(failedOnce, 'Initial script failure was exercised');
+      await recovery.waitForFunction(() => !new URL(location.href).searchParams.has('__fmt_retry'));
+      assert.equal(await recovery.locator('#fmt-startup').count(), 0);
+    } finally { await recoveryContext.close(); }
     console.log('Browser-local preview, Excel, home navigation and migration workspace smoke passed.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

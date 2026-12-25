@@ -11,7 +11,8 @@ for (const bucket of CACHE_BUCKETS) {
   }
 }
 
-self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
+// Let an updated worker wait until the previous build's controlled tabs close.
+// Immediate activation would remove assets still referenced by a live workspace.
 self.addEventListener('activate', event => event.waitUntil((async () => {
   try {
     // Only delete obsolete versions of each tier. Updating engine/ never evicts
@@ -27,7 +28,7 @@ self.addEventListener('activate', event => event.waitUntil((async () => {
 
 self.addEventListener('fetch', event => {
   const request = event.request;
-  if (request.method !== 'GET') return;
+  if (request.method !== 'GET' || request.mode === 'navigate' || request.cache === 'reload' || request.cache === 'no-store') return;
   const cacheName = assetToBucket.get(request.url);
   if (!cacheName) return;
   event.respondWith((async () => {

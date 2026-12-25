@@ -412,6 +412,7 @@ def build(*, skip_frontend: bool = False, pack_zip: bool = False, zip_out: Path 
     )
 
     # 5. Update index.html with strict CSP and independent bootstrap script.
+    shutil.copy2(Path(__file__).with_name("startup.js"), OUT / "startup.js")
     index = OUT / "index.html"
     html = index.read_text(encoding="utf-8").replace('src="/theme-init.js"', 'src="./theme-init.js"')
     html = html.replace('href="/favicon.svg"', 'href="./favicon.svg"')
@@ -426,9 +427,15 @@ def build(*, skip_frontend: bool = False, pack_zip: bool = False, zip_out: Path 
         "<head>",
         '<head>\n    <meta http-equiv="Content-Security-Policy" content="'
         + policy
-        + '">\n    <script src="./'
+        + '">\n    <script src="./startup.js"></script>\n    <script src="./'
         + engine_rel
         + '/bootstrap.js"></script>',
+        1,
+    )
+    html = html.replace(
+        '<div id="root"></div>',
+        '<div id="root"><div id="fmt-startup" role="status" style="padding:2rem;font-family:system-ui">'
+        '<p>Loading Firewall Migration Tool…</p><a href="./" hidden>Reload application</a></div></div>',
         1,
     )
     index.write_text(html, encoding="utf-8")
