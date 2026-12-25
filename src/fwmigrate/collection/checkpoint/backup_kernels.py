@@ -2,4 +2,4 @@
 
 from fwmigrate.native_runtime import extension_reference
 
-NATIVE = extension_reference("fwmigrate.collection.checkpoint._checkpoint_native", feature="checkpoint_backup")
+NATIVE = extension_reference("fwmigrate.collection.checkpoint._checkpoint_native")

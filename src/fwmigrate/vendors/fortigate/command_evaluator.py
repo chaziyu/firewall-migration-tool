@@ -11,9 +11,7 @@ from typing import Any
 from .nodes import CommandNode, UnknownCommandNode
 from fwmigrate.native_runtime import extension_reference
 
-_fortigate_native = extension_reference(
-    "fwmigrate.vendors.fortigate._fortigate_native", feature="fortigate_extraction"
-)
+_fortigate_native = extension_reference("fwmigrate.vendors.fortigate._fortigate_native")
 
 _NATIVE_EVALUATE_COMMANDS = getattr(_fortigate_native, "evaluate_commands", None)
 

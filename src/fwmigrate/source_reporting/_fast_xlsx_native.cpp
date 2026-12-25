@@ -664,42 +664,6 @@ bool AppendRowXml(
     return true;
 }
 
-PyObject* PySerializeRow(PyObject* /*self*/, PyObject* args) {
-    Py_ssize_t row_num = 0;
-    const char* row_open_ptr = nullptr;
-    Py_ssize_t row_open_len = 0;
-    PyObject* values_obj = nullptr;
-    PyObject* fast_cell_type = nullptr;
-    PyObject* register_cell_fn = nullptr;
-    PyObject* hyperlinks_list = nullptr;
-    if (!PyArg_ParseTuple(
-            args,
-            "ns#OOOO",
-            &row_num,
-            &row_open_ptr,
-            &row_open_len,
-            &values_obj,
-            &fast_cell_type,
-            &register_cell_fn,
-            &hyperlinks_list)) {
-        return nullptr;
-    }
-
-    std::string out;
-    out.reserve(static_cast<size_t>(row_open_len) + 256);
-    if (!AppendRowXml(
-            out,
-            row_num,
-            std::string_view(row_open_ptr, static_cast<size_t>(row_open_len)),
-            values_obj,
-            fast_cell_type,
-            register_cell_fn,
-            hyperlinks_list)) {
-        return nullptr;
-    }
-    return PyBytes_FromStringAndSize(out.data(), static_cast<Py_ssize_t>(out.size()));
-}
-
 PyObject* PySerializeRowsBatch(PyObject* /*self*/, PyObject* args) {
     PyObject* batch_obj = nullptr;
     PyObject* fast_cell_type = nullptr;
@@ -1027,7 +991,6 @@ PyObject* PySerializeReadableRow(PyObject* /*self*/, PyObject* args) {
 }
 
 PyMethodDef kMethods[] = {
-    {"serialize_row", PySerializeRow, METH_VARARGS, "Serialize a worksheet row into UTF-8 OOXML bytes."},
     {"serialize_rows_batch", PySerializeRowsBatch, METH_VARARGS, "Serialize a bounded batch of worksheet rows into UTF-8 OOXML bytes."},
     {"serialize_readable_row", PySerializeReadableRow, METH_VARARGS, "Sanitize, wrap, and serialize a worksheet row into UTF-8 OOXML bytes."},
     {nullptr, nullptr, 0, nullptr},

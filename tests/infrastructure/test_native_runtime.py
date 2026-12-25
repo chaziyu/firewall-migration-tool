@@ -9,17 +9,7 @@ from types import ModuleType
 import pytest
 from openpyxl import load_workbook
 
-from fwmigrate.native_runtime import feature_enabled, load_extension, native_status
-
-
-def test_feature_enabled_uses_existing_native_feature_flag(monkeypatch):
-    monkeypatch.setenv("FWMIGRATE_NATIVE_MODE", "auto")
-    monkeypatch.setenv("FWMIGRATE_NATIVE_EXCEL_BATCH", "0")
-    assert feature_enabled("excel_batch") is False
-    monkeypatch.setenv("FWMIGRATE_NATIVE_EXCEL_BATCH", "1")
-    assert feature_enabled("excel_batch") is True
-    monkeypatch.setenv("FWMIGRATE_NATIVE_MODE", "off")
-    assert feature_enabled("excel_batch") is False
+from fwmigrate.native_runtime import load_extension, native_status
 
 
 from fwmigrate.source_reporting import fast_xlsx
@@ -27,43 +17,19 @@ from fwmigrate.source_reporting.excel_lifecycle import new_report_workbook, repo
 from scripts.build.verify_native_runtime import verify_native_runtime
 
 
-@pytest.mark.fallback
-def test_native_mode_off_skips_extension_import(monkeypatch):
-    monkeypatch.setenv("FWMIGRATE_NATIVE_MODE", "off")
-    assert load_extension("not_a_real_native_module") is None
-    assert native_status()["not_a_real_native_module"]["fallback_reason"] == "disabled"
-
-
-@pytest.mark.fallback
-def test_auto_falls_back_for_missing_extension(monkeypatch):
-    monkeypatch.setenv("FWMIGRATE_NATIVE_MODE", "auto")
-    monkeypatch.setattr("fwmigrate.native_runtime.importlib.import_module", lambda _: (_ for _ in ()).throw(ImportError()))
-    assert load_extension("not_a_real_native_module") is None
-
-
-@pytest.mark.fallback
-def test_required_mode_rejects_missing_or_disabled_extension(monkeypatch):
-    monkeypatch.setenv("FWMIGRATE_NATIVE_MODE", "required")
+def test_required_loader_rejects_missing_extension(monkeypatch):
     monkeypatch.setattr("fwmigrate.native_runtime.importlib.import_module", lambda _: (_ for _ in ()).throw(ImportError()))
     with pytest.raises(ImportError, match="Required native extension"):
         load_extension("not_a_real_native_module")
 
-    monkeypatch.setenv("FWMIGRATE_NATIVE_EXCEL_ROWS", "false")
-    with pytest.raises(ImportError, match="disabled"):
-        load_extension("not_a_real_native_module", feature="excel_rows")
 
-
-@pytest.mark.fallback
-def test_auto_does_not_hide_non_import_processing_errors(monkeypatch):
-    monkeypatch.setenv("FWMIGRATE_NATIVE_MODE", "auto")
+def test_loader_does_not_hide_non_import_processing_errors(monkeypatch):
     monkeypatch.setattr("fwmigrate.native_runtime.importlib.import_module", lambda _: (_ for _ in ()).throw(RuntimeError("broken native call")))
     with pytest.raises(RuntimeError, match="broken native call"):
         load_extension("not_a_real_native_module")
 
 
-@pytest.mark.fallback
 def test_native_status_exposes_only_module_metadata(monkeypatch):
-    monkeypatch.setenv("FWMIGRATE_NATIVE_MODE", "auto")
     module = ModuleType("fake_native")
     module.API_VERSION = 1
     monkeypatch.setattr("fwmigrate.native_runtime.importlib.import_module", lambda _: module)
@@ -78,7 +44,6 @@ def test_native_status_exposes_only_module_metadata(monkeypatch):
     }
 
 
-@pytest.mark.fallback
 def test_runtime_verifier_fails_when_a_required_extension_is_missing(tmp_path, monkeypatch):
     monkeypatch.setattr(
         "fwmigrate.native_runtime.importlib.import_module",
@@ -88,29 +53,20 @@ def test_runtime_verifier_fails_when_a_required_extension_is_missing(tmp_path, m
         verify_native_runtime(tmp_path)
 
 
-@pytest.mark.fallback
-def test_required_loader_rejects_disabled_native_feature(monkeypatch):
-    monkeypatch.setenv("FWMIGRATE_NATIVE_MODE", "required")
-    monkeypatch.setenv("FWMIGRATE_NATIVE_EXCEL_ROWS", "false")
-    with pytest.raises(ImportError, match="disabled"):
-        load_extension("fwmigrate.source_reporting._fast_xlsx_native", feature="excel_rows")
-
-
 @pytest.mark.native
 @pytest.mark.parity
 def test_fast_worksheet_native_and_python_paths_write_equivalent_xlsx(monkeypatch):
     if os.environ.get("FWMIGRATE_NATIVE_MODE") == "off":
         pytest.skip("Native worksheet delegation is covered by the required-native job")
     native = pytest.importorskip("fwmigrate.source_reporting._fast_xlsx_native")
-    monkeypatch.setattr(fast_xlsx, "_excel_batch_enabled", False)
-    original = native.serialize_row
+    original = native.serialize_rows_batch
     native_calls = []
 
     def delegated(*args):
-        native_calls.append(args[0])
+        native_calls.append(len(args[0]))
         return original(*args)
 
-    monkeypatch.setattr(native, "serialize_row", delegated)
+    monkeypatch.setattr(native, "serialize_rows_batch", delegated)
 
     def export():
         output = BytesIO()
@@ -123,8 +79,6 @@ def test_fast_worksheet_native_and_python_paths_write_equivalent_xlsx(monkeypatc
 
     native_bytes = export()
     assert native_calls
-    monkeypatch.setattr(fast_xlsx, "_fast_xlsx_native", None)
-    fallback_bytes = export()
 
     def read_rows(contents):
         workbook = load_workbook(BytesIO(contents), read_only=True, data_only=True)
@@ -133,10 +87,14 @@ def test_fast_worksheet_native_and_python_paths_write_equivalent_xlsx(monkeypatc
         finally:
             workbook.close()
 
-    assert read_rows(native_bytes) == read_rows(fallback_bytes) == [
+    assert read_rows(native_bytes) == [
         ("FortiGate", "wan1", 10),
         ("interface", None, True),
     ]
+
+    monkeypatch.setattr(fast_xlsx, "_fast_xlsx_native", None)
+    with pytest.raises(ImportError, match="_fast_xlsx_native"):
+        export()
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -220,20 +178,14 @@ print(json.dumps({
 
 
 @pytest.mark.native
-@pytest.mark.parametrize("mode", ["auto", "off", "required"])
-def test_isolated_process_modes_with_compiled_extensions(mode: str):
-    report = _run_native_probe(mode, block_native=False)
+def test_isolated_process_loads_compiled_extensions():
+    report = _run_native_probe("required", block_native=False)
     status = report["status"]
     assert report["required_errors"] == {}
-    if mode == "off":
-        assert report["loaded"] == {"anonymizer": False, "asa_fg": False, "asa_pa": False}
-        for mod_name in ("fwmigrate.sanitization._sanitize_native", "fwmigrate.analysis.objects._ip_native"):
-            assert status[mod_name] == {"enabled": False, "available": False, "fallback_reason": "disabled"}
-    else:
-        assert report["loaded"] == {"anonymizer": True, "asa_fg": True, "asa_pa": True}
-        for mod_name in ("fwmigrate.sanitization._sanitize_native", "fwmigrate.analysis.objects._ip_native"):
-            assert status[mod_name]["enabled"] is True
-            assert status[mod_name]["available"] is True
+    assert report["loaded"] == {"anonymizer": True, "asa_fg": True, "asa_pa": True}
+    for mod_name in ("fwmigrate.sanitization._sanitize_native", "fwmigrate.analysis.objects._ip_native"):
+        assert status[mod_name]["enabled"] is True
+        assert status[mod_name]["available"] is True
     assert report["outputs"] == {
         "anonymizer_masked": True,
         "asa_fg": ["10.0.0.0/23"],
@@ -241,38 +193,19 @@ def test_isolated_process_modes_with_compiled_extensions(mode: str):
     }
 
 
-@pytest.mark.fallback
-@pytest.mark.parametrize("mode", ["auto", "off", "required"])
-def test_isolated_process_modes_when_extensions_unavailable(mode: str):
-    report = _run_native_probe(mode, block_native=True)
+def test_isolated_process_rejects_unavailable_extensions():
+    report = _run_native_probe("required", block_native=True)
     status = report["status"]
-    if mode == "required":
-        assert set(report["required_errors"]) == {"anonymizer", "asa_fg", "asa_pa"}
-        assert "fwmigrate.sanitization._sanitize_native" in report["required_errors"]["anonymizer"]
-        assert "fwmigrate.analysis.objects._ip_native" in report["required_errors"]["asa_fg"]
-        assert "fwmigrate.analysis.objects._ip_native" in report["required_errors"]["asa_pa"]
-        for mod_name in ("fwmigrate.sanitization._sanitize_native", "fwmigrate.analysis.objects._ip_native"):
-            assert status[mod_name] == {
-                "enabled": True,
-                "available": False,
-                "fallback_reason": "ModuleNotFoundError",
-            }
-        return
-
-    assert report["required_errors"] == {}
-    assert report["loaded"] == {"anonymizer": False, "asa_fg": False, "asa_pa": False}
-    expected_status = (
-        {"enabled": False, "available": False, "fallback_reason": "disabled"}
-        if mode == "off"
-        else {"enabled": True, "available": False, "fallback_reason": "ModuleNotFoundError"}
-    )
-    assert status["fwmigrate.sanitization._sanitize_native"] == expected_status
-    assert status["fwmigrate.analysis.objects._ip_native"] == expected_status
-    assert report["outputs"] == {
-        "anonymizer_masked": True,
-        "asa_fg": ["10.0.0.0/23"],
-        "asa_pa": ["10.0.0.0/23"],
-    }
+    assert set(report["required_errors"]) == {"anonymizer", "asa_fg", "asa_pa"}
+    assert "fwmigrate.sanitization._sanitize_native" in report["required_errors"]["anonymizer"]
+    assert "fwmigrate.analysis.objects._ip_native" in report["required_errors"]["asa_fg"]
+    assert "fwmigrate.analysis.objects._ip_native" in report["required_errors"]["asa_pa"]
+    for mod_name in ("fwmigrate.sanitization._sanitize_native", "fwmigrate.analysis.objects._ip_native"):
+        assert status[mod_name] == {
+            "enabled": True,
+            "available": False,
+            "fallback_reason": "ModuleNotFoundError",
+        }
 
 
 @pytest.mark.fallback

@@ -17,9 +17,7 @@ from .tokenizer import (
 )
 from fwmigrate.native_runtime import extension_reference
 
-_fortigate_native = extension_reference(
-    "fwmigrate.vendors.fortigate._fortigate_native", feature="fortigate_extraction"
-)
+_fortigate_native = extension_reference("fwmigrate.vendors.fortigate._fortigate_native")
 
 _CONFIG = TokenType.CONFIG
 _EDIT = TokenType.EDIT

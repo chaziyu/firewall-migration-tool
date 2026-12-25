@@ -22,25 +22,23 @@ def _build_workbook(row_count: int) -> bytes:
     return out.getvalue()
 
 
-def test_fast_xlsx_batch_parity_native_vs_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_fast_xlsx_batch_writes_complete_workbook_and_requires_native(monkeypatch: pytest.MonkeyPatch) -> None:
     import fwmigrate.source_reporting.fast_xlsx as fx
 
-    # Reloading the module invalidates FastWorksheet identities held by other exporters.
-    # Exercise two full 1024-row batches and a partial tail with the configured writer.
-    monkeypatch.setattr(fx, "_excel_batch_enabled", True)
+    # Exercise two full 1024-row batches and a partial tail with the authoritative native writer.
     native_bytes = _build_workbook(2500)
-    monkeypatch.setattr(fx, "_fast_xlsx_native", None)
-    py_bytes = _build_workbook(2500)
-
     wb_nat = openpyxl.load_workbook(io.BytesIO(native_bytes), data_only=True)
-    wb_py = openpyxl.load_workbook(io.BytesIO(py_bytes), data_only=True)
     ws_nat = wb_nat["Policies"]
-    ws_py = wb_py["Policies"]
-    assert ws_nat.max_row == ws_py.max_row == 2501
-    assert ws_nat.freeze_panes == ws_py.freeze_panes == "A2"
-    assert list(ws_nat.iter_rows(values_only=True)) == list(ws_py.iter_rows(values_only=True))
+    assert ws_nat.max_row == 2501
+    assert ws_nat.freeze_panes == "A2"
+    assert ws_nat.cell(2, 1).value == "pol_0"
+    assert ws_nat.cell(2, 4).value == "café & <xml> 'quote'"
     assert ws_nat.cell(2, 5).hyperlink.target == "https://example.invalid/0"
     assert ws_nat.cell(2501, 5).hyperlink.target == "https://example.invalid/2499"
+
+    monkeypatch.setattr(fx, "_fast_xlsx_native", None)
+    with pytest.raises(ImportError, match="_fast_xlsx_native"):
+        _build_workbook(1)
 
 
 def test_shared_report_preparation_preserves_native_fallback_and_overflow(monkeypatch):
@@ -64,18 +62,16 @@ def test_shared_report_preparation_preserves_native_fallback_and_overflow(monkey
         return openpyxl.load_workbook(io.BytesIO(output.getvalue()))
     # An XML-prohibited control character may expand during sanitation.
     native = build()
-    monkeypatch.setattr(style, "_fast_xlsx_native", None)
-    monkeypatch.setattr(fx, "_fast_xlsx_native", None)
-    fallback = build()
-    assert native.sheetnames == fallback.sheetnames
-    for name in native.sheetnames:
-        assert list(native[name].values) == list(fallback[name].values)
     assert native["Values"]["A2"].value == "' =1+1"
     assert native["Values"]["B2"].value is False
     assert native["Values"]["C2"].value == 0
     assert "Text Overflow" in native.sheetnames
     native.close()
-    fallback.close()
+
+    monkeypatch.setattr(style, "_fast_xlsx_native", None)
+    monkeypatch.setattr(fx, "_fast_xlsx_native", None)
+    with pytest.raises(ImportError, match="_fast_xlsx_native"):
+        build()
 
 
 def test_compact_report_sheet_keeps_late_explicit_values_and_required_selectors():
