@@ -114,21 +114,11 @@ export function LifecycleCard({
             {card.badge.text}
           </span>
         </div>
-        {overview ? <PropertyTable columns="single" className="fw-overview-properties" items={rows.map(row => ({
+        {<PropertyTable columns="single" className="fw-overview-properties" items={rows.map(row => ({
           label: row.label,
           value: <><span className={isMutedLifecycleValue(row.value) ? 'fw-overview-missing' : undefined}>{row.value}</span>
             {row.detail && <span className="lifecycle-row-detail">{row.detail}</span>}</>,
-        }))} /> : <dl className="lifecycle-rows">
-          {rows.map((row) => (
-            <div key={row.label} className="lifecycle-row">
-              <dt>{row.label}</dt>
-              <dd className={isMutedLifecycleValue(row.value) ? 'is-muted' : undefined}>
-                {row.value}
-                {row.detail && <span className="lifecycle-row-detail">{row.detail}</span>}
-              </dd>
-            </div>
-          ))}
-        </dl>}
+        }))} />}
         {!overview && card.subtitle && <p className="lifecycle-subtitle">{card.subtitle}</p>}
       </div>
     </section>

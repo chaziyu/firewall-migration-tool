@@ -306,9 +306,9 @@ test('reportPresentation parity: PA HA group.mode, device_setup advanced_routing
   assert.equal(ha.items.find((i) => i.label === 'HA2 IP').value, '169.254.2.1')
 
   const paExt = extendedSystemOverviewItems(paData)
-  assert.equal(paExt.find((i) => i.label === 'Default Gateway').value, '10.0.0.254')
+  assert.equal(paExt.find((i) => i.label === 'Management Gateway').value, '10.0.0.254')
   assert.equal(paExt.find((i) => i.label === 'Advanced Routing').value, 'On')
-  assert.equal(paExt.find((i) => i.label === 'Duplicate IP Detect').value, 'Enable')
+  assert.equal(paExt.find((i) => i.label === 'Duplicate MAC Detect').value, 'Enable')
 
   const hero = applianceHeroInfo(paData, 'Palo Alto PAN-OS')
   assert.equal(hero.badges.length, 0)
@@ -631,4 +631,35 @@ test('Overview property formatting preserves raw source evidence and qualifies c
   assert.equal(result.at(-1).detail, 'public WAN evidence')
   const invalid = { label: 'WAN IP / Netmask', value: '192.0.2.2/255.0.255.0', detail: 'wan2: 192.0.2.3' }
   assert.deepEqual(presentation.overviewPropertyItems([invalid]), [invalid])
+})
+
+test('cross-vendor system overview preserves scoped configuration evidence', () => {
+  const item = (data, label) => extendedSystemOverviewItems(data).find(row => row.label === label)
+  const juniper = { vendor: 'juniper_srx', source: { time_zone: 'Asia/Kuala_Lumpur', version: '23.4R2' }, sections: {
+    system_dns: [{ name: '192.0.2.53' }, { name: '192.0.2.54', routing_instance: 'mgmt_junos' }],
+    system_ntp: [{ name: '192.0.2.123' }], interfaces: [{ name: 'fxp0.0', ip: ['192.0.2.1/24', '2001:db8::1/64'] }],
+    juniper_chassis_cluster: [{ scope: 'root', cluster_id: 7 }], juniper_redundancy_groups: [{ scope: 'root', name: 1 }],
+  } }
+  assert.equal(item(juniper, 'DNS Servers').value, '192.0.2.53, 192.0.2.54')
+  assert.equal(item(juniper, 'NTP Servers').value, '192.0.2.123')
+  assert.equal(item(juniper, 'Management IP').value, '192.0.2.1/24, 2001:db8::1/64')
+  assert.equal(item(juniper, 'Timezone').value, 'Asia/Kuala_Lumpur')
+  assert.equal(haOverviewInfo(juniper).items.find(row => row.label === 'Runtime Status').value, 'Unverified')
+  const asa = { vendor: 'cisco_asa', serial_number: 'synthetic-serial', source: { management: { system: { timezone_name: 'MYT' } }, failover: { config: { enabled: true, unit_role: 'primary' } } }, sections: { interfaces: [{ name: 'Management0/0', management_only: true, ip: ['192.0.2.5/24'] }] } }
+  assert.equal(item(asa, 'Serial Number').value, 'synthetic-serial')
+  assert.equal(item(asa, 'Management IP').value, '192.0.2.5/24')
+  assert.equal(haOverviewInfo(asa).items.find(row => row.label === 'Configured Role').value, 'primary')
+  const cp = { vendor: 'checkpoint', source_version: '1.9', source_metadata: { api_version: '1.9' }, sections: { system_global: [{ hostname: 'gaia', management_interface: 'eth0' }], system_dns: [{ resolvers: ['192.0.2.53', '192.0.2.54', '192.0.2.55'] }], interfaces: [{ name: 'eth0', gaia_source_present: true, ip: '192.0.2.6/24' }], clusters: [{ name: 'cluster-a' }] } }
+  assert.equal(item(cp, 'Firmware Version').value, null)
+  assert.equal(item(cp, 'DNS Servers').value, '192.0.2.53, 192.0.2.54, 192.0.2.55')
+  assert.equal(item(cp, 'Management IP').value, '192.0.2.6/24')
+  assert.equal(haOverviewInfo(cp).items.find(row => row.label === 'Runtime Status').value, 'Unverified')
+  const ftd = { vendor: 'cisco_ftd', source_plane: 'fmc-backup', source_version: 'FMC 7.6', source_metadata: { device_identity_evidence: { ha_role: 'PRIMARY', management_ip: '192.0.2.7' } } }
+  assert.equal(item(ftd, 'Firmware Version').value, null)
+  assert.match(item(ftd, 'Management IP').detail, /candidate/)
+  assert.equal(haOverviewInfo(ftd).items.find(row => row.label === 'Configured Role').value, 'PRIMARY')
+  const multiple = { vendor: 'fortigate', sections: { ha_config: [{ mode: 'a-p' }, { mode: 'standalone' }] } }
+  assert.equal(haOverviewInfo(multiple).enabled, false)
+  assert.equal(haOverviewInfo(multiple).title, 'Multiple HA records')
+  assert.equal(item({ vendor: 'fortigate', sections: { system_global: [{ hostname: 'fg' }] } }, 'Admin Ports').value, null)
 })

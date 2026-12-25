@@ -9,6 +9,7 @@ export type SystemOverviewItem = {
   label: string
   value: string | null
   detail?: string | null
+  missing?: 'Not reported' | 'Not assessed' | 'Not applicable' | 'Unverified'
 }
 
 export type HeroBadgeItem = {
@@ -40,6 +41,20 @@ function nonEmptyText(value: unknown): string | null {
   return trimmed || null
 }
 
+// Distinct values across multiple source records are not silently attributed to one device.
+function unambiguousText(values: unknown[]): string | null {
+  const unique = [...new Set(values.map(nonEmptyText).filter((v): v is string => v !== null))]
+  return unique.length === 1 ? unique[0] : null
+}
+
+function textValues(value: unknown): string[] {
+  return (Array.isArray(value) ? value.flatMap(textValues) : [nonEmptyText(value)].filter((v): v is string => v !== null))
+}
+
+function joinedValues(values: unknown[]): string | null {
+  return [...new Set(values.flatMap(textValues).filter(v => !isUnsetAddress(v)))].join(', ') || null
+}
+
 function firstText(...candidates: unknown[]): string | null {
   for (const candidate of candidates) {
     const text = nonEmptyText(candidate)
@@ -54,14 +69,12 @@ function isUnsetAddress(value: string): boolean {
 
 function formatIpMask(raw: unknown): string | null {
   if (Array.isArray(raw)) {
-    for (const item of raw) {
-      const formatted = formatIpMask(item)
-      if (formatted) return formatted
-    }
-    return null
+    return [...new Set(raw.map(formatIpMask).filter((v): v is string => v !== null))].join(', ') || null
   }
   const text = nonEmptyText(raw)
   if (!text || isUnsetAddress(text)) return null
+  // Preserve IPv6 addresses rather than extracting an embedded IPv4 substring.
+  if (text.includes(':') && !text.includes(' ')) return text
   const matches = [...text.matchAll(/\b(\d{1,3}(?:\.\d{1,3}){3})(?:\s+(\d{1,3}(?:\.\d{1,3}){3})|(\/\d{1,2}))?\b/g)]
   if (matches.length) {
     const cleaned: string[] = []
@@ -89,7 +102,7 @@ function extractSystemWan(sections: ReportRow, ftd = false): SystemOverviewItem 
   const candidates = interfaces.length ? interfaces : asRows(sections.interface_topology)
   const byRole = candidates.filter((row) => String(row.role ?? '').trim().toLowerCase() === 'wan')
   const wanRows = byRole.length ? byRole : candidates.filter((row) => {
-    const name = String(row.name ?? row.display_name ?? '').trim().toLowerCase()
+    const name = String(row.display_name ?? row.name ?? '').trim().toLowerCase()
     const zones = Array.isArray(row.zone) ? row.zone.map((item) => String(item).trim().toLowerCase()) : []
     if (ftd) {
       const labels = [name, row.nameif, row.display_name, ...zones].map(value => String(value ?? '').toLowerCase())
@@ -108,25 +121,28 @@ function extractSystemWan(sections: ReportRow, ftd = false): SystemOverviewItem 
 
   if (withIp.length) {
     const primaryLabel = withIp[0].name ? `${withIp[0].name}: ${withIp[0].ip}` : withIp[0].ip
-    const extras = withIp.slice(1, 3).map((item) => (item.name ? `${item.name}: ${item.ip}` : item.ip))
-    const extraDetail = withIp.length > 3 ? `${extras.join(', ')} +${withIp.length - 3} more` : extras.join(', ') || null
+    const extraDetail = withIp.length > 1 ? withIp.map(item => item.name ? `${item.name}: ${item.ip}` : item.ip).join('; ') : null
     return {
       label: defaultOnly ? 'Default-route Interface IP' : 'WAN IP / Netmask',
-      value: withIp[0].ip,
+      value: withIp.map(item => item.ip).join(', '),
       detail: extraDetail ?? (withIp[0].name && primaryLabel !== withIp[0].ip ? `Interface: ${withIp[0].name}` : null),
     }
   }
 
-  const sysSettings = asRows(sections.system_settings).find((row) => nonEmptyText(row.ip_address))
-  if (sysSettings) {
-    const ip = nonEmptyText(sysSettings.ip_address)!
-    const mask = nonEmptyText(sysSettings.netmask)
-    return { label: 'Mgmt IP / Netmask', value: mask ? `${ip}/${mask}` : ip }
-  }
   return { label: 'WAN IP / Netmask', value: null }
 }
 
 function extractSystemDns(data: ReportRow, sections: ReportRow): SystemOverviewItem {
+  if (data.vendor === 'juniper_srx') {
+    const servers = asRows(sections.system_dns)
+    return { label: 'DNS Servers', value: joinedValues(servers.map(row => row.name)),
+      detail: servers.some(row => row.routing_instance) ? servers.map(row => [row.name, row.routing_instance].filter(Boolean).join(' · ')).join('; ') : null }
+  }
+  if (data.vendor === 'checkpoint') {
+    const rows = asRows(sections.system_dns)
+    return { label: 'DNS Servers', value: rows.length === 1 ? joinedValues([rows[0].resolvers ?? [rows[0].primary, rows[0].secondary]]) : null,
+      detail: rows.length > 1 ? 'Multiple Gaia system records; inspect source scope.' : null }
+  }
   for (const row of asRows(sections.system_dns)) {
     const primary = nonEmptyText(row.primary)
     const secondary = nonEmptyText(row.secondary)
@@ -166,7 +182,7 @@ function extractSystemDns(data: ReportRow, sections: ReportRow): SystemOverviewI
   }
   const asaDns = asRecord(asRecord(asRecord(data.source).management).dns)
   const asaPrimary = firstText(asaDns.primary, Array.isArray(asaDns.name_servers) ? asaDns.name_servers[0] : null)
-  const asaSecondary = firstText(asaDns.secondary, Array.isArray(asaDns.name_servers) ? asaDns.name_servers[1] : null)
+  const asaSecondary = firstText(asaDns.secondary, Array.isArray(asaDns.name_servers) ? joinedValues(asaDns.name_servers.slice(1)) : null)
   if (asaPrimary || asaSecondary) {
     return {
       label: 'Primary DNS',
@@ -192,7 +208,7 @@ export function isLifecycleCardData(value: unknown): value is import('../../sour
   )
 }
 
-export function systemOverviewItems(data: ReportRow): SystemOverviewItem[] {
+function systemOverviewFields(data: ReportRow) {
   const summary = asRecord(data.summary)
   const sections = asRecord(data.sections)
   const summaryMeta = asRecord(summary.source_metadata)
@@ -211,22 +227,24 @@ export function systemOverviewItems(data: ReportRow): SystemOverviewItem[] {
     summaryMeta.hostname,
     rootMeta.hostname,
     rootMeta.device_name,
-    ...systemGlobal.map((row) => row.hostname),
-    ...systemSettings.map((row) => row.hostname),
+    unambiguousText(systemGlobal.map(row => row.hostname)),
+    unambiguousText(systemSettings.map(row => row.hostname)),
     source.hostname,
     asaSystem.hostname,
   )
 
   const serialNumber = firstText(
     identity.serial_number,
+    data.serial_number,
+    summary.serial_number,
     summaryMeta.serial_number,
     rootMeta.serial_number,
     rootMeta.serial,
-    ...systemSettings.map((row) => row.device_serial),
-    ...scopes.map((row) => row.device_serial),
+    unambiguousText(systemSettings.map(row => row.device_serial)),
+    unambiguousText(scopes.map(row => row.device_serial)),
   )
 
-  const firmwareVersion = ftd && (rootMeta.source_plane === 'fmc-backup' || data.source_plane === 'fmc-backup')
+  const firmwareVersion = data.vendor === 'checkpoint' ? null : ftd && (rootMeta.source_plane === 'fmc-backup' || data.source_plane === 'fmc-backup')
     ? firstText(identity.firmware)
     : firstText(
     identity.firmware,
@@ -235,17 +253,68 @@ export function systemOverviewItems(data: ReportRow): SystemOverviewItem[] {
     summary.source_version,
     source.version,
     rootMeta.version,
-    rootMeta.api_version,
     asaSystem.version,
   )
 
-  return [
-    { label: 'Hostname', value: hostname },
-    extractSystemWan(sections, ftd),
-    extractSystemDns(data, sections),
-    { label: 'Serial Number', value: serialNumber },
-    { label: 'Firmware Version', value: firmwareVersion },
-  ]
+  return {
+    hostname: { label: 'Hostname', value: hostname },
+    wan: extractSystemWan(sections, ftd),
+    dns: extractSystemDns(data, sections),
+    serial: { label: 'Serial Number', value: serialNumber },
+    firmware: { label: 'Firmware Version', value: firmwareVersion },
+  }
+}
+
+export function systemOverviewItems(data: ReportRow): SystemOverviewItem[] {
+  return Object.values(systemOverviewFields(data))
+}
+
+// Project existing per-vendor evidence only; do not infer runtime state.
+function ntpOverview(data: ReportRow, sections: ReportRow): SystemOverviewItem {
+  const source = asRecord(data.source)
+  const rows = asRows(sections.system_ntp)
+  const asa = asRows(asRecord(source.management).ntp).filter(row => row.negated !== true)
+  const pan = asRecord(asRows(sections.system_settings).length === 1 ? asRows(sections.system_settings)[0].ntp_servers : null)
+  const panServers = ['primary-ntp-server', 'secondary-ntp-server', 'primary_ntp_server', 'secondary_ntp_server'].map(key => {
+    const row = asRecord(pan[key])
+    return row['ntp-server-address'] ?? row.ntp_server_address
+  })
+  return { label: 'NTP Servers', value: joinedValues([
+    ...rows.map(row => row.server ?? (data.vendor === 'juniper_srx' ? row.name : null)),
+    ...rows.flatMap(row => asRows(row.ntpserver ?? row.ntp_servers).map(server => server.server)),
+    ...asa.map(row => row.server), ...panServers,
+  ]) }
+}
+
+function configuredManagementIp(data: ReportRow, sections: ReportRow): SystemOverviewItem {
+  const vendor = String(data.vendor)
+  const source = asRecord(data.source)
+  const interfaces = asRows(sections.interfaces)
+  const globals = asRows(sections.system_global)
+  const settings = asRows(sections.system_settings)
+  if (vendor === 'cisco_ftd') {
+    const identity = asRecord(asRecord(data.source_metadata).device_identity_evidence)
+    return { label: 'Management IP', value: firstText(identity.management_ip), detail: identity.management_ip ? 'Archived device identity candidate; deployment unverified' : null }
+  }
+  if (vendor === 'palo_alto') {
+    const row = settings.length === 1 ? settings[0] : {}
+    const ip = firstText(row.ip_address)
+    const mask = firstText(row.netmask)
+    return { label: 'Management IP', value: ip, detail: mask ? 'Netmask: ' + mask : settings.length > 1 ? 'Multiple device settings; no single device selected' : null }
+  }
+  if (vendor === 'fortigate') return extractFortiGateMgmtIp(sections)
+  const candidates = (interfaces.length ? interfaces : asRows(sections.interface_topology)).filter(row => {
+    if (isInactiveInterface(row)) return false
+    if (vendor === 'juniper_srx') return /^(fxp0|em0|me0)(?:\\.\\d+)?$/.test(String(row.name ?? ''))
+    if (vendor === 'cisco_asa') return row.management_only === true
+    if (vendor === 'checkpoint' && globals.length === 1) {
+      return row.gaia_source_present === true && row.name === globals[0].management_interface
+    }
+    return false
+  })
+  const addresses = candidates.map(row => formatIpMask(row.ip))
+  return { label: 'Management IP', value: candidates.length === 1 ? addresses[0] : null,
+    detail: candidates.length === 1 ? 'Interface: ' + String(candidates[0].name) : candidates.length > 1 ? 'Multiple management interface records; inspect device scope' : null }
 }
 
 function extractFortiGateMgmtIp(sections: ReportRow): SystemOverviewItem {
@@ -253,7 +322,8 @@ function extractFortiGateMgmtIp(sections: ReportRow): SystemOverviewItem {
   const activeInterfaces = interfaces.filter((row) => !isInactiveInterface(row))
 
   // 1. HA dedicated management reservation
-  const ha = asRows(sections.ha_config)[0]
+  const haRows = asRows(sections.ha_config)
+  const ha = haRows.length === 1 ? haRows[0] : undefined
   if (ha && String(ha.ha_mgmt_status ?? '').trim().toLowerCase() === 'enable' && Array.isArray(ha.ha_mgmt_interfaces)) {
     const haIfNames = new Set(
       ha.ha_mgmt_interfaces
@@ -312,7 +382,8 @@ function extractFortiGateMgmtIp(sections: ReportRow): SystemOverviewItem {
   }
 
   // 4. system.global management_ip fallback
-  const sysGlobal = asRows(sections.system_global)[0]
+  const globals = asRows(sections.system_global)
+  const sysGlobal = globals.length === 1 ? globals[0] : undefined
   if (sysGlobal && nonEmptyText(sysGlobal.management_ip)) {
     return { label: 'Management IP', value: nonEmptyText(sysGlobal.management_ip) }
   }
@@ -332,8 +403,15 @@ export function haOverviewInfo(data: ReportRow): HaOverviewInfo | null {
   const vendor = String(data.vendor ?? '').toLowerCase()
   const sections = asRecord(data.sections)
 
+  const scopedHa = (rows: ReportRow[]): HaOverviewInfo | null => rows.length > 1 ? {
+    enabled: false, title: 'Multiple HA records', subtitle: 'No single device scope selected', badgeText: 'Unverified', badgeVariant: 'muted',
+    items: [{ label: 'Configured HA records', value: String(rows.length) }, { label: 'Runtime Status', value: 'Unverified' }],
+  } : null
   if (vendor === 'fortigate') {
-    const ha = asRows(sections.ha_config)[0]
+    const rows = asRows(sections.ha_config)
+    const multiple = scopedHa(rows)
+    if (multiple) return multiple
+    const ha = rows[0]
     const mode = ha ? firstStringFromRecord(ha, 'mode') : null
     const enabled = Boolean(ha && mode && ['a-p', 'a-a', 'active-passive', 'active-active'].includes(mode.toLowerCase()))
     if (!enabled || !ha) {
@@ -346,28 +424,31 @@ export function haOverviewInfo(data: ReportRow): HaOverviewInfo | null {
         items: [{ label: 'Mode', value: mode?.toLowerCase() === 'standalone' ? 'Standalone' : null }],
       }
     }
-    const groupName = firstStringFromRecord(ha, 'group_name') ?? '—'
+    const groupName = firstStringFromRecord(ha, 'group_name')
     const hb = firstStringFromRecord(ha, 'hbdev')
-      || (Array.isArray(ha.monitor) && ha.monitor.length ? ha.monitor.map(String).join(', ') : null)
-      || '—'
     return {
       enabled: true,
       title: `${mode} Cluster`,
-      subtitle: `Group: ${groupName}`,
+      subtitle: groupName ? `Group: ${groupName}` : '',
       badgeText: 'HA Enabled',
       badgeVariant: 'allow',
       items: [
         { label: 'Mode', value: mode },
         { label: 'Group Name', value: groupName },
-        { label: 'Priority', value: firstStringFromRecord(ha, 'priority') ?? '—' },
-        { label: 'Session Pickup', value: firstStringFromRecord(ha, 'session_pickup') ?? 'disable' },
+        { label: 'Priority', value: firstStringFromRecord(ha, 'priority') },
+        { label: 'Session Pickup', value: firstStringFromRecord(ha, 'session_pickup') },
         { label: 'Heartbeat Interfaces', value: hb },
+        { label: 'Monitored Interfaces', value: joinedValues([ha.monitor]) },
+        { label: 'Runtime Status', value: 'Unverified' },
       ],
     }
   }
 
   if (vendor === 'palo_alto') {
-    const ha = asRows(sections.ha_configs)[0]
+    const rows = asRows(sections.ha_configs)
+    const multiple = scopedHa(rows)
+    if (multiple) return multiple
+    const ha = rows[0]
     const enabledFlag = ha ? String(ha.enabled ?? '').trim().toLowerCase() : ''
     const enabled = enabledFlag === 'yes' || enabledFlag === 'true' || enabledFlag === 'enable' || enabledFlag === '1'
     if (!enabled || !ha) {
@@ -399,6 +480,7 @@ export function haOverviewInfo(data: ReportRow): HaOverviewInfo | null {
       { label: 'Peer IP', value: peerIp },
       { label: 'HA1 Interface', value: ha1Port },
       { label: 'HA1 IP', value: ha1Ip },
+      { label: 'Runtime Status', value: 'Unverified' },
     ]
     if (ha2Ip) {
       items.push({ label: 'HA2 IP', value: ha2Ip })
@@ -413,6 +495,50 @@ export function haOverviewInfo(data: ReportRow): HaOverviewInfo | null {
     }
   }
 
+  const configured = (title: string, items: SystemOverviewItem[]): HaOverviewInfo => ({
+    enabled: true, title, subtitle: '', badgeText: 'Configured evidence', badgeVariant: 'info',
+    items: [...items, { label: 'Runtime Status', value: 'Unverified' }],
+  })
+  if (vendor === 'juniper_srx') {
+    const rows = asRows(sections.juniper_chassis_cluster)
+    const multiple = scopedHa(rows)
+    if (multiple) return multiple
+    if (rows.length) {
+      const row = rows[0]
+      const groups = asRows(sections.juniper_redundancy_groups).filter(group => group.scope === row.scope)
+      return configured('Chassis cluster', [
+        { label: 'Mode', value: 'Chassis cluster configuration' },
+        { label: 'Cluster ID', value: firstStringFromRecord(row, 'cluster_id') },
+        { label: 'Scope', value: firstText(row.scope) },
+        { label: 'Redundancy Groups', value: groups.length ? groups.map(group => String(group.name)).join(', ') : null },
+      ])
+    }
+  }
+  if (vendor === 'cisco_asa') {
+    const row = asRecord(asRecord(asRecord(data.source).failover).config)
+    if (row.enabled === false) return { enabled: false, title: 'Standalone', subtitle: '', badgeText: 'Not Enabled', badgeVariant: 'muted', items: [{ label: 'Mode', value: 'Standalone' }] }
+    if (row.enabled === true || row.unit_role || row.lan_interface) return configured('Failover configuration', [
+      { label: 'Mode', value: row.enabled === true ? 'Failover enabled' : null },
+      { label: 'Configured Role', value: firstText(row.unit_role) },
+      { label: 'Failover Interface', value: firstText(row.lan_interface) },
+      { label: 'State Link', value: firstText(row.state_link_interface) },
+    ])
+  }
+  if (vendor === 'cisco_ftd') {
+    const identity = asRecord(asRecord(data.source_metadata).device_identity_evidence)
+    if (identity.ha_role || identity.ha_configured === true) return configured('Archived HA evidence', [
+      { label: 'Mode', value: 'Archived HA evidence', detail: 'Does not establish deployed HA state' },
+      { label: 'Configured Role', value: firstText(identity.ha_role) },
+      { label: 'Identity Evidence', value: firstText(identity.status) },
+    ])
+  }
+  if (vendor === 'checkpoint') {
+    const clusters = asRows(sections.clusters)
+    if (clusters.length) return configured('Management cluster objects', [
+      { label: 'Mode', value: 'Cluster objects reported', detail: 'Management database evidence; not Gaia runtime state' },
+      { label: 'Clusters', value: joinedValues(clusters.map(row => row.name)) },
+    ])
+  }
   return null
 }
 
@@ -422,48 +548,53 @@ export function extendedSystemOverviewItems(
   lifecycle?: import('../../source/types').LifecycleCardData | null,
 ): SystemOverviewItem[] {
   const vendor = String(data.vendor ?? '').toLowerCase()
-  const base = systemOverviewItems(data)
-  if (vendor === 'cisco_ftd') {
-    const identity = asRecord(asRecord(data.source_metadata).device_identity_evidence)
-    const managementIp = firstText(identity.management_ip)
-    const model = firstText(identity.model)
-    return [...base, ...(managementIp ? [{ label: 'Management IP', value: managementIp }] : []),
-      ...(model ? [{ label: 'Device Model', value: model }] : [])]
-  }
-  if (vendor !== 'fortigate' && vendor !== 'palo_alto') {
-    if (vendor !== 'cisco_asa' && vendor !== 'juniper_srx') return base
-    return [...base,
-      { label: 'Internet Connectivity', value: audit?.posture?.internet ?? null, detail: audit?.posture?.internet_sub || null },
-      { label: 'Local Hard Disk', value: audit?.posture?.disk ?? null, detail: audit?.posture?.disk_sub || null },
-    ]
-  }
-
+  const base = systemOverviewFields(data)
   const summary = asRecord(data.summary)
   const sections = asRecord(data.sections)
   const summaryMeta = asRecord(summary.source_metadata)
+  const source = asRecord(data.source)
+  const globals = asRows(sections.system_global)
+  const asaSystem = asRecord(asRecord(source.management).system)
+  const ntp = ntpOverview(data, sections)
+  const timezone: SystemOverviewItem = { label: 'Timezone', value: firstText(source.time_zone, asaSystem.timezone_name, unambiguousText(globals.map(row => row.timezone))) }
+  if (vendor !== 'fortigate' && vendor !== 'palo_alto') {
+    const rows: SystemOverviewItem[] = [base.hostname, configuredManagementIp(data, sections), base.wan, base.dns, ntp, timezone, base.serial, base.firmware]
+    if (vendor === 'cisco_ftd') {
+      const identity = asRecord(asRecord(data.source_metadata).device_identity_evidence)
+      rows.push({ label: 'Device Model', value: firstText(identity.model), detail: identity.model ? 'Archived identity candidate' : null })
+    }
+    if (vendor === 'cisco_asa' || vendor === 'juniper_srx') rows.push(
+      { label: 'Internet Connectivity', value: audit?.posture?.internet ?? null, detail: audit?.posture?.internet_sub || null },
+      { label: 'Local Hard Disk', value: audit?.posture?.disk ?? null, detail: audit?.posture?.disk_sub || null },
+    )
+    return rows
+  }
 
   if (vendor === 'fortigate') {
-    const sysGlobal = asRows(sections.system_global)[0] ?? {}
+    const sysGlobal = globals.length === 1 ? globals[0] : {}
     const modelFromLifecycle = lifecycle?.rows.find((row) => row.label === 'Hardware Model')?.value
     const model = firstText(modelFromLifecycle, summaryMeta.hardware_model)
-    const httpPort = firstStringFromRecord(sysGlobal, 'admin_port') ?? '80'
-    const httpsPort = firstStringFromRecord(sysGlobal, 'admin_sport') ?? '443'
-    const sshPort = firstStringFromRecord(sysGlobal, 'admin_ssh_port') ?? '22'
-    const hasGlobal = asRows(sections.system_global).length > 0
+    const httpPort = firstStringFromRecord(sysGlobal, 'admin_port')
+    const httpsPort = firstStringFromRecord(sysGlobal, 'admin_sport')
+    const sshPort = firstStringFromRecord(sysGlobal, 'admin_ssh_port')
+    const explicit = Array.isArray(sysGlobal.explicit_fields) ? sysGlobal.explicit_fields : null
+    const ports = [httpsPort && 'HTTPS ' + httpsPort, sshPort && 'SSH ' + sshPort].filter(Boolean).join(' · ')
 
     return [
-      base[0], // Hostname
+      base.hostname,
       { label: 'Model', value: model && model !== 'Unknown' ? model : null },
       extractFortiGateMgmtIp(sections),
-      base[1], // WAN IP / Netmask
+      base.wan,
       {
         label: 'Admin Ports',
-        value: hasGlobal ? `HTTPS ${httpsPort} · SSH ${sshPort}` : null,
-        detail: hasGlobal ? `HTTP ${httpPort}` : null,
+        value: ports || null,
+        detail: [httpPort && 'HTTP ' + httpPort, explicit && ['admin_port', 'admin_sport', 'admin_ssh_port'].some(key => sysGlobal[key] != null && !explicit.includes(key)) ? 'Includes source model defaults' : null].filter(Boolean).join(' · ') || null,
       },
-      base[2], // Primary DNS
-      base[3], // Serial Number
-      base[4], // Firmware Version
+      base.dns,
+      ntp,
+      base.serial,
+      base.firmware,
+      timezone,
       {
         label: 'Internet Connectivity',
         value: audit?.posture?.internet ?? null,
@@ -478,7 +609,8 @@ export function extendedSystemOverviewItems(
   }
 
   // Palo Alto PAN-OS
-  const sysSettings = asRows(sections.system_settings)[0] ?? {}
+  const settings = asRows(sections.system_settings)
+  const sysSettings = settings.length === 1 ? settings[0] : {}
   const mgmtIp = nonEmptyText(sysSettings.ip_address)
   const netmask = nonEmptyText(sysSettings.netmask)
   const routeNode = asRecord(sysSettings.route)
@@ -491,24 +623,26 @@ export function extendedSystemOverviewItems(
   )
   const ipv6Addr = nonEmptyText(sysSettings.ipv6_address)
   const ipv6Gw = nonEmptyText(sysSettings.ipv6_default_gateway)
-  const timezone = nonEmptyText(sysSettings.timezone)
+  const panTimezone = nonEmptyText(sysSettings.timezone)
   const swVersion = firstText(data.detail_version, data.source_version, summary.source_version)
 
-  const deviceSetup = asRows(sections.device_setup_settings)[0] ?? {}
+  const setups = asRows(sections.device_setup_settings)
+  const deviceSetup = setups.length === 1 ? setups[0] : {}
   const advNode = asRecord(deviceSetup.advanced_routing)
   const advRouting = firstText(sysSettings.advanced_routing, advNode.enable)
   const mgmtSetup = asRecord(deviceSetup.management)
   const dupMac = nonEmptyText(mgmtSetup['enable-duplicate-mac-detect'] ?? mgmtSetup.enable_duplicate_mac_detect)
 
   const items: SystemOverviewItem[] = [
-    base[0], // Hostname
+    base.hostname,
     { label: 'Management IP', value: mgmtIp, detail: netmask ? `Netmask: ${netmask}` : null },
-    { label: 'Default Gateway', value: defaultGw },
+    { label: 'Management Gateway', value: defaultGw },
     { label: 'IPv6 Address', value: ipv6Addr, detail: ipv6Gw ? `Default GW: ${ipv6Gw}` : null },
     { label: 'Software Version', value: swVersion },
-    { label: 'Timezone', value: timezone },
-    base[2], // Primary DNS
-    base[3], // Serial Number
+    { label: 'Timezone', value: panTimezone },
+    base.dns,
+      ntp,
+    base.serial,
     {
       label: 'Internet Connectivity',
       value: audit?.posture?.internet ?? null,
@@ -526,7 +660,7 @@ export function extendedSystemOverviewItems(
   }
   if (dupMac) {
     const enabled = dupMac.toLowerCase() === 'yes'
-    items.push({ label: 'Duplicate IP Detect', value: enabled ? 'Enable' : 'Disable' })
+    items.push({ label: 'Duplicate MAC Detect', value: enabled ? 'Enable' : 'Disable' })
   }
   return items
 }
@@ -541,10 +675,10 @@ export function applianceHeroInfo(
   const summary = asRecord(data.summary)
   const sections = asRecord(data.sections)
   const summaryMeta = asRecord(summary.source_metadata)
-  const base = systemOverviewItems(data)
-  const hostname = base[0]?.value ?? 'Unknown'
-  const serial = base[3]?.value
-  const firmware = base[4]?.value
+  const base = systemOverviewFields(data)
+  const hostname = base.hostname.value ?? 'Unknown'
+  const serial = base.serial.value
+  const firmware = base.firmware.value
 
   const eyebrow = vendor === 'fortigate'
     ? 'FortiGate Appliance'
@@ -567,15 +701,14 @@ export function applianceHeroInfo(
   } else if (vendor === 'palo_alto') {
     const sysSettings = asRows(sections.system_settings)[0] ?? {}
     const swVersion = firstText(data.detail_version, data.source_version, summary.source_version)
-    const timezone = nonEmptyText(sysSettings.timezone)
     const parts = [
       swVersion ? `PAN-OS ${swVersion}` : null,
-      timezone,
       serial ? `S/N ${serial}` : null,
     ].filter(Boolean)
     if (parts.length) subtitle = parts.join(' · ')
   } else {
-    const parts = [firmware ? `Version ${firmware}` : null, serial ? `S/N ${serial}` : null].filter(Boolean)
+    const candidate = vendor === 'cisco_ftd' ? asRecord(asRecord(data.source_metadata).device_identity_evidence) : {}
+    const parts = [firstText(candidate.model), firmware ? `Version ${firmware}` : null, serial ? `S/N ${serial}` : null, vendor === 'cisco_ftd' && Object.keys(candidate).length ? 'Archived identity candidate' : null].filter(Boolean)
     if (parts.length) subtitle = parts.join(' · ')
   }
 
