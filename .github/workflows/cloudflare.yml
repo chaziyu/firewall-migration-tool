@@ -1,0 +1,67 @@
+name: Deploy Static Web to Cloudflare
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'browser-runtime/**'
+      - 'pyproject.toml'
+      - '.python-version'
+      - '.node-version'
+      - 'wrangler.toml'
+      - '.github/workflows/cloudflare.yml'
+      - '.github/workflows/build-static-web.yml'
+      - 'scripts/build/**'
+      - 'scripts/deployment/windows-server/web.config'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-static-web
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/build-static-web.yml
+    with:
+      pack_zip: false
+      upload_release_artifact: false
+      upload_deploy_artifact: true
+      smoke_address_count: 12000
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: cloudflare
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: actions/download-artifact@v4
+        with:
+          name: fmt-static-web
+          path: dist-web
+      - name: Remove hosting-specific files
+        run: rm -f dist-web/web.config dist-web/.nojekyll
+      - name: Deploy verified static assets
+        id: deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: '4'
+          command: deploy
+      - name: Report deployment URL
+        env:
+          DEPLOY_URL: ${{ steps.deploy.outputs.deployment-url }}
+        run: printf 'Cloudflare deployment: %s\n' "$DEPLOY_URL" >> "$GITHUB_STEP_SUMMARY"

@@ -421,12 +421,7 @@ def build(*, skip_frontend: bool = False, pack_zip: bool = False, zip_out: Path 
         '    <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />',
         1,
     )
-    policy = (
-        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "
-        "worker-src 'self'; connect-src 'self' https://security-cve-api.23120943.workers.dev/; style-src 'self' 'unsafe-inline'; "
-        "img-src 'self' data: blob:; font-src 'self' data:; "
-        "object-src 'none'; base-uri 'self'; form-action 'none'"
-    )
+    policy = json.loads(Path(__file__).with_name("security-policy.json").read_text(encoding="utf-8"))["contentSecurityPolicy"]
     html = html.replace(
         "<head>",
         '<head>\n    <meta http-equiv="Content-Security-Policy" content="'

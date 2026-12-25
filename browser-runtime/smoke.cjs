@@ -1,5 +1,7 @@
-// Runs against the actual generated Pages artifact at a project subpath.
+// Runs against the generated static artifact at the deployment base URL.
 const { chromium } = require('playwright');
+const projectUrl = process.env.SMOKE_BASE_URL || 'http://127.0.0.1:8765/firewall-migration-tool/';
+const projectOrigin = new URL(projectUrl).origin;
 const addressCount = Number(process.env.SMOKE_ADDRESS_COUNT || 1000);
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
@@ -53,10 +55,10 @@ function syntheticFmcArchive() {
     page.on('request', request => {
       const url = new URL(request.url());
       if ([cveManifest, cveIndex, missingIndex].includes(url.href) && request.method() === 'GET') { cveRequests.push(url.href); return; }
-      if (url.protocol.startsWith('http') && (url.origin !== 'http://127.0.0.1:8765' ||
+      if (url.protocol.startsWith('http') && (url.origin !== projectOrigin ||
           url.pathname.startsWith('/api/') || request.method() !== 'GET')) forbidden.push(url.pathname);
     });
-    await page.goto('http://127.0.0.1:8765/firewall-migration-tool/');
+    await page.goto(projectUrl);
     const bootstrapUrl = await page.locator('script[src$="/bootstrap.js"]').evaluate(script => script.src);
     const runtimeManifestResponse = await page.request.get(new URL('manifest.json', bootstrapUrl).href);
     assert.ok(runtimeManifestResponse.ok(), 'Engine manifest is published');
@@ -258,7 +260,7 @@ function syntheticFmcArchive() {
     await page.getByRole('button',{name:'Ask AI about the current workspace',exact:true}).click();
     const notice = page.getByRole('dialog',{name:'CTC Internal AI'});
     await notice.waitFor({state:'visible'});
-    assert.ok(await notice.getByText('CTC AI is unavailable on GitHub Pages.',{exact:true}).isVisible());
+    assert.ok(await notice.getByText('CTC AI is unavailable in Static Web.',{exact:true}).isVisible());
     assert.ok(await notice.getByRole('link',{name:'Download Desktop'}).isVisible());
     assert.ok(await notice.getByText(/Local Mode Web\.bat/).isVisible());
     assert.equal(await notice.locator('input,textarea,select').count(),0);
@@ -316,7 +318,6 @@ function syntheticFmcArchive() {
     // The brand link must stay inside the project site, not navigate to the host root.
     const home = page.getByRole('link', {name: 'Firewall Tool home'});
     await home.waitFor({state: 'visible'});
-    const projectUrl = 'http://127.0.0.1:8765/firewall-migration-tool/';
     assert.equal(await home.evaluate(link => link.href), projectUrl);
     const navigation = page.waitForNavigation({waitUntil: 'domcontentloaded'});
     await home.click();

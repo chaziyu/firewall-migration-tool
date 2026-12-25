@@ -13,6 +13,8 @@ on:
       - 'src/fwmigrate/application/source/fmc_backup*.py'
       - 'src/fwmigrate/collection/cisco_ftd/fmc/**'
       - '.github/workflows/build-static-web.yml'
+      - '.github/workflows/cloudflare.yml'
+      - 'wrangler.toml'
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -24,8 +26,8 @@ on:
         description: Upload ZIP and checksums as a workflow artifact
         type: boolean
         default: true
-      upload_pages_artifact:
-        description: Upload dist-web as a GitHub Pages artifact
+      upload_deploy_artifact:
+        description: Upload verified dist-web for Cloudflare deployment
         type: boolean
         default: false
       smoke_address_count:
@@ -62,6 +64,9 @@ jobs:
           python scripts/build/build_native_exts.py
           python scripts/build/verify_native_runtime.py --install-root src
 
+      - name: Test Cloudflare edge security
+        run: node --test browser-runtime/cloudflare/worker.test.mjs
+
       - name: Test browser migration transport
         run: python -m unittest discover -s browser-runtime -p 'test_*.py'
 
@@ -88,6 +93,21 @@ jobs:
             python browser-runtime/build.py
           fi
 
+      - name: Verify Cloudflare static asset limits
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          files = [p for p in Path("dist-web").rglob("*") if p.is_file()]
+          largest = sorted(files, key=lambda p: p.stat().st_size, reverse=True)[:10]
+          for p in largest:
+              print(f"{p.stat().st_size / 1024**2:.2f} MiB  {p}")
+          oversized = [str(p) for p in files if p.stat().st_size > 25 * 1024**2]
+          if oversized:
+              raise SystemExit("Cloudflare 25 MiB asset limit exceeded: " + ", ".join(oversized))
+          if len(files) > 20_000:
+              raise SystemExit("Cloudflare free-plan static asset count exceeded")
+          PY
+
       - name: Test review CSV components
         working-directory: src/frontend
         run: node --test --test-name-pattern='review records CSV|planned review shares|final review CSV' tests/features/migration/unifiedMigrationWorkflow.test.mjs tests/features/migration/conversionLayout.test.mjs
@@ -102,14 +122,13 @@ jobs:
           NODE_PATH: ${{ runner.temp }}/web-smoke/node_modules
           SMOKE_ADDRESS_COUNT: ${{ inputs.smoke_address_count || 12000 }}
           EXPECT_WASM: '1'
+          SMOKE_BASE_URL: http://127.0.0.1:8765/
         run: |
-          mkdir -p "$RUNNER_TEMP/pages-root"
-          ln -s "$PWD/dist-web" "$RUNNER_TEMP/pages-root/firewall-migration-tool"
-          python -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/pages-root" &
+          python -m http.server 8765 --bind 127.0.0.1 --directory dist-web &
           server=$!
           trap 'kill "$server" || true' EXIT
           for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:8765/firewall-migration-tool/version.json > /dev/null; then break; fi
+            if curl -fsS http://127.0.0.1:8765/version.json > /dev/null; then break; fi
             sleep 1
           done
           node browser-runtime/smoke.cjs
@@ -124,8 +143,12 @@ jobs:
             dist-release/SHA256SUMS.txt
           if-no-files-found: error
 
-      - name: Upload GitHub Pages artifact
-        if: ${{ inputs.upload_pages_artifact == true }}
-        uses: actions/upload-pages-artifact@v3
+      - name: Upload verified deployment artifact
+        if: ${{ inputs.upload_deploy_artifact == true }}
+        uses: actions/upload-artifact@v4
         with:
+          name: fmt-static-web
           path: dist-web
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
