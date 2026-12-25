@@ -82,14 +82,19 @@ def register_source_routes(app, collector_registry=None) -> None:
 
     @app.route("/api/capabilities", methods=["GET"])
     def capabilities():
-        from fwmigrate.collection.source_limits import CHECKPOINT_ARCHIVE_BYTES, FMC_ARCHIVE_BYTES
+        from fwmigrate.collection.source_limits import CHECKPOINT_ARCHIVE_BYTES, FMC_ARCHIVE_BYTES, BROWSER_TSF_EXTRACT_BYTES, BROWSER_TSF_FILE_BYTES
         return jsonify({
             "live_device_access": live_device_access_allowed(app),
+            "acceleration_target": "wasm" if app.config.get("BROWSER_RUNTIME") else "native",
+            "acceleration": __import__("fwmigrate.native_runtime", fromlist=["native_status"]).native_status(),
             "fmc_backup_enabled": offline_backup_access_allowed(app),
             "checkpoint_backup_enabled": offline_backup_access_allowed(app),
             "checkpoint_backup_max_bytes": min(CHECKPOINT_ARCHIVE_BYTES, int(app.config["MAX_SOURCE_BYTES"])),
             "fmc_backup_max_bytes": FMC_ARCHIVE_BYTES,
             "tsf_enabled": True,
+            "tsf_export_formats": app.config.get("TSF_EXPORT_FORMATS", ["text", "excel"] if app.config.get("BROWSER_RUNTIME") else ["text", "excel", "word", "pdf"]),
+            "tsf_extract_max_bytes": BROWSER_TSF_EXTRACT_BYTES if app.config.get("BROWSER_RUNTIME") else 5 * 1024**3,
+            "tsf_file_max_bytes": BROWSER_TSF_FILE_BYTES if app.config.get("BROWSER_RUNTIME") else 200 * 1024**2,
             "tsf_max_zip_mb": int(app.config.get("TSF_MAX_ZIP_MB", 500)),
             "max_upload_mb": int(app.config.get("MAX_UPLOAD_MB", 500 if app.config.get("WEB_MODE") == "local" else 50)),
         })

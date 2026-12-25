@@ -255,3 +255,37 @@ test('System & Logs category navigation restores the last selected subsection an
   tree = render()
   assert.equal(tab(tree, 'subsection-tab-system_dns').props['aria-selected'], true)
 })
+
+
+test('FMC address counts and filters share canonical classifications even after deferred loading', () => {
+  const harness = createHookHarness()
+  const { SourceReport } = loadSourceReport(harness.hooks)
+  const data = { vendor: 'cisco_ftd', sections: { addresses: [
+    { name: 'host', type: 'Host', value: '192.0.2.1' },
+    { name: 'network', type: 'Network', value: '192.0.2.0/24' },
+    { name: 'range', type: 'Range', value: '192.0.2.3-192.0.2.9' },
+    { name: 'fqdn', type: 'FQDN', value: 'example.test' },
+    { name: 'unknown', type: 'unrecognized' },
+  ] } }
+  const render = () => {
+    harness.resetCursor()
+    return nodes(SourceReport({ data, activeSection: 'Objects', exportStatus: '' }))
+  }
+  const buttons = () => {
+    const bar = render().find(node => node.type?.name === 'ObjectFilterBar')
+    return nodes(bar.type(bar.props)).filter(node => node.type === 'button' && node.props['aria-pressed'] !== undefined)
+  }
+  const rows = () => render().find(node => node.type?.name === 'SourceRowsTable').props.rows
+  assert.equal(rows().length, 5)
+  assert.equal(buttons().length, 6)
+  for (const [index, name] of [[1, 'host'], [2, 'network'], [3, 'range'], [4, 'fqdn'], [5, 'unknown']]) {
+    buttons()[0].props.onClick()
+    buttons()[index].props.onClick()
+    assert.deepEqual(rows().map(row => row.name), [name])
+  }
+  buttons()[0].props.onClick()
+  assert.equal(rows().length, 5)
+  const selected = render().find(node => node.type?.name === 'SourceRowsTable').props.columns
+  assert.ok(selected.includes('address_kind'))
+  assert.ok(!selected.includes('type'))
+})

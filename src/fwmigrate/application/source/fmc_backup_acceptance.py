@@ -100,7 +100,7 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
     expected = {
         "Managed Objects": len(address_rows),
         "Object Groups": len(group_rows),
-        "Services": len(config.protocol_port_objects) + len(config.port_object_groups),
+        "Services": len(sections["services"]) + len(sections["service_groups"]),
         "Zones": len(config.security_zones),
         "Interfaces": rendered_interfaces,
         "Routes": len(config.routes) + len(config.static_routes),
@@ -140,7 +140,14 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
             # Shared report sheets reserve rows 1–3 for the title,
             # Summary navigation and column headers; records begin at row 4.
             actual = {name: sum(1 for _ in workbook[name].iter_rows(min_row=4, values_only=True))
-                      for name in expected if name in workbook.sheetnames}
+                      if name in workbook.sheetnames else 0 for name in expected}
+
+            def sheet_records(name):
+                if name not in workbook.sheetnames:
+                    return
+                header = next(workbook[name].iter_rows(min_row=3, max_row=3, values_only=True))
+                for row in workbook[name].iter_rows(min_row=4, values_only=True):
+                    yield dict(zip(header, row))
             rule_ids = [r.source_attributes.get("native_rule_id")
                         for policy in config.access_control_policies for r in policy.rules or ()]
             result["native_rule_counts"] = {
@@ -150,16 +157,15 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
                 "prefilter_defaults": sum("default_rule_id" in p.source_attributes for p in config.prefilter_policies),
                 "prefilter": sum("native_rule_id" in r.source_attributes for r in config.prefilter_rules),
                 "prefilter_logging_flags": sum(len(r.source_attributes.get("logging", {})) for r in config.prefilter_rules)}
-            from fwmigrate.vendors.cisco_ftd.export.excel_schema import SHEET_HEADERS
-            id_column = len(SHEET_HEADERS["ACP Rules"]) + 1
+            evidence_rows = list(sheet_records("ACP Rule Evidence"))
             checks["native_rule_ids"] = (
                 rule_ids == [row.get("native_rule_id") for row in sections["policies"]]
-                and [str(uid) if uid is not None else None for uid in rule_ids] == [
-                    row[0] for row in workbook["ACP Rules"].iter_rows(min_row=4, min_col=id_column, max_col=id_column, values_only=True)])
+                and [str(uid) for uid in rule_ids if uid is not None] == [
+                    row["Native Rule ID"] for row in evidence_rows if row.get("Native Rule ID") is not None])
             result["fqdn_evidence"] = dict(Counter(analysis.derived.fqdn_evidence.values()))
             checks["fqdn_workbook"] = Counter(
-                (row[1], row[9]) for row in workbook["Managed Objects"].iter_rows(min_row=4, max_col=10, values_only=True)
-                if row[9]) == Counter((row.get("source_id"), row["fqdn_evidence"])
+                (row.get("ID"), row["FQDN Evidence"]) for row in sheet_records("Managed Objects")
+                if row.get("FQDN Evidence")) == Counter((row.get("source_id"), row["fqdn_evidence"])
                                        for row in address_rows if row.get("fqdn_evidence"))
             object_counts = metadata.get("lina_object_evidence", {})
             if "description_occurrences" in object_counts:
@@ -172,10 +178,10 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
                 expected_descriptions = Counter(evidence_key(row["lina_description_evidence"])
                     for row in (*address_rows, *group_rows) if row.get("lina_description_evidence"))
                 actual_descriptions = Counter()
-                for sheet, column in (("Managed Objects", 10), ("Object Groups", 6)):
-                    for row in workbook[sheet].iter_rows(min_row=4, max_col=column + 1, values_only=True):
-                        if row[column]:
-                            actual_descriptions[evidence_key(json.loads(row[column]))] += 1
+                for sheet in ("Managed Objects", "Object Groups"):
+                    for row in sheet_records(sheet):
+                        if value := row.get("LINA Description Evidence"):
+                            actual_descriptions[evidence_key(json.loads(value))] += 1
                 checks["lina_description_workbook"] = expected_descriptions == actual_descriptions
             fields = metadata.get("field_accounting", [])
             keys = ("name", "status", "verification", "count", "source_plane", "target")
@@ -184,10 +190,11 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
             coverage_csv.seek(0)
             checks["coverage_csv_roundtrip"] = list(csv.reader(coverage_csv)) == [
                 [str(row[k] or "") for k in keys] for row in fields]
-            nat_rows = list(workbook["NAT Rules"].iter_rows(min_row=4, values_only=True))
+            nat_rows = list(sheet_records("NAT Rules"))
             checks["nat_operand_parity"] = len(nat_rows) == len(sections["nat"]) and all(
-                row[6] == view["position"] and row[29] == view["source_order"]
-                and tuple(row[13:17]) == tuple(view[k] for k in (
+                row.get("Position") == view["position"] and row.get("Observed Order") == view["source_order"]
+                and tuple(row.get(key) for key in ("Original Source Service", "Translated Source Service",
+                    "Original Destination Service", "Translated Destination Service")) == tuple(view[k] for k in (
                     "original_source_service", "translated_source_service",
                     "original_destination_service", "translated_destination_service"))
                 for row, view in zip(nat_rows, sections["nat"]))
@@ -197,7 +204,8 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
                 == [tuple(row[k] for k in keys) for row in fields])
             checks["workbook_row_parity"] = actual == expected
             checks["pool_values"] = [
-                tuple(row[1:5]) for row in workbook["RA Address Pools"].iter_rows(min_row=4, max_col=5, values_only=True)
+                tuple(row.get(key) for key in ("ID", "Address Family", "Start", "End"))
+                for row in sheet_records("RA Address Pools")
             ] == [(pool.source_id, pool.address_family, pool.start_address, pool.end_address) for pool in config.address_pools]
             checks["profile_pool_links"] = [
                 [ref["source_id"] for ref in row["details"].get("address_pools", [])]
@@ -223,12 +231,12 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
                 actual_row == expected_row for actual_row, expected_row in zip_longest(
                     workbook["Unresolved References"].iter_rows(min_row=4, values_only=True),
                     (expected_finding(row) for row in finding_rows)))
-            inspection_rows = list(workbook["Inspection Policies"].iter_rows(min_row=4, values_only=True))
-            inspection_ids = {(row[0], row[2]) for row in inspection_rows}
+            inspection_rows = list(sheet_records("Inspection Policies"))
+            inspection_ids = {(row.get("Policy Type"), row.get("Policy ID")) for row in inspection_rows}
             checks["nested_inspection_workbook"] = (
-                [json.loads(row[12])["policy"].get("categories", []) for row in inspection_rows
-                 if row[0] == "Identity"] == identity
-                and [(row[4], row[6], row[9]) for row in inspection_rows if row[0] == "Prefilter" and row[4]]
+                [json.loads(row["Additional Settings"])["policy"].get("categories", []) for row in inspection_rows
+                 if row["Policy Type"] == "Identity"] == identity
+                and [(row.get("Rule ID"), row.get("Position"), row.get("Action")) for row in inspection_rows if row["Policy Type"] == "Prefilter" and row.get("Rule ID")]
                 == [(rule["source_id"], rule["position"], rule.get("action"))
                     for item in inspection if item["policy_type"] == "Prefilter"
                     for rule in item["details"].get("rules", [])])

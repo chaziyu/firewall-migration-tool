@@ -99,7 +99,7 @@ test('alphabetically returned empty subsections do not hide populated policies; 
 
 test('columns use the whole subsection and cells preserve empty, false, unknown, and safe presence metadata', () => {
   const rows = [{ name: 'one', password: 'synthetic-secret', members: [] }, { name: 'two', late_field: false, password_configured: true }]
-  assert.deepEqual(rowColumns(rows), ['name', 'members', 'late_field', 'password_configured'])
+  assert.deepEqual(rowColumns(rows), ['name', 'late_field', 'members', 'password_configured'])
   assert.equal(compactValue([]), '(empty list)')
   assert.equal(compactValue(''), '—')
   assert.equal(cellSummary(''), '—')
@@ -226,7 +226,7 @@ test('Check Point addresses show explicit IPv4 and IPv6 definitions', () => {
     ipv4_value: '192.0.2.4', ipv6_value: '2001:db8::4', value: '192.0.2.4'
   }
   assert.deepEqual(defaultColumns([row], 'addresses', 'checkpoint'), [
-    'name', 'scope', 'type', 'address_family', 'ipv4_value', 'ipv6_value', 'value',
+    'name', 'type', 'value', 'ipv4_value', 'ipv6_value',
   ])
   assert.equal(fieldLabel('ipv4_value'), 'IPv4 definition')
   assert.equal(fieldLabel('ipv6_value'), 'IPv6 definition')
@@ -340,7 +340,8 @@ test('extended FortiGate and PAN-OS subsections route properly and preserve safe
   assert.ok(byLabel.Objects.includes('virtual_servers'))
   assert.ok(byLabel['Interfaces & Network'].includes('management_profiles'))
   assert.ok(byLabel['System & Logs'].includes('system_global'))
-  assert.ok(defaultColumns([{ name: 'port1', vdom: 'root', mtu: 1500 }], 'interfaces', 'fortigate').includes('mtu'))
+  assert.ok(!defaultColumns([{ name: 'port1', vdom: 'root', mtu: 1500 }], 'interfaces', 'fortigate').includes('mtu'))
+  assert.ok(rowColumns([{ name: 'port1', vdom: 'root', mtu: 1500 }], 'interfaces', 'fortigate').includes('mtu'))
 
   const extGroups = reportSections({
     guest_users: [{ id: '1', user_id: 'guest1' }],
@@ -359,7 +360,7 @@ test('extended FortiGate and PAN-OS subsections route properly and preserve safe
     { name: 'rng1', type: 'iprange' },
     { name: 'fqdn1', type: 'fqdn' },
   ])
-  assert.deepEqual(addrTabs.map((t) => t.id), ['all', 'subnet', 'range', 'fqdn'])
+  assert.deepEqual(addrTabs.map((t) => t.id), ['all', 'ip_subnet', 'ip_range', 'fqdn'])
 })
 
 test('tableColumnLabel provides concise table headers while fieldLabel keeps full names', () => {
@@ -472,7 +473,7 @@ test('coverage status filters preserve distinct vendor states and hide technical
   assert.equal(presentation.inventoryCellTone('status', 'EXTRACTED', 'extraction_coverage'), null)
   assert.equal(presentation.inventoryCellTone('status', 'PARTIAL', 'extraction_coverage'), 'warn')
   assert.ok(!defaultColumns(rows, 'extraction_coverage', 'palo_alto').includes('unknown_paths'))
-  assert.ok(rowColumns(rows, 'extraction_coverage', 'palo_alto').includes('unknown_paths'))
+  assert.ok(!rowColumns(rows, 'extraction_coverage', 'palo_alto').includes('unknown_paths'))
 })
 
 test('FortiGate SNAT defaults show candidate addresses and retain saved column preferences', async () => {
@@ -511,7 +512,7 @@ test('only confirmed empty FortiGate routing placeholders are excluded and unkno
   assert.equal(group.subsections[0].rows[1].bgp_as, 0)
   assert.ok(defaultColumns([{ vdom: 'root', bgp_as: 0, router_id: null, ebgp_multipath: false }], 'router_bgp', 'fortigate').includes('ebgp_multipath'))
   assert.ok(!defaultColumns([{ vdom: 'root', bgp_as: 0, router_id: null }], 'router_bgp', 'fortigate').includes('router_id'))
-  assert.ok(rowColumns([{ vdom: 'root', bgp_as: 0, router_id: null }], 'router_bgp', 'fortigate').includes('router_id'))
+  assert.ok(!rowColumns([{ vdom: 'root', bgp_as: 0, router_id: null }], 'router_bgp', 'fortigate').includes('router_id'))
 })
 
 test('deferred completion replaces stale advertised counts and nested tables exclude placeholders', () => {
@@ -581,7 +582,10 @@ test('policy defaults preserve active match restrictions and hide technical meta
     for (const key of required) assert.ok(defaults.includes(key), vendor + ': missing ' + key)
     for (const key of optional) {
       assert.ok(!defaults.includes(key), vendor + ': unexpected ' + key)
-      assert.ok(all.includes(key), vendor + ': hidden field inaccessible ' + key)
+      if (vendor === 'cisco_ftd' && ['rule_id', 'policy_id', 'acl_evidence'].includes(key)) {
+        assert.ok(!all.includes(key), vendor + ': evidence belongs in row details ' + key)
+        assert.ok(detailGroups(row, 'policies', vendor).some(group => group.fields.some(([field]) => field === key)))
+      } else assert.ok(all.includes(key), vendor + ': hidden field inaccessible ' + key)
     }
     assert.equal(new Set(defaults).size, defaults.length)
     assert.deepEqual(row, original)
@@ -598,4 +602,25 @@ test('policy defaults preserve active match restrictions and hide technical meta
   assert.equal(format('inactive', true, 'policies'), 'Disabled')
   assert.equal(format('nat', false, 'policies'), 'Off')
   assert.equal(format('disabled', null, 'policies'), '—')
+})
+
+
+test('compact object and network defaults preserve scope, fields and saved preferences', () => {
+  for (const vendor of ['fortigate', 'palo_alto', 'juniper_srx', 'cisco_ftd', 'checkpoint']) {
+    const rows = [{ name: 'host', type: 'host', value: '192.0.2.1', description: 'notes', source_id: 'id', source_plane: 'source' }]
+    const original = structuredClone(rows)
+    const available = rowColumns(rows, 'addresses', vendor)
+    const defaults = defaultColumns(rows, 'addresses', vendor, available)
+    assert.deepEqual(defaults, ['name', 'type', 'value'], vendor)
+    assert.ok(available.includes('description') && available.includes('source_id'), vendor)
+    assert.deepEqual(restoreColumnSelection(['name', 'description'], available, defaults), ['name', 'description'])
+    assert.deepEqual(restoreColumnSelection(undefined, available, defaults), defaults)
+    assert.deepEqual(rows, original)
+  }
+  const scoped = [{ name: 'same', value: '192.0.2.1', domain_id: 'a' }, { name: 'same', value: '192.0.2.2', domain_id: 'b' }]
+  assert.ok(defaultColumns(scoped, 'addresses', 'cisco_ftd').includes('domain_id'))
+  assert.ok(!defaultColumns(scoped.slice(0, 1), 'addresses', 'cisco_ftd').includes('domain_id'))
+  const ports = [{ switch_id: 'switch', port_name: 'port1', vlan: 'vlan10', allowed_vlans: ['vlan20'], configured_trunk: 'trunk', topology_identity: 'id', relationship_issues: ['unresolved'] }]
+  assert.deepEqual(defaultColumns(ports, 'managed_switch_ports', 'fortigate'), ['switch_id', 'port_name', 'vlan', 'allowed_vlans', 'configured_trunk', 'relationship_issues'])
+  assert.ok(rowColumns(ports, 'managed_switch_ports', 'fortigate').includes('topology_identity'))
 })

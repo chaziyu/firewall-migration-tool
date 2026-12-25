@@ -17,9 +17,9 @@ from openpyxl.utils import get_column_letter
 from openpyxl.utils.indexed_list import IndexedList
 from openpyxl.writer.theme import theme_xml
 
-from fwmigrate.native_runtime import feature_enabled, load_extension
+from fwmigrate.native_runtime import feature_enabled, extension_reference
 
-_fast_xlsx_native = load_extension(
+_fast_xlsx_native = extension_reference(
     "fwmigrate.source_reporting._fast_xlsx_native", feature="excel_rows"
 )
 _excel_batch_enabled = feature_enabled("excel_batch")
@@ -556,7 +556,7 @@ class FastWorksheet:
         register_cell = self.parent._styles.register_cell
         hyperlinks = self._hyperlinks
 
-        if _fast_xlsx_native is not None:
+        if _fast_xlsx_native:
             if _excel_batch_enabled and hasattr(_fast_xlsx_native, "serialize_rows_batch"):
                 row_vals = values if isinstance(values, tuple) else tuple(values)
                 self._pending_batch.append((row_num, row_open, row_vals))

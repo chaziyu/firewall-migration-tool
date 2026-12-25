@@ -241,6 +241,7 @@ export type OverviewAssessment = {
   source_digest: string
   evidence_id?: string | null
   exposure: ExposureFinding[]
+  exposure_coverage?: 'limited' | 'unavailable'
   posture: PostureInfo
 }
 
@@ -263,6 +264,7 @@ export type SecurityAuditResponse = {
   certificates: CertificateRow[]
   certificate_summary: CertificateSummary
   exposure: ExposureFinding[]
+  exposure_coverage?: 'limited' | 'unavailable'
   posture: PostureInfo
   hygiene: HygieneAnalysis
   inbound_nat_risks?: InboundNatRisk[]

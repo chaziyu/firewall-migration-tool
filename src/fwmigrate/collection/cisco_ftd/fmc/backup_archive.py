@@ -55,10 +55,19 @@ class ArchiveRevision:
 
 
 @dataclass(frozen=True)
+class OuterBackupIndex:
+    """Validated seekable outer TAR member locations; no member payloads retained."""
+
+    identity: tuple[int, int, int, int]
+    entries: tuple[tuple[str, tarfile.TarInfo], ...] = field(repr=False)
+
+
+@dataclass(frozen=True)
 class BackupCatalog:
     revisions: tuple[ArchiveRevision, ...]
     archive_size: int
     file_identity: tuple[int, int, int, int] = field(repr=False)
+    outer_index: OuterBackupIndex | None = field(default=None, repr=False, compare=False)
 
     @property
     def archive_group_count(self) -> int:
@@ -189,22 +198,56 @@ def checked_members(archive: tarfile.TarFile, limits: BackupLimits) -> Iterator[
         yield name, member
 
 
+_OUTER_DEVICE = re.compile(r"var/tmp/[^/]+/0/vms/filebackup\.tar\.gz")
+_OUTER_METADATA = re.compile(r"var/tmp/[^/]+/db\.(?:sensor|device_policy_ref|active_device_policies|clustered_devices)\.dump\.gz")
+
+
+def index_outer_backup(path: Path, limits: BackupLimits, *, checkpoint=None) -> OuterBackupIndex:
+    """Validate the outer TAR once and keep only the relevant seekable members."""
+    path = Path(path)
+    try:
+        identity = file_identity(path)
+        if not path.is_file() or identity[2] > limits.archive_bytes:
+            raise CollectionError("FMC backup is missing or exceeds the archive size limit.")
+        entries = []
+        with tarfile.open(path, "r:", tarinfo=BackupTarInfo, stream=True) as archive:
+            for name, member in checked_members(archive, limits):
+                if checkpoint is not None:
+                    checkpoint()
+                if member.isreg() and (_OUTER_DEVICE.fullmatch(name) or _OUTER_METADATA.fullmatch(name)):
+                    entries.append((name, member))
+        if file_identity(path) != identity:
+            raise CollectionError("FMC backup changed during indexing.")
+        return OuterBackupIndex(identity, tuple(entries))
+    except (OSError, EOFError, tarfile.TarError) as exc:
+        raise CollectionError("FMC backup is unreadable or malformed.") from exc
+
+
 @contextmanager
-def device_archive(path: Path, limits: BackupLimits, *, checkpoint=None):
+def outer_members(path, limits, outer_index=None):
+    """Reuse validated outer TAR locations, or scan for standalone diagnostics."""
+    path = Path(path)
+    if outer_index is not None and file_identity(path) != outer_index.identity:
+        raise CollectionError("FMC backup changed since indexing.")
+    with tarfile.open(path, "r:", tarinfo=BackupTarInfo, stream=True) as archive:
+        yield archive, (outer_index.entries if outer_index is not None else checked_members(archive, limits))
+    if outer_index is not None and file_identity(path) != outer_index.identity:
+        raise CollectionError("FMC backup changed during processing.")
+
+
+@contextmanager
+def device_archive(path: Path, limits: BackupLimits, *, checkpoint=None, outer_index=None):
     """Find the single observed filebackup.tar.gz and stream its contents."""
     try:
-        if not path.is_file() or path.stat().st_size > limits.archive_bytes:
-            raise CollectionError("FMC backup is missing or exceeds the archive size limit.")
-        with tarfile.open(path, "r:", tarinfo=BackupTarInfo, stream=True) as outer:
-            candidate = None
-            for name, member in checked_members(outer, limits):
-                if member.isreg() and re.fullmatch(r"var/tmp/[^/]+/0/vms/filebackup\.tar\.gz", name):
-                    if candidate is not None:
-                        raise CollectionError("FMC backup contains multiple device archives.")
-                    candidate = member
-            if candidate is None:
+        if outer_index is None:
+            outer_index = index_outer_backup(path, limits, checkpoint=checkpoint)
+        with outer_members(path, limits, outer_index) as (outer, entries):
+            candidates = [member for name, member in entries if _OUTER_DEVICE.fullmatch(name)]
+            if len(candidates) > 1:
+                raise CollectionError("FMC backup contains multiple device archives.")
+            if not candidates:
                 raise CollectionError("Unsupported FMC backup layout.")
-            stream = outer.extractfile(candidate)
+            stream = outer.extractfile(candidates[0])
             if stream is None:
                 raise CollectionError("FMC device archive is unavailable.")
             with stream, gzip.GzipFile(fileobj=stream) as compressed:
@@ -320,7 +363,8 @@ def index_backup(path: str | Path, limits: BackupLimits = BackupLimits(), *,
         cli_candidates: dict[tuple[str, str], list[str]] = {}
         cli_profiles: dict[tuple[str, str], list[dict]] = {}
         sample_budget = _CLI_SAMPLE_BUDGET
-        with device_archive(path, limits, checkpoint=checkpoint) as nested:
+        outer_index = index_outer_backup(path, limits, checkpoint=checkpoint)
+        with device_archive(path, limits, checkpoint=checkpoint, outer_index=outer_index) as nested:
             for count, (name, member) in enumerate(checked_members(nested, limits), 1):
                 if progress and count % 128 == 0:
                     progress("indexing", None)
@@ -391,7 +435,7 @@ def index_backup(path: str | Path, limits: BackupLimits = BackupLimits(), *,
         )
         if retained is not None:
             retained.seal(identity)
-        return BackupCatalog(revisions, identity[2], identity)
+        return BackupCatalog(revisions, identity[2], identity, outer_index)
     except OSError as exc:
         raise CollectionError("FMC backup is unavailable.") from exc
 
@@ -452,8 +496,10 @@ def selected_artifacts(path: str | Path, catalog: BackupCatalog, archive_id: str
             if file_identity(path) != catalog.file_identity:
                 raise CollectionError("FMC backup changed during selection.")
             return
-        with device_archive(path, limits, checkpoint=checkpoint) as nested:
+        with device_archive(path, limits, checkpoint=checkpoint, outer_index=catalog.outer_index) as nested:
             for name, member in checked_members(nested, limits):
+                if checkpoint is not None:
+                    checkpoint()
                 if name not in wanted:
                     continue
                 expected = wanted[name]

@@ -5,9 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from fwmigrate.native_runtime import load_extension
+from fwmigrate.native_runtime import extension_reference
 
-_tsf_native = load_extension("fwmigrate.tsf._tsf_native")
+_tsf_native = extension_reference("fwmigrate.tsf._tsf_native")
 
 MAX_READ_BYTES = 10 * 1024 * 1024  # Retained constant for backward-compatible imports
 LINES_PER_PAGE = 500
@@ -168,7 +168,7 @@ def preview_file(
             lpp = max(1, lines_per_page)
             if not index_pages:
                 return PreviewResult(success=True, file_path=abs_path, file_size_bytes=file_size, encoding=encoding, lines_per_page=lpp)
-            if _tsf_native is not None:
+            if _tsf_native:
                 total_lines, page_offsets = _tsf_native.index_preview_offsets(str(abs_path), file_size, lpp)
             else:
                 page_offsets = [0]
@@ -266,7 +266,7 @@ def search_in_file(
         return []
 
     q_lower = query.lower()
-    if _tsf_native is not None and q_lower.isascii():
+    if _tsf_native and q_lower.isascii():
         return _tsf_native.search_single_file(
             str(result.file_path),
             q_lower,
@@ -295,7 +295,7 @@ def search_in_file(
 
 
 def _is_binary(data: bytes) -> bool:
-    if _tsf_native is not None:
+    if _tsf_native:
         return bool(_tsf_native.is_binary(data))
     sample = data[:BINARY_DETECT_BYTES]
     if not sample:

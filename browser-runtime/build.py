@@ -38,7 +38,7 @@ BUILT = [
 ]
 
 # Pure-Python dependencies required by shared runtime and reporting imports.
-# Excluded: reportlab and python-docx (TSF-only; TSF is blocked in static web mode).
+# Optional document exporters are packaged separately and loaded on first use.
 PURE_CORE = [
     "flask",
     "tzdata",
@@ -47,6 +47,10 @@ PURE_CORE = [
     "itsdangerous>=2.2",
 ]
 PURE_EXCEL = ["openpyxl", "et-xmlfile>=2"]
+DOCUMENT_PACKAGES = {
+    'word': (['python-docx'], ['lxml']),
+    'pdf': (['reportlab'], ['pillow', 'charset-normalizer']),
+}
 
 PYODIDE_CORE_FILES = [
     "pyodide.mjs",
@@ -252,7 +256,8 @@ def _run_npm_build(build_id: str) -> None:
     )
 
 
-def build(*, skip_frontend: bool = False, pack_zip: bool = False, zip_out: Path | None = None) -> dict:
+def build(*, skip_frontend: bool = False, pack_zip: bool = False, zip_out: Path | None = None,
+          wasm_wheel: Path | None = None) -> dict:
     build_id = subprocess.check_output(
         ["git", "rev-parse", "--short=12", "HEAD"], cwd=ROOT, text=True
     ).strip()
@@ -273,7 +278,37 @@ def build(*, skip_frontend: bool = False, pack_zip: bool = False, zip_out: Path 
     cache_dir = _get_cache_dir()
     for name in PYODIDE_CORE_FILES:
         download(name, runtime_dir, cache_dir=cache_dir)
-    packages_lock = json.loads((runtime_dir / "pyodide-lock.json").read_text(encoding="utf-8"))["packages"]
+    lock_path = runtime_dir / "pyodide-lock.json"
+    lock = json.loads(lock_path.read_text(encoding="utf-8"))
+    packages_lock = lock["packages"]
+    wasm_modules = []
+    wasm_packages = []
+    if wasm_wheel is not None:
+        # Explicit opt-in: never discover or trust arbitrary local binaries.
+        sys.path.insert(0, str(ROOT))
+        from scripts.build.build_wasm_exts import validate_wheel, wheel_group
+
+        wheels = sorted(wasm_wheel.glob("*.whl")) if wasm_wheel.is_dir() else [wasm_wheel]
+        if not wheels:
+            raise ValueError("No FMT WASM wheels found.")
+        groups = set()
+        for wheel in wheels:
+            group = wheel_group(wheel)
+            modules = validate_wheel(wheel)
+            if group in groups or set(modules).intersection(wasm_modules):
+                raise ValueError("Duplicate WASM wheel group or extension.")
+            groups.add(group)
+            wasm_modules.extend(modules)
+            destination = runtime_dir / wheel.name
+            shutil.copy2(wheel, destination)
+            package = "fwmigrate-wasm-" + ("extensions" if group == "all" else group)
+            packages_lock[package] = {
+                "name": package, "version": "0.0.1", "file_name": destination.name,
+                "sha256": _sha256_file(destination), "depends": [], "imports": [],
+                "install_dir": "site", "package_type": "package",
+            }
+            wasm_packages.append({"name": package, "group": group, "modules": modules})
+        lock_path.write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
     downloaded: set[str] = set()
 
     def fetch_built(pkg_name: str) -> None:
@@ -288,6 +323,9 @@ def build(*, skip_frontend: bool = False, pack_zip: bool = False, zip_out: Path 
 
     for pkg_name in BUILT:
         fetch_built(pkg_name)
+    for _, built_packages in DOCUMENT_PACKAGES.values():
+        for pkg_name in built_packages:
+            fetch_built(pkg_name)
 
     runtime_hash = _hash_directory(runtime_dir)
     runtime_assets = [path.relative_to(OUT).as_posix() for path in sorted(runtime_dir.rglob("*")) if path.is_file()]
@@ -303,9 +341,15 @@ def build(*, skip_frontend: bool = False, pack_zip: bool = False, zip_out: Path 
     excel_rel, excel_sha, excel_bytes, excel_wheels = _build_pure_package_zip(
         PURE_EXCEL, specs, staging, "excel", packages_dir
     )
+    document_packages = {}
+    for name, (pure, built_packages) in DOCUMENT_PACKAGES.items():
+        rel, sha, size, wheels = _build_pure_package_zip(pure, specs, staging, name, packages_dir)
+        document_packages[name] = {"url": f"../../{rel}", "sha256": sha, "bytes": size,
+                                   "wheels": wheels, "built": built_packages}
     shutil.rmtree(staging, ignore_errors=True)
-    packages_hash = _sha256_bytes((core_sha + excel_sha).encode("ascii"))[:20]
-    package_assets = [core_rel, excel_rel]
+    packages_hash = _sha256_bytes((core_sha + excel_sha + "".join(
+        item["sha256"] for item in document_packages.values())).encode("ascii"))[:20]
+    package_assets = [core_rel, excel_rel, *(item["url"].removeprefix("../../") for item in document_packages.values())]
 
     # 3. Independently cached application engine tier.
     engine_stage = OUT / "_engine_stage"
@@ -320,12 +364,15 @@ def build(*, skip_frontend: bool = False, pack_zip: bool = False, zip_out: Path 
         "pyodideVersion": VERSION,
         "runtimeUrl": f"../../{runtime_rel}/",
         "built": BUILT,
+        "wasmExtensions": wasm_modules,
+        "wasmPackages": wasm_packages,
         "packages": {
             "core": {"url": f"../../{core_rel}", "sha256": core_sha, "bytes": core_bytes, "wheels": core_wheels},
             "excel": {"url": f"../../{excel_rel}", "sha256": excel_sha, "bytes": excel_bytes, "wheels": excel_wheels},
+            **document_packages,
         },
         "application": {"sha256": app_zip_sha, "bytes": app_zip_bytes},
-        "excludedDependencies": ["lxml", "pillow", "charset-normalizer", "reportlab", "python-docx"],
+        "excludedDependencies": [],
     }
     (engine_stage / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     engine_hash = _hash_directory(engine_stage)
@@ -359,6 +406,12 @@ def build(*, skip_frontend: bool = False, pack_zip: bool = False, zip_out: Path 
     index = OUT / "index.html"
     html = index.read_text(encoding="utf-8").replace('src="/theme-init.js"', 'src="./theme-init.js"')
     html = html.replace('href="/favicon.svg"', 'href="./favicon.svg"')
+    html = html.replace(
+        "<head>",
+        '<head>\n    <link rel="manifest" href="./manifest.webmanifest" />\n'
+        '    <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />',
+        1,
+    )
     policy = (
         "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "
         "worker-src 'self'; connect-src 'self' https://security-cve-api.23120943.workers.dev/; style-src 'self' 'unsafe-inline'; "
@@ -448,9 +501,11 @@ def main() -> int:
     parser.add_argument("--skip-frontend", action="store_true", help="Reuse existing src/frontend/dist.")
     parser.add_argument("--pack-zip", action="store_true", help="Emit FirewallMigrationTool-Web.zip and SHA256SUMS.txt.")
     parser.add_argument("--zip-out", type=Path, default=None, help="Output path for the release ZIP.")
+    parser.add_argument("--wasm-wheel", type=Path, default=None, help="Package an explicitly selected, compatible FMT WASM extension wheel.")
     parser.add_argument("--serve", action="store_true", help="Serve the completed build locally on port 8765 and open the browser.")
     args = parser.parse_args()
-    build(skip_frontend=args.skip_frontend, pack_zip=args.pack_zip, zip_out=args.zip_out)
+    wheel = args.wasm_wheel or (Path(os.environ['FWMIGRATE_WASM_WHEEL']) if os.environ.get('FWMIGRATE_WASM_WHEEL') else None)
+    build(skip_frontend=args.skip_frontend, pack_zip=args.pack_zip, zip_out=args.zip_out, wasm_wheel=wheel)
     if args.serve:
         serve_local()
     return 0

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type Ref } from 'react'
 import { Button } from '../common/Button'
+import { BrandMark } from './BrandMark'
 import type { SidebarWorkspaceMeta } from './Sidebar'
 import styles from './Sidebar.module.css'
 
@@ -96,9 +97,7 @@ export function PageHeader({
           ) : !hasSidebar ? (
             <div className={styles.landingBrand}>
               <span className={styles.landingBrandMark} aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M4 7h16m-4-4 4 4-4 4M20 17H4m4 4-4-4 4-4" />
-                </svg>
+                <BrandMark />
               </span>
               <h1>{page.title}</h1>
             </div>
@@ -148,7 +147,7 @@ export function PageHeader({
               <div className="fw-topbar-excel-controls" id={excelMenuId}>
               <select
                 aria-label="Excel export profile"
-                className="fw-topbar-profile-select"
+                className="ui-compact-select fw-topbar-profile-select"
                 value={workspaceActions.excelProfile}
                 disabled={workspaceActions.exporting}
                 onChange={(event) => workspaceActions.onExcelProfileChange(event.target.value as 'fast' | 'full')}

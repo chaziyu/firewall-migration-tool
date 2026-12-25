@@ -1,0 +1,8 @@
+{
+  "offlineBackupEnabled": true,
+  "tsfEnabled": true,
+  "maxUploadMb": 500,
+  "tsfMaxZipMb": 500,
+  "checkpointBackupMaxBytes": 524288000,
+  "fmcBackupMaxBytes": 4294967296
+}

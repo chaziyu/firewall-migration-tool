@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import importlib
 import os
+import sys
+import sysconfig
+from pathlib import Path
 from types import ModuleType
 
 _FEATURE_ENV = {
@@ -15,6 +18,8 @@ _FEATURE_ENV = {
     "reference_graph": "FWMIGRATE_NATIVE_REFERENCE_GRAPH",
 }
 _STATUS: dict[str, dict[str, object]] = {}
+_PENDING = set()
+_FAILED = set()
 
 
 def _mode() -> str:
@@ -45,6 +50,54 @@ def feature_enabled(feature: str) -> bool:
     return _enabled(feature)
 
 
+def configure_wasm_extensions(modules):
+    for name in modules:
+        _PENDING.add(name)
+        _STATUS[name] = {"enabled": True, "available": False, "target": "wasm",
+                         "fallback_reason": "pending_package"}
+
+
+def complete_wasm_package(modules, *, loaded):
+    for name in modules:
+        _PENDING.discard(name)
+        if not loaded:
+            _FAILED.add(name)
+            _STATUS[name] = {"enabled": True, "available": False, "target": "wasm",
+                             "fallback_reason": "package_unavailable"}
+
+
+class _DeferredExtension:
+    """A browser-only reference resolved after asynchronous package installation."""
+
+    def __init__(self, name, feature):
+        self.name, self.feature = name, feature
+        self._module = None
+        self._resolved = False
+
+    def resolve(self):
+        if self.name in _PENDING or self.name in _FAILED:
+            return None
+        if not self._resolved:
+            self._module = load_extension(self.name, feature=self.feature)
+            self._resolved = True
+        return self._module
+
+    def __bool__(self):
+        return self.resolve() is not None
+
+    def __getattr__(self, name):
+        module = self.resolve()
+        if module is None:
+            raise AttributeError(name)
+        return getattr(module, name)
+
+
+def extension_reference(module_name, *, feature=None):
+    if module_name in _PENDING and _enabled(feature):
+        return _DeferredExtension(module_name, feature)
+    return load_extension(module_name, feature=feature)
+
+
 def load_extension(module_name: str, *, feature: str | None = None) -> ModuleType | None:
     """Load one extension, falling back only for disabled or unavailable modules."""
     mode = _mode()
@@ -54,7 +107,20 @@ def load_extension(module_name: str, *, feature: str | None = None) -> ModuleTyp
         if mode == "required":
             raise ImportError(f"Native extension disabled: {module_name}")
         return None
+    if module_name in _PENDING or module_name in _FAILED:
+        if mode == 'required':
+            raise ImportError(f'WASM package not installed: {module_name}')
+        return None
     try:
+        if sys.platform == 'emscripten':
+            # The app source is mounted under /app; Pyodide installs the verified
+            # binary-only wheel into site-packages. Extend the existing package,
+            # not sys.path ordering or the domain import names.
+            parent_name = module_name.rpartition('.')[0]
+            parent = importlib.import_module(parent_name)
+            site = Path(sysconfig.get_path('purelib')).joinpath(*parent_name.split('.'))
+            if site.is_dir() and str(site) not in parent.__path__:
+                parent.__path__.append(str(site))
         module = importlib.import_module(module_name)
     except ImportError as exc:
         _STATUS[module_name] = {
@@ -69,6 +135,7 @@ def load_extension(module_name: str, *, feature: str | None = None) -> ModuleTyp
         "enabled": True,
         "available": True,
         "api_version": getattr(module, "API_VERSION", None),
+        "target": "wasm" if sys.platform == "emscripten" else "native",
         "build_info": getattr(module, "BUILD_INFO", None),
     }
     return module

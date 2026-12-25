@@ -109,7 +109,7 @@ def register_fmc_backup_routes(app):
         from fwmigrate.application.source.fmc_backup_workspace import MAX_ARCHIVE_BYTES
 
         return jsonify(success=True, **workspace.stage_mounted(
-            _source_session_id(), path, max_bytes=MAX_ARCHIVE_BYTES, retain_artifacts=True,
+            _source_session_id(), path, max_bytes=MAX_ARCHIVE_BYTES,
             expected_identity=identity, operation=op))
 
     @app.post("/api/fmc-backup/upload")
@@ -174,6 +174,24 @@ def register_fmc_backup_routes(app):
             except ValueError as exc:
                 raise CollectionError(str(exc)) from None
         return jsonify(service.build_section(entry, section_name))
+
+    @app.post("/api/fmc-backup/overview")
+    @local_only
+    def overview():
+        from fwmigrate.application.diagnostics import DiagnosticsService
+
+        data = payload()
+        entry = workspace.analysis(_source_session_id(), data["backup_id"], data.get("backup_revision_token"))
+        return jsonify(DiagnosticsService().run_overview(entry))
+
+    @app.post("/api/fmc-backup/audit")
+    @local_only
+    def audit():
+        from fwmigrate.application.diagnostics import DiagnosticsService
+
+        data = payload()
+        entry = workspace.analysis(_source_session_id(), data["backup_id"], data.get("backup_revision_token"))
+        return jsonify(DiagnosticsService().run_security_audit(entry))
 
     @app.post("/api/fmc-backup/excel")
     @local_only

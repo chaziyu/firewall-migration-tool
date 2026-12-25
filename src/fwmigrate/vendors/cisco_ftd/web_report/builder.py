@@ -23,7 +23,7 @@ from .objects import address_rows as _section_address_rows
 from .objects import group_rows as _section_group_rows
 from .policies import _nat_svc as _section__nat_svc
 from .policies import build_acp_policy_rows as _section_build_acp_policy_rows
-from .shared import _public_source_metadata
+from .shared import _public_source_metadata, reference_names
 from .shared import generated_name as _section_generated_name
 from .shared import ref as _section_ref
 from .shared import references_for as _section_references_for
@@ -55,49 +55,7 @@ def build_ftd_preview(
     source_name = _section_source_name
 
     is_fmc_backup = config.source_plane == "fmc-backup"
-    name_by_id: dict[str, str] = {}
-    ambiguous_names = set()
-    if detail_section != "addresses":
-        for coll in (
-            config.network_addresses,
-            config.network_groups,
-            config.protocol_port_objects,
-            config.port_object_groups,
-            config.security_zones,
-            config.applications,
-            config.url_categories,
-            config.intrusion_policies,
-            config.file_policies,
-            config.variable_sets,
-            config.time_ranges,
-            config.device_interfaces,
-            config.dns_policies,
-            config.identity_policies,
-            config.prefilter_policies,
-            config.network_analysis_policies,
-            config.group_policies,
-            config.ra_vpn_policies,
-            config.ra_vpn_connection_profiles,
-            config.address_pools,
-            config.certificates,
-            config.certificate_maps,
-            config.realms,
-        ):
-            for obj in coll:
-                sid = getattr(obj, "source_id", None)
-                oname = getattr(obj, "name", None)
-                if (
-                    is_fmc_backup
-                    and sid
-                    and sid in name_by_id
-                    and name_by_id[sid] != oname
-                ):
-                    ambiguous_names.add(sid)
-                if sid and oname and sid not in name_by_id:
-                    name_by_id[sid] = oname
-
-    for sid in ambiguous_names:
-        name_by_id.pop(sid, None)
+    name_by_id = reference_names(config, include_references=detail_section != "addresses")
 
     ref = partial(_section_ref, name_by_id=name_by_id)
 

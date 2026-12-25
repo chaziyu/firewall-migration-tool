@@ -109,7 +109,7 @@ test('PAN-OS topology relationship columns remain available to CSV and details',
   const fields = detailGroups(row, 'interface_topology', 'palo_alto').flatMap((group) => group.fields)
   for (const key of ['topology_relation_type', 'topology_issues', 'topology_relationships']) assert.ok(fields.some(([field]) => field === key), key)
   assert.equal(defaultColumns([row], 'interface_topology', 'palo_alto').includes('topology_relationships'), false)
-  assert.equal(fieldLabel('topology_parent_id'), 'Topology Parent Id')
+  assert.equal(fieldLabel('topology_parent_id'), 'Topology Parent ID')
 })
 
 test('FortiGate topology columns and address display keep source semantics', async () => {

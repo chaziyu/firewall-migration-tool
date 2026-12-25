@@ -8,7 +8,7 @@ from ipaddress import ip_address
 from uuid import UUID
 
 from fwmigrate.collection.contracts import CollectionError
-from .backup_archive import BackupTarInfo, checked_members, BackupLimits
+from .backup_archive import BackupLimits, outer_members
 
 _MAX_DUMP = 2 * 1024**2
 _CREATE = re.compile(r"^CREATE TABLE\s+\x60?sensor\x60?\s*\((.*?)^\)", re.M | re.S | re.I)
@@ -104,10 +104,10 @@ def parse_sensor_dump(raw):
     return {uid: value for uid, value in result.items() if uid not in conflicts}
 
 
-def read_sensor_inventory(path, limits=BackupLimits()):
+def read_sensor_inventory(path, limits=BackupLimits(), *, outer_index=None):
     try:
-        with tarfile.open(path, "r:", tarinfo=BackupTarInfo, stream=True) as archive:
-            matches = [member for name, member in checked_members(archive, limits)
+        with outer_members(path, limits, outer_index) as (archive, entries):
+            matches = [member for name, member in entries
                        if member.isreg() and re.fullmatch(r"var/tmp/[^/]+/db\.sensor\.dump\.gz", name)]
             if len(matches) != 1 or matches[0].size > _MAX_DUMP:
                 return {}

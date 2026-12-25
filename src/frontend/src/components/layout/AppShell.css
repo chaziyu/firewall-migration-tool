@@ -447,6 +447,7 @@
 }
 
 .page-header.fw-workspace-bar {
+  --header-control-height: var(--control-height-compact);
   min-height: var(--workspace-header-height);
   padding: var(--space-2) var(--page-gutter);
   margin: 0 auto var(--space-2);
@@ -481,9 +482,9 @@
 }
 
 .page-header.fw-workspace-bar .sidebar-toggle {
-  width: 32px;
-  height: 32px;
-  min-height: 32px;
+  width: var(--header-control-height);
+  height: var(--header-control-height);
+  min-height: var(--header-control-height);
   padding: 0;
   margin-top: 0;
 }
@@ -658,8 +659,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: var(--control-height-compact);
-  min-height: var(--control-height-compact);
+  height: var(--header-control-height);
+  min-height: var(--header-control-height);
   padding: 0 10px;
   font-size: 12.5px;
   line-height: 1;
@@ -680,13 +681,9 @@
 
 .page-header.fw-workspace-bar .fw-topbar-profile-select {
   box-sizing: border-box;
-  height: var(--control-height-compact);
-  min-height: var(--control-height-compact);
-  padding: 0 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--bg-input);
-  color: var(--text-main);
+  height: var(--header-control-height);
+  min-height: var(--header-control-height);
+  padding-inline-start: 8px;
   font-size: 11.5px;
   font-weight: 600;
   font-family: var(--font-mono);
@@ -741,24 +738,12 @@
     padding-bottom: max(var(--space-3), env(safe-area-inset-bottom));
   }
 
-  .sidebar-mobile-close {
-    align-self: flex-end;
-    min-width: 44px;
-    min-height: 44px;
-  }
-
   .sidebar-mobile-drawer .fw-nav-btn {
     min-height: 44px;
   }
 
-  .page-header.fw-workspace-bar .sidebar-toggle,
-  .page-header.fw-workspace-bar .fw-topbar-btn,
-  .page-header.fw-workspace-bar .fw-topbar-profile-select {
-    min-height: 44px;
-  }
-
-  .page-header.fw-workspace-bar .sidebar-toggle {
-    min-width: 44px;
+  .page-header.fw-workspace-bar {
+    --header-control-height: 44px;
   }
 
   .sidebar-menu-toggle {
@@ -837,9 +822,8 @@
     max-width: 100%;
   }
   .page-header.fw-workspace-bar :is(.sidebar-toggle, .fw-qs-trigger, .fw-mobile-excel-trigger, .fw-topbar-chat) {
-    width: 44px;
-    height: 44px;
-    min-width: 44px;
+    width: var(--header-control-height);
+    min-width: var(--header-control-height);
     padding: 0;
     justify-content: center;
   }
@@ -932,5 +916,4 @@
 .app-content[data-workspace-layout="fit"] [data-workspace-active-viewport="split"] { overflow: hidden; scrollbar-gutter: auto; }
 .app-content[data-workspace-layout="flow"] { overflow-x: clip; }
 
-/* Ignore fallback-only pagination while measuring a candidate fit layout. */
-.app-content[data-workspace-layout="fit"] [data-workspace-flow-pager] { display: none; }
+

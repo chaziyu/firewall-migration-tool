@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useD
 import { Button } from '../../components/common/Button'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { TabBar } from '../../components/templates/TabBar'
+import { FilterToolbar } from '../../components/templates/FilterToolbar'
 import { TsfFileViewer } from './components/TsfFileViewer'
 import { useTsfExplorer, type WorkbenchTab } from './hooks/useTsfExplorer'
 import { useTsfInvestigation } from './hooks/useTsfInvestigation'
@@ -325,7 +326,7 @@ function TsfExplorerSession({
       {visited.includes('logs') && <div hidden={workbenchTab !== 'logs'}><TsfLogAnalyzerPanel sessionId={session.sessionId} onOpenInExplorer={openInvestigationSource} /></div>}
       {workbenchTab === 'explorer' && (
         <>
-          {returnTab && <div className="action-row"><Button type="button" onClick={returnToInvestigation}>Back to investigation</Button></div>}
+          {returnTab && <div className="action-row"><Button type="button" variant="secondary" size="compact" onClick={returnToInvestigation}>Back to investigation</Button></div>}
           <div className="tsf-toolbar">
             <div className="tsf-mode-group" role="group" aria-label="Search mode">
               <button
@@ -344,34 +345,18 @@ function TsfExplorerSession({
               </button>
             </div>
 
-            <div className="tsf-search-controls">
-              <input
-                type="search"
-                className="tsf-search-input"
-                aria-label="Search TSF archive"
-                value={query}
-                placeholder={
-                  searchMode === 'filename'
-                    ? 'Search filenames (e.g. mp-log, running-config, dp-monitor)…'
-                    : 'Search inside text files (e.g. error, 10.10.1.1, failover)…'
-                }
-                onChange={(event) => setQuery(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
-                    event.preventDefault()
-                    void runSearch()
-                  }
-                }}
-              />
-              <Button type="button" variant="secondary" className="button-compact" onClick={() => void runSearch()} disabled={searching || !query.trim()}>
-                {searching ? 'Searching…' : 'Search'}
-              </Button>
-              {(searchResults !== null || searching || searchError !== null) && (
-                <Button type="button" className="text-button" onClick={clearSearch}>
-                  Clear
+            <FilterToolbar className="tsf-search-controls" query={query} onQueryChange={setQuery}
+              searchLabel="Search TSF archive"
+              placeholder={searchMode === 'filename' ? 'Search filenames…' : 'Search inside text files…'}
+              onSearchSubmit={() => void runSearch()}
+              filters={<>
+                <Button type="button" variant="secondary" size="compact" onClick={() => void runSearch()} disabled={searching || !query.trim()}>
+                  {searching ? 'Searching…' : 'Search'}
                 </Button>
-              )}
-            </div>
+                {(searchResults !== null || searching || searchError !== null) && (
+                  <Button type="button" variant="text" size="compact" onClick={clearSearch}>Clear</Button>
+                )}
+              </>} />
 
             <div className="tsf-status-wrap">
               {session.skippedCount > 0 && (

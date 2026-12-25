@@ -16,6 +16,7 @@ export type WorkspaceContextValue = {
   retryCapabilities: () => void
   liveDeviceAccess: boolean
   offlineBackupEnabled?: boolean
+  tsfEnabled?: boolean
   checkpointBackupMaxBytes?: number
   fmcBackupMaxBytes?: number
   tsfMaxZipMb: number

@@ -82,5 +82,66 @@ BACKUP_COLUMNS = {
     "Services": ("Source Port", "Destination Port"),
     "Routes": ("Distance",),
     "ACP Policies": ("Default Settings",),
-    "NAT Rules": ("Observed Order", "Evaluation Order"),
+    "NAT Rules": ("Observed Order", "Evaluation Order", "Auto NAT Original Service",
+                  "Auto NAT Translated Service", "Auto NAT Service Protocol"),
 }
+
+
+# Native backup report presentation only. REST/FDM retain their existing schema.
+_BACKUP_FIRST_SHEETS = (
+    "Summary", "ACP Rules", "ACP Policies", "NAT Rules",
+    "Managed Objects", "Object Groups", "Services", "Object Overrides",
+    "Interfaces", "Zones", "Routes", "DHCP", "Inspection Policies",
+)
+BACKUP_SHEET_ORDER = (*_BACKUP_FIRST_SHEETS, *(name for name in SHEET_ORDER if name not in _BACKUP_FIRST_SHEETS))
+
+# The first fields are stable even when a source does not report their values.
+BACKUP_REQUIRED_COLUMNS = {
+    "ACP Rules": ("Policy", "Rule", "Position", "Source Zones", "Source Networks",
+                  "Destination Zones", "Destination Networks", "Destination Ports", "Action", "Enabled"),
+    "ACP Policies": ("Policy", "Default Action"),
+    "NAT Rules": ("Rule", "Rule Type", "Section", "Original Source", "Translated Source", "NAT Type", "Enabled"),
+    "Managed Objects": ("Name", "Type", "Value"),
+    "Object Groups": ("Name", "Members"),
+    "Services": ("Name", "Protocol", "Port"),
+    "Zones": ("Name", "Interfaces"),
+    "Interfaces": ("Name", "Type", "Address", "Zone"),
+    "Routes": ("Destination", "Gateway", "Interface"),
+    "Inspection Policies": ("Policy Type", "Policy"),
+}
+
+# Engineering order; fields not listed are kept at the end if populated.
+BACKUP_COLUMN_ORDER = {
+    "ACP Rules": (
+        "Position", "Rule", "Policy", "Source Zones", "Source Networks", "Source Ports",
+        "Source Dynamic Objects", "Source Security Group Tags", "Destination Zones",
+        "Destination Networks", "Destination Ports", "Destination Dynamic Objects",
+        "Destination Security Group Tags", "Applications", "Application Filters",
+        "Inline Application Filters", "URLs", "URL Categories", "VLAN Tags", "Realm",
+        "Realm Users", "Users", "User Groups", "Time Range", "Action", "Enabled",
+        "Intrusion Policy", "File Policy", "Variable Set", "Log Begin", "Log End",
+        "Logging Settings", "Section", "Category", "Comments", "Rule ID",
+    ),
+    "NAT Rules": (
+        "Position", "Rule", "Policy", "Rule Type", "Section", "Source Interface",
+        "Destination Interface", "Original Source", "Translated Source", "Original Destination",
+        "Translated Destination", "Original Source Service", "Translated Source Service",
+        "Original Destination Service", "Translated Destination Service", "Auto NAT Service Protocol",
+        "Auto NAT Original Service", "Auto NAT Translated Service", "NAT Type", "Interface PAT",
+        "DNS", "Route Lookup", "No Proxy ARP", "Enabled",
+    ),
+    "Managed Objects": ("Name", "Type", "Value", "Description", "Address Family"),
+    "Object Groups": ("Name", "Members", "Literal Members", "Description"),
+    "Services": ("Name", "Protocol", "Port", "End Port", "Source Port", "Destination Port",
+                 "ICMP Type", "ICMP Code", "Members", "Description"),
+    "Interfaces": ("Name", "Nameif", "Type", "Address", "Zone", "Derived Parent",
+                   "Explicit VLAN ID", "MTU", "Management"),
+    "Routes": ("Destination", "Gateway", "Interface", "Distance", "Route Tracking",
+               "Address Family", "Name"),
+}
+
+# Keep the rule identity in the main table as a traceability key when reported.
+# The detailed evidence itself is not repeated in the engineering worksheet.
+ACP_EVIDENCE_COLUMNS = ("Collection Order", "Policy ID", "Domain ID", "Device ID",
+                        "Source Plane", "Source Context", "Additional Settings",
+                        "Native Rule ID", "ACL Evidence")

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from fwmigrate.application.contracts import AnalysisResult, ArtifactResult
-from fwmigrate.application.diagnostics_contracts import SUPPORTED_DIAGNOSTIC_VENDORS
+from fwmigrate.application.diagnostics_contracts import SUPPORTED_DIAGNOSTIC_VENDORS, SUPPORTED_STATIC_AUDIT_VENDORS
 from fwmigrate.application.errors import ValidationError
 from fwmigrate.application.source.export import safe_vendor_filename
 from fwmigrate.source_reporting import XLSX_MIMETYPE
@@ -20,11 +20,15 @@ class DiagnosticsService:
     def run_overview(self, entry: AnalysisResult) -> dict[str, Any]:
         """Static device assessment only; never run certificates, hygiene or live probes."""
         vendor = entry.source_vendor
-        if vendor not in SUPPORTED_DIAGNOSTIC_VENDORS:
-            raise ValidationError("Security diagnostics support fortigate, palo_alto, cisco_asa, and juniper_srx only")
+        if vendor not in SUPPORTED_STATIC_AUDIT_VENDORS:
+            raise ValidationError("Static security assessment is unsupported for this vendor")
 
         def build() -> dict[str, Any]:
             analysis = entry.analysis
+            if vendor == "cisco_ftd":
+                from fwmigrate.vendors.cisco_ftd.security_audit import build_ftd_overview
+
+                return build_ftd_overview(analysis.config)
             if vendor == "fortigate":
                 from fwmigrate.vendors.fortigate.security_audit import find_fortigate_exposure, evaluate_fortigate_posture
 
@@ -58,10 +62,14 @@ class DiagnosticsService:
 
     def run_security_audit(self, entry: AnalysisResult) -> dict[str, Any]:
         vendor = entry.source_vendor
-        if vendor not in SUPPORTED_DIAGNOSTIC_VENDORS:
-            raise ValidationError("Security diagnostics support fortigate, palo_alto, cisco_asa, and juniper_srx only")
+        if vendor not in SUPPORTED_STATIC_AUDIT_VENDORS:
+            raise ValidationError("Static security assessment is unsupported for this vendor")
         overview = self.run_overview(entry)
-        if vendor == "fortigate":
+        if vendor == "cisco_ftd":
+            from fwmigrate.vendors.cisco_ftd.security_audit import build_ftd_security_audit
+
+            audit = build_ftd_security_audit(entry.analysis.config, overview=overview)
+        elif vendor == "fortigate":
             from fwmigrate.vendors.fortigate.security_audit import build_fortigate_security_audit
 
             audit = build_fortigate_security_audit(

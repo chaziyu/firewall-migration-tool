@@ -106,7 +106,7 @@ export function policyDefaultColumns(rows: ReportRow[], available: string[], ven
   if (vendor === 'juniper_srx' && restricted('dynamic_applications')) extra.push('dynamic_applications')
   if (vendor === 'cisco_ftd') {
     for (const key of ['applications', 'unsupported_conditions']) if (restricted(key, key === 'unsupported_conditions' ? [] : ANY)) extra.push(key)
-    for (const key of ['native_rule_id', 'acl_status', 'acl_evidence']) if (has(key) && rows.some(row => hasReportedValue(row[key]))) extra.push(key)
+    for (const key of ['acl_status']) if (has(key) && rows.some(row => hasReportedValue(row[key]))) extra.push(key)
   }
   if (vendor === 'checkpoint') {
     for (const key of ['vpn', 'install_on', 'inline_layer']) {

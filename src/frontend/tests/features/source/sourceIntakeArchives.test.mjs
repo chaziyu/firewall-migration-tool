@@ -2,7 +2,7 @@ import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { createSharedVite } from '../../support/testHelpers.mjs'
+import { createHookHarness, createSharedVite, loadCjs } from '../../support/testHelpers.mjs'
 
 const vite = createSharedVite()
 const browserRuntime = process.env.VITE_BROWSER_RUNTIME === '1'
@@ -24,11 +24,13 @@ test('archive intake keeps Check Point local and uses runtime-specific limits', 
   assert.ok(html.includes('Select configuration source'))
   assert.ok(html.indexOf('Select configuration source') < html.indexOf('class="dropzone"'))
   assert.match(html, /type="radio"[^>]*checked[^>]*value="auto"|type="radio"[^>]*value="auto"[^>]*checked/)
-  assert.equal(html.includes('Config · Native backup'), !browserRuntime)
+  assert.equal(html.includes('Config · Native backup'), true)
   assert.ok(!html.includes('Open FMC TAR directly'))
   assert.ok(!html.includes('Read Check Point native backup'))
-  assert.ok(html.includes(`FMC TAR up to ${browserRuntime ? '2' : '4'} GiB`))
-  assert.ok(html.includes(`TSF up to ${browserRuntime ? '512' : '200'} MiB`))
+  assert.ok(html.includes('FMC TAR up to 4 GiB'))
+  assert.ok(html.includes('TSF up to 200 MiB'))
+  const starting = render({ backendStartupState: 'starting', offlineBackupEnabled: true, liveDeviceAccess: false })
+  assert.ok(starting.includes('Cisco FMC') && starting.includes('PA TSF') && starting.includes('Config · Native backup'))
   assert.ok(!render({ liveDeviceAccess: false }).includes('Config · Native backup'))
 
   const progress = render({ file: new File(['archive'], 'archive.tgz'), loading: true,
@@ -36,11 +38,12 @@ test('archive intake keeps Check Point local and uses runtime-specific limits', 
   assert.equal(progress.includes('>Cancel</button>'), browserRuntime)
   const fmcProgress = render({ file: new File(['archive'], 'archive.tar'), loading: true,
     tsfProgress: { progress: 0, message: 'Indexing FMC archive…', indeterminate: true } })
-  assert.ok(fmcProgress.includes('>Cancel</button>'))
+  assert.match(fmcProgress, /class="secondary-button button-compact"[^>]*>Cancel<\/button>/)
   const nativeProgress = render({ nativeArchiveName: 'archive.tar', loading: true,
     tsfProgress: { progress: 0, message: 'Indexing FMC archive…', indeterminate: true } })
   assert.ok(nativeProgress.includes('archive.tar'))
-  assert.ok(nativeProgress.includes('>Cancel</button>'))
+  assert.match(nativeProgress, /class="secondary-button button-compact"[^>]*>Cancel<\/button>/)
+  assert.ok(nativeProgress.includes('selected-file-icon'))
   assert.ok(!nativeProgress.includes('class="dropzone"'))
 })
 
@@ -62,4 +65,61 @@ test('source selection distinguishes backup formats and preserves automatic dete
   assert.equal(readSourceVendor('juniper_srx'), 'juniper_srx')
   assert.equal(readSourceVendor('fmc_backup'), 'auto')
   assert.equal(readSourceVendor('auto'), 'auto')
+})
+
+
+test('cancelled FMC revision retains the staged archive and ignores the late result', async () => {
+  for (const browser of [false, true]) {
+    const harness = createHookHarness()
+    const catalog = { backup_id: 'catalog', archive_groups: 1, revisions: [] }
+    const deleted = []
+    const reads = []
+    const { useSourceIntake } = loadCjs('../src/features/source/hooks/useSourceIntake.ts', {
+      react: harness.hooks,
+      '../../tsf/tsfApi': {},
+      '../autoDetect': { detectUploadKind: () => 'fmc_backup' },
+      '../checkpointBackupApi': {},
+      '../../../platform/desktop/bridge': {},
+      '../fmcBackupApi': {
+        uploadFmcBackup: async () => catalog,
+        deleteFmcBackup: async id => { deleted.push(id) },
+        selectFmcBackupRevision: (_id, _archive, _revision, _cli, signal) =>
+          new Promise(resolve => reads.push({ resolve, signal })),
+      },
+      '../browserArchive': { browserArchiveRuntime: browser },
+      '../sourceApi': {},
+    })
+    const render = () => {
+      harness.resetCursor()
+      return useSourceIntake({ liveDeviceAccess: false, offlineBackupEnabled: true, view: 'report', onClearExternal() {} })
+    }
+    const file = new File(['archive'], 'backup.tar')
+    render().updateFile(file)
+    await Promise.resolve()
+    await Promise.resolve()
+    let state = render()
+    assert.equal(state.backupCatalog, catalog)
+    const pending = state.selectBackup('archive', '1')
+    state = render()
+    assert.equal(state.loading, true)
+    state.cancelArchive()
+    state = render()
+    assert.equal(state.tsfProgress.cancelling, true)
+    assert.equal(state.backupCatalog, catalog)
+    assert.equal(reads[0].signal.aborted, !browser)
+    await state.selectBackup('archive', '2')
+    assert.equal(reads.length, 1, 'no overlapping revision read')
+    reads[0].resolve({ sections: {} })
+    await pending
+    state = render()
+    assert.equal(state.preview, null)
+    assert.equal(state.loading, false)
+    assert.equal(state.file, file)
+    assert.equal(state.backupCatalog, catalog)
+    assert.deepEqual(deleted, [])
+    const retry = state.selectBackup('archive', '2')
+    reads[1].resolve({ sections: {} })
+    await retry
+    assert.equal(render().preview.vendor, 'cisco_ftd')
+  }
 })

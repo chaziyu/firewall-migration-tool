@@ -204,3 +204,53 @@ def references_for(item, *, compact, is_fmc_backup, result):
             for index in indices
         ]
     }
+
+
+def reference_names(config, *, include_references=True):
+    """Build the same conservative reference index for all report formats."""
+    is_fmc_backup = config.source_plane == "fmc-backup"
+    name_by_id: dict[str, str] = {}
+    ambiguous_names = set()
+    if include_references:
+        for coll in (
+            config.network_addresses,
+            config.network_groups,
+            config.protocol_port_objects,
+            config.port_object_groups,
+            config.security_zones,
+            config.applications,
+            config.url_categories,
+            config.intrusion_policies,
+            config.file_policies,
+            config.variable_sets,
+            config.time_ranges,
+            config.device_interfaces,
+            config.dns_policies,
+            config.identity_policies,
+            config.prefilter_policies,
+            config.network_analysis_policies,
+            config.group_policies,
+            config.ra_vpn_policies,
+            config.ra_vpn_connection_profiles,
+            config.address_pools,
+            config.certificates,
+            config.certificate_maps,
+            config.realms,
+        ):
+            for obj in coll:
+                sid = getattr(obj, "source_id", None)
+                oname = getattr(obj, "name", None)
+                if (
+                    is_fmc_backup
+                    and sid
+                    and sid in name_by_id
+                    and name_by_id[sid] != oname
+                ):
+                    ambiguous_names.add(sid)
+                if sid and oname and sid not in name_by_id:
+                    name_by_id[sid] = oname
+
+    for sid in ambiguous_names:
+        name_by_id.pop(sid, None)
+
+    return name_by_id

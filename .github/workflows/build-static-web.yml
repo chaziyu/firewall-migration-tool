@@ -1,8 +1,30 @@
 name: Build Static Web Edition
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'browser-runtime/**'
+      - 'scripts/build/build_wasm_exts.py'
+      - 'scripts/build/build_native_exts.py'
+      - 'src/fwmigrate/native_runtime/**'
+      - 'src/fwmigrate/tsf/**'
+      - 'src/fwmigrate/application/tsf/**'
+      - 'src/fwmigrate/application/source/fmc_backup*.py'
+      - 'src/fwmigrate/collection/cisco_ftd/fmc/**'
+      - '.github/workflows/build-static-web.yml'
+  workflow_dispatch:
+    inputs:
+      wasm_acceleration:
+        description: Cross-build and verify all eight WASM extensions
+        type: boolean
+        default: false
   workflow_call:
     inputs:
+      wasm_acceleration:
+        description: Cross-build and verify all eight WASM extensions
+        type: boolean
+        default: false
       pack_zip:
         description: Build FirewallMigrationTool-Web.zip and SHA256SUMS.txt
         type: boolean
@@ -30,7 +52,12 @@ concurrency:
 jobs:
   build-and-verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    name: Browser acceptance (${{ matrix.wasm && 'WASM' || 'Python fallback' }})
+    strategy:
+      fail-fast: false
+      matrix:
+        wasm: ${{ fromJSON(github.event_name == 'pull_request' && '[false,true]' || (inputs.wasm_acceleration && '[true]' || '[false]')) }}
+    timeout-minutes: ${{ matrix.wasm && 45 || 25 }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v7
@@ -45,14 +72,29 @@ jobs:
 
       - name: Test browser migration transport
         env:
-          FWMIGRATE_NATIVE_MODE: off
+          FWMIGRATE_NATIVE_MODE: 'off'
         run: python -m unittest discover -s browser-runtime -p 'test_*.py'
 
       - name: Test FortiGate route and packet trace regressions
         env:
-          FWMIGRATE_NATIVE_MODE: off
+          FWMIGRATE_NATIVE_MODE: 'off'
         run: |
           python -m pytest -q tests/analysis/test_route_lookup.py tests/analysis/test_packet_trace.py tests/vendors/fortigate/test_management_exposure.py tests/vendors/fortigate/test_vip_exposure.py
+
+      - name: Test shared TSF, FMC, and extension boundaries
+        if: ${{ !matrix.wasm }}
+        env:
+          FWMIGRATE_NATIVE_MODE: 'off'
+        run: |
+          python -m pytest -q tests/tsf/test_tsf_core.py tests/web/test_tsf_api.py tests/web/test_fmc_backup_routes.py tests/collection/cisco_ftd/test_fmc_backup_archive.py tests/tooling/test_build_wasm_exts.py
+          python -m pytest -q -m fallback tests/infrastructure/test_native_runtime.py
+
+      - name: Cross-build optional WASM extensions
+        if: matrix.wasm
+        run: |
+          python -m pip install pyodide-build==0.39.4
+          python -m scripts.build.build_wasm_exts --split --out-dir "$RUNNER_TEMP/fmt-wasm"
+          echo "FWMIGRATE_WASM_WHEEL=$RUNNER_TEMP/fmt-wasm" >> "$GITHUB_ENV"
 
       - name: Build static web artifact
         shell: bash
@@ -76,6 +118,7 @@ jobs:
         env:
           NODE_PATH: ${{ runner.temp }}/web-smoke/node_modules
           SMOKE_ADDRESS_COUNT: ${{ inputs.smoke_address_count || 12000 }}
+          EXPECT_WASM: ${{ matrix.wasm && '1' || '0' }}
         run: |
           mkdir -p "$RUNNER_TEMP/pages-root"
           ln -s "$PWD/dist-web" "$RUNNER_TEMP/pages-root/firewall-migration-tool"

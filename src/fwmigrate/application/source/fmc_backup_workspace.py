@@ -17,7 +17,7 @@ from pathlib import Path
 
 from fwmigrate.application.contracts import AnalysisResult
 from fwmigrate.collection.contracts import CollectionError, CollectionStatus
-from fwmigrate.collection.cisco_ftd.fmc.backup_archive import BackupLimits, RetainedArtifacts, file_identity, recommended_cli
+from fwmigrate.collection.cisco_ftd.fmc.backup_archive import BackupLimits, file_identity, recommended_cli
 
 MAX_ARCHIVE_BYTES = BackupLimits().archive_bytes
 _CHUNK = 1024 * 1024
@@ -40,8 +40,6 @@ class BackupWorkspace:
         self._digest = None
         self._entry = None
         self._selection = None
-        self._profiles = {}
-        self._retained = None
         self._archive_metadata = {}
         self._upload = None
 
@@ -56,8 +54,6 @@ class BackupWorkspace:
             self._directory = None
         self._owner = self._token = self._catalog = self._digest = self._entry = self._path = None
         self._selection = None
-        self._profiles = {}
-        self._retained = None
         self._archive_metadata = {}
         self._upload = None
 
@@ -144,19 +140,16 @@ class BackupWorkspace:
                 self._upload = None
                 self._digest = digest.hexdigest()
                 self._path = path
-                from .fmc_backup_profile import profile_backup
-
-                self._retained = RetainedArtifacts(Path(self._directory.name))
+                from .fmc_backup_profile import discover_backup
                 if operation is not None:
                     operation.update("indexing", None)
-                self._catalog, revisions = profile_backup(
-                    path, retained=self._retained, archive_metadata=self._archive_metadata,
+                self._catalog, revisions = discover_backup(
+                    path,
                     progress=operation.update if operation else None,
                     checkpoint=operation.check if operation else None,
                 )
                 if operation is not None:
                     operation.check()
-                self._profiles = {(item['archive_id'], item['revision']): item for item in revisions}
                 self._refresh()
                 return {"backup_id": self._token, "revisions": revisions,
                         "archive_groups": self._catalog.archive_group_count}
@@ -164,7 +157,7 @@ class BackupWorkspace:
                 self._clear()
                 raise
 
-    def stage_mounted(self, owner, path, *, max_bytes, progress=None, retain_artifacts=False,
+    def stage_mounted(self, owner, path, *, max_bytes, progress=None,
                       expected_identity=None, operation=None):
         """Index a caller-owned, read-only local mount without copying the archive."""
         path = Path(path)
@@ -181,25 +174,17 @@ class BackupWorkspace:
             # A unique mount identity binds evidence to this workspace lifetime.
             self._digest = hashlib.sha256(self._token.encode()).hexdigest()
             try:
-                from .fmc_backup_profile import profile_backup
-
-                if retain_artifacts:
-                    self._directory = tempfile.TemporaryDirectory(prefix="fwmigrate-fmc-local-")
-                    if shutil.disk_usage(self._directory.name).free < 384 * 1024**2:
-                        raise CollectionError("Insufficient temporary disk space for FMC backup.")
-                    self._retained = RetainedArtifacts(Path(self._directory.name))
+                from .fmc_backup_profile import discover_backup
                 if operation is not None:
                     progress = operation.update
                     progress("indexing", None)
-                self._catalog, revisions = profile_backup(
-                    path, progress=progress, archive_metadata=self._archive_metadata,
-                    retained=self._retained, checkpoint=operation.check if operation else None,
+                self._catalog, revisions = discover_backup(
+                    path, progress=progress, checkpoint=operation.check if operation else None,
                 )
                 if expected_identity is not None and self._catalog.file_identity != expected_identity:
                     raise CollectionError("Selected FMC backup changed during indexing.")
                 if operation is not None:
                     operation.check()
-                self._profiles = {(item['archive_id'], item['revision']): item for item in revisions}
                 self._refresh()
                 return {"backup_id": self._token, "revisions": revisions,
                         "archive_groups": self._catalog.archive_group_count}
@@ -242,7 +227,7 @@ class BackupWorkspace:
                 timings = {}
                 analysis = analyze_backup_revision(
                     path, self._catalog, archive_id, revision, cli_member=cli_member,
-                    retained=self._retained, archive_metadata=self._archive_metadata, timings=timings,
+                    archive_metadata=self._archive_metadata, timings=timings,
                     progress=operation.update if operation else None,
                     checkpoint=operation.check if operation else None,
                 )
@@ -251,12 +236,19 @@ class BackupWorkspace:
                 digest = hashlib.sha256(
                     f"fmc-backup-v1:{self._digest}:{archive_id}:{revision}:{cli_member if cli_member is not None else auto_member or selected.manifest_cli_candidate or ''}".encode()
                 ).hexdigest()
-                profile = self._profiles.get((archive_id, revision), {})
                 metadata = analysis.config.source_metadata
                 metadata["processing_seconds"] = timings
-                metadata["device_inventory_candidate"] = {key: profile.get(key) for key in (
-                    "device_name", "management_ip", "model", "firmware", "identity_source", "snapshot_epoch_ms")}
-                name = f"FMC backup {profile.get('device_name') or archive_id} / revision {revision}"
+                identity = metadata.get("device_identity_evidence", {})
+                identity_source = identity.get("source", "UNVERIFIED")
+                if identity_source == "SENSOR_UUID_CANDIDATE" and identity.get("status") == "CANDIDATE_WITH_INTERFACE_CONFLICT":
+                    identity_source = "SENSOR_UUID_CANDIDATE_WITH_INTERFACE_CONFLICT"
+                metadata["device_inventory_candidate"] = {
+                    "device_name": metadata.get("device_name"),
+                    "management_ip": identity.get("management_ip"),
+                    "model": identity.get("model"), "firmware": identity.get("firmware"),
+                    "identity_source": identity_source, "snapshot_epoch_ms": selected.snapshot_epoch_ms,
+                }
+                name = f"FMC backup {metadata.get('device_name') or archive_id} / revision {revision}"
                 evidence = {"vendor": "cisco_ftd", "source_text": "", "source_name": name,
                             "format": "fmc-backup-session-v1", "backup_id": token,
                             "backup_revision_token": secrets.token_urlsafe(24),

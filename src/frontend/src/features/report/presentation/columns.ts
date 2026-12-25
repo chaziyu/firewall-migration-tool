@@ -10,6 +10,7 @@ import {
   sensitiveKey,
   type ReportRow,
 } from '../reportFormatting.ts'
+import { CORE_COLUMNS } from '../schemas/coreColumns.ts'
 import { JUNIPER_COLUMNS, JUNIPER_DETAILS } from '../schemas/juniper.ts'
 import { isPolicyDefaultSection, policyColumnOrder, policyDefaultColumns } from '../schemas/policyColumns.ts'
 import { writeCsvRows } from '../reportCsv.ts'
@@ -51,6 +52,18 @@ export function reportCounts(data: { summary?: ReportRow; sections?: ReportRow }
   }
 }
 
+const ACRONYMS: Record<string, string> = {
+  acl: 'ACL', acls: 'ACLs', acp: 'ACP', api: 'API', arp: 'ARP', ca: 'CA', cas: 'CAs',
+  cli: 'CLI', cve: 'CVE', dhcp: 'DHCP', dns: 'DNS', dos: 'DoS', dtls: 'DTLS',
+  fdm: 'FDM', fmc: 'FMC', fqdn: 'FQDN', fqdns: 'FQDNs', ftd: 'FTD',
+  ha: 'HA', http: 'HTTP', https: 'HTTPS', icmp: 'ICMP', id: 'ID', ids: 'IDs',
+  ike: 'IKE', ikev2: 'IKEv2', ip: 'IP', ips: 'IPS', ipsec: 'IPsec', ipv4: 'IPv4', ipv6: 'IPv6',
+  ldap: 'LDAP', lina: 'LINA', mac: 'MAC', mtu: 'MTU', nat: 'NAT', pat: 'PAT',
+  pki: 'PKI', qos: 'QoS', radius: 'RADIUS', ra: 'RA', sgt: 'SGT', sla: 'SLA', snmp: 'SNMP',
+  ssh: 'SSH', ssl: 'SSL', tcp: 'TCP', tls: 'TLS', udp: 'UDP', url: 'URL', urls: 'URLs',
+  uuid: 'UUID', uuids: 'UUIDs', vdom: 'VDOM', vlan: 'VLAN', vlans: 'VLANs', vpn: 'VPN', vrf: 'VRF',
+}
+
 export function fieldLabel(key: string) {
   if (identityFieldLabels[key]) return identityFieldLabels[key]
   const labels: Record<string, string> = {
@@ -87,6 +100,7 @@ export function fieldLabel(key: string) {
     extip: 'External IP', extintf: 'External interface', mappedip: 'Mapped IPs',
     extport: 'External port', mappedport: 'Mapped port', startip: 'Start IP', endip: 'End IP',
     arp_reply: 'ARP reply', accprofile: 'Admin profile', trusthosts: 'Trusted hosts', vdoms: 'Allowed VDOMs',
+    address_kind: 'Address type', normalized_value: 'Normalized value', source_type: 'Source type',
     ipv4_value: 'IPv4 definition', ipv6_value: 'IPv6 definition', address_family: 'Address family',
     ipv4_mask_length: 'IPv4 mask length', ipv4_range_end: 'IPv4 range end', ipv6_mask_length: 'IPv6 mask length',
     rule_order: 'Rule position', source_order: 'Source inventory order', rule_uuid: 'Rule UUID',
@@ -145,7 +159,7 @@ export function fieldLabel(key: string) {
     email_server_profiles: 'Email server profiles', snmptrap_server_profiles: 'SNMP trap profiles', http_server_profiles: 'HTTP server profiles',
     extraction_coverage: 'Extraction coverage', source_inventory: 'Source inventory'
   }
-  return labels[key] ?? key.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
+  return labels[key] ?? key.replace(/_/g, ' ').replace(/\b\w+\b/g, word => ACRONYMS[word.toLowerCase()] ?? word.charAt(0).toUpperCase() + word.slice(1))
 }
 
 const POLICY_TABLE_LABELS: Record<string, string> = {
@@ -155,7 +169,15 @@ const POLICY_TABLE_LABELS: Record<string, string> = {
   effective_status: 'Status', enabled: 'Status', disabled: 'Status', inactive: 'Status', effective_state: 'Status',
   services: 'Service', applications: 'Application', application: 'Application',
 }
-export function tableColumnLabel(key: string, subsection = ''): string {
+export function tableColumnLabel(key: string, subsection = '', vendor = ''): string {
+  if (vendor === 'cisco_ftd' && subsection === 'policies') {
+    if (key === 'source_interfaces') return 'Source Zones'
+    if (key === 'destination_interfaces') return 'Destination Zones'
+  }
+  if (['addresses', 'addresses_ipv6'].includes(subsection)) {
+    if (key === 'address_kind') return 'Type'
+    if (key === 'type') return 'Native type'
+  }
   return (['policies', 'security_policies', 'security_rules', 'access_rules', 'access_control_policies'].includes(subsection) ? POLICY_TABLE_LABELS[key] : undefined) ?? TABLE_COLUMN_LABELS[key] ?? fieldLabel(key)
 }
 
@@ -254,12 +276,29 @@ export function sectionLegend(subsection: string, rows: ReportRow[]): Array<{ la
   return []
 }
 
+// Only identity/core fields may be offered without a reported value.
+const REQUIRED_COLUMNS = new Set(['name', 'id', 'policy_id', 'rule_id', 'route_id', 'type', 'kind',
+  'action', 'effective_action', 'enabled', 'disabled', 'status', 'effective_status',
+  'resolution_status', 'extraction_status', 'position', 'rule_order', 'source_addresses',
+  'destination_addresses', 'source_interfaces', 'destination_interfaces', 'services', 'members'])
+const FMC_POLICY_DETAILS = new Set(['rule_id', 'policy_id', 'native_rule_id', 'collection_order', 'source_plane',
+  'source_context', 'scope_details', 'domain_id', 'device_id', 'virtual_router_id', 'virtual_router_name',
+  'parent_policy_id', 'parent_policy_name', 'acl_evidence', 'default_settings', 'default_action', 'additional_settings'])
+
 export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
+  const policy = isPolicyDefaultSection(subsection, vendor)
+  const required = new Set([...REQUIRED_COLUMNS, ...(policy ? policyColumnOrder(vendor) : CORE_COLUMNS[vendor]?.[subsection] ?? []),
+    ...(subsection === 'interface_topology' ? INTERFACE_DEFAULT_COLUMNS : [])])
+  const fmcPolicy = vendor === 'cisco_ftd' && subsection === 'policies'
+  const hasPosition = fmcPolicy && rows.some(row => hasReportedValue(row.position))
+  const hasCollectionOrder = fmcPolicy && rows.some(row => hasReportedValue(row.collection_order))
   const seen = new Set<string>()
   for (const row of rows) {
     for (const key of Object.keys(row)) {
       if (
         seen.has(key)
+        || (fmcPolicy && FMC_POLICY_DETAILS.has(key) && !(key === 'collection_order' && !hasPosition && hasCollectionOrder) && !(key === 'rule_id' && !hasPosition && !hasCollectionOrder))
+        || (!required.has(key) && !hasReportedValue(row[key]))
         || key === 'summary_fields' || key === 'profile_dependencies' || key === 'referencing_policies' || key === 'referencing_profile_groups'
         || key === 'identity_dependencies' || key === 'identity_consumers' || key === 'identity_reference_coverage'
         || (key === 'object_id' && typeof row.object_id === 'string' && row.object_id.startsWith('identity-'))
@@ -290,7 +329,7 @@ export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
       || (vendor === 'checkpoint' && CHECKPOINT_COLUMNS[subsection])
       || (vendor === 'juniper_srx' && JUNIPER_COLUMNS[subsection])
       || ['name', 'policy_id', 'rule_id', 'route_id', 'display_name', 'policy_name', 'domain_id', 'device_name', 'device_id', 'vdom', 'scope']
-  return [...identity.filter((key) => keys.includes(key)), ...keys.filter((key) => !identity.includes(key))]
+  return [...identity.filter(key => seen.has(key)), ...keys.filter(key => !identity.includes(key)).sort((a, b) => tableColumnLabel(a, subsection, vendor).localeCompare(tableColumnLabel(b, subsection, vendor)))]
 }
 
 const INTERFACE_DEFAULT_COLUMNS = new Set([
@@ -341,13 +380,11 @@ const profileFields: Record<string, string[]> = {
   dos_protection_profiles: ['type'],
 }
 
-export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', precomputedColumns?: string[]) {
+function schemaDefaultColumns(rows: ReportRow[], subsection = '', vendor = '', precomputedColumns?: string[]) {
   const available = (precomputedColumns ?? rowColumns(rows, subsection, vendor)).filter(key => key !== 'schema_version')
   if (isPolicyDefaultSection(subsection, vendor)) return policyDefaultColumns(rows, available, vendor)
-  // Routing singleton schemas contain optional fields which are often null.
-  // Other named vendor schemas retain intentional evidence columns, including
-  // missing policy selectors and interface status. Generic optional columns
-  // are selected only when reported, but stay available in the column chooser.
+  // Routing singleton defaults require reported values; intentional identity
+  // and decision columns elsewhere may remain visible when unreported.
   const routingSingleton = vendor === 'fortigate' && ['router_bgp', 'router_ospf', 'router_ospf6', 'router_rip', 'router_multicast', 'router_settings'].includes(subsection)
   const columns = routingSingleton
     ? available.filter(key => rows.some(row => hasReportedValue(row[key])))
@@ -383,7 +420,7 @@ export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', 
   }
   if (vendor === 'cisco_ftd' && rows[0]?.details && !CISCO_FTD_COLUMNS[subsection]) {
     return ['name', 'type', 'parent_policy_name', 'policy_name', 'position', 'action', 'enabled', 'rule_count', 'realm_type', 'snort_version',
-      'dns_policy', 'prefilter_policy', 'network_analysis_policy', 'identity_policy', 'details', 'source_id', 'source_plane']
+      'dns_policy', 'prefilter_policy', 'network_analysis_policy', 'identity_policy', 'details']
       .filter(key => columns.includes(key))
   }
   if (rows[0]?.usage_status && profileFields[subsection]) {
@@ -435,9 +472,56 @@ export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', 
     return filterVdom(filtered)
   }
   // Essential decision/identity fields remain visible even when unreported.
-  const required = new Set(['name', 'id', 'policy_id', 'rule_id', 'route_id', 'type', 'kind', 'vdom', 'scope', 'status', 'effective_status', 'action', 'effective_action', 'enabled', 'disabled', 'source_addresses', 'destination_addresses', 'source_interfaces', 'destination_interfaces', 'services', 'resolution_status', 'extraction_status'])
-  const populated = columns.filter(key => required.has(key) || rows.some(row => hasReportedValue(row[key])))
+  const populated = columns.filter(key => REQUIRED_COLUMNS.has(key) || key === 'vdom' || key === 'scope' || rows.some(row => hasReportedValue(row[key])))
   return filterVdom(populated.length ? populated.slice(0, 8) : columns.slice(0, 1))
+}
+
+/** Initial visibility is independent of the complete column chooser and detail data. */
+export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', precomputedColumns?: string[]): string[] {
+  const available = (precomputedColumns ?? rowColumns(rows, subsection, vendor)).filter(key => key !== 'schema_version')
+  const defaults = schemaDefaultColumns(rows, subsection, vendor, available)
+  const addressSection = subsection === 'addresses' || subsection === 'addresses_ipv6'
+  const semanticAddress = addressSection && available.includes('address_kind')
+  // Policy, projected identity/profile summaries and specialized topology logic
+  // already apply semantic selection; do not replace their fields.
+  if (isPolicyDefaultSection(subsection, vendor)
+    || identityDefaultColumns(subsection, vendor, rows.some(row => row.identity_reference_coverage != null))
+    || (rows[0]?.usage_status && profileFields[subsection])
+    || (subsection === 'interface_topology' && (available.includes('security_zone') || !['checkpoint', 'juniper_srx'].includes(vendor)))
+    || (subsection === 'interfaces' && vendor === 'palo_alto' && available.includes('interface_management_access'))) return defaults
+
+  if (!['fortigate', 'palo_alto', 'juniper_srx', 'cisco_ftd', 'checkpoint'].includes(vendor) && !semanticAddress) return defaults
+  const configured = CORE_COLUMNS[vendor]?.[subsection]
+  const context = new Set(['vdom', 'scope', 'domain_id', 'device_name', 'device_id', 'package', 'layer'])
+  const diagnostic = ['unresolved_references', 'extraction_coverage', 'source_inventory', 'collection_coverage', 'fmc_coverage', 'group_inheritance', 'inheritance', 'juniper_reference_compatibility'].includes(subsection)
+  const meaningfulContext = (key: string) => {
+    if (key === 'vdom') return !shouldHideRootOnlyVdom(rows) && rows.some(row => hasReportedValue(row[key]))
+    return rows.some(row => hasReportedValue(row[key])) && (diagnostic || new Set(rows.map(row => hasReportedValue(row[key]) ? JSON.stringify(row[key]) : '')).size > 1)
+  }
+  const technical = new Set(['source_id', 'source_plane', 'source_context', 'source_attributes', 'source_identity', 'source_line_number', 'start_line_number', 'end_line_number', 'additional_settings', 'explicit_fields', 'native_rule_id', 'native_source_id', 'topology_issues', 'topology_relationships', 'topology_id', 'source_evidence', 'uuid', 'object_id', 'description', 'comment', 'comments'])
+  const selected = (configured ?? (semanticAddress ? ['name', 'address_kind', 'value', 'normalized_value'] : defaults)).filter(key => available.includes(key) && (!context.has(key) || meaningfulContext(key))
+    && (configured != null || diagnostic || !technical.has(key)))
+  // Check Point may report distinct IPv4/IPv6 definitions. Never hide a
+  // reported native definition simply because the generic value also exists.
+  if (vendor === 'checkpoint' && subsection === 'addresses') {
+    for (let index = selected.length - 1; index >= 0; index--) {
+      if (/^ipv[46]_/.test(selected[index]) && !rows.some(row => hasReportedValue(row[selected[index]]))) selected.splice(index, 1)
+    }
+  }
+  if (semanticAddress) {
+    const native = selected.indexOf('type')
+    if (native >= 0) selected.splice(native, 1, 'address_kind')
+    else if (!selected.includes('address_kind')) selected.splice(Math.min(1, selected.length), 0, 'address_kind')
+    if (selected.includes('value') && selected.includes('normalized_value')) selected.splice(selected.indexOf('normalized_value'), 1)
+    if (!selected.includes('value') && !selected.includes('normalized_value') && available.includes('normalized_value')) selected.push('normalized_value')
+  }
+  // Retain meaningful scope even if it is not part of the compact schema.
+  const scopes = available.filter(key => context.has(key) && key !== 'device_id' && meaningfulContext(key))
+  const result = [...new Set([...selected.slice(0, 1), ...scopes, ...selected.slice(1)])]
+  if (result.length) return result
+  // Sparse reports can contain only optional fields. Keep the table navigable.
+  const fallback = defaults.find(key => !context.has(key) && !technical.has(key)) ?? defaults[0] ?? available[0]
+  return fallback ? [fallback] : []
 }
 
 export function restoreColumnSelection(saved: string[] | undefined, available: string[], preferred: string[]): string[] {

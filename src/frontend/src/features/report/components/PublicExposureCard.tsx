@@ -9,6 +9,7 @@ export function PublicExposureCard({
   sourceEvidence,
   audit,
   exposure: assessmentExposure,
+  exposureCoverage,
   loading = false,
   error = null,
   onRetry,
@@ -20,6 +21,7 @@ export function PublicExposureCard({
   sourceEvidence?: SourceEvidence | null
   audit?: Pick<SecurityAuditResponse, 'exposure'> | null
   exposure?: ExposureFinding[] | null
+  exposureCoverage?: 'limited' | 'unavailable'
   loading?: boolean
   error?: string | null
   onRetry?: () => void
@@ -63,7 +65,7 @@ export function PublicExposureCard({
   }
 
   const exposure = assessmentExposure ?? audit?.exposure ?? null
-  const supported = Boolean(sourceEvidence && ['fortigate', 'palo_alto', 'cisco_asa', 'juniper_srx'].includes(vendor))
+  const supported = Boolean(sourceEvidence && ['fortigate', 'palo_alto', 'cisco_asa', 'juniper_srx', 'cisco_ftd'].includes(vendor))
   if (exposure === null) {
     if (!supported && !exposureWarnings.length) return null
     const names = exposureWarnings.map((row) => String(row.object_name ?? '')).filter(Boolean).join(', ')
@@ -85,6 +87,12 @@ export function PublicExposureCard({
     )
   }
 
+  if (exposureCoverage === 'unavailable') {
+    return <section id="overview-public-exposure" className="fw-card fw-overview-exposure" aria-label="Public management exposure">
+      <h3 className="fw-overview-panel-title">Public Management Exposure</h3>
+      <p className="fw-overview-detail">Management access or interface address evidence not reported.</p>
+    </section>
+  }
   const hasProbeTargets = exposure.some((item) => (item.targets?.length ?? 0) > 0)
   const isCompactClear = !exposure.length && !probeError && !probeResult
 
@@ -99,7 +107,7 @@ export function PublicExposureCard({
           <h3 className="fw-overview-panel-title">
             Public Management Exposure (0)
           </h3>
-          <p className="audit-ok">No potential public GUI or CLI management exposure detected in the modeled configuration. Internet reachability is not verified.</p>
+          <p className="audit-ok">{exposureCoverage === 'limited' ? 'No potential public management exposure identified in the available interface and access settings.' : 'No potential public GUI or CLI management exposure detected in the modeled configuration. Internet reachability is not verified.'}</p>
         </div>
       </section>
     )
@@ -130,7 +138,7 @@ export function PublicExposureCard({
       )}
       {probeError && <ErrorBanner message={probeError} />}
       {!exposure.length ? (
-        <p className="audit-ok">No potential public GUI or CLI management exposure detected in the modeled configuration. Internet reachability is not verified.</p>
+        <p className="audit-ok">{exposureCoverage === 'limited' ? 'No potential public management exposure identified in the available interface and access settings.' : 'No potential public GUI or CLI management exposure detected in the modeled configuration. Internet reachability is not verified.'}</p>
       ) : (
         <div className="report-table-wrap">
           <table className="report-table">

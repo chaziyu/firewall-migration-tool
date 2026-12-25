@@ -79,10 +79,13 @@ test('PAN-OS Panorama scopes and explicit policy targets remain visible', () => 
   const groups = reportSections({ panorama_scopes: scopes }, {}, 'palo_alto')
   assert.equal(groups[0].label, 'System & Logs')
   const columns = defaultColumns(scopes, 'panorama_scopes', 'palo_alto')
-  for (const key of ['kind', 'devices', 'authorization_code_configured']) assert.ok(columns.includes(key))
+  for (const key of ['kind', 'devices']) assert.ok(columns.includes(key))
+  assert.ok(!columns.includes('authorization_code_configured'))
+  assert.ok(rowColumns(scopes, 'panorama_scopes', 'palo_alto').includes('authorization_code_configured'))
   assert.ok(defaultColumns([{ name: 'rule', target: { negate: 'no' } }], 'policies', 'palo_alto').includes('target'))
-  assert.ok(defaultColumns([{ name: 'ae1', lacp: { enable: 'yes' }, ipv6_router_advertisement_enable: 'yes' }],
-    'interfaces', 'palo_alto').includes('lacp'))
+  const interfaces = [{ name: 'ae1', lacp: { enable: 'yes' }, ipv6_router_advertisement_enable: 'yes' }]
+  assert.ok(!defaultColumns(interfaces, 'interfaces', 'palo_alto').includes('lacp'))
+  assert.ok(rowColumns(interfaces, 'interfaces', 'palo_alto').includes('lacp'))
 })
 
 test('PAN-OS portal, URL inline and coverage fields remain available to CSV export', async () => {

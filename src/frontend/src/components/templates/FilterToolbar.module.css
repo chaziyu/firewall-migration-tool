@@ -92,3 +92,7 @@
   .searchWrap { max-width: none; }
   .actions { margin-inline-start: auto; }
 }
+
+@media (pointer: coarse) {
+  .searchInput { height: var(--control-height); }
+}

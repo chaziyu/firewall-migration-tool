@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from fwmigrate.sanitization.secret_redaction import sanitize_source_attributes
+
 
 def build_acp_policy_rows(
     *, config, is_fmc_backup, ref, result, scope, scope_details, selector, source_name
@@ -12,7 +14,7 @@ def build_acp_policy_rows(
         policy_name = source_name(policy)
         for index, rule in enumerate(policy.rules or (), 1):
             details = scope_details(rule)
-            acl = getattr(result.derived, "acl_evidence", {}).get(
+            acl = getattr(getattr(result, "derived", None), "acl_evidence", {}).get(
                 rule.source_attributes.get("native_rule_id")
             )
             rows.append(
@@ -84,6 +86,12 @@ def build_acp_policy_rows(
                     else None,
                     "file_policy": ref(rule.file_policy) if rule.file_policy else None,
                     "logging": rule.logging,
+                    "log_begin": rule.log_begin,
+                    "log_end": rule.log_end,
+                    "realm": ref(rule.realm),
+                    "realm_users": [ref(item) for item in rule.realm_users or ()],
+                    "user_groups": [ref(item) for item in rule.user_groups or ()],
+                    **({"additional_settings": sanitize_source_attributes(rule.raw_extra)} if is_fmc_backup else {}),
                     "section": rule.section,
                     "category": rule.category,
                     "source_plane": rule.source_plane,
@@ -157,10 +165,12 @@ def build_nat_rows(
                         "translated_destination_service",
                     )
                 ]
+                auto_original, auto_translated, auto_protocol = None, None, None
                 if is_fmc_backup and collection == "auto":
                     original = [original[2] or original[3]]
-                    orig_svcs.append(rule.raw_extra.get("original_service"))
-                    trans_svcs.append(rule.raw_extra.get("translated_service"))
+                    auto_original, auto_translated, auto_protocol = archived_auto_nat_services(rule)
+                    orig_svcs.append(auto_original)
+                    trans_svcs.append(auto_translated)
                 orig_list = [item for item in original if item]
                 trans_list = [item for item in translated if item]
                 orig_svc_list = [item for item in orig_svcs if item]
@@ -214,6 +224,9 @@ def build_nat_rows(
                                 "section": collection,
                                 "evaluation_order": "Unverified",
                                 "nat_options": rule.raw_extra,
+                                "auto_original_service": auto_original,
+                                "auto_translated_service": auto_translated,
+                                "auto_service_protocol": auto_protocol,
                                 "enabled": rule.enabled,
                                 "dns": rule.dns,
                                 "route_lookup": rule.route_lookup,
@@ -246,3 +259,11 @@ def build_nat_rows(
                     }
                 )
     return nat_rows
+
+
+def archived_auto_nat_services(rule):
+    """Preserve Auto NAT service operands without assuming packet direction."""
+    if rule.source_plane != "fmc-backup-lina":
+        return None, None, None
+    extra = rule.raw_extra
+    return extra.get("original_service"), extra.get("translated_service"), extra.get("service_protocol")

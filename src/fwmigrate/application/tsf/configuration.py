@@ -7,6 +7,8 @@ import re
 import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
 
+from fwmigrate.tsf.archive_storage import entry_path
+
 from fwmigrate.application.contracts import SourceInput
 from fwmigrate.application.errors import ValidationError
 from fwmigrate.application.source.intake import SourceIntakeService
@@ -49,7 +51,10 @@ def _structured(value, allowed):
 
 def _path(index, entry):
     root = Path(index.session_root).resolve()
-    path = Path(entry.abs_path).resolve()
+    try:
+        path = Path(entry_path(entry)).resolve()
+    except OSError as exc:
+        raise ValidationError('Indexed TSF file could not be read safely.') from exc
     if getattr(index, "cancelled", False) or not path.is_relative_to(root) or not path.is_file():
         raise ValidationError("The TSF source is unavailable.")
     return path

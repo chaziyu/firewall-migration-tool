@@ -136,15 +136,18 @@ def group_reconcile_key(row: dict[str, Any]) -> tuple[Any, ...] | None:
     return (name.strip().casefold(), _norm_members(row.get("members") or ()))
 
 
-def service_reconcile_key(row: dict[str, Any]) -> tuple[str, str, str] | None:
+def service_reconcile_key(row: dict[str, Any]) -> tuple[Any, ...] | None:
     name = row.get("name")
     if not isinstance(name, str) or not name.strip():
         return None
-    if row.get("source_port"):
+    if row.get("source_port") is not None:
         return None
     proto = str(row.get("protocol") or "").strip().casefold()
     port = str(row.get("port") or "").strip().casefold()
-    return (name.strip().casefold(), proto, port)
+    return (name.strip().casefold(), proto, port, *(
+        str(row[key]).casefold() if row.get(key) is not None else None
+        for key in ("end_port", "icmp_type", "icmp_code")
+    ))
 
 
 def _format_ip(ip: str | None, mask: str | None) -> str | None:

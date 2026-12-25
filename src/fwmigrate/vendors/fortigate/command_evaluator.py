@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import sys
+
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from .nodes import CommandNode, UnknownCommandNode
-from fwmigrate.native_runtime import load_extension
+from fwmigrate.native_runtime import extension_reference
 
-_fortigate_native = load_extension(
+_fortigate_native = extension_reference(
     "fwmigrate.vendors.fortigate._fortigate_native", feature="fortigate_extraction"
 )
 
@@ -181,12 +183,15 @@ def evaluate_commands(
             | scalar_fields
         )
 
+    native_evaluate = _NATIVE_EVALUATE_COMMANDS
+    if native_evaluate is None and _fortigate_native and sys.platform == 'emscripten':
+        native_evaluate = getattr(_fortigate_native, 'evaluate_commands', None)
     if (
-        _NATIVE_EVALUATE_COMMANDS is not None
+        native_evaluate is not None
         and type(commands) in (list, tuple)
         and initial is None
     ):
-        native_result = _NATIVE_EVALUATE_COMMANDS(
+        native_result = native_evaluate(
             commands,
             CommandNode,
             list_fields,

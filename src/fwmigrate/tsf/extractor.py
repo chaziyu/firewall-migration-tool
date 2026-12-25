@@ -26,10 +26,13 @@ import tempfile
 import time
 import uuid
 import zipfile
+import zlib
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
+
+from .archive_storage import ZipArchiveStorage, zip_directory_within_limits
 
 DEFAULT_SESSIONS_ROOT = Path(
     os.environ.get("TSF_SESSIONS_DIR") or Path(tempfile.gettempdir()) / "fwmigrate_tsf_sessions"
@@ -44,7 +47,7 @@ MAX_SINGLE_FILE_MB = 200  # skip individual members larger than this
 _SESSION_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 
 _SKIP_SIGS: tuple[bytes, ...] = (
-    b"\x4d\x5a",  # PE Windows exe/dll
+    b"mz",  # PE Windows exe/dll (lowercased compare)
     b"\x7felf",  # ELF Linux binary (lowercased compare)
     b"#!/",  # shell shebang
     b"<?php",  # PHP
@@ -77,6 +80,7 @@ class ExtractionResult:
     total_bytes: int = 0
     skipped: list[str] = field(default_factory=list)
     error: str = ""
+    archive_storage: ZipArchiveStorage | None = field(default=None, repr=False)
 
 
 def is_valid_session_id(session_id: str) -> bool:
@@ -120,12 +124,18 @@ def _clean_tar_member_name(name: str) -> str | None:
     return cleaned
 
 
-def _stream_member(stream, dest: Path, extracted_bytes: int, max_extract_bytes: int = MAX_EXTRACT_BYTES) -> tuple[int, str]:
+def _has_blocked_signature(header: bytes) -> bool:
+    """Apply the same executable screening to discovery and extraction."""
+    return header.lower().startswith(_SKIP_SIGS)
+
+
+def _stream_member(stream, dest: Path, extracted_bytes: int, max_extract_bytes: int = MAX_EXTRACT_BYTES,
+                   max_single_bytes: int | None = None) -> tuple[int, str]:
     """Screen signatures and publish only fully extracted, bounded regular files."""
     first = stream.read(16)
-    if any(first.lower().startswith(sig) for sig in _SKIP_SIGS):
+    if _has_blocked_signature(first):
         return 0, "exec-sig"
-    single_limit = MAX_SINGLE_FILE_MB * 1024**2
+    single_limit = MAX_SINGLE_FILE_MB * 1024**2 if max_single_bytes is None else max_single_bytes
     written = 0
     temporary = None
     try:
@@ -174,7 +184,11 @@ def _extract_tar_archive(
     max_extract_bytes=MAX_EXTRACT_BYTES,
     max_scan_bytes=None,
     max_members=None,
+    max_single_bytes=None,
+    strict_total_limit=False,
 ) -> ExtractionResult:
+    if max_single_bytes is None:
+        max_single_bytes = MAX_SINGLE_FILE_MB * 1024**2
     _p(0.05, "Validating TAR/TGZ archive…")
     root_base = _resolve_sessions_root(sessions_root)
     session_id = uuid.uuid4().hex
@@ -187,7 +201,6 @@ def _extract_tar_archive(
     member_count = 0
     extracted_count = 0
     extracted_bytes = 0
-    max_single_bytes = MAX_SINGLE_FILE_MB * 1024**2
     raw_ctx = source.open("rb") if isinstance(source, Path) else io.BytesIO(source)
 
     try:
@@ -195,7 +208,7 @@ def _extract_tar_archive(
             bounded = (_LimitedTarReader(stack.enter_context(gzip.GzipFile(fileobj=raw_fh)), max_scan_bytes)
                        if max_scan_bytes else None)
             with tarfile.open(fileobj=bounded or raw_fh, mode="r|" if bounded else "r|*",
-                              bufsize=EXTRACT_CHUNK_BYTES) as tar:
+                              bufsize=EXTRACT_CHUNK_BYTES, stream=True) as tar:
                 for member in tar:
                     member_count += 1
                     if max_members and member_count > max_members:
@@ -238,7 +251,7 @@ def _extract_tar_archive(
                         continue
 
                     if extracted_bytes + member.size > max_extract_bytes:
-                        if member_filter:
+                        if member_filter or strict_total_limit:
                             raise _ArchiveLimitError("TSF selected files exceed the browser extraction limit.")
                         skipped.append(f"[total-size-exceeded] {raw_name}")
                         continue
@@ -257,8 +270,10 @@ def _extract_tar_archive(
                         continue
 
                     with member_stream:
-                        size, reason = _stream_member(member_stream, dest, extracted_bytes, max_extract_bytes)
+                        size, reason = _stream_member(member_stream, dest, extracted_bytes, max_extract_bytes, max_single_bytes)
                     if reason:
+                        if strict_total_limit and reason == 'total-size-exceeded':
+                            raise _ArchiveLimitError('TSF extracted data exceeds the browser budget.')
                         skipped.append(f"[{reason}] {raw_name}")
                         continue
                     extracted_count += 1
@@ -309,6 +324,10 @@ def validate_and_extract(
     max_extract_bytes=MAX_EXTRACT_BYTES,
     max_scan_bytes=None,
     max_members=None,
+    max_single_bytes=None,
+    strict_total_limit=False,
+    catalog_only=False,
+    max_metadata_bytes=None,
 ) -> ExtractionResult:
     """Validate zip_source as a safe TSF archive and extract it to a session directory."""
 
@@ -316,6 +335,8 @@ def validate_and_extract(
         if progress_cb:
             progress_cb(frac, msg)
 
+    if max_single_bytes is None:
+        max_single_bytes = MAX_SINGLE_FILE_MB * 1024**2
     _p(0.0, "Checking file size…")
     if isinstance(zip_source, Path):
         try:
@@ -337,10 +358,13 @@ def validate_and_extract(
     if _is_tar_source(zip_source):
         return _extract_tar_archive(zip_source, byte_len, _p, sessions_root=sessions_root,
                                     member_filter=member_filter, max_extract_bytes=max_extract_bytes,
-                                    max_scan_bytes=max_scan_bytes, max_members=max_members)
+                                    max_scan_bytes=max_scan_bytes, max_members=max_members, max_single_bytes=max_single_bytes,
+                                    strict_total_limit=strict_total_limit)
 
     _p(0.05, "Validating archive structure…")
     try:
+        if max_metadata_bytes is not None and not zip_directory_within_limits(zip_source, max_members, max_metadata_bytes):
+            return ExtractionResult(success=False, error="TSF ZIP directory exceeds the browser metadata limit or is malformed.")
         zf_ctx = zipfile.ZipFile(open_target, "r")
     except zipfile.BadZipFile:
         return ExtractionResult(
@@ -349,7 +373,8 @@ def validate_and_extract(
     except Exception as exc:
         return ExtractionResult(success=False, error=f"Cannot open archive: {exc}")
 
-    with zf_ctx as zf:
+    with ExitStack() as zip_stack:
+        zf = zip_stack.enter_context(zf_ctx)
         members = zf.infolist()
         if max_members and len(members) > max_members:
             return ExtractionResult(success=False, error="TSF entry limit exceeded.")
@@ -415,18 +440,18 @@ def validate_and_extract(
             if member_filter and not member_filter(name):
                 continue
 
-            if info.file_size > MAX_SINGLE_FILE_MB * 1024**2:
+            if info.file_size > max_single_bytes:
                 skipped.append(f"[file-too-large] {name}")
                 continue
 
-            projected_size += info.file_size
-            if projected_size > max_extract_bytes:
-                if member_filter:
+            if projected_size + info.file_size > max_extract_bytes:
+                if member_filter or strict_total_limit:
                     shutil.rmtree(session_path, ignore_errors=True)
                     return ExtractionResult(success=False, error="TSF selected files exceed the browser extraction limit.")
                 skipped.append(f"[total-size-exceeded] {name}")
                 continue
 
+            projected_size += info.file_size
             safe_members.append(info)
 
         if not safe_members:
@@ -436,6 +461,40 @@ def validate_and_extract(
                 error="No extractable files found after security screening.",
                 skipped=skipped,
             )
+
+        if catalog_only and isinstance(zip_source, Path):
+            # Validate path structure and signatures now, CRC on a full member read.
+            catalog = {}
+            directories = set()
+            for i, info in enumerate(safe_members):
+                if i % 128 == 0:
+                    _p(0.15 + 0.80 * i / len(safe_members), "Indexing ZIP members…")
+                dest = (session_root / info.filename).resolve()
+                name = dest.relative_to(session_root).as_posix()
+                parents = {p.as_posix() for p in Path(name).parents if p != Path(".")}
+                if name == "." or name in catalog or name in directories or parents.intersection(catalog):
+                    skipped.append(f"[conflicting-path] {info.filename}")
+                    continue
+                try:
+                    with zf.open(info, "r") as member:
+                        first = member.read(16)
+                    if _has_blocked_signature(first):
+                        skipped.append(f"[exec-sig] {info.filename}")
+                        continue
+                except (OSError, EOFError, RuntimeError, ValueError, zipfile.BadZipFile, zlib.error):
+                    skipped.append(f"[read-error] {info.filename}")
+                    continue
+                catalog[name] = info
+                directories.update(parents)
+            if not catalog:
+                shutil.rmtree(session_path, ignore_errors=True)
+                return ExtractionResult(success=False, error="No readable files found after security screening.", skipped=skipped)
+            storage = ZipArchiveStorage(zip_source, session_path, zf, catalog, max_extract_bytes, max_single_bytes)
+            _p(1.0, f"Done — {len(catalog):,} files indexed.")
+            zip_stack.pop_all()
+            return ExtractionResult(success=True, session_id=session_id, session_path=session_path,
+                                    total_files=len(catalog), total_bytes=sum(info.file_size for info in catalog.values()),
+                                    skipped=skipped, archive_storage=storage)
 
         total = len(safe_members)
         extracted_count = 0
@@ -456,7 +515,7 @@ def validate_and_extract(
 
             try:
                 with zf.open(info, "r") as member_stream:
-                    size, reason = _stream_member(member_stream, dest, extracted_bytes, max_extract_bytes)
+                    size, reason = _stream_member(member_stream, dest, extracted_bytes, max_extract_bytes, max_single_bytes)
             except RuntimeError:
                 skipped.append(f"[encrypted] {info.filename}")
                 continue
@@ -464,6 +523,9 @@ def validate_and_extract(
                 skipped.append(f"[read-error] {info.filename}: {exc}")
                 continue
             if reason:
+                if strict_total_limit and reason == 'total-size-exceeded':
+                    shutil.rmtree(session_path, ignore_errors=True)
+                    return ExtractionResult(success=False, error='TSF extracted data exceeds the browser budget.')
                 skipped.append(f"[{reason}] {info.filename}")
                 continue
             extracted_count += 1

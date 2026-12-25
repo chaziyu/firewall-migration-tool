@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react'
 import type { SourcePreviewData } from '../../source/types'
 import { ObjectFilterBar } from '../objects/ObjectFilterBar'
-import { downloadCsvRows, fieldLabel } from '../presentation/columns'
-import { asRecord } from '../reportFormatting'
+import { downloadCsvRows, tableColumnLabel } from '../presentation/columns'
 import { TabBar } from '../../../components/templates/TabBar'
 import { FilterToolbar } from '../../../components/templates/FilterToolbar'
 import { ToolbarDisclosure } from '../../../components/templates/ToolbarDisclosure'
@@ -74,16 +73,12 @@ export function ReportFilters({
   onUpdateView,
   onClearFilters,
 }: ReportFiltersProps) {
-  const summary = asRecord(data.summary)
-  const deferred = data.deferred_sections
-
   return (
     <div className="report-filter-stack">
       {isAddressSection && <ObjectFilterBar
         rows={subsectionRows}
         selectedKinds={activeAddressKinds}
         onSelectedKindsChange={onSelectedKindsChange}
-        totalCount={Number(asRecord(summary.address_inventory).total ?? (subsectionRows.length + (deferred?.[activeObjectSection] ?? 0)))}
       />}
       {activeObjectSection === 'certificates' && subtypeTabs.length > 0 && (
         <CertificateLifecycle options={subtypeTabs} value={activeSubtype} onChange={onSelectSubtype} />
@@ -122,7 +117,7 @@ export function ReportFilters({
             <label>Search column
             <select aria-label="Search column scope" className="fw-table-col-select" value={searchCol} onChange={(event) => onUpdateView({ searchCol: event.target.value })}>
               <option value="__all__">All columns</option>
-              {columns.map((col) => <option key={col} value={col}>{fieldLabel(col)}</option>)}
+              {columns.map((col) => <option key={col} value={col}>{tableColumnLabel(col, activeObjectSection, data.vendor)}</option>)}
             </select></label>
             {scopes.length > 0 && <label>Scope<select aria-label="Filter report scope" value={effectiveScope} onChange={(event) => onScopeChange(event.target.value)}><option value="">All scopes</option>{scopes.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>}
             {contextLabel && !!contextOptions?.length && <label>{contextLabel}<select aria-label={`Filter ${contextLabel}`} value={effectiveContext ?? ''} onChange={event => onUpdateView({ checkpointContext: event.target.value })}><option value="">All</option>{contextOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>}
@@ -135,7 +130,7 @@ export function ReportFilters({
             {viewControl}
             {onOpenRouteLookup && <button type="button" className="secondary-button button-compact" onClick={onOpenRouteLookup}>Route Lookup</button>}
             {onOpenObjectAnalysis && <button type="button" className="secondary-button button-compact" onClick={onOpenObjectAnalysis}>Object Analysis</button>}
-            <ToolbarDisclosure label={`Columns (${columns.length})`} align="end">{allColumns.map((key, index) => <label key={key}><input type="checkbox" checked={columns.includes(key)} disabled={index === 0} onChange={(event) => onUpdateView({ columns: allColumns.filter((column) => column === allColumns[0] || (column === key ? event.target.checked : columns.includes(column))) })} />{fieldLabel(key)}</label>)}<button className="filter-clear" type="button" onClick={() => onUpdateView({ columns: undefined })}>Reset columns</button></ToolbarDisclosure>
+            <ToolbarDisclosure label={`Columns (${columns.length})`} align="end">{allColumns.map((key, index) => <label key={key}><input type="checkbox" checked={columns.includes(key)} disabled={index === 0} onChange={(event) => onUpdateView({ columns: allColumns.filter((column) => column === allColumns[0] || (column === key ? event.target.checked : columns.includes(column))) })} />{tableColumnLabel(key, activeObjectSection, data.vendor)}</label>)}<button className="filter-clear" type="button" onClick={() => onUpdateView({ columns: undefined })}>Reset columns</button></ToolbarDisclosure>
             <button
               type="button"
               className="secondary-button button-compact fw-csv-btn"
@@ -145,6 +140,7 @@ export function ReportFilters({
                   : columns,
                 filteredRows,
                 `${data.vendor || 'firewall'}_${activeObjectSection || 'report'}.csv`,
+                key => tableColumnLabel(key, activeObjectSection, data.vendor),
               )}
               title="Export filtered rows to CSV"
             >

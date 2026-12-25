@@ -25,3 +25,26 @@ def excel_safe_value(value):
     ):
         return "'" + value
     return value
+
+
+def has_reported_value(value):
+    """Match the frontend's value-presence rule before display serialization."""
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, dict):
+        return any(has_reported_value(item) for item in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(has_reported_value(item) for item in value)
+    return True
+
+
+def populated_column_indices(headers, rows, required=()):
+    """Keep required headers and optional fields reported in at least one record."""
+    pending = {i for i, name in enumerate(headers) if name not in required}
+    for row in rows:
+        pending = {i for i in pending if not has_reported_value(row[i])}
+        if not pending:
+            break
+    return tuple(i for i in range(len(headers)) if i not in pending)

@@ -19,18 +19,28 @@ export const ADDRESS_KIND_LABELS: Record<string, string> = {
 
 export function addressKind(row: ObjectRow): string {
   const normalized = row.address_kind
-  if (typeof normalized === 'string' && normalized in ADDRESS_KIND_LABELS) return normalized
-  const raw = String(row.type ?? row.address_type ?? '').trim().toLowerCase()
-  if (/^(ipmask|subnet|ip_netmask|ip-netmask|netmask|cidr|host|ip|ip4|ip6|ip-prefix)$/.test(raw)) return 'ip_subnet'
-  if (/^(iprange|ip_range|ip-range|range)$/.test(raw)) return 'ip_range'
-  if (raw === 'fqdn') return String(row.value ?? row.fqdn ?? '').includes('*') ? 'wildcard_fqdn' : 'fqdn'
+  if (typeof normalized === 'string' && Object.hasOwn(ADDRESS_KIND_LABELS, normalized)) return normalized
+  const raw = String(row.type ?? row.address_type ?? row.source_type ?? '').trim().toLowerCase()
+  const value = String(row.normalized_value ?? row.value ?? row.fqdn ?? '').trim()
+  if (/^(host|hosts|ip_host)$/.test(raw)) return 'ip_host'
+  if (/^(network|networks|ipmask|ipprefix|subnet|ip_netmask|ip-netmask|netmask|cidr|ip|ip4|ip6|ip-prefix|ip_subnet)$/.test(raw)) {
+    const parts = value.split(/\s+/)
+    const [address, prefix] = parts[0].split('/')
+    const ip = numericAddressKey(address)
+    if (ip && (prefix === (ip.version === 4 ? '32' : '128') || (parts.length === 2 && parts[1] === '255.255.255.255') || (prefix === undefined && parts.length === 1 && !/^(network|networks|subnet|ip_subnet)$/.test(raw)))) return 'ip_host'
+    return 'ip_subnet'
+  }
+  if (/^(iprange|ip_range|ip-range|range|ranges|address-range)$/.test(raw)) return 'ip_range'
+  if (/^(fqdn|dns-domain|domain)$/.test(raw)) return /[*?\[\]]/.test(value) ? 'wildcard_fqdn' : 'fqdn'
+  if (/^(wildcard-fqdn|wildcard_fqdn|host-regex)$/.test(raw)) return 'wildcard_fqdn'
   if (/^(interface-subnet|interface_subnet)$/.test(raw)) return 'interface_subnet'
-  if (/^wildcard$/.test(raw) || raw === 'ip-wildcard' || raw === 'ip_wildcard') return 'ip_wildcard'
-  return 'unknown'
+  if (/^(wildcard|ip-wildcard|ip_wildcard|wildcardmask)$/.test(raw)) return 'ip_wildcard'
+  const semantic = raw.replace(/-/g, '_')
+  return Object.hasOwn(ADDRESS_KIND_LABELS, semantic) ? semantic : 'unknown'
 }
 
-export function hasLegacyAddressSemantics(row: ObjectRow): boolean {
-  return typeof row.address_kind !== 'string' && Boolean(row.type ?? row.address_type)
+export function addressKindLabel(row: ObjectRow): string {
+  return ADDRESS_KIND_LABELS[addressKind(row)]
 }
 
 export function numericAddressKey(value: unknown): { version: number; value: bigint } | null {

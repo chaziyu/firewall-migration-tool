@@ -110,9 +110,10 @@ def test_fmc_backup_select_preview_export_and_session_isolation(tmp_path, monkey
         catalog = result.get_json()
         assert catalog["revisions"][0]["cli_candidates"] == [prefix + "config"]
         assert catalog["revisions"][0]["hostname_candidate"] == "test-fw"
-        assert catalog["revisions"][0]["source_objects"] == 1
-        assert catalog["revisions"][0]["source_rules"] == 1
-        assert catalog["revisions"][0]["profile_scope"] == "METADATA_ONLY"
+        assert catalog["revisions"][0]["profile_status"] == "INDEXED"
+        assert catalog["revisions"][0]["profile_scope"] == "CATALOG_ONLY"
+        assert "source_objects" not in catalog["revisions"][0]
+        assert "source_rules" not in catalog["revisions"][0]
         assert "mapped_rules" not in catalog["revisions"][0]
         token = catalog["backup_id"]
         selection = {"backup_id": token, "archive_id": "1", "revision": "2", "cli_member": prefix + "config"}
@@ -127,6 +128,18 @@ def test_fmc_backup_select_preview_export_and_session_isolation(tmp_path, monkey
         assert preview["deferred_sections"]["addresses"] == 1
         assert app.extensions["fmc_backup_workspace"]._directory is not None
         revision_token = preview["source_evidence"]["backup_revision_token"]
+        diagnostic_request = {"backup_id": token, "backup_revision_token": revision_token}
+        overview = client.post("/api/fmc-backup/overview", json=diagnostic_request)
+        audit = client.post("/api/fmc-backup/audit", json=diagnostic_request)
+        assert overview.status_code == audit.status_code == 200
+        assert overview.get_json()["vendor"] == audit.get_json()["vendor"] == "cisco_ftd"
+        assert overview.get_json()["exposure"] == audit.get_json()["exposure"]
+        assert "quick_audit" in audit.get_json()
+        for endpoint in ("overview", "audit"):
+            assert other.post(f"/api/fmc-backup/{endpoint}", json=diagnostic_request).status_code == 400
+            assert client.post(f"/api/fmc-backup/{endpoint}", json={
+                **diagnostic_request, "backup_revision_token": "stale"
+            }).status_code == 400
         addr_sec = client.post("/api/fmc-backup/section", json={"backup_id": token, "backup_revision_token": revision_token, "section": "addresses"})
         assert addr_sec.status_code == 200 and len(addr_sec.get_json()["rows"]) == 1
         paged = client.post("/api/fmc-backup/section", json={
@@ -382,9 +395,7 @@ def test_native_fmc_registration_to_workspace_without_archive_copy(tmp_path):
     workspace = app.extensions["fmc_backup_workspace"]
     try:
         assert workspace._path == path.resolve()
-        from pathlib import Path
-
-        assert not (Path(workspace._directory.name) / "source.tar").exists()
+        assert workspace._directory is None
         assert client.post("/api/fmc-backup/open-local", json={"file_token": token},
                            headers=origin_headers, **options).status_code == 400
         client.delete("/api/fmc-backup/" + catalog["backup_id"], headers=origin_headers, **options)

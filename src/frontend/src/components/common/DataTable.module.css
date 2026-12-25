@@ -269,4 +269,6 @@
 
 /* Natural-flow tables have no independently capped vertical viewport. */
 .wrap[data-table-layout="flow"] { max-height: none; overflow-x: auto; overscroll-behavior-y: auto; }
+/* Primary inventories remain scrollable if the shell cannot fit their viewport. */
+.wrap[data-table-layout="scroll"] { max-block-size: min(65dvh, 680px); min-block-size: min(180px, 65dvh); overflow: auto; overscroll-behavior-y: auto; scrollbar-gutter: stable; }
 .pagination { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding-block: var(--space-1); color: var(--text-muted); font-size: var(--font-size-small); flex: 0 0 auto; }

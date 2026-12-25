@@ -1,4 +1,5 @@
 import { cellSummary, safeValue, type ReportRow } from './reportFormatting.ts'
+import { addressKindLabel } from './objects/objectTypes.ts'
 
 export function csvEscape(val: unknown): string {
   let s = val == null ? '' : typeof val === 'object' ? cellSummary(val) : String(val)
@@ -10,6 +11,7 @@ export function csvEscape(val: unknown): string {
 }
 
 export function csvCell(row: ReportRow, column: string): string {
+  if (column === 'address_kind') return csvEscape(addressKindLabel(row))
   const value = row[column]
   if (typeof row.source_plane === 'string' && /^fmc-backup(?:$|-)/.test(row.source_plane)) {
     const safe = safeValue(value, column)

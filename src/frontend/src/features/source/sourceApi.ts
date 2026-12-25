@@ -12,6 +12,7 @@ import {
   postJson,
   postJsonDeduplicated,
   rememberSourceDigest,
+  RequestError,
 } from '../../api/client'
 export {
   getSessionEpoch,
@@ -192,29 +193,40 @@ export function previewSource(file: File, vendor: SourceVendor) {
   })
 }
 
-export async function fetchPreviewSection(vendor: SourceVendor, source: SourceEvidence, section: string, options?: { signal?: AbortSignal; evidenceId?: string | null }) {
-  if (source.format === 'fmc-backup-session-v1') {
-    return postJson<{ rows: Record<string, unknown>[] }>('/api/fmc-backup/section', { backup_id: source.backup_id, backup_revision_token: source.backup_revision_token, section }, options?.signal)
-  }
-  return postSourceJson<{ rows: Record<string, unknown>[] }>('/api/preview/section', vendor, source, { section }, options)
-}
+type ReportSectionResult = { rows: Record<string, unknown>[] }
+type ReportSectionPage = ReportSectionResult & { total: number; total_unfiltered: number; offset: number; next_offset: number | null }
 
-export type ReportPage = {
-  rows: Record<string, unknown>[]
-  total: number
-  total_unfiltered: number
-  offset: number
-  next_offset: number | null
-}
-
-export function fetchPreviewSectionPage(vendor: SourceVendor, source: SourceEvidence, section: string,
-  page: { offset: number; limit: number; search: string }, options: { signal?: AbortSignal; evidenceId?: string | null } = {}) {
-  if (source.format === 'fmc-backup-session-v1') {
-    return postJson<ReportPage>('/api/fmc-backup/section', {
-      backup_id: source.backup_id, backup_revision_token: source.backup_revision_token, section, page,
-    }, options.signal)
+export async function fetchPreviewSection(vendor: SourceVendor, source: SourceEvidence, section: string, options?: { signal?: AbortSignal; evidenceId?: string | null }): Promise<ReportSectionResult> {
+  const request = <T extends ReportSectionResult>(extra: Record<string, unknown> = {}) => source.format === 'fmc-backup-session-v1'
+    ? postJson<T>('/api/fmc-backup/section', { backup_id: source.backup_id, backup_revision_token: source.backup_revision_token, section, ...extra }, options?.signal)
+    : postSourceJson<T>('/api/preview/section', vendor, source, { section, ...extra }, options)
+  try {
+    return await request<ReportSectionResult>()
+  } catch (error) {
+    // The static worker has a hard response size limit. In that case only,
+    // collect bounded chunks transparently; the UI never displays page controls.
+    if (!(error instanceof RequestError) || error.code !== 'browser_response_limit') throw error
   }
-  return postSourceJson<ReportPage>('/api/preview/section', vendor, source, { section, page }, options)
+  const rows: Record<string, unknown>[] = []
+  let offset = 0
+  let total: number | undefined
+  for (;;) {
+    options?.signal?.throwIfAborted()
+    const page = await request<ReportSectionPage>({ page: { offset, limit: 500, search: '' } })
+    total ??= page.total_unfiltered
+    if (!Number.isSafeInteger(total) || total < 0 || page.offset !== offset || page.total !== total || page.total_unfiltered !== total) {
+      throw new Error('Report inventory changed while loading; retry the section.')
+    }
+    for (const row of page.rows) rows.push(row)
+    if (page.next_offset === null) {
+      if (rows.length !== total) throw new Error('Report inventory is incomplete; retry the section.')
+      return { rows }
+    }
+    if (!page.rows.length || page.next_offset !== rows.length || page.next_offset >= total) {
+      throw new Error('Invalid report inventory continuation; retry the section.')
+    }
+    offset = page.next_offset
+  }
 }
 
 export interface IdentityReference {
@@ -332,6 +344,11 @@ export function fetchOverviewAssessment(
   source: SourceEvidence,
   options?: { signal?: AbortSignal; evidenceId?: string | null },
 ): Promise<OverviewAssessment> {
+  if (source.format === 'fmc-backup-session-v1') {
+    return postJson<OverviewAssessment>('/api/fmc-backup/overview', {
+      backup_id: source.backup_id, backup_revision_token: source.backup_revision_token,
+    }, options?.signal)
+  }
   return postSourceJson<OverviewAssessment>('/api/source/overview', vendor, source, {}, options)
 }
 
@@ -340,6 +357,11 @@ export function fetchSecurityAudit(
   source: SourceEvidence,
   options?: { signal?: AbortSignal },
 ): Promise<SecurityAuditResponse> {
+  if (source.format === 'fmc-backup-session-v1') {
+    return postJson<SecurityAuditResponse>('/api/fmc-backup/audit', {
+      backup_id: source.backup_id, backup_revision_token: source.backup_revision_token,
+    }, options?.signal)
+  }
   return postSourceJson<SecurityAuditResponse>('/api/source/audit', vendor, source, {}, options)
 }
 

@@ -458,3 +458,18 @@ test('flow tables render bounded pages without virtual spacer rows', async () =>
   assert.ok(html.includes('1–25 of 500 rows'))
   assert.ok(html.includes('Next'))
 })
+
+
+test('large primary inventory has a virtual scroll window instead of a pager', async () => {
+  const { DataTable } = await vite.load('/src/components/common/DataTable.tsx')
+  const rows = Array.from({ length: 7759 }, (_, index) => ({ name: 'host-' + index }))
+  const html = renderToStaticMarkup(createElement(DataTable, {
+    rows, columns: [{ key: 'name', label: 'Name' }], rowKey: row => row.name,
+    layout: 'fill', ariaLabel: 'Primary inventory', totalCount: rows.length,
+  }))
+  assert.match(html, /data-virtualized="true"/)
+  assert.match(html, /report-virtual-spacer/)
+  assert.doesNotMatch(html, /Previous|>Next<|Primary inventory pages/)
+  assert.ok((html.match(/aria-rowindex="/g) ?? []).length < 50)
+  assert.ok(html.includes('7,759 of 7,759 rows'))
+})

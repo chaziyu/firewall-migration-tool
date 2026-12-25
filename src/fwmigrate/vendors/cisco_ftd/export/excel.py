@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections import Counter
 from itertools import chain
+from functools import partial
 
 from pathlib import Path
 import json
@@ -21,8 +22,15 @@ from ..derived.reconciliation import (
     reconcile_named_records,
 )
 from ..fmc.resolution.report_views import build_fmc_resolved_views
-from .excel_schema import BACKUP_COLUMNS, SHEET_HEADERS, SHEET_ORDER
+from .excel_schema import (ACP_EVIDENCE_COLUMNS, BACKUP_COLUMN_ORDER, BACKUP_COLUMNS,
+                           BACKUP_REQUIRED_COLUMNS, BACKUP_SHEET_ORDER, SHEET_HEADERS, SHEET_ORDER)
+from fwmigrate.source_reporting.cell_values import populated_column_indices
 from ..reference_reporting import reference_findings
+from ..address_semantics import classify_address
+from ..certificate_reporting import external_ca_rows
+from ..web_report.shared import reference_names, ref as report_ref, source_name as _source_name, scope, scope_details, value, selector
+from ..web_report.policies import build_acp_policy_rows, archived_auto_nat_services
+from ..web_report.objects import build_service_sections
 
 
 def _text(value: Any) -> Any:
@@ -33,11 +41,6 @@ def _text(value: Any) -> Any:
     elif isinstance(value, (list, tuple)):
         value = ", ".join(str(item) for item in value)
     return excel_safe_value(value)
-
-
-def _source_name(record: Any) -> Any:
-    attributes = getattr(record, "source_attributes", {}) or {}
-    return record.name if attributes.get("source_name_explicit", True) else None
 
 
 def _cli_source_rows(config: Any, derived=None):
@@ -131,7 +134,8 @@ def _nat_row(policy: Any, rule: Any, section: str | None, kind: str) -> tuple[An
         rule.raw_extra, _nat_ref(getattr(rule, "service", None)),
         getattr(rule, "source_translation_mode", None), getattr(rule, "destination_translation_mode", None),
         getattr(rule, "observed_collection_order", None),
-        "Unverified" if rule.source_plane == "fmc-backup-lina" else None)
+        "Unverified" if rule.source_plane == "fmc-backup-lina" else None,
+        *(archived_auto_nat_services(rule) if kind == "auto" else (None, None, None)))
 
 
 def _inspection_rows(config: Any, completeness: dict[str, str] | None = None) -> Iterator[tuple[Any, ...]]:
@@ -246,6 +250,52 @@ def export_ftd_excel(
                 for r in reconciled
             ]
 
+        is_backup = config.source_plane == "fmc-backup"
+        resolve = partial(report_ref, name_by_id=reference_names(config)) if is_backup else None
+
+        def backup_policy_rows():
+            for row in build_acp_policy_rows(
+                config=config, is_fmc_backup=True, ref=resolve, result=result, scope=scope,
+                scope_details=scope_details, selector=partial(selector, config=config, ref=resolve),
+                source_name=_source_name,
+            ):
+                yield (
+                    row["policy_name"], row["name"], row["rule_id"], row["enabled"], row["position"],
+                    row["section"], row["category"], row["action"], row["source_interfaces"], row["destination_interfaces"],
+                    row["source_addresses"], row["destination_addresses"], row["source_ports"], row["services"],
+                    row["realm_users"] or None, row["users"] or None, row["user_groups"] or None, row["applications"] or None,
+                    row["application_filters"] or None, row["inline_application_filters"] or None, row["urls"] or None, row["url_categories"] or None,
+                    row["schedule"], row["intrusion_policy"], row["variable_set"], row["file_policy"],
+                    row["log_begin"], row["log_end"], row["comments"], row["source_plane"], row["source_context"],
+                    row["source_dynamic_objects"] or None, row["destination_dynamic_objects"] or None, row["vlan_tags"] or None,
+                    row["source_security_group_tags"] or None, row["destination_security_group_tags"] or None, row["realm"],
+                    row["logging"], row["collection_order"], row["policy_id"], row["domain_id"], row["device_id"],
+                    row["additional_settings"], str(row["native_rule_id"]) if row.get("native_rule_id") is not None else None,
+                    row.get("acl_evidence"),
+                )
+
+        def backup_services():
+            services, groups, _ = build_service_sections(
+                config, scope_details, lambda item: {}, _source_name, scope, value, True, resolve,
+            )
+            for row in services:
+                yield (row["name"], row["protocol"], row["port"], row["end_port"], row["icmp_type"],
+                       row["icmp_code"], row["description"], row["overrides"], None,
+                       ", ".join(row.get("source_planes", [row["source_plane"]])),
+                       row["source_port"], row["destination_port"])
+            for row in groups:
+                yield (row["name"], None, None, None, None, None, row["description"], row["overrides"],
+                       [*row["members"], *(row["inline_members"] or [])],
+                       ", ".join(row.get("source_planes", [row["source_plane"]])), None, None)
+
+        def address_type(item):
+            if not is_backup:
+                return item.address_type
+            kind = classify_address(item).address_kind.value
+            return {"ip_host": "IP Host", "ip_subnet": "IP Subnet", "ip_range": "IP Range",
+                    "fqdn": "FQDN", "wildcard_fqdn": "Wildcard FQDN",
+                    "ip_wildcard": "IP Wildcard", "unknown": "Unknown"}.get(kind, kind)
+
         reconciled_addrs = _reconciled_items(config.network_addresses, key_fn=address_reconcile_key)
         reconciled_groups = _reconciled_items(
             config.network_groups,
@@ -279,12 +329,12 @@ def export_ftd_excel(
         )
 
         rows = {
-            "Managed Objects": ((_source_name(x), x.source_id, x.address_type, x.value, x.description, x.address_family,
+            "Managed Objects": ((_source_name(x), x.source_id, address_type(x), x.value, x.description, x.address_family or (classify_address(x).literal_ip_family if is_backup else None),
                 x.fqdn_lookup_type, x.override_metadata, plane,
                 fqdn_evidence(x, getattr(derived, "fqdn_evidence", {})), evidence) for x, plane, evidence in reconciled_addrs),
             "Object Groups": ((_source_name(x), _refs(x.members), _refs(x.literal_members), x.description,
                 x.override_metadata, plane, evidence) for x, plane, evidence in reconciled_groups),
-            "Services": (chain(((_source_name(x), x.protocol, x.port if x.port is not None else x.ports, x.end_port, x.icmp_type, x.icmp_code,
+            "Services": (backup_services() if is_backup else chain(((_source_name(x), x.protocol, x.port if x.port is not None else x.ports, x.end_port, x.icmp_type, x.icmp_code,
                 x.description, x.override_metadata, None, x.source_plane, x.source_attributes.get("source_port"), x.source_attributes.get("destination_port")) for x in config.protocol_port_objects), ((_source_name(x), None, None, None, None, None, x.description, x.override_metadata,
                              _refs(x.members), x.source_plane, None, None) for x in config.port_object_groups))),
             "Zones": ((_source_name(x), _refs(x.interfaces), x.source_plane) for x in config.security_zones),
@@ -301,9 +351,9 @@ def export_ftd_excel(
             "ACP Policies": ((_source_name(policy), policy.source_id, policy.description, policy.inherit,
                 ref_text(policy.base_policy), ref_text(policy.default_action), ref_text(policy.prefilter_policy),
                 ref_text(policy.network_analysis_policy), ref_text(policy.decryption_policy), ref_text(policy.dns_policy),
-                ref_text(policy.identity_policy), json.dumps(policy.logging_settings, sort_keys=True) if policy.logging_settings is not None else None,
+                ref_text(policy.identity_policy), policy.logging_settings if is_backup else (json.dumps(policy.logging_settings, sort_keys=True) if policy.logging_settings is not None else None),
                 policy.source_plane, policy.source_attributes.get("default_settings")) for policy in config.access_control_policies),
-            "ACP Rules": ((rule.policy_name, _source_name(rule), rule.source_id, rule.enabled, rule.position,
+            "ACP Rules": (backup_policy_rows() if is_backup else ((rule.policy_name, _source_name(rule), rule.source_id, rule.enabled, rule.position,
                 rule.section, rule.category, rule.action, selector_refs(rule.source_zones), selector_refs(rule.destination_zones),
                 selector_refs(rule.source_networks), selector_refs(rule.destination_networks), selector_refs(rule.source_ports),
                 selector_refs(rule.destination_ports), _refs(rule.realm_users), _refs(rule.users), _refs(rule.user_groups),
@@ -323,12 +373,12 @@ def export_ftd_excel(
                 json.dumps(rule.raw_extra, default=str),
                 str(rule.source_attributes["native_rule_id"]) if "native_rule_id" in rule.source_attributes else None,
                 getattr(derived, "acl_evidence", {}).get(rule.source_attributes.get("native_rule_id")))
-                for policy in config.access_control_policies for rule in (policy.rules or [])),
+                for policy in config.access_control_policies for rule in (policy.rules or []))),
             "Object Overrides": ((_source_name(item), item.source_id, ref_text(item.parent), ref_text(item.target),
                 item.address_type, item.value, item.domain_id, item.source_plane, item.raw_extra)
                 for item in config.network_address_overrides),
             "DHCP": chain((("Server", _source_name(item), item.source_id, item.device_id or item.source_attributes.get("device_name"),
-                ref_text(item.interface), json.dumps(item.raw_extra, default=str), None, item.source_plane)
+                ref_text(item.interface), item.raw_extra if is_backup else json.dumps(item.raw_extra, default=str), None, item.source_plane)
                 for item in config.dhcp_servers), (("Relay", _source_name(item), item.source_id, item.device_id or item.source_attributes.get("device_name"),
                     None, None, json.dumps(item.model_dump(exclude_none=True, exclude={"name", "source_id", "source_plane",
                         "source_context", "domain_id", "device_id", "explicit_fields", "source_attributes", "raw_extra"}), default=str),
@@ -389,7 +439,39 @@ def export_ftd_excel(
             "secure_client_settings", "ra_vpn_ipsec_crypto_maps", "prefilter_policies", "prefilter_rules",
             "prefilter_default_actions", "network_analysis_policies", "inspector_configs",
             "inspector_override_configs", "native_resources", "dns_policies", "file_policies", "decryption_policies")
-        for name in SHEET_ORDER:
+        sheet_order = BACKUP_SHEET_ORDER if is_backup else SHEET_ORDER
+        for name in sheet_order:
+            # Inspect only one configuration worksheet at a time. Evidence sheets
+            # keep their stable schemas for traceability and acceptance checks.
+            if is_backup and name in rows:
+                headers = SHEET_HEADERS[name] + BACKUP_COLUMNS.get(name, ())
+                records = list(rows[name])
+                if not records:
+                    continue
+                required = BACKUP_REQUIRED_COLUMNS.get(name, (headers[0],))
+                indices = populated_column_indices(headers, records, required)
+                sheet = workbook.create_sheet(name)
+                if name == "ACP Rules":
+                    evidence = tuple(i for i in indices if headers[i] in ACP_EVIDENCE_COLUMNS)
+                    order_index = headers.index("Collection Order")
+                    position_index = headers.index("Position")
+                    # A duplicate order can be reconstructed from Position.
+                    if all(row[order_index] == row[position_index] for row in records):
+                        evidence = tuple(i for i in evidence if i != order_index)
+                    if evidence:
+                        identity = tuple(headers.index(key) for key in ("Policy", "Rule", "Position", "Rule ID"))
+                        detail = workbook.create_sheet("ACP Rule Evidence")
+                        append_report_row(detail, tuple(headers[i] for i in (*identity, *evidence)))
+                        for row in records:
+                            append_report_row(detail, tuple(_text(row[i]) for i in (*identity, *evidence)))
+                    indices = tuple(i for i in indices if headers[i] not in ACP_EVIDENCE_COLUMNS)
+                order = BACKUP_COLUMN_ORDER.get(name, ())
+                indices = tuple(sorted(indices, key=lambda i: order.index(headers[i]) if headers[i] in order else len(order) + i))
+                append_report_row(sheet, tuple(headers[i] for i in indices))
+                for row in records:
+                    append_report_row(sheet, tuple(_text(row[i]) for i in indices))
+                del records
+                continue
             sheet = workbook.create_sheet(name)
             if name == "Summary":
                 continue
@@ -468,7 +550,7 @@ def export_ftd_excel(
                     if config.source_plane != "fmc-backup" and name in BACKUP_COLUMNS:
                         row = row[:len(headers)]
                     append_report_row(sheet, tuple(_text(value) for value in row))
-        if config.source_plane == "fmc-backup" and derived:
+        if config.source_plane == "fmc-backup" and derived and derived.resolved_references:
             sheet = workbook.create_sheet("Resolved References")
             columns = ("target_name", "target_id", "kind", "owner", "owner_id", "field", "source_plane",
                        "source_context", "domain_id", "device_id", "target_definition_complete")
@@ -480,6 +562,14 @@ def export_ftd_excel(
             append_report_row(sheet, ("Field", "Extraction", "Verification", "Count", "Source Plane", "Target"))
             for field in fields:
                 append_report_row(sheet, tuple(field[k] for k in ("name", "status", "verification", "count", "source_plane", "target")))
+        ca_rows = list(external_ca_rows(config)) if is_backup else []
+        if ca_rows:
+            sheet = workbook.create_sheet("External CA Metadata")
+            append_report_row(sheet, ("Name", "ID", "Validity Start", "Validity End", "Signature Algorithm", "CA Status", "Source Plane"))
+            for row in ca_rows:
+                append_report_row(sheet, tuple(_text(row[key]) for key in (
+                    "name", "source_id", "valid_start_date", "valid_end_date", "signature_algorithm",
+                    "is_cert_authority", "source_plane")))
         write_collection_evidence(workbook, collection_status, collection_parts or (), collection_warnings or ())
         collection_provided = config.collection_metadata.provided
         scopes = sorted({f"{key}: {item.source_attributes[key]}" for item in inventory_items
@@ -502,8 +592,9 @@ def export_ftd_excel(
                         ("Warnings", sum(issue.severity == "warning" for issue in result.validation.issues)),
                         ("Unresolved References", len(derived.unresolved_references) if derived is not None else None),
                         ("Validation Issues", len(result.validation.issues))),
-            inventory=((name, workbook[name]._report_row_count - 1, name) for name in (*SHEET_ORDER, "Extraction Coverage", "Resolved References")
-                       if name in rows or name in {"CLI Source Evidence", "Native Sources", "Source Evidence"} or (name in {"Extraction Coverage", "Resolved References"} and name in workbook.sheetnames)),
+            inventory=((name, workbook[name]._report_row_count - 1, name) for name in workbook.sheetnames
+                       if name in rows or name in {"CLI Source Evidence", "Native Sources", "Source Evidence",
+                                                    "ACP Rule Evidence", "Extraction Coverage", "Resolved References", "External CA Metadata"}),
             coverage=(*collection_summary(collection_status),
                       ("Native Collection Status" if collection_status is not None else "Collection Status",
                        config.collection_metadata.status if collection_provided else "NOT_PROVIDED"),
