@@ -1,12 +1,12 @@
 # Deployment Guide
 
-## Static Web / GitHub Pages and IIS
+## Static Web / Cloudflare and IIS
 
-The [Pages application](https://chaziyu.github.io/firewall-migration-tool/) serves static React and Python WASM assets. Configuration processing uses a dedicated browser worker and the existing Flask application through a tab-local WSGI adapter, rather than a hosted Python process.
+The [Cloudflare application](https://firewall-migration-tool.23120943.workers.dev/) serves static React and Python WASM assets. Configuration processing uses a dedicated browser worker and the existing Flask application through a tab-local WSGI adapter, rather than a hosted Python process.
 
-This is the browser-local deployment edition. Use synthetic inputs; there is no server authentication or validated customer-use guarantee. Live device collection, active exposure probing, TSF, AI (including CTC AI on LAN/VPN) and native update operations are blocked. Ask AI provides instructions for using CTC AI in the Windows desktop app or Local Mode Web with the approved provider JSON. A refresh starts a new Python runtime. Browser cache and memory limits differ from native deployment.
+This is the browser-local deployment edition. Use synthetic inputs; there is no identity authentication or validated customer-use guarantee. The public Cloudflare site checks Malaysian IP geolocation before every network asset request and applies HTTP security headers; the offline browser cache remains device-local. Live device collection, active exposure probing, TSF, AI (including CTC AI on LAN/VPN) and native update operations are blocked. Ask AI provides instructions for using CTC AI in the Windows desktop app or Local Mode Web with the approved provider JSON. A refresh starts a new Python runtime. Browser cache and memory limits differ from native deployment.
 
-For IIS use the [Windows Server static deployment guide](windows_server.md). See the [browser runtime guide](../../browser-runtime/README.md) for Pages source and environment settings, local build steps, security boundaries, memory limits, cache policy, verification and troubleshooting. The last successful deployment remains live if a subsequent build fails.
+For IIS use the [Windows Server static deployment guide](windows_server.md). See the [browser runtime guide](../../browser-runtime/README.md) for Cloudflare deployment, geographic restrictions and environment settings, local build steps, security boundaries, memory limits, cache policy, verification and troubleshooting. The last successful deployment remains live if a subsequent build fails.
 
 ## Local development
 
