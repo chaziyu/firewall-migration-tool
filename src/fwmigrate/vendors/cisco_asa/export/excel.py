@@ -81,7 +81,7 @@ def export_asa_excel(
     collection_warnings: Any = (),
 ) -> Any:
     from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
-from fwmigrate.source_reporting.engineer_excel import write_findings_summary
+    from fwmigrate.source_reporting.engineer_excel import write_findings_summary
 
     profile = ExcelExportProfile(profile)
     with report_workbook(new_report_workbook(write_only=True)) as workbook:
