@@ -226,7 +226,7 @@ def finalize_asa_units(
             ))
 
     selected = ready_keys if selected_keys is None else (ready_keys & set(selected_keys))
-    if selected:
+    if selected and not getattr(plan, "deployment_blockers", ()):
         projected = project_selected_plan(plan, selected)
         commands, cmd_sha = render_fn(projected, mode="candidate")
     else:
@@ -240,9 +240,14 @@ def finalize_asa_units(
     )
 
     has_blocked = any(i.status is ConversionItemStatus.BLOCKED for i in items)
+    has_needs_input = any(i.status is ConversionItemStatus.NEEDS_INPUT for i in items)
+    has_unresolved_blocker = any(
+        getattr(d, "severity", None) == "blocker" and not getattr(d, "resolved", False)
+        for d in getattr(plan, "decisions", ()) or ()
+    )
     if not commands and not ready_keys:
         status = ConversionStatus.NEEDS_INPUT if mapping_fields else ConversionStatus.BLOCKED
-    elif has_blocked or scope != "full" or len(selected) < len(ready_keys):
+    elif has_blocked or has_needs_input or has_unresolved_blocker or scope != "full" or len(selected) < len(ready_keys):
         status = ConversionStatus.PARTIAL
     else:
         status = ConversionStatus.READY

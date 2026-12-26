@@ -233,7 +233,7 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
         source_selector="addresses",
         eligibility="IPv4/IPv6 addresses and address groups within selected VSYS",
         handler=_handle_addresses,
-        global_mapping_keys=("source_scope", "vdom"),
+        global_mapping_keys=("source_scope", "vdom", "profile"),
         cache_boundary="family",
         scopes=FULL_ADDR,
     ),
@@ -243,7 +243,7 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
         source_selector="services",
         eligibility="Custom TCP/UDP services and groups within selected VSYS",
         handler=_handle_services,
-        global_mapping_keys=("source_scope", "vdom"),
+        global_mapping_keys=("source_scope", "vdom", "profile"),
         cache_boundary="family",
         scopes=FULL_SVC,
     ),
@@ -253,7 +253,7 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
         source_selector="schedules",
         eligibility="PAN-OS schedules within selected VSYS",
         handler=_handle_schedules,
-        global_mapping_keys=("source_scope", "vdom"),
+        global_mapping_keys=("source_scope", "vdom", "profile"),
         cache_boundary="family",
         scopes=FULL_OBJ,
     ),
@@ -263,8 +263,8 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
         source_selector="interfaces",
         eligibility="Mapped L3/subinterface/tunnel interfaces, zones, routes, and IPsec VPN",
         handler=_handle_topology,
-        required_mappings=("interface_map", "zone_map"),
-        global_mapping_keys=("source_scope", "vdom"),
+        required_mappings=("interfaces", "zones"),
+        global_mapping_keys=("source_scope", "vdom", "profile"),
         cache_boundary="atomic_group",
         scopes=FULL,
     ),
@@ -274,8 +274,8 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
         source_selector="nat_rules",
         eligibility="Supported NAT rules in FortiGate Central NAT mode",
         handler=_handle_nat,
-        required_mappings=("interface_map", "zone_map"),
-        global_mapping_keys=("source_scope", "vdom"),
+        required_mappings=("interfaces", "zones"),
+        global_mapping_keys=("source_scope", "vdom", "profile"),
         dependencies=("addresses", "services", "topology"),
         cache_boundary="atomic_group",
         scopes=FULL,
@@ -286,8 +286,8 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
         source_selector="security_rules",
         eligibility="Ordered PAN-OS security rules within selected scope",
         handler=_handle_policies,
-        required_mappings=("interface_map", "zone_map", "policy_settings"),
-        global_mapping_keys=("source_scope", "vdom"),
+        required_mappings=("interfaces", "zones", "policy_settings", "security_profiles"),
+        global_mapping_keys=("source_scope", "vdom", "profile"),
         dependencies=("addresses", "services", "schedules", "topology", "nat"),
         cache_boundary="atomic_group",
         scopes=FULL,
@@ -408,7 +408,17 @@ class PaloAltoToFortiGateProvider:
             if (disp in _READY and not blockers) or disp == "REUSE":
                 st = ConversionItemStatus.CONVERTED
                 ready_keys.add(row["key"])
-            elif any("missing" in str(b).lower() or "mapping" in str(b).lower() or "required" in str(b).lower() for b in blockers):
+            elif any(
+                "missing" in str(b).lower()
+                or "unmapped" in str(b).lower()
+                or "not mapped" in str(b).lower()
+                or (
+                    ("mapping" in str(b).lower() or "required" in str(b).lower())
+                    and "conflict" not in str(b).lower()
+                    and "overlaps multiple" not in str(b).lower()
+                )
+                for b in blockers
+            ):
                 st = ConversionItemStatus.NEEDS_INPUT
             elif disp == "EXCLUDE":
                 st = ConversionItemStatus.EXCLUDED

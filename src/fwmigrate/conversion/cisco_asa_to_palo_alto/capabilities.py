@@ -182,7 +182,7 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
         "access_lists",
         "ASA schedules, topology, routes, NAT, VPN, and ordered ACL policies",
         handler=_handle_traffic,
-        required_mappings=("interface_map", "zone_map", "route_map"),
+        required_mappings=("interface_mapping", "zone_mapping", "egress_overrides"),
         dependencies=("addresses", "services"),
         cache_boundary="atomic_group",
         scopes=FULL,

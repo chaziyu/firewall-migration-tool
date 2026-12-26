@@ -67,11 +67,15 @@ def clone_cp_naming(naming_cls: Any, *sources: Any) -> Any:
 def clone_cp_object_bundle(bundle: Any) -> Any:
     if bundle is None:
         return None
-    return replace(
-        bundle,
-        items=list(bundle.items),
-        by_uid=dict(bundle.by_uid),
-    )
+    updates: dict[str, Any] = {}
+    for field_name, value in vars(bundle).items():
+        if isinstance(value, list):
+            updates[field_name] = list(value)
+        elif isinstance(value, dict):
+            updates[field_name] = dict(value)
+        elif isinstance(value, set):
+            updates[field_name] = set(value)
+    return replace(bundle, **updates)
 
 
 def finalize_checkpoint_units(

@@ -131,6 +131,8 @@ def _handle_traffic(ctx: UnitContext) -> UnitResult:
             scoped = replace(scoped, traffic_blockers=(*scoped.traffic_blockers, str(exc)))
             policy_scope = scoped
 
+    base_obj_keys = {i.key for i in objects.items}
+    base_svc_keys = {i.key for i in services.items}
     policies = plan_policies(policy_scope, naming, objects, services, parsed.target_vdom)
     if flattened:
         policies = [replace(row, source_kind="CPOrderedLayerBranch") for row in policies]
@@ -170,7 +172,9 @@ def _handle_traffic(ctx: UnitContext) -> UnitResult:
     if scoped.excluded_rules:
         findings.append(CPFGFinding("GATEWAY_RULES_EXCLUDED", "info", f"{scoped.excluded_rules} rules verified not applicable to the selected gateway.", blocking=False))
 
-    items = (*topology.items, *generated_items, *nat_items, *policies)
+    extra_objs = tuple(i for i in objects.items if i.key not in base_obj_keys)
+    extra_svcs = tuple(i for i in services.items if i.key not in base_svc_keys)
+    items = (*topology.items, *generated_items, *extra_objs, *extra_svcs, *nat_items, *policies)
     return UnitResult(
         family="policies",
         payload={
@@ -201,7 +205,7 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
     ConversionCapability(
         "policies", "access_layers", "Ordered Check Point topology, access layer rules and NAT",
         handler=_handle_traffic,
-        required_mappings=("policy_package", "access_layer", "target_vdom", "interface_map", "zone_map"),
+        required_mappings=("policy_package", "access_layer", "target_vdom", "interface_mapping", "zone_mapping"),
         dependencies=("addresses", "services"),
         cache_boundary="atomic_group",
         scopes=FULL,
