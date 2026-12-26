@@ -22,14 +22,14 @@ const DEFAULT_PREPARE_OPTIONS = {
 }
 
 export const paloAltoToCiscoFtdAdapter: MigrationAdapter = {
-  async prepare({ pairId, meta, source, matchValues, destination }) {
+  async prepare({ pairId, meta, source, matchValues }) {
     const baseOptions = buildOptionsFromValues(DEFAULT_PREPARE_OPTIONS, matchValues)
-    const result = await paFtdApi.prepare(source, baseOptions as Parameters<typeof paFtdApi.prepare>[1], destination)
+    const result = await paFtdApi.prepare(source, baseOptions as Parameters<typeof paFtdApi.prepare>[1])
     const fields = extractGenericRequirements(result.requirements, matchValues)
     return buildStandardPreparedState(pairId, meta.targetLabel, fields, result.report.items ?? [], result)
   },
 
-  async execute({ pairId, meta, source, prepared, matchValues, destination, selectedCategories }) {
+  async execute({ pairId, meta, source, prepared, matchValues, selectedCategories }) {
     const review = prepared.raw as Awaited<ReturnType<typeof paFtdApi.prepare>>
     const options = buildOptionsFromValues(review.options as unknown as Record<string, unknown>, matchValues) as Parameters<typeof paFtdApi.approve>[1]
     const eligible = paFtdApprovalSelection(
@@ -37,8 +37,8 @@ export const paloAltoToCiscoFtdAdapter: MigrationAdapter = {
       review.report.items.filter((i) => ['CREATE', 'REUSE'].includes(i.render_disposition) && !i.blockers.length && matchesSelectedCategory(i, selectedCategories)).map((i) => i.key),
     )
     if (selectedCategories !== undefined && eligible.length === 0) throw new Error('Selected categories contain no ready items')
-    const { approval } = await paFtdApi.approve(source, options, review.draft, eligible, destination)
-    const { artifact } = await paFtdApi.build(source, options, approval, destination)
+    const { approval } = await paFtdApi.approve(source, options, review.draft, eligible)
+    const { artifact } = await paFtdApi.build(source, options, approval)
     return buildFileBundleConversionResult(
       pairId,
       meta.targetLabel,

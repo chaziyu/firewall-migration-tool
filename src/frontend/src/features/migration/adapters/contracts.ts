@@ -1,6 +1,5 @@
 import type { ExportDownload } from '../../../platform/desktop/transfers'
 import type { SourceEvidence } from '../../../storage/workspaceTypes'
-import type { DestinationEvidence } from '../types'
 
 export type UnifiedFieldRole =
   | 'target_interface'
@@ -125,8 +124,6 @@ export type MigrationPrepareRequest = {
   meta: UnifiedPairMeta
   source: SourceEvidence
   matchValues: Record<string, string>
-  targetSource?: SourceEvidence | null
-  destination?: DestinationEvidence | null
 }
 
 export type MigrationExecuteRequest = {
@@ -135,8 +132,6 @@ export type MigrationExecuteRequest = {
   source: SourceEvidence
   prepared: UnifiedPreparedState
   matchValues: Record<string, string>
-  targetSource?: SourceEvidence | null
-  destination?: DestinationEvidence | null
   selectedCategories?: string[]
 }
 
@@ -152,10 +147,7 @@ export type UnifiedPairMeta = {
   targetLabel: string
   baseline: string
   format: string
-  destinationComparison?: string | null
-  executionMode?: string | null
   activationSteps?: string[]
-  targetUploadAvailable?: boolean
   selectiveAvailable?: boolean
 }
 

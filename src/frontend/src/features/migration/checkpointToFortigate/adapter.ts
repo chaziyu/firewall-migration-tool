@@ -22,16 +22,16 @@ const DEFAULT_PREPARE_OPTIONS = {
 }
 
 export const checkpointToFortigateAdapter: MigrationAdapter = {
-  async prepare({ pairId, meta, source, matchValues, destination }) {
+  async prepare({ pairId, meta, source, matchValues }) {
     const baseOptions = buildOptionsFromValues(DEFAULT_PREPARE_OPTIONS, matchValues)
-    const result = await cpFgApi.prepare(source, baseOptions as Parameters<typeof cpFgApi.prepare>[1], destination)
+    const result = await cpFgApi.prepare(source, baseOptions as Parameters<typeof cpFgApi.prepare>[1])
     const fields = extractGenericRequirements(result.requirements, matchValues)
     return buildStandardPreparedState(pairId, meta.targetLabel, fields, result.report.items ?? [], result, {
       isReady: (item) => ['CREATE', 'CONFIGURE', 'REUSE'].includes(item.render_disposition ?? '') && !(item.blockers?.length ?? 0),
     })
   },
 
-  async execute({ pairId, meta, source, prepared, matchValues, destination, selectedCategories }) {
+  async execute({ pairId, meta, source, prepared, matchValues, selectedCategories }) {
     const review = prepared.raw as Awaited<ReturnType<typeof cpFgApi.prepare>>
     const options = buildOptionsFromValues(review.options as unknown as Record<string, unknown>, matchValues) as Parameters<typeof cpFgApi.approve>[1]
     const eligible = cpFgApprovalSelection(
@@ -39,8 +39,8 @@ export const checkpointToFortigateAdapter: MigrationAdapter = {
       review.report.items.filter((i) => ['CREATE', 'CONFIGURE', 'REUSE'].includes(i.render_disposition) && !i.blockers.length && matchesSelectedCategory(i, selectedCategories)).map((i) => i.key),
     )
     if (selectedCategories !== undefined && eligible.length === 0) throw new Error('Selected categories contain no ready items')
-    const { approval } = await cpFgApi.approve(source, options, review.draft, eligible, destination)
-    const { artifact } = await cpFgApi.build(source, options, approval, destination)
+    const { approval } = await cpFgApi.approve(source, options, review.draft, eligible)
+    const { artifact } = await cpFgApi.build(source, options, approval)
     return buildCommandTextConversionResult(
       pairId,
       meta.targetLabel,

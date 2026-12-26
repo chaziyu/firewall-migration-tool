@@ -143,9 +143,9 @@ export function createAsaReviewAdapter(
   ext: 'conf' | 'set',
 ): MigrationAdapter {
   return {
-    async prepare({ pairId, meta, source, matchValues, targetSource }) {
+    async prepare({ pairId, meta, source, matchValues }) {
       const options = buildAsaPairOptions(pairId, matchValues)
-      const result = await api.review(source, options, targetSource)
+      const result = await api.review(source, options)
       const fields = extractAsaMatchFields(pairId, result, matchValues)
       const items = normalizeAsaPlanItems(result.plan?.items ?? [])
       const readyCount = items.filter((i) => ['CREATE', 'CONFIGURE', 'REUSE'].includes(i.render_disposition ?? '') && !(i.blockers?.length ?? 0)).length
@@ -159,15 +159,15 @@ export function createAsaReviewAdapter(
         blockedCount: items.length - readyCount - manualCount,
         manualCount,
         totalCount: items.length,
-        raw: { ...result, _requestedOptions: options, _source: source, _targetSource: targetSource },
+        raw: { ...result, _requestedOptions: options, _source: source },
       }
     },
 
-    async execute({ pairId, meta, source, prepared, matchValues, targetSource }) {
+    async execute({ pairId, meta, source, prepared, matchValues }) {
       const options = buildAsaPairOptions(pairId, matchValues)
-      const prior = prepared.raw as Awaited<ReturnType<typeof api.review>> & { _requestedOptions?: unknown; _source?: unknown; _targetSource?: unknown }
-      const review = prior?._source === source && prior._targetSource === targetSource && JSON.stringify(prior._requestedOptions) === JSON.stringify(options)
-        ? prior : await api.review(source, options, targetSource)
+      const prior = prepared.raw as Awaited<ReturnType<typeof api.review>> & { _requestedOptions?: unknown; _source?: unknown }
+      const review = prior?._source === source && JSON.stringify(prior._requestedOptions) === JSON.stringify(options)
+        ? prior : await api.review(source, options)
       const items = normalizeAsaPlanItems(review.plan?.items ?? [])
       const summary = summarizePlanItems(items)
       const planStatus = review.deployment_ready ? 'READY' : (summary.convertedTotal > 0 ? 'PARTIAL' : 'BLOCKED')
@@ -183,8 +183,8 @@ export function createAsaReviewAdapter(
         commandCount: commands.length,
         commandPreview: commands.join('\n'),
         downloads: [
-          { id: 'commands', label: `Download .${ext}`, filename: primaryFilename, primary: true, download: (asBlob) => api.download(source, options, 'commands', targetSource, asBlob) },
-          { id: 'bundle', label: 'Download bundle (.zip)', filename: `migration_${pairId}.zip`, download: (asBlob) => api.download(source, options, 'bundle', targetSource, asBlob) },
+          { id: 'commands', label: `Download .${ext}`, filename: primaryFilename, primary: true, download: (asBlob) => api.download(source, options, 'commands', undefined, asBlob) },
+          { id: 'bundle', label: 'Download bundle (.zip)', filename: `migration_${pairId}.zip`, download: (asBlob) => api.download(source, options, 'bundle', undefined, asBlob) },
         ],
       }
     },

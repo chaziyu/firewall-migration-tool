@@ -1,14 +1,12 @@
 import { type ReactNode, useEffect, useState } from 'react'
 import { Button } from '../../components/common/Button'
 import { TabBar } from '../../components/templates/TabBar'
-import { MappingTransfer } from './components/MappingTransfer'
 import { buildMigrationWorkbook, buildMigrationPackage, configurationExport, migrationExportStem, type MigrationExportContext } from './migrationWorkbook'
 import { buildReviewRecordsCsv } from './migrationReviewExports'
 import type { UnifiedResultItem } from './adapters/contracts'
 import { MigrationPlanReview } from './components/MigrationPlanReview'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { LoadingState } from '../../components/common/LoadingState'
-import { DestinationUpload } from './components/DestinationUpload'
 import { VENDOR_DISPLAY_NAMES } from '../report/types'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import type { SourcePreviewData } from '../source/types'
@@ -75,7 +73,7 @@ export function UnifiedMigrationWorkflow({
     handleConvertClick,
     handleDownload,
     handleCopyPreview,
-    catalogLoading, catalogError, retryCatalog, reviewCurrent, resultCurrent, targetSource, handleTargetSource, selectedCategories, setSelectedCategories,
+    catalogLoading, catalogError, retryCatalog, reviewCurrent, resultCurrent, selectedCategories, setSelectedCategories,
   } = workflow
 
   const reviewKey = sourceKey + ':' + activePairId
@@ -193,7 +191,7 @@ export function UnifiedMigrationWorkflow({
       result, meta: activeMeta,
       sourceLabel: VENDOR_DISPLAY_NAMES[preview.vendor ?? ''] || activeMeta.sourceVendor,
       sourceName: sourceEvidence.source_name ?? '',
-      targetSnapshotSupplied: Boolean(targetSource),
+      targetSnapshotSupplied: false,
       fields: prepared?.fields ?? [], values: matchValues,
     }
   }
@@ -219,7 +217,6 @@ export function UnifiedMigrationWorkflow({
   }
 
   const sourceLabel = VENDOR_DISPLAY_NAMES[preview.vendor ?? ''] || activeMeta.sourceVendor
-  const busy = phase === 'preparing' || phase === 'converting'
 
   return (
     <section className={styles.container + ' fw-convert-workspace' + (phase === 'done' && result ? ' fw-convert-result' : phase === 'matching' && prepared ? ' fw-convert-detail' : '')} aria-label="Convert configuration">
@@ -251,7 +248,7 @@ export function UnifiedMigrationWorkflow({
             <LoadingState
               label={
                 phase === 'preparing'
-                  ? `Analyzing ${activeMeta.targetLabel} mappings…`
+                  ? `Preparing ${activeMeta.targetLabel} migration review…`
                   : `Converting configuration to ${activeMeta.targetLabel}…`
               }
             />
@@ -264,27 +261,16 @@ export function UnifiedMigrationWorkflow({
               onChange={id => showReview(id as ReviewView)} tabs={[
                 { id: 'summary', label: 'Review', domId: 'convert-tab-summary', ariaControls: 'convert-review-panel' },
                 { id: 'mappings', label: 'Mappings', domId: 'convert-tab-mappings', ariaControls: 'convert-review-panel', badge: mappings.rowCounts.missing ? String(mappings.rowCounts.missing) + ' missing' : undefined },
-                { id: 'target', label: 'Target & settings', domId: 'convert-tab-target', ariaControls: 'convert-review-panel' },
+                { id: 'target', label: 'Settings', domId: 'convert-tab-target', ariaControls: 'convert-review-panel' },
               ]} />
             {!reviewCurrent && <p className={styles.reviewText} role="status">Inputs changed. Revalidate before generating; counts reflect the previous plan.</p>}
-            {selectedCategories?.length === 0 && <p className={styles.reviewText} role="status">Select at least one category in Target &amp; settings.</p>}
+            {selectedCategories?.length === 0 && <p className={styles.reviewText} role="status">Select at least one category in Settings.</p>}
             <div id="convert-review-panel" role="tabpanel" aria-labelledby={'convert-tab-' + reviewView} className={styles.reviewPanel}>
               {reviewView === 'summary' && <>
                 <ScopeSummary prepared={prepared} showBreakdown={showScopeBreakdown} onToggleBreakdown={() => setShowScopeBreakdown(v => !v)} />
                 <p className={styles.muted}>Offline candidate only. Review exclusions and validate policies, NAT, routing and VPN on the target before applying.</p>
                 <MigrationPlanReview key={reviewKey + ':items'} section="items" items={prepared.reviewItems ?? []} reviewCurrent={reviewCurrent} selectiveAvailable={Boolean(activeMeta.selectiveAvailable)} selectedCategories={selectedCategories} onSelectCategories={setSelectedCategories} downloadingId={downloadingId} onExportCsv={rows => handleReviewCsv('planned', rows)} />
               </>}
-              {reviewView === 'target' && <div className={styles.card}>
-                <h4 className={styles.cardTitle}>Existing target configuration</h4>
-                {activeMeta.targetUploadAvailable ? <DestinationUpload meta={activeMeta} target={targetSource} busy={busy} onChange={handleTargetSource} /> : <p className={styles.muted}>Existing-target upload is not available for this conversion pair.</p>}
-                {activeMeta.destinationComparison && <p className={styles.muted}>{activeMeta.destinationComparison}</p>}
-                <details className={styles.targetNotes}>
-                  <summary>Validation limits</summary>
-                  {activeMeta.executionMode && <p className={styles.muted}>{activeMeta.executionMode}</p>}
-                  <p className={styles.muted}>A supplied snapshot does not verify live hardware, traffic or deployment compatibility.</p>
-                </details>
-              </div>}
-              {reviewView === 'mappings' && prepared.fields.some(field => field.groupKind === 'mapping') && <MappingTransfer key={reviewKey} pairId={activePairId} fields={prepared.fields} values={matchValues} onImport={values => setMatchValues(old => ({ ...old, ...values }))} />}
             {(reviewView === 'mappings' || reviewView === 'target') && <MappingEditor
               section={reviewView === 'mappings' ? 'mappings' : 'settings'}
               prepared={prepared}

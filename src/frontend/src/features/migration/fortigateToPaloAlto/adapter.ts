@@ -17,17 +17,16 @@ import type { DecisionDocument, ReviewData } from '../reviewTypes'
 import type { DraftRow, MigrationDraft } from '../types'
 
 export const fortigateToPaloAltoAdapter: MigrationAdapter = {
-  async prepare({ pairId, meta, source, matchValues, targetSource }) {
+  async prepare({ pairId, meta, source, matchValues }) {
     const overrides = Object.fromEntries(
       Object.entries(matchValues)
         .filter(([, value]) => value.trim())
         .map(([key, value]) => [key, value.trim()]),
     )
     const result = await postMigrationJson<ReviewData & { draft: MigrationDraft }>('/api/migration/design/prepare', source, {
-      workflow_mode: targetSource ? 'DESTINATION_AWARE' : 'OFFLINE_EXPORT',
-      ...(targetSource ? { reference_role: 'DESTINATION' } : {}),
+      workflow_mode: 'OFFLINE_EXPORT',
       ...(Object.keys(overrides).length ? { draft_overrides: overrides } : {}),
-    }, { targetSource })
+    })
     const draftByDecisionKey = new Map(
       result.draft.decisions
         .filter((row) => row.decision_key)
@@ -72,7 +71,7 @@ export const fortigateToPaloAltoAdapter: MigrationAdapter = {
     }
   },
 
-  async execute({ pairId, meta, source, prepared, targetSource, selectedCategories }) {
+  async execute({ pairId, meta, source, prepared, selectedCategories }) {
     const review = prepared.raw as ReviewData & { draft: MigrationDraft }
     const rows: DraftRow[] = [...review.draft.decisions, ...review.draft.configuration]
     const ready = new Set(readyConfigurationKeys(rows, []))
@@ -81,8 +80,7 @@ export const fortigateToPaloAltoAdapter: MigrationAdapter = {
     if (selectedCategories !== undefined && roots.length === 0) throw new Error('Selected categories contain no ready items')
     const selectedGroups = draftDependencies(rows, roots, [])
     const approved = await postMigrationJson<{ decision_document: DecisionDocument }>('/api/migration/design/approve', source, {
-      workflow_mode: review.draft.context.workflow_mode ?? 'OFFLINE_EXPORT',
-      ...(review.draft.context.reference_role ? { reference_role: review.draft.context.reference_role } : {}),
+      workflow_mode: 'OFFLINE_EXPORT',
       decision_document: { ...(review.decision_document ?? {}), decisions: review.decisions.decisions },
       draft: review.draft,
       draft_digest: review.draft.digest,
@@ -90,8 +88,8 @@ export const fortigateToPaloAltoAdapter: MigrationAdapter = {
       selected_groups: selectedGroups,
       service_name_overrides: review.draft.context.service_names ?? {},
       conversion_settings: review.draft.context.conversion_settings ?? {},
-    }, { targetSource })
-    const artifact = await buildPlan(source, approved.decision_document, targetSource, undefined, targetSource ? 'destination' : 'offline')
+    })
+    const artifact = await buildPlan(source, approved.decision_document, undefined, undefined, 'offline')
     const configByItemKey = new Map<string, Record<string, unknown>>()
     for (const row of review.draft.configuration) {
       if (row.item_key && row.configuration) {

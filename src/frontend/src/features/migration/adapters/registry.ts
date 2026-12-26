@@ -1,8 +1,6 @@
 import { postJson } from '../../../api/client'
 import type { SourceEvidence } from '../../../storage/workspaceTypes'
 import type { MigrationPairOption } from '../../source/types'
-import type { DestinationEvidence } from '../types'
-import { destinationProfile } from '../destinationProfiles'
 import { normalizeAsaPlanItems } from './vendorSuggestions'
 import { coverageReviewRows, summarizePlanItems } from './normalization'
 import type { AsaMigrationPlanItem } from '../ciscoAsaToFortigate/migrationApi'
@@ -55,10 +53,7 @@ export function availableMigrationPairs(pairs: MigrationPairOption[], vendor?: s
     return [{
       ...local,
       baseline: pair.supported_target_versions?.join(' / ') || local.baseline,
-      destinationComparison: pair.destination_comparison,
-      executionMode: pair.execution_mode,
       activationSteps: pair.activation_steps,
-      targetUploadAvailable: pair.destination_aware_available,
       selectiveAvailable: supportsSelectiveConversion(local.id),
     }]
   })
@@ -103,20 +98,28 @@ function resolveAdapter(pairId: string) {
   return { meta, adapter }
 }
 
+function requiresNewManagedTarget(pairId: string): boolean {
+  return pairId.endsWith('_to_checkpoint') || pairId.endsWith('_to_cisco_ftd')
+}
+
+function requireOfflineOptions(pairId: string, values: Record<string, string>): void {
+  if (requiresNewManagedTarget(pairId) && values.target_mode?.trim() && values.target_mode !== 'new') {
+    throw new Error('Convert Config supports new offline candidates only')
+  }
+}
+
 /** Prepare a migration pair and return only the minimal fields that need user matching (with backend-generated defaults). */
 export async function prepareUnifiedMigration(
   pairId: string,
   source: SourceEvidence,
   matchValues: Record<string, string> = {},
-  targetSource?: SourceEvidence | null,
-  targetMetadata?: DestinationEvidence['metadata'] | null,
   includeReviewItems = true,
 ): Promise<UnifiedPreparedState> {
   const { meta, adapter } = resolveAdapter(pairId)
-  if (targetSource && destinationProfile(pairId) && !targetMetadata) throw new Error('Explicit destination metadata is required for this pair')
-  const destination = targetSource && targetMetadata ? { source: targetSource, metadata: targetMetadata } : null
-  const state = await adapter.prepare({ pairId, meta, source, matchValues, targetSource, destination })
-  const fields = await fetchBackendRecommendations(pairId, state.fields)
+  requireOfflineOptions(pairId, matchValues)
+  const state = await adapter.prepare({ pairId, meta, source, matchValues })
+  const fields = await fetchBackendRecommendations(pairId, requiresNewManagedTarget(pairId)
+    ? state.fields.filter(field => field.key !== 'target_mode') : state.fields)
   return { ...state, fields, ...(includeReviewItems ? { reviewItems: previewReviewItems(pairId, state.raw) } : {}) }
 }
 
@@ -126,20 +129,17 @@ export async function executeUnifiedConversion(
   source: SourceEvidence,
   prepared: UnifiedPreparedState,
   matchValues: Record<string, string>,
-  targetSource?: SourceEvidence | null,
-  targetMetadata?: DestinationEvidence['metadata'] | null,
   selectedCategories?: string[],
 ): Promise<UnifiedConversionResult> {
   const { meta, adapter } = resolveAdapter(pairId)
+  requireOfflineOptions(pairId, matchValues)
   if (prepared.pairId !== pairId) throw new Error('The reviewed conversion belongs to a different pair')
-  if (targetSource && destinationProfile(pairId) && !targetMetadata) throw new Error('Explicit destination metadata is required for this pair')
-  const destination = targetSource && targetMetadata ? { source: targetSource, metadata: targetMetadata } : null
   if (selectedCategories !== undefined) {
     if (!supportsSelectiveConversion(pairId)) throw new Error('This pair requires full candidate export')
     const available = new Set((prepared.reviewItems ?? []).filter((item) => ['CREATE', 'CONFIGURE', 'REUSE'].includes(item.disposition)).map((item) => item.category))
     if (!selectedCategories.length || selectedCategories.some((category) => !available.has(category))) throw new Error('Select at least one currently available conversion category')
   }
-  const result = await adapter.execute({ pairId, meta, source, prepared, matchValues, targetSource, destination, selectedCategories })
+  const result = await adapter.execute({ pairId, meta, source, prepared, matchValues, selectedCategories })
   if (selectedCategories !== undefined) {
     return {
       ...result,

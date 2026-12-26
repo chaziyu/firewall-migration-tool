@@ -14,28 +14,15 @@ test('UnifiedMigrationWorkflow has removed legacy Advanced review components', (
   }
 })
 
-test('backend catalog filters unsupported pairs and preserves destination limits', () => {
+test('backend catalog filters unsupported pairs without exposing target upload', () => {
   const { availableMigrationPairs, partialExportFilename } = loadModuleGraph('src/features/migration/adapters/registry.ts')
   const pair = { pair_id: 'palo_alto_to_fortigate', source_vendor: 'palo_alto', target_vendor: 'fortigate', export_available: true, destination_aware_available: true, supported_target_versions: ['7.4.6'] }
   assert.equal(availableMigrationPairs([pair], 'palo_alto').length, 1)
-  assert.equal(availableMigrationPairs([pair], 'palo_alto')[0].targetUploadAvailable, true)
+  assert.equal('targetUploadAvailable' in availableMigrationPairs([pair], 'palo_alto')[0], false)
   assert.equal(availableMigrationPairs([{ ...pair, export_available: false }], 'palo_alto').length, 0)
   assert.equal(availableMigrationPairs([pair], 'checkpoint').length, 0)
   assert.equal(partialExportFilename('candidate.conf'), 'candidate_PARTIAL.conf')
   assert.equal(partialExportFilename('candidate_PARTIAL.conf'), 'candidate_PARTIAL.conf')
-})
-
-test('destination contracts require explicit completeness and keep management scopes distinct', () => {
-  const { destinationSettings, destinationProfile } = loadModuleGraph('src/features/migration/destinationProfiles.ts')
-  const srx = destinationSettings('palo_alto_to_juniper_srx', 'root', [], '', '')
-  assert.deepEqual(srx.metadata.complete_families, [])
-  assert.equal(srx.values.target_context, 'root')
-  assert.throws(() => destinationSettings('palo_alto_to_juniper_srx', 'root', ['schedules'], '', ''))
-  assert.ok(destinationProfile('fortigate_to_juniper_srx').families.includes('schedules'))
-  assert.throws(() => destinationSettings('palo_alto_to_cisco_ftd', 'Global', [], 'manager', 'invalid'))
-  const cp = destinationSettings('fortigate_to_checkpoint', 'Domain-A', ['objects'], 'manager', '')
-  assert.equal(cp.values.target_mode, 'existing')
-  assert.equal(cp.values.management_domain, 'Domain-A')
 })
 
 test('selective scope expands dependencies and entire approval groups without accepting blocked siblings', () => {
@@ -49,19 +36,6 @@ test('selective scope expands dependencies and entire approval groups without ac
   assert.deepEqual(expandGenericDispositionSelection(rows, ['Policies']), ['a','p','n'])
   assert.deepEqual(expandGenericDispositionSelection(rows.map(row => row.key === 'n' ? {...row, blockers:['unproven']} : row)), ['a','s'])
   assert.throws(() => expandGenericDispositionSelection(rows.map(row => row.key === 'n' ? {...row, blockers:['unproven']} : row), ['Policies']))
-})
-
-test('mapping proposals are pair-bound, allowlisted and cannot import approvals or unknown keys', () => {
-  const { buildMappingDocument, importMappingDocument } = loadModuleGraph('src/features/migration/migrationMappingDocument.ts')
-  const fields = [{key:'interfaces.wan1',groupKind:'mapping',fieldRole:'target_interface'},{key:'secret',groupKind:'mapping',fieldRole:'target_interface'},{key:'source_scope',groupKind:'global',fieldRole:'value'}]
-  const file = buildMappingDocument('palo_alto_to_fortigate', fields, {'interfaces.wan1':'port2',secret:'hidden',source_scope:'vsys1'})
-  assert.ok(!file.includes('hidden'))
-  assert.deepEqual(importMappingDocument(file, 'palo_alto_to_fortigate', fields).values, {'interfaces.wan1':'port2'})
-  assert.throws(() => importMappingDocument(file, 'fortigate_to_palo_alto', fields))
-  const injected = JSON.stringify({...JSON.parse(file), mappings:{'interfaces.wan1':'port3','__proto__.polluted':'yes','source_scope':'other'}})
-  const imported = importMappingDocument(injected, 'palo_alto_to_fortigate', fields)
-  assert.deepEqual(imported.values, {'interfaces.wan1':'port3'})
-  assert.equal(imported.ignored, 2)
 })
 
 test('FortiGate real decision IDs become typed option paths without losing dotted names', () => {
@@ -163,4 +137,15 @@ test('returning from results reuses unchanged output and invalidates changed inp
   assert.equal(prepares, 3)
   assert.equal(exports.migrationResultKey('s', 'p', 'v', ['A','B']), exports.migrationResultKey('s', 'p', 'v', ['B','A']))
   assert.notEqual(exports.migrationResultKey('s', 'p', 'v'), exports.migrationResultKey('s', 'p', 'v', []))
+})
+
+
+test('Convert Config exposes only offline review, mappings and settings', () => {
+  const component = readFileSync(path.join(ROOT, 'src/features/migration/UnifiedMigrationWorkflow.tsx'), 'utf8')
+  const workflow = readFileSync(path.join(ROOT, 'src/features/migration/hooks/useMigrationWorkflow.ts'), 'utf8')
+  for (const retired of ['MappingTransfer', 'DestinationUpload', 'Existing target configuration', 'Target & settings']) assert.ok(!component.includes(retired))
+  for (const retired of ['handleTargetSource', 'activeDestination', 'targetMetadata', 'targetSource']) assert.ok(!workflow.includes(retired))
+  assert.ok(component.includes("label: 'Settings'"))
+  assert.ok(component.includes('Offline candidate only'))
+  assert.ok(component.includes('MappingEditor'))
 })

@@ -23,9 +23,9 @@ const DEFAULT_PREPARE_OPTIONS = {
 }
 
 export const paloAltoToJuniperSrxAdapter: MigrationAdapter = {
-  async prepare({ pairId, meta, source, matchValues, destination }) {
+  async prepare({ pairId, meta, source, matchValues }) {
     const baseOptions = buildOptionsFromValues(DEFAULT_PREPARE_OPTIONS, matchValues)
-    const result = await paSrxApi.prepare(source, baseOptions as Parameters<typeof paSrxApi.prepare>[1], destination)
+    const result = await paSrxApi.prepare(source, baseOptions as Parameters<typeof paSrxApi.prepare>[1])
     const decisions = result.requirements?.decisions ?? []
     const generic = decisionRequirementsToGeneric(decisions).map((field) => ({ ...field, choices: decisions.find((decision) => decision.key === field.key)?.choices }))
     const fields = extractGenericRequirements(generic, matchValues)
@@ -35,12 +35,12 @@ export const paloAltoToJuniperSrxAdapter: MigrationAdapter = {
     })
   },
 
-  async execute({ pairId, meta, source, prepared, matchValues, destination, selectedCategories }) {
+  async execute({ pairId, meta, source, prepared, matchValues, selectedCategories }) {
     const review = prepared.raw as Awaited<ReturnType<typeof paSrxApi.prepare>>
     const options = buildOptionsFromValues(review.options as unknown as Record<string, unknown>, matchValues) as Parameters<typeof paSrxApi.approve>[1]
     const eligible = expandGenericDispositionSelection(review.report.items ?? [], selectedCategories)
-    const { approval } = await paSrxApi.approve(source, options, review.draft, eligible, destination)
-    const { artifact } = await paSrxApi.build(source, options, approval, destination)
+    const { approval } = await paSrxApi.approve(source, options, review.draft, eligible)
+    const { artifact } = await paSrxApi.build(source, options, approval)
     return buildCommandTextConversionResult(
       pairId,
       meta.targetLabel,
