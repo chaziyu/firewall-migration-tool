@@ -166,7 +166,9 @@ def _build_pure_package_zip(
             "--no-compile",
             "--target",
             str(site_packages),
-            *(str(path) for path in wheel_paths),
+            "--find-links",
+            str(wheels),
+            *resolved,
         ],
         check=True,
     )
@@ -180,7 +182,7 @@ def _build_pure_package_zip(
             # Exclude compiled bytecode and pip-generated CLI stubs.
             if "__pycache__" in rel.parts or path.suffix == ".pyc" or (rel.parts and rel.parts[0] == "bin"):
                 continue
-            archive.write(path, rel)
+            _write_zip_member(archive, path, rel)
 
     full_sha = _sha256_file(tmp_zip)
     short_hash = full_sha[:16]
@@ -193,6 +195,14 @@ def _build_pure_package_zip(
     return f"packages/{final_name}", full_sha, final_path.stat().st_size, [p.name for p in wheel_paths]
 
 
+def _write_zip_member(archive: zipfile.ZipFile, path: Path, relative: Path) -> None:
+    # Build artifacts are identified by content, not checkout or installation time.
+    info = zipfile.ZipInfo(relative.as_posix(), date_time=(1980, 1, 1, 0, 0, 0))
+    info.create_system = 3
+    info.external_attr = 0o100644 << 16
+    archive.writestr(info, path.read_bytes(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+
+
 def _build_application_zip(dest: Path) -> tuple[str, int]:
     src_root = ROOT / "src/fwmigrate"
     with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
@@ -200,7 +210,7 @@ def _build_application_zip(dest: Path) -> tuple[str, int]:
             if not path.is_file() or "__pycache__" in path.parts:
                 continue
             if path.suffix in {".py", ".json"}:
-                archive.write(path, path.relative_to(ROOT / "src"))
+                _write_zip_member(archive, path, path.relative_to(ROOT / "src"))
     return _sha256_file(dest), dest.stat().st_size
 
 
@@ -369,7 +379,6 @@ def build(*, skip_frontend: bool = False, pack_zip: bool = False, zip_out: Path 
 
     manifest = {
         "schemaVersion": 2,
-        "buildId": build_id,
         "pyodideVersion": VERSION,
         "runtimeUrl": f"../../{runtime_rel}/",
         "built": BUILT,
