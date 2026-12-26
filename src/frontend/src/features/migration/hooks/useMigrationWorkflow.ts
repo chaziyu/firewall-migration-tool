@@ -158,7 +158,7 @@ export function useMigrationWorkflow({
     setPreparedInputKey(null)
     setRetainedResult(null)
     setInitialAutoValues({})
-    setMatchValues(previous => previous.__planning_scope ? { __planning_scope: previous.__planning_scope } : {})
+    setMatchValues((previous): Record<string, string> => previous.__planning_scope ? { __planning_scope: previous.__planning_scope } : {})
     setSelectedCategories(undefined)
     setError(null)
     setPhase('idle')
