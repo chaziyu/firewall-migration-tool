@@ -12,6 +12,9 @@ class PlanningContext:
         self.predefined_services = {}
         self.dnat_services = {}
         self.predefined_ports = predefined_service_ports(source)
+        # One planning context owns the immutable source/scope for overlap proofs.
+        self.overlap_indexes = {}
+        self.overlap_resolutions = {}
         families = {"address": "addresses", "address_group": "address_groups", "service": "services",
                     "service_group": "service_groups", "schedule": "schedules", "zone": "zones"}
         self.objects = {(family, identity(obj, family)): obj for family, field in families.items()

@@ -27,8 +27,9 @@ def build_review(
     *,
     target: Any | None = None,
     target_digest: str | None = None,
+    _prepared_result=None,
 ) -> dict[str, Any]:
-    result = convert(analysis, options, target_snapshot=target, target_digest=target_digest)
+    result = _prepared_result if _prepared_result is not None else convert(analysis, options, target_snapshot=target, target_digest=target_digest)
     return {
         "source_digest": source_digest,
         "target_digest": target_digest,

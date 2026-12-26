@@ -113,8 +113,7 @@ export function useMigrationWorkflow({
       // Incorporate suggested defaults into the actual backend draft before approval.
       // Bound retries when new dependent requirements appear.
       for (let attempt = 0; attempt < 3; attempt += 1) {
-        const browserRuntime = import.meta.env.VITE_BROWSER_RUNTIME === '1'
-        const draft = await prepareUnifiedMigration(pairId, sourceEvidence, input, targetSource, targetMetadata, !browserRuntime)
+        const draft = await prepareUnifiedMigration(pairId, sourceEvidence, input, targetSource, targetMetadata, false)
         if (seq !== requestSeq.current) return
         const merged = { ...input }
         for (const field of draft.fields) {

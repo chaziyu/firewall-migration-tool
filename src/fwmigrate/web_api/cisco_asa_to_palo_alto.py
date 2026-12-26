@@ -8,7 +8,7 @@ import zipfile
 from flask import Response, jsonify, request, send_file
 
 from fwmigrate.source_reporting import source_reporters
-from fwmigrate.web_support.request_source import _require_complete_collection, analyze_request_source
+from fwmigrate.web_support.request_source import _require_complete_collection, analyze_request_source, cached_migration_review
 
 
 def register_cisco_asa_to_palo_alto_routes(app):
@@ -32,6 +32,7 @@ def register_cisco_asa_to_palo_alto_routes(app):
                 raise ValueError("Target mapping options must be an object")
 
             target = None
+            t_entry = None
             target_digest = None
             if payload.get("target_source") is not None or payload.get("target_source_digest") is not None:
                 t_entry = analyze_request_source(payload, "palo_alto", target=True, use_cache=True)
@@ -39,11 +40,17 @@ def register_cisco_asa_to_palo_alto_routes(app):
                 target = t_entry.analysis
                 target_digest = t_entry.source_digest
 
-            if action == "review":
-                review = build_review(entry.analysis, options, entry.source_digest, target=target, target_digest=target_digest)
-                return jsonify({"success": True, **review})
+            def build_candidate(analysis, requested_options, source_digest, **destination):
+                return {"result": run_migration_pipeline(analysis, requested_options, **destination)}
 
-            result = run_migration_pipeline(entry.analysis, options, target=target, target_digest=target_digest)
+            result = cached_migration_review(
+                entry, options, build_candidate, target_entry=t_entry,
+                target=target, target_digest=target_digest,
+            )["result"]
+            if action == "review":
+                review = build_review(entry.analysis, options, entry.source_digest, target=target,
+                                      target_digest=target_digest, _prepared_result=result)
+                return jsonify({"success": True, **review})
             if action == "command-preview":
                 return jsonify(
                     {

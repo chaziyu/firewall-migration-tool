@@ -159,13 +159,15 @@ export function createAsaReviewAdapter(
         blockedCount: items.length - readyCount - manualCount,
         manualCount,
         totalCount: items.length,
-        raw: result,
+        raw: { ...result, _requestedOptions: options, _source: source, _targetSource: targetSource },
       }
     },
 
-    async execute({ pairId, meta, source, matchValues, targetSource }) {
+    async execute({ pairId, meta, source, prepared, matchValues, targetSource }) {
       const options = buildAsaPairOptions(pairId, matchValues)
-      const review = await api.review(source, options, targetSource)
+      const prior = prepared.raw as Awaited<ReturnType<typeof api.review>> & { _requestedOptions?: unknown; _source?: unknown; _targetSource?: unknown }
+      const review = prior?._source === source && prior._targetSource === targetSource && JSON.stringify(prior._requestedOptions) === JSON.stringify(options)
+        ? prior : await api.review(source, options, targetSource)
       const items = normalizeAsaPlanItems(review.plan?.items ?? [])
       const summary = summarizePlanItems(items)
       const planStatus = review.deployment_ready ? 'READY' : (summary.convertedTotal > 0 ? 'PARTIAL' : 'BLOCKED')

@@ -112,10 +112,13 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
     loopbacks = sorted(identity for identity, item in interfaces.items() if (item.type or "").casefold() == "loopback")
     aggregates = sorted(identity for identity, item in interfaces.items() if (item.type or "").casefold() == "aggregate")
     zone_parents = {}
+    memberships_by_interface = {}
+    for zone in config.zones:
+        for member in dict.fromkeys(zone.members or ()):
+            memberships_by_interface.setdefault((zone.vdom or "root", member), []).append(zone)
     for item in decisions.decisions:
         if item.source_kind == "interface" and item.target_field == "target_zone":
-            memberships = [zone for zone in config.zones if (zone.vdom or "root") == item.source_vdom
-                           and item.source_name in (zone.members or ())]
+            memberships = memberships_by_interface.get((item.source_vdom, item.source_name), ())
             if len(memberships) == 1:
                 parent = make_decision_key(item.source_vdom, "zone", memberships[0].name, "target_zone")
                 if parent in by_key:
@@ -187,11 +190,12 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
                 number += 1
             evidence[key] = ["Automatic offline port allocation proposal; target port availability, hardware and cabling are unverified. Engineer approval is required."]
     # Draft parents unlock evidence discovery; authoritative decisions never change.
+    decision_order = tuple(graph.topological_order())
     for _ in range(len(by_key) + 1):
         previous = dict(values)
         candidates = discover_target_candidates(config, decisions, target, target_device,
                         draft_values=values) if target is not None and target_device else {}
-        for key in graph.topological_order():
+        for key in decision_order:
             item = by_key[key]
             if key in zone_parents and key not in explicit and key not in approved and values.get(zone_parents[key]):
                 values[key] = values[zone_parents[key]]
@@ -205,7 +209,7 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
                 compatible = []
             if item.target_field == "vsys":
                 # Never silently merge multiple VDOMs into a single destination VSYS.
-                compatible = list(options) if len({row.source_vdom for row in decisions.decisions}) == 1 else compatible
+                compatible = list(options) if len(vdoms) == 1 else compatible
             if item.target_field == "virtual_router":
                 compatible = [row for row in options if row.get("class") == "STRONG"]
                 if not compatible and len(options) == 1 and len(vdoms) == 1:
@@ -406,19 +410,25 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
             source_refs[(policy.vdom or "root", kind, name)] = names
     for nat in getattr(config, "central_snat", ()):
         source_refs[(nat.vdom or "root", "central_snat", f"Central SNAT {nat.policy_id}")] = tuple(nat.srcintf or ()) + tuple(nat.dstintf or ())
+    policy_interfaces_by_destination = {}
+    for policy in config.policies:
+        for destination_name in dict.fromkeys(policy.dstaddr or ()):
+            policy_interfaces_by_destination.setdefault((policy.vdom or "root", destination_name), []).extend(policy.srcintf or ())
     for vip in config.vips:
-        names = [vip.extintf] + [name for policy in config.policies
-            if (policy.vdom or "root") == (vip.vdom or "root") and vip.name in (policy.dstaddr or ())
-            for name in (policy.srcintf or ())]
+        names = [vip.extintf, *policy_interfaces_by_destination.get((vip.vdom or "root", vip.name), ())]
         source_refs[(vip.vdom or "root", "vip", vip.name)] = names
+    mapping_keys = {}
+    for row in decisions.decisions:
+        if row.source_kind in {"interface", "zone"}:
+            mapping_keys.setdefault((row.source_vdom, row.source_name), []).append(row.key)
+    decision_keys = frozenset(by_key)
     for item in _items(plan):
         key = item_key(item)
         required = list(index.decision_keys_by_item.get(key, ()))
         source_interfaces = (() if item.source_object_type == 'address' else
             source_refs.get((item.source_vdom or "root", item.source_kind, item.source_name), ()))
         for name in source_interfaces:
-            required.extend(row.key for row in decisions.decisions if row.source_vdom == (item.source_vdom or "root")
-                            and row.source_name == name and row.source_kind in {"interface", "zone"})
+            required.extend(mapping_keys.get((item.source_vdom or "root", name), ()))
         required = list(dict.fromkeys(required))
         item_dependencies = parents_by_item.get(key, [])
         reasons = list(item.warnings) if item.status.value != "SUPPORTED" else []
@@ -435,7 +445,7 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
             reasons.append("Resolve the related mapping decisions")
         valid = target_identity(item) in validation.renderable_item_keys
         operation = dispositions[key].value
-        causes = [_warning_guidance(item, warning, frozenset(by_key)).to_dict()
+        causes = [_warning_guidance(item, warning, decision_keys).to_dict()
                   for warning in item.warnings]
         manual = any(cause["resolution_type"] not in {"MISSING_MAPPING", "TARGET_CONFLICT"}
                      or (cause["resolution_type"] == "MISSING_MAPPING" and not cause["decision_key"])

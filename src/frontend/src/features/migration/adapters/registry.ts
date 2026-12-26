@@ -84,7 +84,7 @@ async function fetchBackendRecommendations(
   fields: UnifiedMatchField[],
 ): Promise<UnifiedMatchField[]> {
   const eligible = fields.filter(field => field.autoSuggest !== false)
-  if (!eligible.length) return fields
+  if (!eligible.some(field => !field.value.trim())) return fields
   const res = await postJson<{ fields?: UnifiedMatchField[] }>('/api/migration/recommendations', {
     pair_id: pairId,
     fields: eligible,

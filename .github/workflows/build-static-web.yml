@@ -95,6 +95,14 @@ jobs:
         run: |
           python -m pytest -q tests/tsf/test_tsf_core.py tests/web/test_tsf_api.py tests/web/test_fmc_backup_routes.py tests/collection/cisco_ftd/test_fmc_backup_archive.py tests/tooling/test_build_wasm_exts.py tests/infrastructure/test_native_runtime.py
 
+      - name: Test migration planning reuse and overlap proofs
+        run: >-
+          python -m pytest -q
+          tests/web/test_source_cache_api.py::test_migration_review_cache_is_session_and_evidence_bound
+          tests/web/test_web_palo_alto_to_fortigate.py::test_prepare_approve_build_reuse_exact_planning_input
+          tests/conversion/palo_alto_to_fortigate/test_nat_match_proof.py
+          tests/conversion/palo_alto_to_fortigate/test_nat_and_vpn.py
+          tests/conversion/fortigate_to_palo_alto/test_snat_precedence_proof.py
       - name: Test workbook and report parity
         run: python -m pytest -q tests/reporting/test_engineer_excel.py tests/reporting/test_excel_pipeline_review_regressions.py tests/vendors/fortigate/test_operational_settings.py
 
