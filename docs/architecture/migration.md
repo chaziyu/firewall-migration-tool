@@ -122,3 +122,15 @@ The standalone CSV button sits next to the existing filters in Review (before ge
 
 Native configuration filenames identify partial/selected scope; no-output candidates still offer the report and any available review CSV. Desktop file exports retain the shared native save/transfer path; package assembly explicitly requests bytes. Client-side packages and workbooks use the bounded stored ZIP helper without adding dependencies. Native artifact integrity verification and all offline validation gates remain unchanged.
 
+
+### Unified offline migration contract (B1–B11 / C1–C13)
+
+All six directional migration pairs operate strictly in `OFFLINE_EXPORT` mode (`destination_aware_available=False`, `deployment_available=False`, `destination_verified=False`).
+
+- **Single HMAC artifact contract** (`src/fwmigrate/conversion/artifact.py`): Every generated artifact uses envelope type `<pair_id>_artifact_v2`, a single canonical `1200s` (20-minute) expiry TTL, explicit pair binding on verification, and HMAC-SHA256 authentication over canonical JSON binding `source_digest`, `draft_digest`, `planning_scope`, `selected_groups`, `command_count`, `command_sha256`, `is_partial`, and `report`.
+- **Key lifecycle**: Signing keys are process-local ephemeral random bytes. Restarting the desktop/server process or routing across multiple worker processes invalidates in-memory client-held artifacts (fail-closed by design).
+- **Shared offline validation** (`src/fwmigrate/conversion/offline.py`): Draft identity verification, `planning_scope` validation (`full`, `addresses`, `services`, `objects`), duplicate-key rejection, and dependency-closure checks are shared while pair-specific policy-ordering and NAT-precedence validators stay inside each pair package.
+- **Bounded HTTP transport** (`src/fwmigrate/web_support/offline_migration.py`): Bundles spool ZIP and Excel output into `artifact_file_for_app(app)` with `limit_export_response` and `artifact_response` (returning `429` when busy and `413` over size limits).
+- **Session-bound cache**: `cached_migration_review()` keys derived reviews by session ID, source evidence identity, pair builder module, and normalized options only.
+- **Standardized frontend statuses**: All six adapters emit `READY`, `PARTIAL`, `NEEDS_INPUT`, `BLOCKED`, or `NO_CHANGES` (never reporting blocked/excluded configurations as `NO_CHANGES`).
+- **Retired endpoints**: `/api/migration/recommendations`, `/api/migration/selection/expand`, and `/api/migration/status` are removed; `GET /api/migration/pairs` is the sole discovery endpoint.

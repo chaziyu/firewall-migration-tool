@@ -5,6 +5,7 @@ import re
 from .draft import PANMigrationDraft, PANDraftDecision, design_digest
 from .graph import build_decision_graph
 from .models import PANDecisionGraph, PANDecisionDependency
+from ...offline import validate_selection_keys
 from ..decisions import PANDecisionMode, PANDecisionReviewState, PANMigrationDecisionSet, make_decision_key
 from ..planner import FortiGateToPaloAltoPlanner
 from ..target.validation import validate_against_target
@@ -432,18 +433,15 @@ def approve_draft(decisions, draft, selected_groups, *, approved_groups=(), _bod
     body = draft.to_dict() if _body is None else _body
     rows = {row["decision_key"]: row for row in body["decisions"]}
     groups = {**rows, **{row["group_key"]: row for row in body["configuration"]}}
-    if (not isinstance(selected_groups, list) or not selected_groups
-            or any(not isinstance(key, str) for key in selected_groups)
-            or len(set(selected_groups)) != len(selected_groups) or set(selected_groups) - set(groups)):
-        raise ValueError("Select unique current proposal groups")
-    selected = set(selected_groups)
-    for key in selected:
-        row = groups[key]
-        if row["status"] != "READY":
-            raise ValueError("Selected proposal is blocked: " + key)
-        if any(parent not in selected and parent not in approved_groups
-               and not rows.get(parent, {}).get("approved") for parent in row["dependencies"]):
-            raise ValueError("Explicitly include or approve all prerequisite groups")
+    selected = validate_selection_keys(
+        {key: {**row, "render_disposition": row["status"], "dependencies": [
+            p for p in row["dependencies"]
+            if p not in approved_groups and not rows.get(p, {}).get("approved")
+        ]} for key, row in groups.items()},
+        selected_groups,
+        ready_dispositions=frozenset({"READY"}),
+        blockers_key="__none__",
+    )
     context = {**body["context"], "draft_digest": body["digest"]}
     result = []
     for item in decisions.decisions:

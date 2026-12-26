@@ -1,7 +1,7 @@
 """Source-only PAN-OS to FortiGate preparation and generation."""
 from dataclasses import asdict, replace
 
-from ...artifact import build_signed_artifact, verify_artifact
+from ...artifact import DEFAULT_ARTIFACT_TTL as ARTIFACT_TTL, build_signed_artifact, verify_artifact
 from ..design.deterministic import PAIR, READY, build_draft, select_configuration
 from ..options import FGMigrationOptions
 from ..planner import PaloAltoToFortiGatePlanner
@@ -10,8 +10,6 @@ from ..planning.source_scope import identity, in_scope, select_source_scope
 from ..design.proposals import build_target_proposals
 from ..requirements import build_mapping_requirements
 from ..rendering.renderer import FGCLIRenderer
-
-ARTIFACT_TTL = 24 * 60 * 60
 
 
 def prepare_design(analysis, options, source_digest, *, planning_scope="full"):
@@ -73,7 +71,6 @@ def generate_design(prepared, source_digest, draft_digest, selected_groups):
         commands=rendered.commands,
         report=report,
         is_partial=is_partial,
-        envelope_type="fg_migration_artifact_v1",
         ttl_seconds=ARTIFACT_TTL,
         trailing_newline=False,
     )
@@ -84,7 +81,7 @@ def verify_export_artifact(artifact):
         return verify_artifact(
             artifact,
             pair=PAIR,
-            envelope_type="fg_migration_artifact_v1",
+            envelope_type="palo_alto_to_fortigate_artifact_v2",
             trailing_newline=False,
         )
     except ValueError as exc:
@@ -117,7 +114,6 @@ def generate_all_ready(prepared, source_digest):
         commands=(),
         report=report,
         is_partial=True,
-        envelope_type="fg_migration_artifact_v1",
         ttl_seconds=ARTIFACT_TTL,
         trailing_newline=False,
     )

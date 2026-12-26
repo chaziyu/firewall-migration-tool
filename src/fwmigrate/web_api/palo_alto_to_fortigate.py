@@ -16,5 +16,4 @@ def register_palo_alto_to_fortigate_routes(app) -> None:
         trailing_newline=False,
         partial_suffix=False,
         prepare_error="Invalid offline FortiGate preparation inputs.",
-        source_digest_getter=lambda artifact: artifact.get("report", {}).get("source_digest"),
     )

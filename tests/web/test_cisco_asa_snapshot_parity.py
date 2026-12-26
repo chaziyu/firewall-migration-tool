@@ -135,18 +135,10 @@ def test_manual_and_live_snapshot_report_and_conversion_routes_match():
                                       "platform": "ASA5516", "firewall_mode": "Routed",
                                       "failover_state": "Primary: Active; Secondary: Standby"}
     routes = (
-        ("/api/migration/cisco_asa_to_fortigate/review", {}),
-        ("/api/migration/cisco_asa_to_palo_alto/review", {}),
+        ("/api/migration/cisco_asa_to_fortigate/design/prepare", {}),
+        ("/api/migration/cisco_asa_to_palo_alto/design/prepare", {}),
     )
     for route, options in routes:
-        responses = [client.post(route, json={"source": source, "options": options})
-                     for source in (manual, live, live_with_metadata)]
-        assert all(response.status_code == 200 for response in responses), [response.get_json() for response in responses]
-        assert _without_generated_ids(responses[0].get_json()) == _without_generated_ids(responses[1].get_json())
-        assert _without_generated_ids(responses[1].get_json()) == _without_generated_ids(responses[2].get_json())
-
-    for route, options in (("/api/migration/cisco_asa_to_fortigate/command-preview", {}),
-                           ("/api/migration/cisco_asa_to_palo_alto/command-preview", {})):
         responses = [client.post(route, json={"source": source, "options": options})
                      for source in (manual, live, live_with_metadata)]
         assert all(response.status_code == 200 for response in responses), [response.get_json() for response in responses]

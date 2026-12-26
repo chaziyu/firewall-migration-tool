@@ -50,10 +50,13 @@ export function checkpointAdapter(target: 'fortigate' | 'palo_alto'): MigrationA
       const { draft, inputs } = prepared.raw as { draft: CheckpointDraft; inputs: Record<string, unknown> }
       const roots = draft.configuration.filter(row => ['CREATE', 'CONFIGURE'].includes(row.render_disposition)
         && !row.blockers.length && matchesSelectedCategory(row, selectedCategories)).map(row => row.key)
-      if (!roots.length || draft.findings.some(row => row.blocking)) {
+      const isBlocked = draft.findings.some(row => row.blocking)
+      if (!roots.length || isBlocked) {
         if (selectedCategories !== undefined) throw new Error('Selected categories contain no ready items')
-        return { pairId, targetLabel: meta.targetLabel, status: 'NO_CHANGES', statusLabel: statusLabelFor('NO_CHANGES'),
-          ...summarizePlanItems(draft.configuration), commandCount: 0, commandPreview: '', downloads: [] }
+        const summary = summarizePlanItems(draft.configuration)
+        const status = isBlocked || summary.excludedCount > 0 ? 'BLOCKED' : 'NO_CHANGES'
+        return { pairId, targetLabel: meta.targetLabel, status, statusLabel: statusLabelFor(status),
+          ...summary, commandCount: 0, commandPreview: '', downloads: [] }
       }
       const selected = api.selection(draft.configuration, roots)
       const { artifact } = await api.generate(pair, source, inputs, draft.digest, selected)

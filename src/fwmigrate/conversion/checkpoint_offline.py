@@ -112,7 +112,7 @@ def write(artifact, output, *, pair, filename):
         filename=filename,
         envelope_type=pair["pair_id"] + "_artifact_v2",
         trailing_newline=True,
-        partial_suffix=False,
+        partial_suffix=True,
     )
 
 

@@ -327,13 +327,13 @@ def test_migration_review_cache_is_session_and_evidence_bound():
     cache = AnalysisCache(max_bytes=1_000_000)
     app.extensions["analysis_cache"] = cache
     source = RequestSource("fortigate", "source", {"source": True}, cache_key=("fortigate", "source"))
-    target = RequestSource("palo_alto", "target", {"target": True}, cache_key=("palo_alto", "target"))
+    other = RequestSource("fortigate", "other", {"source": False}, cache_key=("fortigate", "other"))
     cache.put(*source.cache_key, source.analysis)
-    cache.put(*target.cache_key, target.analysis)
+    cache.put(*other.cache_key, other.analysis)
     calls = []
 
-    def build(analysis, options, digest, **destination):
-        calls.append((options, destination))
+    def build(analysis, options, digest):
+        calls.append((options, digest))
         return {"draft": {"value": len(calls)}, "plan": ("item",)}
 
     with app.test_request_context("/api/test"):
@@ -343,15 +343,11 @@ def test_migration_review_cache_is_session_and_evidence_bound():
         assert cached_migration_review(source, {"zone": "LAN"}, build)["plan"] == ("item",)
         assert len(calls) == 1
         cached_migration_review(source, {"zone": "DMZ"}, build)
-        cached_migration_review(source, {"zone": "LAN"}, build, target_entry=target,
-                                target=target.analysis, target_metadata={"context": "vsys1"})
-        cached_migration_review(source, {"zone": "LAN"}, build, target_entry=target,
-                                target=target.analysis, target_metadata={"context": "vsys1"})
+        cached_migration_review(other, {"zone": "LAN"}, build)
         assert len(calls) == 3
-        cached_migration_review(source, {"zone": "LAN"}, build, target_entry=target,
-                                target=target.analysis, target_metadata={"context": "vsys2"})
-        assert len(calls) == 4
+        cached_migration_review(other, {"zone": "LAN"}, build)
+        assert len(calls) == 3
     with app.test_request_context("/api/test"):
         assert _source_session_id() != session_id
         cached_migration_review(source, {"zone": "LAN"}, build)
-        assert len(calls) == 5
+        assert len(calls) == 4

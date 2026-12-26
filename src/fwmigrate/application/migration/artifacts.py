@@ -99,7 +99,15 @@ class MigrationArtifactsService:
         envelope_verifier: Callable[[Any], dict[str, Any]] = verify_envelope,
     ) -> Any:
         artifact = payload.get("artifact")
-        rendered = verify_artifact_payload(artifact)
+        rendered = verify_artifact_payload(
+            artifact,
+            pair={
+                "pair_id": "fortigate_to_palo_alto",
+                "source_vendor": "fortigate",
+                "target_vendor": "palo_alto",
+                "target_version": "11.1",
+            },
+        )
         document = artifact.get("decision_document")
         if not isinstance(document, dict):
             raise ValueError("A migration artifact is required")

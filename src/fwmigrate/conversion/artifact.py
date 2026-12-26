@@ -1,8 +1,9 @@
 """Single HMAC-SHA256 artifact signing, verification, and export writer.
 
 Process-local ephemeral keys are used intentionally for desktop restarts and
-single-tab browser session expiry. Restarting the process invalidates any
-in-memory client-held artifacts (fail-closed by design).
+single-tab browser session expiry. Restarting the process or running multiple
+worker processes invalidates any in-memory client-held artifacts signed by
+another process (fail-closed by design).
 """
 
 from __future__ import annotations

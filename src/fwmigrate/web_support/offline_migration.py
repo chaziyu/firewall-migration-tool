@@ -1,23 +1,32 @@
-"""Shared source-only offline HTTP migration transport helper."""
+"""Shared source-only offline HTTP migration transport helper with bounded export storage."""
 
 from __future__ import annotations
 
 import importlib
-import io
+import logging
 from typing import Callable
 import zipfile
 
-from flask import Response, jsonify, request, send_file
+from flask import Response, jsonify, request
 
+from fwmigrate.application.contracts import ArtifactResult
 from fwmigrate.application.migration.artifact_integrity import verify_envelope
 from fwmigrate.conversion.artifact import command_text
+from fwmigrate.infrastructure.artifact_storage import (
+    ArtifactSizeLimitError,
+    ArtifactStorageBusyError,
+    artifact_file_for_app,
+)
 from fwmigrate.source_reporting import source_reporters
+from fwmigrate.web_support.downloads import artifact_response
+from fwmigrate.web_support.request_controls import limit_export_response
 from fwmigrate.web_support.request_source import (
     _require_complete_collection,
     analyze_request_source,
     cached_migration_review,
 )
 
+_LOGGER = logging.getLogger(__name__)
 _SOURCE_FIELDS = frozenset({"source", "source_digest", "source_name", "evidence_id"})
 _PREPARE_FIELDS = _SOURCE_FIELDS | {"options", "planning_scope"}
 _GENERATE_FIELDS = _PREPARE_FIELDS | {"draft_digest", "selected_groups"}
@@ -109,6 +118,7 @@ def register_offline_migration_routes(
 
     def download(action: str):
         payload = request.get_json(silent=True)
+        output = None
         try:
             if not isinstance(payload, dict) or set(payload) - (_SOURCE_FIELDS | {"artifact"}):
                 raise ValueError("Invalid artifact request")
@@ -132,27 +142,50 @@ def register_offline_migration_routes(
                     mimetype="text/plain",
                     headers={"Content-Disposition": f'attachment; filename="{out_name}"'},
                 )
-            workbook, bundle = io.BytesIO(), io.BytesIO()
-            source_reporters.get(source_vendor).export_excel(entry.analysis, workbook, source_name=entry.source_name)
-            with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as archive:
+            output = artifact_file_for_app(app)
+            with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
                 archive.writestr(out_name, commands.encode("utf-8"))
-                archive.writestr("source_inventory.xlsx", workbook.getvalue())
-            bundle.seek(0)
-            return send_file(
-                bundle,
-                mimetype="application/zip",
-                as_attachment=True,
-                download_name=f"migration_{pair}.zip",
+                with archive.open("source_inventory.xlsx", "w") as workbook:
+                    source_reporters.get(source_vendor).export_excel(
+                        entry.analysis,
+                        workbook,
+                        source_name=entry.source_name,
+                    )
+            output.seek(0)
+            return artifact_response(
+                ArtifactResult(
+                    content=output,
+                    filename=f"migration_{pair}.zip",
+                    mimetype="application/zip",
+                )
             )
+        except ArtifactStorageBusyError as exc:
+            if output is not None:
+                output.close()
+            return jsonify({"success": False, "error": str(exc), "error_code": "export_storage_busy"}), 429
+        except ArtifactSizeLimitError as exc:
+            if output is not None:
+                output.close()
+            return jsonify({"success": False, "error": str(exc)}), 413
         except (ValueError, TypeError, KeyError):
+            if output is not None:
+                output.close()
             msg = artifact_error or f"Invalid or stale {target_label} artifact or source."
             return jsonify({"success": False, "error": msg}), 409
+        except Exception:
+            if output is not None:
+                output.close()
+            _LOGGER.error("Offline migration bundle export failed for %s", pair)
+            return jsonify({"success": False, "error": "Migration bundle export failed"}), 500
 
     for action in ("command-preview", "commands", "bundle"):
+        handler = lambda action=action: download(action)  # noqa: E731
+        if action == "bundle":
+            handler = limit_export_response(handler)
         app.add_url_rule(
             prefix + "/" + action,
             ep_prefix + "_" + action.replace("-", "_"),
-            lambda action=action: download(action),
+            handler,
             methods=["POST"],
         )
 

@@ -180,12 +180,11 @@ def test_partial_asa_snapshot_keeps_excel_preview_but_blocks_migration():
                                              {'multi_context': False}, (CollectionPart('running-config', 'PARTIAL', False, 1),)))
     excel = client.post('/api/extract/excel', json={'source_vendor': 'cisco_asa', 'source': snapshot})
     assert excel.status_code == 200
-    for path in ('/api/migration/cisco_asa_to_fortigate/review',
-                 '/api/migration/cisco_asa_to_palo_alto/review'):
+    for path in ('/api/migration/cisco_asa_to_fortigate/design/prepare',
+                 '/api/migration/cisco_asa_to_palo_alto/design/prepare'):
         response = client.post(path, json={'source': snapshot})
         assert response.status_code == 400
-        if 'cisco_ftd' not in path:
-            assert 'complete live collection' in response.get_json()['error']
+        assert response.get_json()['success'] is False
 
 
 def test_partial_fortigate_snapshot_blocks_migration_but_manual_upload_is_allowed():

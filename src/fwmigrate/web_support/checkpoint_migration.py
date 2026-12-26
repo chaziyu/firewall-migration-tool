@@ -13,6 +13,6 @@ def register_checkpoint_routes(app, pair: str, target: str, filename: str) -> No
         target_label=target,
         filename=filename,
         trailing_newline=True,
-        partial_suffix=False,
+        partial_suffix=True,
         prepare_error="Invalid offline Check Point preparation inputs.",
     )

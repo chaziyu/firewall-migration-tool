@@ -67,7 +67,8 @@ export const paloAltoToFortigateAdapter: MigrationAdapter = {
     if (!roots.length) {
       if (selectedCategories !== undefined) throw new Error('Selected categories contain no ready items')
       const summary = summarizePlanItems(draft.configuration)
-      return { pairId, targetLabel: meta.targetLabel, status: 'NO_CHANGES', statusLabel: statusLabelFor('NO_CHANGES'),
+      const status = summary.excludedCount > 0 || Boolean(draft.findings?.length) ? 'BLOCKED' : 'NO_CHANGES'
+      return { pairId, targetLabel: meta.targetLabel, status, statusLabel: statusLabelFor(status),
         ...summary, commandCount: 0, commandPreview: '', downloads: [] }
     }
     const selected = api.selection(draft.configuration, roots)
