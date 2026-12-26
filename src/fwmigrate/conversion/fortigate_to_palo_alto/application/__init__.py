@@ -23,7 +23,6 @@ from .review import (
     evidence_summary,
 )
 from .. import (
-    PANAutomationMode,
     PANDecisionMode,
     PANDecisionReviewState,
     PANMigrationDecision,
@@ -32,7 +31,6 @@ from .. import (
     build_decision_set,
     make_decision_key,
 )
-from ..automation import AutomationPolicy, run_automation_until_stable
 from ..design.deterministic import approve_draft, build_deterministic_draft, draft_context
 from ..pipeline import run_migration_pipeline
 from ..decision_propagation import (
@@ -72,10 +70,10 @@ __all__ = [
     "build_review_state",
     "evidence_summary",
     "auto_review_results", "decision_evidence",
-    "PANAutomationMode", "PANDecisionMode", "PANDecisionReviewState",
+    "PANDecisionMode", "PANDecisionReviewState",
     "PANMigrationDecision", "PANMigrationDecisionSet", "PANMigrationOptions",
-    "build_decision_set", "make_decision_key", "AutomationPolicy",
-    "run_automation_until_stable", "MigrationRuleType", "apply_repeated_zone_action",
+    "build_decision_set", "make_decision_key",
+    "MigrationRuleType", "apply_repeated_zone_action",
     "apply_zone_to_members", "rule_affected_decision_keys", "build_plan_dependency_index",
     "item_key", "build_support_guidance", "reconcile_target_evidence",
     "target_evidence_changed", "target_evidence_identity", "apply_target_intent",

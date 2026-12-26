@@ -93,7 +93,6 @@ class MigrationReviewService:
         previous_document: dict[str, Any] | None = None,
         target_context: TargetEvidenceContext | None = None,
         reference_role: str | None = None,
-        apply_deterministic: bool = False,
         include_configuration: bool = False,
         include_presentation: bool = True,
         planning_scope: str = 'full',
@@ -113,7 +112,6 @@ class MigrationReviewService:
             target_device=target_context.selected_device if use_target else None,
             target_metadata=target_metadata if use_target else None,
             target_device_count=len(target_context.devices) if target_context else 0,
-            apply_deterministic=apply_deterministic,
             include_configuration=include_configuration,
             include_presentation=include_presentation,
             planning_scope=planning_scope,
@@ -130,7 +128,6 @@ class MigrationReviewService:
             "source_digest": entry.source_digest,
             "requirements": state["requirements"],
             "decisions": decisions.to_dict(),
-            "design_session": state["design_session"].to_dict(),
             "decision_document": {
                 **app_mod.build_decision_document(
                     entry.source_digest,

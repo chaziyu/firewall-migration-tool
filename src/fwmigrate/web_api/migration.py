@@ -75,7 +75,7 @@ def _target_evidence(payload):
     )
 
 
-def _build_migration_review_state(entry, payload, apply_deterministic=False):
+def _build_migration_review_state(entry, payload):
     """Adapt request-owned evidence into the pair-specific review service."""
     review_service = MigrationReviewService(build_app_dependencies(use_cache=True))
     target_context = _target_evidence(payload)
@@ -84,7 +84,6 @@ def _build_migration_review_state(entry, payload, apply_deterministic=False):
         previous_document=payload.get('decision_document'),
         target_context=target_context,
         reference_role=payload.get('reference_role'),
-        apply_deterministic=apply_deterministic,
         include_configuration=payload.get('_deterministic_draft', False),
     )
 
@@ -256,23 +255,6 @@ def register_migration_routes(
                     entry,
                     target_context_loader=_target_evidence,
                     cloned_analysis=_clone_preview(entry),
-                )
-            )
-        except (ValueError, KeyError, TypeError) as exc:
-            return jsonify({'success': False, 'error': safe_validation_message(exc, 'Invalid migration request')}), 400
-
-    @app.route('/api/migration/automation/run', methods=['POST'])
-    def run_migration_automation():
-        payload = request.get_json(silent=True)
-        try:
-            if not isinstance(payload, dict):
-                raise ValueError('A JSON object is required')
-            entry = _migration_source(payload)
-            return jsonify(
-                MigrationExecutionService(_deps()).run_fortigate_to_palo_alto_automation(
-                    payload,
-                    entry,
-                    target_context_loader=_target_evidence,
                 )
             )
         except (ValueError, KeyError, TypeError) as exc:

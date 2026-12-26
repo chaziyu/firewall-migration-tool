@@ -215,7 +215,7 @@ def test_new_pair_cli_dispatches_to_pair_owned_application(tmp_path, monkeypatch
     }
 
 
-@pytest.mark.parametrize("option", ["--target-device", "--target-intent", "--automation-mode"])
+@pytest.mark.parametrize("option", ["--target-device", "--target-intent"])
 def test_new_pair_cli_rejects_explicit_pan_only_options(option, tmp_path, monkeypatch):
     source = tmp_path / "source.conf"
     source.write_text("config firewall address\nend\n", encoding="utf-8")
@@ -244,8 +244,6 @@ def test_new_pair_cli_rejects_explicit_pan_only_options(option, tmp_path, monkey
         intent.write_text("{}", encoding="utf-8")
         args[-1] = str(intent)
         args.insert(-1, option)
-    elif option == "--automation-mode":
-        args.append("VERIFIED_AND_DERIVED")
 
     result = CliRunner().invoke(cli, args)
 

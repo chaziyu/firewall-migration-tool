@@ -5,8 +5,6 @@ from .. import (
     build_recommendations,
 )
 from ..auto_decisions import classify_auto_decisions
-from ..automation import AutomationPolicy
-from ..design.resolver import resolve_design_session_until_stable
 from ..requirements import build_mapping_requirements
 from ..review.review_context import build_review_context
 from ..review.review_evidence import build_review_evidence
@@ -127,12 +125,15 @@ def evidence_summary(decision_set, evidence):
 
 def build_review_state(config, derived, source_digest, *, previous_document=None,
                        target=None, target_device=None, target_metadata=None,
-                       target_device_count=0, apply_deterministic=False, include_configuration=False,
+                       target_device_count=0, include_configuration=False,
                        include_presentation=True, planning_scope='full'):
     requirements = build_mapping_requirements(config, derived, include_configuration=include_configuration, planning_scope=planning_scope)
     previous = load_decision_document(previous_document, source_digest) if previous_document is not None else None
     decisions = build_decision_set(config, derived, requirements, previous)
     decisions, invalidated_target_decisions = reconcile_target_evidence(decisions, target_metadata)
+    if not include_presentation and target is None:
+        # Offline preparation resolves suggestions in the deterministic draft.
+        return {"requirements": requirements, "decisions": decisions}
     review_evidence = build_review_evidence(config, derived) if include_presentation or (target is not None and target_device) else None
     target_warnings = {}
     if target is not None and target_device:
@@ -141,30 +142,6 @@ def build_review_state(config, derived, source_digest, *, previous_document=None
     candidates = discover_target_candidates(config, decisions, target, target_device,
         evidence=review_evidence) if target is not None and target_device else {}
     decisions = apply_review_suggestions(decisions, auto, candidates=candidates)
-    design_session = resolve_design_session_until_stable(
-        config,
-        derived,
-        decisions,
-        target,
-        target_device,
-        source_digest=source_digest,
-        target_evidence=target_metadata,
-        requirements=requirements,
-        enabled_policies=(
-            (AutomationPolicy.AUTO_APPLY_VERIFIED, AutomationPolicy.AUTO_APPLY_DERIVED)
-            if apply_deterministic else ()
-        ),
-    )
-    decisions = design_session.decisions
-    if apply_deterministic:
-        if target is not None and target_device:
-            decisions, target_warnings = suggest_from_target(config, decisions, target, target_device)
-        auto = auto_review_results(config, derived, decisions, target, target_device)
-        candidates = discover_target_candidates(config, decisions, target, target_device,
-                                            evidence=review_evidence) if target is not None and target_device else {}
-        decisions = apply_review_suggestions(decisions, auto, candidates=candidates)
-        if decisions != design_session.decisions:
-            design_session = replace(design_session, decisions=decisions)
     if not include_presentation:
         # The deterministic draft independently validates its plan and builds
         # coverage/findings. Legacy review cards and recommendation summaries
@@ -184,7 +161,6 @@ def build_review_state(config, derived, source_digest, *, previous_document=None
         'target_digest': target_metadata.get('config_digest') if target_metadata else None,
         'target_device': target_device,
         'decisions': decisions,
-        'design_session': design_session,
         'decision_candidates': candidates,
         'review_workflow': workflow,
         'review_context': context,

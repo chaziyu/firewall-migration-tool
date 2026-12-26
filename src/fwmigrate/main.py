@@ -5,7 +5,7 @@ import click
 
 from fwmigrate.application.errors import ApplicationError
 from fwmigrate.conversion.builtin import register_builtin_migration_planners, register_builtin_migration_workflows
-from fwmigrate.conversion.fortigate_to_palo_alto import PANAutomationMode, run_migration_pipeline
+from fwmigrate.conversion.fortigate_to_palo_alto import run_migration_pipeline
 from fwmigrate.conversion.fortigate_to_palo_alto.target.suggestions import target_devices
 from fwmigrate.conversion.workflow_registry import migration_workflows
 from fwmigrate.source_reporting import source_reporters
@@ -60,17 +60,10 @@ def vendors():
 @click.option('--target-config', type=click.Path(exists=True, dir_okay=False), help='Vendor-native target configuration evidence')
 @click.option('--target-device', type=str, help='Target PAN-OS device/serial when XML contains more than one device')
 @click.option('--target-intent', type=click.Path(exists=True, dir_okay=False), help='Engineer target-intent YAML')
-@click.option(
-    '--automation-mode',
-    type=click.Choice([item.value for item in PANAutomationMode], case_sensitive=False),
-    default=PANAutomationMode.VERIFIED_AND_DERIVED.value,
-    show_default=True,
-    help='Deterministic mapping automation policy',
-)
 @click.option('--format', type=click.Choice(['xml', 'set', 'cli', 'conf', 'cfg', 'bundle', 'json']), default='set', show_default=True, help='Output format')
 @click.pass_context
 def migrate(ctx, input, output, source_vendor, target_vendor, zone_map, target_config,
-            target_device, target_intent, automation_mode, format):
+            target_device, target_intent, format):
     """Plan and render a supported directional migration pair."""
     import yaml
     from fwmigrate.application.migration.execution import MigrationExecutionService
@@ -81,7 +74,7 @@ def migrate(ctx, input, output, source_vendor, target_vendor, zone_map, target_c
     if pair not in {("fortigate", "palo_alto"), ("palo_alto", "fortigate")}:
         explicit_pan_options = any(
             ctx.get_parameter_source(name).name != "DEFAULT"
-            for name in ("target_device", "target_intent", "automation_mode")
+            for name in ("target_device", "target_intent")
         )
         try:
             exec_service.run_cli_pair(
@@ -135,7 +128,6 @@ def migrate(ctx, input, output, source_vendor, target_vendor, zone_map, target_c
             target_text=target_text,
             target_device=target_device,
             target_intent=intent,
-            automation_mode=automation_mode,
             output_path=output,
             target_devices_fn=target_devices,
             run_pipeline_fn=run_migration_pipeline,

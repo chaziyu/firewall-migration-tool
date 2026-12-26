@@ -38,10 +38,8 @@ from .recommendations import (
 from .target.candidates import PANTargetCandidate, PANTargetCandidateMatchClass
 from .recommendations.recommendation_engine import build_recommendations
 from .pipeline import (
-    PANAutomationMode,
     PANMigrationPipelineResult,
     apply_explicit_options,
-    automation_policies,
     run_migration_pipeline,
 )
 
@@ -82,9 +80,7 @@ __all__ = [
     "PANTargetCandidate",
     "PANTargetCandidateMatchClass",
     "build_recommendations",
-    "PANAutomationMode",
     "PANMigrationPipelineResult",
     "apply_explicit_options",
-    "automation_policies",
     "run_migration_pipeline",
 ]

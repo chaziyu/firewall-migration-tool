@@ -8,7 +8,6 @@ import pytest
 from fwmigrate.conversion.fortigate_to_palo_alto import (
     FortiGateToPaloAltoPlanner,
     InterfaceMapping,
-    PANAutomationMode,
     PANMigrationOptions,
     PANMigrationStatus,
     VDOMMapping,
@@ -638,7 +637,6 @@ end
         src,
         drv,
         options=opts,
-        automation_mode=PANAutomationMode.REVIEW_ONLY,
         workflow_mode="OFFLINE_EXPORT",
         include_interface_zones=True,
     )

@@ -1,4 +1,4 @@
-"""Transport-independent migration execution, automation, and target-intent workflows."""
+"""Transport-independent migration execution and target-intent workflows."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def _fg_pa_app() -> Any:
 
 
 class MigrationExecutionService:
-    """Coordinates pair-specific migration pipelines, automation, and target-intent operations."""
+    """Coordinates pair-specific migration pipelines and target-intent operations."""
 
     def __init__(self, deps: ApplicationDependencies) -> None:
         self.deps = deps
@@ -52,7 +52,7 @@ class MigrationExecutionService:
             except KeyError as exc:
                 raise NotFoundError("Migration pair is not implemented") from exc
             if explicit_pan_options:
-                raise ValidationError("--target-device, --target-intent and --automation-mode are PAN-OS-specific options")
+                raise ValidationError("--target-device and --target-intent are PAN-OS-specific options")
             if not workflow.export_available or workflow.cli_application is None:
                 raise ConflictError("Migration pair is registered but its CLI export is not available")
             if output_format not in workflow.supported_formats:
@@ -109,13 +109,11 @@ class MigrationExecutionService:
         target_text: str | None = None,
         target_device: str | None = None,
         target_intent: str | None = None,
-        automation_mode: str = "VERIFIED_AND_DERIVED",
         output_path: Any,
         target_devices_fn: Callable[[Any], Any] | None = None,
         run_pipeline_fn: Callable[..., Any] | None = None,
     ) -> Any:
         from fwmigrate.conversion.fortigate_to_palo_alto import (
-            PANAutomationMode,
             PANMigrationOptions,
             run_migration_pipeline,
         )
@@ -159,60 +157,11 @@ class MigrationExecutionService:
             target_device=selected_device,
             target_evidence=target_evidence,
             target_intent=target_intent,
-            automation_mode=PANAutomationMode(automation_mode.upper()),
             include_interface_zones=True,
             source_inventory=analysis.extracted.source_objects,
         )
         PANSetRenderer().write_files(result.rendered, output_path)
         return result
-
-    def run_fortigate_to_palo_alto_automation(
-        self,
-        payload: dict[str, Any],
-        entry: AnalysisResult,
-        *,
-        target_context_loader: Callable[[dict[str, Any]], Any],
-    ) -> dict[str, Any]:
-        app_mod = _fg_pa_app()
-        enabled = payload.get("enabled_policies", [])
-        if not isinstance(enabled, list) or any(not isinstance(item, str) for item in enabled):
-            raise ValueError("enabled_policies must be an array of policy names")
-        enabled_tuple = tuple(app_mod.AutomationPolicy(item) for item in enabled)
-        if len(set(enabled_tuple)) != len(enabled_tuple):
-            raise ValueError("enabled_policies must contain unique policy names")
-        document = payload.get("decision_document")
-        decisions = app_mod.load_decision_document(document, entry.source_digest)
-        analysis = clone_analysis(entry)
-        target_context = target_context_loader(payload)
-        decisions, invalidated_target_decisions = app_mod.reconcile_target_evidence(
-            decisions,
-            target_context.metadata if target_context else None,
-        )
-        result = app_mod.run_automation_until_stable(
-            analysis.extracted.config,
-            analysis.derived,
-            decisions,
-            target_context.analysis if target_context else None,
-            target_context.selected_device if target_context else None,
-            target_evidence=target_context.metadata if target_context else None,
-            enabled_policies=enabled_tuple,
-        )
-        return {
-            "success": True,
-            "decisions": result.decisions.to_dict(),
-            "decision_document": {
-                **app_mod.build_decision_document(
-                    entry.source_digest,
-                    result.decisions,
-                    target_context.metadata if target_context else None,
-                ),
-                "draft_required": True,
-            },
-            "audit": list(result.audit),
-            "iterations": result.iterations,
-            "stable": result.stable,
-            "invalidated_target_decisions": list(invalidated_target_decisions),
-        }
 
     def execute_fortigate_to_palo_alto(
         self,
@@ -254,7 +203,6 @@ class MigrationExecutionService:
             target, target_device = None, None
         if payload.get("automation_mode", "REVIEW_ONLY") != "REVIEW_ONLY":
             raise ValueError("Approved designs require REVIEW_ONLY planning")
-        automation_mode = app_mod.PANAutomationMode.REVIEW_ONLY
 
         started = perf_counter()
         result = app_mod.run_migration_pipeline(
@@ -268,7 +216,6 @@ class MigrationExecutionService:
             target=target,
             target_device=target_device,
             target_evidence=target_context.metadata if target_context else None,
-            automation_mode=automation_mode,
             source_digest=entry.source_digest,
             planner=self.deps.migration_planners.get(source_vendor, target_vendor),
             target_object_reuse_classifier=self.deps.object_reuse_classifier,
@@ -312,7 +259,6 @@ class MigrationExecutionService:
                     "evidence_summary": app_mod.evidence_summary(decision_set, decision_evidence),
                     "support_guidance": [item.to_dict() for item in result.support_guidance],
                     "recommendations": [item.to_dict() for item in result.recommendations],
-                    "automation_audit": list(result.automation_audit),
                 },
             },
         )
@@ -463,12 +409,10 @@ class MigrationExecutionService:
             "support_guidance": [item.to_dict() for item in result.support_guidance],
             "recommendations": [item.to_dict() for item in result.recommendations],
             "coverage": result.coverage,
-            "automation_audit": list(result.automation_audit),
             "target_evidence": safe_target_evidence,
             "target_evidence_changed": target_evidence_changed,
             "invalidated_target_decisions": list(result.invalidated_target_decisions),
             "decisions": decision_set.to_dict(),
-            "design_session": result.design_session.to_dict() if result.design_session else None,
             "decision_document": decision_document,
             "report": rendered.report,
             "validation": {"issue_summary": rendered.report["issue_summary"]},

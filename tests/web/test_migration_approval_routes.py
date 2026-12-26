@@ -418,6 +418,7 @@ def test_services_scope_skips_traffic_planners_and_reuses_approved_plan(monkeypa
     from fwmigrate.conversion.fortigate_to_palo_alto import planner
     from fwmigrate.application.migration import review
     from fwmigrate.conversion.fortigate_to_palo_alto.design import deterministic
+    from fwmigrate.conversion.fortigate_to_palo_alto.application import review as pair_review
 
     source = SOURCE + """config firewall service custom
     edit "SVC-HTTPS"
@@ -443,6 +444,7 @@ end
                  "plan_dhcp", "plan_policies", "plan_nat", "plan_vpn_crypto"):
         monkeypatch.setattr(planner, name, forbidden)
     monkeypatch.setattr(review, "clone_analysis", forbidden)
+    monkeypatch.setattr(pair_review, "auto_review_results", forbidden)
     for name in ("validate_vpn_parameters", "inspection_design_groups", "interface_consumers",
                  "site_to_site_phase1", "validate_source_interfaces", "vpn_parameter_requirements",
                  "management_profile_groups", "policy_identity_groups", "interface_scope_suggestions"):

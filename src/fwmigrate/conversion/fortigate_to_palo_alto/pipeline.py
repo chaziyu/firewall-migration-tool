@@ -6,12 +6,9 @@ vendor-neutral migration model.
 """
 
 from dataclasses import asdict, dataclass, replace
-from enum import StrEnum
 from typing import Any
 
 from .artifact_status import classify_artifact_status
-from .automation import AutomationPolicy
-from .design import PANMigrationDesignSession, resolve_design_session_until_stable
 from .coverage import build_migration_coverage
 from .decisions import (
     PANDecisionMode,
@@ -37,13 +34,6 @@ from .target.validation import validate_against_target
 from .validation import MigrationValidationResult
 
 
-class PANAutomationMode(StrEnum):
-    REVIEW_ONLY = "REVIEW_ONLY"
-    STRICT_VERIFIED = "STRICT_VERIFIED"
-    VERIFIED_AND_DERIVED = "VERIFIED_AND_DERIVED"
-    ENGINEER_INTENT = "ENGINEER_INTENT"
-
-
 @dataclass(frozen=True, slots=True)
 class PANMigrationPipelineResult:
     requirements: dict
@@ -61,21 +51,10 @@ class PANMigrationPipelineResult:
     recommendations: tuple
     coverage: dict
     support_guidance: tuple
-    automation_audit: tuple[dict, ...]
     invalidated_target_decisions: tuple[dict, ...]
     unresolved_decisions: tuple[PANMigrationDecision, ...]
     rendered: RenderedMigration
     artifact_status: str
-    design_session: PANMigrationDesignSession | None = None
-
-
-def automation_policies(mode: PANAutomationMode | str) -> tuple[AutomationPolicy, ...]:
-    mode = PANAutomationMode(mode)
-    if mode is PANAutomationMode.REVIEW_ONLY:
-        return ()
-    if mode is PANAutomationMode.STRICT_VERIFIED:
-        return (AutomationPolicy.AUTO_APPLY_VERIFIED,)
-    return (AutomationPolicy.AUTO_APPLY_VERIFIED, AutomationPolicy.AUTO_APPLY_DERIVED)
 
 
 def apply_explicit_options(config, decisions: PANMigrationDecisionSet,
@@ -163,7 +142,6 @@ def run_migration_pipeline(
     target_device: str | None = None,
     target_evidence=None,
     target_intent=None,
-    automation_mode: PANAutomationMode | str = PANAutomationMode.REVIEW_ONLY,
     source_digest: str | None = None,
     planner: FortiGateToPaloAltoPlanner | None = None,
     target_object_reuse_classifier=None,
@@ -175,13 +153,11 @@ def run_migration_pipeline(
 ) -> PANMigrationPipelineResult:
     """Run the complete supported FortiGate -> PAN-OS planning pipeline.
 
-    Deterministic automation can confirm VERIFIED/DERIVED mappings, but
-    suggestions and candidates remain unconfirmed. Planner input is always
-    regenerated from the final decision set to prevent stale mappings.
+    Suggestions remain unconfirmed; only explicit mappings or approved decisions
+    may provide planner inputs. Rebuild final options to prevent stale mappings.
     CLI exports may request interface-backed zones from those final mappings;
     this does not grant web design approval or enable other configuration items.
     """
-    mode = PANAutomationMode(automation_mode)
     if workflow_mode not in {"OFFLINE_EXPORT", "DESTINATION_AWARE"}:
         raise ValueError("Invalid migration workflow mode")
     if workflow_mode == "OFFLINE_EXPORT" and (target is not None or target_device or target_evidence):
@@ -208,19 +184,6 @@ def run_migration_pipeline(
     target_warnings = {}
     if target is not None and target_device:
         current, target_warnings = suggest_from_target(source, current, target, target_device)
-
-    design_session = resolve_design_session_until_stable(
-        source,
-        derived,
-        current,
-        target,
-        target_device,
-        target_evidence=target_evidence,
-        enabled_policies=automation_policies(mode),
-        source_digest=source_digest,
-        requirements=requirements,
-    )
-    current = design_session.decisions
 
     # All target validation and planning use the same final decisions.
     target_findings = validate_against_target(source, current, target, target_device)
@@ -308,12 +271,6 @@ def run_migration_pipeline(
         'source_effective_values': [asdict(row) for row in getattr(derived, 'effective_values', ())],
         "plan_status": status,
         "workflow_mode": workflow_mode,
-        "automation": {
-            "mode": mode.value,
-            "applied": len(design_session.deterministic_audit),
-            "stable": design_session.stable,
-            "iterations": design_session.iterations,
-        },
         "unresolved_required_decisions": len(unresolved),
         "invalidated_target_decisions": list(invalidated_target_decisions),
         "coverage": coverage,
@@ -334,19 +291,15 @@ def run_migration_pipeline(
         recommendations=recommendations,
         coverage=coverage,
         support_guidance=support_guidance,
-        automation_audit=design_session.deterministic_audit,
         invalidated_target_decisions=invalidated_target_decisions,
         unresolved_decisions=unresolved,
         rendered=rendered,
         artifact_status=status,
-        design_session=design_session,
     )
 
 
 __all__ = [
-    "PANAutomationMode",
     "PANMigrationPipelineResult",
     "apply_explicit_options",
-    "automation_policies",
     "run_migration_pipeline",
 ]

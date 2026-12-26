@@ -140,46 +140,23 @@ def test_migrate_rejects_unsigned_automated_decision_document():
     assert 'artifact' not in response.get_json()
 
 
-def test_fixed_point_automation_requires_opt_in_policies_and_records_deterministic_provenance():
+def test_legacy_automation_endpoint_is_retired():
     client = create_app({"TESTING": True}).test_client()
-    source_preview, target_preview = _preview(client), _target_preview(client)
-    requirements = client.post("/api/migration/requirements", json={
-        "source": source_preview, "target_source": target_preview,
-    }).get_json()
-    request = {"source": source_preview, "target_source": target_preview,
-               "decision_document": requirements["decision_document"]}
+    assert client.post("/api/migration/automation/run", json={}).status_code == 404
 
-    disabled = client.post("/api/migration/automation/run", json=request)
-    assert disabled.status_code == 200
-    assert disabled.get_json()["audit"] == []
-    assert not any(item["review_state"] == "CONFIRMED"
-                   for item in disabled.get_json()["decisions"]["decisions"])
 
-    enabled = client.post("/api/migration/automation/run", json={**request, "enabled_policies": [
-        "AUTO_APPLY_VERIFIED", "AUTO_APPLY_DERIVED",
-    ]})
-    assert enabled.status_code == 200
-    payload = enabled.get_json()
-    assert payload["stable"] is True
-    assert payload["audit"]
-    confirmed = [item for item in payload["decisions"]["decisions"] if item["review_state"] == "CONFIRMED"]
-    assert confirmed
-    assert all(item["evidence_source"] == "DERIVED"
-               and item["evidence_type"] in {"AUTOMATION_VERIFIED", "AUTOMATION_DERIVED"}
-               for item in confirmed)
-    audit_by_key = {item["decision_key"]: item for item in payload["audit"]}
-    for item in confirmed:
-        audit = audit_by_key[item["key"]]
-        if audit["uses_target_evidence"]:
-            assert item["evidence_target_digest"] == requirements["target_evidence"]["config_digest"]
-            assert item["evidence_target_device"] == "integrated-fw"
-            assert audit["target_digest"] == requirements["target_evidence"]["config_digest"]
-        else:
-            assert item["evidence_target_digest"] is None
-            assert item["evidence_target_device"] is None
-            assert audit["target_digest"] is None
-    rejected = client.post("/api/migration/automation/run", json={**request, "enabled_policies": ["AUTO_APPLY_CANDIDATE"]})
-    assert rejected.status_code == 400
+def _historical_auto_document(requirements):
+    # Historical document fixture; stale-evidence checks still apply.
+    document = json.loads(json.dumps(requirements["decision_document"]))
+    for row in document["decisions"]:
+        result = requirements["auto_decisions"].get(row["key"], {})
+        if result.get("status") in {"VERIFIED", "DERIVED"} and result.get("uses_target_evidence"):
+            row.update(value=result["value"], review_state="CONFIRMED",
+                       evidence_source="DERIVED", evidence_type="AUTOMATION_" + result["status"],
+                       evidence_value=result["value"], target_object=result["value"],
+                       evidence_target_digest=requirements["target_evidence"]["config_digest"],
+                       evidence_target_device=requirements["target_evidence"]["device"])
+    return document
 
 
 def test_source_only_requirements_show_facts_and_next_action_without_candidates():
@@ -272,13 +249,7 @@ def test_changed_target_evidence_invalidates_auto_confirmations_until_reproved()
         "source": source_preview,
         "target_source": first_target,
     }).get_json()
-    automated = client.post("/api/migration/automation/run", json={
-        "source": source_preview,
-        "target_source": first_target,
-        "decision_document": requirements["decision_document"],
-        "enabled_policies": ["AUTO_APPLY_VERIFIED", "AUTO_APPLY_DERIVED"],
-    }).get_json()
-    auto_document = automated["decision_document"]
+    auto_document = _historical_auto_document(requirements)
     auto_confirmed = {
         item["key"] for item in auto_document["decisions"]
         if item["review_state"] == "CONFIRMED" and item["evidence_target_digest"]
@@ -322,13 +293,7 @@ def test_legacy_v2_auto_confirmations_are_bound_then_invalidated_by_new_target()
         "source": source_preview,
         "target_source": first_target,
     }).get_json()
-    automated = client.post("/api/migration/automation/run", json={
-        "source": source_preview,
-        "target_source": first_target,
-        "decision_document": requirements["decision_document"],
-        "enabled_policies": ["AUTO_APPLY_VERIFIED", "AUTO_APPLY_DERIVED"],
-    }).get_json()
-    legacy = json.loads(json.dumps(automated["decision_document"]))
+    legacy = _historical_auto_document(requirements)
     legacy["format_version"] = 2
     for item in legacy["decisions"]:
         item.pop("evidence_target_digest", None)
