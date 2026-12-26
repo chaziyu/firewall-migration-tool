@@ -44,7 +44,7 @@ def test_prepare_reuses_requirements_and_serializes_once(monkeypatch):
         assert response.get_json() == expected
         assert expected['draft']['configuration']
         requirements.assert_called_once()
-        assert requirements.call_args.kwargs == {'include_configuration': True}
+        assert requirements.call_args.kwargs == {'include_configuration': True, 'planning_scope': 'full'}
         jsonify.assert_called_once()
 
 
@@ -198,7 +198,8 @@ def test_compact_plan_keeps_identical_signed_evidence_and_exports(monkeypatch):
     assert compact['artifact']['report'] == full['report']
     assert compact['artifact']['decision_document'] == full['decision_document']
     assert compact['artifact']['commands'] == full['commands']
-    assert compact['artifact']['report']['review']['recommendations'] == full['recommendations']
+    assert 'recommendations' not in compact['artifact']['report']['review']
+    assert 'recommendations' not in full
     assert compact['artifact']['report']['review']['support_guidance'] == full['support_guidance']
     for key in compact:
         assert compact[key] == full[key]
