@@ -1,7 +1,7 @@
 import type { ReportRow } from '../reportFormatting'
 import type { RelationshipGroup, RelationshipModel, RelationshipNode } from './model'
 import type { ReferenceEdge } from './policyModel'
-import { topologyModel, topologyNodes } from './networkModel'
+import { topologyModel, topologyNodes } from './networkModel.ts'
 
 const text = (v: unknown): string => Array.isArray(v) ? v.map(text).filter(Boolean).join(', ') : ['string', 'number', 'boolean'].includes(typeof v) ? String(v) : ''
 const record = (v: unknown): ReportRow => v && typeof v === 'object' && !Array.isArray(v) ? v as ReportRow : {}
