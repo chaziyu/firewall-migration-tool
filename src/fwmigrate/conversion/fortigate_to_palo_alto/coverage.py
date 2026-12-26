@@ -91,8 +91,10 @@ def build_migration_coverage(source, recommendations=(), *, planned_vpn_sources=
         records = tuple(source_inventory or ())
         service_records = tuple(row for row in records if row.source_path.startswith('firewall service '))
         unplanned = list(_unmodeled_source_records(source, service_records if source_inventory is not None else None))
+        scope_complete = not unplanned
         unplanned.append({
             'status': 'SOURCE_ONLY', 'source_vdom': None, 'source_kind': 'source_section',
+            'scope_excluded': True,
             'source_name': 'Outside selected Services scope', 'family': 'source_sections',
             'target_object_type': None, 'readiness': 'UNSUPPORTED',
             'review_classification': 'REFERENCE_ONLY',
@@ -100,7 +102,7 @@ def build_migration_coverage(source, recommendations=(), *, planned_vpn_sources=
             'source_record_count': len(records) - len(service_records),
         })
         return {'inventory_available': source_inventory is not None, 'complete': False,
-                'unplanned_count': len(unplanned), 'reference_only_count': sum(row.get('review_classification') == 'REFERENCE_ONLY' for row in unplanned),
+                'scope_complete': scope_complete, 'unplanned_count': len(unplanned), 'reference_only_count': sum(row.get('review_classification') == 'REFERENCE_ONLY' for row in unplanned),
                 'counts': {'RECOMMENDATION_ONLY': 0, 'SOURCE_ONLY': len(unplanned)}, 'unplanned': unplanned}
     unplanned = []
     consumers = known_consumers(source)
@@ -173,6 +175,7 @@ def build_migration_coverage(source, recommendations=(), *, planned_vpn_sources=
     return {
         "inventory_available": source_inventory is not None,
         "complete": not unplanned,
+        "scope_complete": not unplanned,
         "unplanned_count": len(unplanned),
         "reference_only_count": sum(row.get("review_classification") == "REFERENCE_ONLY" for row in unplanned),
         "counts": {

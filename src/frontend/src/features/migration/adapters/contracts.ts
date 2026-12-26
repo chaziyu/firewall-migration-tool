@@ -202,6 +202,7 @@ export type PlanItemLike = {
   render_blockers?: string[]
   readiness?: string
   review_classification?: string
+  scope_excluded?: boolean
   review_reason?: string
   review_usage?: string
   review_consumers?: string[]

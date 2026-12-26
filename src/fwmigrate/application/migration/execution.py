@@ -343,7 +343,10 @@ class MigrationExecutionService:
                         "status": "NO_CHANGES" if plan_status == "READY_NO_CHANGES" else plan_status,
                         "command_count": len(rendered.commands),
                     },
-                    "migration": {"complete": plan_status in {"READY", "READY_NO_CHANGES"}},
+                    "migration": {
+                        "complete": plan_status in {"READY", "READY_NO_CHANGES"} and result.coverage.get("complete", False),
+                        "scope_complete": plan_status in {"READY", "READY_NO_CHANGES"},
+                    },
                     "destination": {
                         "verified": rendered.report["destination_verified"],
                         "collisions": "ASSESSED" if rendered.report["destination_verified"] else "UNVERIFIED",

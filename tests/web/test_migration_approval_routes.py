@@ -464,7 +464,8 @@ end
     assert built.status_code == 200, built.get_json()
     assert len(calls) == 1
     artifact = built.get_json()
-    assert artifact["plan_status"] == "PARTIAL"
+    assert artifact["plan_status"] == "READY"
+    assert artifact["report"]["readiness"]["migration"] == {"complete": False, "scope_complete": True}
     assert any("SVC-HTTPS" in command and "8443" in command for command in artifact["commands"])
     assert all(" service " in command or " service-group " in command for command in artifact["commands"])
     assert client.post("/api/migrate", json={**payload, "decision_document": document,

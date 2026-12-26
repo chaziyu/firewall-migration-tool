@@ -50,7 +50,7 @@ type CoverageReview = { unplanned?: PlanItemLike[]; records?: PlanItemLike[]; ma
 
 export function coverageReviewRows(coverage: CoverageReview | undefined): PlanItemLike[] {
   const gaps = coverage?.unplanned ?? (coverage?.records ?? []).filter(row => !row.plan_item_keys?.length)
-  return gaps.map(row => ({
+  return gaps.filter(row => !row.scope_excluded).map(row => ({
     ...row,
     family: row.review_group?.family || row.family || row.source_kind || (row.source_path?.startsWith('waf profile') ? 'waf_profile' :
       row.source_path?.startsWith('vpn ssl') ? 'ssl_vpn' : row.source_path?.startsWith('firewall wildcard-fqdn') ? 'wildcard_fqdn' :
