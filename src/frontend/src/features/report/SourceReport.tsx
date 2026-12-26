@@ -422,7 +422,7 @@ export function SourceReport({
           <ConversionWorkspace
             preview={data}
             sourceEvidence={data.source_evidence}
-            sourceKey={data.source_digest || String(data.source_evidence.source_name || data.vendor)}
+            key={data.source_digest || String(data.source_evidence.source_name || data.vendor)}
           />
         </Suspense>
       ) : (
