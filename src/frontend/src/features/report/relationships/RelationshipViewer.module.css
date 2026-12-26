@@ -5,8 +5,8 @@
 .relation, .note, .listText small, .pager small { font-size: var(--font-size-small); color: var(--text-muted); }
 .relation { margin: 2px 0 var(--space-2); }
 .note { margin: 0; overflow-wrap: anywhere; }
-.nodes { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--line-divider); }
-.listRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--space-2); min-height: 35px; box-sizing: border-box; padding-block: var(--space-2); border-bottom: 1px solid var(--line-divider); overflow-wrap: anywhere; }
+.nodes { list-style: none; padding: 0; margin: var(--space-1) 0 0; border-top: 1px solid var(--line-divider); }
+.listRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--space-2); min-height: 35px; box-sizing: border-box; padding-block: var(--space-1); border-bottom: 1px solid var(--line-divider); overflow-wrap: anywhere; }
 .listText { display: grid; gap: 2px; min-width: 0; user-select: text; }
 .listText :global(.text-button) { justify-self: start; text-align: start; overflow-wrap: anywhere; max-width: 100%; }
 .listText strong { font-weight: 600; }
@@ -22,11 +22,11 @@
 .translation { container-type: inline-size; display: grid; gap: var(--space-2); padding-block: var(--space-2); border-bottom: 1px solid var(--line-divider); min-width: 0; }
 .translation h4 { margin: 0; font-size: var(--font-size-body); color: var(--text-heading); }
 .mapping { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: var(--space-2); }
-.mapping > div { display: grid; gap: var(--space-1); padding: var(--space-2); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); overflow-wrap: anywhere; min-width: 0; }
+.mapping > div { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .mapping small { color: var(--text-muted); font-size: var(--font-size-small); }
 .mapping strong { color: var(--text-heading); font-weight: 600; user-select: text; }
 .mapping > span { color: var(--text-main); justify-self: center; transform: rotate(90deg); }
-@container (min-width: 30rem) { .mapping { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); } .mapping > span { transform: none; } }
+@container (min-width: 20rem) { .mapping { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); } .mapping > span { transform: none; } }
 
 .listText :global(.text-button) { min-height: 0; padding: 2px 0; line-height: 1.4; }
 .records > .note { margin-block-end: var(--space-2); }

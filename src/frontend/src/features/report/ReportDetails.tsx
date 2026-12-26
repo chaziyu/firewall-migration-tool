@@ -161,10 +161,7 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
   return <dialog {...dialogProps} style={expanded && !mobile ? { width: 'min(960px, calc(100vw - 36px))' } : dialogProps.style} className={`report-details fw-inspector-drawer${mobile ? ' report-details-mobile' : ''}${resizing ? ` ${drawerStyles.resizing}` : ''}`} aria-label={title}>
     {resizeHandleProps && !expanded && <button {...resizeHandleProps} className={drawerStyles.resizeHandle} />}
     <div className="finding-inspector-header">
-      <div className="fw-drawer-title-block">
-        <div className="fw-inspector-eyebrow">{finding ? 'Validation Inspector' : fieldLabel(subsection) || 'Object Inspector'}</div>
-        <h3><span className="report-detail-identity">{displayIdentity}</span>{scope != null && <span className="report-detail-scope">{String(scope)}</span>}</h3>
-      </div>
+      <div className="fw-inspector-eyebrow">{finding ? 'Validation Inspector' : fieldLabel(subsection) || 'Object Inspector'}</div>
       <div className="fw-drawer-header-actions">
         {!finding && (
           <div className="fw-drawer-nav-group" role="group" aria-label="Record navigation" onKeyDown={(event) => {
@@ -184,6 +181,7 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
         </Button>}
         <button data-close type="button" className="fw-drawer-close-btn" onClick={onClose} aria-label="Close details" title="Close (Esc)">×</button>
       </div>
+      <h3><span className="report-detail-identity">{displayIdentity}</span>{scope != null && <span className="report-detail-scope">{String(scope)}</span>}</h3>
     </div>
     {!finding && <div className="inspector-tabs"><TabBar compact ariaLabel="Inspector sections" tabs={tabs} activeId={activeTab} onChange={changeTab} /></div>}
     <div ref={scrollRef} className="finding-inspector-content" tabIndex={0}

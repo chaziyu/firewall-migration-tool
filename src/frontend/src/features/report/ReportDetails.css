@@ -468,9 +468,11 @@
 }
 
 /* One header, one tab strip, one scrolling content area. */
-.report-details .finding-inspector-header { flex-wrap: nowrap; gap: var(--space-2); flex: none; padding-bottom: var(--space-2); }
-.report-details .fw-drawer-title-block { flex: 1 1 0; min-width: 0; }
-.report-details .fw-drawer-header-actions { flex: 0 0 auto; align-self: flex-start; gap: var(--space-1); }
+.report-details .finding-inspector-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-2); flex: none; padding-bottom: var(--space-2); }
+.report-details .finding-inspector-header > h3 { grid-column: 1 / -1; min-width: 0; }
+.report-details .fw-drawer-header-actions { min-width: 0; align-self: center; gap: var(--space-1); }
+.report-details .report-detail-identity { overflow-wrap: anywhere; word-break: normal; }
+@container (max-width: 20rem) { .report-details .finding-inspector-header { grid-template-columns: minmax(0, 1fr); } .report-details .fw-drawer-header-actions { justify-self: end; } }
 .report-details .fw-drawer-header-actions > :is(.fw-drawer-expand-btn, .fw-drawer-close-btn) {
   box-sizing: border-box;
   display: inline-flex;

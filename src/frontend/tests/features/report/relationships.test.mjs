@@ -66,9 +66,9 @@ test('viewer selects relationship categories and exposes a single server pager',
   let tree = render()
   const indirect = tree.find(n => n.type === 'select')
   assert.ok(indirect)
-  indirect.props.onChange({ target: { value: 'Indirect referencing records' } })
+  indirect.props.onChange({ target: { value: 'Used indirectly by' } })
   tree = render()
-  assert.equal(tree.find(n => n.type === 'select').props.value, 'Indirect referencing records')
+  assert.equal(tree.find(n => n.type === 'select').props.value, 'Used indirectly by')
   const next = tree.filter(n => n.type === 'button' && n.props.children === 'Next')
   assert.equal(next.length, 1)
   next[0].props.onClick()
@@ -96,7 +96,7 @@ test('switching to a shorter dependency category resets the server offset', () =
   const props = { model, initialGroup: 1, serverPage: { offset: 100, total: 120, loading: false, change: n => { requested = n } } }
   const render = () => { harness.resetCursor(); return nodes(RelationshipViewer(props)) }
   let tree = render()
-  tree.find(n => n.type === 'select').props.onChange({ target: { value: 'Direct referencing records' } })
+  tree.find(n => n.type === 'select').props.onChange({ target: { value: 'Used by' } })
   assert.equal(requested, 0)
   props.serverPage.offset = 0
   tree = render()
@@ -157,4 +157,19 @@ test('identical reference detail appears once while distinct evidence remains pe
   ] }
   const tree = nodes(RelationshipViewer({ model }))
   assert.equal(tree.filter(n => n.props?.children === 'Scope only').length, 1)
+})
+
+test('a small server-backed reference collection needs neither search nor category selection', () => {
+  const harness = createHookHarness()
+  const { RelationshipViewer } = loadCjs('../src/features/report/relationships/RelationshipViewer.tsx', {
+    react: harness.hooks, 'react/jsx-runtime': jsxRuntime,
+    './model': { relationshipStatusLabel, relationshipStatusTone, relationshipPageTotal },
+  })
+  const model = combinedObjectRelationships({ name: 'HOST', scope_id: 'root', direct_reference_occurrences: 1, indirect_reference_occurrences: 0, direct: [
+    { source_name: 'ALLOW', source_object_id: 'p', source_section: 'policies', scope_id: 'root', reference_field: 'dstaddr', configured_name: 'HOST', resolution_status: 'resolved' },
+  ], indirect: [] })
+  const tree = nodes(RelationshipViewer({ model, navigate() {}, serverPage: { offset: 0, total: 1, loading: false, change() {} } }))
+  assert.ok(!tree.some(n => ['input', 'select'].includes(n.type)))
+  assert.ok(!tree.some(n => n.props?.children === 'Resolved'))
+  assert.equal(model.groups[0].nodes[0].detail, 'Firewall policy · Destination address (dstaddr)')
 })
