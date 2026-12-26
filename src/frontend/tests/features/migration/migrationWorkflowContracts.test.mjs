@@ -44,13 +44,14 @@ test('returning from results reuses unchanged output and invalidates changed inp
     .replaceAll("import.meta.env.VITE_BROWSER_RUNTIME", "'0'")
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   const exports = {}
-  const pair = { id: 'palo_alto_to_fortigate' }
+  const pair = { id: 'checkpoint_to_fortigate' }
   let prepares = 0, converts = 0
   const mocks = {
     react: harness.hooks,
     '../../../platform/desktop/files': {},
     '../adapters/registry': {
       availableMigrationPairs: (pairs) => pairs,
+      supportsSelectiveConversion: () => true,
       async prepareUnifiedMigration(pairId, source, values) {
         prepares++
         return { pairId, fields: [{ key: 'zone', value: values.zone ?? 'LAN' }], preparedValues: { zone: values.zone ?? 'LAN' }, reviewItems: [{ disposition: 'CREATE', category: 'Objects' }, { disposition: 'CREATE', category: 'Policies' }], raw: {} }
@@ -68,6 +69,9 @@ test('returning from results reuses unchanged output and invalidates changed inp
     return render()
   }
   let view = await settle()
+  assert.equal(view.phase, 'idle')
+  await view.handleConvertClick()
+  view = render()
   assert.equal(view.phase, 'matching')
   assert.equal(prepares, 1)
   assert.equal(view.reviewCurrent, true)
@@ -104,6 +108,9 @@ test('returning from results reuses unchanged output and invalidates changed inp
   props.sourceKey = 'source-2'
   view = await settle()
   assert.equal(view.result, null)
+  assert.equal(view.phase, 'idle')
+  await view.handleConvertClick()
+  view = render()
   assert.equal(prepares, 3)
   assert.equal(exports.migrationResultKey('s', 'p', 'v', ['A','B']), exports.migrationResultKey('s', 'p', 'v', ['B','A']))
   assert.notEqual(exports.migrationResultKey('s', 'p', 'v'), exports.migrationResultKey('s', 'p', 'v', []))

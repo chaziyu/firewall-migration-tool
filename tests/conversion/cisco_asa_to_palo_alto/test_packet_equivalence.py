@@ -7,7 +7,8 @@ from ipaddress import IPv4Address, IPv4Interface, IPv4Network, ip_address, ip_ne
 import shlex
 from typing import Any
 
-from fwmigrate.conversion.cisco_asa_to_palo_alto import ASAPAMigrationOptions, convert
+from fwmigrate.conversion.cisco_asa_to_palo_alto import ASAPAMigrationOptions
+from fwmigrate.conversion.cisco_asa_to_palo_alto.application import generate_all_ready, prepare_design
 from fwmigrate.vendors.cisco_asa.source_report import extract_cisco_asa_source
 
 
@@ -518,13 +519,18 @@ def _assert_packets_equivalent(
         allow_default_route_egress=True,
         generate_implicit_security_level_policies=generate_implicit,
     )
-    res = convert(analysis, opts, target_snapshot=_clean_pan_snap())
-    assert res.plan.deployment_ready is True, f"Blockers: {res.plan.deployment_blockers}"
+    prepared = prepare_design(analysis, opts, "packet-eq")
+    artifact = generate_all_ready(prepared, "packet-eq")
+    plan = prepared["_plan"]
+    blocked_rows = [row for row in prepared["draft"]["configuration"] if row["render_disposition"] == "BLOCK"]
+    assert not blocked_rows, f"Blocked items: {blocked_rows}"
+    assert not plan.deployment_blockers, f"Blockers: {plan.deployment_blockers}"
     zone_to_asa = {v: k for k, v in zone_map.items()}
+    commands = tuple(artifact["commands"])
 
     for pkt, expected_action in cases:
         asa_out = evaluate_asa_packet(analysis, pkt)
-        pan_out = evaluate_pan_set_packet(res.deployable_commands, zone_to_asa, pkt)
+        pan_out = evaluate_pan_set_packet(commands, zone_to_asa, pkt)
         assert asa_out.action == expected_action, f"ASA mismatch for {pkt}: {asa_out}"
         assert pan_out == asa_out, f"PAN-OS != ASA for {pkt}: pan={pan_out} vs asa={asa_out}"
 

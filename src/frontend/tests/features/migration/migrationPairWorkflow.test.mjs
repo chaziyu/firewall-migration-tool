@@ -169,159 +169,154 @@ test('fortigate_to_palo_alto uses only reviewed mappings and never guesses unres
   assert.equal(grouped.mappingRows.find(row => row.sourceName === 'port1').fields.target_interface.value, 'ethernet1/1')
 })
 
-test('palo_alto_to_fortigate surfaces only unresolved decisions and converts when matched', async () => {
-  const adapter = loadAdapter(async (_method, url) => {
-    if (url.endsWith('/design/prepare')) {
-      return {
-        resolved_options: { source_scope: 'vsys1', vdom: 'root', interfaces: {}, zones: {}, routers: {}, profile: {}, timezone: '', policy_settings: {} },
-        requirements: {
-          source_scopes: ['vsys1'],
-          decisions: [
-            { key: 'interfaces.ethernet1/1', label: 'ethernet1/1', mode: 'MANUAL', value: null },
-            { key: 'vdom', label: 'VDOM', mode: 'AUTO', value: 'root' },
-          ],
-          findings: [],
-        },
-        draft: {
-          digest: 'd1',
-          signature: 's1',
-          context: {},
-          configuration: [
-            { key: 'if1', family: 'interface', source_scope: 'vsys1', source_name: 'ethernet1/1', target_name: 'port1', target_vdom: 'root', settings: [], dependencies: [], render_disposition: 'CREATE', blocking_reasons: [] },
-          ],
-          findings: [],
-        },
-        proposals: [],
-        effective_values: [],
-        issues: [],
-      }
-    }
-    if (url.endsWith('/design/approve')) return { approval: { sig: 'ok' } }
-    if (url.endsWith('/build')) {
-      return {
-        artifact: {
-          envelope_type: 'fg_migration_artifact_v1',
-          artifact_id: 'fg1',
-          signature: 's',
-          commands: ['config system interface'],
-          command_count: 1,
-          command_sha256: 'h',
-          report: {
-            plan_status: 'READY',
-            items: [{ key: 'if1', family: 'interface', render_disposition: 'CREATE', blocking_reasons: [] }],
-            render_summary: { create: 1 },
-            verification: 'verified',
-            deployment_eligibility: { eligible: false, reason: 'offline' },
-          },
-        },
-      }
-    }
-    throw new Error(`Unexpected URL ${url}`)
+test('palo_alto_to_fortigate prepares source-only mappings and generates selected dependencies', async () => {
+  const calls = []
+  const rows = [
+    { key: 'addr', family: 'address', source_name: 'net', dependencies: [], render_disposition: 'CREATE', blocking_reasons: [] },
+    { key: 'if1', family: 'interface', source_name: 'ethernet1/1', dependencies: ['addr'], render_disposition: 'CONFIGURE', blocking_reasons: [] },
+    { key: 'reuse', family: 'zone', source_name: 'trust', dependencies: [], render_disposition: 'REUSE', blocking_reasons: [] },
+  ]
+  const adapter = loadAdapter(async (_method, url, body) => {
+    calls.push({ url, body })
+    if (url.endsWith('/design/prepare')) return { draft: {
+      digest: 'd1', configuration: rows,
+      decisions: [{ key: 'interfaces:ethernet1/1', label: 'Interface', value: 'port1' },
+        { key: 'vdom', label: 'VDOM', value: 'root' }],
+    } }
+    if (url.endsWith('/design/generate')) return { artifact: {
+      artifact_id: 'fg1', commands: ['config system interface'], command_count: 1, expires_at: 9999999999,
+      report: { plan_status: 'READY', items: rows },
+    } }
+    if (url.endsWith('/commands')) return new Blob(['config system interface'])
+    throw new Error('Unexpected URL ' + url)
   })
-
   const prepared = await adapter.prepareUnifiedMigration('palo_alto_to_fortigate', { source_text: '<config/>' }, {})
-  assert.equal(prepared.fields.length, 1)
-  assert.equal(prepared.fields[0].key, 'interfaces.ethernet1/1')
+  assert.equal(prepared.fields[0].key, 'interfaces:ethernet1/1')
   assert.equal(prepared.fields[0].value, 'port1')
-  assert.equal(prepared.fields[0].autoFilled, true)
   assert.equal(prepared.fields[0].groupKind, 'mapping')
   assert.equal(prepared.fields[0].sourceName, 'ethernet1/1')
-
-  const result = await adapter.executeUnifiedConversion('palo_alto_to_fortigate', { source_text: '<config/>' }, prepared, { 'interfaces.ethernet1/1': 'port9' })
+  const result = await adapter.executeUnifiedConversion('palo_alto_to_fortigate', { source_text: '<config/>' }, prepared, {})
   assert.equal(result.status, 'READY')
-  assert.equal(result.convertedTotal, 1)
+  assert.equal(result.convertedTotal, 3)
   assert.equal(result.downloads[0].filename, 'fortigate_config.conf')
+  assert.deepEqual(calls[1].body.selected_groups.sort(), ['addr', 'if1', 'reuse'])
+  assert.equal(calls[1].body.draft_digest, 'd1')
+  await result.downloads[0].download()
+  assert.ok(calls.at(-1).url.endsWith('/commands'))
+  assert.equal(calls.at(-1).body.source.source_text, '<config/>')
 })
 
 test('cisco_asa_to_fortigate and cisco_asa_to_palo_alto prepare, preserve dotted subinterfaces, extract multi-context choices, and download', async () => {
   const calls = []
   const adapter = loadAdapter(async (method, url, body) => {
     calls.push({ method, url, body })
-    if (url === '/api/migration/cisco_asa_to_fortigate/review') {
+    if (url === '/api/migration/cisco_asa_to_fortigate/design/prepare') {
       const opts = body.options ?? {}
       if (!opts.source_context) {
         return {
           source_digest: 'sha1',
-          deployment_ready: false,
-          candidate_commands: [],
-          deployable_commands: [],
-          decisions: {
+          draft: {
+            digest: 'draft-fg-multi',
+            pair_id: 'cisco_asa_to_fortigate',
+            source_digest: 'sha1',
+            planning_scope: body.planning_scope ?? 'full',
+            selected_context: null,
+            available_contexts: ['ctx_a', 'ctx_b'],
+            source_mode: 'multiple',
+            scope_blocked: true,
+            configuration: [],
             decisions: [
               { decision_id: 'd_ctx', code: 'SOURCE_CONTEXT_REQUIRED', severity: 'blocker', source_reference: 'multi_context_system', reason: 'Select context' },
             ],
+            findings: [],
           },
-          plan: {
-            scope: { mode: 'multiple', firewall_mode: 'routed', selected_context: null, available_contexts: ['ctx_a', 'ctx_b'], blocked: true },
-            items: [],
-            decisions: [],
-            deployment_ready: false,
-          },
-          report: {},
-          coverage: {},
-          validation: {},
-          manifest: {},
         }
       }
       return {
         source_digest: 'sha1',
-        deployment_ready: false,
-        candidate_commands: ['config firewall address', '  edit "LAN"', '  next', 'end'],
-        deployable_commands: [],
-        decisions: {
-          decisions: [
-            { decision_id: 'd_if', code: 'MISSING_INTERFACE_MAPPING', severity: 'blocker', source_context: 'ctx_a', source_reference: 'GigabitEthernet0/0.20', reason: 'Unmapped' },
-          ],
-        },
-        plan: {
-          scope: { mode: 'multiple', firewall_mode: 'routed', selected_context: 'ctx_a', available_contexts: ['ctx_a', 'ctx_b'], blocked: false },
-          items: [
+        draft: {
+          digest: 'draft-fg-ctx',
+          pair_id: 'cisco_asa_to_fortigate',
+          source_digest: 'sha1',
+          planning_scope: body.planning_scope ?? 'full',
+          selected_context: 'ctx_a',
+          available_contexts: ['ctx_a', 'ctx_b'],
+          source_mode: 'multiple',
+          scope_blocked: false,
+          configuration: [
             {
-              item_id: 'addr1', family: 'address', section: 'address', source_references: ['LAN'], source_context: 'ctx_a',
-              target_name: 'LAN', target_vdom: 'root', settings: { subnet: ['10.0.0.0 255.255.255.0'] },
-              planning_status: 'supported', target_action: 'create', validation_status: 'verified', dependencies: [], decision_codes: [], reasons: [],
+              key: 'addr1', item_id: 'addr1', family: 'address', section: 'firewall address',
+              source_references: ['LAN'], source_context: 'ctx_a', target_name: 'LAN', target_scope: 'root',
+              render_disposition: 'CREATE', planning_status: 'supported', target_action: 'create',
+              validation_status: 'unverified', dependencies: [], semantic_dependencies: [],
+              decision_codes: [], reasons: [], blockers: [], warnings: [],
             },
             {
-              item_id: 'vpn1', family: 'vpn', section: 'ipsec', source_references: ['RA_VPN'], source_context: 'ctx_a',
-              target_name: null, target_vdom: 'root',
-              planning_status: 'manual_required', target_action: 'none', validation_status: 'blocked', dependencies: [], decision_codes: ['UNSUPPORTED_SOURCE_FEATURE'], reasons: ['Remote access is manual'],
+              key: 'vpn1', item_id: 'vpn1', family: 'vpn', section: 'vpn ipsec',
+              source_references: ['RA_VPN'], source_context: 'ctx_a', target_name: null, target_scope: 'root',
+              render_disposition: 'BLOCK', planning_status: 'manual_required', target_action: 'none',
+              validation_status: 'blocked', dependencies: [], semantic_dependencies: [],
+              decision_codes: ['UNSUPPORTED_SOURCE_FEATURE'], reasons: ['Remote access is manual'],
+              blockers: ['UNSUPPORTED_SOURCE_FEATURE'], warnings: [],
             },
           ],
           decisions: [],
-          deployment_ready: false,
+          findings: [],
+          suggestions: { interfaces: [{ name: 'GigabitEthernet0/0.20', nameif: 'GigabitEthernet0/0.20' }] },
         },
-        report: {},
-        coverage: {},
-        validation: {},
-        manifest: {},
       }
     }
-    if (url === '/api/migration/cisco_asa_to_palo_alto/review') {
+    if (url === '/api/migration/cisco_asa_to_fortigate/design/generate') {
+      return {
+        artifact: {
+          artifact_id: 'art-fg',
+          commands: ['config firewall address', '  edit "LAN"', '  next', 'end'],
+          command_count: 4,
+          command_sha256: 'abc',
+          is_partial: true,
+          expires_at: Math.floor(Date.now() / 1000) + 1200,
+          report: { plan_status: 'PARTIAL', command_count: 4, command_sha256: 'abc' },
+        },
+      }
+    }
+    if (url === '/api/migration/cisco_asa_to_palo_alto/design/prepare') {
       return {
         source_digest: 'sha2',
-        deployment_ready: true,
-        candidate_commands: ['set vsys vsys1 address LAN ip-netmask 10.0.0.0/24'],
-        deployable_commands: ['set vsys vsys1 address LAN ip-netmask 10.0.0.0/24'],
-        decisions: {
-          decisions: [
-            { decision_id: 'd_if2', code: 'MISSING_INTERFACE_MAPPING', severity: 'blocker', source_reference: 'GigabitEthernet0/0.20', reason: 'Unmapped' },
-          ],
-        },
-        plan: {
-          scope: { mode: 'single', firewall_mode: 'routed', selected_context: null, available_contexts: [], blocked: false },
-          items: [
+        draft: {
+          digest: 'draft-pa',
+          pair_id: 'cisco_asa_to_palo_alto',
+          source_digest: 'sha2',
+          planning_scope: body.planning_scope ?? 'full',
+          selected_context: null,
+          available_contexts: [],
+          source_mode: 'single',
+          scope_blocked: false,
+          configuration: [
             {
-              item_id: 'addr2', family: 'address', section: 'address', source_references: ['LAN'],
-              target_name: 'LAN', target_vsys: 'vsys1', canonical_fields: { 'ip-netmask': '10.0.0.0/24' },
-              planning_status: 'supported', target_action: 'create', validation_status: 'verified', dependencies: [], decision_codes: [], reasons: [],
+              key: 'addr2', item_id: 'addr2', family: 'address', section: 'address',
+              source_references: ['LAN'], target_name: 'LAN', target_scope: 'vsys1',
+              render_disposition: 'CREATE', planning_status: 'supported', target_action: 'create',
+              validation_status: 'unverified', dependencies: [], semantic_dependencies: [],
+              decision_codes: [], reasons: [], blockers: [], warnings: [],
             },
           ],
           decisions: [],
-          deployment_ready: true,
+          findings: [],
+          suggestions: { interfaces: [{ name: 'GigabitEthernet0/0.20', nameif: 'GigabitEthernet0/0.20' }] },
         },
-        report: {},
-        coverage: {},
-        validation: {},
-        manifest: {},
+      }
+    }
+    if (url === '/api/migration/cisco_asa_to_palo_alto/design/generate') {
+      return {
+        artifact: {
+          artifact_id: 'art-pa',
+          commands: ['set vsys vsys1 address LAN ip-netmask 10.0.0.0/24'],
+          command_count: 1,
+          command_sha256: 'def',
+          is_partial: false,
+          expires_at: Math.floor(Date.now() / 1000) + 1200,
+          report: { plan_status: 'READY', command_count: 1, command_sha256: 'def' },
+        },
       }
     }
     if (method === 'POST_BLOB') {
@@ -334,19 +329,18 @@ test('cisco_asa_to_fortigate and cisco_asa_to_palo_alto prepare, preserve dotted
 
   // 1) Multi-context ASA -> FortiGate: initial prepare prompts for source_context choices
   const prepMulti = await adapter.prepareUnifiedMigration('cisco_asa_to_fortigate', asaSource, {})
-  assert.equal(prepMulti.fields.length, 1)
-  assert.equal(prepMulti.fields[0].key, 'source_context')
-  assert.deepEqual(prepMulti.fields[0].choices, ['ctx_a', 'ctx_b'])
-  assert.equal(prepMulti.fields[0].value, 'ctx_a')
+  const ctxField = prepMulti.fields.find((f) => f.key === 'source_context')
+  assert.ok(ctxField)
+  assert.deepEqual(ctxField.choices, ['ctx_a', 'ctx_b'])
 
   // 2) Prepare with selected source_context -> prompts for dotted subinterface mapping
   const prepCtx = await adapter.prepareUnifiedMigration('cisco_asa_to_fortigate', asaSource, { source_context: 'ctx_a' })
-  assert.equal(prepCtx.fields.length, 1)
-  assert.equal(prepCtx.fields[0].key, 'interface_mapping.GigabitEthernet0/0.20')
-  assert.equal(prepCtx.fields[0].sourceName, 'GigabitEthernet0/0.20')
-  assert.equal(prepCtx.fields[0].fieldRole, 'target_interface')
+  const dottedField = prepCtx.fields.find((f) => f.key === 'interface_mapping.GigabitEthernet0/0.20')
+  assert.ok(dottedField)
+  assert.equal(dottedField.sourceName, 'GigabitEthernet0/0.20')
+  assert.equal(dottedField.fieldRole, 'target_interface')
 
-  // 3) Convert ASA -> FortiGate preserves dotted interface key verbatim and runs downloads
+  // 3) Generate ASA -> FortiGate reuses prepared draft and runs downloads
   const fgRes = await adapter.executeUnifiedConversion(
     'cisco_asa_to_fortigate',
     asaSource,
@@ -356,20 +350,19 @@ test('cisco_asa_to_fortigate and cisco_asa_to_palo_alto prepare, preserve dotted
   assert.equal(fgRes.convertedTotal, 1)
   assert.equal(fgRes.excludedCount, 1)
   assert.equal(fgRes.status, 'PARTIAL')
-  assert.equal(fgRes.downloads[0].filename, 'candidate_config_PARTIAL.conf')
-  const fgReviewCall = calls.at(-1)
-  assert.equal(fgReviewCall.url, '/api/migration/cisco_asa_to_fortigate/review')
-  assert.equal(fgReviewCall.body.options.source_context, 'ctx_a')
-  assert.equal(fgReviewCall.body.options.interface_mapping['GigabitEthernet0/0.20'], 'port1.20')
+  assert.equal(fgRes.downloads[0].filename, 'fortigate_config_PARTIAL.conf')
+  const fgGenCall = calls.at(-1)
+  assert.equal(fgGenCall.url, '/api/migration/cisco_asa_to_fortigate/design/generate')
+  assert.deepEqual(fgGenCall.body.selected_groups, ['addr1'])
   await fgRes.downloads[0].download()
   await fgRes.downloads[1].download()
   assert.equal(calls.at(-2).url, '/api/migration/cisco_asa_to_fortigate/commands')
   assert.equal(calls.at(-1).url, '/api/migration/cisco_asa_to_fortigate/bundle')
 
-  // 4) Prepare & convert ASA -> Palo Alto extracts both interface_mapping and zone_mapping
+  // 4) Prepare & generate ASA -> Palo Alto extracts both interface_mapping and zone_mapping
   const prepPa = await adapter.prepareUnifiedMigration('cisco_asa_to_palo_alto', asaSource, {})
   assert.deepEqual(
-    prepPa.fields.map((f) => [f.key, f.fieldRole]),
+    prepPa.fields.filter((f) => f.groupKind === 'mapping').map((f) => [f.key, f.fieldRole]),
     [
       ['interface_mapping.GigabitEthernet0/0.20', 'target_interface'],
       ['zone_mapping.GigabitEthernet0/0.20', 'target_zone'],
@@ -385,112 +378,44 @@ test('cisco_asa_to_fortigate and cisco_asa_to_palo_alto prepare, preserve dotted
     },
   )
   assert.equal(paRes.status, 'READY')
-  assert.equal(paRes.downloads[0].filename, 'deployable_config.set')
+  assert.equal(paRes.downloads[0].filename, 'palo_alto_config.set')
   await paRes.downloads[0].download()
   await paRes.downloads[1].download()
   assert.equal(calls.at(-2).url, '/api/migration/cisco_asa_to_palo_alto/commands')
   assert.equal(calls.at(-1).url, '/api/migration/cisco_asa_to_palo_alto/bundle')
 })
 
-test('palo_alto_to_fortigate preserves requested prepare options during approve/build and handles empty eligible selection', async () => {
+test('palo_alto_to_fortigate retains scope and options for generation and skips empty selections', async () => {
   const calls = []
+  const rows = [{ key: 'a', family: 'address', source_name: 'a', dependencies: [], render_disposition: 'CREATE', blocking_reasons: [] }]
   const adapter = loadAdapter(async (_method, url, body) => {
     calls.push({ url, body })
-    if (url.endsWith('/design/prepare')) {
-      return {
-        resolved_options: {
-          source_scope: 'vsys1',
-          vdom: 'root',
-          interfaces: { 'ethernet1/1': 'port1' },
-          zones: { trust: 'trust' },
-          routers: { default: 0 },
-          profile: { fortios_version: '7.4.6', operating_mode: 'nat' },
-          timezone: '',
-          policy_settings: {},
-        },
-        requirements: { source_scopes: ['vsys1'], decisions: [], findings: [] },
-        draft: {
-          digest: 'd_match',
-          signature: 's1',
-          context: {},
-          configuration: [
-            { key: 'if1', family: 'interface', source_scope: 'vsys1', source_name: 'ethernet1/1', target_name: 'port1', target_vdom: 'root', settings: [], dependencies: [], render_disposition: 'CREATE', blocking_reasons: [] },
-          ],
-          findings: [],
-        },
-        proposals: [{ key: 'source_scope', value: 'vsys1' }],
-        effective_values: [],
-        issues: [],
-      }
-    }
-    if (url.endsWith('/design/approve')) return { approval: { sig: 'ok' } }
-    if (url.endsWith('/build')) {
-      return {
-        artifact: {
-          envelope_type: 'fg_migration_artifact_v1',
-          artifact_id: 'fg2',
-          signature: 's',
-          commands: ['config system interface'],
-          command_count: 1,
-          command_sha256: 'h',
-          report: {
-            plan_status: 'READY',
-            items: [{ key: 'if1', family: 'interface', render_disposition: 'CREATE', blocking_reasons: [] }],
-            render_summary: { create: 1 },
-            verification: 'verified',
-            deployment_eligibility: { eligible: false, reason: 'offline' },
-          },
-        },
-      }
-    }
-    throw new Error(`Unexpected URL ${url}`)
+    if (url.endsWith('/design/prepare')) return { draft: { digest: 'd', decisions: [], configuration: rows } }
+    if (url.endsWith('/design/generate')) return { artifact: {
+      commands: ['config firewall address'], command_count: 1, report: { plan_status: 'PARTIAL', items: rows },
+    } }
+    throw new Error('Unexpected URL ' + url)
   })
-
-  const prepared = await adapter.prepareUnifiedMigration('palo_alto_to_fortigate', { source_text: '<config/>' }, {})
-  await adapter.executeUnifiedConversion('palo_alto_to_fortigate', { source_text: '<config/>' }, prepared, {})
-
-  const prepareOpts = calls.find((c) => c.url.endsWith('/design/prepare')).body.options
-  const approveOpts = calls.find((c) => c.url.endsWith('/design/approve')).body.options
-  const buildOpts = calls.find((c) => c.url.endsWith('/build')).body.options
-  assert.deepEqual(approveOpts, prepareOpts)
-  assert.deepEqual(buildOpts, prepareOpts)
-  assert.equal(approveOpts.source_scope, '')
-  assert.deepEqual(approveOpts.profile, {})
-
-  // Empty eligible selection should not call /design/approve
-  const blockedCalls = []
-  const blockedAdapter = loadAdapter(async (_method, url) => {
-    blockedCalls.push(url)
-    if (url.endsWith('/design/prepare')) {
-      return {
-        resolved_options: { source_scope: '', vdom: 'root', interfaces: {}, zones: {}, routers: {}, profile: {}, timezone: '', policy_settings: {} },
-        requirements: { source_scopes: ['vsys1', 'vsys2'], decisions: [], findings: [] },
-        draft: {
-          digest: 'd_empty',
-          signature: 's2',
-          context: {},
-          configuration: [
-            { key: 'vpn1', family: 'vpn', source_scope: 'vsys1', source_name: 'ipsec1', target_name: null, target_vdom: 'root', settings: [], dependencies: [], render_disposition: 'MANUAL', blocking_reasons: ['Manual'] },
-          ],
-          findings: [],
-        },
-        proposals: [],
-        effective_values: [],
-        issues: [],
-      }
-    }
-    throw new Error(`Unexpected URL ${url}`)
+  const values = { __planning_scope: 'addresses', source_scope: 'vsys1', 'routers:default': '0' }
+  const prepared = await adapter.prepareUnifiedMigration('palo_alto_to_fortigate', { source_text: '<config/>' }, values)
+  await adapter.executeUnifiedConversion('palo_alto_to_fortigate', { source_text: '<config/>' }, prepared, values)
+  assert.equal(calls[0].body.planning_scope, 'addresses')
+  assert.deepEqual(calls[0].body.options, { source_scope: 'vsys1', routers: { default: 0 } })
+  assert.deepEqual(calls[1].body.options, calls[0].body.options)
+  assert.equal(calls[1].body.planning_scope, 'addresses')
+  const blocked = loadAdapter(async (_method, url) => {
+    assert.ok(url.endsWith('/design/prepare'))
+    return { draft: { digest: 'empty', decisions: [], configuration: [
+      { key: 'v', family: 'vpn', dependencies: [], render_disposition: 'BLOCK', blocking_reasons: ['Manual'] },
+    ] } }
   })
-
-  const blockedPrepared = await blockedAdapter.prepareUnifiedMigration('palo_alto_to_fortigate', { source_text: '<config/>' }, {})
-  const blockedResult = await blockedAdapter.executeUnifiedConversion('palo_alto_to_fortigate', { source_text: '<config/>' }, blockedPrepared, {})
-  assert.equal(blockedCalls.length, 1)
-  assert.equal(blockedResult.commandCount, 0)
-  assert.equal(blockedResult.excludedCount, 1)
-  assert.deepEqual(blockedResult.downloads, [])
+  const state = await blocked.prepareUnifiedMigration('palo_alto_to_fortigate', { source_text: '<config/>' }, {})
+  const result = await blocked.executeUnifiedConversion('palo_alto_to_fortigate', { source_text: '<config/>' }, state, {})
+  assert.equal(result.commandCount, 0)
+  assert.deepEqual(result.downloads, [])
 })
 
-test('checkpoint_to_palo_alto and checkpoint_to_fortigate prepare, approve, build, and download', async () => {
+test('checkpoint_to_palo_alto and checkpoint_to_fortigate prepare and generate once', async () => {
   for (const [pairId, ext, fname, zipName] of [
     ['checkpoint_to_palo_alto', '.set', 'palo_alto_config.set', 'migration_checkpoint_to_palo_alto.zip'],
     ['checkpoint_to_fortigate', '.conf', 'fortigate_config.conf', 'migration_checkpoint_to_fortigate.zip'],
@@ -512,27 +437,13 @@ test('checkpoint_to_palo_alto and checkpoint_to_fortigate prepare, approve, buil
     const adapter = loadAdapter(async (_method, url, body) => {
       calls.push({ url, body })
       if (url === `/api/migration/${pairId}/design/prepare`) {
-        return {
-          options: { source_domain: 'Corp', policy_package: 'Standard', access_layer: 'Network' },
-          source_scopes: ['Corp'],
-          draft: { digest: `draft-${pairId}` },
-          requirements: [],
-          report: { items, plan_status: 'READY', findings: [] },
-        }
+        return { draft: { digest: `draft-${pairId}`, configuration: items, decisions: [], findings: [] } }
       }
-      if (url === `/api/migration/${pairId}/design/approve`) {
-        return { approval: { approval_id: 'app-cp' } }
-      }
-      if (url === `/api/migration/${pairId}/build`) {
-        return {
-          artifact: {
-            artifact_id: 'art-cp',
-            command_text: `config ${pairId}`,
-            command_count: 1,
-            command_sha256: 'abc',
-            report: { items, plan_status: 'READY', findings: [] },
-          },
-        }
+      if (url === `/api/migration/${pairId}/design/generate`) {
+        assert.equal(body.draft_digest, `draft-${pairId}`)
+        assert.deepEqual(body.selected_groups, ['address:h1'])
+        return { artifact: { artifact_id: 'art-cp', commands: [`config ${pairId}`], command_count: 1,
+          report: { items, plan_status: 'READY' } } }
       }
       throw new Error(`Unexpected URL ${url}`)
     })
@@ -543,7 +454,7 @@ test('checkpoint_to_palo_alto and checkpoint_to_fortigate prepare, approve, buil
     assert.equal(result.downloads[0].label, `Download ${ext}`)
     assert.equal(result.downloads[0].filename, fname)
     assert.equal(result.downloads[1].filename, zipName)
-    assert.equal(calls.length, 3)
+    assert.equal(calls.length, 2)
   }
 })
 

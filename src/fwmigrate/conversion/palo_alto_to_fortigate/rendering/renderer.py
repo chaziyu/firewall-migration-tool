@@ -6,7 +6,7 @@ from pathlib import Path
 
 from ..models import FGRenderedMigration
 from ..options import safe_text
-from ..plan_dependencies import ordered_items, render_blockers
+from ..plan_dependencies import ordered_items
 from ..planning.source_findings import NON_BLOCKING_SCOPES
 from ..validation import validate_plan
 
@@ -29,9 +29,19 @@ def quoted(value):
 
 
 class FGCLIRenderer:
+    def describe(self, plan):
+        blockers = validate_plan(plan)
+        try:
+            ordered = ordered_items(plan)
+        except ValueError:
+            ordered = plan.items
+            blockers = {i.key: (*blockers[i.key], "Invalid dependency graph.") for i in ordered}
+        return [{**item.to_dict(), "render_disposition": "BLOCK" if blockers[item.key] else item.disposition,
+                 "coverage_status": _coverage_status(item, "BLOCK" if blockers[item.key] else item.disposition),
+                 "blocking_reasons": list(blockers[item.key])} for item in ordered]
+
     def render(self, plan, options, *, approved=None):
-        validate_plan(plan)
-        blockers = render_blockers(plan, approved)
+        blockers = validate_plan(plan, approved=approved)
         commands, rows = [], []
         # Cyclic or missing dependencies never produce commands, including independent siblings.
         try:

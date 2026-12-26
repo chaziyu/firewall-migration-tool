@@ -16,7 +16,8 @@ from fwmigrate.vendors.checkpoint.models import (
 from fwmigrate.vendors.checkpoint.r81_commands import R81_COMMAND_REGISTRY
 from fwmigrate.vendors.checkpoint.transform import build_scoped_view
 from fwmigrate.conversion.checkpoint_to_fortigate.options import CPFGMigrationOptions
-from fwmigrate.conversion.checkpoint_to_fortigate.planning.source_scope import resolve_source_scope
+from fwmigrate.conversion.checkpoint_source_scope import resolve_source_scope as resolve_checkpoint_source_scope
+from fwmigrate.conversion.checkpoint_to_fortigate.models import CPFGFinding
 
 
 class _Response:
@@ -198,7 +199,7 @@ def test_package_projection_excludes_unowned_rules_when_multiple_packages_exist(
             CPAccessRule(uid="unknown", package=None),
         ],
     )
-    scoped, finding = resolve_source_scope(config, CPFGMigrationOptions(policy_package="One"))
+    scoped, finding = resolve_checkpoint_source_scope(config, CPFGMigrationOptions(policy_package="One"), finding_type=CPFGFinding)
     assert finding is None
     assert [rule.uid for rule in scoped.access_rules] == ["r1"]
 

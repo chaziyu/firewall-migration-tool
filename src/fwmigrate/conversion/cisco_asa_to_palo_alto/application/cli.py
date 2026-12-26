@@ -11,17 +11,20 @@ import yaml
 from fwmigrate.collection.snapshot import sanitize_source
 from fwmigrate.source_reporting import source_reporters
 
-from ..options import ASAPAMigrationOptions
-from .workflow import build_bundle_files, run_migration_pipeline
+from .workflow import generate_all_ready, prepare_design, write_files
 
 
-def run_cli(*, input_path, output_path, format, mapping_path, target_config_path):
+def run_cli(*, input_path, output_path, format, mapping_path, target_config_path=None, planning_scope="full"):
     if format != "set":
         raise click.ClickException("Use --format set for Cisco ASA to Palo Alto")
+    if target_config_path:
+        raise click.ClickException("Destination configurations are not supported for this offline conversion")
     try:
         options_data = yaml.safe_load(Path(mapping_path).read_text(encoding="utf-8")) if mapping_path else {}
     except yaml.YAMLError as exc:
         raise click.ClickException("Target mapping YAML is invalid") from exc
+    if options_data is None:
+        options_data = {}
     if not isinstance(options_data, dict):
         raise click.ClickException("Target mapping YAML must contain an object")
 
@@ -29,21 +32,9 @@ def run_cli(*, input_path, output_path, format, mapping_path, target_config_path
     analysis = source_reporters.get("cisco_asa").analyze_source(source_text)
     source_digest = hashlib.sha256(source_text.encode("utf-8") + b"\0cisco_asa").hexdigest()
 
-    target = None
-    target_digest = None
-    if target_config_path:
-        target_text = sanitize_source("palo_alto", Path(target_config_path).read_text(encoding="utf-8"))
-        target = source_reporters.get("palo_alto").analyze_source(target_text)
-        target_digest = hashlib.sha256(target_text.encode("utf-8") + b"\0palo_alto").hexdigest()
+    prepared = prepare_design(analysis, options_data, source_digest, planning_scope=planning_scope)
+    artifact = generate_all_ready(prepared, source_digest)
+    out_file = write_files(artifact, output_path)
 
-    options = ASAPAMigrationOptions(**options_data)
-    result = run_migration_pipeline(analysis, options, target=target, target_digest=target_digest)
-    files = build_bundle_files(result, source_digest=source_digest)
-
-    folder = Path(output_path)
-    folder.mkdir(parents=True, exist_ok=True)
-    for filename, payload in files.items():
-        (folder / filename).write_bytes(payload)
-
-    click.echo(f"Generated candidate_config.set ({len(result.candidate_commands)} lines) in {folder}")
-    click.echo(f"Deployment ready: {result.plan.deployment_ready}")
+    click.echo(f"Generated {out_file.name} ({artifact['command_count']} lines) in {Path(output_path)}")
+    click.echo(f"Plan status: {artifact['report']['plan_status']}")

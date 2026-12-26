@@ -1,63 +1,233 @@
-"""Application workflow service for Cisco ASA -> Palo Alto PAN-OS 11.1."""
+"""Source-only offline preparation and generation workflow for Cisco ASA -> Palo Alto PAN-OS 11.1."""
 
 from __future__ import annotations
 
-import json
+from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
-from ..converter import convert
+from ...asa_offline import (
+    build_draft_envelope,
+    build_signed_artifact,
+    describe_plan_items,
+    generate_all_ready as _generate_all_ready,
+    project_selected_plan,
+    validate_planning_scope,
+    validate_selection,
+    verify_artifact,
+    write_artifact_files,
+)
+from ..converter import plan_migration
+from ..design.deterministic import finalize_deterministic_plan
 from ..options import ASAPAMigrationOptions
-from ..reporting.migration_report import build_decisions_document
+from ..rendering.set_writer import render_pan_set
+from ..reporting.migration_report import build_coverage_report, build_decisions_document
+from ..validation.references import validate_references_and_ordering
+from ..validation.schema import validate_schema
+
+PAIR = {
+    "pair_id": "cisco_asa_to_palo_alto",
+    "source_vendor": "cisco_asa",
+    "target_vendor": "palo_alto",
+    "target_version": "11.1",
+}
+OUTPUT_FILENAME = "palo_alto_config.set"
 
 
-def run_migration_pipeline(
-    analysis: Any,
-    options: ASAPAMigrationOptions | dict[str, Any] | None = None,
-    *,
-    target: Any | None = None,
-    target_digest: str | None = None,
-):
-    return convert(analysis, options, target_snapshot=target, target_digest=target_digest)
+def _coerce_options(options: ASAPAMigrationOptions | dict[str, Any] | None) -> ASAPAMigrationOptions:
+    if isinstance(options, ASAPAMigrationOptions):
+        return options
+    if options is None:
+        return ASAPAMigrationOptions()
+    if isinstance(options, dict):
+        try:
+            return ASAPAMigrationOptions(**options)
+        except TypeError as exc:
+            raise ValueError("Invalid Cisco ASA to Palo Alto options") from exc
+    raise ValueError("Invalid Cisco ASA to Palo Alto options")
 
 
-def build_review(
+def _extract_interface_suggestions(analysis: Any, selected_context: str | None) -> dict[str, Any]:
+    config = getattr(analysis, "config", analysis)
+    interfaces = []
+    for iface in getattr(config, "interfaces", ()) or ():
+        ctx = getattr(iface, "source_context", None) or getattr(iface, "source_attributes", {}).get("source_context")
+        if selected_context is not None and ctx != selected_context:
+            continue
+        nameif = getattr(iface, "nameif", None)
+        name = getattr(iface, "name", None)
+        if nameif or name:
+            interfaces.append(
+                {
+                    "name": name or "",
+                    "nameif": nameif or "",
+                    "security_level": getattr(iface, "security_level", None),
+                }
+            )
+    return {"interfaces": interfaces}
+
+
+def prepare_design(
     analysis: Any,
     options: ASAPAMigrationOptions | dict[str, Any] | None,
     source_digest: str,
     *,
-    target: Any | None = None,
-    target_digest: str | None = None,
-    _prepared_result=None,
+    planning_scope: str = "full",
 ) -> dict[str, Any]:
-    result = _prepared_result if _prepared_result is not None else convert(analysis, options, target_snapshot=target, target_digest=target_digest)
+    if not isinstance(source_digest, str) or not source_digest:
+        raise ValueError("Source identity is required")
+    scope_name = validate_planning_scope(planning_scope)
+    requested = _coerce_options(options)
+    source = getattr(analysis, "config", analysis)
+    derived = getattr(analysis, "derived", None)
+
+    plan = plan_migration(source, derived, requested, planning_scope=scope_name)
+    schema_errs = validate_schema(plan)
+    ref_errs, order_errs = validate_references_and_ordering(plan)
+    all_errs = [*schema_errs, *ref_errs, *order_errs]
+    if all_errs:
+        plan = replace(
+            plan,
+            deployment_ready=False,
+            deployment_blockers=tuple(dict.fromkeys((*plan.deployment_blockers, *all_errs))),
+        )
+        plan = finalize_deterministic_plan(plan)
+
+    configuration = describe_plan_items(plan, target_scope_attr="target_vsys")
+    coverage = build_coverage_report(plan)
+    validation_errors = {
+        "schema_errors": schema_errs,
+        "reference_errors": ref_errs,
+        "ordering_errors": order_errs,
+    }
+    suggestions = _extract_interface_suggestions(
+        analysis,
+        plan.scope.selected_context if plan.scope else requested.source_context,
+    )
+    draft = build_draft_envelope(
+        pair=PAIR,
+        source_digest=source_digest,
+        planning_scope=scope_name,
+        requested_options=requested.to_dict(),
+        resolved_options=requested.to_dict(),
+        plan=plan,
+        configuration=configuration,
+        validation_errors=validation_errors,
+        coverage=coverage,
+        suggestions=suggestions,
+    )
+    return {"draft": draft, "_plan": plan, "_options": requested}
+
+
+def _build_report(plan: Any, *, command_sha256: str, command_count: int, planning_scope: str, selected_count: int, total_count: int) -> dict[str, Any]:
     return {
-        "source_digest": source_digest,
-        "target_digest": target_digest,
-        "plan": result.plan.to_dict(),
-        "report": result.migration_report,
-        "decisions": build_decisions_document(result.plan),
-        "coverage": result.coverage_report,
-        "validation": result.validation_report,
-        "manifest": result.deployment_manifest,
-        "candidate_commands": list(result.candidate_commands),
-        "deployable_commands": list(result.deployable_commands),
-        "deployment_ready": result.plan.deployment_ready,
+        "target_vsys": plan.target_vsys,
+        "virtual_router": plan.virtual_router,
+        "plan_digest": plan.plan_digest,
+        "deployment_ready": False,
+        "scope": plan.scope.to_dict() if plan.scope else None,
+        "target_requirements": plan.target_requirements,
+        "decisions": build_decisions_document(plan),
+        "coverage": build_coverage_report(plan),
+        "findings": list(plan.findings),
+        "object_mapping": dict(plan.object_mapping),
+        "egress_proofs": list(plan.egress_proofs),
+        "nat_precedence": list(plan.nat_precedence),
+        "translation_index": list(plan.translation_index),
+        "reconciliation_notes": list(plan.reconciliation_notes),
+        "selected_count": selected_count,
+        "total_plan_items": total_count,
+        "planning_scope": planning_scope,
+        "command_sha256": command_sha256,
+        "command_count": command_count,
+        "device_integration_status": "DEVICE_INTEGRATION_NOT_RUN",
     }
 
 
-def build_bundle_files(result: Any, *, source_digest: str) -> dict[str, bytes]:
-    plan = result.plan
-    files: dict[str, bytes] = {
-        "candidate_config.set": result.candidate_text.encode("utf-8"),
-        "migration_plan.json": json.dumps(plan.to_dict(), indent=2).encode("utf-8"),
-        "migration_report.json": json.dumps({**result.migration_report, "source_digest": source_digest}, indent=2).encode("utf-8"),
-        "migration_decisions.json": json.dumps(build_decisions_document(plan), indent=2).encode("utf-8"),
-        "validation_report.json": json.dumps(result.validation_report, indent=2).encode("utf-8"),
-        "object_mapping.json": json.dumps(dict(plan.object_mapping), indent=2).encode("utf-8"),
-        "coverage_report.json": json.dumps(result.coverage_report, indent=2).encode("utf-8"),
-        "target_requirements.json": json.dumps(plan.target_requirements, indent=2).encode("utf-8"),
-        "deployment_manifest.json": json.dumps(result.deployment_manifest, indent=2).encode("utf-8"),
-    }
-    if result.deployable_text is not None:
-        files["deployable_config.set"] = result.deployable_text.encode("utf-8")
-    return files
+def generate_design(
+    prepared: dict[str, Any],
+    source_digest: str,
+    draft_digest: str | None,
+    selected_groups: Any,
+) -> dict[str, Any]:
+    draft = prepared["draft"]
+    plan = prepared["_plan"]
+    selected = validate_selection(
+        draft,
+        pair=PAIR,
+        source_digest=source_digest,
+        draft_digest=draft_digest,
+        selected_groups=selected_groups,
+    )
+    projected = project_selected_plan(plan, selected)
+    ref_errs, order_errs = validate_references_and_ordering(projected)
+    if ref_errs or order_errs:
+        raise ValueError("Selected configuration failed reference or ordering validation")
+
+    commands, cmd_sha = render_pan_set(projected, mode="candidate")
+    total_ready = sum(
+        1 for row in draft["configuration"]
+        if row["render_disposition"] in {"CREATE", "CONFIGURE"} and not row["blockers"]
+    )
+    is_partial = draft["planning_scope"] != "full" or len(selected) < total_ready or any(
+        row["render_disposition"] == "BLOCK" for row in draft["configuration"]
+    )
+    report = _build_report(
+        plan,
+        command_sha256=cmd_sha,
+        command_count=len(commands),
+        planning_scope=draft["planning_scope"],
+        selected_count=len(selected),
+        total_count=len(draft["configuration"]),
+    )
+    return build_signed_artifact(
+        pair=PAIR,
+        source_digest=source_digest,
+        draft_digest=draft["digest"],
+        planning_scope=draft["planning_scope"],
+        selected_groups=list(selected_groups),
+        commands=commands,
+        report=report,
+        is_partial=is_partial,
+    )
+
+
+def _build_empty_artifact(prepared: dict[str, Any], source_digest: str, draft_digest: str) -> dict[str, Any]:
+    draft = prepared["draft"]
+    plan = prepared["_plan"]
+    report = _build_report(
+        plan,
+        command_sha256="",
+        command_count=0,
+        planning_scope=draft["planning_scope"],
+        selected_count=0,
+        total_count=len(draft["configuration"]),
+    )
+    return build_signed_artifact(
+        pair=PAIR,
+        source_digest=source_digest,
+        draft_digest=draft_digest,
+        planning_scope=draft["planning_scope"],
+        selected_groups=[],
+        commands=(),
+        report=report,
+        is_partial=True,
+    )
+
+
+def generate_all_ready(prepared: dict[str, Any], source_digest: str) -> dict[str, Any]:
+    return _generate_all_ready(
+        prepared,
+        source_digest,
+        generate_design=generate_design,
+        pair=PAIR,
+        build_empty=_build_empty_artifact,
+    )
+
+
+def verify_export_artifact(artifact: Any) -> dict[str, Any]:
+    return verify_artifact(artifact, pair=PAIR)
+
+
+def write_files(artifact: dict[str, Any], output: str | Path) -> Path:
+    return write_artifact_files(artifact, output, pair=PAIR, filename=OUTPUT_FILENAME)

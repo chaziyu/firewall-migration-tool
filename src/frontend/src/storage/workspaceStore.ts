@@ -1,7 +1,7 @@
 import type { Workspace } from './workspaceTypes'
 
 const TTL = 24 * 60 * 60 * 1000
-const empty = (): Workspace => ({ updatedAt: Date.now(), migrationPairId: '', panosMigration: null, preview: null, targetSource: null, targetDevice: '', decisionDocument: null, deterministicDraft: null, referenceRole: 'TEMPLATE', artifact: null })
+const empty = (): Workspace => ({ updatedAt: Date.now(), migrationPairId: '', preview: null, targetSource: null, targetDevice: '', decisionDocument: null, deterministicDraft: null, referenceRole: 'TEMPLATE', artifact: null })
 let current = empty()
 
 function open(): Promise<IDBDatabase> {
@@ -78,7 +78,6 @@ export function saveWorkspace(update: Partial<Workspace>): Promise<void> {
   const decisionsChanged = update.decisionDocument !== undefined && !sameDecisionDocument(update.decisionDocument, current.decisionDocument)
   const derivedStateChanged = contextChanged || decisionsChanged
   current = {
-    panosMigration: contextChanged ? null : update.panosMigration === undefined ? current.panosMigration : update.panosMigration,
     proposals: update.proposals ?? (contextChanged ? {} : current.proposals ?? {}),
     serviceNames: update.serviceNames ?? (contextChanged ? {} : current.serviceNames ?? {}),
     workflowMode: update.workflowMode ?? current.workflowMode ?? 'offline',

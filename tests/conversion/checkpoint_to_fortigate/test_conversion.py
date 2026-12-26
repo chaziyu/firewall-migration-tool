@@ -8,12 +8,13 @@ from fwmigrate.conversion.checkpoint_to_fortigate import (
     CPFGMigrationOptions,
     CheckPointToFortiGatePlanner,
 )
-from fwmigrate.conversion.checkpoint_to_fortigate.application import (
-    approve_design,
-    build_artifact,
-    build_review,
-    run_migration_pipeline,
-)
+from fwmigrate.conversion.checkpoint_to_fortigate.rendering.fortigate import FGCLIRenderer
+
+
+def run_migration_pipeline(analysis, options):
+    plan = CheckPointToFortiGatePlanner().plan(analysis.config, analysis.derived, options)
+    return plan, FGCLIRenderer().render(plan), options
+
 from fwmigrate.main import cli
 from fwmigrate.source_reporting import source_reporters
 
@@ -292,91 +293,14 @@ def test_checkpoint_to_fortigate_fail_closed_cases():
     assert "POLICY_ACTION_UNSUPPORTED" in by_name["Ask_Rule"].blockers
 
 
-def test_checkpoint_to_fortigate_target_snapshot_comparison_and_review():
-    from tests.support.web import complete_checkpoint_scope
-
-    analysis = _analyze(complete_checkpoint_scope(_cp_bundle()))
-    bad_target_conf = """config system global
-    set hostname "FG-TARGET"
-end
-config firewall address
-    edit "Web_Srv"
-        set type ipmask
-        set subnet 10.0.0.10 255.255.255.255
-    next
-end
-"""
-    bad_target = source_reporters.get("fortigate").analyze_source(bad_target_conf)
-    bad_review = build_review(
-        analysis,
-        {"target_vdom": "root"},
-        "src-fg-1",
-        target=bad_target,
-        target_source_text=bad_target_conf,
-    )
-    assert any("Central NAT" in str(r.blockers) for r in bad_review["plan"].items)
-
-    good_target_conf = """config system global
-    set hostname "FG-TARGET"
-end
-config system settings
-    set central-nat enable
-end
-config firewall address
-    edit "Web_Srv"
-        set type ipmask
-        set subnet 10.0.0.10 255.255.255.255
-    next
-    edit "LAN_Net"
-        set type ipmask
-        set subnet 10.99.0.0 255.255.255.0
-    next
-end
-"""
-    good_target = source_reporters.get("fortigate").analyze_source(good_target_conf)
-    review = build_review(
-        analysis,
-        {"target_vdom": "root"},
-        "src-fg-2",
-        target=good_target,
-        target_source_text=good_target_conf,
-    )
-    by_name = {r.source_name: r for r in review["plan"].items}
-    assert by_name["Web_Srv"].target_disposition == "REUSE"
-    assert "TARGET_OBJECT_CONFLICT" in by_name["LAN_Net"].blockers
-
-    # Clean matching snapshot allows approval and build
-    clean_conf = good_target_conf.replace("10.99.0.0 255.255.255.0", "10.0.0.0 255.255.255.0")
-    clean_target = source_reporters.get("fortigate").analyze_source(clean_conf)
-    clean_review = build_review(
-        analysis,
-        {"target_vdom": "root"},
-        "src-fg-3",
-        target=clean_target,
-        target_source_text=clean_conf,
-    )
-    selectable = [
-        r["key"]
-        for r in clean_review["report"]["items"]
-        if r["render_disposition"] == "REUSE"
-    ]
-    approval = approve_design(clean_review, clean_review["draft"], selectable)
-    artifact = build_artifact(
-        analysis,
-        {"target_vdom": "root"},
-        "src-fg-3",
-        approval,
-        target=clean_target,
-        target_source_text=clean_conf,
-    )
-    assert artifact["deployment_available"] is False
-    assert "config firewall policy" not in artifact["command_text"]
 
 
 def test_checkpoint_to_fortigate_cli_migrate(tmp_path):
     src_file = tmp_path / "cp_export.json"
     out_dir = tmp_path / "fg_out"
-    src_file.write_text(json.dumps(_cp_bundle()), encoding="utf-8")
+    from tests.support.web import complete_checkpoint_scope
+
+    src_file.write_text(json.dumps(complete_checkpoint_scope(_cp_bundle())), encoding="utf-8")
 
     result = CliRunner().invoke(
         cli,
@@ -399,7 +323,7 @@ def test_checkpoint_to_fortigate_cli_migrate(tmp_path):
     assert out_file.exists()
     content = out_file.read_text(encoding="utf-8")
     assert "config firewall address" in content
-    assert "config firewall policy" not in content
+    assert "config firewall policy" in content
 
 
 def test_active_dnat_blocks_incomplete_nat_and_dependent_policy_export():

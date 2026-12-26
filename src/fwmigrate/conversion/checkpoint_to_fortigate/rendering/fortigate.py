@@ -5,7 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from ..plan_dependencies import dispositions, ordered_items, validate_plan, require_atomic_layer_selection
+from ..plan_dependencies import dispositions, ordered_items, require_atomic_layer_selection
 
 
 def _quoted(value: str) -> str:
@@ -28,7 +28,6 @@ class FGCLIRenderer:
     """Emit deterministic FortiOS 7.4.6 CLI configuration; never pushes to device."""
 
     def render(self, plan, *, approved_items=None) -> RenderedFortiGate:
-        validate_plan(plan)
         state = dispositions(plan)
         selected = None if approved_items is None else set(approved_items)
         require_atomic_layer_selection(plan, selected)
@@ -56,23 +55,13 @@ class FGCLIRenderer:
         command_text = "\n".join(commands) + ("\n" if commands else "")
         command_sha256 = hashlib.sha256(command_text.encode("utf-8")).hexdigest()
 
-        records = []
-        for item in plan.items:
-            row = asdict(item)
-            row["settings"] = {k: list(v) for k, v in item.settings}
-            row["dependencies"] = list(item.dependencies)
-            disp = state[item.key]
-            if selected is not None and disp in {"CREATE", "CONFIGURE", "REUSE"} and item.key not in selected:
-                disp = "NOT_APPROVED"
-            row["blockers"] = list(item.blockers or (() if disp != "BLOCK" else ("DEPENDENCY_BLOCKED",)))
-            row["render_disposition"] = disp
-            records.append(row)
+        records = self.describe(plan, selected=selected, state=state)
 
         counts = {
             name: sum(r["render_disposition"] == name for r in records)
-            for name in ("CREATE", "CONFIGURE", "REUSE", "BLOCK", "NOT_APPROVED")
+            for name in ("CREATE", "CONFIGURE", "BLOCK", "NOT_APPROVED")
         }
-        satisfied = counts["CREATE"] + counts["CONFIGURE"] + counts["REUSE"]
+        satisfied = counts["CREATE"] + counts["CONFIGURE"]
         status = (
             "READY_WITH_MANUAL_WORK"
             if satisfied and (counts["BLOCK"] or counts["NOT_APPROVED"] or plan.findings)
@@ -101,6 +90,22 @@ class FGCLIRenderer:
             command_count=len(commands),
             report=report,
         )
+
+    def describe(self, plan, *, selected=None, state=None):
+        state = dispositions(plan) if state is None else state
+        records = []
+        for item in plan.items:
+            row = asdict(item)
+            row["settings"] = {k: list(v) for k, v in item.settings}
+            row["dependencies"] = list(item.dependencies)
+            disp = state[item.key]
+            if selected is not None and disp in {"CREATE", "CONFIGURE"} and item.key not in selected:
+                disp = "NOT_APPROVED"
+            row["blockers"] = list(item.blockers or (() if disp != "BLOCK" else ("DEPENDENCY_BLOCKED",)))
+            row["render_disposition"] = disp
+            records.append(row)
+
+        return records
 
     def write_files(self, rendered: RenderedFortiGate, output) -> None:
         folder = Path(output)

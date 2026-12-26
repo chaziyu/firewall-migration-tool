@@ -91,19 +91,19 @@ def migrate(input, output, source_vendor, target_vendor, zone_map, target_config
             raise click.ClickException("Target mapping YAML must contain an object")
 
     if pair == ("palo_alto", "fortigate"):
+        if target_config:
+            raise click.ClickException("PAN-OS to FortiGate supports offline source-only conversion; use --zone-map for target mappings")
         try:
             input_text = Path(input).read_text(encoding="utf-8")
-            target_text = Path(target_config).read_text(encoding="utf-8") if target_config else None
-            rendered = exec_service.run_cli_palo_alto_to_fortigate(
+            artifact = exec_service.run_cli_palo_alto_to_fortigate(
                 input_text=input_text,
                 mapping=mapping,
-                target_text=target_text,
                 output_path=output,
             )
         except (ValueError, TypeError, KeyError) as exc:
             raise click.ClickException("Invalid PAN-OS to FortiGate migration input or mappings") from exc
-        click.echo(f"Generated {len(rendered.commands)} CLI lines in {output}")
-        click.echo(f"Plan status: {rendered.report['plan_status']}; FortiGate live deployment is disabled")
+        click.echo(f"Generated {artifact['command_count']} CLI lines in {output}")
+        click.echo(f"Plan status: {artifact['report']['plan_status']}; FortiGate live deployment is disabled")
         return
 
     if target_config:

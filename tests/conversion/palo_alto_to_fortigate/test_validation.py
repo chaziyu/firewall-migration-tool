@@ -5,7 +5,8 @@ from dataclasses import replace
 
 import pytest
 
-from fwmigrate.conversion.palo_alto_to_fortigate.application import build_review, run_migration_pipeline
+from fwmigrate.conversion.palo_alto_to_fortigate.application import prepare_design
+from .helpers import render_plan
 from fwmigrate.conversion.palo_alto_to_fortigate.models import FGMigrationPlan, FGPlannedItem, FGScopedFinding
 from fwmigrate.conversion.palo_alto_to_fortigate.options import FGMigrationOptions
 from fwmigrate.conversion.palo_alto_to_fortigate.planning.source_scope import identity
@@ -127,7 +128,7 @@ def test_valid_objects_convert_despite_unrelated_vpn_validation_and_topology_err
     assert any(i.severity == "error" and i.domain == "ipsec-tunnel" for i in analysis.validation.issues)
 
     # Omit interface mappings too so topology is incomplete while objects stay valid.
-    review = build_review(analysis, _options(analysis, include_interfaces=False), "digest-vpn")
+    review = prepare_design(analysis, _options(analysis, include_interfaces=False), "digest-vpn")
     items = review["draft"]["configuration"]
     by_name = {(i["family"], i["source_name"]): i for i in items}
 
@@ -149,7 +150,7 @@ def test_item_scoped_validation_error_blocks_only_affected_item_and_dependents()
     analysis = _analyze(xml)
     assert any(i.severity == "error" and i.source_name == "bad_net" for i in analysis.validation.issues)
 
-    review = build_review(analysis, _options(analysis), "digest-item")
+    review = prepare_design(analysis, _options(analysis), "digest-item")
     by_name = {(i["family"], i["source_name"]): i for i in review["draft"]["configuration"]}
 
     assert by_name[("address", "valid_net")]["render_disposition"] == "CREATE"
@@ -175,7 +176,7 @@ def test_out_of_scope_validation_error_does_not_block_selected_vsys():
         for i in analysis.validation.issues
     )
 
-    review = build_review(analysis, _options(analysis), "digest-vsys2")
+    review = prepare_design(analysis, _options(analysis), "digest-vsys2")
     items = review["draft"]["configuration"]
     by_name = {(i["family"], i["source_name"]): i for i in items}
 
@@ -207,7 +208,7 @@ def test_scoped_extraction_issue_blocks_traffic_while_unbounded_remains_global_f
             }
         ),
     )
-    review = build_review(scoped_broken, _options(analysis), "digest-scoped-extract")
+    review = prepare_design(scoped_broken, _options(analysis), "digest-scoped-extract")
     by_name = {(i["family"], i["source_name"]): i for i in review["draft"]["configuration"]}
     assert by_name[("address", "valid_net")]["render_disposition"] == "CREATE"
     assert by_name[("service", "web_svc")]["render_disposition"] == "CREATE"
@@ -230,7 +231,7 @@ def test_scoped_extraction_issue_blocks_traffic_while_unbounded_remains_global_f
             }
         ),
     )
-    unbounded_review = build_review(unbounded_broken, _options(analysis), "digest-unbounded")
+    unbounded_review = prepare_design(unbounded_broken, _options(analysis), "digest-unbounded")
     assert "Source extraction or topology is incomplete; correct the source before executable conversion." in unbounded_review["draft"]["findings"]
     assert all(
         i["render_disposition"] == "BLOCK"
@@ -259,7 +260,7 @@ def test_disabled_nat_rule_reports_inactive_coverage_and_does_not_block_policy()
         </nat>"""
     )
     analysis = _analyze(xml)
-    _, rendered, _ = run_migration_pipeline(analysis, _options(analysis))
+    _, rendered, _ = render_plan(analysis, _options(analysis))
     by_family = {}
     for row in rendered.report["items"]:
         by_family.setdefault(row["family"], []).append(row)
@@ -301,7 +302,7 @@ def test_validate_plan_still_enforces_required_fields_with_unrelated_scoped_find
 def test_draft_digest_changes_when_scoped_findings_change():
     analysis = _analyze(_base_xml())
     opts = _options(analysis)
-    clean_review = build_review(analysis, opts, "same-digest")
+    clean_review = prepare_design(analysis, opts, "same-digest")
 
     vsys_scope = next(s for s in analysis.config.scopes if s.kind == "vsys")
     with_issue = replace(
@@ -322,7 +323,7 @@ def test_draft_digest_changes_when_scoped_findings_change():
             )
         ),
     )
-    dirty_review = build_review(with_issue, opts, "same-digest")
+    dirty_review = prepare_design(with_issue, opts, "same-digest")
     assert clean_review["draft"]["digest"] != dirty_review["draft"]["digest"]
     assert len(dirty_review["draft"]["scoped_findings"]) > len(clean_review["draft"]["scoped_findings"])
     # Ensure FGCLIRenderer handles options object too.

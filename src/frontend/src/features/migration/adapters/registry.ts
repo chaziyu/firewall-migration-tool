@@ -1,13 +1,10 @@
 import { postJson } from '../../../api/client'
 import type { SourceEvidence } from '../../../storage/workspaceTypes'
 import type { MigrationPairOption } from '../../source/types'
-import { normalizeAsaPlanItems } from './vendorSuggestions'
 import { coverageReviewRows, summarizePlanItems } from './normalization'
-import type { AsaMigrationPlanItem } from '../ciscoAsaToFortigate/migrationApi'
 import { checkpointToFortigateAdapter } from '../checkpointToFortigate/adapter'
 import { checkpointToPaloAltoAdapter } from '../checkpointToPaloAlto/adapter'
-import { ciscoAsaToFortigateAdapter } from '../ciscoAsaToFortigate/adapter'
-import { ciscoAsaToPaloAltoAdapter } from '../ciscoAsaToPaloAlto/adapter'
+import { ciscoAsaToFortigateAdapter, ciscoAsaToPaloAltoAdapter } from '../ciscoAsa/adapter'
 import { fortigateToPaloAltoAdapter } from '../fortigateToPaloAlto/adapter'
 import { paloAltoToFortigateAdapter } from '../paloAltoToFortigate/adapter'
 import {
@@ -30,7 +27,7 @@ const ADAPTER_REGISTRY: Record<string, MigrationAdapter> = {
 }
 
 export function supportsSelectiveConversion(pairId: string): boolean {
-  return Boolean(ADAPTER_REGISTRY[pairId]) && !['cisco_asa_to_fortigate', 'cisco_asa_to_palo_alto'].includes(pairId)
+  return Boolean(ADAPTER_REGISTRY[pairId])
 }
 
 export function availableMigrationPairs(pairs: MigrationPairOption[], vendor?: string): UnifiedPairMeta[] {
@@ -48,10 +45,8 @@ export function availableMigrationPairs(pairs: MigrationPairOption[], vendor?: s
 }
 
 export function previewReviewItems(pairId: string, raw: unknown) {
-  const review = raw as { draft?: { configuration?: PlanItemLike[] }; report?: { items?: PlanItemLike[]; coverage?: { records?: PlanItemLike[]; unplanned?: PlanItemLike[] } }; plan?: { items?: AsaMigrationPlanItem[] } } | null
-  const items = (pairId === 'cisco_asa_to_fortigate' || pairId === 'cisco_asa_to_palo_alto') && review?.plan?.items
-    ? normalizeAsaPlanItems(review.plan.items)
-    : review?.draft?.configuration ?? review?.report?.items ?? []
+  const review = raw as { draft?: { configuration?: PlanItemLike[] }; report?: { items?: PlanItemLike[]; coverage?: { records?: PlanItemLike[]; unplanned?: PlanItemLike[] } } } | null
+  const items = review?.draft?.configuration ?? review?.report?.items ?? []
   const summary = summarizePlanItems([...items.filter(item => !item.scope_excluded), ...(pairId.startsWith('fortigate_to_') && pairId !== 'fortigate_to_palo_alto' ? coverageReviewRows(review?.report?.coverage) : [])])
   return [...summary.convertedItems, ...summary.excludedItems]
 }
@@ -95,7 +90,7 @@ export async function prepareUnifiedMigration(
 ): Promise<UnifiedPreparedState> {
   const { meta, adapter } = resolveAdapter(pairId)
   const state = await adapter.prepare({ pairId, meta, source, matchValues })
-  const fields = pairId === 'fortigate_to_palo_alto' ? state.fields : await fetchBackendRecommendations(pairId, state.fields)
+  const fields = supportsSelectiveConversion(pairId) ? state.fields : await fetchBackendRecommendations(pairId, state.fields)
   return { ...state, fields, ...(includeReviewItems ? { reviewItems: previewReviewItems(pairId, state.raw) } : {}) }
 }
 

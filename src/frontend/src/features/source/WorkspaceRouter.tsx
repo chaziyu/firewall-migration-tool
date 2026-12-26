@@ -142,7 +142,7 @@ export function WorkspaceRouter({
 
       {preview && view === 'migration' && (
         <div className="workflow-panel">
-          {(vendor === 'fortigate' || vendor === 'palo_alto' || vendor === 'cisco_asa') && preview.source_evidence ? (
+          {(vendor === 'fortigate' || vendor === 'palo_alto' || vendor === 'cisco_asa' || vendor === 'checkpoint') && preview.source_evidence ? (
             <Suspense fallback={<LoadingState label="Loading migration workflow…" />}>
               <UnifiedMigrationWorkflow
                 key={previewId}
@@ -157,7 +157,7 @@ export function WorkspaceRouter({
             <section className="source-configuration fw-landing-panel" aria-label="Convert configuration unavailable">
               <AlertBox tone="info" title={`Conversion is not available for ${vendorDisplay}`}>
                 <p>
-                  Configuration conversion currently supports FortiGate, Palo Alto PAN-OS, and Cisco ASA source configurations. You can still inspect this configuration in Read Config.
+                  Configuration conversion currently supports FortiGate, Palo Alto PAN-OS, Cisco ASA, and Check Point source configurations. You can still inspect this configuration in Read Config.
                 </p>
               </AlertBox>
               <div className="fw-landing-actions">

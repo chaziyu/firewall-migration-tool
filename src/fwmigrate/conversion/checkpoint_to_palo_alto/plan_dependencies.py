@@ -57,7 +57,7 @@ def validate_plan(plan):
         raise ValueError("Check Point to PAN-OS plan contains duplicate item keys")
     ordered_items(plan)
     for item in plan.items:
-        if item.target_disposition not in {None, "CREATE", "REUSE", "BLOCK"}:
+        if item.target_disposition not in {None, "CREATE", "BLOCK"}:
             raise ValueError("Invalid target disposition")
     return plan
 

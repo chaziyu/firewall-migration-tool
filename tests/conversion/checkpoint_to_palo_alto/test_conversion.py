@@ -1,6 +1,5 @@
 """End-to-end conversion, fail-closed checks, target snapshot, and CLI tests for Check Point -> PAN-OS."""
 
-from copy import deepcopy
 import json
 
 from click.testing import CliRunner
@@ -9,12 +8,13 @@ from fwmigrate.conversion.checkpoint_to_palo_alto import (
     CPPANMigrationOptions,
     CheckPointToPaloAltoPlanner,
 )
-from fwmigrate.conversion.checkpoint_to_palo_alto.application import (
-    approve_design,
-    build_artifact,
-    build_review,
-    run_migration_pipeline,
-)
+from fwmigrate.conversion.checkpoint_to_palo_alto.rendering.panos import PANSetRenderer
+
+
+def run_migration_pipeline(analysis, options):
+    plan = CheckPointToPaloAltoPlanner().plan(analysis.config, analysis.derived, options)
+    return plan, PANSetRenderer().render(plan), options
+
 from fwmigrate.main import cli
 from fwmigrate.source_reporting import source_reporters
 
@@ -314,87 +314,14 @@ def test_checkpoint_to_palo_alto_fail_closed_cases():
     assert "SOURCE_ITEM_EXPLICITLY_DISABLED_NOT_RENDERED" in by_name["Disabled_NAT"].blockers
 
 
-def test_checkpoint_to_palo_alto_target_snapshot_comparison_and_review():
-    from tests.support.web import complete_checkpoint_scope
-
-    analysis = _analyze(complete_checkpoint_scope(_cp_bundle()))
-    target_xml = """<config version="11.1.0">
-  <devices>
-    <entry name="localhost.localdomain">
-      <vsys>
-        <entry name="vsys1">
-          <address>
-            <entry name="Web_Srv">
-              <ip-netmask>10.0.0.10/32</ip-netmask>
-            </entry>
-            <entry name="LAN_Net">
-              <ip-netmask>10.9.9.0/24</ip-netmask>
-            </entry>
-          </address>
-          <rulebase>
-            <security>
-              <rules>
-                <entry name="Existing_Rule">
-                  <from><member>any</member></from>
-                  <to><member>any</member></to>
-                  <source><member>any</member></source>
-                  <destination><member>any</member></destination>
-                  <service><member>any</member></service>
-                  <action>allow</action>
-                </entry>
-              </rules>
-            </security>
-          </rulebase>
-        </entry>
-      </vsys>
-    </entry>
-  </devices>
-</config>"""
-    target_analysis = source_reporters.get("palo_alto").analyze_source(target_xml)
-    review = build_review(
-        analysis,
-        {"target_vsys": "vsys1"},
-        "src-digest-1",
-        target=target_analysis,
-        target_source_text=target_xml,
-    )
-    by_name = {r.source_name: r for r in review["plan"].items}
-    assert by_name["Web_Srv"].target_disposition == "REUSE"
-    assert "TARGET_OBJECT_CONFLICT" in by_name["LAN_Net"].blockers
-    assert "TARGET_SECURITY_RULEBASE_NOT_EMPTY" in by_name["Allow_App"].blockers
-
-    # Clean empty target allows approve & build of selected non-blocked items
-    clean_xml = deepcopy(target_xml).replace("10.9.9.0/24", "10.0.0.0/24").split("<rulebase>")[0] + "</entry></vsys></entry></devices></config>"
-    clean_target = source_reporters.get("palo_alto").analyze_source(clean_xml)
-    clean_review = build_review(
-        analysis,
-        {"target_vsys": "vsys1"},
-        "src-digest-2",
-        target=clean_target,
-        target_source_text=clean_xml,
-    )
-    selectable = [
-        r["key"]
-        for r in clean_review["report"]["items"]
-        if r["render_disposition"] in {"CREATE", "CONFIGURE", "REUSE"}
-    ]
-    approval = approve_design(clean_review, clean_review["draft"], selectable)
-    artifact = build_artifact(
-        analysis,
-        {"target_vsys": "vsys1"},
-        "src-digest-2",
-        approval,
-        target=clean_target,
-        target_source_text=clean_xml,
-    )
-    assert artifact["deployment_available"] is False
-    assert "set vsys vsys1 address Guest_Range" in artifact["command_text"]
 
 
 def test_checkpoint_to_palo_alto_cli_migrate(tmp_path):
     src_file = tmp_path / "cp_export.json"
     out_dir = tmp_path / "pan_out"
-    src_file.write_text(json.dumps(_cp_bundle()), encoding="utf-8")
+    from tests.support.web import complete_checkpoint_scope
+
+    src_file.write_text(json.dumps(complete_checkpoint_scope(_cp_bundle())), encoding="utf-8")
 
     result = CliRunner().invoke(
         cli,
@@ -417,7 +344,7 @@ def test_checkpoint_to_palo_alto_cli_migrate(tmp_path):
     assert out_file.exists()
     content = out_file.read_text(encoding="utf-8")
     assert "set vsys vsys1 address Web_Srv ip-netmask 10.0.0.10/32" in content
-    assert "set vsys vsys1 rulebase security rules Allow_App" not in content
+    assert "set vsys vsys1 rulebase security rules" in content
 
 
 def test_active_dnat_blocks_incomplete_nat_and_dependent_policy_export():

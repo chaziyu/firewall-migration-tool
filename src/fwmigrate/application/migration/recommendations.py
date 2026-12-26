@@ -7,7 +7,6 @@ from typing import Any
 
 TARGET_VENDOR_BY_PAIR: dict[str, str] = {
     "fortigate_to_palo_alto": "palo_alto",
-    "palo_alto_to_fortigate": "fortigate",
     "cisco_asa_to_fortigate": "fortigate",
     "cisco_asa_to_palo_alto": "palo_alto",
     "checkpoint_to_palo_alto": "palo_alto",

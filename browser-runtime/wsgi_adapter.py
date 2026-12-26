@@ -173,8 +173,7 @@ def dispatch(metadata, body, mounted=None, progress=None):
         payload = response.get_data()
         if len(payload) > MAX_RESPONSE_BYTES:
             # Report only a fixed operation class and byte count, never config data.
-            operation = ("migration approval" if route.endswith("/approve") else
-                         "migration generation" if route == "/api/migration/design/generate" or route.endswith("/build") else
+            operation = ("migration generation" if route.endswith("/design/generate") else
                          "migration result page" if route == "/api/migration/browser-artifact-page" else
                          "migration preparation" if route.endswith("/prepare") else "local operation")
             return reply(413, {"success": False, "error":

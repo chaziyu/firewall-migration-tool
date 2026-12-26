@@ -14,6 +14,7 @@ import { ConversionResults } from './components/ConversionResults'
 import { MappingEditor } from './components/MappingEditor'
 import { PairSelection } from './components/PairSelection'
 import { ScopeSummary } from './components/ScopeSummary'
+import { supportsSelectiveConversion } from './adapters/registry'
 import { useMigrationMappings } from './hooks/useMigrationMappings'
 import { useMigrationResults } from './hooks/useMigrationResults'
 import { useMigrationWorkflow } from './hooks/useMigrationWorkflow'
@@ -243,7 +244,7 @@ export function UnifiedMigrationWorkflow({
         )}
 
         {error && <ErrorBanner message={error} />}
-        {phase === 'idle' && activePairId === 'fortigate_to_palo_alto' && (
+        {phase === 'idle' && supportsSelectiveConversion(activePairId) && (
           <div className={styles.card}>
             <h3 className={styles.cardTitle}>Conversion scope</h3>
             <label>Plan <select value={matchValues.__planning_scope || 'full'} onChange={event => setMatchValues(event.target.value === 'full' ? {} : { __planning_scope: event.target.value })}>
@@ -283,7 +284,7 @@ export function UnifiedMigrationWorkflow({
               {reviewView === 'summary' && <>
                 <ScopeSummary prepared={prepared} showBreakdown={showScopeBreakdown} onToggleBreakdown={() => setShowScopeBreakdown(v => !v)} />
                 <p className={styles.muted}>Offline candidate only. Review exclusions and validate policies, NAT, routing and VPN on the target before applying.</p>
-                {activePairId === 'fortigate_to_palo_alto' && <Button type="button" variant="secondary" size="compact" onClick={() => { showReview('summary'); resetPlanningScope() }}>Change planning scope</Button>}
+                {supportsSelectiveConversion(activePairId) && <Button type="button" variant="secondary" size="compact" onClick={() => { showReview('summary'); resetPlanningScope() }}>Change planning scope</Button>}
                 <MigrationPlanReview key={reviewKey + ':items'} items={prepared.reviewItems ?? []} reviewCurrent={reviewCurrent} selectiveAvailable={Boolean(activeMeta.selectiveAvailable)} selectedCategories={selectedCategories} onSelectCategories={setSelectedCategories} downloadingId={downloadingId} onExportCsv={rows => handleReviewCsv('planned', rows)} />
               </>}
             {reviewView === 'mappings' && <MappingEditor

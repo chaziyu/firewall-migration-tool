@@ -228,14 +228,3 @@ export type GenericRequirementInput = {
   value?: unknown
   choices?: string[]
 }
-
-export const PA_FG_DEFAULT_OPTIONS = {
-  source_scope: '',
-  vdom: 'root',
-  interfaces: {},
-  zones: {},
-  routers: {},
-  profile: {},
-  timezone: '',
-  policy_settings: {},
-}

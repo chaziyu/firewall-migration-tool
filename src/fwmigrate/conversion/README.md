@@ -61,3 +61,10 @@ It has no live FortiGate deployment path.
 See [`docs/architecture/migration.md`](../../../docs/architecture/migration.md) and `palo_alto_to_fortigate/`.
 
 The Check Point source pairs generate reviewed native FortiOS and PAN-OS candidates. Source completeness and policy/NAT proof remain mandatory.
+
+The Check Point pairs share source scoping and offline preparation and generation
+in `checkpoint_source_scope.py` and `checkpoint_offline.py`. Each pair retains
+its own target planning, options and renderer. Object scopes skip traffic
+planning. Full plans fail closed on blocking findings. The former destination
+comparison and approval APIs are retired. See the migration architecture guide
+for artifact verification and CLI behavior.

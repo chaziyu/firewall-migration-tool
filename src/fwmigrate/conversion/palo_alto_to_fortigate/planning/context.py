@@ -7,11 +7,11 @@ from fwmigrate.vendors.palo_alto.transform.effective_values import SERVICE_REFER
 
 
 class PlanningContext:
-    def __init__(self, source, derived, options, scope):
+    def __init__(self, source, derived, options, scope, *, planning_scope="full"):
         self.source, self.derived, self.options, self.scope = source, derived, options, scope
         self.predefined_services = {}
         self.dnat_services = {}
-        self.predefined_ports = predefined_service_ports(source)
+        self.predefined_ports = predefined_service_ports(source) if planning_scope in {"full", "services", "objects"} else {}
         # One planning context owns the immutable source/scope for overlap proofs.
         self.overlap_indexes = {}
         self.overlap_resolutions = {}
@@ -21,8 +21,19 @@ class PlanningContext:
                         for obj in getattr(source, field) if in_scope(obj, scope)}
         self.names = allocate_plan_names(self.objects.values(), "name")
         self.references = {}
+        group_owners = None
+        if planning_scope != "full":
+            groups = ()
+            if planning_scope in {"addresses", "objects"}:
+                groups += tuple(source.address_groups)
+            if planning_scope in {"services", "objects"}:
+                groups += tuple(source.service_groups)
+            group_owners = {(obj.source_path, obj.name, pan_scope_identity(obj.scope))
+                            for obj in groups if in_scope(obj, scope)}
         for reference in derived.reference_resolutions:
             scope_key = pan_scope_identity(reference.source_scope) if reference.source_scope else "unscoped"
+            if group_owners is not None and (reference.owner_source_path, reference.owner_name, scope_key) not in group_owners:
+                continue
             key = (reference.owner_source_path, reference.owner_name, scope_key, reference.owner_field, reference.reference_name)
             self.references.setdefault(key, []).append(reference)
         self.targets = {}

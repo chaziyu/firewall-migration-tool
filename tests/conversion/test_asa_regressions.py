@@ -8,7 +8,10 @@ import pytest
 from fwmigrate.vendors.cisco_asa.source_report import extract_cisco_asa_source
 from fwmigrate.conversion.cisco_asa_to_fortigate import (
     ASAFGMigrationOptions,
-    convert as fg_convert,
+)
+from fwmigrate.conversion.cisco_asa_to_fortigate.application import (
+    generate_all_ready as fg_generate_all,
+    prepare_design as fg_prepare,
 )
 from fwmigrate.conversion.cisco_asa_to_fortigate.planning.naming import DeterministicNamingRegistry
 from fwmigrate.conversion.cisco_asa_to_fortigate.planning.nat import plan_nat as fg_plan_nat
@@ -26,7 +29,10 @@ from fwmigrate.conversion.cisco_asa_to_fortigate.validation.packet_flow import (
 )
 from fwmigrate.conversion.cisco_asa_to_palo_alto import (
     ASAPAMigrationOptions,
-    convert as pan_convert,
+)
+from fwmigrate.conversion.cisco_asa_to_palo_alto.application import (
+    generate_all_ready as pan_generate_all,
+    prepare_design as pan_prepare,
 )
 from fwmigrate.web import create_app
 
@@ -235,12 +241,18 @@ def test_section44_regression_fixtures_both_pairs(name: str, entry: tuple[str, b
         allow_default_route_egress=True,
         allow_same_security_override=True,
     )
-    fg_res1 = fg_convert(analysis, fg_opts, target_snapshot=_fg_clean_snap())
-    fg_res2 = fg_convert(analysis, fg_opts, target_snapshot=_fg_clean_snap())
+    fg_p1 = fg_prepare(analysis, fg_opts, f"src-{name}")
+    fg_p2 = fg_prepare(analysis, fg_opts, f"src-{name}")
     # Determinism check
-    assert fg_res1.plan.plan_digest == fg_res2.plan.plan_digest
-    assert fg_res1.candidate_sha256 == fg_res2.candidate_sha256
-    assert fg_res1.plan.deployment_ready is expected_ready, f"{name} FG blockers: {fg_res1.plan.deployment_blockers}"
+    assert fg_p1["draft"]["digest"] == fg_p2["draft"]["digest"]
+    assert fg_p1["_plan"].plan_digest == fg_p2["_plan"].plan_digest
+    fg_ok = (
+        not fg_p1["draft"]["scope_blocked"]
+        and fg_p1["draft"]["validation"]["passed"]
+        and not any(r["render_disposition"] == "BLOCK" for r in fg_p1["draft"]["configuration"])
+        and not any(d.severity == "blocker" and not d.resolved for d in fg_p1["_plan"].decisions)
+    )
+    assert fg_ok is expected_ready, f"{name} FG decisions: {[d.code for d in fg_p1['_plan'].decisions if d.severity == 'blocker']}"
 
     pan_opts = ASAPAMigrationOptions(
         interface_mapping={"inside": "ethernet1/1", "outside": "ethernet1/2", "dmz": "ethernet1/3", "GigabitEthernet0/0": "ethernet1/1", "mgmt_if": "ethernet1/1"},
@@ -249,11 +261,17 @@ def test_section44_regression_fixtures_both_pairs(name: str, entry: tuple[str, b
         allow_default_route_egress=True,
         allow_same_zone_security_collapse=True,
     )
-    pan_res1 = pan_convert(analysis, pan_opts, target_snapshot=_pan_clean_snap())
-    pan_res2 = pan_convert(analysis, pan_opts, target_snapshot=_pan_clean_snap())
-    assert pan_res1.plan.plan_digest == pan_res2.plan.plan_digest
-    assert pan_res1.candidate_sha256 == pan_res2.candidate_sha256
-    assert pan_res1.plan.deployment_ready is expected_ready, f"{name} PAN blockers: {pan_res1.plan.deployment_blockers}"
+    pan_p1 = pan_prepare(analysis, pan_opts, f"src-{name}")
+    pan_p2 = pan_prepare(analysis, pan_opts, f"src-{name}")
+    assert pan_p1["draft"]["digest"] == pan_p2["draft"]["digest"]
+    assert pan_p1["_plan"].plan_digest == pan_p2["_plan"].plan_digest
+    pan_ok = (
+        not pan_p1["draft"]["scope_blocked"]
+        and pan_p1["draft"]["validation"]["passed"]
+        and not any(r["render_disposition"] == "BLOCK" for r in pan_p1["draft"]["configuration"])
+        and not any(d.severity == "blocker" and not d.resolved for d in pan_p1["_plan"].decisions)
+    )
+    assert pan_ok is expected_ready, f"{name} PAN decisions: {[d.code for d in pan_p1['_plan'].decisions if d.severity == 'blocker']}"
 
 
 def test_bounded_packet_flow_equivalence_positive_negative_and_boundaries():
@@ -285,8 +303,9 @@ access-group OUTSIDE_IN in interface outside
         authorized_configure_interfaces=("port1", "port2"),
         allow_default_route_egress=True,
     )
-    res = fg_convert(analysis, opts, target_snapshot=_fg_clean_snap())
-    assert res.plan.deployment_ready is True
+    fg_p = fg_prepare(analysis, opts, "packet-flow")
+    plan = fg_p["_plan"]
+    assert not any(r["render_disposition"] == "BLOCK" for r in fg_p["draft"]["configuration"])
 
     scoped, _, _ = fg_scope(analysis.config, analysis.derived, opts)
     naming = DeterministicNamingRegistry(opts.target_vdom)
@@ -312,7 +331,7 @@ access-group OUTSIDE_IN in interface outside
     ]
     for pkt in flows:
         src_r = evaluate_packet_flow_on_source(pkt, policies=pols, nat=nat, routes=routes, topology=topo)
-        tgt_r = evaluate_packet_flow_on_target(pkt, res.plan, policies=pols, nat=nat, routes=routes, topology=topo)
+        tgt_r = evaluate_packet_flow_on_target(pkt, plan, policies=pols, nat=nat, routes=routes, topology=topo)
         assert src_r.action == tgt_r.action, f"Action mismatch for {pkt}: {src_r} vs {tgt_r}"
         assert src_r.translated_destination_ip == tgt_r.translated_destination_ip
         assert src_r.translated_destination_port == tgt_r.translated_destination_port
@@ -338,42 +357,53 @@ access-group INSIDE_IN in interface inside
     app = create_app({"TESTING": True, "WEB_MODE": "local"})
     client = app.test_client()
 
-    # FortiGate review + command-preview + bundle via Web API
+    fg_opts = {"interface_mapping": {"inside": "port1", "outside": "port2"}, "allow_default_route_egress": True}
+    # FortiGate prepare + generate via Web API
     r_fg = client.post(
-        "/api/migration/cisco_asa_to_fortigate/review",
-        json={
-            "source": {"vendor": "cisco_asa", "source_text": cfg},
-            "options": {
-                "interface_mapping": {"inside": "port1", "outside": "port2"},
-                "allow_default_route_egress": True,
-            },
-        },
+        "/api/migration/cisco_asa_to_fortigate/design/prepare",
+        json={"source": {"vendor": "cisco_asa", "source_text": cfg}, "options": fg_opts},
     )
     assert r_fg.status_code == 200
     data_fg = r_fg.get_json()
     assert data_fg["success"] is True
-    assert data_fg["deployment_ready"] is False  # no target snapshot provided
-    assert any(d["code"] == "TARGET_SNAPSHOT_REQUIRED" for d in data_fg["decisions"]["decisions"])
-    assert any("NOT VERIFIED FOR DEPLOYMENT" in line for line in data_fg["candidate_commands"])
+    assert data_fg["draft"]["workflow_mode"] == "OFFLINE_EXPORT"
+    assert data_fg["draft"]["destination_verified"] is False
+    ready_fg = [r["key"] for r in data_fg["draft"]["configuration"] if r["render_disposition"] in {"CREATE", "CONFIGURE"} and not r["blockers"]]
+    g_fg = client.post(
+        "/api/migration/cisco_asa_to_fortigate/design/generate",
+        json={"source": {"vendor": "cisco_asa", "source_text": cfg}, "options": fg_opts, "draft_digest": data_fg["draft"]["digest"], "selected_groups": ready_fg},
+    )
+    assert g_fg.status_code == 200
+    assert any("NOT VERIFIED FOR DEPLOYMENT" in line for line in g_fg.get_json()["artifact"]["commands"])
 
-    # PAN-OS review + command-preview via Web API
+    # Retired review route must return 404
+    assert client.post("/api/migration/cisco_asa_to_fortigate/review", json={"source": {"vendor": "cisco_asa", "source_text": cfg}}).status_code == 404
+
+    # PAN-OS prepare + generate + command-preview via Web API
+    pan_opts = {
+        "interface_mapping": {"inside": "ethernet1/1", "outside": "ethernet1/2"},
+        "zone_mapping": {"inside": "trust", "outside": "untrust"},
+        "allow_default_route_egress": True,
+    }
     r_pan = client.post(
-        "/api/migration/cisco_asa_to_palo_alto/command-preview",
-        json={
-            "source": {"vendor": "cisco_asa", "source_text": cfg},
-            "options": {
-                "interface_mapping": {"inside": "ethernet1/1", "outside": "ethernet1/2"},
-                "zone_mapping": {"inside": "trust", "outside": "untrust"},
-                "allow_default_route_egress": True,
-            },
-        },
+        "/api/migration/cisco_asa_to_palo_alto/design/prepare",
+        json={"source": {"vendor": "cisco_asa", "source_text": cfg}, "options": pan_opts},
     )
     assert r_pan.status_code == 200
-    data_pan = r_pan.get_json()
-    assert data_pan["success"] is True
-    assert data_pan["deployable_text"] is None
-    assert "NOT VERIFIED FOR DEPLOYMENT" in data_pan["candidate_text"]
-    assert "set vsys vsys1 rulebase security rules" in data_pan["candidate_text"]
+    draft_pan = r_pan.get_json()["draft"]
+    ready_pan = [r["key"] for r in draft_pan["configuration"] if r["render_disposition"] in {"CREATE", "CONFIGURE"} and not r["blockers"]]
+    g_pan = client.post(
+        "/api/migration/cisco_asa_to_palo_alto/design/generate",
+        json={"source": {"vendor": "cisco_asa", "source_text": cfg}, "options": pan_opts, "draft_digest": draft_pan["digest"], "selected_groups": ready_pan},
+    )
+    assert g_pan.status_code == 200
+    p_pan = client.post(
+        "/api/migration/cisco_asa_to_palo_alto/command-preview",
+        json={"source": {"vendor": "cisco_asa", "source_text": cfg}, "artifact": g_pan.get_json()["artifact"]},
+    )
+    assert p_pan.status_code == 200
+    assert "NOT VERIFIED FOR DEPLOYMENT" in p_pan.get_json()["text"]
+    assert "set vsys vsys1 rulebase security rules" in p_pan.get_json()["text"]
 
     # CLI integration check via Click runner
     from click.testing import CliRunner
@@ -382,13 +412,13 @@ access-group INSIDE_IN in interface inside
     in_file = tmp_path / "asa.cfg"
     in_file.write_text(cfg, encoding="utf-8")
     map_file = tmp_path / "map.yaml"
-    map_file.write_text(json.dumps({"interface_mapping": {"inside": "port1", "outside": "port2"}, "allow_default_route_egress": True}), encoding="utf-8")
+    map_file.write_text(json.dumps(fg_opts), encoding="utf-8")
     out_dir = tmp_path / "fg_out"
     res = CliRunner().invoke(
         cli,
         ["migrate", "--source-vendor", "cisco_asa", "--target-vendor", "fortigate", "--input", str(in_file), "--output", str(out_dir), "--format", "conf", "--zone-map", str(map_file)],
     )
     assert res.exit_code == 0, res.output
-    assert (out_dir / "candidate_config.conf").exists()
-    assert (out_dir / "coverage_report.json").exists()
+    assert (out_dir / "fortigate_config.conf").exists() or (out_dir / "fortigate_config_partial.conf").exists()
+    assert (out_dir / "migration_report.json").exists()
     assert not (out_dir / "deployable_config.conf").exists()

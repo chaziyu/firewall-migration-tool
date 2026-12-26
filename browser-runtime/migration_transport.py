@@ -11,6 +11,7 @@ PAIR_NAMES = frozenset({
     "fortigate_to_palo_alto",
     "palo_alto_to_fortigate",
     "checkpoint_to_fortigate", "checkpoint_to_palo_alto",
+    "cisco_asa_to_fortigate", "cisco_asa_to_palo_alto",
 })
 REF = "_browser_ref"
 PAGES = "_browser_pages"
@@ -21,12 +22,14 @@ def route_identity(path):
     if not path.startswith(prefix):
         return None, None
     tail = path[len(prefix):]
-    if tail == "design/generate":
-        return "fortigate_to_palo_alto", "build"
-    if tail in {"design/prepare", "bundle", "download", "command-preview"}:
+    if tail in {"design/prepare", "design/generate", "bundle", "download", "command-preview"}:
         return "fortigate_to_palo_alto", tail
     pair, _, action = tail.partition("/")
-    return (pair, action) if pair in PAIR_NAMES else (None, None)
+    if pair in PAIR_NAMES - {"fortigate_to_palo_alto"} and action in {
+        "design/prepare", "design/generate", "command-preview", "commands", "bundle",
+    }:
+        return pair, action
+    return None, None
 
 
 def within_budget(value, limit=MAX_RETAINED_BYTES):
@@ -56,33 +59,31 @@ def within_budget(value, limit=MAX_RETAINED_BYTES):
 
 
 class RetainedMigration:
-    """One approval and one generated artifact at most, within a single tab."""
+    """One generated artifact at most, within a single tab."""
 
     def __init__(self):
-        self.approval = None
         self.artifact = None
 
     def clear(self):
-        self.approval = self.artifact = None
+        self.artifact = None
 
-    def retain(self, kind, pair, value):
+    def retain(self, pair, value):
         if not isinstance(value, dict) or not within_budget(value):
             raise OverflowError("Migration evidence exceeds the browser retention budget.")
         token = token_hex(16)
-        setattr(self, kind, (pair, token, value))
+        self.artifact = (pair, token, value)
         return {REF: token}
 
-    def resolve(self, kind, pair, ref):
-        entry = getattr(self, kind)
+    def resolve(self, pair, ref):
+        entry = self.artifact
         if not entry or entry[0] != pair or not isinstance(ref, dict) or ref.get(REF) != entry[1]:
             raise LookupError("Local migration result expired. Prepare and generate it again.")
         return entry[2]
 
     def project_artifact(self, pair, artifact):
-        reference = self.retain("artifact", pair, artifact)
-        self.approval = None
+        reference = self.retain(pair, artifact)
         projection = {**reference}
-        for key in ("artifact_id", "command_count", "command_sha256", "signature", "command_text", "files", "expires_at"):
+        for key in ("artifact_id", "command_count", "command_sha256", "expires_at"):
             if key in artifact:
                 projection[key] = artifact[key]
         pages = {}
@@ -160,19 +161,13 @@ def install(app):
         pair, action = route_identity(request.path.rstrip("/"))
         if not pair:
             return None
-        if action in {"design/prepare", "design/approve"}:
+        if action == "design/prepare":
             store.clear()
-        if action == "build":
-            store.artifact = None
-            if request.path.rstrip("/") == "/api/migration/design/generate":
-                store.approval = None
-                return None
-            kind = "approval"
-            field = "approval"
-        elif action not in {"design/prepare", "design/approve"}:
-            kind, field = "artifact", "artifact"
-        else:
             return None
+        if action == "design/generate":
+            store.clear()
+            return None
+        field = "artifact"
         if not request.is_json:
             return None
         payload = request.get_json(silent=True)
@@ -180,7 +175,7 @@ def install(app):
             ref = payload.get(field)
             if isinstance(ref, dict) and REF in ref:
                 try:
-                    payload[field] = store.resolve(kind, pair, ref)
+                    payload[field] = store.resolve(pair, ref)
                 except LookupError as exc:
                     return original_response({"success": False, "error": str(exc)}), 409
         return None
@@ -241,11 +236,7 @@ def install(app):
         if not isinstance(data, dict) or data.get("success") is not True:
             return original_response(*args, **kwargs)
         try:
-            if action == "design/approve":
-                field = "approval"
-                if isinstance(data.get(field), dict):
-                    return original_response({"success": True, field: store.retain("approval", pair, data[field])})
-            elif action == "build" and isinstance(data.get("artifact"), dict):
+            if action == "design/generate" and isinstance(data.get("artifact"), dict):
                 projection, pages = store.project_artifact(pair, data["artifact"])
                 # Keep only the small status/count fields actually consumed by React.
                 output = {key: data[key] for key in ("success", "artifact_id", "plan_status", "command_count", "command_sha256", "counts", "render_summary") if key in data}

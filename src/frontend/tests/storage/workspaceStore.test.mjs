@@ -2,13 +2,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { clearWorkspace, restoreWorkspace, saveWorkspace, workspace, workspaceExpired } from '../../src/storage/workspaceStore.ts'
 
-test('reverse migration authority is memory-only and clears when source context changes', async () => {
+test('migration authority is memory-only and clears when source context changes', async () => {
   await clearWorkspace()
   await saveWorkspace({ preview: { source_evidence: { vendor: 'palo_alto', source_text: '<config />' } } })
-  await saveWorkspace({ panosMigration: { pairId: 'palo_alto_to_fortigate', sourceKey: 'old', options: { vdom: 'root' }, approval: { signature: 'signed' }, artifact: { artifact_id: 'old' } } })
-  assert.equal(workspace().panosMigration.approval.signature, 'signed')
+  await saveWorkspace({ migrationPairId: 'palo_alto_to_fortigate', artifact: { artifact_id: 'old' } })
+  assert.equal(workspace().artifact.artifact_id, 'old')
   await saveWorkspace({ preview: { source_evidence: { vendor: 'palo_alto', source_text: '<config version="11.1" />' } } })
-  assert.equal(workspace().panosMigration, null)
+  assert.equal(workspace().artifact, null)
   await clearWorkspace()
 })
 
@@ -133,12 +133,11 @@ test('switching migration pairs revokes approvals, artifacts, and pair workspace
     decisionDocument: { design_approval: { signature: 'old' } },
     deterministicDraft: { digest: 'old' },
     artifact: { artifact_id: 'old' },
-    panosMigration: { pairId: 'palo_alto_to_fortigate', sourceKey: 'source', approval: { signature: 'pan' } },
   })
   await saveWorkspace({ migrationPairId: 'palo_alto_to_fortigate' })
   assert.equal(workspace().decisionDocument, null)
   assert.equal(workspace().deterministicDraft, null)
   assert.equal(workspace().artifact, null)
-  assert.equal(workspace().panosMigration, null)
+  assert.equal('panosMigration' in workspace(), false)
   await clearWorkspace()
 })

@@ -1,16 +1,19 @@
 """Decision requirements for Check Point R81 to Palo Alto PAN-OS 11.1."""
 
 from .models import CPPANMigrationDecision
-from .planning.source_scope import available_domains, source_scopes
+from ..checkpoint_source_scope import _domain_aliases, available_domains, gateway_choices, in_source_domain
 from ..checkpoint_ordered_layers import ALL_PACKAGE_LAYERS
 
 
-def build_mapping_requirements(config, options):
-    domains = available_domains(config)
-    scopes = domains if domains else source_scopes(config)
-    packages = sorted({p.name for p in getattr(config, "policy_packages", ()) or () if getattr(p, "name", None)})
-    layers = sorted({ly.name for ly in getattr(config, "access_layers", ()) or () if getattr(ly, "name", None) and not getattr(ly, "parent_rule_uid", None)})
-    return (
+def build_mapping_requirements(config, options, *, planning_scope="full", domains=None, aliases=None):
+    domains = available_domains(config) if domains is None else domains
+    scopes = domains or ("default",)
+    if planning_scope not in {"full", "addresses", "services", "objects"}:
+        raise ValueError("Unsupported Check Point planning scope")
+    aliases = _domain_aliases(config) if aliases is None else aliases
+    packages = sorted({p.name for p in (getattr(config, "policy_packages", ()) or ()) if getattr(p, "name", None) and in_source_domain(p, options.source_domain, aliases)}) if planning_scope == "full" else []
+    layers = sorted({ly.name for ly in (getattr(config, "access_layers", ()) or ()) if getattr(ly, "name", None) and not getattr(ly, "parent_rule_uid", None) and in_source_domain(ly, options.source_domain, aliases)}) if planning_scope == "full" else []
+    decisions = (
         CPPANMigrationDecision(
             key="source_domain",
             source_scope=options.source_domain,
@@ -60,3 +63,35 @@ def build_mapping_requirements(config, options):
             value=options.virtual_router,
         ),
     )
+    if planning_scope == "full":
+        gateway_names = gateway_choices(config, options.source_domain, aliases)
+        gaia_names = sorted({(getattr(iface, "gateway", None) or getattr(iface, "gateway_uid", None)
+                                or getattr(iface, "cluster_member", None))
+            for iface in (*getattr(config, "gaia_interfaces", ()), *getattr(config, "gaia_static_routes", ()))
+            if (getattr(iface, "gateway", None) or getattr(iface, "gateway_uid", None) or getattr(iface, "cluster_member", None))
+            and in_source_domain(iface, options.source_domain, aliases)})
+        for key, label, names in (("source_gateway", "Source gateway", gateway_names),
+                                  ("gaia_gateway", "Source Gaia device", gaia_names)):
+            value = getattr(options, key)
+            if len(names) > 1 or value:
+                decisions += (CPPANMigrationDecision(key=key, source_scope=options.source_domain, source_kind=key,
+                    source_name=value or "", target_field=key, label=label, value=value or "", choices=tuple(names)),)
+    return tuple(row for row in decisions if planning_scope == "full" or row.key not in {"policy_package", "access_layer"})
+
+
+def topology_mapping_requirements(scoped, options, topology):
+    """Expose editable target names for the selected Gaia gateway only."""
+    rows = []
+    for iface in scoped.gaia_interfaces:
+        name = getattr(iface, "name", None)
+        if not name or (getattr(iface, "state", None) or "on").lower() in {"off", "down", "disabled"}:
+            continue
+        interface = topology.interfaces_by_name.get(name)
+        zone = next((row for row in topology.zones_by_name.values()
+                     if interface and interface.key in row.dependencies), None)
+        for family, value, label in (("interfaces", interface.target_name if interface else "", "Target interface"),
+                                     ("zones", zone.target_name if zone else "", "Target zone")):
+            rows.append(CPPANMigrationDecision(key=f"{family}:{name}", source_scope=scoped.scope_label,
+                source_kind=family, source_name=name, target_field=family,
+                label=f"{label} for {name}", value=value))
+    return tuple(rows)

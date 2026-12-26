@@ -70,31 +70,21 @@ class MigrationExecutionService:
         *,
         input_text: str,
         mapping: dict[str, Any],
-        target_text: str | None = None,
         output_path: Any,
     ) -> Any:
         from fwmigrate.conversion.palo_alto_to_fortigate.application import (
-            run_migration_pipeline as run_reverse_pipeline,
+            generate_all_ready,
+            prepare_design,
             write_files as write_reverse_files,
         )
 
-        reverse_source = self.deps.source_reporters.get("palo_alto").analyze_source(
-            sanitize_source("palo_alto", input_text)
-        )
-        reverse_target = None
-        target_digest = None
-        if target_text is not None:
-            sanitized_target = sanitize_source("fortigate", target_text)
-            reverse_target = self.deps.source_reporters.get("fortigate").analyze_source(sanitized_target)
-            target_digest = compute_source_digest_bytes(sanitized_target.encode("utf-8"), "fortigate")
-        _, rendered, _ = run_reverse_pipeline(
-            reverse_source,
-            mapping,
-            target=reverse_target,
-            target_digest=target_digest,
-        )
-        write_reverse_files(rendered, output_path)
-        return rendered
+        source_text = sanitize_source("palo_alto", input_text)
+        source_digest = compute_source_digest_bytes(source_text.encode("utf-8"), "palo_alto")
+        analysis = self.deps.source_reporters.get("palo_alto").analyze_source(source_text)
+        prepared = prepare_design(analysis, mapping, source_digest)
+        artifact = generate_all_ready(prepared, source_digest)
+        write_reverse_files(artifact, output_path)
+        return artifact
 
     def run_cli_fortigate_to_palo_alto(
         self,

@@ -9,16 +9,16 @@ class MigrationTransportTests(unittest.TestCase):
         self.assertFalse(within_budget([None, large], 1000))
         self.assertTrue(within_budget([large, large], 15000))
 
-    def test_retained_approval_is_pair_scoped(self):
+    def test_retained_artifact_is_pair_scoped(self):
         store = RetainedMigration()
-        original = {"decision_document": {"rows": [1, 2]}}
-        ref = store.retain("approval", "fortigate_to_palo_alto", original)
-        self.assertIs(store.resolve("approval", "fortigate_to_palo_alto", ref), original)
+        original = {"commands": ["one", "two"]}
+        ref = store.retain("fortigate_to_palo_alto", original)
+        self.assertIs(store.resolve("fortigate_to_palo_alto", ref), original)
         with self.assertRaises(LookupError):
-            store.resolve("approval", "palo_alto_to_fortigate", ref)
+            store.resolve("palo_alto_to_fortigate", ref)
         store.clear()
         with self.assertRaises(LookupError):
-            store.resolve("approval", "fortigate_to_palo_alto", ref)
+            store.resolve("fortigate_to_palo_alto", ref)
 
     def test_projection_keeps_full_evidence_and_all_pages(self):
         store = RetainedMigration()
@@ -34,13 +34,17 @@ class MigrationTransportTests(unittest.TestCase):
         self.assertEqual(pages, {"commands": 2, "items": 1000, "unplanned": 1})
         self.assertEqual(view["report"]["items"], [])
         self.assertIs(store.rows(view[REF], "items"), rows)
-        self.assertIs(store.resolve("artifact", "fortigate_to_palo_alto", view), original)
+        self.assertIs(store.resolve("fortigate_to_palo_alto", view), original)
         self.assertEqual(store.rows(view[REF], "commands"), ["one", "two"])
 
     def test_routes_are_explicit(self):
         self.assertEqual(route_identity("/api/migrate"), (None, None))
         self.assertEqual(route_identity("/api/migration/design/approve"), (None, None))
-        self.assertEqual(route_identity("/api/migration/design/generate"), ("fortigate_to_palo_alto", "build"))
+        self.assertEqual(route_identity("/api/migration/design/generate"), ("fortigate_to_palo_alto", "design/generate"))
+        self.assertEqual(route_identity("/api/migration/palo_alto_to_fortigate/design/generate"),
+                         ("palo_alto_to_fortigate", "design/generate"))
+        self.assertEqual(route_identity("/api/migration/checkpoint_to_fortigate/design/approve"), (None, None))
+        self.assertEqual(route_identity("/api/migration/checkpoint_to_palo_alto/build"), (None, None))
         self.assertEqual(route_identity("/api/migration/fortigate_to_juniper_srx/build"), (None, None))
         self.assertEqual(route_identity("/api/migration/fortigate_to_cisco_asa/build"), (None, None))
         self.assertEqual(route_identity("/api/migration/palo_alto_to_cisco_asa/build"), (None, None))
@@ -75,6 +79,30 @@ class MigrationTransportTests(unittest.TestCase):
         self.assertEqual(empty.status_code, 200)
         self.assertEqual(empty.get_json()["rows"], [])
         self.assertEqual(empty.get_json()["total"], 0)
+
+    def test_source_only_generation_retains_pair_scoped_artifact(self):
+        from flask import Flask, jsonify, request
+        from migration_transport import install
+
+        app = Flask(__name__)
+        store = install(app)
+        artifact = {"artifact_id": "test", "commands": ["end"], "report": {"items": [], "plan_status": "READY"}}
+
+        @app.post("/api/migration/palo_alto_to_fortigate/design/generate")
+        def generate():
+            return jsonify({"success": True, "artifact": artifact})
+
+        @app.post("/api/migration/palo_alto_to_fortigate/commands")
+        def commands():
+            return jsonify({"success": True, "commands": request.get_json()["artifact"]["commands"]})
+
+        client = app.test_client()
+        response = client.post("/api/migration/palo_alto_to_fortigate/design/generate", json={"draft_digest": "d"})
+        view = response.get_json()["artifact"]
+        self.assertIn(REF, view)
+        self.assertIs(store.resolve("palo_alto_to_fortigate", view), artifact)
+        response = client.post("/api/migration/palo_alto_to_fortigate/commands", json={"artifact": {REF: view[REF]}})
+        self.assertEqual(response.get_json()["commands"], ["end"])
 
 
 if __name__ == "__main__":

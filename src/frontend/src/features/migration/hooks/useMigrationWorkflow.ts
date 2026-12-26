@@ -3,7 +3,7 @@ import type { SourceEvidence } from '../../../storage/workspaceTypes'
 import { saveBlobWithFallback } from '../../../platform/desktop/files'
 import type { MigrationPairOption, SourcePreviewData } from '../../source/types'
 import type { UnifiedConversionResult, UnifiedMatchField, UnifiedPreparedState } from '../adapters/contracts'
-import { availableMigrationPairs, executeUnifiedConversion, prepareUnifiedMigration, previewReviewItems } from '../adapters/registry'
+import { availableMigrationPairs, executeUnifiedConversion, prepareUnifiedMigration, previewReviewItems, supportsSelectiveConversion } from '../adapters/registry'
 import { loadMigrationPairs } from '../pairApi'
 
 interface UseMigrationWorkflowParams {
@@ -24,6 +24,10 @@ export function migrationValuesKey(values: Record<string, string>): string {
 /** Bind generated output to the same reviewed inputs and category selection. */
 export function migrationResultKey(sourceKey: string, pairId: string, valuesKey: string, categories?: string[]): string {
   return JSON.stringify([sourceKey, pairId, valuesKey, categories === undefined ? null : [...new Set(categories)].sort()])
+}
+
+function artifactIsCurrent(expiresAt?: number): boolean {
+  return expiresAt === undefined || Date.now() < expiresAt * 1000
 }
 
 export function useMigrationWorkflow({
@@ -66,7 +70,7 @@ export function useMigrationWorkflow({
   const busy = phase === 'preparing' || phase === 'converting'
   const resultKey = migrationResultKey(sourceKey, activePairId, currentValuesKey, selectedCategories)
   const result = reviewCurrent && retainedResult?.key === resultKey ? retainedResult.result : null
-  const resultCurrent = Boolean(result && (result.expiresAt === undefined || Date.now() < result.expiresAt * 1000))
+  const resultCurrent = Boolean(result && artifactIsCurrent(result.expiresAt))
 
   const handleSelectPair = useCallback((pairId: string) => {
     if (pairId === activePairId) return
@@ -144,7 +148,7 @@ export function useMigrationWorkflow({
       setRetainedResult(null)
       setShowScopeBreakdown(false)
       setSelectedCategories(undefined)
-      if (activePairId === 'fortigate_to_palo_alto') setPhase('idle')
+      if (supportsSelectiveConversion(activePairId)) setPhase('idle')
       else void runPrepare(activePairId, seed)
     })
     return () => { active = false; ++seqRef.current }
@@ -171,7 +175,7 @@ export function useMigrationWorkflow({
       return
     }
     if (prepared.fields.some((field) => field.required !== false && !matchValues[field.key]?.trim()) || selectedCategories?.length === 0) return
-    if (result && (result.expiresAt === undefined || Date.now() < result.expiresAt * 1000)) {
+    if (result && artifactIsCurrent(result.expiresAt)) {
       setError(null)
       setPhase('done')
       return

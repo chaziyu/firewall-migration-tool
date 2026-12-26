@@ -4,7 +4,7 @@ from .options import safe_text
 from .plan_dependencies import applicable_blocking_findings, render_blockers
 
 
-def validate_plan(plan):
+def validate_plan(plan, *, approved=None):
     required = {
         "firewall address": {"type"}, "firewall addrgrp": {"member"}, "firewall service custom": {"protocol"},
         "firewall service group": {"member"}, "firewall schedule recurring": {"day", "start", "end"},
@@ -50,4 +50,4 @@ def validate_plan(plan):
                 raise ValueError("Invalid target CLI field")
             for value in values:
                 safe_text(value, limit=4096, allow_empty=True)
-    return render_blockers(plan)
+    return render_blockers(plan, approved)

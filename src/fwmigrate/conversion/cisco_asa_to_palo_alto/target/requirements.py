@@ -43,6 +43,59 @@ class TargetRequirementCheck:
         }
 
 
+def verify_offline_constraints(
+    options: ASAPAMigrationOptions,
+) -> TargetRequirementCheck:
+    """Validate source-only PAN-OS 11.1 target intent without claiming destination verification."""
+    decisions: list[MigrationDecision] = []
+    blockers: list[str] = []
+
+    if options.management_mode != "standalone":
+        msg = "Panorama Device Group / Template managed configuration is not supported; standalone VSYS only."
+        blockers.append(msg)
+        decisions.append(
+            MigrationDecision(
+                decision_id=stable_id("dec", "panorama-blocked", options.management_mode),
+                code="UNSUPPORTED_SOURCE_FEATURE",
+                severity="blocker",
+                source_context=options.source_context,
+                source_reference="management_mode",
+                reason=msg,
+                required_action="Target standalone PAN-OS 11.1 VSYS.",
+            )
+        )
+
+    if options.target_version != "11.1":
+        msg = f"Target version '{options.target_version}' is unverified; only PAN-OS 11.1 is supported."
+        blockers.append(msg)
+        decisions.append(
+            MigrationDecision(
+                decision_id=stable_id("dec", "pan-ver", options.target_version),
+                code="UNVERIFIED_TARGET_CAPABILITY",
+                severity="blocker",
+                source_context=options.source_context,
+                source_reference="target_version",
+                reason=msg,
+                required_action="Target PAN-OS 11.1.",
+            )
+        )
+
+    status = "BLOCKED_TARGET_REQUIREMENT" if blockers else "UNVERIFIED_OFFLINE"
+    return TargetRequirementCheck(
+        target_version=options.target_version,
+        target_vsys=options.target_vsys,
+        virtual_router=options.virtual_router,
+        management_mode=options.management_mode,
+        snapshot_present=False,
+        version_verified=False,
+        standalone_verified=False,
+        vsys_verified=False,
+        status=status,
+        blockers=tuple(blockers),
+        decisions=tuple(decisions),
+    )
+
+
 def verify_target_requirements(
     options: ASAPAMigrationOptions,
     snapshot: Any | None,

@@ -1,7 +1,8 @@
 """Regression tests for PAN-OS -> FortiGate Phases 3-6 improvements."""
 from __future__ import annotations
 
-from fwmigrate.conversion.palo_alto_to_fortigate.application import build_review, run_migration_pipeline
+from fwmigrate.conversion.palo_alto_to_fortigate.application import prepare_design
+from .helpers import render_plan
 from fwmigrate.conversion.palo_alto_to_fortigate.planning.source_scope import identity
 from fwmigrate.source_reporting import source_reporters
 from fwmigrate.source_reporting.builtin import register_builtin_source_reporters
@@ -102,8 +103,8 @@ def test_aggregate_vlan_and_loopback_proposals_and_route_nexthop_validation():
   </devices>
 </config>"""
     analysis = _analyze(xml)
-    review = build_review(analysis, {}, "digest-topo")
-    opts = review["resolved_options"]
+    review = prepare_design(analysis, {}, "digest-topo")
+    opts = review["_options"].to_dict()
     assert opts["interfaces"]["ethernet1/1"] == "port1"
     assert opts["interfaces"]["ethernet1/2"] == "port2"
     assert opts["interfaces"]["ae1"] == "ae1"
@@ -185,7 +186,7 @@ def test_disjoint_policy_converts_after_blocked_policy_and_intrazone_fallback():
 </config>"""
     analysis = _analyze(xml)
     opts = _base_options(analysis, profile={"intrazone_fallback": "generate"})
-    _, rendered, _ = run_migration_pipeline(analysis, opts)
+    _, rendered, _ = render_plan(analysis, opts)
     policies = {r["source_name"]: r for r in rendered.report["items"] if r["family"] == "policy"}
 
     assert policies["blocked_rule_a"]["render_disposition"] == "BLOCK"
@@ -230,7 +231,7 @@ def test_intrazone_fallback_blocks_when_preceding_same_zone_rule_is_blocked():
         zones={"trust": "inside"},
         profile={"ports": ["port1"], "intrazone_fallback": "generate"},
     )
-    _, rendered, _ = run_migration_pipeline(analysis, opts)
+    _, rendered, _ = render_plan(analysis, opts)
     policies = {r["source_name"]: r for r in rendered.report["items"] if r["family"] == "policy"}
     assert policies["intra_deny_app"]["render_disposition"] == "BLOCK"
     assert policies["PAN-Default-trust-Intrazone"]["render_disposition"] == "BLOCK"
@@ -285,8 +286,8 @@ def test_security_profile_group_decisions_and_utm_rendering():
   </devices>
 </config>"""
     analysis = _analyze(xml)
-    unmapped = build_review(analysis, _base_options(analysis), "digest-utm-1")
-    decision_keys = {d["key"] for d in unmapped["requirements"]["decisions"]}
+    unmapped = prepare_design(analysis, _base_options(analysis), "digest-utm-1")
+    decision_keys = {d["key"] for d in unmapped["draft"]["decisions"]}
     assert {
         "security_profiles:antivirus:Corp-AV",
         "security_profiles:vulnerability:Corp-Vuln",
@@ -303,7 +304,7 @@ def test_security_profile_group_decisions_and_utm_rendering():
             "url-filtering:Corp-URL": "FG-Corp-Web",
         },
     )
-    _, rendered, _ = run_migration_pipeline(analysis, mapped_opts)
+    _, rendered, _ = render_plan(analysis, mapped_opts)
     mapped_pol = next(r for r in rendered.report["items"] if r["family"] == "policy")
     assert mapped_pol["render_disposition"] == "CREATE"
     settings = dict(mapped_pol["settings"])
@@ -359,7 +360,7 @@ def test_conflicting_ips_profile_mappings_block_policy():
             "anti-spyware:Spy-1": "IPS-B",
         },
     )
-    _, rendered, _ = run_migration_pipeline(analysis, opts)
+    _, rendered, _ = render_plan(analysis, opts)
     pol = next(r for r in rendered.report["items"] if r["family"] == "policy")
     assert pol["render_disposition"] == "BLOCK"
     assert any("Conflicting FortiGate ips-sensor mappings" in m for m in pol["blocking_reasons"])
@@ -431,7 +432,7 @@ def test_unrelated_blocked_snat_does_not_block_disjoint_policy_and_named_pool_co
 </config>"""
     analysis = _analyze(xml)
     opts = _base_options(analysis, profile={"pool_return_routing": "confirmed"})
-    _, rendered, _ = run_migration_pipeline(analysis, opts)
+    _, rendered, _ = render_plan(analysis, opts)
     by_name = {(r["family"], r["source_name"]): r for r in rendered.report["items"]}
 
     assert by_name[("nat", "broken-snat-a")]["render_disposition"] == "BLOCK"
@@ -519,7 +520,7 @@ def test_multiple_dnat_vips_with_port_forwarding_and_mixed_destination_blocker()
         zones={"untrust": "outside", "dmz": "dmz"},
         profile={"traffic_baseline": "empty", "vip_arp_reply": "disable"},
     )
-    _, rendered, _ = run_migration_pipeline(analysis, opts)
+    _, rendered, _ = render_plan(analysis, opts)
     by_name = {(r["family"], r["source_name"]): r for r in rendered.report["items"]}
 
     web_vip = dict(by_name[("nat", "dnat-web")]["settings"])
@@ -547,7 +548,7 @@ def test_multiple_dnat_vips_with_port_forwarding_and_mixed_destination_blocker()
     # become an unintended allow rule for the translated external VIP.
     direct_xml = xml.replace('<member>pub_api_alias</member></destination>', '<member>10.20.20.10</member></destination>')
     analysis = _analyze(direct_xml)
-    _, candidate, _ = run_migration_pipeline(analysis, opts)
+    _, candidate, _ = render_plan(analysis, opts)
     direct = next(row for row in candidate.report["items"]
                   if row["family"] == "policy" and row["source_name"] == "allow-api-vip")
     assert direct["render_disposition"] == "BLOCK"
@@ -556,7 +557,7 @@ def test_multiple_dnat_vips_with_port_forwarding_and_mixed_destination_blocker()
     shared_host = xml.replace("<translated-address>10.20.20.11</translated-address>",
                               "<translated-address>10.20.20.10</translated-address>")
     analysis = _analyze(shared_host)
-    _, candidate, _ = run_migration_pipeline(analysis, opts)
+    _, candidate, _ = render_plan(analysis, opts)
     web_policy = next(row for row in candidate.report["items"]
                       if row["family"] == "policy" and row["source_name"] == "allow-web-vip")
     assert web_policy["render_disposition"] == "BLOCK"
@@ -624,7 +625,7 @@ def test_explicit_no_nat_precedes_overlapping_snat():
 </config>"""
     analysis = _analyze(xml)
     opts = _base_options(analysis, profile={"pool_return_routing": "confirmed", "traffic_baseline": "empty"})
-    _, rendered, _ = run_migration_pipeline(analysis, opts)
+    _, rendered, _ = render_plan(analysis, opts)
     by_name = {(r["family"], r["source_name"]): r for r in rendered.report["items"]}
 
     exemption = by_name[("nat", "no-nat-a")]
