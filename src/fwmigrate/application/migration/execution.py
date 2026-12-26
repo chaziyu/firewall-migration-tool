@@ -13,7 +13,7 @@ from fwmigrate.application.dependencies import ApplicationDependencies
 from fwmigrate.application.errors import ConflictError, NotFoundError, ValidationError
 from fwmigrate.application.migration.approval import MigrationApprovalService
 from fwmigrate.application.migration.artifact_integrity import verify_envelope
-from fwmigrate.application.migration.design import clone_analysis, require_complete_collection
+from fwmigrate.application.migration.design import require_complete_collection
 from fwmigrate.application.source.intake import compute_source_digest_bytes
 from fwmigrate.collection.snapshot import sanitize_source
 
