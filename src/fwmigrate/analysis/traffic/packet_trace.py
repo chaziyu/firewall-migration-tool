@@ -35,6 +35,14 @@ def _validate_ipv4(ip_str: str, label: str) -> tuple[str | None, str | None]:
         return None, f"Invalid {label} IPv4 address: '{s}'."
 
 
+def _validate_transport(protocol: str, dst_port: str) -> str | None:
+    if protocol not in {"tcp", "udp", "sctp", "icmp", "any"}:
+        return "Unsupported packet protocol."
+    if protocol in {"tcp", "udp", "sctp"} and (not dst_port.isascii() or not dst_port.isdecimal() or len(dst_port) > 5 or not 1 <= int(dst_port) <= 65535):
+        return "Destination port must be an integer from 1 to 65535."
+    return None
+
+
 def _bare_ip(val: str | None) -> str:
     s = str(val or "").strip()
     if not s or s == "-":
@@ -174,6 +182,9 @@ def trace_fortigate_packet(
 
     proto_clean = str(protocol or "tcp").strip().lower()
     port_clean = "" if proto_clean in ("icmp", "any") else str(dst_port or "").strip()
+    transport_error = _validate_transport(proto_clean, port_clean)
+    if transport_error:
+        return {"valid": False, "vendor": "fortigate", "error": transport_error}
     if proto_clean in ("icmp", "any"):
         svc_query = proto_clean
     elif port_clean:
@@ -207,7 +218,7 @@ def trace_fortigate_packet(
                 "protocol": vip.protocol or "tcp" if vip.portforward == "enable" else "any",
                 "external_port": vip.extport if vip.portforward == "enable" else None}
 
-    address_vips = [vip for vip in config.vips if in_scope(vip) and vip.extip == d_ip]
+    address_vips = [vip for vip in config.vips if in_scope(vip) and vip.extip and _ip_matches_literal(d_ip, vip.extip)]
     reverse_vips = [vip_evidence(vip) for vip in config.vips if in_scope(vip) and d_ip in vip.mappedip and vip.extip and vip.extip != d_ip]
     vip_ingresses = set()
     for vip in address_vips:
@@ -296,7 +307,7 @@ def trace_fortigate_packet(
         # extintf binds policy context; use the selected/inferred ingress and its zones.
         if (vip.extintf or "any").lower() != "any" and vip.extintf not in aliases.get(src_iface, [src_iface]):
             continue
-        if (vip.type or "static-nat") != "static-nat" or vip.extaddr or vip.mapped_addr or vip.service or vip.realservers or len(vip.mappedip) != 1 or any(str(k).replace("_", "-") in {"src-filter", "srcintf-filter", "match-vip-only"} for k in vip.raw_extra):
+        if vip.extip != d_ip or (vip.type or "static-nat") != "static-nat" or vip.extaddr or vip.mapped_addr or vip.service or vip.realservers or len(vip.mappedip) != 1 or any(str(k).replace("_", "-") in {"src-filter", "srcintf-filter", "match-vip-only"} for k in vip.raw_extra):
             unresolved_vips.append(vip.name)
             continue
         try:
@@ -497,6 +508,7 @@ def trace_fortigate_packet(
         dst_addr=post_dst_ip,
         protocol=svc_query,
         trace_vips=(vip_name,) if vip_name else (),
+        packet_trace=True,
     )
     best_match = res.get("match")
     best_shadowed = res.get("shadowed") or []
@@ -555,6 +567,14 @@ def trace_fortigate_packet(
             "warnings": warnings,
         }
 
+    if res.get("action") == "INDETERMINATE":
+        reason = best_match.get("unresolved_criteria", "Policy criteria unresolved")
+        steps.append({"step": "4", "stage": "Firewall Policy", "outcome": "Policy match unverified",
+                      "details": reason, "tone": "warn"})
+        return {"valid": True, "vendor": "fortigate", **ingress_evidence, "verdict": "INDETERMINATE",
+                "src": s_ip, "dst": f"{d_ip}:{port_clean}".rstrip(":"), "ingress": src_iface, "egress": dst_iface,
+                "policy": f"Potential policy #{best_match.get('id', '?')} — {best_match.get('name', '-')}",
+                "steps": steps, "warnings": [*warnings, reason]}
     pol_id = best_match.get("id", "?")
     pol_name = best_match.get("name", "-")
     action = str(best_match.get("action", "DENY")).upper()
@@ -690,6 +710,9 @@ def trace_paloalto_packet(
 
     proto_clean = str(protocol or "tcp").strip().lower()
     port_clean = "" if proto_clean in ("icmp", "any") else str(dst_port or "").strip()
+    transport_error = _validate_transport(proto_clean, port_clean)
+    if transport_error:
+        return {"valid": False, "vendor": "palo_alto", "error": transport_error}
 
     steps: list[dict[str, Any]] = []
     warnings: list[str] = []
@@ -829,6 +852,8 @@ def trace_paloalto_packet(
         config,
         scope=scope,
         policy_type="nat",
+        packet_trace=True,
+        egress_interface=dst_iface,
         src_zone=src_zone,
         dst_zone=dst_zone,
         src_addr=s_ip,
@@ -837,6 +862,11 @@ def trace_paloalto_packet(
         protocol=proto_clean,
     )
     nat_match = nat_res.get("match")
+    if nat_res.get("action") == "INDETERMINATE":
+        return {"valid": True, "vendor": "palo_alto", "verdict": "INDETERMINATE",
+                "src": s_ip, "dst": f"{d_ip}:{port_clean}".rstrip(":"), "ingress": src_iface,
+                "policy": "Not evaluated (NAT criteria unresolved)", "steps": steps,
+                "warnings": [*warnings, nat_res["match"]["unresolved_criteria"]]}
     if nat_match:
         nat_name = nat_match["name"]
         src_t = nat_match.get("src_translation", "None")
@@ -900,6 +930,7 @@ def trace_paloalto_packet(
         config,
         scope=scope,
         policy_type="security",
+        packet_trace=True,
         src_zone=src_zone,
         dst_zone=dst_zone,
         src_addr=s_ip,
@@ -912,7 +943,9 @@ def trace_paloalto_packet(
     if sec_match:
         action = str(sec_match.get("action") or "ALLOW").upper()
         is_allow = action == "ALLOW"
-        verdict = "ALLOW" if is_allow else "DENY"
+        verdict = "INDETERMINATE" if action == "INDETERMINATE" else "ALLOW" if is_allow else "DENY"
+        if verdict == "INDETERMINATE":
+            warnings.append(sec_match.get("unresolved_criteria", "Security policy criteria unresolved"))
         pol_summary = f"{sec_match['name']} ({action})"
         shadowed = sec_res.get("shadowed") or []
         if shadowed:
@@ -922,7 +955,7 @@ def trace_paloalto_packet(
             "stage": "Security Policy",
             "outcome": pol_summary,
             "details": f"Zones: {sec_match.get('src_zone', src_zone)} → {sec_match.get('dst_zone', dst_zone)} | App: {sec_match.get('application', '-')}",
-            "tone": "success" if is_allow else "danger",
+            "tone": "warn" if verdict == "INDETERMINATE" else "success" if is_allow else "danger",
         })
     else:
         same_connected = (
@@ -986,7 +1019,8 @@ def trace_paloalto_packet(
     result: dict[str, Any] = {
         "valid": True,
         "vendor": "palo_alto",
-        "verdict": verdict,
+        "verdict": "INDETERMINATE" if proto_clean == "any" or ing_res.get("dynamic_routing") or eg_res.get("dynamic_routing") else verdict,
+        "policy_verdict": verdict if verdict in {"ALLOW", "DENY"} else None,
         "src": s_ip,
         "dst": f"{d_ip}:{port_clean}".rstrip(":"),
         "ingress": f"{src_iface} ({src_zone})",
@@ -1052,6 +1086,10 @@ def trace_cisco_asa_packet(
     if proto_clean in ("icmp", "any"):
         port_clean = ""
 
+    transport_error = _validate_transport(proto_clean, port_clean)
+    if transport_error:
+        return {"valid": False, "vendor": "cisco_asa", "error": transport_error}
+
     if ingress_interface:
         matches = [iface for iface in config.interfaces
                    if ingress_interface in {iface.name, iface.nameif}
@@ -1107,6 +1145,8 @@ def trace_cisco_asa_packet(
     nat_summary = "No NAT"
     vips = list(derived.nat.vips) if derived is not None else []
     matched_vip = None
+    potential_vips = []
+    unresolved_vips = []
     for vip in vips:
         if vip.inactive:
             continue
@@ -1116,8 +1156,28 @@ def trace_cisco_asa_packet(
             dst_nat_if = _asa_iface_name(vip.destination_nat_interface)
             if src_iface != "-" and dst_nat_if != "any" and dst_nat_if.lower() != src_iface.lower():
                 continue
-            matched_vip = vip
-            break
+            if vip.protocol and proto_clean != "any" and vip.protocol.lower() != proto_clean:
+                continue
+            if vip.mapped_service:
+                if not str(vip.mapped_service).isdigit() or not str(vip.real_service or "").isdigit() or proto_clean == "any":
+                    unresolved_vips.append(vip)
+                    continue
+                if int(vip.mapped_service) != int(port_clean or 0):
+                    continue
+            try:
+                IPv4Address(vip.real_address)
+                IPv4Address(vip.mapped_address)
+            except (ValueError, TypeError):
+                unresolved_vips.append(vip)
+                continue
+            potential_vips.append(vip)
+    if unresolved_vips or len(potential_vips) > 1:
+        steps.append({"step": "2", "stage": "Un-NAT / Destination NAT", "outcome": "NAT selection unresolved",
+                      "details": "Overlapping or unsupported static NAT candidates.", "tone": "warn"})
+        return {"valid": True, "vendor": "cisco_asa", "verdict": "INDETERMINATE", "src": s_ip,
+                "dst": f"{d_ip}:{port_clean}".rstrip(":"), "ingress": src_iface, "policy": "Not evaluated (NAT unresolved)",
+                "steps": steps, "warnings": warnings}
+    matched_vip = potential_vips[0] if potential_vips else None
 
     if matched_vip is not None:
         real_ip = _bare_ip(matched_vip.real_address)
@@ -1200,6 +1260,7 @@ def trace_cisco_asa_packet(
         dst_addr=post_dst_ip,
         dst_port=post_dst_port,
         protocol=proto_clean,
+        packet_trace=True,
         direction="in",
     )
     in_match = in_res.get("match")
@@ -1212,17 +1273,15 @@ def trace_cisco_asa_packet(
         dst_addr=post_dst_ip,
         dst_port=post_dst_port,
         protocol=proto_clean,
+        packet_trace=True,
         direction="out",
     )
     out_match = out_res.get("match")
 
     if in_match:
         action = str(in_match.get("action") or "ALLOW").upper()
-        verdict = "ALLOW" if action == "ALLOW" else "DENY"
+        verdict = action if action in {"ALLOW", "DENY", "INDETERMINATE"} else "INDETERMINATE"
         pol_summary = f"{in_match['name']} ({action})"
-        if out_match and out_match.get("action") == "DENY" and verdict == "ALLOW":
-            verdict = "DENY"
-            pol_summary = f"{out_match['name']} (Egress DENY)"
         steps.append({
             "step": "4",
             "stage": "ACL & Security Level",
@@ -1251,6 +1310,12 @@ def trace_cisco_asa_packet(
             "details": str(in_res.get("reason", "")),
             "tone": "success" if verdict == "ALLOW" else "danger",
         })
+
+    if verdict == "ALLOW" and out_res.get("action") != "ALLOW":
+        verdict = "DENY" if out_res.get("action") == "DENY" else "INDETERMINATE"
+        pol_summary = f"{out_match['name'] if out_match else 'Outbound ACL'} ({verdict})"
+        steps.append({"step": "4b", "stage": "Egress ACL", "outcome": pol_summary,
+                      "details": out_res["reason"], "tone": "danger" if verdict == "DENY" else "warn"})
 
     # Source NAT candidates do not establish a matching ordered NAT rule.
     snat_pools = list(derived.nat.source_nat_pools) if derived is not None and verdict == "ALLOW" else []
@@ -1310,7 +1375,8 @@ def trace_cisco_asa_packet(
         "valid": True,
         "vendor": "cisco_asa",
         "trace_context": context,
-        "verdict": verdict,
+        "verdict": "INDETERMINATE" if proto_clean == "any" or ing_res.get("dynamic_routing") or eg_res.get("dynamic_routing") else verdict,
+        "policy_verdict": verdict if verdict in {"ALLOW", "DENY"} else None,
         "src": s_ip,
         "dst": f"{d_ip}:{port_clean}" if port_clean else d_ip,
         "ingress": f"{src_iface} (sec {src_sec})" if src_sec is not None else src_iface,

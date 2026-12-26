@@ -284,3 +284,19 @@ def test_asa_tunneled_default_is_not_ranked_as_ordinary_route():
     result = lookup_cisco_asa_route(analysis.config, "203.0.113.50", derived=analysis.derived)
     assert result["winner"] is not None and result["winner"]["type"] != "Tunneled"
     assert any(row["type"] == "Tunneled" and row["effective_state"] == "CONDITIONAL_ONLY" for row in result["candidates"])
+
+
+def test_asa_trace_enforces_outbound_implicit_deny_and_default_ingress():
+    for inbound in (True, False):
+        source = _SAMPLE_ASA_A if inbound else _SAMPLE_ASA_A.replace("access-group INSIDE_IN in interface inside", "")
+        analysis = _analyze(source + "\naccess-list OUTSIDE_OUT extended permit tcp any any eq 22\naccess-group OUTSIDE_OUT out interface outside\n")
+        result = trace_cisco_asa_packet(analysis.config, derived=analysis.derived, src_ip="10.10.10.25", dst_ip="8.8.4.4", dst_port="443")
+        assert result["verdict"] == "DENY"
+        assert "Outbound ACL" in result["policy"]
+
+
+def test_asa_trace_ignores_unbound_acl():
+    source = _SAMPLE_ASA_A.replace("access-group OUTSIDE_IN in interface outside", "").replace("access-group INSIDE_IN in interface inside", "")
+    analysis = _analyze(source)
+    result = trace_cisco_asa_packet(analysis.config, derived=analysis.derived, src_ip="8.8.8.8", dst_ip="203.0.113.5")
+    assert result["verdict"] == "DENY"

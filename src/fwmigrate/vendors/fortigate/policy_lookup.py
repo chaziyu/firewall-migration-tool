@@ -269,6 +269,7 @@ def evaluate_fortigate_policy_lookup(
     dst_addr: str = "",
     protocol: str = "any",
     trace_vips: tuple[str, ...] | None = None,
+    packet_trace: bool = False,
     src_iface_aliases: tuple[str, ...] = (),
     dst_iface_aliases: tuple[str, ...] = (),
 ) -> dict[str, Any]:
@@ -378,7 +379,13 @@ def evaluate_fortigate_policy_lookup(
         if not svc_hit:
             continue
 
-        matches.append(_fg_policy_record(pol))
+        record = _fg_policy_record(pol)
+        if packet_trace and ((pol.schedule or "always").lower() != "always"
+                             or pol.groups or pol.users or pol.fsso_groups or (pol.ztna_status or "").lower() == "enable"
+                             or (pol.internet_service or "").lower() == "enable" or (pol.internet_service_src or "").lower() == "enable"):
+            record["action"] = "INDETERMINATE"
+            record["unresolved_criteria"] = "Schedule, identity or Internet Service criteria unresolved"
+        matches.append(record)
 
     if not matches:
         return {

@@ -374,3 +374,27 @@ end
     assert direct["reverse_vips"][0]["external_ip"] == "198.51.100.5"
     assert direct["policy_verdict"] == "DENY"
     assert not direct.get("translated_destination")
+
+
+def test_packet_trace_rejects_invalid_transport():
+    fg = extract_fortigate_config(parse_fortigate_config(_FG_TRACE_CONF)).config
+    pa = build_panos_config(_PA_TRACE_XML)
+    for trace, cfg in ((trace_fortigate_packet, fg), (trace_paloalto_packet, pa)):
+        for port in ("", "0", "65536", "443-445", "abc"):
+            result = trace(cfg, src_ip="10.10.0.50", dst_ip="8.8.8.8", dst_port=port)
+            assert result["valid"] is False
+        assert not trace(cfg, src_ip="10.10.0.50", dst_ip="8.8.8.8", protocol="invalid")["valid"]
+
+
+def test_fortigate_trace_schedule_is_not_unconditional():
+    cfg = extract_fortigate_config(parse_fortigate_config(_FG_TRACE_CONF)).config
+    cfg.policies[0].schedule = "business-hours"
+    result = trace_fortigate_packet(cfg, src_ip="10.10.10.25", dst_ip="8.8.8.8")
+    assert result["verdict"] == "INDETERMINATE"
+
+
+def test_panos_trace_application_default_and_user_are_unresolved():
+    for restriction in ('<application><member>ssh</member></application>', '<source-user><member>corp-user</member></source-user>'):
+        xml = _PA_TRACE_XML.replace('<service><member>service-https</member></service>', restriction + '<service><member>application-default</member></service>')
+        result = trace_paloalto_packet(build_panos_config(xml), src_ip="10.10.0.50", dst_ip="8.8.8.8")
+        assert result["verdict"] == "INDETERMINATE"
