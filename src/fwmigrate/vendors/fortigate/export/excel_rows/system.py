@@ -92,7 +92,7 @@ def _user_group_match_rows(context: _ExcelContext, headers: Sequence[str]) -> It
                 "Server Name": item.server_name,
                 "Group Name": item.group_name,
                 "VDOM": group.vdom,
-                "Additional Settings": _additional_settings(item, sheet_name="User Group Matches"),
+                "Additional Settings": _additional_settings(item, sheet_name="Remote Group Matches"),
             }
             _overlay_safe_raw(row, row["Additional Settings"], headers)
             _add_analysis_status(row, context, vdom=group.vdom, names=(group.name, item.id))
