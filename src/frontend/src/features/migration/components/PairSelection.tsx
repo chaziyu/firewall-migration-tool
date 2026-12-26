@@ -14,6 +14,7 @@ interface PairSelectionProps {
   onSelectPair: (pairId: string) => void
   onConvertClick: () => void
   reviewCurrent: boolean
+  resultCurrent?: boolean
   selectedCategories?: string[]
   sourceLabel: string
   showAction?: boolean
@@ -30,6 +31,7 @@ export function PairSelection({
   onSelectPair,
   onConvertClick,
   reviewCurrent,
+  resultCurrent = false,
   selectedCategories,
   sourceLabel,
   showAction = true,
@@ -70,14 +72,14 @@ export function PairSelection({
       {showAction && phase === 'matching' && prepared && (
         <div className={styles.headerActions}>
           <StatusText tone={missingRequired || !reviewCurrent ? 'warn' : 'neutral'}>
-            {missingRequired ? `${missingCount} missing fields` : reviewCurrent ? 'Ready for review' : 'Mappings changed'}
+            {missingRequired ? `${missingCount} missing fields` : resultCurrent && reviewCurrent ? 'Generated configuration is current' : reviewCurrent ? 'Ready for review' : 'Mappings changed'}
           </StatusText>
           <Button
             type="button"
             disabled={reviewCurrent && (missingRequired || selectedCategories?.length === 0)}
             onClick={onConvertClick}
           >
-            {reviewCurrent ? selectedCategories === undefined ? 'Generate config' : 'Generate selected config' : 'Revalidate mappings'}
+            {reviewCurrent ? resultCurrent ? 'View results' : selectedCategories === undefined ? 'Generate config' : 'Generate selected config' : 'Revalidate mappings'}
           </Button>
         </div>
       )}

@@ -1,3 +1,4 @@
+import { migrationArtifactExpiry } from '../adapters/normalization'
 import { postMigrationJson } from '../../../api/client'
 import type { MigrationAdapter, UnifiedMatchField } from '../adapters/contracts'
 import {
@@ -111,6 +112,7 @@ export const fortigateToPaloAltoAdapter: MigrationAdapter = {
       ...summary,
       commandCount: artifact.artifact.command_count,
       commandPreview: artifact.artifact.commands.join('\n'),
+      expiresAt: migrationArtifactExpiry(artifact.artifact),
       downloads: [
         { id: 'commands', label: 'Download .set', filename: `palo_alto_config${partialSuffix}.set`, primary: true, download: () => downloadCommands(downloadArtifact) },
         { id: 'bundle', label: 'Download bundle (.zip)', filename: `migration_fortigate_to_palo_alto${partialSuffix}.zip`, download: () => downloadBundle(downloadArtifact, source) },

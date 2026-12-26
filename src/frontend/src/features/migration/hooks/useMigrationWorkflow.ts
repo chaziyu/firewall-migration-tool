@@ -22,6 +22,11 @@ export function migrationValuesKey(values: Record<string, string>): string {
     .filter(([, value]) => value).sort(([a], [b]) => a.localeCompare(b)))
 }
 
+/** Bind generated output to the same reviewed inputs and category selection. */
+export function migrationResultKey(sourceKey: string, pairId: string, valuesKey: string, categories?: string[]): string {
+  return JSON.stringify([sourceKey, pairId, valuesKey, categories === undefined ? null : [...new Set(categories)].sort()])
+}
+
 export function useMigrationWorkflow({
   preview, sourceEvidence, sourceKey, onResetFilters, onResetResults,
 }: UseMigrationWorkflowParams) {
@@ -50,7 +55,7 @@ export function useMigrationWorkflow({
   const [selectedCategories, setSelectedCategories] = useState<string[] | undefined>(undefined)
   const [prepared, setPrepared] = useState<UnifiedPreparedState | null>(null)
   const [preparedInputKey, setPreparedInputKey] = useState<string | null>(null)
-  const [result, setResult] = useState<UnifiedConversionResult | null>(null)
+  const [retainedResult, setRetainedResult] = useState<{ key: string; result: UnifiedConversionResult } | null>(null)
   const [phase, setPhase] = useState<'idle' | 'preparing' | 'matching' | 'converting' | 'done'>('idle')
   const [error, setError] = useState<string | null>(null)
   const [downloadingId, setDownloadingId] = useState<string | null>(null)
@@ -64,6 +69,9 @@ export function useMigrationWorkflow({
   const currentValuesKey = useMemo(() => migrationValuesKey(matchValues), [matchValues])
   const reviewCurrent = prepared?.pairId === activePairId && preparedInputKey !== null && preparedInputKey === currentValuesKey
   const busy = phase === 'preparing' || phase === 'converting'
+  const resultKey = migrationResultKey(sourceKey, activePairId, currentValuesKey, selectedCategories)
+  const result = reviewCurrent && retainedResult?.key === resultKey ? retainedResult.result : null
+  const resultCurrent = Boolean(result && (result.expiresAt === undefined || Date.now() < result.expiresAt * 1000))
 
   const handleSelectPair = useCallback((pairId: string) => {
     if (pairId === activePairId) return
@@ -72,7 +80,7 @@ export function useMigrationWorkflow({
     setDestination(null)
     setPrepared(null)
     setPreparedInputKey(null)
-    setResult(null)
+    setRetainedResult(null)
     setPhase('preparing')
     onResetFilters?.()
   }, [activePairId, onResetFilters])
@@ -82,7 +90,7 @@ export function useMigrationWorkflow({
     setDestination(source ? { pairId: activePairId, sourceKey, source, metadata, values } : null)
     setPrepared(null)
     setPreparedInputKey(null)
-    setResult(null)
+    setRetainedResult(null)
     setPhase('preparing')
   }
 
@@ -91,7 +99,7 @@ export function useMigrationWorkflow({
   ) => {
     const seq = ++requestSeq.current
     setError(null)
-    setResult(null)
+    setRetainedResult(null)
     setPreparedInputKey(null)
     // A stale raw draft is not reusable for approval. Release it before the
     // next browser-local preparation, while retaining editable mapping inputs.
@@ -147,7 +155,7 @@ export function useMigrationWorkflow({
       setInitialAutoValues(seed)
       setPrepared(null)
       setPreparedInputKey(null)
-      setResult(null)
+      setRetainedResult(null)
       setShowScopeBreakdown(false)
       setSelectedCategories(undefined)
       void runPrepare(activePairId, seed)
@@ -164,14 +172,19 @@ export function useMigrationWorkflow({
       return
     }
     if (prepared.fields.some((field) => field.required !== false && !matchValues[field.key]?.trim()) || selectedCategories?.length === 0) return
+    if (result && (result.expiresAt === undefined || Date.now() < result.expiresAt * 1000)) {
+      setError(null)
+      setPhase('done')
+      return
+    }
     const seq = ++requestSeq.current
     setPhase('converting')
     setError(null)
-    setResult(null)
+    setRetainedResult(null)
     try {
       const converted = await executeUnifiedConversion(activePairId, sourceEvidence, prepared, matchValues, targetSource, targetMetadata, selectedCategories)
       if (seq !== requestSeq.current) return
-      setResult(converted)
+      setRetainedResult({ key: resultKey, result: converted })
       setPhase('done')
     } catch (cause) {
       if (seq !== requestSeq.current) return
@@ -208,6 +221,6 @@ export function useMigrationWorkflow({
     copiedOutput, handleSelectPair, handleConvertClick, handleDownload, handleCopyPreview,
     catalogLoading: serverPairs === null && !catalogError, catalogError,
     retryCatalog: () => setCatalogAttempt((n) => n + 1),
-    reviewCurrent, targetSource, handleTargetSource, selectedCategories, setSelectedCategories,
+    reviewCurrent, resultCurrent, targetSource, handleTargetSource, selectedCategories, setSelectedCategories,
   }
 }

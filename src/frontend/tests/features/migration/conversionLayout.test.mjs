@@ -28,6 +28,8 @@ test('conversion primary action preserves revalidation and missing-input gates',
     phase: 'matching', prepared, missingCount: 0, reviewCurrent: true, onSelectPair() {}, onConvertClick() {}, ...overrides,
   }))
   assert.ok(render({}).includes('Generate config'))
+  assert.ok(render({ resultCurrent: true }).includes('View results'))
+  assert.ok(render({ resultCurrent: true, reviewCurrent: false }).includes('Revalidate mappings'))
   assert.ok(render({ missingCount: 1 }).includes('disabled=""'))
   assert.ok(render({ selectedCategories: [] }).includes('disabled=""'))
   assert.ok(render({ reviewCurrent: false }).includes('Revalidate mappings'))

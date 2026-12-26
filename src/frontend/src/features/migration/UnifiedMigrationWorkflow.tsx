@@ -75,7 +75,7 @@ export function UnifiedMigrationWorkflow({
     handleConvertClick,
     handleDownload,
     handleCopyPreview,
-    catalogLoading, catalogError, retryCatalog, reviewCurrent, targetSource, handleTargetSource, selectedCategories, setSelectedCategories,
+    catalogLoading, catalogError, retryCatalog, reviewCurrent, resultCurrent, targetSource, handleTargetSource, selectedCategories, setSelectedCategories,
   } = workflow
 
   const reviewKey = sourceKey + ':' + activePairId
@@ -103,7 +103,7 @@ export function UnifiedMigrationWorkflow({
   }
 
   async function convertAndReset() {
-    results.resetResultState()
+    if (!resultCurrent) results.resetResultState()
     await handleConvertClick()
   }
 
@@ -236,6 +236,7 @@ export function UnifiedMigrationWorkflow({
             onSelectPair={selectPairAndReset}
             onConvertClick={() => void convertAndReset()}
             reviewCurrent={reviewCurrent}
+            resultCurrent={resultCurrent}
             selectedCategories={selectedCategories}
             sourceLabel={sourceLabel}
             showAction

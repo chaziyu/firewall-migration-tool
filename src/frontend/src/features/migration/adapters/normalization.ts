@@ -551,12 +551,18 @@ export function decisionRequirementsToGeneric(
   }))
 }
 
+export function migrationArtifactExpiry(artifact: unknown): number | undefined {
+  const expiry = (artifact as { expires_at?: unknown } | null)?.expires_at
+  return typeof expiry === 'number' && Number.isFinite(expiry) ? expiry : undefined
+}
+
 export function buildFileBundleConversionResult(
   pairId: string,
   targetLabel: string,
   report: { items?: PlanItemLike[]; plan_status?: string; coverage?: CoverageReview } | undefined,
   files: Record<string, { content: string }> | undefined,
   downloads: UnifiedConversionResult['downloads'],
+  artifact?: unknown,
 ): UnifiedConversionResult {
   const summary = summarizePlanItems([...(report?.items ?? []), ...(pairId.startsWith('fortigate_to_') ? coverageReviewRows(report?.coverage) : [])])
   const status = resolveSimpleStatus(report?.plan_status, summary.convertedTotal, summary.excludedCount)
@@ -571,6 +577,7 @@ export function buildFileBundleConversionResult(
     commandCount: fileEntries.length,
     commandPreview: previewText,
     downloads,
+    expiresAt: migrationArtifactExpiry(artifact),
   }
 }
 
@@ -581,6 +588,7 @@ export function buildCommandTextConversionResult(
   commandCount: number,
   commandPreview: string,
   downloads: UnifiedConversionResult['downloads'],
+  artifact?: unknown,
 ): UnifiedConversionResult {
   const summary = summarizePlanItems([...(report?.items ?? []), ...(pairId.startsWith('fortigate_to_') ? coverageReviewRows(report?.coverage) : [])])
   const status = resolveSimpleStatus(report?.plan_status, summary.convertedTotal, summary.excludedCount)
@@ -593,5 +601,6 @@ export function buildCommandTextConversionResult(
     commandCount,
     commandPreview,
     downloads,
+    expiresAt: migrationArtifactExpiry(artifact),
   }
 }

@@ -115,6 +115,8 @@ export type UnifiedConversionResult = {
   selectedCategories?: string[]
   commandCount: number
   commandPreview: string
+  /** Expiry of the retained approval/artifact in Unix seconds, when applicable. */
+  expiresAt?: number
   downloads: UnifiedDownloadItem[]
 }
 

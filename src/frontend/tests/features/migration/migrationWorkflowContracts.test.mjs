@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
+import { createHookHarness } from '../../support/testHelpers.mjs'
 
 import { ROOT, loadModuleGraph, loadAdapter, mockBackendRecommendations } from './migrationWorkflowFixtures.mjs'
 
@@ -92,4 +93,74 @@ test('FortiGate real decision IDs become typed option paths without losing dotte
   const cpFields = fortigateTargetFields('checkpoint', ['source_vdom', 'install_on'].map(field => ({ key: 'checkpoint:' + field, source_kind: 'target', target_field: field, label: field })), {}, {})
   assert.deepEqual(cpFields.map(f => f.key), ['source_vdom', 'install_on'])
   assert.deepEqual(buildFortigateTargetOptions('checkpoint', { target_mode: 'existing', install_on: [] }, { source_vdom: 'root', install_on: 'gw1, gw2' }), { target_mode: 'existing', source_vdom: 'root', install_on: ['gw1', 'gw2'] })
+})
+
+
+test('returning from results reuses unchanged output and invalidates changed inputs or selection', async () => {
+  const harness = createHookHarness()
+  const source = readFileSync(path.join(ROOT, 'src/features/migration/hooks/useMigrationWorkflow.ts'), 'utf8')
+    .replaceAll("import.meta.env.VITE_BROWSER_RUNTIME", "'0'")
+  const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const exports = {}
+  const pair = { id: 'palo_alto_to_fortigate' }
+  let prepares = 0, converts = 0
+  const mocks = {
+    react: harness.hooks,
+    '../../../platform/desktop/files': {},
+    '../adapters/registry': {
+      availableMigrationPairs: (pairs) => pairs,
+      async prepareUnifiedMigration(pairId) {
+        prepares++
+        return { pairId, fields: [], reviewItems: [{ disposition: 'CREATE', category: 'Objects' }, { disposition: 'CREATE', category: 'Policies' }], raw: {} }
+      },
+      async executeUnifiedConversion(pairId) { converts++; return { pairId, commandPreview: 'config-' + converts, downloads: [] } },
+    },
+    '../pairApi': { async loadMigrationPairs() { return [pair] } },
+  }
+  new Function('require', 'exports', compiled)(name => { assert.ok(name in mocks, name); return mocks[name] }, exports)
+  const props = { preview: { vendor: 'palo_alto' }, sourceEvidence: { source_text: '<config/>' }, sourceKey: 'source-1' }
+  const render = () => { harness.resetCursor(); return exports.useMigrationWorkflow(props) }
+  const settle = async () => {
+    let view
+    for (let i = 0; i < 6; i++) { view = render(); harness.flushEffects(); await new Promise(resolve => setImmediate(resolve)) }
+    return render()
+  }
+  let view = await settle()
+  assert.equal(view.phase, 'matching')
+  assert.equal(prepares, 1)
+  await view.handleConvertClick()
+  view = render()
+  assert.equal(view.phase, 'done')
+  const original = view.result
+  view.setPhase('matching')
+  view = render()
+  assert.equal(view.resultCurrent, true)
+  await view.handleConvertClick()
+  view = render()
+  assert.equal(view.phase, 'done')
+  assert.equal(view.result, original)
+  assert.equal(converts, 1)
+  view.setPhase('matching')
+  view.setSelectedCategories(['Policies'])
+  view = render()
+  assert.equal(view.resultCurrent, false)
+  await view.handleConvertClick()
+  view = render()
+  assert.equal(converts, 2)
+  view.setPhase('matching')
+  view.setMatchValues({ zone: 'new' })
+  view = render()
+  assert.equal(view.reviewCurrent, false)
+  await view.handleConvertClick()
+  view = render()
+  assert.equal(prepares, 2)
+  assert.equal(converts, 2)
+  await view.handleConvertClick()
+  assert.equal(converts, 3)
+  props.sourceKey = 'source-2'
+  view = await settle()
+  assert.equal(view.result, null)
+  assert.equal(prepares, 3)
+  assert.equal(exports.migrationResultKey('s', 'p', 'v', ['A','B']), exports.migrationResultKey('s', 'p', 'v', ['B','A']))
+  assert.notEqual(exports.migrationResultKey('s', 'p', 'v'), exports.migrationResultKey('s', 'p', 'v', []))
 })

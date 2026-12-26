@@ -417,6 +417,7 @@ class MigrationExecutionService:
         artifact_id = uuid_factory().hex
         artifact = {
             "artifact_id": artifact_id,
+            "expires_at": design_approval.get("expires_at"),
             "commands": list(rendered.commands),
             "command_count": len(rendered.commands),
             "command_sha256": rendered.report["command_sha256"],

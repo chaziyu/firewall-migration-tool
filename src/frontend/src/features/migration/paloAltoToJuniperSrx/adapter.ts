@@ -51,6 +51,7 @@ export const paloAltoToJuniperSrxAdapter: MigrationAdapter = {
         { id: 'commands', label: 'Download .set', filename: 'srx_config.set', primary: true, download: (asBlob) => paSrxApi.download(source, artifact, 'commands', asBlob) },
         { id: 'bundle', label: 'Download bundle (.zip)', filename: 'migration_palo_alto_to_juniper_srx.zip', download: (asBlob) => paSrxApi.download(source, artifact, 'bundle', asBlob) },
       ],
+      artifact,
     )
   },
 }

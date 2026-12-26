@@ -47,6 +47,7 @@ export const paloAltoToCiscoFtdAdapter: MigrationAdapter = {
       [
         { id: 'bundle', label: 'Download bundle (.zip)', filename: 'migration_palo_alto_to_cisco_ftd.zip', primary: true, download: (asBlob) => paFtdApi.download(source, artifact, 'bundle', asBlob) },
       ],
+      artifact,
     )
   },
 }

@@ -83,7 +83,7 @@ class RetainedMigration:
         reference = self.retain("artifact", pair, artifact)
         self.approval = None
         projection = {**reference}
-        for key in ("artifact_id", "command_count", "command_sha256", "signature", "command_text", "files"):
+        for key in ("artifact_id", "command_count", "command_sha256", "signature", "command_text", "files", "expires_at"):
             if key in artifact:
                 projection[key] = artifact[key]
         pages = {}

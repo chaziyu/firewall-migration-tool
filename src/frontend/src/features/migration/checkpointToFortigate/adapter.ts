@@ -51,6 +51,7 @@ export const checkpointToFortigateAdapter: MigrationAdapter = {
         { id: 'commands', label: 'Download .conf', filename: 'fortigate_config.conf', primary: true, download: (asBlob) => cpFgApi.download(source, artifact, 'commands', asBlob) },
         { id: 'bundle', label: 'Download bundle (.zip)', filename: 'migration_checkpoint_to_fortigate.zip', download: (asBlob) => cpFgApi.download(source, artifact, 'bundle', asBlob) },
       ],
+      artifact,
     )
   },
 }

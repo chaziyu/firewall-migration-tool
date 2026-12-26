@@ -54,6 +54,7 @@ export const fortigateToCheckPointAdapter: MigrationAdapter = {
         { id: 'gaia', label: 'Download Gaia (.clish)', filename: 'gaia_config.clish', download: (asBlob) => fgCpApi.download(source, artifact, 'gaia-config', asBlob) },
         { id: 'mgmt', label: 'Download Management (.sh)', filename: 'checkpoint_management.sh', download: (asBlob) => fgCpApi.download(source, artifact, 'management-commands', asBlob) },
       ],
+      artifact,
     )
   },
 }
