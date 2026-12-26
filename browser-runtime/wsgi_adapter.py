@@ -2,6 +2,7 @@
 import gc
 import json
 import os
+from time import perf_counter
 from urllib.parse import urlsplit
 
 _client = None
@@ -20,9 +21,12 @@ def initialize(origin, *, wasm_enabled=True, wasm_modules='[]', export_formats='
     global _client, _origin
     if not wasm_enabled:
         raise RuntimeError("Static Web requires compiled WASM extensions.")
+    started = perf_counter()
     from fwmigrate.native_runtime import configure_wasm_extensions
     configure_wasm_extensions(json.loads(wasm_modules))
+    configured = perf_counter()
     from fwmigrate.web import create_app
+    imported = perf_counter()
 
     _origin = origin
     app = create_app({
@@ -44,6 +48,7 @@ def initialize(origin, *, wasm_enabled=True, wasm_modules='[]', export_formats='
         "SEALED_SOURCE_MAX_BYTES": 32 * MIB,
         "ANALYSIS_CACHE_MAX_CONCURRENT_LOADS": 1,
     })
+    app_created = perf_counter()
     from flask import request
     from werkzeug.datastructures import FileStorage, MultiDict
 
@@ -62,6 +67,13 @@ def initialize(origin, *, wasm_enabled=True, wasm_modules='[]', export_formats='
     install(app)
     # Cookie jar is private to this Python worker, not exposed to the browser.
     _client = app.test_client(use_cookies=True)
+    finished = perf_counter()
+    return json.dumps({
+        "nativeConfigurationMs": round((configured - started) * 1000),
+        "backendImportMs": round((imported - configured) * 1000),
+        "flaskCreationMs": round((app_created - imported) * 1000),
+        "transportSetupMs": round((finished - app_created) * 1000),
+    })
 
 
 def complete_wasm_package(modules, loaded):

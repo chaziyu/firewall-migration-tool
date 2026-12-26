@@ -382,7 +382,13 @@ function syntheticFmcArchive() {
     await target.waitFor({state: 'visible', timeout: 120000});
     await page.getByRole('tab', {name: 'Review', exact: true}).waitFor({state: 'visible', timeout: 180000});
     const metrics = await page.evaluate(() => globalThis.fwmigrateBrowserDiagnostics());
-    assert.ok(metrics.some(row => row.stage === 'startup' && row.wasmReadyMs >= 0));
+    const startup = metrics.find(row => row.stage === 'startup');
+    assert.ok(startup && startup.wasmReadyMs >= 0);
+    for (const key of ['manifestReadyMs', 'runtimeModuleReadyMs', 'builtPackagesReadyMs',
+      'archiveExtractionMs', 'pythonInitializationMs', 'backendImportMs', 'flaskCreationMs',
+      'transportSetupMs', 'nativeConfigurationMs']) {
+      assert.ok(Number.isFinite(startup[key]) && startup[key] >= 0, key);
+    }
     assert.ok(metrics.some(row => row.stage === 'migration' && row.status === 200 && row.responseBytes > 0));
     assert.ok(metrics.every(row => typeof row.elapsedMs === 'number'));
     console.log(JSON.stringify({engine: 'chromium', addressCount, metrics}));

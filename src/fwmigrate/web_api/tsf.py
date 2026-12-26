@@ -9,22 +9,8 @@ from pathlib import Path
 from flask import jsonify, request, send_file
 
 from fwmigrate.application.errors import AccessDeniedError, NotFoundError, SourceLimitError, ValidationError
-from fwmigrate.application.tsf.ingestion import TsfBusyError
 from fwmigrate.collection.source_limits import (
     BROWSER_TSF_EXTRACT_BYTES, BROWSER_TSF_FILE_BYTES, BROWSER_TSF_SCAN_BYTES, BROWSER_TSF_MAX_MEMBERS,
-)
-from fwmigrate.application.tsf import (
-    TsfIngestionService,
-    TsfJobTracker,
-    TsfLogService,
-    TsfSessionManager,
-    evaluate_tsf_health,
-    export_tsf_diagnostic_report,
-    export_tsf_health_report,
-    search_tsf_archive,
-    search_tsf_events,
-    search_tsf_file,
-    smart_search_tsf,
 )
 from fwmigrate.web_support.downloads import artifact_response
 from fwmigrate.web_support.request_controls import limit_export_response
@@ -45,8 +31,8 @@ def register_tsf_routes(app) -> None:
     """Register /api/tsf/* endpoints and app-owned job state on app."""
     browser = bool(app.config.get('BROWSER_RUNTIME'))
     shared_lock = threading.Lock()
-    job_tracker = TsfJobTracker(lock=shared_lock)
-    log_service_holder: list[TsfLogService] = []
+    job_tracker = sessions = log_service = ingestion = None
+    log_service_holder = []
     job_owners: dict[str, str] = {}
     session_owners: dict[str, str] = {}
     session_info: dict[str, dict] = {}
@@ -93,38 +79,48 @@ def register_tsf_routes(app) -> None:
         if owner is not None and owner != caller:
             raise AccessDeniedError("Access denied for this TSF scan.")
 
-    sessions = TsfSessionManager(
-        sessions_root_provider=lambda: app.config.get("TSF_SESSIONS_DIR"),
-        lock=shared_lock,
-        on_session_deleted=_on_session_deleted,
-        on_cleanup_all=_on_cleanup_all,
-    )
-    log_service = TsfLogService(sessions, lock=shared_lock)
-    log_service_holder.append(log_service)
-    ingestion = TsfIngestionService(
-        sessions,
-        job_tracker,
-        max_concurrent_jobs=1 if browser else max(1, int(app.config.get("MAX_CONCURRENT_TSF_JOBS", 1))),
-        threaded=not browser,
-        extraction_limits={
-            "max_extract_bytes": BROWSER_TSF_EXTRACT_BYTES,
-            "max_single_bytes": BROWSER_TSF_FILE_BYTES,
-            "max_scan_bytes": BROWSER_TSF_SCAN_BYTES,
-            "max_members": BROWSER_TSF_MAX_MEMBERS,
-            "strict_total_limit": True,
-            "max_metadata_bytes": 16 * 1024**2,
-        } if browser else None,
-    )
+    def initialize_services():
+        nonlocal job_tracker, sessions, log_service, ingestion
+        if sessions is not None:
+            return
+        from fwmigrate.application.tsf import TsfIngestionService, TsfJobTracker, TsfLogService, TsfSessionManager
 
-    app.extensions["tsf_jobs"] = job_tracker.jobs
-    app.extensions["tsf_job_tracker"] = job_tracker
-    app.extensions["tsf_session_manager"] = sessions
-    app.extensions["tsf_jobs_lock"] = shared_lock
-    app.extensions["tsf_active_sessions"] = sessions.active_sessions
-    app.extensions["tsf_log_scans"] = log_service.log_scans
+        job_tracker = TsfJobTracker(lock=shared_lock)
+        sessions = TsfSessionManager(
+            sessions_root_provider=lambda: app.config.get("TSF_SESSIONS_DIR"),
+            lock=shared_lock,
+            on_session_deleted=_on_session_deleted,
+            on_cleanup_all=_on_cleanup_all,
+        )
+        log_service = TsfLogService(sessions, lock=shared_lock)
+        log_service_holder.append(log_service)
+        ingestion = TsfIngestionService(
+            sessions,
+            job_tracker,
+            max_concurrent_jobs=1 if browser else max(1, int(app.config.get("MAX_CONCURRENT_TSF_JOBS", 1))),
+            threaded=not browser,
+            extraction_limits={
+                "max_extract_bytes": BROWSER_TSF_EXTRACT_BYTES,
+                "max_single_bytes": BROWSER_TSF_FILE_BYTES,
+                "max_scan_bytes": BROWSER_TSF_SCAN_BYTES,
+                "max_members": BROWSER_TSF_MAX_MEMBERS,
+                "strict_total_limit": True,
+                "max_metadata_bytes": 16 * 1024**2,
+            } if browser else None,
+        )
 
-    atexit.register(sessions.cleanup_all)
-    app.extensions["tsf_cleanup_all"] = sessions.cleanup_all
+        app.extensions["tsf_jobs"] = job_tracker.jobs
+        app.extensions["tsf_job_tracker"] = job_tracker
+        app.extensions["tsf_session_manager"] = sessions
+        app.extensions["tsf_jobs_lock"] = shared_lock
+        app.extensions["tsf_active_sessions"] = sessions.active_sessions
+        app.extensions["tsf_log_scans"] = log_service.log_scans
+
+        atexit.register(sessions.cleanup_all)
+        app.extensions["tsf_cleanup_all"] = sessions.cleanup_all
+
+    if not browser:
+        initialize_services()
 
     @app.before_request
     def browser_tsf_export_guard():
@@ -132,9 +128,13 @@ def register_tsf_routes(app) -> None:
             payload = request.get_json(silent=True) or {}
             if isinstance(payload, dict) and str(payload.get('format') or 'excel').lower() not in app.config.get('TSF_EXPORT_FORMATS', ['text', 'excel']):
                 return jsonify(success=False, error='This export format is not available in this runtime.'), 400
+        if browser and request.endpoint and request.endpoint.startswith("tsf_"):
+            initialize_services()
 
     @app.route("/api/tsf/upload", methods=["POST"])
     def tsf_upload():
+        from fwmigrate.application.tsf.ingestion import TsfBusyError
+
         mounted = request.environ.get("fwmigrate.browser_mount") if browser else None
         uploaded = request.files.get("file") if not mounted else None
         if not mounted and uploaded is None:
@@ -249,6 +249,8 @@ def register_tsf_routes(app) -> None:
 
     @app.route("/api/tsf/file/search", methods=["GET"])
     def tsf_file_search():
+        from fwmigrate.application.tsf.search import search_tsf_file
+
         try:
             max_matches = max(1, min(500, int(request.args.get("max_matches", "200"))))
         except ValueError:
@@ -270,6 +272,8 @@ def register_tsf_routes(app) -> None:
 
     @app.route("/api/tsf/search", methods=["GET"])
     def tsf_search():
+        from fwmigrate.application.tsf.search import search_tsf_archive
+
         try:
             sid = request.args.get("session_id", "")
             _require_session_owner(sid)
@@ -313,6 +317,8 @@ def register_tsf_routes(app) -> None:
 
     @app.route("/api/tsf/smart-search", methods=["POST"])
     def tsf_smart_search():
+        from fwmigrate.application.tsf.search import smart_search_tsf
+
         payload = request.get_json(silent=True, cache=False) or {}
         try:
             sid = str(payload.get("session_id") or "")
@@ -397,6 +403,8 @@ def register_tsf_routes(app) -> None:
 
     @app.route("/api/tsf/health", methods=["GET"])
     def tsf_health():
+        from fwmigrate.application.tsf.health import evaluate_tsf_health
+
         try:
             sid = request.args.get("session_id", "")
             _require_session_owner(sid)
@@ -408,6 +416,8 @@ def register_tsf_routes(app) -> None:
     @app.route("/api/tsf/health/export", methods=["POST"])
     @limit_export_response
     def tsf_health_export():
+        from fwmigrate.application.tsf.export import export_tsf_health_report
+
         payload = request.get_json(silent=True, cache=False) or {}
         try:
             sid = str(payload.get("session_id") or "")
@@ -526,6 +536,8 @@ def register_tsf_routes(app) -> None:
 
     @app.route("/api/tsf/events/search", methods=["POST"])
     def tsf_events_search():
+        from fwmigrate.application.tsf.search import search_tsf_events
+
         payload = request.get_json(silent=True, cache=False) or {}
         try:
             sid = str(payload.get("session_id") or "")
@@ -614,6 +626,8 @@ def register_tsf_routes(app) -> None:
     @app.route("/api/tsf/logs/export", methods=["POST"])
     @limit_export_response
     def tsf_logs_export():
+        from fwmigrate.application.tsf.export import export_tsf_diagnostic_report
+
         payload = request.get_json(silent=True, cache=False) or {}
         try:
             scan_id = str(payload.get("scan_id") or "")
