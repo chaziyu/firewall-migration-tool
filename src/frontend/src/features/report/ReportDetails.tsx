@@ -1,4 +1,5 @@
 import { useId, useMemo, useRef, useState } from 'react'
+import { Button } from '../../components/common/Button'
 import { TabBar } from '../../components/templates/TabBar'
 import { SecurityProfileDetails, SecurityProfileReferences } from './securityProfiles/SecurityProfileDetails'
 import { useInspectorDialog } from '../../components/common/useInspectorDialog'
@@ -16,7 +17,7 @@ import { supportsPolicyRelationships } from './relationships/policyModel'
 import { RelationshipViewer } from './relationships/RelationshipViewer'
 import { checkpointVpnRelationships } from './relationships/model'
 
-function ReportValue({ value, fieldKey = '', subsection = '' }: { value: unknown; fieldKey?: string; subsection?: string }) {
+function ReportValue({ value, fieldKey = '', subsection = '', vendor = '' }: { value: unknown; fieldKey?: string; subsection?: string; vendor?: string }) {
   if (Array.isArray(value) && value.length && value.every((item) => item === null || typeof item !== 'object')) {
     const visible = value.slice(0, 5)
     const remaining = value.slice(5)
@@ -32,11 +33,11 @@ function ReportValue({ value, fieldKey = '', subsection = '' }: { value: unknown
         <span>{compactValue(record.area)}{record.channel ? ` · ${record.channel}` : ''}</span>
         <span>{compactValue(record.configured_access)}</span>
       </div>
-      return <details key={index}><summary>{label}</summary><dl className="finding-nested">{Object.entries(record).map(([key, nested]) => <div key={key}><dt>{fieldLabel(key)}</dt><dd><ReportValue value={nested} fieldKey={key} subsection={subsection} /></dd></div>)}</dl></details>
+      return <details key={index}><summary>{label}</summary><dl className="finding-nested">{Object.entries(record).map(([key, nested]) => <div key={key}><dt>{fieldLabel(key, subsection, vendor)}</dt><dd><ReportValue value={nested} fieldKey={key} subsection={subsection} vendor={vendor} /></dd></div>)}</dl></details>
     })}</div>
   }
   if (value !== null && typeof value === 'object' && Object.keys(value).length) {
-    return <details className="report-nested fw-expander"><summary>{compactValue(value)}</summary><dl className="finding-nested">{Object.entries(value).map(([key, item]) => <div key={key}><dt>{Array.isArray(value) ? `Entry ${Number(key) + 1}` : fieldLabel(key)}</dt><dd><ReportValue value={item} fieldKey={key} subsection={subsection} /></dd></div>)}</dl></details>
+    return <details className="report-nested fw-expander"><summary>{compactValue(value)}</summary><dl className="finding-nested">{Object.entries(value).map(([key, item]) => <div key={key}><dt>{Array.isArray(value) ? `Entry ${Number(key) + 1}` : fieldLabel(key, subsection, vendor)}</dt><dd><ReportValue value={item} fieldKey={key} subsection={subsection} vendor={vendor} /></dd></div>)}</dl></details>
   }
   const tone = inventoryCellTone(fieldKey, value, subsection)
   const displayed = inventoryDisplayText(fieldKey, value, subsection, compactValue(value))
@@ -46,26 +47,35 @@ function ReportValue({ value, fieldKey = '', subsection = '' }: { value: unknown
 }
 
 type FieldGroups = ReturnType<typeof detailGroups>
-function renderFieldSections(groups: FieldGroups, subsection: string) {
+function renderFieldSections(groups: FieldGroups, subsection: string, vendor: string) {
   return <>{groups.map(group => <section className="report-detail-group inspector-flat-section" key={group.title}>
     <h4>{group.title}</h4>
     <dl className="finding-details">{group.fields.map(([key, value]) => <div key={key} className="fw-kv-row">
-      <dt className="fw-kv-row-label">{fieldLabel(key)}</dt><dd className="fw-kv-row-val"><ReportValue value={value} fieldKey={key} subsection={subsection} /></dd>
+      <dt className="fw-kv-row-label">{fieldLabel(key, subsection, vendor)}</dt><dd className="fw-kv-row-val"><ReportValue value={value} fieldKey={key} subsection={subsection} vendor={vendor} /></dd>
     </div>)}</dl>
   </section>)}</>
 }
 
-function AllFields({ groups, subsection = '' }: { groups: FieldGroups; subsection?: string }) {
+function AllFields({ groups, primaryKeys, subsection = '', vendor = '' }: { groups: FieldGroups; primaryKeys?: ReadonlySet<string>; subsection?: string; vendor?: string }) {
   const [query, setQuery] = useState('')
   const [showEmpty, setShowEmpty] = useState(false)
   const [page, setPage] = useState(0)
   const [source, setSource] = useState(false)
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase()
+    const primary = new Map(groups.flatMap(g => g.fields).filter(([key]) => primaryKeys?.has(key)))
     return groups.flatMap(group => group.title === 'Empty / not reported fields' && !showEmpty ? [] : [{
-      title: group.title, fields: group.fields.filter(([key, value]) => !q || [key, fieldLabel(key), JSON.stringify(value) ?? ''].some(text => text.toLowerCase().includes(q))),
+      title: group.title, fields: group.fields.flatMap(([key, value]): Array<[string, unknown]> => {
+        if (q) return [key, fieldLabel(key, subsection, vendor), JSON.stringify(value) ?? ''].some(text => text.toLowerCase().includes(q)) ? [[key, value]] : []
+        if (primaryKeys?.has(key)) return []
+        if (key === 'additional_settings' && value && typeof value === 'object' && !Array.isArray(value)) {
+          const remaining = Object.fromEntries(Object.entries(value).filter(([k, v]) => !primary.has(k) || JSON.stringify(primary.get(k)) !== JSON.stringify(v)))
+          return Object.keys(remaining).length ? [[key, remaining]] : []
+        }
+        return [[key, value]]
+      }),
     }]).filter(group => group.fields.length)
-  }, [groups, query, showEmpty])
+  }, [groups, primaryKeys, query, showEmpty, subsection, vendor])
   const count = matches.reduce((n, group) => n + group.fields.length, 0)
   const size = 40
   const offset = Math.min(page * size, Math.max(0, Math.floor((count - 1) / size) * size))
@@ -82,9 +92,9 @@ function AllFields({ groups, subsection = '' }: { groups: FieldGroups; subsectio
       <label><input type="checkbox" checked={showEmpty} onChange={e => { setShowEmpty(e.target.checked); setPage(0) }} /> Show empty fields</label>
       <button type="button" className="text-button" aria-pressed={source} onClick={() => setSource(v => !v)}>{source ? 'View fields' : 'View report JSON'}</button>
     </div>
-    <p className="inspector-caption" role="status">{count.toLocaleString()} matching fields · Sanitized report data</p>
-    {!count ? <p>No matching fields.</p> : source ? <pre className="inspector-source">{JSON.stringify(Object.fromEntries(visible.flatMap(g => g.fields)), null, 2)}</pre> : renderFieldSections(visible, subsection)}
-    {count > size && <div className="inspector-field-tools"><button type="button" className="secondary-button button-compact" disabled={!offset} onClick={() => setPage(offset / size - 1)}>Previous</button><span>{offset + 1}–{Math.min(offset + size, count)} of {count}</span><button type="button" className="secondary-button button-compact" disabled={offset + size >= count} onClick={() => setPage(offset / size + 1)}>Next</button></div>}
+    <p className="inspector-caption" role="status">{source ? 'Sanitized report JSON' : `${count.toLocaleString()} ${query.trim() ? 'matching' : primaryKeys ? 'additional' : 'reported'} fields · Sanitized report data`}</p>
+    {source ? <pre className="inspector-source">{JSON.stringify(Object.fromEntries(groups.flatMap(g => g.fields)), null, 2)}</pre> : !count ? <p>No matching fields.</p> : renderFieldSections(visible, subsection, vendor)}
+    {!source && count > size && <div className="inspector-field-tools"><button type="button" className="secondary-button button-compact" disabled={!offset} onClick={() => setPage(offset / size - 1)}>Previous</button><span>{offset + 1}–{Math.min(offset + size, count)} of {count}</span><button type="button" className="secondary-button button-compact" disabled={offset + size >= count} onClick={() => setPage(offset / size + 1)}>Next</button></div>}
   </section>
 }
 
@@ -103,7 +113,7 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
     defaultWidth: 480,
   })
   const scope = row.scope ?? row.vdom
-  const identityKey = ['object_name', 'name', 'serial_number', 'user_id', 'policy_name', 'display_name', 'policy_id', 'route_id'].find((key) => row[key] != null && row[key] !== '')
+  const identityKey = [...(subsection === 'fsso_groups' ? ['directory_group_name'] : []), 'object_name', 'name', 'serial_number', 'user_id', 'policy_name', 'display_name', 'policy_id', 'route_id'].find((key) => row[key] != null && row[key] !== '')
   const identity = identityKey ? row[identityKey] : undefined
   const displayIdentity = identity == null ? 'Details' : String(identity)
   const displayTitle = `${displayIdentity}${scope == null ? '' : ` · ${String(scope)}`}`
@@ -121,26 +131,37 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
   const checkpointReferences = vendor === 'checkpoint' && Array.isArray(row.incoming_references) && !checkpointVpn
   const hasRelationships = !finding && (checkpointVpn || checkpointReferences || genericRelationships || addressAnalysis || identityRelationships || profileRelationships || subsection === 'address_groups' || (subsection === 'addresses' && Array.isArray(row.incoming_references)))
   const [requestedTab, setTab] = useState('details')
+  const [expanded, setExpanded] = useState(false)
   const tabId = useId()
   const scrollRef = useRef<HTMLDivElement>(null)
   const count = profileRelationships ? row.policy_references ?? row.rule_references : identityRelationships ? row.identity_reference_count : undefined
   const tabs = [{ id: 'details', label: 'Details' },
-    ...(hasRelationships ? [{ id: 'relationships', label: 'Relationships', count: typeof count === 'number' && count > 0 ? count : undefined }] : []),
+    ...(hasRelationships ? [{ id: 'relationships', label: 'References', count: typeof count === 'number' && count > 0 ? count : undefined }] : []),
     ...(addressAnalysis ? [{ id: 'analysis', label: 'Related Addresses' }] : []),
-    { id: 'fields', label: 'All Fields' }]
+    ]
     .map(tab => ({ ...tab, domId: tabId + '-' + tab.id, ariaControls: tabId + '-panel-' + tab.id }))
   const activeTab = tabs.some(t => t.id === requestedTab) ? requestedTab : 'details'
   const changeTab = (id: string) => { setTab(id); if (scrollRef.current) scrollRef.current.scrollTop = 0 }
+  const interfaceRecord = subsection === 'interfaces' || subsection === 'interface_topology'
+  const same = (a: unknown, b: unknown) => a != null && b != null && JSON.stringify(a) === JSON.stringify(b)
+  const self = (value: unknown) => same(value, identity) || (Array.isArray(value) && value.length === 1 && same(value[0], identity))
   const mainGroups = groups.filter(g => !['Advanced Configuration', 'Additional fields', 'Empty / not reported fields'].includes(g.title))
-    .map(g => ({ ...g, fields: g.fields.filter(([key]) => key !== identityKey && key !== 'scope' && key !== 'vdom') })).filter(g => g.fields.length)
+    .map(g => ({ ...g, fields: g.fields.filter(([key, value]) => {
+      if (key === identityKey || ['scope', 'vdom', 'Source section', 'source_section'].includes(key)) return false
+      if (interfaceRecord && (
+        (key === 'display_name' && typeof value === 'string' && value.replace(/^[◆◇●○▸▾]+\s*/, '').trim() === String(identity)) ||
+        (key === 'type' && same(value, row.kind)) ||
+        (['aggregate', 'topology_path'].includes(key) && self(value)) ||
+        (key === 'physical_interfaces' && (same(value, row.parent) || (Array.isArray(value) && value.length === 1 && same(value[0], row.parent))))
+      )) return false
+      return true
+    }) })).filter(g => g.fields.length)
+  const primaryKeys = new Set(mainGroups.flatMap(g => g.fields.map(([key]) => key)))
   const key = String(row.object_id ?? row.topology_id ?? displayIdentity) + ':' + String(scope ?? '') + ':' + subsection
-  return <dialog {...dialogProps} className={`report-details fw-inspector-drawer${mobile ? ' report-details-mobile' : ''}${resizing ? ` ${drawerStyles.resizing}` : ''}`} aria-label={title}>
-    {resizeHandleProps && <button {...resizeHandleProps} className={drawerStyles.resizeHandle} />}
+  return <dialog {...dialogProps} style={expanded && !mobile ? { width: 'min(960px, calc(100vw - 36px))' } : dialogProps.style} className={`report-details fw-inspector-drawer${mobile ? ' report-details-mobile' : ''}${resizing ? ` ${drawerStyles.resizing}` : ''}`} aria-label={title}>
+    {resizeHandleProps && !expanded && <button {...resizeHandleProps} className={drawerStyles.resizeHandle} />}
     <div className="finding-inspector-header">
-      <div className="fw-drawer-title-block">
-        <div className="fw-inspector-eyebrow">{finding ? 'Validation Inspector' : fieldLabel(subsection) || 'Object Inspector'}</div>
-        <h3><span className="report-detail-identity">{displayIdentity}</span>{scope != null && <span className="report-detail-scope">{String(scope)}</span>}</h3>
-      </div>
+      <div className="fw-inspector-eyebrow">{finding ? 'Validation Inspector' : fieldLabel(subsection) || 'Object Inspector'}</div>
       <div className="fw-drawer-header-actions">
         {!finding && (
           <div className="fw-drawer-nav-group" role="group" aria-label="Record navigation" onKeyDown={(event) => {
@@ -148,12 +169,19 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
             if (event.key === 'ArrowUp' && previous) { event.preventDefault(); previous() }
             else if (event.key === 'ArrowDown' && next) { event.preventDefault(); next() }
           }}>
-            <button type="button" className="secondary-button button-compact" disabled={!previous} onClick={previous} aria-label="Previous item" title="Previous (↑)">‹</button>
-            <button type="button" className="secondary-button button-compact" disabled={!next} onClick={next} aria-label="Next item" title="Next (↓)">›</button>
+            <Button type="button" variant="secondary" size="compact" iconOnly disabled={!previous} onClick={previous} aria-label="Previous item" title="Previous (↑)">‹</Button>
+            <Button type="button" variant="secondary" size="compact" iconOnly disabled={!next} onClick={next} aria-label="Next item" title="Next (↓)">›</Button>
           </div>
         )}
-        <button data-close type="button" className="fw-drawer-close-btn" onClick={onClose} aria-label="Close details" title="Close (Esc)">×</button>
+        {!mobile && <Button type="button" variant="secondary" size="compact" className="fw-drawer-expand-btn" aria-label={expanded ? 'Restore inspector width' : 'Expand inspector'} title={expanded ? 'Restore inspector width' : 'Expand inspector width'} onClick={() => setExpanded(v => !v)}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+            {expanded ? <path d="M9 3v6H3m12 12v-6h6M3 3l6 6m12 12-6-6" /> : <path d="M15 3h6v6M9 21H3v-6M21 3l-6 6M3 21l6-6" />}
+          </svg>
+          {expanded ? 'Restore' : 'Expand'}
+        </Button>}
+        <Button data-close type="button" variant="secondary" size="compact" iconOnly onClick={onClose} aria-label="Close details" title="Close (Esc)">×</Button>
       </div>
+      <h3><span className="report-detail-identity">{displayIdentity}</span>{scope != null && <span className="report-detail-scope">{String(scope)}</span>}</h3>
     </div>
     {!finding && <div className="inspector-tabs"><TabBar compact ariaLabel="Inspector sections" tabs={tabs} activeId={activeTab} onChange={changeTab} /></div>}
     <div ref={scrollRef} className="finding-inspector-content" tabIndex={0}
@@ -162,8 +190,9 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
       {(finding || activeTab === 'details') && <>
         {target && <button type="button" className="finding-object-link" onClick={onNavigate}>View {target.label.toLowerCase()} object →</button>}
         {profile ? <SecurityProfileDetails row={row} vendor={vendor} subsection={subsection} onRelationships={() => changeTab('relationships')} />
-          : renderFieldSections(finding ? groups : mainGroups.length ? mainGroups : groups.filter(g => g.title !== 'Empty / not reported fields'), subsection)}
-        {target && <section className="finding-object-target"><h4>{target.label} object</h4>{target.rows.length ? target.rows.map((value, index) => <ReportValue key={index} value={safeValue(value)} subsection={subsection} />) : <p>No matching object was included in this report.</p>}</section>}
+          : renderFieldSections(finding ? groups : mainGroups, subsection, vendor)}
+        {!finding && <details className="inspector-advanced" key={key}><summary>Advanced fields &amp; report JSON</summary><AllFields groups={groups} primaryKeys={profile ? undefined : primaryKeys} subsection={subsection} vendor={vendor} /></details>}
+        {target && <section className="finding-object-target"><h4>{target.label} object</h4>{target.rows.length ? target.rows.map((value, index) => <ReportValue key={index} value={safeValue(value)} subsection={subsection} vendor={vendor} />) : <p>No matching object was included in this report.</p>}</section>}
       </>}
       {!finding && activeTab === 'relationships' && <div className="inspector-relationship-content" key={key}>
         {genericRelationships && supportedVendor && <RelationshipInspector inline vendor={vendor} section={subsection} row={row} sourceEvidence={sourceEvidence} navigate={onNavigateObject} />}
@@ -183,7 +212,6 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
       </div>}
       {!finding && activeTab === 'analysis' && addressAnalysis && (vendor === 'fortigate' || vendor === 'palo_alto' || vendor === 'checkpoint') && typeof row.object_id === 'string' && sourceEvidence && onNavigateObject &&
         <ObjectAnalysisDetails key={key} mode="overlaps" id={row.object_id} vendor={vendor} sourceEvidence={sourceEvidence} onNavigateObject={onNavigateObject} />}
-      {!finding && activeTab === 'fields' && <AllFields key={key} groups={groups} subsection={subsection} />}
     </div>
     {!finding && tabs.filter(t => t.id !== activeTab).map(t => <div key={t.id} hidden role="tabpanel" id={t.ariaControls} aria-labelledby={t.domId} />)}
   </dialog>

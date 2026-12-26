@@ -233,7 +233,7 @@ _SOURCE_SHEET = {
     "policy": "Security Policies",
     "nat": "NAT Rules",
     "interface": "Interfaces",
-    "route": "Virtual Router Routes",
+    "route": "Static Routes - VR",
     "reference": "Unresolved References",
     "security-profile-group": "Security Profile Groups",
     "ike-gateway": "IKE Gateways",
@@ -244,8 +244,8 @@ def _validation_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
     for issue in context.validation.issues:
         scope_type, scope_name = _scope(getattr(issue, "source_scope", None))
         target = _SOURCE_SHEET.get(getattr(issue, "object_type", None) or issue.domain)
-        if target == "Virtual Router Routes" and "logical-router" in (issue.source_path or "").split("/"):
-            target = "Logical Router Routes"
+        if target == "Static Routes - VR" and "logical-router" in (issue.source_path or "").split("/"):
+            target = "Static Routes - LR"
         yield {**_owner_columns(issue, scope=issue.source_scope), "Severity": issue.severity, "Domain": issue.domain, "Area": issue.domain, "Object": issue.source_name,
                      "Scope Type": scope_type, "Scope Name": scope_name, "Field": issue.field, "Finding": issue.message,
                      "Source Sheet": target, "__exact_source_record__": bool(issue.source_identity), "__review__": True, "__error__": issue.severity == "error"}

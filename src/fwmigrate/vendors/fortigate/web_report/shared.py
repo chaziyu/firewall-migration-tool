@@ -7,6 +7,7 @@ from functools import cache, lru_cache
 from typing import Any, Iterable
 
 from pydantic import BaseModel
+from fwmigrate.extraction.models import aggregate_record_status
 
 from ..relationships.references import ReferenceKind, resolve_scoped_reference, resolve_dns_domain_filter_table, ReferenceIndex
 from ..model.source import FGConfig
@@ -88,7 +89,7 @@ def _source_evidence(
         statuses = by_path[path]
         coverage.append({
             "source_path": path, "source_records": sum(statuses.values()), "typed_objects": typed_counts.get(path, 0),
-            "status": "MODEL_GAP" if statuses["MODEL_GAP"] else next(iter(statuses)) if len(statuses) == 1 else "MIXED",
+            "status": aggregate_record_status(statuses),
             "source_only_records": statuses["SOURCE_ONLY"], "empty_sections": statuses["EMPTY_SECTION"],
             "model_gaps": statuses["MODEL_GAP"], "typed_with_additional_settings": statuses["TYPED_WITH_RAW_EXTRA"],
         })

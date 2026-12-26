@@ -94,18 +94,14 @@ export function ReportFilters({
           }))}
         />
       )}
-      {isSingletonGrid && (() => {
-        const settingsScopes = [...new Set(subsectionRows.map(row => String(row.scope ?? row.vdom ?? '')).filter(Boolean))]
-        return (settingsScopes.length > 1 || effectiveScope && !settingsScopes.includes(effectiveScope)) ? (
-          <div className="report-toolbar">
-            <label>Scope <select aria-label="Filter settings scope" value={settingsScopes.includes(effectiveScope) ? effectiveScope : ''} onChange={event => onScopeChange(event.target.value)}>
-              <option value="">All scopes</option>
-              {settingsScopes.map(item => <option key={item} value={item}>{item}</option>)}
-            </select></label>
-            {effectiveScope && !settingsScopes.includes(effectiveScope) && <button type="button" className="secondary-button button-compact" onClick={() => onScopeChange('')}>Show all scopes</button>}
-          </div>
-        ) : null
-      })()}
+      {isSingletonGrid && scopes.length > 1 && (
+        <div className="report-toolbar">
+          <label>Scope <select aria-label="Filter settings scope" value={effectiveScope} onChange={event => onScopeChange(event.target.value)}>
+            <option value="">All scopes</option>
+            {scopes.map(item => <option key={item} value={item}>{item}</option>)}
+          </select></label>
+        </div>
+      )}
       {!isSingletonGrid && (
         <FilterToolbar
           query={search}
@@ -141,6 +137,7 @@ export function ReportFilters({
                 filteredRows,
                 reportExportName(data.source_evidence?.source_name, data.vendor, activeObjectSection || 'Report', 'csv'),
                 key => tableColumnLabel(key, activeObjectSection, data.vendor),
+                activeObjectSection,
               )}
               title="Export filtered rows to CSV"
             >

@@ -1,6 +1,7 @@
 import type { ReportRow } from '../reportFormatting'
 import type { RelationshipGroup, RelationshipModel, RelationshipNode } from './model'
 import type { ReferenceEdge } from './policyModel'
+import { topologyModel, topologyNodes } from './networkModel.ts'
 
 const text = (v: unknown): string => Array.isArray(v) ? v.map(text).filter(Boolean).join(', ') : ['string', 'number', 'boolean'].includes(typeof v) ? String(v) : ''
 const record = (v: unknown): ReportRow => v && typeof v === 'object' && !Array.isArray(v) ? v as ReportRow : {}
@@ -26,6 +27,18 @@ export function systemRelationshipModel(vendor: string, section: string, row: Re
     const group: RelationshipGroup = groups.get(label) ?? { label, relation, nodes: [] }
     group.nodes.push(...nodes)
     groups.set(label, group)
+  }
+  if (section === 'interface_topology') {
+    const selected = topologyNodes([row])
+    const topology = topologyModel(selected, selected[0])
+    // This inspector has one row, not the complete topology inventory. Do not fabricate navigation targets.
+    for (const group of topology.groups) {
+      if (group.label !== 'Existing topology findings') add(group.label, group.nodes.map(({ target: _target, ...node }) => {
+        // Only the local topology viewer can navigate synthetic topology IDs.
+        void _target
+        return node
+      }), group.relation)
+    }
   }
   if (ha && vendor === 'fortigate') {
     add('Cluster configuration', fields(row, ['mode', 'group_id', 'group_name', 'priority', 'override', 'override_wait_time']))
@@ -87,7 +100,7 @@ export function systemRelationshipModel(vendor: string, section: string, row: Re
   return {
     root: { label: ha ? text(row.group_name ?? row.name) || 'HA configuration' : text(row.name ?? row.hostname) || 'Management configuration', detail: join(row.vdom ?? row.scope, ha ? 'Configured HA' : 'Configured management access') },
     groups: [...groups.values()], layout: 'network',
-    note: ha ? 'Configuration of one backup only. Peer inventory, active/passive roles, heartbeat health, synchronization and failover state are unknown.'
+    note: section === 'interface_topology' ? 'Reported topology and management associations only. Physical links, effective access and live forwarding are not verified.' : ha ? 'Configuration of one backup only. Peer inventory, active/passive roles, heartbeat health, synchronization and failover state are unknown.'
       : 'Configured management services, source restrictions and reference associations only. No effective login authorization, reachability or public exposure is established. Missing settings are not assumed enabled or disabled.',
   }
 }

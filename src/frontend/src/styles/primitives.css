@@ -36,7 +36,10 @@
 :where(.primary-button, .secondary-button, .outline-button, .text-button):disabled { opacity: .55; }
 :where(.primary-button, .secondary-button, .outline-button, .text-button):active:not(:disabled) { box-shadow: inset 0 0 0 1px currentColor; }
 :where(.primary-button, .secondary-button, .outline-button, .text-button):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
-.button-compact { box-sizing: border-box; min-height: var(--control-height-compact); padding: 4px var(--space-2); font-size: 12px; line-height: 1.5; }
+.button-compact { box-sizing: border-box; min-height: var(--control-height-compact); padding: 4px var(--space-2); font-size: 12px; line-height: 1.5; gap: var(--space-1); }
+.button-icon { box-sizing: border-box; inline-size: var(--control-height); min-inline-size: var(--control-height); block-size: var(--control-height); padding: 0; font-size: 20px; line-height: 1; flex-shrink: 0; }
+.button-icon.button-compact { inline-size: var(--control-height-compact); min-inline-size: var(--control-height-compact); block-size: var(--control-height-compact); }
+.button-icon > svg { flex: none; }
 a.secondary-button {
   display: inline-flex;
   align-items: center;
@@ -77,7 +80,9 @@ a.secondary-button {
 }
 @media (pointer: coarse) {
   .ui-compact-select { height: var(--control-height); min-height: var(--control-height); }
-  :is(.button-compact, .text-button) { min-height: var(--control-height); }
+  .text-button { min-height: var(--control-height); }
+  .button-compact { min-block-size: 44px; }
+  .button-icon, .button-icon.button-compact { inline-size: 44px; min-inline-size: 44px; block-size: 44px; }
 }
 :where(.field, .review-work-field) :is(input:not([type='checkbox']):not([type='radio']), select) { min-height: var(--control-height); }
 :where(.field, .review-work-field) :is(input, select, textarea):disabled { background: var(--surface-muted); color: var(--text-muted); cursor: not-allowed; }
@@ -100,6 +105,21 @@ a.secondary-button {
 .ui-alert-warn { border-color: var(--fw-warn); background: var(--fw-warn-soft); }
 .ui-alert-success { border-color: var(--fw-allow); background: var(--fw-allow-soft); }
 .ui-alert-danger { border-color: var(--fw-deny); background: var(--fw-deny-soft); }
+
+/* Inline notices use the same tones, tokens and buttons as regular alerts. */
+.ui-alert-compact {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-inline-size: 0;
+  padding: var(--space-1) var(--space-3);
+}
+.ui-alert-compact.ui-alert-info { border-color: var(--line); background: var(--surface-muted); }
+.ui-alert-content { flex: 1 1 240px; min-inline-size: 0; overflow-wrap: anywhere; }
+.ui-alert-content > p { margin: 0; }
+.ui-alert-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-1); }
+.ui-alert-compact > .ui-alert-actions { flex: 0 1 auto; max-inline-size: 100%; margin-inline-start: auto; }
 
 .ui-collapsible {
   border: 1px solid var(--line);

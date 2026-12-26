@@ -204,7 +204,7 @@ export function SectionContent({
           <VpnInspectorView rows={filteredRows} vendor={data.vendor} />
         ) : isSingletonGrid ? (
           <>
-            {(filteredRows.length ? filteredRows : []).map((row, index) => (
+            {filteredRows.map((row, index) => (
               <div key={String(row.object_id ?? '') + ':' + index} className="fw-singleton-grid-wrap">
                 {filteredRows.length > 1 && <h3 className="fw-singleton-title">{String(row.scope ?? row.vdom ?? 'Unreported scope')}</h3>}
                 <SingletonPropertyGrid row={row} subsection={activeObjectSection} vendor={data.vendor} />

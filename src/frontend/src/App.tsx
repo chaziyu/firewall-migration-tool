@@ -1,5 +1,7 @@
 import './styles/primitives.css'
 import { ErrorBanner } from './components/common/ErrorBanner'
+import { RecoveryBoundary } from './components/common/RecoveryBoundary'
+import { BrowserRuntimeNotice } from './platform/BrowserRuntimeNotice'
 import { AppLayout } from './components/layout/AppLayout'
 import { WorkspaceProvider } from './context/WorkspaceContext'
 import { useWorkspace } from './context/useWorkspace'
@@ -32,6 +34,7 @@ function AppShell() {
     resetting,
     workspaceError,
     workspaceKey,
+    retryCapabilities,
   } = useWorkspace()
 
   useEffect(() => {
@@ -81,6 +84,7 @@ function AppShell() {
       resetting={resetting}
       onToggleTheme={toggleTheme}
     >
+      {import.meta.env.VITE_BROWSER_RUNTIME === '1' && <BrowserRuntimeNotice onRestart={retryCapabilities} />}
       {workspaceError && <ErrorBanner message={workspaceError} />}
       {!resetting && (
         <SourceConfiguration
@@ -100,8 +104,10 @@ function AppShell() {
 
 export default function App() {
   return (
-    <WorkspaceProvider>
-      <AppShell />
-    </WorkspaceProvider>
+    <RecoveryBoundary>
+      <WorkspaceProvider>
+        <AppShell />
+      </WorkspaceProvider>
+    </RecoveryBoundary>
   )
 }

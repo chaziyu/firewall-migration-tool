@@ -4,7 +4,7 @@ import { identityNavigation, identityTabLabels } from './identity/categories'
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { fieldLabel, reportCounts, sectionLegend } from './presentation/columns'
 import { singletonTabLabel, isScopedSettingsSection } from './presentation/singleton'
-import { SYSTEM_LOG_CATEGORIES, isSystemInventorySection, systemTabLabels } from './presentation/sectionGrouping'
+import { SYSTEM_LOG_CATEGORIES, systemTabLabels } from './presentation/sectionGrouping'
 import { RouteLookupPanel } from './RouteLookupPanel'
 import { JUNIPER_SECTION_LABELS } from './schemas/juniper'
 import { groupObjectTabs } from './objects/objectTypes'
@@ -309,16 +309,7 @@ export function SourceReport({
     return effectiveSubsections.find((section) => section.key === item)?.count ?? 0
   }
   const visibleObjectTabs = activeSection === 'Objects' ? groupObjectTabs(objectTabs) : objectTabs
-  const scopedSettings = isScopedSettingsSection(activeObjectSection, data.vendor)
-  const isSingletonGrid = scopedSettings || (
-    (activeSection === 'System & Logs' || activeObjectSection === 'ssl_vpn_settings')
-    && !isSystemInventorySection(activeObjectSection)
-    && activeObjectSection !== 'config_warnings'
-    && (activeObjectSection === 'ssl_vpn_settings' || filters.subsectionRows.length === 1)
-    && filters.filteredRows.length === 1
-    && !filters.search
-    && (activeObjectSection === 'ssl_vpn_settings' || !filters.effectiveScope)
-    && filters.activeSubtype === 'all')
+  const isSingletonGrid = isScopedSettingsSection(activeObjectSection, data.vendor)
   const tabLabel = (item: string) => {
     if (item === 'policy_lookup') return 'Policy Lookup'
     if (item === 'route_lookup') return 'Route Lookup'
@@ -326,10 +317,16 @@ export function SourceReport({
     if (item === 'config_warnings') return `Config Findings (${validationRows.length.toLocaleString()})`
     if (item === 'sdwan') { const count = tabRawCount(item); return count == null ? 'SD-WAN' : `SD-WAN (${count})` }
     const count = activeObjectSection === item && (!deferred?.[item] || Array.isArray(sectionResults[item])) ? subsectionCount : (tabRawCount(item) ?? 0)
-    const compactSingletonLabel = (activeSection === 'System & Logs' || item === 'ssl_vpn_settings' || isScopedSettingsSection(item, data.vendor)) ? singletonTabLabel(item, tabRawCount(item) ?? 0) : undefined
+    const compactSingletonLabel = isScopedSettingsSection(item, data.vendor) ? singletonTabLabel(item, 1) : undefined
     if (compactSingletonLabel) return systemMapping ? (systemTabLabels[item] ?? compactSingletonLabel) : compactSingletonLabel
     const label = (systemMapping && systemTabLabels[item]) || (data.vendor === 'juniper_srx' && JUNIPER_SECTION_LABELS[item]) || (identityMapping && identityTabLabels[item]) || COMPACT_TAB_LABELS[item] || shortLabels[item] || subsectionLabel(item)
-    return `${data.vendor === 'fortigate' && item === 'nat' ? 'Source NAT' : data.vendor === 'fortigate' && item === 'vpn_tunnels' ? 'Phase 1' : label} (${count})`
+    const vendorLabel = item === 'policies'
+      ? ({ palo_alto: 'Security Policies', cisco_asa: 'ACL Rules', cisco_ftd: 'Access Control Rules', juniper_srx: 'Security Policies' } as Record<string, string>)[data.vendor ?? '']
+      : item === 'nat' ? (data.vendor === 'fortigate' ? 'Source NAT' : 'NAT Rules')
+        : item === 'routes' && data.vendor !== 'cisco_ftd' ? 'Static Routes'
+          : item === 'vpn_tunnels' && data.vendor === 'fortigate' ? 'Phase 1'
+            : item === 'schedules' && data.vendor === 'cisco_asa' ? 'Time Ranges' : undefined
+    return `${vendorLabel ?? label} (${count})`
   }
 
   const pendingTargetIndex = pendingUserGroupTarget && activeSection === 'Users & Auth' && activeObjectSection === 'user_groups'
@@ -431,7 +428,7 @@ export function SourceReport({
       ) : (
         <>
           <div className="report-inventory-host">
-          <SectionNavigation
+          {!routeOpen && <SectionNavigation
             categoryMapping={categoryMapping}
             hideCategoryCounts={Boolean(systemMapping)}
             categoryChoices={categoryMapping
@@ -442,8 +439,8 @@ export function SourceReport({
             tabRawCount={tabRawCount}
             tabLabel={tabLabel}
             onSelectSubsection={(item) => { setRouteSource(null); setSourceSection(item) }}
-          />
-          {objectTabs.filter((item) => item !== activeObjectSection).map((item) => <div key={item} hidden role="tabpanel" id={`subsection-panel-${encodeURIComponent(item)}`} aria-labelledby={`subsection-tab-${encodeURIComponent(item)}`} />)}
+          />}
+          {!routeOpen && objectTabs.filter((item) => item !== activeObjectSection).map((item) => <div key={item} hidden role="tabpanel" id={`subsection-panel-${encodeURIComponent(item)}`} aria-labelledby={`subsection-tab-${encodeURIComponent(item)}`} />)}
           <div className="report-inventory-body" hidden={routeOpen}>
           <SectionContent
             interfaceLegend={interfaceLegend}

@@ -4,17 +4,15 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'src/**'
+      - 'tests/reporting/**'
+      - 'tests/tooling/test_build_wasm_exts.py'
       - 'browser-runtime/**'
-      - 'src/frontend/src/features/report/**'
-      - 'src/frontend/tests/features/report/**'
-      - 'src/fwmigrate/vendors/cisco_asa/web_report/**'
-      - 'scripts/build/build_wasm_exts.py'
-      - 'scripts/build/build_native_exts.py'
-      - 'src/fwmigrate/native_runtime/**'
-      - 'src/fwmigrate/tsf/**'
-      - 'src/fwmigrate/application/tsf/**'
-      - 'src/fwmigrate/application/source/fmc_backup*.py'
-      - 'src/fwmigrate/collection/cisco_ftd/fmc/**'
+      - 'pyproject.toml'
+      - '.python-version'
+      - '.node-version'
+      - 'scripts/build/**'
+      - 'scripts/deployment/windows-server/web.config'
       - '.github/workflows/build-static-web.yml'
       - '.github/workflows/cloudflare.yml'
       - 'wrangler.toml'
@@ -53,14 +51,30 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v7
+        id: python
         with:
           python-version-file: .python-version
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            .github/workflows/build-static-web.yml
       - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: src/frontend/package-lock.json
 
       - name: Install Python test dependencies
         run: python -m pip install -e . pytest
+
+      - name: Restore native extension binaries and fingerprints
+        uses: actions/cache@v4
+        with:
+          path: |
+            src/fwmigrate/**/*_native*.so
+            installer/build/native_exts/**/build.fingerprint
+          key: native-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.python.outputs.python-version }}-${{ hashFiles('scripts/build/build_native_exts.py', 'src/fwmigrate/**/*.cpp', 'src/fwmigrate/**/*.h', 'src/fwmigrate/**/*.hpp') }}
+          restore-keys: native-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.python.outputs.python-version }}-
 
       - name: Build and verify host native extensions
         run: |
@@ -81,11 +95,54 @@ jobs:
         run: |
           python -m pytest -q tests/tsf/test_tsf_core.py tests/web/test_tsf_api.py tests/web/test_fmc_backup_routes.py tests/collection/cisco_ftd/test_fmc_backup_archive.py tests/tooling/test_build_wasm_exts.py tests/infrastructure/test_native_runtime.py
 
-      - name: Cross-build required WASM extensions
+      - name: Test workbook and report parity
+        run: python -m pytest -q tests/reporting/test_engineer_excel.py tests/reporting/test_excel_pipeline_review_regressions.py tests/vendors/fortigate/test_operational_settings.py
+
+      - name: Install frontend dependencies
+        working-directory: src/frontend
+        run: npm ci
+
+      - name: Test frontend regressions
+        working-directory: src/frontend
+        run: npm test
+
+      - name: Restore tsf WASM wheel
+        id: wasm-tsf
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/fmt-wasm/fwmigrate_wasm_tsf-*.whl
+          key: wasm-tsf-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build/build_wasm_exts.py', 'scripts/build/build_native_exts.py', '.python-version', '.github/workflows/build-static-web.yml', 'src/fwmigrate/**/*.h', 'src/fwmigrate/**/*.hpp', 'src/fwmigrate/tsf/_tsf_native.cpp') }}
+
+      - name: Restore excel WASM wheel
+        id: wasm-excel
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/fmt-wasm/fwmigrate_wasm_excel-*.whl
+          key: wasm-excel-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build/build_wasm_exts.py', 'scripts/build/build_native_exts.py', '.python-version', '.github/workflows/build-static-web.yml', 'src/fwmigrate/**/*.h', 'src/fwmigrate/**/*.hpp', 'src/fwmigrate/source_reporting/_fast_xlsx_native.cpp') }}
+
+      - name: Restore core WASM wheel
+        id: wasm-core
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/fmt-wasm/fwmigrate_wasm_core-*.whl
+          key: wasm-core-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build/build_wasm_exts.py', 'scripts/build/build_native_exts.py', '.python-version', '.github/workflows/build-static-web.yml', 'src/fwmigrate/**/*.h', 'src/fwmigrate/**/*.hpp', 'src/fwmigrate/analysis/objects/*_native.cpp', 'src/fwmigrate/sanitization/_sanitize_native.cpp', 'src/fwmigrate/vendors/fortigate/_fortigate_native.cpp', 'src/fwmigrate/vendors/juniper_srx/_juniper_native.cpp', 'src/fwmigrate/collection/checkpoint/_checkpoint_native.cpp') }}
+
+      - name: Cross-build missing WASM extensions
+        if: steps.wasm-tsf.outputs.cache-hit != 'true' || steps.wasm-excel.outputs.cache-hit != 'true' || steps.wasm-core.outputs.cache-hit != 'true'
         run: |
           python -m pip install pyodide-build==0.39.4
-          python -m scripts.build.build_wasm_exts --split --out-dir "$RUNNER_TEMP/fmt-wasm"
+          python -m scripts.build.build_wasm_exts --split --reuse-existing --out-dir "$RUNNER_TEMP/fmt-wasm"
+
+      - name: Verify WASM wheels
+        run: |
+          python -m scripts.build.build_wasm_exts --verify-split --out-dir "$RUNNER_TEMP/fmt-wasm"
           echo "FWMIGRATE_WASM_WHEEL=$RUNNER_TEMP/fmt-wasm" >> "$GITHUB_ENV"
+
+      - name: Restore pinned Pyodide downloads
+        uses: actions/cache@v4
+        with:
+          path: browser-runtime/.cache/pyodide-*
+          key: pyodide-runtime-v1-${{ runner.os }}-${{ hashFiles('browser-runtime/build.py') }}
 
       - name: Build static web artifact
         shell: bash
@@ -111,21 +168,21 @@ jobs:
               raise SystemExit("Cloudflare free-plan static asset count exceeded")
           PY
 
-      - name: Test frontend regressions
-        working-directory: src/frontend
-        run: npm test
-
-      - name: Test workbook and report parity
-        run: python -m pytest -q tests/reporting/test_engineer_excel.py tests/reporting/test_excel_pipeline_review_regressions.py
-
-      - name: Test review CSV components
-        working-directory: src/frontend
-        run: node --test --test-name-pattern='review records CSV|planned review shares|final review CSV' tests/features/migration/unifiedMigrationWorkflow.test.mjs tests/features/migration/conversionLayout.test.mjs
-
-      - name: Install Chromium smoke-test tooling
+      - name: Install browser smoke-test tooling
+        id: smoke-tools
         run: |
           npm install --prefix "$RUNNER_TEMP/web-smoke" playwright wrangler@4.177.0
-          "$RUNNER_TEMP/web-smoke/node_modules/.bin/playwright" install --with-deps chromium
+          version=$(node -p "require('$RUNNER_TEMP/web-smoke/node_modules/playwright/package.json').version")
+          echo "playwright=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Restore matching Chromium binaries
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: chromium-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.smoke-tools.outputs.playwright }}
+
+      - name: Install Chromium and verify system dependencies
+        run: '"$RUNNER_TEMP/web-smoke/node_modules/.bin/playwright" install --with-deps chromium'
 
       - name: Run static web smoke and privacy checks
         env:

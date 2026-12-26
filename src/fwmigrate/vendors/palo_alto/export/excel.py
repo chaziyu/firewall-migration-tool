@@ -15,7 +15,7 @@ from fwmigrate.analysis.maintenance.lifecycle import evaluate_paloalto_lifecycle
 from fwmigrate.source_reporting.options import ExcelExportProfile
 from fwmigrate.source_reporting.cell_values import prepare_report_columns
 from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
-from fwmigrate.source_reporting.excel_style import check_report_dimensions, REPORT_BODY_NOTE, excel_safe_value, report_cell_value, append_readable_report_row, prepare_report_values, report_column_width, style_report_header, write_report_summary
+from fwmigrate.source_reporting.excel_style import extraction_report_value, check_report_dimensions, REPORT_BODY_NOTE, excel_safe_value, report_cell_value, append_readable_report_row, prepare_report_values, report_column_width, style_report_header, write_report_summary
 from fwmigrate.source_reporting.fast_xlsx import FastCell, FastWorksheet
 from fwmigrate.source_reporting.engineer_excel import ENGINEER_HEADERS, configure_engineer_sheet, finish_source_links, remember_source_link, style_severity
 from fwmigrate.source_reporting.lifecycle import build_paloalto_lifecycle_excel_rows
@@ -153,7 +153,7 @@ def _write_table(
         else:
             values = []
             for column, header in enumerate(headers, 1):
-                value = row.get(header)
+                value = extraction_report_value(name, header, row.get(header))
                 if isinstance(value, str):
                     value = safe_short_text(value) if len(value) <= 512 else report_cell_value(sheet, row_number, column, value)
                 values.append(value)

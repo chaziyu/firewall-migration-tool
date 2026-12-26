@@ -328,7 +328,7 @@ def _build_workbook(
     fast = context.profile is ExcelExportProfile.FAST
     other_sheet_total = 0.0
     measured_sheets: set[str] = set()
-    measured_names = {"Addresses", "Policies", "Interfaces", "NAT Rules", "Routes", "VPN Tunnels"}
+    measured_names = {"Addresses", "Policies", "Interfaces", "Source NAT", "Static Routes", "VPN Phase 1"}
 
     for sheet_name in SHEET_ORDER:
         if sheet_name == "Summary" or (fast and sheet_name in _FULL_ONLY_SHEETS):
@@ -665,7 +665,7 @@ def _sheet_note(
     if sheet_name == "Derived Service Expansions":
         return "Derived FortiGate service transformation output. Generated identifies synthesized services and groups; native objects remain in Services and Service Groups."
 
-    if sheet_name == "NAT Rules" and row_count:
+    if sheet_name == "Source NAT" and row_count:
         return f"{row_count} record(s). Derived policy NAT view, not a separate FortiGate source rulebase. SNAT Type, SNAT Address, and Egress Interfaces are derived reporting values."
 
     if row_count:
@@ -700,7 +700,7 @@ def _inventory_counts(context: _ExcelContext) -> list[tuple[str, int, str]]:
         ("Shaping Policies", len(config.shaping_policies), "Shaping Policies"),
         ("Referenced Internet Service Names", sum(len(item.internet_service_name or ()) + len(item.internet_service_src_name or ()) for item in config.policies), "Internet Service Names"),
         ("Security Policies", len(config.security_policies), "Security Policies"),
-        ("NAT Rules", len(context.derived.nat), "NAT Rules"),
+        ("Source NAT", len(context.derived.nat), "Source NAT"),
         ("Central SNAT", len(config.central_snat), "Central SNAT"),
         ("VPN Overview", len(context.engineer_audit["vpn_health"]), "VPN Overview"),
         ("Security Findings", len(context.engineer_audit["quick_audit"].get("findings", ())) + len(context.engineer_audit.get("inbound_nat_risks", ())), "Security Findings"),
@@ -708,8 +708,8 @@ def _inventory_counts(context: _ExcelContext) -> list[tuple[str, int, str]]:
         ("Public Exposure", len(context.engineer_audit["exposure"]), "Public Exposure"),
         ("IP Pools", len(config.ip_pools) + len(config.ip_pools6), "IP Pools"),
         ("Virtual IPs", len(config.vips) + len(config.vips6), "Virtual IPs"),
-        ("Routes", len(config.static_routes), "Routes"),
-        ("VPN Tunnels", len(config.ipsec_phase1), "VPN Tunnels"),
+        ("Static Routes", len(config.static_routes), "Static Routes"),
+        ("VPN Phase 1", len(config.ipsec_phase1), "VPN Phase 1"),
         ("DNS Domain Filter Tables", len(config.dns_domain_filter_tables), "DNS Domain Filter Tables"),
         ("DNS Domain Filter Entries", sum(len(item.entries) for item in config.dns_domain_filter_tables), "DNS Domain Filter Entries"),
         ("SSL-SSH Protocol Settings", sum(len(item.protocols) for item in config.ssl_ssh_profiles), "SSL-SSH Protocol Settings"),

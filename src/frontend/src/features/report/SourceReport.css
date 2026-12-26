@@ -478,8 +478,7 @@
 
 .filter-clear,
 .finding-inline-link,
-.finding-object-link,
-.finding-inspector-header button {
+.finding-object-link {
   border: 0;
   background: none;
   color: var(--color-primary);
@@ -592,13 +591,6 @@ body:has(.finding-inspector[open]) {
   margin: 0;
   font-size: 20px;
   overflow-wrap: anywhere;
-}
-
-.finding-inspector-header button {
-  flex-shrink: 0;
-  width: 40px;
-  height: 40px;
-  font-size: 24px;
 }
 
 .finding-inspector-content {

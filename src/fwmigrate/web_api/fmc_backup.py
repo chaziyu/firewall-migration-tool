@@ -22,25 +22,33 @@ _LOGGER = logging.getLogger(__name__)
 
 
 def register_fmc_backup_routes(app):
-    # Avoid importing FTD parsing and creating any workspace in hosted mode.
-    if app.config.get("WEB_MODE") == "local" or app.config.get("BROWSER_RUNTIME"):
-        from fwmigrate.application.source.fmc_backup_workspace import BackupWorkspace
+    browser = bool(app.config.get("BROWSER_RUNTIME"))
+    workspace = None
+    operations = None
 
+    def initialize_workspace():
+        nonlocal workspace, operations
+        if workspace is not None:
+            return
+        from fwmigrate.application.source.fmc_backup_workspace import BackupWorkspace
         from fwmigrate.application.source.fmc_backup_operation import BackupOperations
 
-        workspace = BackupWorkspace(threaded_expiry=not app.config.get('BROWSER_RUNTIME', False))
         operations = BackupOperations()
+        workspace = BackupWorkspace(threaded_expiry=not browser)
         app.extensions["fmc_backup_workspace"] = workspace
-    else:
-        workspace = None
-        operations = None
+
+    # Preserve desktop initialization and defer the browser-only workspace until
+    # an authorized FMC request. Hosted mode never constructs the workspace.
+    if app.config.get("WEB_MODE") == "local" and not browser:
+        initialize_workspace()
 
     def local_only(fn):
         @wraps(fn)
         def guarded(*args, **kwargs):
-            if workspace is None or not offline_backup_access_allowed(app):
+            if not offline_backup_access_allowed(app):
                 return jsonify(success=False, error="FMC backup reading is available only in an offline processing runtime."), 403
             try:
+                initialize_workspace()
                 return fn(*args, **kwargs)
             except CollectionError as exc:
                 return jsonify(success=False, error=str(exc)), 400

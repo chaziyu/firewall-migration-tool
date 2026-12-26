@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react'
+import { Button } from '../../components/common/Button'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { useInspectorDialog } from '../../components/common/useInspectorDialog'
 import drawerStyles from '../../components/common/InspectorDrawer.module.css'
@@ -22,7 +23,7 @@ function AuditRecordDetails<T extends object>({ row, columns, title, onClose, re
     {resizeHandleProps && <button {...resizeHandleProps} className={drawerStyles.resizeHandle} />}
     <div className="finding-inspector-header">
       <div className="fw-drawer-title-block"><h3>{title}</h3></div>
-      <button data-close type="button" className="fw-drawer-close-btn" onClick={onClose} aria-label="Close details">×</button>
+      <Button data-close type="button" variant="secondary" size="compact" iconOnly onClick={onClose} aria-label="Close details" title="Close (Esc)">×</Button>
     </div>
     <div className="finding-inspector-content" tabIndex={0}>
       {renderDetails ? renderDetails(row) : <dl className="audit-record-fields">

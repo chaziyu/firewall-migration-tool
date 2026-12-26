@@ -208,11 +208,11 @@ export function LiveCollection({ vendor, onCollected }: {
       </div>}
     </div>}
     <div className="action-row">
-      <Button disabled={busy} onClick={() => void request('/api/collection/test')}>Test Connection</Button>
-      {isFmc && <Button disabled={busy} onClick={() => void request('/api/collection/discover')}>Connect &amp; Discover</Button>}
+      <Button variant="secondary" disabled={busy} onClick={() => void request('/api/collection/test')}>Test Connection</Button>
+      {isFmc && <Button variant="secondary" disabled={busy} onClick={() => void request('/api/collection/discover')}>Connect &amp; Discover</Button>}
       <Button disabled={busy || (isFmc && scope === 'device' && !selectedDeviceId)} onClick={() => void request('/api/collection/collect')}>Collect &amp; Download Snapshot</Button>
     </div>
-    {snapshot !== null && <Button disabled={busy} onClick={downloadSnapshot}>Download reusable snapshot</Button>}
+    {snapshot !== null && <Button variant="secondary" disabled={busy} onClick={downloadSnapshot}>Download reusable snapshot</Button>}
     {status && <p role="status">{status}</p>}{error && <ErrorBanner message={error} />}
   </div>
 }

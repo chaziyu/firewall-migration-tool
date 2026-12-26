@@ -144,15 +144,16 @@ export function topologyRowIdentity(row: ReportRow, index: number): string {
 }
 
 export const COVERAGE_STATUS_LABELS: Record<string, string> = {
-  EXTRACTED: 'Extracted', TYPED: 'Typed', COMPLETE: 'Complete',
-  PARTIAL: 'Partial', SOURCE_ONLY: 'Source only', NOT_PRESENT: 'Not present',
-  TYPED_WITH_RAW_EXTRA: 'Typed with raw extra', MODEL_GAP: 'Model gap',
-  EMPTY_SECTION: 'Empty section', UNSUPPORTED: 'Unsupported', UNKNOWN: 'Unknown',
-  IGNORED: 'Ignored', PARSE_ERROR: 'Parse error',
+  EXTRACTED: 'Extracted', TYPED: 'Extracted', COMPLETE: 'Extracted',
+  TYPED_WITH_RAW_EXTRA: 'Extracted + Extra', PARTIAL: 'Partial',
+  SOURCE_ONLY: 'Source Only', MODEL_GAP: 'Extraction Gap', MIXED: 'Mixed',
+  EMPTY_SECTION: 'Empty', NOT_PRESENT: 'Not Present', UNSUPPORTED: 'Unsupported', UNKNOWN: 'Unknown',
+  IGNORED: 'Ignored', PARSE_ERROR: 'Parse Error', UNAVAILABLE: 'Unavailable', 'CONFIRMED EMPTY': 'Empty',
 }
 
 export function coverageStatusId(row: ReportRow): string {
-  return String(row.status ?? row.extraction_status ?? 'UNKNOWN').trim().toUpperCase() || 'UNKNOWN'
+  const status = String(row.extraction_status ?? row.status ?? 'UNKNOWN').trim().toUpperCase() || 'UNKNOWN'
+  return ['TYPED', 'COMPLETE'].includes(status) ? 'EXTRACTED' : status
 }
 
 export function coverageStatusLabel(value: unknown): string {
@@ -271,7 +272,7 @@ export function inventoryDisplayText(key: string, value: unknown, subsection = '
   if (subsection === 'proxy_addresses' && col === 'type' && val === 'host_regex') return 'Host Regex Match'
   const policyState = policyStatusLabel(col, value, subsection)
   if (policyState) return policyState
-  if (isCoverageSection(subsection) && ['status', 'extraction_status'].includes(col)) return coverageStatusLabel(value)
+  if (col === 'extraction_status' || isCoverageSection(subsection) && col === 'status') return coverageStatusLabel(value)
   if (POLICY_ACTION_SECTIONS.has(subsection) && ['action', 'effective_action'].includes(col)) return Object.hasOwn(POLICY_ACTION_LABELS, val) ? POLICY_ACTION_LABELS[val] : fallback
   if (isConfigurationStateField(col) || ['health', 'severity', 'certificate_status'].includes(col)) return Object.hasOwn(DISPLAY_STATE_LABELS, val) ? DISPLAY_STATE_LABELS[val] : fallback
   return fallback
@@ -301,9 +302,10 @@ export function inventoryCellTone(key: string, value: unknown, subsection = ''):
   if (col === 'health') return val === 'healthy' ? 'allow' : val === 'critical' ? 'deny' : ['warning', 'warn'].includes(val) ? 'warn' : ['unknown', 'unverified', 'not_reported'].includes(val) ? 'muted' : null
   if (col === 'severity') return ['critical', 'high', 'error'].includes(val) ? 'deny' : ['medium', 'warning', 'warn'].includes(val) ? 'warn' : ['info', 'informational', 'low'].includes(val) ? 'muted' : null
   if (col === 'extraction_status' || isCoverageSection(subsection) && col === 'status') {
-    if (['parse_error', 'invalid', 'failed', 'error'].includes(val)) return 'deny'
-    if (['not_present', 'empty_section', 'ignored'].includes(val)) return 'muted'
-    return ['partial', 'source_only', 'model_gap', 'unsupported', 'unknown', 'typed_with_raw_extra'].includes(val) ? 'warn' : null
+    if (['parse_error', 'model_gap', 'invalid', 'failed', 'error'].includes(val)) return 'deny'
+    if (['not_present', 'empty_section', 'ignored', 'source_only'].includes(val)) return 'muted'
+    if (['typed', 'extracted', 'complete', 'typed_with_raw_extra'].includes(val)) return 'allow'
+    return ['partial', 'unsupported', 'unknown', 'unavailable'].includes(val) ? 'warn' : null
   }
   if (policyStatusLabel(col, value, subsection) === 'Disabled') return 'muted'
   if (interfaceDisabledCell(col, value)) return 'muted'
@@ -328,7 +330,8 @@ export function inventoryReviewLabel(row: ReportRow, visibleColumns: readonly st
     || ['parse_error', 'invalid', 'failed', 'error'].includes(status) && hidden(['status'])) return { text: 'Invalid / failed', tone: 'deny' }
   if (['resolution_status', 'reference_status', 'membership_status', 'zone_resolution'].some(key => hidden([key]) && referenceReviewTone(row[key]) === 'warn')
     || ['unresolved_member_count', 'unresolved_reference_count', 'unresolved_count'].some(key => hidden([key]) && Number(row[key]) > 0)) return { text: 'Reference review', tone: 'warn' }
-  if (['partial', 'source_only', 'model_gap', 'unsupported', 'unknown', 'typed_with_raw_extra'].includes(extraction) && hidden(['extraction_status'])) return { text: 'Coverage review', tone: 'warn' }
+  if (extraction === 'model_gap' && hidden(['extraction_status'])) return { text: 'Extraction Gap', tone: 'deny' }
+  if (['partial', 'unsupported', 'unknown'].includes(extraction) && hidden(['extraction_status'])) return { text: 'Coverage review', tone: 'warn' }
   if (['issues', 'topology_issues', 'relationship_issues'].some(key => hidden([key]) && Array.isArray(row[key]) && (row[key] as unknown[]).length > 0)) return { text: 'Issue', tone: 'warn' }
   return null
 }

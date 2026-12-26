@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react'
+import { Button } from '../../../components/common/Button'
 import type { VpnInspectorFinding, VpnInspectorRow } from '../../source/types'
 import { useInspectorDialog } from '../../../components/common/useInspectorDialog'
 import drawerStyles from '../../../components/common/InspectorDrawer.module.css'
@@ -94,7 +95,7 @@ export function VpnTunnelDrawer({
         </div>
         <div className="fw-vpn-drawer-header-right">
           <VpnHealthCell health={tunnel.health} />
-          <button data-close type="button" onClick={onClose} aria-label="Close tunnel inspector">×</button>
+          <Button data-close type="button" variant="secondary" size="compact" iconOnly onClick={onClose} aria-label="Close tunnel inspector" title="Close (Esc)">×</Button>
         </div>
       </div>
 

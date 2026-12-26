@@ -435,7 +435,7 @@ end
         coverage = {row[coverage_headers.index("Source Section")]: row for row in coverage_rows}
         interface = coverage["system interface"]
         self.assertEqual("REGISTERED", interface[coverage_headers.index("Primitive Registration")])
-        self.assertEqual("TYPED", interface[coverage_headers.index("Model Coverage")])
+        self.assertEqual("Extracted + Extra", interface[coverage_headers.index("Model Coverage")])
         self.assertEqual(len(extracted.config.interfaces), interface[coverage_headers.index("Typed Objects")])
         self.assertEqual(1, interface[coverage_headers.index("Raw Extra Objects")])
         self.assertGreaterEqual(interface[coverage_headers.index("Raw Extra Entries")], 2)
@@ -443,13 +443,13 @@ end
 
         inventory_headers, inventory_rows = self._rows(workbook["Source Inventory"])
         port1 = next(row for row in inventory_rows if row[inventory_headers.index("Object")] == "port1")
-        self.assertEqual("TYPED_WITH_RAW_EXTRA", port1[inventory_headers.index("Extraction Status")])
+        self.assertEqual("Extracted + Extra", port1[inventory_headers.index("Extraction Status")])
         self.assertGreaterEqual(port1[inventory_headers.index("Raw Extra Entries")], 2)
         excluded = next(row for row in inventory_rows if row[inventory_headers.index("Source Path")] == "system dhcp server exclude-range")
-        self.assertEqual("TYPED", excluded[inventory_headers.index("Extraction Status")])
+        self.assertEqual("Extracted", excluded[inventory_headers.index("Extraction Status")])
         generic = next(row for row in inventory_rows if row[inventory_headers.index("Object")] == "source-only")
         self.assertEqual("GENERIC", generic[inventory_headers.index("Primitive Registration")])
-        self.assertEqual("SOURCE_ONLY", generic[inventory_headers.index("Extraction Status")])
+        self.assertEqual("Source Only", generic[inventory_headers.index("Extraction Status")])
         self.assertEqual(list(SHEET_HEADERS["Source Inventory"]), inventory_headers)
         self.assertEqual(f"A3:P{len(inventory_rows) + 3}", workbook["Source Inventory"].auto_filter.ref)
 
@@ -515,7 +515,7 @@ end
         headers, rows = self._rows(workbook["Extraction Coverage"])
         row = next(item for item in rows if item[headers.index("Source Section")] == "system interface")
         self.assertEqual("REGISTERED", row[headers.index("Primitive Registration")])
-        self.assertEqual("TYPED", row[headers.index("Model Coverage")])
+        self.assertEqual("Extracted", row[headers.index("Model Coverage")])
         self.assertEqual(len(extracted.config.interfaces), row[headers.index("Typed Objects")])
         self.assertEqual(0, row[headers.index("Raw Extra Objects")])
         self.assertEqual(0, row[headers.index("Raw Extra Entries")])
@@ -648,3 +648,19 @@ end
     assert extraction_status(True, None) == "MODEL_GAP"
     assert extraction_status(False, None) == "SOURCE_ONLY"
     assert before == config.model_dump()
+
+
+def test_shared_extraction_status_presentation():
+    from fwmigrate.extraction.models import aggregate_record_status, extraction_status_label
+
+    for states, label in [
+        (["TYPED"], "Extracted"),
+        (["TYPED", "TYPED_WITH_RAW_EXTRA"], "Extracted + Extra"),
+        (["TYPED", "SOURCE_ONLY"], "Partial"),
+        (["SOURCE_ONLY"], "Source Only"),
+        (["TYPED", "MODEL_GAP"], "Extraction Gap"),
+        (["TYPED", "PARSE_ERROR"], "Parse Error"),
+        (["EMPTY_SECTION"], "Empty"),
+        (["TYPED", "UNKNOWN"], "Mixed"),
+    ]:
+        assert extraction_status_label(aggregate_record_status(states)) == label

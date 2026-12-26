@@ -188,6 +188,8 @@ _SPECS = (
     TypedSourceSpec("system ha", "ha_config", object_field=None),
     TypedSourceSpec("system global", "system_global", object_field=None),
     TypedSourceSpec("system dns", "system_dns", object_field=None),
+    TypedSourceSpec("alertemail setting", "email_alert_settings", object_field=None),
+    TypedSourceSpec("system email-server", "email_servers", object_field=None),
     TypedSourceSpec("system ntp", "system_ntp", object_field=None),
     TypedSourceSpec("system ntp ntpserver", "system_ntp", ("ntpservers",), (), "id"),
     TypedSourceSpec("system netflow", "system_netflow", object_field=None),

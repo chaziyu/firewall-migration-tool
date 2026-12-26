@@ -56,6 +56,38 @@
   let resolveReady = null;
   let rejectReady = null;
   let startupTimeout = null;
+  let healthTimeout = null;
+  let healthSequence = 0;
+  let lastHidden = document.hidden ? Date.now() : null;
+  let status = 'starting';
+  const publishStatus = next => {
+    status = next;
+    dispatchEvent(new Event('fwmigrate:browser-runtime-status'));
+  };
+  Object.defineProperty(globalThis, 'fwmigrateBrowserRuntimeStatus', {value: () => status});
+  const clearHealth = () => {
+    if (healthTimeout !== null) clearTimeout(healthTimeout);
+    healthTimeout = null;
+  };
+
+  // Measure request deadlines only while the tab is visible. A sleeping tab
+  // must not immediately time out healthy work when its timers resume.
+  const REQUEST_TIMEOUT = 10 * 60 * 1000;
+  const armDeadline = item => {
+    if (document.hidden || item.timer !== null) return;
+    item.started = performance.now();
+    item.timer = setTimeout(() => {
+      item.timer = null;
+      if (document.hidden) return;
+      if (item.generation === workerGeneration) failure(workerGeneration, 'timeout');
+    }, item.remaining);
+  };
+  const pauseDeadline = item => {
+    if (item.timer === null) return;
+    clearTimeout(item.timer);
+    item.timer = null;
+    item.remaining = Math.max(1, item.remaining - (performance.now() - item.started));
+  };
 
   const clearStartupTimeout = () => {
     if (startupTimeout !== null) {
@@ -70,24 +102,19 @@
     operations.clear();
   };
 
-  const failure = (gen) => {
+  const failure = (gen, reason = 'failed') => {
     if (gen !== workerGeneration || failed) return;
     failed = true;
     clearStartupTimeout();
+    clearHealth();
     worker?.terminate();
     worker = null;
     startupInProgress = false;
-    rejectAllPending(new Error('Local Python runtime unavailable. Reload the page to retry.'));
+    const error = new Error('Local Python runtime unavailable. Restart the local engine to retry.');
+    rejectAllPending(error);
     writeMarker();
-    const error = new Error('Local Python runtime unavailable. Reload the page to retry.');
     rejectReady?.(error);
-    const show = () => {
-      const notice = document.createElement('p');
-      notice.setAttribute('role', 'alert');
-      notice.textContent = error.message;
-      document.body.prepend(notice);
-    };
-    if (document.body) show(); else document.addEventListener('DOMContentLoaded', show, {once: true});
+    publishStatus(reason);
   };
 
   const spawnWorker = () => {
@@ -95,6 +122,8 @@
     failed = false;
     startupInProgress = true;
     clearStartupTimeout();
+    clearHealth();
+    publishStatus('starting');
     ready = new Promise((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
     ready.catch(() => {});
     writeMarker();
@@ -103,7 +132,7 @@
       worker = instance;
       instance.addEventListener('error', event => {
         // Module loading failures occur before the worker's own startup handler.
-        console.error('Static Web worker failed to load:', event.message || 'Worker error');
+        console.error('Static Web worker failed to load');
         failure(gen);
       });
       instance.addEventListener('messageerror', () => failure(gen));
@@ -115,9 +144,17 @@
           startupInProgress = false;
           writeMarker();
           resolveReady();
+          publishStatus('ready');
           return;
         }
         if (data.type === 'failed') { failure(gen); return; }
+        if (data.type === 'pong') {
+          if (data.id === healthSequence) {
+            clearHealth();
+            if (status === 'unresponsive') publishStatus('ready');
+          }
+          return;
+        }
         if (data.type === 'archive-progress') {
           if (pending.has(data.id)) dispatchEvent(new CustomEvent('fwmigrate-archive-progress', {detail: {stage: data.stage, fraction: data.fraction}}));
           return;
@@ -129,6 +166,7 @@
           timings.push({stage, ...data.metrics, status: data.status});
           if (timings.length > 40) timings.shift();
         }
+        if (status === 'unresponsive') publishStatus('ready');
         const item = pending.get(data.id);
         if (!item) return;
         pending.delete(data.id);
@@ -139,13 +177,14 @@
             mount: 'Unable to access the selected file. Re-select it and retry.',
             dispatch: 'Local configuration processing failed. Retry or use the desktop application.',
             response: 'Unable to prepare the local report. Try the desktop application for large configurations.',
-            cleanup: 'Local runtime cleanup failed. Reload the page before retrying.',
-            runtime: 'Local Python runtime failed. Reload the page before retrying.',
+            cleanup: 'Local runtime cleanup failed. Restart the engine before retrying.',
+            runtime: 'Local Python runtime failed. Restart the engine before retrying.',
           };
           const code = Object.hasOwn(messages, data.error) ? data.error : 'runtime';
           timings.push({stage: stage || 'analysis', errorCode: 'browser_' + code});
           if (timings.length > 40) timings.shift();
           item.resolve(responseError(messages[code] + ' [browser_' + code + ']', code === 'wasm' || code === 'runtime' ? 503 : 500));
+          if (code === 'runtime' || code === 'cleanup') failure(gen);
           return;
         }
         try {
@@ -165,6 +204,7 @@
   Object.defineProperty(globalThis, 'fwmigrateResetBrowserWorker', {
     value: () => {
       clearStartupTimeout();
+      clearHealth();
       const prev = worker;
       worker = null;
       workerGeneration += 1;
@@ -234,29 +274,38 @@
     if (!mountedFile && init?.body instanceof Blob && init.body.size > 64 * 1024 * 1024) {
       return responseError('Browser request exceeds 64 MiB.', 413);
     }
+    const requestGeneration = workerGeneration;
     const body = mountedFile ? new ArrayBuffer(0) : await request.arrayBuffer();
+    if (requestGeneration !== workerGeneration || failed || !worker) return responseError('Local engine changed. Retry the operation.');
     request.signal.throwIfAborted();
     if (body.byteLength > 64 * 1024 * 1024) {
       return responseError('Browser request exceeds 64 MiB. Use the desktop application.', 413);
     }
     const id = ++sequence;
     const activeWorker = worker;
+    // Do not mistake legitimate compute for a failed idle health probe.
+    clearHealth();
     return new Promise((resolve, reject) => {
-      const cleanup = () => request.signal.removeEventListener('abort', abort);
+      const item = {
+        timer: null, remaining: REQUEST_TIMEOUT, started: 0, generation: requestGeneration,
+        resolve: value => { cleanup(); resolve(value); },
+        reject: error => { cleanup(); reject(error); },
+      };
+      const cleanup = () => {
+        pauseDeadline(item);
+        request.signal.removeEventListener('abort', abort);
+      };
       const abort = () => {
         pending.delete(id);
         operations.delete(id);
         writeMarker();
         cleanup();
-        if (mountedFile || url.pathname === '/api/fmc-backup/select') {
+        if ((mountedFile || url.pathname === '/api/fmc-backup/select') && requestGeneration === workerGeneration) {
           globalThis.fwmigrateResetBrowserWorker();
         } else { try { activeWorker.postMessage({type: 'cancel', id}); } catch {} }
         reject(new DOMException('Request aborted', 'AbortError'));
       };
-      pending.set(id, {
-        resolve: value => { cleanup(); resolve(value); },
-        reject: error => { cleanup(); reject(error); },
-      });
+      pending.set(id, item);
       request.signal.addEventListener('abort', abort, {once: true});
       if (request.signal.aborted) { abort(); return; }
       try {
@@ -264,20 +313,53 @@
         writeMarker();
         activeWorker.postMessage({id, path: url.pathname + url.search, method: request.method,
           headers: [...request.headers], body, mountedFile, form}, [body]);
+        armDeadline(item);
       } catch (error) {
         operations.delete(id);
         writeMarker();
         pending.delete(id);
         cleanup();
         reject(error);
+        failure(requestGeneration);
       }
     });
   };
+
+  // Probe once on foreground return, not periodically in the background.
+  // Busy workers are covered by their own bounded request deadlines.
+  function checkIdleWorker() {
+    if (document.hidden || !['ready', 'unresponsive'].includes(status) || pending.size || healthTimeout !== null || !worker) return;
+    const gen = workerGeneration;
+    const id = ++healthSequence;
+    healthTimeout = setTimeout(() => {
+      healthTimeout = null;
+      if (gen === workerGeneration && !document.hidden && !pending.size && !failed) publishStatus('unresponsive');
+    }, 30_000);
+    try { worker.postMessage({type: 'ping', id}); } catch { failure(gen); }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      lastHidden = Date.now();
+      clearHealth();
+      for (const item of pending.values()) pauseDeadline(item);
+    } else {
+      for (const item of pending.values()) armDeadline(item);
+      const idle = lastHidden !== null && Date.now() - lastHidden >= 60_000;
+      lastHidden = null;
+      if (idle) checkIdleWorker();
+    }
+  });
 
   spawnWorker();
   addEventListener('pagehide', event => {
     clearMarker();
     if (!event.persisted) worker?.terminate();
   });
-  addEventListener('pageshow', event => { if (event.persisted) writeMarker(); });
+  addEventListener('pageshow', event => {
+    if (event.persisted) {
+      writeMarker();
+      for (const item of pending.values()) armDeadline(item);
+      checkIdleWorker();
+    }
+  });
 })();

@@ -530,6 +530,23 @@
   margin: 0;
 }
 
+.fw-overview-content .fw-property-row {
+  grid-template-columns: minmax(0, 40fr) minmax(0, 60fr);
+}
+.fw-overview-content .fw-property-table:not([data-property-columns="single"]) .fw-property-row.fw-property-row-full {
+  grid-template-columns: minmax(0, 20fr) minmax(0, 80fr);
+}
+@container (max-width: 700px) {
+  .fw-overview-content .fw-property-table .fw-property-row.fw-property-row-full {
+    grid-template-columns: minmax(0, 40fr) minmax(0, 60fr);
+  }
+}
+@container (max-width: 340px) {
+  .fw-overview-content .fw-property-table .fw-property-row.fw-property-row-full.fw-property-row-wide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .fw-overview-content .fw-overview-inline-heading,
 .fw-overview-content .lifecycle-card-header {
   justify-content: flex-start;

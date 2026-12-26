@@ -466,14 +466,18 @@ test('FortiGate supplemental configurations have one functional owner with origi
   assert.equal(fieldLabel('dhcp6_servers'), 'DHCPv6 Servers')
 })
 
-test('coverage status filters preserve distinct vendor states and hide technical paths by default', () => {
+test('coverage status filters consolidate equivalent vendor states and hide technical paths by default', () => {
   const rows = ['EXTRACTED', 'PARTIAL', 'SOURCE_ONLY', 'NOT_PRESENT', 'TYPED', 'MODEL_GAP', 'PARSE_ERROR'].map(status => ({ domain: 'test', status, source_records: 1, typed_objects: 0, unknown_paths: [] }))
   const tabs = presentation.subtypeFilterTabs('extraction_coverage', rows)
   assert.equal(tabs[0].count, rows.length)
   assert.equal(tabs.find(tab => tab.id === 'EXTRACTED').label, 'Extracted')
+  assert.equal(tabs.find(tab => tab.id === 'EXTRACTED').count, 2)
   assert.equal(tabs.find(tab => tab.id === 'MODEL_GAP').count, 1)
-  assert.equal(presentation.rowSubtypeId('source_inventory', { extraction_status: 'TYPED' }), 'TYPED')
-  assert.equal(presentation.inventoryCellTone('status', 'EXTRACTED', 'extraction_coverage'), null)
+  assert.equal(presentation.rowSubtypeId('source_inventory', { extraction_status: 'TYPED' }), 'EXTRACTED')
+  assert.equal(presentation.inventoryCellTone('status', 'EXTRACTED', 'extraction_coverage'), 'allow')
+  assert.equal(presentation.inventoryCellTone('status', 'TYPED_WITH_RAW_EXTRA', 'extraction_coverage'), 'allow')
+  assert.equal(presentation.inventoryCellTone('status', 'SOURCE_ONLY', 'extraction_coverage'), 'muted')
+  assert.equal(presentation.inventoryCellTone('status', 'MODEL_GAP', 'extraction_coverage'), 'deny')
   assert.equal(presentation.inventoryCellTone('status', 'PARTIAL', 'extraction_coverage'), 'warn')
   assert.ok(!defaultColumns(rows, 'extraction_coverage', 'palo_alto').includes('unknown_paths'))
   assert.ok(!rowColumns(rows, 'extraction_coverage', 'palo_alto').includes('unknown_paths'))

@@ -165,7 +165,7 @@ test('FortiGate Interfaces & Network hides empty SD-WAN permanently and shows po
   assert.equal(fallback.find(node => node.props.id === 'subsection-tab-sdwan'), undefined)
   assert.equal(fallback.find(node => node.props.id === 'subsection-tab-zones'), undefined)
   assert.equal(fallback.find(node => node.props.id === 'subsection-tab-interfaces').props['aria-selected'], true)
-  assert.equal(String(fallback.find(node => node.props.id === 'subsection-tab-routes').props.children), 'Routes (3)')
+  assert.equal(String(fallback.find(node => node.props.id === 'subsection-tab-routes').props.children), 'Static Routes (3)')
   assert.ok(!fallback.some(node => node.type === 'button' && String(node.props.children ?? '').includes('empty tabs')))
   const { SdwanView } = await vite.load('/src/features/report/SdwanView.tsx')
   const html = renderToStaticMarkup(createElement(SdwanView, { rows: sdwanRows, scope: '' }))

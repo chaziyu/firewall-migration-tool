@@ -5,7 +5,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Iterable, Iterator, Mapping, Sequence
 
 
+from fwmigrate.source_reporting.identity_names import directory_group_fields
 from ...security.extraction import sanitize_source_attributes
+from ...report_values import email_alert_records, replacement_message_rows
 from ...relationships.references import (
     resolve_auth_schemes,
 )
@@ -75,11 +77,20 @@ def _user_group_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dic
 
 def _fsso_group_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     rows = list(_model_rows(context, context.config.fsso_groups, headers, {
-        "Name": "name", "Configured Server": "server_name", "Connector Source": "connector_source",
+        "Distinguished Name / Identifier": "name", "FSSO Agent": "server_name", "Connector Source": "connector_source",
         "ID": "id", "VDOM": "vdom",
     }, domains=("fsso_group",)))
     for item, row, evidence in zip(context.config.fsso_groups, rows, context.derived.fsso_group_evidence, strict=True):
-        row.update({"Server Resolution": evidence.server_resolution, "User Groups": evidence.user_groups, "Policy IDs": evidence.policy_ids})
+        directory = directory_group_fields(item.name)
+        row.update({
+            "Group Name": directory["directory_group_name"],
+            "Directory Location": directory["directory_location"],
+            "Domain": directory["directory_domain"],
+            "Policy References": len(set(evidence.policy_ids)),
+            "Server Resolution": evidence.server_resolution,
+            "Firewall User Groups": evidence.user_groups,
+            "Policy IDs": evidence.policy_ids,
+        })
         _add_analysis_status(row, context, vdom=item.vdom or "root", names=(item.name,), domains=("fsso_group",))
     return rows
 
@@ -92,7 +103,7 @@ def _user_group_match_rows(context: _ExcelContext, headers: Sequence[str]) -> It
                 "Server Name": item.server_name,
                 "Group Name": item.group_name,
                 "VDOM": group.vdom,
-                "Additional Settings": _additional_settings(item, sheet_name="User Group Matches"),
+                "Additional Settings": _additional_settings(item, sheet_name="Remote Group Matches"),
             }
             _overlay_safe_raw(row, row["Additional Settings"], headers)
             _add_analysis_status(row, context, vdom=group.vdom, names=(group.name, item.id))
@@ -380,3 +391,29 @@ def _ntp_server_rows(
             rows.append(row)
 
     return rows
+
+
+def _email_alert_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
+    del headers
+    for path, name, item in email_alert_records(context.config):
+        for key, value in item.model_dump(exclude_none=True, exclude={"vdom", "raw_extra", "explicit_fields"}).items():
+            yield {
+                "Configuration": name, "VDOM": item.vdom, "Source Path": path,
+                "Setting": key.replace("_", " ").title(), "Value": value,
+            }
+        if item.raw_extra:
+            yield {
+                "Configuration": name, "VDOM": item.vdom, "Source Path": path,
+                "Setting": "Additional Settings", "Value": sanitize_source_attributes(item.raw_extra),
+            }
+
+
+def _replacement_message_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
+    del headers
+    for row in replacement_message_rows(context.extracted.source_objects):
+        yield {
+            "Name": row["name"], "Category": row["category"], "VDOM": row["vdom"],
+            "Source Path": row["source_path"], "Format": row["format"], "Header": row["header"],
+            "Extraction Status": "Source Only", "Additional Settings": row["settings"],
+            "Line Start": row["start_line_number"], "Line End": row["end_line_number"],
+        }

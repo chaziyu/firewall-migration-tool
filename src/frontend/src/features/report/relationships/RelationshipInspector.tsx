@@ -24,11 +24,11 @@ export function RelationshipInspector({ vendor, section, row, sourceEvidence, na
   const content = (inline || open) && <>
       {section === 'routes' && <RouteEvidencePath steps={routePath(vendor, row)} />}
       {natMappings(vendor, section, row).map((map, i) => <section key={i} className={styles.translation} aria-label={map.label}>
-        <h4>{map.label}</h4>
-        <div className={styles.mapping}><div><small>Original / configured match</small><strong>{map.original}</strong></div>
-          <span aria-hidden="true">→</span><div><small>Translation / configured target</small><strong>{map.translated}</strong></div></div>
+        <h4>{section === 'vips' ? 'Destination NAT' : map.label}</h4>
+        <div className={styles.mapping}><div><small>{section === 'vips' ? 'External address' : 'Original / match'}</small><strong>{map.original}</strong></div>
+          <span aria-hidden="true">→</span><div><small>{section === 'vips' ? 'Mapped address' : 'Configured target'}</small><strong>{map.translated}</strong></div></div>
         {map.detail && <p className={styles.note}>{map.detail}</p>}
-        <p className={styles.note}>Configured mapping only; effective translation is not evaluated.</p>
+        {needsEvidence && (!id || !sourceEvidence || loading || error) && <p className={styles.note}>Configured mapping only; effective translation is not evaluated.</p>}
       </section>)}
       {system && <RelationshipViewer key={id + ':' + section} model={systemRelationshipModel(vendor, section, row, edges)} navigate={navigate} />}
       {needsEvidence && (!id || !sourceEvidence) ? <p role="status">Scoped reference evidence is unavailable for this record.</p>

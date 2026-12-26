@@ -10,7 +10,7 @@ type Props = { context: Context }
 export function AddressLink({ context, row }: Props & { row: Address }) {
   return <div className={styles.object}>
     <button type="button" className={styles.link} onClick={() => context.onNavigateObject(row.object_id, 'addresses')}>{row.name}</button>
-    <small>{row.normalized_value || row.address_kind} · {row.scope_id}</small>
+    <small>{row.normalized_value || row.address_kind}{row.scope_id ? ' · ' + row.scope_id : ''}</small>
   </div>
 }
 
@@ -32,10 +32,19 @@ export function Dependencies({ context, focus }: Props & { focus: string }) {
   const item = data.results[0]
   if (!item) return <p role="status">Object unavailable.</p>
   const total = Math.max(item.direct_reference_occurrences, item.indirect_reference_occurrences ?? 0)
+  const model = combinedObjectRelationships(item)
+  const indirectTotal = item.indirect_reference_occurrences ?? item.indirect?.length ?? 0
+  const distinctOwners = item.direct_count !== item.direct_reference_occurrences || item.indirect_count !== indirectTotal || (item.direct_count > 0 && item.indirect_count > 0)
+  const notes = [
+    !data.coverage.complete ? 'Reference coverage is incomplete.' : '',
+    distinctOwners ? 'Reference occurrences may share an owner.' : '',
+    indirectTotal ? 'Intermediate dependency paths are not reported.' : '',
+    item.usage_status === 'unverified' ? 'Usage unverified.' : '',
+    'No references found does not establish safe deletion.',
+  ].filter(Boolean).join(' ')
   return <div>
-    <p className={styles.note}>{item.direct_count} direct owners · {item.indirect_count} indirect owners{item.usage_status === 'unverified' ? ' · Usage unverified' : ''}</p>
-    <RelationshipViewer key={item.object_id} model={combinedObjectRelationships(item)} navigate={context.onNavigateObject}
+    {distinctOwners && <p className={styles.note}>{item.direct_count} direct owners · {item.indirect_count} indirect owners</p>}
+    <RelationshipViewer key={item.object_id} model={{ ...model, note: notes }} navigate={context.onNavigateObject}
       serverPage={{ offset, total, loading: false, change: setOffset }} />
-    {!data.coverage.complete && <p className={styles.note}>Reference coverage is incomplete. No references found does not establish safe deletion.</p>}
   </div>
 }

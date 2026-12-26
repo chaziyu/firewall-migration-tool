@@ -60,6 +60,14 @@ export function topologyModel(nodes: TopologyNode[], selected: TopologyNode): Re
     })
   }
   if (evidence.length) groups.push({ label: 'Configured relationship evidence', relation: 'direct', nodes: evidence })
+  if (!parent) {
+    const names = [...new Set(values(selected.row.parent ?? selected.row.hierarchy_parent))].filter(name => name !== selected.label)
+    if (names.length) groups[0].nodes.push(...names.map(label => ({ label, detail: 'Reported parent name', status: 'reported' })))
+  }
+  const childNames = new Set(children.map(n => n.label))
+  for (const label of [...new Set([...values(selected.row.members), ...values(selected.row.aggregate_members)])]) {
+    if (label !== selected.label && !childNames.has(label)) groups[1].nodes.push({ label, detail: 'Configured member name', status: 'reported' })
+  }
   const associations: RelationshipNode[] = []
   for (const [label, field] of [['Security zone', 'security_zone'], ['Zone', 'zone'], ['SD-WAN zone', 'sdwan_zone'], ['Virtual router', 'virtual_routers'], ['Imported VSYS', 'imported_vsys'], ['Security zone', 'zone_memberships'], ['Routing instance', 'routing_instance_memberships'], ['Aggregate parent', 'aggregate_parent'], ['Aggregate member', 'aggregate_members'], ['Redundant parent', 'redundant_parent'], ['Redundant member', 'redundant_members']]) {
     for (const name of values(selected.row[field])) associations.push({ label: name, detail: label, status: 'reported' })

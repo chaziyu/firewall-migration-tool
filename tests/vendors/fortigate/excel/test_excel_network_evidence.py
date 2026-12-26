@@ -11,6 +11,25 @@ from tests.vendors.fortigate.excel.report_fixtures import ExcelReportFixture, _S
 
 
 class TestExcelNetworkEvidence(ExcelReportFixture, unittest.TestCase):
+    def test_static_routes_show_effective_configuration_values(self):
+        workbook = self._workbook("""config router static
+    edit 1
+        set device wan1
+        set gateway 192.0.2.1
+    next
+    edit 2
+        set dst 192.0.2.9 255.255.255.255
+        set distance 20
+    next
+end
+""")
+        headers, rows = self._rows(workbook["Static Routes"])
+        by_id = {row[headers.index("Route ID")]: row for row in rows if row[headers.index("Route ID")] is not None}
+        self.assertEqual("0.0.0.0/0", by_id[1][headers.index("Destination")])
+        self.assertEqual(10, by_id[1][headers.index("Distance")])
+        self.assertEqual("192.0.2.9/32", by_id[2][headers.index("Destination")])
+        self.assertEqual(20, by_id[2][headers.index("Distance")])
+
     def test_ipv6_source_families_reach_their_workbook_rows(self):
         workbook = self._workbook('''config router static6
     edit 21
@@ -36,7 +55,7 @@ config firewall vipgrp6
 end
 ''')
         for sheet_name, identity_header, identity in (
-            ("Routes", "Route ID", 21),
+            ("Static Routes", "Route ID", 21),
             ("IP Pools", "Name", "v6-pool"),
             ("Virtual IPs", "Name", "v6-vip"),
             ("VIP Groups", "Name", "v6-group"),
@@ -61,7 +80,7 @@ config router static6
 end
 ''')
 
-        route_headers, route_rows = self._rows(workbook["Routes"])
+        route_headers, route_rows = self._rows(workbook["Static Routes"])
         routes = [
             (row[route_headers.index("Route ID")], row[route_headers.index("Address Family")])
             for row in route_rows
@@ -208,7 +227,7 @@ end
         self.assertNotIn("TEST-SECRET-DO-NOT-EXPORT", str(item.raw_extra))
 
         workbook = self._workbook(source)
-        headers, rows = self._rows(workbook["VPN Tunnels"])
+        headers, rows = self._rows(workbook["VPN Phase 1"])
         self.assertNotIn("Proposal", headers)
         self.assertNotIn("DH Groups", headers)
         self.assertNotIn("Key Lifetime", headers)
@@ -221,7 +240,7 @@ end
             "Local ID", "Local ID Type", "Peer ID", "Certificate",
         ):
             self.assertIn(header, headers)
-        self.assertTrue(workbook["VPN Tunnels"].column_dimensions[
+        self.assertTrue(workbook["VPN Phase 1"].column_dimensions[
             get_column_letter(headers.index("Additional Settings") + 1)
         ].hidden)
         row = rows[0]
@@ -248,7 +267,7 @@ config vpn ipsec phase1-interface
 end
 """
         )
-        headers, rows = self._rows(workbook["VPN Tunnels"])
+        headers, rows = self._rows(workbook["VPN Phase 1"])
         row = rows[0]
         self.assertIsNone(row[headers.index("IKE Version")])
         for header in ("Key Lifetime (Seconds)", "NAT Traversal", "DPD Retry Count"):
@@ -412,7 +431,7 @@ end
         self.assertEqual("all", mixed[headers.index("Destination Addresses")])
         self.assertEqual("DST-V6", mixed[headers.index("Destination IPv6 Addresses")])
 
-        nat_headers, nat_rows = self._rows(workbook["NAT Rules"])
+        nat_headers, nat_rows = self._rows(workbook["Source NAT"])
         nat_by_rule = {row[nat_headers.index("Rule #")]: row for row in nat_rows}
         self.assertEqual("SRC-V6", nat_by_rule[60][nat_headers.index("Source IPv6 Addresses")])
         self.assertEqual("DST-V6", nat_by_rule[60][nat_headers.index("Destination IPv6 Addresses")])
@@ -425,9 +444,9 @@ end
         self.assertEqual("EXPLICIT", by_rule[1][policies.index("Action Origin")])
         self.assertEqual("FORTIOS_DEFAULT", by_rule[4][policies.index("Action Origin")])
 
-        nat_headers, nat_rows = self._rows(workbook["NAT Rules"])
+        nat_headers, nat_rows = self._rows(workbook["Source NAT"])
         self.assertEqual(1, next(row for row in nat_rows if row[nat_headers.index("Rule #")] == 1)[nat_headers.index("Policy Order")])
-        self.assertIn("Derived policy NAT view", workbook["NAT Rules"]["B2"].value)
+        self.assertIn("Derived policy NAT view", workbook["Source NAT"]["B2"].value)
 
         detail_rows = list(workbook["Config Findings"].iter_rows(min_row=4, values_only=True))
         summary_rows = list(workbook["Review Summary"].iter_rows(min_row=4, values_only=False))
@@ -454,3 +473,4 @@ end
         by_rule = {row[headers.index("Rule #")]: row for row in rows}
         self.assertEqual(1, by_rule[90][headers.index("Policy Order")])
         self.assertEqual(2, by_rule[2][headers.index("Policy Order")])
+

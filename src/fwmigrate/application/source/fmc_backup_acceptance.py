@@ -10,6 +10,7 @@ from tempfile import TemporaryFile
 from time import perf_counter
 
 from fwmigrate.collection.cisco_ftd.fmc.backup_archive import index_backup
+from fwmigrate.extraction.models import extraction_status_label
 
 
 def _memory():
@@ -98,17 +99,17 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
     rendered_interfaces = len(config.interfaces) + len(config.source_interfaces) + native_count - sum(
         bool(row.get("reconciled")) for row in sections["interfaces"])
     expected = {
-        "Managed Objects": len(address_rows),
-        "Object Groups": len(group_rows),
+        "Addresses": len(address_rows),
+        "Address Groups": len(group_rows),
         "Services": len(sections["services"]) + len(sections["service_groups"]),
         "Zones": len(config.security_zones),
         "Interfaces": rendered_interfaces,
         "Routes": len(config.routes) + len(config.static_routes),
-        "ACP Rules": sum(len(policy.rules or []) for policy in config.access_control_policies),
+        "Access Control Rules": sum(len(policy.rules or []) for policy in config.access_control_policies),
         "RA VPN Policies": len(config.ra_vpn_policies),
-        "RA Connection Profiles": len(config.ra_vpn_connection_profiles),
-        "RA Group Policies": len(config.group_policies),
-        "RA Address Pools": len(config.address_pools),
+        "RA VPN Connection Profiles": len(config.ra_vpn_connection_profiles),
+        "Group Policies": len(config.group_policies),
+        "VPN Address Pools": len(config.address_pools),
         "NAT Rules": count_nat_rules(config),
         "Source Inventory": len(analysis.inventory_items),
         "Unresolved References": len(analysis.derived.unresolved_references),
@@ -157,14 +158,14 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
                 "prefilter_defaults": sum("default_rule_id" in p.source_attributes for p in config.prefilter_policies),
                 "prefilter": sum("native_rule_id" in r.source_attributes for r in config.prefilter_rules),
                 "prefilter_logging_flags": sum(len(r.source_attributes.get("logging", {})) for r in config.prefilter_rules)}
-            evidence_rows = list(sheet_records("ACP Rule Evidence"))
+            evidence_rows = list(sheet_records("Access Control Rule Evidence"))
             checks["native_rule_ids"] = (
                 rule_ids == [row.get("native_rule_id") for row in sections["policies"]]
                 and [str(uid) for uid in rule_ids if uid is not None] == [
                     row["Native Rule ID"] for row in evidence_rows if row.get("Native Rule ID") is not None])
             result["fqdn_evidence"] = dict(Counter(analysis.derived.fqdn_evidence.values()))
             checks["fqdn_workbook"] = Counter(
-                (row.get("ID"), row["FQDN Evidence"]) for row in sheet_records("Managed Objects")
+                (row.get("ID"), row["FQDN Evidence"]) for row in sheet_records("Addresses")
                 if row.get("FQDN Evidence")) == Counter((row.get("source_id"), row["fqdn_evidence"])
                                        for row in address_rows if row.get("fqdn_evidence"))
             object_counts = metadata.get("lina_object_evidence", {})
@@ -178,7 +179,7 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
                 expected_descriptions = Counter(evidence_key(row["lina_description_evidence"])
                     for row in (*address_rows, *group_rows) if row.get("lina_description_evidence"))
                 actual_descriptions = Counter()
-                for sheet in ("Managed Objects", "Object Groups"):
+                for sheet in ("Addresses", "Address Groups"):
                     for row in sheet_records(sheet):
                         if value := row.get("LINA Description Evidence"):
                             actual_descriptions[evidence_key(json.loads(value))] += 1
@@ -201,11 +202,11 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
             checks["field_parity"] = bool(fields) and (
                 [row for row in preview["sections"]["fmc_coverage"] if "verification" in row] == fields
                 and list(workbook["Extraction Coverage"].iter_rows(min_row=4, max_col=len(keys), values_only=True))
-                == [tuple(row[k] for k in keys) for row in fields])
+                == [tuple(extraction_status_label(row[k]) if k == "status" else row[k] for k in keys) for row in fields])
             checks["workbook_row_parity"] = actual == expected
             checks["pool_values"] = [
                 tuple(row.get(key) for key in ("ID", "Address Family", "Start", "End"))
-                for row in sheet_records("RA Address Pools")
+                for row in sheet_records("VPN Address Pools")
             ] == [(pool.source_id, pool.address_family, pool.start_address, pool.end_address) for pool in config.address_pools]
             checks["profile_pool_links"] = [
                 [ref["source_id"] for ref in row["details"].get("address_pools", [])]
@@ -350,11 +351,11 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
             workbook.close()
         result["seconds"]["excel_readback"] = round(perf_counter() - t, 3)
     checks["preview_model_parity"] = all(counts[key] == count for key, count in {
-        "addresses": expected["Managed Objects"] - sum(r["object_kind"] == "Address" for r in generated),
-        "address_groups": expected["Object Groups"] - sum(r["object_kind"] == "Group" for r in generated),
+        "addresses": expected["Addresses"] - sum(r["object_kind"] == "Address" for r in generated),
+        "address_groups": expected["Address Groups"] - sum(r["object_kind"] == "Group" for r in generated),
         "services": len(sections["services"]), "service_groups": len(sections["service_groups"]),
         "interfaces": expected["Interfaces"], "routes": expected["Routes"],
-        "policies": expected["ACP Rules"], "nat": expected["NAT Rules"],
+        "policies": expected["Access Control Rules"], "nat": expected["NAT Rules"],
     }.items())
     checks["reference_preview_parity"] = (
         len(preview["sections"]["unresolved_references"]) == expected["Unresolved References"])
