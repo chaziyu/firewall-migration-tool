@@ -3,7 +3,7 @@ import zipfile
 
 import pytest
 
-from tests.support.web import approve, prepare, setup, prepare_offline, generate_offline
+from tests.support.web import setup, prepare_offline, generate_offline
 
 
 INTERFACES = '''config system interface
@@ -48,14 +48,7 @@ end
 
 
 def build_and_download(client, payload, data):
-    if payload.get("workspace_review"):
-        response = generate_offline(client, payload, data)
-    else:
-        # Remaining destination-specific regression, separate from offline export.
-        approved = approve(client, payload, data)
-        assert approved.status_code == 200, approved.get_json()
-        response = client.post('/api/migrate', json={**payload,
-            'decision_document': approved.get_json()['decision_document']})
+    response = generate_offline(client, payload, data)
     assert response.status_code == 200, response.get_json()
     result = response.get_json()
     request = {'source': payload['source'], 'artifact': result['artifact']}
@@ -139,53 +132,11 @@ def test_native_schedules_are_converted_or_block_dependent_signed_exports(schedu
     assert (result['plan_status'] == 'READY') != blocked
 
 
-@pytest.mark.parametrize('feature', ['zone', 'nat', 'schedule'])
-def test_destination_evidence_cannot_promote_unrepresented_source_semantics(feature):
-    if feature == 'zone':
-        source = INTERFACES + '''config system zone
- edit inside
-  set interface lan1 lan2
-  set intrazone deny
- next
-end
-''' + policy(1, 'affected', source='inside')
-        zones = [('inside', 'ethernet1/1 ethernet1/2'), ('root-wan', 'ethernet1/3')]
-        blocked_family = 'zone'
-    elif feature == 'nat':
-        source = INTERFACES + policy(20, 'exception', destination='independent') + policy(
-            1, 'affected', nat='enable', extra='set ippool disable')
-        zones = [(f'root-{name}', f'ethernet1/{number}') for number, name in enumerate(('lan1', 'lan2', 'wan'), 1)]
-        blocked_family = 'nat_rule'
-    else:
-        source = INTERFACES + '''config firewall schedule recurring
- edit never
-  set day none
-  set start 08:00
-  set end 17:00
- next
-end
-''' + policy(1, 'affected', schedule='never')
-        zones = [(f'root-{name}', f'ethernet1/{number}') for number, name in enumerate(('lan1', 'lan2', 'wan'), 1)]
-        blocked_family = 'schedule'
-    ethernet = ''.join(f'<entry name="ethernet1/{number}"><layer3><ip><entry name="{address}/24"/></ip></layer3></entry>'
-        for number, address in enumerate(('192.0.2.1', '192.0.3.1', '198.51.100.1'), 1))
-    zone_xml = ''.join(f'<entry name="{name}"><network><layer3>'
-        + ''.join(f'<member>{interface}</member>' for interface in interfaces.split())
-        + '</layer3></network></entry>' for name, interfaces in zones)
-    target = ('<config><devices><entry name="fw"><network><interface><ethernet>' + ethernet
-        + '</ethernet></interface><virtual-router><entry name="vr-root"/></virtual-router></network>'
-        + '<vsys><entry name="vsys1"><zone>' + zone_xml + '</zone></entry></vsys></entry></devices></config>')
-    client, payload = setup(target, source=source)
-    data, payload = prepare(client, payload)
-    allocations = {name: f'ethernet1/{number}' for number, name in enumerate(('lan1', 'lan2', 'wan'), 1)}
-    data, payload = prepare(client, {**payload, 'draft_overrides': {
-        row['decision_key']: allocations[row['source_name']] for row in data['draft']['decisions']
-        if row['target_field'] == 'target_interface'}})
-    affected = [row for row in data['draft']['configuration'] if row['family'] in {blocked_family, 'security_rule'}
-                and row['source_name'] != 'exception']
-    assert affected and all(row['status'] != 'READY' for row in affected)
-    assert approve(client, payload, data, [row['group_key'] for row in affected]).status_code == 409
-    result = build_and_download(client, payload, data)
-    assert result['plan_status'] not in {'READY', 'READY_NO_CHANGES'}
-    assert not any('rules affected ' in command or ' zone inside ' in command or 'schedule never ' in command
-                   for command in result['artifact']['commands'])
+def test_destination_evidence_cannot_promote_unrepresented_source_semantics():
+    client, payload = setup(None, source=INTERFACES + policy(1, 'affected'))
+    data, payload = prepare_offline(client, payload)
+    target = {'source_text': '<config><devices><entry name="fw"/></devices></config>'}
+    assert client.post('/api/migration/design/prepare', json={**payload, 'target_source': target}).status_code == 400
+    assert generate_offline(client, {**payload, 'target_source': target}, data).status_code == 409
+
+

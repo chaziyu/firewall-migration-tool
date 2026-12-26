@@ -1,7 +1,7 @@
 
 import io
 import pytest
-from tests.web.migration_design_fixtures import SOURCE, TARGET, setup, prepare, approve
+from tests.web.migration_design_fixtures import SOURCE, setup
 from tests.support.web import prepare_offline, generate_offline, offline_generation_request
 
 def test_vip_original_destination_zone_requires_current_signed_approval_and_identical_exports():
@@ -208,23 +208,10 @@ end
         assert archive.read(next(name for name in archive.namelist() if name.endswith('.set'))) == download.data
 
 
-def test_existing_destination_crypto_profile_is_not_overwritten_or_assumed_reusable():
-    source = '''config vpn ipsec phase1-interface
-edit peer
-set proposal aes256-sha256
-set dhgrp 14
-set keylife 28800
-next
-end
-'''
-    target = TARGET.replace('<network>', '<network><ike><crypto-profiles><ike-crypto-profiles>'
-        '<entry name="root-peer-ike"/></ike-crypto-profiles></crypto-profiles></ike>')
-    client, payload = setup(target, source=source)
-    data, payload = prepare(client, payload)
-    profile = next(row for row in data['draft']['configuration'] if row['family'] == 'ike_crypto_profile')
-    assert profile['status'] != 'READY'
-    assert profile['target_comparison']['status'] == 'AMBIGUOUS'
-    assert approve(client, payload, data, groups=[profile['group_key']]).status_code == 409
+def test_destination_crypto_profile_import_is_retired():
+    client, payload = setup(None)
+    assert client.post('/api/migration/design/prepare', json={**payload,
+        'target_source': {'source_text': '<config><ike><crypto-profiles/></ike></config>'}}).status_code == 400
 
 
 @pytest.mark.parametrize('source,expected,blocked', [

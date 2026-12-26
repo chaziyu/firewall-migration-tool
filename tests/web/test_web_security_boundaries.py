@@ -87,8 +87,7 @@ def test_safe_validation_message_uses_only_allowlisted_exception_args():
 
 
 @pytest.mark.parametrize('route', [
-    '/api/migration/design/approve', '/api/migration/design/prepare',
-    '/api/migration/design/generate', '/api/migrate',
+    '/api/migration/design/prepare', '/api/migration/design/generate',
 ])
 def test_migration_source_failures_are_private(monkeypatch, caplog, route):
     import fwmigrate.web_api.migration as migration

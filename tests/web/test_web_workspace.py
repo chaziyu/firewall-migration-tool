@@ -29,7 +29,7 @@ def test_artifact_survives_restart_and_id_only_requests_fail_closed():
     assert downloaded.status_code == 200
     assert downloaded.data.decode() == '\n'.join(artifact['commands'])
     assert second.post('/api/migration/download', json={'artifact_id': artifact['artifact_id']}).status_code == 400
-    assert second.post('/api/migrate', json={'preview_id': 'someone-elses-preview'}).status_code == 400
+    assert second.post('/api/migration/design/generate', json={'preview_id': 'someone-elses-preview'}).status_code == 409
 
 
 @pytest.mark.parametrize('field', ['commands', 'command_count', 'command_sha256', 'report', 'decision_document'])
