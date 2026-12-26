@@ -134,6 +134,30 @@ def apply_explicit_options(config, decisions: PANMigrationDecisionSet,
     return PANMigrationDecisionSet(tuple(sorted(by_key.values(), key=lambda item: item.key)))
 
 
+def _matches_prepared_selection(retained, current, options, approved_item_keys):
+    """An approved subset must preserve the reviewed plan and every prerequisite."""
+    prepared_options = retained.prepared_options
+    if (prepared_options is None or retained.prepared_validation is None
+            or retained.prepared_validation.plan is not retained.prepared_plan
+            or prepared_options.service_names != options.service_names
+            or prepared_options.conversion_settings != options.conversion_settings
+            or not approved_item_keys <= retained.prepared_ready_keys):
+        return False
+    proposed = dict(retained.prepared_mapping_values)
+    actual = {item.key: item.value for item in current.decisions}
+    if actual.keys() != proposed.keys() or any(value is not None and proposed[key] != value
+                                             for key, value in actual.items()):
+        return False
+    selected = {"item:" + key for key in approved_item_keys}
+    selected.update(item.key for item in current.decisions if item.value and
+                    (item.review_state is PANDecisionReviewState.CONFIRMED or item.mode is PANDecisionMode.AUTO))
+    for row in retained.decisions:
+        if row.decision_key in selected and (row.status != "READY" or not set(row.dependencies) <= selected):
+            return False
+    return all(set(row["dependencies"]) <= selected for row in retained.configuration
+               if row.get("item_key") in approved_item_keys)
+
+
 def run_migration_pipeline(
     source,
     derived,
@@ -199,9 +223,8 @@ def run_migration_pipeline(
             if isinstance(options, PANMigrationOptions) else options.get("service_names", {})),
             conversion_settings=(options.conversion_settings if isinstance(options, PANMigrationOptions) else options.get('conversion_settings', {})))
     actual_planner = planner or FortiGateToPaloAltoPlanner()
-    reuse_prepared = (retained is not None and retained.prepared_options == final_options
-                      and retained.prepared_validation is not None
-                      and retained.prepared_validation.plan is retained.prepared_plan)
+    reuse_prepared = (retained is not None and target_intent is None
+                      and _matches_prepared_selection(retained, current, final_options, approved_item_keys))
     if reuse_prepared:
         plan = retained.prepared_plan
     else:
@@ -226,8 +249,7 @@ def run_migration_pipeline(
     else:
         target_object_reuse = reuse_classifier(plan, target, target_device)
     predecessors = retained.prepared_predecessors if reuse_prepared else policy_order_predecessors(plan)
-    same_mapping_values = reuse_prepared and retained.prepared_mapping_values == tuple((item.key, item.value) for item in current.decisions)
-    dependencies = (retained.prepared_index if same_mapping_values else
+    dependencies = (retained.prepared_index if reuse_prepared and retained.prepared_index is not None else
                     build_plan_dependency_index(plan, current, predecessors=predecessors))
     target_plan_findings = validate_target_plan(
         plan, target_object_reuse, target_findings, current, dependencies

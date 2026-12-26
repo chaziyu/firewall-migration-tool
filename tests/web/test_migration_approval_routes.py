@@ -557,3 +557,30 @@ def test_compact_offline_review_contains_only_authoritative_draft():
     legacy = client.post("/api/migration/design/prepare", json={**payload, "compact_review": False}).get_json()
     assert legacy["draft"] == draft
     assert legacy["decision_document"]
+
+
+def test_compact_selective_generation_preserves_reviewed_plan_without_replanning(monkeypatch):
+    from fwmigrate.conversion.fortigate_to_palo_alto import planner
+    from fwmigrate.conversion.fortigate_to_palo_alto.rendering import renderer
+    client, payload = setup(None)
+    payload.update(workflow_mode="OFFLINE_EXPORT", workspace_review=True, compact_review=True)
+    response = client.post("/api/migration/design/prepare", json=payload)
+    assert response.status_code == 200, response.get_json()
+    draft = response.get_json()["draft"]
+    address = next(row for row in draft["configuration"]
+                   if row["source_name"] == "net" and row["family"] == "address")
+    assert address["status"] == "READY"
+    assert any(row["target_field"] == "virtual_router" for row in draft["decisions"])
+    selected = [address["group_key"], *address["dependencies"]]
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Selective export reconstructed an already validated plan")
+
+    monkeypatch.setattr(planner.FortiGateToPaloAltoPlanner, "plan", forbidden)
+    monkeypatch.setattr(renderer, "validate_plan", forbidden)
+    response = client.post("/api/migration/design/generate", json={**payload,
+        "draft_digest": draft["digest"], "selected_groups": selected})
+    assert response.status_code == 200, response.get_json()
+    result = response.get_json()
+    assert result["artifact"]["commands"] == ["set vsys vsys1 address net ip-netmask 192.0.2.0/24"]
+    assert result["plan_status"] != "READY"
