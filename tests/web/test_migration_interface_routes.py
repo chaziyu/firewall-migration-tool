@@ -106,7 +106,15 @@ end
     gaps = [row for row in report['coverage']['unplanned'] if row['source_kind'] == 'interface'
             and row['source_vdom'] == 'root' and row['source_name'] == 'port1']
     assert len(items) + len(gaps) == 1
-    if issue != 'excluded':
+    # Retained review plans preserve proposed interfaces, even when their
+    # mapping or configuration group is not selected. They must be blocked,
+    # never silently rendered or counted as a completed migration.
+    if items:
+        assert items[0]['render_disposition'] == 'BLOCK'
+        assert not items[0]['rendered']
+        assert not items[0]['satisfied']
+        assert items[0]['blocking_reasons']
+    elif issue != 'excluded':
         assert gaps[0]['readiness'] == 'PENDING'
         assert 'placement' in gaps[0]['reason']
         assert not report['coverage']['complete']
