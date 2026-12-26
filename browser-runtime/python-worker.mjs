@@ -51,10 +51,10 @@ const init = async () => {
   const started = performance.now();
   const elapsed = () => Math.round(performance.now() - started);
   manifest = await asset('manifest.json').then(r => r.json());
+  const manifestReadyMs = elapsed();
   const runtimeUrl = manifest.runtimeUrl || './pyodide/';
   const corePackagesUrl = manifest.packages?.core?.url || 'pure-packages.zip';
-  const { loadPyodide } = await import(local(runtimeUrl + 'pyodide.mjs'));
-  const runtime = loadPyodide({indexURL: local(runtimeUrl)});
+  // Start all independent downloads immediately, including while the runtime module loads.
   const archives = Promise.all([
     asset('application.zip').then(r => r.arrayBuffer()),
     asset(corePackagesUrl).then(r => r.arrayBuffer()),
@@ -62,9 +62,13 @@ const init = async () => {
     asset('migration_transport.py').then(r => r.text()),
   ]).then(values => ({values, assetsReadyMs: elapsed()}));
   archives.catch(() => {});
-  python = await runtime;
+  const { loadPyodide } = await import(local(runtimeUrl + 'pyodide.mjs'));
+  const runtimeModuleReadyMs = elapsed();
+  python = await loadPyodide({indexURL: local(runtimeUrl)});
   const wasmReadyMs = elapsed();
-  const [archiveResult] = await Promise.all([archives, python.loadPackage(manifest.built)]);
+  const [archiveResult, builtPackagesReadyMs] = await Promise.all([
+    archives, python.loadPackage(manifest.built).then(() => elapsed()),
+  ]);
   python.globals.set('browser_wasm_enabled', Boolean(manifest.wasmExtensions?.length));
   python.globals.set('browser_wasm_modules', JSON.stringify(manifest.wasmExtensions || []));
   python.globals.set('browser_export_formats', JSON.stringify(['text', 'excel', ...['word','pdf'].filter(name => manifest.packages?.[name])]));
@@ -116,9 +120,12 @@ sys.meta_path.insert(0, _LazyExcelPackages())
 `.replace('excel_package_sha', JSON.stringify(excelPackage.sha256)));
   }
   // Do not enable pyodide-http or bridge Python sockets to browser networking.
-  await python.runPythonAsync("import sys; sys.path[:0] = ['/app', '/pure-packages']; import wsgi_adapter; wsgi_adapter.initialize(browser_origin, wasm_enabled=browser_wasm_enabled, wasm_modules=browser_wasm_modules, export_formats=browser_export_formats)");
-  self.postMessage({type: 'ready', metrics: {elapsedMs: elapsed(), wasmReadyMs,
-    assetsReadyMs: archiveResult.assetsReadyMs, packagesReadyMs, archivesExtractedMs,
+  const pythonStartedMs = elapsed();
+  const backendTimings = JSON.parse(await python.runPythonAsync("import sys; sys.path[:0] = ['/app', '/pure-packages']; import wsgi_adapter; wsgi_adapter.initialize(browser_origin, wasm_enabled=browser_wasm_enabled, wasm_modules=browser_wasm_modules, export_formats=browser_export_formats)"));
+  self.postMessage({type: 'ready', metrics: {elapsedMs: elapsed(), manifestReadyMs, runtimeModuleReadyMs, wasmReadyMs,
+    assetsReadyMs: archiveResult.assetsReadyMs, builtPackagesReadyMs, packagesReadyMs, archivesExtractedMs,
+    archiveExtractionMs: archivesExtractedMs - packagesReadyMs, pythonInitializationMs: elapsed() - pythonStartedMs,
+    ...backendTimings,
     wasmAfterBytes: heapBytes(), excelPackageLoaded, wasmExtensionsLoaded: false}});
 };
 

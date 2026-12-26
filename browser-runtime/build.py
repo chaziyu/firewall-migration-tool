@@ -219,7 +219,6 @@ def _write_static_cache(
     *,
     runtime_version: str,
     runtime_assets: list[str],
-    packages_hash: str,
     package_assets: list[str],
     engine_hash: str,
     engine_assets: list[str],
@@ -229,7 +228,13 @@ def _write_static_cache(
     cache_template = Path(__file__).with_name("static-cache.js").read_text(encoding="utf-8")
     buckets = [
         {"name": "runtime", "version": runtime_version, "assets": runtime_assets},
-        {"name": "packages", "version": packages_hash, "assets": package_assets},
+        # Each package ZIP is already content-addressed. A document exporter
+        # update must not invalidate the mandatory core dependency cache.
+        *[
+            {"name": "package-" + Path(path).stem.split("-")[0],
+             "version": Path(path).stem.rsplit("-", 1)[1], "assets": [path]}
+            for path in package_assets
+        ],
         {"name": "engine", "version": engine_hash, "assets": engine_assets},
         {"name": "assets", "version": assets_hash, "assets": frontend_assets},
     ]
@@ -425,7 +430,6 @@ def build(*, skip_frontend: bool = False, pack_zip: bool = False, zip_out: Path 
         OUT,
         runtime_version=f"{VERSION}-{runtime_hash[:12]}",
         runtime_assets=runtime_assets,
-        packages_hash=packages_hash,
         package_assets=package_assets,
         engine_hash=engine_hash,
         engine_assets=engine_assets,

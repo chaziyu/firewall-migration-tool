@@ -403,3 +403,15 @@ def test_native_fmc_registration_to_workspace_without_archive_copy(tmp_path):
         assert path.read_bytes() == content
     finally:
         workspace.clear()
+
+def test_browser_fmc_workspace_deferred_until_first_fmc_request():
+    app = create_app({"TESTING": True, "WEB_MODE": "public", "BROWSER_RUNTIME": True})
+    client = app.test_client()
+    assert client.get("/api/capabilities").json["fmc_backup_enabled"] is True
+    assert "fmc_backup_workspace" not in app.extensions
+    response = client.post("/api/fmc-backup/operation")
+    assert response.status_code == 200
+    workspace = app.extensions["fmc_backup_workspace"]
+    assert client.delete("/api/fmc-backup/operation/" + response.json["operation_id"]).status_code == 200
+    assert app.extensions["fmc_backup_workspace"] is workspace
+    workspace.clear()
