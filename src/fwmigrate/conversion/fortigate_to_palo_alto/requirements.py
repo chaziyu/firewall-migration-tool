@@ -4,18 +4,38 @@ from .planning.vips import vip_policy_consumers
 from .planning.interfaces import aggregate_member_owners
 
 
-def build_mapping_requirements(config, derived, *, include_configuration=False):
+def build_mapping_requirements(config, derived, *, include_configuration=False, planning_scope='full'):
     """Return only mappings consumed by the currently implemented planner.
 
     Recommendation-only source families do not create blocking mapping
     requirements. A target decision becomes required when a planned item
     actually consumes that target field.
     """
+    if planning_scope in {'services', 'objects', 'addresses'}:
+        # Match the service planner's explicit, predefined and VIP-generated
+        # service domains. No interface or policy mapping is consumed.
+        vdoms = set()
+        if planning_scope != 'addresses':
+            views = getattr(derived, 'services', None)
+            vdoms.update(item.vdom or 'root' for item in (
+                *getattr(views, 'services', ()), *getattr(views, 'groups', ()),
+                *getattr(config, 'policies', ()), *getattr(config, 'vips', ())))
+        if planning_scope != 'services':
+            vdoms.update(item.vdom or 'root' for family in ('addresses', 'address_groups')
+                         for item in getattr(config, family, ()))
+        return {'vdoms': [{'source_vdom': vdom, 'requires': ['vsys']} for vdom in sorted(vdoms)],
+                'interfaces': [], 'zones': [], 'required_zones': [], 'required_zone_keys': [],
+                'policy_interface_references': [], 'optional': [], 'topology_issues': []}
+    if planning_scope != 'full':
+        raise ValueError('Unsupported early conversion scope')
     if any(interface.vdom is None for interface in getattr(config, "interfaces", ())):
         raise ValueError("FortiGate interface VDOM ownership is unresolved; resolve source ownership before migration planning.")
     required = {}
     required_vdom_fields = {}
-    zone_names = {(item.vdom or "root", item.name) for item in getattr(config, "zones", ())}
+    zones_by_identity = {}
+    for zone in getattr(config, "zones", ()):
+        zones_by_identity.setdefault((zone.vdom or "root", zone.name), zone)
+    zone_names = zones_by_identity.keys()
     member_owners = aggregate_member_owners(config)
 
     def need_vdom(vdom, *fields):
@@ -78,7 +98,7 @@ def build_mapping_requirements(config, derived, *, include_configuration=False):
             # PlannedZone, which consumes mappings for each explicit member.
             need(vdom, name, kind, "security_policy", consumer, "target_zone")
             if kind == "zone":
-                zone = next(item for item in config.zones if (item.vdom or "root", item.name) == (vdom, name))
+                zone = zones_by_identity[(vdom, name)]
                 for member in zone.members or ():
                     need(vdom, member, "interface", "zone_membership",
                          ("zone_membership", vdom, name), "target_interface")
@@ -103,8 +123,7 @@ def build_mapping_requirements(config, derived, *, include_configuration=False):
                     kind = "zone" if (vdom, name) in zone_names else "interface"
                     need(vdom, name, kind, "source_nat", consumer, "target_zone")
                     if kind == "zone":
-                        zone = next(item for item in config.zones
-                                    if (item.vdom or "root", item.name) == (vdom, name))
+                        zone = zones_by_identity[(vdom, name)]
                         for member in zone.members or ():
                             need(vdom, member, "interface", "zone_membership",
                                  ("zone_membership", vdom, name), "target_interface")
@@ -134,8 +153,7 @@ def build_mapping_requirements(config, derived, *, include_configuration=False):
                 kind = "zone" if (vdom, name) in zone_names else "interface"
                 need(vdom, name, kind, "vip", consumer, "target_zone")
                 if kind == "zone":
-                    zone = next(item for item in config.zones
-                                if (item.vdom or "root", item.name) == (vdom, name))
+                    zone = zones_by_identity[(vdom, name)]
                     for member in zone.members or ():
                         need(vdom, member, "interface", "zone_membership",
                              ("zone_membership", vdom, name), "target_interface")
@@ -143,8 +161,7 @@ def build_mapping_requirements(config, derived, *, include_configuration=False):
                 kind = "zone" if (vdom, vip.extintf) in zone_names else "interface"
                 need(vdom, vip.extintf, kind, "vip", consumer, "target_zone")
                 if kind == "zone":
-                    zone = next(item for item in config.zones
-                                if (item.vdom or "root", item.name) == (vdom, vip.extintf))
+                    zone = zones_by_identity[(vdom, vip.extintf)]
                     for member in zone.members or ():
                         need(vdom, member, "interface", "zone_membership",
                              ("zone_membership", vdom, vip.extintf), "target_interface")

@@ -11,6 +11,8 @@ def build_decision_graph(config, derived, decisions: PANMigrationDecisionSet, re
     requirements = requirements or build_mapping_requirements(config, derived)
     by_key = {item.key: item for item in decisions.decisions}
     parents: dict[str, set[str]] = {key: set() for key in by_key}
+    if not any(item.source_kind in {'interface', 'zone'} for item in decisions.decisions):
+        return PANDecisionGraph(tuple(PANDecisionDependency(key, ()) for key in sorted(parents)))
     member_owners = aggregate_member_owners(config)
     interfaces = {
         (item.vdom or "root", item.name): item

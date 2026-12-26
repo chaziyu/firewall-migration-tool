@@ -1,8 +1,6 @@
 """FortiGate to Palo Alto migration planner."""
 
 from typing import Any
-
-from ..contracts import VendorDerivedViews, VendorSourceConfig
 from .planning.addresses import explicit_all_vdoms, plan_addresses
 from .planning.dhcp import plan_dhcp
 from .planning.nat import plan_nat
@@ -25,8 +23,8 @@ class FortiGateToPaloAltoPlanner:
 
     def plan(
         self,
-        source: VendorSourceConfig,
-        derived: VendorDerivedViews,
+        source: Any,
+        derived: Any,
         options: PANMigrationOptions | dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> PANMigrationPlan:
@@ -36,6 +34,14 @@ class FortiGateToPaloAltoPlanner:
             options = PANMigrationOptions()
         elif isinstance(options, dict):
             options = PANMigrationOptions(**options)
+        scope = options.conversion_settings.get('planning_scope', 'full')
+        if scope in {'services', 'objects', 'addresses'}:
+            services, service_groups = (plan_services(derived, options, source)
+                                        if scope != 'addresses' else ((), ()))
+            addresses, groups, issues = (plan_addresses(source, options, derived, include_vips=False)
+                                         if scope != 'services' else ((), (), ()))
+            return PANMigrationPlan(addresses=addresses, address_groups=groups, issues=issues,
+                                    services=services, service_groups=service_groups)
         from .planning.vpn import validate_vpn_parameters
         validate_vpn_parameters(source, options.conversion_settings, derived)
         addresses, groups, issues = plan_addresses(source, options, derived)

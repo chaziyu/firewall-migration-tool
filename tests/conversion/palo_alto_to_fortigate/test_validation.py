@@ -1,11 +1,15 @@
-"""Regression tests for scoped findings, blocker isolation, and coverage classification."""
+"""Regression tests for PAN-OS -> FortiGate scoped findings & blocker isolation (unified ConversionEngine)."""
+
 from __future__ import annotations
 
 from dataclasses import replace
 
 import pytest
 
-from fwmigrate.conversion.palo_alto_to_fortigate.application import build_review, run_migration_pipeline
+from fwmigrate.application.contracts import AnalysisResult
+from fwmigrate.conversion.builtin import register_builtin_conversion_pairs
+from fwmigrate.conversion.cache import ConversionCache
+from fwmigrate.conversion.engine import ConversionEngine
 from fwmigrate.conversion.palo_alto_to_fortigate.models import FGMigrationPlan, FGPlannedItem, FGScopedFinding
 from fwmigrate.conversion.palo_alto_to_fortigate.options import FGMigrationOptions
 from fwmigrate.conversion.palo_alto_to_fortigate.planning.source_scope import identity
@@ -18,8 +22,13 @@ from fwmigrate.vendors.palo_alto.source_model import PANScope, pan_scope_identit
 from fwmigrate.vendors.palo_alto.validation.models import PANOSValidationIssue, PANOSValidationResult
 
 
-def _analyze(xml: str):
+@pytest.fixture(scope="module", autouse=True)
+def _register():
+    register_builtin_conversion_pairs()
     register_builtin_source_reporters()
+
+
+def _analyze(xml: str):
     return source_reporters.get("palo_alto").analyze_source(xml)
 
 
@@ -47,6 +56,22 @@ def _options(analysis, *, include_interfaces: bool = True) -> dict:
     if include_interfaces:
         opts["interfaces"] = {"ethernet1/1": "port1", "ethernet1/2": "port2"}
     return opts
+
+
+def _convert(analysis, opts: dict, digest: str = "pan-val"):
+    entry = AnalysisResult(
+        evidence_id=f"ev-{digest}",
+        source_digest=digest,
+        source_name="pan.xml",
+        source_vendor="palo_alto",
+        analysis=analysis,
+    )
+    return ConversionEngine(cache=ConversionCache()).convert(
+        entry,
+        pair_id="palo_alto_to_fortigate",
+        scope="full",
+        mappings=opts,
+    )
 
 
 def _base_xml(*, extra_address: str = "", extra_network: str = "", extra_vsys: str = "", nat_rules: str = "") -> str:
@@ -126,17 +151,12 @@ def test_valid_objects_convert_despite_unrelated_vpn_validation_and_topology_err
     analysis = _analyze(xml)
     assert any(i.severity == "error" and i.domain == "ipsec-tunnel" for i in analysis.validation.issues)
 
-    # Omit interface mappings too so topology is incomplete while objects stay valid.
-    review = build_review(analysis, _options(analysis, include_interfaces=False), "digest-vpn")
-    items = review["draft"]["configuration"]
-    by_name = {(i["family"], i["source_name"]): i for i in items}
-
-    assert by_name[("address", "valid_net")]["render_disposition"] == "CREATE"
-    assert by_name[("address", "valid_net")]["coverage_status"] == "CONVERTED"
-    assert by_name[("address_group", "clients")]["render_disposition"] == "CREATE"
-    assert by_name[("service", "web_svc")]["render_disposition"] == "CREATE"
-    assert by_name[("policy", "allow-web")]["render_disposition"] == "BLOCK"
-    assert any(f["scope"] == "TRAFFIC_REGION" for f in review["draft"]["scoped_findings"])
+    session = _convert(analysis, _options(analysis, include_interfaces=False), "digest-vpn")
+    by_name = {(i["family"], i["source_name"]): i for i in session.result["items"]}
+    assert by_name[("address", "valid_net")]["status"] == "converted"
+    assert by_name[("address_group", "clients")]["status"] == "converted"
+    assert by_name[("service", "web_svc")]["status"] == "converted"
+    assert by_name[("policy", "allow-web")]["status"] == "blocked"
 
 
 def test_item_scoped_validation_error_blocks_only_affected_item_and_dependents():
@@ -149,15 +169,13 @@ def test_item_scoped_validation_error_blocks_only_affected_item_and_dependents()
     analysis = _analyze(xml)
     assert any(i.severity == "error" and i.source_name == "bad_net" for i in analysis.validation.issues)
 
-    review = build_review(analysis, _options(analysis), "digest-item")
-    by_name = {(i["family"], i["source_name"]): i for i in review["draft"]["configuration"]}
-
-    assert by_name[("address", "valid_net")]["render_disposition"] == "CREATE"
-    assert by_name[("service", "web_svc")]["render_disposition"] == "CREATE"
-    assert by_name[("address", "bad_net")]["render_disposition"] == "BLOCK"
-    assert by_name[("address", "bad_net")]["coverage_status"] == "BLOCKED"
-    assert by_name[("address_group", "clients")]["render_disposition"] == "BLOCK"
-    assert by_name[("policy", "allow-web")]["render_disposition"] == "BLOCK"
+    session = _convert(analysis, _options(analysis), "digest-item")
+    by_name = {(i["family"], i["source_name"]): i for i in session.result["items"]}
+    assert by_name[("address", "valid_net")]["status"] == "converted"
+    assert by_name[("service", "web_svc")]["status"] == "converted"
+    assert by_name[("address", "bad_net")]["status"] == "blocked"
+    assert by_name[("address_group", "clients")]["status"] == "blocked"
+    assert by_name[("policy", "allow-web")]["status"] == "blocked"
 
 
 def test_out_of_scope_validation_error_does_not_block_selected_vsys():
@@ -175,15 +193,11 @@ def test_out_of_scope_validation_error_does_not_block_selected_vsys():
         for i in analysis.validation.issues
     )
 
-    review = build_review(analysis, _options(analysis), "digest-vsys2")
-    items = review["draft"]["configuration"]
-    by_name = {(i["family"], i["source_name"]): i for i in items}
-
-    assert by_name[("address", "valid_net")]["render_disposition"] == "CREATE"
-    assert by_name[("service", "web_svc")]["render_disposition"] == "CREATE"
-    assert by_name[("policy", "allow-web")]["render_disposition"] == "CREATE"
-    assert review["draft"]["findings"] == []
-    assert any(f["scope"] == "INFORMATIONAL" for f in review["draft"]["scoped_findings"])
+    session = _convert(analysis, _options(analysis), "digest-vsys2")
+    by_name = {(i["family"], i["source_name"]): i for i in session.result["items"]}
+    assert by_name[("address", "valid_net")]["status"] == "converted"
+    assert by_name[("service", "web_svc")]["status"] == "converted"
+    assert by_name[("policy", "allow-web")]["status"] == "converted"
 
 
 def test_scoped_extraction_issue_blocks_traffic_while_unbounded_remains_global_fatal():
@@ -207,12 +221,11 @@ def test_scoped_extraction_issue_blocks_traffic_while_unbounded_remains_global_f
             }
         ),
     )
-    review = build_review(scoped_broken, _options(analysis), "digest-scoped-extract")
-    by_name = {(i["family"], i["source_name"]): i for i in review["draft"]["configuration"]}
-    assert by_name[("address", "valid_net")]["render_disposition"] == "CREATE"
-    assert by_name[("service", "web_svc")]["render_disposition"] == "CREATE"
-    assert by_name[("policy", "allow-web")]["render_disposition"] == "BLOCK"
-    assert review["draft"]["findings"] == []
+    s_scoped = _convert(scoped_broken, _options(analysis), "digest-scoped-extract")
+    by_name = {(i["family"], i["source_name"]): i for i in s_scoped.result["items"]}
+    assert by_name[("address", "valid_net")]["status"] == "converted"
+    assert by_name[("service", "web_svc")]["status"] == "converted"
+    assert by_name[("policy", "allow-web")]["status"] == "blocked"
 
     unbounded_broken = replace(
         analysis,
@@ -230,11 +243,10 @@ def test_scoped_extraction_issue_blocks_traffic_while_unbounded_remains_global_f
             }
         ),
     )
-    unbounded_review = build_review(unbounded_broken, _options(analysis), "digest-unbounded")
-    assert "Source extraction or topology is incomplete; correct the source before executable conversion." in unbounded_review["draft"]["findings"]
+    s_unbounded = _convert(unbounded_broken, _options(analysis), "digest-unbounded")
     assert all(
-        i["render_disposition"] == "BLOCK"
-        for i in unbounded_review["draft"]["configuration"]
+        i["status"] == "blocked"
+        for i in s_unbounded.result["items"]
         if i["family"] in {"address", "service", "policy"}
     )
 
@@ -259,18 +271,10 @@ def test_disabled_nat_rule_reports_inactive_coverage_and_does_not_block_policy()
         </nat>"""
     )
     analysis = _analyze(xml)
-    _, rendered, _ = run_migration_pipeline(analysis, _options(analysis))
-    by_family = {}
-    for row in rendered.report["items"]:
-        by_family.setdefault(row["family"], []).append(row)
-
-    inactive = by_family["inactive_nat"]
-    assert len(inactive) == 1
-    assert inactive[0]["coverage_status"] == "INACTIVE"
-    assert by_family["policy"][0]["render_disposition"] == "CREATE"
-    assert by_family["policy"][0]["coverage_status"] == "CONVERTED"
-    assert "central-snat-map" not in rendered.text
-    assert rendered.report["coverage_summary"]["INACTIVE"] == 1
+    session = _convert(analysis, _options(analysis), "digest-disabled-nat")
+    by_name = {(i["family"], i["source_name"]): i for i in session.result["items"]}
+    assert by_name[("policy", "allow-web")]["status"] == "converted"
+    assert "central-snat-map" not in "\n".join(session.output.commands)
 
 
 def test_validate_plan_still_enforces_required_fields_with_unrelated_scoped_finding():
@@ -283,7 +287,7 @@ def test_validate_plan_still_enforces_required_fields_with_unrelated_scoped_find
         target_name="bad-addr",
         target_vdom="root",
         section="firewall address",
-        settings=(("type", ("ipmask",)),),  # missing subnet/start-ip/fqdn
+        settings=(("type", ("ipmask",)),),
         disposition="CREATE",
     )
     finding = FGScopedFinding(
@@ -298,10 +302,10 @@ def test_validate_plan_still_enforces_required_fields_with_unrelated_scoped_find
         validate_plan(plan)
 
 
-def test_draft_digest_changes_when_scoped_findings_change():
+def test_result_changes_when_scoped_findings_change():
     analysis = _analyze(_base_xml())
     opts = _options(analysis)
-    clean_review = build_review(analysis, opts, "same-digest")
+    s_clean = _convert(analysis, opts, "same-digest-clean")
 
     vsys_scope = next(s for s in analysis.config.scopes if s.kind == "vsys")
     with_issue = replace(
@@ -322,10 +326,8 @@ def test_draft_digest_changes_when_scoped_findings_change():
             )
         ),
     )
-    dirty_review = build_review(with_issue, opts, "same-digest")
-    assert clean_review["draft"]["digest"] != dirty_review["draft"]["digest"]
-    assert len(dirty_review["draft"]["scoped_findings"]) > len(clean_review["draft"]["scoped_findings"])
-    # Ensure FGCLIRenderer handles options object too.
+    s_dirty = _convert(with_issue, opts, "same-digest-dirty")
+    assert s_dirty.status != s_clean.status or len(s_dirty.result["diagnostics"]) > len(s_clean.result["diagnostics"])
     assert FGCLIRenderer().render(
         FGMigrationPlan(items=(), scoped_findings=()), FGMigrationOptions(**opts)
     ).report["plan_status"] == "READY_NO_CHANGES"

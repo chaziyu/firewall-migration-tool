@@ -1,4 +1,4 @@
-"""Packet-level equivalence test suite for Cisco ASA -> Palo Alto PAN-OS 11.1."""
+"""Packet-level equivalence test suite for Cisco ASA -> Palo Alto PAN-OS 11.1 (unified ConversionEngine)."""
 
 from __future__ import annotations
 
@@ -7,8 +7,18 @@ from ipaddress import IPv4Address, IPv4Interface, IPv4Network, ip_address, ip_ne
 import shlex
 from typing import Any
 
-from fwmigrate.conversion.cisco_asa_to_palo_alto import ASAPAMigrationOptions, convert
+import pytest
+
+from fwmigrate.application.contracts import AnalysisResult
+from fwmigrate.conversion.builtin import register_builtin_conversion_pairs
+from fwmigrate.conversion.cache import ConversionCache
+from fwmigrate.conversion.engine import ConversionEngine
 from fwmigrate.vendors.cisco_asa.source_report import extract_cisco_asa_source
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _register():
+    register_builtin_conversion_pairs()
 
 
 @dataclass(frozen=True)
@@ -28,31 +38,6 @@ class PacketOutcome:
     translated_src: str
     translated_dst: str
     translated_dst_port: int
-
-
-def _clean_pan_snap():
-    return {
-        "version": "11.1",
-        "is_panorama": False,
-        "available_vsys": ["vsys1"],
-        "present_sections": [
-            ("interface", "vsys1"),
-            ("zone", "vsys1"),
-            ("address", "vsys1"),
-            ("address-group", "vsys1"),
-            ("service", "vsys1"),
-            ("service-group", "vsys1"),
-            ("schedule", "vsys1"),
-            ("static-route", "vsys1"),
-            ("nat-rule", "vsys1"),
-            ("security-rule", "vsys1"),
-        ],
-        "objects": [
-            {"section": "interface", "vsys": "vsys1", "name": "ethernet1/1", "values": {}},
-            {"section": "interface", "vsys": "vsys1", "name": "ethernet1/2", "values": {}},
-            {"section": "interface", "vsys": "vsys1", "name": "ethernet1/3", "values": {}},
-        ],
-    }
 
 
 def _asa_resolve_addr_intervals(endpoint: Any, config: Any) -> list[tuple[int, int]]:
@@ -85,10 +70,12 @@ def _asa_resolve_addr_intervals(endpoint: Any, config: Any) -> list[tuple[int, i
                 for m in getattr(grp, "member_entries", ()) or ():
                     mtype = m.get("type") if isinstance(m, dict) else getattr(m, "type", "")
                     mval = m.get("value") if isinstance(m, dict) else getattr(m, "value", "")
+
                     class _Ep:
                         def __init__(self, t: str, v: str) -> None:
                             self.type = "object" if t == "network_object" else "object-group" if t == "network_group" else "inline"
                             self.value = v
+
                     out.extend(_asa_resolve_addr_intervals(_Ep(mtype, mval), config))
         return out
     return []
@@ -107,10 +94,12 @@ def _asa_nat_addr_match(ip_str: str, token: str | None, config: Any) -> bool:
         return ip_address(ip_str) in net
     except ValueError:
         pass
+
     class _Ep:
         def __init__(self, t: str, v: str) -> None:
             self.type = t
             self.value = v
+
     iv = _asa_resolve_addr_intervals(_Ep("object", token), config)
     if iv and _ip_in_intervals(ip_str, iv):
         return True
@@ -193,7 +182,6 @@ def evaluate_asa_packet(analysis: Any, pkt: PacketCase) -> PacketOutcome:
     t_dst = pkt.dst_ip
     t_dport = pkt.dst_port
 
-    # 1) Evaluate ASA NAT rules in effective_order (Section 1 -> 2 -> 3)
     nat_rows = sorted(
         getattr(getattr(derived, "nat", None), "rules", ()) or (),
         key=lambda r: (r.effective_order if r.effective_order is not None else 10**9),
@@ -236,11 +224,8 @@ def evaluate_asa_packet(analysis: Any, pkt: PacketCase) -> PacketOutcome:
                         t_src = ifaces_by_nameif[rule.destination_interface].ip
                     break
 
-    # 2) ASA routes on real (post-DNAT) destination IP
     egress = _asa_route_lookup(t_dst, cfg, derived)
 
-    # 3) ASA inbound ACL -> global ACL -> security-level implicit default
-    # Note: ASA ACLs match pre-SNAT source IP and real (post-DNAT) destination IP/port.
     inbound_acl = next(
         (b.acl_name for b in cfg.acl_bindings if (b.direction or "").lower() == "in" and b.interface == pkt.ingress_interface),
         None,
@@ -438,10 +423,8 @@ def evaluate_pan_set_packet(
     assert in_pan_if is not None, f"Missing PAN-OS interface for {pkt.ingress_interface}"
     from_zone = iface_zones[in_pan_if]
 
-    # 1) Pre-NAT route lookup -> pre-NAT destination zone
     _, pre_dst_zone = _pan_route_lookup(pkt.dst_ip)
 
-    # 2) PAN-OS NAT rule evaluation (first match)
     t_src = pkt.src_ip
     t_dst = pkt.dst_ip
     t_dport = pkt.dst_port
@@ -466,10 +449,8 @@ def evaluate_pan_set_packet(
             t_dport = nr["dnat_port"]
         break
 
-    # 3) Post-NAT route lookup -> post-NAT destination zone
     post_if, post_dst_zone = _pan_route_lookup(t_dst)
 
-    # 4) PAN-OS Security policy evaluation (pre-NAT IPs/ports + post-NAT destination zone)
     decision: str | None = None
     for sr in sec_rules:
         if sr.get("disabled"):
@@ -511,20 +492,34 @@ def _assert_packets_equivalent(
     analysis = extract_cisco_asa_source(cfg)
     zone_map = {"inside": "trust", "outside": "untrust", "dmz": "dmz"}
     iface_map = {"inside": "ethernet1/1", "outside": "ethernet1/2", "dmz": "ethernet1/3"}
-    opts = ASAPAMigrationOptions(
-        interface_mapping=iface_map,
-        zone_mapping=zone_map,
-        authorized_configure_interfaces=("ethernet1/1", "ethernet1/2", "ethernet1/3"),
-        allow_default_route_egress=True,
-        generate_implicit_security_level_policies=generate_implicit,
+    entry = AnalysisResult(
+        evidence_id="ev-pkt-eq",
+        source_digest="packet-eq",
+        source_name="packet_eq.cfg",
+        source_vendor="cisco_asa",
+        analysis=analysis,
     )
-    res = convert(analysis, opts, target_snapshot=_clean_pan_snap())
-    assert res.plan.deployment_ready is True, f"Blockers: {res.plan.deployment_blockers}"
+    eng = ConversionEngine(cache=ConversionCache())
+    session = eng.convert(
+        entry,
+        pair_id="cisco_asa_to_palo_alto",
+        scope="full",
+        mappings={"interface_mapping": iface_map, "zone_mapping": zone_map},
+        target_settings={
+            "authorized_configure_interfaces": ("ethernet1/1", "ethernet1/2", "ethernet1/3"),
+            "allow_default_route_egress": True,
+            "generate_implicit_security_level_policies": generate_implicit,
+        },
+    )
+    blocked_items = [i for i in session.result["items"] if i["status"] == "blocked"]
+    assert not blocked_items, f"Blocked items: {[i['key'] for i in blocked_items]}"
+    assert session.status.value == "ready", f"Expected ready, got {session.status}: {session.result['diagnostics']}"
     zone_to_asa = {v: k for k, v in zone_map.items()}
+    commands = tuple(session.output.commands)
 
     for pkt, expected_action in cases:
         asa_out = evaluate_asa_packet(analysis, pkt)
-        pan_out = evaluate_pan_set_packet(res.deployable_commands, zone_to_asa, pkt)
+        pan_out = evaluate_pan_set_packet(commands, zone_to_asa, pkt)
         assert asa_out.action == expected_action, f"ASA mismatch for {pkt}: {asa_out}"
         assert pan_out == asa_out, f"PAN-OS != ASA for {pkt}: pan={pan_out} vs asa={asa_out}"
 
@@ -588,13 +583,9 @@ access-group INSIDE_IN in interface inside
     _assert_packets_equivalent(
         cfg,
         [
-            # Identity NAT exemption: src remains 10.1.0.10
             (PacketCase("inside", "10.1.0.10", "172.30.1.50", 6, 51000, 443), "allow"),
-            # Dynamic interface PAT: src translated to 198.51.100.1
             (PacketCase("inside", "10.1.0.10", "203.0.113.10", 6, 51001, 443), "allow"),
-            # Explicit deny before permit
             (PacketCase("inside", "10.1.0.99", "203.0.113.10", 6, 51002, 443), "deny"),
-            # Negative port check
             (PacketCase("inside", "10.1.0.10", "203.0.113.10", 6, 51003, 22), "deny"),
         ],
     )
@@ -623,13 +614,9 @@ access-group GLOBAL_ACL global
     _assert_packets_equivalent(
         cfg,
         [
-            # Permitted by interface ACL
             (PacketCase("inside", "10.1.0.5", "172.16.0.10", 6, 50000, 80), "allow"),
-            # Permitted via global ACL fallback
             (PacketCase("inside", "10.1.0.5", "203.0.113.10", 6, 50001, 443), "allow"),
-            # Interface without inbound ACL still uses global ACL
             (PacketCase("dmz", "172.16.0.5", "203.0.113.10", 6, 50002, 443), "allow"),
-            # Implicit deny after global ACL (even from high-to-low!)
             (PacketCase("inside", "10.1.0.5", "203.0.113.10", 6, 50003, 22), "deny"),
         ],
     )
@@ -654,11 +641,8 @@ route outside 0.0.0.0 0.0.0.0 198.51.100.2 1
     _assert_packets_equivalent(
         cfg,
         [
-            # High (100) -> Low (0) implicitly permitted on ASA
             (PacketCase("inside", "10.1.0.5", "203.0.113.10", 6, 50000, 443), "allow"),
-            # Low (0) -> High (100) implicitly denied
             (PacketCase("outside", "203.0.113.10", "10.1.0.5", 6, 50001, 443), "deny"),
-            # Equal security-level (100 -> 100) without same-security-traffic permit inter-interface denied
             (PacketCase("inside", "10.1.0.5", "172.16.0.5", 6, 50002, 443), "deny"),
         ],
         generate_implicit=True,

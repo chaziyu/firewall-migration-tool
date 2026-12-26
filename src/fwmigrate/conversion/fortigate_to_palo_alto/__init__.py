@@ -29,21 +29,6 @@ from .decisions import (
 from .planner import FortiGateToPaloAltoPlanner
 from .target.validation import PANTargetFinding, validate_against_target
 from .recommendations.support_guidance import PANSupportGuidance, build_support_guidance
-from .recommendations import (
-    PANMigrationRecommendation,
-    PANRecommendationConfidence,
-    PANRecommendationMethod,
-    PANRecommendationReadiness,
-)
-from .target.candidates import PANTargetCandidate, PANTargetCandidateMatchClass
-from .recommendations.recommendation_engine import build_recommendations
-from .pipeline import (
-    PANAutomationMode,
-    PANMigrationPipelineResult,
-    apply_explicit_options,
-    automation_policies,
-    run_migration_pipeline,
-)
 
 __all__ = [
     "FortiGateToPaloAltoPlanner",
@@ -75,16 +60,4 @@ __all__ = [
     "validate_against_target",
     "PANSupportGuidance",
     "build_support_guidance",
-    "PANMigrationRecommendation",
-    "PANRecommendationConfidence",
-    "PANRecommendationMethod",
-    "PANRecommendationReadiness",
-    "PANTargetCandidate",
-    "PANTargetCandidateMatchClass",
-    "build_recommendations",
-    "PANAutomationMode",
-    "PANMigrationPipelineResult",
-    "apply_explicit_options",
-    "automation_policies",
-    "run_migration_pipeline",
 ]

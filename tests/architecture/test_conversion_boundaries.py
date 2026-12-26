@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import ast
 
-from fwmigrate.conversion import MigrationPlannerRegistry
+from fwmigrate.conversion import ConversionPairRegistry
+from fwmigrate.conversion.builtin import register_builtin_conversion_pairs
 from fwmigrate.conversion.fortigate_to_palo_alto import (
     FortiGateToPaloAltoPlanner,
     PANMigrationPlan,
@@ -12,23 +13,20 @@ from fwmigrate.conversion.fortigate_to_palo_alto import (
 from tests.support.architecture import SRC_ROOT, parse_python_ast
 
 
-class _Planner:
-    source_vendor = "cisco_asa"
-    target_vendor = "fortigate"
+def test_conversion_registry_is_directional_and_empty_by_default():
+    registry = ConversionPairRegistry()
+    assert registry.list() == ()
 
 
-def test_planner_registry_is_directional_and_empty_by_default():
-    registry = MigrationPlannerRegistry()
-    planner = _Planner()
-
-    registry.register(planner)
-
-    assert registry.get("CISCO_ASA", "FortiGate") is planner
+def test_builtin_conversion_registry_exposes_all_six_pairs():
+    from fwmigrate.conversion.registry import conversion_pairs
+    register_builtin_conversion_pairs()
+    assert len(conversion_pairs.list()) == 6
 
 
 def test_unimplemented_migration_pair_fails_closed():
     try:
-        MigrationPlannerRegistry().get("cisco_asa", "fortigate")
+        ConversionPairRegistry().get_pair("cisco_asa_to_fortigate")
     except KeyError as exc:
         assert "cisco_asa_to_fortigate" in str(exc)
     else:
@@ -57,11 +55,8 @@ def test_pair_package_uses_grouped_modules_without_top_level_compatibility_shims
     conversion_root = SRC_ROOT / "conversion"
     pair_roots = tuple(conversion_root / name for name in (
         "checkpoint_to_fortigate", "checkpoint_to_palo_alto",
-        "cisco_asa_to_cisco_ftd", "cisco_asa_to_fortigate", "cisco_asa_to_palo_alto",
-        "fortigate_to_palo_alto", "palo_alto_to_fortigate", "fortigate_to_juniper_srx",
-        "fortigate_to_cisco_asa", "fortigate_to_checkpoint",
-        "palo_alto_to_juniper_srx", "palo_alto_to_cisco_asa", "palo_alto_to_checkpoint",
-        "palo_alto_to_cisco_ftd",
+        "cisco_asa_to_fortigate", "cisco_asa_to_palo_alto",
+        "fortigate_to_palo_alto", "palo_alto_to_fortigate",
     ))
     retired_shims = {
         "addresses.py", "admin_suggestions.py", "cli_paths.py", "dhcp.py",

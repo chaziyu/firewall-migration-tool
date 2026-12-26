@@ -154,15 +154,8 @@ def dispatch(metadata, body, mounted=None, progress=None):
         return reply(200, {"success": True})
     if len(body) > MAX_REQUEST_BYTES:
         return reply(413, {"success": False, "error": "Browser request exceeds 64 MiB. Use the desktop application for this configuration."})
-    if request["method"] == "POST" and (
-        route.endswith(("/prepare", "/approve", "/build")) or route == "/api/migrate"
-    ):
-        # Drop only recomputable presentation/index caches, not source evidence,
-        # core models, session authorization, or signed migration state.
-        cache = _client.application.extensions.get("analysis_cache")
-        if cache is not None:
-            cache.release_derived()
-        gc.collect()
+    # Migration reviews share the bounded analysis cache. Its LRU/TTL admission
+    # and workspace reset govern retention; do not evict on every request.
     headers = [(key, value) for key, value in request["headers"]
                if key.lower() not in {"host", "cookie", "content-length", "authorization"}]
     environ = {"REMOTE_ADDR": "192.0.2.1", "fwmigrate.browser_progress": progress}
@@ -180,8 +173,7 @@ def dispatch(metadata, body, mounted=None, progress=None):
         payload = response.get_data()
         if len(payload) > MAX_RESPONSE_BYTES:
             # Report only a fixed operation class and byte count, never config data.
-            operation = ("migration approval" if route.endswith("/approve") else
-                         "migration generation" if route == "/api/migrate" or route.endswith("/build") else
+            operation = ("migration generation" if route.endswith("/design/generate") else
                          "migration result page" if route == "/api/migration/browser-artifact-page" else
                          "migration preparation" if route.endswith("/prepare") else "local operation")
             return reply(413, {"success": False, "error":

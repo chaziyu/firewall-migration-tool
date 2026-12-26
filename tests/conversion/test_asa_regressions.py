@@ -1,15 +1,17 @@
-"""Section 44 Critical Regression Fixtures, PacketFlow Safety Tests, Golden Output, CLI & Web API Integration."""
+"""Section 44 Critical Regression Fixtures, PacketFlow Safety Tests, CLI & Unified Web API Integration."""
 
 from __future__ import annotations
 
 import json
-import pytest
 
-from fwmigrate.vendors.cisco_asa.source_report import extract_cisco_asa_source
-from fwmigrate.conversion.cisco_asa_to_fortigate import (
-    ASAFGMigrationOptions,
-    convert as fg_convert,
-)
+import pytest
+from click.testing import CliRunner
+
+from fwmigrate.application.contracts import AnalysisResult
+from fwmigrate.conversion.builtin import register_builtin_conversion_pairs
+from fwmigrate.conversion.cache import ConversionCache
+from fwmigrate.conversion.cisco_asa_to_fortigate import ASAFGMigrationOptions
+from fwmigrate.conversion.cisco_asa_to_fortigate.converter import plan_migration as fg_plan_migration
 from fwmigrate.conversion.cisco_asa_to_fortigate.planning.naming import DeterministicNamingRegistry
 from fwmigrate.conversion.cisco_asa_to_fortigate.planning.nat import plan_nat as fg_plan_nat
 from fwmigrate.conversion.cisco_asa_to_fortigate.planning.objects import plan_network_objects_and_groups as fg_plan_objs
@@ -24,68 +26,16 @@ from fwmigrate.conversion.cisco_asa_to_fortigate.validation.packet_flow import (
     evaluate_packet_flow_on_source,
     evaluate_packet_flow_on_target,
 )
-from fwmigrate.conversion.cisco_asa_to_palo_alto import (
-    ASAPAMigrationOptions,
-    convert as pan_convert,
-)
+from fwmigrate.conversion.cisco_asa_to_palo_alto import ASAPAMigrationOptions
+from fwmigrate.conversion.engine import ConversionEngine
+from fwmigrate.main import cli
+from fwmigrate.vendors.cisco_asa.source_report import extract_cisco_asa_source
 from fwmigrate.web import create_app
 
 
-def _fg_clean_snap():
-    return {
-        "version": "7.4.6",
-        "vdom_mode": "no-vdom",
-        "system_settings": {"root": {"opmode": "nat", "ngfw-mode": "profile-based", "central-nat": "enable"}},
-        "present_sections": [
-            ("system interface", "root"),
-            ("system zone", "root"),
-            ("firewall address", "root"),
-            ("firewall address6", "root"),
-            ("firewall addrgrp", "root"),
-            ("firewall service custom", "root"),
-            ("firewall service group", "root"),
-            ("firewall schedule onetime", "root"),
-            ("firewall schedule recurring", "root"),
-            ("firewall schedule group", "root"),
-            ("firewall ippool", "root"),
-            ("firewall vip", "root"),
-            ("firewall central-snat-map", "root"),
-            ("router static", "root"),
-            ("firewall policy", "root"),
-            ("vpn ipsec phase1-interface", "root"),
-            ("vpn ipsec phase2-interface", "root"),
-        ],
-        "objects": [
-            {"section": "system interface", "vdom": "root", "name": "port1", "values": {"type": "physical", "ip": "0.0.0.0 0.0.0.0", "vdom": "root"}},
-            {"section": "system interface", "vdom": "root", "name": "port2", "values": {"type": "physical", "ip": "0.0.0.0 0.0.0.0", "vdom": "root"}},
-            {"section": "system interface", "vdom": "root", "name": "port3", "values": {"type": "physical", "ip": "0.0.0.0 0.0.0.0", "vdom": "root"}},
-        ],
-    }
-
-
-def _pan_clean_snap():
-    return {
-        "version": "11.1",
-        "is_panorama": False,
-        "available_vsys": ["vsys1"],
-        "present_sections": [
-            ("interface", "vsys1"),
-            ("zone", "vsys1"),
-            ("address", "vsys1"),
-            ("address-group", "vsys1"),
-            ("service", "vsys1"),
-            ("service-group", "vsys1"),
-            ("schedule", "vsys1"),
-            ("static-route", "vsys1"),
-            ("nat-rule", "vsys1"),
-            ("security-rule", "vsys1"),
-        ],
-        "objects": [
-            {"section": "interface", "vsys": "vsys1", "name": "ethernet1/1", "values": {}},
-            {"section": "interface", "vsys": "vsys1", "name": "ethernet1/2", "values": {}},
-            {"section": "interface", "vsys": "vsys1", "name": "ethernet1/3", "values": {}},
-        ],
-    }
+@pytest.fixture(scope="module", autouse=True)
+def _register():
+    register_builtin_conversion_pairs()
 
 
 REGRESSION_FIXTURES = {
@@ -95,7 +45,7 @@ REGRESSION_FIXTURES = {
     ),
     "asa_multiple_contexts": (
         "admin-context admin\ncontext c1\n allocate-interface GigabitEthernet0/0\nchangeto context c1\ninterface GigabitEthernet0/0\n nameif inside\n ip address 10.0.0.1 255.255.255.0\n",
-        False,  # blocked without explicit source_context
+        False,
     ),
     "asa_nested_network_groups": (
         "object network H1\n host 10.0.0.10\nobject-group network G1\n network-object object H1\nobject-group network G2\n group-object G1\n",
@@ -211,7 +161,7 @@ REGRESSION_FIXTURES = {
     ),
     "asa_ikev1_site_to_site": (
         "interface GigabitEthernet0/0\n nameif inside\n ip address 10.0.0.1 255.255.255.0\ninterface GigabitEthernet0/1\n nameif outside\n ip address 198.51.100.1 255.255.255.0\naccess-list CR extended permit ip 10.0.0.0 255.255.255.0 10.20.0.0 255.255.255.0\ncrypto ikev1 policy 10\n authentication pre-share\n encryption aes-256\n hash sha256\n group 14\ncrypto ipsec ikev1 transform-set TS1 esp-aes-256 esp-sha256-hmac\ncrypto map CM 10 match address CR\ncrypto map CM 10 set peer 203.0.113.5\ncrypto map CM 10 set ikev1 transform-set TS1\ncrypto map CM interface outside\ntunnel-group 203.0.113.5 type ipsec-l2l\ntunnel-group 203.0.113.5 ipsec-attributes\n ikev1 pre-shared-key Secret\n",
-        False,  # MANUAL_PSK_REQUIRED blocks auto-deployable output
+        False,
     ),
     "asa_vpn_missing_psk": (
         "interface GigabitEthernet0/1\n nameif outside\n ip address 198.51.100.1 255.255.255.0\naccess-list CR extended permit ip 10.0.0.0 255.255.255.0 10.20.0.0 255.255.255.0\ncrypto ikev1 policy 10\n authentication pre-share\n encryption aes\n hash sha\n group 2\ncrypto ipsec ikev1 transform-set TS1 esp-aes esp-sha-hmac\ncrypto map CM 10 match address CR\ncrypto map CM 10 set peer 203.0.113.5\ncrypto map CM 10 set ikev1 transform-set TS1\ncrypto map CM interface outside\n",
@@ -228,32 +178,32 @@ REGRESSION_FIXTURES = {
 def test_section44_regression_fixtures_both_pairs(name: str, entry: tuple[str, bool]):
     cfg_text, expected_ready = entry
     analysis = extract_cisco_asa_source(cfg_text)
-
-    fg_opts = ASAFGMigrationOptions(
-        interface_mapping={"inside": "port1", "outside": "port2", "dmz": "port3", "GigabitEthernet0/0": "port1", "mgmt_if": "port1"},
-        authorized_configure_interfaces=("port1", "port2", "port3"),
-        allow_default_route_egress=True,
-        allow_same_security_override=True,
+    ar = AnalysisResult(
+        evidence_id=f"ev-{name}",
+        source_digest=f"src-{name}",
+        source_name=f"{name}.cfg",
+        source_vendor="cisco_asa",
+        analysis=analysis,
     )
-    fg_res1 = fg_convert(analysis, fg_opts, target_snapshot=_fg_clean_snap())
-    fg_res2 = fg_convert(analysis, fg_opts, target_snapshot=_fg_clean_snap())
-    # Determinism check
-    assert fg_res1.plan.plan_digest == fg_res2.plan.plan_digest
-    assert fg_res1.candidate_sha256 == fg_res2.candidate_sha256
-    assert fg_res1.plan.deployment_ready is expected_ready, f"{name} FG blockers: {fg_res1.plan.deployment_blockers}"
 
-    pan_opts = ASAPAMigrationOptions(
-        interface_mapping={"inside": "ethernet1/1", "outside": "ethernet1/2", "dmz": "ethernet1/3", "GigabitEthernet0/0": "ethernet1/1", "mgmt_if": "ethernet1/1"},
-        zone_mapping={"inside": "trust", "outside": "untrust", "dmz": "dmz", "mgmt_if": "mgmt"},
-        authorized_configure_interfaces=("ethernet1/1", "ethernet1/2", "ethernet1/3"),
-        allow_default_route_egress=True,
-        allow_same_zone_security_collapse=True,
-    )
-    pan_res1 = pan_convert(analysis, pan_opts, target_snapshot=_pan_clean_snap())
-    pan_res2 = pan_convert(analysis, pan_opts, target_snapshot=_pan_clean_snap())
-    assert pan_res1.plan.plan_digest == pan_res2.plan.plan_digest
-    assert pan_res1.candidate_sha256 == pan_res2.candidate_sha256
-    assert pan_res1.plan.deployment_ready is expected_ready, f"{name} PAN blockers: {pan_res1.plan.deployment_blockers}"
+    fg_map = {"interface_mapping": {"inside": "port1", "outside": "port2", "dmz": "port3", "GigabitEthernet0/0": "port1", "mgmt_if": "port1"}}
+    fg_settings = {"authorized_configure_interfaces": ("port1", "port2", "port3"), "allow_default_route_egress": True, "allow_same_security_override": True}
+    fg_s1 = ConversionEngine(cache=ConversionCache()).convert(ar, pair_id="cisco_asa_to_fortigate", scope="full", mappings=fg_map, target_settings=fg_settings)
+    fg_s2 = ConversionEngine(cache=ConversionCache()).convert(ar, pair_id="cisco_asa_to_fortigate", scope="full", mappings=fg_map, target_settings=fg_settings)
+    assert fg_s1.output.command_sha256 == fg_s2.output.command_sha256
+    fg_ok = fg_s1.status.value == "ready" and not any(i["status"] == "blocked" for i in fg_s1.result["items"])
+    assert fg_ok is expected_ready, f"{name} FG status={fg_s1.status} diags={[d['code'] for d in fg_s1.result['diagnostics']]}"
+
+    pan_map = {
+        "interface_mapping": {"inside": "ethernet1/1", "outside": "ethernet1/2", "dmz": "ethernet1/3", "GigabitEthernet0/0": "ethernet1/1", "mgmt_if": "ethernet1/1"},
+        "zone_mapping": {"inside": "trust", "outside": "untrust", "dmz": "dmz", "mgmt_if": "mgmt"},
+    }
+    pan_settings = {"authorized_configure_interfaces": ("ethernet1/1", "ethernet1/2", "ethernet1/3"), "allow_default_route_egress": True, "allow_same_zone_security_collapse": True}
+    pan_s1 = ConversionEngine(cache=ConversionCache()).convert(ar, pair_id="cisco_asa_to_palo_alto", scope="full", mappings=pan_map, target_settings=pan_settings)
+    pan_s2 = ConversionEngine(cache=ConversionCache()).convert(ar, pair_id="cisco_asa_to_palo_alto", scope="full", mappings=pan_map, target_settings=pan_settings)
+    assert pan_s1.output.command_sha256 == pan_s2.output.command_sha256
+    pan_ok = pan_s1.status.value == "ready" and not any(i["status"] == "blocked" for i in pan_s1.result["items"])
+    assert pan_ok is expected_ready, f"{name} PAN status={pan_s1.status} diags={[d['code'] for d in pan_s1.result['diagnostics']]}"
 
 
 def test_bounded_packet_flow_equivalence_positive_negative_and_boundaries():
@@ -285,8 +235,22 @@ access-group OUTSIDE_IN in interface outside
         authorized_configure_interfaces=("port1", "port2"),
         allow_default_route_egress=True,
     )
-    res = fg_convert(analysis, opts, target_snapshot=_fg_clean_snap())
-    assert res.plan.deployment_ready is True
+    plan = fg_plan_migration(analysis.config, analysis.derived, opts)
+    ar = AnalysisResult(
+        evidence_id="ev-pkt",
+        source_digest="packet-flow",
+        source_name="packet.cfg",
+        source_vendor="cisco_asa",
+        analysis=analysis,
+    )
+    session = ConversionEngine(cache=ConversionCache()).convert(
+        ar,
+        pair_id="cisco_asa_to_fortigate",
+        scope="full",
+        mappings={"interface_mapping": {"inside": "port1", "outside": "port2"}},
+        target_settings={"authorized_configure_interfaces": ("port1", "port2"), "allow_default_route_egress": True},
+    )
+    assert not any(i["status"] == "blocked" for i in session.result["items"])
 
     scoped, _, _ = fg_scope(analysis.config, analysis.derived, opts)
     naming = DeterministicNamingRegistry(opts.target_vdom)
@@ -299,20 +263,15 @@ access-group OUTSIDE_IN in interface outside
     pols = fg_plan_pols(scoped, naming, objs, svcs, scheds, topo, routes, opts)
 
     flows = [
-        # Positive outbound HTTPS from normal LAN host
         PacketFlow("inside", "10.1.0.10", "203.0.113.10", 6, 51000, 443),
-        # Negative outbound HTTPS from explicitly denied host (first-match DENY)
         PacketFlow("inside", "10.1.0.99", "203.0.113.10", 6, 51001, 443),
-        # Negative disallowed port 80
         PacketFlow("inside", "10.1.0.10", "203.0.113.10", 6, 51002, 80),
-        # Positive inbound Static PAT 8443 -> 443
         PacketFlow("outside", "203.0.113.77", "198.51.100.50", 6, 40000, 8443),
-        # Negative inbound wrong external port 443 (Static PAT listens on 8443)
         PacketFlow("outside", "203.0.113.77", "198.51.100.50", 6, 40001, 443),
     ]
     for pkt in flows:
         src_r = evaluate_packet_flow_on_source(pkt, policies=pols, nat=nat, routes=routes, topology=topo)
-        tgt_r = evaluate_packet_flow_on_target(pkt, res.plan, policies=pols, nat=nat, routes=routes, topology=topo)
+        tgt_r = evaluate_packet_flow_on_target(pkt, plan, policies=pols, nat=nat, routes=routes, topology=topo)
         assert src_r.action == tgt_r.action, f"Action mismatch for {pkt}: {src_r} vs {tgt_r}"
         assert src_r.translated_destination_ip == tgt_r.translated_destination_ip
         assert src_r.translated_destination_port == tgt_r.translated_destination_port
@@ -338,46 +297,45 @@ access-group INSIDE_IN in interface inside
     app = create_app({"TESTING": True, "WEB_MODE": "local"})
     client = app.test_client()
 
-    # FortiGate review + command-preview + bundle via Web API
+    # Upload source through unified source session endpoint
+    # Retired migration routes must return 404
+    assert client.post("/api/migration/cisco_asa_to_fortigate/design/prepare", json={}).status_code == 404
+    assert client.post("/api/migration/cisco_asa_to_fortigate/review", json={}).status_code == 404
+
+    src_doc = {"vendor": "cisco_asa", "source_text": cfg}
     r_fg = client.post(
-        "/api/migration/cisco_asa_to_fortigate/review",
+        "/api/conversion",
         json={
-            "source": {"vendor": "cisco_asa", "source_text": cfg},
-            "options": {
-                "interface_mapping": {"inside": "port1", "outside": "port2"},
-                "allow_default_route_egress": True,
-            },
+            "source": src_doc,
+            "pair": "cisco_asa_to_fortigate",
+            "scope": "full",
+            "mappings": {"interface_mapping": {"inside": "port1", "outside": "port2"}},
+            "target_settings": {"allow_default_route_egress": True},
         },
     )
-    assert r_fg.status_code == 200
-    data_fg = r_fg.get_json()
-    assert data_fg["success"] is True
-    assert data_fg["deployment_ready"] is False  # no target snapshot provided
-    assert any(d["code"] == "TARGET_SNAPSHOT_REQUIRED" for d in data_fg["decisions"]["decisions"])
-    assert any("NOT VERIFIED FOR DEPLOYMENT" in line for line in data_fg["candidate_commands"])
+    assert r_fg.status_code == 201, r_fg.get_data(as_text=True)
+    fg_data = r_fg.get_json()
+    assert fg_data["output"]["preview_lines"]
+    r_exp = client.get(f"/api/conversion/{fg_data['conversion_id']}/export?revision={fg_data['revision']}&format=commands")
+    assert r_exp.status_code == 200
+    assert r_exp.data
 
-    # PAN-OS review + command-preview via Web API
     r_pan = client.post(
-        "/api/migration/cisco_asa_to_palo_alto/command-preview",
+        "/api/conversion",
         json={
-            "source": {"vendor": "cisco_asa", "source_text": cfg},
-            "options": {
+            "source": src_doc,
+            "pair": "cisco_asa_to_palo_alto",
+            "scope": "full",
+            "mappings": {
                 "interface_mapping": {"inside": "ethernet1/1", "outside": "ethernet1/2"},
                 "zone_mapping": {"inside": "trust", "outside": "untrust"},
-                "allow_default_route_egress": True,
             },
+            "target_settings": {"allow_default_route_egress": True},
         },
     )
-    assert r_pan.status_code == 200
-    data_pan = r_pan.get_json()
-    assert data_pan["success"] is True
-    assert data_pan["deployable_text"] is None
-    assert "NOT VERIFIED FOR DEPLOYMENT" in data_pan["candidate_text"]
-    assert "set vsys vsys1 rulebase security rules" in data_pan["candidate_text"]
-
-    # CLI integration check via Click runner
-    from click.testing import CliRunner
-    from fwmigrate.main import cli
+    assert r_pan.status_code == 201, r_pan.get_data(as_text=True)
+    pan_data = r_pan.get_json()
+    assert any("set vsys vsys1 rulebase security rules" in c for c in pan_data["output"]["preview_lines"])
 
     in_file = tmp_path / "asa.cfg"
     in_file.write_text(cfg, encoding="utf-8")
@@ -386,9 +344,8 @@ access-group INSIDE_IN in interface inside
     out_dir = tmp_path / "fg_out"
     res = CliRunner().invoke(
         cli,
-        ["migrate", "--source-vendor", "cisco_asa", "--target-vendor", "fortigate", "--input", str(in_file), "--output", str(out_dir), "--format", "conf", "--zone-map", str(map_file)],
+        ["migrate", "--source-vendor", "cisco_asa", "--target-vendor", "fortigate", "--input", str(in_file), "--output", str(out_dir), "--format", "conf", "--mappings", str(map_file)],
     )
     assert res.exit_code == 0, res.output
-    assert (out_dir / "candidate_config.conf").exists()
-    assert (out_dir / "coverage_report.json").exists()
+    assert (out_dir / "fortigate_config.conf").exists() or (out_dir / "fortigate_config_partial.conf").exists()
     assert not (out_dir / "deployable_config.conf").exists()

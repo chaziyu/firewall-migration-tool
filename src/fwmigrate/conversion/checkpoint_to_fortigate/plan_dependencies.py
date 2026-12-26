@@ -57,7 +57,7 @@ def validate_plan(plan):
         raise ValueError("Check Point to FortiGate plan contains duplicate item keys")
     ordered_items(plan)
     for item in plan.items:
-        if item.target_disposition not in {None, "CREATE", "CONFIGURE", "REUSE", "BLOCK"}:
+        if item.target_disposition not in {None, "CREATE", "CONFIGURE", "BLOCK"}:
             raise ValueError("Invalid target disposition")
     return plan
 

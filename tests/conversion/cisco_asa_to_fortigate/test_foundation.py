@@ -14,10 +14,7 @@ from fwmigrate.conversion.cisco_asa_to_fortigate.target.capabilities import (
     get_capability,
     validate_name_against_capability,
 )
-from fwmigrate.conversion.cisco_asa_to_fortigate.target.requirements import verify_target_requirements
-from fwmigrate.conversion.cisco_asa_to_fortigate.target.snapshot import build_target_snapshot
-from fwmigrate.conversion.cisco_asa_to_fortigate.target.reference_index import TargetReferenceIndex
-from fwmigrate.conversion.cisco_asa_to_fortigate.target.comparison import compare_items_with_target
+from fwmigrate.conversion.cisco_asa_to_fortigate.target.requirements import verify_offline_constraints
 from fwmigrate.conversion.cisco_asa_to_fortigate.semantics.address_space import AddressSpace, TriState
 from fwmigrate.conversion.cisco_asa_to_fortigate.semantics.traffic_match import PortRange, TrafficMatch
 from fwmigrate.conversion.cisco_asa_to_fortigate.design.dependencies import (
@@ -122,87 +119,11 @@ def test_per_object_capabilities_and_naming_collisions():
     assert len(a2.target_name) <= 79
 
 
-def test_target_snapshot_comparison_and_interface_in_use():
-    snap = build_target_snapshot(
-        {
-            "version": "7.4.6",
-            "vdom_mode": "no-vdom",
-            "system_settings": {"root": {"opmode": "nat", "ngfw-mode": "profile-based", "central-nat": "enable"}},
-            "present_sections": [("firewall address", "root"), ("system interface", "root")],
-            "objects": [
-                {
-                    "section": "firewall address",
-                    "vdom": "root",
-                    "name": "SAME_OBJ",
-                    "values": {"type": "ipmask", "subnet": "10.1.1.0 255.255.255.0"},
-                },
-                {
-                    "section": "system interface",
-                    "vdom": "root",
-                    "name": "port2",
-                    "values": {"type": "physical", "ip": "0.0.0.0 0.0.0.0", "vdom": "root"},
-                },
-                {
-                    "section": "system zone",
-                    "vdom": "root",
-                    "name": "LAN_ZONE",
-                    "values": {"interface": ["port2"]},
-                },
-            ],
-        }
-    )
-    req = verify_target_requirements(ASAFGMigrationOptions(), snap)
-    assert req.satisfied is True
-
-    idx = TargetReferenceIndex(snap)
-    assert idx.interface_usage("port2").is_referenced is True
-
-    items = (
-        PlannedItem(
-            item_id="addr:SAME_OBJ",
-            family="address",
-            section="firewall address",
-            source_references=("SAME_OBJ",),
-            source_context=None,
-            target_name="SAME_OBJ",
-            target_vdom="root",
-            settings=(("type", ("ipmask",)), ("subnet", ("10.1.1.0", "255.255.255.0"))),
-        ),
-        PlannedItem(
-            item_id="iface:port2",
-            family="interface",
-            section="system interface",
-            source_references=("inside",),
-            source_context=None,
-            target_name="port2",
-            target_vdom="root",
-            target_action=TargetAction.CONFIGURE,
-            settings=(("ip", ("10.1.1.1", "255.255.255.0")),),
-        ),
-    )
-    compared, decs = compare_items_with_target(items, snap, ASAFGMigrationOptions(authorized_configure_interfaces=("port2",)))
-    assert compared[0].target_action is TargetAction.REUSE
-    assert compared[0].validation_status is ValidationStatus.VERIFIED
-    # port2 has ip 0.0.0.0 but is referenced by LAN_ZONE -> must CONFLICT
-    assert compared[1].validation_status is ValidationStatus.CONFLICT
-    assert any(d.code == "TARGET_INTERFACE_CONFLICT" for d in decs)
-
-
-def test_missing_snapshot_marks_unverified():
-    req = verify_target_requirements(ASAFGMigrationOptions(), None)
+def test_offline_constraints_report_unverified():
+    req = verify_offline_constraints(ASAFGMigrationOptions())
     assert req.satisfied is False
-    assert req.status == "UNVERIFIED_TARGET_REQUIREMENT"
-    item = PlannedItem(
-        item_id="addr:H1",
-        family="address",
-        section="firewall address",
-        source_references=("H1",),
-        source_context=None,
-        target_name="H1",
-        target_vdom="root",
-    )
-    compared, _ = compare_items_with_target((item,), None, ASAFGMigrationOptions())
-    assert compared[0].validation_status is ValidationStatus.UNVERIFIED
+    assert req.snapshot_present is False
+    assert req.status == "UNVERIFIED_OFFLINE"
 
 
 def test_address_space_and_traffic_match_unknown_semantics():

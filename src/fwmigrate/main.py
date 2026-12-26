@@ -1,41 +1,39 @@
 """Command-line entry point for the Firewall Migration Tool."""
 
-from pathlib import Path
-import click
+from __future__ import annotations
 
+import json
+from pathlib import Path
+
+import click
+import yaml
+
+from fwmigrate.application.contracts import AnalysisResult
 from fwmigrate.application.errors import ApplicationError
-from fwmigrate.conversion.builtin import register_builtin_migration_planners, register_builtin_migration_workflows
-from fwmigrate.conversion.fortigate_to_palo_alto import PANAutomationMode, run_migration_pipeline
-from fwmigrate.conversion.fortigate_to_palo_alto.target.suggestions import target_devices
-from fwmigrate.conversion.workflow_registry import migration_workflows
+from fwmigrate.application.source.intake import compute_source_digest_bytes
+from fwmigrate.collection.snapshot import sanitize_source
+from fwmigrate.conversion.builtin import register_builtin_conversion_pairs
+from fwmigrate.conversion.engine import ConversionEngine
+from fwmigrate.conversion.registry import conversion_pairs
 from fwmigrate.source_reporting import source_reporters
 from fwmigrate.source_reporting.builtin import register_builtin_source_reporters
 
 register_builtin_source_reporters()
-register_builtin_migration_planners()
-register_builtin_migration_workflows()
+register_builtin_conversion_pairs()
 
 
-def _cli_dependencies():
-    from fwmigrate.application.dependencies import build_application_dependencies
-
-    return build_application_dependencies(
-        source_reporters=source_reporters,
-        migration_workflows=migration_workflows,
-    )
+def _engine() -> ConversionEngine:
+    return ConversionEngine(registry=conversion_pairs, source_reporters=source_reporters)
 
 
 @click.group()
 def cli():
     """Universal Multi-Vendor Firewall Migration Platform."""
-    pass
 
 
 @cli.command()
 def vendors():
-    """List all registered source-reporting vendor plugins."""
-    from fwmigrate.application.migration.design import MigrationDesignService
-
+    """List all registered source-reporting vendor plugins and conversion pairs."""
     click.echo("\n--- Supported Source Vendors ---")
     for s in source_reporters.list():
         click.echo(
@@ -43,10 +41,10 @@ def vendors():
             f"(Ext: {', '.join(s.supported_extensions)})"
         )
 
-    click.echo("\n--- Migration Planning Pairs (Offline Export) ---")
+    click.echo("\n--- Conversion Pairs (Offline Export) ---")
     grouped: dict[str, list[str]] = {}
-    for w in MigrationDesignService(_cli_dependencies()).list_pairs():
-        grouped.setdefault(w["source_vendor"], []).append(w["target_vendor"])
+    for pair in _engine().list_pairs():
+        grouped.setdefault(pair["source_vendor"], []).append(pair["target_vendor"])
     for src, targets in grouped.items():
         click.echo(f"  • {src:<15} -> {', '.join(targets)}")
 
@@ -56,122 +54,63 @@ def vendors():
 @click.option('--output', '-o', required=True, type=click.Path(), help='Output directory')
 @click.option('--source-vendor', type=str, default='fortigate', help='Registered source vendor identifier')
 @click.option('--target-vendor', type=str, default='palo_alto', help='Registered target vendor identifier')
-@click.option('--zone-map', type=click.Path(exists=True), help='YAML file with explicit pair-specific target mappings')
-@click.option('--target-config', type=click.Path(exists=True, dir_okay=False), help='Vendor-native target configuration evidence')
-@click.option('--target-device', type=str, help='Target PAN-OS device/serial when XML contains more than one device')
-@click.option('--target-intent', type=click.Path(exists=True, dir_okay=False), help='Engineer target-intent YAML')
-@click.option(
-    '--automation-mode',
-    type=click.Choice([item.value for item in PANAutomationMode], case_sensitive=False),
-    default=PANAutomationMode.VERIFIED_AND_DERIVED.value,
-    show_default=True,
-    help='Deterministic mapping automation policy',
-)
-@click.option('--format', type=click.Choice(['xml', 'set', 'cli', 'conf', 'cfg', 'bundle', 'json']), default='set', show_default=True, help='Output format')
-@click.pass_context
-def migrate(ctx, input, output, source_vendor, target_vendor, zone_map, target_config,
-            target_device, target_intent, automation_mode, format):
-    """Plan and render a supported directional migration pair."""
-    import yaml
-    from fwmigrate.application.migration.execution import MigrationExecutionService
-
-    deps = _cli_dependencies()
-    exec_service = MigrationExecutionService(deps)
-    pair = (source_vendor.casefold(), target_vendor.casefold())
-    if pair not in {("fortigate", "palo_alto"), ("palo_alto", "fortigate")}:
-        explicit_pan_options = any(
-            ctx.get_parameter_source(name).name != "DEFAULT"
-            for name in ("target_device", "target_intent", "automation_mode")
-        )
-        try:
-            exec_service.run_cli_pair(
-                source_vendor=source_vendor,
-                target_vendor=target_vendor,
-                input_path=input,
-                output_path=output,
-                zone_map_path=zone_map,
-                target_config_path=target_config,
-                output_format=format,
-                explicit_pan_options=explicit_pan_options,
-            )
-        except ApplicationError as exc:
-            raise click.ClickException(str(exc)) from exc
-        return
-    if format != ("cli" if pair[0] == "palo_alto" else "set"):
-        raise click.ClickException("Use --format cli for FortiGate output or --format set for PAN-OS output")
-
-    mapping = {}
-    if zone_map:
-        with open(zone_map, encoding="utf-8") as stream:
-            mapping = yaml.safe_load(stream) or {}
-        if not isinstance(mapping, dict):
-            raise click.ClickException("Target mapping YAML must contain an object")
-
-    if pair == ("palo_alto", "fortigate"):
-        if target_device or target_intent:
-            raise click.ClickException("Reverse-pair target choices belong in --zone-map; target-device and target-intent are PAN-OS target options")
-        try:
-            input_text = Path(input).read_text(encoding="utf-8")
-            target_text = Path(target_config).read_text(encoding="utf-8") if target_config else None
-            rendered = exec_service.run_cli_palo_alto_to_fortigate(
-                input_text=input_text,
-                mapping=mapping,
-                target_text=target_text,
-                output_path=output,
-            )
-        except (ValueError, TypeError, KeyError) as exc:
-            raise click.ClickException("Invalid PAN-OS to FortiGate migration input or mappings") from exc
-        click.echo(f"Generated {len(rendered.commands)} CLI lines in {output}")
-        click.echo(f"Plan status: {rendered.report['plan_status']}; FortiGate live deployment is disabled")
-        return
-
-    intent = Path(target_intent).read_text(encoding="utf-8") if target_intent else None
-    input_text = Path(input).read_text(encoding="utf-8")
-    target_text = Path(target_config).read_text(encoding="utf-8") if target_config else None
+@click.option('--scope', type=click.Choice(['full', 'addresses', 'services', 'objects']), default='full', show_default=True, help='Supported conversion scope')
+@click.option('--mappings', type=click.Path(exists=True), help='YAML or JSON file with explicit pair-specific target mappings')
+@click.option('--format', 'output_format', type=click.Choice(['set', 'cli', 'conf', 'json']), default='set', show_default=True, help='Output format')
+def migrate(input, output, source_vendor, target_vendor, scope, mappings, output_format):
+    """Convert a supported directional firewall pair using the unified offline engine."""
     try:
-        result = exec_service.run_cli_fortigate_to_palo_alto(
-            input_text=input_text,
-            mapping=mapping,
-            target_text=target_text,
-            target_device=target_device,
-            target_intent=intent,
-            automation_mode=automation_mode,
-            output_path=output,
-            target_devices_fn=target_devices,
-            run_pipeline_fn=run_migration_pipeline,
+        reg = conversion_pairs.get(source_vendor, target_vendor)
+    except KeyError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+    if output_format != "json" and output_format not in reg.supported_formats:
+        raise click.ClickException(
+            f"Use --format {' or '.join(reg.supported_formats)} for {reg.source_vendor} -> {reg.target_vendor}"
         )
+
+    raw_text = Path(input).read_text(encoding="utf-8", errors="replace")
+    source_text = sanitize_source(reg.source_vendor, raw_text)
+    source_digest = compute_source_digest_bytes(source_text.encode("utf-8"), reg.source_vendor)
+    analysis = source_reporters.get(reg.source_vendor).analyze_source(source_text)
+    entry = AnalysisResult(
+        source_vendor=reg.source_vendor,
+        source_digest=source_digest,
+        source_name=Path(input).name,
+        analysis=analysis,
+    )
+
+    mapping_data: dict = {}
+    if mappings:
+        loaded = yaml.safe_load(Path(mappings).read_text(encoding="utf-8")) or {}
+        if not isinstance(loaded, dict):
+            raise click.ClickException("Mapping file must contain a YAML/JSON object")
+        mapping_data = loaded
+
+    engine = _engine()
+    try:
+        conv = engine.convert(
+            entry,
+            pair_id=reg.pair_id,
+            scope=scope,
+            mappings=mapping_data,
+        )
+        out_dir = Path(output)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out_file = out_dir / conv.output.download_filename
+        out_file.write_bytes(conv.output.command_text.encode("utf-8"))
+        report_file = out_dir / "conversion_report.json"
+        report_file.write_text(
+            json.dumps(conv.output.report, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        click.echo(f"Conversion {conv.pair} ({conv.status.value}): {len(conv.output.commands)} commands -> {out_file}")
+        if conv.status.value in {"blocked", "needs_input"} and not conv.output.commands:
+            raise click.ClickException(
+                f"Conversion did not produce executable commands (status={conv.status.value}). See {report_file}."
+            )
     except ApplicationError as exc:
         raise click.ClickException(str(exc)) from exc
-    click.echo(f"Generated {len(result.rendered.commands)} commands in {output}")
-    click.echo(f"Plan status: {result.artifact_status}")
-    click.echo(f"Validation findings: {len(result.validation.issues)}")
-    click.echo(f"Unresolved required mappings: {len(result.unresolved_decisions)}")
-    coverage_counts = result.coverage['counts']
-    click.echo(f"Unplanned source configuration: {result.coverage['unplanned_count']} "
-               f"({coverage_counts['RECOMMENDATION_ONLY']} recommendation-only, "
-               f"{coverage_counts['SOURCE_ONLY']} source-only)")
-    click.echo(f"Migration report: {Path(output) / 'migration_report.json'}")
-
-
-@cli.command()
-@click.argument('commands_file', type=click.Path(exists=True, dir_okay=False))
-@click.option('--host', required=True)
-@click.option('--port', default=22, show_default=True, type=click.IntRange(1, 65535))
-@click.option('--username', required=True)
-@click.option('--password', hide_input=True, help='Ignored; CLI deployment is disabled.')
-def deploy(commands_file, host, port, username, password):
-    """Disabled: use the reviewed web candidate workflow."""
-    raise click.ClickException('CLI deployment is disabled. Use the web workflow to approve the design, prepare and validate the candidate, then explicitly commit.')
-
-
-@cli.command()
-@click.option('--host', required=True)
-@click.option('--port', default=22, show_default=True, type=click.IntRange(1, 65535))
-@click.option('--username', required=True)
-@click.option('--password', hide_input=True, help='Ignored; CLI commit is disabled.')
-def commit(host, port, username, password):
-    """Disabled: use the reviewed web candidate workflow."""
-    raise click.ClickException('CLI commit is disabled. Use the web workflow to commit an artifact-bound validated candidate.')
 
 
 @cli.command()

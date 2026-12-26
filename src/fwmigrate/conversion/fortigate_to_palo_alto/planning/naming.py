@@ -6,7 +6,6 @@ import json
 import re
 
 from ..models import PANMigrationStatus
-from ..target.suggestions import _device
 
 
 FAMILIES = {
@@ -20,18 +19,8 @@ FAMILIES = {
 }
 
 
-def allocate_plan_names(plan, target=None, target_device=None, service_names=None):
+def allocate_plan_names(plan, service_names=None):
     reserved = defaultdict(set)
-    if target is not None:
-        for router in getattr(target.config, 'virtual_routers', ()):
-            if _device(router) == target_device:
-                reserved[(router.name, 'static_route')].update(route.name for route in router.static_routes or ())
-        target_families = {**FAMILIES, 'policies': 'security_rule'}
-        for attribute, namespace in target_families.items():
-            for item in getattr(target.config, attribute, ()):
-                if _device(item) == target_device or getattr(getattr(item, 'scope', None), 'kind', None) == 'shared':
-                    scope = None if namespace in {'ike_crypto_profile', 'ipsec_crypto_profile', 'ike_gateway', 'ipsec_tunnel'} else getattr(getattr(item, 'scope', None), 'vsys', None)
-                    reserved[(scope, namespace)].add(item.name)
     records = [(attribute, index, item) for attribute in FAMILIES for index, item in enumerate(getattr(plan, attribute))]
     def namespace(attribute, item):
         family = FAMILIES[attribute]

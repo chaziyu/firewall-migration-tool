@@ -1,13 +1,13 @@
-"""Multi-pass Orchestrator & PairMigrationPlanner for Cisco ASA -> FortiGate (7.4.6)."""
+"""Multi-pass planner for Cisco ASA -> FortiGate (7.4.6)."""
 
 from __future__ import annotations
 
-from dataclasses import replace
 from typing import Any
 
+from ..dependencies import validate_scope as validate_planning_scope
 from .design.deterministic import finalize_deterministic_plan, sort_items_deterministically
-from .design.safety_validation import evaluate_deployment_readiness, resolve_safety_fixed_point
-from .models import ASAFGConversionResult, ASAFGMigrationPlan
+from .design.safety_validation import resolve_safety_fixed_point
+from .models import ASAFGMigrationPlan
 from .options import ASAFGMigrationOptions
 from .planning.naming import DeterministicNamingRegistry
 from .planning.nat import plan_nat
@@ -20,20 +20,8 @@ from .planning.services import plan_services_and_groups
 from .planning.source_scope import resolve_source_scope
 from .planning.topology import plan_topology
 from .planning.vpn import plan_vpn
-from .rendering.cli_writer import render_fortigate_cli
-from .reporting.coverage import build_coverage_report
-from .reporting.migration_report import (
-    build_deployment_manifest,
-    build_migration_report,
-    build_validation_report,
-)
-from .target.comparison import compare_items_with_target
-from .target.requirements import verify_target_requirements
-from .target.rule_order import validate_target_rule_ordering
-from .target.snapshot import build_target_snapshot
-from .validation.ordering import validate_ordering
-from .validation.references import validate_references
-from .validation.schema import validate_schema
+from .target.requirements import verify_offline_constraints
+from .validation.ordering import assign_offline_rule_order
 
 
 def _coerce_options(options: ASAFGMigrationOptions | dict[str, Any] | None) -> ASAFGMigrationOptions:
@@ -51,16 +39,15 @@ def plan_migration(
     derived: Any,
     options: ASAFGMigrationOptions | dict[str, Any] | None = None,
     *,
-    target_snapshot: Any | None = None,
-    target_digest: str | None = None,
+    planning_scope: str = "full",
 ) -> ASAFGMigrationPlan:
-    """Execute multi-pass planning, reconciliation, target comparison, and safety validation."""
+    """Execute deterministic source-only planning, reconciliation, and safety validation."""
+    scope_name = validate_planning_scope(planning_scope)
     opts = _coerce_options(options)
-    snap = build_target_snapshot(target_snapshot, target_digest=target_digest)
 
     scoped, scope, scope_decs = resolve_source_scope(source, derived, opts)
-    requires_central_nat = bool(scoped and scoped.nat_rules)
-    req_check = verify_target_requirements(opts, snap, requires_central_nat=requires_central_nat)
+    requires_central_nat = scope_name == "full" and bool(scoped and scoped.nat_rules)
+    req_check = verify_offline_constraints(opts, requires_central_nat=requires_central_nat)
 
     if scoped is None or scope.blocked:
         base = ASAFGMigrationPlan(
@@ -69,33 +56,47 @@ def plan_migration(
             scope=scope,
             items=(),
             decisions=(*scope_decs, *req_check.decisions),
-            findings=scope.issues,
+            findings=tuple(dict.fromkeys((*scope.issues, *req_check.blockers))),
             target_requirements=req_check.to_dict(),
+            deployment_ready=False,
+            deployment_blockers=tuple(dict.fromkeys((*scope.issues, *req_check.blockers))),
         )
-        base = evaluate_deployment_readiness(base)
         return finalize_deterministic_plan(base)
 
     naming = DeterministicNamingRegistry(opts.target_vdom, rename_on_conflict=opts.rename_on_conflict)
-    if snap is not None:
-        from .target.snapshot import canonical_semantic_fingerprint, canonical_tokens
 
-        for sec, ns in (
-            ("firewall address", "firewall_address"),
-            ("firewall address6", "firewall_address6"),
-            ("firewall addrgrp", "firewall_address"),
-            ("firewall addrgrp6", "firewall_address6"),
-            ("firewall service custom", "firewall_service"),
-            ("firewall service group", "firewall_service"),
-            ("firewall schedule onetime", "firewall_schedule"),
-            ("firewall schedule recurring", "firewall_schedule"),
-            ("firewall schedule group", "firewall_schedule"),
-            ("firewall vip", "firewall_address"),
-            ("firewall ippool", "firewall_ippool"),
-        ):
-            for obj in snap.objects_in(sec, opts.target_vdom, include_global=True):
-                if obj.name:
-                    fp = canonical_semantic_fingerprint(sec, {k: canonical_tokens(k, v) for k, v in obj.values.items()})
-                    naming.register_existing_target_object(ns, obj.name, fp)
+    # Early branch for isolated object scopes: skip topology, schedules, routes, NAT, VPN, policies, reconciliation.
+    if scope_name != "full":
+        items_parts = []
+        decs_parts = [*scope_decs, *req_check.decisions]
+        if scope_name in {"addresses", "objects"}:
+            objs = plan_network_objects_and_groups(scoped, naming, opts.target_vdom)
+            items_parts.extend(objs.items)
+            decs_parts.extend(objs.decisions)
+        if scope_name in {"services", "objects"}:
+            svcs = plan_services_and_groups(scoped, naming, opts.target_vdom)
+            items_parts.extend(svcs.items)
+            decs_parts.extend(svcs.decisions)
+        raw_items = sort_items_deterministically(tuple(items_parts))
+        safe_items, final_decs = resolve_safety_fixed_point(raw_items, tuple(decs_parts))
+        dedup_decs = tuple({d.decision_id: d for d in final_decs}.values())
+        findings: list[str] = list(scope.issues)
+        findings.extend(req_check.blockers)
+        if getattr(source, "parse_errors", None):
+            findings.append(f"Source ASA config has {len(source.parse_errors)} parse error(s); verify completeness.")
+        plan = ASAFGMigrationPlan(
+            target_vdom=opts.target_vdom,
+            vdom_mode=opts.vdom_mode,
+            scope=scope,
+            items=safe_items,
+            decisions=dedup_decs,
+            findings=tuple(dict.fromkeys(findings)),
+            object_mapping=naming.mapping_pairs(),
+            target_requirements=req_check.to_dict(),
+            deployment_ready=False,
+            deployment_blockers=tuple(dict.fromkeys(req_check.blockers)),
+        )
+        return finalize_deterministic_plan(plan)
 
     objs = plan_network_objects_and_groups(scoped, naming, opts.target_vdom)
     svcs = plan_services_and_groups(scoped, naming, opts.target_vdom)
@@ -154,19 +155,16 @@ def plan_migration(
         *rec.decisions,
     )
 
-    compared_items, cmp_decs = compare_items_with_target(raw_items, snap, opts)
-    ordered_items, _, order_decs = validate_target_rule_ordering(compared_items, snap, opts.target_vdom)
-    safe_items, final_decs = resolve_safety_fixed_point(ordered_items, (*raw_decs, *cmp_decs, *order_decs))
-
-    # Deduplicate decisions deterministically by decision_id
+    ordered_items = assign_offline_rule_order(raw_items)
+    safe_items, final_decs = resolve_safety_fixed_point(ordered_items, raw_decs)
     dedup_decs = tuple({d.decision_id: d for d in final_decs}.values())
 
-    findings: list[str] = list(scope.issues)
-    if req_check.blockers:
-        findings.extend(req_check.blockers)
+    findings = list(scope.issues)
+    findings.extend(req_check.blockers)
     if getattr(source, "parse_errors", None):
         findings.append(f"Source ASA config has {len(source.parse_errors)} parse error(s); verify completeness.")
 
+    blockers = tuple(dict.fromkeys(req_check.blockers))
     plan = ASAFGMigrationPlan(
         target_vdom=opts.target_vdom,
         vdom_mode=opts.vdom_mode,
@@ -179,63 +177,14 @@ def plan_migration(
         nat_precedence=tuple(nat.precedence_table),
         reconciliation_notes=tuple(rec.notes),
         target_requirements=req_check.to_dict(),
+        deployment_ready=False,
+        deployment_blockers=blockers,
     )
-    plan = evaluate_deployment_readiness(plan)
     return finalize_deterministic_plan(plan)
 
 
-def convert(
-    analysis: Any,
-    options: ASAFGMigrationOptions | dict[str, Any] | None = None,
-    target_snapshot: Any | None = None,
-    *,
-    target_digest: str | None = None,
-) -> ASAFGConversionResult:
-    """Full conversion entry point accepting ASASourceResult (or compatible analysis)."""
-    source = getattr(analysis, "config", analysis)
-    derived = getattr(analysis, "derived", None)
-    plan = plan_migration(source, derived, options, target_snapshot=target_snapshot, target_digest=target_digest)
-
-    schema_errs = validate_schema(plan)
-    ref_errs = validate_references(plan)
-    order_errs = validate_ordering(plan)
-    if schema_errs or ref_errs or order_errs:
-        extra_blockers = (*plan.deployment_blockers, *schema_errs, *ref_errs, *order_errs)
-        plan = replace(plan, deployment_ready=False, deployment_blockers=tuple(dict.fromkeys(extra_blockers)))
-        plan = finalize_deterministic_plan(plan)
-
-    cand_cmds, cand_sha = render_fortigate_cli(plan, mode="candidate")
-    dep_cmds, dep_sha_raw = render_fortigate_cli(plan, mode="deployable")
-    dep_sha = dep_sha_raw if dep_cmds else None
-
-    val_report = build_validation_report(plan, schema_errs, ref_errs, order_errs)
-    cov_report = build_coverage_report(plan)
-    mig_report = build_migration_report(
-        plan,
-        validation_report=val_report,
-        coverage_report=cov_report,
-        candidate_sha256=cand_sha,
-        deployable_sha256=dep_sha,
-        candidate_count=len(cand_cmds),
-        deployable_count=len(dep_cmds),
-    )
-    manifest = build_deployment_manifest(plan, candidate_sha256=cand_sha, deployable_sha256=dep_sha)
-
-    return ASAFGConversionResult(
-        plan=plan,
-        candidate_commands=cand_cmds,
-        deployable_commands=dep_cmds,
-        migration_report=mig_report,
-        validation_report=val_report,
-        coverage_report=cov_report,
-        deployment_manifest=manifest,
-        candidate_sha256=cand_sha,
-        deployable_sha256=dep_sha,
-    )
-
-
 class CiscoASAToFortiGatePlanner:
-    """PairMigrationPlanner implementation for Cisco ASA -> FortiGate (7.4.6)."""
+    """Planner implementation for Cisco ASA -> FortiGate (7.4.6)."""
 
     source_vendor = "cisco_asa"
     target_vendor = "fortigate"
@@ -245,12 +194,12 @@ class CiscoASAToFortiGatePlanner:
         source: Any,
         derived: Any,
         options: ASAFGMigrationOptions | dict[str, Any] | None = None,
-        **kwargs: Any,
+        *,
+        planning_scope: str = "full",
     ) -> ASAFGMigrationPlan:
         return plan_migration(
             source,
             derived,
             options,
-            target_snapshot=kwargs.get("target_snapshot"),
-            target_digest=kwargs.get("target_digest"),
+            planning_scope=planning_scope,
         )

@@ -1,1 +1,1 @@
-"""FortiGate destination evidence and comparison."""
+"""Supported FortiOS target profile checks."""

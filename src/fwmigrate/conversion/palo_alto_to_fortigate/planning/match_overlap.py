@@ -40,17 +40,49 @@ def _parse_port_expr(expr: str | None) -> list[tuple[int, int]] | None:
     return ranges
 
 
+def _scope_indexes(ctx, fields):
+    retained = getattr(ctx, "overlap_indexes", None)
+    if retained is not None and fields in retained:
+        return retained[fields]
+    indexes = []
+    for field in fields:
+        index = {}
+        for obj in getattr(ctx.source, field):
+            if in_scope(obj, ctx.scope) and obj.name:
+                index.setdefault(obj.name, []).append(obj)
+        indexes.append(index)
+    result = tuple(indexes)
+    if retained is not None:
+        retained[fields] = result
+    return result
+
+
+def _resolve_cached(ctx, family, names, seen, resolver):
+    # Only a real planning context retains proofs. Nested keys include their
+    # ancestry so cycle and depth limits cannot be bypassed by memoization.
+    cache = getattr(ctx, "overlap_resolutions", None)
+    if cache is None or not names or len(names) > 256:
+        return resolver(ctx, names, _seen=seen)
+    key = (family, tuple(names), frozenset(seen or ()))
+    if key not in cache:
+        result = resolver(ctx, names, _seen=seen)
+        if len(cache) < 4096:
+            cache[key] = result
+        return result
+    return cache[key]
+
+
 def resolve_address_set(ctx, names, *, _seen: set[str] | None = None) -> tuple[IPv4Network, ...] | None:
+    return _resolve_cached(ctx, "address", names, _seen, _resolve_address_set)
+
+
+def _resolve_address_set(ctx, names, *, _seen=None):
     if not names:
         return None
     seen = _seen if _seen is not None else set()
     if len(seen) >= 32 or len(names) > 256:
         return None
-    by_addr, by_grp = {}, {}
-    for collection, index in ((ctx.source.addresses, by_addr), (ctx.source.address_groups, by_grp)):
-        for obj in collection:
-            if in_scope(obj, ctx.scope) and obj.name:
-                index.setdefault(obj.name, []).append(obj)
+    by_addr, by_grp = _scope_indexes(ctx, ("addresses", "address_groups"))
     if "any" in names:
         return (IPv4Network("0.0.0.0/0"),) if list(names) == ["any"] and "any" not in by_addr and "any" not in by_grp else None
     result: list[IPv4Network] = []
@@ -100,16 +132,16 @@ def resolve_address_set(ctx, names, *, _seen: set[str] | None = None) -> tuple[I
 
 
 def resolve_service_set(ctx, names, *, _seen: set[str] | None = None) -> tuple[tuple[str, int, int], ...] | None:
+    return _resolve_cached(ctx, "service", names, _seen, _resolve_service_set)
+
+
+def _resolve_service_set(ctx, names, *, _seen=None):
     if not names:
         return None
     seen = _seen if _seen is not None else set()
     if len(seen) >= 32 or len(names) > 256 or "application-default" in names:
         return None
-    by_svc, by_grp = {}, {}
-    for collection, index in ((ctx.source.services, by_svc), (ctx.source.service_groups, by_grp)):
-        for obj in collection:
-            if in_scope(obj, ctx.scope) and obj.name:
-                index.setdefault(obj.name, []).append(obj)
+    by_svc, by_grp = _scope_indexes(ctx, ("services", "service_groups"))
     if "any" in names:
         return (("*", 1, 65535),) if list(names) == ["any"] and "any" not in by_svc and "any" not in by_grp else None
     result: list[tuple[str, int, int]] = []
@@ -175,27 +207,39 @@ def service_sets_overlap(left, right) -> OverlapResult:
 
 
 def policies_overlap(ctx, earlier, later) -> OverlapResult:
+    zones = _combine_overlap(zones_overlap(earlier.from_zones, later.from_zones),
+                             zones_overlap(earlier.to_zones, later.to_zones))
+    if zones is OverlapResult.DISJOINT:
+        return zones
     src_cmp = (OverlapResult.UNKNOWN if earlier.negate_source == "yes" or later.negate_source == "yes"
                else address_sets_overlap(resolve_address_set(ctx, earlier.source), resolve_address_set(ctx, later.source)))
+    if src_cmp is OverlapResult.DISJOINT:
+        return src_cmp
     dst_cmp = (OverlapResult.UNKNOWN if earlier.negate_destination == "yes" or later.negate_destination == "yes"
                else address_sets_overlap(resolve_address_set(ctx, earlier.destination), resolve_address_set(ctx, later.destination)))
+    if dst_cmp is OverlapResult.DISJOINT:
+        return dst_cmp
     return _combine_overlap(
-        zones_overlap(earlier.from_zones, later.from_zones),
-        zones_overlap(earlier.to_zones, later.to_zones),
-        src_cmp,
-        dst_cmp,
+        zones, src_cmp, dst_cmp,
         service_sets_overlap(resolve_service_set(ctx, earlier.service), resolve_service_set(ctx, later.service)),
     )
 
 
 def nat_rules_overlap(ctx, earlier, later) -> OverlapResult:
+    zones = _combine_overlap(zones_overlap(earlier.from_zones, later.from_zones),
+                             zones_overlap(earlier.to_zones, later.to_zones))
+    if zones is OverlapResult.DISJOINT:
+        return zones
+    source = address_sets_overlap(resolve_address_set(ctx, earlier.source), resolve_address_set(ctx, later.source))
+    if source is OverlapResult.DISJOINT:
+        return source
+    destination = address_sets_overlap(resolve_address_set(ctx, earlier.destination), resolve_address_set(ctx, later.destination))
+    if destination is OverlapResult.DISJOINT:
+        return destination
     earlier_svc = [earlier.service] if earlier.service else None
     later_svc = [later.service] if later.service else None
     return _combine_overlap(
-        zones_overlap(earlier.from_zones, later.from_zones),
-        zones_overlap(earlier.to_zones, later.to_zones),
-        address_sets_overlap(resolve_address_set(ctx, earlier.source), resolve_address_set(ctx, later.source)),
-        address_sets_overlap(resolve_address_set(ctx, earlier.destination), resolve_address_set(ctx, later.destination)),
+        zones, source, destination,
         service_sets_overlap(resolve_service_set(ctx, earlier_svc), resolve_service_set(ctx, later_svc)),
     )
 
@@ -205,18 +249,25 @@ def nat_affects_policy(ctx, nat_rule, policy_rule) -> OverlapResult:
     # Forward-only address/zone evidence cannot exclude that dependency.
     if getattr(nat_rule.source_translation, "bi_directional", None) == "yes":
         return OverlapResult.UNKNOWN
+    ingress = zones_overlap(nat_rule.from_zones, policy_rule.from_zones)
+    if ingress is OverlapResult.DISJOINT:
+        return ingress
+    # DNAT changes the post-routing destination; only SNAT may use egress here.
+    egress = (zones_overlap(nat_rule.to_zones, policy_rule.to_zones)
+              if nat_rule.destination_translation is None and nat_rule.dynamic_destination_translation is None
+              else OverlapResult.OVERLAP)
+    if egress is OverlapResult.DISJOINT:
+        return egress
     nat_svc = [nat_rule.service] if nat_rule.service else None
     src_cmp = (OverlapResult.UNKNOWN if policy_rule.negate_source == "yes"
                else address_sets_overlap(resolve_address_set(ctx, nat_rule.source), resolve_address_set(ctx, policy_rule.source)))
+    if src_cmp is OverlapResult.DISJOINT:
+        return src_cmp
     dst_cmp = (OverlapResult.UNKNOWN if policy_rule.negate_destination == "yes"
                else address_sets_overlap(resolve_address_set(ctx, nat_rule.destination), resolve_address_set(ctx, policy_rule.destination)))
-    checks = [
-        zones_overlap(nat_rule.from_zones, policy_rule.from_zones),
-        src_cmp,
-        dst_cmp,
+    if dst_cmp is OverlapResult.DISJOINT:
+        return dst_cmp
+    return _combine_overlap(
+        ingress, egress, src_cmp, dst_cmp,
         service_sets_overlap(resolve_service_set(ctx, nat_svc), resolve_service_set(ctx, policy_rule.service)),
-    ]
-    if nat_rule.destination_translation is None and nat_rule.dynamic_destination_translation is None:
-        # SNAT matches post-routing/pre-NAT egress zone matching the security policy's to_zones.
-        checks.append(zones_overlap(nat_rule.to_zones, policy_rule.to_zones))
-    return _combine_overlap(*checks)
+    )

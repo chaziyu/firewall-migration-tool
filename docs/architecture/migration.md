@@ -1,20 +1,44 @@
-# Migration Pipeline Overview
+# Unified Offline Conversion Architecture
 
-1. **Source Analysis**: `Vendor Source -> Parser / Adapter -> Immutable VendorConfig -> Relationships / Transforms -> DerivedViews -> Validation`.
-2. **Design Preparation (`application/migration/design.py`)**: Enforces complete source collection when required and computes pair-specific requirements, candidate decisions, and deterministic draft digests.
-3. **Review & Recommendations (`application/migration/review.py`, `recommendations.py`)**: Exposes unresolved interface/zone/setting decisions and backend-authoritative suggested defaults.
-4. **Approval & Integrity (`application/migration/approval.py`, `artifact_integrity.py`)**: Records approved decision sets bound to source, target, evidence, and SHA-256 structural envelopes (`verify_envelope`, `verify_artifact_payload`).
-5. **Artifact Execution (`application/migration/artifacts.py`, `execution.py`)**: Renders pair-specific offline configurations (`.set`, `.conf`, `.cfg`, `.json`, `.clish`, `.sh`) and `.zip` bundles without mutating source `VendorConfig` or introducing a vendor-neutral intermediate representation.
+All six supported directional firewall conversion pairs execute through a single `ConversionEngine`, registry (`conversion_pairs`), REST API (`/api/conversion`), CLI (`fwmigrate migrate --scope`), browser-local transport, and frontend workspace (`src/frontend/src/features/conversion/`).
 
-## Unified workspace review and export
+1. **Native Source Analysis (L1 `AnalysisCache`)**: `Vendor Source -> Parser / Adapter -> Immutable VendorConfig -> Relationships / Transforms -> DerivedViews -> Validation`. Reused directly without re-parsing.
+2. **Supported Scope Filtering (L2 `ConversionCache`)**: Resolves active `ConversionCapability` handlers for the requested scope (`full`, `addresses`, `services`, `objects`), orders them topologically, and records inexpensive outside-scope counts without generating unrelated manual inventory.
+3. **Unit-Level Execution & Caching (L3 `ConversionCache`)**: Each capability executes as an independent object, family, or atomic-group handler returning a typed pair-native `UnitResult`. Cache keys include session, source digest, pair, target version, converter version, family, capability `scope_identity_fn` (when scope-dependent, e.g. FortiGate `addresses` with/without VIPs), source candidate fingerprint, target settings, explicitly matched mapping inputs, and upstream `output_fingerprint`s (which include `UnitResult.payload`).
+4. **Cross-Family Validation & Native Rendering**: Pair providers combine actual unit results directly inside `finalize()`, run cross-family semantic/reference/ordering checks, and render target-native CLI commands (`.set` / `.conf`). No pair falls back to a legacy full planner.
+5. **Retained Session & Export (L4 `ConversionCache`)**: Outputs are retained per conversion revision. `GET /result` and `GET /export?revision=<n>&format=commands|bundle|report` perform zero semantic conversion, validation, or rendering and reject stale revisions with `409 Conflict`.
 
-The conversion review uses three flat subsections (Review, Mappings, Target & settings). The review opens directly on planned items requiring attention, with category/status filters and an optional category-total breakdown. Mapping and plan tables reuse the report DataTable and filter toolbar; editable rows deliberately avoid virtualization to keep keyboard focus stable. Item attributes and dependencies appear in an inspector, not expanded table rows. Target evidence, mapping transfer and selective category controls retain their existing validation and approval gates. The Generate/Revalidate action remains available across review subsections.
+## Unified API
 
-- The backend pair registry determines which locally implemented adapters are exposed; unsupported sources remain inspectable.
-- Proposed mappings are incorporated into the actual prepared draft before approval. Changing mapping inputs invalidates that review; validating changes does not generate artifacts. The engineer must explicitly approve the prepared candidate, including when no mapping fields are required.
-- Native target upload is exposed across all registered pairs with local adapters. The ten specialized evidence contracts explicitly require context/version/mode and user-declared complete families where applicable; completeness is never inferred from upload. Management/FMC comparisons require native JSON and explicit Management server/domain or FMC domain UUID. Pair-owned validation is authoritative.
-- Included item counts distinguish reused items; partial artifacts carry a filename suffix. Manual items preserve blocking reasons and dependencies where supplied by the planner, and the UI can export an actionable CSV. Candidate generation is not device validation or deployment.
-- Selective category approval uses signed pair-specific selection/dependency closure for twelve pairs. Legacy ASA → FortiGate/PAN-OS retain full-candidate exports. Selective output is always labeled partial and not a complete firewall replacement. Mapping proposal JSON imports only current interface/zone-related fields, never credentials, snapshots or approvals; imports require fresh preparation. Native vendor bundles are preserved byte-for-byte; the current shared export UI is described under Engineer-facing migration exports. Device validation remains manual.
+- `GET /api/conversion/pairs`
+- `POST /api/conversion`
+- `PATCH /api/conversion/<conversion_id>` (supports recursive nested mapping updates and unambiguous `null` key deletion; serialized with `RLock`)
+- `GET /api/conversion/<conversion_id>/result`
+- `GET /api/conversion/<conversion_id>/export?revision=<n>&format=commands|bundle|report`
+- `DELETE /api/conversion/<conversion_id>`
+
+All pairs emit offline candidates only (`offline_only=True`, `offline_candidate=True`, `destination_verified=False`).
+
+## Scoped Unit Boundaries
+
+- **FortiGate → PAN-OS 11.1**: 9 executable handlers (`addresses`, `services`, `schedules`, `topology`, `routing`, `nat`, `policies`, `vpn`, `dhcp`). `addresses` distinguishes `with_vips` (`full`) vs `no_vips` (`addresses`/`objects`). FortiGate JSON-array decision keys are explicitly matched per capability.
+- **PAN-OS → FortiGate 7.4.6**: 6 executable handlers (`addresses`, `services`, `schedules`, `topology`, `nat`, `policies`). Preserves `plan_vpn()`'s `(items, tunnel_to_phase1, consumed_sources)`, `link_nat_and_policies()`'s updated policy list, generated `predefined_services`/`dnat_services`, and explicit `intrazone_fallback` behavior.
+- **Cisco ASA → FortiGate / PAN-OS**: 3 executable handlers (`addresses`, `services`, `policies` atomic traffic group). Reuses cloned upstream naming and object/service bundles so newly generated inline traffic items never mutate L3 cache entries. Zero calls to legacy `plan_migration()`.
+- **Check Point → FortiGate / PAN-OS**: 3 executable handlers (`addresses`, `services`, `policies` atomic traffic group). Reuses cloned upstream naming and object/service bundles so ordered-layer flattening never mutates L3 cache entries. Zero calls to legacy `planner.plan()`.
+
+## Retired Legacy Infrastructure
+
+The following legacy orchestration layers have been removed:
+
+- `src/fwmigrate/application/migration/` (`design.py`, `execution.py`, `approval.py`, `artifacts.py`, `artifact_integrity.py`)
+- `src/fwmigrate/conversion/workflow_registry.py`, `asa_offline.py`, `checkpoint_offline.py`
+- `src/fwmigrate/conversion/fortigate_to_palo_alto/pipeline.py`, `coverage.py`, and `fortigate_review_coverage.py`
+- Pair-specific `application/` directories for all six pairs
+- Legacy `/api/migration/*` routes, wrapper `adapter.py` modules, and `src/frontend/src/features/migration/`
+
+---
+
+## Semantic and Safety Notes (Preserved)
 
 ### C3 — bounded NAT and VPN fidelity
 
@@ -30,24 +54,6 @@ The conversion review uses three flat subsections (Review, Mappings, Target & se
 - PAN-OS → FortiGate: bounded explicit no-NAT rules map to central SNAT with NAT disabled, retaining ordered dependencies and blocking overlapping VIP or bidirectional translation. No-NAT is restricted to active IPv4 local rules, explicit unrestricted service, mapped zones and empty target baseline.
 - Complex simultaneous source/destination translation, target policy insertion and deployment remain manual.
 - FortiGate → PAN-OS: unknown or interface-dependent external VIP addresses participate in precedence review instead of being isolated into unrelated textual-address buckets. Distinct verified literal public hosts remain independently reviewable.
-
-### C4 — native groups and bounded SRX source NAT
-
-- FortiGate → Check Point: native IPv4 address and transport service groups are created with member UID response bindings. Nested static memberships are flattened into verified native leaf objects; cycles, excluded/dynamic groups, unresolved members and existing name collisions remain blocked. Group reuse is not assumed.
-- PAN-OS → Juniper SRX: explicit local IPv4 source NAT and no-NAT are limited to single mapped zone pairs, unrestricted services, explicit prefix objects and interface PAT where the translated IPv4 address equals the sole egress interface address. Ordered dependencies preserve the preceding rule; unsupported active NAT blocks the entire NAT set and dependent policies. Existing populated NAT/policy/routing contexts remain blocked. DNAT, pool PAT, combined translation, service-specific translation and live validation are deferred.
-
-### C4 — bounded ASA, Check Point and FMC source NAT
-
-- PAN-OS → ASA: source PAT uses Section 1 manual NAT for one named IPv4 prefix per source and destination, single mapped ingress/egress interfaces, explicit translated interface IP and proven destination egress. The full traffic unit includes NAT; untranslated-only rulebases require no NAT commands. Mixed exemptions and PAT remain manual until reverse-flow equivalence is proven.
-- PAN-OS → Check Point: a new package can include one explicit zone-unrestricted fixed-host Hide NAT rule, bound to one explicit gateway and native address objects. Existing placement, multiple NAT rules, zone-constrained NAT, DNAT and interface PAT remain manual. Verify automatic NAT interactions, proxy ARP and return routing on the target.
-- PAN-OS → FMC: a new NAT policy can include one explicit interface PAT rule with source/egress zone and object response bindings. Device assignment, exact interface addresses and forwarding must be checked manually. Existing policy insertion, multiple NAT rules and combined translation remain blocked.
-- All exports remain offline candidates; no device assignment, publish/install or deployment is added.
-
-### C4.5 — routed single-host source NAT for SRX
-
-PAN-OS → SRX supports an explicit named /32 dynamic-IP-and-port translation pool only after an engineer confirms exclusive ownership and upstream return routing. The pool must be outside all mapped connected networks; on-link pools need manual proxy ARP review. The native pool declaration is emitted with its rule, not as an independently selected operation. Unknown NAT order or unsupported active NAT remains blocked. The frontend default is the root standalone context. No DNAT, pool ranges or device validation is added.
-
-PAN-OS → Check Point additionally supports multiple ordered fixed-host Hide NAT rules in the new-package subset. The first rule uses position 1 and each following rule is positioned below the preceding returned rule UID. Unknown or duplicate source order and any unsupported active rule block the ordered NAT export. Existing-package insertion remains blocked; automatic NAT, gateway ownership and device acceptance still require manual review.
 
 ### M0 — FortiGate/PAN-OS destination correctness
 
@@ -87,7 +93,7 @@ Both destination pairs accept bounded comma-separated TCP/UDP destination ports 
 
 ### CP1.2–CP1.3a — static exclusions and bounded native services
 
-Both Check Point destination planners materialize a group-with-exclusion as the exact static IPv4 include-minus-except set, using disjoint closed ranges (or /32 hosts), generated address objects and a native static group. Nested static groups and nested exclusions are supported. Only uniquely resolved source identities and verified IPv4 values are eligible; dynamic/FQDN, empty, IPv6, conflicting and cyclic inputs remain blocked. Bounds: 128 resulting intervals per group, depth 32, 50,000 resolution operations and 2,048 generated members per plan. Generated children are approval dependencies, not new source lookup aliases. Destination comparisons reject ambiguous namespace or unsupported extra semantics on reused generated groups/addresses. FortiGate also supports one explicit source-port interval combined with up to 16 destination ranges and exact IPv4 ICMP type/code services; PAN-OS ICMP and schedules remain manual until application/timezone semantics can be established. No AI decision authority or automatic upload introduced. See Check Point R81.20 Network Groups and FortiOS 7.4 CLI custom-service reference. Candidate only; device acceptance still required.
+Both Check Point destination planners materialize a group-with-exclusion as the exact static IPv4 include-minus-except set, using disjoint closed ranges (or /32 hosts), generated address objects and a native static group. Nested static groups and nested exclusions are supported. Only uniquely resolved source identities and verified IPv4 values are eligible; dynamic/FQDN, empty, IPv6, conflicting and cyclic inputs remain blocked. Bounds: 128 resulting intervals per group, depth 32, 50,000 resolution operations and 2,048 generated members per plan. Generated children are approval dependencies, not new source lookup aliases. Review destination names for conflicts before applying the offline export. FortiGate also supports one explicit source-port interval combined with up to 16 destination ranges and exact IPv4 ICMP type/code services; PAN-OS ICMP and schedules remain manual until application/timezone semantics can be established. No AI decision authority or automatic upload introduced. See Check Point R81.20 Network Groups and FortiOS 7.4 CLI custom-service reference. Candidate only; device acceptance still required.
 
 The expansion work budget charges interval merges/subtractions as well as references; conflicting typed address fields and protocol declarations are rejected. Coverage reports expose generated exclusion members separately from original source objects. Target service reuse must not discard extra restrictions. This remains offline and does not alter the source reader or the UI.
 
@@ -110,14 +116,25 @@ Layer compilation can also prove disjointness or containment across differently 
 
 ### MC1–MC10 — coverage review and simplified naming
 
-The shared Convert Config review presents Ready, Needs input, Manual and Reference only. These are display classifications, not signed approval states. The planned review defaults to Action required (Needs input and Manual); the final Review records tab defaults to non-reference excluded records. Other statuses are available through the respective filters. Coverage-only rows never enter selective approval. Explicit metadata/hardware paths are annotated as reference only; SSL VPN software checks may be reference only only when source SSL VPN has positively verified explicit disabled-state evidence. Absence of a known consumer is UNKNOWN, not proof of unused status. Positive scoped policy/group/portal references are shown as review evidence, not a complete dependency graph. WAF nested evidence and unverified wildcard/endpoint catalogs are grouped only in the review table; underlying records remain in the report and CSV. Coverage completeness, native artifacts, command rendering and signed approval gates are unchanged. FortiGate-to-SRX/ASA/Check Point source inventory uses the same exact-path annotation and shared presentation; no new target command coverage is implied. The filtered CSV exports preserve original rows, technical dispositions, known reasons and dependencies without exporting raw configuration attributes or generated commands. Categories use Objects, Services, Interfaces & Zones, Policies, NAT, Routing, VPN, Schedules, Security Profiles, Authentication and System.
+The shared Convert Config review presents Ready, Needs input, Manual and Reference only. These are display classifications, not signed approval states. The planned review defaults to Action required (Needs input and Manual); the final Review records tab defaults to non-reference excluded records. Other statuses are available through the respective filters. Coverage-only rows never enter selective approval. Explicit metadata/hardware paths are annotated as reference only; SSL VPN software checks may be reference only only when source SSL VPN has positively verified explicit disabled-state evidence. Absence of a known consumer is UNKNOWN, not proof of unused status. Positive scoped policy/group/portal references are shown as review evidence, not a complete dependency graph. WAF nested evidence and unverified wildcard/endpoint catalogs are grouped only in the review table; underlying records remain in the report and CSV. Coverage completeness, native artifacts, command rendering and signed approval gates are unchanged. The filtered CSV exports preserve original rows, technical dispositions, known reasons and dependencies without exporting raw configuration attributes or generated commands. Categories use Objects, Services, Interfaces & Zones, Policies, NAT, Routing, VPN, Schedules, Security Profiles, Authentication and System.
 
 ### Engineer-facing migration exports
 
-The results Export menu contains Configuration (native output), Migration Report (.xlsx) and Migration Package (.zip). The report includes Summary, Mappings, Converted, Action Required and Reference sheets; source-derived strings are literal cells, and task progress/owner/remarks are editable. The combined package contains README.txt, Configuration/<native file> and Migration_Report.xlsx. Multi-file native vendor ZIPs are embedded byte-for-byte with their required bindings, scripts and integrity evidence. The shared menu does not generate the former technical JSON/HTML/CSV sidecar ZIP or repeated source workbook. Mapping import/export remains in the mapping workspace.
+The results Export menu contains Configuration (native output), Migration Report (.xlsx) and Migration Package (.zip). The report includes Summary, Mappings, Converted, Action Required and Reference sheets; source-derived strings are literal cells, and task progress/owner/remarks are editable. The combined package contains README.txt, Configuration/<native file> and Migration_Report.xlsx. Multi-file native vendor ZIPs are embedded byte-for-byte with their required bindings, scripts and integrity evidence. The shared menu does not generate the former technical JSON/HTML/CSV sidecar ZIP or repeated source workbook.
 
 The standalone CSV button sits next to the existing filters in Review (before generation) and Review records (after generation). It exports all matching original rows, not just the virtualized or grouped table rows, as migration_planned_review.csv or migration_final_review.csv. The planned export requires a current validated review; the final export covers excluded/review records rather than included items. Empty results disable the button. Columns contain category, family, source/scope/target, review status, technical disposition, reason, available reason details and dependencies, and suggested next action. Formula-like values are escaped for spreadsheet use. Arbitrary attributes and generated commands are omitted. CSV is not anonymization: review sensitive names and descriptions before sharing with any AI provider. The export stays local and does not require a Python API call for CSV generation.
 
 Native configuration filenames identify partial/selected scope; no-output candidates still offer the report and any available review CSV. Desktop file exports retain the shared native save/transfer path; package assembly explicitly requests bytes. Client-side packages and workbooks use the bounded stored ZIP helper without adding dependencies. Native artifact integrity verification and all offline validation gates remain unchanged.
 
-FortiGate → ASA/SRX/Check Point review translates pair-owned decisions into typed option paths, preserving dotted source names and scope. Only complete composite mappings are sent to the planner; optional unresolved mappings and NAT/timezone evidence do not prevent unrelated dependency-complete partial exports. Source VDOM and target profile choices remain required. Approval/build use the normalized options bound to the prepared draft.
+
+### Unified offline migration contract (B1–B11 / C1–C13)
+
+All six directional migration pairs operate strictly in `OFFLINE_EXPORT` mode (`destination_aware_available=False`, `deployment_available=False`, `destination_verified=False`).
+
+- **Single HMAC artifact contract** (`src/fwmigrate/conversion/artifact.py`): Every generated artifact uses envelope type `<pair_id>_artifact_v2`, a single canonical `1200s` (20-minute) expiry TTL, explicit pair binding on verification, and HMAC-SHA256 authentication over canonical JSON binding `source_digest`, `draft_digest`, `planning_scope`, `selected_groups`, `command_count`, `command_sha256`, `is_partial`, and `report`.
+- **Key lifecycle**: Signing keys are process-local ephemeral random bytes. Restarting the desktop/server process or routing across multiple worker processes invalidates in-memory client-held artifacts (fail-closed by design).
+- **Shared offline validation** (`src/fwmigrate/conversion/offline.py`): Draft identity verification, `planning_scope` validation (`full`, `addresses`, `services`, `objects`), duplicate-key rejection, and dependency-closure checks are shared while pair-specific policy-ordering and NAT-precedence validators stay inside each pair package.
+- **Bounded HTTP transport** (`src/fwmigrate/web_support/offline_migration.py`): Bundles spool ZIP and Excel output into `artifact_file_for_app(app)` with `limit_export_response` and `artifact_response` (returning `429` when busy and `413` over size limits).
+- **Session-bound cache**: `cached_migration_review()` keys derived reviews by session ID, source evidence identity, pair builder module, and normalized options only.
+- **Standardized frontend statuses**: All six adapters emit `READY`, `PARTIAL`, `NEEDS_INPUT`, `BLOCKED`, or `NO_CHANGES` (never reporting blocked/excluded configurations as `NO_CHANGES`).
+- **Retired endpoints**: `/api/migration/recommendations`, `/api/migration/selection/expand`, and `/api/migration/status` are removed; `GET /api/migration/pairs` is the sole discovery endpoint.

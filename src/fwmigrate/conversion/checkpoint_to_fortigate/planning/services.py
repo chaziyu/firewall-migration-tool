@@ -8,7 +8,7 @@ from typing import Any
 from ..models import CPFGPlanItem
 from .naming import DeterministicNamingRegistry, item_key
 from .objects import ref_uid_name
-from .source_scope import ScopedCheckPointConfig
+from ...checkpoint_source_scope import ScopedCheckPointConfig
 from ...checkpoint_static_match import ambiguous_names, resolve_index, normalize_ports
 
 

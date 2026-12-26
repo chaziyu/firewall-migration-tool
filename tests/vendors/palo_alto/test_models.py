@@ -4,7 +4,6 @@ import pytest
 
 from tests.support.analysis import read_fixture
 
-from fwmigrate.vendors.palo_alto.config_fingerprint import destination_fingerprint
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
 from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceReporter
 from fwmigrate.vendors.palo_alto.transform.effective_values import derive_effective_values, effective_value
@@ -129,23 +128,6 @@ def test_typed_unknown_values_are_redacted():
     dumped = str(config.model_dump())
     assert "secret-value" not in dumped
     assert "[REDACTED]" in dumped
-
-
-def test_fingerprint_preserves_order_scope_and_leaf_values_and_sanitizes_secrets():
-    source = '<config><devices><entry name="fw"><vsys><entry name="vsys1"><rulebase><security><rules><entry name="a"/><entry name="b"/></rules></security></rulebase></entry></vsys><password>secret-a</password><description> value </description></entry></devices></config>'
-    digest = destination_fingerprint(source)
-    assert digest == destination_fingerprint(source.replace('secret-a', 'secret-b'))
-    assert digest == destination_fingerprint('<response><result>' + source + '</result></response>')
-    for change in (source.replace('vsys1', 'vsys2'), source.replace(' value ', 'value'),
-                   source.replace('<entry name="a"/><entry name="b"/>', '<entry name="b"/><entry name="a"/>')):
-        assert digest != destination_fingerprint(change)
-
-
-@pytest.mark.parametrize('source', ['', '<config>secret', '<config/>', '<not-config/>',
-                                   '<!DOCTYPE config><config><devices/></config>'])
-def test_fingerprint_rejects_incomplete_or_unsafe_evidence_without_echo(source):
-    with pytest.raises(ValueError, match='^Cannot fingerprint complete PAN-OS destination evidence$'):
-        destination_fingerprint(source)
 
 
 def test_documented_effective_values_do_not_become_explicit_source():

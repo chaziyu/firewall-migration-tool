@@ -5,18 +5,39 @@ from __future__ import annotations
 from fwmigrate.conversion.fortigate_to_palo_alto import (
     FortiGateToPaloAltoPlanner,
     InterfaceMapping,
-    PANAutomationMode,
     PANMigrationOptions,
     PANMigrationStatus,
     VDOMMapping,
-    run_migration_pipeline,
 )
-from fwmigrate.conversion.fortigate_to_palo_alto.design.deterministic import build_deterministic_draft
-from fwmigrate.conversion.fortigate_to_palo_alto.models import PANMigrationPlan, PlannedSecurityRule
+from fwmigrate.conversion.fortigate_to_palo_alto.models import (
+    PANMigrationPlan,
+    PlannedIKECryptoProfile,
+    PlannedSecurityRule,
+)
+from fwmigrate.conversion.fortigate_to_palo_alto.plan_dependencies import (
+    build_plan_dependency_index,
+    item_key,
+    route_fragment_groups,
+    target_identity,
+)
+from fwmigrate.conversion.fortigate_to_palo_alto.planning.addresses import normalize_address_subnet, plan_addresses
+from fwmigrate.conversion.fortigate_to_palo_alto.planning.nat import _service_matches
+from fwmigrate.conversion.fortigate_to_palo_alto.planning.routing import plan_routes, resolve_route_destination
+from fwmigrate.conversion.fortigate_to_palo_alto.planning.services import verified_native_all_scopes
+from fwmigrate.conversion.fortigate_to_palo_alto.planning.vips import vip_port_translation, vip_ports_disjoint, vip_translation
+from fwmigrate.conversion.fortigate_to_palo_alto.planning.vpn import plan_vpn_structure
 from fwmigrate.conversion.fortigate_to_palo_alto.rendering.renderer import PANSetRenderer
+from fwmigrate.conversion.fortigate_to_palo_alto.target.plan_validation import PANRenderDisposition
 from fwmigrate.conversion.fortigate_to_palo_alto.validation import validate_plan
+from fwmigrate.vendors.fortigate.model.address import FGAddress, FGAddressGroup
+from fwmigrate.vendors.fortigate.model.route_static import FGStaticRoute
+from fwmigrate.vendors.fortigate.model.service import FGService, FGServiceGroup
+from fwmigrate.vendors.fortigate.model.source import FGConfig
+from fwmigrate.vendors.fortigate.model.vip import FGVIP
+from fwmigrate.vendors.fortigate.model.vpn import FGIPsecPhase1, FGIPsecPhase2
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 from fwmigrate.vendors.fortigate.transform.effective_values import effective_value
+from fwmigrate.vendors.fortigate.transform.services import transform_services
 
 
 def _analyze(conf: str):
@@ -31,9 +52,12 @@ def _options(**kwargs):
     )
 
 
-# ---------------------------------------------------------------------------
-# 1. Predefined static TCP/UDP services
-# ---------------------------------------------------------------------------
+def _plan_and_render(conf: str, opts: PANMigrationOptions):
+    src, drv = _analyze(conf)
+    plan = FortiGateToPaloAltoPlanner().plan(src, drv, opts, include_interface_zones=True)
+    validation = validate_plan(plan)
+    rendered = PANSetRenderer().render(plan, validation)
+    return plan, validation, rendered
 
 
 def test_predefined_static_tcp_udp_services_expand_and_custom_overrides_win():
@@ -79,7 +103,6 @@ config firewall policy
     next
 end
 """
-    src, drv = _analyze(conf)
     opts = _options(
         interfaces={
             "root": {
@@ -88,19 +111,11 @@ end
             }
         }
     )
-    res = run_migration_pipeline(
-        src,
-        drv,
-        options=opts,
-        automation_mode=PANAutomationMode.REVIEW_ONLY,
-        workflow_mode="OFFLINE_EXPORT",
-        include_interface_zones=True,
-    )
-    svcs = {item.source_name: item for item in res.plan.services}
-    grps = {item.source_name: item for item in res.plan.service_groups}
-    rules = {item.source_name: item for item in res.plan.security_rules}
+    plan, _, _ = _plan_and_render(conf, opts)
+    svcs = {item.source_name: item for item in plan.services}
+    grps = {item.source_name: item for item in plan.service_groups}
+    rules = {item.source_name: item for item in plan.security_rules}
 
-    # Custom SSH overrides predefined port 22.
     assert svcs["SSH"].destination_port == "2222"
     assert svcs["RDP"].destination_port == "3389"
     assert svcs["RDP"].protocol == "tcp"
@@ -114,15 +129,9 @@ end
     assert rules["ALG_FTP"].status is PANMigrationStatus.PARTIAL
     assert any("FTP" in w for w in rules["ALG_FTP"].warnings)
 
-    # Predefined services on NAT rule also expand cleanly.
-    nats = [item for item in res.plan.nat_rules if item.source_policy_id == 1]
-    assert len(nats) == 7  # SSH, RDP, FG-NTP-TCP, FG-NTP-UDP, FG-SNMP-TCP, FG-SNMP-UDP, SMB
+    nats = [item for item in plan.nat_rules if item.source_policy_id == 1]
+    assert len(nats) == 7
     assert all(item.status is PANMigrationStatus.SUPPORTED for item in nats)
-
-
-# ---------------------------------------------------------------------------
-# 2. Broadened 7.4.6 defaults & built-in edit "all" handling
-# ---------------------------------------------------------------------------
 
 
 def test_fortios_746_defaults_and_builtin_all_without_subnet_on_any_version():
@@ -162,18 +171,12 @@ end
     assert plan.security_rules[0].action == "drop"
     assert plan.security_rules[0].status is PANMigrationStatus.SUPPORTED
 
-    # Even on an unverified version (e.g., 6.0.0), built-in edit "all" without subnet still works.
     conf_600 = conf_746.replace("7.4.6", "6.0.0")
     src_old, drv_old = _analyze(conf_600)
     assert effective_value(drv_old, "root", "policy", 1, "action") is None
     plan_old = FortiGateToPaloAltoPlanner().plan(src_old, drv_old, opts, include_interface_zones=True)
     assert plan_old.addresses[0].value == "0.0.0.0/0"
     assert plan_old.addresses[0].status is PANMigrationStatus.SUPPORTED
-
-
-# ---------------------------------------------------------------------------
-# 3. Zone-overlap-aware policy-order precedence cascade
-# ---------------------------------------------------------------------------
 
 
 def test_zone_disjoint_rules_do_not_cascade_block_while_overlapping_rules_do():
@@ -228,7 +231,6 @@ config firewall policy
     next
 end
 """
-    src, drv = _analyze(conf)
     opts = _options(
         interfaces={
             "root": {
@@ -238,31 +240,12 @@ end
             }
         }
     )
-    res = run_migration_pipeline(
-        src,
-        drv,
-        options=opts,
-        automation_mode=PANAutomationMode.REVIEW_ONLY,
-        workflow_mode="OFFLINE_EXPORT",
-        include_interface_zones=True,
-    )
-    rules_by_name = {rule.source_name: rule for rule in res.plan.security_rules}
-    assert item_key_in_renderable(res, rules_by_name["CLEAN_DMZ_TO_WAN"]) is True
-    assert item_key_in_renderable(res, rules_by_name["BLOCKED_BY_RULE1_LAN_TO_WAN"]) is False
-    assert any("CLEAN_DMZ_TO_WAN" in cmd for cmd in res.rendered.commands)
-    assert not any("BLOCKED_BY_RULE1_LAN_TO_WAN" in cmd for cmd in res.rendered.commands)
-
-    # Also verify build_deterministic_draft handles tuple predecessors cleanly.
-    draft = build_deterministic_draft(
-        src,
-        drv,
-        res.decisions,
-        source_digest="test-digest",
-        workflow_mode="OFFLINE_EXPORT",
-    )
-    draft_rules = {row["source_name"]: row for row in draft.configuration if row["family"] == "security_rule"}
-    assert draft_rules["CLEAN_DMZ_TO_WAN"]["status"] == "READY"
-    assert draft_rules["BLOCKED_BY_RULE1_LAN_TO_WAN"]["status"] != "READY"
+    plan, validation, rendered = _plan_and_render(conf, opts)
+    rules_by_name = {rule.source_name: rule for rule in plan.security_rules}
+    assert target_identity(rules_by_name["CLEAN_DMZ_TO_WAN"]) in validation.renderable_item_keys
+    assert target_identity(rules_by_name["BLOCKED_BY_RULE1_LAN_TO_WAN"]) not in validation.renderable_item_keys
+    assert any("CLEAN_DMZ_TO_WAN" in cmd for cmd in rendered.commands)
+    assert not any("BLOCKED_BY_RULE1_LAN_TO_WAN" in cmd for cmd in rendered.commands)
 
 
 def test_any_zone_rule_still_blocks_subsequent_rules():
@@ -282,17 +265,6 @@ def test_any_zone_rule_still_blocks_subsequent_rules():
     )
     validation = validate_plan(PANMigrationPlan(security_rules=(r1, r2)))
     assert any(issue.code == "policy_predecessor_not_renderable" for issue in validation.issues)
-
-
-def item_key_in_renderable(res, item):
-    from fwmigrate.conversion.fortigate_to_palo_alto.plan_dependencies import target_identity
-
-    return target_identity(item) in res.validation.renderable_item_keys
-
-
-# ---------------------------------------------------------------------------
-# 4. Non-functional metadata notes do not block rendering
-# ---------------------------------------------------------------------------
 
 
 def test_service_group_comment_and_address_tagging_do_not_block_rendering():
@@ -356,7 +328,6 @@ config firewall policy
     next
 end
 """
-    src, drv = _analyze(conf)
     opts = _options(
         interfaces={
             "root": {
@@ -365,22 +336,15 @@ end
             }
         }
     )
-    plan = FortiGateToPaloAltoPlanner().plan(src, drv, opts, include_interface_zones=True)
+    plan, _, rendered = _plan_and_render(conf, opts)
     assert plan.addresses[0].status is PANMigrationStatus.SUPPORTED
     assert any("source-only" in w for w in plan.addresses[0].warnings)
     assert plan.address_groups[0].status is PANMigrationStatus.SUPPORTED
     assert plan.service_groups[0].status is PANMigrationStatus.SUPPORTED
     assert any("source-only" in w for w in plan.service_groups[0].warnings)
     assert plan.security_rules[0].status is PANMigrationStatus.SUPPORTED
-
-    rendered = PANSetRenderer().render(plan)
     assert any("rulebase security rules ALLOW_TAGGED " in cmd for cmd in rendered.commands)
     assert any("service-group APP_SVCS members" in cmd for cmd in rendered.commands)
-
-
-# ---------------------------------------------------------------------------
-# 5. Zone- and port-forward-aware SNAT / VIP independence
-# ---------------------------------------------------------------------------
 
 
 def test_outbound_all_snat_and_dmz_vip_do_not_deadlock():
@@ -434,7 +398,6 @@ config firewall policy
     next
 end
 """
-    src, drv = _analyze(conf)
     opts = _options(
         interfaces={
             "root": {
@@ -444,18 +407,11 @@ end
             }
         }
     )
-    res = run_migration_pipeline(
-        src,
-        drv,
-        options=opts,
-        automation_mode=PANAutomationMode.REVIEW_ONLY,
-        workflow_mode="OFFLINE_EXPORT",
-        include_interface_zones=True,
-    )
-    assert all(nat.status is PANMigrationStatus.SUPPORTED for nat in res.plan.nat_rules)
-    assert all(rule.status is PANMigrationStatus.SUPPORTED for rule in res.plan.security_rules)
-    assert any("rulebase nat rules LAN_OUTBOUND_SNAT " in cmd for cmd in res.rendered.commands)
-    assert any("rulebase nat rules DMZ_WEB_VIP " in cmd for cmd in res.rendered.commands)
+    plan, _, rendered = _plan_and_render(conf, opts)
+    assert all(nat.status is PANMigrationStatus.SUPPORTED for nat in plan.nat_rules)
+    assert all(rule.status is PANMigrationStatus.SUPPORTED for rule in plan.security_rules)
+    assert any("rulebase nat rules LAN_OUTBOUND_SNAT " in cmd for cmd in rendered.commands)
+    assert any("rulebase nat rules DMZ_WEB_VIP " in cmd for cmd in rendered.commands)
 
 
 def test_same_zone_static_vip_still_flags_reverse_snat_while_portforward_does_not():
@@ -506,8 +462,6 @@ end
             }
         }
     )
-
-    # 1:1 static VIP inside same LAN zone -> reverse-SNAT overlap MUST remain flagged.
     static_vip_conf = base_ifaces + """
 config firewall vip
     edit "LAN_VIP"
@@ -520,12 +474,8 @@ end
 """ + policies
     src1, drv1 = _analyze(static_vip_conf)
     plan1 = FortiGateToPaloAltoPlanner().plan(src1, drv1, opts, include_interface_zones=True)
-    assert all(
-        any("SNAT/DNAT precedence" in w for w in nat.warnings)
-        for nat in plan1.nat_rules
-    )
+    assert all(any("SNAT/DNAT precedence" in w for w in nat.warnings) for nat in plan1.nat_rules)
 
-    # Port-forwarded VIP inside same LAN zone -> no reverse-SNAT conflict.
     pf_vip_conf = base_ifaces + """
 config firewall vip
     edit "LAN_VIP"
@@ -545,12 +495,7 @@ end
     assert all(nat.status is PANMigrationStatus.SUPPORTED for nat in plan2.nat_rules)
 
 
-# Explicit static semantics and fail-closed conversion regression coverage.
 def test_address_netmask_normalization_and_group_metadata():
-    from fwmigrate.conversion.fortigate_to_palo_alto.planning.addresses import normalize_address_subnet, plan_addresses
-    from fwmigrate.vendors.fortigate.model.address import FGAddress, FGAddressGroup
-    from fwmigrate.vendors.fortigate.model.source import FGConfig
-
     assert normalize_address_subnet("10.240.15.0 255.255.0.0") == "10.240.0.0/16"
     assert normalize_address_subnet("10.240.5.0/23") == "10.240.4.0/23"
     assert normalize_address_subnet("192.0.2.10/32") == "192.0.2.10/32"
@@ -574,13 +519,6 @@ def test_address_netmask_normalization_and_group_metadata():
 
 
 def test_named_static_route_expansion_is_complete_and_atomic():
-    from fwmigrate.conversion.fortigate_to_palo_alto.planning.routing import plan_routes, resolve_route_destination
-    from fwmigrate.conversion.fortigate_to_palo_alto.plan_dependencies import item_key, route_fragment_groups, build_plan_dependency_index
-    from fwmigrate.conversion.fortigate_to_palo_alto.target.plan_validation import PANRenderDisposition
-    from fwmigrate.vendors.fortigate.model.address import FGAddress, FGAddressGroup
-    from fwmigrate.vendors.fortigate.model.route_static import FGStaticRoute
-    from fwmigrate.vendors.fortigate.model.source import FGConfig
-
     src = FGConfig(addresses=[
         FGAddress(name="A", type="ipmask", subnet="192.0.2.0/25"),
         FGAddress(name="B", type="ipmask", subnet="192.0.2.128/25"),
@@ -604,9 +542,6 @@ def test_named_static_route_expansion_is_complete_and_atomic():
 
 
 def test_vip_identical_port_ranges_do_not_translate_or_prove_overlap_independent():
-    from fwmigrate.conversion.fortigate_to_palo_alto.planning.vips import vip_translation, vip_port_translation, vip_ports_disjoint
-    from fwmigrate.vendors.fortigate.model.vip import FGVIP
-
     vip = FGVIP(name="media", type="static-nat", extip="198.51.100.10", mappedip=["192.0.2.10"],
                 portforward="enable", protocol="udp", extport="10000-10100", mappedport="10000-10100",
                 portmapping_type="1-to-1", raw_extra={"portmapping-type": "1-to-1"})
@@ -619,12 +554,6 @@ def test_vip_identical_port_ranges_do_not_translate_or_prove_overlap_independent
 
 
 def test_explicit_all_requires_verified_protocol_zero_and_no_custom_override():
-    from fwmigrate.conversion.fortigate_to_palo_alto.planning.services import verified_native_all_scopes
-    from fwmigrate.conversion.fortigate_to_palo_alto.planning.nat import _service_matches
-    from fwmigrate.vendors.fortigate.model.service import FGService, FGServiceGroup
-    from fwmigrate.vendors.fortigate.model.source import FGConfig
-    from fwmigrate.vendors.fortigate.transform.services import transform_services
-
     source = FGConfig(services=[FGService(name="ALL", protocol="IP", protocol_number=0)],
                       service_groups=[FGServiceGroup(name="G", members=["ALL"])])
     assert verified_native_all_scopes(source) == {"root"}
@@ -636,11 +565,6 @@ def test_explicit_all_requires_verified_protocol_zero_and_no_custom_override():
 
 
 def test_aes192_profile_validation_and_vpn_review_never_emit_credentials():
-    from fwmigrate.conversion.fortigate_to_palo_alto.models import PlannedIKECryptoProfile
-    from fwmigrate.conversion.fortigate_to_palo_alto.planning.vpn import plan_vpn_structure
-    from fwmigrate.vendors.fortigate.model.source import FGConfig
-    from fwmigrate.vendors.fortigate.model.vpn import FGIPsecPhase1, FGIPsecPhase2
-
     profile = PlannedIKECryptoProfile(source_vdom="root", source_kind="ipsec_phase1",
         source_object_type="ike_crypto_profile", source_name="branch", target_name="branch-ike",
         target_vsys="vsys1", status=PANMigrationStatus.SUPPORTED, encryption="aes-192-cbc",
@@ -654,35 +578,3 @@ def test_aes192_profile_validation_and_vpn_review_never_emit_credentials():
     rendered = PANSetRenderer().render(PANMigrationPlan(ike_gateways=gateways, ipsec_tunnels=tunnels))
     assert not rendered.commands
     assert rendered.report["items"][0]["configuration"]["credential_present"] is True
-
-
-def test_review_inventory_annotations_do_not_infer_unused_or_change_renderability():
-    from types import SimpleNamespace
-    from fwmigrate.conversion.fortigate_review_coverage import (
-        inventory_review_annotation, known_consumers, source_review_annotation,
-        explicitly_disabled_ssl_vpn_scopes,
-    )
-    source = SimpleNamespace(
-        policies=[SimpleNamespace(vdom="root", policy_id=7, srcaddr=["domain"], dstaddr=["vip"],
-                                  waf_profile="default", groups=["staff"])],
-        ssl_vpn_portals=[SimpleNamespace(vdom="root", name="portal", host_check="custom",
-                                        host_check_policy=["software"], split_tunneling_routing_address=[])],
-        ssl_vpn_settings=[SimpleNamespace(vdom="root", status="disable", explicit_fields={"status"}, raw_extra={})],
-    )
-    refs = known_consumers(source)
-    assert source_review_annotation("wildcard_fqdn", "root", "domain", refs)["review_usage"] == "REFERENCED"
-    unknown = source_review_annotation("wildcard_fqdn", "root", "other", refs)
-    assert unknown["review_usage"] == "UNKNOWN"
-    assert unknown.get("review_classification") != "REFERENCE_ONLY"
-    assert source_review_annotation("ssl_vpn_host_check_software", "root", "software", refs)["review_usage"] == "REFERENCED"
-    assert source_review_annotation("service_category", "root", "Email", refs)["review_classification"] == "REFERENCE_ONLY"
-    assert inventory_review_annotation("system np6xlite")["review_classification"] == "REFERENCE_ONLY"
-    assert not inventory_review_annotation("system email-server")
-    assert inventory_review_annotation("waf profile constraint line-length", ["default"])["review_group"]["name"] == "default"
-    assert not explicitly_disabled_ssl_vpn_scopes(source, None)
-    native = [SimpleNamespace(vdom="root", source_path="vpn ssl settings")]
-    disabled = explicitly_disabled_ssl_vpn_scopes(source, native)
-    assert disabled == {"root"}
-    assert source_review_annotation("ssl_vpn_host_check_software", "root", "software", refs,
-                                    disabled_ssl_vpn_scopes=disabled)["review_classification"] == "REFERENCE_ONLY"
-    assert not explicitly_disabled_ssl_vpn_scopes(source, native + native)

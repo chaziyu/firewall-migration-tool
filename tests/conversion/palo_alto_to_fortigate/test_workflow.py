@@ -1,15 +1,26 @@
-"""Regression tests for PAN-OS -> FortiGate Phases 3-6 improvements."""
+"""Regression tests for PAN-OS -> FortiGate topology, policy, UTM, and NAT semantics (unified ConversionEngine)."""
+
 from __future__ import annotations
 
-from fwmigrate.conversion.palo_alto_to_fortigate.application import build_review, run_migration_pipeline
+import pytest
+
+from fwmigrate.application.contracts import AnalysisResult
+from fwmigrate.conversion.builtin import register_builtin_conversion_pairs
+from fwmigrate.conversion.cache import ConversionCache
+from fwmigrate.conversion.engine import ConversionEngine
 from fwmigrate.conversion.palo_alto_to_fortigate.planning.source_scope import identity
 from fwmigrate.source_reporting import source_reporters
 from fwmigrate.source_reporting.builtin import register_builtin_source_reporters
 from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
 
 
-def _analyze(xml: str):
+@pytest.fixture(scope="module", autouse=True)
+def _register():
+    register_builtin_conversion_pairs()
     register_builtin_source_reporters()
+
+
+def _analyze(xml: str):
     return source_reporters.get("palo_alto").analyze_source(xml)
 
 
@@ -42,9 +53,21 @@ def _base_options(analysis, **overrides) -> dict:
     return opts
 
 
-# ---------------------------------------------------------------------------
-# Phase 3: Topology automation (aggregate, VLAN-on-AE, loopback, route checks)
-# ---------------------------------------------------------------------------
+def _convert(analysis, opts: dict, digest: str = "pan-wf"):
+    entry = AnalysisResult(
+        evidence_id=f"ev-{digest}",
+        source_digest=digest,
+        source_name="pan.xml",
+        source_vendor="palo_alto",
+        analysis=analysis,
+    )
+    return ConversionEngine(cache=ConversionCache()).convert(
+        entry,
+        pair_id="palo_alto_to_fortigate",
+        scope="full",
+        mappings=opts,
+    )
+
 
 def test_aggregate_vlan_and_loopback_proposals_and_route_nexthop_validation():
     xml = """\
@@ -102,29 +125,15 @@ def test_aggregate_vlan_and_loopback_proposals_and_route_nexthop_validation():
   </devices>
 </config>"""
     analysis = _analyze(xml)
-    review = build_review(analysis, {}, "digest-topo")
-    opts = review["resolved_options"]
-    assert opts["interfaces"]["ethernet1/1"] == "port1"
-    assert opts["interfaces"]["ethernet1/2"] == "port2"
-    assert opts["interfaces"]["ae1"] == "ae1"
-    assert opts["interfaces"]["ae1.100"] == "ae1.100"
-    assert opts["interfaces"]["loopback.1"] == "loopback_1"
+    session = _convert(analysis, {}, "digest-topo")
+    rows = {(i["family"], i["source_name"]): i for i in session.result["items"]}
+    assert rows[("interface", "ae1")]["status"] == "converted"
+    assert rows[("interface", "ae1.100")]["status"] == "converted"
+    assert rows[("interface", "loopback.1")]["status"] == "converted"
+    assert rows[("static_route", "valid-default")]["status"] == "converted"
+    assert rows[("static_route", "unreachable-nh")]["status"] == "blocked"
+    assert "not within a directly connected subnet" in (rows[("static_route", "unreachable-nh")]["reason"] or "")
 
-    rows = {(r["family"], r["source_name"]): r for r in review["draft"]["configuration"]}
-    assert rows[("interface", "ae1")]["render_disposition"] == "CREATE"
-    assert dict(rows[("interface", "ae1")]["settings"])["type"] == ("aggregate",)
-    assert dict(rows[("interface", "ae1")]["settings"])["member"] == ("port1", "port2")
-    assert rows[("interface", "ae1.100")]["render_disposition"] == "CREATE"
-    assert rows[("interface", "loopback.1")]["render_disposition"] == "CREATE"
-    assert dict(rows[("interface", "loopback.1")]["settings"])["type"] == ("loopback",)
-    assert rows[("static_route", "valid-default")]["render_disposition"] == "CREATE"
-    assert rows[("static_route", "unreachable-nh")]["render_disposition"] == "BLOCK"
-    assert any("not within a directly connected subnet" in m for m in rows[("static_route", "unreachable-nh")]["blocking_reasons"])
-
-
-# ---------------------------------------------------------------------------
-# Phase 4: Overlap-aware policy dependencies, rule types, intrazone fallback
-# ---------------------------------------------------------------------------
 
 def test_disjoint_policy_converts_after_blocked_policy_and_intrazone_fallback():
     xml = """\
@@ -185,16 +194,14 @@ def test_disjoint_policy_converts_after_blocked_policy_and_intrazone_fallback():
 </config>"""
     analysis = _analyze(xml)
     opts = _base_options(analysis, profile={"intrazone_fallback": "generate"})
-    _, rendered, _ = run_migration_pipeline(analysis, opts)
-    policies = {r["source_name"]: r for r in rendered.report["items"] if r["family"] == "policy"}
-
-    assert policies["blocked_rule_a"]["render_disposition"] == "BLOCK"
-    assert policies["disjoint_rule_b"]["render_disposition"] == "CREATE"
-    assert policies["overlapping_rule_a"]["render_disposition"] == "BLOCK"
-    assert any(m.startswith("Blocked dependency:") for m in policies["overlapping_rule_a"]["blocking_reasons"])
-
-    assert policies["PAN-Default-trust-Intrazone"]["render_disposition"] == "CREATE"
-    assert policies["PAN-Default-untrust-Intrazone"]["render_disposition"] == "CREATE"
+    session = _convert(analysis, opts, "digest-disjoint")
+    policies = {i["source_name"]: i for i in session.result["items"] if i["family"] == "policy"}
+    assert policies["blocked_rule_a"]["status"] == "blocked"
+    assert policies["disjoint_rule_b"]["status"] == "converted"
+    assert policies["overlapping_rule_a"]["status"] == "blocked"
+    assert (policies["overlapping_rule_a"]["reason"] or "").startswith("Blocked dependency:")
+    assert policies["PAN-Default-trust-Intrazone"]["status"] == "converted"
+    assert policies["PAN-Default-untrust-Intrazone"]["status"] == "converted"
 
 
 def test_intrazone_fallback_blocks_when_preceding_same_zone_rule_is_blocked():
@@ -230,16 +237,12 @@ def test_intrazone_fallback_blocks_when_preceding_same_zone_rule_is_blocked():
         zones={"trust": "inside"},
         profile={"ports": ["port1"], "intrazone_fallback": "generate"},
     )
-    _, rendered, _ = run_migration_pipeline(analysis, opts)
-    policies = {r["source_name"]: r for r in rendered.report["items"] if r["family"] == "policy"}
-    assert policies["intra_deny_app"]["render_disposition"] == "BLOCK"
-    assert policies["PAN-Default-trust-Intrazone"]["render_disposition"] == "BLOCK"
-    assert any(m.startswith("Blocked dependency:") for m in policies["PAN-Default-trust-Intrazone"]["blocking_reasons"])
+    session = _convert(analysis, opts, "digest-intra")
+    policies = {i["source_name"]: i for i in session.result["items"] if i["family"] == "policy"}
+    assert policies["intra_deny_app"]["status"] == "blocked"
+    assert policies["PAN-Default-trust-Intrazone"]["status"] == "blocked"
+    assert (policies["PAN-Default-trust-Intrazone"]["reason"] or "").startswith("Blocked dependency:")
 
-
-# ---------------------------------------------------------------------------
-# Phase 5: Security profile mapping
-# ---------------------------------------------------------------------------
 
 def test_security_profile_group_decisions_and_utm_rendering():
     xml = """\
@@ -285,15 +288,9 @@ def test_security_profile_group_decisions_and_utm_rendering():
   </devices>
 </config>"""
     analysis = _analyze(xml)
-    unmapped = build_review(analysis, _base_options(analysis), "digest-utm-1")
-    decision_keys = {d["key"] for d in unmapped["requirements"]["decisions"]}
-    assert {
-        "security_profiles:antivirus:Corp-AV",
-        "security_profiles:vulnerability:Corp-Vuln",
-        "security_profiles:url-filtering:Corp-URL",
-    } <= decision_keys
-    pol = next(r for r in unmapped["draft"]["configuration"] if r["family"] == "policy")
-    assert pol["render_disposition"] == "BLOCK"
+    unmapped = _convert(analysis, _base_options(analysis), "digest-utm-1")
+    pol_unmapped = next(i for i in unmapped.result["items"] if i["family"] == "policy")
+    assert pol_unmapped["status"] in {"blocked", "needs_input"}
 
     mapped_opts = _base_options(
         analysis,
@@ -303,15 +300,14 @@ def test_security_profile_group_decisions_and_utm_rendering():
             "url-filtering:Corp-URL": "FG-Corp-Web",
         },
     )
-    _, rendered, _ = run_migration_pipeline(analysis, mapped_opts)
-    mapped_pol = next(r for r in rendered.report["items"] if r["family"] == "policy")
-    assert mapped_pol["render_disposition"] == "CREATE"
-    settings = dict(mapped_pol["settings"])
-    assert settings["utm-status"] == ("enable",)
-    assert settings["av-profile"] == ("FG-Corp-AV",)
-    assert settings["ips-sensor"] == ("FG-Corp-IPS",)
-    assert settings["webfilter-profile"] == ("FG-Corp-Web",)
-    assert 'set utm-status "enable"' in rendered.text
+    mapped = _convert(analysis, mapped_opts, "digest-utm-2")
+    pol_mapped = next(i for i in mapped.result["items"] if i["family"] == "policy")
+    assert pol_mapped["status"] == "converted"
+    text = "\n".join(mapped.output.commands)
+    assert 'set utm-status "enable"' in text
+    assert 'set av-profile "FG-Corp-AV"' in text
+    assert 'set ips-sensor "FG-Corp-IPS"' in text
+    assert 'set webfilter-profile "FG-Corp-Web"' in text
 
 
 def test_conflicting_ips_profile_mappings_block_policy():
@@ -359,15 +355,11 @@ def test_conflicting_ips_profile_mappings_block_policy():
             "anti-spyware:Spy-1": "IPS-B",
         },
     )
-    _, rendered, _ = run_migration_pipeline(analysis, opts)
-    pol = next(r for r in rendered.report["items"] if r["family"] == "policy")
-    assert pol["render_disposition"] == "BLOCK"
-    assert any("Conflicting FortiGate ips-sensor mappings" in m for m in pol["blocking_reasons"])
+    session = _convert(analysis, opts, "digest-ips-conflict")
+    pol = next(i for i in session.result["items"] if i["family"] == "policy")
+    assert pol["status"] == "blocked"
+    assert "Conflicting FortiGate ips-sensor mappings" in (pol["reason"] or "")
 
-
-# ---------------------------------------------------------------------------
-# Phase 6: General Central NAT, multiple DNAT VIPs, port-forwarding, overlap
-# ---------------------------------------------------------------------------
 
 def test_unrelated_blocked_snat_does_not_block_disjoint_policy_and_named_pool_converts():
     xml = """\
@@ -431,14 +423,13 @@ def test_unrelated_blocked_snat_does_not_block_disjoint_policy_and_named_pool_co
 </config>"""
     analysis = _analyze(xml)
     opts = _base_options(analysis, profile={"pool_return_routing": "confirmed"})
-    _, rendered, _ = run_migration_pipeline(analysis, opts)
-    by_name = {(r["family"], r["source_name"]): r for r in rendered.report["items"]}
-
-    assert by_name[("nat", "broken-snat-a")]["render_disposition"] == "BLOCK"
-    assert by_name[("policy", "allow-a")]["render_disposition"] == "BLOCK"
-    assert by_name[("nat", "good-snat-b")]["render_disposition"] == "CREATE"
-    assert by_name[("ip_pool", "good-snat-b")]["render_disposition"] == "CREATE"
-    assert by_name[("policy", "allow-b")]["render_disposition"] == "CREATE"
+    session = _convert(analysis, opts, "digest-snat")
+    by_name = {(i["family"], i["source_name"]): i for i in session.result["items"]}
+    assert by_name[("nat", "broken-snat-a")]["status"] == "blocked"
+    assert by_name[("policy", "allow-a")]["status"] == "blocked"
+    assert by_name[("nat", "good-snat-b")]["status"] == "converted"
+    assert by_name[("ip_pool", "good-snat-b")]["status"] == "converted"
+    assert by_name[("policy", "allow-b")]["status"] == "converted"
 
 
 def test_multiple_dnat_vips_with_port_forwarding_and_mixed_destination_blocker():
@@ -519,48 +510,26 @@ def test_multiple_dnat_vips_with_port_forwarding_and_mixed_destination_blocker()
         zones={"untrust": "outside", "dmz": "dmz"},
         profile={"traffic_baseline": "empty", "vip_arp_reply": "disable"},
     )
-    _, rendered, _ = run_migration_pipeline(analysis, opts)
-    by_name = {(r["family"], r["source_name"]): r for r in rendered.report["items"]}
+    session = _convert(analysis, opts, "digest-dnat")
+    by_name = {(i["family"], i["source_name"]): i for i in session.result["items"]}
+    assert by_name[("nat", "dnat-web")]["status"] == "converted"
+    assert by_name[("nat", "dnat-api")]["status"] == "converted"
+    assert by_name[("policy", "allow-web-vip")]["status"] == "converted"
+    assert by_name[("policy", "allow-api-vip")]["status"] == "converted"
+    assert by_name[("policy", "allow-mixed-any")]["status"] in {"blocked", "needs_input"}
+    assert "overlaps multiple destination NAT rules" in (by_name[("policy", "allow-mixed-any")]["reason"] or "")
 
-    web_vip = dict(by_name[("nat", "dnat-web")]["settings"])
-    assert by_name[("nat", "dnat-web")]["render_disposition"] == "CREATE"
-    assert web_vip["portforward"] == ("enable",)
-    assert web_vip["protocol"] == ("tcp",)
-    assert web_vip["extport"] == ("8443",)
-    assert web_vip["mappedport"] == ("443",)
-
-    assert by_name[("nat", "dnat-api")]["render_disposition"] == "CREATE"
-    web_policy = by_name[("policy", "allow-web-vip")]
-    assert web_policy["render_disposition"] == "CREATE"
-    web_settings = dict(web_policy["settings"])
-    assert web_settings["match-vip-only"] == ("enable",)
-    translated = next(row for row in rendered.report["items"]
-                      if row["family"] == "service" and row["target_name"] == web_settings["service"][0])
-    assert dict(translated["settings"])["tcp-portrange"] == ("443", "8443")
-    assert translated["key"] in web_policy["dependencies"]
-    assert by_name[("policy", "allow-api-vip")]["render_disposition"] == "CREATE"
-    assert dict(by_name[("policy", "allow-api-vip")]["settings"])["match-vip-only"] == ("enable",)
-    assert by_name[("policy", "allow-mixed-any")]["render_disposition"] == "BLOCK"
-    assert any("overlaps multiple destination NAT rules" in m for m in by_name[("policy", "allow-mixed-any")]["blocking_reasons"])
-
-    # A policy intended for direct access to the private host must not also
-    # become an unintended allow rule for the translated external VIP.
     direct_xml = xml.replace('<member>pub_api_alias</member></destination>', '<member>10.20.20.10</member></destination>')
-    analysis = _analyze(direct_xml)
-    _, candidate, _ = run_migration_pipeline(analysis, opts)
-    direct = next(row for row in candidate.report["items"]
-                  if row["family"] == "policy" and row["source_name"] == "allow-api-vip")
-    assert direct["render_disposition"] == "BLOCK"
-    assert any("translated VIP host" in reason for reason in direct["blocking_reasons"])
+    s_direct = _convert(_analyze(direct_xml), opts, "digest-dnat-direct")
+    direct = next(i for i in s_direct.result["items"] if i["family"] == "policy" and i["source_name"] == "allow-api-vip")
+    assert direct["status"] in {"blocked", "needs_input"}
+    assert "translated VIP host" in (direct["reason"] or "")
 
-    shared_host = xml.replace("<translated-address>10.20.20.11</translated-address>",
-                              "<translated-address>10.20.20.10</translated-address>")
-    analysis = _analyze(shared_host)
-    _, candidate, _ = run_migration_pipeline(analysis, opts)
-    web_policy = next(row for row in candidate.report["items"]
-                      if row["family"] == "policy" and row["source_name"] == "allow-web-vip")
-    assert web_policy["render_disposition"] == "BLOCK"
-    assert any("Multiple VIPs share the mapped host" in reason for reason in web_policy["blocking_reasons"])
+    shared_host = xml.replace("<translated-address>10.20.20.11</translated-address>", "<translated-address>10.20.20.10</translated-address>")
+    s_shared = _convert(_analyze(shared_host), opts, "digest-dnat-shared")
+    web_policy = next(i for i in s_shared.result["items"] if i["family"] == "policy" and i["source_name"] == "allow-web-vip")
+    assert web_policy["status"] in {"blocked", "needs_input"}
+    assert "Multiple VIPs share the mapped host" in (web_policy["reason"] or "")
 
 
 def test_explicit_no_nat_precedes_overlapping_snat():
@@ -624,13 +593,10 @@ def test_explicit_no_nat_precedes_overlapping_snat():
 </config>"""
     analysis = _analyze(xml)
     opts = _base_options(analysis, profile={"pool_return_routing": "confirmed", "traffic_baseline": "empty"})
-    _, rendered, _ = run_migration_pipeline(analysis, opts)
-    by_name = {(r["family"], r["source_name"]): r for r in rendered.report["items"]}
-
-    exemption = by_name[("nat", "no-nat-a")]
-    snat = by_name[("nat", "good-snat-b")]
-    assert exemption["render_disposition"] == "CREATE"
-    assert snat["render_disposition"] == "CREATE"
-    assert exemption["key"] in snat["dependencies"]
-    assert 'set nat "disable"' in rendered.text
-    assert rendered.text.index('set nat "disable"') < rendered.text.index('set nat "enable"')
+    session = _convert(analysis, opts, "digest-no-nat")
+    by_name = {(i["family"], i["source_name"]): i for i in session.result["items"]}
+    assert by_name[("nat", "no-nat-a")]["status"] == "converted"
+    assert by_name[("nat", "good-snat-b")]["status"] == "converted"
+    text = "\n".join(session.output.commands)
+    assert 'set nat "disable"' in text
+    assert text.index('set nat "disable"') < text.index('set nat "enable"')

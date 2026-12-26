@@ -1,77 +1,50 @@
-# Pair-specific migration architecture
+# Unified Offline Conversion Architecture
 
-This package contains directional migration planning. It is separate from source extraction and reporting and must not introduce a vendor-neutral firewall IR.
+This package implements a single, support-first, scope-aware offline conversion engine shared by all six supported directional firewall conversion pairs without introducing a vendor-neutral firewall IR.
 
-Implemented directional pairs:
+## Supported conversion pairs
 
-```text
-Cisco ASA → FortiGate (reviewed offline export, FortiOS 7.4.6 Central NAT)
-Cisco ASA → Palo Alto PAN-OS (reviewed offline `.set` export, PAN-OS 11.1)
-Cisco ASA → Cisco FTD (reviewed offline FMC REST API request specification)
-Check Point R81 → Palo Alto PAN-OS (reviewed offline `.set` export, PAN-OS 11.1)
-Check Point R81 → FortiGate (reviewed offline `.conf` export, FortiOS 7.4.6 Central NAT)
-FortiGate → Palo Alto PAN-OS (reviewed offline export)
-FortiGate → Juniper SRX (reviewed offline export)
-FortiGate → Cisco ASA (reviewed offline export)
-FortiGate → Check Point (Management API request specification and separate Gaia file)
-Palo Alto PAN-OS → FortiGate (reviewed CLI export only)
-Palo Alto PAN-OS → Juniper SRX (reviewed offline export)
-Palo Alto PAN-OS → Cisco ASA (reviewed offline export)
-Palo Alto PAN-OS → Check Point (reviewed offline Management API request specification)
-Palo Alto PAN-OS → Cisco FTD (reviewed offline FMC REST API request specification)
-```
+- `fortigate_to_palo_alto` (FortiGate → PAN-OS 11.1 `.set`)
+- `palo_alto_to_fortigate` (PAN-OS → FortiGate 7.4.6 Central NAT `.conf`)
+- `cisco_asa_to_fortigate` (Cisco ASA → FortiGate 7.4.6 Central NAT `.conf`)
+- `cisco_asa_to_palo_alto` (Cisco ASA → PAN-OS 11.1 `.set`)
+- `checkpoint_to_fortigate` (Check Point R81 → FortiGate 7.4.6 Central NAT `.conf`)
+- `checkpoint_to_palo_alto` (Check Point R81 → PAN-OS 11.1 `.set`)
 
-These are partial, directional implementations producing **offline reviewed exports** (`deployment_available=False` across all pairs). FMC-managed Cisco FTD targets the bounded FMC REST API 7.7.0 request schemas; it does not execute requests or deploy to a device. FDM and FTD CLI/device output remain separate products.
+All pairs produce **offline candidate exports** (`offline_only=True`, `offline_candidate=True`, `destination_verified=False`). Read Config and source reporting remain independent of conversion.
 
-Use the [migration pipeline overview](../../../docs/architecture/migration.md) and [`docs/references/vendor/`](../../../docs/references/vendor/)
-for current versions, feature subsets, destination-comparison limits and manual
-activation requirements. `builtin.py` registers implemented planners and public
-workflow metadata; `/api/migration/pairs` exposes that metadata. This architecture
-guide is not an independent capability policy.
-
-Current flow:
+## Shared pipeline
 
 ```text
-Source VendorConfig / DerivedViews
-→ Pair-specific Requirements
-→ Target Evidence / Engineer Decisions
-→ Deterministic Design Session
-→ Pair-specific MigrationPlan
-→ Target Validation / Object Reuse
-→ Dependency-aware CREATE / CONFIGURE / REUSE / BLOCK disposition
-→ Validation
-→ RenderedMigration
+Existing Native Source Analysis (L1 AnalysisCache)
+    -> Supported Scope Filter & Candidate Selection (L2 ConversionCache)
+    -> Unit Fingerprint Resolution (L3 ConversionCache)
+    -> Execute Missing or Dirty Capability Handlers Only
+    -> Cross-Family Validation & Native Rendering
+    -> Retained Session & Output (L4 ConversionCache)
+    -> Export (zero semantic conversion, bound to exact revision)
 ```
 
-A pair-specific migration plan is not a target `VendorConfig` or a complete target configuration. It contains pair-owned planned items, source provenance, review status, and findings required to produce a reviewed migration artifact. Source reporting remains independent of conversion, and pair implementations do not import other pair implementations.
+## Shared modules
 
-Package responsibilities:
+- `engine.py` — Single `ConversionEngine` orchestrating scope resolution, L3 unit execution, recursive mapping patches (`None` deletes keys), revision concurrency checks, and zero-conversion exports.
+- `contracts.py` — Unified `ConversionCapability`, `UnitContext`, `UnitResult`, `AssembledOutput`, `ConversionOutput`, `ConversionSession`, and `ConversionPairProvider` contracts.
+- `registry.py` — Single `ConversionPairRegistry` (`conversion_pairs`).
+- `builtin.py` — Single `register_builtin_conversion_pairs()` entry point.
+- `dependencies.py` — Scope validation, topological capability ordering, explicit mapping-key matching, and deterministic fingerprinting.
+- `cache.py` — Bounded, session-isolated, LRU+TTL+byte-budget in-memory cache (L2 scope, L3 converted `UnitResult`, L4 sessions).
+- `artifact.py` — Canonical SHA-256 fingerprinting (handles dataclasses, enums, sets, tuples, bytes, and tuple-key dicts) and command digest helpers.
+- `asa_provider.py` / `checkpoint_provider.py` — Shared scoped unit helpers for ASA and Check Point pairs (no fallback to legacy full planners).
 
-```text
-planning/          deterministic source-to-plan mappings
-design/            deterministic reviewed design session
-review/            engineer-facing review context and evidence
-target/            target evidence, reuse, validation, and disposition
-recommendations/   pair-specific guidance only
-rendering/         pair-specific target CLI or API request rendering
-application/       workflow-facing application services
-```
+## Unified API
 
-Import implementation modules from these grouped packages directly. Do not add top-level compatibility shim modules that duplicate `planning/`, `rendering/`, `review/`, `target/`, or `recommendations/`.
+All pairs share one API surface in `src/fwmigrate/web_api/conversion.py`:
 
-Do not add generic source/target models, shared cross-vendor mapping tables, a `TargetVendorConfig` abstraction, or a vendor-neutral migration IR. Unimplemented migration pairs must fail closed.
+- `GET /api/conversion/pairs`
+- `POST /api/conversion`
+- `PATCH /api/conversion/<conversion_id>`
+- `GET /api/conversion/<conversion_id>/result`
+- `GET /api/conversion/<conversion_id>/export?revision=<n>&format=commands|bundle|report`
+- `DELETE /api/conversion/<conversion_id>`
 
-The reverse pair has its own `FGMigrationPlan`, options, target evidence,
-deterministic approval, application facade, and FortiOS renderer under
-`palo_alto_to_fortigate/`. It consumes the existing native PAN-OS analysis directly.
-It does not call the forward converter or construct a target source-model object.
-It has no live FortiGate deployment path.
-See [`docs/architecture/migration.md`](../../../docs/architecture/migration.md) and `palo_alto_to_fortigate/`.
-
-The Check Point pair is owned by `fortigate_to_checkpoint/`. It emits only
-version-pinned Management API request templates and a separate reviewed Gaia
-static-route file. UID dependencies are response bindings. Optional existing
-Management snapshots support exact object reuse by UID and cleanup-only Drop
-rulebase insertion. Management evidence does not verify Gaia routes. It has no
-live Management API client.
-See [`docs/architecture/migration.md`](../../../docs/architecture/migration.md) and `fortigate_to_checkpoint/`.
+See [`docs/architecture/migration.md`](../../../docs/architecture/migration.md) for architectural boundaries and cache semantics.

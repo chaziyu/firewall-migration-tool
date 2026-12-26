@@ -22,9 +22,13 @@ def _valid_scoped_key(value, kinds=None):
 def parse_conversion_settings(value):
     if value is None:
         return {}
-    if not isinstance(value, dict) or set(value) - {'target_model', 'panos_version', 'excluded_interfaces', 'management_profiles', 'generated_management_profiles', 'existing_vpns', 'vpn_parameters', 'security_profiles', 'identity_mappings', 'identity_prerequisites', 'vip_external_zones'}:
+    if not isinstance(value, dict) or set(value) - {'target_model', 'panos_version', 'excluded_interfaces', 'management_profiles', 'generated_management_profiles', 'existing_vpns', 'vpn_parameters', 'security_profiles', 'identity_mappings', 'identity_prerequisites', 'vip_external_zones', 'planning_scope'}:
         raise ValueError('Invalid conversion settings')
     result = dict(value)
+    if result.get('planning_scope', 'full') not in ('full', 'services', 'objects', 'addresses'):
+        raise ValueError('Unsupported early conversion scope')
+    if result.get('planning_scope', 'full') != 'full' and set(result) - {'planning_scope', 'panos_version'}:
+        raise ValueError('Object-only scope does not accept network or policy settings')
     from .name_validation import zone_name_issue
     vip_zones = result.get('vip_external_zones', {})
     if not isinstance(vip_zones, dict):
@@ -106,9 +110,8 @@ def parse_conversion_settings(value):
     return result
 
 
-def bind_vip_external_zones(plan, settings, target=None, device=None):
-    """Verify explicit target choices against planned zones or selected destination evidence."""
-    from .suggestions import _device
+def bind_vip_external_zones(plan, settings):
+    """Verify explicit VIP external zone choices against planned zones."""
     references = set()
     for vdom, mappings in settings.get('vip_external_zones', {}).items():
         for name, zone in mappings.items():
@@ -119,11 +122,7 @@ def bind_vip_external_zones(plan, settings, target=None, device=None):
                 raise ValueError(f'VIP {vdom}/{name} requires a selected target VSYS')
             if any(item.target_vsys == vsys and item.target_name == zone for item in plan.zones):
                 continue
-            matches = [item for item in getattr(getattr(target, 'config', None), 'zones', ())
-                       if device and _device(item) == device and getattr(item.scope, 'vsys', None) == vsys
-                       and item.name == zone]
-            if len(matches) != 1 or matches[0].network_type != 'layer3' or matches[0].raw_extra:
-                raise ValueError(f'VIP {vdom}/{name}: original-packet destination zone is unavailable in target VSYS {vsys}')
+            raise ValueError(f'VIP {vdom}/{name}: original-packet destination zone is unavailable in target VSYS {vsys}')
             references.add((vsys, zone))
     return replace(plan, target_zone_references=tuple(sorted(references)))
 

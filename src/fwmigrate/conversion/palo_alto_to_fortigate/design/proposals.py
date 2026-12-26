@@ -8,7 +8,7 @@ from ..planning.naming import allocate_plan_names
 from ..planning.source_scope import identity, in_scope, select_source_scope, source_scopes
 
 
-def build_target_proposals(source, derived, options, evidence=None):
+def build_target_proposals(source, derived, options, *, planning_scope='full'):
     requested = options if isinstance(options, FGMigrationOptions) else FGMigrationOptions(**(options or {}))
     values = deepcopy(requested.to_dict())
     proposals = []
@@ -24,44 +24,17 @@ def build_target_proposals(source, derived, options, evidence=None):
     scope, _ = select_source_scope(source, FGMigrationOptions(**values))
     if scope is None:
         return FGMigrationOptions(**values), proposals
-    records = evidence["records"] if evidence else ()
     if not values["vdom"]:
-        vdoms = sorted({r.vdom for r in records if r.source_path == "system settings" and r.vdom})
-        if len(vdoms) == 1:
-            values["vdom"] = propose("vdom", vdoms[0], "One destination VDOM has explicit settings.", "TARGET")
-        elif evidence is None:
-            values["vdom"] = propose("vdom", "root", "Proposed offline root VDOM; confirm target ownership.")
+        values["vdom"] = propose("vdom", "root", "Proposed offline root VDOM; confirm target ownership.")
     profile = values["profile"]
-    baseline = {"fortios_version": "7.4.6", "operating_mode": "nat", "ngfw_mode": "profile-based"}
-    settings = [r for r in records if r.source_path == "system settings" and r.vdom == values["vdom"]]
-    globals_ = [r for r in records if r.source_path == "system global"]
-    observed = {"fortios_version": evidence["version"]} if evidence else {}
-    if len(settings) == 1:
-        observed.update({"operating_mode": settings[0].values.get("opmode"), "ngfw_mode": settings[0].values.get("ngfw-mode"),
-                         "nat_mode": {"enable": "central", "disable": "policy"}.get(settings[0].values.get("central-nat"))})
-    if len(globals_) == 1:
-        observed["vdom_mode"] = {"no-vdom": "single", "multi-vdom": "multi"}.get(globals_[0].values.get("vdom-mode"))
-    if evidence is None:
-        baseline.update({"nat_mode": "central", "vdom_mode": "single" if values["vdom"] == "root" else "multi"})
-    for field in (*baseline, "nat_mode", "vdom_mode"):
-        if profile.get(field):
-            continue
-        value = observed.get(field) or baseline.get(field)
-        if value:
+    baseline = {"fortios_version": "7.4.6", "operating_mode": "nat", "ngfw_mode": "profile-based",
+                "nat_mode": "central", "vdom_mode": "single" if values["vdom"] == "root" else "multi"}
+    for field, value in baseline.items():
+        if not profile.get(field):
             profile[field] = propose("profile:" + field, value,
-                                     "Explicit destination setting." if observed.get(field) else "Proposed supported command baseline; device modes are not changed.",
-                                     "TARGET" if observed.get(field) else "DERIVED")
-    if "ports" not in profile and evidence and not evidence["validation_errors"]:
-        ports = []
-        for r in records:
-            if (r.source_path == "system interface" and r.object_name and r.values.get("type") == "physical"
-                    and str(r.values.get("ip", "")) == "0.0.0.0 0.0.0.0"
-                    and r.values.get("vdom") == values["vdom"]
-                    and (r.cli_scope, r.vdom, r.source_path, r.object_name) not in evidence["duplicates"]
-                    and not any(r.object_name in str(other.values) for other in records if other is not r)):
-                ports.append(r.object_name)
-        if ports:
-            profile["ports"] = propose("profile:ports", sorted(set(ports)), "Explicit unaddressed, unreferenced physical ports; inventory may be incomplete.", "TARGET")
+                                    "Proposed supported command baseline; device modes are not changed.")
+    if planning_scope != "full":
+        return FGMigrationOptions(**values), proposals
     names = {name for zone in source.zones if in_scope(zone, scope) for name in zone.members or ()}
     names.update(name for item in source.interface_imports if in_scope(item, scope) for name in item.interfaces or ())
     interfaces = [item for item in (*source.interfaces, *source.interface_units)
@@ -70,7 +43,7 @@ def build_target_proposals(source, derived, options, evidence=None):
     names.update(item.name for item in source.interfaces
                  if item.scope and item.scope.device_name == scope.device_name and getattr(item, "aggregate_group", None) in names)
     selected = sorted((item for item in interfaces if item.name in names), key=lambda item: item.name)
-    assumed_layout = evidence is None and "ports" not in profile
+    assumed_layout = "ports" not in profile
     layout = {}
     if assumed_layout:
         counts = Counter(item.name for item in selected)

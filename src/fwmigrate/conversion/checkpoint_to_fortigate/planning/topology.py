@@ -10,7 +10,7 @@ from ..models import CPFGPlanItem
 from ..options import CPFGMigrationOptions
 from .naming import DeterministicNamingRegistry, item_key, sanitize_fg_name
 from .objects import ref_uid_name
-from .source_scope import ScopedCheckPointConfig
+from ...checkpoint_source_scope import ScopedCheckPointConfig
 
 
 @dataclass

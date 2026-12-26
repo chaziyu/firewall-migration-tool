@@ -160,9 +160,10 @@ def build_decision_set(config, derived, requirements, previous=None) -> PANMigra
     requirements = requirements or build_mapping_requirements(config, derived)
     previous_by_key = {item.key: item for item in getattr(previous, "decisions", ())}
     zones_by_vdom: dict[str, list[str]] = {}
-    for zone in getattr(config, "zones", ()):
-        if zone.name:
-            zones_by_vdom.setdefault(zone.vdom or "root", []).append(zone.name)
+    if requirements.get("interfaces"):
+        for zone in getattr(config, "zones", ()):
+            if zone.name:
+                zones_by_vdom.setdefault(zone.vdom or "root", []).append(zone.name)
     decisions = []
 
     def add(vdom, kind, name, field, *, suggestion=None, mode=PANDecisionMode.REQUIRED, reason="", impact=None,

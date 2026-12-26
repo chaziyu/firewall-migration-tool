@@ -36,7 +36,27 @@ class PANSetRenderer:
     def render(self, plan: PANMigrationPlan, validation: MigrationValidationResult | None = None, *,
                dispositions=None, render_blockers=None, decision_keys=None,
                configure_paths=None, virtual_router_names=()) -> RenderedMigration:
-        actual_validation = validate_plan(plan)
+        rendered, _ = self._render_with_validation(
+            plan, validation, dispositions=dispositions, render_blockers=render_blockers,
+            decision_keys=decision_keys, configure_paths=configure_paths,
+            virtual_router_names=virtual_router_names,
+        )
+        return rendered
+
+    def _render_with_validation(self, plan, validation=None, *, dispositions=None,
+                                render_blockers=None, decision_keys=None,
+                                configure_paths=None, virtual_router_names=(), predecessors=None,
+                                _prepared_validation=None):
+        # Keep the renderer authoritative, including for direct callers.
+        # The internal pipeline receives this same validation result for reporting.
+        if predecessors is None:
+            predecessors = policy_order_predecessors(plan)
+        # Only the private, server-retained path can supply a prevalidated plan.
+        # Public render() still recomputes validation and rejects mismatches.
+        if _prepared_validation is not None and _prepared_validation.plan is not plan:
+            raise ValueError("prepared validation belongs to a different plan")
+        actual_validation = (_prepared_validation if _prepared_validation is not None
+                             else validate_plan(plan, predecessors=predecessors))
         if validation is not None and validation != actual_validation:
             raise ValueError("validation result does not match this migration plan")
         validation = actual_validation
@@ -47,7 +67,7 @@ class PANSetRenderer:
         # approval pipeline. Never emit half of a partition in that case.
         groups = (*policy_fragment_groups(plan), *route_fragment_groups(plan))
         if central_nat_groups(plan):
-            index = build_plan_dependency_index(plan, None)
+            index = build_plan_dependency_index(plan, None, predecessors=predecessors)
             blocked = [key for key, value in dispositions.items() if value == PANRenderDisposition.BLOCK]
             for group in central_nat_groups(plan).values():
                 blocked.extend(item_key(row) for row in group if _key(row) not in allowed or
@@ -55,7 +75,6 @@ class PANSetRenderer:
             for key in expand_plan_dependents(index, blocked):
                 dispositions[key] = PANRenderDisposition.BLOCK
                 render_blockers.setdefault(key, []).append('CENTRAL_NAT_DEPENDENCY_BLOCKED')
-        predecessors = policy_order_predecessors(plan)
         if groups:
             changed = True
             while changed:
@@ -153,7 +172,7 @@ class PANSetRenderer:
         device_tail = [*interface_post, *dhcp_servers, *crypto_profiles, *routes]
         commands.extend(self._render_device_scope(device_tail))
         return RenderedMigration(tuple(commands), _report(plan, commands, validation, item_commands,
-                                                          dispositions, render_blockers, decision_keys))
+                                                          dispositions, render_blockers, decision_keys)), validation
 
     def _render_vsys_scope(self, vsys, items):
         return [_serialize(("vsys", vsys, *path[1:])) for _, paths in items for path in paths]

@@ -1,13 +1,13 @@
-"""Multi-pass Orchestrator & PairMigrationPlanner for Cisco ASA -> Palo Alto PAN-OS 11.1."""
+"""Multi-pass planner for Cisco ASA -> Palo Alto PAN-OS 11.1."""
 
 from __future__ import annotations
 
-from dataclasses import replace
 from typing import Any
 
+from ..dependencies import validate_scope as validate_planning_scope
 from .design.deterministic import finalize_deterministic_plan, sort_items_deterministically
-from .design.safety_validation import evaluate_deployment_readiness, resolve_safety_fixed_point
-from .models import ASAPAConversionResult, ASAPAMigrationPlan
+from .design.safety_validation import resolve_safety_fixed_point
+from .models import ASAPAMigrationPlan
 from .options import ASAPAMigrationOptions
 from .planning.naming import DeterministicNamingRegistry
 from .planning.nat import plan_nat
@@ -19,13 +19,7 @@ from .planning.services import plan_services
 from .planning.source_scope import resolve_source_scope
 from .planning.topology import plan_topology
 from .planning.vpn import plan_vpn
-from .rendering.set_writer import render_pan_set
-from .reporting.migration_report import build_coverage_report, build_migration_report
-from .target.comparison import compare_items_with_target
-from .target.requirements import verify_target_requirements
-from .target.snapshot import build_pan_target_snapshot, canonical_pan_fingerprint
-from .validation.references import validate_references_and_ordering
-from .validation.schema import validate_schema
+from .target.requirements import verify_offline_constraints
 
 
 def _coerce_options(options: ASAPAMigrationOptions | dict[str, Any] | None) -> ASAPAMigrationOptions:
@@ -43,13 +37,12 @@ def plan_migration(
     derived: Any,
     options: ASAPAMigrationOptions | dict[str, Any] | None = None,
     *,
-    target_snapshot: Any | None = None,
-    target_digest: str | None = None,
+    planning_scope: str = "full",
 ) -> ASAPAMigrationPlan:
+    scope_name = validate_planning_scope(planning_scope)
     opts = _coerce_options(options)
-    snap = build_pan_target_snapshot(target_snapshot, target_digest=target_digest)
     scoped, scope, scope_decs = resolve_source_scope(source, derived, opts)
-    req_check = verify_target_requirements(opts, snap)
+    req_check = verify_offline_constraints(opts)
 
     if scoped is None or scope.blocked:
         base = ASAPAMigrationPlan(
@@ -58,25 +51,45 @@ def plan_migration(
             scope=scope,
             items=(),
             decisions=(*scope_decs, *req_check.decisions),
-            findings=scope.issues,
+            findings=tuple(dict.fromkeys((*scope.issues, *req_check.blockers))),
             target_requirements=req_check.to_dict(),
+            deployment_ready=False,
+            deployment_blockers=tuple(dict.fromkeys((*scope.issues, *req_check.blockers))),
         )
-        base = evaluate_deployment_readiness(base)
         return finalize_deterministic_plan(base)
 
     naming = DeterministicNamingRegistry(opts.target_vsys, rename_on_conflict=opts.rename_on_conflict)
-    if snap is not None:
-        for sec, ns in (
-            ("address", "address"),
-            ("address-group", "address"),
-            ("service", "service"),
-            ("service-group", "service"),
-            ("schedule", "schedule"),
-            ("zone", "zone"),
-        ):
-            for obj in snap.objects_in(sec, opts.target_vsys):
-                if obj.name:
-                    naming.register_existing_target_object(ns, obj.name, canonical_pan_fingerprint(sec, obj.values))
+
+    # Early branch for isolated object scopes: skip topology, schedules, routes, NAT, VPN, policies.
+    if scope_name != "full":
+        items_parts = []
+        decs_parts = [*scope_decs, *req_check.decisions]
+        if scope_name in {"addresses", "objects"}:
+            objs = plan_objects(scoped, naming, opts.target_vsys)
+            items_parts.extend(objs.items)
+            decs_parts.extend(objs.decisions)
+        if scope_name in {"services", "objects"}:
+            svcs = plan_services(scoped, naming, opts.target_vsys)
+            items_parts.extend(svcs.items)
+            decs_parts.extend(svcs.decisions)
+        raw_items = sort_items_deterministically(tuple(items_parts))
+        safe_items, final_decs = resolve_safety_fixed_point(raw_items, tuple(decs_parts))
+        dedup_decs = tuple({d.decision_id: d for d in final_decs}.values())
+        findings = list(scope.issues)
+        findings.extend(req_check.blockers)
+        plan = ASAPAMigrationPlan(
+            target_vsys=opts.target_vsys,
+            virtual_router=opts.virtual_router,
+            scope=scope,
+            items=safe_items,
+            decisions=dedup_decs,
+            findings=tuple(dict.fromkeys(findings)),
+            object_mapping=naming.mapping_pairs(),
+            target_requirements=req_check.to_dict(),
+            deployment_ready=False,
+            deployment_blockers=tuple(dict.fromkeys(req_check.blockers)),
+        )
+        return finalize_deterministic_plan(plan)
 
     objs = plan_objects(scoped, naming, opts.target_vsys)
     svcs = plan_services(scoped, naming, opts.target_vsys)
@@ -94,8 +107,7 @@ def plan_migration(
         *scope_decs, *req_check.decisions, *topo.decisions, *objs.decisions, *svcs.decisions,
         *scheds.decisions, *routes.decisions, *nat.decisions, *vpn.decisions, *pols.decisions,
     )
-    compared_items, cmp_decs = compare_items_with_target(raw_items, snap, opts)
-    safe_items, final_decs = resolve_safety_fixed_point(compared_items, (*raw_decs, *cmp_decs))
+    safe_items, final_decs = resolve_safety_fixed_point(raw_items, raw_decs)
     dedup_decs = tuple({d.decision_id: d for d in final_decs}.values())
 
     findings = list(scope.issues)
@@ -129,75 +141,10 @@ def plan_migration(
         translation_index=t_index_docs,
         reconciliation_notes=tuple(pols.reconciliation_notes),
         target_requirements=req_check.to_dict(),
+        deployment_ready=False,
+        deployment_blockers=tuple(dict.fromkeys(req_check.blockers)),
     )
-    plan = evaluate_deployment_readiness(plan)
     return finalize_deterministic_plan(plan)
-
-
-def convert(
-    analysis: Any,
-    options: ASAPAMigrationOptions | dict[str, Any] | None = None,
-    target_snapshot: Any | None = None,
-    *,
-    target_digest: str | None = None,
-) -> ASAPAConversionResult:
-    source = getattr(analysis, "config", analysis)
-    derived = getattr(analysis, "derived", None)
-    plan = plan_migration(source, derived, options, target_snapshot=target_snapshot, target_digest=target_digest)
-
-    schema_errs = validate_schema(plan)
-    ref_errs, order_errs = validate_references_and_ordering(plan)
-    if schema_errs or ref_errs or order_errs:
-        plan = replace(plan, deployment_ready=False, deployment_blockers=tuple(dict.fromkeys((*plan.deployment_blockers, *schema_errs, *ref_errs, *order_errs))))
-        plan = finalize_deterministic_plan(plan)
-
-    cand_cmds, cand_sha = render_pan_set(plan, mode="candidate")
-    dep_cmds, dep_sha_raw = render_pan_set(plan, mode="deployable")
-    dep_sha = dep_sha_raw if dep_cmds else None
-
-    val_report = {
-        "schema_errors": schema_errs,
-        "reference_errors": ref_errs,
-        "ordering_errors": order_errs,
-        "passed": not (schema_errs or ref_errs or order_errs),
-        "deployment_ready": plan.deployment_ready,
-        "deployment_blockers": list(plan.deployment_blockers),
-    }
-    cov_report = build_coverage_report(plan)
-    mig_report = build_migration_report(
-        plan,
-        validation_report=val_report,
-        coverage_report=cov_report,
-        candidate_sha256=cand_sha,
-        deployable_sha256=dep_sha,
-        candidate_count=len(cand_cmds),
-        deployable_count=len(dep_cmds),
-    )
-    manifest = {
-        "pair": "cisco_asa_to_palo_alto",
-        "target_version": plan.target_version,
-        "target_vsys": plan.target_vsys,
-        "virtual_router": plan.virtual_router,
-        "plan_digest": plan.plan_digest,
-        "deployment_ready": plan.deployment_ready,
-        "live_deployment_supported": False,
-        "blockers": list(plan.deployment_blockers),
-        "artifacts": {
-            "candidate_config": {"filename": "candidate_config.set", "sha256": cand_sha},
-            "deployable_config": {"filename": "deployable_config.set", "sha256": dep_sha} if dep_sha else None,
-        },
-    }
-    return ASAPAConversionResult(
-        plan=plan,
-        candidate_commands=cand_cmds,
-        deployable_commands=dep_cmds,
-        migration_report=mig_report,
-        validation_report=val_report,
-        coverage_report=cov_report,
-        deployment_manifest=manifest,
-        candidate_sha256=cand_sha,
-        deployable_sha256=dep_sha,
-    )
 
 
 class CiscoASAToPaloAltoPlanner:
@@ -209,12 +156,12 @@ class CiscoASAToPaloAltoPlanner:
         source: Any,
         derived: Any,
         options: ASAPAMigrationOptions | dict[str, Any] | None = None,
-        **kwargs: Any,
+        *,
+        planning_scope: str = "full",
     ) -> ASAPAMigrationPlan:
         return plan_migration(
             source,
             derived,
             options,
-            target_snapshot=kwargs.get("target_snapshot"),
-            target_digest=kwargs.get("target_digest"),
+            planning_scope=planning_scope,
         )

@@ -14,7 +14,7 @@ from fwmigrate.web import create_app
 from scripts.desktop_runtime.file_store import _DesktopTransferStore
 from scripts.desktop_runtime.middleware import _LazyFlaskWSGI
 from tests.support.analysis import SAMPLE_TSF_LOG, SAMPLE_TSF_TECHSUPPORT, make_zip_bytes
-from tests.support.web import approved_migrate
+from tests.support.web import generate_migration
 from tests.web.test_web_migration_artifacts import FIXTURE, MAPPING
 
 
@@ -58,7 +58,7 @@ def test_generated_exports_use_one_time_desktop_stream(tmp_path):
     assert fallback.data.startswith(b"PK")
     fallback.close()
     assert budget.reserved_bytes == 0
-    plan = approved_migrate(browser, json={"source": source, "mapping": MAPPING}).get_json()
+    plan = generate_migration(browser, json={"source": source, "mapping": MAPPING}).get_json()
     for route, payload, ext in [
         ("/api/extract/excel", {"source_vendor": "fortigate", "source": source}, ".xlsx"),
         ("/api/source/pm-lookup/export", {"source_vendor": "fortigate", "source": source}, ".xlsx"),

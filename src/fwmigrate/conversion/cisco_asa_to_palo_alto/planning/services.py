@@ -8,7 +8,7 @@ from typing import Any
 from ..models import MigrationDecision, PlannedItem, PlanningStatus, TargetAction, ValidationStatus, stable_id
 from ..semantics.traffic_match import PortRange
 from ..target.capabilities import PANOS_VERIFIED_PROTOCOL_APPLICATIONS
-from ..target.snapshot import canonical_pan_fingerprint
+from .objects import canonical_pan_fingerprint
 from .naming import DeterministicNamingRegistry
 from .source_scope import ScopedASAConfig
 

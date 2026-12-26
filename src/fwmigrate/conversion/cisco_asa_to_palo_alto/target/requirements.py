@@ -43,10 +43,10 @@ class TargetRequirementCheck:
         }
 
 
-def verify_target_requirements(
+def verify_offline_constraints(
     options: ASAPAMigrationOptions,
-    snapshot: Any | None,
 ) -> TargetRequirementCheck:
+    """Validate source-only PAN-OS 11.1 target intent without claiming destination verification."""
     decisions: list[MigrationDecision] = []
     blockers: list[str] = []
 
@@ -80,68 +80,16 @@ def verify_target_requirements(
             )
         )
 
-    if snapshot is None:
-        decisions.append(
-            MigrationDecision(
-                decision_id=stable_id("dec", "pan-snap-missing", options.target_vsys),
-                code="TARGET_SNAPSHOT_REQUIRED",
-                severity="blocker",
-                source_context=options.source_context,
-                source_reference="target_snapshot",
-                reason="Target PAN-OS snapshot is missing; version, VSYS, standalone mode, and conflicts cannot be verified.",
-                required_action="Provide a PAN-OS 11.1 XML target snapshot to unlock deployable `.set` output.",
-            )
-        )
-        return TargetRequirementCheck(
-            target_version=options.target_version,
-            target_vsys=options.target_vsys,
-            virtual_router=options.virtual_router,
-            management_mode=options.management_mode,
-            snapshot_present=False,
-            version_verified=False,
-            standalone_verified=False,
-            vsys_verified=False,
-            status="UNVERIFIED_TARGET_REQUIREMENT",
-            blockers=tuple(blockers),
-            decisions=tuple(decisions),
-        )
-
-    version_ok = bool(snapshot.version and str(snapshot.version).startswith("11.1"))
-    if not version_ok:
-        msg = f"Target PAN-OS snapshot version is '{snapshot.version or 'unknown'}', expected '11.1'."
-        blockers.append(msg)
-        decisions.append(
-            MigrationDecision(
-                decision_id=stable_id("dec", "pan-snap-ver", snapshot.version),
-                code="UNVERIFIED_TARGET_CAPABILITY",
-                severity="blocker",
-                source_context=options.source_context,
-                source_reference="target_snapshot.version",
-                reason=msg,
-                required_action="Ensure target firewall runs PAN-OS 11.1.",
-            )
-        )
-
-    standalone_ok = not snapshot.is_panorama
-    if not standalone_ok:
-        msg = "Target PAN-OS snapshot contains Panorama device-group/template scopes; standalone firewall required."
-        blockers.append(msg)
-
-    vsys_ok = options.target_vsys in snapshot.available_vsys or not snapshot.available_vsys
-    if snapshot.available_vsys and options.target_vsys not in snapshot.available_vsys:
-        msg = f"Target VSYS '{options.target_vsys}' not found in snapshot VSYS list {sorted(snapshot.available_vsys)}."
-        blockers.append(msg)
-
-    status = "BLOCKED_TARGET_REQUIREMENT" if blockers else "VERIFIED"
+    status = "BLOCKED_TARGET_REQUIREMENT" if blockers else "UNVERIFIED_OFFLINE"
     return TargetRequirementCheck(
         target_version=options.target_version,
         target_vsys=options.target_vsys,
         virtual_router=options.virtual_router,
         management_mode=options.management_mode,
-        snapshot_present=True,
-        version_verified=version_ok,
-        standalone_verified=standalone_ok,
-        vsys_verified=vsys_ok,
+        snapshot_present=False,
+        version_verified=False,
+        standalone_verified=False,
+        vsys_verified=False,
         status=status,
         blockers=tuple(blockers),
         decisions=tuple(decisions),
