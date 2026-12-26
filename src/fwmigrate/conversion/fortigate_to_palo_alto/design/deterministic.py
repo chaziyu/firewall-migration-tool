@@ -479,7 +479,8 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
                              design_digest(decisions.to_dict()), plan, prepared_options,
                              validation, predecessors, index,
                              tuple((item.key, item.value) for item in provisional.decisions), requirements,
-                             coverage, ready_keys)
+                             coverage, ready_keys, dispositions,
+                             {key: tuple(reasons) for key, reasons in blockers.items()})
 
 
 def approve_draft(decisions, draft, selected_groups, *, approved_groups=(), _body=None):

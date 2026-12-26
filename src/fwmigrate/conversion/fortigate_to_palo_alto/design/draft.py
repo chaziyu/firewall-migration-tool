@@ -45,6 +45,8 @@ class PANMigrationDraft:
     prepared_requirements: object = field(default=None, repr=False, compare=False)
     prepared_coverage: object = field(default=None, repr=False, compare=False)
     prepared_ready_keys: frozenset = field(default_factory=frozenset, repr=False, compare=False)
+    prepared_dispositions: dict = field(default_factory=dict, repr=False, compare=False)
+    prepared_blockers: dict = field(default_factory=dict, repr=False, compare=False)
 
     def to_dict(self):
         body = {"envelope_type": "pan_migration_draft", "schema_version": 1,

@@ -219,7 +219,9 @@ def run_migration_pipeline(
         current, target_warnings = suggest_from_target(source, current, target, target_device)
 
     # All target validation and planning use the same final decisions.
-    target_findings = validate_against_target(source, current, target, target_device)
+    # The retained offline review has already checked all proposed mappings.
+    # A dependency-closed READY subset cannot introduce a mapping conflict.
+    target_findings = () if _trusted_prepared_decisions else validate_against_target(source, current, target, target_device)
     final_options = current.to_options()
     if options is not None:
         final_options = replace(final_options, service_names=(options.service_names
@@ -256,12 +258,19 @@ def run_migration_pipeline(
     predecessors = retained.prepared_predecessors if reuse_prepared else policy_order_predecessors(plan)
     dependencies = (retained.prepared_index if reuse_prepared and retained.prepared_index is not None else
                     build_plan_dependency_index(plan, current, predecessors=predecessors))
-    target_plan_findings = validate_target_plan(
-        plan, target_object_reuse, target_findings, current, dependencies
-    )
-    dispositions, render_blockers = assess_target_plan(
-        plan, target_object_reuse, target_findings, current, dependencies
-    )
+    if _trusted_prepared_decisions:
+        target_plan_findings = ()
+        # Copy before applying selection-specific blocks; the retained review
+        # must remain reusable for a different selection.
+        dispositions = dict(retained.prepared_dispositions)
+        render_blockers = {key: list(reasons) for key, reasons in retained.prepared_blockers.items()}
+    else:
+        target_plan_findings = validate_target_plan(
+            plan, target_object_reuse, target_findings, current, dependencies
+        )
+        dispositions, render_blockers = assess_target_plan(
+            plan, target_object_reuse, target_findings, current, dependencies
+        )
     if approved_item_keys is not None:
         from .target.plan_validation import PANRenderDisposition, _items
         from .plan_dependencies import expand_plan_dependents

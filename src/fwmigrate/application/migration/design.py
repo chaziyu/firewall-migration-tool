@@ -90,6 +90,35 @@ class MigrationDesignService:
         planner = self.deps.migration_planners.get(request.source_vendor, request.target_vendor)
         return planner.plan(clone_analysis(request.source), **request.options)
 
+    def prepare_offline_design(self, entry: AnalysisResult, options: dict[str, Any]) -> dict[str, Any]:
+        """Build the source-only draft directly from the cached source analysis."""
+        require_complete_collection(entry)
+        app_mod = _fg_pa_app()
+        analysis = entry.analysis
+        config, derived = analysis.extracted.config, analysis.derived
+        settings = app_mod.draft_context(
+            entry.source_digest, workflow_mode="OFFLINE_EXPORT",
+            conversion_settings=options.get("conversion_settings"),
+        ).get("conversion_settings", {})
+        started = perf_counter()
+        requirements = app_mod.build_mapping_requirements(
+            config, derived, include_configuration=True,
+            planning_scope=settings.get("planning_scope", "full"),
+        )
+        decisions = app_mod.build_decision_set(config, derived, requirements)
+        draft = app_mod.build_deterministic_draft(
+            config, derived, decisions, source_digest=entry.source_digest,
+            workflow_mode="OFFLINE_EXPORT", conversion_settings=settings,
+            overrides=options.get("draft_overrides"),
+            service_names=options.get("service_name_overrides"),
+            requirements=requirements, source_inventory=analysis.extracted.source_objects,
+        )
+        body = draft.to_dict()
+        logging.getLogger(__name__).debug("PAN offline preparation %.1f ms",
+                                        (perf_counter() - started) * 1000)
+        return {"state": {"decisions": decisions, "target_context": None, "_draft_body": body},
+                "draft": draft}
+
     def build_deterministic_state(
         self,
         payload: dict[str, Any],

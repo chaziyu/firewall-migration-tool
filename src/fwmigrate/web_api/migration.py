@@ -99,16 +99,7 @@ def register_migration_routes(
 
     def _workspace_draft(entry, options, *, lookup_only=False):
         def build(analysis, values, source_digest):
-            state, draft, _ = MigrationDesignService(_deps()).build_deterministic_state(
-                values, entry, target_context_loader=_target_evidence,
-                envelope_verifier=verify_envelope,
-                include_presentation=False,
-            )
-            # Retain only approval-relevant state; do not retain the cloned
-            # analysis, review evidence, or redundant presentation data.
-            return {"state": {"decisions": state["decisions"], "target_context": None,
-                              "_draft_body": draft.to_dict()},
-                    "draft": draft}
+            return MigrationDesignService(_deps()).prepare_offline_design(entry, values)
         return cached_migration_review(entry, options, build, lookup_only=lookup_only)
 
     def _legacy_decision_document(entry, prepared):

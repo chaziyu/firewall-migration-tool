@@ -539,6 +539,9 @@ def test_compact_generation_does_not_rebuild_decisions_or_roundtrip_approval(mon
     monkeypatch.setattr(MigrationApprovalService, "validate_reviewed_design_document", forbidden)
     monkeypatch.setattr(pair_app, "load_decision_document", forbidden)
     monkeypatch.setattr(pipeline, "build_decision_set", forbidden)
+    monkeypatch.setattr(pipeline, "validate_against_target", forbidden)
+    monkeypatch.setattr(pipeline, "validate_target_plan", forbidden)
+    monkeypatch.setattr(pipeline, "assess_target_plan", forbidden)
     response = client.post("/api/migration/design/generate", json={**payload,
         "draft_digest": draft["digest"], "selected_groups": selected})
     assert response.status_code == 200, response.get_json()
@@ -584,3 +587,19 @@ def test_retired_target_intent_cannot_modify_review_or_generation():
     assert client.post("/api/migration/design/prepare", json=edited).status_code == 400
     assert client.post("/api/migration/design/generate", json={**edited, "draft_digest": draft["digest"],
         "selected_groups": []}).status_code == 409
+
+
+def test_offline_prepare_never_enters_legacy_review_or_approval(monkeypatch):
+    from fwmigrate.application.migration.design import MigrationDesignService
+    from fwmigrate.application.migration.approval import MigrationApprovalService
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Source-only preparation entered a legacy workflow")
+
+    monkeypatch.setattr(MigrationDesignService, "build_deterministic_state", forbidden)
+    monkeypatch.setattr(MigrationApprovalService, "validate_reviewed_design_document", forbidden)
+    client, payload = setup(None)
+    payload.update(workflow_mode="OFFLINE_EXPORT", workspace_review=True, compact_review=True)
+    response = client.post("/api/migration/design/prepare", json=payload)
+    assert response.status_code == 200, response.get_json()
+    assert response.get_json()["draft"]["configuration"]
