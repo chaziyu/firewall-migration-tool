@@ -718,7 +718,14 @@ test('global settings retain property layout when navigating from an inventory s
   tree.find(node => node.props.id === 'subsection-tab-system_global').props.onClick()
   tree = render()
   assert.ok(tree.some(node => node.props.className === 'fw-singleton-grid-wrap'))
-  assert.ok(tree.some(node => node.props.children === 'global-device'))
+  // The hook harness intentionally does not expand SingletonPropertyGrid's internals.
+  // Assert that exactly the unscoped global record reaches the real property-grid renderer.
+  const grids = tree.filter(node => node.type?.name === 'SingletonPropertyGrid')
+  assert.equal(grids.length, 1)
+  assert.equal(grids[0].props.subsection, 'system_global')
+  assert.equal(grids[0].props.row.hostname, 'global-device')
+  const groups = presentation.singletonPropertyGroups(grids[0].props.row, 'system_global', 'fortigate').groups
+  assert.ok(groups.flatMap(group => group.fields).some(field => field.key === 'hostname' && field.value === 'global-device'))
   assert.ok(!tree.some(node => node.props.placeholder === 'Filter rows...'))
   assert.ok(!tree.some(node => node.props['aria-label'] === 'Filter settings scope'))
 })
