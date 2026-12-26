@@ -1,6 +1,5 @@
-from tests.support.web import approved_migrate, approved_payload
+from tests.support.web import generate_migration, generation_payload
 import io
-import json
 import zipfile
 from fwmigrate.web import create_app
 from pathlib import Path
@@ -33,7 +32,7 @@ def test_project_save_and_resume_endpoints_are_removed():
 def test_migration_endpoint_rejects_unsupported_pair():
     client = create_app({"TESTING": True}).test_client()
     response = client.post(
-        "/api/migrate",
+        "/api/migration/design/generate",
         data={
             "source_vendor": "cisco_asa",
             "target_vendor": "palo_alto",
@@ -47,235 +46,41 @@ def test_migration_endpoint_rejects_unsupported_pair():
     assert response.get_json() == {"success": False, "error": "Only fortigate -> palo_alto is supported"}
 
 
-def test_target_preview_adds_pending_evidence_based_suggestions():
-    client = create_app({"TESTING": True}).test_client()
-    source_preview = _preview(client)
-    target_preview = _target_preview(client)
-    response = client.post("/api/migration/design/prepare", json={
-        "source": source_preview,
-        "target_source": target_preview,
-    })
-    assert response.status_code == 200
-    payload = response.get_json()
-    assert payload["target_devices"] == ["integrated-fw"]
-    assert payload["target_device_metadata"][0]["name"] == "integrated-fw"
-    assert payload["target_evidence"]["vendor"] == "palo_alto"
-    decisions = {(item["source_name"], item["target_field"]): item for item in payload["decisions"]["decisions"]}
-    lan_interface = decisions[("lan", "target_interface")]
-    assert lan_interface["suggested_value"] == "ethernet1/1"
-    assert lan_interface["mode"] == "SUGGESTED"
-    assert lan_interface["review_state"] == "PENDING"
-    assert lan_interface["evidence_source"] == "TARGET"
-    assert lan_interface["evidence_type"] == "TARGET_INTERFACE_ADDRESS"
-    assert payload["decision_evidence"][lan_interface["key"]] == "TARGET"
-    assert payload["evidence_summary"]["target_backed"] >= 1
-    suggested_candidate = next(
-        item for item in payload["decision_candidates"][lan_interface["key"]]
-        if item["value"] == lan_interface["suggested_value"]
-    )
-    assert suggested_candidate["class"] == "STRONG"
-
-    lan_zone = decisions[("lan", "target_zone")]
-    assert lan_zone["suggested_value"] == "trust"
-    assert "auto_decisions" not in payload
-    assert "source_ip" in payload["decision_context"][lan_interface["key"]]
-    assert "decision_candidates" not in payload["decision_document"]
-    assert set(payload["review_summary"]) == {"auto_resolved", "ready_to_confirm", "choose_candidate", "needs_input", "conflicts", "confirmed"}
-    lan_group = next(item for item in payload["review_groups"] if item["source_name"] == "lan")
-    assert {item["target_field"] for item in lan_group["decisions"]} >= {"target_interface", "target_zone"}
-    assert lan_group["queue"] in {"READY_TO_CONFIRM", "CHOOSE_CANDIDATE", "NEEDS_INPUT"}
-    assert decisions[("root", "vsys")]["suggested_value"] == "vsys1"
-    assert decisions[("root", "virtual_router")]["suggested_value"] == "vr-main"
-
-
-def test_migrate_rejects_unsigned_automated_decision_document():
+def test_destination_preview_cannot_feed_conversion():
     client = create_app({"TESTING": True}).test_client()
     source_preview, target_preview = _preview(client), _target_preview(client)
-    requirements = client.post("/api/migration/design/prepare", json={
-        "source": source_preview,
-        "target_source": target_preview,
-    }).get_json()
-
-    response = client.post("/api/migrate", json={
-        "source": source_preview,
-        "target_source": target_preview,
-        "decision_document": requirements["decision_document"],
-    })
+    response = client.post("/api/migration/design/prepare", json={
+        "source": source_preview, "target_source": target_preview})
     assert response.status_code == 400
-    assert 'artifact' not in response.get_json()
+    assert "draft" not in response.get_json()
 
 
 def test_legacy_automation_endpoint_is_retired():
     client = create_app({"TESTING": True}).test_client()
-    for endpoint in ("automation/run", "decisions/approve", "rules/apply"):
+    for endpoint in ("automation/run", "decisions/approve", "rules/apply", "design/approve"):
         assert client.post(f"/api/migration/{endpoint}", json={}).status_code == 404
+    assert client.post("/api/migrate", json={}).status_code == 404
 
 
-def _historical_auto_document(requirements):
-    # Historical document fixture; stale-evidence checks still apply.
-    document = json.loads(json.dumps(requirements["decision_document"]))
-    for row in document["decisions"]:
-        if row.get("suggested_value") and row.get("evidence_source") == "TARGET":
-            value = row["suggested_value"]
-            row.update(value=value, review_state="CONFIRMED",
-                       evidence_source="DERIVED", evidence_type="AUTOMATION_VERIFIED",
-                       evidence_value=value, target_object=value,
-                       evidence_target_digest=requirements["target_evidence"]["config_digest"],
-                       evidence_target_device=requirements["target_evidence"]["device"])
-    return document
-
-
-def test_source_only_requirements_show_facts_and_next_action_without_candidates():
+def test_source_only_review_exposes_current_mapping_proposals():
     client = create_app({"TESTING": True}).test_client()
     source_preview = _preview(client)
     payload = client.post("/api/migration/design/prepare", json={"source": source_preview}).get_json()
-    decision = next(item for item in payload["decisions"]["decisions"]
-                    if item["source_kind"] == "interface" and item["target_field"] == "target_zone")
-    assert payload["decision_candidates"] == {}
-    context = payload["decision_context"][decision["key"]]
-    assert context["affected_count"] >= 0
-    assert context["source_ip"]
+    assert set(payload) == {"success", "source_digest", "draft"}
+    assert not payload["draft"]["destination_verified"]
+    assert any(row["source_kind"] == "interface" and row["target_field"] == "target_zone"
+               for row in payload["draft"]["decisions"])
+    assert not any(row["approved"] for row in payload["draft"]["decisions"])
 
 
-def test_changed_target_evidence_restores_decisions_and_reports_staleness():
-    client = create_app({"TESTING": True}).test_client()
-    source_preview = _preview(client)
-    first_target = _target_preview(client)
-    first = client.post("/api/migration/design/prepare", json={
-        "source": source_preview,
-        "target_source": first_target,
-    }).get_json()
-    document = first["decision_document"]
-    decision = next(item for item in document["decisions"]
-                    if item["source_kind"] == "vdom" and item["target_field"] == "vsys")
-    decision.update(value="vsys1", review_state="CONFIRMED")
-
-    second_target_response = client.post("/api/preview", data={
-        "source_vendor": "palo_alto",
-        "file": (io.BytesIO(PANOS_TARGET_FIXTURE.read_bytes() + b"\n"), "changed-target.xml"),
-    }, content_type="multipart/form-data")
-    assert second_target_response.status_code == 200
-    second_target = second_target_response.get_json()["source_evidence"]
-    second = client.post("/api/migration/design/prepare", json={
-        "source": source_preview,
-        "target_source": second_target,
-        "decision_document": document,
-    })
-    assert second.status_code == 200
-    payload = second.get_json()
-    restored = next(item for item in payload["decisions"]["decisions"]
-                    if item["source_kind"] == "vdom" and item["target_field"] == "vsys")
-    assert restored["value"] == "vsys1"
-    assert restored["review_state"] == "CONFIRMED"
-    assert payload["target_evidence_changed"] is True
-
-    migration = client.post("/api/migrate", json={
-        "source": source_preview,
-        "decision_document": document,
-        "target_source": second_target,
-        "target_device": "integrated-fw",
-    })
-    assert migration.status_code == 400
-    assert 'artifact' not in migration.get_json()
-
-
-def test_changed_target_evidence_invalidates_auto_confirmations_until_reproved():
-    client = create_app({"TESTING": True}).test_client()
-    source_preview = _preview(client)
-    first_target = _target_preview(client)
-    requirements = client.post("/api/migration/design/prepare", json={
-        "source": source_preview,
-        "target_source": first_target,
-    }).get_json()
-    auto_document = _historical_auto_document(requirements)
-    auto_confirmed = {
-        item["key"] for item in auto_document["decisions"]
-        if item["review_state"] == "CONFIRMED" and item["evidence_target_digest"]
-    }
-    assert auto_confirmed
-
-    changed_target_response = client.post("/api/preview", data={
-        "source_vendor": "palo_alto",
-        "file": (io.BytesIO(PANOS_TARGET_FIXTURE.read_bytes() + b"\n"), "changed-target.xml"),
-    }, content_type="multipart/form-data")
-    assert changed_target_response.status_code == 200
-    changed_target = changed_target_response.get_json()["source_evidence"]
-
-    review = client.post("/api/migration/design/prepare", json={
-        "source": source_preview,
-        "target_source": changed_target,
-        "decision_document": auto_document,
-    }).get_json()
-    invalidated = {item["decision_key"] for item in review["invalidated_target_decisions"]}
-    assert invalidated == auto_confirmed
-    by_key = {item["key"]: item for item in review["decisions"]["decisions"]}
-    assert all(by_key[key]["review_state"] == "PENDING" for key in invalidated)
-    assert all(by_key[key]["evidence_target_digest"] is None for key in invalidated)
-    assert review["target_evidence_changed"] is True
-
-    plan = client.post("/api/migrate", json={
-        "source": source_preview,
-        "target_source": changed_target,
-        "decision_document": auto_document,
-        "automation_mode": "REVIEW_ONLY",
-    })
-    assert plan.status_code == 400
-    assert 'artifact' not in plan.get_json()
-
-
-def test_legacy_v2_auto_confirmations_are_bound_then_invalidated_by_new_target():
-    client = create_app({"TESTING": True}).test_client()
-    source_preview = _preview(client)
-    first_target = _target_preview(client)
-    requirements = client.post("/api/migration/design/prepare", json={
-        "source": source_preview,
-        "target_source": first_target,
-    }).get_json()
-    legacy = _historical_auto_document(requirements)
-    legacy["format_version"] = 2
-    for item in legacy["decisions"]:
-        item.pop("evidence_target_digest", None)
-        item.pop("evidence_target_device", None)
-
-    changed_target = client.post("/api/preview", data={
-        "source_vendor": "palo_alto",
-        "file": (io.BytesIO(PANOS_TARGET_FIXTURE.read_bytes() + b"\n"), "changed-target.xml"),
-    }, content_type="multipart/form-data").get_json()["source_evidence"]
-    review = client.post("/api/migration/design/prepare", json={
-        "source": source_preview,
-        "target_source": changed_target,
-        "decision_document": legacy,
-    }).get_json()
-
-    assert review["invalidated_target_decisions"]
-    assert review["target_evidence_changed"] is True
-    assert all(
-        item["review_state"] == "PENDING"
-        for item in review["decisions"]["decisions"]
-        if item["key"] in {entry["decision_key"] for entry in review["invalidated_target_decisions"]}
-    )
-
-
-def test_target_preview_rejects_wrong_vendor_preview():
-    client = create_app({"TESTING": True}).test_client()
-    source_preview = _preview(client)
-    response = client.post("/api/migration/design/prepare", json={
-        "source": source_preview,
-        "target_source": source_preview,
-    })
-    assert response.status_code == 400
-    assert "source evidence" in response.get_json()["error"]
-
-
-def test_plan_reports_missing_mappings_and_blocks_empty_bundle():
+def test_plan_reports_unselected_mappings_and_blocks_empty_bundle():
     client = create_app({"TESTING": True}).test_client()
     preview_id = _preview(client)
-    requirements = client.post("/api/migration/design/prepare", json={"source": preview_id}).get_json()["requirements"]
-    assert {item["source_vdom"] for item in requirements["vdoms"]} == {"root"}
-    plan = client.post("/api/migrate", json=approved_payload(client, {"source": preview_id}, configuration=False)).get_json()
+    payload = generation_payload(client, {"source": preview_id}, configuration=False)
+    plan = client.post("/api/migration/design/generate", json=payload).get_json()
     assert plan["plan_status"] == "NEEDS_MAPPING"
     assert plan["command_count"] == 0
-    assert plan["missing_mappings"]
+    assert plan["artifact"]["report"]["unresolved_required_decisions"] > 0
     bundle = client.post("/api/migration/bundle", json={"artifact": plan["artifact"], "source": preview_id})
     assert bundle.status_code == 422
 
@@ -292,7 +97,7 @@ def test_complete_mappings_create_zip_for_same_plan_artifact():
             "untrust": {"target_zone": "untrust"},
         }},
     }
-    plan = approved_migrate(client, json={"source": preview_id, "mapping": mapping}).get_json()
+    plan = generate_migration(client, json={"source": preview_id, "mapping": mapping}).get_json()
     assert plan["command_count"] > 0
     response = client.post("/api/migration/bundle", json={"artifact": plan["artifact"], "source": preview_id})
     assert response.status_code == 200
@@ -300,8 +105,8 @@ def test_complete_mappings_create_zip_for_same_plan_artifact():
         assert set(archive.namelist()) == {"palo_alto_config.set", "source_inventory.xlsx"}
         assert archive.read("palo_alto_config.set").strip()
         assert archive.read("source_inventory.xlsx").startswith(b"PK")
-    report = plan["report"]
-    decisions = plan["decision_document"]
+    report = plan["artifact"]["report"]
+    decisions = plan["artifact"]["decision_document"]
     assert report["commands"] == plan["command_count"]
     assert decisions["format_version"] == 4
     assert decisions["source_vendor"] == "fortigate"
@@ -325,14 +130,14 @@ def test_complete_mappings_create_zip_for_same_plan_artifact():
 def test_vsys_only_mapping_renders_objects_and_keeps_policy_for_review():
     client = create_app({"TESTING": True}).test_client()
     preview_id = _preview(client)
-    plan = approved_migrate(client, json={
+    plan = generate_migration(client, json={
         "source": preview_id,
         "mapping": {"vdoms": {"root": {"vsys": "vsys1", "virtual_router": "default"}}},
     }).get_json()
     assert plan["plan_status"] == "NEEDS_MAPPING"
     assert plan["command_count"] > 0
     assert plan["counts"]["renderable"] > 0
-    policies = [item for item in plan["report"]["items"] if item["source_kind"] == "policy"]
+    policies = [item for item in plan["artifact"]["report"]["items"] if item["source_kind"] == "policy"]
     assert policies and all(not item["renderable"] for item in policies)
     response = client.post("/api/migration/bundle", json={"artifact": plan["artifact"], "source": preview_id})
     assert response.status_code == 200
@@ -340,7 +145,7 @@ def test_vsys_only_mapping_renders_objects_and_keeps_policy_for_review():
         assert set(archive.namelist()) == {"palo_alto_config.set", "source_inventory.xlsx"}
         commands = archive.read("palo_alto_config.set").decode()
     assert "allow-web" not in commands
-    assert any(item["source_name"] == "allow-web" and not item["renderable"] for item in plan["report"]["items"])
+    assert any(item["source_name"] == "allow-web" and not item["renderable"] for item in plan["artifact"]["report"]["items"])
 
 
 def test_terraform_endpoints_are_removed():
@@ -367,10 +172,8 @@ def test_legacy_recommendations_retired_and_source_evidence_preserved():
     requirements = client.post("/api/migration/design/prepare", json={"source": preview}).get_json()
     assert "recommendations" not in requirements
 
-    plan = approved_migrate(client, json={"source": preview, "mapping": {}}).get_json()
+    plan = generate_migration(client, json={"source": preview, "mapping": {}}).get_json()
     assert "recommendations" not in plan
-    assert "recommendations" not in plan["report"]["review"]
-    assert plan["coverage"] == plan["report"]["coverage"]
-    assert plan["coverage"]["complete"] is False
-    assert any(item["code"] == "MIGRATION_COVERAGE_SOURCE_ONLY"
-               for item in plan["blocking_reasons"])
+    assert "recommendations" not in plan["artifact"]["report"]["review"]
+    assert plan["artifact"]["report"]["coverage"]["complete"] is False
+    assert plan["artifact"]["report"]["coverage"]["outside_scope_count"] > 0

@@ -1,10 +1,10 @@
 import io
-from copy import deepcopy
 import pytest
 
 from fwmigrate.web import create_app
-from tests.support.web import approved_payload
+from tests.support.web import prepare_offline, generate_offline, offline_generation_request
 from types import SimpleNamespace
+from copy import deepcopy
 
 
 SOURCE = b'''config firewall service custom
@@ -30,46 +30,34 @@ config firewall policy
  next
 end
 '''
-TARGET = b'''<config><devices><entry name="fw"><vsys><entry name="vsys1">
-<service><entry name="web"><protocol><tcp><port>80</port></tcp></protocol></entry></service>
-</entry></vsys></entry></devices></config>'''
-
-
 def payload(client):
-    def upload(text, vendor):
-        response = client.post('/api/preview', data={'source_vendor': vendor,
-            'file': (io.BytesIO(text), 'source.conf' if vendor == 'fortigate' else 'target.xml')})
-        assert response.status_code == 200
-        return response.get_json()['source_evidence']
-    return {'source': upload(SOURCE, 'fortigate'), 'target_source': upload(TARGET, 'palo_alto'),
-            'reference_role': 'DESTINATION'}
+    response = client.post('/api/preview', data={'source_vendor': 'fortigate',
+        'file': (io.BytesIO(SOURCE), 'source.conf')})
+    assert response.status_code == 200
+    return {'source': response.get_json()['source_evidence']}
 
 
-def test_service_conflict_rename_rebinds_group_policy_and_export_only_after_approval():
+def test_service_rename_rebinds_group_policy_and_export_only_after_approval():
     client = create_app({'TESTING': True}).test_client()
-    request = payload(client)
-    draft = client.post('/api/migration/design/prepare', json=request).get_json()['draft']
-    service = next(row for row in draft['configuration'] if row['family'] == 'service')
-    assert service['status'] == 'CONFLICT'
-    assert service['target_comparison']['status'] == 'NAME_CONFLICT'
-    assert service['target_comparison']['evidence']
-    assert not any(row['source_name'] == 'any' for row in draft['decisions'])
-    request['service_name_overrides'] = {'root': {'web': 'FG-web'}}
-    proposed = client.post('/api/migration/design/prepare', json=request).get_json()
+    data, request = prepare_offline(client, payload(client))
+    service = next(row for row in data['draft']['configuration'] if row['family'] == 'service')
+    assert service['status'] == 'READY'
+    assert not any(row['source_name'] == 'any' for row in data['draft']['decisions'])
+    changed = {**request, 'service_name_overrides': {'root': {'web': 'FG-web'}}}
+    assert generate_offline(client, changed, data).status_code == 409
+    proposed, request = prepare_offline(client, changed)
     assert next(row for row in proposed['draft']['configuration'] if row['family'] == 'service')['target_name'] == 'FG-web'
-    assert client.post('/api/migrate', json={**request, 'decision_document': proposed['decision_document']}).status_code == 400
-    approved = approved_payload(client, request)
-    result = client.post('/api/migrate', json=approved)
+    approved = offline_generation_request(request, proposed)
+    result = client.post('/api/migration/design/generate', json=approved)
     assert result.status_code == 200, result.get_json()
     plan = result.get_json()
     assert plan['artifact']['mapping']['service_names'] == {'root': {'web': 'FG-web'}}
-    assert any('service FG-web protocol tcp port 443' in c for c in plan['commands'])
-    assert any('service-group web-group members [ FG-web ]' in c for c in plan['commands'])
-    assert any('rulebase security rules allow-web from [ any ]' in c for c in plan['commands'])
-    assert not any('root-any' in c for c in plan['commands'])
-    altered = deepcopy(approved)
-    altered['service_name_overrides']['root']['web'] = 'tampered'
-    assert client.post('/api/migrate', json=altered).status_code == 400
+    assert any('service FG-web protocol tcp port 443' in c for c in plan['artifact']['commands'])
+    assert any('service-group web-group members [ FG-web ]' in c for c in plan['artifact']['commands'])
+    assert any('rulebase security rules allow-web from [ any ]' in c for c in plan['artifact']['commands'])
+    assert not any('root-any' in c for c in plan['artifact']['commands'])
+    altered = {**approved, 'service_name_overrides': {'root': {'web': 'tampered'}}}
+    assert client.post('/api/migration/design/generate', json=altered).status_code == 409
     export = client.post('/api/migration/bundle', json={'source': request['source'], 'artifact': plan['artifact']})
     assert export.status_code == 200
 

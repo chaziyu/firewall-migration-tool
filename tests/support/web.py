@@ -25,81 +25,40 @@ def make_client(**config_overrides):
     return make_app(**config_overrides).test_client()
 
 
-def approved_payload(client, payload, *, configuration=True):
-    """Run preview + design/prepare + design/approve for Fortigate -> Palo Alto tests."""
+def generation_payload(client, payload, *, configuration=True):
+    """Translate explicit test mappings to the current offline generation request."""
     payload = dict(payload)
     mapping = payload.pop("mapping", {})
-    if "target_source" not in payload:
-        target = client.post(
-            "/api/preview",
-            data={"source_vendor": "palo_alto", "file": (io.BytesIO(TARGET), "destination.xml")},
-        )
-        assert target.status_code == 200, target.get_json()
-        payload["target_source"] = target.get_json()["source_evidence"]
-    prepared = client.post("/api/migration/design/prepare", json=payload)
-    assert prepared.status_code == 200, prepared.get_json()
-    data = prepared.get_json()
+    data, payload = prepare_offline(client, payload)
     overrides = {}
     for row in data["draft"]["decisions"]:
-        vdom, kind, name, field = (
-            row[key] for key in ("source_vdom", "source_kind", "source_name", "target_field")
-        )
-        values = (
-            mapping.get("vdoms", {}).get(vdom, {})
-            if kind == "vdom"
-            else mapping.get(
-                "zones" if kind == "zone" and "zones" in mapping else "interfaces", {}
-            )
-            .get(vdom, {})
-            .get(name, {})
-        )
+        vdom, kind, name, field = (row[key] for key in
+            ("source_vdom", "source_kind", "source_name", "target_field"))
+        values = (mapping.get("vdoms", {}).get(vdom, {}) if kind == "vdom" else
+                  mapping.get("zones" if kind == "zone" and "zones" in mapping else "interfaces", {})
+                  .get(vdom, {}).get(name, {}))
         if values.get(field):
             overrides[row["decision_key"]] = values[field]
-    payload["decision_document"] = data["decision_document"]
     if overrides:
-        payload["draft_overrides"] = overrides
-        prepared = client.post("/api/migration/design/prepare", json=payload)
-        assert prepared.status_code == 200, prepared.get_json()
-        data = prepared.get_json()
-        payload["decision_document"] = data["decision_document"]
+        data, payload = prepare_offline(client, {**payload, "draft_overrides": overrides})
     draft = data["draft"]
     rows = {row["decision_key"]: row for row in draft["decisions"]}
     if configuration:
         rows.update({row["group_key"]: row for row in draft["configuration"]})
-    selected = {
-        key
-        for key, row in rows.items()
-        if row["status"] == "READY" and (configuration or row.get("target_field") == "vsys")
-    }
+    selected = {key for key, row in rows.items() if row["status"] == "READY"
+                and (configuration or row.get("target_field") == "vsys")
+                and (not mapping or "decision_key" not in row or key in overrides)}
     while True:
-        eligible = {
-            key
-            for key in selected
-            if all(
-                parent in selected or rows.get(parent, {}).get("approved")
-                for parent in rows[key]["dependencies"]
-            )
-        }
+        eligible = {key for key in selected if set(rows[key]["dependencies"]) <= selected}
         if eligible == selected:
             break
         selected = eligible
     assert selected, draft
-    response = client.post(
-        "/api/migration/design/approve",
-        json={
-            **payload,
-            "draft": draft,
-            "draft_digest": draft["digest"],
-            "selected_groups": sorted(selected),
-        },
-    )
-    assert response.status_code == 200, response.get_json()
-    return {**payload, "decision_document": response.get_json()["decision_document"]}
+    return offline_generation_request(payload, data, sorted(selected))
 
 
-def approved_migrate(client, *, json):
-    """Approve and execute a FortiGate -> Palo Alto migration request."""
-    return client.post("/api/migrate", json=approved_payload(client, json))
+def generate_migration(client, *, json):
+    return client.post("/api/migration/design/generate", json=generation_payload(client, json))
 
 
 DESIGN_TARGET = '''<config><devices><entry name="fw"><network><interface><ethernet>
@@ -149,29 +108,6 @@ def setup(target=DESIGN_TARGET, role="DESTINATION", source=DESIGN_SOURCE):
     if target is not None:
         payload.update(target_source=upload(target, "palo_alto", "target.xml"), reference_role=role)
     return client, payload
-
-
-def prepare(client, payload):
-    """Call /api/migration/design/prepare and return parsed JSON plus updated payload."""
-    response = client.post("/api/migration/design/prepare", json=payload)
-    assert response.status_code == 200, response.get_json()
-    data = response.get_json()
-    return data, {**payload, "decision_document": data["decision_document"]}
-
-
-def approve(client, payload, data, groups=None):
-    """Approve READY design decisions/configuration groups via /api/migration/design/approve."""
-    draft = data["draft"]
-    keys = (
-        groups
-        if groups is not None
-        else [row["decision_key"] for row in draft["decisions"] if row["status"] == "READY"]
-        + [row["group_key"] for row in draft["configuration"] if row["status"] == "READY"]
-    )
-    return client.post(
-        "/api/migration/design/approve",
-        json={**payload, "draft": draft, "draft_digest": draft["digest"], "selected_groups": keys},
-    )
 
 
 def prepare_offline(client, payload):

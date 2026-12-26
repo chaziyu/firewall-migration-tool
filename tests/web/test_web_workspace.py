@@ -3,7 +3,7 @@ from copy import deepcopy
 
 import pytest
 from fwmigrate import web
-from tests.support.web import approved_migrate
+from tests.support.web import generate_migration
 
 MINIMAL_FORTIGATE = (
     b'config system interface\n'
@@ -17,7 +17,7 @@ MINIMAL_FORTIGATE = (
 
 def _ready_artifact(client):
     preview = client.post('/api/preview', data={'file': (io.BytesIO(MINIMAL_FORTIGATE), 'fg.conf')}).get_json()
-    migrated = approved_migrate(client, json={'source': preview['source_evidence']}).get_json()
+    migrated = generate_migration(client, json={'source': preview['source_evidence']}).get_json()
     return migrated['artifact']
 
 
