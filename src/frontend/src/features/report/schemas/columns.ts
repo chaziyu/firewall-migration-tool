@@ -285,6 +285,15 @@ export const VENDOR_POLICY_TABLE_LABELS: Record<string, Record<string, string>> 
   },
 }
 
+// Semantic exceptions shared by property grids, inspectors and inventory headers.
+export const SECTION_FIELD_LABELS: Record<string, Record<string, string>> = {
+  'juniper_srx:*': { management_access: 'Configured host-inbound services' },
+  'palo_alto:interfaces': { management_profile: 'Interface Management Profile' },
+  'juniper_srx:interfaces': { unit: 'Logical Unit' },
+  'juniper_srx:routes': { next_table: 'Next Routing Table' },
+  system_ntp: { type: 'Server Type', server: 'Server Address', key_configured: 'Authentication Key' },
+}
+
 export const SECTION_TABLE_LABELS: Record<string, Record<string, string>> = {
   'fortigate:routes': { device: 'Interface' },
   'palo_alto:nat': {

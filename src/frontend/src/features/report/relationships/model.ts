@@ -1,5 +1,6 @@
 import type { VpnInspectorRow } from '../../source/types'
 import type { Address, Reference } from '../objects/analysis/types'
+import { fieldLabel } from '../presentation/columns.ts'
 
 export type RelationshipNode = {
   label: string
@@ -55,15 +56,13 @@ const referenceSections: Record<string, string> = {
   services: 'Service', service_groups: 'Service group', routes: 'Static route', nat: 'NAT rule',
   central_snat: 'Central SNAT rule', ip_pools: 'IP pool', zones: 'Zone',
 }
-const referenceFields: Record<string, string> = {
-  srcaddr: 'Source address', dstaddr: 'Destination address', srcintf: 'Source interface',
-  dstintf: 'Destination interface', extintf: 'External interface', members: 'Member', member: 'Member',
-}
+const sharedReferenceFields = new Set(['srcaddr', 'dstaddr', 'srcintf', 'dstintf', 'extintf'])
 export function referenceSectionLabel(section?: string | null) {
   return section ? referenceSections[section] ?? section.replaceAll('_', ' ') : ''
 }
 export function referenceFieldLabel(field: string) {
-  return referenceFields[field] ? referenceFields[field] + ' (' + field + ')' : field
+  const label = field === 'members' || field === 'member' ? 'Member' : sharedReferenceFields.has(field) ? fieldLabel(field) : ''
+  return label ? label + ' (' + field + ')' : field
 }
 
 export function objectRelationships(row: Address, references: Reference[], field: 'direct' | 'indirect'): RelationshipModel {

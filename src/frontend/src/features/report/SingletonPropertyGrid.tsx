@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { PropertyTable } from '../../components/common/PropertyTable'
-import { estimateColumnWidthPx } from './presentation/columns'
-import { singletonPropertyGroups, singletonDisplayValue, singletonFieldLabel, type SingletonPropertyField, type SingletonTableGroup } from './presentation/singleton'
+import { estimateColumnWidthPx, fieldLabel } from './presentation/columns'
+import { singletonPropertyGroups, singletonDisplayValue, type SingletonPropertyField, type SingletonTableGroup } from './presentation/singleton'
 import { inventoryCellTone, isMonoColumn, type ReportRow } from './reportFormatting'
 
 function PropertyList({ fields, subsection, booleanGroup = false }: { fields: SingletonPropertyField[]; subsection: string; booleanGroup?: boolean }) {
@@ -14,14 +14,14 @@ function PropertyList({ fields, subsection, booleanGroup = false }: { fields: Si
   }))} />
 }
 
-function SingletonSubTable({ table, subsection }: { table: SingletonTableGroup; subsection: string }) {
+function SingletonSubTable({ table, subsection, vendor }: { table: SingletonTableGroup; subsection: string; vendor: string }) {
   const [sortCol, setSortCol] = useState<string | null>(null)
   const [sortAsc, setSortAsc] = useState(true)
 
   const columns = useMemo<DataTableColumn<Record<string, string>>[]>(
     () =>
       table.columns.map((col) => {
-        const label = singletonFieldLabel(col, subsection)
+        const label = fieldLabel(col, subsection, vendor)
         return {
           key: col,
           label,
@@ -37,7 +37,7 @@ function SingletonSubTable({ table, subsection }: { table: SingletonTableGroup; 
           },
         }
       }),
-    [table.columns, table.rows, subsection],
+    [table.columns, table.rows, subsection, vendor],
   )
 
   const sortedRows = useMemo(() => {
@@ -107,7 +107,7 @@ export function SingletonPropertyGrid({
       )}
 
       {tables.map((table) => (
-        <SingletonSubTable key={table.key} table={table} subsection={subsection} />
+        <SingletonSubTable key={table.key} table={table} subsection={subsection} vendor={vendor} />
       ))}
 
       {metadataFields.length > 0 && (
@@ -140,7 +140,7 @@ export function SingletonPropertyGrid({
             <div className="fw-singleton-empty-list">
               {emptyFields.map((key) => (
                 <span key={key} className="inventory-tone-muted">
-                  {singletonFieldLabel(key, subsection)}
+                  {fieldLabel(key, subsection, vendor)}
                 </span>
               ))}
             </div>

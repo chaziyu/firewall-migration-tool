@@ -50,6 +50,7 @@ Use two base layouts:
 
 ## 5. Evidence and semantic language
 
+- Naming: use `fieldLabel` for full semantic labels and `tableColumnLabel` for inventory headers. Centralize common acronyms/labels in `presentation/columns.ts`; use contextual overrides in `schemas/columns.ts` only for differing meanings or compact table headers. Keep source keys, object names and evidence unchanged; Excel retains explicit schema headers with equivalent terminology.
 - Presentation is not vendor analysis. Reuse `inventoryDisplayText`, `inventoryCellTone` and `StatusText`. Preserve raw values, IDs, ordering, source provenance, false/zero and distinctions between missing, disabled, unsupported and unverified. Never infer omitted defaults or manufacture relationships.
 - Default to neutral rows and passive text. Muted: disabled/unavailable. Amber: review or uncertainty. Red: explicit failure/critical finding. Policy allow/deny colors describe decisions, not health. Use sentence-case known statuses without altering arbitrary configuration names or CLI.
 - Interface inventory/topology alone uses the existing three leading accents: blue switch/aggregate, purple VLAN/sub-interface, amber issue/review (precedence). Show only applicable legend entries. No generic row fills or passive status pills.

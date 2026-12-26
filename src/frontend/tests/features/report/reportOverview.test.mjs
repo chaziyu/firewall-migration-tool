@@ -751,3 +751,39 @@ test('FortiGate NTP overview and property grid agree on the configured server an
   assert.doesNotMatch(html, />false<|>Ntpsync<|>Ntpservers/)
   assert.deepEqual(row, original)
 })
+
+test('shared field labels preserve technical capitalization across all vendor models', () => {
+  const examples = {
+    fortigate: { snat_route_change: 'SNAT Route Change', bgp_as: 'BGP AS', ebgp_multipath: 'eBGP Multipath', mclag_icl_port: 'MCLAG ICL Port', poe_detection_type: 'PoE Detection Type', utm_status: 'UTM Status' },
+    palo_alto: { hip_profiles: 'HIP Profiles', ndp_proxy_enabled: 'NDP Proxy Enabled', sdwan_interface_profile: 'SD-WAN Interface Profile', netflow_profile: 'NetFlow Profile', ssl_to_ipsec: 'SSL-to-IPsec Assistant' },
+    juniper_srx: { ospfv3_export: 'OSPFv3 Export', vrrp_group: 'VRRP Group', lldp_enable: 'LLDP Enable' },
+    cisco_asa: { ikev1_transform_sets: 'IKEv1 Transform Sets', syn_cookie_mss: 'SYN Cookie MSS', crl_settings: 'CRL Settings', aaa_enabled: 'AAA Enabled' },
+    cisco_ftd: { pfs_enabled: 'PFS Enabled', vti: 'VTI', esp_encryption: 'ESP Encryption', ikev2_hex_psk_only: 'IKEv2 Hexadecimal PSK Only' },
+    checkpoint: { bond_lacp_rate: 'Bond LACP Rate', uid: 'UID', section_uids: 'Section UIDs', psk_configured: 'Pre-shared Key Configured' },
+  }
+  for (const [vendor, fields] of Object.entries(examples)) {
+    for (const [key, expected] of Object.entries(fields)) {
+      assert.equal(fieldLabel(key, '', vendor), expected, vendor + ':' + key)
+      assert.equal(tableColumnLabel(key, '', vendor), expected, vendor + ':' + key)
+    }
+  }
+  assert.equal(fieldLabel('snat-route-change'), 'SNAT Route Change')
+  assert.equal(fieldLabel('management_access', 'interfaces', 'fortigate'), 'Management access')
+  assert.equal(fieldLabel('management_access', 'interfaces', 'juniper_srx'), 'Configured host-inbound services')
+  assert.equal(tableColumnLabel('management_access', 'interfaces', 'juniper_srx'), 'Configured host-inbound services')
+  assert.equal(fieldLabel('type', 'system_ntp', 'fortigate'), 'Server Type')
+  assert.equal(fieldLabel('type', 'interfaces', 'fortigate'), 'Type')
+  assert.equal(fieldLabel('ntpservers'), 'NTP Servers')
+  assert.equal(fieldLabel('srcaddr'), 'Source address')
+  assert.equal(tableColumnLabel('srcaddr', 'policies', 'fortigate'), 'Src Addr')
+})
+
+test('property grids share acronym-aware labels without modifying source data', () => {
+  const row = { snat_route_change: 'enable', additional_settings: { bgp_as: 65001 }, name: 'snat_customer_HQ' }
+  const original = structuredClone(row)
+  const { groups } = presentation.singletonPropertyGroups(row, 'system_global', 'fortigate')
+  const fields = groups.flatMap(group => group.fields)
+  assert.ok(fields.some(field => field.label === 'SNAT Route Change'))
+  assert.ok(fields.some(field => field.label === 'BGP AS'))
+  assert.deepEqual(row, original)
+})

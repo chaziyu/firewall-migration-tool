@@ -228,7 +228,7 @@ export function singletonPropertyGroups(
     const value = formatSingletonFieldValue(key, val, vendor)
     return {
       key,
-      label: singletonFieldLabel(key, subsection),
+      label: fieldLabel(key, subsection, vendor),
       value,
       mono: isMonoColumn(key) || /^(admin_.*port|primary|secondary|server|source_ip|hostname|login_banner)$/i.test(key),
       wide: value.includes('\n') || value.length > 96,
@@ -297,7 +297,7 @@ export function singletonPropertyGroups(
   } else if (scalarKeys.length) {
     groups.push(
       withBooleanGroupFlag(
-        singletonFieldLabel(subsection) || 'Configuration',
+        fieldLabel(subsection) || 'Configuration',
         scalarKeys.map((k) => toItem(k)),
       ),
     )
@@ -312,7 +312,7 @@ export function singletonPropertyGroups(
       if (normSubKey === 'device_telemetry' && isPlainRecord(v)) {
         const telemetryEntries = Object.entries(v).filter(([, tv]) => !isEmptySingletonValue(tv))
         if (telemetryEntries.length) {
-          groups.push(withBooleanGroupFlag(fieldLabel(k), telemetryEntries.map(([tk, tv]) => toItem(tk, tv))))
+          groups.push(withBooleanGroupFlag(fieldLabel(k, subsection, vendor), telemetryEntries.map(([tk, tv]) => toItem(tk, tv))))
           continue
         }
       }
@@ -321,10 +321,10 @@ export function singletonPropertyGroups(
         if (schedEntries.length) {
           tables.push({
             key: `${key}.${k}`,
-            title: fieldLabel(k),
+            title: fieldLabel(k, subsection, vendor),
             columns: ['component', 'configuration'],
             rows: schedEntries.map(([sk, sv]) => ({
-              component: fieldLabel(sk),
+              component: fieldLabel(sk, subsection, vendor),
               configuration: formatSingletonFieldValue(sk, sv, vendor),
             })),
           })
@@ -341,7 +341,7 @@ export function singletonPropertyGroups(
             fields.push({
               ...item,
               key: `${k}.${subKey}`,
-              label: nonEmptyEntries.length === 1 ? item.label : `${fieldLabel(k)} · ${item.label}`,
+              label: nonEmptyEntries.length === 1 ? item.label : `${fieldLabel(k, subsection, vendor)} · ${item.label}`,
             })
           }
           continue
@@ -353,9 +353,9 @@ export function singletonPropertyGroups(
       if (vendor === 'fortigate' && subsection === 'system_settings') {
         const gui = fields.filter(field => /^gui[_-]/i.test(field.key) && BOOLEAN_SINGLETON_VALUE.test(field.value.trim()))
         const rest = fields.filter(field => !gui.includes(field))
-        if (gui.length) groups.push(withBooleanGroupFlag('GUI feature visibility', gui.map(field => ({ ...field, label: singletonFieldLabel(field.key.replace(/^gui[_-]/i, '')) }))))
-        if (rest.length) groups.push(withBooleanGroupFlag(fieldLabel(key), rest))
-      } else groups.push(withBooleanGroupFlag(fieldLabel(key), fields))
+        if (gui.length) groups.push(withBooleanGroupFlag('GUI feature visibility', gui.map(field => ({ ...field, label: fieldLabel(field.key.replace(/^gui[_-]/i, ''), subsection, vendor) }))))
+        if (rest.length) groups.push(withBooleanGroupFlag(fieldLabel(key, subsection, vendor), rest))
+      } else groups.push(withBooleanGroupFlag(fieldLabel(key, subsection, vendor), fields))
     }
   }
   for (const key of objectArrayKeys) {
@@ -375,7 +375,7 @@ export function singletonPropertyGroups(
     if (!colOrder.length) continue
     tables.push({
       key,
-      title: `${singletonFieldLabel(key, subsection)} (${items.length})`,
+      title: `${fieldLabel(key, subsection, vendor)} (${items.length})`,
       columns: colOrder,
       rows: items.map((item) => {
         const formatted: Record<string, string> = {}
@@ -421,41 +421,6 @@ export function isScopedSettingsSection(section: string, vendor?: string): boole
 /** Explicit configuration families, not arbitrary one-row inventories. */
 export function singletonTabLabel(section: string, count: number): string | undefined {
   return count === 1 ? SINGLETON_TAB_LABELS[section] : undefined
-}
-
-const SINGLETON_FIELD_LABELS: Readonly<Record<string, string>> = {
-  system_ntp: 'NTP Settings', ntpsync: 'NTP Synchronization',
-  ntpservers: 'NTP Servers', ntpserver: 'NTP Servers', ntp_servers: 'NTP Servers',
-  syncinterval: 'Synchronization interval',
-  admintimeout: 'Admin idle timeout', admin_port: 'Admin HTTP port', admin_sport: 'Admin HTTPS port',
-  admin_ssh_port: 'Admin SSH port', admin_telnet_port: 'Admin Telnet port',
-  management_port_use_admin_sport: 'Management port uses admin HTTPS port',
-  admin_https_redirect: 'HTTPS redirect', gui_https_redirect: 'GUI HTTPS redirect',
-  admin_server_cert: 'Admin server certificate', admin_lockout_duration: 'Admin lockout duration',
-  admin_lockout_threshold: 'Admin lockout threshold', gui_date_time_source: 'GUI date/time source',
-  gui_auto_upgrade_setup_warning: 'GUI auto-upgrade setup warning', gui_device_latitude: 'GUI device latitude',
-  gui_device_longitude: 'GUI device longitude', gui_ipv6: 'GUI IPv6', proxy_auth_timeout: 'Proxy authentication timeout',
-  proxy_inline_ips: 'Proxy-mode inline IPS', ha_session_pickup: 'HA session pickup preference',
-  ips_packet_quota: 'Packet log disk quota', packet_log_history: 'Packet log history',
-  packet_log_memory: 'Packet log memory', packet_log_post_attack: 'Post-attack packet capture',
-  sip_nat_trace: 'SIP NAT trace', h323_direct_model: 'H.323 direct model',
-  hbdev: 'Heartbeat interfaces', password_configured: 'Password configured',
-  expire_status: 'Password expiration', expire_day: 'Expiration period',
-  expire_days: 'Expiration period', reuse_password: 'Password reuse',
-  dns_database: 'DNS database', load_balance: 'Load balancing', dos_policy: 'DoS policy',
-  explicit_proxy: 'Explicit proxy', dynamic_routing: 'Dynamic routing',
-  policy_based_ipsec: 'Policy-based IPsec', ips: 'IPS', waf_profile: 'WAF profile',
-  allow_unnamed_policy: 'Unnamed policy', multiple_interface_policy: 'Multiple interface policy',
-}
-
-export function singletonFieldLabel(key: string, subsection = '') {
-  const normalized = key.toLowerCase().replace(/-/g, '_')
-  if (subsection === 'system_ntp') {
-    if (normalized === 'type') return 'Server Type'
-    if (normalized === 'server') return 'Server Address'
-    if (normalized === 'key_configured') return 'Authentication Key'
-  }
-  return SINGLETON_FIELD_LABELS[normalized] ?? fieldLabel(key)
 }
 
 export function singletonDisplayValue(field: SingletonPropertyField, subsection: string, booleanGroup = false) {

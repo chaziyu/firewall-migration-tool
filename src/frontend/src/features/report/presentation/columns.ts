@@ -22,6 +22,7 @@ import {
   PANOS_COLUMNS,
   POLICY_TABLE_LABELS,
   SECTION_TABLE_LABELS,
+  SECTION_FIELD_LABELS,
   TABLE_COLUMN_LABELS,
   VENDOR_POLICY_TABLE_LABELS,
 } from '../schemas/columns.ts'
@@ -65,12 +66,65 @@ const ACRONYMS: Record<string, string> = {
   pki: 'PKI', qos: 'QoS', radius: 'RADIUS', ra: 'RA', sgt: 'SGT', sla: 'SLA', snmp: 'SNMP',
   ssh: 'SSH', ssl: 'SSL', tcp: 'TCP', tls: 'TLS', udp: 'UDP', url: 'URL', urls: 'URLs',
   uuid: 'UUID', uuids: 'UUIDs', vdom: 'VDOM', vlan: 'VLAN', vlans: 'VLANs', vpn: 'VPN', vrf: 'VRF',
+  snat: 'SNAT', dnat: 'DNAT', ntp: 'NTP', bgp: 'BGP', ebgp: 'eBGP', ibgp: 'iBGP',
+  as: 'AS', asn: 'ASN', ospf: 'OSPF', ospfv3: 'OSPFv3', ospf6: 'OSPFv3', ecmp: 'ECMP',
+  bfd: 'BFD', rip: 'RIP', mpls: 'MPLS', pbf: 'PBF', vrrp: 'VRRP', wan: 'WAN',
+  lan: 'LAN', dmz: 'DMZ', ndp: 'NDP', gre: 'GRE', igmp: 'IGMP', pim: 'PIM',
+  mss: 'MSS', lacp: 'LACP', lldp: 'LLDP', stp: 'STP', rstp: 'RSTP', mstp: 'MSTP',
+  mclag: 'MCLAG', icl: 'ICL', poe: 'PoE', ikev1: 'IKEv1', pfs: 'PFS', psk: 'PSK',
+  dpd: 'DPD', esp: 'ESP', vti: 'VTI', isakmp: 'ISAKMP', aaa: 'AAA', sso: 'SSO',
+  saml: 'SAML', eap: 'EAP', tacacs: 'TACACS+', tacplus: 'TACACS+', nac: 'NAC', mab: 'MAB',
+  utm: 'UTM', dlp: 'DLP', waf: 'WAF', casb: 'CASB', hip: 'HIP', crl: 'CRL',
+  ocsp: 'OCSP', fips: 'FIPS', ssid: 'SSID', rssi: 'RSSI', wpa: 'WPA', wpa2: 'WPA2',
+  wpa3: 'WPA3', gui: 'GUI', cpu: 'CPU', oid: 'OID', uid: 'UID', uids: 'UIDs',
+  sdwan: 'SD-WAN', netflow: 'NetFlow', fortilink: 'FortiLink', fortiguard: 'FortiGuard', fortianalyzer: 'FortiAnalyzer', fortimanager: 'FortiManager',
+  forticloud: 'FortiCloud', fortiap: 'FortiAP', fortiswitch: 'FortiSwitch', fortios: 'FortiOS', globalprotect: 'GlobalProtect', wildfire: 'WildFire',
+  panos: 'PAN-OS', vsys: 'VSYS', asdm: 'ASDM', mpf: 'MPF', asa: 'ASA', vip: 'VIP',
+  vips: 'VIPs', pppoe: 'PPPoE', sip: 'SIP', rtp: 'RTP', syn: 'SYN', av: 'AV',
+  sdn: 'SDN', fsso: 'FSSO', mfa: 'MFA', idp: 'IdP', sp: 'SP', wids: 'WIDS',
+  icap: 'ICAP', ipam: 'IPAM', scep: 'SCEP', ddns: 'DDNS', ddos: 'DDoS', tftp: 'TFTP',
+  ftp: 'FTP', sftp: 'SFTP', smtp: 'SMTP', imap: 'IMAP', pop3: 'POP3', spi: 'SPI',
+  ah: 'AH', l2tp: 'L2TP', pptp: 'PPTP', wccp: 'WCCP', pap: 'PAP', chap: 'CHAP',
+  mschap: 'MS-CHAP', voip: 'VoIP', dh: 'DH', vci: 'VCI', ems: 'EMS', snort: 'Snort',
+  gaia: 'Gaia', smartconsole: 'SmartConsole', junos: 'Junos',
 }
 
-export function fieldLabel(key: string) {
-  if (identityFieldLabels[key]) return identityFieldLabels[key]
-  const labels: Record<string, string> = {
-    host_inbound_origin: 'Host-inbound source', management_access: 'Configured host-inbound services',
+// Shared semantic labels. Keep original keys and values untouched.
+const FIELD_LABELS: Record<string, string> = {
+    host_inbound_origin: 'Host-inbound source', management_access: 'Management access',
+    srcaddr: 'Source address', dstaddr: 'Destination address',
+    srcintf: 'Source interface', dstintf: 'Destination interface',
+    nexthop: 'Next Hop', nexthop_type: 'Next Hop Type',
+    bgp_as: 'BGP AS', snat_route_change: 'SNAT Route Change',
+    srcaddr_resolution: 'Source Address Resolution', dstaddr_resolution: 'Destination Address Resolution',
+    av_profile: 'Antivirus Profile', authen_type: 'Authentication Type', sso_auth_method: 'SSO Authentication Method',
+    psk_present: 'Pre-shared Key Configured', psk_configured: 'Pre-shared Key Configured',
+    ikev1_psk_present: 'IKEv1 Pre-shared Key Configured', ikev2_hex_psk_only: 'IKEv2 Hexadecimal PSK Only',
+    timeout_sip: 'SIP Timeout', timeout_sip_media: 'SIP Media Timeout',
+    logtraffic: 'Traffic Logging', logstart: 'Log at Session Start',
+
+  ntpsync: 'NTP Synchronization',
+  ntpservers: 'NTP Servers', ntpserver: 'NTP Servers', ntp_servers: 'NTP Servers',
+  syncinterval: 'Synchronization interval',
+  admintimeout: 'Admin idle timeout', admin_port: 'Admin HTTP port', admin_sport: 'Admin HTTPS port',
+  admin_ssh_port: 'Admin SSH port', admin_telnet_port: 'Admin Telnet port',
+  management_port_use_admin_sport: 'Management port uses admin HTTPS port',
+  admin_https_redirect: 'HTTPS redirect', gui_https_redirect: 'GUI HTTPS redirect',
+  admin_server_cert: 'Admin server certificate', admin_lockout_duration: 'Admin lockout duration',
+  admin_lockout_threshold: 'Admin lockout threshold', gui_date_time_source: 'GUI date/time source',
+  gui_auto_upgrade_setup_warning: 'GUI auto-upgrade setup warning', gui_device_latitude: 'GUI device latitude',
+  gui_device_longitude: 'GUI device longitude', gui_ipv6: 'GUI IPv6', proxy_auth_timeout: 'Proxy authentication timeout',
+  proxy_inline_ips: 'Proxy-mode inline IPS', ha_session_pickup: 'HA session pickup preference',
+  ips_packet_quota: 'Packet log disk quota', packet_log_history: 'Packet log history',
+  packet_log_memory: 'Packet log memory', packet_log_post_attack: 'Post-attack packet capture',
+  sip_nat_trace: 'SIP NAT trace', h323_direct_model: 'H.323 direct model',
+  hbdev: 'Heartbeat interfaces', password_configured: 'Password configured',
+  expire_status: 'Password expiration', expire_day: 'Expiration period',
+  expire_days: 'Expiration period', reuse_password: 'Password reuse',
+  dns_database: 'DNS database', load_balance: 'Load balancing', dos_policy: 'DoS policy',
+  explicit_proxy: 'Explicit proxy', dynamic_routing: 'Dynamic routing',
+  policy_based_ipsec: 'Policy-based IPsec', ips: 'IPS', waf_profile: 'WAF profile',
+  allow_unnamed_policy: 'Unnamed policy', multiple_interface_policy: 'Multiple interface policy',
     checkpoint_vpn_inspector: 'VPN community inspector', vpn_communities: 'VPN communities', vpn_domains: 'VPN domains', vtis: 'Virtual tunnel interfaces',
     threat_profiles: 'Threat Prevention profiles', threat_rules: 'Threat Prevention rules',
     threat_exceptions: 'Threat Prevention exceptions', collection_coverage: 'Collection coverage',
@@ -91,7 +145,7 @@ export function fieldLabel(key: string) {
     policy_id: 'Policy ID', rule_id: 'Rule ID', route_id: 'Route ID', sdwan: 'SD-WAN',
     domain_id: 'Domain ID', device_id: 'Device ID', device_name: 'Device', virtual_router_name: 'Virtual Router',
     parent_policy_name: 'Parent Policy', vdom: 'VDOM', ip: 'IP / prefix', nat: 'NAT',
-    ike_version: 'IKE version', vpn_inspector: 'Site-to-Site Inspector', vpn_tunnels: 'VPN tunnels', vpn_phase2: 'VPN phase 2', ssl_to_ipsec: 'SSL-to-IPSec Assistant',
+    ike_version: 'IKE version', vpn_inspector: 'Site-to-Site Inspector', vpn_tunnels: 'VPN tunnels', vpn_phase2: 'VPN phase 2', ssl_to_ipsec: 'SSL-to-IPsec Assistant',
     tunnel_interface: 'Tunnel interface', virtual_router: 'Virtual router', phase2_count: 'Phase 2', route_count: 'Routes', policy_count: 'Policies', finding_count: 'Checks',
     ssl_vpn_settings: 'SSL VPN settings', ssl_vpn_bookmarks: 'SSL VPN bookmarks', status: 'Reported status', review: 'Review',
     reqclientcert: 'Client certificate required', ssl_min_proto_ver: 'Minimum TLS version', ssl_max_proto_ver: 'Maximum TLS version',
@@ -123,7 +177,7 @@ export function fieldLabel(key: string) {
     physical_interfaces: 'Underlying ports', mtu: 'MTU', tcp_mss: 'TCP MSS',
     ha_priority: 'HA priority', snmp_index: 'SNMP index', defaultgw: 'Default gateway',
     lacp_mode: 'LACP mode', lacp_speed: 'LACP speed', management_ip: 'Management IP', dhcp_relay_ip: 'DHCP relay IP',
-    system_global: 'System global', system_dns: 'System DNS', system_ntp: 'System NTP',
+    system_global: 'System global', system_dns: 'System DNS', system_ntp: 'NTP Settings',
     ha_config: 'HA configuration', snmp_sysinfo: 'SNMP sysinfo', snmp_communities: 'SNMP communities', snmp_users: 'SNMP users',
     fortiguard: 'FortiGuard', router_bgp: 'BGP router', router_ospf: 'OSPF router', router_ospf6: 'OSPFv3 router', router_rip: 'RIP router',
     policy_routes: 'Policy routes', prefix_lists: 'Prefix lists', route_maps: 'Route maps', aspath_lists: 'AS-path lists',
@@ -161,8 +215,19 @@ export function fieldLabel(key: string) {
     tacplus_server_profiles: 'TACACS+ server profiles', syslog_server_profiles: 'Syslog server profiles',
     email_server_profiles: 'Email server profiles', snmptrap_server_profiles: 'SNMP trap profiles', http_server_profiles: 'HTTP server profiles',
     extraction_coverage: 'Extraction coverage', source_inventory: 'Source inventory'
-  }
-  return labels[key] ?? key.replace(/_/g, ' ').replace(/\b\w+\b/g, word => ACRONYMS[word.toLowerCase()] ?? word.charAt(0).toUpperCase() + word.slice(1))
+}
+
+function contextualFieldLabel(key: string, subsection: string, vendor: string): string | undefined {
+  return SECTION_FIELD_LABELS[`${vendor}:${subsection}`]?.[key]
+    ?? SECTION_FIELD_LABELS[`${vendor}:*`]?.[key]
+    ?? SECTION_FIELD_LABELS[subsection]?.[key]
+}
+
+export function fieldLabel(key: string, subsection = '', vendor = ''): string {
+  const normalized = key.toLowerCase().replace(/[\s-]+/g, '_')
+  return contextualFieldLabel(normalized, subsection, vendor)
+    ?? identityFieldLabels[normalized] ?? FIELD_LABELS[normalized]
+    ?? key.replace(/[_-]/g, ' ').replace(/\b\w+\b/g, word => ACRONYMS[word.toLowerCase()] ?? word.charAt(0).toUpperCase() + word.slice(1))
 }
 
 export function tableColumnLabel(key: string, subsection = '', vendor = ''): string {
@@ -173,7 +238,8 @@ export function tableColumnLabel(key: string, subsection = '', vendor = ''): str
   }
   const sectionLabel = SECTION_TABLE_LABELS[`${vendor}:${subsection}`]?.[key] ?? SECTION_TABLE_LABELS[subsection]?.[key]
   if (sectionLabel) return sectionLabel
-  return (isPolicySection(subsection) ? POLICY_TABLE_LABELS[key] : undefined) ?? TABLE_COLUMN_LABELS[key] ?? fieldLabel(key)
+  const contextual = contextualFieldLabel(key.toLowerCase().replace(/[\s-]+/g, '_'), subsection, vendor)
+  return contextual ?? (isPolicySection(subsection) ? POLICY_TABLE_LABELS[key] : undefined) ?? TABLE_COLUMN_LABELS[key] ?? fieldLabel(key, subsection, vendor)
 }
 
 const ID_WIDTH_KEYS = new Set([

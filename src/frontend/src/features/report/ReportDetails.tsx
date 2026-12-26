@@ -17,7 +17,7 @@ import { supportsPolicyRelationships } from './relationships/policyModel'
 import { RelationshipViewer } from './relationships/RelationshipViewer'
 import { checkpointVpnRelationships } from './relationships/model'
 
-function ReportValue({ value, fieldKey = '', subsection = '' }: { value: unknown; fieldKey?: string; subsection?: string }) {
+function ReportValue({ value, fieldKey = '', subsection = '', vendor = '' }: { value: unknown; fieldKey?: string; subsection?: string; vendor?: string }) {
   if (Array.isArray(value) && value.length && value.every((item) => item === null || typeof item !== 'object')) {
     const visible = value.slice(0, 5)
     const remaining = value.slice(5)
@@ -33,11 +33,11 @@ function ReportValue({ value, fieldKey = '', subsection = '' }: { value: unknown
         <span>{compactValue(record.area)}{record.channel ? ` · ${record.channel}` : ''}</span>
         <span>{compactValue(record.configured_access)}</span>
       </div>
-      return <details key={index}><summary>{label}</summary><dl className="finding-nested">{Object.entries(record).map(([key, nested]) => <div key={key}><dt>{fieldLabel(key)}</dt><dd><ReportValue value={nested} fieldKey={key} subsection={subsection} /></dd></div>)}</dl></details>
+      return <details key={index}><summary>{label}</summary><dl className="finding-nested">{Object.entries(record).map(([key, nested]) => <div key={key}><dt>{fieldLabel(key, subsection, vendor)}</dt><dd><ReportValue value={nested} fieldKey={key} subsection={subsection} vendor={vendor} /></dd></div>)}</dl></details>
     })}</div>
   }
   if (value !== null && typeof value === 'object' && Object.keys(value).length) {
-    return <details className="report-nested fw-expander"><summary>{compactValue(value)}</summary><dl className="finding-nested">{Object.entries(value).map(([key, item]) => <div key={key}><dt>{Array.isArray(value) ? `Entry ${Number(key) + 1}` : fieldLabel(key)}</dt><dd><ReportValue value={item} fieldKey={key} subsection={subsection} /></dd></div>)}</dl></details>
+    return <details className="report-nested fw-expander"><summary>{compactValue(value)}</summary><dl className="finding-nested">{Object.entries(value).map(([key, item]) => <div key={key}><dt>{Array.isArray(value) ? `Entry ${Number(key) + 1}` : fieldLabel(key, subsection, vendor)}</dt><dd><ReportValue value={item} fieldKey={key} subsection={subsection} vendor={vendor} /></dd></div>)}</dl></details>
   }
   const tone = inventoryCellTone(fieldKey, value, subsection)
   const displayed = inventoryDisplayText(fieldKey, value, subsection, compactValue(value))
@@ -47,16 +47,16 @@ function ReportValue({ value, fieldKey = '', subsection = '' }: { value: unknown
 }
 
 type FieldGroups = ReturnType<typeof detailGroups>
-function renderFieldSections(groups: FieldGroups, subsection: string) {
+function renderFieldSections(groups: FieldGroups, subsection: string, vendor: string) {
   return <>{groups.map(group => <section className="report-detail-group inspector-flat-section" key={group.title}>
     <h4>{group.title}</h4>
     <dl className="finding-details">{group.fields.map(([key, value]) => <div key={key} className="fw-kv-row">
-      <dt className="fw-kv-row-label">{fieldLabel(key)}</dt><dd className="fw-kv-row-val"><ReportValue value={value} fieldKey={key} subsection={subsection} /></dd>
+      <dt className="fw-kv-row-label">{fieldLabel(key, subsection, vendor)}</dt><dd className="fw-kv-row-val"><ReportValue value={value} fieldKey={key} subsection={subsection} vendor={vendor} /></dd>
     </div>)}</dl>
   </section>)}</>
 }
 
-function AllFields({ groups, primaryKeys, subsection = '' }: { groups: FieldGroups; primaryKeys?: ReadonlySet<string>; subsection?: string }) {
+function AllFields({ groups, primaryKeys, subsection = '', vendor = '' }: { groups: FieldGroups; primaryKeys?: ReadonlySet<string>; subsection?: string; vendor?: string }) {
   const [query, setQuery] = useState('')
   const [showEmpty, setShowEmpty] = useState(false)
   const [page, setPage] = useState(0)
@@ -66,7 +66,7 @@ function AllFields({ groups, primaryKeys, subsection = '' }: { groups: FieldGrou
     const primary = new Map(groups.flatMap(g => g.fields).filter(([key]) => primaryKeys?.has(key)))
     return groups.flatMap(group => group.title === 'Empty / not reported fields' && !showEmpty ? [] : [{
       title: group.title, fields: group.fields.flatMap(([key, value]): Array<[string, unknown]> => {
-        if (q) return [key, fieldLabel(key), JSON.stringify(value) ?? ''].some(text => text.toLowerCase().includes(q)) ? [[key, value]] : []
+        if (q) return [key, fieldLabel(key, subsection, vendor), JSON.stringify(value) ?? ''].some(text => text.toLowerCase().includes(q)) ? [[key, value]] : []
         if (primaryKeys?.has(key)) return []
         if (key === 'additional_settings' && value && typeof value === 'object' && !Array.isArray(value)) {
           const remaining = Object.fromEntries(Object.entries(value).filter(([k, v]) => !primary.has(k) || JSON.stringify(primary.get(k)) !== JSON.stringify(v)))
@@ -75,7 +75,7 @@ function AllFields({ groups, primaryKeys, subsection = '' }: { groups: FieldGrou
         return [[key, value]]
       }),
     }]).filter(group => group.fields.length)
-  }, [groups, primaryKeys, query, showEmpty])
+  }, [groups, primaryKeys, query, showEmpty, subsection, vendor])
   const count = matches.reduce((n, group) => n + group.fields.length, 0)
   const size = 40
   const offset = Math.min(page * size, Math.max(0, Math.floor((count - 1) / size) * size))
@@ -93,7 +93,7 @@ function AllFields({ groups, primaryKeys, subsection = '' }: { groups: FieldGrou
       <button type="button" className="text-button" aria-pressed={source} onClick={() => setSource(v => !v)}>{source ? 'View fields' : 'View report JSON'}</button>
     </div>
     <p className="inspector-caption" role="status">{source ? 'Sanitized report JSON' : `${count.toLocaleString()} ${query.trim() ? 'matching' : primaryKeys ? 'additional' : 'reported'} fields · Sanitized report data`}</p>
-    {source ? <pre className="inspector-source">{JSON.stringify(Object.fromEntries(groups.flatMap(g => g.fields)), null, 2)}</pre> : !count ? <p>No matching fields.</p> : renderFieldSections(visible, subsection)}
+    {source ? <pre className="inspector-source">{JSON.stringify(Object.fromEntries(groups.flatMap(g => g.fields)), null, 2)}</pre> : !count ? <p>No matching fields.</p> : renderFieldSections(visible, subsection, vendor)}
     {!source && count > size && <div className="inspector-field-tools"><button type="button" className="secondary-button button-compact" disabled={!offset} onClick={() => setPage(offset / size - 1)}>Previous</button><span>{offset + 1}–{Math.min(offset + size, count)} of {count}</span><button type="button" className="secondary-button button-compact" disabled={offset + size >= count} onClick={() => setPage(offset / size + 1)}>Next</button></div>}
   </section>
 }
@@ -190,9 +190,9 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
       {(finding || activeTab === 'details') && <>
         {target && <button type="button" className="finding-object-link" onClick={onNavigate}>View {target.label.toLowerCase()} object →</button>}
         {profile ? <SecurityProfileDetails row={row} vendor={vendor} subsection={subsection} onRelationships={() => changeTab('relationships')} />
-          : renderFieldSections(finding ? groups : mainGroups, subsection)}
-        {!finding && <details className="inspector-advanced" key={key}><summary>Advanced fields &amp; report JSON</summary><AllFields groups={groups} primaryKeys={profile ? undefined : primaryKeys} subsection={subsection} /></details>}
-        {target && <section className="finding-object-target"><h4>{target.label} object</h4>{target.rows.length ? target.rows.map((value, index) => <ReportValue key={index} value={safeValue(value)} subsection={subsection} />) : <p>No matching object was included in this report.</p>}</section>}
+          : renderFieldSections(finding ? groups : mainGroups, subsection, vendor)}
+        {!finding && <details className="inspector-advanced" key={key}><summary>Advanced fields &amp; report JSON</summary><AllFields groups={groups} primaryKeys={profile ? undefined : primaryKeys} subsection={subsection} vendor={vendor} /></details>}
+        {target && <section className="finding-object-target"><h4>{target.label} object</h4>{target.rows.length ? target.rows.map((value, index) => <ReportValue key={index} value={safeValue(value)} subsection={subsection} vendor={vendor} />) : <p>No matching object was included in this report.</p>}</section>}
       </>}
       {!finding && activeTab === 'relationships' && <div className="inspector-relationship-content" key={key}>
         {genericRelationships && supportedVendor && <RelationshipInspector inline vendor={vendor} section={subsection} row={row} sourceEvidence={sourceEvidence} navigate={onNavigateObject} />}
