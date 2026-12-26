@@ -52,10 +52,7 @@ test('fortigate_to_palo_alto minimizes user matching and auto-converts when all 
         },
       }
     }
-    if (url === '/api/migration/design/approve') {
-      return { decision_document: { signed: true, decisions: [] } }
-    }
-    if (url === '/api/migrate') {
+    if (url === '/api/migration/design/generate') {
       return {
         artifact_id: 'art1',
         plan_status: 'READY',
@@ -115,7 +112,7 @@ test('fortigate_to_palo_alto minimizes user matching and auto-converts when all 
   assert.equal(result.excludedItems[0].detail, 'SSL-VPN requires manual IPSec setup')
   assert.equal(result.commandCount, 2)
   assert.equal(result.downloads.length, 2)
-  const approveCall = calls.find((c) => c.url === '/api/migration/design/approve')
+  const approveCall = calls.find((c) => c.url === '/api/migration/design/generate')
   assert.ok(approveCall)
   assert.deepEqual(approveCall.body.source, { source_text: 'config' })
   assert.equal(approveCall.body.workflow_mode, 'OFFLINE_EXPORT')
@@ -125,7 +122,10 @@ test('fortigate_to_palo_alto minimizes user matching and auto-converts when all 
   assert.ok(!approveCall.body.selected_groups.includes('d_unsupported'))
   assert.ok(approveCall.body.selected_groups.includes('item:addr1'))
   assert.ok(approveCall.body.selected_groups.includes('item:pol1'))
-  assert.ok(calls.some((c) => c.url === '/api/migrate'))
+  assert.equal(approveCall.body.draft, undefined)
+  assert.equal(approveCall.body.decision_document, undefined)
+  assert.equal(approveCall.body.draft_digest, 'dig1')
+  assert.ok(!calls.some((c) => c.url === '/api/migrate' || c.url === '/api/migration/design/approve'))
 })
 
 test('fortigate_to_palo_alto auto-fills zones with sanitized source names and groups interfaces into rows', async () => {

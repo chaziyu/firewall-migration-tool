@@ -31,17 +31,12 @@ export type PlanArtifact = {
   decision_document?: DecisionDocument
 }
 
-export const buildPlan = (source: SourceEvidence, document: unknown) =>
-  postMigrationJson<Omit<PlanArtifact, 'commands' | 'report' | 'decision_document' | 'support_guidance'>>('/api/migrate', source, {
-    compact_response: true,
-    source_vendor: 'fortigate',
-    target_vendor: 'palo_alto',
-    decision_document: document,
-    workflow_mode: 'OFFLINE_EXPORT',
-  }).then((result): PlanArtifact => ({ ...result, commands: result.artifact.commands,
-    report: result.artifact.report, decision_document: result.artifact.decision_document,
-    support_guidance: result.artifact.report.review?.support_guidance,
-  }))
+export const generatePlan = (source: SourceEvidence, inputs: Record<string, unknown>) =>
+  postMigrationJson<Omit<PlanArtifact, 'commands' | 'report' | 'decision_document' | 'support_guidance'>>('/api/migration/design/generate', source, inputs)
+    .then((result): PlanArtifact => ({ ...result, commands: result.artifact.commands,
+      report: result.artifact.report, decision_document: result.artifact.decision_document,
+      support_guidance: result.artifact.report.review?.support_guidance,
+    }))
 
 type DownloadArtifact = PlanArtifact['artifact'] | { _browser_ref: string }
 

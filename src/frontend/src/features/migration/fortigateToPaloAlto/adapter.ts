@@ -11,9 +11,9 @@ import {
   summarizePlanItems,
   summarizePreparedScope,
 } from '../adapters/normalization'
-import { buildPlan, downloadBundle, downloadCommands } from '../migrationApi'
+import { generatePlan, downloadBundle, downloadCommands } from '../migrationApi'
 import { draftDependencies, draftRowKey, readyConfigurationKeys, readyDecisionKeys } from '../reviewDrafts'
-import type { DecisionDocument, ReviewData } from '../reviewTypes'
+import type { ReviewData } from '../reviewTypes'
 import type { DraftRow, MigrationDraft } from '../types'
 
 export const fortigateToPaloAltoAdapter: MigrationAdapter = {
@@ -23,12 +23,13 @@ export const fortigateToPaloAltoAdapter: MigrationAdapter = {
         .filter(([key, value]) => key !== '__planning_scope' && value.trim())
         .map(([key, value]) => [key, value.trim()]),
     )
-    const result = await postMigrationJson<ReviewData & { draft: MigrationDraft }>('/api/migration/design/prepare', source, {
-      workflow_mode: 'OFFLINE_EXPORT',
+    const prepareInputs = {
+      workflow_mode: 'OFFLINE_EXPORT' as const,
       workspace_review: true,
       ...(matchValues.__planning_scope === 'services' ? { conversion_settings: { planning_scope: 'services' } } : {}),
       ...(Object.keys(overrides).length ? { draft_overrides: overrides } : {}),
-    })
+    }
+    const result = await postMigrationJson<ReviewData & { draft: MigrationDraft }>('/api/migration/design/prepare', source, prepareInputs)
     const draftByDecisionKey = new Map(
       result.draft.decisions
         .filter((row) => row.decision_key)
@@ -73,30 +74,23 @@ export const fortigateToPaloAltoAdapter: MigrationAdapter = {
       blockedCount,
       manualCount,
       totalCount: scoped.length,
-      raw: result,
+      raw: { ...result, prepareInputs },
     }
   },
 
   async execute({ pairId, meta, source, prepared, selectedCategories }) {
-    const review = prepared.raw as ReviewData & { draft: MigrationDraft }
+    const review = prepared.raw as ReviewData & { draft: MigrationDraft; prepareInputs: Record<string, unknown> }
     const rows: DraftRow[] = [...review.draft.decisions, ...review.draft.configuration]
     const ready = new Set(readyConfigurationKeys(rows, []))
     const roots = selectedCategories === undefined ? [...ready, ...readyDecisionKeys(rows, [])] :
       review.draft.configuration.filter((row) => ready.has(draftRowKey(row)) && matchesSelectedCategory(row, selectedCategories)).map(draftRowKey)
     if (selectedCategories !== undefined && roots.length === 0) throw new Error('Selected categories contain no ready items')
     const selectedGroups = draftDependencies(rows, roots, [])
-    const approved = await postMigrationJson<{ decision_document: DecisionDocument }>('/api/migration/design/approve', source, {
-      workflow_mode: 'OFFLINE_EXPORT',
-      workspace_review: true,
-      decision_document: { ...(review.decision_document ?? {}), decisions: review.decisions.decisions },
-      draft: review.draft,
+    const artifact = await generatePlan(source, {
+      ...review.prepareInputs,
       draft_digest: review.draft.digest,
-      draft_overrides: review.draft.context.overrides,
       selected_groups: selectedGroups,
-      service_name_overrides: review.draft.context.service_names ?? {},
-      conversion_settings: review.draft.context.conversion_settings ?? {},
     })
-    const artifact = await buildPlan(source, approved.decision_document)
     const configByItemKey = new Map<string, Record<string, unknown>>()
     for (const row of review.draft.configuration) {
       if (row.item_key && row.configuration) {

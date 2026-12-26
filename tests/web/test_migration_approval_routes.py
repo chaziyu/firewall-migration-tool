@@ -490,3 +490,22 @@ end
     assert again.status_code == 200, again.get_json()
     assert len(calls) == 2
     assert again.get_json()["commands"] == artifact["commands"]
+
+
+def test_offline_generate_uses_authoritative_review_and_rejects_modified_selection(monkeypatch):
+    from fwmigrate.conversion.fortigate_to_palo_alto import planner
+    client, payload = setup(None)
+    payload.update(workflow_mode="OFFLINE_EXPORT", workspace_review=True)
+    original_inputs = dict(payload)
+    data, _ = prepare(client, payload)
+    draft = data["draft"]
+    selected = [row["decision_key"] for row in draft["decisions"] if row["status"] == "READY"]
+    selected += [row["group_key"] for row in draft["configuration"] if row["status"] == "READY"]
+    generation = {**original_inputs, "draft_digest": draft["digest"], "selected_groups": selected}
+    assert client.post("/api/migration/design/generate", json={**generation, "draft_digest": "stale"}).status_code == 409
+    assert client.post("/api/migration/design/generate", json={**generation, "selected_groups": ["unknown"]}).status_code == 409
+    assert client.post("/api/migration/design/generate", json={**generation, "decision_document": {}}).status_code == 409
+    response = client.post("/api/migration/design/generate", json=generation)
+    assert response.status_code == 200, response.get_json()
+    assert response.get_json()["artifact"]["commands"]
+    assert response.get_json()["artifact"]["report"]["workflow_mode"] == "OFFLINE_EXPORT"

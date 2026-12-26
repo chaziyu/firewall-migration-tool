@@ -23,6 +23,8 @@ def route_identity(path):
     if not path.startswith(prefix):
         return None, None
     tail = path[len(prefix):]
+    if tail == "design/generate":
+        return "fortigate_to_palo_alto", "build"
     if tail in {"design/prepare", "design/approve", "bundle", "download", "command-preview"}:
         return "fortigate_to_palo_alto", tail
     pair, _, action = tail.partition("/")
@@ -164,6 +166,9 @@ def install(app):
             store.clear()
         if action == "build":
             store.artifact = None
+            if request.path.rstrip("/") == "/api/migration/design/generate":
+                store.approval = None
+                return None
             kind = "approval"
             field = "decision_document" if request.path.rstrip("/") == "/api/migrate" else "approval"
         elif action not in {"design/prepare", "design/approve"}:

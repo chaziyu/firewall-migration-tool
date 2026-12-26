@@ -171,21 +171,21 @@ test('compact plan client derives aliases from one signed artifact and preserves
   const clientUrl = new URL('../../src/api/client.ts', import.meta.url).href
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText
     .replace('../../api/client', clientUrl)
-  const { buildPlan, downloadCommands } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+  const { generatePlan, downloadCommands } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
   const artifact = { commands: ['set address test ip-netmask 192.0.2.1/32'], command_count: 1,
     command_sha256: 'digest', signature: 'signed', decision_document: { decisions: [] },
-    report: { items: [], review: { recommendations: [{ code: 'review' }], support_guidance: [] } } }
+    report: { items: [], review: { support_guidance: [] } } }
   context.mock.method(globalThis, 'fetch', async (url, init) => {
-    assert.equal(url, '/api/migrate')
-    assert.equal(JSON.parse(init.body).compact_response, true)
+    assert.equal(url, '/api/migration/design/generate')
+    assert.equal(JSON.parse(init.body).draft_digest, 'reviewed')
+    assert.equal(JSON.parse(init.body).decision_document, undefined)
     return { ok: true, status: 200, json: async () => ({ artifact, artifact_id: 'id', plan_status: 'READY',
       command_count: 1, counts: {}, render_summary: {}, blocking_reasons: [] }) }
   })
-  const result = await buildPlan({ vendor: 'fortigate', source_text: 'source' }, { decisions: [] })
+  const result = await generatePlan({ vendor: 'fortigate', source_text: 'source' }, { draft_digest: 'reviewed', selected_groups: ['a'] })
   assert.equal(result.commands, artifact.commands)
   assert.equal(result.report, artifact.report)
   assert.equal(result.decision_document, artifact.decision_document)
-  assert.equal(result.recommendations, artifact.report.review.recommendations)
   assert.equal(result.support_guidance, artifact.report.review.support_guidance)
   assert.equal(await (await downloadCommands(result)).text(), artifact.commands.join('\n'))
 })

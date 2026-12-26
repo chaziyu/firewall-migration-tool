@@ -253,6 +253,49 @@ def register_migration_routes(
             return None
         return retained["draft"]
 
+    @app.route('/api/migration/design/generate', methods=['POST'])
+    def generate_migration_design():
+        """Approve and render the exact offline draft in one request.
+
+        The client sends original preparation inputs, the reviewed digest and
+        explicit selection, not executable decisions or a client-supplied plan.
+        A cache miss may rebuild only if the authoritative digest still matches.
+        """
+        try:
+            payload = request.get_json(silent=True)
+            if not isinstance(payload, dict):
+                raise ValueError('A JSON object is required')
+            if any(key in payload for key in ('decision_document', 'draft', 'mapping', 'target_file')):
+                raise ValueError('Generation accepts preparation inputs and a reviewed selection only')
+            options = _workspace_options(payload)
+            if options is None:
+                raise ValueError('Offline workspace review is required')
+            entry = _migration_source(payload)
+            prepared = _workspace_draft(entry, options)
+            body = prepared["state"]["_draft_body"]
+            if payload.get("draft_digest") != body["digest"]:
+                raise ValueError('Draft is stale; prepare and review the current configuration')
+            approved = MigrationApprovalService().approve_design(
+                {"draft": body, "draft_digest": body["digest"],
+                 "selected_groups": payload.get("selected_groups")},
+                entry,
+                deterministic_state_builder=lambda p, e: (prepared["state"], prepared["draft"], None),
+                envelope_verifier=verify_envelope,
+            )
+            response = MigrationExecutionService(_deps()).execute_fortigate_to_palo_alto(
+                {"workflow_mode": "OFFLINE_EXPORT", "compact_response": True,
+                 "decision_document": approved["decision_document"]},
+                entry, source_vendor="fortigate", target_vendor="palo_alto",
+                target_context_loader=_target_evidence, uuid_factory=uuid_factory,
+                envelope_verifier=verify_envelope,
+                prepared_plan_loader=lambda approval: prepared["draft"]
+                    if approval.get("draft_digest") == body["digest"] else None,
+            )
+            return jsonify(response)
+        except (ValueError, KeyError, TypeError):
+            _LOGGER.warning('Offline migration generation rejected')
+            return jsonify({'success': False, 'error': 'Invalid selection or stale draft; prepare and review again'}), 409
+
     @app.route('/api/migrate', methods=['POST'])
     def migrate():
         """Plan the supported FortiGate to Palo Alto configuration."""

@@ -70,6 +70,10 @@ def apply_explicit_options(config, decisions: PANMigrationDecisionSet,
     if not isinstance(options, PANMigrationOptions):
         raise TypeError("options must be PANMigrationOptions, a mapping, or null")
 
+    # Settings and service renames are not explicit topology mappings.
+    if not (options.vdoms or options.interfaces or options.zones):
+        return decisions
+
     by_key = {item.key: item for item in decisions.decisions}
     zones = {(item.vdom or "root", item.name) for item in getattr(config, "zones", ()) if item.name}
     interfaces = {(item.vdom or "root", item.name) for item in getattr(config, "interfaces", ()) if item.name}
@@ -202,6 +206,7 @@ def run_migration_pipeline(
         plan = retained.prepared_plan
     else:
         plan = actual_planner.plan(source, derived, options=final_options,
+                                   requirements=requirements,
                                    **({"include_configuration": True} if approved_item_keys is not None else {}),
                                    **({"source_inventory": source_inventory} if source_inventory is not None else {}),
                                    **({"include_interface_zones": True} if include_interface_zones else {}))
