@@ -295,7 +295,7 @@ test('coverage review accepts unnamed inventory rows and count-only reports with
   assert.equal(rows[0].source_name, 'system global')
   assert.equal(record.source_name, null)
   assert.deepEqual(coverageReviewRows({ manual_records: 2 }), [])
-  const result = buildCommandTextConversionResult('palo_alto_to_cisco_asa', 'ASA', { coverage: { manual_records: 2 }, plan_status: 'PARTIAL' }, 0, '', [])
+  const result = buildCommandTextConversionResult('palo_alto_to_juniper_srx', 'Juniper SRX', { coverage: { manual_records: 2 }, plan_status: 'PARTIAL' }, 0, '', [])
   assert.equal(result.status, 'PARTIAL')
   assert.equal(result.excludedCount, 0)
 })

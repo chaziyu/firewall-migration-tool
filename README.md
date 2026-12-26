@@ -56,12 +56,14 @@ PAN-OS TSF Explorer accepts .tgz and .zip archives. Experimental archive readers
 
 | Source | Supported targets and output formats |
 | --- | --- |
-| FortiGate | Palo Alto PAN-OS (.set), Cisco ASA (.cfg), Juniper SRX (.set), Check Point R81 (.json / .sh / .clish) |
-| Palo Alto PAN-OS | FortiGate (.conf), Juniper SRX (.set), Cisco ASA (.cfg), Check Point R81 (.json / .sh / .clish), Cisco FTD (.json / .sh / .txt) |
+| FortiGate | Palo Alto PAN-OS (.set), Juniper SRX (.set), Check Point R81 (.json / .sh / .clish) |
+| Palo Alto PAN-OS | FortiGate (.conf), Juniper SRX (.set), Check Point R81 (.json / .sh / .clish), Cisco FTD (.json / .sh / .txt) |
 | Cisco ASA | FortiGate (.conf), Palo Alto PAN-OS (.set), Cisco FTD (.json / .sh / .txt) |
 | Check Point R81 | Palo Alto PAN-OS (.set), FortiGate (.conf) |
 
-All 14 directional migration pairs produce reviewed offline exports only in the shared application; this is not a claim that every pair has been validated in the experimental browser runtime. Supported versions, coverage and manual activation requirements vary by pair. See [migration documentation](docs/architecture/migration.md) and the [conversion guide](src/fwmigrate/conversion/README.md).
+Cisco ASA is supported as a migration source, not a conversion destination.
+
+All 12 directional migration pairs produce reviewed offline exports only in the shared application; this is not a claim that every pair has been validated in the experimental browser runtime. Supported versions, coverage and manual activation requirements vary by pair. See [migration documentation](docs/architecture/migration.md) and the [conversion guide](src/fwmigrate/conversion/README.md).
 
 ## Security & Limitations
 

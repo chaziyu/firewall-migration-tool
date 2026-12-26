@@ -159,12 +159,10 @@ export type UnifiedPairMeta = {
 
 export const UNIFIED_PAIR_CATALOG: UnifiedPairMeta[] = [
   { id: 'fortigate_to_palo_alto', sourceVendor: 'fortigate', targetVendor: 'palo_alto', targetLabel: 'Palo Alto PAN-OS', baseline: 'PAN-OS 11.1', format: '.set' },
-  { id: 'fortigate_to_cisco_asa', sourceVendor: 'fortigate', targetVendor: 'cisco_asa', targetLabel: 'Cisco ASA', baseline: 'ASA 9.20', format: '.cfg' },
   { id: 'fortigate_to_juniper_srx', sourceVendor: 'fortigate', targetVendor: 'juniper_srx', targetLabel: 'Juniper SRX', baseline: 'Junos 25.2R1', format: '.set' },
   { id: 'fortigate_to_checkpoint', sourceVendor: 'fortigate', targetVendor: 'checkpoint', targetLabel: 'Check Point R81', baseline: 'R81.10 / API 1.8.1', format: '.json + .clish' },
   { id: 'palo_alto_to_fortigate', sourceVendor: 'palo_alto', targetVendor: 'fortigate', targetLabel: 'FortiGate FortiOS', baseline: 'FortiOS 7.4.6', format: '.conf' },
   { id: 'palo_alto_to_juniper_srx', sourceVendor: 'palo_alto', targetVendor: 'juniper_srx', targetLabel: 'Juniper SRX', baseline: 'Junos 25.2R1', format: '.set' },
-  { id: 'palo_alto_to_cisco_asa', sourceVendor: 'palo_alto', targetVendor: 'cisco_asa', targetLabel: 'Cisco ASA', baseline: 'ASA 9.20', format: '.cfg' },
   { id: 'palo_alto_to_checkpoint', sourceVendor: 'palo_alto', targetVendor: 'checkpoint', targetLabel: 'Check Point R81', baseline: 'R81.10 / API 1.8.1', format: '.json + .clish' },
   { id: 'palo_alto_to_cisco_ftd', sourceVendor: 'palo_alto', targetVendor: 'cisco_ftd', targetLabel: 'Cisco FTD (FMC)', baseline: 'FMC 7.7.0', format: '.json + .sh' },
   { id: 'cisco_asa_to_fortigate', sourceVendor: 'cisco_asa', targetVendor: 'fortigate', targetLabel: 'FortiGate FortiOS', baseline: 'FortiOS 7.4.6', format: '.conf' },

@@ -12,11 +12,9 @@ Check Point R81 → Palo Alto PAN-OS (reviewed offline `.set` export, PAN-OS 11.
 Check Point R81 → FortiGate (reviewed offline `.conf` export, FortiOS 7.4.6 Central NAT)
 FortiGate → Palo Alto PAN-OS (reviewed offline export)
 FortiGate → Juniper SRX (reviewed offline export)
-FortiGate → Cisco ASA (reviewed offline export)
 FortiGate → Check Point (Management API request specification and separate Gaia file)
 Palo Alto PAN-OS → FortiGate (reviewed CLI export only)
 Palo Alto PAN-OS → Juniper SRX (reviewed offline export)
-Palo Alto PAN-OS → Cisco ASA (reviewed offline export)
 Palo Alto PAN-OS → Check Point (reviewed offline Management API request specification)
 Palo Alto PAN-OS → Cisco FTD (reviewed offline FMC REST API request specification)
 ```

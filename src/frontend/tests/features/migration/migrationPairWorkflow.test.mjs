@@ -6,18 +6,17 @@ import ts from 'typescript'
 
 import { ROOT, loadModuleGraph, loadAdapter, mockBackendRecommendations } from './migrationWorkflowFixtures.mjs'
 
-test('UNIFIED_PAIR_CATALOG covers all 14 directional migration pairs', () => {
+test('UNIFIED_PAIR_CATALOG covers all 12 directional migration pairs', () => {
   const adapter = loadAdapter(async () => ({}))
-  assert.equal(adapter.UNIFIED_PAIR_CATALOG.length, 14)
+  assert.equal(adapter.UNIFIED_PAIR_CATALOG.length, 12)
   const ids = new Set(adapter.UNIFIED_PAIR_CATALOG.map((p) => p.id))
+  assert.ok(adapter.UNIFIED_PAIR_CATALOG.every(p => p.targetVendor !== 'cisco_asa'))
   for (const expected of [
     'fortigate_to_palo_alto',
-    'fortigate_to_cisco_asa',
     'fortigate_to_juniper_srx',
     'fortigate_to_checkpoint',
     'palo_alto_to_fortigate',
     'palo_alto_to_juniper_srx',
-    'palo_alto_to_cisco_asa',
     'palo_alto_to_checkpoint',
     'palo_alto_to_cisco_ftd',
     'cisco_asa_to_fortigate',
@@ -189,37 +188,6 @@ test('fortigate_to_palo_alto auto-fills zones with sanitized source names and gr
   assert.equal(grouped.mappingRows[0].fields.target_zone.value, 'port1')
   assert.equal(grouped.mappingRows[1].sourceName, 'ssl.root')
   assert.equal(grouped.mappingRows[1].fields.target_zone.value, 'ssl_root')
-})
-
-test('fortigate_to_cisco_asa groups interface, nameif, and security_level into one row per source interface', async () => {
-  const adapter = loadAdapter(async (_method, url) => {
-    if (url.endsWith('/design/prepare')) {
-      return {
-        requirements: [
-          { key: 'target_context', label: 'Target context', source_vdom: null, source_kind: 'global', source_name: 'target_context', target_field: 'target_context', value: null, choices: ['single', 'multiple'] },
-          { key: 'interfaces.root.wan1.interface', label: 'wan1 interface', source_vdom: 'root', source_kind: 'interface', source_name: 'wan1', target_field: 'interface', value: null, choices: [] },
-          { key: 'interfaces.root.wan1.nameif', label: 'wan1 nameif', source_vdom: 'root', source_kind: 'interface', source_name: 'wan1', target_field: 'nameif', value: null, choices: [] },
-          { key: 'interfaces.root.wan1.security_level', label: 'wan1 security level', source_vdom: 'root', source_kind: 'interface', source_name: 'wan1', target_field: 'security_level', value: null, choices: [] },
-        ],
-        report: { items: [], plan_status: 'READY', findings: [] },
-      }
-    }
-    throw new Error(`Unexpected URL ${url}`)
-  })
-
-  const prepared = await adapter.prepareUnifiedMigration('fortigate_to_cisco_asa', { source_text: 'config' }, {})
-  const grouped = adapter.groupUnifiedFields(prepared.fields)
-
-  assert.equal(grouped.globalFields.length, 1)
-  assert.equal(grouped.globalFields[0].key, 'target_context')
-  assert.equal(grouped.globalFields[0].value, 'single')
-
-  assert.deepEqual(grouped.mappingColumns.map((c) => c.role), ['target_interface', 'nameif', 'security_level'])
-  assert.equal(grouped.mappingRows.length, 1)
-  assert.equal(grouped.mappingRows[0].sourceName, 'wan1')
-  assert.equal(grouped.mappingRows[0].fields.target_interface.value, 'GigabitEthernet0/0')
-  assert.equal(grouped.mappingRows[0].fields.nameif.value, 'wan1')
-  assert.equal(grouped.mappingRows[0].fields.security_level.value, '0')
 })
 
 test('fortigate_to_juniper_srx groups interface, unit, and zone into one row per source interface', async () => {
@@ -729,10 +697,9 @@ test('fortigate_to_checkpoint prepares, approves, builds, previews, and exports 
   assert.equal(calls.filter((c) => c.method === 'POST_BLOB').length, 3)
 })
 
-test('palo_alto_to_juniper_srx and palo_alto_to_cisco_asa prepare, approve, build, and download', async () => {
+test('palo_alto_to_juniper_srx prepares, approve, build, and download', async () => {
   for (const [pairId, ext, fname, zipName] of [
     ['palo_alto_to_juniper_srx', '.set', 'srx_config.set', 'migration_palo_alto_to_juniper_srx.zip'],
-    ['palo_alto_to_cisco_asa', '.cfg', 'asa_config.cfg', 'migration_palo_alto_to_cisco_asa.zip'],
   ]) {
     const items = [
       { key: 'address:h1', family: 'address', source_name: 'srv-1', target_name: 'srv-1', settings: {}, dependencies: [], blockers: [], render_disposition: 'CREATE' },
@@ -801,9 +768,8 @@ test('palo_alto_to_checkpoint and palo_alto_to_cisco_ftd prepare, approve, build
   }
 })
 
-test('FortiGate ASA/SRX/Check Point approve and build using normalized prepared options and exclude blockers', async () => {
+test('FortiGate SRX/Check Point approve and build using normalized prepared options and exclude blockers', async () => {
   for (const [pair, expected] of [
-    ['fortigate_to_cisco_asa', { source_vdom: 'root', interfaces: { root: { 'port.10': { interface: 'GigabitEthernet0/1.10', nameif: 'inside', security_level: 100 } } } }],
     ['fortigate_to_juniper_srx', { source_vdom: 'root', interfaces: { root: { 'port.10': { target_interface: 'ge-0/0/1', unit: 10 } } } }],
     ['fortigate_to_checkpoint', { source_vdom: 'root', target_mode: 'new', management_api_version: '1.8.1', policy_package: 'fg-root' }],
   ]) {

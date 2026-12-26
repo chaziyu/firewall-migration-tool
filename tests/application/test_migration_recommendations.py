@@ -31,17 +31,13 @@ def test_apply_vendor_auto_fill_defaults_populates_roles() -> None:
     fields = [
         {"key": "interfaces.wan1.interface", "label": "wan1 (target interface)", "sourceName": "wan1", "fieldRole": "target_interface", "value": ""},
         {"key": "interfaces.wan1.zone", "label": "wan1 (target zone)", "sourceName": "wan1", "fieldRole": "target_zone", "value": ""},
-        {"key": "interfaces.wan1.security_level", "label": "wan1 (security level)", "sourceName": "wan1", "fieldRole": "security_level", "value": ""},
-        {"key": "interfaces.lan.security_level", "label": "lan (security level)", "sourceName": "lan", "fieldRole": "security_level", "value": ""},
         {"key": "vdom", "label": "VDOM", "value": ""},
     ]
-    out = apply_vendor_auto_fill_defaults("fortigate_to_cisco_asa", fields)
-    assert out[0]["value"] == "GigabitEthernet0/0"
+    out = apply_vendor_auto_fill_defaults("fortigate_to_palo_alto", fields)
+    assert out[0]["value"] == "ethernet1/1"
     assert out[0]["autoFilled"] is True
     assert out[1]["value"] == "wan1"
-    assert out[2]["value"] == "0"
-    assert out[3]["value"] == "100"
-    assert out[4]["value"] == "root"
+    assert out[2]["value"] == "root"
 
 
 def test_expand_disposition_selection_respects_dependencies_and_groups() -> None:

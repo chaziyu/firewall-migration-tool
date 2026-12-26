@@ -12,8 +12,8 @@ from playwright.sync_api import expect, sync_playwright
 
 
 PAIRS = (
-    "fortigate_to_cisco_asa", "fortigate_to_juniper_srx", "fortigate_to_checkpoint",
-    "palo_alto_to_fortigate", "palo_alto_to_juniper_srx", "palo_alto_to_cisco_asa",
+    "fortigate_to_juniper_srx", "fortigate_to_checkpoint",
+    "palo_alto_to_fortigate", "palo_alto_to_juniper_srx",
     "palo_alto_to_checkpoint", "palo_alto_to_cisco_ftd",
 )
 
@@ -110,9 +110,7 @@ def run(url, chromium, large_source=None, large_only=False):
                 }
                 expected_files = {name: (file["content"].encode(), file["sha256"]) for name, file in files.items() if name in labels}
             else:
-                name, label = ("fortigate_config.conf", "Download FortiGate .conf") if pair.endswith("fortigate") else (
-                    ("juniper_config.set", "Download Junos set file") if pair.endswith("juniper_srx") else
-                    ("asa_config.cfg", "Download ASA" if pair.startswith("fortigate") else "Download ASA .cfg"))
+                name, label = ("fortigate_config.conf", "Download FortiGate .conf") if pair.endswith("fortigate") else ("juniper_config.set", "Download Junos set file")
                 text = artifact.get("command_text", "\n".join(artifact.get("commands", [])))
                 expected_files = {name: (text.encode(), artifact["command_sha256"])}
                 labels = {name: label}

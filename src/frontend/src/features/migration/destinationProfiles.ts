@@ -12,8 +12,6 @@ export function destinationProfile(pairId: string): Profile | null {
   if (pairId.endsWith('_to_checkpoint')) return { context: '', version: '1.8.1', mode: 'management', families: cpFamilies, managed: 'checkpoint', contextEditable: true }
   if (pairId.endsWith('_to_cisco_ftd')) return { context: '', version: '7.7.0', mode: 'fmc', families: fmcFamilies, managed: 'fmc', contextEditable: true }
   if (pairId.endsWith('_to_juniper_srx')) return { context: 'root', version: '25.2R1', mode: 'standalone', families: pairId.startsWith('fortigate_') ? [...srxFamilies, 'schedules'] : srxFamilies }
-  if (pairId === 'fortigate_to_cisco_asa') return { context: 'single', version: '9.20', mode: 'routed', families: ['interfaces', 'objects', 'schedules', 'routes', 'access_rules', 'acl_bindings', 'nat'] }
-  if (pairId === 'palo_alto_to_cisco_asa') return { context: 'single', version: '9.20', mode: 'routed', families: ['addresses', 'services', 'interfaces', 'static_routes', 'policies', 'nat', 'acl_bindings'] }
   return null
 }
 

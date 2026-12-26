@@ -43,11 +43,9 @@ from fwmigrate.web_api.cisco_asa_to_cisco_ftd import register_cisco_asa_to_cisco
 from fwmigrate.web_api.cisco_asa_to_fortigate import register_cisco_asa_to_fortigate_routes
 from fwmigrate.web_api.cisco_asa_to_palo_alto import register_cisco_asa_to_palo_alto_routes
 from fwmigrate.web_api.fortigate_to_juniper_srx import register_fortigate_to_juniper_srx_routes
-from fwmigrate.web_api.fortigate_to_cisco_asa import register_fortigate_to_cisco_asa_routes
 from fwmigrate.web_api.fortigate_to_checkpoint import register_fortigate_to_checkpoint_routes
 from fwmigrate.web_api.palo_alto_to_fortigate import register_palo_alto_to_fortigate_routes
 from fwmigrate.web_api.palo_alto_to_juniper_srx import register_palo_alto_to_juniper_srx_routes
-from fwmigrate.web_api.palo_alto_to_cisco_asa import register_palo_alto_to_cisco_asa_routes
 from fwmigrate.web_api.palo_alto_to_checkpoint import register_palo_alto_to_checkpoint_routes
 from fwmigrate.web_api.palo_alto_to_cisco_ftd import register_palo_alto_to_cisco_ftd_routes
 from fwmigrate.web_api.source import register_source_routes
@@ -360,11 +358,9 @@ def create_app(test_config=None):
     register_cisco_asa_to_fortigate_routes(app)
     register_cisco_asa_to_palo_alto_routes(app)
     register_fortigate_to_juniper_srx_routes(app)
-    register_fortigate_to_cisco_asa_routes(app)
     register_fortigate_to_checkpoint_routes(app)
     register_palo_alto_to_fortigate_routes(app)
     register_palo_alto_to_juniper_srx_routes(app)
-    register_palo_alto_to_cisco_asa_routes(app)
     register_palo_alto_to_checkpoint_routes(app)
     register_palo_alto_to_cisco_ftd_routes(app)
     register_migration_routes(

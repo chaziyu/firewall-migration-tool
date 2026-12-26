@@ -15,7 +15,7 @@ class MigrationTransportTests(unittest.TestCase):
         ref = store.retain("approval", "fortigate_to_palo_alto", original)
         self.assertIs(store.resolve("approval", "fortigate_to_palo_alto", ref), original)
         with self.assertRaises(LookupError):
-            store.resolve("approval", "fortigate_to_cisco_asa", ref)
+            store.resolve("approval", "fortigate_to_juniper_srx", ref)
         store.clear()
         with self.assertRaises(LookupError):
             store.resolve("approval", "fortigate_to_palo_alto", ref)
@@ -39,7 +39,9 @@ class MigrationTransportTests(unittest.TestCase):
 
     def test_routes_are_explicit(self):
         self.assertEqual(route_identity("/api/migrate"), ("fortigate_to_palo_alto", "build"))
-        self.assertEqual(route_identity("/api/migration/fortigate_to_cisco_asa/build"), ("fortigate_to_cisco_asa", "build"))
+        self.assertEqual(route_identity("/api/migration/fortigate_to_juniper_srx/build"), ("fortigate_to_juniper_srx", "build"))
+        self.assertEqual(route_identity("/api/migration/fortigate_to_cisco_asa/build"), (None, None))
+        self.assertEqual(route_identity("/api/migration/palo_alto_to_cisco_asa/build"), (None, None))
         self.assertEqual(route_identity("/api/migration/browser-artifact-page"), (None, None))
 
     def test_artifact_page_supports_limit_search_and_status(self):

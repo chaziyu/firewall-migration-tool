@@ -7,9 +7,6 @@ import json
 from fwmigrate.conversion.palo_alto_to_checkpoint.options import CPMigrationOptions
 from fwmigrate.conversion.palo_alto_to_checkpoint.planner import PaloAltoToCheckPointPlanner
 from fwmigrate.conversion.palo_alto_to_checkpoint.rendering.management import CPManagementRenderer
-from fwmigrate.conversion.palo_alto_to_cisco_asa.options import ASAMigrationOptions
-from fwmigrate.conversion.palo_alto_to_cisco_asa.planner import PaloAltoToCiscoASAPlanner
-from fwmigrate.conversion.palo_alto_to_cisco_asa.rendering.renderer import ASACLIRenderer
 from fwmigrate.conversion.palo_alto_to_cisco_ftd.options import FTDMigrationOptions
 from fwmigrate.conversion.palo_alto_to_cisco_ftd.planner import PaloAltoToCiscoFTDPlanner
 from fwmigrate.conversion.palo_alto_to_cisco_ftd.rendering.fmc import FMCRequestRenderer
@@ -194,21 +191,7 @@ def test_services_with_omitted_source_port_and_inactive_override_convert_while_a
     assert "SERVICE_OVERRIDE_OR_UNKNOWN_SETTINGS_UNSUPPORTED" in srx_by_name["svc_active_override"].blockers
     assert "set applications application svc_inactive_override protocol udp" in srx_rendered.command_text
 
-    # 2. Cisco ASA
-    asa_plan = PaloAltoToCiscoASAPlanner().plan(
-        analysis.config,
-        analysis.derived,
-        ASAMigrationOptions(source_scope=scope, new_target_confirmed=True, routing_complete=True),
-    )
-    asa_rendered = ASACLIRenderer().render(asa_plan)
-    asa_by_name = {i.source_name: i for i in asa_plan.items if i.family == "service"}
-    assert not asa_by_name["svc_no_src"].blockers
-    assert not asa_by_name["svc_inactive_override"].blockers
-    assert "SERVICE_OVERRIDE_OR_UNKNOWN_SETTINGS_UNSUPPORTED" in asa_by_name["svc_active_override"].blockers
-    assert "service-object tcp destination eq 8443" in asa_rendered.command_text
-    assert "service-object udp destination eq 5353" in asa_rendered.command_text
-
-    # 3. Check Point
+    # 2. Check Point
     cp_plan = PaloAltoToCheckPointPlanner().plan(
         analysis.config,
         analysis.derived,
@@ -234,7 +217,7 @@ def test_services_with_omitted_source_port_and_inactive_override_convert_while_a
     assert udp_leaf_ops[0]["request_body_template"]["port"] == "5353"
     assert "source-port" not in udp_leaf_ops[0]["request_body_template"]
 
-    # 4. Cisco FTD
+    # 3. Cisco FTD
     ftd_plan = PaloAltoToCiscoFTDPlanner().plan(
         analysis.config,
         analysis.derived,

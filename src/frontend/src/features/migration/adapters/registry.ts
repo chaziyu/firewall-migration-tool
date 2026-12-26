@@ -12,11 +12,9 @@ import { ciscoAsaToCiscoFtdAdapter } from '../ciscoAsaToCiscoFtd/adapter'
 import { ciscoAsaToFortigateAdapter } from '../ciscoAsaToFortigate/adapter'
 import { ciscoAsaToPaloAltoAdapter } from '../ciscoAsaToPaloAlto/adapter'
 import { fortigateToCheckPointAdapter } from '../fortigateToCheckPoint/adapter'
-import { fortigateToCiscoAsaAdapter } from '../fortigateToCiscoAsa/adapter'
 import { fortigateToJuniperSrxAdapter } from '../fortigateToJuniperSrx/adapter'
 import { fortigateToPaloAltoAdapter } from '../fortigateToPaloAlto/adapter'
 import { paloAltoToCheckPointAdapter } from '../paloAltoToCheckPoint/adapter'
-import { paloAltoToCiscoAsaAdapter } from '../paloAltoToCiscoAsa/adapter'
 import { paloAltoToCiscoFtdAdapter } from '../paloAltoToCiscoFtd/adapter'
 import { paloAltoToFortigateAdapter } from '../paloAltoToFortigate/adapter'
 import { paloAltoToJuniperSrxAdapter } from '../paloAltoToJuniperSrx/adapter'
@@ -32,12 +30,10 @@ import {
 
 const ADAPTER_REGISTRY: Record<string, MigrationAdapter> = {
   fortigate_to_palo_alto: fortigateToPaloAltoAdapter,
-  fortigate_to_cisco_asa: fortigateToCiscoAsaAdapter,
   fortigate_to_juniper_srx: fortigateToJuniperSrxAdapter,
   fortigate_to_checkpoint: fortigateToCheckPointAdapter,
   palo_alto_to_fortigate: paloAltoToFortigateAdapter,
   palo_alto_to_juniper_srx: paloAltoToJuniperSrxAdapter,
-  palo_alto_to_cisco_asa: paloAltoToCiscoAsaAdapter,
   palo_alto_to_checkpoint: paloAltoToCheckPointAdapter,
   palo_alto_to_cisco_ftd: paloAltoToCiscoFtdAdapter,
   cisco_asa_to_fortigate: ciscoAsaToFortigateAdapter,

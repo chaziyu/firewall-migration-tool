@@ -59,8 +59,8 @@ def test_pair_package_uses_grouped_modules_without_top_level_compatibility_shims
         "checkpoint_to_fortigate", "checkpoint_to_palo_alto",
         "cisco_asa_to_cisco_ftd", "cisco_asa_to_fortigate", "cisco_asa_to_palo_alto",
         "fortigate_to_palo_alto", "palo_alto_to_fortigate", "fortigate_to_juniper_srx",
-        "fortigate_to_cisco_asa", "fortigate_to_checkpoint",
-        "palo_alto_to_juniper_srx", "palo_alto_to_cisco_asa", "palo_alto_to_checkpoint",
+        "fortigate_to_checkpoint",
+        "palo_alto_to_juniper_srx", "palo_alto_to_checkpoint",
         "palo_alto_to_cisco_ftd",
     ))
     retired_shims = {
