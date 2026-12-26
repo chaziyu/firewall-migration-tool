@@ -46,7 +46,15 @@ def address_report_records(addresses, version=None):
             semantics=classify_address(item, fortios_version=version),
             selector_interface=item.interface, associated_interface=item.associated_interface,
         )
-        yield item, address_value(item), metadata
+        # Only supply a semantic default in the displayed value. The source
+        # selector and explicit field set remain unchanged.
+        value = address_value(item)
+        if (item.subnet is None and metadata["source_value"] is None
+                and metadata["effective_vendor_type"] == "ipmask"
+                and metadata["normalized_value"] == "0.0.0.0/0"
+                and metadata["definition_status"] == "valid"):
+            value = metadata["normalized_value"]
+        yield item, value, metadata
 
 
 def policy_nat_entries(config, derived):

@@ -11,7 +11,8 @@ from fwmigrate.analysis.objects.semantics import (
 )
 
 
-# The exact source versions covered by the CLI references in docs/references/semantic/address_semantics.md.
+# Exact cited versions retain their evidence IDs; IPv4 defaults also apply to unlisted releases.
+# See docs/references/semantic/address_semantics.md for the presentation policy.
 _DEFAULTS = {
     ("6.4.10", "ipv4"): ("ipmask", "FG-6.4.10-ADDRESS-TYPE-DEFAULT"),
     ("7.2.0", "ipv4"): ("ipmask", "FG-7.2.0-ADDRESS-TYPE-DEFAULT"),
@@ -57,8 +58,10 @@ def classify_address(item, *, fortios_version: str | None = None) -> AddressSema
         item.wildcard_fqdn, item.interface, item.country, item.macaddr,
         item.sub_type, item.obj_type, item.obj_tag, item.tag_type,
     )) or any(key not in {"uuid", "color", "comment", "allow-routing", "associated-interface", "fabric-object"} for key in item.raw_extra)
-    if vendor_type is None and not (family == "ipv4" and other_selector):
+    if vendor_type is None and "type" not in item.explicit_fields and not (family == "ipv4" and other_selector):
         default = _DEFAULTS.get((fortios_version or "", family))
+        if default is None and family == "ipv4":
+            default = ("ipmask", "FG-IPV4-ADDRESS-TYPE-DEFAULT")
         if default:
             vendor_type, evidence_id = default
             evidence = (evidence_id,)
@@ -80,13 +83,17 @@ def classify_address(item, *, fortios_version: str | None = None) -> AddressSema
     if vendor_type == "ipmask":
         # Source values stay absent when a documented default supplies the value.
         if (item.subnet is None and family == "ipv4" and not other_selector
-                and (fortios_version or "", "ipv4") in _DEFAULTS
                 and "subnet" not in item.explicit_fields):
+            subnet_evidence = (
+                f"FG-{fortios_version}-ADDRESS-SUBNET-DEFAULT"
+                if (fortios_version or "", "ipv4") in _DEFAULTS
+                else "FG-IPV4-ADDRESS-SUBNET-DEFAULT"
+            )
             return AddressSemantics(
                 AddressKind.IP_SUBNET, vendor_type, "0.0.0.0/0", None, origin,
                 DefinitionStatus.VALID,
-                ResolutionStatus.RUNTIME_DEPENDENT if item.name in {"FABRIC_DEVICE", "FIREWALL_AUTH_PORTAL_ADDRESS"} else ResolutionStatus.NOT_APPLICABLE,
-                evidence_ids=(*evidence, f"FG-{fortios_version}-ADDRESS-SUBNET-DEFAULT"),
+                ResolutionStatus.RUNTIME_DEPENDENT if item.name.casefold() in {"fabric_device", "firewall_auth_portal_address"} else ResolutionStatus.NOT_APPLICABLE,
+                evidence_ids=(*evidence, subnet_evidence),
                 literal_ip_family="ipv4",
             )
         network = _network(item.subnet, "ipv4")
