@@ -7,7 +7,6 @@ from .graph import build_decision_graph
 from .models import PANDecisionGraph, PANDecisionDependency
 from ..decisions import PANDecisionMode, PANDecisionReviewState, PANMigrationDecisionSet, make_decision_key
 from ..planner import FortiGateToPaloAltoPlanner
-from ..target.intent import parse_target_intent
 from ..target.suggestions import discover_target_candidates, _device
 from ..target.validation import validate_against_target
 from ..target.name_validation import zone_name_issue
@@ -26,7 +25,7 @@ from ..planning.vpn import vpn_parameter_requirements, represented_vpn_sources, 
 from ..planning.policies import inspection_design_groups
 
 
-def draft_context(source_digest, reference=None, reference_role=None, target_device=None, intent=None,
+def draft_context(source_digest, reference=None, reference_role=None, target_device=None,
                   workflow_mode=None, conversion_settings=None):
     mode = "DESTINATION_AWARE" if workflow_mode is None else workflow_mode
     if not isinstance(mode, str):
@@ -39,7 +38,7 @@ def draft_context(source_digest, reference=None, reference_role=None, target_dev
         raise ValueError("reference_role must be DESTINATION, TEMPLATE, or null")
     context = {"source_digest": source_digest, "reference_digest": (reference or {}).get("config_digest"),
             "reference_role": role, "target_device": target_device,
-            "intent": parse_target_intent(intent), "workflow_mode": mode, "schema_version": 1}
+            "workflow_mode": mode, "schema_version": 2}
     if conversion_settings:
         context['conversion_settings'] = parse_conversion_settings(conversion_settings)
     elif conversion_settings is not None:
@@ -47,30 +46,11 @@ def draft_context(source_digest, reference=None, reference_role=None, target_dev
     return context
 
 
-def _intent_values(context, decisions):
-    result = {}
-    intent = context["intent"]
-    for decision in decisions.decisions:
-        if decision.source_kind == "vdom":
-            value = intent["vdoms"].get(decision.source_vdom, {}).get(decision.target_field)
-        else:
-            family = "interfaces" if decision.source_kind == "interface" else "zones"
-            field = "interface" if decision.target_field == "target_interface" else "zone"
-            mapping = intent[family].get(f"{decision.source_vdom}/{decision.source_name}")
-            if mapping is None and len({item.source_vdom for item in decisions.decisions
-                    if item.source_kind == decision.source_kind and item.source_name == decision.source_name}) == 1:
-                mapping = intent[family].get(decision.source_name)
-            value = (mapping or {}).get(field)
-        if value:
-            result[decision.key] = value
-    return result
-
-
 def build_deterministic_draft(config, derived, decisions, *, source_digest, target=None,
                               target_device=None, reference=None, reference_role=None,
-                              intent=None, overrides=None, service_names=None, workflow_mode=None, conversion_settings=None,
+                              overrides=None, service_names=None, workflow_mode=None, conversion_settings=None,
                               requirements=None, source_inventory=None):
-    context = draft_context(source_digest, reference, reference_role, target_device, intent, workflow_mode, conversion_settings)
+    context = draft_context(source_digest, reference, reference_role, target_device, workflow_mode, conversion_settings)
     settings = context.get('conversion_settings', {})
     planning_scope = settings.get('planning_scope', 'full')
     if planning_scope != 'full' and context['workflow_mode'] != 'OFFLINE_EXPORT':
@@ -132,8 +112,7 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
                 dependencies[item.key].add(parent)
     graph = PANDecisionGraph(tuple(PANDecisionDependency(key, tuple(sorted(parents)))
                                   for key, parents in sorted(dependencies.items())))
-    values = _intent_values(context, decisions)
-    values.update(context["overrides"])
+    values = dict(context["overrides"])
     explicit = set(values)
     approved = {item.key for item in decisions.decisions if item.value and
                 (item.review_state is PANDecisionReviewState.CONFIRMED or item.mode is PANDecisionMode.AUTO)}

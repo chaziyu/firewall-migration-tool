@@ -573,3 +573,14 @@ def test_addresses_scope_does_not_plan_services_or_network(monkeypatch):
     artifact = result.get_json()["artifact"]
     assert artifact["commands"] == ["set vsys vsys1 address net ip-netmask 192.0.2.0/24"]
     assert artifact["report"]["readiness"]["migration"] == {"complete": False, "scope_complete": True}
+
+
+def test_retired_target_intent_cannot_modify_review_or_generation():
+    client, payload = setup(None)
+    payload.update(workflow_mode="OFFLINE_EXPORT", workspace_review=True, compact_review=True)
+    draft = client.post("/api/migration/design/prepare", json=payload).get_json()["draft"]
+    assert "intent" not in draft["context"]
+    edited = {**payload, "target_intent": {"vdoms": {"root": {"vsys": "vsys2"}}}}
+    assert client.post("/api/migration/design/prepare", json=edited).status_code == 400
+    assert client.post("/api/migration/design/generate", json={**edited, "draft_digest": draft["digest"],
+        "selected_groups": []}).status_code == 409

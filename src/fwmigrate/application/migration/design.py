@@ -143,7 +143,6 @@ class MigrationDesignService:
             target_device=target_context.selected_device if target_context else None,
             reference=target_context.metadata if target_context else None,
             reference_role=effective_payload.get("reference_role"),
-            intent=payload.get("target_intent", bound.get("intent")),
             overrides=payload.get("draft_overrides", bound.get("overrides")),
             service_names=payload.get("service_name_overrides", bound.get("service_names")),
             conversion_settings=payload.get("conversion_settings", bound.get("conversion_settings")),

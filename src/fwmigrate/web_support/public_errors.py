@@ -35,6 +35,7 @@ _SAFE_VALIDATION_MESSAGES = frozenset({
     'Source configuration exceeds the size limit.',
     'Source evidence must be an object',
     'Target-backed approval requires a selected PAN-OS device',
+    'Target intent import is retired; use explicit draft mappings',
     'Unsupported migration decision document',
     'Unsupported migration rule',
     'Vendor-native source evidence is required',

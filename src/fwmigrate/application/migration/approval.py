@@ -85,6 +85,8 @@ class MigrationApprovalService:
         envelope_verifier: Callable[[Any], dict[str, Any]] = verify_envelope,
     ) -> tuple[Any, dict[str, Any] | None]:
         app_mod = _fg_pa_app()
+        if payload.get("target_intent") is not None:
+            raise ValueError("Target intent import is retired; use explicit draft mappings")
         document = payload.get("decision_document")
         if not isinstance(document, dict):
             return document, None
@@ -106,7 +108,6 @@ class MigrationApprovalService:
             target_context.metadata if target_context else None,
             payload.get("reference_role", bound["reference_role"]),
             target_context.selected_device if target_context else None,
-            payload.get("target_intent", bound["intent"]),
             payload.get("workflow_mode", bound.get("workflow_mode")),
             payload.get("conversion_settings", bound.get("conversion_settings")),
         )

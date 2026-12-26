@@ -25,7 +25,6 @@ from .rendering.renderer import PANSetRenderer, RenderedMigration
 from .requirements import build_mapping_requirements
 from .recommendations.support_guidance import build_support_guidance
 from .target.evidence import reconcile_target_evidence
-from .target.intent import apply_target_intent
 from .target.object_reuse import classify_target_object_reuse
 from .target.plan_validation import assess_target_plan, validate_target_plan
 from .target.suggestions import suggest_from_target
@@ -167,7 +166,6 @@ def run_migration_pipeline(
     target=None,
     target_device: str | None = None,
     target_evidence=None,
-    target_intent=None,
     source_digest: str | None = None,
     planner: FortiGateToPaloAltoPlanner | None = None,
     target_object_reuse_classifier=None,
@@ -203,7 +201,7 @@ def run_migration_pipeline(
     # obsolete pending mappings alive. Confirmed values for still-relevant keys
     # are carried forward by build_decision_set.
     if _trusted_prepared_decisions:
-        if retained is None or decisions is None or target_intent is not None:
+        if retained is None or decisions is None:
             raise ValueError("Trusted offline decisions require the retained review")
         # The application has just approved these exact decisions against the
         # authoritative retained draft. Do not rebuild their requirements.
@@ -215,9 +213,6 @@ def run_migration_pipeline(
             target_evidence,
         )
         current = apply_explicit_options(source, current, options)
-
-    if target_intent is not None:
-        current = apply_target_intent(source, current, target_intent)
 
     target_warnings = {}
     if target is not None and target_device:
@@ -231,7 +226,7 @@ def run_migration_pipeline(
             if isinstance(options, PANMigrationOptions) else options.get("service_names", {})),
             conversion_settings=(options.conversion_settings if isinstance(options, PANMigrationOptions) else options.get('conversion_settings', {})))
     actual_planner = planner or FortiGateToPaloAltoPlanner()
-    reuse_prepared = (retained is not None and target_intent is None
+    reuse_prepared = (retained is not None
                       and _matches_prepared_selection(retained, current, final_options, approved_item_keys))
     if _trusted_prepared_decisions and not reuse_prepared:
         raise ValueError("Approved selection no longer matches the reviewed plan")

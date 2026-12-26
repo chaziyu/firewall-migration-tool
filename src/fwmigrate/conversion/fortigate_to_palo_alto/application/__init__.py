@@ -35,7 +35,6 @@ from ..target.evidence import (
     target_evidence_changed,
     target_evidence_identity,
 )
-from ..target.intent import apply_target_intent
 from ..target.object_reuse import classify_target_object_reuse
 from ..target.plan_validation import assess_target_plan, validate_target_plan
 from ..target.suggestions import target_device_metadata, target_devices
@@ -62,7 +61,7 @@ __all__ = [
     "build_decision_set", "make_decision_key",
     "build_plan_dependency_index",
     "item_key", "build_support_guidance", "reconcile_target_evidence",
-    "target_evidence_changed", "target_evidence_identity", "apply_target_intent",
+    "target_evidence_changed", "target_evidence_identity",
     "classify_target_object_reuse", "assess_target_plan",
     "validate_target_plan", "target_device_metadata", "target_devices", "validate_plan",
     "discover_target_candidates", "suggest_from_target", "validate_against_target",
