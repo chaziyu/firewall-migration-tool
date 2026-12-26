@@ -87,7 +87,7 @@ export const FORTIGATE_COLUMNS: Record<string, string[]> = {
   radius_servers: ['name', 'vdom', 'server', 'auth_type', 'radius_port', 'secret_configured'],
   tacacs_servers: ['name', 'vdom', 'server', 'port', 'authen_type', 'secret_configured'],
   fsso_servers: ['name', 'vdom', 'server', 'port', 'type', 'ssl', 'password_configured'],
-  fsso_groups: ['name', 'vdom', 'server_name', 'server_resolution', 'user_groups', 'policy_ids', 'id', 'connector_source'],
+  fsso_groups: ['directory_group_name', 'directory_location', 'directory_domain', 'server_name', 'directory_policy_count', 'name', 'vdom', 'server_resolution', 'user_groups', 'policy_ids', 'id', 'connector_source'],
   multicast_addresses: ['name', 'vdom', 'family', 'start_ip', 'end_ip', 'ip6', 'visibility'],
   multicast_policies: ['policy_id', 'vdom', 'uuid', 'srcintf', 'dstintf', 'srcaddr', 'srcaddr_resolution', 'dstaddr', 'dstaddr_resolution', 'action'],
   fortitokens: ['serial_number', 'vdom', 'status', 'license', 'seed_configured', 'comments'],
@@ -287,6 +287,7 @@ export const VENDOR_POLICY_TABLE_LABELS: Record<string, Record<string, string>> 
 
 // Semantic exceptions shared by property grids, inspectors and inventory headers.
 export const SECTION_FIELD_LABELS: Record<string, Record<string, string>> = {
+  'fortigate:fsso_groups': { name: 'Distinguished Name / Identifier', server_name: 'FSSO Agent', user_groups: 'Firewall User Groups', policy_ids: 'Policy IDs' },
   'juniper_srx:*': { management_access: 'Configured host-inbound services' },
   'palo_alto:interfaces': { management_profile: 'Interface Management Profile' },
   'juniper_srx:interfaces': { unit: 'Logical Unit' },

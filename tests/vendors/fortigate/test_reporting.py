@@ -613,3 +613,50 @@ end
         assert any("239.1.1.1" in str(row) for row in workbook["Multicast Addresses"].values)
         assert any("missing" in str(row) for row in workbook["Multicast Policies"].values)
         workbook.close()
+
+def test_fsso_directory_presentation_is_shared_by_preview_and_excel():
+    source = """config user fsso
+ edit dc
+  set server 192.0.2.10
+ next
+end
+config user adgrp
+ edit "CN=Team,OU=Security,DC=Example,DC=Org"
+  set server-name dc
+ next
+ edit "CN=Team,OU=Other,DC=Example,DC=Org"
+  set server-name dc
+ next
+ edit "plain-group"
+  set server-name dc
+ next
+end
+"""
+    reporter = FortiGateSourceReporter()
+    analysis = reporter.analyze_source(source)
+    rows = reporter.build_preview(analysis)["sections"]["fsso_groups"]
+    assert len(rows) == 3
+    assert rows[0]["directory_group_name"] == rows[1]["directory_group_name"] == "Team"
+    assert rows[0]["name"] != rows[1]["name"]
+    assert rows[0]["directory_location"] == "Security"
+    assert rows[1]["directory_location"] == "Other"
+    assert rows[0]["directory_domain"] == "example.org"
+    assert rows[0]["directory_policy_count"] == 0
+    assert rows[2]["directory_group_name"] == "plain-group"
+    assert rows[2]["directory_domain"] is None
+    for profile in (ExcelExportProfile.FULL, ExcelExportProfile.FAST):
+        output = io.BytesIO()
+        reporter.export_excel(analysis, output, profile=profile)
+        output.seek(0)
+        workbook = load_workbook(output, read_only=True, data_only=True)
+        records = iter(workbook["FSSO Groups"].values)
+        headers = next(records)
+        exported = {record[headers.index("Distinguished Name / Identifier")]: dict(zip(headers, record)) for record in records}
+        for row in rows:
+            record = exported[row["name"]]
+            assert record["Group Name"] == row["directory_group_name"]
+            assert (record["Directory Location"] or None) == row["directory_location"]
+            assert (record["Domain"] or None) == row["directory_domain"]
+            assert record["FSSO Agent"] == row["server_name"]
+            assert record["Policy References"] == row["directory_policy_count"]
+        workbook.close()

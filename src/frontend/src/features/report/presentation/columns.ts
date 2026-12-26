@@ -535,7 +535,9 @@ function schemaDefaultColumns(rows: ReportRow[], subsection = '', vendor = '', p
     })
     const scope = vendor === 'fortigate' ? 'vdom' : 'scope'
     const scopes = new Set(rows.map(row => row[scope] ?? ''))
-    const keys = scopes.size > 1 ? [...identity, scope] : identity
+    // Older reports may not contain derived directory fields; keep their source identity visible.
+    const preferred = subsection === 'fsso_groups' && !hasValue('directory_group_name') ? ['name', ...identity] : identity
+    const keys = scopes.size > 1 ? [...preferred, scope] : preferred
     const selected = keys.filter(key => columns.includes(key) && hasValue(key))
     return selected.length ? selected : filterVdom(columns.filter(hasValue).slice(0, 4))
   }
@@ -680,7 +682,7 @@ export function restoreColumnSelection(saved: string[] | undefined, available: s
 export function detailGroups(row: ReportRow, subsection = '', vendor = '') {
   const identity = row.identity_reference_coverage ? IDENTITY_DETAILS[vendor]?.[subsection] : undefined
   const definitions: Array<[string, string[]]> = [
-    ['Identity', ['name', 'policy_id', 'rule_id', 'rule_uuid', 'rule_order', 'source_order', 'source_id', 'route_id', 'policy_name', 'display_name', 'object_name', 'source_name', 'vdom', 'scope', 'Source section']],
+    ['Identity', [...(subsection === 'fsso_groups' ? ['directory_group_name', 'directory_location', 'directory_domain'] : []), 'name', 'policy_id', 'rule_id', 'rule_uuid', 'rule_order', 'source_order', 'source_id', 'route_id', 'policy_name', 'display_name', 'object_name', 'source_name', 'vdom', 'scope', 'Source section']],
     ...(vendor === 'cisco_ftd' ? [['Source scope', ['source_context', 'domain_id', 'device_id', 'device_name',
       'virtual_router_id', 'virtual_router_name', 'parent_policy_id', 'parent_policy_name']]] as Array<[string, string[]]> : []),
     ...(identity ?? (vendor === 'fortigate' ? FORTIGATE_DETAILS[subsection] : vendor === 'palo_alto' ? PANOS_DETAILS[subsection] : vendor === 'juniper_srx' ? JUNIPER_DETAILS[subsection] : undefined)
@@ -745,10 +747,15 @@ export function downloadCsvRows(
   headerLookup: (col: string) => string = fieldLabel,
   subsection = '',
 ) {
-  writeCsvRows(csvColumnsForRows(columns, rows), rows, filename, headerLookup, subsection)
+  writeCsvRows(csvColumnsForRows(columns, rows, subsection), rows, filename, headerLookup, subsection)
 }
 
-export function csvColumnsForRows(columns: string[], rows: ReportRow[]) {
+export function csvColumnsForRows(columns: string[], rows: ReportRow[], subsection = '') {
+  if (subsection === 'fsso_groups') {
+    // Human-readable columns are not unique directory identities. Always retain
+    // the original configured identifier and available scope/connector evidence.
+    return [...new Set([...columns, ...['name', 'vdom', 'server_name', 'id'].filter(key => rows.some(row => Object.hasOwn(row, key)))])]
+  }
   const topologyIdentity = ['topology_id', 'name', 'vdom']
   const topologyRelationships = ['parent', 'hierarchy_parent', 'relationship_type', 'aggregate', 'members', 'physical_interfaces', 'topology_path']
   const isTopology = rows.some((row) => Object.hasOwn(row, 'topology_id') && Object.hasOwn(row, 'physical_interfaces'))

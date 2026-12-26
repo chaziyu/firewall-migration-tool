@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Iterable, Iterator, Mapping, Sequence
 
 
+from fwmigrate.source_reporting.identity_names import directory_group_fields
 from ...security.extraction import sanitize_source_attributes
 from ...relationships.references import (
     resolve_auth_schemes,
@@ -75,11 +76,20 @@ def _user_group_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dic
 
 def _fsso_group_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     rows = list(_model_rows(context, context.config.fsso_groups, headers, {
-        "Name": "name", "Configured Server": "server_name", "Connector Source": "connector_source",
+        "Distinguished Name / Identifier": "name", "FSSO Agent": "server_name", "Connector Source": "connector_source",
         "ID": "id", "VDOM": "vdom",
     }, domains=("fsso_group",)))
     for item, row, evidence in zip(context.config.fsso_groups, rows, context.derived.fsso_group_evidence, strict=True):
-        row.update({"Server Resolution": evidence.server_resolution, "User Groups": evidence.user_groups, "Policy IDs": evidence.policy_ids})
+        directory = directory_group_fields(item.name)
+        row.update({
+            "Group Name": directory["directory_group_name"],
+            "Directory Location": directory["directory_location"],
+            "Domain": directory["directory_domain"],
+            "Policy References": len(set(evidence.policy_ids)),
+            "Server Resolution": evidence.server_resolution,
+            "Firewall User Groups": evidence.user_groups,
+            "Policy IDs": evidence.policy_ids,
+        })
         _add_analysis_status(row, context, vdom=item.vdom or "root", names=(item.name,), domains=("fsso_group",))
     return rows
 

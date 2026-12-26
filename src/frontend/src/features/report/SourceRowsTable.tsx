@@ -133,7 +133,7 @@ export function SourceRowsTable({
   })), [columns, rows, topology, subsection, vendor, compactPolicy])
   const tableColumns = useMemo<DataTableColumn<ReportRowRecord>[]>(() => columns.map((key) => {
     const label = topology && key === 'name' ? 'Interface' : tableColumnLabel(key, subsection, vendor)
-    const fullLabel = topology && key === 'name' ? 'Interface' : fieldLabel(key)
+    const fullLabel = topology && key === 'name' ? 'Interface' : fieldLabel(key, subsection, vendor)
     return {
       key,
       label,

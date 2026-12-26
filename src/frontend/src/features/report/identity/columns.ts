@@ -11,7 +11,7 @@ const columns: Record<string, Record<string, string[]>> = {
     saml_servers: ['name', 'idp_entity_id', 'idp_single_sign_on_url'],
     kerberos_keytabs: ['name', 'principal', 'ldap_server'],
     fsso_servers: ['name', 'server', 'port'],
-    fsso_groups: ['name', 'server_name', 'connector_source'],
+    fsso_groups: ['directory_group_name', 'directory_location', 'directory_domain', 'server_name', 'directory_policy_count'],
     fsso_pollings: ['id', 'server', 'status', 'port'],
     fortitokens: ['serial_number', 'status', 'assigned_users'],
     administrators: ['name', 'access_profile', 'authentication_summary', 'mfa_summary', 'trusted_hosts_summary'],
@@ -49,6 +49,8 @@ export function identityDefaultColumns(subsection: string, vendor: string, hasPr
 }
 
 export const identityFieldLabels: Record<string, string> = {
+  directory_group_name: 'Group Name', directory_location: 'Directory Location', directory_domain: 'Domain',
+  directory_policy_count: 'Policy References',
   authentication_summary: 'Authentication', auth_server_profile: 'Server Profile',
   account_status: 'Status', mfa_summary: 'MFA', access_profile: 'Access Profile',
   account_status_evidence: 'Status Evidence',

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from fwmigrate.source_reporting.identity_names import directory_group_fields
 from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
 from ..derived import DerivedViews
 from ..model.source import FGConfig
@@ -147,6 +148,8 @@ def build_system_sections(
         "fsso_groups": [
             {
                 **_source_details(item),
+                **directory_group_fields(item.name),
+                "directory_policy_count": len(set(evidence.policy_ids)),
                 "server_resolution": evidence.server_resolution,
                 "user_groups": list(evidence.user_groups),
                 "policy_ids": list(evidence.policy_ids),

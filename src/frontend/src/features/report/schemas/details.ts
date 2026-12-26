@@ -108,7 +108,11 @@ export const FORTIGATE_DETAILS: Record<string, Array<[string, string[]]>> = {
   waf_profiles: [['WAF child settings', ['children']]],
   proxy_policies: [['Address resolution', ['address_resolution']]],
   webfilter_profiles: [['Web and FortiGuard settings', ['web_settings', 'ftgd_wf', 'ftgd_filters']]],
-  fsso_groups: [['Group and Server', ['name', 'vdom', 'server_name', 'server_resolution', 'connector_source', 'user_groups', 'policy_ids', 'id']]],
+  fsso_groups: [
+    ['Directory Identity', ['directory_group_name', 'directory_location', 'directory_domain', 'name', 'vdom']],
+    ['Connector', ['server_name', 'server_resolution', 'connector_source', 'id']],
+    ['Configured Associations', ['directory_policy_count', 'user_groups', 'policy_ids']],
+  ],
   multicast_addresses: [['Address', ['name', 'family', 'vdom', 'start_ip', 'end_ip', 'ip6', 'visibility']]],
   multicast_policies: [['Policy and Selectors', ['policy_id', 'vdom', 'uuid', 'srcintf', 'dstintf', 'srcaddr', 'srcaddr_resolution', 'dstaddr', 'dstaddr_resolution', 'action']]],
   dns_domain_filter_tables: [['Table and Entries', ['id', 'name', 'vdom', 'comment', 'entries']]],

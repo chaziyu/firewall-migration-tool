@@ -113,7 +113,7 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
     defaultWidth: 480,
   })
   const scope = row.scope ?? row.vdom
-  const identityKey = ['object_name', 'name', 'serial_number', 'user_id', 'policy_name', 'display_name', 'policy_id', 'route_id'].find((key) => row[key] != null && row[key] !== '')
+  const identityKey = [...(subsection === 'fsso_groups' ? ['directory_group_name'] : []), 'object_name', 'name', 'serial_number', 'user_id', 'policy_name', 'display_name', 'policy_id', 'route_id'].find((key) => row[key] != null && row[key] !== '')
   const identity = identityKey ? row[identityKey] : undefined
   const displayIdentity = identity == null ? 'Details' : String(identity)
   const displayTitle = `${displayIdentity}${scope == null ? '' : ` · ${String(scope)}`}`

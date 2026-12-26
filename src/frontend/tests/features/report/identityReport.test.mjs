@@ -7,6 +7,8 @@ import {
   inventoryCellTone,
   defaultColumns,
   detailGroups,
+  csvColumnsForRows,
+  tableColumnLabel,
   restoreColumnSelection,
   rowColumns,
   rowSemanticClass,
@@ -247,4 +249,22 @@ test('Identity detail groups structure fields and never expose credentials or ra
   assert.ok(!allFields.includes('secret'))
   assert.ok(!allFields.includes('object_id'))
   assert.ok(!allFields.includes('identity_dependencies'))
+})
+
+test('FSSO group inventory uses derived labels but retains full identifiers for detail and CSV', () => {
+  const row = {
+    name: 'CN=Team,OU=Security,DC=Example,DC=Org', vdom: 'root',
+    directory_group_name: 'Team', directory_location: 'Security', directory_domain: 'example.org',
+    directory_policy_count: 0, server_name: 'dc', identity_reference_coverage: 'Partial',
+  }
+  const defaults = defaultColumns([row], 'fsso_groups', 'fortigate')
+  assert.deepEqual(defaults, ['directory_group_name', 'directory_location', 'directory_domain', 'server_name', 'directory_policy_count'])
+  assert.ok(rowColumns([row], 'fsso_groups', 'fortigate').includes('name'))
+  assert.equal(tableColumnLabel('name', 'fsso_groups', 'fortigate'), 'Distinguished Name / Identifier')
+  assert.equal(tableColumnLabel('server_name', 'fsso_groups', 'fortigate'), 'FSSO Agent')
+  const fields = detailGroups(row, 'fsso_groups', 'fortigate').flatMap(group => group.fields)
+  assert.ok(fields.some(([key, value]) => key === 'name' && value === row.name))
+  assert.ok(csvColumnsForRows(defaults, [row], 'fsso_groups').includes('name'))
+  assert.ok(csvColumnsForRows(defaults, [row], 'fsso_groups').includes('vdom'))
+  assert.ok(defaultColumns([{ name: row.name, server_name: 'dc', identity_reference_coverage: 'Partial' }], 'fsso_groups', 'fortigate').includes('name'))
 })
