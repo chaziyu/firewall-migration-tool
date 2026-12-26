@@ -195,10 +195,14 @@ def build_decision_set(config, derived, requirements, previous=None) -> PANMigra
             )
         decisions.append(decision)
 
-    for item in requirements.get("vdoms", ()):
+    vdom_requirements = requirements.get("vdoms", ())
+    for item in vdom_requirements:
         vdom = item["source_vdom"]
         for field in item.get("requires", ()):
-            add(vdom, "vdom", vdom, field, reason="explicit target mapping required")
+            suggestion = {"vsys": "vsys1", "virtual_router": "default"}.get(field) if len(vdom_requirements) == 1 else None
+            add(vdom, "vdom", vdom, field, suggestion=suggestion,
+                mode=PANDecisionMode.SUGGESTED if suggestion else PANDecisionMode.REQUIRED,
+                reason="Suggested target default; verify before applying" if suggestion else "explicit target mapping required")
     for item in requirements.get("interfaces", ()):
         vdom, name, kind = item["source_vdom"], item["source_name"], item["kind"]
         fields = item.get("requires", ())

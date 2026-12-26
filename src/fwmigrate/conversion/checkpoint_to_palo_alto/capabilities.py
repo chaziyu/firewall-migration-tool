@@ -223,13 +223,13 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
     ConversionCapability(
         "addresses", "network_objects", "Check Point hosts, networks, ranges and groups",
         handler=_handle_addresses, cache_boundary="family", scopes=FULL_ADDR,
-        global_mapping_keys=("source_domain", "domain", "policy_package", "target_vsys", "gateway"),
+        global_mapping_keys=("source_domain", "domain", "policy_package", "target_vsys", "gateway", "source_gateway", "gaia_gateway"),
         display_name="Network Objects",
     ),
     ConversionCapability(
         "services", "service_objects", "Check Point TCP/UDP/ICMP services and groups",
         handler=_handle_services, cache_boundary="family", scopes=FULL_SVC,
-        global_mapping_keys=("source_domain", "domain", "policy_package", "target_vsys", "gateway"),
+        global_mapping_keys=("source_domain", "domain", "policy_package", "target_vsys", "gateway", "source_gateway", "gaia_gateway"),
         display_name="Service Objects",
     ),
     ConversionCapability(
@@ -239,7 +239,7 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
         dependencies=("addresses", "services"),
         cache_boundary="atomic_group",
         scopes=FULL,
-        global_mapping_keys=("source_domain", "domain", "policy_package", "access_layer", "target_vsys", "virtual_router", "gateway"),
+        global_mapping_keys=("source_domain", "domain", "policy_package", "access_layer", "target_vsys", "virtual_router", "gateway", "source_gateway", "gaia_gateway"),
         display_name="Access Policies & NAT",
     ),
 )

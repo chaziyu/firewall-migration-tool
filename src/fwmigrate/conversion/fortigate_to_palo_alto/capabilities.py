@@ -513,7 +513,7 @@ class FortiGateToPaloAltoProvider:
                 family=_family_for_kind(dec.source_kind),
                 value=dec.value,
                 suggested_value=getattr(dec, "suggested_value", None),
-                required=dec.mode is PANDecisionMode.REQUIRED,
+                required=dec.mode in (PANDecisionMode.REQUIRED, PANDecisionMode.SUGGESTED),
                 choices=tuple(getattr(dec, "choices", ()) or ()),
                 status=(
                     "auto" if dec.mode is PANDecisionMode.AUTO

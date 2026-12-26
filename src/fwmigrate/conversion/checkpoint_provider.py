@@ -21,6 +21,7 @@ from .contracts import (
     ConversionDiagnostic,
     ConversionItem,
     ConversionItemStatus,
+    ConversionMappingField,
     ConversionStatus,
     UnitContext,
     UnitResult,
@@ -144,9 +145,24 @@ def finalize_checkpoint_units(
         )
         for f in findings
     ]
+    mapping_fields = []
+    for decision in getattr(plan, "decisions", ()):
+        key = decision.key
+        family, sep, name = key.partition(":")
+        path = ({"interfaces": "interface_mapping", "zones": "zone_mapping"}[family], name) if sep and family in {"interfaces", "zones"} else ()
+        # Do not require an absent optional package/layer when there are no choices.
+        if key in {"policy_package", "access_layer", "source_gateway", "gaia_gateway"} and not decision.choices and not decision.value:
+            continue
+        mapping_fields.append(ConversionMappingField(
+            key=key, label=decision.label, family=family if path else "general",
+            value=decision.value, choices=tuple(decision.choices),
+            status="confirmed" if decision.value not in (None, "") else "pending",
+            source_scope=decision.source_scope, source_name=decision.source_name,
+            mapping_path=path,
+        ))
     has_blocked = any(i.status is ConversionItemStatus.BLOCKED for i in items)
     if (has_blocking_finding and scope == "full") or (not commands and not ready_keys):
-        status = ConversionStatus.BLOCKED
+        status = ConversionStatus.NEEDS_INPUT if any(m.required and m.status == "pending" for m in mapping_fields) else ConversionStatus.BLOCKED
     elif has_blocked or scope != "full" or len(selected) < len(ready_keys):
         status = ConversionStatus.PARTIAL
     else:
@@ -156,7 +172,7 @@ def finalize_checkpoint_units(
         status=status,
         commands=commands,
         items=tuple(items),
-        mappings=(),
+        mappings=tuple(mapping_fields),
         diagnostics=tuple(diagnostics),
         report={
             **report,
