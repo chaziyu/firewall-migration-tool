@@ -344,7 +344,7 @@ access-group INSIDE_IN in interface inside
     out_dir = tmp_path / "fg_out"
     res = CliRunner().invoke(
         cli,
-        ["migrate", "--source-vendor", "cisco_asa", "--target-vendor", "fortigate", "--input", str(in_file), "--output", str(out_dir), "--format", "conf", "--zone-map", str(map_file)],
+        ["migrate", "--source-vendor", "cisco_asa", "--target-vendor", "fortigate", "--input", str(in_file), "--output", str(out_dir), "--format", "conf", "--mappings", str(map_file)],
     )
     assert res.exit_code == 0, res.output
     assert (out_dir / "fortigate_config.conf").exists() or (out_dir / "fortigate_config_partial.conf").exists()

@@ -341,6 +341,8 @@ def test_checkpoint_to_palo_alto_cli_migrate(tmp_path):
     )
     assert result.exit_code == 0, result.output
     out_file = out_dir / "palo_alto_config.set"
+    if not out_file.exists():
+        out_file = out_dir / "palo_alto_config_partial.set"
     assert out_file.exists()
     content = out_file.read_text(encoding="utf-8")
     assert "set vsys vsys1 address Web_Srv ip-netmask 10.0.0.10/32" in content

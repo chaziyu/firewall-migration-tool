@@ -180,9 +180,8 @@ def test_partial_asa_snapshot_keeps_excel_preview_but_blocks_migration():
                                              {'multi_context': False}, (CollectionPart('running-config', 'PARTIAL', False, 1),)))
     excel = client.post('/api/extract/excel', json={'source_vendor': 'cisco_asa', 'source': snapshot})
     assert excel.status_code == 200
-    for path in ('/api/migration/cisco_asa_to_fortigate/design/prepare',
-                 '/api/migration/cisco_asa_to_palo_alto/design/prepare'):
-        response = client.post(path, json={'source': snapshot})
+    for pair in ('cisco_asa_to_fortigate', 'cisco_asa_to_palo_alto'):
+        response = client.post('/api/conversion', json={'source': snapshot, 'pair': pair, 'scope': 'full'})
         assert response.status_code == 400
         assert response.get_json()['success'] is False
 
@@ -192,14 +191,13 @@ def test_partial_fortigate_snapshot_blocks_migration_but_manual_upload_is_allowe
     source = 'config system interface\n edit "port1"\n next\nend\n'
     client = create_app({'TESTING': True}).test_client()
     snapshot = make_snapshot(CollectedSource('fortigate', source, 'partial.conf', 'ssh', CollectionStatus.PARTIAL))
-    for path in ('/api/migration/design/prepare', '/api/migration/design/generate'):
-        response = client.post(path, json={'source': snapshot})
-        assert response.status_code == 400
-        assert 'complete live collection' in response.get_json()['error']
+    response = client.post('/api/conversion', json={'source': snapshot, 'pair': 'fortigate_to_palo_alto', 'scope': 'full'})
+    assert response.status_code == 400
+    assert 'complete live collection' in response.get_json()['error']
     manual = client.post('/api/preview', data={'file': (io.BytesIO(source.encode()), 'manual.conf')})
     assert manual.status_code == 200
-    assert client.post('/api/migration/design/prepare', json={'source': manual.get_json()['source_evidence'],
-        'workflow_mode': 'OFFLINE_EXPORT', 'workspace_review': True}).status_code == 200
+    assert client.post('/api/conversion', json={'source': manual.get_json()['source_evidence'],
+        'pair': 'fortigate_to_palo_alto', 'scope': 'full'}).status_code == 201
 
 
 def test_failed_collection_is_rejected(monkeypatch):

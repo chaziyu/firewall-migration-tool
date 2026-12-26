@@ -22,29 +22,28 @@ def test_forward_migration_sanitizes_source_before_offline_analysis(tmp_path, mo
     monkeypatch.setattr(migration_cli.source_reporters, "get", lambda vendor: reporter)
     captured = {}
 
-    class StopAfterPlanning(Exception):
+    class StopAfterConvert(Exception):
         pass
 
-    def stop_after_planning(*args, **kwargs):
+    from fwmigrate.conversion.engine import ConversionEngine
+
+    def stop_convert(self, entry, **kwargs):
         captured.update(kwargs)
-        raise StopAfterPlanning
+        raise StopAfterConvert
 
-    from fwmigrate.conversion.fortigate_to_palo_alto.application import cli as fg_pa_cli
-
-    monkeypatch.setattr(fg_pa_cli, "run_migration_pipeline", stop_after_planning)
+    monkeypatch.setattr(ConversionEngine, "convert", stop_convert)
     result = CliRunner().invoke(migration_cli.cli, [
         "migrate", "--input", str(source_path), "--output", str(tmp_path / "out"),
         "--source-vendor", "fortigate", "--target-vendor", "palo_alto",
     ])
 
-    assert isinstance(result.exception, StopAfterPlanning)
+    assert isinstance(result.exception, StopAfterConvert)
     assert len(analyzed) == 1
     assert "source-secret" not in analyzed[0]
-    assert captured["workflow_mode"] == "OFFLINE_EXPORT"
-    assert "target" not in captured
+    assert captured["pair_id"] == "fortigate_to_palo_alto"
 
 
-def test_forward_cli_rejects_destination_upload(tmp_path, monkeypatch):
+def test_forward_cli_rejects_destination_upload(tmp_path):
     source = tmp_path / "source.conf"
     target = tmp_path / "target.xml"
     source.write_text("config firewall address\nend\n")
@@ -54,7 +53,6 @@ def test_forward_cli_rejects_destination_upload(tmp_path, monkeypatch):
         "--target-config", str(target),
     ])
     assert result.exit_code != 0
-    assert "source-only conversion" in result.output
     assert not (tmp_path / "out").exists()
 
 

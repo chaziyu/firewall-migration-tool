@@ -20,6 +20,7 @@ from fwmigrate.conversion.engine import ConversionEngine, _apply_mapping_patch, 
 from fwmigrate.source_reporting.builtin import register_builtin_source_reporters
 from fwmigrate.source_reporting.registry import source_reporters
 from tests.conversion.checkpoint_to_fortigate.test_conversion import _cp_bundle
+from tests.support.web import complete_checkpoint_scope
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
 
@@ -178,13 +179,40 @@ def test_palo_alto_to_fortigate_acceptance_patch_parity_and_export():
     assert "addresses" in s_full.last_reused_families
     assert len(s_full.output.commands) > 0
 
+    # Actual mapping PATCH: change interface mapping and verify unaffected units are reused
+    s_patch = eng.update(
+        s_full.conversion_id,
+        expected_revision=s_full.revision,
+        entry=entry,
+        mappings={"interfaces": {"ethernet1/1": "port5"}},
+    )
+    assert "addresses" in s_patch.last_reused_families
+    assert "services" in s_patch.last_reused_families
+    assert "topology" in s_patch.last_recomputed_families
+    assert s_patch.revision == s_full.revision + 1
+
+    clean_patched = ConversionEngine(cache=ConversionCache()).convert(
+        entry,
+        pair_id="palo_alto_to_fortigate",
+        scope="full",
+        mappings={"interfaces": {"ethernet1/1": "port5"}},
+    )
+    _assert_parity(s_patch, clean_patched)
+
+    # Remove override and restore parity with original clean conversion
+    s_restored = eng.update(
+        s_patch.conversion_id,
+        expected_revision=s_patch.revision,
+        entry=entry,
+        mappings={"interfaces": {"ethernet1/1": None}},
+    )
     s_rep = eng.convert(entry, pair_id="palo_alto_to_fortigate", scope="full")
     assert not s_rep.last_recomputed_families
 
     clean = ConversionEngine(cache=ConversionCache()).convert(entry, pair_id="palo_alto_to_fortigate", scope="full")
-    _assert_parity(s_full, clean)
+    _assert_parity(s_restored, clean)
 
-    exp = eng.export(s_full.conversion_id, expected_revision=s_full.revision, export_format="commands")
+    exp = eng.export(s_restored.conversion_id, expected_revision=s_restored.revision, export_format="commands")
     assert exp.content
 
 
@@ -284,7 +312,7 @@ def test_checkpoint_pairs_non_empty_native_output_patch_and_parity(
     patched_val: dict,
     orig_val: dict,
 ):
-    raw = json.dumps(_cp_bundle()).encode("utf-8")
+    raw = json.dumps(complete_checkpoint_scope(_cp_bundle())).encode("utf-8")
     entry = _entry("checkpoint", raw, "cp_bundle.json")
     eng = ConversionEngine(cache=ConversionCache())
 

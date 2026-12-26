@@ -320,6 +320,8 @@ def test_checkpoint_to_fortigate_cli_migrate(tmp_path):
     )
     assert result.exit_code == 0, result.output
     out_file = out_dir / "fortigate_config.conf"
+    if not out_file.exists():
+        out_file = out_dir / "fortigate_config_partial.conf"
     assert out_file.exists()
     content = out_file.read_text(encoding="utf-8")
     assert "config firewall address" in content

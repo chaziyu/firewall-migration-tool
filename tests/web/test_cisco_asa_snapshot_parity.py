@@ -109,7 +109,7 @@ nat (inside,outside) source dynamic B interface
 def _without_generated_ids(value):
     if isinstance(value, dict):
         return {key: _without_generated_ids(item) for key, item in value.items()
-                if key not in {"source_digest", "candidate_sha256", "deployable_sha256", "draft", "approval"}}
+                if key not in {"conversion_id", "source_id", "source_digest", "candidate_sha256", "deployable_sha256", "draft", "approval", "recomputed_families", "reused_families"}}
     if isinstance(value, list):
         return [_without_generated_ids(item) for item in value]
     if isinstance(value, str):
@@ -134,14 +134,10 @@ def test_manual_and_live_snapshot_report_and_conversion_routes_match():
     live_with_metadata["metadata"] = {"multi_context": False, "software_version": "9.18(4)",
                                       "platform": "ASA5516", "firewall_mode": "Routed",
                                       "failover_state": "Primary: Active; Secondary: Standby"}
-    routes = (
-        ("/api/migration/cisco_asa_to_fortigate/design/prepare", {}),
-        ("/api/migration/cisco_asa_to_palo_alto/design/prepare", {}),
-    )
-    for route, options in routes:
-        responses = [client.post(route, json={"source": source, "options": options})
+    for pair in ("cisco_asa_to_fortigate", "cisco_asa_to_palo_alto"):
+        responses = [client.post("/api/conversion", json={"source": source, "pair": pair, "scope": "full"})
                      for source in (manual, live, live_with_metadata)]
-        assert all(response.status_code == 200 for response in responses), [response.get_json() for response in responses]
+        assert all(response.status_code == 201 for response in responses), [response.get_json() for response in responses]
         assert _without_generated_ids(responses[0].get_json()) == _without_generated_ids(responses[1].get_json())
         assert _without_generated_ids(responses[1].get_json()) == _without_generated_ids(responses[2].get_json())
 
