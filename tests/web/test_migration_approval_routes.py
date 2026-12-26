@@ -542,3 +542,18 @@ def test_objects_scope_skips_network_planners_and_exports_only_objects(monkeypat
     assert all(any(f" {kind} " in cmd for kind in ("address", "address-group", "service", "service-group"))
                for cmd in artifact["commands"])
     assert artifact["report"]["readiness"]["migration"]["complete"] is False
+
+
+def test_compact_offline_review_contains_only_authoritative_draft():
+    client, payload = setup(None)
+    payload.update(workflow_mode="OFFLINE_EXPORT", workspace_review=True, compact_review=True)
+    result = client.post("/api/migration/design/prepare", json=payload)
+    assert result.status_code == 200, result.get_json()
+    data = result.get_json()
+    assert set(data) == {"success", "source_digest", "draft"}
+    draft = data["draft"]
+    assert draft["decisions"]
+    assert draft["configuration"]
+    legacy = client.post("/api/migration/design/prepare", json={**payload, "compact_review": False}).get_json()
+    assert legacy["draft"] == draft
+    assert legacy["decision_document"]

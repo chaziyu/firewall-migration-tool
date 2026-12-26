@@ -129,14 +129,17 @@ def register_migration_routes(
                 envelope_verifier=verify_envelope,
                 include_presentation=False,
             )
-            document = _app().build_decision_document(entry.source_digest, state["decisions"])
-            document["draft_required"] = True
             # Retain only approval-relevant state; do not retain the cloned
             # analysis, review evidence, or redundant presentation data.
             return {"state": {"decisions": state["decisions"], "target_context": None,
                               "_draft_body": draft.to_dict()},
-                    "draft": draft, "document": document}
+                    "draft": draft}
         return cached_migration_review(entry, options, build, lookup_only=lookup_only)
+
+    def _legacy_decision_document(entry, prepared):
+        document = _app().build_decision_document(entry.source_digest, prepared["state"]["decisions"])
+        document["draft_required"] = True
+        return document
 
     def _approval_state(payload, entry, design_service):
         options = _workspace_options(payload)
@@ -144,7 +147,7 @@ def register_migration_routes(
             prepared = _workspace_draft(entry, options)
             # Compare the complete server-generated document in JSON form.
             # Modified/legacy documents must pass the original rebuild path.
-            if json.dumps(payload.get("decision_document"), sort_keys=True) == json.dumps(prepared["document"], sort_keys=True):
+            if json.dumps(payload.get("decision_document"), sort_keys=True) == json.dumps(_legacy_decision_document(entry, prepared), sort_keys=True):
                 return prepared["state"], prepared["draft"], None
         return design_service.build_deterministic_state(
             payload, entry, target_context_loader=_target_evidence,
@@ -161,12 +164,12 @@ def register_migration_routes(
         if options is not None and payload.get("decision_document") is None:
             started = perf_counter()
             prepared = _workspace_draft(entry, options)
-            response = jsonify({
-                "success": True, "source_digest": entry.source_digest,
-                "decisions": prepared["state"]["decisions"].to_dict(),
-                "decision_document": prepared["document"],
-                "draft": prepared["state"]["_draft_body"],
-            })
+            body = {"success": True, "source_digest": entry.source_digest,
+                    "draft": prepared["state"]["_draft_body"]}
+            if payload.get("compact_review") is not True:
+                body.update(decisions=prepared["state"]["decisions"].to_dict(),
+                            decision_document=_legacy_decision_document(entry, prepared))
+            response = jsonify(body)
             _LOGGER.debug("offline PAN preparation %.1f ms, response %d bytes",
                           (perf_counter() - started) * 1000, response.calculate_content_length())
             return response

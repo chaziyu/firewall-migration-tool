@@ -40,8 +40,8 @@ test('fortigate_to_palo_alto minimizes user matching and auto-converts when all 
           digest: 'dig1',
           context: { workflow_mode: 'OFFLINE_EXPORT', reference_role: null, overrides: {}, service_names: {}, conversion_settings: {} },
           decisions: [
-            { decision_key: 'd_auto', source_vdom: 'root', source_kind: 'vdom', source_name: 'root', target_field: 'vsys', status: 'READY', dependencies: [] },
-            { decision_key: 'd_standalone', source_vdom: 'root', source_kind: 'interface', source_name: 'wan1', target_field: 'target_zone', status: 'READY', dependencies: [] },
+            { decision_key: 'd_auto', source_vdom: 'root', source_kind: 'vdom', source_name: 'root', target_field: 'vsys', proposed_value: 'vsys1', status: 'READY', dependencies: [] },
+            { decision_key: 'd_standalone', source_vdom: 'root', source_kind: 'interface', source_name: 'wan1', target_field: 'target_zone', proposed_value: 'wan1', status: 'READY', dependencies: [] },
             { decision_key: 'd_unsupported', source_vdom: 'root', source_kind: 'interface', source_name: 'ssl.root', target_field: 'target_interface', status: 'UNSUPPORTED', dependencies: [] },
           ],
           configuration: [
@@ -80,7 +80,8 @@ test('fortigate_to_palo_alto minimizes user matching and auto-converts when all 
   })
 
   const prepared = await adapter.prepareUnifiedMigration('fortigate_to_palo_alto', { source_text: 'config' }, {})
-  assert.equal(prepared.fields.length, 0)
+  assert.equal(prepared.fields.length, 2)
+  assert.deepEqual(prepared.fields.map(row => row.value), ['vsys1', 'wan1'])
   assert.equal(prepared.readyCount, 2)
   assert.equal(prepared.manualCount, 1)
   assert.equal(prepared.scopeFamilies.length, 3)
@@ -123,65 +124,49 @@ test('fortigate_to_palo_alto minimizes user matching and auto-converts when all 
   assert.ok(approveCall.body.selected_groups.includes('item:addr1'))
   assert.ok(approveCall.body.selected_groups.includes('item:pol1'))
   assert.equal(approveCall.body.draft, undefined)
+  assert.equal(calls[0].body.compact_review, true)
+  assert.ok(!calls.some(c => c.url === '/api/migration/recommendations'))
   assert.equal(approveCall.body.decision_document, undefined)
   assert.equal(approveCall.body.draft_digest, 'dig1')
   assert.ok(!calls.some((c) => c.url === '/api/migrate' || c.url === '/api/migration/design/approve'))
 })
 
-test('fortigate_to_palo_alto auto-fills zones with sanitized source names and groups interfaces into rows', async () => {
+test('fortigate_to_palo_alto uses only reviewed mappings and never guesses unresolved values', async () => {
   const adapter = loadAdapter(async (_method, url) => {
-    if (url === '/api/migration/design/prepare') {
-      return {
-        decision_document: { decisions: [] },
-        decisions: {
-          decisions: [
-            { key: 'root:interface:port1:target_interface', source_vdom: 'root', source_kind: 'interface', source_name: 'port1', target_field: 'target_interface', value: null, suggested_value: null, mode: 'REQUIRED', review_state: 'PENDING' },
-            { key: 'root:interface:port1:target_zone', source_vdom: 'root', source_kind: 'interface', source_name: 'port1', target_field: 'target_zone', value: null, suggested_value: null, mode: 'REQUIRED', review_state: 'PENDING' },
-            { key: 'root:interface:ssl.root:target_interface', source_vdom: 'root', source_kind: 'interface', source_name: 'ssl.root', target_field: 'target_interface', value: null, suggested_value: null, mode: 'REQUIRED', review_state: 'PENDING' },
-            { key: 'root:interface:ssl.root:target_zone', source_vdom: 'root', source_kind: 'interface', source_name: 'ssl.root', target_field: 'target_zone', value: null, suggested_value: null, mode: 'REQUIRED', review_state: 'PENDING' },
-            { key: 'root:interface:wan1:target_interface', source_vdom: 'root', source_kind: 'interface', source_name: 'wan1', target_field: 'target_interface', value: null, suggested_value: null, mode: 'REQUIRED', review_state: 'PENDING' },
-            { key: 'root:interface:FortiClient:target_interface', source_vdom: 'root', source_kind: 'interface', source_name: 'FortiClient', target_field: 'target_interface', value: null, suggested_value: null, mode: 'REQUIRED', review_state: 'PENDING' },
-            { key: 'root:vdom:root:virtual_router', source_vdom: 'root', source_kind: 'vdom', source_name: 'root', target_field: 'virtual_router', value: null, suggested_value: null, mode: 'REQUIRED', review_state: 'PENDING' },
-            { key: '["root","vdom","root","vsys"]', source_vdom: 'root', source_kind: 'vdom', source_name: 'root', target_field: 'vsys', value: null, suggested_value: null, mode: 'REQUIRED', review_state: 'PENDING' },
-          ],
-        },
-        draft: {
-          digest: 'dig2',
-          context: { overrides: {}, service_names: {}, conversion_settings: {} },
-          decisions: [
-            { decision_key: 'root:interface:wan1:target_interface', source_vdom: 'root', source_kind: 'interface', source_name: 'wan1', target_field: 'target_interface', proposed_value: 'ethernet1/9', status: 'READY', dependencies: [] },
-            { decision_key: 'root:interface:FortiClient:target_interface', source_vdom: 'root', source_kind: 'interface', source_name: 'FortiClient', target_field: 'target_interface', proposed_value: null, status: 'UNSUPPORTED', dependencies: [] },
-          ],
-          configuration: [],
-        },
-      }
+    if (url !== '/api/migration/design/prepare') throw new Error(`Unexpected URL ${url}`)
+    const row = (key, kind, name, field, proposed_value, status = 'READY') => ({
+      decision_key: key, source_vdom: 'root', source_kind: kind, source_name: name,
+      target_field: field, proposed_value, status, dependencies: [],
+    })
+    return {
+      draft: {
+        digest: 'dig2',
+        context: { overrides: {}, service_names: {}, conversion_settings: {} },
+        decisions: [
+          row('root:interface:port1:target_interface', 'interface', 'port1', 'target_interface', 'ethernet1/1'),
+          row('root:interface:port1:target_zone', 'interface', 'port1', 'target_zone', 'port1'),
+          row('root:interface:wan1:target_interface', 'interface', 'wan1', 'target_interface', null, 'NEEDS_INPUT'),
+          row('root:interface:ssl.root:target_interface', 'interface', 'ssl.root', 'target_interface', null, 'UNSUPPORTED'),
+          row('root:vdom:root:virtual_router', 'vdom', 'root', 'virtual_router', 'vr-root'),
+          row('["root","vdom","root","vsys"]', 'vdom', 'root', 'vsys', 'vsys1'),
+        ],
+        configuration: [],
+      },
     }
-    throw new Error(`Unexpected URL ${url}`)
   })
-
   const prepared = await adapter.prepareUnifiedMigration('fortigate_to_palo_alto', { source_text: 'config' }, {})
-  const byKey = Object.fromEntries(prepared.fields.map((f) => [f.key, f]))
-
+  const byKey = Object.fromEntries(prepared.fields.map(f => [f.key, f]))
   assert.equal(byKey['root:interface:port1:target_interface'].value, 'ethernet1/1')
   assert.equal(byKey['root:interface:port1:target_zone'].value, 'port1')
-  assert.equal(byKey['root:interface:ssl.root:target_interface'].value, 'ethernet1/3')
-  assert.equal(byKey['root:interface:ssl.root:target_zone'].value, 'ssl_root')
-  assert.equal(byKey['root:interface:wan1:target_interface'].value, 'ethernet1/9')
-  assert.equal(byKey['root:interface:wan1:target_interface'].autoFilled, true)
-  assert.equal(byKey['root:interface:FortiClient:target_interface'], undefined)
-  assert.equal(byKey['root:vdom:root:virtual_router'].value, 'default')
+  assert.equal(byKey['root:interface:wan1:target_interface'].value, '')
+  assert.equal(byKey['root:interface:wan1:target_interface'].autoFilled, false)
+  assert.equal(byKey['root:interface:ssl.root:target_interface'], undefined)
+  assert.equal(byKey['root:vdom:root:virtual_router'].value, 'vr-root')
   assert.equal(byKey['["root","vdom","root","vsys"]'].value, 'vsys1')
-
   const grouped = adapter.groupUnifiedFields(prepared.fields)
   assert.equal(grouped.globalFields.length, 2)
-  assert.equal(grouped.globalFields[0].key, 'root:vdom:root:virtual_router')
-  assert.deepEqual(grouped.mappingColumns.map((c) => c.role), ['target_interface', 'target_zone'])
-  assert.equal(grouped.mappingRows.length, 3)
-  assert.equal(grouped.mappingRows[0].sourceName, 'port1')
-  assert.equal(grouped.mappingRows[0].fields.target_interface.value, 'ethernet1/1')
-  assert.equal(grouped.mappingRows[0].fields.target_zone.value, 'port1')
-  assert.equal(grouped.mappingRows[1].sourceName, 'ssl.root')
-  assert.equal(grouped.mappingRows[1].fields.target_zone.value, 'ssl_root')
+  assert.equal(grouped.mappingRows.length, 2)
+  assert.equal(grouped.mappingRows.find(row => row.sourceName === 'port1').fields.target_interface.value, 'ethernet1/1')
 })
 
 test('palo_alto_to_fortigate surfaces only unresolved decisions and converts when matched', async () => {

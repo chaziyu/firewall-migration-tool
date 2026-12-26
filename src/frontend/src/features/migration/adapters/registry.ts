@@ -95,7 +95,7 @@ export async function prepareUnifiedMigration(
 ): Promise<UnifiedPreparedState> {
   const { meta, adapter } = resolveAdapter(pairId)
   const state = await adapter.prepare({ pairId, meta, source, matchValues })
-  const fields = await fetchBackendRecommendations(pairId, state.fields)
+  const fields = pairId === 'fortigate_to_palo_alto' ? state.fields : await fetchBackendRecommendations(pairId, state.fields)
   return { ...state, fields, ...(includeReviewItems ? { reviewItems: previewReviewItems(pairId, state.raw) } : {}) }
 }
 

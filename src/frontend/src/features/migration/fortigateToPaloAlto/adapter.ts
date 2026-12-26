@@ -13,7 +13,6 @@ import {
 } from '../adapters/normalization'
 import { generatePlan, downloadBundle, downloadCommands } from '../migrationApi'
 import { draftDependencies, draftRowKey, readyConfigurationKeys, readyDecisionKeys } from '../reviewDrafts'
-import type { ReviewData } from '../reviewTypes'
 import type { DraftRow, MigrationDraft } from '../types'
 
 export const fortigateToPaloAltoAdapter: MigrationAdapter = {
@@ -26,32 +25,26 @@ export const fortigateToPaloAltoAdapter: MigrationAdapter = {
     const prepareInputs = {
       workflow_mode: 'OFFLINE_EXPORT' as const,
       workspace_review: true,
+      compact_review: true,
       ...(matchValues.__planning_scope && matchValues.__planning_scope !== 'full' ? { conversion_settings: { planning_scope: matchValues.__planning_scope } } : {}),
       ...(Object.keys(overrides).length ? { draft_overrides: overrides } : {}),
     }
-    const result = await postMigrationJson<ReviewData & { draft: MigrationDraft }>('/api/migration/design/prepare', source, prepareInputs)
-    const draftByDecisionKey = new Map(
-      result.draft.decisions
-        .filter((row) => row.decision_key)
-        .map((row) => [row.decision_key!, row]),
-    )
-    const fields: UnifiedMatchField[] = result.decisions.decisions
-      .filter((row) => {
-        if (row.mode === 'AUTO' || row.mode === 'UNSUPPORTED' || row.review_state === 'CONFIRMED') return false
-        if (row.value || row.suggested_value) return false
-        return draftByDecisionKey.get(row.key)?.status !== 'UNSUPPORTED'
-      })
-      .map((row) => {
-        const draftRow = draftByDecisionKey.get(row.key)
-        const role = detectFieldRole(row.key, row.target_field, row.source_name)
-        const groupKind: 'global' | 'mapping' = isMappingField(row.key, row.source_kind) ? 'mapping' : 'global'
-        const value = matchValues[row.key] ?? draftRow?.proposed_value ?? ''
+    const result = await postMigrationJson<{ draft: MigrationDraft }>('/api/migration/design/prepare', source, prepareInputs)
+    // The reviewed draft is the authoritative mapping representation. Never
+    // fill missing values from generic suggestions or duplicate decision rows.
+    const fields: UnifiedMatchField[] = result.draft.decisions
+      .filter(row => row.decision_key && row.status !== 'UNSUPPORTED')
+      .map(row => {
+        const key = row.decision_key!
+        const role = detectFieldRole(key, row.target_field, row.source_name)
+        const groupKind: 'global' | 'mapping' = isMappingField(key, row.source_kind) ? 'mapping' : 'global'
+        const value = matchValues[key] ?? row.proposed_value ?? ''
         return {
-          key: row.key,
+          key,
           label: `${row.source_name} (${(row.target_field || 'target').replaceAll('_', ' ')})`,
           scope: row.source_vdom || undefined,
           value,
-          autoFilled: Boolean(!matchValues[row.key] && draftRow?.proposed_value),
+          autoFilled: Boolean(!matchValues[key] && row.proposed_value),
           placeholder: role === 'target_interface' ? 'e.g. ethernet1/1' : 'Enter target value',
           groupKind,
           sourceName: row.source_name,
@@ -67,19 +60,19 @@ export const fortigateToPaloAltoAdapter: MigrationAdapter = {
       targetLabel: meta.targetLabel,
       fields,
       preparedValues: Object.fromEntries(result.draft.decisions
-        .filter(row => row.status === 'READY' && row.decision_key && row.proposed_value)
+        .filter(row => row.status !== 'UNSUPPORTED' && row.decision_key && row.proposed_value)
         .map(row => [row.decision_key!, row.proposed_value!])),
       scopeFamilies: summarizePreparedScope(scoped),
       readyCount,
       blockedCount,
       manualCount,
       totalCount: scoped.length,
-      raw: { ...result, prepareInputs },
+      raw: { draft: result.draft, prepareInputs },
     }
   },
 
   async execute({ pairId, meta, source, prepared, selectedCategories }) {
-    const review = prepared.raw as ReviewData & { draft: MigrationDraft; prepareInputs: Record<string, unknown> }
+    const review = prepared.raw as { draft: MigrationDraft; prepareInputs: Record<string, unknown> }
     const rows: DraftRow[] = [...review.draft.decisions, ...review.draft.configuration]
     const ready = new Set(readyConfigurationKeys(rows, []))
     const roots = selectedCategories === undefined ? [...ready, ...readyDecisionKeys(rows, [])] :
