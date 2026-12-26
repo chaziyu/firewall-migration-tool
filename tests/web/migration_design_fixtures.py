@@ -1,6 +1,7 @@
 """Shared synthetic fixtures for route regressions."""
 import io
 from fwmigrate.web import create_app
+from tests.support.web import prepare_offline
 
 SOURCE = '''config system interface
     edit "port1"
@@ -45,20 +46,10 @@ def setup(target=TARGET, role='DESTINATION', source=SOURCE):
     return client, payload
 
 def prepare(client, payload):
-    response = client.post('/api/migration/design/prepare', json=payload)
-    assert response.status_code == 200, response.get_json()
-    data = response.get_json()
-    return data, {**payload, 'decision_document': data['decision_document']}
+    return prepare_offline(client, payload)
 
 def allocate(client, payload):
     data, payload = prepare(client, payload)
     key = next(row['decision_key'] for row in data['draft']['decisions']
                if row['source_name'] == 'port1' and row['target_field'] == 'target_interface')
     return prepare(client, {**payload, 'draft_overrides': {key: 'ethernet1/1'}})
-
-def approve(client, payload, data, groups=None):
-    draft = data['draft']
-    keys = groups if groups is not None else [row['decision_key'] for row in draft['decisions'] if row['status'] == 'READY'] + [
-        row['group_key'] for row in draft['configuration'] if row['status'] == 'READY']
-    return client.post('/api/migration/design/approve', json={**payload, 'draft': draft,
-        'draft_digest': draft['digest'], 'selected_groups': keys})
