@@ -22,7 +22,7 @@ from .decisions import (
     make_decision_key,
 )
 from .options import PANMigrationOptions
-from .plan_dependencies import PANPlanDependencyIndex, build_plan_dependency_index
+from .plan_dependencies import PANPlanDependencyIndex, build_plan_dependency_index, policy_order_predecessors
 from .planner import FortiGateToPaloAltoPlanner
 from .recommendations.recommendation_engine import build_recommendations
 from .rendering.renderer import PANSetRenderer, RenderedMigration
@@ -34,7 +34,7 @@ from .target.object_reuse import classify_target_object_reuse
 from .target.plan_validation import assess_target_plan, validate_target_plan
 from .target.suggestions import suggest_from_target
 from .target.validation import validate_against_target
-from .validation import MigrationValidationResult, validate_plan
+from .validation import MigrationValidationResult
 
 
 class PANAutomationMode(StrEnum):
@@ -244,7 +244,8 @@ def run_migration_pipeline(
         target_object_reuse = reuse_classifier(plan, target, target_device, allow_additive=True)
     else:
         target_object_reuse = reuse_classifier(plan, target, target_device)
-    dependencies = build_plan_dependency_index(plan, current)
+    predecessors = policy_order_predecessors(plan)
+    dependencies = build_plan_dependency_index(plan, current, predecessors=predecessors)
     target_plan_findings = validate_target_plan(
         plan, target_object_reuse, target_findings, current, dependencies
     )
@@ -258,13 +259,11 @@ def run_migration_pipeline(
         for key in expand_plan_dependents(dependencies, unapproved):
             dispositions[key] = PANRenderDisposition.BLOCK
             render_blockers.setdefault(key, []).append("DESIGN_GROUP_NOT_APPROVED")
-    validation = validate_plan(plan)
-    support_guidance = build_support_guidance(plan, validation, current, target_findings)
     recommendations = build_recommendations(source, derived, current, target, target_device)
     from .planning.vpn import represented_vpn_sources
-    rendered = PANSetRenderer().render(
+    rendered, validation = PANSetRenderer()._render_with_validation(
         plan,
-        validation,
+        predecessors=predecessors,
         dispositions=dispositions,
         render_blockers=render_blockers,
         decision_keys=dependencies.decision_keys_by_item,
@@ -278,6 +277,7 @@ def run_migration_pipeline(
             and not any(finding.decision_key == item.key and finding.severity == "error" for finding in target_findings)),
     )
 
+    support_guidance = build_support_guidance(plan, validation, current, target_findings)
     from .coverage import represented_vip_groups
     coverage = build_migration_coverage(source, recommendations, plan=plan, options=final_options,
         source_inventory=source_inventory,

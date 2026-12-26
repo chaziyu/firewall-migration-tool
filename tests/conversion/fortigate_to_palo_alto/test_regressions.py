@@ -854,3 +854,29 @@ def test_vip_external_host_normalizes_literal_and_preserves_unknown():
     assert _vip_external_host(SimpleNamespace(destination_addresses=("198.51.100.1",))) == "198.51.100.1"
     for addresses in ((), ("0.0.0.0",), ("198.51.100.1-198.51.100.20",), ("unresolved-object",)):
         assert _vip_external_host(SimpleNamespace(destination_addresses=addresses)) is None
+
+
+def test_pipeline_validates_once_and_returns_the_authoritative_render_validation(monkeypatch):
+    from fwmigrate.conversion.fortigate_to_palo_alto.rendering import renderer
+
+    config, derived = _analyze_fgt("""config firewall address
+    edit "host"
+        set subnet 192.0.2.10 255.255.255.255
+    next
+end
+""")
+    calls = []
+    original = renderer.validate_plan
+
+    def counted(plan, **kwargs):
+        calls.append(plan)
+        return original(plan, **kwargs)
+
+    monkeypatch.setattr(renderer, "validate_plan", counted)
+    result = run_migration_pipeline(config, derived)
+    assert len(calls) == 1
+    assert calls[0] is result.plan
+    assert result.validation == original(result.plan)
+    # Public rendering still independently validates any supplied result.
+    assert PANSetRenderer().render(result.plan, result.validation).report
+    assert len(calls) == 2
