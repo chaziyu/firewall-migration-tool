@@ -183,28 +183,6 @@
   flex: 0 0 auto;
 }
 
-.report-details .fw-drawer-nav-group button {
-  width: auto;
-  height: var(--control-height-compact);
-  padding: 0 var(--space-2);
-  font-size: 12px;
-  line-height: 1;
-  color: var(--text-main);
-  background: var(--surface-muted);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-}
-
-.report-details .fw-drawer-nav-group button:hover:not(:disabled) {
-  background: var(--surface-hover);
-  border-color: var(--line-strong);
-}
-
-.report-details .fw-drawer-nav-group button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
 .fw-drawer-key-hint {
   margin-right: var(--space-1);
   font-family: var(--font-mono);
@@ -473,25 +451,8 @@
 .report-details .fw-drawer-header-actions { min-width: 0; align-self: center; gap: var(--space-1); }
 .report-details .report-detail-identity { overflow-wrap: anywhere; word-break: normal; }
 @container (max-width: 20rem) { .report-details .finding-inspector-header { grid-template-columns: minmax(0, 1fr); } .report-details .fw-drawer-header-actions { justify-self: end; } }
-.report-details .fw-drawer-header-actions > :is(.fw-drawer-expand-btn, .fw-drawer-close-btn) {
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: var(--control-height-compact);
-  min-height: var(--control-height-compact);
-  padding: 0 var(--space-2);
-  color: var(--text-main);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--surface-muted);
-}
-.report-details .fw-drawer-expand-btn { gap: var(--space-1); white-space: nowrap; }
+.report-details .fw-drawer-expand-btn { flex: none; white-space: nowrap; }
 .report-details .fw-drawer-expand-btn svg { flex: none; }
-.report-details .fw-drawer-header-actions > .fw-drawer-close-btn { width: var(--control-height-compact); padding: 0; font-size: 20px; line-height: 1; }
-.report-details .fw-drawer-header-actions > :is(.fw-drawer-expand-btn, .fw-drawer-close-btn):hover { background: var(--surface-hover); border-color: var(--line-strong); }
-.report-details .fw-drawer-header-actions button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.report-details .fw-drawer-nav-group button { min-width: var(--control-height-compact); padding: 0 var(--space-1); font-size: 20px; }
 .report-details .inspector-tabs { flex: none; min-width: 0; margin-block-start: var(--space-1); border-bottom: 1px solid var(--line-divider); }
 .report-details .inspector-flat-section { margin-block-end: var(--space-3); }
 .report-details .inspector-flat-section h4 { font-size: var(--font-size-body); font-weight: 600; }
@@ -504,7 +465,7 @@
 .inspector-source { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; font-size: var(--font-size-small); }
 .report-details .fw-kv-row-val { user-select: text; }
 @media (max-width: 760px) { .report-details .fw-drawer-header-actions { width: auto; justify-content: flex-end; } }
-@media (pointer: coarse) { .report-details .fw-drawer-nav-group button, .inspector-field-tools > input { min-height: 48px; } }
+@media (pointer: coarse) { .inspector-field-tools > input { min-height: 48px; } }
 
 /* Keep content reachable even when the inspector is hosted in a flex workspace. */
 .report-details.fw-inspector-drawer[open] { box-sizing: border-box; }
@@ -518,10 +479,7 @@
 .report-details .inspector-advanced { border-top: 1px solid var(--line-divider); padding-block: var(--space-2); }
 .report-details .inspector-advanced > summary { font-weight: 600; padding-block: var(--space-2); color: var(--text-heading); }
 .report-details .inspector-advanced[open] > summary { margin-bottom: var(--space-2); }
-@media (pointer: coarse) {
-  .report-details .inspector-advanced > summary { min-block-size: 44px; }
-  .report-details .fw-drawer-header-actions button { min-block-size: 48px; min-inline-size: 48px; }
-}
+@media (pointer: coarse) { .report-details .inspector-advanced > summary { min-block-size: 44px; } }
 
 .report-details .finding-inspector-content { scrollbar-gutter: stable; }
 .report-details .report-detail-group h4 { margin-block-end: 4px; }

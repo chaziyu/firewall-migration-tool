@@ -232,3 +232,18 @@ test('inspector expansion has explicit labels and restores its existing width', 
   assert.equal(text(control(dialog)), 'Expand')
   assert.equal(dialog.props.style.width, originalWidth)
 })
+
+test('record navigation and close use shared compact icon buttons, expansion uses a text button', () => {
+  const { ReportDetails } = loadDetails()
+  const tree = nodes(withWindow(() => ReportDetails({ row: { name: 'policy' }, subsection: 'policies', onClose() {}, previous() {}, next() {} })))
+  for (const label of ['Previous item', 'Next item', 'Close details']) {
+    const control = tree.find(n => n.props?.['aria-label'] === label)
+    assert.equal(control.type, 'Button')
+    assert.equal(control.props.variant, 'secondary')
+    assert.equal(control.props.size, 'compact')
+    assert.equal(control.props.iconOnly, true)
+  }
+  const expand = tree.find(n => n.props?.['aria-label'] === 'Expand inspector')
+  assert.equal(expand.type, 'Button')
+  assert.equal(expand.props.iconOnly, undefined)
+})

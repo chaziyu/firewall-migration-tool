@@ -169,8 +169,8 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
             if (event.key === 'ArrowUp' && previous) { event.preventDefault(); previous() }
             else if (event.key === 'ArrowDown' && next) { event.preventDefault(); next() }
           }}>
-            <button type="button" className="secondary-button button-compact" disabled={!previous} onClick={previous} aria-label="Previous item" title="Previous (↑)">‹</button>
-            <button type="button" className="secondary-button button-compact" disabled={!next} onClick={next} aria-label="Next item" title="Next (↓)">›</button>
+            <Button type="button" variant="secondary" size="compact" iconOnly disabled={!previous} onClick={previous} aria-label="Previous item" title="Previous (↑)">‹</Button>
+            <Button type="button" variant="secondary" size="compact" iconOnly disabled={!next} onClick={next} aria-label="Next item" title="Next (↓)">›</Button>
           </div>
         )}
         {!mobile && <Button type="button" variant="secondary" size="compact" className="fw-drawer-expand-btn" aria-label={expanded ? 'Restore inspector width' : 'Expand inspector'} title={expanded ? 'Restore inspector width' : 'Expand inspector width'} onClick={() => setExpanded(v => !v)}>
@@ -179,7 +179,7 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
           </svg>
           {expanded ? 'Restore' : 'Expand'}
         </Button>}
-        <button data-close type="button" className="fw-drawer-close-btn" onClick={onClose} aria-label="Close details" title="Close (Esc)">×</button>
+        <Button data-close type="button" variant="secondary" size="compact" iconOnly onClick={onClose} aria-label="Close details" title="Close (Esc)">×</Button>
       </div>
       <h3><span className="report-detail-identity">{displayIdentity}</span>{scope != null && <span className="report-detail-scope">{String(scope)}</span>}</h3>
     </div>
