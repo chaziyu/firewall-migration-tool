@@ -166,6 +166,7 @@ export function fieldLabel(key: string) {
 }
 
 export function tableColumnLabel(key: string, subsection = '', vendor = ''): string {
+  if (key === 'extraction_status' || ['extraction_coverage', 'source_inventory'].includes(subsection) && key === 'status') return 'Extraction Status'
   if (isPolicyDefaultSection(subsection, vendor)) {
     const vendorLabel = VENDOR_POLICY_TABLE_LABELS[vendor]?.[key]
     if (vendorLabel) return vendorLabel
@@ -676,8 +677,9 @@ export function downloadCsvRows(
   rows: ReportRow[],
   filename: string,
   headerLookup: (col: string) => string = fieldLabel,
+  subsection = '',
 ) {
-  writeCsvRows(csvColumnsForRows(columns, rows), rows, filename, headerLookup)
+  writeCsvRows(csvColumnsForRows(columns, rows), rows, filename, headerLookup, subsection)
 }
 
 export function csvColumnsForRows(columns: string[], rows: ReportRow[]) {

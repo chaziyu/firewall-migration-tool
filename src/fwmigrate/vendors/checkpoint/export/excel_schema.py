@@ -38,7 +38,7 @@ SHEET_HEADERS = {
     "Interfaces": ("Device", "Device Kind", "Interface", "Resolved Zone", "Zone Assignment Source", "Management Source Present", "Gaia Source Present", "Topology Issues", "IPv4", "IPv6", "Gaia State", "Parent Interface", "VLAN ID", "Bond Members", "Bond Mode", "Anti-Spoofing", "Routing Instance", "IPv6 Mask Length", "Link Speed", "Speed", "Duplex", "Auto Negotiation", "MTU", "Label", "Depend On", "Monitor Mode", "Original MAC Address", "Bond Group", "Bond Member Of", "Bond Ports", "Bond LACP Rate", "Bond Xmit Hash Policy", "Bond MII Interval", "Bond Up Delay", "Bond Down Delay", "Bond Primary", "Duplicity", "Native Interface Candidate Evidence"),
     "VPN Community Inspector": ("Community", "Community Type", "Gateways", "Clusters", "Interoperable Devices", "Centers", "Satellites", "VPN Domains", "VTIs", "Route Based", "Issues"),
     "Unresolved References": ("Source", "Field", "Reference", "Status", "Issue"),
-    "Source Inventory": ("Source Plane", "Domain", "Domain UID", "Command", "Object Type", "UID", "Name", "Package", "Layer", "Gateway", "Order", "Explicit Fields", "Source Values", "Additional Settings"),
+    "Source Inventory": ("Source Plane", "Domain", "Domain UID", "Command", "Object Type", "UID", "Name", "Package", "Layer", "Gateway", "Order", "Explicit Fields", "Source Values", "Additional Settings", "Extraction Status"),
     "Unsupported Source": ("Source Area / Command", "Scope", "Object Count", "Reason / Status", "Inventory Reference"),
 }
 TECHNICAL_COLUMNS_BY_SHEET = {sheet: ("Source Explicit Fields", "Additional Settings") for sheet in SOURCE_SHEETS}

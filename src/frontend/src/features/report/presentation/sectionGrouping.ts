@@ -254,7 +254,7 @@ export function subtypeFilterTabs(subsectionKey: string, rows: ReportRow[], vend
       const id = coverageStatusId(row)
       counts.set(id, (counts.get(id) ?? 0) + 1)
     }
-    const order = ['EXTRACTED', 'TYPED', 'COMPLETE', 'PARTIAL', 'SOURCE_ONLY', 'NOT_PRESENT', ...Object.keys(COVERAGE_STATUS_LABELS), ...counts.keys()]
+    const order = ['EXTRACTED', 'TYPED_WITH_RAW_EXTRA', 'PARTIAL', 'SOURCE_ONLY', 'MODEL_GAP', ...Object.keys(COVERAGE_STATUS_LABELS), ...counts.keys()]
     return [{ id: 'all', label: 'All', count: rows.length }, ...[...new Set(order)].filter(id => counts.has(id)).map(id => ({ id, label: coverageStatusLabel(id), count: counts.get(id) ?? 0 }))]
   }
   if (subsectionKey === 'certificates' && rows.some(row => typeof row.certificate_status === 'string')) {

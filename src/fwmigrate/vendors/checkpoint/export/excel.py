@@ -17,7 +17,7 @@ from fwmigrate.source_reporting.excel_style import _LINK_FONT, append_report_row
 from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
 from fwmigrate.source_reporting.engineer_excel import write_findings_summary
 from ..validation.index import CheckPointValidationIndex
-from ..extraction.source_inventory import is_unsupported_inventory_item
+from ..extraction.source_inventory import is_unsupported_inventory_item, inventory_extraction_status
 from .excel_schema import (
     DERIVED_REQUIRED_COLUMNS,
     DERIVED_SHEETS,
@@ -352,7 +352,7 @@ def export_checkpoint_excel(
                 append_report_row(sheet, SHEET_HEADERS[name])
                 for item in result.source_inventory:
                     d = item.model_dump(mode="python", by_alias=False)
-                    append_report_row(sheet, tuple(_excel_safe(v) for v in (d.get("source_plane"), d.get("domain"), d.get("domain_uid"), d.get("command"), d.get("object_type"), d.get("uid"), d.get("name"), d.get("package"), d.get("layer"), d.get("gateway"), d.get("order"), d.get("explicit_fields"), d.get("values"), _additional_settings(item))))
+                    append_report_row(sheet, tuple(_excel_safe(v) for v in (d.get("source_plane"), d.get("domain"), d.get("domain_uid"), d.get("command"), d.get("object_type"), d.get("uid"), d.get("name"), d.get("package"), d.get("layer"), d.get("gateway"), d.get("order"), d.get("explicit_fields"), d.get("values"), _additional_settings(item), inventory_extraction_status(item))))
             elif name == "Unsupported Source":
                 append_report_row(sheet, SHEET_HEADERS[name])
                 groups = {}

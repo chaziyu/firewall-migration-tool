@@ -1,4 +1,4 @@
-import { cellSummary, safeValue, type ReportRow } from './reportFormatting.ts'
+import { cellSummary, safeValue, coverageStatusLabel, isCoverageSection, type ReportRow } from './reportFormatting.ts'
 import { addressKindLabel } from './objects/objectTypes.ts'
 
 export function csvEscape(val: unknown): string {
@@ -10,9 +10,10 @@ export function csvEscape(val: unknown): string {
   return s
 }
 
-export function csvCell(row: ReportRow, column: string): string {
+export function csvCell(row: ReportRow, column: string, subsection = ''): string {
   if (column === 'address_kind') return csvEscape(addressKindLabel(row))
   const value = row[column]
+  if (value != null && (column === 'extraction_status' || isCoverageSection(subsection) && column === 'status')) return csvEscape(coverageStatusLabel(value))
   const safe = safeValue(value, column)
   return csvEscape(safe != null && typeof safe === 'object' ? JSON.stringify(safe) : safe)
 }
@@ -22,11 +23,12 @@ export function writeCsvRows(
   rows: ReportRow[],
   filename: string,
   headerLookup: (col: string) => string = (col) => col,
+  subsection = '',
 ) {
   if (typeof document === 'undefined' || typeof Blob === 'undefined') return
   const lines = [columns.map((c) => csvEscape(headerLookup(c))).join(',')]
   for (const r of rows) {
-    lines.push(columns.map((c) => csvCell(r, c)).join(','))
+    lines.push(columns.map((c) => csvCell(r, c, subsection)).join(','))
   }
   const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' })
   const url = URL.createObjectURL(blob)

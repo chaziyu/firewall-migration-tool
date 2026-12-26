@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any
 from fwmigrate.analysis.traffic.checkpoint_route_lookup import configured_route_prefix, gateway_context
 
 from ..export.excel_schema import SOURCE_SHEETS
-from ..extraction.source_inventory import is_unsupported_inventory_item
+from ..extraction.source_inventory import is_unsupported_inventory_item, inventory_extraction_status
 from ..relationships.references import CPResolvedReference, iter_rule_references
 
 if TYPE_CHECKING:
@@ -594,7 +594,7 @@ def build_checkpoint_preview(
             "unresolved_references": [_project(i) for i in derived.broken_references],
         },
         "validation": validation,
-        "source_inventory": [_project(i) for i in result.source_inventory],
+        "source_inventory": [{**_project(i), "extraction_status": inventory_extraction_status(i)} for i in result.source_inventory],
         "unsupported": {
             "inventory": [_project(i) for i in unsupported_inventory],
             "collections": [_project(i) for i in result.collection if not i.complete],

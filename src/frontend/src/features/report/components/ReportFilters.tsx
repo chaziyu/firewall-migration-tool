@@ -137,6 +137,7 @@ export function ReportFilters({
                 filteredRows,
                 reportExportName(data.source_evidence?.source_name, data.vendor, activeObjectSection || 'Report', 'csv'),
                 key => tableColumnLabel(key, activeObjectSection, data.vendor),
+                activeObjectSection,
               )}
               title="Export filtered rows to CSV"
             >
