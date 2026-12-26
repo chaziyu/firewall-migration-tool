@@ -367,7 +367,7 @@ function syntheticFmcArchive() {
     assert.equal(homeResponse?.status(), 200);
     assert.equal(page.url(), projectUrl);
     assert.deepEqual(forbidden, []);
-    // Exercise the real React migration mount, not just the Python HTTP adapter.
+    // Exercise the real React conversion mount, not just the Python HTTP adapter.
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     page.on('crash', () => errors.push('Browser page crashed'));
@@ -383,15 +383,17 @@ function syntheticFmcArchive() {
     const addresses = Array.from({length: addressCount}, (_, i) =>
       ' edit "wasm-host-' + i + '"\n set subnet 10.50.' + Math.floor(i / 256) + '.' + (i % 256) + ' 255.255.255.255\n next\n').join('');
     await upload.setInputFiles({
-      name: 'synthetic-migration.conf', mimeType: 'text/plain',
+      name: 'synthetic-conversion.conf', mimeType: 'text/plain',
       buffer: Buffer.from('#config-version=FGT60F-7.2.0-FW-build1157-220331:opmode=0:vdom=0\n' +
         'config system global\n set hostname "wasm-smoke"\nend\n' +
         'config firewall address\n' + addresses + 'end\n'),
     });
-    const target = page.getByRole('radiogroup', {name: 'Target platform'});
-    await target.waitFor({state: 'visible', timeout: 120000});
-    await page.getByRole('button', {name: 'Prepare review', exact: true}).click({timeout: 120000});
-    await page.getByRole('tab', {name: 'Review', exact: true}).waitFor({state: 'visible', timeout: 180000});
+    const conversion = page.getByRole('region', {name: 'Convert Configuration'});
+    await conversion.waitFor({state: 'visible', timeout: 120000});
+    await conversion.getByLabel('Target', {exact: true}).selectOption('fortigate_to_palo_alto');
+    await conversion.getByLabel('Scope', {exact: true}).selectOption('addresses');
+    await conversion.getByRole('button', {name: 'Convert', exact: true}).click({timeout: 120000});
+    await conversion.getByText('v1', {exact: true}).waitFor({state: 'visible', timeout: 180000});
     const metrics = await page.evaluate(() => globalThis.fwmigrateBrowserDiagnostics());
     const startup = metrics.find(row => row.stage === 'startup');
     assert.ok(startup && startup.wasmReadyMs >= 0);
@@ -400,36 +402,30 @@ function syntheticFmcArchive() {
       'transportSetupMs', 'nativeConfigurationMs']) {
       assert.ok(Number.isFinite(startup[key]) && startup[key] >= 0, key);
     }
-    assert.ok(metrics.some(row => row.stage === 'migration' && row.status === 200 && row.responseBytes > 0));
+    assert.ok(metrics.some(row => row.stage === 'conversion' && row.status === 201 && row.responseBytes > 0));
     assert.ok(metrics.every(row => typeof row.elapsedMs === 'number'));
     console.log(JSON.stringify({engine: 'chromium', addressCount, metrics}));
-    // The former feedback loop repeatedly recreated the sidebar DOM. Changing
-    // review tabs and returning to Read Config must remain responsive.
-    await page.getByRole('tab', {name: 'Mappings', exact: true}).click();
-    await page.getByRole('tab', {name: 'Review', exact: true}).click();
-    // Export the full filtered plan before generation, including virtual rows.
-    await page.getByLabel('Plan status', {exact: true}).selectOption('all');
-    const plannedCsvEvent = page.waitForEvent('download', {timeout: 120000});
-    await page.getByRole('button', {name: 'Download planned review CSV'}).click();
-    const plannedCsv = await plannedCsvEvent;
-    assert.equal(plannedCsv.suggestedFilename(), 'migration_planned_review.csv');
-    const plannedChunks = [];
-    for await (const chunk of await plannedCsv.createReadStream()) plannedChunks.push(chunk);
-    const plannedText = Buffer.concat(plannedChunks).toString('utf8');
-    assert.ok(plannedText.includes('wasm-host-0') && plannedText.includes('wasm-host-' + (addressCount - 1)));
-    await page.getByLabel('Plan status', {exact: true}).selectOption('attention');
-    const generate = page.getByRole('button', {name: 'Generate config', exact: true});
-    await generate.waitFor({state: 'visible'});
-    await generate.click({timeout: 120000});
-    await page.getByText('Generated config', {exact: true}).waitFor({state: 'visible', timeout: 180000});
+    // Resolve the required VSYS mapping via the actual React editor and PATCH.
+    await conversion.getByRole('tab', {name: /^Mappings \(/}).click();
+    const vsysRow = conversion.getByText("vdom 'root' → vsys", {exact: true}).locator('xpath=../..');
+    const vsysInput = vsysRow.locator('input[type=text], select');
+    await vsysInput.waitFor({state: 'visible'});
+    if (await vsysInput.evaluate(el => el.tagName === 'SELECT')) {
+      await vsysInput.selectOption('vsys1');
+    } else {
+      await vsysInput.fill('vsys1');
+    }
+    await conversion.getByRole('button', {name: /^Apply changes/}).click();
+    await conversion.getByText('v2', {exact: true}).waitFor({state: 'visible', timeout: 180000});
     const generatedMetrics = await page.evaluate(() => globalThis.fwmigrateBrowserDiagnostics());
-    assert.ok(generatedMetrics.some(row => row.stage === 'migration' && row.status === 200 && row.responseBytes > 0));
+    assert.ok(generatedMetrics.some(row => row.stage === 'conversion' && row.status === 200 && row.responseBytes > 0));
     assert.ok(generatedMetrics.every(row => row.status !== 413));
-    console.log(JSON.stringify({engine: 'chromium', generation: generatedMetrics}));
-    // ToolbarDisclosure uses native details/summary, not a button.
-    await page.locator('details > summary').filter({hasText: /^Export$/}).click();
+    console.log(JSON.stringify({engine: 'chromium', conversion: generatedMetrics}));
+    // Check tab navigation and export the exact retained revision.
+    await conversion.getByRole('tab', {name: /^Preview \(/}).click();
+    await conversion.getByRole('tab', {name: /^Items \(/}).click();
     const downloaded = page.waitForEvent('download', {timeout: 120000});
-    await page.getByRole('button', {name: 'Configuration (.set)', exact: true}).click();
+    await conversion.getByRole('button', {name: 'Export Config', exact: true}).click();
     const download = await downloaded;
     assert.match(download.suggestedFilename(), /\.set$/);
     const chunks = [];
@@ -439,20 +435,19 @@ function syntheticFmcArchive() {
     assert.ok(commands.includes('wasm-host-0'));
     assert.ok(commands.includes('wasm-host-' + (addressCount - 1)));
     assert.equal(await download.failure(), null);
-    await page.getByRole('tab', {name: /Review records/}).click();
-    const finalCsv = page.getByRole('button', {name: 'Download final review CSV'});
-    await finalCsv.waitFor({state: 'visible'});
-    await page.getByLabel('Review status', {exact: true}).selectOption('all');
-    if (await finalCsv.isEnabled()) {
-      const event = page.waitForEvent('download', {timeout: 120000});
-      await finalCsv.click();
-      const csv = await event;
-      assert.equal(csv.suggestedFilename(), 'migration_final_review.csv');
-      assert.equal(await csv.failure(), null);
-    }
-    // Inspect is exposed in the sidebar in both review and results.
-    await page.getByRole('button', {name: 'Inspect in Read Config'}).click();
-    await target.waitFor({state: 'detached'});
+    const reportEvent = page.waitForEvent('download', {timeout: 120000});
+    await conversion.getByRole('button', {name: 'Export Report (.json)', exact: true}).click();
+    const report = await reportEvent;
+    assert.match(report.suggestedFilename(), /\.json$/);
+    const reportChunks = [];
+    for await (const chunk of await report.createReadStream()) reportChunks.push(chunk);
+    const reportText = Buffer.concat(reportChunks).toString('utf8');
+    assert.ok(JSON.parse(reportText));
+    assert.ok(reportText.includes('wasm-host-0') && reportText.includes('wasm-host-' + (addressCount - 1)));
+    assert.equal(await report.failure(), null);
+    // Return to the existing source analysis without a new upload.
+    await conversion.getByRole('button', {name: 'Open Read Config', exact: true}).click();
+    await conversion.waitFor({state: 'detached'});
     assert.equal(page.url(), projectUrl);
     assert.equal(await page.locator('[data-browser-recovery]').count(), 0);
     // Verify the actual report rather than only testing CSS on the landing page.
@@ -584,6 +579,6 @@ function syntheticFmcArchive() {
       await broken.locator('#fmt-startup[role="alert"]').waitFor({state:'visible', timeout:35000});
       assert.equal(documentRequests, 2, 'Persistent entry failure triggers only one retry');
     } finally { await recoveryContext.close(); }
-    console.log('Browser-local preview, Excel, home navigation and migration workspace smoke passed.');
+    console.log('Browser-local preview, Excel, home navigation and conversion workspace smoke passed.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
