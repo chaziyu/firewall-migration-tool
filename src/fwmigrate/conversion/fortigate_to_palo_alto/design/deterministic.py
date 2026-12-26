@@ -79,7 +79,7 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
     if planning_scope != 'full' and context['workflow_mode'] != 'OFFLINE_EXPORT':
         raise ValueError('Early selective planning requires offline export')
     excluded = set(settings.get('excluded_interfaces', ()))
-    if excluded - {f'{item.vdom or "root"}/{item.name}' for item in config.interfaces}:
+    if excluded and excluded - {f'{item.vdom or "root"}/{item.name}' for item in config.interfaces}:
         raise ValueError('Excluded interfaces must select current source interfaces')
     if context["workflow_mode"] == "OFFLINE_EXPORT" and (reference or target is not None or target_device):
         raise ValueError("Offline export cannot use destination or template evidence")
@@ -101,11 +101,13 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
             vsys_key = make_decision_key(item.source_vdom, "vdom", item.source_vdom, "vsys")
             if vsys_key in by_key:
                 dependencies[item.key].add(vsys_key)
-    interfaces = {(item.vdom or "root", item.name): item for item in config.interfaces}
-    vpns = site_to_site_phase1(config)
+    network_scope = planning_scope == 'full'
+    interfaces = {(item.vdom or "root", item.name): item for item in config.interfaces} if network_scope else {}
+    vpns = site_to_site_phase1(config) if network_scope else {}
     tunnel_sources = sorted(identity for identity, item in interfaces.items() if (item.type or '').lower() == 'tunnel' and identity in vpns)
-    validate_vpn_parameters(config, settings, derived)
-    inspection_groups = inspection_design_groups(config)
+    if network_scope:
+        validate_vpn_parameters(config, settings, derived)
+    inspection_groups = inspection_design_groups(config) if network_scope else ()
     if set(settings.get('security_profiles', {})) - {row['identity'] for row in inspection_groups}:
         raise ValueError('Security profile assignments must select current source inspection groups')
     if set(settings.get('existing_vpns', ())) - {f'{vdom}/{name}' for vdom, name in tunnel_sources}:
@@ -116,7 +118,7 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
     aggregates = sorted(identity for identity, item in interfaces.items() if (item.type or "").casefold() == "aggregate")
     zone_parents = {}
     memberships_by_interface = {}
-    for zone in config.zones:
+    for zone in (config.zones if network_scope else ()):
         for member in dict.fromkeys(zone.members or ()):
             memberships_by_interface.setdefault((zone.vdom or "root", member), []).append(zone)
     for item in decisions.decisions:
@@ -142,7 +144,7 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
     vdoms = sorted({item.source_vdom for item in decisions.decisions})
     destination = target if context["reference_role"] == "DESTINATION" and target_device else None
     evidence = {key: ["Explicit engineer allocation" if key in explicit else "Existing engineer decision"] for key in values}
-    if context["workflow_mode"] == "OFFLINE_EXPORT":
+    if network_scope and context["workflow_mode"] == "OFFLINE_EXPORT":
         reserved_ports = {value.split(".", 1)[0] for key, value in values.items()
                           if by_key[key].target_field == "target_interface"}
         number = 1
@@ -266,18 +268,15 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
     provisional = PANMigrationDecisionSet(tuple(replace(item, value=values.get(item.key),
             review_state=PANDecisionReviewState.CONFIRMED if values.get(item.key) else PANDecisionReviewState.PENDING,
             approved_operation="CREATE") for item in decisions.decisions))
-    planner_options = replace(provisional.to_options(), conversion_settings=settings)
+    planner_options = replace(provisional.to_options(), conversion_settings=settings, service_names=service_names)
     plan = FortiGateToPaloAltoPlanner().plan(config, derived, planner_options, include_configuration=True,
                                           requirements=requirements, source_inventory=source_inventory)
     if service_names:
         eligible = {(item.source_vdom or "root", item.source_name) for item in plan.services if item.status.value == "SUPPORTED"}
         if any((vdom, name) not in eligible for vdom, names in service_names.items() for name in names):
             raise ValueError("Service name overrides must select current supported services")
-        plan = FortiGateToPaloAltoPlanner().plan(config, derived,
-            replace(planner_options, service_names=service_names), include_configuration=True,
-            requirements=requirements, source_inventory=source_inventory)
     raw_plan = plan
-    prepared_options = replace(planner_options, service_names=service_names)
+    prepared_options = planner_options
     plan = allocate_plan_names(plan, destination, target_device, service_names)
     plan = bind_vip_external_zones(plan, settings, destination, target_device)
     # Discover additive deltas using proposed values, never the executable pipeline.
@@ -310,28 +309,30 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
     findings = [row.to_dict() for row in target_findings]
     findings.extend({'code': 'VIP_EXTERNAL_ZONE_REQUIRED', 'source_vdom': vip.vdom or 'root',
         'identity': vip.name, 'message': 'Choose the original-packet destination zone before destination translation.'}
-        for vip in config.vips if not vip.extintf or vip.extintf == 'any'
-        or vip.name in settings.get('vip_external_zones', {}).get(vip.vdom or 'root', {}))
+        for vip in (config.vips if network_scope else ())
+        if (not vip.extintf or vip.extintf == 'any')
+        and vip.name not in settings.get('vip_external_zones', {}).get(vip.vdom or 'root', {}))
     findings.extend({'code': 'EFFECTIVE_SOURCE_VALUE', 'source_vdom': row.vdom,
         'source_kind': row.kind, 'identity': f'{row.vdom}/{row.name}',
         'message': f'{row.kind} {row.name}: {row.field}={row.value} is a documented FortiOS {row.version} effective value, not explicit source state. Reference: {row.reference}'}
         for row in getattr(derived, 'effective_values', ()))
-    findings.extend(validate_source_interfaces(config))
-    findings.extend({'code': 'SECURITY_PROFILE_REQUIRED', **group} for group in inspection_groups)
-    findings.extend({'code': 'VPN_PARAMETERS_REQUIRED', 'message': 'Supply reviewed target values for absent source parameters; no defaults are inferred.',
-        **group} for group in vpn_parameter_requirements(config, derived))
-    findings.extend({'code': 'VPN_PREREQUISITE', 'identity': f'{vdom}/{name}',
-        'message': 'Existing target VPN must use the reviewed tunnel identifier, gateway, credentials, selectors and crypto settings.'}
-        for vdom, name in tunnel_sources)
-    findings.extend({'code': 'SOURCE_INTERFACE_MISSING', 'source_vdom': row.source_vdom, 'source_kind': 'interface',
-        'source_name': row.source_name, 'message': f'{row.source_name} is referenced but has no explicit source interface. Review the incomplete source relationship.'}
-        for row in decisions.decisions if row.source_kind == 'interface' and row.target_field == 'target_interface'
-        and (row.source_vdom, row.source_name) not in interfaces)
-    findings.extend({'code': 'MANAGEMENT_PROFILE_REQUIRED', 'identity': f'{item.vdom or "root"}/{item.name}',
-        'message': 'Explicit source administrative protocols: ' + ', '.join(item.allowaccess)}
-        for item in config.interfaces if item.allowaccess)
-    findings.extend({'code': 'MANAGEMENT_PROFILE_GROUP', **group} for group in management_profile_groups(config))
-    findings.extend({'code': 'IDENTITY_MAPPING_REQUIRED', **group} for group in policy_identity_groups(config))
+    if network_scope:
+        findings.extend(validate_source_interfaces(config))
+        findings.extend({'code': 'SECURITY_PROFILE_REQUIRED', **group} for group in inspection_groups)
+        findings.extend({'code': 'VPN_PARAMETERS_REQUIRED', 'message': 'Supply reviewed target values for absent source parameters; no defaults are inferred.',
+            **group} for group in vpn_parameter_requirements(config, derived))
+        findings.extend({'code': 'VPN_PREREQUISITE', 'identity': f'{vdom}/{name}',
+            'message': 'Existing target VPN must use the reviewed tunnel identifier, gateway, credentials, selectors and crypto settings.'}
+            for vdom, name in tunnel_sources)
+        findings.extend({'code': 'SOURCE_INTERFACE_MISSING', 'source_vdom': row.source_vdom, 'source_kind': 'interface',
+            'source_name': row.source_name, 'message': f'{row.source_name} is referenced but has no explicit source interface. Review the incomplete source relationship.'}
+            for row in decisions.decisions if row.source_kind == 'interface' and row.target_field == 'target_interface'
+            and (row.source_vdom, row.source_name) not in interfaces)
+        findings.extend({'code': 'MANAGEMENT_PROFILE_REQUIRED', 'identity': f'{item.vdom or "root"}/{item.name}',
+            'message': 'Explicit source administrative protocols: ' + ', '.join(item.allowaccess)}
+            for item in config.interfaces if item.allowaccess)
+        findings.extend({'code': 'MANAGEMENT_PROFILE_GROUP', **group} for group in management_profile_groups(config))
+        findings.extend({'code': 'IDENTITY_MAPPING_REQUIRED', **group} for group in policy_identity_groups(config))
     findings.extend({"code": "TARGET_RULE_PLACEMENT_UNVERIFIED",
         "message": f"Target {row['family'].replace('_', ' ')} placement for {row['target_name']!r} is unverified because the applicable rulebase is populated.",
         "source_vdom": row.get("source_vdom"), "source_name": row.get("source_name"),
@@ -403,23 +404,22 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
     configuration = []
     # Planned placeholders may omit unresolved target names. Keep source dependencies visible.
     source_refs = {}
-    for route in config.static_routes:
+    for route in (config.static_routes if network_scope else ()):
         source_refs[(route.vdom or "root", "static_route", str(route.seq_num))] = (route.device,)
-    for number, server in enumerate(config.dhcp_servers):
+    for number, server in enumerate(config.dhcp_servers if network_scope else ()):
         name = str(server.id if server.id is not None else server.interface or number)
         source_refs[(server.vdom or "root", "dhcp_server", name)] = (server.interface,)
-    for policy in config.policies:
+    for policy in (config.policies if network_scope else ()):
         names = tuple(policy.srcintf or ()) + tuple(policy.dstintf or ())
-        name = policy.name or str(policy.policy_id)
         for kind in ("policy", "source_nat"):
-            source_refs[(policy.vdom or "root", kind, name)] = names
-    for nat in getattr(config, "central_snat", ()):
+            source_refs[(policy.vdom or "root", kind, policy.policy_id)] = names
+    for nat in (getattr(config, "central_snat", ()) if network_scope else ()):
         source_refs[(nat.vdom or "root", "central_snat", f"Central SNAT {nat.policy_id}")] = tuple(nat.srcintf or ()) + tuple(nat.dstintf or ())
     policy_interfaces_by_destination = {}
-    for policy in config.policies:
+    for policy in (config.policies if network_scope else ()):
         for destination_name in dict.fromkeys(policy.dstaddr or ()):
             policy_interfaces_by_destination.setdefault((policy.vdom or "root", destination_name), []).extend(policy.srcintf or ())
-    for vip in config.vips:
+    for vip in (config.vips if network_scope else ()):
         names = [vip.extintf, *policy_interfaces_by_destination.get((vip.vdom or "root", vip.name), ())]
         source_refs[(vip.vdom or "root", "vip", vip.name)] = names
     mapping_keys = {}
@@ -430,8 +430,9 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
     for item in _items(plan):
         key = item_key(item)
         required = list(index.decision_keys_by_item.get(key, ()))
+        source_ref = (item.source_policy_id if item.source_kind in {"policy", "source_nat"} else item.source_name)
         source_interfaces = (() if item.source_object_type == 'address' else
-            source_refs.get((item.source_vdom or "root", item.source_kind, item.source_name), ()))
+            source_refs.get((item.source_vdom or "root", item.source_kind, source_ref), ()))
         for name in source_interfaces:
             required.extend(mapping_keys.get((item.source_vdom or "root", name), ()))
         required = list(dict.fromkeys(required))
@@ -489,7 +490,8 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
                                  else "Preserved for reference; approval and completeness checks remain unchanged." if gap.get("review_classification") == "REFERENCE_ONLY"
                                  else "Manual implementation required; approving supported groups leaves a partial migration."]})
     findings.extend({"code": row.code, "message": row.message} for row in validation.issues)
-    findings.extend({'code': 'SCOPE_SUGGESTION', 'message': row['reason'], 'identity': row['identity']} for row in interface_scope_suggestions(config))
+    if network_scope:
+        findings.extend({'code': 'SCOPE_SUGGESTION', 'message': row['reason'], 'identity': row['identity']} for row in interface_scope_suggestions(config))
     if destination is None:
         findings.append({"code": "DESTINATION_UNVERIFIED", "message": "Destination compatibility, collisions, hardware capacity and licensing are unverified."})
     else:
