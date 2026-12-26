@@ -130,6 +130,7 @@ def register_migration_routes(
             state, draft, _ = MigrationDesignService(_deps()).build_deterministic_state(
                 values, entry, target_context_loader=_target_evidence,
                 envelope_verifier=verify_envelope,
+                include_presentation=False,
             )
             document = _app().build_decision_document(entry.source_digest, state["decisions"])
             document["draft_required"] = True

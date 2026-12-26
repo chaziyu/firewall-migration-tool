@@ -127,12 +127,13 @@ def evidence_summary(decision_set, evidence):
 
 def build_review_state(config, derived, source_digest, *, previous_document=None,
                        target=None, target_device=None, target_metadata=None,
-                       target_device_count=0, apply_deterministic=False, include_configuration=False):
+                       target_device_count=0, apply_deterministic=False, include_configuration=False,
+                       include_presentation=True):
     requirements = build_mapping_requirements(config, derived, include_configuration=include_configuration)
     previous = load_decision_document(previous_document, source_digest) if previous_document is not None else None
     decisions = build_decision_set(config, derived, requirements, previous)
     decisions, invalidated_target_decisions = reconcile_target_evidence(decisions, target_metadata)
-    review_evidence = build_review_evidence(config, derived)
+    review_evidence = build_review_evidence(config, derived) if include_presentation or (target is not None and target_device) else None
     target_warnings = {}
     if target is not None and target_device:
         decisions, target_warnings = suggest_from_target(config, decisions, target, target_device)
@@ -164,6 +165,11 @@ def build_review_state(config, derived, source_digest, *, previous_document=None
         decisions = apply_review_suggestions(decisions, auto, candidates=candidates)
         if decisions != design_session.decisions:
             design_session = replace(design_session, decisions=decisions)
+    if not include_presentation:
+        # The deterministic draft independently validates its plan and builds
+        # coverage/findings. Legacy review cards and recommendation summaries
+        # are not required by the offline workspace.
+        return {"requirements": requirements, "decisions": decisions}
     findings = validate_against_target(config, decisions, target, target_device)
     evidence = decision_evidence(decisions, findings)
     context = build_review_context(config, decisions, candidates=candidates,

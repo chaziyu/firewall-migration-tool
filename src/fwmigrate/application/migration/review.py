@@ -95,6 +95,7 @@ class MigrationReviewService:
         reference_role: str | None = None,
         apply_deterministic: bool = False,
         include_configuration: bool = False,
+        include_presentation: bool = True,
     ) -> dict[str, Any]:
         require_complete_collection(entry)
         analysis = clone_analysis(entry)
@@ -111,6 +112,7 @@ class MigrationReviewService:
             target_device_count=len(target_context.devices) if target_context else 0,
             apply_deterministic=apply_deterministic,
             include_configuration=include_configuration,
+            include_presentation=include_presentation,
         )
         return {"analysis": analysis, "target_context": target_context, **state}
 

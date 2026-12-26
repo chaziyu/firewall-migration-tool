@@ -97,6 +97,7 @@ class MigrationDesignService:
         *,
         target_context_loader: Callable[[dict[str, Any]], Any],
         envelope_verifier: Callable[[Any], dict[str, Any]] = verify_envelope,
+        include_presentation: bool = True,
     ) -> tuple[dict[str, Any], Any, dict[str, Any] | None]:
         from fwmigrate.application.migration.approval import MigrationApprovalService
         from fwmigrate.application.migration.review import MigrationReviewService
@@ -125,6 +126,7 @@ class MigrationDesignService:
             target_context=target_context,
             reference_role=effective_payload.get("reference_role"),
             include_configuration=True,
+            include_presentation=include_presentation,
         )
         reviewed = perf_counter()
         draft = _fg_pa_app().build_deterministic_draft(

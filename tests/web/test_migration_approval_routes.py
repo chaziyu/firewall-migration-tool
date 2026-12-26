@@ -404,3 +404,15 @@ def test_offline_workspace_reuses_prepared_draft_and_rejects_stale_digest(monkey
     assert client.post("/api/migrate", json={
         **payload, "decision_document": approved.get_json()["decision_document"],
     }).status_code == 200
+
+
+def test_compact_offline_draft_matches_complete_review():
+    client, payload = setup(None)
+    options = {**payload, "workflow_mode": "OFFLINE_EXPORT"}
+    full = client.post("/api/migration/design/prepare", json=options)
+    compact = client.post("/api/migration/design/prepare", json={**options, "workspace_review": True})
+    assert full.status_code == compact.status_code == 200
+    full, compact = full.get_json(), compact.get_json()
+    assert compact["draft"] == full["draft"]
+    assert compact["decision_document"] == full["decision_document"]
+    assert compact["decisions"] == full["decisions"]
