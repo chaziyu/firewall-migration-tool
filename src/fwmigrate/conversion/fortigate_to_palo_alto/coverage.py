@@ -89,12 +89,19 @@ _SCOPED_PATHS = (
 def _selected_path(path, scope):
     if path == "firewall service category":
         return False
-    prefixes = ("firewall service",) if scope == "services" else _SCOPED_PATHS
+    if scope == "services":
+        prefixes = ("firewall service",)
+    elif scope == "objects":
+        prefixes = ("firewall service", "firewall address", "firewall address6",
+                    "firewall address6-template", "firewall addrgrp", "firewall addrgrp6",
+                    "firewall wildcard-fqdn", "firewall proxy-address")
+    else:
+        prefixes = _SCOPED_PATHS
     return any(path == prefix or path.startswith(prefix + " ") for prefix in prefixes)
 
 
 def _outside_scope_record(scope, count):
-    label = "Services" if scope == "services" else "supported conversion"
+    label = {"services": "Services", "objects": "Objects"}.get(scope, "supported conversion")
     return {
         "status": "SOURCE_ONLY", "source_vdom": None, "source_kind": "source_section",
         "scope_excluded": True, "source_name": f"Outside selected {label} scope",
@@ -158,7 +165,7 @@ def build_migration_coverage(source, *, planned_vpn_sources=(), planned_vip_grou
     vendor-neutral model and it does not infer target configuration.
     """
     scope = getattr(options, 'conversion_settings', {}).get('planning_scope', 'full')
-    scoped_only = scoped_only or scope == 'services'
+    scoped_only = scoped_only or scope != 'full'
     inventory_available = source_inventory is not None
     if source_inventory is not None and not isinstance(source_inventory, (tuple, list)):
         source_inventory = tuple(source_inventory)
@@ -172,8 +179,16 @@ def build_migration_coverage(source, *, planned_vpn_sources=(), planned_vip_grou
                 outside_count += 1
         source_inventory = tuple(selected_records)
     unplanned = []
-    if scope == 'services':
+    if scope in {'services', 'objects'}:
         unplanned.extend(_unmodeled_source_records(source, source_inventory))
+        if scope == 'objects':
+            for attribute, kind in (('wildcard_fqdns', 'wildcard_fqdn'), ('address6_templates', 'address6_template')):
+                for index, item in enumerate(getattr(source, attribute, ()) or ()):
+                    vdom, name = _identity(item, index, attribute)
+                    unplanned.append({'status': 'SOURCE_ONLY', 'source_vdom': vdom,
+                        'source_kind': kind, 'source_name': name, 'family': attribute,
+                        'target_object_type': None, 'readiness': 'UNSUPPORTED',
+                        'reason': 'This address definition requires manual target semantics.'})
         scope_complete = not unplanned
         unplanned.append(_outside_scope_record(scope, outside_count))
         return {'inventory_available': inventory_available, 'complete': False,

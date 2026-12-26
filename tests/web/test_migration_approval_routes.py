@@ -492,8 +492,7 @@ end
     assert again.get_json()["commands"] == artifact["commands"]
 
 
-def test_offline_generate_uses_authoritative_review_and_rejects_modified_selection(monkeypatch):
-    from fwmigrate.conversion.fortigate_to_palo_alto import planner
+def test_offline_generate_uses_authoritative_review_and_rejects_modified_selection():
     client, payload = setup(None)
     payload.update(workflow_mode="OFFLINE_EXPORT", workspace_review=True)
     original_inputs = dict(payload)
@@ -509,3 +508,37 @@ def test_offline_generate_uses_authoritative_review_and_rejects_modified_selecti
     assert response.status_code == 200, response.get_json()
     assert response.get_json()["artifact"]["commands"]
     assert response.get_json()["artifact"]["report"]["workflow_mode"] == "OFFLINE_EXPORT"
+
+
+def test_objects_scope_skips_network_planners_and_exports_only_objects(monkeypatch):
+    from fwmigrate.conversion.fortigate_to_palo_alto import planner
+    from fwmigrate.conversion.fortigate_to_palo_alto.design import graph
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Object-only preparation invoked unrelated network planning")
+
+    for name in ("plan_interfaces", "plan_topology", "plan_routes", "plan_dhcp",
+                 "plan_policies", "plan_nat", "plan_vpn_crypto", "plan_management_profiles"):
+        monkeypatch.setattr(planner, name, forbidden)
+    monkeypatch.setattr(graph, "aggregate_member_owners", forbidden)
+    client, payload = setup(None)
+    payload.update(workflow_mode="OFFLINE_EXPORT", workspace_review=True,
+                   conversion_settings={"planning_scope": "objects"})
+    data, _ = prepare(client, payload)
+    draft = data["draft"]
+    assert {row["target_field"] for row in draft["decisions"]} == {"vsys"}
+    assert all(row["family"] in {"address", "address_group", "service", "service_group", "source_sections",
+                                  "wildcard_fqdns", "address6_templates"}
+               for row in draft["configuration"])
+    assert any(row["source_name"] == "Outside selected Objects scope" and row["scope_excluded"]
+               for row in draft["configuration"])
+    groups = [row["decision_key"] for row in draft["decisions"] if row["status"] == "READY"]
+    groups += [row["group_key"] for row in draft["configuration"] if row["status"] == "READY"]
+    response = client.post("/api/migration/design/generate", json={**payload,
+        "draft_digest": draft["digest"], "selected_groups": groups})
+    assert response.status_code == 200, response.get_json()
+    artifact = response.get_json()["artifact"]
+    assert artifact["commands"]
+    assert all(any(f" {kind} " in cmd for kind in ("address", "address-group", "service", "service-group"))
+               for cmd in artifact["commands"])
+    assert artifact["report"]["readiness"]["migration"]["complete"] is False

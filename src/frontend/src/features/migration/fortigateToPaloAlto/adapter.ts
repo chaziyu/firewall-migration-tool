@@ -26,7 +26,7 @@ export const fortigateToPaloAltoAdapter: MigrationAdapter = {
     const prepareInputs = {
       workflow_mode: 'OFFLINE_EXPORT' as const,
       workspace_review: true,
-      ...(matchValues.__planning_scope === 'services' ? { conversion_settings: { planning_scope: 'services' } } : {}),
+      ...(matchValues.__planning_scope && matchValues.__planning_scope !== 'full' ? { conversion_settings: { planning_scope: matchValues.__planning_scope } } : {}),
       ...(Object.keys(overrides).length ? { draft_overrides: overrides } : {}),
     }
     const result = await postMigrationJson<ReviewData & { draft: MigrationDraft }>('/api/migration/design/prepare', source, prepareInputs)

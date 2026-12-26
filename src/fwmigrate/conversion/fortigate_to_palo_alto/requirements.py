@@ -11,13 +11,16 @@ def build_mapping_requirements(config, derived, *, include_configuration=False, 
     requirements. A target decision becomes required when a planned item
     actually consumes that target field.
     """
-    if planning_scope == 'services':
+    if planning_scope in {'services', 'objects'}:
         # Match the service planner's explicit, predefined and VIP-generated
         # service domains. No interface or policy mapping is consumed.
         views = getattr(derived, 'services', None)
         vdoms = {item.vdom or 'root' for item in (
             *getattr(views, 'services', ()), *getattr(views, 'groups', ()),
             *getattr(config, 'policies', ()), *getattr(config, 'vips', ()))}
+        if planning_scope == 'objects':
+            vdoms.update(item.vdom or 'root' for family in ('addresses', 'address_groups')
+                         for item in getattr(config, family, ()))
         return {'vdoms': [{'source_vdom': vdom, 'requires': ['vsys']} for vdom in sorted(vdoms)],
                 'interfaces': [], 'zones': [], 'required_zones': [], 'required_zone_keys': [],
                 'policy_interface_references': [], 'optional': [], 'topology_issues': []}

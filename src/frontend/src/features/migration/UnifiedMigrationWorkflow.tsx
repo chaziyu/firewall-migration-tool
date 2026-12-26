@@ -245,11 +245,12 @@ export function UnifiedMigrationWorkflow({
         {phase === 'idle' && activePairId === 'fortigate_to_palo_alto' && (
           <div className={styles.card}>
             <h3 className={styles.cardTitle}>Conversion scope</h3>
-            <label>Plan <select value={matchValues.__planning_scope || 'full'} onChange={event => setMatchValues(event.target.value === 'services' ? { __planning_scope: 'services' } : {})}>
+            <label>Plan <select value={matchValues.__planning_scope || 'full'} onChange={event => setMatchValues(event.target.value === 'full' ? {} : { __planning_scope: event.target.value })}>
               <option value="full">Full supported configuration</option>
+              <option value="objects">Addresses and services only</option>
               <option value="services">Services and service groups only</option>
             </select></label>
-            <p className={styles.muted}>Services-only skips network and traffic planning. Other source configuration remains available in Read Config.</p>
+            <p className={styles.muted}>Object-only scopes skip network and traffic planning. Interface-dependent addresses may require full conversion. Other source configuration remains available in Read Config.</p>
             <Button type="button" onClick={() => void convertAndReset()}>Prepare review</Button>
           </div>
         )}
