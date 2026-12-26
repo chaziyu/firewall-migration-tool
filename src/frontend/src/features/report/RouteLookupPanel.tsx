@@ -1,11 +1,13 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { PropertyTable } from '../../components/common/PropertyTable'
+import { Button } from '../../components/common/Button'
 import { ToolRunnerTemplate } from '../../components/templates'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import { runRouteLookup } from '../source/sourceApi'
 import type { RouteCandidate, RouteLookupResponse } from '../source/types'
-import type { ReportRow } from './reportFormatting'
+import { asRows, type ReportRow } from './reportFormatting'
+import { ReportDetails } from './ReportDetails'
 import { extractSimulatorOptions } from './simulatorOptions'
 import { writeCsvRows } from './reportCsv'
 
@@ -42,11 +44,32 @@ function candidateKey(row: RouteCandidate, vendor: string): string {
   return JSON.stringify([routeContext(row, vendor), row.type, row.destination, row.interface, row.gateway ?? row.next_hop, routePreference(row, vendor), row.route_id, row.route_name])
 }
 
-export function RouteLookupResult({ result, vendor, gatewayLabels = new Map() }: {
+// Route candidates carry names, not object IDs. Require a unique, context-matched
+// interface from the loaded report; never resolve a zone, unknown or duplicate name.
+function routeInterfaceTarget(candidate: RouteCandidate, vendor: string, sections: ReportRow): ReportRow | undefined {
+  if (!candidate.interface || ['-', 'blackhole'].includes(candidate.interface.toLowerCase())) return undefined
+  const matches = asRows(sections.interfaces).filter(row => {
+    if (row.name !== candidate.interface) return false
+    if (vendor === 'fortigate') return !!candidate.vdom && (row.vdom ?? row.scope) === candidate.vdom
+    if (vendor === 'palo_alto') return !!candidate.virtual_router && row.virtual_router === candidate.virtual_router
+    if (vendor === 'cisco_asa') return !!candidate.context && (row.context ?? row.scope) === candidate.context
+    if (vendor === 'juniper_srx') return !!candidate.context && (row.context ?? row.scope) === candidate.context
+      && !!candidate.routing_instance && row.routing_instance === candidate.routing_instance
+    if (vendor === 'checkpoint') return !!candidate.gateway_context && row.gateway_context === candidate.gateway_context
+      && (!candidate.routing_instance || row.routing_instance === candidate.routing_instance)
+    return false
+  })
+  return matches.length === 1 ? matches[0] : undefined
+}
+
+export function RouteLookupResult({ result, vendor, gatewayLabels = new Map(), sections = {}, sourceEvidence }: {
   result: RouteLookupResponse
   vendor: string
   gatewayLabels?: Map<string, string>
+  sections?: ReportRow
+  sourceEvidence?: SourceEvidence
 }) {
+  const [inspector, setInspector] = useState<ReportRow | null>(null)
   const candidates = result.candidates ?? []
   const candidateOnly = vendor === 'juniper_srx' || vendor === 'checkpoint' || result.selection_status === 'CONFIGURED_CANDIDATES_ONLY'
   const groups = new Map<string, RouteCandidate[]>()
@@ -82,22 +105,29 @@ export function RouteLookupResult({ result, vendor, gatewayLabels = new Map() }:
     { key: 'context', label: contextLabel(vendor), widthPx: vendor === 'checkpoint' || vendor === 'juniper_srx' ? 190 : 90, mono: true, cellText: contextText },
     { key: 'type', label: 'Type', widthPx: candidateOnly ? 145 : 90, cellText: row => row.type },
     { key: 'destination', label: 'Destination', widthPx: 140, mono: true, cellText: row => row.destination },
-    { key: 'interface', label: 'Interface', widthPx: 120, mono: true, cellText: row => display(row.interface) },
+    { key: 'interface', label: 'Interface', widthPx: 120, mono: true, cellText: row => display(row.interface),
+      renderCell: (row, _index, text) => {
+        const target = routeInterfaceTarget(row, vendor, sections)
+        return target ? <Button type="button" variant="text" size="compact" aria-label={`View interface ${row.interface}`} onClick={() => setInspector(target)}>{text}</Button> : text
+      } },
     { key: 'next_hop', label: vendor === 'juniper_srx' ? 'Next hop / Table' : 'Next hop / Gateway', widthPx: 150, mono: true, cellText: row => display(row.gateway ?? row.next_hop) },
     { key: 'preference', label: preferenceLabel(vendor), widthPx: 120, mono: true, cellText: row => routePreference(row, vendor) },
     ...(candidateOnly ? [{ key: 'effective_state', label: 'Source state', widthPx: 110, cellText: (row: RouteCandidate) => display(row.effective_state) }] : []),
   ]
 
-  const title = !candidates.length ? 'No configured match'
-    : multipleContexts ? 'Matching routes in multiple contexts'
+  const title = !candidates.length ? 'No configured route match'
+    : multipleContexts ? 'Routes across multiple contexts'
     : candidateOnly ? 'Configured route candidates'
-    : best.length > 1 ? 'Multiple best configured candidates'
-    : singleBest?.type.toLowerCase() === 'blackhole' ? 'Configured blackhole candidate'
-    : singleBest ? 'Best configured candidate'
+    : best.length > 1 ? `${best.length} equal-ranked route candidates`
+    : singleBest?.type.toLowerCase() === 'blackhole' ? 'Configured blackhole route'
+    : singleBest ? 'Best configured route'
     : 'Configured route candidates'
+  const prefixes = [...new Set(best.map(row => row.destination))]
+  const prefixText = (prefix: string) => prefix === '0.0.0.0/0' || prefix === '::/0' ? prefix + ' (Default route)' : prefix
   const interfaces = [...new Set(best.map(row => row.interface).filter(value => value && value !== '-' && value !== 'blackhole'))]
   const warnings = [
     ...(result.dynamic_routing ? ['Dynamic routing is configured; learned routes may differ.'] : []),
+    ...(best.length > 1 && best.some(row => /sd-wan/i.test(row.type)) ? ['Equal-ranked SD-WAN candidates do not establish active forwarding; applicable SD-WAN rules and runtime member selection are not evaluated.'] : []),
     ...(result.ambiguous ? ['Multiple or unresolved paths may affect selection.'] : []),
     ...((result.active_policy_routes ?? 0) > 0 ? [`${result.active_policy_routes} enabled policy route(s) may take precedence; destination-only lookup does not evaluate them.`] : []),
     ...(result.selection_status === 'unverified' && !result.dynamic_routing && !result.ambiguous && !result.unresolved_routes?.length ? ['Configured selection is uncertain.'] : []),
@@ -118,33 +148,32 @@ export function RouteLookupResult({ result, vendor, gatewayLabels = new Map() }:
       <div className="fw-sim-verdict-row">
         <div>
           <h3 className="fw-sim-section-heading">{title}</h3>
-          <div className="fw-sim-evidence-label">Destination: <span className="fw-mono">{result.dest_ip}</span></div>
         </div>
-        <span className={singleBest?.type.toLowerCase() === 'blackhole' ? 'inventory-tone-deny' : 'inventory-tone-neutral'}>Configuration only</span>
+        <span className="fw-sim-evidence-label">Configuration only</span>
       </div>
       {singleBest && <PropertyTable items={[
+        { label: 'Matched prefix', value: prefixText(singleBest.destination), mono: true },
         { label: 'Interface', value: display(singleBest.interface), mono: true },
-        { label: 'Matched destination', value: singleBest.destination, mono: true },
         { label: 'Next hop / Gateway', value: display(singleBest.gateway ?? singleBest.next_hop), mono: true },
         { label: contextLabel(vendor), value: contextText(singleBest), mono: true },
       ]} />}
       {best.length > 1 && <PropertyTable items={[
+        { label: 'Matched prefix', value: prefixes.map(prefixText).join(', '), mono: true },
         { label: 'Candidate interfaces', value: interfaces.join(', ') || NOT_REPORTED, mono: true },
-        { label: 'Equal-ranked candidates', value: best.length },
+        { label: contextLabel(vendor), value: contextText(best[0]), mono: true },
       ]} />}
       {multipleContexts && <p className="fw-route-evidence-note">Matches belong to independent routing contexts; no global best route is inferred.</p>}
       {!candidates.length && <p className="fw-route-evidence-note">No matching route was found in the modeled source. An operational route may still exist.</p>}
-      {warnings.length > 0 && <div className="fw-sim-inline-notice" role="status">{warnings.join(' ')}</div>}
-      {unresolved.length > 0 && <details className="fw-sim-details"><summary>Unresolved route evidence ({unresolved.length})</summary><ul>{unresolved.map(message => <li key={message}>{message}</li>)}</ul></details>}
       {candidates.length > 0 && <>
         <div className="fw-sim-verdict-row">
           <h4 className="fw-route-candidates-title">Matching routes ({candidates.length})</h4>
-          <button type="button" className="secondary-button button-compact" onClick={downloadCsv}>CSV</button>
+          <Button type="button" variant="secondary" size="compact" onClick={downloadCsv}>CSV</Button>
         </div>
         {[...groups.entries()].map(([key, rows]) => <div className="fw-route-group" key={key}>
           {multipleContexts && <h4 className="fw-route-candidates-title">{contextText(rows[0])}</h4>}
           <DataTable
             rows={rows}
+            layout="flow"
             columns={columns}
             rowKey={(row, index) => candidateKey(row, vendor) + '-' + index}
             rowClassName={row => bestKeys.has(candidateKey(row, vendor)) ? 'fw-route-best' : ''}
@@ -155,7 +184,13 @@ export function RouteLookupResult({ result, vendor, gatewayLabels = new Map() }:
           />
         </div>)}
       </>}
-      <p className="fw-route-evidence-note">{result.warning || 'Based on uploaded configuration; live route installation and packet forwarding are not verified.'}</p>
+      {warnings.length > 0 && <div className="fw-sim-inline-notice" role="status">
+        <strong>Route selection limitations</strong>
+        <ul>{warnings.map(message => <li key={message}>{message}</li>)}</ul>
+      </div>}
+      {unresolved.length > 0 && <details className="fw-sim-details"><summary>Unresolved route evidence ({unresolved.length})</summary><ul>{unresolved.map(message => <li key={message}>{message}</li>)}</ul></details>}
+      <p className="fw-route-evidence-note">{result.warning || 'Live route installation and packet forwarding are not verified.'}</p>
+      {inspector && <ReportDetails sourceEvidence={sourceEvidence} row={inspector} subsection="interfaces" vendor={vendor} onClose={() => setInspector(null)} />}
     </div>
   )
 }
@@ -272,10 +307,10 @@ export function RouteLookupPanel({
       </div>
 
       <div className="fw-sim-actions">
-        <button type="submit" className="primary-button button-compact" disabled={loading || !destIp.trim()}>
+        <Button type="submit" variant="primary" size="compact" disabled={loading || !destIp.trim()}>
           {loading ? 'Looking up…' : 'Lookup Route'}
-        </button>
-        <button type="button" className="secondary-button button-compact" onClick={reset} disabled={loading}>Reset</button>
+        </Button>
+        <Button type="button" variant="secondary" size="compact" onClick={reset} disabled={loading}>Reset</Button>
       </div>
     </form>
   )
@@ -285,9 +320,9 @@ export function RouteLookupPanel({
       className="fw-route-lookup"
       title="Route Lookup"
       description={!result ? 'Search matching routes in the uploaded configuration.' : undefined}
-      actions={onClose && <button type="button" className="secondary-button button-compact" onClick={onClose}>× Close Lookup</button>}
+      actions={onClose && <Button type="button" variant="secondary" size="compact" onClick={onClose}>← Back to network</Button>}
       inputPanel={inputPanel}
-      resultPanel={result?.valid ? <RouteLookupResult result={result} vendor={vendor} gatewayLabels={new Map(gatewayOptions.map(option => [option.id, option.label]))} /> : undefined}
+      resultPanel={result?.valid ? <RouteLookupResult result={result} vendor={vendor} sections={sections} sourceEvidence={sourceEvidence} gatewayLabels={new Map(gatewayOptions.map(option => [option.id, option.label]))} /> : undefined}
       loading={loading}
       loadingLabel="Looking up route…"
       error={error}

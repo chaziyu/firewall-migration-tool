@@ -422,7 +422,7 @@ export function SourceReport({
       ) : (
         <>
           <div className="report-inventory-host">
-          <SectionNavigation
+          {!routeOpen && <SectionNavigation
             categoryMapping={categoryMapping}
             hideCategoryCounts={Boolean(systemMapping)}
             categoryChoices={categoryMapping
@@ -433,8 +433,8 @@ export function SourceReport({
             tabRawCount={tabRawCount}
             tabLabel={tabLabel}
             onSelectSubsection={(item) => { setRouteSource(null); setSourceSection(item) }}
-          />
-          {objectTabs.filter((item) => item !== activeObjectSection).map((item) => <div key={item} hidden role="tabpanel" id={`subsection-panel-${encodeURIComponent(item)}`} aria-labelledby={`subsection-tab-${encodeURIComponent(item)}`} />)}
+          />}
+          {!routeOpen && objectTabs.filter((item) => item !== activeObjectSection).map((item) => <div key={item} hidden role="tabpanel" id={`subsection-panel-${encodeURIComponent(item)}`} aria-labelledby={`subsection-tab-${encodeURIComponent(item)}`} />)}
           <div className="report-inventory-body" hidden={routeOpen}>
           <SectionContent
             interfaceLegend={interfaceLegend}
