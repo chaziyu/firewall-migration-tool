@@ -10,6 +10,7 @@ from tempfile import TemporaryFile
 from time import perf_counter
 
 from fwmigrate.collection.cisco_ftd.fmc.backup_archive import index_backup
+from fwmigrate.extraction.models import extraction_status_label
 
 
 def _memory():
@@ -201,7 +202,7 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
             checks["field_parity"] = bool(fields) and (
                 [row for row in preview["sections"]["fmc_coverage"] if "verification" in row] == fields
                 and list(workbook["Extraction Coverage"].iter_rows(min_row=4, max_col=len(keys), values_only=True))
-                == [tuple(row[k] for k in keys) for row in fields])
+                == [tuple(extraction_status_label(row[k]) if k == "status" else row[k] for k in keys) for row in fields])
             checks["workbook_row_parity"] = actual == expected
             checks["pool_values"] = [
                 tuple(row.get(key) for key in ("ID", "Address Family", "Start", "End"))

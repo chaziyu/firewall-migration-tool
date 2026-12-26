@@ -443,7 +443,7 @@ end
 
         inventory_headers, inventory_rows = self._rows(workbook["Source Inventory"])
         port1 = next(row for row in inventory_rows if row[inventory_headers.index("Object")] == "port1")
-        self.assertEqual("TYPED_WITH_RAW_EXTRA", port1[inventory_headers.index("Extraction Status")])
+        self.assertEqual("Extracted + Extra", port1[inventory_headers.index("Extraction Status")])
         self.assertGreaterEqual(port1[inventory_headers.index("Raw Extra Entries")], 2)
         excluded = next(row for row in inventory_rows if row[inventory_headers.index("Source Path")] == "system dhcp server exclude-range")
         self.assertEqual("TYPED", excluded[inventory_headers.index("Extraction Status")])
@@ -648,3 +648,19 @@ end
     assert extraction_status(True, None) == "MODEL_GAP"
     assert extraction_status(False, None) == "SOURCE_ONLY"
     assert before == config.model_dump()
+
+
+def test_shared_extraction_status_presentation():
+    from fwmigrate.extraction.models import aggregate_record_status, extraction_status_label
+
+    for states, label in [
+        (["TYPED"], "Extracted"),
+        (["TYPED", "TYPED_WITH_RAW_EXTRA"], "Extracted + Extra"),
+        (["TYPED", "SOURCE_ONLY"], "Partial"),
+        (["SOURCE_ONLY"], "Source Only"),
+        (["TYPED", "MODEL_GAP"], "Extraction Gap"),
+        (["TYPED", "PARSE_ERROR"], "Parse Error"),
+        (["EMPTY_SECTION"], "Empty"),
+        (["TYPED", "UNKNOWN"], "Mixed"),
+    ]:
+        assert extraction_status_label(aggregate_record_status(states)) == label
