@@ -367,9 +367,7 @@ def test_pre_artifact_readiness_never_authorizes_a_template():
     client, payload = setup(role='TEMPLATE')
     data, _ = prepare(client, payload)
     readiness = data['draft']['readiness']['deployment']
-    assert readiness['assessment'] == 'PRE_ARTIFACT'
-    assert readiness['eligible'] is False
-    assert 'destination_evidence' in readiness['missing_prerequisites']
+    assert readiness == {'eligible': False, 'reason': 'Live deployment is unavailable'}
 
 
 def test_offline_workspace_reuses_prepared_draft_and_rejects_stale_digest(monkeypatch):

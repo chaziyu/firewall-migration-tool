@@ -12,7 +12,6 @@ import type {
 import styles from '../UnifiedMigrationWorkflow.module.css'
 
 interface MappingEditorProps {
-  section?: 'mappings' | 'settings'
   prepared: UnifiedPreparedState
   globalFields: UnifiedMatchField[]
   mappingColumns: UnifiedMappingColumn[]
@@ -34,7 +33,6 @@ interface MappingEditorProps {
 }
 
 export function MappingEditor({
-  section,
   prepared,
   globalFields,
   mappingColumns,
@@ -111,14 +109,14 @@ export function MappingEditor({
 
   return (
     <>
-      {section !== 'mappings' && globalFields.length > 0 && (
+      {globalFields.length > 0 && (
         <div className={styles.card}>
           <div className={styles.cardHeader}>
             <div>
               <h4 className={styles.cardTitle}>Target settings</h4>
 
             </div>
-            {section === 'settings' ? <Button type="button" variant="secondary" size="compact" disabled={editedCount === 0} onClick={onResetDefaults}>Reset all defaults</Button> : <StatusText tone="neutral">{globalFields.length} settings</StatusText>}
+            {mappingRows.length === 0 && <Button type="button" variant="secondary" size="compact" disabled={editedCount === 0} onClick={onResetDefaults}>Reset all defaults</Button>}
           </div>
           <div className={styles.globalGrid}>
             {globalFields.map((field) => (
@@ -132,7 +130,7 @@ export function MappingEditor({
         </div>
       )}
 
-      {section !== 'settings' && mappingRows.length > 0 && (
+      {mappingRows.length > 0 && (
         <div className={styles.card}>
           <div className={styles.cardHeader}>
             <div>
@@ -168,7 +166,7 @@ export function MappingEditor({
         </div>
       )}
 
-      {((section === 'mappings' && mappingRows.length === 0) || (section === undefined && globalFields.length === 0 && mappingRows.length === 0)) && (
+      {globalFields.length === 0 && mappingRows.length === 0 && (
         <div className={styles.card}>
           <div className={styles.footerRow}>
             <span className={styles.muted}>No additional mapping inputs. Review the prepared configuration before generating the export.</span>

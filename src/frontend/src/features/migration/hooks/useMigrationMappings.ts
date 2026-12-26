@@ -59,7 +59,7 @@ export function useMigrationMappings(
   }, [grouped.mappingRows, matchValues, initialAutoValues, rowFilter, searchQuery])
 
   function handleResetDefaults() {
-    setMatchValues({ ...initialAutoValues })
+    setMatchValues(previous => ({ ...initialAutoValues, ...(previous.__planning_scope ? { __planning_scope: previous.__planning_scope } : {}) }))
     setRowFilter('all')
     setSearchQuery('')
   }

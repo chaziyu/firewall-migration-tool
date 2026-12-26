@@ -51,7 +51,7 @@ export type MigrationDraft = {
   decisions: DraftRow[]
   configuration: DraftRow[]
   issues?: MigrationIssue[]
-  readiness?: { coverage: { supported: number; manual: number }; deployment: { eligible: false; missing_prerequisites: string[] } }
+  readiness?: { coverage: { supported: number; manual: number }; deployment: { eligible: false; reason: string } }
   findings: Array<{ code: string; message?: string; identity?: string; source_name?: string; proposed_value?: string; automation_category?: string; fields?: Array<keyof VPNParameters>; member_keys?: string[]; source_vdom?: string; source_kind?: string; [key: string]: unknown }>
 }
 

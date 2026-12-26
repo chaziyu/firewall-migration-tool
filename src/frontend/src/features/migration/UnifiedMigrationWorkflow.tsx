@@ -28,7 +28,7 @@ type Props = {
   onSwitchToReadConfig?: () => void
 }
 
-type ReviewView = 'summary' | 'mappings' | 'target'
+type ReviewView = 'summary' | 'mappings'
 
 /** Shared review and offline export workflow across supported migration pairs. */
 export function UnifiedMigrationWorkflow({
@@ -78,7 +78,8 @@ export function UnifiedMigrationWorkflow({
   } = workflow
 
   const reviewKey = sourceKey + ':' + activePairId
-  const reviewView = detail.key === reviewKey ? detail.view : 'summary'
+  const hasMappings = Boolean(prepared?.fields.length)
+  const reviewView = detail.key === reviewKey && hasMappings ? detail.view : 'summary'
   const showReview = (view: ReviewView) => setDetail({ key: reviewKey, view })
 
   useToolChatSnapshot('migration', {
@@ -270,22 +271,21 @@ export function UnifiedMigrationWorkflow({
 
         {phase === 'matching' && prepared && (
           <>
-            <TabBar ariaLabel="Conversion review sections" activeId={reviewView}
+            {hasMappings && <TabBar ariaLabel="Conversion review sections" activeId={reviewView}
               onChange={id => showReview(id as ReviewView)} tabs={[
                 { id: 'summary', label: 'Review', domId: 'convert-tab-summary', ariaControls: 'convert-review-panel' },
-                { id: 'mappings', label: 'Mappings', domId: 'convert-tab-mappings', ariaControls: 'convert-review-panel', badge: mappings.rowCounts.missing ? String(mappings.rowCounts.missing) + ' missing' : undefined },
-                { id: 'target', label: 'Settings', domId: 'convert-tab-target', ariaControls: 'convert-review-panel' },
-              ]} />
+                { id: 'mappings', label: 'Mappings', domId: 'convert-tab-mappings', ariaControls: 'convert-review-panel', badge: mappings.missingCount ? String(mappings.missingCount) + ' missing' : undefined },
+              ]} />}
             {!reviewCurrent && <p className={styles.reviewText} role="status">Inputs changed. Revalidate before generating; counts reflect the previous plan.</p>}
-            {selectedCategories?.length === 0 && <p className={styles.reviewText} role="status">Select at least one category in Settings.</p>}
-            <div id="convert-review-panel" role="tabpanel" aria-labelledby={'convert-tab-' + reviewView} className={styles.reviewPanel}>
+            {selectedCategories?.length === 0 && <p className={styles.reviewText} role="status">Select at least one export category in Review.</p>}
+            <div id="convert-review-panel" role={hasMappings ? 'tabpanel' : undefined} aria-labelledby={hasMappings ? 'convert-tab-' + reviewView : undefined} className={styles.reviewPanel}>
               {reviewView === 'summary' && <>
                 <ScopeSummary prepared={prepared} showBreakdown={showScopeBreakdown} onToggleBreakdown={() => setShowScopeBreakdown(v => !v)} />
                 <p className={styles.muted}>Offline candidate only. Review exclusions and validate policies, NAT, routing and VPN on the target before applying.</p>
-                <MigrationPlanReview key={reviewKey + ':items'} section="items" items={prepared.reviewItems ?? []} reviewCurrent={reviewCurrent} selectiveAvailable={Boolean(activeMeta.selectiveAvailable)} selectedCategories={selectedCategories} onSelectCategories={setSelectedCategories} downloadingId={downloadingId} onExportCsv={rows => handleReviewCsv('planned', rows)} />
+                {activePairId === 'fortigate_to_palo_alto' && <Button type="button" variant="secondary" size="compact" onClick={() => { showReview('summary'); resetPlanningScope() }}>Change planning scope</Button>}
+                <MigrationPlanReview key={reviewKey + ':items'} items={prepared.reviewItems ?? []} reviewCurrent={reviewCurrent} selectiveAvailable={Boolean(activeMeta.selectiveAvailable)} selectedCategories={selectedCategories} onSelectCategories={setSelectedCategories} downloadingId={downloadingId} onExportCsv={rows => handleReviewCsv('planned', rows)} />
               </>}
-            {(reviewView === 'mappings' || reviewView === 'target') && <MappingEditor
-              section={reviewView === 'mappings' ? 'mappings' : 'settings'}
+            {reviewView === 'mappings' && <MappingEditor
               prepared={prepared}
               globalFields={mappings.grouped.globalFields}
               mappingColumns={mappings.grouped.mappingColumns}
@@ -305,8 +305,6 @@ export function UnifiedMigrationWorkflow({
               onResetDefaults={mappings.handleResetDefaults}
               onClearFilters={mappings.resetMappingFilters}
             />}
-              {reviewView === 'target' && activePairId === 'fortigate_to_palo_alto' && <Button type="button" variant="secondary" onClick={resetPlanningScope}>Change planning scope</Button>}
-              {reviewView === 'target' && <MigrationPlanReview key={reviewKey + ':scope'} section="scope" items={prepared.reviewItems ?? []} reviewCurrent={reviewCurrent} selectiveAvailable={Boolean(activeMeta.selectiveAvailable)} selectedCategories={selectedCategories} onSelectCategories={setSelectedCategories} />}
             </div>
           </>
         )}

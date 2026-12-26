@@ -110,12 +110,14 @@ test('returning from results reuses unchanged output and invalidates changed inp
 })
 
 
-test('Convert Config exposes only offline review, mappings and settings', () => {
+test('Convert Config exposes only offline review and mappings', () => {
   const component = readFileSync(path.join(ROOT, 'src/features/migration/UnifiedMigrationWorkflow.tsx'), 'utf8')
   const workflow = readFileSync(path.join(ROOT, 'src/features/migration/hooks/useMigrationWorkflow.ts'), 'utf8')
   for (const retired of ['MappingTransfer', 'DestinationUpload', 'Existing target configuration', 'Target & settings']) assert.ok(!component.includes(retired))
   for (const retired of ['handleTargetSource', 'activeDestination', 'targetMetadata', 'targetSource']) assert.ok(!workflow.includes(retired))
-  assert.ok(component.includes("label: 'Settings'"))
+  assert.ok(!component.includes("label: 'Settings'"))
+  assert.ok(component.includes("label: 'Mappings'"))
+  assert.ok(component.includes("Change planning scope"))
   assert.ok(component.includes('Offline candidate only'))
   assert.ok(component.includes('MappingEditor'))
 })

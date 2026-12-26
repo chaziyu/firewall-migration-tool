@@ -45,9 +45,9 @@ function PlanItemDetails({ item, onClose }: { item: UnifiedResultItem; onClose: 
   </dialog>
 }
 
-export function MigrationPlanReview({ section, items, reviewCurrent, selectiveAvailable, selectedCategories, onSelectCategories, downloadingId, onExportCsv }: { section?: 'scope' | 'items'; items: UnifiedResultItem[]; reviewCurrent: boolean; selectiveAvailable: boolean; selectedCategories?: string[]; onSelectCategories: (categories: string[] | undefined) => void; downloadingId?: string | null; onExportCsv?: (rows: UnifiedResultItem[]) => void }) {
+export function MigrationPlanReview({ items, reviewCurrent, selectiveAvailable, selectedCategories, onSelectCategories, downloadingId, onExportCsv }: { items: UnifiedResultItem[]; reviewCurrent: boolean; selectiveAvailable: boolean; selectedCategories?: string[]; onSelectCategories: (categories: string[] | undefined) => void; downloadingId?: string | null; onExportCsv?: (rows: UnifiedResultItem[]) => void }) {
   const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState<PlanFilter>(section === 'items' ? 'attention' : 'all')
+  const [filter, setFilter] = useState<PlanFilter>('attention')
   const [category, setCategory] = useState('')
   const [selected, setSelected] = useState<UnifiedResultItem | null>(null)
   const categories = useMemo(() => [...new Set(items.map(item => item.category))].sort(), [items])
@@ -69,10 +69,10 @@ export function MigrationPlanReview({ section, items, reviewCurrent, selectiveAv
   }, [items])
   const selectedItem = selected && filtered.includes(selected) ? selected : null
   return (
-    <section className={styles.card} aria-label={section === 'scope' ? 'Conversion scope' : 'Planned items'}>
-      {section !== 'items' && <>
-        <h4 className={styles.cardTitle}>Conversion scope</h4>
-        {selectiveAvailable && readyCategories.length > 0 ? <>
+    <section className={styles.card} aria-label="Planned items">
+      {selectiveAvailable && <>
+        <h4 className={styles.cardTitle}>Export selection</h4>
+        {readyCategories.length > 0 ? <>
           <div className={styles.toolbar}>
             <label><input type="radio" name="migration-scope" checked={selectedCategories === undefined} onChange={() => onSelectCategories(undefined)} /> All eligible</label>
             <label><input type="radio" name="migration-scope" checked={selectedCategories !== undefined} onChange={() => onSelectCategories([])} /> Select categories</label>
@@ -81,10 +81,8 @@ export function MigrationPlanReview({ section, items, reviewCurrent, selectiveAv
             <div className={styles.globalGrid}>{readyCategories.map(([name, count]) => <label key={name}><input type="checkbox" checked={selectedCategories.includes(name)} onChange={e => onSelectCategories(e.target.checked ? [...selectedCategories, name] : selectedCategories.filter(value => value !== name))} /> {name} ({count})</label>)}</div>
             <p className={styles.muted}>Required dependencies and atomic approval groups may add items. Selected output is a partial candidate, not a replacement firewall configuration.</p>
           </>}
-        </> : <p className={styles.muted}>{selectiveAvailable ? 'No eligible categories in this plan.' : 'This pair exports the full candidate; selective approval is not available.'}</p>}
+        </> : <p className={styles.muted}>No eligible categories in this plan.</p>}
       </>}
-      {section !== 'scope' && <>
-        {!reviewCurrent && section === undefined && <p className={styles.reviewText}>Revalidate changed inputs before generating.</p>}
         <FilterToolbar query={query} onQueryChange={setQuery} placeholder="Filter planned items…" resultCount={filtered.reduce((n, row) => n + (row.sourceRecordCount ?? 1), 0)} totalCount={items.length}
           filters={<>
             <select className={styles.categorySelect} aria-label="Plan status" value={filter} onChange={e => setFilter(e.target.value as PlanFilter)}>
@@ -102,7 +100,6 @@ export function MigrationPlanReview({ section, items, reviewCurrent, selectiveAv
         <DataTable layout="fill" rows={filtered} columns={columns} rowKey={(_, index) => index} ariaLabel="Planned conversion items" resizable
           resetKey={JSON.stringify([query, filter, category])} selectedRow={selectedItem} onRowClick={setSelected} emptyMessage="No planned items match the current filter." />
         {selectedItem && <PlanItemDetails item={selectedItem} onClose={() => setSelected(null)} />}
-      </>}
     </section>
   )
 }
