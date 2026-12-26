@@ -135,8 +135,8 @@ export const FORTIGATE_DETAILS: Record<string, Array<[string, string[]]>> = {
   internet_service_names: [['Referenced catalog entry', ['name', 'vdom', 'internet_service_id', 'resolution_status']]],
   interfaces: [
     ['Addressing', ['ip', 'secondary_ips', 'management_ip', 'dhcp_relay_ip', 'dhcp_renew_time', 'defaultgw']],
-    ['Topology', ['kind', 'type', 'parent', 'members', 'aggregate', 'physical_interfaces', 'topology_path', 'lacp_mode', 'lacp_speed', 'aggregate_type', 'min_links']],
-    ['Routing & Link', ['mtu', 'tcp_mss', 'distance', 'priority', 'ha_priority', 'weight', 'snmp_index', 'link_up_delay', 'link_down_delay', 'vrf', 'vlanid']],
+    ['Interface & topology', ['kind', 'type', 'vlanid', 'parent', 'members', 'aggregate', 'physical_interfaces', 'topology_path', 'lacp_mode', 'lacp_speed', 'aggregate_type', 'min_links']],
+    ['Routing & Link', ['mtu', 'tcp_mss', 'distance', 'priority', 'ha_priority', 'weight', 'snmp_index', 'link_up_delay', 'link_down_delay', 'vrf']],
     ['Reported settings', ['role', 'status', 'allowaccess', 'mode', 'alias', 'description', 'netflow_sampler', 'speed', 'src_check', 'secondary_ip', 'ip_managed_by_fortiipam', 'review']],
   ],
   administrators: [

@@ -310,7 +310,9 @@
   align-items: stretch;
   gap: 2px;
   min-width: 0;
-  padding: 6px 0;
+  padding: 5px 0;
+  min-block-size: 32px;
+  box-sizing: border-box;
   border-bottom: 1px solid var(--line-divider);
 }
 
@@ -327,12 +329,6 @@
   font-size: var(--font-size-small);
   font-weight: 500;
   overflow-wrap: anywhere;
-}
-
-.report-details .fw-kv-row:has(.report-value-list),
-.report-details .fw-kv-row:has(.report-nested),
-.report-details .fw-kv-row:has(.report-prose) {
-  width: 100%;
 }
 
 .report-details .report-nested.fw-expander {
@@ -428,8 +424,8 @@
 }
 
 @supports (container-type: inline-size) {
-  @container (min-width: 28rem) {
-    .report-details .fw-kv-row:not(:has(.report-value-list, .report-nested, .report-prose)) {
+  @container (min-width: 23rem) {
+    .report-details .fw-kv-row {
       display: grid;
       grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr);
       align-items: baseline;
@@ -477,7 +473,7 @@
 .report-details .fw-drawer-header-actions { flex: 0 0 auto; align-self: flex-start; }
 .report-details .fw-drawer-nav-group button { min-width: var(--control-height-compact); padding: 0 var(--space-1); font-size: 20px; }
 .report-details .inspector-tabs { flex: none; min-width: 0; margin-block-start: var(--space-1); border-bottom: 1px solid var(--line-divider); }
-.report-details .inspector-flat-section { margin-block-end: var(--space-4); }
+.report-details .inspector-flat-section { margin-block-end: var(--space-3); }
 .report-details .inspector-flat-section h4 { font-size: var(--font-size-body); font-weight: 600; }
 .report-details .inspector-caption { color: var(--text-muted); font-size: var(--font-size-small); margin: 0 0 var(--space-2); }
 .report-details .inspector-relationship-content { min-width: 0; }
@@ -493,3 +489,13 @@
 /* Keep content reachable even when the inspector is hosted in a flex workspace. */
 .report-details.fw-inspector-drawer[open] { box-sizing: border-box; }
 .report-details-mobile[open] { block-size: calc(100dvh / var(--app-zoom, 1)); min-block-size: 0; }
+
+/* Plain selectable values, not decorative chips; one native disclosure for advanced evidence. */
+.report-details .report-value-list { margin: 0; gap: 2px 8px; }
+.report-details .report-value-list li { padding: 0; border: 0; border-radius: 0; }
+.report-details .report-value-list li:not(:last-child)::after { content: ','; }
+.report-details .report-value-list-more { margin-top: 2px; }
+.report-details .inspector-advanced { border-top: 1px solid var(--line-divider); padding-block: var(--space-2); }
+.report-details .inspector-advanced > summary { font-weight: 600; padding-block: var(--space-2); color: var(--text-heading); }
+.report-details .inspector-advanced[open] > summary { margin-bottom: var(--space-2); }
+@media (pointer: coarse) { .report-details .inspector-advanced > summary, .report-details .fw-drawer-header-actions > button { min-block-size: 44px; } }

@@ -118,7 +118,7 @@ test('list-first view omits empty groups and finds a policy beyond the first pag
   ] }
   const render = () => { harness.resetCursor(); return nodes(RelationshipViewer({ model, navigate: (id, section) => { opened = [id, section] } })) }
   let tree = render()
-  assert.equal(tree.find(n => n.type === 'TabBar').props.activeId, 'list')
+  assert.ok(!tree.some(n => n.type === 'TabBar' || n.type === 'dialog'))
   assert.ok(!tree.some(n => n.type === 'select'))
   assert.ok(!tree.some(n => n.type === 'h4' && n.props.children === 'Selected node'))
   tree.find(n => n.props['aria-label'] === 'Find relationships').props.onChange({ target: { value: 'Policy 312' } })
@@ -127,8 +127,21 @@ test('list-first view omits empty groups and finds a policy beyond the first pag
   assert.ok(result)
   result.props.onClick()
   assert.deepEqual(opened, ['312', 'policies'])
-  tree.find(n => n.type === 'TabBar').props.onChange('diagram')
-  tree = render()
-  assert.equal(tree.filter(n => n.props['aria-label'] === 'Relationship categories').length, 1)
-  assert.ok(!tree.some(n => n.type === 'h4' && n.props.children === 'Selected node'))
+  assert.ok(!tree.some(n => n.type === 'dialog' || n.type === 'TabBar'))
+})
+
+test('small relationship groups are simultaneously visible without nested dialogs or search', () => {
+  const harness = createHookHarness()
+  const { RelationshipViewer } = loadCjs('../src/features/report/relationships/RelationshipViewer.tsx', {
+    react: harness.hooks, 'react/jsx-runtime': jsxRuntime,
+    './model': { relationshipStatusLabel, relationshipStatusTone, relationshipPageTotal },
+  })
+  const model = { root: { label: 'EUC', detail: '' }, note: 'Configuration only.', groups: [
+    { label: 'Services', relation: 'associated', nodes: [{ label: 'ping', detail: 'Configured allowaccess' }] },
+    { label: 'Administrators', relation: 'associated', nodes: [{ label: 'admin', detail: 'Reported scope' }] },
+  ] }
+  const tree = nodes(RelationshipViewer({ model }))
+  assert.ok(tree.some(n => n.type === 'section' && n.props['aria-label'] === 'Services'))
+  assert.ok(tree.some(n => n.type === 'section' && n.props['aria-label'] === 'Administrators'))
+  assert.ok(!tree.some(n => ['dialog', 'select', 'input'].includes(n.type)))
 })

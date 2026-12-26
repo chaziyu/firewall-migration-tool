@@ -67,7 +67,8 @@ test('keeps empty fields out of the default Details tab', () => {
   const tree = nodes(renderValues(dialog, ReportValue))
   assert.ok(text(tree).includes('edge-policy'))
   assert.ok(!text(tree).includes('Empty / not reported fields'))
-  assert.ok(nodes(dialog).find(n => n.type === 'TabBar').props.tabs.some(t => t.id === 'fields'))
+  assert.ok(!nodes(dialog).find(n => n.type === 'TabBar').props.tabs.some(t => t.id === 'fields'))
+  assert.ok(nodes(dialog).some(n => n.type === 'details' && n.props.className === 'inspector-advanced'))
   assert.ok(!text(tree).includes('raw_extra'))
 })
 
@@ -149,7 +150,7 @@ test('profile inspector mounts only the selected flat task tab', () => {
   const render = () => { harness.resetCursor(); return withWindow(() => ReportDetails({ row, subsection: 'ips_sensors', vendor: 'fortigate', onClose() {} })) }
   let tree = nodes(render())
   const tabs = () => tree.find(n => n.type === 'TabBar')
-  assert.deepEqual(tabs().props.tabs.map(t => t.id), ['details', 'relationships', 'fields'])
+  assert.deepEqual(tabs().props.tabs.map(t => t.id), ['details', 'relationships'])
   assert.equal(tabs().props.tabs[1].count, 312)
   assert.ok(tree.some(n => n.type === 'SecurityProfileDetails'))
   assert.ok(!tree.some(n => n.type === 'SecurityProfileReferences'))
@@ -157,9 +158,9 @@ test('profile inspector mounts only the selected flat task tab', () => {
   tree = nodes(render())
   assert.equal(tree.find(n => n.type === 'SecurityProfileReferences').props.inline, true)
   assert.ok(!tree.some(n => n.type === 'SecurityProfileDetails'))
-  tabs().props.onChange('fields')
+  tabs().props.onChange('details')
   tree = nodes(render())
-  assert.ok(tree.some(n => n.type === 'div' && n.props.role === 'tabpanel' && !n.props.hidden && n.props.id.endsWith('-fields')))
+  assert.ok(tree.some(n => n.type === 'details' && n.props.className === 'inspector-advanced'))
   assert.ok(!tree.some(n => n.type === 'SecurityProfileReferences'))
 })
 test('All Fields searches sanitized fields and preserves zero and false', () => {
