@@ -124,7 +124,7 @@ test('fortigate_to_palo_alto minimizes user matching and auto-converts when all 
   assert.ok(approveCall.body.selected_groups.includes('item:addr1'))
   assert.ok(approveCall.body.selected_groups.includes('item:pol1'))
   assert.equal(approveCall.body.draft, undefined)
-  assert.equal(calls[0].body.compact_review, true)
+  assert.equal(calls[0].body.compact_review, undefined)
   assert.ok(!calls.some(c => c.url === '/api/migration/recommendations'))
   assert.equal(approveCall.body.decision_document, undefined)
   assert.equal(approveCall.body.draft_digest, 'dig1')

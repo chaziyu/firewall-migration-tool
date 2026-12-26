@@ -2,28 +2,22 @@
 
 from __future__ import annotations
 
-from functools import lru_cache
 import io
 import logging
-import json
 from time import perf_counter
 
 from flask import jsonify, request, send_file
 
-from fwmigrate.application.dependencies import build_application_dependencies
 from fwmigrate.application.errors import ConflictError
-from fwmigrate.application.migration.approval import MigrationApprovalService
 from fwmigrate.application.migration.artifact_integrity import verify_envelope
 from fwmigrate.application.migration.artifacts import MigrationArtifactsService
 from fwmigrate.application.migration.design import MigrationDesignService
 from fwmigrate.application.migration.execution import MigrationExecutionService
-from fwmigrate.application.migration.review import MigrationReviewService
 from fwmigrate.infrastructure.artifact_storage import (
     ArtifactSizeLimitError,
     ArtifactStorageBusyError,
     artifact_file_for_app,
 )
-from fwmigrate.web_support.public_errors import safe_validation_message
 from fwmigrate.web_support.downloads import artifact_response
 from fwmigrate.web_support.request_controls import limit_export_response
 from fwmigrate.web_support.request_source import (
@@ -36,167 +30,68 @@ from fwmigrate.web_support.request_source import (
 _LOGGER = logging.getLogger(__name__)
 
 
-@lru_cache(maxsize=1)
-def _app():
-    import fwmigrate.conversion.fortigate_to_palo_alto.application as mod
-
-    return mod
-
-
-def _target_evidence(payload):
-    review_service = MigrationReviewService(build_app_dependencies(use_cache=True))
-    app_mod = _app()
-    if app_mod.draft_context('', workflow_mode=payload.get('workflow_mode'))['workflow_mode'] == 'OFFLINE_EXPORT':
-        return None
-    if (
-        not payload.get('target_source')
-        and not payload.get('target_source_digest')
-        and not request.files.get('target_file')
-    ):
-        return None
-    entry = analyze_request_source(payload, 'palo_alto', target=True, use_cache=True)
-    return review_service.build_target_context(
-        entry,
-        workflow_mode=payload.get('workflow_mode'),
-        target_device=payload.get('target_device'),
-    )
+_PREPARATION_FIELDS = frozenset({
+    "source", "source_digest", "source_name", "evidence_id", "source_vendor", "target_vendor",
+    "workflow_mode", "workspace_review", "compact_review", "draft_overrides",
+    "service_name_overrides", "conversion_settings",
+})
+_GENERATION_FIELDS = _PREPARATION_FIELDS | {"draft_digest", "selected_groups"}
 
 
-def register_migration_routes(
-    app,
-    *,
-    migration_planner_registry,
-    object_reuse_classifier,
-    uuid_factory,
-) -> None:
+def _offline_options(payload, *, generate=False):
+    allowed = _GENERATION_FIELDS if generate else _PREPARATION_FIELDS
+    if not isinstance(payload, dict) or set(payload) - allowed:
+        raise ValueError("Only source-only offline conversion inputs are accepted")
+    if (payload.get("workflow_mode", "OFFLINE_EXPORT") != "OFFLINE_EXPORT"
+            or payload.get("source_vendor", "fortigate") != "fortigate"
+            or payload.get("target_vendor", "palo_alto") != "palo_alto"):
+        raise ValueError("Only FortiGate to PAN-OS offline export is supported")
+    return {
+        "workflow_mode": "OFFLINE_EXPORT",
+        "draft_overrides": payload.get("draft_overrides", {}),
+        "service_name_overrides": payload.get("service_name_overrides", {}),
+        "conversion_settings": payload.get("conversion_settings", {}),
+    }
+
+
+def register_migration_routes(app, *, uuid_factory) -> None:
     def _deps():
-        return build_application_dependencies(
-            base=build_app_dependencies(use_cache=True),
-            migration_planners=migration_planner_registry,
-            object_reuse_classifier=object_reuse_classifier,
-        )
+        return build_app_dependencies(use_cache=True)
 
     def _migration_source(payload):
         entry = analyze_request_source(payload, 'fortigate', use_cache=True)
         _require_complete_collection(entry)
         return entry
 
-    def _workspace_options(payload):
-        # Only the new, source-only workspace contract is eligible. Older API
-        # clients and reviewed documents with independent edits use the full path.
-        if (payload.get("workspace_review") is not True
-                or payload.get("workflow_mode") != "OFFLINE_EXPORT"
-                or any(payload.get(key) is not None for key in (
-                    "reference_role", "target_intent", "target_source",
-                    "target_source_digest", "target_device"))):
-            return None
-        return {
-            "workflow_mode": "OFFLINE_EXPORT",
-            "draft_overrides": payload.get("draft_overrides", {}),
-            "service_name_overrides": payload.get("service_name_overrides", {}),
-            "conversion_settings": payload.get("conversion_settings", {}),
-        }
-
-    def _workspace_draft(entry, options, *, lookup_only=False):
+    def _workspace_draft(entry, options):
         def build(analysis, values, source_digest):
             return MigrationDesignService(_deps()).prepare_offline_design(entry, values)
-        return cached_migration_review(entry, options, build, lookup_only=lookup_only)
-
-    def _legacy_decision_document(entry, prepared):
-        document = _app().build_decision_document(entry.source_digest, prepared["state"]["decisions"])
-        document["draft_required"] = True
-        return document
-
-    def _approval_state(payload, entry, design_service):
-        options = _workspace_options(payload)
-        if options is not None:
-            prepared = _workspace_draft(entry, options)
-            # Compare the complete server-generated document in JSON form.
-            # Modified/legacy documents must pass the original rebuild path.
-            if json.dumps(payload.get("decision_document"), sort_keys=True) == json.dumps(_legacy_decision_document(entry, prepared), sort_keys=True):
-                return prepared["state"], prepared["draft"], None
-        return design_service.build_deterministic_state(
-            payload, entry, target_context_loader=_target_evidence,
-            envelope_verifier=verify_envelope,
-        )
+        return cached_migration_review(entry, options, build)
 
     @app.route('/api/migration/design/prepare', methods=['POST'])
     def prepare_migration_design():
         payload = request.get_json(silent=True)
-        if not isinstance(payload, dict):
-            raise ValueError('A JSON object is required')
+        options = _offline_options(payload)
         entry = _migration_source(payload)
-        options = _workspace_options(payload)
-        if options is not None and payload.get("decision_document") is None:
-            started = perf_counter()
-            prepared = _workspace_draft(entry, options)
-            body = {"success": True, "source_digest": entry.source_digest,
-                    "draft": prepared["state"]["_draft_body"]}
-            if payload.get("compact_review") is not True:
-                body.update(decisions=prepared["state"]["decisions"].to_dict(),
-                            decision_document=_legacy_decision_document(entry, prepared))
-            response = jsonify(body)
-            _LOGGER.debug("offline PAN preparation %.1f ms, response %d bytes",
-                          (perf_counter() - started) * 1000, response.calculate_content_length())
-            return response
-        response = MigrationDesignService(_deps()).prepare_fortigate_to_palo_alto_design(
-            payload,
-            entry,
-            target_context_loader=_target_evidence,
-            envelope_verifier=verify_envelope,
-        )
-        return jsonify(response)
-
-    @app.route('/api/migration/design/approve', methods=['POST'])
-    def approve_migration_design():
-        try:
-            payload = request.get_json(silent=True)
-            if not isinstance(payload, dict):
-                raise ValueError('A JSON object is required')
-            design_service = MigrationDesignService(_deps())
-            entry = _migration_source(payload)
-            result = MigrationApprovalService().approve_design(
-                payload,
-                entry,
-                deterministic_state_builder=lambda p, e: _approval_state(p, e, design_service),
-                envelope_verifier=verify_envelope,
-            )
-            return jsonify(result)
-        except (ValueError, KeyError, TypeError):
-            _LOGGER.warning('Migration design approval failed')
-            return jsonify({'success': False, 'error': 'Invalid request or stale draft'}), 409
-
-    def _retained_offline_plan(entry, approval):
-        context = approval["context"]
-        if context.get("workflow_mode") != "OFFLINE_EXPORT" or context.get("reference_role") is not None:
-            return None
-        options = {"workflow_mode": "OFFLINE_EXPORT",
-                   "draft_overrides": context.get("overrides", {}),
-                   "service_name_overrides": context.get("service_names", {}),
-                   "conversion_settings": context.get("conversion_settings", {})}
-        retained = _workspace_draft(entry, options, lookup_only=True)
-        if retained is None or retained["state"]["_draft_body"]["digest"] != approval.get("draft_digest"):
-            return None
-        return retained["draft"]
+        started = perf_counter()
+        prepared = _workspace_draft(entry, options)
+        response = jsonify({"success": True, "source_digest": entry.source_digest,
+                            "draft": prepared["state"]["_draft_body"]})
+        _LOGGER.debug("offline PAN preparation %.1f ms, response %d bytes",
+                      (perf_counter() - started) * 1000, response.calculate_content_length())
+        return response
 
     @app.route('/api/migration/design/generate', methods=['POST'])
     def generate_migration_design():
-        """Approve and render the exact offline draft in one request.
-
-        The client sends original preparation inputs, the reviewed digest and
-        explicit selection, not executable decisions or a client-supplied plan.
-        A cache miss may rebuild only if the authoritative digest still matches.
-        """
+        """Approve and render the exact server-owned offline draft in one request."""
+        payload = request.get_json(silent=True)
+        # Source intake errors retain their usual 400/409 status and safe messages.
         try:
-            payload = request.get_json(silent=True)
-            if not isinstance(payload, dict):
-                raise ValueError('A JSON object is required')
-            if any(key in payload for key in ('decision_document', 'draft', 'mapping', 'target_file')):
-                raise ValueError('Generation accepts preparation inputs and a reviewed selection only')
-            options = _workspace_options(payload)
-            if options is None:
-                raise ValueError('Offline workspace review is required')
-            entry = _migration_source(payload)
+            options = _offline_options(payload, generate=True)
+        except (ValueError, TypeError):
+            return jsonify({'success': False, 'error': 'Invalid offline conversion inputs'}), 409
+        entry = _migration_source(payload)
+        try:
             prepared = _workspace_draft(entry, options)
             response = MigrationExecutionService(_deps()).generate_offline_design(
                 entry, prepared, payload.get("draft_digest"), payload.get("selected_groups"),
@@ -206,35 +101,6 @@ def register_migration_routes(
         except (ValueError, KeyError, TypeError):
             _LOGGER.warning('Offline migration generation rejected')
             return jsonify({'success': False, 'error': 'Invalid selection or stale draft; prepare and review again'}), 409
-
-    @app.route('/api/migrate', methods=['POST'])
-    def migrate():
-        """Plan the supported FortiGate to Palo Alto configuration."""
-        payload = request.get_json(silent=True) or request.form
-        source_vendor = payload.get('source_vendor', 'fortigate')
-        target_vendor = payload.get('target_vendor', 'palo_alto')
-        if not isinstance(source_vendor, str) or not isinstance(target_vendor, str):
-            return jsonify({'success': False, 'error': 'source_vendor and target_vendor must be strings'}), 400
-        if (source_vendor.casefold(), target_vendor.casefold()) != ('fortigate', 'palo_alto'):
-            return jsonify({'success': False, 'error': 'Only fortigate -> palo_alto is supported'}), 400
-
-        try:
-            entry = _migration_source(payload)
-            response = MigrationExecutionService(_deps()).execute_fortigate_to_palo_alto(
-                payload,
-                entry,
-                source_vendor=source_vendor,
-                target_vendor=target_vendor,
-                target_context_loader=_target_evidence,
-                uuid_factory=uuid_factory,
-                envelope_verifier=verify_envelope,
-                prepared_plan_loader=lambda approval: _retained_offline_plan(entry, approval),
-            )
-            return jsonify(response)
-        except (ValueError, KeyError, TypeError) as exc:
-            _LOGGER.warning('Migration request validation failed')
-            message = safe_validation_message(exc, 'Invalid migration request')
-            return jsonify({'success': False, 'error': message}), 400
 
     @app.route('/api/migration/bundle', methods=['POST'])
     @limit_export_response

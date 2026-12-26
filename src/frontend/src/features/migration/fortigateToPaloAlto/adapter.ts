@@ -23,9 +23,6 @@ export const fortigateToPaloAltoAdapter: MigrationAdapter = {
         .map(([key, value]) => [key, value.trim()]),
     )
     const prepareInputs = {
-      workflow_mode: 'OFFLINE_EXPORT' as const,
-      workspace_review: true,
-      compact_review: true,
       ...(matchValues.__planning_scope && matchValues.__planning_scope !== 'full' ? { conversion_settings: { planning_scope: matchValues.__planning_scope } } : {}),
       ...(Object.keys(overrides).length ? { draft_overrides: overrides } : {}),
     }

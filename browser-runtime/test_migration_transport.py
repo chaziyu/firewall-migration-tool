@@ -38,7 +38,9 @@ class MigrationTransportTests(unittest.TestCase):
         self.assertEqual(store.rows(view[REF], "commands"), ["one", "two"])
 
     def test_routes_are_explicit(self):
-        self.assertEqual(route_identity("/api/migrate"), ("fortigate_to_palo_alto", "build"))
+        self.assertEqual(route_identity("/api/migrate"), (None, None))
+        self.assertEqual(route_identity("/api/migration/design/approve"), (None, None))
+        self.assertEqual(route_identity("/api/migration/design/generate"), ("fortigate_to_palo_alto", "build"))
         self.assertEqual(route_identity("/api/migration/fortigate_to_juniper_srx/build"), (None, None))
         self.assertEqual(route_identity("/api/migration/fortigate_to_cisco_asa/build"), (None, None))
         self.assertEqual(route_identity("/api/migration/palo_alto_to_cisco_asa/build"), (None, None))

@@ -44,7 +44,7 @@
 
   // Only fixed stage names and numeric timings; no paths, filenames, configs,
   // credentials or response bodies are retained or transmitted.
-  const stageOf = path => path.startsWith('/api/migration') || path === '/api/migrate' ? 'migration' :
+  const stageOf = path => path.startsWith('/api/migration') ? 'migration' :
     path.startsWith('/api/preview') ? 'preview' : path.startsWith('/api/extract') ? 'export' : 'analysis';
   Object.defineProperty(globalThis, 'fwmigrateBrowserDiagnostics', {
     value: () => timings.map(row => ({...row})),

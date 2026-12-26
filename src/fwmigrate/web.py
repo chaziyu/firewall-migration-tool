@@ -351,12 +351,7 @@ def create_app(test_config=None):
     register_cisco_asa_to_fortigate_routes(app)
     register_cisco_asa_to_palo_alto_routes(app)
     register_palo_alto_to_fortigate_routes(app)
-    register_migration_routes(
-        app,
-        migration_planner_registry=migration_planners,
-        object_reuse_classifier=classify_target_object_reuse,
-        uuid_factory=uuid.uuid4,
-    )
+    register_migration_routes(app, uuid_factory=uuid.uuid4)
 
     @app.route('/api/session/reset', methods=['POST'])
     def reset_local_session():

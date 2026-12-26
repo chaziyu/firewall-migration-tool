@@ -39,7 +39,7 @@ class MountedTransportTests(unittest.TestCase):
 
     def test_migration_requests_do_not_flush_bounded_cache(self):
         with patch.object(wsgi_adapter.gc, "collect") as collect:
-            for route in ("/api/migration/design/prepare", "/api/migration/design/approve", "/api/migrate",
+            for route in ("/api/migration/design/prepare", "/api/migration/design/generate",
                           "/api/migration/palo_alto_to_fortigate/build"):
                 result, client = self.request(route, "POST", None)
                 self.assertEqual(result[0], 200)

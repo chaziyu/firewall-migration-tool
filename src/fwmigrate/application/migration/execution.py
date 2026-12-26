@@ -8,11 +8,9 @@ import logging
 from time import perf_counter
 from typing import Any, Callable
 
-from fwmigrate.application.contracts import AnalysisResult
 from fwmigrate.application.dependencies import ApplicationDependencies
 from fwmigrate.application.errors import ConflictError, NotFoundError, ValidationError
 from fwmigrate.application.migration.approval import MigrationApprovalService
-from fwmigrate.application.migration.artifact_integrity import verify_envelope
 from fwmigrate.application.migration.design import require_complete_collection
 from fwmigrate.application.source.intake import compute_source_digest_bytes
 from fwmigrate.collection.snapshot import sanitize_source
@@ -127,55 +125,6 @@ class MigrationExecutionService:
         PANSetRenderer().write_files(result.rendered, output_path)
         return result
 
-    def execute_fortigate_to_palo_alto(
-        self,
-        payload: dict[str, Any],
-        entry: AnalysisResult,
-        *,
-        source_vendor: str,
-        target_vendor: str,
-        target_context_loader: Callable[[dict[str, Any]], Any],
-        uuid_factory: Callable[[], Any],
-        envelope_verifier: Callable[[Any], dict[str, Any]] = verify_envelope,
-        prepared_plan_loader: Callable[[dict[str, Any]], Any] | None = None,
-    ) -> dict[str, Any]:
-        app_mod = _fg_pa_app()
-        require_complete_collection(entry)
-        approval_service = MigrationApprovalService()
-        serialized, design_approval = approval_service.validate_reviewed_design_document(
-            payload,
-            entry,
-            target_context_loader=target_context_loader,
-            strict=True,
-            envelope_verifier=envelope_verifier,
-        )
-        if design_approval is None:
-            raise ValueError("Review and approve the deterministic draft before building an artifact")
-        decision_set = app_mod.load_decision_document(serialized, entry.source_digest)
-
-        target_context = target_context_loader(
-            {**payload, "workflow_mode": payload.get("workflow_mode", design_approval["context"]["workflow_mode"])}
-        )
-        target_evidence_changed = app_mod.target_evidence_changed(
-            serialized.get("target_evidence") if isinstance(serialized, dict) else None,
-            target_context.metadata if target_context else None,
-        )
-        target = target_context.analysis if target_context else None
-        target_device = target_context.selected_device if target_context else None
-        if design_approval["context"]["reference_role"] != "DESTINATION":
-            target, target_device = None, None
-        if payload.get("automation_mode", "REVIEW_ONLY") != "REVIEW_ONLY":
-            raise ValueError("Approved designs require REVIEW_ONLY planning")
-
-        return self._render_approved_design(
-            entry, decision_set, design_approval,
-            source_vendor=source_vendor, target_vendor=target_vendor,
-            target_context=target_context, target=target, target_device=target_device,
-            target_evidence_changed=target_evidence_changed,
-            uuid_factory=uuid_factory, compact_response=payload.get("compact_response") is True,
-            prepared_plan=prepared_plan_loader(design_approval) if prepared_plan_loader else None,
-        )
-
     def generate_offline_design(self, entry, prepared, draft_digest, selected_groups, *, uuid_factory):
         """Approve and render a retained offline draft without a document round trip."""
         require_complete_collection(entry)
@@ -185,21 +134,10 @@ class MigrationExecutionService:
                 or draft.context["workflow_mode"] != "OFFLINE_EXPORT"
                 or draft.context["reference_role"] is not None or state["target_context"] is not None):
             raise ValueError("Draft is stale; prepare and review the current configuration")
-        confirmed, approval = MigrationApprovalService()._approve_prepared_design(
+        confirmed, approval = MigrationApprovalService().approve_prepared_design(
             state, draft, body, selected_groups,
         )
-        return self._render_approved_design(
-            entry, confirmed, approval, source_vendor="fortigate", target_vendor="palo_alto",
-            target_context=None, target=None, target_device=None, target_evidence_changed=False,
-            uuid_factory=uuid_factory, compact_response=True, prepared_plan=draft,
-            trusted_prepared_decisions=True,
-        )
-
-    def _render_approved_design(
-        self, entry, decision_set, design_approval, *, source_vendor, target_vendor,
-        target_context, target, target_device, target_evidence_changed, uuid_factory,
-        compact_response, prepared_plan, trusted_prepared_decisions=False,
-    ):
+        decision_set, design_approval = confirmed, approval
         app_mod = _fg_pa_app()
         analysis = entry.analysis
         started = perf_counter()
@@ -211,27 +149,21 @@ class MigrationExecutionService:
                 service_names=design_approval["context"].get("service_names", {}),
                 conversion_settings=design_approval["context"].get("conversion_settings", {}),
             ),
-            target=target,
-            target_device=target_device,
-            target_evidence=target_context.metadata if target_context else None,
             source_digest=entry.source_digest,
-            planner=self.deps.migration_planners.get(source_vendor, target_vendor),
-            target_object_reuse_classifier=self.deps.object_reuse_classifier,
+            planner=self.deps.migration_planners.get("fortigate", "palo_alto"),
             approved_item_keys=set(design_approval["configuration"]),
             source_inventory=analysis.extracted.source_objects,
             workflow_mode=design_approval["context"]["workflow_mode"],
-            _prepared_plan=prepared_plan,
-            _trusted_prepared_decisions=trusted_prepared_decisions,
+            _prepared_plan=draft,
+            _trusted_prepared_decisions=True,
         )
         planned = perf_counter()
         app_mod.validate_approved_plan(result.plan, design_approval)
         logging.getLogger(__name__).debug("PAN migration generation pipeline %.1f ms; approved-plan validation %.1f ms",
                                         (planned - started) * 1000, (perf_counter() - planned) * 1000)
-        target_evidence_changed = target_evidence_changed or bool(result.invalidated_target_decisions)
         decision_set = result.decisions
         mapping = app_mod.options_mapping(result.options)
-        safe_target_evidence = target_context.metadata if target_context else None
-        decision_document = app_mod.build_decision_document(entry.source_digest, decision_set, safe_target_evidence)
+        decision_document = app_mod.build_decision_document(entry.source_digest, decision_set)
         decision_document["design_approval"] = design_approval
         decision_evidence = app_mod.decision_evidence(decision_set, result.target_findings)
 
@@ -240,16 +172,12 @@ class MigrationExecutionService:
             report={
                 **result.rendered.report,
                 "source": {"vendor": "fortigate", "digest": entry.source_digest},
-                "target_evidence": safe_target_evidence,
+                "target_evidence": None,
                 "approved_design_digest": design_approval["draft_digest"],
                 "workflow_mode": design_approval["context"]["workflow_mode"],
-                "destination_verified": bool(
-                    design_approval["context"]["reference_role"] == "DESTINATION"
-                    and target is not None
-                    and target_device
-                ),
+                "destination_verified": False,
                 "review": {
-                    "target_evidence_changed": target_evidence_changed,
+                    "target_evidence_changed": False,
                     "invalidated_target_decisions": list(result.invalidated_target_decisions),
                     "target_findings": [item.to_dict() for item in result.target_findings],
                     "target_plan_findings": [item.to_dict() for item in result.target_plan_findings],
@@ -261,10 +189,6 @@ class MigrationExecutionService:
             },
         )
         plan_status = result.artifact_status
-        workflow_mode = design_approval["context"]["workflow_mode"]
-        if workflow_mode != "OFFLINE_EXPORT" and not rendered.report["destination_verified"]:
-            plan_status = "PARTIAL"
-            rendered = replace(rendered, report={**rendered.report, "plan_status": plan_status})
         # Verify export integrity without implying live deployment is available.
         app_mod.validate_artifact_approval(rendered, decision_document, design_approval)
         deployment_eligibility = {"eligible": False, "reason": "Live deployment is unavailable; validate and apply the offline export manually."}
@@ -372,42 +296,4 @@ class MigrationExecutionService:
             "render_summary": render_summary,
             "blocking_reasons": blocking_reasons,
         }
-        if compact_response:
-            return response
-        mapping_codes = {
-            "missing_vsys_mapping",
-            "missing_target_vsys",
-            "missing_virtual_router",
-            "missing_route_interface",
-            "missing_nat_zone",
-            "missing_nat_interface",
-        }
-        missing = [
-            issue
-            for issue in rendered.report["issue_summary"]
-            if issue["code"] in mapping_codes
-            or "missing target" in issue["message"].lower()
-            or "missing palo alto vsys mapping" in issue["message"].lower()
-        ]
-        response.update({
-            "commands": artifact["commands"],
-            "render_dispositions": render_counts,
-            "missing_mappings": missing,
-            "unresolved_required_mappings": [item.to_dict() for item in result.unresolved_decisions],
-            "target_warnings": result.target_warnings,
-            "target_findings": [item.to_dict() for item in result.target_findings],
-            "target_plan_findings": [item.to_dict() for item in result.target_plan_findings],
-            "target_object_reuse": list(result.target_object_reuse),
-            "decision_evidence": decision_evidence,
-            "evidence_summary": app_mod.evidence_summary(decision_set, decision_evidence),
-            "support_guidance": [item.to_dict() for item in result.support_guidance],
-            "coverage": result.coverage,
-            "target_evidence": safe_target_evidence,
-            "target_evidence_changed": target_evidence_changed,
-            "invalidated_target_decisions": list(result.invalidated_target_decisions),
-            "decisions": decision_set.to_dict(),
-            "decision_document": decision_document,
-            "report": rendered.report,
-            "validation": {"issue_summary": rendered.report["issue_summary"]},
-        })
         return response

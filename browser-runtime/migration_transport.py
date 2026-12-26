@@ -17,15 +17,13 @@ PAGES = "_browser_pages"
 
 
 def route_identity(path):
-    if path == "/api/migrate":
-        return "fortigate_to_palo_alto", "build"
     prefix = "/api/migration/"
     if not path.startswith(prefix):
         return None, None
     tail = path[len(prefix):]
     if tail == "design/generate":
         return "fortigate_to_palo_alto", "build"
-    if tail in {"design/prepare", "design/approve", "bundle", "download", "command-preview"}:
+    if tail in {"design/prepare", "bundle", "download", "command-preview"}:
         return "fortigate_to_palo_alto", tail
     pair, _, action = tail.partition("/")
     return (pair, action) if pair in PAIR_NAMES else (None, None)
@@ -170,7 +168,7 @@ def install(app):
                 store.approval = None
                 return None
             kind = "approval"
-            field = "decision_document" if request.path.rstrip("/") == "/api/migrate" else "approval"
+            field = "approval"
         elif action not in {"design/prepare", "design/approve"}:
             kind, field = "artifact", "artifact"
         else:
@@ -244,7 +242,7 @@ def install(app):
             return original_response(*args, **kwargs)
         try:
             if action == "design/approve":
-                field = "decision_document" if pair == "fortigate_to_palo_alto" else "approval"
+                field = "approval"
                 if isinstance(data.get(field), dict):
                     return original_response({"success": True, field: store.retain("approval", pair, data[field])})
             elif action == "build" and isinstance(data.get("artifact"), dict):
