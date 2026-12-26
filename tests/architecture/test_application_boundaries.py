@@ -117,7 +117,7 @@ def test_web_composition_root_delegates_migration_routes():
 
     assert "register_migration_routes(" in source
     assert "register_palo_alto_to_fortigate_routes(" in source
-    assert "migration_planner_registry=migration_planners" in source
+    assert "migration_planners=migration_planners" in source
     assert "object_reuse_classifier=classify_target_object_reuse" in source
     assert "@app.route('/api/migration/" not in source
     assert "@app.route('/api/deploy'" not in source

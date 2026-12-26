@@ -31,6 +31,7 @@ def test_prepare_reuses_requirements_and_serializes_once(monkeypatch):
     for overrides in ({}, {'root': {'HTTPS': 'renamed-https'}}):
         payload['service_name_overrides'] = overrides
         expected = client.post('/api/migration/design/prepare', json=payload).get_json()
+        client.application.extensions['analysis_cache'].release_derived()
         requirements = Mock(wraps=build_mapping_requirements)
         jsonify = Mock(wraps=migration.jsonify)
         with monkeypatch.context() as patch:

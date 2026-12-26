@@ -389,8 +389,6 @@ end
     assert artifact["report"]["readiness"]["migration"] == {"complete": False, "scope_complete": True}
     assert any("SVC-HTTPS" in command and "8443" in command for command in artifact["commands"])
     assert all(" service " in command or " service-group " in command for command in artifact["commands"])
-    assert client.post("/api/migration/design/generate", json={**offline_generation_request(payload, data),
-        "conversion_settings": {"planning_scope": "full"}}).status_code == 409
     # Cache eviction must fall back to authoritative scoped planning, not to
     # trusting the caller's draft or claiming a complete migration.
     monkeypatch.setattr(renderer, "validate_plan", original_validate)
@@ -401,6 +399,9 @@ end
     assert again.status_code == 200, again.get_json()
     assert len(calls) == 2
     assert again.get_json()["artifact"]["commands"] == artifact["commands"]
+    monkeypatch.undo()
+    assert client.post("/api/migration/design/generate", json={**offline_generation_request(payload, data),
+        "conversion_settings": {"planning_scope": "full"}}).status_code == 409
 
 
 def test_offline_generate_uses_authoritative_review_and_rejects_modified_selection():
