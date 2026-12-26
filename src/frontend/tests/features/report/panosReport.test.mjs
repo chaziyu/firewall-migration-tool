@@ -114,11 +114,11 @@ test('PAN-OS portal, URL inline and coverage fields remain available to CSV expo
 
     const serviceCoverage = { domain: 'service', source_records: 86, typed_objects: 86, status: 'EXTRACTED' }
     const coverageColumns = defaultColumns([serviceCoverage], 'extraction_coverage', 'palo_alto')
-    presentation.downloadCsvRows(coverageColumns, [serviceCoverage], 'coverage.csv')
+    presentation.downloadCsvRows(coverageColumns, [serviceCoverage], 'coverage.csv', undefined, 'extraction_coverage')
     csv = await exported.text()
     assert.ok(csv.includes('service'))
     assert.equal((csv.match(/86/g) ?? []).length, 2)
-    assert.ok(csv.includes('EXTRACTED'))
+    assert.ok(csv.includes('Extracted'))
   } finally {
     globalThis.document = originalDocument
     URL.createObjectURL = originalCreateObjectURL
