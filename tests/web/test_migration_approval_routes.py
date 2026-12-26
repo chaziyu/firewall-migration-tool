@@ -582,3 +582,29 @@ def test_compact_selective_generation_preserves_reviewed_plan_without_replanning
     result = response.get_json()
     assert result["artifact"]["commands"] == ["set vsys vsys1 address net ip-netmask 192.0.2.0/24"]
     assert result["plan_status"] != "READY"
+
+
+def test_compact_generation_does_not_rebuild_decisions_or_roundtrip_approval(monkeypatch):
+    from fwmigrate.application.migration.approval import MigrationApprovalService
+    from fwmigrate.conversion.fortigate_to_palo_alto import pipeline
+    from fwmigrate.conversion.fortigate_to_palo_alto import application as pair_app
+
+    client, payload = setup(None)
+    payload.update(workflow_mode="OFFLINE_EXPORT", workspace_review=True, compact_review=True)
+    draft = client.post("/api/migration/design/prepare", json=payload).get_json()["draft"]
+    selected = [row["decision_key"] for row in draft["decisions"] if row["status"] == "READY"]
+    selected += [row["group_key"] for row in draft["configuration"] if row["status"] == "READY"]
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Generation round-tripped a server-owned approval or rebuilt decisions")
+
+    monkeypatch.setattr(MigrationApprovalService, "validate_reviewed_design_document", forbidden)
+    monkeypatch.setattr(pair_app, "load_decision_document", forbidden)
+    monkeypatch.setattr(pipeline, "build_decision_set", forbidden)
+    response = client.post("/api/migration/design/generate", json={**payload,
+        "draft_digest": draft["digest"], "selected_groups": selected})
+    assert response.status_code == 200, response.get_json()
+    artifact = response.get_json()["artifact"]
+    assert artifact["commands"]
+    assert artifact["decision_document"]["design_approval"]["draft_digest"] == draft["digest"]
+    assert client.post("/api/migration/download", json={"artifact": artifact}).status_code == 200

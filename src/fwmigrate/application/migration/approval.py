@@ -158,6 +158,26 @@ class MigrationApprovalService:
         if signed.get("digest") != body["digest"] or payload.get("draft_digest") != body["digest"]:
             raise ValueError("Draft is stale; prepare and review the current configuration")
         selected = payload.get("selected_groups")
+        confirmed, approval = self._approve_prepared_design(state, draft, body, selected, previous_approval)
+        document = app_mod.build_decision_document(
+            entry.source_digest,
+            confirmed,
+            state["target_context"].metadata
+            if state["target_context"] and body["context"]["reference_role"] == "DESTINATION"
+            else None,
+        )
+        document["design_approval"] = approval
+        document["draft_required"] = True
+        return {
+            "success": True,
+            "approved_count": len(selected),
+            "decision_document": document,
+            "decisions": confirmed.to_dict(),
+        }
+
+    def _approve_prepared_design(self, state, draft, body, selected, previous_approval=None):
+        """Approve the authoritative server-owned draft; callers verify its identity."""
+        app_mod = _fg_pa_app()
         confirmed = app_mod.approve_draft(
             state["decisions"],
             draft,
@@ -177,18 +197,4 @@ class MigrationApprovalService:
             "expires_at": time.time() + app_mod.DESIGN_APPROVAL_TTL_SECONDS,
             "decisions": self.decision_approval_snapshot(confirmed),
         }
-        document = app_mod.build_decision_document(
-            entry.source_digest,
-            confirmed,
-            state["target_context"].metadata
-            if state["target_context"] and body["context"]["reference_role"] == "DESTINATION"
-            else None,
-        )
-        document["design_approval"] = approval
-        document["draft_required"] = True
-        return {
-            "success": True,
-            "approved_count": len(selected_set),
-            "decision_document": document,
-            "decisions": confirmed.to_dict(),
-        }
+        return confirmed, approval

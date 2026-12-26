@@ -176,6 +176,7 @@ def run_migration_pipeline(
     include_interface_zones: bool = False,
     source_inventory=None,
     _prepared_plan=None,
+    _trusted_prepared_decisions=False,
 ) -> PANMigrationPipelineResult:
     """Run the complete supported FortiGate -> PAN-OS planning pipeline.
 
@@ -201,12 +202,19 @@ def run_migration_pipeline(
     # Rebuild from current requirements so stale decision documents cannot keep
     # obsolete pending mappings alive. Confirmed values for still-relevant keys
     # are carried forward by build_decision_set.
-    current = build_decision_set(source, derived, requirements, decisions)
-    current, invalidated_target_decisions = reconcile_target_evidence(
-        current,
-        target_evidence,
-    )
-    current = apply_explicit_options(source, current, options)
+    if _trusted_prepared_decisions:
+        if retained is None or decisions is None or target_intent is not None:
+            raise ValueError("Trusted offline decisions require the retained review")
+        # The application has just approved these exact decisions against the
+        # authoritative retained draft. Do not rebuild their requirements.
+        current, invalidated_target_decisions = decisions, ()
+    else:
+        current = build_decision_set(source, derived, requirements, decisions)
+        current, invalidated_target_decisions = reconcile_target_evidence(
+            current,
+            target_evidence,
+        )
+        current = apply_explicit_options(source, current, options)
 
     if target_intent is not None:
         current = apply_target_intent(source, current, target_intent)
@@ -225,6 +233,8 @@ def run_migration_pipeline(
     actual_planner = planner or FortiGateToPaloAltoPlanner()
     reuse_prepared = (retained is not None and target_intent is None
                       and _matches_prepared_selection(retained, current, final_options, approved_item_keys))
+    if _trusted_prepared_decisions and not reuse_prepared:
+        raise ValueError("Approved selection no longer matches the reviewed plan")
     if reuse_prepared:
         plan = retained.prepared_plan
     else:

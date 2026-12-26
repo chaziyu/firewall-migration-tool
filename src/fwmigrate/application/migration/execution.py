@@ -141,7 +141,6 @@ class MigrationExecutionService:
     ) -> dict[str, Any]:
         app_mod = _fg_pa_app()
         require_complete_collection(entry)
-        analysis = entry.analysis
         approval_service = MigrationApprovalService()
         serialized, design_approval = approval_service.validate_reviewed_design_document(
             payload,
@@ -168,6 +167,41 @@ class MigrationExecutionService:
         if payload.get("automation_mode", "REVIEW_ONLY") != "REVIEW_ONLY":
             raise ValueError("Approved designs require REVIEW_ONLY planning")
 
+        return self._render_approved_design(
+            entry, decision_set, design_approval,
+            source_vendor=source_vendor, target_vendor=target_vendor,
+            target_context=target_context, target=target, target_device=target_device,
+            target_evidence_changed=target_evidence_changed,
+            uuid_factory=uuid_factory, compact_response=payload.get("compact_response") is True,
+            prepared_plan=prepared_plan_loader(design_approval) if prepared_plan_loader else None,
+        )
+
+    def generate_offline_design(self, entry, prepared, draft_digest, selected_groups, *, uuid_factory):
+        """Approve and render a retained offline draft without a document round trip."""
+        require_complete_collection(entry)
+        state, draft = prepared["state"], prepared["draft"]
+        body = state["_draft_body"]
+        if (body["digest"] != draft_digest or draft.context["source_digest"] != entry.source_digest
+                or draft.context["workflow_mode"] != "OFFLINE_EXPORT"
+                or draft.context["reference_role"] is not None or state["target_context"] is not None):
+            raise ValueError("Draft is stale; prepare and review the current configuration")
+        confirmed, approval = MigrationApprovalService()._approve_prepared_design(
+            state, draft, body, selected_groups,
+        )
+        return self._render_approved_design(
+            entry, confirmed, approval, source_vendor="fortigate", target_vendor="palo_alto",
+            target_context=None, target=None, target_device=None, target_evidence_changed=False,
+            uuid_factory=uuid_factory, compact_response=True, prepared_plan=draft,
+            trusted_prepared_decisions=True,
+        )
+
+    def _render_approved_design(
+        self, entry, decision_set, design_approval, *, source_vendor, target_vendor,
+        target_context, target, target_device, target_evidence_changed, uuid_factory,
+        compact_response, prepared_plan, trusted_prepared_decisions=False,
+    ):
+        app_mod = _fg_pa_app()
+        analysis = entry.analysis
         started = perf_counter()
         result = app_mod.run_migration_pipeline(
             analysis.extracted.config,
@@ -186,7 +220,8 @@ class MigrationExecutionService:
             approved_item_keys=set(design_approval["configuration"]),
             source_inventory=analysis.extracted.source_objects,
             workflow_mode=design_approval["context"]["workflow_mode"],
-            _prepared_plan=prepared_plan_loader(design_approval) if prepared_plan_loader else None,
+            _prepared_plan=prepared_plan,
+            _trusted_prepared_decisions=trusted_prepared_decisions,
         )
         planned = perf_counter()
         app_mod.validate_approved_plan(result.plan, design_approval)
@@ -371,7 +406,7 @@ class MigrationExecutionService:
             "report": rendered.report,
             "validation": {"issue_summary": rendered.report["issue_summary"]},
         }
-        if payload.get("compact_response") is True:
+        if compact_response:
             # The signed artifact contains the complete evidence; keep only the React summaries beside it.
             response = {
                 key: response[key]

@@ -273,24 +273,9 @@ def register_migration_routes(
                 raise ValueError('Offline workspace review is required')
             entry = _migration_source(payload)
             prepared = _workspace_draft(entry, options)
-            body = prepared["state"]["_draft_body"]
-            if payload.get("draft_digest") != body["digest"]:
-                raise ValueError('Draft is stale; prepare and review the current configuration')
-            approved = MigrationApprovalService().approve_design(
-                {"draft": body, "draft_digest": body["digest"],
-                 "selected_groups": payload.get("selected_groups")},
-                entry,
-                deterministic_state_builder=lambda p, e: (prepared["state"], prepared["draft"], None),
-                envelope_verifier=verify_envelope,
-            )
-            response = MigrationExecutionService(_deps()).execute_fortigate_to_palo_alto(
-                {"workflow_mode": "OFFLINE_EXPORT", "compact_response": True,
-                 "decision_document": approved["decision_document"]},
-                entry, source_vendor="fortigate", target_vendor="palo_alto",
-                target_context_loader=_target_evidence, uuid_factory=uuid_factory,
-                envelope_verifier=verify_envelope,
-                prepared_plan_loader=lambda approval: prepared["draft"]
-                    if approval.get("draft_digest") == body["digest"] else None,
+            response = MigrationExecutionService(_deps()).generate_offline_design(
+                entry, prepared, payload.get("draft_digest"), payload.get("selected_groups"),
+                uuid_factory=uuid_factory,
             )
             return jsonify(response)
         except (ValueError, KeyError, TypeError):
