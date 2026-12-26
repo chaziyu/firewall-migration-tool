@@ -57,9 +57,6 @@ export function useConversion({ sourceVendor, sourceId, sourceDigest, sourceName
     setBusy(true)
     setError(null)
     try {
-      if (result?.conversion_id) {
-        void deleteConversion(result.conversion_id).catch(() => {})
-      }
       const next = await startConversion({
         source_id: sourceId,
         source_digest: sourceDigest,
@@ -68,6 +65,7 @@ export function useConversion({ sourceVendor, sourceId, sourceDigest, sourceName
         scope,
       })
       setResult(next)
+      if (result && result.conversion_id !== next.conversion_id) void deleteConversion(result.conversion_id).catch(() => {})
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Conversion failed.')
     } finally {
@@ -77,7 +75,7 @@ export function useConversion({ sourceVendor, sourceId, sourceDigest, sourceName
 
   const updateMappings = useCallback(
     async (changedMappings: Record<string, unknown>) => {
-      if (!result || Object.keys(changedMappings).length === 0) return
+      if (!result || Object.keys(changedMappings).length === 0) return false
       setBusy(true)
       setError(null)
       try {
@@ -86,8 +84,10 @@ export function useConversion({ sourceVendor, sourceId, sourceDigest, sourceName
           mappings: changedMappings,
         })
         setResult(next)
+        return true
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to update mappings.')
+        return false
       } finally {
         setBusy(false)
       }
@@ -97,8 +97,7 @@ export function useConversion({ sourceVendor, sourceId, sourceDigest, sourceName
 
   const updateScope = useCallback(
     async (nextScope: ConversionScope) => {
-      setScope(nextScope)
-      if (!result) return
+      if (!result || result.pair !== selectedPair) { setScope(nextScope); return }
       setBusy(true)
       setError(null)
       try {
@@ -107,13 +106,14 @@ export function useConversion({ sourceVendor, sourceId, sourceDigest, sourceName
           scope: nextScope,
         })
         setResult(next)
+        setScope(nextScope)
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to change scope.')
       } finally {
         setBusy(false)
       }
     },
-    [result],
+    [result, selectedPair],
   )
 
   const downloadExport = useCallback(

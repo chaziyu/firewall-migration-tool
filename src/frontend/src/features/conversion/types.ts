@@ -43,6 +43,7 @@ export interface ConversionMappingField {
   source_scope?: string | null
   source_name?: string | null
   input_type?: 'text' | 'select' | 'boolean'
+  mapping_path?: string[]
 }
 
 export interface ConversionItem {

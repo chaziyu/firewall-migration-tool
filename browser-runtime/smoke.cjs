@@ -390,10 +390,11 @@ function syntheticFmcArchive() {
     });
     const conversion = page.getByRole('region', {name: 'Convert Configuration'});
     await conversion.waitFor({state: 'visible', timeout: 120000});
-    await conversion.getByLabel('Target', {exact: true}).selectOption('fortigate_to_palo_alto');
+    await conversion.getByText('PAN-OS 11.1', {exact: true}).waitFor({state: 'visible'});
+    assert.equal(await conversion.getByLabel('Target', {exact: true}).count(), 0);
     await conversion.getByLabel('Scope', {exact: true}).selectOption('addresses');
     await conversion.getByRole('button', {name: 'Convert', exact: true}).click({timeout: 120000});
-    await conversion.getByText('v1', {exact: true}).waitFor({state: 'visible', timeout: 180000});
+    await conversion.getByRole('tab', {name: 'Configuration', exact: true}).waitFor({state: 'visible', timeout: 180000});
     const metrics = await page.evaluate(() => globalThis.fwmigrateBrowserDiagnostics());
     const startup = metrics.find(row => row.stage === 'startup');
     assert.ok(startup && startup.wasmReadyMs >= 0);
@@ -406,26 +407,25 @@ function syntheticFmcArchive() {
     assert.ok(metrics.every(row => typeof row.elapsedMs === 'number'));
     console.log(JSON.stringify({engine: 'chromium', addressCount, metrics}));
     // Resolve the required VSYS mapping via the actual React editor and PATCH.
-    await conversion.getByRole('tab', {name: /^Mappings \(/}).click();
-    const vsysRow = conversion.getByText("vdom 'root' → vsys", {exact: true}).locator('xpath=../..');
-    const vsysInput = vsysRow.locator('input[type=text], select');
+    await conversion.getByRole('button', {name: /^Mappings/}).click();
+    const mappingDialog = page.getByRole('dialog', {name: 'Mappings'});
+    const vsysInput = mappingDialog.getByLabel("vdom 'root' → vsys", {exact: true});
     await vsysInput.waitFor({state: 'visible'});
-    if (await vsysInput.evaluate(el => el.tagName === 'SELECT')) {
-      await vsysInput.selectOption('vsys1');
-    } else {
-      await vsysInput.fill('vsys1');
-    }
-    await conversion.getByRole('button', {name: /^Apply changes/}).click();
-    await conversion.getByText('v2', {exact: true}).waitFor({state: 'visible', timeout: 180000});
+    assert.equal(await vsysInput.inputValue(), 'vsys1');
+    await mappingDialog.getByRole('button', {name: 'Apply mappings', exact: true}).click();
+    await mappingDialog.getByText('All mappings resolved', {exact: true}).waitFor({state: 'visible', timeout: 180000});
+    await mappingDialog.getByRole('button', {name: 'Close details'}).click();
+    await mappingDialog.waitFor({state: 'detached'});
     const generatedMetrics = await page.evaluate(() => globalThis.fwmigrateBrowserDiagnostics());
     assert.ok(generatedMetrics.some(row => row.stage === 'conversion' && row.status === 200 && row.responseBytes > 0));
     assert.ok(generatedMetrics.every(row => row.status !== 413));
     console.log(JSON.stringify({engine: 'chromium', conversion: generatedMetrics}));
     // Check tab navigation and export the exact retained revision.
-    await conversion.getByRole('tab', {name: /^Preview \(/}).click();
-    await conversion.getByRole('tab', {name: /^Items \(/}).click();
+    await conversion.getByRole('tab', {name: 'CLI', exact: true}).click();
+    await conversion.getByRole('tab', {name: 'Configuration', exact: true}).click();
+    await conversion.locator('details > summary').filter({hasText: /^Export$/}).click();
     const downloaded = page.waitForEvent('download', {timeout: 120000});
-    await conversion.getByRole('button', {name: 'Export Config', exact: true}).click();
+    await conversion.getByRole('button', {name: /Export (partial config|Config)/i}).click();
     const download = await downloaded;
     assert.match(download.suggestedFilename(), /\.set$/);
     const chunks = [];
@@ -446,7 +446,7 @@ function syntheticFmcArchive() {
     assert.ok(reportText.includes('wasm-host-0') && reportText.includes('wasm-host-' + (addressCount - 1)));
     assert.equal(await report.failure(), null);
     // Return to the existing source analysis without a new upload.
-    await conversion.getByRole('button', {name: 'Open Read Config', exact: true}).click();
+    await page.getByRole('tab', {name: 'Read Config', exact: true}).click();
     await conversion.waitFor({state: 'detached'});
     assert.equal(page.url(), projectUrl);
     assert.equal(await page.locator('[data-browser-recovery]').count(), 0);

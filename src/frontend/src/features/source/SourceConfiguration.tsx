@@ -162,7 +162,7 @@ export function SourceConfiguration({
     if (!handleActionsChange) return
     handleActionsChange({
       canSearch,
-      canExport: Boolean(intake.preview),
+      canExport: Boolean(intake.preview) && view !== 'migration',
       excelProfile,
       exporting,
       chatOpen,
@@ -176,6 +176,7 @@ export function SourceConfiguration({
   }, [
     handleActionsChange,
     intake.preview,
+    view,
     canSearch,
     excelProfile,
     exporting,
