@@ -66,15 +66,15 @@ def test_backup_projection_preserves_values_across_web_and_excel(profile, source
     output.seek(0)
     book = load_workbook(output, read_only=True, data_only=True)
     try:
-        rule = records(book, "ACP Rules")[0]
+        rule = records(book, "Access Control Rules")[0]
         assert rule["Source Networks"] == "Host"
         assert rule["Destination Networks"] == "Unknown"
         assert rule["Enabled"] is False and rule["Log Begin"] is False
         assert rule["Log End"] is True
-        assert records(book, "ACP Rule Evidence")[0]["Native Rule ID"] == "0"
+        assert records(book, "Access Control Rule Evidence")[0]["Native Rule ID"] == "0"
         assert "Realm Users" not in rule and "User Groups" not in rule
         assert "Collection Order" not in rule and "ACL Evidence" not in rule
-        item = records(book, "Managed Objects")[0]
+        item = records(book, "Addresses")[0]
         assert item["Type"] == "IP Host" and item["Address Family"] == "ipv4"
         exported_nat = records(book, "NAT Rules")[0]
         assert exported_nat["Auto NAT Original Service"] == nat["auto_original_service"]

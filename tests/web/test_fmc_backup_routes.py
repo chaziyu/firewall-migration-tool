@@ -84,7 +84,7 @@ def test_fmc_backup_select_preview_export_and_session_isolation(tmp_path, monkey
         "workbook_rows": acceptance["workbook_rows"],
     }
     assert acceptance["semantic_acceptance"] == "NOT_VERIFIED"
-    assert acceptance["workbook_rows"]["ACP Rules"] == {"expected": 1, "actual": 1}
+    assert acceptance["workbook_rows"]["Access Control Rules"] == {"expected": 1, "actual": 1}
     assert acceptance["workbook_rows"]["NAT Rules"] == {"expected": 0, "actual": 0}
     assert acceptance["deployment_accounting"]["objects"]["type_counts"]["Other"] == 1
     assert "synthetic-secret-marker" not in json.dumps(acceptance)
@@ -206,7 +206,7 @@ def test_fmc_backup_select_preview_export_and_session_isolation(tmp_path, monkey
 
         book = load_workbook(io.BytesIO(workbook.data), read_only=True, data_only=True)
         try:
-            values = list(book["ACP Rules"].iter_rows(min_row=3, values_only=True))
+            values = list(book["Access Control Rules"].iter_rows(min_row=3, values_only=True))
             assert len(values) == 2
             assert values[1][values[0].index("Destination Networks")] == "Unknown"
         finally:
