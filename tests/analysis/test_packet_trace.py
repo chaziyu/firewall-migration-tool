@@ -398,3 +398,32 @@ def test_panos_trace_application_default_and_user_are_unresolved():
         xml = _PA_TRACE_XML.replace('<service><member>service-https</member></service>', restriction + '<service><member>application-default</member></service>')
         result = trace_paloalto_packet(build_panos_config(xml), src_ip="10.10.0.50", dst_ip="8.8.8.8")
         assert result["verdict"] == "INDETERMINATE"
+
+
+def test_fortigate_trace_fqdn_rule_is_not_skipped():
+    cfg = extract_fortigate_config(parse_fortigate_config(_FG_TRACE_CONF + """
+config firewall address
+    edit "runtime-fqdn"
+        set type fqdn
+        set fqdn "example.org"
+    next
+end
+""")).config
+    cfg.policies[0].dstaddr = ["runtime-fqdn"]
+    result = trace_fortigate_packet(cfg, src_ip="10.10.10.25", dst_ip="8.8.8.8")
+    assert result["verdict"] == "INDETERMINATE"
+
+
+def test_panos_trace_interface_ip_can_be_dnat_destination():
+    xml = _PA_TRACE_XML.replace('<entry name="Allow_HTTPS">', '''<entry name="Inbound">
+        <from><member>untrust</member></from><to><member>trust</member></to>
+        <source><member>any</member></source><destination><member>198.51.100.2</member></destination>
+        <service><member>service-https</member></service><action>allow</action></entry>
+        <entry name="Allow_HTTPS">''').replace('<entry name="Outbound_NAT">', '''<entry name="Inbound_NAT">
+        <from><member>untrust</member></from><to><member>untrust</member></to>
+        <source><member>any</member></source><destination><member>198.51.100.2</member></destination><service>any</service>
+        <destination-translation><translated-address>10.10.0.50</translated-address></destination-translation></entry>
+        <entry name="Outbound_NAT">''')
+    result = trace_paloalto_packet(build_panos_config(xml), src_ip="203.0.113.7", dst_ip="198.51.100.2")
+    assert result["verdict"] == "ALLOW"
+    assert result["translated_destination"] == "10.10.0.50:443"

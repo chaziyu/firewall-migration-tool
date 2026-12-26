@@ -769,10 +769,10 @@ def trace_paloalto_packet(
         if mgt:
             pa_own_ips[mgt] = ("Management (MGT)", "MGT Services")
 
-    if d_ip in pa_own_ips:
+    def local_in_result():
         own_iface, own_prof = pa_own_ips[d_ip]
         steps.append({
-            "step": "2",
+            "step": str(len(steps) + 1),
             "stage": "Local-In (To Firewall)",
             "outcome": f"Firewall Interface ({own_iface})",
             "details": f"Destination {d_ip} is the firewall's own interface IP. Governed by Interface Mgmt Profile ({own_prof}).",
@@ -792,6 +792,8 @@ def trace_paloalto_packet(
             "warnings": warnings,
         }
 
+    if d_ip in pa_own_ips and pa_own_ips[d_ip][0] == "Management (MGT)":
+        return local_in_result()
     if src_zone == "any":
         return {"valid": True, "vendor": "palo_alto", "verdict": "INDETERMINATE",
                 "src": s_ip, "dst": f"{d_ip}:{port_clean}".rstrip(":"), "ingress": src_iface,
@@ -888,6 +890,9 @@ def trace_paloalto_packet(
             "details": "No NAT rule matched this 5-tuple and zone pair.",
             "tone": "info",
         })
+
+    if d_ip in pa_own_ips and (not nat_match or nat_match.get("dst_translation") == "None"):
+        return local_in_result()
 
     post_dst_ip = d_ip
     post_dst_port = port_clean

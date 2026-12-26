@@ -8,6 +8,7 @@ from fwmigrate.analysis.objects.ip_index import IPIntervalIndex, WeakConfigObjec
 from fwmigrate.analysis.objects.reference_graph import ReferenceGraphIndex
 from fwmigrate.analysis.traffic.policy_shared import (
     WELL_KNOWN_SERVICES,
+    contains_unresolved_member,
     ip_matches_literal,
     parse_port_specs,
     service_tokens_match,
@@ -315,6 +316,18 @@ def evaluate_fortigate_policy_lookup(
         else None
     )
 
+    unresolved_addresses = {
+        name for name, rows in addr_by_name.items()
+        if any(row.fqdn or row.wildcard or row.wildcard_fqdn or row.country or row.macaddr
+               or (row.type or "ipmask") not in {"ipmask", "iprange", "interface-subnet", "ipprefix"}
+               for row in rows)
+    } if packet_trace else set()
+    address_members = {name: [*(group.members or []), *(group.exclude_members or [])] for name, group in groups.items()} if packet_trace else {}
+    unresolved_services = {
+        svc.name.upper() for svc in config.services if _fg_vdom_matches(svc.vdom, vdom)
+        and (any(":" in (value or "") for value in (svc.tcp_portrange, svc.udp_portrange, svc.sctp_portrange))
+             or svc.icmptype is not None or svc.icmpcode is not None or svc.name.upper() not in svc_specs)
+    } if packet_trace else set()
     matches: list[dict[str, Any]] = []
     for pol in config.policies:
         if not _fg_vdom_matches(pol.vdom, vdom):
@@ -330,7 +343,11 @@ def evaluate_fortigate_policy_lookup(
         if dst_i_q not in ("", "any") and "any" not in pol_dst_intfs and not dst_ifaces.intersection(pol_dst_intfs):
             continue
 
-        if src_q and src_q.lower() not in ("any", "all"):
+        src_unknown = packet_trace and contains_unresolved_member(pol.srcaddr, unresolved_addresses, address_members, normalize=str)
+        dst_unknown = packet_trace and contains_unresolved_member(pol.dstaddr, unresolved_addresses, address_members, normalize=str)
+        isdb_src = packet_trace and (pol.internet_service_src or "").lower() == "enable"
+        isdb_dst = packet_trace and (pol.internet_service or "").lower() == "enable"
+        if src_q and src_q.lower() not in ("any", "all") and not (src_unknown or isdb_src):
             src_names = pol.srcaddr or pol.srcaddr6 or ["all"]
             if (
                 src_candidates is not None
@@ -353,7 +370,7 @@ def evaluate_fortigate_policy_lookup(
         if trace_vips == () and (pol.match_vip_only or "").lower() == "enable":
             continue
 
-        if dst_q and dst_q.lower() not in ("any", "all"):
+        if dst_q and dst_q.lower() not in ("any", "all") and not (dst_unknown or isdb_dst):
             dst_names = pol.dstaddr or pol.dstaddr6 or ["all"]
             if (
                 dst_candidates is not None
@@ -376,15 +393,16 @@ def evaluate_fortigate_policy_lookup(
         svc_hit = service_tokens_match(pol.service or ["ALL"], proto_q, svc_specs, svc_groups)
         if (pol.service_negate or "").lower() == "enable" and proto_q.lower() not in ("", "any", "all", "ip"):
             svc_hit = not svc_hit
-        if not svc_hit:
+        svc_unknown = packet_trace and contains_unresolved_member(pol.service, unresolved_services, svc_groups)
+        if not svc_hit and not (svc_unknown or isdb_dst):
             continue
 
         record = _fg_policy_record(pol)
-        if packet_trace and ((pol.schedule or "always").lower() != "always"
+        if packet_trace and (src_unknown or dst_unknown or svc_unknown or (pol.schedule or "always").lower() != "always"
                              or pol.groups or pol.users or pol.fsso_groups or (pol.ztna_status or "").lower() == "enable"
                              or (pol.internet_service or "").lower() == "enable" or (pol.internet_service_src or "").lower() == "enable"):
             record["action"] = "INDETERMINATE"
-            record["unresolved_criteria"] = "Schedule, identity or Internet Service criteria unresolved"
+            record["unresolved_criteria"] = "Address, service, schedule, identity or Internet Service criteria unresolved"
         matches.append(record)
 
     if not matches:
