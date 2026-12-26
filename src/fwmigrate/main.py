@@ -55,9 +55,9 @@ def vendors():
 @click.option('--source-vendor', type=str, default='fortigate', help='Registered source vendor identifier')
 @click.option('--target-vendor', type=str, default='palo_alto', help='Registered target vendor identifier')
 @click.option('--scope', type=click.Choice(['full', 'addresses', 'services', 'objects']), default='full', show_default=True, help='Supported conversion scope')
-@click.option('--zone-map', type=click.Path(exists=True), help='YAML file with explicit pair-specific target mappings')
+@click.option('--mappings', type=click.Path(exists=True), help='YAML or JSON file with explicit pair-specific target mappings')
 @click.option('--format', 'output_format', type=click.Choice(['set', 'cli', 'conf', 'json']), default='set', show_default=True, help='Output format')
-def migrate(input, output, source_vendor, target_vendor, scope, zone_map, output_format):
+def migrate(input, output, source_vendor, target_vendor, scope, mappings, output_format):
     """Convert a supported directional firewall pair using the unified offline engine."""
     try:
         reg = conversion_pairs.get(source_vendor, target_vendor)
@@ -80,12 +80,12 @@ def migrate(input, output, source_vendor, target_vendor, scope, zone_map, output
         analysis=analysis,
     )
 
-    mappings: dict = {}
-    if zone_map:
-        loaded = yaml.safe_load(Path(zone_map).read_text(encoding="utf-8")) or {}
+    mapping_data: dict = {}
+    if mappings:
+        loaded = yaml.safe_load(Path(mappings).read_text(encoding="utf-8")) or {}
         if not isinstance(loaded, dict):
-            raise click.ClickException("Mapping file must contain a YAML object")
-        mappings = loaded
+            raise click.ClickException("Mapping file must contain a YAML/JSON object")
+        mapping_data = loaded
 
     engine = _engine()
     try:
@@ -93,7 +93,7 @@ def migrate(input, output, source_vendor, target_vendor, scope, zone_map, output
             entry,
             pair_id=reg.pair_id,
             scope=scope,
-            mappings=mappings,
+            mappings=mapping_data,
         )
         out_dir = Path(output)
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -105,6 +105,10 @@ def migrate(input, output, source_vendor, target_vendor, scope, zone_map, output
             encoding="utf-8",
         )
         click.echo(f"Conversion {conv.pair} ({conv.status.value}): {len(conv.output.commands)} commands -> {out_file}")
+        if conv.status.value in {"blocked", "needs_input"} and not conv.output.commands:
+            raise click.ClickException(
+                f"Conversion did not produce executable commands (status={conv.status.value}). See {report_file}."
+            )
     except ApplicationError as exc:
         raise click.ClickException(str(exc)) from exc
 

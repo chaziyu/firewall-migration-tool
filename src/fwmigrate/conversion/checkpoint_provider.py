@@ -120,8 +120,14 @@ def finalize_checkpoint_units(
             selectable=st is ConversionItemStatus.CONVERTED,
         ))
 
+    findings = tuple(getattr(validated, "findings", ()) or ())
+    has_blocking_finding = any(bool(getattr(f, "blocking", False)) for f in findings)
+
     selected = ready_keys if selected_keys is None else (ready_keys & set(selected_keys))
-    if hasattr(renderer, "render"):
+    if has_blocking_finding and scope == "full":
+        commands = ()
+        report = {"plan_status": "BLOCKED"}
+    elif hasattr(renderer, "render"):
         rendered = renderer.render(validated, approved_items=selected)
         commands = tuple(getattr(rendered, "commands", ()) or ())
         report = dict(getattr(rendered, "report", {}) or {})
@@ -130,11 +136,16 @@ def finalize_checkpoint_units(
         report = {}
 
     diagnostics = [
-        ConversionDiagnostic("FINDING", "warning", str(f), "general")
-        for f in getattr(validated, "findings", ()) or ()
+        ConversionDiagnostic(
+            str(getattr(f, "code", "FINDING")),
+            str(getattr(f, "severity", "warning")),
+            str(getattr(f, "message", str(f))),
+            "general",
+        )
+        for f in findings
     ]
     has_blocked = any(i.status is ConversionItemStatus.BLOCKED for i in items)
-    if not commands and not ready_keys:
+    if (has_blocking_finding and scope == "full") or (not commands and not ready_keys):
         status = ConversionStatus.BLOCKED
     elif has_blocked or scope != "full" or len(selected) < len(ready_keys):
         status = ConversionStatus.PARTIAL

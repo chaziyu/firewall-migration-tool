@@ -171,6 +171,16 @@ class ConversionCache:
             self.stats.l3_hits += 1
             return entry.value
 
+    def _enforce_byte_budget(self) -> None:
+        while (self._unit_bytes + self._assembled_bytes) > self._max_bytes and self._assembled:
+            _, evicted = self._assembled.popitem(last=False)
+            self._assembled_bytes -= evicted.size_bytes
+            self.stats.evictions += 1
+        while (self._unit_bytes + self._assembled_bytes) > self._max_bytes and self._units:
+            _, evicted = self._units.popitem(last=False)
+            self._unit_bytes -= evicted.size_bytes
+            self.stats.evictions += 1
+
     def put_unit(
         self,
         key: str,
@@ -198,10 +208,11 @@ class ConversionCache:
             )
             self._unit_bytes += size
             self._units.move_to_end(key)
-            while (len(self._units) > self._max_unit_entries or self._unit_bytes > self._max_bytes) and self._units:
+            while len(self._units) > self._max_unit_entries and self._units:
                 _, evicted = self._units.popitem(last=False)
                 self._unit_bytes -= evicted.size_bytes
                 self.stats.evictions += 1
+            self._enforce_byte_budget()
 
     def unit_count(self) -> int:
         with self._lock:
@@ -245,13 +256,11 @@ class ConversionCache:
             )
             self._assembled_bytes += size
             self._assembled.move_to_end(key)
-            while (
-                len(self._assembled) > self._max_sessions * 2
-                or (self._unit_bytes + self._assembled_bytes) > self._max_bytes
-            ) and self._assembled:
+            while len(self._assembled) > self._max_sessions * 2 and self._assembled:
                 _, evicted = self._assembled.popitem(last=False)
                 self._assembled_bytes -= evicted.size_bytes
                 self.stats.evictions += 1
+            self._enforce_byte_budget()
 
     def get_session(self, conversion_id: str, *, session_id: str | None = None) -> ConversionSession | None:
         with self._lock:
