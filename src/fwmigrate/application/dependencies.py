@@ -23,7 +23,6 @@ class ApplicationDependencies:
     source_session_store: Any = None
     session_coordinator: Any = None
     max_source_bytes: int = MAX_BYTES
-    object_reuse_classifier: Any = None
 
 
 def build_application_dependencies(
@@ -38,7 +37,6 @@ def build_application_dependencies(
     source_session_store: Any = _UNSET,
     session_coordinator: Any = _UNSET,
     max_source_bytes: Any = _UNSET,
-    object_reuse_classifier: Any = _UNSET,
     use_cache: bool = True,
 ) -> ApplicationDependencies:
     """Construct or specialize ApplicationDependencies without duplicating registries or coordinators."""
@@ -58,9 +56,6 @@ def build_application_dependencies(
             source_session_store=resolved_session_store if use_cache else None,
             session_coordinator=resolved_coordinator if use_cache else None,
             max_source_bytes=base.max_source_bytes if max_source_bytes is _UNSET else int(max_source_bytes),
-            object_reuse_classifier=(
-                base.object_reuse_classifier if object_reuse_classifier is _UNSET else object_reuse_classifier
-            ),
         )
     return ApplicationDependencies(
         source_reporters=None if source_reporters is _UNSET else source_reporters,
@@ -72,5 +67,4 @@ def build_application_dependencies(
         source_session_store=(None if source_session_store is _UNSET else source_session_store) if use_cache else None,
         session_coordinator=(None if session_coordinator is _UNSET else session_coordinator) if use_cache else None,
         max_source_bytes=MAX_BYTES if max_source_bytes is _UNSET else int(max_source_bytes),
-        object_reuse_classifier=None if object_reuse_classifier is _UNSET else object_reuse_classifier,
     )

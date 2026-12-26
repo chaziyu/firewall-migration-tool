@@ -332,7 +332,6 @@ def test_offline_draft_is_the_only_preparation_contract():
 def test_services_scope_skips_traffic_planners_and_reuses_approved_plan(monkeypatch):
     from fwmigrate.conversion.fortigate_to_palo_alto import planner, pipeline
     from fwmigrate.conversion.fortigate_to_palo_alto.design import deterministic
-    from fwmigrate.conversion.fortigate_to_palo_alto.application import review as pair_review
     from fwmigrate.conversion.fortigate_to_palo_alto.rendering import renderer
     from fwmigrate.conversion.fortigate_to_palo_alto.design.draft import PANMigrationDraft
 
@@ -361,7 +360,6 @@ end
         monkeypatch.setattr(planner, name, forbidden)
     from fwmigrate.application.migration import design
     monkeypatch.setattr(design, "clone_analysis", forbidden)
-    monkeypatch.setattr(pair_review, "build_review_evidence", forbidden)
     for name in ("validate_vpn_parameters", "inspection_design_groups", "interface_consumers",
                  "site_to_site_phase1", "validate_source_interfaces", "vpn_parameter_requirements",
                  "management_profile_groups", "policy_identity_groups", "interface_scope_suggestions"):

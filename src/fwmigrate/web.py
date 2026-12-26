@@ -61,13 +61,6 @@ register_builtin_migration_workflows()
 _LOGGER = logging.getLogger(__name__)
 
 
-def classify_target_object_reuse(*args, **kwargs):
-    """Defer importing FortiGate-to-PAN-OS reuse classification until first use."""
-    from fwmigrate.conversion.fortigate_to_palo_alto.application import (
-        classify_target_object_reuse as _classify_target_object_reuse,
-    )
-
-    return _classify_target_object_reuse(*args, **kwargs)
 
 
 class _MemoryOnlyUploadRequest(FlaskRequest):
@@ -287,7 +280,6 @@ def create_app(test_config=None):
         source_session_store=app.extensions['source_session_store'],
         session_coordinator=app.extensions['source_session_coordinator'],
         max_source_bytes=app.config['MAX_SOURCE_BYTES'],
-        object_reuse_classifier=classify_target_object_reuse,
     )
 
     @app.after_request

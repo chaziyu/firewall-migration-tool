@@ -3,8 +3,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 import heapq
 
-from ..decisions import PANDecisionMode, PANDecisionReviewState, PANMigrationDecisionSet
-
 
 @dataclass(frozen=True, slots=True)
 class PANDecisionDependency:
@@ -53,32 +51,6 @@ class PANDecisionGraph:
         if len(ordered) != len(remaining):
             raise ValueError("migration decision dependencies contain a cycle")
         return tuple(ordered)
-
-    def ready_decision_keys(
-        self,
-        decisions: PANMigrationDecisionSet,
-        *,
-        conflicted: tuple[str, ...] = (),
-    ) -> tuple[str, ...]:
-        by_key = {item.key: item for item in decisions.decisions}
-        blocked = set(conflicted)
-        resolved = {
-            item.key
-            for item in decisions.decisions
-            if item.mode is PANDecisionMode.AUTO
-            or item.review_state is PANDecisionReviewState.CONFIRMED
-        }
-        output = []
-        for key in self.topological_order():
-            decision = by_key[key]
-            if decision.mode is PANDecisionMode.UNSUPPORTED or key in blocked or key in resolved:
-                continue
-            dependencies = next(item.depends_on for item in self.dependencies if item.decision_key == key)
-            if not (set(dependencies) & blocked) and set(dependencies) <= resolved:
-                output.append(key)
-            else:
-                blocked.add(key)
-        return tuple(output)
 
     def to_dict(self) -> dict:
         return {
