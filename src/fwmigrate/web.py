@@ -39,15 +39,9 @@ from fwmigrate.web_api.migration import register_migration_routes
 from fwmigrate.web_api.migration_pairs import register_migration_pair_routes
 from fwmigrate.web_api.checkpoint_to_fortigate import register_checkpoint_to_fortigate_routes
 from fwmigrate.web_api.checkpoint_to_palo_alto import register_checkpoint_to_palo_alto_routes
-from fwmigrate.web_api.cisco_asa_to_cisco_ftd import register_cisco_asa_to_cisco_ftd_routes
 from fwmigrate.web_api.cisco_asa_to_fortigate import register_cisco_asa_to_fortigate_routes
 from fwmigrate.web_api.cisco_asa_to_palo_alto import register_cisco_asa_to_palo_alto_routes
-from fwmigrate.web_api.fortigate_to_juniper_srx import register_fortigate_to_juniper_srx_routes
-from fwmigrate.web_api.fortigate_to_checkpoint import register_fortigate_to_checkpoint_routes
 from fwmigrate.web_api.palo_alto_to_fortigate import register_palo_alto_to_fortigate_routes
-from fwmigrate.web_api.palo_alto_to_juniper_srx import register_palo_alto_to_juniper_srx_routes
-from fwmigrate.web_api.palo_alto_to_checkpoint import register_palo_alto_to_checkpoint_routes
-from fwmigrate.web_api.palo_alto_to_cisco_ftd import register_palo_alto_to_cisco_ftd_routes
 from fwmigrate.web_api.source import register_source_routes
 from fwmigrate.web_api.fmc_backup import register_fmc_backup_routes
 from fwmigrate.web_api.checkpoint_backup import register_checkpoint_backup_routes
@@ -354,15 +348,9 @@ def create_app(test_config=None):
     register_migration_pair_routes(app)
     register_checkpoint_to_fortigate_routes(app)
     register_checkpoint_to_palo_alto_routes(app)
-    register_cisco_asa_to_cisco_ftd_routes(app)
     register_cisco_asa_to_fortigate_routes(app)
     register_cisco_asa_to_palo_alto_routes(app)
-    register_fortigate_to_juniper_srx_routes(app)
-    register_fortigate_to_checkpoint_routes(app)
     register_palo_alto_to_fortigate_routes(app)
-    register_palo_alto_to_juniper_srx_routes(app)
-    register_palo_alto_to_checkpoint_routes(app)
-    register_palo_alto_to_cisco_ftd_routes(app)
     register_migration_routes(
         app,
         migration_planner_registry=migration_planners,

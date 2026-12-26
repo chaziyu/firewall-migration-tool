@@ -1,4 +1,4 @@
-"""Built-app acceptance for all eight offline migration pairs (no device connections)."""
+"""Built-app acceptance for PAN-OS to FortiGate offline migration (no device connections)."""
 
 import argparse
 import hashlib
@@ -11,11 +11,7 @@ import zipfile
 from playwright.sync_api import expect, sync_playwright
 
 
-PAIRS = (
-    "fortigate_to_juniper_srx", "fortigate_to_checkpoint",
-    "palo_alto_to_fortigate", "palo_alto_to_juniper_srx",
-    "palo_alto_to_checkpoint", "palo_alto_to_cisco_ftd",
-)
+PAIRS = ("palo_alto_to_fortigate",)
 
 
 def run(url, chromium, large_source=None, large_only=False):
@@ -55,11 +51,10 @@ def run(url, chromium, large_source=None, large_only=False):
             page.on("response", lambda response: print(f"HTTP {response.status}: {response.url}", flush=True) if response.status >= 400 else None)
             page.goto(url)
             page.get_by_role("button", name="Plan migration", exact=True).click()
-            vendor = "fortigate" if pair.startswith("fortigate") else "palo_alto"
+            vendor = "palo_alto"
             page.get_by_label("Source vendor").select_option(vendor)
             page.get_by_label("Target platform").select_option(pair)
-            source = custom_source or (fixtures / "fortigate/multi_vendor_explicit.conf" if vendor == "fortigate"
-                                       else fixtures / "palo_alto/all_targets_explicit.xml")
+            source = custom_source or fixtures / "palo_alto/all_targets_explicit.xml"
             page.get_by_label("Drop your configuration here", exact=True).set_input_files(str(source))
             confirm = page.get_by_role("button", name="Approve and generate", exact=True)
             expect(confirm).to_be_enabled(timeout=120000)
@@ -96,36 +91,16 @@ def run(url, chromium, large_source=None, large_only=False):
                 report_row = next(row for row in artifact["report"]["items"] if row["key"] == leaf["key"])
                 assert report_row["render_disposition"] == "NOT_APPROVED" or (pair == "palo_alto_to_fortigate" and report_row.get("approved") is False and "Not selected for engineer approval." in report_row["blocking_reasons"])
                 expect(page.get_by_role("heading", name=re.compile("Partial"))).to_be_visible()
-            if "files" in artifact:
-                files = artifact["files"]
-                labels = {
-                    "checkpoint_management_operations.json": "Download Management requests" if pair.startswith("fortigate") else "Download Management API requests",
-                    "checkpoint_management.sh": "Download Management commands" if pair.startswith("fortigate") else "Download Fresh-package Management commands",
-                    "checkpoint_bindings.json": "Download UID manifest" if pair.startswith("fortigate") else "Download UID bindings and file manifest",
-                    "gaia_config.clish": "Download Gaia config" if pair.startswith("fortigate") else "Download Gaia configuration",
-                    "cisco_fmc_operations.json": "Download FMC REST API request specification",
-                    "cisco_fmc_curl.sh": "Download Fresh-policy FMC curl shell script",
-                    "cisco_fmc_bindings.json": "Download ID bindings and file manifest",
-                    "ftd_application_instructions.txt": "Download FTD application instructions",
-                }
-                expected_files = {name: (file["content"].encode(), file["sha256"]) for name, file in files.items() if name in labels}
-            else:
-                name, label = ("fortigate_config.conf", "Download FortiGate .conf") if pair.endswith("fortigate") else ("juniper_config.set", "Download Junos set file")
-                text = artifact.get("command_text", "\n".join(artifact.get("commands", [])))
-                expected_files = {name: (text.encode(), artifact["command_sha256"])}
-                labels = {name: label}
-                preview = page.locator('textarea[readonly]').first
-                expect(preview).to_have_value(text)
+            name, label = "fortigate_config.conf", "Download FortiGate .conf"
+            text = artifact.get("command_text", "\n".join(artifact.get("commands", [])))
+            expected_files = {name: (text.encode(), artifact["command_sha256"])}
+            labels = {name: label}
+            preview = page.locator('textarea[readonly]').first
+            expect(preview).to_have_value(text)
             downloaded_files = {}
             for name, (expected_bytes, digest) in expected_files.items():
                 print(f"Downloading {pair}: {name}", flush=True)
                 action = page.get_by_role("button", name=labels[name], exact=True)
-                if "files" in artifact:
-                    preview_name = labels[name].removeprefix("Download ")
-                    tab = page.get_by_role("tab", name=preview_name, exact=True)
-                    if tab.count():
-                        tab.click()
-                    expect(page.locator('textarea[readonly]').first).to_have_value(expected_bytes.decode())
                 if not expected_bytes and action.is_disabled():
                     continue
                 with page.expect_download(timeout=120000 if custom_source else 30000) as downloaded:

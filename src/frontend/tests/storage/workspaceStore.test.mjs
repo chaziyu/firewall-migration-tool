@@ -135,7 +135,7 @@ test('switching migration pairs revokes approvals, artifacts, and pair workspace
     artifact: { artifact_id: 'old' },
     panosMigration: { pairId: 'palo_alto_to_fortigate', sourceKey: 'source', approval: { signature: 'pan' } },
   })
-  await saveWorkspace({ migrationPairId: 'fortigate_to_juniper_srx' })
+  await saveWorkspace({ migrationPairId: 'palo_alto_to_fortigate' })
   assert.equal(workspace().decisionDocument, null)
   assert.equal(workspace().deterministicDraft, null)
   assert.equal(workspace().artifact, null)

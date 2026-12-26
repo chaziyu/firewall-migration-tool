@@ -7,19 +7,13 @@ Implemented directional pairs:
 ```text
 Cisco ASA → FortiGate (reviewed offline export, FortiOS 7.4.6 Central NAT)
 Cisco ASA → Palo Alto PAN-OS (reviewed offline `.set` export, PAN-OS 11.1)
-Cisco ASA → Cisco FTD (reviewed offline FMC REST API request specification)
 Check Point R81 → Palo Alto PAN-OS (reviewed offline `.set` export, PAN-OS 11.1)
 Check Point R81 → FortiGate (reviewed offline `.conf` export, FortiOS 7.4.6 Central NAT)
 FortiGate → Palo Alto PAN-OS (reviewed offline export)
-FortiGate → Juniper SRX (reviewed offline export)
-FortiGate → Check Point (Management API request specification and separate Gaia file)
 Palo Alto PAN-OS → FortiGate (reviewed CLI export only)
-Palo Alto PAN-OS → Juniper SRX (reviewed offline export)
-Palo Alto PAN-OS → Check Point (reviewed offline Management API request specification)
-Palo Alto PAN-OS → Cisco FTD (reviewed offline FMC REST API request specification)
 ```
 
-These are partial, directional implementations producing **offline reviewed exports** (`deployment_available=False` across all pairs). FMC-managed Cisco FTD targets the bounded FMC REST API 7.7.0 request schemas; it does not execute requests or deploy to a device. FDM and FTD CLI/device output remain separate products.
+These six directional implementations produce **offline reviewed exports** (`deployment_available=False` across all pairs). Only FortiGate and PAN-OS are conversion destinations. The other vendor readers remain independent of conversion.
 
 Use the [migration pipeline overview](../../../docs/architecture/migration.md) and [`docs/references/vendor/`](../../../docs/references/vendor/)
 for current versions, feature subsets, destination-comparison limits and manual
@@ -66,10 +60,4 @@ It does not call the forward converter or construct a target source-model object
 It has no live FortiGate deployment path.
 See [`docs/architecture/migration.md`](../../../docs/architecture/migration.md) and `palo_alto_to_fortigate/`.
 
-The Check Point pair is owned by `fortigate_to_checkpoint/`. It emits only
-version-pinned Management API request templates and a separate reviewed Gaia
-static-route file. UID dependencies are response bindings. Optional existing
-Management snapshots support exact object reuse by UID and cleanup-only Drop
-rulebase insertion. Management evidence does not verify Gaia routes. It has no
-live Management API client.
-See [`docs/architecture/migration.md`](../../../docs/architecture/migration.md) and `fortigate_to_checkpoint/`.
+The Check Point source pairs generate reviewed native FortiOS and PAN-OS candidates. Source completeness and policy/NAT proof remain mandatory.

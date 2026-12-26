@@ -153,66 +153,6 @@ def test_manual_and_live_snapshot_report_and_conversion_routes_match():
         assert _without_generated_ids(responses[0].get_json()) == _without_generated_ids(responses[1].get_json())
         assert _without_generated_ids(responses[1].get_json()) == _without_generated_ids(responses[2].get_json())
 
-    ftd_source = """hostname asa-web-01
-interface GigabitEthernet0/0
- nameif outside
- security-level 0
- ip address 198.51.100.2 255.255.255.0
-interface GigabitEthernet0/1
- nameif inside
- security-level 100
- ip address 10.10.0.1 255.255.255.0
-object network WEB_SRV
- host 10.10.0.50
- nat (inside,outside) static 198.51.100.50
-object service APP_8443
- service tcp destination eq 8443
-access-list OUTSIDE_IN extended permit object APP_8443 any object WEB_SRV
-access-group OUTSIDE_IN in interface outside
-route outside 0.0.0.0 0.0.0.0 198.51.100.1 1
-"""
-    ftd_options = {"manager_target": "192.0.2.10", "domain_id": "e276abec-e0f2-11e3-8169-6d9ed49b625f",
-                   "domain_name": "Global", "policy_name": "WEB_ACP", "nat_policy_name": "WEB_NAT", "target_mode": "new"}
-    ftd_snapshot = _single_snapshot(ftd_source)
-    ftd_metadata_snapshot = dict(ftd_snapshot)
-    ftd_metadata_snapshot["metadata"] = {"multi_context": False, "software_version": "9.18(4)",
-                                         "platform": "ASA5516", "firewall_mode": "Routed"}
-    responses = [client.post("/api/migration/cisco_asa_to_cisco_ftd/requirements",
-                             json={"source": source, "options": ftd_options})
-                 for source in ({"vendor": "cisco_asa", "source_text": ftd_source, "source_name": "asa.cfg"},
-                                ftd_snapshot, ftd_metadata_snapshot)]
-    assert all(response.status_code == 200 for response in responses), [response.get_json() for response in responses]
-    assert _without_generated_ids(responses[0].get_json()) == _without_generated_ids(responses[1].get_json())
-    assert _without_generated_ids(responses[1].get_json()) == _without_generated_ids(responses[2].get_json())
-
-    prep = [client.post("/api/migration/cisco_asa_to_cisco_ftd/design/prepare",
-                        json={"source": source, "options": ftd_options})
-            for source in ({"vendor": "cisco_asa", "source_text": ftd_source, "source_name": "asa.cfg"},
-                           ftd_snapshot, ftd_metadata_snapshot)]
-    assert all(response.status_code == 200 for response in prep), [response.get_json() for response in prep]
-    assert _without_generated_ids(prep[0].get_json()) == _without_generated_ids(prep[1].get_json())
-    assert _without_generated_ids(prep[1].get_json()) == _without_generated_ids(prep[2].get_json())
-    approvals = []
-    sources = ({"vendor": "cisco_asa", "source_text": ftd_source, "source_name": "asa.cfg"},
-               ftd_snapshot, ftd_metadata_snapshot)
-    for source, response in zip(sources, prep):
-        report = response.get_json()["report"]
-        selected = [row["key"] for row in report["items"]
-                    if row["render_disposition"] in {"CREATE", "REUSE"} and not row["blockers"]]
-        approved = client.post("/api/migration/cisco_asa_to_cisco_ftd/design/approve",
-                               json={"source": source, "options": ftd_options,
-                                     "draft": response.get_json()["draft"], "selected_items": selected})
-        assert approved.status_code == 200, approved.get_json()
-        approvals.append(approved.get_json()["approval"])
-    artifacts = []
-    for source, approval in zip(sources, approvals):
-        built = client.post("/api/migration/cisco_asa_to_cisco_ftd/build",
-                            json={"source": source, "options": ftd_options, "approval": approval})
-        assert built.status_code == 200, built.get_json()
-        artifacts.append(built.get_json()["artifact"])
-    assert _without_generated_ids(artifacts[0]["files"]) == _without_generated_ids(artifacts[1]["files"])
-    assert _without_generated_ids(artifacts[1]["files"]) == _without_generated_ids(artifacts[2]["files"])
-
 
 def test_asa_credentials_are_absent_from_snapshot_preview_and_excel():
     snapshot = _single_snapshot()

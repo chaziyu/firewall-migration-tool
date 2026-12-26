@@ -181,8 +181,7 @@ def test_partial_asa_snapshot_keeps_excel_preview_but_blocks_migration():
     excel = client.post('/api/extract/excel', json={'source_vendor': 'cisco_asa', 'source': snapshot})
     assert excel.status_code == 200
     for path in ('/api/migration/cisco_asa_to_fortigate/review',
-                 '/api/migration/cisco_asa_to_palo_alto/review',
-                 '/api/migration/cisco_asa_to_cisco_ftd/requirements'):
+                 '/api/migration/cisco_asa_to_palo_alto/review'):
         response = client.post(path, json={'source': snapshot})
         assert response.status_code == 400
         if 'cisco_ftd' not in path:

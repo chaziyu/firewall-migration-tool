@@ -6,16 +6,10 @@ import { coverageReviewRows, summarizePlanItems } from './normalization'
 import type { AsaMigrationPlanItem } from '../ciscoAsaToFortigate/migrationApi'
 import { checkpointToFortigateAdapter } from '../checkpointToFortigate/adapter'
 import { checkpointToPaloAltoAdapter } from '../checkpointToPaloAlto/adapter'
-import { ciscoAsaToCiscoFtdAdapter } from '../ciscoAsaToCiscoFtd/adapter'
 import { ciscoAsaToFortigateAdapter } from '../ciscoAsaToFortigate/adapter'
 import { ciscoAsaToPaloAltoAdapter } from '../ciscoAsaToPaloAlto/adapter'
-import { fortigateToCheckPointAdapter } from '../fortigateToCheckPoint/adapter'
-import { fortigateToJuniperSrxAdapter } from '../fortigateToJuniperSrx/adapter'
 import { fortigateToPaloAltoAdapter } from '../fortigateToPaloAlto/adapter'
-import { paloAltoToCheckPointAdapter } from '../paloAltoToCheckPoint/adapter'
-import { paloAltoToCiscoFtdAdapter } from '../paloAltoToCiscoFtd/adapter'
 import { paloAltoToFortigateAdapter } from '../paloAltoToFortigate/adapter'
-import { paloAltoToJuniperSrxAdapter } from '../paloAltoToJuniperSrx/adapter'
 import {
   UNIFIED_PAIR_CATALOG,
   type MigrationAdapter,
@@ -28,15 +22,9 @@ import {
 
 const ADAPTER_REGISTRY: Record<string, MigrationAdapter> = {
   fortigate_to_palo_alto: fortigateToPaloAltoAdapter,
-  fortigate_to_juniper_srx: fortigateToJuniperSrxAdapter,
-  fortigate_to_checkpoint: fortigateToCheckPointAdapter,
   palo_alto_to_fortigate: paloAltoToFortigateAdapter,
-  palo_alto_to_juniper_srx: paloAltoToJuniperSrxAdapter,
-  palo_alto_to_checkpoint: paloAltoToCheckPointAdapter,
-  palo_alto_to_cisco_ftd: paloAltoToCiscoFtdAdapter,
   cisco_asa_to_fortigate: ciscoAsaToFortigateAdapter,
   cisco_asa_to_palo_alto: ciscoAsaToPaloAltoAdapter,
-  cisco_asa_to_cisco_ftd: ciscoAsaToCiscoFtdAdapter,
   checkpoint_to_palo_alto: checkpointToPaloAltoAdapter,
   checkpoint_to_fortigate: checkpointToFortigateAdapter,
 }
@@ -98,16 +86,6 @@ function resolveAdapter(pairId: string) {
   return { meta, adapter }
 }
 
-function requiresNewManagedTarget(pairId: string): boolean {
-  return pairId.endsWith('_to_checkpoint') || pairId.endsWith('_to_cisco_ftd')
-}
-
-function requireOfflineOptions(pairId: string, values: Record<string, string>): void {
-  if (requiresNewManagedTarget(pairId) && values.target_mode?.trim() && values.target_mode !== 'new') {
-    throw new Error('Convert Config supports new offline candidates only')
-  }
-}
-
 /** Prepare a migration pair and return only the minimal fields that need user matching (with backend-generated defaults). */
 export async function prepareUnifiedMigration(
   pairId: string,
@@ -116,10 +94,8 @@ export async function prepareUnifiedMigration(
   includeReviewItems = true,
 ): Promise<UnifiedPreparedState> {
   const { meta, adapter } = resolveAdapter(pairId)
-  requireOfflineOptions(pairId, matchValues)
   const state = await adapter.prepare({ pairId, meta, source, matchValues })
-  const fields = await fetchBackendRecommendations(pairId, requiresNewManagedTarget(pairId)
-    ? state.fields.filter(field => field.key !== 'target_mode') : state.fields)
+  const fields = await fetchBackendRecommendations(pairId, state.fields)
   return { ...state, fields, ...(includeReviewItems ? { reviewItems: previewReviewItems(pairId, state.raw) } : {}) }
 }
 
@@ -132,7 +108,6 @@ export async function executeUnifiedConversion(
   selectedCategories?: string[],
 ): Promise<UnifiedConversionResult> {
   const { meta, adapter } = resolveAdapter(pairId)
-  requireOfflineOptions(pairId, matchValues)
   if (prepared.pairId !== pairId) throw new Error('The reviewed conversion belongs to a different pair')
   if (selectedCategories !== undefined) {
     if (!supportsSelectiveConversion(pairId)) throw new Error('This pair requires full candidate export')

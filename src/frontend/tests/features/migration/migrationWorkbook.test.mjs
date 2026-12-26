@@ -86,8 +86,8 @@ test('multi-file vendor archive is embedded unchanged, not reconstructed from th
   const { buildReviewPackage } = await vite.load('/src/features/migration/migrationReviewExports.ts')
   const native = buildReviewPackage({'bindings.json':'{}','management.sh':'echo example','gaia.clish':'example'})
   const context = ctx(async () => native)
-  context.result.pairId = 'fortigate_to_checkpoint'
+  context.result.pairId = 'cisco_asa_to_fortigate'
   context.result.downloads[0].filename = 'native.zip'
   const entries = members(await (await buildMigrationPackage(context)).arrayBuffer())
-  assert.deepEqual(entries.get('Configuration/migration_fortigate_to_checkpoint_PARTIAL.zip'), new Uint8Array(await native.arrayBuffer()))
+  assert.deepEqual(entries.get('Configuration/migration_cisco_asa_to_fortigate_PARTIAL.zip'), new Uint8Array(await native.arrayBuffer()))
 })

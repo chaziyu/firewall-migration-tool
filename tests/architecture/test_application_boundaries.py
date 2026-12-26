@@ -16,16 +16,10 @@ from tests.support.architecture import (
 PAIR_PACKAGES = (
     "fwmigrate.conversion.checkpoint_to_fortigate",
     "fwmigrate.conversion.checkpoint_to_palo_alto",
-    "fwmigrate.conversion.cisco_asa_to_cisco_ftd",
     "fwmigrate.conversion.cisco_asa_to_fortigate",
     "fwmigrate.conversion.cisco_asa_to_palo_alto",
     "fwmigrate.conversion.fortigate_to_palo_alto",
     "fwmigrate.conversion.palo_alto_to_fortigate",
-    "fwmigrate.conversion.fortigate_to_juniper_srx",
-    "fwmigrate.conversion.fortigate_to_checkpoint",
-    "fwmigrate.conversion.palo_alto_to_juniper_srx",
-    "fwmigrate.conversion.palo_alto_to_checkpoint",
-    "fwmigrate.conversion.palo_alto_to_cisco_ftd",
 )
 
 
@@ -123,7 +117,6 @@ def test_web_composition_root_delegates_migration_routes():
 
     assert "register_migration_routes(" in source
     assert "register_palo_alto_to_fortigate_routes(" in source
-    assert "register_fortigate_to_checkpoint_routes(" in source
     assert "migration_planner_registry=migration_planners" in source
     assert "object_reuse_classifier=classify_target_object_reuse" in source
     assert "@app.route('/api/migration/" not in source

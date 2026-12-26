@@ -8,10 +8,9 @@ MAX_OBJECTS = 2_000_000
 PAGE_ROWS = 2048
 PAGE_BYTES = 4 * MIB
 PAIR_NAMES = frozenset({
-    "fortigate_to_palo_alto", "fortigate_to_juniper_srx",
-    "fortigate_to_checkpoint", "palo_alto_to_fortigate", "palo_alto_to_juniper_srx",
-    "palo_alto_to_checkpoint", "palo_alto_to_cisco_ftd",
-    "checkpoint_to_fortigate", "checkpoint_to_palo_alto", "cisco_asa_to_cisco_ftd",
+    "fortigate_to_palo_alto",
+    "palo_alto_to_fortigate",
+    "checkpoint_to_fortigate", "checkpoint_to_palo_alto",
 })
 REF = "_browser_ref"
 PAGES = "_browser_pages"

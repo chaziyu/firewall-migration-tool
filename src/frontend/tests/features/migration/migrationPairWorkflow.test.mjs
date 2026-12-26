@@ -6,22 +6,16 @@ import ts from 'typescript'
 
 import { ROOT, loadModuleGraph, loadAdapter, mockBackendRecommendations } from './migrationWorkflowFixtures.mjs'
 
-test('UNIFIED_PAIR_CATALOG covers all 12 directional migration pairs', () => {
+test('UNIFIED_PAIR_CATALOG covers all 6 directional migration pairs', () => {
   const adapter = loadAdapter(async () => ({}))
-  assert.equal(adapter.UNIFIED_PAIR_CATALOG.length, 12)
+  assert.equal(adapter.UNIFIED_PAIR_CATALOG.length, 6)
   const ids = new Set(adapter.UNIFIED_PAIR_CATALOG.map((p) => p.id))
-  assert.ok(adapter.UNIFIED_PAIR_CATALOG.every(p => p.targetVendor !== 'cisco_asa'))
+  assert.ok(adapter.UNIFIED_PAIR_CATALOG.every(p => ['fortigate', 'palo_alto'].includes(p.targetVendor)))
   for (const expected of [
     'fortigate_to_palo_alto',
-    'fortigate_to_juniper_srx',
-    'fortigate_to_checkpoint',
     'palo_alto_to_fortigate',
-    'palo_alto_to_juniper_srx',
-    'palo_alto_to_checkpoint',
-    'palo_alto_to_cisco_ftd',
     'cisco_asa_to_fortigate',
     'cisco_asa_to_palo_alto',
-    'cisco_asa_to_cisco_ftd',
     'checkpoint_to_palo_alto',
     'checkpoint_to_fortigate',
   ]) {
@@ -188,32 +182,6 @@ test('fortigate_to_palo_alto auto-fills zones with sanitized source names and gr
   assert.equal(grouped.mappingRows[0].fields.target_zone.value, 'port1')
   assert.equal(grouped.mappingRows[1].sourceName, 'ssl.root')
   assert.equal(grouped.mappingRows[1].fields.target_zone.value, 'ssl_root')
-})
-
-test('fortigate_to_juniper_srx groups interface, unit, and zone into one row per source interface', async () => {
-  const adapter = loadAdapter(async (_method, url) => {
-    if (url.endsWith('/design/prepare')) {
-      return {
-        requirements: [
-          { key: 'interfaces.root.port2.target_interface', label: 'port2 interface', source_vdom: 'root', source_kind: 'interface', source_name: 'port2', target_field: 'target_interface', value: null, choices: [] },
-          { key: 'interfaces.root.port2.unit', label: 'port2 unit', source_vdom: 'root', source_kind: 'interface', source_name: 'port2', target_field: 'unit', value: null, choices: [] },
-          { key: 'zones.root.port2', label: 'port2 zone', source_vdom: 'root', source_kind: 'interface', source_name: 'port2', target_field: 'zone', value: null, choices: [] },
-        ],
-        report: { items: [], plan_status: 'READY', findings: [] },
-      }
-    }
-    throw new Error(`Unexpected URL ${url}`)
-  })
-
-  const prepared = await adapter.prepareUnifiedMigration('fortigate_to_juniper_srx', { source_text: 'config' }, {})
-  const grouped = adapter.groupUnifiedFields(prepared.fields)
-
-  assert.equal(grouped.globalFields.length, 0)
-  assert.deepEqual(grouped.mappingColumns.map((c) => c.role), ['target_interface', 'unit', 'target_zone'])
-  assert.equal(grouped.mappingRows.length, 1)
-  assert.equal(grouped.mappingRows[0].fields.target_interface.value, 'ge-0/0/1')
-  assert.equal(grouped.mappingRows[0].fields.unit.value, '0')
-  assert.equal(grouped.mappingRows[0].fields.target_zone.value, 'port2')
 })
 
 test('palo_alto_to_fortigate surfaces only unresolved decisions and converts when matched', async () => {
@@ -537,81 +505,6 @@ test('palo_alto_to_fortigate preserves requested prepare options during approve/
   assert.deepEqual(blockedResult.downloads, [])
 })
 
-test('cisco_asa_to_cisco_ftd prepares, approves, builds, and provides bundle download', async () => {
-  const calls = []
-  const items = [
-    {
-      key: 'address:obj1',
-      family: 'address',
-      source_scope: 'single',
-      source_name: 'WEB_SRV',
-      target_name: 'WEB_SRV',
-      settings: { fmc_type: 'Host' },
-      dependencies: [],
-      blockers: [],
-      render_disposition: 'CREATE',
-    },
-  ]
-  const adapter = loadAdapter(async (_method, url, body) => {
-    calls.push({ url, body })
-    if (url === '/api/migration/cisco_asa_to_cisco_ftd/design/prepare') {
-      return {
-        options: {
-          source_context: 'single',
-          target_mode: 'new',
-          manager_target: '192.0.2.10',
-          domain_id: 'e276abec-e0f2-11e3-8169-6d9ed49b625f',
-          domain_name: '',
-          fmc_api_version: '7.7.0',
-          policy_name: 'ASA_Migrated_ACP',
-          nat_policy_name: 'ASA_Migrated_NAT',
-          target_device_id: '',
-          target_device_name: '',
-        },
-        source_scopes: ['single'],
-        draft: { digest: 'asa-ftd-draft-1' },
-        requirements: [
-          { key: 'manager_target', label: 'Target FMC Hostname or IP', value: '192.0.2.10', choices: [] },
-        ],
-        report: { items, verification: 'ok', plan_status: 'READY_FOR_REVIEW', findings: [] },
-      }
-    }
-    if (url === '/api/migration/cisco_asa_to_cisco_ftd/design/approve') {
-      return { approval: { approval_id: 'app-1' } }
-    }
-    if (url === '/api/migration/cisco_asa_to_cisco_ftd/build') {
-      return {
-        artifact: {
-          artifact_id: 'art-1',
-          files: {
-            'cisco_fmc_operations.json': { content: '{"operations":[]}', sha256: 'abc', byte_count: 17 },
-          },
-          report: { items, verification: 'ok', plan_status: 'READY_FOR_REVIEW', findings: [] },
-        },
-      }
-    }
-    throw new Error(`Unexpected URL ${url}`)
-  })
-
-  const prepared = await adapter.prepareUnifiedMigration(
-    'cisco_asa_to_cisco_ftd',
-    { source_text: 'hostname asa-1' },
-    { manager_target: '192.0.2.10', domain_id: 'e276abec-e0f2-11e3-8169-6d9ed49b625f' },
-  )
-  assert.equal(prepared.pairId, 'cisco_asa_to_cisco_ftd')
-  assert.equal(prepared.readyCount, 1)
-
-  const result = await adapter.executeUnifiedConversion(
-    'cisco_asa_to_cisco_ftd',
-    { source_text: 'hostname asa-1' },
-    prepared,
-    { manager_target: '192.0.2.10', domain_id: 'e276abec-e0f2-11e3-8169-6d9ed49b625f' },
-  )
-  assert.equal(result.convertedTotal, 1)
-  assert.equal(result.downloads[0].filename, 'migration_cisco_asa_to_cisco_ftd_PARTIAL.zip')
-  assert.equal(calls.length, 3)
-})
-
 test('checkpoint_to_palo_alto and checkpoint_to_fortigate prepare, approve, build, and download', async () => {
   for (const [pairId, ext, fname, zipName] of [
     ['checkpoint_to_palo_alto', '.set', 'palo_alto_config.set', 'migration_checkpoint_to_palo_alto.zip'],
@@ -669,125 +562,3 @@ test('checkpoint_to_palo_alto and checkpoint_to_fortigate prepare, approve, buil
   }
 })
 
-test('fortigate_to_checkpoint prepares, approves, builds, previews, and exports 3 artifacts', async () => {
-  const items = [
-    { key: 'obj:h1', family: 'address', source_name: 'srv-1', target_name: 'srv-1', settings: {}, dependencies: [], blockers: [], render_disposition: 'CREATE' },
-  ]
-  const calls = []
-  const adapter = loadAdapter(async (method, url, body) => {
-    calls.push({ method, url, body })
-    if (url === '/api/migration/fortigate_to_checkpoint/design/prepare') {
-      return { options: { target_mode: 'new', management_api_version: '1.8.1' }, source_scopes: ['root'], draft: { digest: 'd-fgcp' }, requirements: [], report: { items, plan_status: 'READY', findings: [] } }
-    }
-    if (url === '/api/migration/fortigate_to_checkpoint/design/approve') return { approval: { approval_id: 'a-fgcp' } }
-    if (url === '/api/migration/fortigate_to_checkpoint/build') return { artifact: { artifact_id: 'art-fgcp', report: { items, plan_status: 'READY', findings: [] } } }
-    if (url === '/api/migration/fortigate_to_checkpoint/artifact-preview') {
-      return { files: { 'gaia_config.clish': { text: 'set interface eth0' }, 'checkpoint_management.sh': { text: 'mgmt_cli add host' } } }
-    }
-    if (method === 'POST_BLOB') return new Blob(['ok'])
-    throw new Error(`Unexpected URL ${url}`)
-  })
-  const prepared = await adapter.prepareUnifiedMigration('fortigate_to_checkpoint', { source_text: 'config' }, {})
-  assert.equal(prepared.readyCount, 1)
-  const result = await adapter.executeUnifiedConversion('fortigate_to_checkpoint', { source_text: 'config' }, prepared, {})
-  assert.equal(result.commandCount, 2)
-  assert.ok(result.commandPreview.includes('set interface eth0'))
-  assert.deepEqual(result.downloads.map((d) => d.filename), ['migration_fortigate_to_checkpoint.zip', 'gaia_config.clish', 'checkpoint_management.sh'])
-  await Promise.all(result.downloads.map((d) => d.download()))
-  assert.equal(calls.filter((c) => c.method === 'POST_BLOB').length, 3)
-})
-
-test('palo_alto_to_juniper_srx prepares, approve, build, and download', async () => {
-  for (const [pairId, ext, fname, zipName] of [
-    ['palo_alto_to_juniper_srx', '.set', 'srx_config.set', 'migration_palo_alto_to_juniper_srx.zip'],
-  ]) {
-    const items = [
-      { key: 'address:h1', family: 'address', source_name: 'srv-1', target_name: 'srv-1', settings: {}, dependencies: [], blockers: [], render_disposition: 'CREATE' },
-    ]
-    const calls = []
-    const adapter = loadAdapter(async (method, url, body) => {
-      calls.push({ method, url, body })
-      if (url === `/api/migration/${pairId}/design/prepare`) {
-        return {
-          options: { source_scope: 'vsys1' },
-          source_scopes: ['vsys1'],
-          draft: { digest: `d-${pairId}` },
-          requirements: { decisions: [{ key: 'interfaces.ethernet1/1', family: 'interface', source_name: 'ethernet1/1', mode: 'AUTO', value: 'eth1' }] },
-          report: { items, plan_status: 'READY', coverage: { manual_records: 0 }, findings: [] },
-        }
-      }
-      if (url === `/api/migration/${pairId}/design/approve`) return { approval: { approval_id: `app-${pairId}` } }
-      if (url === `/api/migration/${pairId}/build`) {
-        return { artifact: { artifact_id: `art-${pairId}`, command_text: `cmd ${pairId}`, command_count: 1, report: { items, plan_status: 'READY', findings: [] } } }
-      }
-      if (method === 'POST_BLOB') return new Blob(['ok'])
-      throw new Error(`Unexpected URL ${url}`)
-    })
-    const prepared = await adapter.prepareUnifiedMigration(pairId, { source_text: '<config/>' }, {})
-    assert.equal(prepared.fields.length, 0)
-    assert.equal(prepared.readyCount, 1)
-    const result = await adapter.executeUnifiedConversion(pairId, { source_text: '<config/>' }, prepared, {})
-    assert.equal(result.convertedTotal, 1)
-    assert.equal(result.downloads[0].label, `Download ${ext}`)
-    assert.equal(result.downloads[0].filename, fname)
-    assert.equal(result.downloads[1].filename, zipName)
-    await result.downloads[0].download()
-    await result.downloads[1].download()
-    assert.equal(calls.length, 5)
-  }
-})
-
-test('palo_alto_to_checkpoint and palo_alto_to_cisco_ftd prepare, approve, build, and bundle download', async () => {
-  for (const [pairId, zipName] of [
-    ['palo_alto_to_checkpoint', 'migration_palo_alto_to_checkpoint.zip'],
-    ['palo_alto_to_cisco_ftd', 'migration_palo_alto_to_cisco_ftd.zip'],
-  ]) {
-    const items = [
-      { key: 'address:h1', family: 'address', source_name: 'srv-1', target_name: 'srv-1', settings: {}, dependencies: [], blockers: [], render_disposition: 'CREATE' },
-    ]
-    const calls = []
-    const adapter = loadAdapter(async (method, url, body) => {
-      calls.push({ method, url, body })
-      if (url === `/api/migration/${pairId}/design/prepare`) {
-        return { options: { target_mode: 'new' }, source_scopes: ['vsys1'], draft: { digest: `d-${pairId}` }, requirements: [], report: { items, plan_status: 'READY', findings: [] } }
-      }
-      if (url === `/api/migration/${pairId}/design/approve`) return { approval: { approval_id: `app-${pairId}` } }
-      if (url === `/api/migration/${pairId}/build`) {
-        return { artifact: { artifact_id: `art-${pairId}`, files: { 'output.json': { content: '{"ok":true}', sha256: 'abc', byte_count: 11 } }, report: { items, plan_status: 'READY', findings: [] } } }
-      }
-      if (method === 'POST_BLOB') return new Blob(['ok'])
-      throw new Error(`Unexpected URL ${url}`)
-    })
-    const prepared = await adapter.prepareUnifiedMigration(pairId, { source_text: '<config/>' }, {})
-    assert.equal(prepared.readyCount, 1)
-    const result = await adapter.executeUnifiedConversion(pairId, { source_text: '<config/>' }, prepared, {})
-    assert.equal(result.commandCount, 1)
-    assert.equal(result.downloads[0].filename, zipName)
-    await result.downloads[0].download()
-    assert.equal(calls.length, 4)
-  }
-})
-
-test('FortiGate SRX/Check Point approve and build using normalized prepared options and exclude blockers', async () => {
-  for (const [pair, expected] of [
-    ['fortigate_to_juniper_srx', { source_vdom: 'root', interfaces: { root: { 'port.10': { target_interface: 'ge-0/0/1', unit: 10 } } } }],
-    ['fortigate_to_checkpoint', { source_vdom: 'root', target_mode: 'new', management_api_version: '1.8.1', policy_package: 'fg-root' }],
-  ]) {
-    const items = [
-      { key: 'address', family: 'address', source_name: 'host', target_name: 'host', settings: {}, dependencies: [], blockers: [], render_disposition: 'CREATE' },
-      { key: 'blocked', family: 'interface', source_name: 'port2', target_name: '', settings: {}, dependencies: [], blockers: ['MISSING_MAPPING'], render_disposition: 'BLOCK' },
-    ]
-    const adapter = loadAdapter(async (_method, url, body) => {
-      if (url.endsWith('/design/prepare')) return { options: expected, draft: { digest: 'draft' }, requirements: [], report: { items, plan_status: 'PARTIAL', findings: [] } }
-      if (url.endsWith('/design/approve')) { assert.deepEqual(body.options, expected); assert.deepEqual(body.selected_items, ['address']); return { approval: { digest: 'approved' } } }
-      if (url.endsWith('/build')) { assert.deepEqual(body.options, expected); return { artifact: { command_count: 1, report: { items, plan_status: 'PARTIAL', findings: [] } } } }
-      if (url.endsWith('/command-preview')) return { text: 'candidate' }
-      if (url.endsWith('/artifact-preview')) return { files: { 'gaia_config.clish': { text: 'candidate' } } }
-      throw new Error('Unexpected URL ' + url)
-    })
-    const prepared = await adapter.prepareUnifiedMigration(pair, { source_text: 'config' }, {})
-    const result = await adapter.executeUnifiedConversion(pair, { source_text: 'config' }, prepared, {})
-    assert.equal(result.status, 'PARTIAL')
-    assert.ok(result.downloads.length)
-  }
-})

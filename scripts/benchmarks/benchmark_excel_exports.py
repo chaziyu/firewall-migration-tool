@@ -304,7 +304,7 @@ def _benchmark_conversion_plans(vendor, analysis, *, fingerprint_values=False):
         try:
             source_copy, derived_copy = deepcopy((config, derived))
             planner = migration_planners.get(workflow.source_vendor, workflow.target_vendor)
-            planner_options = {'options': {}} if workflow.pair_id == 'fortigate_to_checkpoint' else {}
+            planner_options = {}
             plan = planner.plan(source_copy, derived_copy, **planner_options)
         except Exception as exc:
             plans.append({
