@@ -18,15 +18,15 @@ function display(value: unknown): string {
 }
 
 function routeContext(row: RouteCandidate, vendor: string): string {
-  if (vendor === 'fortigate') return display(row.vdom)
-  if (vendor === 'palo_alto') return display(row.virtual_router)
+  if (vendor === 'fortigate') return [display(row.vdom), `VRF ${row.vrf ?? 0}`].join(' · ')
+  if (vendor === 'palo_alto') return [row.scope, display(row.virtual_router)].filter(Boolean).join(' · ')
   if (vendor === 'cisco_asa') return display(row.context ?? row.virtual_router)
   if (vendor === 'juniper_srx') return [row.context || 'root', display(row.routing_instance)].join(' · ')
   return [row.scope, row.gateway_context ?? row.context, row.routing_instance].map(display).join(' · ')
 }
 
 function contextLabel(vendor: string): string {
-  return vendor === 'fortigate' ? 'VDOM' : vendor === 'palo_alto' ? 'Router' : vendor === 'cisco_asa' ? 'Context' : vendor === 'juniper_srx' ? 'Context / Routing instance' : 'Gateway / Member / Routing instance'
+  return vendor === 'fortigate' ? 'VDOM / VRF' : vendor === 'palo_alto' ? 'Router' : vendor === 'cisco_asa' ? 'Context' : vendor === 'juniper_srx' ? 'Context / Routing instance' : 'Gateway / Member / Routing instance'
 }
 
 function routePreference(row: RouteCandidate, vendor: string): string {
@@ -50,7 +50,7 @@ function routeInterfaceTarget(candidate: RouteCandidate, vendor: string, section
   if (!candidate.interface || ['-', 'blackhole'].includes(candidate.interface.toLowerCase())) return undefined
   const matches = asRows(sections.interfaces).filter(row => {
     if (row.name !== candidate.interface) return false
-    if (vendor === 'fortigate') return !!candidate.vdom && (row.vdom ?? row.scope) === candidate.vdom
+    if (vendor === 'fortigate') return !!candidate.vdom && (row.vdom ?? row.scope) === candidate.vdom && Number(row.vrf ?? 0) === (candidate.vrf ?? 0)
     if (vendor === 'palo_alto') return !!candidate.virtual_router && row.virtual_router === candidate.virtual_router
     if (vendor === 'cisco_asa') return !!candidate.context && (row.context ?? row.scope) === candidate.context
     if (vendor === 'juniper_srx') return !!candidate.context && (row.context ?? row.scope) === candidate.context
@@ -79,17 +79,17 @@ export function RouteLookupResult({ result, vendor, gatewayLabels = new Map(), s
     rows.push(candidate)
     groups.set(key, rows)
   }
-  const multipleContexts = groups.size > 1
+  const multipleContexts = groups.size > 1 || result.multiple_contexts === true
   const winner = !candidateOnly && !multipleContexts ? result.winner : null
   // The FortiGate response supplies equal-ranked candidates explicitly. Other
   // ranked readers use the same prefix / AD / metric sort key within one context.
-  const best = !winner ? [] : vendor === 'fortigate'
-    ? result.best_candidates ?? (result.selection_status === 'unverified' ? [] : [winner])
-    : candidates.filter(row => row.prefix_len === winner.prefix_len && row.ad === winner.ad && row.metric === winner.metric)
+  const best = !winner ? [] : result.best_candidates ?? (vendor === 'fortigate'
+    ? (result.selection_status === 'unverified' ? [] : [winner])
+    : candidates.filter(row => row.prefix_len === winner.prefix_len && row.ad === winner.ad && row.metric === winner.metric))
   const bestKeys = new Set(best.map(row => candidateKey(row, vendor)))
   const rankAvailable = bestKeys.size > 0
   const singleBest = best.length === 1 ? best[0] : null
-  const rank = (row: RouteCandidate) => !rankAvailable ? '' : bestKeys.has(candidateKey(row, vendor))
+  const rank = (row: RouteCandidate) => row.effective_state === 'CONDITIONAL_ONLY' ? 'Conditional' : !rankAvailable ? '' : bestKeys.has(candidateKey(row, vendor))
     ? best.length > 1 ? 'Equal rank' : 'Best match'
     : 'Lower rank'
 
@@ -112,7 +112,7 @@ export function RouteLookupResult({ result, vendor, gatewayLabels = new Map(), s
       } },
     { key: 'next_hop', label: vendor === 'juniper_srx' ? 'Next hop / Table' : 'Next hop / Gateway', widthPx: 150, mono: true, cellText: row => display(row.gateway ?? row.next_hop) },
     { key: 'preference', label: preferenceLabel(vendor), widthPx: 120, mono: true, cellText: row => routePreference(row, vendor) },
-    ...(candidateOnly ? [{ key: 'effective_state', label: 'Source state', widthPx: 110, cellText: (row: RouteCandidate) => display(row.effective_state) }] : []),
+    ...(candidateOnly || candidates.some(row => row.effective_state && row.effective_state !== 'CONFIGURED') ? [{ key: 'effective_state', label: 'Source state', widthPx: 110, cellText: (row: RouteCandidate) => display(row.effective_state) }] : []),
   ]
 
   const title = !candidates.length ? 'No configured route match'
@@ -227,6 +227,13 @@ export function RouteLookupPanel({
 
   const [destIp, setDestIp] = useState('')
   const [vdom, setVdom] = useState('')
+  const [vrf, setVrf] = useState('')
+  const [context, setContext] = useState('')
+  const [instance, setInstance] = useState('')
+  const scopedRows = [...asRows(sections.interfaces), ...asRows(sections.routes)]
+  const vrfs = [...new Set(scopedRows.filter(row => !vdom || row.vdom === vdom).map(row => Number(row.vrf ?? 0)))].filter(Number.isInteger).sort((a,b) => a-b)
+  const contexts = [...new Set(scopedRows.map(row => String(row.context ?? row.source_context ?? row.scope ?? '')).filter(Boolean))].sort()
+  const instances = [...new Set(scopedRows.map(row => String(row.routing_instance ?? 'default')))].sort()
   const [virtualRouter, setVirtualRouter] = useState('all')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -241,7 +248,7 @@ export function RouteLookupPanel({
     try {
       const res = await runRouteLookup(vendor, sourceEvidence, {
         dest_ip: destIp.trim(),
-        ...(isFortiGate ? { vdom: vdom || undefined } : isCheckpoint ? { gateway_context: gatewayContext || undefined } : isJuniper ? {} : { virtual_router: virtualRouter }),
+        ...(isFortiGate ? { vdom: vdom || undefined, vrf: vrf === '' ? undefined : Number(vrf) } : isCheckpoint ? { gateway_context: gatewayContext || undefined } : isJuniper ? { routing_instance: instance || undefined } : isCiscoAsa ? { context: context || undefined } : { virtual_router: virtualRouter }),
       })
       if (!res.valid) {
         setError(res.error || 'Invalid destination IP address.')
@@ -264,6 +271,9 @@ export function RouteLookupPanel({
   function reset() {
     setDestIp('')
     setVdom('')
+    setVrf('')
+    setContext('')
+    setInstance('')
     setVirtualRouter('all')
     setGatewayContext('')
     clearResult()
@@ -287,13 +297,16 @@ export function RouteLookupPanel({
         {isFortiGate && options.vdoms.length > 1 && (
           <label className="fw-sim-field">
             <span>VDOM</span>
-            <select value={vdom} disabled={loading} onChange={(e) => { setVdom(e.target.value); clearResult() }}>
+            <select value={vdom} disabled={loading} onChange={(e) => { setVdom(e.target.value); setVrf(''); clearResult() }}>
               <option value="">All VDOMs</option>
               {options.vdoms.map((v) => <option key={v} value={v}>{v}</option>)}
             </select>
           </label>
         )}
 
+        {isFortiGate && vrfs.length > 1 && <label className="fw-sim-field"><span>VRF</span><select value={vrf} disabled={loading} onChange={e => { setVrf(e.target.value); clearResult() }}><option value="">All VRFs</option>{vrfs.map(id => <option key={id} value={id}>{id}</option>)}</select></label>}
+        {isCiscoAsa && contexts.length > 1 && <label className="fw-sim-field"><span>Security context</span><select value={context} disabled={loading} onChange={e => { setContext(e.target.value); clearResult() }}><option value="">All contexts</option>{contexts.map(id => <option key={id} value={id}>{id}</option>)}</select></label>}
+        {isJuniper && instances.length > 1 && <label className="fw-sim-field"><span>Routing instance</span><select value={instance} disabled={loading} onChange={e => { setInstance(e.target.value); clearResult() }}><option value="">All instances</option>{instances.map(id => <option key={id} value={id}>{id}</option>)}</select></label>}
         {isCheckpoint && gatewayOptions.length > 0 && <label className="fw-sim-field"><span>Gateway / member</span><select value={gatewayContext} disabled={loading} onChange={e => { setGatewayContext(e.target.value); clearResult() }}><option value="">All collected contexts</option>{gatewayOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>}
         {!isFortiGate && !isJuniper && !isCheckpoint && !isCiscoAsa && (
           <label className="fw-sim-field">

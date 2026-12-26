@@ -194,6 +194,8 @@ def trace_fortigate_packet(
         if not vdom or vdom.lower() == "all":
             vdom = selected[0].vdom or "root"
 
+    trace_vrf = (selected[0].vrf or 0) if ingress_interface else None
+
     # Discover address-matching VIPs independently of reverse routing. A
     # concrete binding supplies a hypothetical ingress, never observed ingress.
     def in_scope(vip):
@@ -218,14 +220,15 @@ def trace_fortigate_packet(
             vip_ingresses.add((vip.vdom or "root", records[0].name))
     inferred_vip = False
     # Step 1: Ingress & RPF
-    ing_res = lookup_fortigate_route(config, s_ip, vdom=vdom)
+    ing_res = lookup_fortigate_route(config, s_ip, vdom=vdom, vrf=trace_vrf)
     if not ingress_interface and len(vip_ingresses) == 1 and len(address_vips) == 1:
         vip_scope, vip_interface = next(iter(vip_ingresses))
         winner = ing_res.get("winner") or {}
         if ing_res["ambiguous"] or winner.get("interface") != vip_interface or winner.get("vdom") != vip_scope:
             vdom, ingress_interface = vip_scope, vip_interface
             inferred_vip = True
-            ing_res = lookup_fortigate_route(config, s_ip, vdom=vdom)
+            trace_vrf = context.interfaces[(vip_scope, vip_interface)].vrf or 0
+            ing_res = lookup_fortigate_route(config, s_ip, vdom=vdom, vrf=trace_vrf)
             warnings.append("Ingress candidate selected from the destination VIP binding; actual ingress is unverified.")
     ing_winner = ing_res.get("winner")
     reverse_iface = str(ing_winner.get("interface", "-")) if ing_winner else "-"
@@ -243,6 +246,8 @@ def trace_fortigate_packet(
     if selected and (not vdom or vdom.lower() == "all"):
         vdom = selected[0].vdom or "root"
         aliases = _fg_interface_aliases(config, vdom)
+    if selected:
+        trace_vrf = selected[0].vrf or 0
     ingress_evidence = {"ingress_candidates": reverse_paths, "trace_vdom": vdom, "ingress_name": src_iface if src_iface != "-" else None,
                         "vip_candidates": [vip_evidence(vip) for vip in address_vips],
                         "reverse_vips": reverse_vips, "ingress_basis": "vip_binding" if inferred_vip else "selected" if ingress_interface else "reverse_route"}
@@ -411,7 +416,7 @@ def trace_fortigate_packet(
         ingress_evidence["translated_destination"] = f"{post_dst_ip}:{post_dst_port}" if post_dst_port else post_dst_ip
 
     # Step 3: Egress Route (LPM)
-    eg_res = lookup_fortigate_route(config, post_dst_ip, vdom=vdom)
+    eg_res = lookup_fortigate_route(config, post_dst_ip, vdom=vdom, vrf=trace_vrf)
     ingress_evidence["egress_candidates"] = eg_res["candidate_interfaces"]
     ingress_evidence["sdwan_zones"] = sorted({zone for candidate in eg_res.get("best_candidates", ()) for zone in candidate.get("sdwan_zones", ())})
     eg_winner = eg_res.get("winner")
@@ -692,7 +697,7 @@ def trace_paloalto_packet(
     # Step 1: Ingress & RPF
     ing_res = lookup_paloalto_route(config, s_ip, virtual_router=virtual_router)
     ing_w = ing_res.get("winner")
-    if (virtual_router or "all").lower() == "all" and len(ing_res.get("virtual_routers", ())) > 1:
+    if ing_res.get("multiple_contexts") or ing_res.get("ambiguous"):
         return {"valid": True, "vendor": "palo_alto", "verdict": "INDETERMINATE", "src": s_ip,
                 "dst": f"{d_ip}:{port_clean}".rstrip(":"), "policy": "Not evaluated (router context unresolved)",
                 "steps": [{"step": "1", "stage": "Routing context", "outcome": "Select a virtual / logical router",
@@ -772,6 +777,10 @@ def trace_paloalto_packet(
     # NAT uses the original packet and original egress zone.
     eg_res = lookup_paloalto_route(config, d_ip, virtual_router=virtual_router)
     eg_w = eg_res.get("winner")
+    if eg_res.get("ambiguous") or eg_res.get("unresolved_routes") or (not eg_w and eg_res.get("dynamic_routing")):
+        return {"valid": True, "vendor": "palo_alto", "verdict": "INDETERMINATE", "src": s_ip, "dst": f"{d_ip}:{port_clean}".rstrip(":"),
+                "policy": "Not evaluated (routing eligibility unresolved)", "steps": steps,
+                "warnings": [*warnings, *eg_res.get("unresolved_routes", ()), "Configured egress selection requires routing evidence."]}
     dst_iface = str(eg_w.get("interface", "-")) if eg_w else "-"
     dst_zone = zone_map.get(dst_iface, "any") if dst_iface != "-" else "any"
     if dst_iface == "-":
@@ -862,6 +871,10 @@ def trace_paloalto_packet(
         post_dst_port = str(nat_match.get("static_destination_port") or port_clean)
         eg_res = lookup_paloalto_route(config, post_dst_ip, virtual_router=virtual_router)
         eg_w = eg_res.get("winner")
+        if eg_res.get("ambiguous") or eg_res.get("unresolved_routes"):
+            return {"valid": True, "vendor": "palo_alto", "verdict": "INDETERMINATE", "src": s_ip, "dst": f"{d_ip}:{port_clean}".rstrip(":"),
+                    "policy": "Not evaluated (post-NAT route unresolved)", "steps": steps,
+                    "warnings": [*warnings, *eg_res.get("unresolved_routes", ()), "Post-NAT egress selection unverified."]}
         dst_iface = str(eg_w.get("interface", "-")) if eg_w else "-"
         dst_zone = zone_map.get(dst_iface, "any")
         steps.append({"step": "4", "stage": "Post-NAT Route",
@@ -1056,7 +1069,7 @@ def trace_cisco_asa_packet(
 
     # Step 1: Ingress interface lookup
     ing_res = lookup_cisco_asa_route(config, s_ip, derived=derived, context=context)
-    ing_w = ing_res.get("winner")
+    ing_w = ing_res.get("winner") if not ing_res.get("ambiguous") else None
     reverse_iface = ing_w["interface"] if ing_w else "-"
     src_iface = ingress_interface or reverse_iface
     src_sec = sec_map.get(src_iface.lower()) if src_iface != "-" else None
@@ -1124,6 +1137,10 @@ def trace_cisco_asa_packet(
     # Step 3: Egress route lookup
     eg_res = lookup_cisco_asa_route(config, post_dst_ip, derived=derived, context=context)
     eg_w = eg_res.get("winner")
+    if eg_res.get("ambiguous") or eg_res.get("unresolved_routes") or (not eg_w and eg_res.get("dynamic_routing")):
+        return {"valid": True, "vendor": "cisco_asa", "verdict": "INDETERMINATE", "src": s_ip, "dst": f"{d_ip}:{port_clean}".rstrip(":"),
+                "policy": "Not evaluated (routing eligibility unresolved)", "steps": steps,
+                "warnings": [*warnings, *eg_res.get("unresolved_routes", ()), "Configured egress selection requires routing evidence."]}
     dst_iface = eg_w["interface"] if eg_w else "-"
     dst_sec = sec_map.get(dst_iface.lower()) if dst_iface != "-" else None
     if eg_w:

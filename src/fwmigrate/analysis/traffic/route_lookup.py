@@ -1,4 +1,4 @@
-"""Longest-Prefix-Match (LPM) Route Lookup for FortiGate and Palo Alto configs."""
+"""Configuration-only connected/static route candidate lookup; not a live FIB."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from fwmigrate.vendors.fortigate.model.route_static import (
 )
 from fwmigrate.vendors.fortigate.exposure_context import ExposureContext
 from fwmigrate.vendors.palo_alto.model.source import PANOSConfig
+from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
 
 
 def _parse_int(val: Any, default: int) -> int:
@@ -33,11 +34,32 @@ def _parse_network(cidr_or_mask: str | None) -> IPv4Network | IPv6Network | None
         return None
 
 
+def _rank_configured(candidates, contexts, context_key):
+    """Rank only inside one known forwarding context.
+
+    A winner is a configured preference, never proof of installation. Keep
+    ties explicit for consumers which must not choose an arbitrary egress.
+    """
+    candidates.sort(key=lambda row: (context_key(row), row["_sort"]))
+    eligible = [row for row in candidates if row.get("effective_state") not in {"INELIGIBLE", "CONDITIONAL_ONLY"}]
+    multiple = len(contexts | {context_key(row) for row in candidates}) > 1
+    best = [] if multiple or not eligible else [row for row in eligible if row["_sort"] == eligible[0]["_sort"]]
+    for row in candidates:
+        row.pop("_sort", None)
+    ambiguous = multiple or len({(row["type"], row["interface"], row.get("gateway") or row.get("next_hop")) for row in best}) > 1
+    return best, ambiguous, multiple
+
+
+def _pa_scope(row):
+    return pan_scope_identity(row.scope) if row.scope is not None else ""
+
+
 def lookup_fortigate_route(
     config: FGConfig,
     dest_ip: str,
     *,
     vdom: str | None = None,
+    vrf: int | None = None,
 ) -> dict[str, Any]:
     """Perform LPM route lookup across FortiGate connected interfaces and static routes."""
     raw_ip = (dest_ip or "").strip()
@@ -48,6 +70,7 @@ def lookup_fortigate_route(
 
     vdom_filter = (vdom or "").strip()
     vdom_set: set[str] = set()
+    routing_contexts: set[tuple[str, int]] = set()
     context = ExposureContext(config)
     unresolved = []
     addresses = {}
@@ -92,10 +115,16 @@ def lookup_fortigate_route(
             continue
         if (iface.type or "").strip().lower() == "zone":
             continue
+        iface_vrf = iface.vrf or 0
+        if vrf is not None and iface_vrf != vrf:
+            continue
+        routing_contexts.add((iface_vdom, iface_vrf))
         if not context.active(iface):
             continue
 
         ip_candidates: list[str] = []
+        if (iface.mode or "").lower() in {"dhcp", "pppoe"}:
+            unresolved.append(f"Interface {iface_vdom}/{iface.name}: learned address/default route unverified")
         if iface.ip:
             ip_candidates.append(iface.ip)
         for sec in iface.secondary_ips:
@@ -112,6 +141,7 @@ def lookup_fortigate_route(
                 candidates.append(
                     {
                         "vdom": iface_vdom,
+                        "vrf": iface_vrf,
                         "type": "Connected",
                         "destination": str(net),
                         "prefix_len": net.prefixlen,
@@ -141,17 +171,19 @@ def lookup_fortigate_route(
         else:
             net = static_route_network(sr)
             nets = [net] if net is not None else None
-        if nets is None:
+        if nets is None or any(net is None for net in nets):
             unresolved.append(f"Route #{sr.seq_num}: unresolved destination")
             continue
+        nets = [net for net in nets if net.version == target.version and target in net]
         if sr.src and sr.src not in {"0.0.0.0 0.0.0.0", "0.0.0.0/0", "::/0"}:
-            unresolved.append(f"Route #{sr.seq_num}: source-specific route")
+            if nets:
+                unresolved.append(f"Route #{sr.seq_num}: source-specific route")
             continue
         is_blackhole = (sr.blackhole or "").lower() == "enable"
         zones = static_route_zones(sr, config)
         paths = []
         if is_blackhole:
-            paths = [("blackhole", "Blackhole")]
+            paths = [("blackhole", "Blackhole", sr.vrf or 0, None)]
         elif zones:
             for sdwan in config.sdwans:
                 if (sdwan.vdom or "root") != sr_vdom or sdwan.status == "disable":
@@ -159,25 +191,38 @@ def lookup_fortigate_route(
                 for member in sdwan.members:
                     iface = context.interfaces.get((sr_vdom, member.interface))
                     if (member.zone or "virtual-wan-link") in zones and member.status != "disable" and iface and context.active(iface):
-                        paths.append((iface.name, member.gateway or "Dynamic / unverified"))
+                        paths.append((iface.name, member.gateway or "Dynamic / unverified", iface.vrf or 0, member.priority))
             if not paths:
-                unresolved.append(f"Route #{sr.seq_num}: SD-WAN members unresolved")
-                paths = [("-", "Unresolved SD-WAN")]
+                if nets:
+                    unresolved.append(f"Route #{sr.seq_num}: SD-WAN members unresolved")
+                paths = [("-", "Unresolved SD-WAN", sr.vrf or 0, None)]
         elif sr.device:
             iface = context.interfaces.get((sr_vdom, sr.device))
             if iface is not None and not context.active(iface):
                 continue
-            paths = [(sr.device, sr.gateway or "-")]
+            if iface is None and nets:
+                unresolved.append(f"Route #{sr.seq_num}: configured interface {sr.device} unresolved")
+            paths = [(sr.device, sr.gateway or "-", (iface.vrf or 0) if iface is not None else (sr.vrf or 0), None)]
         else:
-            paths = [("-", sr.gateway or "-")]
-            unresolved.append(f"Route #{sr.seq_num}: egress unresolved")
-        for net in nets:
-            if net is None or net.version != target.version or target not in net:
+            paths = [("-", sr.gateway or "-", sr.vrf or 0, None)]
+            if nets:
+                unresolved.append(f"Route #{sr.seq_num}: egress unresolved")
+        for iface_name, gateway, path_vrf, member_priority in dict.fromkeys(paths):
+            if sr.vrf is not None and path_vrf != sr.vrf:
+                if nets:
+                    unresolved.append(f"Route #{sr.seq_num}: explicit VRF and egress VRF differ")
                 continue
-            dist, prio = static_route_preference(sr, zones)
-            for iface_name, gateway in dict.fromkeys(paths):
+            if vrf is not None and path_vrf != vrf:
+                continue
+            routing_contexts.add((sr_vdom, path_vrf))
+            for net in nets:
+                dist, prio = static_route_preference(sr, zones)
+                # Member priority applies to generated SD-WAN routes. Do not
+                # treat SLA cost or a service-rule preference as a RIB metric.
+                if zones and sr.priority is None and member_priority is not None:
+                    prio = member_priority
                 candidates.append({
-                    "vdom": sr_vdom, "type": "Blackhole" if is_blackhole else "SD-WAN" if zones else "Static",
+                    "vdom": sr_vdom, "vrf": path_vrf, "member_priority": member_priority, "type": "Blackhole" if is_blackhole else "SD-WAN" if zones else "Static",
                     "destination": str(net), "prefix_len": net.prefixlen,
                     "gateway": gateway, "interface": iface_name,
                     "distance": dist, "priority": prio, "comment": sr.comment or "-",
@@ -185,17 +230,13 @@ def lookup_fortigate_route(
                     "_sort": (-net.prefixlen, dist, prio),
                 })
 
-    candidates.sort(key=lambda c: c["_sort"])
-    best = [c for c in candidates if c["_sort"] == candidates[0]["_sort"]] if candidates else []
+    best, ambiguous, multiple = _rank_configured(candidates, routing_contexts, lambda row: (row["vdom"], row["vrf"]))
     paths = sorted({c["interface"] for c in best if c["interface"] not in {"-", "blackhole"}})
     dynamic = any(
         (not vdom_filter or vdom_filter.lower() == "all" or (row.vdom or "root").lower() == vdom_filter.lower())
         for row in (*config.router_bgp, *config.router_ospf, *config.router_ospf6, *config.router_rip)
     )
-    ambiguous = bool(best and (len({(c["vdom"], c["interface"], c["gateway"]) for c in best}) > 1
-                               or best[0]["type"] == "SD-WAN" or best[0]["interface"] == "-"))
-    for cand in candidates:
-        cand.pop("_sort", None)
+    ambiguous = ambiguous or bool(best and (best[0]["type"] == "SD-WAN" or best[0]["interface"] == "-"))
 
     active_pr = sum(
         1
@@ -208,11 +249,12 @@ def lookup_fortigate_route(
         "valid": True,
         "vendor": "fortigate",
         "dest_ip": str(target),
-        "winner": candidates[0] if candidates else None,
+        "winner": best[0] if best else None,
         "candidates": candidates,
         "best_candidates": best,
+        "multiple_contexts": multiple,
         "candidate_interfaces": paths,
-        "selection_status": "unverified" if ambiguous or dynamic or unresolved else "configured",
+        "selection_status": "unverified" if ambiguous or dynamic or unresolved or active_pr else "configured",
         "ambiguous": ambiguous,
         "dynamic_routing": dynamic,
         "unresolved_routes": list(dict.fromkeys(unresolved)),
@@ -221,31 +263,34 @@ def lookup_fortigate_route(
     }
 
 
-def _pa_interface_networks(config: PANOSConfig) -> dict[str, list[IPv4Network | IPv6Network]]:
-    iface_nets: dict[str, list[IPv4Network | IPv6Network]] = {}
+def _pa_interface_networks(config: PANOSConfig):
+    iface_nets = {}
+    down = {(_pa_scope(row), row.name) for row in config.interfaces if (row.link_state or "").strip().lower() == "down"}
 
-    def _add(name: str | None, ip_str: str | None) -> None:
+    def _add(scope: str, name: str | None, ip_str: str | None) -> None:
         if not name:
             return
         net = _parse_network(ip_str)
-        if net is not None:
-            iface_nets.setdefault(name.strip(), []).append(net)
+        if net is not None and net.prefixlen:
+            iface_nets.setdefault((scope, name.strip()), []).append(net)
 
     for iface in config.interfaces:
         if (iface.link_state or "").strip().lower() == "down":
             continue
         for ip_str in iface.ipv4_addresses or []:
-            _add(iface.name, ip_str)
+            _add(_pa_scope(iface), ip_str)
         for ip6 in iface.ipv6_addresses or []:
             if (ip6.enable or "yes").lower() != "no":
-                _add(iface.name, ip6.address)
+                _add(_pa_scope(iface), ip6.address)
 
     for unit in config.interface_units:
+        if (_pa_scope(unit), unit.parent) in down:
+            continue
         for ip_str in unit.ipv4_addresses or []:
-            _add(unit.name, ip_str)
+            _add(_pa_scope(unit), ip_str)
         for ip6 in unit.ipv6_addresses or []:
             if (ip6.enable or "yes").lower() != "no":
-                _add(unit.name, ip6.address)
+                _add(_pa_scope(unit), ip6.address)
 
     return iface_nets
 
@@ -281,18 +326,26 @@ def lookup_paloalto_route(
     vr_names: list[str] = []
     candidates: list[dict[str, Any]] = []
 
-    def _eval_router(router_name: str, interfaces: list[str], static_routes: list[Any], static_ad: int) -> None:
+    routing_contexts: set[tuple[str, str]] = set()
+    unresolved = []
+    dynamic = False
+
+    def _eval_router(router_name: str, router_scope: str, interfaces: list[str], static_routes: list[Any], static_ad: int, dynamic_configured: bool) -> None:
+        nonlocal dynamic
         if router_name not in vr_names:
             vr_names.append(router_name)
         if vr_filter.lower() != "all" and router_name.lower() != vr_filter.lower():
             return
 
+        routing_contexts.add((router_scope, router_name))
+        dynamic = dynamic or dynamic_configured
         for iname in interfaces:
-            for net in iface_nets.get(iname.strip(), []):
+            for net in iface_nets.get((router_scope, iname.strip()), []):
                 if net.version == target.version and target in net:
                     candidates.append(
                         {
                             "virtual_router": router_name,
+                            "scope": router_scope,
                             "type": "Connected",
                             "route_name": f"connected ({iname.strip()})",
                             "destination": str(net),
@@ -310,20 +363,31 @@ def lookup_paloalto_route(
             if net is None or net.version != target.version:
                 continue
             if target in net:
+                table = str(sr.route_table or "").strip().lower().replace("_", "-").replace(" ", "-")
+                if table in {"no-install", "noinstall", "multicast"}:
+                    continue
+                if sr.interface and any(_pa_scope(iface) == router_scope and iface.name == sr.interface and (iface.link_state or "").lower() == "down" for iface in config.interfaces):
+                    continue
                 ad = _parse_int(sr.admin_distance, static_ad)
                 metric = _parse_int(sr.metric, 10)
                 nh_type = sr.nexthop_type or "-"
                 nh_val = sr.nexthop_ip_address or sr.nexthop or "-"
                 nh_display = f"{nh_type}: {nh_val}" if nh_type not in ("-", "none") and nh_val != "-" else (nh_type if nh_type != "-" else nh_val)
+                discard = nh_type.lower() in {"discard", "blackhole", "reject"}
+                conditional = bool((sr.path_monitor and sr.path_monitor.enabled != "no") or (sr.bfd_profile and sr.bfd_profile.lower() not in {"none", "disable", "disabled"}))
+                if conditional or nh_type.lower() in {"next-vr", "next-router", "next-lr"} or (not sr.interface and not discard):
+                    unresolved.append(f"Route {router_name}/{sr.name}: next-hop or monitored eligibility unverified")
                 candidates.append(
                     {
                         "virtual_router": router_name,
-                        "type": "Static",
+                        "scope": router_scope,
+                        "type": "Blackhole" if discard else "Static",
+                        "effective_state": "CONDITIONAL" if conditional else "CONFIGURED",
                         "route_name": sr.name or "-",
                         "destination": str(net),
                         "prefix_len": net.prefixlen,
                         "next_hop": nh_display,
-                        "interface": sr.interface or "-",
+                        "interface": "blackhole" if discard else sr.interface or "-",
                         "ad": ad,
                         "metric": metric,
                         "_sort": (-net.prefixlen, ad, metric),
@@ -334,25 +398,30 @@ def lookup_paloalto_route(
         vr_name = vr.name or "default"
         ad_map = vr.admin_dists or {}
         static_ad = _parse_int(ad_map.get("static"), 10)
-        _eval_router(vr_name, vr.interfaces or [], vr.static_routes or [], static_ad)
+        _eval_router(vr_name, _pa_scope(vr), vr.interfaces or [], vr.static_routes or [], static_ad,
+                     any(proto is not None and (proto.enable or "").lower() != "no" for proto in (vr.bgp, vr.ospf, vr.ospfv3, vr.rip)))
 
     for lr in config.logical_routers:
         lr_name = lr.name or "default"
         for vrf in lr.vrfs or []:
             vrf_label = f"{lr_name}/{vrf.name}" if vrf.name else lr_name
-            vrf_intfs = _extract_raw_interfaces(vrf.raw_extra or {})
-            _eval_router(vrf_label, vrf_intfs, vrf.static_routes or [], 10)
+            vrf_intfs = vrf.interfaces or _extract_raw_interfaces(vrf.raw_extra or {})
+            _eval_router(vrf_label, _pa_scope(lr), vrf_intfs, vrf.static_routes or [], 10, bool(vrf.routing_protocol))
 
-    candidates.sort(key=lambda c: c["_sort"])
-    for cand in candidates:
-        cand.pop("_sort", None)
+    best, ambiguous, multiple = _rank_configured(candidates, routing_contexts, lambda row: (row["scope"], row["virtual_router"]))
 
     return {
         "valid": True,
         "vendor": "palo_alto",
         "dest_ip": str(target),
-        "winner": candidates[0] if candidates else None,
+        "winner": best[0] if best else None,
         "candidates": candidates,
+        "best_candidates": best,
+        "multiple_contexts": multiple,
+        "ambiguous": ambiguous,
+        "dynamic_routing": dynamic,
+        "unresolved_routes": list(dict.fromkeys(unresolved)),
+        "selection_status": "unverified" if ambiguous or dynamic or unresolved else "configured",
         "virtual_routers": sorted(vr_names),
     }
 
@@ -373,6 +442,8 @@ def lookup_cisco_asa_route(
 
     ctx_filter = (context or "").strip()
     ctx_set: set[str] = set()
+    routing_contexts: set[str] = set()
+    unresolved = []
     candidates: list[dict[str, Any]] = []
 
     for iface in getattr(config, "interfaces", ()) or ():
@@ -380,6 +451,7 @@ def lookup_cisco_asa_route(
         ctx_set.add(ctx_label)
         if ctx_filter and ctx_filter.lower() != "all" and ctx_label.lower() != ctx_filter.lower():
             continue
+        routing_contexts.add(ctx_label)
         if getattr(iface, "shutdown", False):
             continue
         if (getattr(iface, "administrative_state", "") or "").strip().lower() == "down":
@@ -430,10 +502,20 @@ def lookup_cisco_asa_route(
         ctx_set.add(ctx_label)
         if ctx_filter and ctx_filter.lower() != "all" and ctx_label.lower() != ctx_filter.lower():
             continue
+        routing_contexts.add(ctx_label)
         net = _parse_network(route.normalized_destination)
         if net is None or net.version != target.version:
             continue
         if target in net:
+            if route.tunneled:
+                # A separate default used by traffic from a terminating VPN.
+                # Destination-only input cannot establish that applicability.
+                unresolved.append(f"Context {ctx_label}: tunneled VPN default is conditional")
+            matching = [iface for iface in config.interfaces if (iface.source_context or "global") == ctx_label and route.interface in {iface.name, iface.nameif}]
+            if matching and all(iface.shutdown or (iface.administrative_state or "").lower() == "down" for iface in matching):
+                continue
+            if not matching or route.track_id is not None:
+                unresolved.append(f"Context {ctx_label}: route {net} interface or tracked eligibility unverified")
             ad = int(route.effective_administrative_distance)
             gateway = route.resolved_gateway or route.gateway or ("Tunneled" if route.tunneled else "-")
             candidates.append(
@@ -441,6 +523,7 @@ def lookup_cisco_asa_route(
                     "context": ctx_label,
                     "virtual_router": ctx_label,
                     "type": "Tunneled" if route.tunneled else "Static",
+                    "effective_state": "CONDITIONAL_ONLY" if route.tunneled else "CONDITIONAL" if route.track_id is not None else "CONFIGURED",
                     "destination": str(net),
                     "prefix_len": net.prefixlen,
                     "gateway": gateway,
@@ -451,15 +534,19 @@ def lookup_cisco_asa_route(
                 }
             )
 
-    candidates.sort(key=lambda c: c["_sort"])
-    for cand in candidates:
-        cand.pop("_sort", None)
-
+    best, ambiguous, multiple = _rank_configured(candidates, routing_contexts, lambda row: row["context"])
+    dynamic = bool(config.dynamic_routing or config.bgp_processes)
     return {
         "valid": True,
         "vendor": "cisco_asa",
         "dest_ip": str(target),
-        "winner": candidates[0] if candidates else None,
+        "winner": best[0] if best else None,
         "candidates": candidates,
+        "best_candidates": best,
+        "multiple_contexts": multiple,
+        "ambiguous": ambiguous,
+        "dynamic_routing": dynamic,
+        "unresolved_routes": list(dict.fromkeys(unresolved)),
+        "selection_status": "unverified" if ambiguous or dynamic or unresolved else "configured",
         "contexts": sorted(ctx_set or {"global"}),
     }

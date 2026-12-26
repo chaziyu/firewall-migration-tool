@@ -107,7 +107,7 @@ class SimulatorsService:
         cfg = _extract_config(vendor, entry)
         dest_ip = str(params.get("dest_ip") or "")
         if vendor == "fortigate":
-            result = lookup_fortigate_route(cfg, dest_ip, vdom=params.get("vdom"))
+            result = lookup_fortigate_route(cfg, dest_ip, vdom=params.get("vdom"), vrf=params.get("vrf"))
         elif vendor == "palo_alto":
             result = lookup_paloalto_route(
                 cfg,

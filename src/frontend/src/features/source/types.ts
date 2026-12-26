@@ -336,12 +336,17 @@ export type PolicyLookupResponse = {
 
 export type RouteLookupRequest = {
   dest_ip: string
+  vrf?: number
+  context?: string
+  routing_instance?: string
   gateway_context?: string
   vdom?: string
   virtual_router?: string
 }
 
 export type RouteCandidate = {
+  vrf?: number
+  member_priority?: number | null
   gateway_context?: string | null
   scope?: string | null
   configured_priority?: number | string | null
@@ -376,6 +381,7 @@ export type RouteLookupResponse = {
   winner?: RouteCandidate | null
   candidates?: RouteCandidate[]
   best_candidates?: RouteCandidate[]
+  multiple_contexts?: boolean
   ambiguous?: boolean
   dynamic_routing?: boolean
   unresolved_routes?: string[]
