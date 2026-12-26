@@ -446,7 +446,7 @@ end
                  "plan_dhcp", "plan_policies", "plan_nat", "plan_vpn_crypto"):
         monkeypatch.setattr(planner, name, forbidden)
     monkeypatch.setattr(review, "clone_analysis", forbidden)
-    monkeypatch.setattr(pair_review, "auto_review_results", forbidden)
+    monkeypatch.setattr(pair_review, "build_review_evidence", forbidden)
     for name in ("validate_vpn_parameters", "inspection_design_groups", "interface_consumers",
                  "site_to_site_phase1", "validate_source_interfaces", "vpn_parameter_requirements",
                  "management_profile_groups", "policy_identity_groups", "interface_scope_suggestions"):

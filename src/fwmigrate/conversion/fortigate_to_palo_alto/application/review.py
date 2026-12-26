@@ -2,9 +2,7 @@ from .. import (
     PANDecisionMode,
     PANDecisionReviewState,
     build_decision_set,
-    build_recommendations,
 )
-from ..auto_decisions import classify_auto_decisions
 from ..requirements import build_mapping_requirements
 from ..review.review_context import build_review_context
 from ..review.review_evidence import build_review_evidence
@@ -103,14 +101,6 @@ def decision_evidence(decision_set, target_findings):
     }
 
 
-def auto_review_results(config, derived, decisions, target, device):
-    results = classify_auto_decisions(config, derived, decisions, target, device)
-    for finding in validate_against_target(config, decisions, target, device):
-        result = results.setdefault(finding.decision_key, {})
-        result.update(status="CONFLICT", reason=finding.message)
-    return results
-
-
 def evidence_summary(decision_set, evidence):
     values = [evidence[item.key] for item in decision_set.decisions]
     return {
@@ -138,10 +128,9 @@ def build_review_state(config, derived, source_digest, *, previous_document=None
     target_warnings = {}
     if target is not None and target_device:
         decisions, target_warnings = suggest_from_target(config, decisions, target, target_device)
-    auto = auto_review_results(config, derived, decisions, target, target_device)
     candidates = discover_target_candidates(config, decisions, target, target_device,
         evidence=review_evidence) if target is not None and target_device else {}
-    decisions = apply_review_suggestions(decisions, auto, candidates=candidates)
+    decisions = apply_review_suggestions(decisions, candidates=candidates)
     if not include_presentation:
         # The deterministic draft independently validates its plan and builds
         # coverage/findings. Legacy review cards and recommendation summaries
@@ -163,7 +152,6 @@ def build_review_state(config, derived, source_digest, *, previous_document=None
         'decision_candidates': candidates,
         'review_workflow': workflow,
         'review_context': context,
-        'auto_decisions': auto,
         'target_findings': findings,
         'decision_evidence': evidence,
         'target_warnings': target_warnings,

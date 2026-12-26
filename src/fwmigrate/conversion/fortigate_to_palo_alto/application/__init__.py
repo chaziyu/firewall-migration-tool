@@ -16,7 +16,6 @@ from .decision_documents import (
 )
 from .review import (
     InterfaceMappingConfirmationError,
-    auto_review_results,
     build_review_state,
     confirm_interface_mappings,
     decision_evidence,
@@ -33,12 +32,6 @@ from .. import (
 )
 from ..design.deterministic import approve_draft, build_deterministic_draft, draft_context
 from ..pipeline import run_migration_pipeline
-from ..decision_propagation import (
-    MigrationRuleType,
-    apply_repeated_zone_action,
-    apply_zone_to_members,
-    rule_affected_decision_keys,
-)
 from ..plan_dependencies import build_plan_dependency_index, item_key
 from ..recommendations.support_guidance import build_support_guidance
 from ..target.evidence import (
@@ -58,7 +51,6 @@ from ..requirements import build_mapping_requirements
 from ..review.review_context import build_review_context
 from ..review.review_evidence import build_review_evidence
 from ..review.review_workflow import build_review_workflow
-from ..auto_decisions import classify_auto_decisions
 
 __all__ = [
     "ARTIFACT_ELIGIBILITY_MESSAGES", "ArtifactEligibilityError", "DESIGN_APPROVAL_TTL_SECONDS", "approval_is_current",
@@ -68,19 +60,18 @@ __all__ = [
     "options_mapping",
     "build_review_state",
     "evidence_summary",
-    "auto_review_results", "decision_evidence",
+    "decision_evidence",
     "PANDecisionMode", "PANDecisionReviewState",
     "PANMigrationDecision", "PANMigrationDecisionSet", "PANMigrationOptions",
     "build_decision_set", "make_decision_key",
-    "MigrationRuleType", "apply_repeated_zone_action",
-    "apply_zone_to_members", "rule_affected_decision_keys", "build_plan_dependency_index",
+    "build_plan_dependency_index",
     "item_key", "build_support_guidance", "reconcile_target_evidence",
     "target_evidence_changed", "target_evidence_identity", "apply_target_intent",
     "classify_target_object_reuse", "assess_target_plan",
     "validate_target_plan", "target_device_metadata", "target_devices", "validate_plan",
     "discover_target_candidates", "suggest_from_target", "validate_against_target",
     "build_mapping_requirements", "build_review_context", "build_review_evidence",
-    "build_review_workflow", "classify_auto_decisions",
+    "build_review_workflow",
     "run_migration_pipeline", "build_deterministic_draft", "approve_draft",
     "draft_context", "confirm_interface_mappings", "InterfaceMappingConfirmationError",
 ]

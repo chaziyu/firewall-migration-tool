@@ -41,20 +41,8 @@ export type ReviewGroup = {
   candidates: Record<string, Candidate[]>
   source_evidence: Record<string, unknown>
   affected_count: number
-  dependent_decision_count: number
   next_action?: string | null
   conflicts?: Array<{ decision_key: string; code: string; message: string }>
-  actions?: Array<{ type: string; source_key: string; value: string; apply_to: string[] }>
-}
-
-export type RuleSuggestion = {
-  rule_type: string
-  source_vdom: string
-  source_zone: string
-  target_zone: string
-  confirmed_count: number
-  affected: string[]
-  apply_to: string[]
 }
 
 export type ArchitectureQuestion = {
@@ -76,7 +64,6 @@ export type ReviewData = {
   decision_candidates: Record<string, Candidate[]>
   review_groups: ReviewGroup[]
   review_summary: Record<string, number>
-  rule_suggestions: RuleSuggestion[]
   architecture_questions?: ArchitectureQuestion[]
   target_evidence: { device?: string; config_digest?: string } | null
   [key: string]: unknown

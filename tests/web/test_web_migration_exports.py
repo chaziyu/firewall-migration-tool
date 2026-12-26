@@ -77,8 +77,7 @@ def test_target_preview_adds_pending_evidence_based_suggestions():
 
     lan_zone = decisions[("lan", "target_zone")]
     assert lan_zone["suggested_value"] == "trust"
-    assert payload["auto_decisions"][lan_zone["key"]]["status"] == "DERIVED"
-    assert payload["auto_decisions"][lan_zone["key"]]["value"] == "trust"
+    assert "auto_decisions" not in payload
     assert "source_ip" in payload["decision_context"][lan_interface["key"]]
     assert "decision_candidates" not in payload["decision_document"]
     assert set(payload["review_summary"]) == {"auto_resolved", "ready_to_confirm", "choose_candidate", "needs_input", "conflicts", "confirmed"}
@@ -87,40 +86,6 @@ def test_target_preview_adds_pending_evidence_based_suggestions():
     assert lan_group["queue"] in {"READY_TO_CONFIRM", "CHOOSE_CANDIDATE", "NEEDS_INPUT"}
     assert decisions[("root", "vsys")]["suggested_value"] == "vsys1"
     assert decisions[("root", "virtual_router")]["suggested_value"] == "vr-main"
-
-
-def test_bulk_approval_rechecks_current_evidence():
-    client = create_app({"TESTING": True}).test_client()
-    source_preview, target_preview = _preview(client), _target_preview(client)
-    requirements = client.post("/api/migration/requirements", json={
-        "source": source_preview, "target_source": target_preview,
-    }).get_json()
-    safe_keys = [key for key, item in requirements["auto_decisions"].items()
-                 if item["status"] in {"VERIFIED", "DERIVED"}]
-    assert safe_keys
-    approved = client.post("/api/migration/decisions/approve", json={
-        "source": source_preview, "decision_document": requirements["decision_document"],
-        "decision_keys": safe_keys, "target_source": target_preview,
-    })
-    assert approved.status_code == 200
-    assert approved.get_json()["approved_count"] == len(safe_keys)
-    approved_items = {item["key"]: item for item in approved.get_json()["decisions"]["decisions"]}
-    assert all(approved_items[key]["review_state"] == "CONFIRMED" for key in safe_keys)
-    for key in safe_keys:
-        if requirements["auto_decisions"][key].get("uses_target_evidence"):
-            assert approved_items[key]["evidence_target_digest"] == requirements["target_evidence"]["config_digest"]
-            assert approved_items[key]["evidence_target_device"] == "integrated-fw"
-        else:
-            assert approved_items[key]["evidence_target_digest"] is None
-            assert approved_items[key]["evidence_target_device"] is None
-
-    manual_key = next(key for key, item in requirements["auto_decisions"].items()
-                      if item["status"] == "MANUAL")
-    rejected = client.post("/api/migration/decisions/approve", json={
-        "source": source_preview, "decision_document": requirements["decision_document"],
-        "decision_keys": [manual_key], "target_source": target_preview,
-    })
-    assert rejected.status_code == 400
 
 
 def test_migrate_rejects_unsigned_automated_decision_document():
@@ -142,18 +107,19 @@ def test_migrate_rejects_unsigned_automated_decision_document():
 
 def test_legacy_automation_endpoint_is_retired():
     client = create_app({"TESTING": True}).test_client()
-    assert client.post("/api/migration/automation/run", json={}).status_code == 404
+    for endpoint in ("automation/run", "decisions/approve", "rules/apply"):
+        assert client.post(f"/api/migration/{endpoint}", json={}).status_code == 404
 
 
 def _historical_auto_document(requirements):
     # Historical document fixture; stale-evidence checks still apply.
     document = json.loads(json.dumps(requirements["decision_document"]))
     for row in document["decisions"]:
-        result = requirements["auto_decisions"].get(row["key"], {})
-        if result.get("status") in {"VERIFIED", "DERIVED"} and result.get("uses_target_evidence"):
-            row.update(value=result["value"], review_state="CONFIRMED",
-                       evidence_source="DERIVED", evidence_type="AUTOMATION_" + result["status"],
-                       evidence_value=result["value"], target_object=result["value"],
+        if row.get("suggested_value") and row.get("evidence_source") == "TARGET":
+            value = row["suggested_value"]
+            row.update(value=value, review_state="CONFIRMED",
+                       evidence_source="DERIVED", evidence_type="AUTOMATION_VERIFIED",
+                       evidence_value=value, target_object=value,
                        evidence_target_digest=requirements["target_evidence"]["config_digest"],
                        evidence_target_device=requirements["target_evidence"]["device"])
     return document
@@ -169,34 +135,6 @@ def test_source_only_requirements_show_facts_and_next_action_without_candidates(
     context = payload["decision_context"][decision["key"]]
     assert context["affected_count"] >= 0
     assert context["source_ip"]
-
-
-def test_zone_rule_applies_only_requested_related_decisions_and_confirms_them():
-    client = create_app({"TESTING": True}).test_client()
-    preview_id = _preview(client)
-    requirements = client.post("/api/migration/requirements", json={"source": preview_id}).get_json()
-    document = requirements["decision_document"]
-    zone = next(item for item in document["decisions"]
-                if item["source_kind"] == "zone" and item["source_name"] == "trust" and item["target_field"] == "target_zone")
-    zone.update(value="TRUST", review_state="CONFIRMED")
-    member = next(item for item in document["decisions"]
-                  if item["source_kind"] == "interface" and item["source_name"] == "lan" and item["target_field"] == "target_zone")
-    response = client.post("/api/migration/rules/apply", json={
-        "source": preview_id, "decision_document": document,
-        "rule_type": "APPLY_ZONE_TO_MEMBERS", "source_key": zone["key"],
-        "value": "TRUST", "apply_to": [member["key"]],
-    })
-    assert response.status_code == 200
-    updated = next(item for item in response.get_json()["decision_document"]["decisions"] if item["key"] == member["key"])
-    assert updated["value"] == "TRUST" and updated["review_state"] == "CONFIRMED"
-    assert updated["evidence_type"] == "ENGINEER_ZONE_TO_MEMBERS"
-
-    unrelated = client.post("/api/migration/rules/apply", json={
-        "source": preview_id, "decision_document": document,
-        "rule_type": "APPLY_ZONE_TO_MEMBERS", "source_key": zone["key"],
-        "value": "TRUST", "apply_to": ['["blue","interface","lan","target_zone"]'],
-    })
-    assert unrelated.status_code == 400
 
 
 def test_changed_target_evidence_restores_decisions_and_reports_staleness():

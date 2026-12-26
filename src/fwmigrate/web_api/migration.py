@@ -27,7 +27,6 @@ from fwmigrate.web_support.public_errors import safe_validation_message
 from fwmigrate.web_support.downloads import artifact_response
 from fwmigrate.web_support.request_controls import limit_export_response
 from fwmigrate.web_support.request_source import (
-    _clone_preview,
     _require_complete_collection,
     analyze_request_source,
     build_app_dependencies,
@@ -240,47 +239,6 @@ def register_migration_routes(
             if isinstance(exc, (ValueError, KeyError, TypeError)):
                 return jsonify({'success': False, 'error': safe_validation_message(exc, 'Invalid migration request')}), 400
             raise
-
-    @app.route('/api/migration/decisions/approve', methods=['POST'])
-    def approve_migration_decisions():
-        payload = request.get_json(silent=True)
-        try:
-            if not isinstance(payload, dict) or not isinstance(payload.get('decision_keys'), list) or not payload['decision_keys']:
-                raise ValueError('decision_keys must be a non-empty array')
-            if any(not isinstance(key, str) for key in payload['decision_keys']) or len(set(payload['decision_keys'])) != len(payload['decision_keys']):
-                raise ValueError('decision_keys must contain unique strings')
-            entry = _migration_source(payload)
-            return jsonify(
-                MigrationApprovalService().approve_decisions(
-                    payload,
-                    entry,
-                    target_context_loader=_target_evidence,
-                    cloned_analysis=_clone_preview(entry),
-                )
-            )
-        except (ValueError, KeyError, TypeError) as exc:
-            return jsonify({'success': False, 'error': safe_validation_message(exc, 'Invalid migration request')}), 400
-
-    @app.route('/api/migration/rules/apply', methods=['POST'])
-    def apply_migration_rule():
-        payload = request.get_json(silent=True)
-        try:
-            if not isinstance(payload, dict):
-                raise ValueError('A JSON object is required')
-            entry = _migration_source(payload)
-            return jsonify(
-                MigrationReviewService(_deps()).apply_migration_rule(
-                    payload,
-                    entry,
-                    target_context_loader=_target_evidence,
-                )
-            )
-        except (ValueError, KeyError, TypeError):
-            _LOGGER.error('Invalid migration rule request')
-            return jsonify({'success': False, 'error': 'Invalid migration rule request'}), 400
-        except Exception:
-            _LOGGER.error('Migration re-evaluation failed')
-            return jsonify({'success': False, 'error': 'Migration re-evaluation failed'}), 500
 
     def _retained_offline_plan(entry, approval):
         context = approval["context"]

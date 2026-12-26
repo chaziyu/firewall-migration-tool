@@ -145,7 +145,6 @@ class MigrationReviewService:
             "target_warnings": state["target_warnings"],
             "target_findings": [item.to_dict() for item in state["target_findings"]],
             "decision_evidence": state["decision_evidence"],
-            "auto_decisions": state["auto_decisions"],
             "evidence_summary": app_mod.evidence_summary(decisions, state["decision_evidence"]),
             "target_evidence": target_context.metadata if target_context else None,
             "target_evidence_changed": state["target_evidence_changed"],
@@ -215,101 +214,3 @@ class MigrationReviewService:
         response = self.build_review_payload(entry, {"target_context": target_context, **state})
         response["decision_document"]["draft_required"] = True
         return response
-
-    def apply_migration_rule(
-        self,
-        payload: dict[str, Any],
-        entry: AnalysisResult,
-        *,
-        target_context_loader: Callable[[dict[str, Any]], TargetEvidenceContext | None],
-    ) -> dict[str, Any]:
-        app_mod = _fg_pa_app()
-        if payload.get("rule_type") == "REPEATED_ZONE_ACTION":
-            document = payload.get("decision_document")
-            previous = app_mod.load_decision_document(document, entry.source_digest)
-            analysis = clone_analysis(entry)
-            decisions = app_mod.apply_repeated_zone_action(
-                analysis.extracted.config,
-                previous,
-                source_vdom=payload.get("source_vdom"),
-                source_zone=payload.get("source_zone"),
-                value=payload.get("value"),
-                apply_to=payload.get("apply_to"),
-            )
-            return {
-                "success": True,
-                "applied_count": len(payload["apply_to"]),
-                "decision_document": {
-                    **app_mod.build_decision_document(
-                        entry.source_digest,
-                        decisions,
-                        document.get("target_evidence"),
-                    ),
-                    "draft_required": True,
-                },
-            }
-        try:
-            raw_rule_type = payload.get("rule_type")
-            rule_type = (
-                app_mod.MigrationRuleType.ZONE_TO_MEMBERS
-                if raw_rule_type == "APPLY_ZONE_TO_MEMBERS"
-                else app_mod.MigrationRuleType(raw_rule_type)
-            )
-        except ValueError as exc:
-            raise ValueError("Unsupported migration rule") from exc
-
-        document = payload.get("decision_document")
-        previous = app_mod.load_decision_document(document, entry.source_digest)
-        analysis = clone_analysis(entry)
-        affected = app_mod.rule_affected_decision_keys(
-            analysis.extracted.config,
-            previous,
-            rule_type,
-            payload.get("source_key"),
-        )
-        apply_to = payload.get("apply_to")
-        if not isinstance(apply_to, list) or not apply_to or any(not isinstance(key, str) for key in apply_to):
-            raise ValueError("apply_to must be a non-empty array of decision keys")
-        if len(set(apply_to)) != len(apply_to) or not set(apply_to) <= set(affected):
-            raise ValueError("apply_to contains a decision outside the current server-validated rule scope")
-        if rule_type == app_mod.MigrationRuleType.ZONE_TO_MEMBERS:
-            decisions = app_mod.apply_zone_to_members(
-                analysis.extracted.config,
-                previous,
-                source_key=payload.get("source_key"),
-                value=payload.get("value"),
-                apply_to=apply_to,
-            )
-            return {
-                "success": True,
-                "applied_count": len(apply_to),
-                "decision_document": {
-                    **app_mod.build_decision_document(
-                        entry.source_digest,
-                        decisions,
-                        document.get("target_evidence"),
-                    ),
-                    "draft_required": True,
-                },
-            }
-        target_context = target_context_loader(payload)
-        results = app_mod.classify_auto_decisions(
-            analysis.extracted.config,
-            analysis.derived,
-            previous,
-            target_context.analysis if target_context else None,
-            target_context.selected_device if target_context else None,
-        )
-        return {
-            "success": True,
-            "re_evaluated_count": len(apply_to),
-            "auto_decisions": {key: results.get(key, {"status": "MANUAL"}) for key in apply_to},
-            "decision_document": {
-                **app_mod.build_decision_document(
-                    entry.source_digest,
-                    previous,
-                    target_context.metadata if target_context else document.get("target_evidence"),
-                ),
-                "draft_required": True,
-            },
-        }

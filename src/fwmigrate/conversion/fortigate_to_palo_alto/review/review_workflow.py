@@ -3,11 +3,6 @@
 from collections import Counter
 
 from fwmigrate.conversion.fortigate_to_palo_alto.decisions import PANDecisionMode, PANDecisionReviewState
-from fwmigrate.conversion.fortigate_to_palo_alto.decision_propagation import (
-    dependent_decision_keys, repeated_zone_action_suggestions, zone_member_decision_keys,
-)
-
-
 def _queue(decision, candidates, evidence):
     selectable = [item for item in candidates if item.get("available", True) and not item.get("contested")]
     if evidence == "CONFLICT":
@@ -25,7 +20,6 @@ def _queue(decision, candidates, evidence):
 
 
 def build_review_workflow(config, decisions, *, candidates, context, decision_evidence, target_warnings, target_findings=()):
-    dependencies = dependent_decision_keys(config, decisions)
     groups = {}
     queues = Counter()
     for decision in decisions.decisions:
@@ -38,7 +32,7 @@ def build_review_workflow(config, decisions, *, candidates, context, decision_ev
         group = groups.setdefault(identity, {"source_vdom": decision.source_vdom,
             "source_kind": decision.source_kind, "source_name": decision.source_name,
             "decision_keys": [], "decisions": [], "suggestions": {}, "candidates": {},
-            "source_evidence": {}, "affected_count": 0, "dependent_decision_count": 0,
+            "source_evidence": {}, "affected_count": 0,
             "next_action": None, "queues": []})
         item = decision.to_dict()
         conflicts = [finding.to_dict() for finding in target_findings if finding.decision_key == key]
@@ -54,15 +48,8 @@ def build_review_workflow(config, decisions, *, candidates, context, decision_ev
         facts = context.get(key, {})
         group["source_evidence"].update({name: value for name, value in facts.items() if name.startswith("source_")})
         group["affected_count"] = max(group["affected_count"], decision.affected_count)
-        group["dependent_decision_count"] += len(dependencies.get(key, ()))
         group["queues"].append(queue)
         group["next_action"] = group["next_action"] or facts.get("next_action") or target_warnings.get(key)
-        if decision.source_kind == "zone" and decision.target_field == "target_zone" and decision.review_state == PANDecisionReviewState.CONFIRMED:
-            apply_keys = zone_member_decision_keys(config, decisions, key)
-            if apply_keys:
-                group.setdefault("actions", []).append({"type": "APPLY_ZONE_TO_MEMBERS", "source_key": key,
-                    "value": decision.value, "apply_to": apply_keys})
-
     rank = {"vdom": 0, "interface": 1, "zone": 3}
     def group_order(group):
         kind = group["source_kind"]
@@ -127,5 +114,4 @@ def build_review_workflow(config, decisions, *, candidates, context, decision_ev
         "confirmed": sum(item.review_state == PANDecisionReviewState.CONFIRMED for item in decisions.decisions),
     }
     return {"review_summary": summary, "review_groups": result,
-            "architecture_questions": architecture_questions,
-            "rule_suggestions": repeated_zone_action_suggestions(config, decisions)}
+            "architecture_questions": architecture_questions}

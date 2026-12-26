@@ -21,11 +21,10 @@ export type PlanArtifact = {
   plan_status: string
   commands: string[]
   command_count: number
-  artifact: { commands: string[]; command_count: number; command_sha256: string; signature: string; report: PlanArtifact['report'] & { review?: { recommendations: PlanArtifact['recommendations']; support_guidance: PlanArtifact['support_guidance'] } }; decision_document?: DecisionDocument; _browser_ref?: string; [key: string]: unknown }
+  artifact: { commands: string[]; command_count: number; command_sha256: string; signature: string; report: PlanArtifact['report'] & { review?: { support_guidance: PlanArtifact['support_guidance'] } }; decision_document?: DecisionDocument; _browser_ref?: string; [key: string]: unknown }
   counts: Record<string, number>
   render_summary: Record<string, number>
   blocking_reasons: Array<Record<string, unknown>>
-  recommendations: Array<Record<string, unknown>>
   support_guidance?: Array<Record<string, unknown>>
   report: { items?: Array<Record<string, unknown>>; export_counts?: Record<string, number>; command_sha256?: string; workflow_mode?: string; destination_verified?: boolean; deployment_eligibility?: { eligible: boolean; reason: string | null }
     coverage?: { complete: boolean; unplanned_count: number; counts: Record<string, number>; unplanned: Array<Record<string, unknown>> } }
@@ -33,7 +32,7 @@ export type PlanArtifact = {
 }
 
 export const buildPlan = (source: SourceEvidence, document: unknown) =>
-  postMigrationJson<Omit<PlanArtifact, 'commands' | 'report' | 'decision_document' | 'recommendations' | 'support_guidance'>>('/api/migrate', source, {
+  postMigrationJson<Omit<PlanArtifact, 'commands' | 'report' | 'decision_document' | 'support_guidance'>>('/api/migrate', source, {
     compact_response: true,
     source_vendor: 'fortigate',
     target_vendor: 'palo_alto',
@@ -41,7 +40,6 @@ export const buildPlan = (source: SourceEvidence, document: unknown) =>
     workflow_mode: 'OFFLINE_EXPORT',
   }).then((result): PlanArtifact => ({ ...result, commands: result.artifact.commands,
     report: result.artifact.report, decision_document: result.artifact.decision_document,
-    recommendations: result.artifact.report.review?.recommendations ?? [],
     support_guidance: result.artifact.report.review?.support_guidance,
   }))
 
