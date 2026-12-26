@@ -257,10 +257,14 @@ def run_migration_pipeline(
 
     support_guidance = build_support_guidance(plan, validation, current, target_findings)
     from .coverage import represented_vip_groups
-    coverage = build_migration_coverage(source, plan=plan, options=final_options,
-        source_inventory=source_inventory, scoped_only=workflow_mode == 'OFFLINE_EXPORT',
-        planned_vpn_sources=represented_vpn_sources(plan),
-        planned_vip_groups=represented_vip_groups(source, plan, {row['item_key'] for row in rendered.report['items'] if row['satisfied']}) if planning_scope == 'full' else ())
+    satisfied_keys = frozenset(row['item_key'] for row in rendered.report['items'] if row['satisfied'])
+    if reuse_prepared and retained.prepared_coverage is not None and retained.prepared_ready_keys == satisfied_keys:
+        coverage = retained.prepared_coverage
+    else:
+        coverage = build_migration_coverage(source, plan=plan, options=final_options,
+            source_inventory=source_inventory, scoped_only=workflow_mode == 'OFFLINE_EXPORT',
+            planned_vpn_sources=represented_vpn_sources(plan),
+            planned_vip_groups=represented_vip_groups(source, plan, satisfied_keys) if planning_scope == 'full' else ())
     unresolved = tuple(
         item
         for item in current.decisions

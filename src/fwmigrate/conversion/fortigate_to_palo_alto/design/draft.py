@@ -43,6 +43,8 @@ class PANMigrationDraft:
     prepared_index: object = field(default=None, repr=False, compare=False)
     prepared_mapping_values: tuple = field(default=(), repr=False, compare=False)
     prepared_requirements: object = field(default=None, repr=False, compare=False)
+    prepared_coverage: object = field(default=None, repr=False, compare=False)
+    prepared_ready_keys: frozenset = field(default_factory=frozenset, repr=False, compare=False)
 
     def to_dict(self):
         body = {"envelope_type": "pan_migration_draft", "schema_version": 1,

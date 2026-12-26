@@ -467,10 +467,11 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
         if comparison and comparison['status'] != 'NO_MATCH':
             configuration[-1]['target_comparison'] = comparison
     findings.extend(shared_action_groups(configuration))
+    ready_keys = frozenset(row['item_key'] for row in configuration if row['status'] == 'READY')
     coverage = build_migration_coverage(config, plan=plan, options=planner_options,
         source_inventory=source_inventory, scoped_only=context['workflow_mode'] == 'OFFLINE_EXPORT',
         planned_vpn_sources=represented_vpn_sources(plan),
-        planned_vip_groups=represented_vip_groups(config, plan, {row['item_key'] for row in configuration if row['status'] == 'READY'}) if planning_scope == 'full' else ())
+        planned_vip_groups=represented_vip_groups(config, plan, ready_keys) if planning_scope == 'full' else ())
     for number, gap in enumerate(coverage["unplanned"]):
         pending = gap['readiness'] == 'PENDING'
         zone_gap = gap['source_kind'] == 'zone'
@@ -500,7 +501,8 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
     return PANMigrationDraft(context, tuple(rows[key] for key in sorted(rows)), tuple(configuration), tuple(findings),
                              design_digest(decisions.to_dict()), plan, prepared_options,
                              validation, predecessors, index,
-                             tuple((item.key, item.value) for item in provisional.decisions), requirements)
+                             tuple((item.key, item.value) for item in provisional.decisions), requirements,
+                             coverage, ready_keys)
 
 
 def approve_draft(decisions, draft, selected_groups, *, approved_groups=(), _body=None):

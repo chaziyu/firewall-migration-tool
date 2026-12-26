@@ -415,7 +415,7 @@ def test_compact_offline_draft_matches_complete_review():
 
 
 def test_services_scope_skips_traffic_planners_and_reuses_approved_plan(monkeypatch):
-    from fwmigrate.conversion.fortigate_to_palo_alto import planner
+    from fwmigrate.conversion.fortigate_to_palo_alto import planner, pipeline
     from fwmigrate.application.migration import review
     from fwmigrate.conversion.fortigate_to_palo_alto.design import deterministic
     from fwmigrate.conversion.fortigate_to_palo_alto.application import review as pair_review
@@ -460,6 +460,8 @@ end
     assert any(row["source_name"] == "Outside selected Services scope" for row in draft["configuration"])
     original_validate = renderer.validate_plan
     original_serialize = PANMigrationDraft.to_dict
+    original_coverage = pipeline.build_migration_coverage
+    monkeypatch.setattr(pipeline, "build_migration_coverage", forbidden)
     monkeypatch.setattr(renderer, "validate_plan", forbidden)
     monkeypatch.setattr(PANMigrationDraft, "to_dict", forbidden)
     payload.update(draft_overrides=draft["context"]["overrides"],
@@ -482,6 +484,7 @@ end
     # trusting the caller's draft or claiming a complete migration.
     monkeypatch.setattr(renderer, "validate_plan", original_validate)
     monkeypatch.setattr(PANMigrationDraft, "to_dict", original_serialize)
+    monkeypatch.setattr(pipeline, "build_migration_coverage", original_coverage)
     client.application.extensions["analysis_cache"].release_derived()
     again = client.post("/api/migrate", json={**payload, "decision_document": document})
     assert again.status_code == 200, again.get_json()
