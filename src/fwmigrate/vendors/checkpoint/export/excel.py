@@ -77,13 +77,13 @@ _REF_DICT_KEYS = frozenset({
     "backup-layer-link-status",
 })
 _SOURCE_PREFERRED = {
-    "Gaia Routes": ("name", "routing_instance", "address_family", "configured_prefix", "default", "enabled", "next_hops"),
+    "Static Routes": ("name", "routing_instance", "address_family", "configured_prefix", "default", "enabled", "next_hops"),
     "Gaia Interfaces": ("name", "routing_instance", "state", "ipv4_address", "mask_length", "mtu", "bond_members", "bond_mode"),
     "Hosts": ("name", "domain", "object_type", "ipv4_address", "ipv6_address", "comments", "nat_settings", "domain_uid", "uid"),
     "Networks": ("name", "domain", "object_type", "subnet4", "mask_length4", "subnet6", "mask_length6", "comments", "nat_settings", "domain_uid", "uid"),
     "Access Rules": ("name", "domain", "package", "layer", "order", "rule_number", "enabled", "source", "destination", "service", "services_and_applications", "content", "content_negate", "action", "inline_layer", "install_on", "domain_uid", "uid", "package_uid", "layer_uid"),
     "NAT Rules": ("name", "domain", "package", "layer", "order", "rule_number", "enabled", "original_source", "original_destination", "original_service", "translated_source", "translated_destination", "translated_service", "method", "hide_behind", "install_on", "domain_uid", "uid", "package_uid", "layer_uid"),
-    "HTTPS Inspection": ("name", "domain", "layer", "section_path", "rule_number", "enabled", "source", "destination", "service", "site_categories", "action", "blades", "track", "install_on", "uid"),
+    "HTTPS Inspection Rules": ("name", "domain", "layer", "section_path", "rule_number", "enabled", "source", "destination", "service", "site_categories", "action", "blades", "track", "install_on", "uid"),
     "Implied Rules": ("name", "domain", "layer", "section_path", "position_code", "enabled", "source", "destination", "service", "action", "track", "install_on", "uid"),
     "Mobile Access Rules": ("name", "domain", "layer", "section_path", "policy_kind", "rule_type", "condition", "enabled", "mobile_profile", "applications", "user_groups", "install_on", "uid"),
 }
@@ -181,7 +181,7 @@ def _source_rows(items: Any, headers: tuple[str, ...], validation: CheckPointVal
     for item in items:
         issues = (*validation.issues_for_uid(item.uid or ""), *validation.issues_for_object(type(item).__name__, item.name or ""))
         values = item.model_dump(mode="python", by_alias=False)
-        if sheet_name == "Gaia Routes":
+        if sheet_name == "Static Routes":
             values["configured_prefix"] = configured_route_prefix(item)
         if item.raw_extra.get("backup-ordering"):
             values["order"] = None
@@ -244,8 +244,8 @@ def _derived_completeness_rows(result: Any):
     return [
         ("NAT Migration Views", result.derived.nat_completeness.complete, result.derived.nat_completeness.unknown, result.derived.nat_completeness.incomplete_commands),
         ("Policy Traversal", result.derived.policy_completeness.complete, result.derived.policy_completeness.unknown, result.derived.policy_completeness.incomplete_commands),
-        ("Interface Views", result.derived.interface_completeness.complete, result.derived.interface_completeness.unknown, result.derived.interface_completeness.incomplete_commands),
-        ("VPN Views", result.derived.vpn_completeness.complete, result.derived.vpn_completeness.unknown, result.derived.vpn_completeness.incomplete_commands),
+        ("Interfaces", result.derived.interface_completeness.complete, result.derived.interface_completeness.unknown, result.derived.interface_completeness.incomplete_commands),
+        ("VPN Community Inspector", result.derived.vpn_completeness.complete, result.derived.vpn_completeness.unknown, result.derived.vpn_completeness.incomplete_commands),
     ]
 
 
@@ -278,7 +278,7 @@ def _derived_rows(result: Any, sheet: str):
                  e.source_rule.content_negate,
                  "source sequence" if e.ordering_verified else "unverified backup row sequence",
                  e.source_rule.raw_extra.get("backup-position")) for e in result.derived.policy_traversal.entries]
-    if sheet == "Interface Views":
+    if sheet == "Interfaces":
         return [(v.device_name, v.device_kind, v.interface_name, v.resolved_zone_name, v.zone_assignment_source,
                  v.management_source_present, v.gaia_source_present, "; ".join(i.message for i in v.issues),
                  v.explicit_ipv4, v.explicit_ipv6, getattr(v.gaia_source, "state", None),
@@ -301,7 +301,7 @@ def _derived_rows(result: Any, sheet: str):
                  getattr(v.gaia_source, "duplicity", None),
                  getattr(v.management_source, "backup_native_interface_evidence", None))
                 for v in result.derived.interface_views.views]
-    if sheet == "VPN Views":
+    if sheet == "VPN Community Inspector":
         return [(v.community_name, v.community_type, v.member_gateways, v.member_clusters,
                  v.member_interoperable_devices, v.center_members, v.satellite_members,
                  v.vpn_domains, v.vtis, v.route_based, "; ".join(i.message for i in v.issues)) for v in result.derived.vpn_views.views]
