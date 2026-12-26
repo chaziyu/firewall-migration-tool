@@ -3,7 +3,7 @@ import zipfile
 
 import pytest
 
-from tests.support.web import approve, prepare, setup
+from tests.support.web import approve, prepare, setup, prepare_offline, generate_offline
 
 
 INTERFACES = '''config system interface
@@ -48,10 +48,14 @@ end
 
 
 def build_and_download(client, payload, data):
-    approved = approve(client, payload, data)
-    assert approved.status_code == 200, approved.get_json()
-    response = client.post('/api/migrate', json={**payload,
-        'decision_document': approved.get_json()['decision_document']})
+    if payload.get("workspace_review"):
+        response = generate_offline(client, payload, data)
+    else:
+        # Remaining destination-specific regression, separate from offline export.
+        approved = approve(client, payload, data)
+        assert approved.status_code == 200, approved.get_json()
+        response = client.post('/api/migrate', json={**payload,
+            'decision_document': approved.get_json()['decision_document']})
     assert response.status_code == 200, response.get_json()
     result = response.get_json()
     request = {'source': payload['source'], 'artifact': result['artifact']}
@@ -59,8 +63,8 @@ def build_and_download(client, payload, data):
     download = client.post('/api/migration/download', json=request)
     bundle = client.post('/api/migration/bundle', json=request)
     assert preview.status_code == download.status_code == bundle.status_code == 200
-    assert preview.get_json()['commands'] == result['commands']
-    assert download.data == '\n'.join(result['commands']).encode()
+    assert preview.get_json()['commands'] == result['artifact']['commands']
+    assert download.data == '\n'.join(result['artifact']['commands']).encode()
     with zipfile.ZipFile(io.BytesIO(bundle.data)) as archive:
         filename = next(name for name in archive.namelist() if name.endswith('.set'))
         assert archive.read(filename) == download.data
@@ -78,17 +82,17 @@ def test_intrazone_semantics_gate_signed_zone_and_policy_export(intrazone):
 end
 ''' + policy(1, 'outbound', source='inside')
     client, payload = setup(None, source=source)
-    data, payload = prepare(client, {**payload, 'workflow_mode': 'OFFLINE_EXPORT'})
+    data, payload = prepare_offline(client, payload)
     zone = next(row for row in data['draft']['configuration'] if row['source_name'] == 'inside')
     blocked = intrazone != 'allow'
     assert (zone['status'] != 'READY') == blocked
     if blocked:
         assert zone['blocking_reasons']
-        assert approve(client, payload, data, [zone['group_key']]).status_code == 409
+        assert generate_offline(client, payload, data, [zone['group_key']]).status_code == 409
     result = build_and_download(client, payload, data)
-    assert any(' zone inside ' in command for command in result['commands']) != blocked
-    assert any('rules outbound ' in command for command in result['commands']) != blocked
-    assert any('address independent ' in command for command in result['commands'])
+    assert any(' zone inside ' in command for command in result['artifact']['commands']) != blocked
+    assert any('rules outbound ' in command for command in result['artifact']['commands']) != blocked
+    assert any('address independent ' in command for command in result['artifact']['commands'])
     assert (result['plan_status'] == 'READY') != blocked
 
 
@@ -98,18 +102,18 @@ def test_no_nat_exception_gates_later_snat_and_owning_policy(disabled, disjoint)
         extra='set status disable' if disabled else '') + policy(1, 'nat-later',
         source='lan2' if disjoint else 'lan1', nat='enable', extra='set ippool disable')
     client, payload = setup(None, source=source)
-    data, payload = prepare(client, {**payload, 'workflow_mode': 'OFFLINE_EXPORT'})
+    data, payload = prepare_offline(client, payload)
     rows = [row for row in data['draft']['configuration'] if row['source_name'] == 'nat-later']
     assert {row['family'] for row in rows} == {'security_rule', 'nat_rule'}
     blocked = not disabled and not disjoint
     assert all((row['status'] != 'READY') == blocked for row in rows)
     if blocked:
         assert all(row['blocking_reasons'] for row in rows)
-        assert approve(client, payload, data, [row['group_key'] for row in rows]).status_code == 409
+        assert generate_offline(client, payload, data, [row['group_key'] for row in rows]).status_code == 409
     result = build_and_download(client, payload, data)
-    assert any('rulebase nat rules nat-later ' in command for command in result['commands']) != blocked
-    assert any('rulebase security rules nat-later ' in command for command in result['commands']) != blocked
-    assert any('address independent ' in command for command in result['commands'])
+    assert any('rulebase nat rules nat-later ' in command for command in result['artifact']['commands']) != blocked
+    assert any('rulebase security rules nat-later ' in command for command in result['artifact']['commands']) != blocked
+    assert any('address independent ' in command for command in result['artifact']['commands'])
     assert (result['plan_status'] == 'READY') != blocked
 
 
@@ -121,17 +125,17 @@ def test_no_nat_exception_gates_later_snat_and_owning_policy(disabled, disjoint)
 ])
 def test_native_schedules_are_converted_or_block_dependent_signed_exports(schedule, blocked):
     client, payload = setup(None, source=INTERFACES + schedule + policy(1, 'scheduled', schedule='window'))
-    data, payload = prepare(client, {**payload, 'workflow_mode': 'OFFLINE_EXPORT'})
+    data, payload = prepare_offline(client, payload)
     row = next(row for row in data['draft']['configuration'] if row['family'] == 'schedule')
     assert (row['status'] != 'READY') == blocked
     if blocked:
-        assert approve(client, payload, data, [row['group_key']]).status_code == 409
+        assert generate_offline(client, payload, data, [row['group_key']]).status_code == 409
     result = build_and_download(client, payload, data)
     if blocked:
-        assert not any('schedule window ' in command or 'rules scheduled ' in command for command in result['commands'])
+        assert not any('schedule window ' in command or 'rules scheduled ' in command for command in result['artifact']['commands'])
     else:
-        assert 'set vsys vsys1 schedule window schedule-type non-recurring [ 2026/12/25@01:00-2026/12/25@02:00 ]' in result['commands']
-        assert any('rules scheduled schedule window' in command for command in result['commands'])
+        assert 'set vsys vsys1 schedule window schedule-type non-recurring [ 2026/12/25@01:00-2026/12/25@02:00 ]' in result['artifact']['commands']
+        assert any('rules scheduled schedule window' in command for command in result['artifact']['commands'])
     assert (result['plan_status'] == 'READY') != blocked
 
 
@@ -184,4 +188,4 @@ end
     result = build_and_download(client, payload, data)
     assert result['plan_status'] not in {'READY', 'READY_NO_CHANGES'}
     assert not any('rules affected ' in command or ' zone inside ' in command or 'schedule never ' in command
-                   for command in result['commands'])
+                   for command in result['artifact']['commands'])

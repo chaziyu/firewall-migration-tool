@@ -2,25 +2,24 @@
 import io
 import pytest
 from tests.web.migration_design_fixtures import SOURCE, TARGET, setup, prepare, allocate, approve
+from tests.support.web import prepare_offline, generate_offline, offline_generation_request
 
 def test_generated_management_profile_is_signed_with_its_interface_dependencies():
     source = SOURCE.replace('set type physical', 'set type physical\nset allowaccess ping ssh')
     client, payload = setup(None, source=source)
-    data, payload = prepare(client, {**payload, 'workflow_mode': 'OFFLINE_EXPORT', 'conversion_settings': {
+    data, payload = prepare_offline(client, {**payload, 'conversion_settings': {
         'generated_management_profiles': {'root/ping,ssh': {'permitted_ips': ['192.0.2.0/24']}}}})
     profile = next(row for row in data['draft']['configuration'] if row['family'] == 'management_profile')
     interface = next(row for row in data['draft']['configuration'] if row['family'] == 'interface' and row['source_name'] == 'port1')
     assert profile['status'] == interface['status'] == 'READY'
     assert profile['group_key'] in interface['dependencies']
-    approved = approve(client, payload, data)
-    assert approved.status_code == 200, approved.get_json()
-    request = {**payload, 'decision_document': approved.get_json()['decision_document']}
-    generated = client.post('/api/migrate', json=request)
+    request = offline_generation_request(payload, data)
+    generated = client.post('/api/migration/design/generate', json=request)
     assert generated.status_code == 200, generated.get_json()
     result = generated.get_json()
-    assert any('interface-management-profile' in command and 'permitted-ip 192.0.2.0/24' in command for command in result['commands'])
+    assert any('interface-management-profile' in command and 'permitted-ip 192.0.2.0/24' in command for command in result['artifact']['commands'])
     changed = {**request, 'conversion_settings': {'generated_management_profiles': {'root/ping,ssh': {'permitted_ips': ['198.51.100.0/24']}}}}
-    assert client.post('/api/migrate', json=changed).status_code == 400
+    assert client.post('/api/migration/design/generate', json=changed).status_code == 409
 
 
 def test_vip_address_can_be_approved_while_its_interface_and_nat_remain_blocked():
@@ -45,19 +44,19 @@ next
 end
 '''
     client, payload = setup(None, source=source)
-    data, payload = prepare(client, {**payload, 'workflow_mode': 'OFFLINE_EXPORT'})
+    data, payload = prepare_offline(client, payload)
     address = next(row for row in data['draft']['configuration'] if row['family'] == 'address' and row['source_name'] == 'published')
     assert address['status'] == 'READY'
     assert next(row for row in data['draft']['configuration'] if row['family'] == 'nat_rule')['status'] != 'READY'
-    approved = approve(client, payload, data, [address['group_key'], *address['dependencies']])
-    assert approved.status_code == 200, approved.get_json()
-    result = client.post('/api/migrate', json={**payload, 'decision_document': approved.get_json()['decision_document']}).get_json()
-    assert result['commands'] == ['set vsys vsys1 address published ip-netmask 203.0.113.10/32']
-    assert not any(row['rendered'] for row in result['report']['items'] if row['source_object_type'] in {'nat_rule', 'security_rule', 'interface'})
+    generated = generate_offline(client, payload, data, [address['group_key'], *address['dependencies']])
+    assert generated.status_code == 200, generated.get_json()
+    result = generated.get_json()
+    assert result['artifact']['commands'] == ['set vsys vsys1 address published ip-netmask 203.0.113.10/32']
+    assert not any(row['rendered'] for row in result['artifact']['report']['items'] if row['source_object_type'] in {'nat_rule', 'security_rule', 'interface'})
 
 def test_offline_unapproved_port_proposals_allow_only_independently_approved_objects():
     client, payload = setup(None)
-    data, payload = prepare(client, {**payload, 'workflow_mode': 'OFFLINE_EXPORT'})
+    data, payload = prepare_offline(client, payload)
     port = next(row for row in data['draft']['decisions'] if row['source_name'] == 'port1'
                 and row['target_field'] == 'target_interface')
     assert port['proposed_value'] == 'ethernet1/1' and port['status'] == 'READY'
@@ -65,13 +64,12 @@ def test_offline_unapproved_port_proposals_allow_only_independently_approved_obj
     assert next(row for row in data['draft']['configuration'] if row['family'] == 'address')['status'] == 'READY'
     selected = [row['decision_key'] for row in data['draft']['decisions'] if row['target_field'] == 'vsys']
     selected += [row['group_key'] for row in data['draft']['configuration'] if row['family'] == 'address']
-    payload['decision_document'] = approve(client, payload, data, selected).get_json()['decision_document']
-    response = client.post('/api/migrate', json=payload)
+    response = generate_offline(client, payload, data, selected)
     assert response.status_code == 200, response.get_json()
     plan = response.get_json()
     assert plan['plan_status'] == 'NEEDS_MAPPING'
-    assert not plan['report']['readiness']['migration']['complete']
-    assert plan['commands'] == ['set vsys vsys1 address net ip-netmask 192.0.2.0/24']
+    assert not plan['artifact']['report']['readiness']['migration']['complete']
+    assert plan['artifact']['commands'] == ['set vsys vsys1 address net ip-netmask 192.0.2.0/24']
 
 
 @pytest.mark.parametrize('issue', ['unmapped', 'management', 'malformed_ip', 'excluded'])
@@ -96,12 +94,10 @@ end
         source = source.replace('192.0.2.1 255.255.255.0', 'malformed-primary')
     client, payload = setup(None, source=source)
     settings = {'excluded_interfaces': ['root/port1']} if issue == 'excluded' else {}
-    data, payload = prepare(client, {**payload, 'workflow_mode': 'OFFLINE_EXPORT', 'conversion_settings': settings})
+    data, payload = prepare_offline(client, {**payload, 'conversion_settings': settings})
     address = next(row for row in data['draft']['configuration'] if row['family'] == 'address')
     selected = [address['group_key'], *address['dependencies']]
-    response = approve(client, payload, data, selected)
-    assert response.status_code == 200, response.get_json()
-    response = client.post('/api/migrate', json={**payload, 'decision_document': response.get_json()['decision_document']})
+    response = generate_offline(client, payload, data, selected)
     assert response.status_code == 200, response.get_json()
     artifact = response.get_json()['artifact']
     report = artifact['report']

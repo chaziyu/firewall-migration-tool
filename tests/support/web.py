@@ -174,6 +174,30 @@ def approve(client, payload, data, groups=None):
     )
 
 
+def prepare_offline(client, payload):
+    """Prepare using the source-only workspace contract, without a decision document."""
+    inputs = {**payload, "workflow_mode": "OFFLINE_EXPORT",
+              "workspace_review": True, "compact_review": True}
+    response = client.post("/api/migration/design/prepare", json=inputs)
+    assert response.status_code == 200, response.get_json()
+    return response.get_json(), inputs
+
+
+def offline_generation_request(payload, data, groups=None):
+    """Submit explicit current review groups rather than an intermediate approval."""
+    draft = data["draft"]
+    keys = groups if groups is not None else (
+        [row["decision_key"] for row in draft["decisions"] if row["status"] == "READY"]
+        + [row["group_key"] for row in draft["configuration"] if row["status"] == "READY"]
+    )
+    return {**payload, "draft_digest": draft["digest"], "selected_groups": keys}
+
+
+def generate_offline(client, payload, data, groups=None):
+    return client.post("/api/migration/design/generate",
+                       json=offline_generation_request(payload, data, groups))
+
+
 def cp_sample_bundle_text() -> str:
     """Return synthetic Check Point R81 export JSON used across Check Point web tests."""
     return json.dumps(

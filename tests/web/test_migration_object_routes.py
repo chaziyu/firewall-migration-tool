@@ -2,6 +2,7 @@
 import io
 import pytest
 from tests.web.migration_design_fixtures import SOURCE, TARGET, setup, prepare, approve
+from tests.support.web import prepare_offline, generate_offline, offline_generation_request
 
 def test_vip_original_destination_zone_requires_current_signed_approval_and_identical_exports():
     import hashlib
@@ -35,20 +36,18 @@ config firewall policy
 end
 '''
     client, payload = setup(None, source=source)
-    data, payload = prepare(client, {**payload, 'workflow_mode': 'OFFLINE_EXPORT'})
+    data, payload = prepare_offline(client, payload)
     assert any(row['code'] == 'VIP_EXTERNAL_ZONE_REQUIRED' for row in data['draft']['findings'])
     assert next(row for row in data['draft']['configuration'] if row['family'] == 'nat_rule')['status'] != 'READY'
     settings = {'vip_external_zones': {'root': {'web': 'outside'}}}
-    data, payload = prepare(client, {**payload, 'conversion_settings': settings})
+    data, payload = prepare_offline(client, {**payload, 'conversion_settings': settings})
     assert data['draft']['context']['conversion_settings'] == settings
     nat = next(row for row in data['draft']['configuration'] if row['family'] == 'nat_rule')
     assert nat['status'] == 'READY', nat
     assert nat['configuration']['to_zones'] == ['outside']
-    assert client.post('/api/migrate', json=payload).status_code == 400
-    response = approve(client, payload, data)
-    assert response.status_code == 200, response.get_json()
-    approved = {**payload, 'decision_document': response.get_json()['decision_document']}
-    result = client.post('/api/migrate', json=approved)
+    assert client.post('/api/migration/design/generate', json=payload).status_code == 409
+    approved = offline_generation_request(payload, data)
+    result = client.post('/api/migration/design/generate', json=approved)
     assert result.status_code == 200, result.get_json()
     artifact = result.get_json()['artifact']
     commands = artifact['commands']
@@ -62,9 +61,9 @@ end
     with zipfile.ZipFile(io.BytesIO(bundle.data)) as archive:
         assert archive.read('palo_alto_config.set') == downloaded.data
     changed = {**approved, 'conversion_settings': {'vip_external_zones': {'root': {'web': 'inside'}}}}
-    assert client.post('/api/migrate', json=changed).status_code == 400
-    rebuilt, _ = prepare(client, changed)
-    assert not rebuilt['approval_readiness']['current']
+    assert client.post('/api/migration/design/generate', json=changed).status_code == 409
+    rebuilt, _ = prepare_offline(client, {**payload, 'conversion_settings': changed['conversion_settings']})
+    assert rebuilt['draft']['digest'] != data['draft']['digest']
 
 
 def test_automatic_names_profile_mapping_and_split_nat_export_the_approved_values():
@@ -109,25 +108,22 @@ end
 '''
     source = nat_source.replace('web', 'web/8443')
     client, payload = setup(None, source=source)
-    data, payload = prepare(client, {**payload, 'workflow_mode': 'OFFLINE_EXPORT'})
+    data, payload = prepare_offline(client, payload)
     group = next(row for row in data['draft']['findings'] if row['code'] == 'SECURITY_PROFILE_REQUIRED')
-    data, payload = prepare(client, {**payload, 'conversion_settings': {'panos_version': '11.1',
+    data, payload = prepare_offline(client, {**payload, 'conversion_settings': {'panos_version': '11.1',
         'security_profiles': {group['identity']: 'reviewed-protection'}}})
     service = next(row for row in data['draft']['configuration'] if row['source_name'] == 'web/8443')
     assert service['status'] == 'READY' and '/' not in service['target_name']
     nat = [row for row in data['draft']['configuration'] if row['family'] == 'nat_rule']
     assert len(nat) == 2 and all(row['status'] == 'READY' for row in nat)
-    response = approve(client, payload, data)
-    assert response.status_code == 200, response.get_json()
-    payload['decision_document'] = response.get_json()['decision_document']
-    response = client.post('/api/migrate', json=payload)
+    response = generate_offline(client, payload, data)
     assert response.status_code == 200, response.get_json()
     result = response.get_json()
-    assert any(command.endswith('profile-setting group [ reviewed-protection ]') for command in result['commands'])
-    assert any(command.endswith('service ' + service['target_name']) for command in result['commands'])
+    assert any(command.endswith('profile-setting group [ reviewed-protection ]') for command in result['artifact']['commands'])
+    assert any(command.endswith('service ' + service['target_name']) for command in result['artifact']['commands'])
     downloaded = client.post('/api/migration/download', json={'source': payload['source'], 'artifact': result['artifact']})
     assert downloaded.status_code == 200
-    assert downloaded.data == '\n'.join(result['commands']).encode()
+    assert downloaded.data == '\n'.join(result['artifact']['commands']).encode()
 
 def test_offline_address_service_only_and_unsupported_coverage():
     client, payload = setup(None)
@@ -145,21 +141,21 @@ end
     for unsupported in ('', 'config user local\n edit manual\n set type password\n next\nend\n'):
         evidence = client.post('/api/preview', data={'source_vendor': 'fortigate',
             'file': (io.BytesIO((source + unsupported).encode()), 'objects.conf')}).get_json()['source_evidence']
-        data, payload = prepare(client, {'source': evidence, 'workflow_mode': 'OFFLINE_EXPORT'})
+        data, payload = prepare_offline(client, {'source': evidence})
         scope = next(row for row in data['draft']['decisions'] if row['target_field'] == 'vsys')
         assert scope['proposed_value'] == 'vsys1' and not scope['approved']
         assert not any(row['target_field'] == 'target_interface' for row in data['draft']['decisions'])
-        approved = approve(client, payload, data)
-        assert approved.status_code == 200, approved.get_json()
-        plan = client.post('/api/migrate', json={**payload, 'decision_document': approved.get_json()['decision_document']}).get_json()
+        response = generate_offline(client, payload, data)
+        assert response.status_code == 200, response.get_json()
+        plan = response.get_json()
         assert plan['plan_status'] == 'READY'
-        assert plan['report']['readiness']['migration']['scope_complete'] is True
-        assert plan['report']['readiness']['migration']['complete'] is (not bool(unsupported))
-        assert any('address Web_Server ip-netmask' in command for command in plan['commands'])
-        assert any('service TCP_8443 protocol tcp port 8443' in command for command in plan['commands'])
+        assert plan['artifact']['report']['readiness']['migration']['scope_complete'] is True
+        assert plan['artifact']['report']['readiness']['migration']['complete'] is (not bool(unsupported))
+        assert any('address Web_Server ip-netmask' in command for command in plan['artifact']['commands'])
+        assert any('service TCP_8443 protocol tcp port 8443' in command for command in plan['artifact']['commands'])
         if unsupported:
-            assert plan['report']['coverage']['outside_scope_count'] > 0
-            assert all(row.get('scope_excluded') for row in plan['report']['coverage']['unplanned'])
+            assert plan['artifact']['report']['coverage']['outside_scope_count'] > 0
+            assert all(row.get('scope_excluded') for row in plan['artifact']['report']['coverage']['unplanned'])
 
 def test_offline_vpn_crypto_profile_export_stays_partial_and_never_exports_authentication():
     source = '''config vpn ipsec phase1-interface
@@ -186,29 +182,26 @@ next
 end
 '''
     client, payload = setup(None, source=source)
-    data, payload = prepare(client, {**payload, 'workflow_mode': 'OFFLINE_EXPORT'})
+    data, payload = prepare_offline(client, payload)
     profiles = [row for row in data['draft']['configuration'] if row['family'] in {'ike_crypto_profile', 'ipsec_crypto_profile'}]
     assert len(profiles) == 2 and all(row['status'] == 'READY' for row in profiles), profiles
-    assert client.post('/api/migrate', json=payload).status_code == 400
-    approved = approve(client, payload, data)
-    assert approved.status_code == 200, approved.get_json()
-    payload['decision_document'] = approved.get_json()['decision_document']
-    response = client.post('/api/migrate', json=payload)
+    assert client.post('/api/migration/design/generate', json=payload).status_code == 409
+    response = generate_offline(client, payload, data)
     assert response.status_code == 200, response.get_json()
     plan = response.get_json()
-    assert len([command for command in plan['commands'] if 'crypto-profiles' in command]) == 8
-    assert not any(' gateway ' in command or 'tunnel ipsec' in command for command in plan['commands'])
+    assert len([command for command in plan['artifact']['commands'] if 'crypto-profiles' in command]) == 8
+    assert not any(' gateway ' in command or 'tunnel ipsec' in command for command in plan['artifact']['commands'])
     assert 'test-secret-must-not-export' not in response.get_data(as_text=True)
-    assert not plan['report']['readiness']['migration']['complete']
-    assert not plan['report']['deployment_eligibility']['eligible']
+    assert not plan['artifact']['report']['readiness']['migration']['complete']
+    assert not plan['artifact']['report']['deployment_eligibility']['eligible']
     download = client.post('/api/migration/download', json={'source': payload['source'], 'artifact': plan['artifact']})
     assert download.status_code == 200
-    assert download.data == '\n'.join(plan['commands']).encode()
+    assert download.data == '\n'.join(plan['artifact']['commands']).encode()
     import hashlib
     import zipfile
     request = {'source': payload['source'], 'artifact': plan['artifact']}
     assert hashlib.sha256(download.data).hexdigest() == plan['artifact']['command_sha256']
-    assert client.post('/api/migration/command-preview', json=request).get_json()['commands'] == plan['commands']
+    assert client.post('/api/migration/command-preview', json=request).get_json()['commands'] == plan['artifact']['commands']
     bundle = client.post('/api/migration/bundle', json=request)
     assert bundle.status_code == 200
     with zipfile.ZipFile(io.BytesIO(bundle.data)) as archive:
@@ -252,26 +245,24 @@ def test_object_semantics_and_values_gate_signed_exports(source, expected, block
         'edit 2\nset name successor\nset srcintf any\nset dstintf any\nset srcaddr all\nset dstaddr all\n'
         'set service ALL\nset schedule always\nset action accept\nnext\nend\n')
     client, payload = setup(None, source=SOURCE + source + policies)
-    data, payload = prepare(client, {**payload, 'workflow_mode': 'OFFLINE_EXPORT'})
+    data, payload = prepare_offline(client, payload)
     item = next(row for row in data['draft']['configuration'] if row['source_name'] == 'selected')
     assert (item['status'] != 'READY') == blocked
     assert all((row['status'] != 'READY') == blocked for row in data['draft']['configuration']
                if row['family'] == 'security_rule')
     if blocked:
-        assert approve(client, payload, data, [item['group_key'], *item['dependencies']]).status_code == 409
-    approved = approve(client, payload, data)
-    assert approved.status_code == 200, approved.get_json()
-    response = client.post('/api/migrate', json={**payload, 'decision_document': approved.get_json()['decision_document']})
+        assert generate_offline(client, payload, data, [item['group_key'], *item['dependencies']]).status_code == 409
+    response = generate_offline(client, payload, data)
     assert response.status_code == 200, response.get_json()
     result = response.get_json()
-    assert any(expected in command for command in result['commands']) != blocked
-    assert any('rules successor ' in command for command in result['commands']) != blocked
+    assert any(expected in command for command in result['artifact']['commands']) != blocked
+    assert any('rules successor ' in command for command in result['artifact']['commands']) != blocked
     request = {'source': payload['source'], 'artifact': result['artifact']}
     preview = client.post('/api/migration/command-preview', json=request)
     download = client.post('/api/migration/download', json=request)
     assert preview.status_code == download.status_code == 200
-    assert preview.get_json()['commands'] == result['commands']
-    assert download.data == '\n'.join(result['commands']).encode()
+    assert preview.get_json()['commands'] == result['artifact']['commands']
+    assert download.data == '\n'.join(result['artifact']['commands']).encode()
 
 
 def test_signed_bundle_preserves_oversized_source_evidence():
@@ -282,11 +273,10 @@ def test_signed_bundle_preserves_oversized_source_evidence():
     source = SOURCE.replace('set subnet 192.0.2.0 255.255.255.0',
                             'set subnet 192.0.2.0 255.255.255.0\nset comment "' + evidence + '"')
     client, payload = setup(None, source=source)
-    data, payload = prepare(client, {**payload, 'workflow_mode': 'OFFLINE_EXPORT'})
-    approved = approve(client, payload, data)
-    assert approved.status_code == 200, approved.get_json()
-    result = client.post('/api/migrate', json={**payload,
-        'decision_document': approved.get_json()['decision_document']}).get_json()
+    data, payload = prepare_offline(client, payload)
+    generated = generate_offline(client, payload, data)
+    assert generated.status_code == 200, generated.get_json()
+    result = generated.get_json()
     response = client.post('/api/migration/bundle', json={'source': payload['source'], 'artifact': result['artifact']})
     assert response.status_code == 200, response.get_json()
     with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
