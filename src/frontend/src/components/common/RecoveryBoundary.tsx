@@ -14,14 +14,13 @@ export class RecoveryBoundary extends Component<{ children: ReactNode }, State> 
 
   render() {
     if (!this.state.failed) return this.props.children
-    return <AlertBox tone="danger" title="Workspace view interrupted">
+    return <AlertBox compact tone="danger" title="Workspace view interrupted" actions={<>
+      {!this.state.assetFailure && <Button type="button" variant="secondary" size="compact" onClick={() => this.setState({ failed: false, assetFailure: false })}>Retry view</Button>}
+      <Button type="button" variant="secondary" size="compact" onClick={() => window.location.reload()}>Reload</Button>
+    </>}>
       <p>{this.state.assetFailure
         ? 'A required application file could not load. The application may have been updated. Reloading clears the current in-memory workspace.'
         : 'This view encountered an error. Retry the view, or reload the application if the problem continues. Reloading clears the current in-memory workspace.'}</p>
-      <div className="fw-landing-actions">
-        {!this.state.assetFailure && <Button type="button" variant="secondary" size="compact" onClick={() => this.setState({ failed: false, assetFailure: false })}>Retry view</Button>}
-        <Button type="button" variant="secondary" size="compact" onClick={() => window.location.reload()}>Reload application</Button>
-      </div>
     </AlertBox>
   }
 }

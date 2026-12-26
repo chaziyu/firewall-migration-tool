@@ -6,6 +6,7 @@ FMT is a configuration inspection and engineering tool. Optimize for **clarity, 
 
 - Reuse before creating: one shell (`AppLayout`, `Sidebar`, `PageHeader`), existing templates in `src/components/templates/`, primitives in `src/components/common/`, and shared report presentation helpers. Extend an existing component only for a demonstrated common need; avoid wrappers, vendor-specific styling forks and speculative abstractions.
 - CSS ownership: `src/styles/tokens.css` → `themes.css` → `primitives.css` → owning component CSS module → genuinely domain-specific feature CSS. Keep `App.css` retired. Use verified existing tokens; never invent token names or duplicate theme palettes. Component code and tokens are the source of truth for exact geometry.
+- Use shared `AlertBox` compact mode for inline notices, with content-sized shared `Button` actions and optional dismissal. Routine updates are neutral information; reserve warnings and errors for actual interruptions. Keep recovery actions available until resolved.
 - Group with typography, alignment, spacing and visible separators before adding containers. Use flat, solid surfaces; avoid nested cards, repeated outlines, hero panels, decorative badges, gradients and blur.
 - Keep light and neutral graphite dark themes equivalent. Use semantic text, surface, border, accent and focus tokens. Custom accents must not recolor neutral surfaces or table separators.
 

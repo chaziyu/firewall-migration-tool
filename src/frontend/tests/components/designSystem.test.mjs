@@ -38,7 +38,7 @@ const FRONTEND_SRC_DIR = fileURLToPath(new URL('../../src', import.meta.url))
 
 test('common design-system primitives render expected semantic markup and classes', () => {
   const loadCommon = (file, exportName) =>
-    loadCjs(`../src/components/common/${file}`, { 'react/jsx-runtime': jsxRuntime })[exportName]
+    loadCjs(`../src/components/common/${file}`, { 'react/jsx-runtime': jsxRuntime, './Button': { Button } })[exportName]
 
   const Badge = loadCommon('Badge.tsx', 'Badge')
   const badge = Badge({ children: 'Allow', variant: 'allow', className: 'extra', title: 'Permitted' })
@@ -63,6 +63,21 @@ test('common design-system primitives render expected semantic markup and classe
   assert.equal(warn.props.children[0].type, 'strong')
   assert.equal(warn.props.children[0].props.className, 'ui-alert-title')
   assert.equal(AlertBox({ children: 'Failed', tone: 'danger' }).props.role, 'alert')
+  let dismissed = 0
+  const action = Button({ children: 'Reload', variant: 'secondary', size: 'compact' })
+  const compact = AlertBox({ children: 'Reload clears the workspace.', title: 'New web edition available', compact: true, actions: action, onDismiss: () => dismissed++ })
+  assert.equal(compact.props.className, 'ui-alert ui-alert-info ui-alert-compact')
+  assert.equal(compact.props.role, 'status')
+  assert.equal(compact.props.children[0].props.className, 'ui-alert-content')
+  const controls = compact.props.children[1]
+  assert.equal(controls.props.className, 'ui-alert-actions')
+  assert.equal(controls.props.children[0], action)
+  const dismiss = controls.props.children[1]
+  assert.equal(dismiss.type, Button)
+  assert.equal(dismiss.props.iconOnly, true)
+  assert.equal(dismiss.props['aria-label'], 'Dismiss notification')
+  dismiss.props.onClick()
+  assert.equal(dismissed, 1)
 
   const CollapsibleSection = loadCommon('CollapsibleSection.tsx', 'CollapsibleSection')
   const details = CollapsibleSection({ title: 'Details', meta: '3 items', defaultOpen: true, children: 'Body' })

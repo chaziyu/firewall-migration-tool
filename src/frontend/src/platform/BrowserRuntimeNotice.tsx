@@ -13,7 +13,8 @@ export function BrowserRuntimeNotice({ onRestart }: { onRestart: () => void }) {
   const status = useSyncExternalStore(subscribe, runtimeStatus, runtimeStatus)
   const [discarded, setDiscarded] = useState(() => (document as Document & { wasDiscarded?: boolean }).wasDiscarded === true)
   const [assetFailed, setAssetFailed] = useState(false)
-  const [newBuild, setNewBuild] = useState(false)
+  const [newBuild, setNewBuild] = useState<string | null>(null)
+  const [dismissedBuild, setDismissedBuild] = useState<string | null>(null)
   useEffect(() => {
     const onPreload = () => setAssetFailed(true)
     // Do not cancel Vite's rejection: the view boundary must receive it.
@@ -30,7 +31,7 @@ export function BrowserRuntimeNotice({ onRestart }: { onRestart: () => void }) {
       void fetch(new URL('./version.json', document.baseURI), { cache: 'no-store', credentials: 'omit', redirect: 'error', signal: request.signal })
         .then(response => response.ok ? response.json() : null)
         .then(data => {
-          if (!request.signal.aborted && typeof data?.buildId === 'string' && data.buildId !== import.meta.env.VITE_BROWSER_BUILD) setNewBuild(true)
+          if (!request.signal.aborted && typeof data?.buildId === 'string' && data.buildId !== import.meta.env.VITE_BROWSER_BUILD) setNewBuild(data.buildId)
         }).catch(() => {}).finally(() => window.clearTimeout(timer))
     }
     document.addEventListener('visibilitychange', check)
@@ -43,18 +44,19 @@ export function BrowserRuntimeNotice({ onRestart }: { onRestart: () => void }) {
       window.removeEventListener('pageshow', onPageShow)
     }
   }, [])
+  const updateAvailable = newBuild !== null && newBuild !== dismissedBuild
   return <>
-    {discarded && <AlertBox tone="info" title="Previous workspace released by the browser">
-      <p>Re-select your configuration to continue. Firewall configuration data is kept in memory only.</p>
-      <Button type="button" variant="text" size="compact" onClick={() => setDiscarded(false)}>Dismiss</Button>
+    {discarded && <AlertBox compact tone="info" title="Previous workspace released by the browser" onDismiss={() => setDiscarded(false)}>
+      <p>Re-select your configuration. Configuration data is kept in memory only.</p>
     </AlertBox>}
-    {(assetFailed || newBuild) && <AlertBox tone="warn" title={assetFailed ? 'Application file unavailable' : 'New web edition available'}>
-      <p>{assetFailed ? 'Some views may not open.' : 'Continue using this version or reload when ready.'} Reloading clears the current in-memory workspace.</p>
-      <Button type="button" variant="secondary" size="compact" onClick={() => window.location.reload()}>Reload application</Button>
+    {(assetFailed || updateAvailable) && <AlertBox compact tone={assetFailed ? 'warn' : 'info'} title={assetFailed ? 'Application file unavailable' : 'New web edition available'}
+      onDismiss={assetFailed ? undefined : () => setDismissedBuild(newBuild)}
+      actions={<Button type="button" variant="secondary" size="compact" onClick={() => window.location.reload()}>Reload</Button>}>
+      <p>{assetFailed ? 'Some views may not open. ' : ''}Reloading clears the current workspace.</p>
     </AlertBox>}
-    {status !== 'ready' && status !== 'starting' && <AlertBox tone="warn" title="Local processing engine interrupted">
-      <p>{status === 'timeout' ? 'A local operation exceeded its foreground time limit. ' : status === 'unresponsive' ? 'The local engine has not responded; it may still be busy. ' : 'The local engine is unavailable. '}Your current report remains in memory if the page is still active. Restart the engine to retry processing. Archive sessions and generated artifacts may need to be reopened or regenerated.</p>
-      <Button type="button" variant="secondary" size="compact" onClick={onRestart}>Restart engine</Button>
+    {status !== 'ready' && status !== 'starting' && <AlertBox compact tone="warn" title="Local processing engine interrupted"
+      actions={<Button type="button" variant="secondary" size="compact" onClick={onRestart}>Restart engine</Button>}>
+      <p>{status === 'timeout' ? 'Operation timed out. ' : status === 'unresponsive' ? 'The engine may still be busy. ' : 'The engine is unavailable. '}Restarting preserves the loaded report; archive sessions and generated artifacts may need to be reopened or regenerated.</p>
     </AlertBox>}
   </>
 }
