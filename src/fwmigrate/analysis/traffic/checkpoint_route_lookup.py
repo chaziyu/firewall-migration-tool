@@ -22,15 +22,17 @@ def configured_route_prefix(route):
     return None
 
 
-def lookup_checkpoint_configured_routes(config, dest_ip, *, gateway=None):
+def lookup_checkpoint_configured_routes(config, dest_ip, *, gateway=None, routing_instance=None):
     try:
         target = ip_address((dest_ip or "").strip())
     except ValueError:
         return {"valid": False, "vendor": "checkpoint", "error": "Invalid destination IP address."}
     candidates = []
 
-    def add(item, prefix, kind, state, next_hop=None, interface=None, priority=None):
+    def add(item, prefix, kind, state, next_hop=None, interface=None, priority=None, next_hop_state=None):
         if gateway and gateway_context(item) != gateway:
+            return
+        if routing_instance and item.routing_instance != routing_instance:
             return
         try:
             network = ip_network(prefix, strict=False)
@@ -44,7 +46,7 @@ def lookup_checkpoint_configured_routes(config, dest_ip, *, gateway=None):
             "scope": item.domain_uid or item.domain, "gateway_context": gateway_context(item),
             "routing_instance": item.routing_instance,
             "interface": interface or "-", "next_hop": next_hop,
-            "configured_priority": priority, "effective_state": state,
+            "configured_priority": priority, "effective_state": state, "next_hop_state": next_hop_state,
         })
 
     for route in config.gaia_static_routes:
@@ -58,7 +60,8 @@ def lookup_checkpoint_configured_routes(config, dest_ip, *, gateway=None):
             kind = ("Blackhole" if hop and hop.blackhole else "Reject" if hop and hop.reject
                     else "Configured static route")
             add(route, prefix, kind, state, hop.gateway if hop else None,
-                hop.interface if hop else None, hop.priority if hop else None)
+                hop.interface if hop else None, hop.priority if hop else None,
+                hop.next_hop_type if hop else "Not represented")
 
     for interface in config.gaia_interfaces:
         # Gaia's typed mask_length is associated with its IPv4 configuration.

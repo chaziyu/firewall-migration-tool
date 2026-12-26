@@ -11,6 +11,25 @@ from tests.vendors.fortigate.excel.report_fixtures import ExcelReportFixture, _S
 
 
 class TestExcelNetworkEvidence(ExcelReportFixture, unittest.TestCase):
+    def test_static_routes_show_effective_configuration_values(self):
+        workbook = self._workbook("""config router static
+    edit 1
+        set device wan1
+        set gateway 192.0.2.1
+    next
+    edit 2
+        set dst 192.0.2.9 255.255.255.255
+        set distance 20
+    next
+end
+""")
+        headers, rows = self._rows(workbook["Routes"])
+        by_id = {row[headers.index("Route ID")]: row for row in rows if row[headers.index("Route ID")] is not None}
+        self.assertEqual("0.0.0.0/0", by_id[1][headers.index("Destination")])
+        self.assertEqual(10, by_id[1][headers.index("Distance")])
+        self.assertEqual("192.0.2.9/32", by_id[2][headers.index("Destination")])
+        self.assertEqual(20, by_id[2][headers.index("Distance")])
+
     def test_ipv6_source_families_reach_their_workbook_rows(self):
         workbook = self._workbook('''config router static6
     edit 21
@@ -454,3 +473,4 @@ end
         by_rule = {row[headers.index("Rule #")]: row for row in rows}
         self.assertEqual(1, by_rule[90][headers.index("Policy Order")])
         self.assertEqual(2, by_rule[2][headers.index("Policy Order")])
+

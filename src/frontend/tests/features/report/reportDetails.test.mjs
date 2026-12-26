@@ -17,6 +17,7 @@ function loadDetails() {
     '../../components/common/useInspectorDialog': { useInspectorDialog },
     '../../components/common/InspectorDrawer.module.css': objectStyles,
     '../../components/templates/TabBar': { TabBar: 'TabBar' },
+    '../../components/common/Button': { Button: 'Button' },
     './presentation/columns': presentation,
     './reportFormatting': formatting,
     './reportPresentation': presentation,
@@ -67,7 +68,8 @@ test('keeps empty fields out of the default Details tab', () => {
   const tree = nodes(renderValues(dialog, ReportValue))
   assert.ok(text(tree).includes('edge-policy'))
   assert.ok(!text(tree).includes('Empty / not reported fields'))
-  assert.ok(nodes(dialog).find(n => n.type === 'TabBar').props.tabs.some(t => t.id === 'fields'))
+  assert.ok(!nodes(dialog).find(n => n.type === 'TabBar').props.tabs.some(t => t.id === 'fields'))
+  assert.ok(nodes(dialog).some(n => n.type === 'details' && n.props.className === 'inspector-advanced'))
   assert.ok(!text(tree).includes('raw_extra'))
 })
 
@@ -149,7 +151,7 @@ test('profile inspector mounts only the selected flat task tab', () => {
   const render = () => { harness.resetCursor(); return withWindow(() => ReportDetails({ row, subsection: 'ips_sensors', vendor: 'fortigate', onClose() {} })) }
   let tree = nodes(render())
   const tabs = () => tree.find(n => n.type === 'TabBar')
-  assert.deepEqual(tabs().props.tabs.map(t => t.id), ['details', 'relationships', 'fields'])
+  assert.deepEqual(tabs().props.tabs.map(t => t.id), ['details', 'relationships'])
   assert.equal(tabs().props.tabs[1].count, 312)
   assert.ok(tree.some(n => n.type === 'SecurityProfileDetails'))
   assert.ok(!tree.some(n => n.type === 'SecurityProfileReferences'))
@@ -157,9 +159,9 @@ test('profile inspector mounts only the selected flat task tab', () => {
   tree = nodes(render())
   assert.equal(tree.find(n => n.type === 'SecurityProfileReferences').props.inline, true)
   assert.ok(!tree.some(n => n.type === 'SecurityProfileDetails'))
-  tabs().props.onChange('fields')
+  tabs().props.onChange('details')
   tree = nodes(render())
-  assert.ok(tree.some(n => n.type === 'div' && n.props.role === 'tabpanel' && !n.props.hidden && n.props.id.endsWith('-fields')))
+  assert.ok(tree.some(n => n.type === 'details' && n.props.className === 'inspector-advanced'))
   assert.ok(!tree.some(n => n.type === 'SecurityProfileReferences'))
 })
 test('All Fields searches sanitized fields and preserves zero and false', () => {
@@ -197,4 +199,51 @@ test('inspector uses subsection-aware text instead of type and state pills', () 
   check('certificates', 'certificate_status', 'expired', 'deny', 'Expired')
   check('local_users', 'account_status', 'Unverified', 'muted')
   check('automation_stitches', 'status', 'disable', 'muted', 'Disabled')
+})
+
+test('interface inspector hides duplicate primary labels and keeps source evidence', () => {
+  const { ReportDetails } = loadDetails()
+  const row = { name: 'fortilink', display_name: '◆ fortilink', kind: 'aggregate', type: 'aggregate', aggregate: 'fortilink', topology_path: ['fortilink'], fortilink: 'enable', allowaccess: ['ping'], snmp_index: 8 }
+  const tree = nodes(withWindow(() => ReportDetails({ row, subsection: 'interface_topology', vendor: 'fortigate', onClose() {} })))
+  const labels = tree.filter(n => n.type === 'dt').map(n => text(n))
+  assert.ok(!labels.includes('Display Name'))
+  assert.ok(!labels.includes('Type'))
+  assert.ok(!labels.includes('Aggregate'))
+  assert.ok(labels.includes('Management access'))
+  assert.ok(tree.some(n => n.type === 'details' && n.props.className === 'inspector-advanced'))
+})
+
+test('inspector expansion has explicit labels and restores its existing width', () => {
+  const { ReportDetails, harness } = loadDetails()
+  const props = { row: { name: 'policy' }, subsection: 'policies', onClose() {} }
+  const render = () => withWindow(() => { harness.resetCursor(); return ReportDetails(props) })
+  const control = (tree) => nodes(tree).find(n => n.props?.className === 'fw-drawer-expand-btn')
+  let dialog = render()
+  assert.equal(text(control(dialog)), 'Expand')
+  assert.equal(control(dialog).props['aria-label'], 'Expand inspector')
+  const originalWidth = dialog.props.style.width
+  control(dialog).props.onClick()
+  dialog = render()
+  assert.equal(text(control(dialog)), 'Restore')
+  assert.equal(control(dialog).props['aria-label'], 'Restore inspector width')
+  assert.match(dialog.props.style.width, /960px/)
+  control(dialog).props.onClick()
+  dialog = render()
+  assert.equal(text(control(dialog)), 'Expand')
+  assert.equal(dialog.props.style.width, originalWidth)
+})
+
+test('record navigation and close use shared compact icon buttons, expansion uses a text button', () => {
+  const { ReportDetails } = loadDetails()
+  const tree = nodes(withWindow(() => ReportDetails({ row: { name: 'policy' }, subsection: 'policies', onClose() {}, previous() {}, next() {} })))
+  for (const label of ['Previous item', 'Next item', 'Close details']) {
+    const control = tree.find(n => n.props?.['aria-label'] === label)
+    assert.equal(control.type, 'Button')
+    assert.equal(control.props.variant, 'secondary')
+    assert.equal(control.props.size, 'compact')
+    assert.equal(control.props.iconOnly, true)
+  }
+  const expand = tree.find(n => n.props?.['aria-label'] === 'Expand inspector')
+  assert.equal(expand.type, 'Button')
+  assert.equal(expand.props.iconOnly, undefined)
 })

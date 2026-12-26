@@ -7,6 +7,7 @@ from typing import Any
 from fwmigrate.analysis.objects.ip_index import IPIntervalIndex, WeakConfigObjectCache
 from fwmigrate.analysis.objects.reference_graph import ReferenceGraphIndex
 from fwmigrate.analysis.traffic.policy_shared import (
+    contains_unresolved_member,
     ip_matches_literal,
     parse_port_specs,
     service_tokens_match,
@@ -221,6 +222,8 @@ def evaluate_paloalto_policy_lookup(
     dst_zone: str = "any",
     src_addr: str = "",
     dst_addr: str = "",
+    packet_trace: bool = False,
+    egress_interface: str | None = None,
     src_user: str = "any",
     dst_port: str = "",
     protocol: str = "any",
@@ -265,6 +268,23 @@ def evaluate_paloalto_policy_lookup(
         else None
     )
 
+    unresolved_addresses = {
+        name for name, rows in addr_map.items()
+        if any(row.fqdn or row.ip_wildcard for row in rows)
+    } if packet_trace else set()
+    if packet_trace:
+        unresolved_addresses.update(
+            grp.name for grp in config.address_groups
+            if grp.name and grp.dynamic_filter and _pan_scope_matches(grp.scope, scope)
+        )
+    unresolved_services = {"APPLICATION-DEFAULT"}
+    if packet_trace:
+        unresolved_services.update(
+            svc.name.upper() for svc in config.services if svc.name and _pan_scope_matches(svc.scope, scope)
+            and (svc.name.upper() not in svc_specs or any(
+                spec.source_port for spec in (svc.tcp, svc.udp, svc.sctp) if spec
+            ))
+        )
     matches: list[dict[str, Any]] = []
     for idx, rule in enumerate(ordered_rules, start=1):
         if not _pan_scope_matches(rule.scope, scope):
@@ -279,7 +299,11 @@ def evaluate_paloalto_policy_lookup(
         if dz_q not in ("", "any") and "any" not in to_z and dz_q not in to_z:
             continue
 
-        if src_q and src_q.lower() not in ("any", "all"):
+        if packet_trace and ptype == "nat" and rule.to_interface not in (None, "", "any", egress_interface):
+            continue
+        src_unknown = packet_trace and contains_unresolved_member(rule.source, unresolved_addresses, group_map, normalize=str)
+        dst_unknown = packet_trace and contains_unresolved_member(rule.destination, unresolved_addresses, group_map, normalize=str)
+        if src_q and src_q.lower() not in ("any", "all") and not src_unknown:
             if (
                 src_candidates is not None
                 and rule.source
@@ -298,7 +322,7 @@ def evaluate_paloalto_policy_lookup(
             if not src_hit:
                 continue
 
-        if dst_q and dst_q.lower() not in ("any", "all"):
+        if dst_q and dst_q.lower() not in ("any", "all") and not dst_unknown:
             if (
                 dst_candidates is not None
                 and rule.destination
@@ -325,8 +349,17 @@ def evaluate_paloalto_policy_lookup(
         else:
             rule_svcs = [rule.service] if rule.service else ["any"]
 
-        if not service_tokens_match(rule_svcs, svc_query, svc_specs, svc_groups, allow_app_default=True):
+        svc_unknown = packet_trace and contains_unresolved_member(rule_svcs, unresolved_services, svc_groups)
+        if not svc_unknown and not service_tokens_match(rule_svcs, svc_query, svc_specs, svc_groups, allow_app_default=True):
             continue
+        criteria_unknown = packet_trace and (
+            src_unknown or dst_unknown or svc_unknown
+            or (ptype == "security" and (any(
+                token.lower() != "any" for tokens in (rule.application, rule.source_user, rule.category,
+                    rule.source_hip, rule.destination_hip, rule.hip_profiles) for token in (tokens or [])
+            ) or bool(rule.schedule or rule.target)))
+            or (ptype == "nat" and rule.active_active_device_binding not in (None, "", "both"))
+        )
 
         if ptype == "security":
             action_val = (rule.action or "allow").upper()
@@ -361,6 +394,9 @@ def evaluate_paloalto_policy_lookup(
                 "static_destination_port": rule.destination_translation.translated_port if rule.destination_translation is not None and rule.dynamic_destination_translation is None else None,
                 "action": "NAT",
             }
+        if criteria_unknown:
+            record["action"] = "INDETERMINATE"
+            record["unresolved_criteria"] = "Application, identity, address, service or rule scope criteria unresolved"
         matches.append(record)
 
     if matches:

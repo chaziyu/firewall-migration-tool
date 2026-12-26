@@ -65,7 +65,7 @@
 .fw-landing-panel {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-3);
   padding-top: 0;
 }
 
@@ -150,11 +150,9 @@
 }
 
 .fw-supported-label {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-muted);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+  color: var(--text-heading);
 }
 
 .fw-supported-chips {
@@ -210,13 +208,15 @@
 }
 
 .dropzone {
-  min-height: 240px;
+  min-height: 196px;
+  box-sizing: border-box;
+  width: 100%;
   display: flex;
   flex-direction: column;
   justify-content: center;
   align-items: center;
   gap: 6px;
-  padding: 26px 18px;
+  padding: var(--space-4);
   border: 2px dashed var(--line-strong);
   border-radius: var(--radius-md);
   text-align: center;
@@ -246,9 +246,10 @@
 }
 
 .dropzone small {
-  margin-top: 16px;
+  margin-top: var(--space-1);
   color: var(--text-muted);
   font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 .browse-link {
@@ -258,75 +259,22 @@
   text-underline-offset: 3px;
 }
 
-.drop-illustration {
-  width: 87px;
-  height: 73px;
-  position: relative;
-  margin: 0 auto 8px;
-}
+.drop-illustration { width: 76px; height: 62px; flex-shrink: 0; }
+.drop-document-back { fill: var(--color-primary-subtle); stroke: var(--line-strong); }
+.drop-document-front { fill: var(--surface); stroke: var(--line-strong); }
+.drop-document-lines { stroke: var(--text-label); }
+.drop-upload-circle { fill: var(--color-primary); }
+.drop-upload-arrow { stroke: var(--color-on-primary); }
 
-.document-back {
-  position: absolute;
-  left: 14px;
-  top: 5px;
-  width: 40px;
-  height: 52px;
-  transform: rotate(-14deg);
-  border: 1px solid var(--color-accent);
-  border-radius: 5px;
-  background: var(--color-primary-subtle);
+.dropzone:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
-
-.document-front {
-  position: absolute;
-  left: 28px;
-  top: 8px;
-  width: 43px;
-  height: 54px;
-  display: flex;
-  flex-direction: column;
-  align-items: start;
-  gap: 5px;
-  padding: 8px;
-  transform: rotate(7deg);
-  border: 1px solid var(--color-accent);
-  border-radius: 5px;
-  background: var(--surface);
-  box-shadow: var(--shadow-panel);
-}
-
-.document-front svg {
-  width: 17px;
-  height: 17px;
-  color: var(--color-accent);
-}
-
-.document-line {
-  width: 24px;
-  height: 2px;
-  background: var(--color-accent);
-}
-
-.document-line.short {
-  width: 15px;
-}
-
-.upload-symbol {
-  position: absolute;
-  right: 4px;
-  bottom: 2px;
-  display: grid;
-  width: 24px;
-  height: 24px;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--color-primary);
-  color: var(--color-on-primary);
-  font-size: 18px;
-}
+.dropzone:disabled { cursor: default; }
+.dropzone:disabled .browse-link { opacity: .6; }
 
 [data-theme='dark'] .dropzone {
-  border-color: var(--line);
+  border-color: var(--line-strong);
   background: var(--bg-input);
 }
 
@@ -341,28 +289,6 @@
 
 [data-theme='dark'] .dropzone small {
   color: var(--text-muted);
-}
-
-[data-theme='dark'] .browse-link {
-  color: var(--color-primary);
-}
-
-[data-theme='dark'] .document-back {
-  border-color: var(--line);
-  background: var(--canvas);
-}
-
-[data-theme='dark'] .document-front {
-  border-color: var(--line);
-  background: var(--surface);
-}
-
-[data-theme='dark'] .document-front svg {
-  color: var(--text-muted);
-}
-
-[data-theme='dark'] .document-line {
-  background: var(--text-muted);
 }
 
 .snapshot-dropzone {
@@ -388,13 +314,6 @@
 .target-xml-upload .dropzone {
   min-height: 170px;
   padding: 12px 18px;
-}
-
-.target-xml-upload .drop-illustration {
-  height: 48px;
-  margin-bottom: 0;
-  transform: scale(.65);
-  transform-origin: top center;
 }
 
 .target-xml-upload .dropzone small {
@@ -432,8 +351,8 @@
 }
 
 .field select.vendor-select {
-  height: 56px;
-  padding: 10px 40px 10px 48px;
+  min-height: var(--control-height);
+  padding: var(--space-2) 36px var(--space-2) 40px;
   appearance: none;
 }
 
@@ -658,8 +577,26 @@
 
 .fw-migration-pairs-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: var(--space-2);
+}
+
+.fw-migration-pairs-grid .vendor-card {
+  justify-content: flex-start;
+  gap: var(--space-1);
+}
+
+.fw-migration-pairs-grid .vendor-card .fw-migration-targets {
+  margin: 0;
+  color: var(--text-main);
+  font-size: var(--font-size-small);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .live-collection-fields .field :is(input:not([type='checkbox']), select),
+  .field select.vendor-select { min-height: 44px; }
 }
 
 .source-file-summary {
@@ -748,10 +685,9 @@
 .collection-guide {
   justify-self: start;
   margin: 0 0 8px;
-  padding: 9px 13px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--surface-muted);
+  padding: var(--space-2) 0;
+  border: 0;
+  background: transparent;
   color: var(--text-main);
 }
 
@@ -773,7 +709,13 @@
 .collection-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
-  gap: 0 16px;
+  gap: var(--space-3) var(--space-4);
+}
+
+.live-collection-fields .collection-grid .field { margin: 0; }
+.live-collection-fields .field :is(input:not([type='checkbox']), select) {
+  min-height: var(--control-height);
+  padding-block: var(--space-2);
 }
 
 .live-collection-fields .field:has(input[type='checkbox']) {
@@ -937,7 +879,7 @@
   .fw-source-choice { min-height: 64px; padding: 8px 6px; }
   .file-upload .dropzone { min-height: 150px; padding: 14px 10px; }
   .file-upload .dropzone small { margin-top: 6px; overflow-wrap: anywhere; }
-  .file-upload .drop-illustration { transform: scale(.75); transform-origin: center; margin-bottom: 0; }
+  .drop-illustration { width: 64px; height: 52px; }
   .fw-migration-pairs-grid { grid-template-columns: minmax(0, 1fr); }
   .selected-file-header { flex-wrap: wrap; }
   .selected-file-details { min-width: 0; overflow-wrap: anywhere; }

@@ -228,7 +228,7 @@ export function singletonPropertyGroups(
     const value = formatSingletonFieldValue(key, val, vendor)
     return {
       key,
-      label: singletonFieldLabel(key),
+      label: singletonFieldLabel(key, subsection),
       value,
       mono: isMonoColumn(key) || /^(admin_.*port|primary|secondary|server|source_ip|hostname|login_banner)$/i.test(key),
       wide: value.includes('\n') || value.length > 96,
@@ -297,7 +297,7 @@ export function singletonPropertyGroups(
   } else if (scalarKeys.length) {
     groups.push(
       withBooleanGroupFlag(
-        fieldLabel(subsection) || 'Configuration',
+        singletonFieldLabel(subsection) || 'Configuration',
         scalarKeys.map((k) => toItem(k)),
       ),
     )
@@ -375,7 +375,7 @@ export function singletonPropertyGroups(
     if (!colOrder.length) continue
     tables.push({
       key,
-      title: `${fieldLabel(key)} (${items.length})`,
+      title: `${singletonFieldLabel(key, subsection)} (${items.length})`,
       columns: colOrder,
       rows: items.map((item) => {
         const formatted: Record<string, string> = {}
@@ -401,11 +401,21 @@ const SINGLETON_TAB_LABELS: Readonly<Record<string, string>> = {
   router_settings: 'Router Settings', system_ike: 'IKE Settings',
 }
 
-/** These FortiOS sections are configuration blocks, not named inventories.
- * NAC policies deliberately excluded: they combine named rules and settings.
- */
+// Classify the report's configuration blocks, not its current row count.
+// Vendor exceptions are real per-server/destination inventories even with one row.
+const SYSTEM_SETTINGS_SECTIONS = new Set([
+  'system_global', 'system_dns', 'system_ntp', 'system_settings', 'device_setup_settings',
+  'ssh_settings', 'system_password_policies', 'ha_config', 'ha_configs',
+  'juniper_chassis_cluster', 'snmp_sysinfo', 'fortiguard', 'log_settings',
+  'log_threat_weights', 'syslog_settings', 'fortianalyzer_settings',
+  'log_fortiguard_settings', 'log_memory_settings', 'log_disk_settings', 'ssl_vpn_settings',
+])
+const FORTIGATE_SETTINGS_SECTIONS = new Set(['ips_settings', 'antivirus_settings', 'router_settings', 'system_ike'])
+
 export function isScopedSettingsSection(section: string, vendor?: string): boolean {
-  return vendor === 'fortigate' && ['ips_settings', 'antivirus_settings', 'router_settings', 'system_ike'].includes(section)
+  if (vendor === 'juniper_srx' && ['system_dns', 'system_ntp', 'syslog_settings'].includes(section)) return false
+  if (vendor === 'checkpoint' && ['system_ntp', 'syslog_settings'].includes(section)) return false
+  return SYSTEM_SETTINGS_SECTIONS.has(section) || (vendor === 'fortigate' && FORTIGATE_SETTINGS_SECTIONS.has(section))
 }
 
 /** Explicit configuration families, not arbitrary one-row inventories. */
@@ -414,6 +424,9 @@ export function singletonTabLabel(section: string, count: number): string | unde
 }
 
 const SINGLETON_FIELD_LABELS: Readonly<Record<string, string>> = {
+  system_ntp: 'NTP Settings', ntpsync: 'NTP Synchronization',
+  ntpservers: 'NTP Servers', ntpserver: 'NTP Servers', ntp_servers: 'NTP Servers',
+  syncinterval: 'Synchronization interval',
   admintimeout: 'Admin idle timeout', admin_port: 'Admin HTTP port', admin_sport: 'Admin HTTPS port',
   admin_ssh_port: 'Admin SSH port', admin_telnet_port: 'Admin Telnet port',
   management_port_use_admin_sport: 'Management port uses admin HTTPS port',
@@ -435,8 +448,14 @@ const SINGLETON_FIELD_LABELS: Readonly<Record<string, string>> = {
   allow_unnamed_policy: 'Unnamed policy', multiple_interface_policy: 'Multiple interface policy',
 }
 
-function singletonFieldLabel(key: string) {
-  return SINGLETON_FIELD_LABELS[key.toLowerCase().replace(/-/g, '_')] ?? fieldLabel(key)
+export function singletonFieldLabel(key: string, subsection = '') {
+  const normalized = key.toLowerCase().replace(/-/g, '_')
+  if (subsection === 'system_ntp') {
+    if (normalized === 'type') return 'Server Type'
+    if (normalized === 'server') return 'Server Address'
+    if (normalized === 'key_configured') return 'Authentication Key'
+  }
+  return SINGLETON_FIELD_LABELS[normalized] ?? fieldLabel(key)
 }
 
 export function singletonDisplayValue(field: SingletonPropertyField, subsection: string, booleanGroup = false) {
@@ -449,6 +468,9 @@ export function singletonDisplayValue(field: SingletonPropertyField, subsection:
   let value = inventoryDisplayText(key, raw, subsection, raw)
   if (raw === '[REDACTED]') value = 'Redacted'
   else if (key.endsWith('_configured') && (positive || negative)) value = positive ? 'Configured' : 'Not configured'
+  else if (subsection === 'system_ntp' && key === 'ntpsync' && (positive || negative)) value = positive ? 'Enabled' : 'Disabled'
+  else if (subsection === 'system_ntp' && key === 'type' && normalized === 'custom') value = 'Custom'
+  else if (subsection === 'system_ntp' && key === 'type' && normalized === 'fortiguard') value = 'FortiGuard'
   else if (subsection === 'ips_settings' && /^(ips_packet_quota|packet_log_history|packet_log_memory|packet_log_post_attack)$/.test(key) && /^\d+$/.test(raw)) {
     const unit = key === 'ips_packet_quota' ? 'MB' : key === 'packet_log_memory' ? 'kB' : raw === '1' ? 'packet' : 'packets'
     value = raw + ' ' + unit

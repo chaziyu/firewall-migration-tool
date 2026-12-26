@@ -175,3 +175,25 @@ test('FMC VPN table defaults show endpoints and retain structured endpoint evide
   assert.ok(detailGroups(row, 'vpn_tunnels', 'cisco_ftd').some(group => group.fields.some(([key]) => key === 'endpoint_details')))
   assert.equal(tableColumnLabel('kind', 'vpn_tunnels', 'cisco_ftd'), 'VPN Type')
 })
+
+
+test('FMC topology uses shared expandable rows for reference-only parents', async () => {
+  const { interfaceTopologyRows, interfaceTopologyViewRows } = await vite.load('/src/features/report/presentation/topology.ts')
+  const { SourceRowsTable } = await vite.load('/src/features/report/SourceRowsTable.tsx')
+  const parent = { name: 'Ethernet1/1', kind: 'Parent reference', status: 'Referenced only', object_family: 'interface-reference',
+    topology_id: 'parent', topology_depth: 0, topology_child_count: 2 }
+  const children = [97, 151].map(vlan => ({ name: 'Ethernet1/1.' + vlan, kind: 'subinterface',
+    parent: 'Ethernet1/1', vlan_id: vlan, topology_id: 'child-' + vlan, topology_parent_id: 'parent',
+    topology_depth: 1, topology_child_count: 0 }))
+  const rows = interfaceTopologyRows(children, [...children, parent])
+  const view = interfaceTopologyViewRows(rows, rows, { searching: false, collapsedIds: new Set() })
+  assert.deepEqual(view.map(row => row.name), ['Ethernet1/1', 'Ethernet1/1.97', 'Ethernet1/1.151'])
+  assert.equal(interfaceTopologyViewRows(rows, rows, { searching: false, collapsedIds: new Set(['parent']) }).length, 1)
+  const html = renderToStaticMarkup(createElement(SourceRowsTable, {
+    rows: view, columns: ['name', 'kind', 'parent', 'status'], selected: null, hasSource: true,
+    topology: true, subsection: 'interface_topology', vendor: 'cisco_ftd', onSelect() {},
+  }))
+  assert.match(html, /Collapse Ethernet1\/1; 2 resolved direct children/)
+  assert.match(html, /Referenced only/)
+  assert.match(html, /topology-connector/)
+})

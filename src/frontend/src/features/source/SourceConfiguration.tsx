@@ -1,5 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
+import { RecoveryBoundary } from '../../components/common/RecoveryBoundary'
 import { LoadingState } from '../../components/common/LoadingState'
 import type { WorkspaceTopbarActions } from '../../components/layout/PageHeader'
 import type { WorkspaceMode } from '../../components/layout/Sidebar'
@@ -247,6 +248,7 @@ export function SourceConfiguration({
         />
       )}
 
+      <RecoveryBoundary key={view + ':' + previewId}>
       <WorkspaceRouter
         view={view}
         preview={intake.preview}
@@ -280,6 +282,7 @@ export function SourceConfiguration({
         }}
         onSidebarSlotChange={handleSidebarSlotChange}
       />
+      </RecoveryBoundary>
 
       {intake.error && intake.preview && <ErrorBanner message={intake.error} />}
     </main>

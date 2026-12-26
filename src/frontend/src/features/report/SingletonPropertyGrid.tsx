@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { PropertyTable } from '../../components/common/PropertyTable'
-import { estimateColumnWidthPx, fieldLabel } from './presentation/columns'
-import { singletonPropertyGroups, singletonDisplayValue, type SingletonPropertyField, type SingletonTableGroup } from './presentation/singleton'
-import { inventoryCellTone, inventoryDisplayText, isMonoColumn, type ReportRow } from './reportFormatting'
+import { estimateColumnWidthPx } from './presentation/columns'
+import { singletonPropertyGroups, singletonDisplayValue, singletonFieldLabel, type SingletonPropertyField, type SingletonTableGroup } from './presentation/singleton'
+import { inventoryCellTone, isMonoColumn, type ReportRow } from './reportFormatting'
 
 function PropertyList({ fields, subsection, booleanGroup = false }: { fields: SingletonPropertyField[]; subsection: string; booleanGroup?: boolean }) {
   return <PropertyTable items={fields.map(field => ({
@@ -21,7 +21,7 @@ function SingletonSubTable({ table, subsection }: { table: SingletonTableGroup; 
   const columns = useMemo<DataTableColumn<Record<string, string>>[]>(
     () =>
       table.columns.map((col) => {
-        const label = fieldLabel(col)
+        const label = singletonFieldLabel(col, subsection)
         return {
           key: col,
           label,
@@ -32,7 +32,7 @@ function SingletonSubTable({ table, subsection }: { table: SingletonTableGroup; 
           isMuted: (entry) => !entry[col] || entry[col] === '—',
           renderCell: (entry, _idx, text) => {
             const tone = inventoryCellTone(col, entry[col], subsection)
-            const shown = inventoryDisplayText(col, entry[col], subsection, text)
+            const shown = singletonDisplayValue({ key: col, label, value: entry[col] ?? text, mono: isMonoColumn(col) }, subsection).value
             return tone ? <span className={`inventory-tone-${tone}`}>{shown}</span> : shown
           },
         }
@@ -140,7 +140,7 @@ export function SingletonPropertyGrid({
             <div className="fw-singleton-empty-list">
               {emptyFields.map((key) => (
                 <span key={key} className="inventory-tone-muted">
-                  {fieldLabel(key)}
+                  {singletonFieldLabel(key, subsection)}
                 </span>
               ))}
             </div>

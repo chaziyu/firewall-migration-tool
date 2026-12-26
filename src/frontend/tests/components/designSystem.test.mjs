@@ -185,3 +185,20 @@ test('segmented view modes use explicit pressed state and keep text labels', () 
   view.props.children[0].props.onClick()
   assert.equal(changed, 'table')
 })
+
+test('compact icon buttons share a square geometry variant without forwarding iconOnly', () => {
+  const icon = Button({ children: '×', variant: 'secondary', size: 'compact', iconOnly: true, 'aria-label': 'Close' })
+  assert.equal(icon.props.className, 'secondary-button button-compact button-icon')
+  assert.equal(icon.props.iconOnly, undefined)
+  assert.equal(icon.props['aria-label'], 'Close')
+  const label = Button({ children: 'Expand', variant: 'secondary', size: 'compact' })
+  assert.equal(label.props.className, 'secondary-button button-compact')
+})
+
+test('inspector headers do not override shared button geometry or typography', async () => {
+  const source = await readFile(path.join(FRONTEND_SRC_DIR, 'features/report/SourceReport.css'), 'utf8')
+  const details = await readFile(path.join(FRONTEND_SRC_DIR, 'features/report/ReportDetails.css'), 'utf8')
+  assert.doesNotMatch(source, /\.finding-inspector-header\s+button\s*\{/)
+  assert.doesNotMatch(details, /\.fw-drawer-nav-group\s+button\s*\{/)
+  assert.doesNotMatch(details, /\.fw-drawer-header-actions\s*>\s*:is\(\.fw-drawer-expand-btn/)
+})

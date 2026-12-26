@@ -519,6 +519,10 @@ function syntheticFmcArchive() {
       await reopened.goto(projectUrl);
       await ready(reopened);
       assert.equal(await reopened.locator('#fmt-startup').count(), 0);
+      await reopened.evaluate(() => window.dispatchEvent(new Event('vite:preloadError', {cancelable: true})));
+      await reopened.getByText('Application file unavailable', {exact:true}).waitFor({state:'visible'});
+      assert.equal(reopened.url(), projectUrl, 'Post-mount asset failure never forces navigation');
+      assert.ok(await reopened.locator('.fw-read-source-options').isVisible(), 'The application shell survives an asset failure');
     } finally { await startupContext.close(); }
 
     // A failed first entry module should trigger one fresh navigation, not a blank page.

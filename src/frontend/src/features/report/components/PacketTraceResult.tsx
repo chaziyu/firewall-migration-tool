@@ -53,6 +53,8 @@ export function PacketTraceResult({ result, sections, sourceEvidence, vdom = '' 
         ...(result.egress_candidates && result.egress_candidates.length > 1 ? [{ label: 'Configured egress candidates', value: result.egress_candidates.join(', '), wide: true }] : []),
         { label: 'NAT', value: result.nat ?? 'Not reported' },
         ...(result.source_nat_candidate ? [{ label: 'Configured source NAT address / range', value: result.source_nat_candidate, wide: true }] : []),
+        ...(result.reverse_dnat ? [{ label: 'Expected reverse DNAT', value: `${result.reverse_dnat} (matching session)`, wide: true }] : []),
+        ...(result.reverse_snat ? [{ label: 'Expected reverse SNAT', value: result.reverse_snat, wide: true }] : []),
         { label: 'Return path', value: result.return_path || (view.verdict === 'INDETERMINATE' && !steps.some(step => /return path/i.test(step.stage)) ? 'Not evaluated — trace incomplete' : stopped ? 'Not evaluated — forwarding not established' : 'Not reported'), wide: true },
       ]} />
       {!!result.vip_candidates?.length && !result.translated_destination && <section className="fw-sim-processing" aria-label="Potential VIP mappings"><h3 className="fw-sim-section-heading">Potential VIP mappings</h3>{result.vip_candidates.map((vip, index) => <p key={index}>{vip.name} · {vip.external_ip} → {vip.mapped_ips.join(', ') || 'Unresolved'} · {vip.interface}{vip.external_port ? ' · ' + vip.protocol + '/' + vip.external_port : ''}</p>)}</section>}

@@ -231,6 +231,11 @@ function releaseMounts(activePaths) {
 }
 
 self.onmessage = ({data}) => {
+  if (data?.type === 'ping') {
+    // Respond only once the runtime is initialized and the event loop is live.
+    void ready.then(() => self.postMessage({type: 'pong', id: data.id})).catch(() => {});
+    return;
+  }
   if (data?.type === 'cancel') {
     cancelledIds.add(data.id);
     return;

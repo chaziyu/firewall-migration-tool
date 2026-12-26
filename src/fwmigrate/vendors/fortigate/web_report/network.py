@@ -8,6 +8,7 @@ from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
 from ..derived import DerivedViews
 from ..exposure_context import ExposureContext
 from ..model.source import FGConfig
+from ..model.route_static import static_route_report_values
 from ..relationships.references import (
     ReferenceKind,
     resolve_internet_service_name,
@@ -116,19 +117,17 @@ def build_network_sections(
             "object_id": fortigate_owner_id("routes", item, i),
             "vdom": item.vdom,
             "address_family": item.address_family,
-            "destination": item.dst,
             "destination_address": item.dstaddr,
-            "gateway": item.gateway,
-            "device": item.device,
+            "configured_destination": item.dst,
+            "configured_gateway": item.gateway,
+            "configured_device": item.device,
             "vrf": item.vrf,
             "sdwan_zone": item.sdwan_zone,
             "blackhole": item.blackhole,
             "dynamic_gateway": item.dynamic_gateway,
             "preferred_source": item.preferred_source,
             "source_selector": item.src,
-            "distance": item.distance,
-            "priority": item.priority,
-            "status": item.status,
+            **static_route_report_values(item, config),
             "review": _review(
                 _messages(
                     issue_index,

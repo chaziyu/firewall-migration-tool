@@ -289,7 +289,8 @@ class WebReportTest(unittest.TestCase):
         self.assertEqual("port1", interface["name"])
         self.assertEqual(["port1"], interface["physical_interfaces"])
         self.assertIsNone(interface["type"])
-        self.assertIsNone(self.report["sections"]["routes"][0]["distance"])
+        self.assertEqual(10, self.report["sections"]["routes"][0]["distance"])
+        self.assertEqual("FortiOS default", self.report["sections"]["routes"][0]["distance_origin"])
 
     def test_interface_topology_nests_vpn_under_interface(self):
         rows = self.report["sections"]["interface_topology"]
@@ -369,7 +370,8 @@ class WebReportTest(unittest.TestCase):
         self.assertEqual(1, len(self.report["sections"]["vpn_phase2"]))
         self.assertEqual(1, len(broken))
         self.assertNotIn("unsupported_count", self.report["summary"])
-        self.assertIsNone(self.report["sections"]["routes"][0]["distance"])
+        self.assertEqual(10, self.report["sections"]["routes"][0]["distance"])
+        self.assertEqual("FortiOS default", self.report["sections"]["routes"][0]["distance_origin"])
 
     def test_raw_extra_and_secrets_are_not_serialized(self):
         serialized = json.dumps(self.report)
@@ -1188,3 +1190,28 @@ def test_policy_match_conditions_summarize_reported_restrictions_only():
         assert expected in summary
     assert rows[1]["groups"] == ["staff"]
     assert rows[2]["match_conditions"] == "Destination ISDB: enable; selector not reported"
+
+
+def test_static_route_effective_projection_preserves_source_evidence():
+    from fwmigrate.vendors.fortigate.model.route_static import FGStaticRoute, static_route_report_values
+
+    config = FGConfig()
+    route = FGStaticRoute(seq_num=1, device="wan1")
+    before = route.model_dump()
+    values = static_route_report_values(route, config)
+    assert values["destination"] == "0.0.0.0/0"
+    assert values["distance"] == 10
+    assert values["priority"] == 0
+    assert values["status"] == "enable"
+    assert values["destination_origin"] == "FortiOS default"
+    assert route.model_dump() == before
+    assert static_route_report_values(FGStaticRoute(dst="192.0.2.7 255.255.255.255"), config)["destination"] == "192.0.2.7/32"
+    assert static_route_report_values(FGStaticRoute(dstaddr="branch-net"), config)["destination"] == "branch-net"
+    assert static_route_report_values(FGStaticRoute(raw_extra={"internet-service": "enable"}), config)["destination"] == "Internet Service"
+    assert static_route_report_values(FGStaticRoute(dst="invalid"), config)["destination_origin"] == "Unresolved"
+    ipv6 = static_route_report_values(FGStaticRoute(address_family="ipv6"), config)
+    assert (ipv6["destination"], ipv6["priority"]) == ("::/0", 1024)
+    sdwan = static_route_report_values(FGStaticRoute(sdwan_zone=["virtual-wan-link"]), config)
+    assert (sdwan["device"], sdwan["distance"]) == ("virtual-wan-link", 1)
+    explicit = static_route_report_values(FGStaticRoute(distance=20, priority=5, status="disable"), config)
+    assert (explicit["distance"], explicit["priority"], explicit["status"]) == (20, 5, "disable")

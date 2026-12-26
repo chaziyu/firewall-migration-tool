@@ -64,6 +64,7 @@ export function useReportFilters({
   }, [sections, activeSection])
 
   const subsectionRows = unifiedInterfaces ? unifiedRows : subsectionRowsRaw
+  const settingsView = isScopedSettingsSection(activeObjectSection, data.vendor)
   const subtypeTabs = useMemo(() => subtypeFilterTabs(activeObjectSection, subsectionRows, data.vendor), [activeObjectSection, subsectionRows, data.vendor])
   const activeSubtype = subtypeTabs.some((item) => item.id === subtypeChoices[activeObjectSection]) ? subtypeChoices[activeObjectSection] : 'all'
   const isAddressSection = activeObjectSection === 'addresses' || activeObjectSection === 'addresses_ipv6'
@@ -71,7 +72,7 @@ export function useReportFilters({
   const activeAddressKinds = addressFilters[addressFilterKey] ?? EMPTY_ADDRESS_KINDS
 
   const scopes = useMemo(() => {
-    const rowsForScope = activeSection === 'Diagnostics & Coverage'
+    const rowsForScope = settingsView || activeSection === 'Diagnostics & Coverage'
       ? [subsectionRows]
       : sections.find(({ label }) => label === activeSection)?.subsections.map((item) => item.rows) ?? []
     const seen = new Set<string>()
@@ -82,7 +83,7 @@ export function useReportFilters({
       }
     }
     return [...seen].sort()
-  }, [activeSection, sections, subsectionRows])
+  }, [activeSection, sections, subsectionRows, settingsView])
 
   const view = views[activeObjectSection] ?? { search: '' }
   const search = view.search
@@ -158,8 +159,13 @@ export function useReportFilters({
   const filteredRows = useMemo(() => {
     // Settings have no inventory search, subtype or sort controls. A saved
     // inventory preference must not hide reported configuration properties.
-    if (isScopedSettingsSection(activeObjectSection, data.vendor)) {
-      return subsectionRows.filter(row => !effectiveScope || String(row.scope ?? row.vdom ?? '') === effectiveScope)
+    if (settingsView) {
+      return subsectionRows.filter(row => {
+        const rowScope = String(row.scope ?? row.vdom ?? '')
+        // Unscoped/global settings remain visible; an unrelated inventory scope
+        // is not carried into a configuration block without that scope.
+        return !effectiveScope || !rowScope || rowScope === effectiveScope
+      })
     }
     const query = deferredSearch.toLowerCase()
     const matchesSearch = (row: Finding) => {
@@ -225,7 +231,7 @@ export function useReportFilters({
       rows.sort(compareInterfaceNames)
     }
     return rows
-  }, [subsectionRows, effectiveScope, effectiveContext, contextIdentity, activeObjectSection, activeSection, data.vendor, activeSubtype, activeAddressKinds, isAddressSection, deferredSearch, searchCol, sortCol, sortAsc, columns, unifiedInterfaces, pendingUserGroupTarget, collapsedTopologyIds])
+  }, [subsectionRows, effectiveScope, effectiveContext, contextIdentity, activeObjectSection, activeSection, data.vendor, activeSubtype, activeAddressKinds, isAddressSection, deferredSearch, searchCol, sortCol, sortAsc, columns, unifiedInterfaces, pendingUserGroupTarget, collapsedTopologyIds, settingsView])
 
   function toggleTopology(id: string) {
     setCollapsedTopologyState((state) => {

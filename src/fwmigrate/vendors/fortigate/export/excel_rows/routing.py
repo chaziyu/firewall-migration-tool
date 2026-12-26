@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from ...report_values import policy_positions
+from ...model.route_static import static_route_report_values
 from typing import TYPE_CHECKING, Any, Iterator, Sequence
 
 from ...relationships.references import (
@@ -203,7 +204,7 @@ def _policy_orders(context: _ExcelContext) -> dict[tuple[str, int], int | str]:
 
 
 def _route_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    return _model_rows(
+    rows = _model_rows(
         context,
         context.config.static_routes,
         headers,
@@ -227,6 +228,14 @@ def _route_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict
         },
         domains=('static_route', 'static_route6'),
     )
+    effective_headers = {"Destination": "destination", "Interface": "device", "Gateway": "gateway",
+                         "Distance": "distance", "Priority": "priority", "Status": "status"}
+    for item, row in zip(context.config.static_routes, rows, strict=True):
+        values = static_route_report_values(item, context.config)
+        for header, key in effective_headers.items():
+            if header in headers:
+                row[header] = values[key]
+        yield row
 
 
 def _bgp_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:

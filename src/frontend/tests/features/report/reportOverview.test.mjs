@@ -683,3 +683,71 @@ test('DNS scope conflicts and manager versions are not reported as one firewall 
   assert.match(dns(asa).detail, /contexts/)
   assert.equal(systemOverviewItems({ vendor: 'cisco_ftd', source_plane: 'fmc-rest-bundle', source_version: '7.6.0' })[4].value, null)
 })
+
+test('system settings layout follows vendor configuration families, never filtered record counts', () => {
+  const { isScopedSettingsSection } = presentation
+  for (const vendor of ['fortigate', 'palo_alto', 'juniper_srx', 'cisco_asa', 'cisco_ftd', 'checkpoint']) {
+    for (const key of ['system_global', 'system_settings', 'ha_config', 'ssh_settings']) assert.equal(isScopedSettingsSection(key, vendor), true, vendor + ':' + key)
+    for (const key of ['snmp_communities', 'snmp_users', 'automation_stitches', 'email_server_profiles', 'access_control_logging_settings', 'addresses', 'future_system_config']) assert.equal(isScopedSettingsSection(key, vendor), false, vendor + ':' + key)
+  }
+  for (const key of ['system_dns', 'system_ntp', 'syslog_settings']) assert.equal(isScopedSettingsSection(key, 'juniper_srx'), false)
+  for (const key of ['system_ntp', 'syslog_settings']) assert.equal(isScopedSettingsSection(key, 'checkpoint'), false)
+  assert.equal(isScopedSettingsSection('system_dns', 'checkpoint'), true)
+  for (const key of ['system_dns', 'system_ntp', 'syslog_settings']) assert.equal(isScopedSettingsSection(key, 'fortigate'), true)
+})
+
+test('global settings retain property layout when navigating from an inventory scope', () => {
+  const harness = createHookHarness()
+  const { SourceReport } = loadSourceReport(harness.hooks)
+  const data = { vendor: 'fortigate', sections: {
+    system_global: [{ hostname: 'global-device' }],
+    system_settings: [{ vdom: 'root', admintimeout: 5 }, { vdom: 'tenant', admintimeout: 10 }],
+    snmp_communities: [{ id: 1, vdom: 'root' }, { id: 2, vdom: 'tenant' }],
+  } }
+  const render = () => { harness.resetCursor(); return nodes(SourceReport({ data, activeSection: 'System & Logs', excelProfile: 'fast', onExcelProfileChange() {}, exporting: false, exportStatus: '', onExport() {} })) }
+  let tree = render()
+  const settings = tree.find(node => node.props.id === 'subsection-tab-system_settings')
+  assert.ok(settings)
+  settings.props.onClick()
+  tree = render()
+  const scope = tree.find(node => node.props['aria-label'] === 'Filter settings scope')
+  assert.ok(scope)
+  scope.props.onChange({ target: { value: 'tenant' } })
+  tree = render()
+  assert.equal(tree.find(node => node.props['aria-label'] === 'Filter settings scope').props.value, 'tenant')
+  tree.find(node => node.props.id === 'subsection-tab-system_global').props.onClick()
+  tree = render()
+  assert.ok(tree.some(node => node.props.className === 'fw-singleton-grid-wrap'))
+  // The hook harness intentionally does not expand SingletonPropertyGrid's internals.
+  // Assert that exactly the unscoped global record reaches the real property-grid renderer.
+  const grids = tree.filter(node => node.type?.name === 'SingletonPropertyGrid')
+  assert.equal(grids.length, 1)
+  assert.equal(grids[0].props.subsection, 'system_global')
+  assert.equal(grids[0].props.row.hostname, 'global-device')
+  const groups = presentation.singletonPropertyGroups(grids[0].props.row, 'system_global', 'fortigate').groups
+  assert.ok(groups.flatMap(group => group.fields).some(field => field.key === 'hostname' && field.value === 'global-device'))
+  assert.ok(!tree.some(node => node.props.placeholder === 'Filter rows...'))
+  assert.ok(!tree.some(node => node.props['aria-label'] === 'Filter settings scope'))
+})
+
+test('FortiGate NTP overview and property grid agree on the configured server and synchronization state', async () => {
+  const { SingletonPropertyGrid } = await vite.load('/src/features/report/SingletonPropertyGrid.tsx')
+  const row = { vdom: 'root', ntpsync: 'enable', type: 'custom', key_configured: false,
+    ntpservers: [{ id: 1, server: '192.0.2.123', key_configured: false }] }
+  const original = structuredClone(row)
+  const overview = settings => extendedSystemOverviewItems({ vendor: 'fortigate', sections: { system_ntp: settings } }).find(item => item.label === 'NTP Servers')
+  assert.equal(overview([row]).value, '192.0.2.123')
+  assert.equal(overview([row]).detail, 'Synchronization enabled')
+  assert.equal(overview([{ ...row, ntpsync: 'disable' }]).detail, 'Synchronization disabled')
+  assert.equal(overview([{ ...row, ntpsync: undefined }]).detail, null)
+  assert.equal(overview([{ ntpservers: [], ntp_servers: [{ server: '192.0.2.124' }] }]).value, '192.0.2.124')
+  assert.equal(overview([{ ntpservers: row.ntpservers, ntpserver: row.ntpservers }]).value, '192.0.2.123')
+  assert.equal(overview([{ type: 'fortiguard', ntpsync: 'enable' }]).value, 'FortiGuard')
+  assert.match(overview([{ ...row, type: 'fortiguard' }]).detail, /Stored custom servers: 192.0.2.123/)
+  assert.equal(overview([]).value, null)
+  const html = renderToStaticMarkup(createElement(SingletonPropertyGrid, { row, subsection: 'system_ntp', vendor: 'fortigate' }))
+  for (const label of ['NTP Settings', 'NTP Synchronization', 'Enabled', 'Server Type', 'Custom', 'NTP Servers (1)', 'Server Address', 'Authentication Key', '192.0.2.123']) assert.ok(html.includes(label), label)
+  assert.ok((html.match(/>Not configured</g) || []).length >= 2)
+  assert.doesNotMatch(html, />false<|>Ntpsync<|>Ntpservers/)
+  assert.deepEqual(row, original)
+})

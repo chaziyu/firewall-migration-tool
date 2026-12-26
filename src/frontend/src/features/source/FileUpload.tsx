@@ -79,7 +79,15 @@ export function FileUpload({ file, onChange, accept, title = 'Drop your configur
         event.preventDefault()
         selectFile(event.dataTransfer.files[0])
       }}>
-        <span className="drop-illustration" aria-hidden="true"><span className="document-back" /><span className="document-front"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Zm0 0v6h6M8 13h8M8 17h5" /></svg><span className="document-line" /><span className="document-line short" /></span><span className="upload-symbol">↑</span></span>
+        <svg className="drop-illustration" viewBox="0 0 88 72" aria-hidden="true">
+          <rect className="drop-document-back" x="15" y="8" width="38" height="51" rx="5" transform="rotate(-14 34 33)" />
+          <rect className="drop-document-front" x="30" y="9" width="40" height="53" rx="5" transform="rotate(7 50 35)" />
+          <g transform="rotate(7 50 35)" className="drop-document-lines" fill="none" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M43 19h9l6 6v12H43zM52 19v7h6M39 44h22M39 50h15" />
+          </g>
+          <circle className="drop-upload-circle" cx="70" cy="58" r="12" />
+          <path className="drop-upload-arrow" d="M70 64V52m-5 5 5-5 5 5" fill="none" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
         <strong>{title}</strong>
         <span>or <span className="browse-link">browse files</span> on your computer</span>
         <small>{helpText ?? `Supports configuration files${accept ? ` (${accept.split(',').join(', ')})` : ''}`}</small>

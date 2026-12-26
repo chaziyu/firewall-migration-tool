@@ -49,16 +49,33 @@ export function vpnRelationships(tunnel: VpnInspectorRow, isPanos: boolean): Rel
     note: 'Configuration associations from the VPN inspector, not packet-processing order or observed tunnel status. Missing evidence does not establish a fault.',
   }
 }
+const referenceSections: Record<string, string> = {
+  policies: 'Firewall policy', vips: 'VIP', vip_groups: 'VIP group', interfaces: 'Interface',
+  interface_topology: 'Interface', addresses: 'Address', address_groups: 'Address group',
+  services: 'Service', service_groups: 'Service group', routes: 'Static route', nat: 'NAT rule',
+  central_snat: 'Central SNAT rule', ip_pools: 'IP pool', zones: 'Zone',
+}
+const referenceFields: Record<string, string> = {
+  srcaddr: 'Source address', dstaddr: 'Destination address', srcintf: 'Source interface',
+  dstintf: 'Destination interface', extintf: 'External interface', members: 'Member', member: 'Member',
+}
+export function referenceSectionLabel(section?: string | null) {
+  return section ? referenceSections[section] ?? section.replaceAll('_', ' ') : ''
+}
+export function referenceFieldLabel(field: string) {
+  return referenceFields[field] ? referenceFields[field] + ' (' + field + ')' : field
+}
+
 export function objectRelationships(row: Address, references: Reference[], field: 'direct' | 'indirect'): RelationshipModel {
   return {
     layout: 'dependency',
     root: node(row.name, join(row.normalized_value || row.address_kind, row.scope_id)),
     groups: [{
-      label: field === 'direct' ? 'Direct referencing records' : 'Indirect referencing records',
+      label: field === 'direct' ? 'Used by' : 'Used indirectly by',
       relation: field,
       nodes: references.map(edge => ({
         label: edge.source_name || edge.source_object_id || 'Reference owner not reported',
-        detail: join(edge.source_section, edge.scope_id, edge.reference_field, edge.configured_name ? 'References: ' + edge.configured_name : '', edge.resolution_reason),
+        detail: join(referenceSectionLabel(edge.source_section), edge.scope_id !== row.scope_id ? edge.scope_id : '', referenceFieldLabel(edge.reference_field ?? ''), edge.configured_name && (field === 'indirect' || edge.configured_name !== row.name) ? 'References: ' + edge.configured_name : '', edge.resolution_reason),
         status: edge.resolution_status || 'unverified',
         target: edge.source_object_id && edge.source_section && edge.resolution_status === 'resolved' ? { id: edge.source_object_id, section: edge.source_section } : undefined,
       })),
@@ -106,7 +123,7 @@ export function combinedObjectRelationships(row: Address): RelationshipModel {
       { ...direct.groups[0], total: row.direct_reference_occurrences, empty: 'No direct reference occurrences on this page.' },
       { ...indirect.groups[0], total: row.indirect_reference_occurrences, empty: 'No indirect reference occurrences on this page.' },
     ],
-    note: 'Direct and indirect reference occurrences may share the same owner. Intermediate dependency paths are not reported. No references found does not establish safe deletion.',
+    note: 'Reference occurrences may share an owner. Intermediate dependency paths are not reported. No references found does not establish safe deletion.',
   }
 }
 

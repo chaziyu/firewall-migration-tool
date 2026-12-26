@@ -288,6 +288,7 @@ def build_reconciled_interfaces(
             ),
         }
         if config.source_plane == "fmc-backup":
+            row["backup_member"] = item.source_attributes.get("backup_member")
             row["management"] = access.get(nameif, "Unknown")
             if row["mtu"] is None and len(mtus.get(nameif, ())) == 1:
                 row["mtu"] = next(iter(mtus[nameif]))
@@ -305,11 +306,25 @@ def build_reconciled_interfaces(
         if not zones and getattr(item, "zone", None):
             if z := ref_fn(item.zone):
                 zones = [z]
+        attributes = item.source_attributes or {}
+        physical = attributes.get("physical_interface")
+        native_kind = str(item.interface_type or "").casefold().replace("-", "").replace("_", "").replace(" ", "")
+        parent = None
+        if "subinterface" in native_kind:
+            if isinstance(physical, str) and physical:
+                base, dot, suffix = physical.rpartition(".")
+                parent = base if dot and suffix.isdigit() else physical
+            elif isinstance(item.name, str):
+                base, dot, suffix = item.name.rpartition(".")
+                if dot and suffix.isdigit():
+                    parent = base
         rows.append({
             "name": source_name_fn(item),
             "nameif": source_name_fn(item),
             "display_name": source_name_fn(item),
             "kind": item.interface_type,
+            "parent": parent,
+            "physical_interface": physical,
             **({"management": "Unknown", "mtu": item.source_attributes.get("mtu")}
                if config.source_plane == "fmc-backup" else {}),
             "vlan_id": (item.source_attributes or {}).get("vlan_tag"),
@@ -322,6 +337,106 @@ def build_reconciled_interfaces(
             **details,
             "source_plane": item.source_plane,
         })
+    return rows
+
+
+
+def build_ftd_topology_rows(interfaces: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Project scoped interface relationships without creating inventory records.
+
+    A selected archived CLI member is its own evidence namespace. Native
+    interface records may be linked only within an explicit device scope.
+    Missing parent references are display-only; ambiguous matches stay flat.
+    """
+    from collections import Counter, defaultdict
+
+    rows = [
+        {**row, "topology_id": f"ftd-interface:{index}", "topology_parent_id": None}
+        for index, row in enumerate(interfaces)
+    ]
+
+    def scope_key(row, index):
+        member = row.get("backup_member")
+        if member:
+            return ("archived-member", member)
+        if row.get("source_plane") == "ftd-cli":
+            return ("ftd-cli",)
+        if row.get("device_id"):
+            return ("device", row.get("domain_id"), row.get("source_context"), row["device_id"])
+        # Unknown ownership must not collapse identical names across devices.
+        return ("unscoped", index)
+
+    def names(row):
+        name = row.get("name")
+        physical = row.get("physical_interface")
+        # For native subinterfaces, physicalInterface can be the parent name;
+        # it is not an alternate identity of the child.
+        return {
+            value.casefold()
+            for value in (name, physical if not row.get("parent") else None)
+            if isinstance(value, str) and value
+        }
+
+    by_name = defaultdict(list)
+    scopes = [scope_key(row, index) for index, row in enumerate(rows)]
+    for index, row in enumerate(rows):
+        for name in names(row):
+            by_name[(scopes[index], name)].append(row)
+
+    placeholders = {}
+    for index, row in enumerate(list(rows)):
+        parent = row.get("parent")
+        if not isinstance(parent, str) or not parent:
+            continue
+        key = (scopes[index], parent.casefold())
+        candidates = by_name.get(key, [])
+        if len(candidates) == 1 and candidates[0] is not row:
+            row["topology_parent_id"] = candidates[0]["topology_id"]
+        elif candidates:
+            row["topology_issues"] = ["Parent reference is ambiguous or self-referential"]
+        else:
+            if key not in placeholders:
+                reference = {
+                    "name": parent,
+                    "kind": "Parent reference",
+                    "status": "Referenced only",
+                    "object_family": "interface-reference",
+                    "topology_id": f"ftd-parent-reference:{len(placeholders)}",
+                    "topology_parent_id": None,
+                }
+                # Never copy an IP, zone, interface state or native source ID
+                # from a child into a parent that was not extracted.
+                if row.get("backup_member"):
+                    reference["backup_member"] = row["backup_member"]
+                elif row.get("device_id"):
+                    for field in ("scope", "source_context", "domain_id", "device_id", "device_name"):
+                        if row.get(field) is not None:
+                            reference[field] = row[field]
+                placeholders[key] = reference
+                rows.append(reference)
+            row["topology_parent_id"] = placeholders[key]["topology_id"]
+
+    by_id = {row["topology_id"]: row for row in rows}
+    for row in rows:
+        seen = {row["topology_id"]}
+        parent_id = row["topology_parent_id"]
+        while parent_id:
+            if parent_id in seen:
+                row["topology_parent_id"] = None
+                row["topology_issues"] = ["Cyclic parent reference"]
+                break
+            seen.add(parent_id)
+            parent_id = by_id[parent_id]["topology_parent_id"]
+
+    counts = Counter(row["topology_parent_id"] for row in rows)
+    for row in rows:
+        row["topology_child_count"] = counts[row["topology_id"]]
+        depth = 0
+        parent_id = row["topology_parent_id"]
+        while parent_id:
+            depth += 1
+            parent_id = by_id[parent_id]["topology_parent_id"]
+        row["topology_depth"] = depth
     return rows
 
 
