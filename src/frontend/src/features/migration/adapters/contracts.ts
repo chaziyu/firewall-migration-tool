@@ -98,6 +98,8 @@ export type UnifiedPreparedState = {
   totalCount: number
   raw: unknown
   reviewItems?: UnifiedResultItem[]
+  /** Values already bound into the authoritative prepared plan. */
+  preparedValues?: Record<string, string>
 }
 
 export type UnifiedConversionResult = {

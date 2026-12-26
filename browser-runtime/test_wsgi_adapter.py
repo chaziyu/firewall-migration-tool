@@ -37,6 +37,15 @@ class MountedTransportTests(unittest.TestCase):
         self.assertEqual(result[0], 200)
         self.assertEqual(client.open.call_args.kwargs["environ_overrides"]["fwmigrate.browser_mount"], "/input-2/source")
 
+    def test_migration_requests_do_not_flush_bounded_cache(self):
+        with patch.object(wsgi_adapter.gc, "collect") as collect:
+            for route in ("/api/migration/design/prepare", "/api/migration/design/approve", "/api/migrate",
+                          "/api/migration/palo_alto_to_fortigate/build"):
+                result, client = self.request(route, "POST", None)
+                self.assertEqual(result[0], 200)
+                client.application.extensions.get.assert_not_called()
+            collect.assert_not_called()
+
     def test_invalid_mount_type_is_rejected(self):
         result, client = self.request("/api/preview", "POST", object())
         self.assertEqual(result[0], 400)

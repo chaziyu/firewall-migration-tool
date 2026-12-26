@@ -382,20 +382,20 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
             status, values.get(make_decision_key(item.source_vdom, "vdom", item.source_vdom, "vsys")),
             tuple(sorted(dependencies[key])), tuple(evidence.get(key, ())), tuple(blocked),
             key in approved and values.get(key) == by_key[key].value)
-    index = build_plan_dependency_index(plan, provisional)
+    predecessors = policy_order_predecessors(plan)
+    index = build_plan_dependency_index(plan, provisional, predecessors=predecessors)
     parents_by_item = {}
     for parent, children in index.dependents_by_item.items():
         for child in children:
             parents_by_item.setdefault(child, []).append("item:" + parent)
     dispositions, blockers = assess_target_plan(plan, classifications, target_findings, provisional, index)
-    validation = validate_plan(plan)
+    validation = validate_plan(plan, predecessors=predecessors)
     naming_issues_by_source = {}
     for issue in validation.issues:
         if issue.code.startswith("duplicate_target") or issue.code == "invalid_target_object_name":
             ref = issue.source
             naming_issues_by_source.setdefault((ref.source_vdom or "root", ref.source_kind, ref.source_name), []).append(issue.message)
     configuration = []
-    predecessors = policy_order_predecessors(plan)
     # Planned placeholders may omit unresolved target names. Keep source dependencies visible.
     source_refs = {}
     for route in config.static_routes:

@@ -374,3 +374,33 @@ def test_pre_artifact_readiness_never_authorizes_a_template():
     assert readiness['assessment'] == 'PRE_ARTIFACT'
     assert readiness['eligible'] is False
     assert 'destination_evidence' in readiness['missing_prerequisites']
+
+
+def test_offline_workspace_reuses_prepared_draft_and_rejects_stale_digest(monkeypatch):
+    from fwmigrate.application.migration.design import MigrationDesignService
+
+    client, payload = setup(None)
+    payload.update(workflow_mode="OFFLINE_EXPORT", workspace_review=True)
+    calls = []
+    original = MigrationDesignService.build_deterministic_state
+
+    def counted(self, *args, **kwargs):
+        calls.append(1)
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(MigrationDesignService, "build_deterministic_state", counted)
+    data, payload = prepare(client, payload)
+    assert len(calls) == 1
+    assert set(data) == {"success", "source_digest", "decisions", "decision_document", "draft"}
+    payload.update(draft_overrides=data["draft"]["context"]["overrides"],
+                   service_name_overrides=data["draft"]["context"]["service_names"],
+                   conversion_settings=data["draft"]["context"].get("conversion_settings", {}))
+    approved = approve(client, payload, data)
+    assert approved.status_code == 200, approved.get_json()
+    assert len(calls) == 1
+    stale = {**data, "draft": {**data["draft"], "digest": "stale"}}
+    assert approve(client, payload, stale).status_code == 409
+    assert len(calls) == 1
+    assert client.post("/api/migrate", json={
+        **payload, "decision_document": approved.get_json()["decision_document"],
+    }).status_code == 200

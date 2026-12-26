@@ -25,6 +25,7 @@ export const fortigateToPaloAltoAdapter: MigrationAdapter = {
     )
     const result = await postMigrationJson<ReviewData & { draft: MigrationDraft }>('/api/migration/design/prepare', source, {
       workflow_mode: 'OFFLINE_EXPORT',
+      workspace_review: true,
       ...(Object.keys(overrides).length ? { draft_overrides: overrides } : {}),
     })
     const draftByDecisionKey = new Map(
@@ -62,6 +63,9 @@ export const fortigateToPaloAltoAdapter: MigrationAdapter = {
       pairId,
       targetLabel: meta.targetLabel,
       fields,
+      preparedValues: Object.fromEntries(result.draft.decisions
+        .filter(row => row.status === 'READY' && row.decision_key && row.proposed_value)
+        .map(row => [row.decision_key!, row.proposed_value!])),
       scopeFamilies: summarizePreparedScope(result.draft.configuration),
       readyCount,
       blockedCount,
@@ -81,6 +85,7 @@ export const fortigateToPaloAltoAdapter: MigrationAdapter = {
     const selectedGroups = draftDependencies(rows, roots, [])
     const approved = await postMigrationJson<{ decision_document: DecisionDocument }>('/api/migration/design/approve', source, {
       workflow_mode: 'OFFLINE_EXPORT',
+      workspace_review: true,
       decision_document: { ...(review.decision_document ?? {}), decisions: review.decisions.decisions },
       draft: review.draft,
       draft_digest: review.draft.digest,

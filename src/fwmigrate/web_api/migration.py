@@ -5,6 +5,8 @@ from __future__ import annotations
 from functools import lru_cache
 import io
 import logging
+import json
+from time import perf_counter
 
 from flask import jsonify, request, send_file
 
@@ -29,6 +31,7 @@ from fwmigrate.web_support.request_source import (
     _require_complete_collection,
     analyze_request_source,
     build_app_dependencies,
+    cached_migration_review,
     resolve_entry_source_text,
 )
 
@@ -106,12 +109,68 @@ def register_migration_routes(
         _require_complete_collection(entry)
         return entry
 
+    def _workspace_options(payload):
+        # Only the new, source-only workspace contract is eligible. Older API
+        # clients and reviewed documents with independent edits use the full path.
+        if (payload.get("workspace_review") is not True
+                or payload.get("workflow_mode") != "OFFLINE_EXPORT"
+                or any(payload.get(key) is not None for key in (
+                    "reference_role", "target_intent", "target_source",
+                    "target_source_digest", "target_device"))):
+            return None
+        return {
+            "workflow_mode": "OFFLINE_EXPORT",
+            "draft_overrides": payload.get("draft_overrides", {}),
+            "service_name_overrides": payload.get("service_name_overrides", {}),
+            "conversion_settings": payload.get("conversion_settings", {}),
+        }
+
+    def _workspace_draft(entry, options):
+        def build(analysis, values, source_digest):
+            state, draft, _ = MigrationDesignService(_deps()).build_deterministic_state(
+                values, entry, target_context_loader=_target_evidence,
+                envelope_verifier=verify_envelope,
+            )
+            document = _app().build_decision_document(entry.source_digest, state["decisions"])
+            document["draft_required"] = True
+            # Retain only approval-relevant state; do not retain the cloned
+            # analysis, review evidence, or redundant presentation data.
+            return {"state": {"decisions": state["decisions"], "target_context": None},
+                    "draft": draft, "document": document}
+        return cached_migration_review(entry, options, build)
+
+    def _approval_state(payload, entry, design_service):
+        options = _workspace_options(payload)
+        if options is not None:
+            prepared = _workspace_draft(entry, options)
+            # Compare the complete server-generated document in JSON form.
+            # Modified/legacy documents must pass the original rebuild path.
+            if json.dumps(payload.get("decision_document"), sort_keys=True) == json.dumps(prepared["document"], sort_keys=True):
+                return prepared["state"], prepared["draft"], None
+        return design_service.build_deterministic_state(
+            payload, entry, target_context_loader=_target_evidence,
+            envelope_verifier=verify_envelope,
+        )
+
     @app.route('/api/migration/design/prepare', methods=['POST'])
     def prepare_migration_design():
         payload = request.get_json(silent=True)
         if not isinstance(payload, dict):
             raise ValueError('A JSON object is required')
         entry = _migration_source(payload)
+        options = _workspace_options(payload)
+        if options is not None and payload.get("decision_document") is None:
+            started = perf_counter()
+            prepared = _workspace_draft(entry, options)
+            response = jsonify({
+                "success": True, "source_digest": entry.source_digest,
+                "decisions": prepared["state"]["decisions"].to_dict(),
+                "decision_document": prepared["document"],
+                "draft": prepared["draft"].to_dict(),
+            })
+            _LOGGER.debug("offline PAN preparation %.1f ms, response %d bytes",
+                          (perf_counter() - started) * 1000, response.calculate_content_length())
+            return response
         response = MigrationDesignService(_deps()).prepare_fortigate_to_palo_alto_design(
             payload,
             entry,
@@ -131,12 +190,7 @@ def register_migration_routes(
             result = MigrationApprovalService().approve_design(
                 payload,
                 entry,
-                deterministic_state_builder=lambda p, e: design_service.build_deterministic_state(
-                    p,
-                    e,
-                    target_context_loader=_target_evidence,
-                    envelope_verifier=verify_envelope,
-                ),
+                deterministic_state_builder=lambda p, e: _approval_state(p, e, design_service),
                 envelope_verifier=verify_envelope,
             )
             return jsonify(result)

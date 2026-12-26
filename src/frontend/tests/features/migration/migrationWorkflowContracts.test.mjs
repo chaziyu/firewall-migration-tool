@@ -51,9 +51,9 @@ test('returning from results reuses unchanged output and invalidates changed inp
     '../../../platform/desktop/files': {},
     '../adapters/registry': {
       availableMigrationPairs: (pairs) => pairs,
-      async prepareUnifiedMigration(pairId) {
+      async prepareUnifiedMigration(pairId, source, values) {
         prepares++
-        return { pairId, fields: [], reviewItems: [{ disposition: 'CREATE', category: 'Objects' }, { disposition: 'CREATE', category: 'Policies' }], raw: {} }
+        return { pairId, fields: [{ key: 'zone', value: values.zone ?? 'LAN' }], preparedValues: { zone: values.zone ?? 'LAN' }, reviewItems: [{ disposition: 'CREATE', category: 'Objects' }, { disposition: 'CREATE', category: 'Policies' }], raw: {} }
       },
       async executeUnifiedConversion(pairId) { converts++; return { pairId, commandPreview: 'config-' + converts, downloads: [] } },
     },
@@ -70,6 +70,8 @@ test('returning from results reuses unchanged output and invalidates changed inp
   let view = await settle()
   assert.equal(view.phase, 'matching')
   assert.equal(prepares, 1)
+  assert.equal(view.reviewCurrent, true)
+  assert.equal(view.matchValues.zone, 'LAN')
   await view.handleConvertClick()
   view = render()
   assert.equal(view.phase, 'done')

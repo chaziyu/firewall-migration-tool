@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from copy import deepcopy
 from functools import lru_cache
+import logging
+from time import perf_counter
 from typing import Any, Callable
 
 from fwmigrate.application.contracts import AnalysisResult, MigrationRequest
@@ -116,6 +118,7 @@ class MigrationDesignService:
             "workflow_mode": payload.get("workflow_mode", bound.get("workflow_mode")),
         }
         target_context = target_context_loader(effective_payload)
+        started = perf_counter()
         state = review_service.build_fortigate_to_palo_alto_review(
             entry,
             previous_document=effective_payload.get("decision_document"),
@@ -123,6 +126,7 @@ class MigrationDesignService:
             reference_role=effective_payload.get("reference_role"),
             include_configuration=True,
         )
+        reviewed = perf_counter()
         draft = _fg_pa_app().build_deterministic_draft(
             state["analysis"].extracted.config,
             state["analysis"].derived,
@@ -140,6 +144,8 @@ class MigrationDesignService:
             requirements=state["requirements"],
             source_inventory=state["analysis"].extracted.source_objects,
         )
+        logging.getLogger(__name__).debug("PAN migration requirements/review %.1f ms; deterministic draft %.1f ms",
+                                        (reviewed - started) * 1000, (perf_counter() - reviewed) * 1000)
         return state, draft, approval
 
     def prepare_fortigate_to_palo_alto_design(

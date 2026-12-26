@@ -298,22 +298,35 @@ def represented_vip_groups(source, plan, satisfied_keys):
     from .planning.addresses import vip_group_addresses
     from .plan_dependencies import item_key
     result = set()
+    policies_by_destination = {}
+    for policy in source.policies:
+        for name in dict.fromkeys(policy.dstaddr or ()):
+            policies_by_destination.setdefault((policy.vdom or 'root', name), []).append(policy)
+    security_by_source = {}
+    for rule in plan.security_rules:
+        security_by_source.setdefault((rule.source_vdom, rule.source_policy_id, rule.source_name), []).append(rule)
+    vip_addresses = {}
+    vip_rules = {}
+    for collection, index in ((plan.addresses, vip_addresses), (plan.nat_rules, vip_rules)):
+        for item in collection:
+            if item.source_kind == 'vip':
+                index.setdefault((item.source_vdom, item.source_name), []).append(item)
     for group in getattr(source, 'vip_groups', ()):
         vdom = group.vdom or 'root'
         members, warnings = vip_group_addresses(source, vdom, (group.name,))
         if warnings:
             continue
-        consumers = [policy for policy in source.policies if (policy.vdom or 'root') == vdom and group.name in (policy.dstaddr or ())]
+        consumers = policies_by_destination.get((vdom, group.name), ())
         if not consumers:
             continue
-        required = [rule for policy in consumers for rule in plan.security_rules
-            if rule.source_vdom == vdom and rule.source_policy_id == policy.policy_id and rule.source_name == (policy.name or str(policy.policy_id))]
+        required = [rule for policy in consumers for rule in security_by_source.get(
+            (vdom, policy.policy_id, policy.name or str(policy.policy_id)), ())]
         if len(required) != len(consumers):
             continue
         complete = True
         for member in members:
-            addresses = [item for item in plan.addresses if item.source_kind == 'vip' and item.source_vdom == vdom and item.source_name == member]
-            rules = [item for item in plan.nat_rules if item.source_kind == 'vip' and item.source_vdom == vdom and item.source_name == member]
+            addresses = vip_addresses.get((vdom, member), ())
+            rules = vip_rules.get((vdom, member), ())
             if len(addresses) != 1 or not rules:
                 complete = False
             required.extend((*addresses, *rules))

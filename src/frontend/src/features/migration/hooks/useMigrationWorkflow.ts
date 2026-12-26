@@ -106,7 +106,9 @@ export function useMigrationWorkflow({
           if (!merged[field.key]?.trim() && field.value.trim()) merged[field.key] = field.value
         }
         const inputKey = migrationValuesKey(input)
-        const sameInputs = migrationValuesKey(merged) === inputKey
+        const mergedKey = migrationValuesKey(merged)
+        const sameInputs = mergedKey === inputKey || Object.entries(merged).every(([key, value]) =>
+          input[key] === value || draft.preparedValues?.[key] === value)
         if (!sameInputs && attempt < 2) { input = merged; continue }
         const currentKeys = new Set(draft.fields.map((field) => field.key))
         const fields = [...fieldsByKey.values()].filter((field) => currentKeys.has(field.key) || (Boolean(merged[field.key]?.trim()) && (field.autoSuggest !== false || field.key === 'source_vdom')))
@@ -115,7 +117,7 @@ export function useMigrationWorkflow({
         setPrepared({ ...draft, fields, reviewItems })
         const selectable = new Set(reviewItems.filter((item) => ['CREATE', 'CONFIGURE', 'REUSE'].includes(item.disposition)).map((item) => item.category))
         setSelectedCategories((previous) => previous?.filter((category) => selectable.has(category)))
-        setPreparedInputKey(inputKey)
+        setPreparedInputKey(sameInputs ? mergedKey : inputKey)
         setMatchValues(merged)
         setInitialAutoValues((previous) => ({ ...Object.fromEntries(fields.map((f) => [f.key, f.value.trim()])), ...previous }))
         setPhase('matching')

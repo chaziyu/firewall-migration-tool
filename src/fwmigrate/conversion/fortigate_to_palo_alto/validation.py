@@ -55,7 +55,7 @@ class MigrationValidationResult:
         return any(issue.status is PANMigrationStatus.UNSUPPORTED for issue in self.issues)
 
 
-def validate_plan(plan: PANMigrationPlan) -> MigrationValidationResult:
+def validate_plan(plan: PANMigrationPlan, *, predecessors=None) -> MigrationValidationResult:
     """Return a non-mutating, transitive renderability assessment for a plan."""
     issues = list(plan.issues)
     families = {
@@ -350,7 +350,8 @@ def validate_plan(plan: PANMigrationPlan) -> MigrationValidationResult:
 
     # Resolve each dependency in the owner's target VSYS. Repeating this pass
     # propagates failures through arbitrarily nested groups and rules.
-    predecessors = policy_order_predecessors(plan)
+    if predecessors is None:
+        predecessors = policy_order_predecessors(plan)
     fragment_groups = (*policy_fragment_groups(plan), *route_fragment_groups(plan))
     central_groups = tuple(central_nat_groups(plan).values())
     central_dependencies = central_nat_policy_dependencies(plan)

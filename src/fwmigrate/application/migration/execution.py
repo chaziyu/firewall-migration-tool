@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 from functools import lru_cache
+import logging
+from time import perf_counter
 from typing import Any, Callable
 
 from fwmigrate.application.contracts import AnalysisResult
@@ -320,6 +322,7 @@ class MigrationExecutionService:
             raise ValueError("Approved designs require REVIEW_ONLY planning")
         automation_mode = app_mod.PANAutomationMode.REVIEW_ONLY
 
+        started = perf_counter()
         result = app_mod.run_migration_pipeline(
             analysis.extracted.config,
             analysis.derived,
@@ -339,7 +342,10 @@ class MigrationExecutionService:
             source_inventory=analysis.extracted.source_objects,
             workflow_mode=design_approval["context"]["workflow_mode"],
         )
+        planned = perf_counter()
         app_mod.validate_approved_plan(result.plan, design_approval)
+        logging.getLogger(__name__).debug("PAN migration generation pipeline %.1f ms; approved-plan validation %.1f ms",
+                                        (planned - started) * 1000, (perf_counter() - planned) * 1000)
         target_evidence_changed = target_evidence_changed or bool(result.invalidated_target_decisions)
         decision_set = result.decisions
         mapping = app_mod.options_mapping(result.options)

@@ -125,7 +125,7 @@ def central_nat_policy_dependencies(plan):
     return result
 
 
-def build_plan_dependency_index(plan: PANMigrationPlan, decisions) -> PANPlanDependencyIndex:
+def build_plan_dependency_index(plan: PANMigrationPlan, decisions, *, predecessors=None) -> PANPlanDependencyIndex:
     items = tuple(_items(plan))
     keys = {id(item): item_key(item) for item in items}
     identities = {}
@@ -136,7 +136,7 @@ def build_plan_dependency_index(plan: PANMigrationPlan, decisions) -> PANPlanDep
         return [entry for family in families for entry in identities.get((None if family == 'management_profile' else vsys, family, name), ())]
 
     dependents = {keys[id(item)]: [] for item in items}
-    for child, parents in policy_order_predecessors(plan).items():
+    for child, parents in (policy_order_predecessors(plan) if predecessors is None else predecessors).items():
         for parent in parents:
             dependents[item_key(parent)].append(child)
     # Mutual approval dependencies are intentional for fragments: selection
@@ -155,6 +155,10 @@ def build_plan_dependency_index(plan: PANMigrationPlan, decisions) -> PANPlanDep
     for child, parents in central_nat_policy_dependencies(plan).items():
         for parent in parents:
             dependents[item_key(parent)].append(child)
+    vip_nat_by_source = {}
+    for rule in plan.nat_rules:
+        if rule.source_kind == 'vip':
+            vip_nat_by_source.setdefault((rule.source_vdom, rule.source_name), []).append(rule)
     direct_decisions = {keys[id(item)]: [] for item in items}
     items_by_decision = {}
     for item in items:
@@ -186,8 +190,8 @@ def build_plan_dependency_index(plan: PANMigrationPlan, decisions) -> PANPlanDep
                 for name in item.destinations:
                     for address in resolve(item.target_vsys, ('address',), name):
                         if address.source_kind == 'vip':
-                            refs.extend((('nat_rule',), rule.target_name) for rule in plan.nat_rules
-                                if rule.source_kind == 'vip' and rule.source_vdom == address.source_vdom and rule.source_name == address.source_name)
+                            refs.extend((('nat_rule',), rule.target_name) for rule in
+                                vip_nat_by_source.get((address.source_vdom, address.source_name), ()))
         elif kind == "static_route" and item.interface:
             refs = [(('interface',), item.interface)]
         elif kind == "dhcp_server" and item.interface:

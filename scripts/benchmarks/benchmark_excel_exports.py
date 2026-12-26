@@ -303,9 +303,11 @@ def _benchmark_conversion_plans(vendor, analysis, *, fingerprint_values=False):
         started = perf_counter()
         try:
             source_copy, derived_copy = deepcopy((config, derived))
+            copied = perf_counter()
             planner = migration_planners.get(workflow.source_vendor, workflow.target_vendor)
             planner_options = {}
             plan = planner.plan(source_copy, derived_copy, **planner_options)
+            planned = perf_counter()
         except Exception as exc:
             plans.append({
                 'pair_id': workflow.pair_id,
@@ -318,6 +320,8 @@ def _benchmark_conversion_plans(vendor, analysis, *, fingerprint_values=False):
                 'pair_id': workflow.pair_id,
                 'status': 'planned',
                 'plan_type': type(plan).__name__,
+                'copy_seconds': copied - started,
+                'planning_seconds': planned - copied,
                 'shape_sha256': _shape_digest(plan),
                 'normalized_plan_sha256': _content_digest(plan) if fingerprint_values else None,
                 'duration_seconds': perf_counter() - started,
