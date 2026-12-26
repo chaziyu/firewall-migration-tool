@@ -390,6 +390,7 @@ function syntheticFmcArchive() {
     });
     const target = page.getByRole('radiogroup', {name: 'Target platform'});
     await target.waitFor({state: 'visible', timeout: 120000});
+    await page.getByRole('button', {name: 'Prepare review', exact: true}).click({timeout: 120000});
     await page.getByRole('tab', {name: 'Review', exact: true}).waitFor({state: 'visible', timeout: 180000});
     const metrics = await page.evaluate(() => globalThis.fwmigrateBrowserDiagnostics());
     const startup = metrics.find(row => row.stage === 'startup');

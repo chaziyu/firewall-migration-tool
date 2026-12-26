@@ -476,6 +476,21 @@ class AnalysisCache:
         future.set_result(result)
         return result
 
+    def get_derived(self, vendor_id: str, source_digest: str, derived_key: str) -> Any | None:
+        """Read a retained derivative without triggering an expensive rebuild."""
+        key = (vendor_id, source_digest)
+        with self._lock:
+            self._prune_locked(self._clock())
+            entry = self._entries.get(key)
+            if entry is None or derived_key not in entry.derived:
+                return None
+            self._hits += 1
+            self._derived_cache_hits += 1
+            self._entries.move_to_end(key)
+            entry.expires_at = self._clock() + self._ttl_seconds
+            self._derived_lru.move_to_end((key, derived_key))
+            return entry.derived[derived_key]
+
     def get_or_build_derived(
         self,
         vendor_id: str,

@@ -75,6 +75,9 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
                               requirements=None, source_inventory=None):
     context = draft_context(source_digest, reference, reference_role, target_device, intent, workflow_mode, conversion_settings)
     settings = context.get('conversion_settings', {})
+    planning_scope = settings.get('planning_scope', 'full')
+    if planning_scope != 'full' and context['workflow_mode'] != 'OFFLINE_EXPORT':
+        raise ValueError('Early selective planning requires offline export')
     excluded = set(settings.get('excluded_interfaces', ()))
     if excluded - {f'{item.vdom or "root"}/{item.name}' for item in config.interfaces}:
         raise ValueError('Excluded interfaces must select current source interfaces')
@@ -90,7 +93,7 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
     service_names = PANMigrationOptions(service_names={} if service_names is None else service_names).service_names
     context["service_names"] = service_names
     if requirements is None:
-        requirements = build_mapping_requirements(config, derived, include_configuration=True)
+        requirements = build_mapping_requirements(config, derived, include_configuration=True, planning_scope=planning_scope)
     graph = build_decision_graph(config, derived, decisions, requirements)
     dependencies = {row.decision_key: set(row.depends_on) for row in graph.dependencies}
     for item in decisions.decisions:
@@ -273,6 +276,8 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
         plan = FortiGateToPaloAltoPlanner().plan(config, derived,
             replace(planner_options, service_names=service_names), include_configuration=True,
             requirements=requirements, source_inventory=source_inventory)
+    raw_plan = plan
+    prepared_options = replace(planner_options, service_names=service_names)
     plan = allocate_plan_names(plan, destination, target_device, service_names)
     plan = bind_vip_external_zones(plan, settings, destination, target_device)
     # Discover additive deltas using proposed values, never the executable pipeline.
@@ -464,10 +469,10 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
             configuration[-1]['target_comparison'] = comparison
     findings.extend(shared_action_groups(configuration))
     coverage = build_migration_coverage(config,
-        build_recommendations(config, derived, provisional, destination, target_device), plan=plan, options=planner_options,
+        build_recommendations(config, derived, provisional, destination, target_device) if planning_scope == 'full' else (), plan=plan, options=planner_options,
         source_inventory=source_inventory,
         planned_vpn_sources=represented_vpn_sources(plan),
-        planned_vip_groups=represented_vip_groups(config, plan, {row['item_key'] for row in configuration if row['status'] == 'READY'}))
+        planned_vip_groups=represented_vip_groups(config, plan, {row['item_key'] for row in configuration if row['status'] == 'READY'}) if planning_scope == 'full' else ())
     for number, gap in enumerate(coverage["unplanned"]):
         pending = gap['readiness'] == 'PENDING'
         zone_gap = gap['source_kind'] == 'zone'
@@ -494,7 +499,7 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
             mapping_key = make_decision_key(finding['source_vdom'], 'interface', finding['source_name'], 'target_interface')
             finding['affected_keys'] = [row['group_key'] for row in configuration if mapping_key in row['dependencies']]
     return PANMigrationDraft(context, tuple(rows[key] for key in sorted(rows)), tuple(configuration), tuple(findings),
-                             design_digest(decisions.to_dict()))
+                             design_digest(decisions.to_dict()), raw_plan, prepared_options)
 
 
 def approve_draft(decisions, draft, selected_groups, *, approved_groups=()):

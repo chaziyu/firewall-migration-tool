@@ -36,6 +36,9 @@ class FortiGateToPaloAltoPlanner:
             options = PANMigrationOptions()
         elif isinstance(options, dict):
             options = PANMigrationOptions(**options)
+        if options.conversion_settings.get('planning_scope') == 'services':
+            services, service_groups = plan_services(derived, options, source)
+            return PANMigrationPlan(services=services, service_groups=service_groups)
         from .planning.vpn import validate_vpn_parameters
         validate_vpn_parameters(source, options.conversion_settings, derived)
         addresses, groups, issues = plan_addresses(source, options, derived)

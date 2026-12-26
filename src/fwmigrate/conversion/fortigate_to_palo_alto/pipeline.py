@@ -171,6 +171,7 @@ def run_migration_pipeline(
     workflow_mode: str = "DESTINATION_AWARE",
     include_interface_zones: bool = False,
     source_inventory=None,
+    _prepared_plan=None,
 ) -> PANMigrationPipelineResult:
     """Run the complete supported FortiGate -> PAN-OS planning pipeline.
 
@@ -186,7 +187,11 @@ def run_migration_pipeline(
     if workflow_mode == "OFFLINE_EXPORT" and (target is not None or target_device or target_evidence):
         raise ValueError("Offline export cannot use destination evidence")
     from .plan_dependencies import item_key
-    requirements = build_mapping_requirements(source, derived, include_configuration=approved_item_keys is not None)
+    settings = options.conversion_settings if isinstance(options, PANMigrationOptions) else (options or {}).get('conversion_settings', {})
+    planning_scope = settings.get('planning_scope', 'full')
+    if planning_scope != 'full' and workflow_mode != 'OFFLINE_EXPORT':
+        raise ValueError('Early selective planning requires offline export')
+    requirements = build_mapping_requirements(source, derived, include_configuration=approved_item_keys is not None, planning_scope=planning_scope)
     # Rebuild from current requirements so stale decision documents cannot keep
     # obsolete pending mappings alive. Confirmed values for still-relevant keys
     # are carried forward by build_decision_set.
@@ -225,10 +230,14 @@ def run_migration_pipeline(
             if isinstance(options, PANMigrationOptions) else options.get("service_names", {})),
             conversion_settings=(options.conversion_settings if isinstance(options, PANMigrationOptions) else options.get('conversion_settings', {})))
     actual_planner = planner or FortiGateToPaloAltoPlanner()
-    plan = actual_planner.plan(source, derived, options=final_options,
-                               **({"include_configuration": True} if approved_item_keys is not None else {}),
-                               **({"source_inventory": source_inventory} if source_inventory is not None else {}),
-                               **({"include_interface_zones": True} if include_interface_zones else {}))
+    if (workflow_mode == 'OFFLINE_EXPORT' and approved_item_keys is not None
+            and _prepared_plan is not None and _prepared_plan.prepared_options == final_options):
+        plan = _prepared_plan.prepared_plan
+    else:
+        plan = actual_planner.plan(source, derived, options=final_options,
+                                   **({"include_configuration": True} if approved_item_keys is not None else {}),
+                                   **({"source_inventory": source_inventory} if source_inventory is not None else {}),
+                                   **({"include_interface_zones": True} if include_interface_zones else {}))
     from .planning.naming import allocate_plan_names
     named_plan = allocate_plan_names(plan, target, target_device, final_options.service_names)
     plan = named_plan if approved_item_keys is not None else replace(plan, static_routes=named_plan.static_routes,
@@ -259,7 +268,7 @@ def run_migration_pipeline(
         for key in expand_plan_dependents(dependencies, unapproved):
             dispositions[key] = PANRenderDisposition.BLOCK
             render_blockers.setdefault(key, []).append("DESIGN_GROUP_NOT_APPROVED")
-    recommendations = build_recommendations(source, derived, current, target, target_device)
+    recommendations = build_recommendations(source, derived, current, target, target_device) if planning_scope == 'full' else ()
     from .planning.vpn import represented_vpn_sources
     rendered, validation = PANSetRenderer()._render_with_validation(
         plan,
@@ -282,7 +291,7 @@ def run_migration_pipeline(
     coverage = build_migration_coverage(source, recommendations, plan=plan, options=final_options,
         source_inventory=source_inventory,
         planned_vpn_sources=represented_vpn_sources(plan),
-        planned_vip_groups=represented_vip_groups(source, plan, {row['item_key'] for row in rendered.report['items'] if row['satisfied']}))
+        planned_vip_groups=represented_vip_groups(source, plan, {row['item_key'] for row in rendered.report['items'] if row['satisfied']}) if planning_scope == 'full' else ())
     unresolved = tuple(
         item
         for item in current.decisions

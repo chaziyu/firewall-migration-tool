@@ -96,9 +96,12 @@ class MigrationReviewService:
         apply_deterministic: bool = False,
         include_configuration: bool = False,
         include_presentation: bool = True,
+        planning_scope: str = 'full',
     ) -> dict[str, Any]:
         require_complete_collection(entry)
-        analysis = clone_analysis(entry)
+        # The compact offline design only reads source models and produces
+        # pair-owned immutable plan records. Legacy editing paths retain a copy.
+        analysis = entry.analysis if not include_presentation and target_context is None and previous_document is None else clone_analysis(entry)
         target_metadata = target_context.metadata if target_context else None
         use_target = target_context is not None and reference_role != "TEMPLATE"
         state = _fg_pa_app().build_review_state(
@@ -113,6 +116,7 @@ class MigrationReviewService:
             apply_deterministic=apply_deterministic,
             include_configuration=include_configuration,
             include_presentation=include_presentation,
+            planning_scope=planning_scope,
         )
         return {"analysis": analysis, "target_context": target_context, **state}
 

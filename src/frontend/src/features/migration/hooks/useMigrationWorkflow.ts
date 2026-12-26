@@ -144,12 +144,25 @@ export function useMigrationWorkflow({
       setRetainedResult(null)
       setShowScopeBreakdown(false)
       setSelectedCategories(undefined)
-      void runPrepare(activePairId, seed)
+      if (activePairId === 'fortigate_to_palo_alto') setPhase('idle')
+      else void runPrepare(activePairId, seed)
     })
     return () => { active = false; ++seqRef.current }
     // Source and pair are the identity of a migration session.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activePairId, sourceKey])
+
+  function resetPlanningScope() {
+    ++requestSeq.current
+    setPrepared(null)
+    setPreparedInputKey(null)
+    setRetainedResult(null)
+    setInitialAutoValues({})
+    setMatchValues(previous => previous.__planning_scope ? { __planning_scope: previous.__planning_scope } : {})
+    setSelectedCategories(undefined)
+    setError(null)
+    setPhase('idle')
+  }
 
   async function handleConvertClick() {
     if (!activePairId || busy) return
@@ -202,7 +215,7 @@ export function useMigrationWorkflow({
   }
 
   return {
-    availablePairs, activePairId, activeMeta, matchValues, setMatchValues, initialAutoValues,
+    availablePairs, activePairId, activeMeta, matchValues, setMatchValues, initialAutoValues, resetPlanningScope,
     prepared, result, phase, setPhase, error, downloadingId, showScopeBreakdown, setShowScopeBreakdown,
     copiedOutput, handleSelectPair, handleConvertClick, handleDownload, handleCopyPreview,
     catalogLoading: serverPairs === null && !catalogError, catalogError,

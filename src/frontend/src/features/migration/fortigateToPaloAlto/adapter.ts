@@ -20,12 +20,13 @@ export const fortigateToPaloAltoAdapter: MigrationAdapter = {
   async prepare({ pairId, meta, source, matchValues }) {
     const overrides = Object.fromEntries(
       Object.entries(matchValues)
-        .filter(([, value]) => value.trim())
+        .filter(([key, value]) => key !== '__planning_scope' && value.trim())
         .map(([key, value]) => [key, value.trim()]),
     )
     const result = await postMigrationJson<ReviewData & { draft: MigrationDraft }>('/api/migration/design/prepare', source, {
       workflow_mode: 'OFFLINE_EXPORT',
       workspace_review: true,
+      ...(matchValues.__planning_scope === 'services' ? { conversion_settings: { planning_scope: 'services' } } : {}),
       ...(Object.keys(overrides).length ? { draft_overrides: overrides } : {}),
     })
     const draftByDecisionKey = new Map(

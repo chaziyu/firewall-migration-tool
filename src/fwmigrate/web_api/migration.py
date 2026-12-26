@@ -125,7 +125,7 @@ def register_migration_routes(
             "conversion_settings": payload.get("conversion_settings", {}),
         }
 
-    def _workspace_draft(entry, options):
+    def _workspace_draft(entry, options, *, lookup_only=False):
         def build(analysis, values, source_digest):
             state, draft, _ = MigrationDesignService(_deps()).build_deterministic_state(
                 values, entry, target_context_loader=_target_evidence,
@@ -138,7 +138,7 @@ def register_migration_routes(
             # analysis, review evidence, or redundant presentation data.
             return {"state": {"decisions": state["decisions"], "target_context": None},
                     "draft": draft, "document": document}
-        return cached_migration_review(entry, options, build)
+        return cached_migration_review(entry, options, build, lookup_only=lookup_only)
 
     def _approval_state(payload, entry, design_service):
         options = _workspace_options(payload)
@@ -380,6 +380,19 @@ def register_migration_routes(
             )
             return jsonify({'success': False, 'error': message}), 400
 
+    def _retained_offline_plan(entry, approval):
+        context = approval["context"]
+        if context.get("workflow_mode") != "OFFLINE_EXPORT" or context.get("reference_role") is not None:
+            return None
+        options = {"workflow_mode": "OFFLINE_EXPORT",
+                   "draft_overrides": context.get("overrides", {}),
+                   "service_name_overrides": context.get("service_names", {}),
+                   "conversion_settings": context.get("conversion_settings", {})}
+        retained = _workspace_draft(entry, options, lookup_only=True)
+        if retained is None or retained["draft"].to_dict()["digest"] != approval.get("draft_digest"):
+            return None
+        return retained["draft"]
+
     @app.route('/api/migrate', methods=['POST'])
     def migrate():
         """Plan the supported FortiGate to Palo Alto configuration."""
@@ -401,6 +414,7 @@ def register_migration_routes(
                 target_context_loader=_target_evidence,
                 uuid_factory=uuid_factory,
                 envelope_verifier=verify_envelope,
+                prepared_plan_loader=lambda approval: _retained_offline_plan(entry, approval),
             )
             return jsonify(response)
         except (ValueError, KeyError, TypeError) as exc:

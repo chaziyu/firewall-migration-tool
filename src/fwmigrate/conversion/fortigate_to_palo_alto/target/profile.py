@@ -22,9 +22,13 @@ def _valid_scoped_key(value, kinds=None):
 def parse_conversion_settings(value):
     if value is None:
         return {}
-    if not isinstance(value, dict) or set(value) - {'target_model', 'panos_version', 'excluded_interfaces', 'management_profiles', 'generated_management_profiles', 'existing_vpns', 'vpn_parameters', 'security_profiles', 'identity_mappings', 'identity_prerequisites', 'vip_external_zones'}:
+    if not isinstance(value, dict) or set(value) - {'target_model', 'panos_version', 'excluded_interfaces', 'management_profiles', 'generated_management_profiles', 'existing_vpns', 'vpn_parameters', 'security_profiles', 'identity_mappings', 'identity_prerequisites', 'vip_external_zones', 'planning_scope'}:
         raise ValueError('Invalid conversion settings')
     result = dict(value)
+    if result.get('planning_scope', 'full') not in ('full', 'services'):
+        raise ValueError('Unsupported early conversion scope')
+    if result.get('planning_scope') == 'services' and set(result) - {'planning_scope', 'panos_version'}:
+        raise ValueError('Services-only scope does not accept network or policy settings')
     from .name_validation import zone_name_issue
     vip_zones = result.get('vip_external_zones', {})
     if not isinstance(vip_zones, dict):

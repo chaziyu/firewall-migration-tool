@@ -222,7 +222,7 @@ def resolve_entry_source_text(entry: AnalysisResult) -> str:
     raise ValueError("Source configuration text is unavailable")
 
 
-def cached_migration_review(entry, options, builder, *, target_entry=None, **destination):
+def cached_migration_review(entry, options, builder, *, target_entry=None, lookup_only=False, **destination):
     """Retain deterministic review work in the existing bounded analysis cache.
 
     Both source and destination have already been resolved through request-owned
@@ -241,9 +241,9 @@ def cached_migration_review(entry, options, builder, *, target_entry=None, **des
     cache = build_app_dependencies(use_cache=True).analysis_cache
     session_id = _source_session_id()
     if cache is None or not entry.cache_key or not session_id:
-        return build()
+        return None if lookup_only else build()
     if destination.get("target") is not None and (target_entry is None or not target_entry.cache_key):
-        return build()
+        return None if lookup_only else build()
 
     def evidence_identity(value):
         return None if value is None else (
@@ -263,6 +263,9 @@ def cached_migration_review(entry, options, builder, *, target_entry=None, **des
     }
     digest = hashlib.sha256(json.dumps(context, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
     key = f"migration.review.{session_id}.{builder.__module__}.{digest}"
+    if lookup_only:
+        review = cache.get_derived(*entry.cache_key, key)
+        return dict(review) if review is not None else None
     started = perf_counter()
     review = cache.get_or_build_derived(*entry.cache_key, key, build)
     logging.getLogger(__name__).debug(

@@ -1,5 +1,5 @@
 """Non-executable deterministic FortiGate -> PAN-OS review contracts."""
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 import hashlib
 import json
 
@@ -36,6 +36,8 @@ class PANMigrationDraft:
     configuration: tuple[dict, ...]
     findings: tuple[dict, ...] = ()
     decision_state_digest: str | None = None
+    prepared_plan: object = field(default=None, repr=False, compare=False)
+    prepared_options: object = field(default=None, repr=False, compare=False)
 
     def to_dict(self):
         body = {"envelope_type": "pan_migration_draft", "schema_version": 1,

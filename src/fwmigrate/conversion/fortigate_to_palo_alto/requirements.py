@@ -4,13 +4,25 @@ from .planning.vips import vip_policy_consumers
 from .planning.interfaces import aggregate_member_owners
 
 
-def build_mapping_requirements(config, derived, *, include_configuration=False):
+def build_mapping_requirements(config, derived, *, include_configuration=False, planning_scope='full'):
     """Return only mappings consumed by the currently implemented planner.
 
     Recommendation-only source families do not create blocking mapping
     requirements. A target decision becomes required when a planned item
     actually consumes that target field.
     """
+    if planning_scope == 'services':
+        # Match the service planner's explicit, predefined and VIP-generated
+        # service domains. No interface or policy mapping is consumed.
+        views = getattr(derived, 'services', None)
+        vdoms = {item.vdom or 'root' for item in (
+            *getattr(views, 'services', ()), *getattr(views, 'groups', ()),
+            *getattr(config, 'policies', ()), *getattr(config, 'vips', ()))}
+        return {'vdoms': [{'source_vdom': vdom, 'requires': ['vsys']} for vdom in sorted(vdoms)],
+                'interfaces': [], 'zones': [], 'required_zones': [], 'required_zone_keys': [],
+                'policy_interface_references': [], 'optional': [], 'topology_issues': []}
+    if planning_scope != 'full':
+        raise ValueError('Unsupported early conversion scope')
     if any(interface.vdom is None for interface in getattr(config, "interfaces", ())):
         raise ValueError("FortiGate interface VDOM ownership is unresolved; resolve source ownership before migration planning.")
     required = {}

@@ -416,3 +416,62 @@ def test_compact_offline_draft_matches_complete_review():
     assert compact["draft"] == full["draft"]
     assert compact["decision_document"] == full["decision_document"]
     assert compact["decisions"] == full["decisions"]
+
+
+def test_services_scope_skips_traffic_planners_and_reuses_approved_plan(monkeypatch):
+    from fwmigrate.conversion.fortigate_to_palo_alto import planner
+    from fwmigrate.application.migration import review
+
+    source = SOURCE + """config firewall service custom
+    edit "SVC-HTTPS"
+        set tcp-portrange 8443
+    next
+end
+"""
+    client, payload = setup(None, source=source)
+    payload.update(workflow_mode="OFFLINE_EXPORT", workspace_review=True,
+                   conversion_settings={"planning_scope": "services"})
+    calls = []
+    original = planner.FortiGateToPaloAltoPlanner.plan
+
+    def counted(self, *args, **kwargs):
+        calls.append(1)
+        return original(self, *args, **kwargs)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Unrelated planner or full analysis clone invoked")
+
+    monkeypatch.setattr(planner.FortiGateToPaloAltoPlanner, "plan", counted)
+    for name in ("plan_addresses", "plan_interfaces", "plan_topology", "plan_routes",
+                 "plan_dhcp", "plan_policies", "plan_nat", "plan_vpn_crypto"):
+        monkeypatch.setattr(planner, name, forbidden)
+    monkeypatch.setattr(review, "clone_analysis", forbidden)
+    data, payload = prepare(client, payload)
+    assert len(calls) == 1
+    draft = data["draft"]
+    assert {row["target_field"] for row in draft["decisions"]} == {"vsys"}
+    assert all(row["family"] in {"service", "service_group", "source_sections"} for row in draft["configuration"])
+    assert any(row["source_name"] == "SVC-HTTPS" and row["status"] == "READY" for row in draft["configuration"])
+    assert any(row["source_name"] == "Outside selected Services scope" for row in draft["configuration"])
+    payload.update(draft_overrides=draft["context"]["overrides"],
+                   service_name_overrides=draft["context"]["service_names"])
+    result = approve(client, payload, data)
+    assert result.status_code == 200, result.get_json()
+    assert len(calls) == 1
+    document = result.get_json()["decision_document"]
+    built = client.post("/api/migrate", json={**payload, "decision_document": document})
+    assert built.status_code == 200, built.get_json()
+    assert len(calls) == 1
+    artifact = built.get_json()
+    assert artifact["plan_status"] == "PARTIAL"
+    assert any("SVC-HTTPS" in command and "8443" in command for command in artifact["commands"])
+    assert all(" service " in command or " service-group " in command for command in artifact["commands"])
+    assert client.post("/api/migrate", json={**payload, "decision_document": document,
+                                            "conversion_settings": {"planning_scope": "full"}}).status_code == 400
+    # Cache eviction must fall back to authoritative scoped planning, not to
+    # trusting the caller's draft or claiming a complete migration.
+    client.application.extensions["analysis_cache"].release_derived()
+    again = client.post("/api/migrate", json={**payload, "decision_document": document})
+    assert again.status_code == 200, again.get_json()
+    assert len(calls) == 2
+    assert again.get_json()["commands"] == artifact["commands"]

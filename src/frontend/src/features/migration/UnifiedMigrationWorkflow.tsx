@@ -71,6 +71,7 @@ export function UnifiedMigrationWorkflow({
     copiedOutput,
     handleSelectPair,
     handleConvertClick,
+    resetPlanningScope,
     handleDownload,
     handleCopyPreview,
     catalogLoading, catalogError, retryCatalog, reviewCurrent, resultCurrent, selectedCategories, setSelectedCategories,
@@ -241,6 +242,17 @@ export function UnifiedMigrationWorkflow({
         )}
 
         {error && <ErrorBanner message={error} />}
+        {phase === 'idle' && activePairId === 'fortigate_to_palo_alto' && (
+          <div className={styles.card}>
+            <h3 className={styles.cardTitle}>Conversion scope</h3>
+            <label>Plan <select value={matchValues.__planning_scope || 'full'} onChange={event => setMatchValues(event.target.value === 'services' ? { __planning_scope: 'services' } : {})}>
+              <option value="full">Full supported configuration</option>
+              <option value="services">Services and service groups only</option>
+            </select></label>
+            <p className={styles.muted}>Services-only skips network and traffic planning. Other source configuration remains available in Read Config.</p>
+            <Button type="button" onClick={() => void convertAndReset()}>Prepare review</Button>
+          </div>
+        )}
         {error && !prepared && phase === 'matching' && <Button type="button" onClick={() => void convertAndReset()}>Retry preparation</Button>}
 
         {(phase === 'preparing' || phase === 'converting') && (
@@ -292,6 +304,7 @@ export function UnifiedMigrationWorkflow({
               onResetDefaults={mappings.handleResetDefaults}
               onClearFilters={mappings.resetMappingFilters}
             />}
+              {reviewView === 'target' && activePairId === 'fortigate_to_palo_alto' && <Button type="button" variant="secondary" onClick={resetPlanningScope}>Change planning scope</Button>}
               {reviewView === 'target' && <MigrationPlanReview key={reviewKey + ':scope'} section="scope" items={prepared.reviewItems ?? []} reviewCurrent={reviewCurrent} selectiveAvailable={Boolean(activeMeta.selectiveAvailable)} selectedCategories={selectedCategories} onSelectCategories={setSelectedCategories} />}
             </div>
           </>

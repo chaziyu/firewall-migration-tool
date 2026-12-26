@@ -85,6 +85,23 @@ def build_migration_coverage(source, recommendations=(), *, planned_vpn_sources=
     This is deliberately FortiGate -> PAN-OS specific. It does not create a
     vendor-neutral model and it does not infer target configuration.
     """
+    if getattr(options, 'conversion_settings', {}).get('planning_scope') == 'services':
+        # Preserve explicit source scope accounting without classifying unrelated
+        # policies, routing, VPN or system records as conversion failures.
+        records = tuple(source_inventory or ())
+        service_records = tuple(row for row in records if row.source_path.startswith('firewall service '))
+        unplanned = list(_unmodeled_source_records(source, service_records if source_inventory is not None else None))
+        unplanned.append({
+            'status': 'SOURCE_ONLY', 'source_vdom': None, 'source_kind': 'source_section',
+            'source_name': 'Outside selected Services scope', 'family': 'source_sections',
+            'target_object_type': None, 'readiness': 'UNSUPPORTED',
+            'review_classification': 'REFERENCE_ONLY',
+            'reason': 'Only service objects and groups were planned. Other source configuration remains in Read Config and was not evaluated for conversion.',
+            'source_record_count': len(records) - len(service_records),
+        })
+        return {'inventory_available': source_inventory is not None, 'complete': False,
+                'unplanned_count': len(unplanned), 'reference_only_count': sum(row.get('review_classification') == 'REFERENCE_ONLY' for row in unplanned),
+                'counts': {'RECOMMENDATION_ONLY': 0, 'SOURCE_ONLY': len(unplanned)}, 'unplanned': unplanned}
     unplanned = []
     consumers = known_consumers(source)
     # The same inventory is consumed by several independent coverage checks.

@@ -291,6 +291,7 @@ class MigrationExecutionService:
         target_context_loader: Callable[[dict[str, Any]], Any],
         uuid_factory: Callable[[], Any],
         envelope_verifier: Callable[[Any], dict[str, Any]] = verify_envelope,
+        prepared_plan_loader: Callable[[dict[str, Any]], Any] | None = None,
     ) -> dict[str, Any]:
         app_mod = _fg_pa_app()
         require_complete_collection(entry)
@@ -341,6 +342,7 @@ class MigrationExecutionService:
             approved_item_keys=set(design_approval["configuration"]),
             source_inventory=analysis.extracted.source_objects,
             workflow_mode=design_approval["context"]["workflow_mode"],
+            _prepared_plan=prepared_plan_loader(design_approval) if prepared_plan_loader else None,
         )
         planned = perf_counter()
         app_mod.validate_approved_plan(result.plan, design_approval)

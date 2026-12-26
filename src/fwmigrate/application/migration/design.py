@@ -119,6 +119,10 @@ class MigrationDesignService:
             "workflow_mode": payload.get("workflow_mode", bound.get("workflow_mode")),
         }
         target_context = target_context_loader(effective_payload)
+        settings = _fg_pa_app().draft_context(entry.source_digest, conversion_settings=payload.get('conversion_settings', bound.get('conversion_settings'))).get('conversion_settings', {})
+        planning_scope = settings.get('planning_scope', 'full')
+        if planning_scope != 'full' and (target_context is not None or effective_payload.get('workflow_mode') != 'OFFLINE_EXPORT'):
+            raise ValueError('Early selective planning requires offline export')
         started = perf_counter()
         state = review_service.build_fortigate_to_palo_alto_review(
             entry,
@@ -127,6 +131,7 @@ class MigrationDesignService:
             reference_role=effective_payload.get("reference_role"),
             include_configuration=True,
             include_presentation=include_presentation,
+            planning_scope=planning_scope,
         )
         reviewed = perf_counter()
         draft = _fg_pa_app().build_deterministic_draft(
