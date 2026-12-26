@@ -34,6 +34,8 @@ export type DraftRow = {
   evidence?: string[]
   blocking_reasons: string[]
   approved?: boolean
+  scope_excluded?: boolean
+  source_record_count?: number
   configuration?: Record<string, unknown>
   target_comparison?: { status: string; target_scope?: string; evidence?: string[] }
 }

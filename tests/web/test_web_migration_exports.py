@@ -419,7 +419,7 @@ def test_terraform_endpoints_are_removed():
         assert client.post(path).status_code == 404
 
 
-def test_migration_recommendations_are_review_only_and_reported():
+def test_legacy_recommendations_retired_and_source_evidence_preserved():
     client = create_app({"TESTING": True}).test_client()
     fixture = Path(__file__).parents[1] / "fixtures" / "fortigate" / "identity_authentication_full.conf"
     preview = client.post("/api/preview", data={
@@ -427,13 +427,12 @@ def test_migration_recommendations_are_review_only_and_reported():
     }, content_type="multipart/form-data").get_json()["source_evidence"]
 
     requirements = client.post("/api/migration/requirements", json={"source": preview}).get_json()
-    assert requirements["recommendations"]
-    assert any(item["family"] == "Users/Admin" for item in requirements["recommendations"])
-    assert all("review_state" not in item and "planner_value" not in item for item in requirements["recommendations"])
+    assert "recommendations" not in requirements
 
     plan = approved_migrate(client, json={"source": preview, "mapping": {}}).get_json()
-    assert plan["recommendations"] == plan["report"]["review"]["recommendations"]
+    assert "recommendations" not in plan
+    assert "recommendations" not in plan["report"]["review"]
     assert plan["coverage"] == plan["report"]["coverage"]
     assert plan["coverage"]["complete"] is False
-    assert any(item["code"] == "MIGRATION_COVERAGE_RECOMMENDATION_ONLY"
+    assert any(item["code"] == "MIGRATION_COVERAGE_SOURCE_ONLY"
                for item in plan["blocking_reasons"])

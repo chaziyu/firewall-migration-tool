@@ -154,7 +154,6 @@ def build_review_state(config, derived, source_digest, *, previous_document=None
         target_device_count=target_device_count, evidence=review_evidence)
     workflow = build_review_workflow(config, decisions, candidates=candidates,
         context=context, decision_evidence=evidence, target_warnings=target_warnings, target_findings=findings)
-    recommendations = build_recommendations(config, derived, decisions, target, target_device)
     return {
         'requirements': requirements,
         'source_digest': source_digest,
@@ -168,7 +167,6 @@ def build_review_state(config, derived, source_digest, *, previous_document=None
         'target_findings': findings,
         'decision_evidence': evidence,
         'target_warnings': target_warnings,
-        'recommendations': recommendations,
         'target_evidence_changed': target_evidence_changed(
             previous_document.get('target_evidence') if isinstance(previous_document, dict) else None,
             target_metadata,

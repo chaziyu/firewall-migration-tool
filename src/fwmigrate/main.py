@@ -138,10 +138,8 @@ def migrate(ctx, input, output, source_vendor, target_vendor, zone_map, target_c
     click.echo(f"Plan status: {result.artifact_status}")
     click.echo(f"Validation findings: {len(result.validation.issues)}")
     click.echo(f"Unresolved required mappings: {len(result.unresolved_decisions)}")
-    coverage_counts = result.coverage['counts']
-    click.echo(f"Unplanned source configuration: {result.coverage['unplanned_count']} "
-               f"({coverage_counts['RECOMMENDATION_ONLY']} recommendation-only, "
-               f"{coverage_counts['SOURCE_ONLY']} source-only)")
+    click.echo(f"Unplanned source configuration: {result.coverage['unplanned_count']} source-only records; "
+               f"{result.coverage.get('outside_scope_count', 0)} outside scope")
     click.echo(f"Migration report: {Path(output) / 'migration_report.json'}")
 
 

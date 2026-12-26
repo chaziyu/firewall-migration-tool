@@ -59,7 +59,6 @@ from ..review.review_context import build_review_context
 from ..review.review_evidence import build_review_evidence
 from ..review.review_workflow import build_review_workflow
 from ..auto_decisions import classify_auto_decisions
-from .. import build_recommendations
 
 __all__ = [
     "ARTIFACT_ELIGIBILITY_MESSAGES", "ArtifactEligibilityError", "DESIGN_APPROVAL_TTL_SECONDS", "approval_is_current",
@@ -81,7 +80,7 @@ __all__ = [
     "validate_target_plan", "target_device_metadata", "target_devices", "validate_plan",
     "discover_target_candidates", "suggest_from_target", "validate_against_target",
     "build_mapping_requirements", "build_review_context", "build_review_evidence",
-    "build_review_workflow", "classify_auto_decisions", "build_recommendations",
+    "build_review_workflow", "classify_auto_decisions",
     "run_migration_pipeline", "build_deterministic_draft", "approve_draft",
     "draft_context", "confirm_interface_mappings", "InterfaceMappingConfirmationError",
 ]

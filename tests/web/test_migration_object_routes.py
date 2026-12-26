@@ -152,11 +152,14 @@ end
         approved = approve(client, payload, data)
         assert approved.status_code == 200, approved.get_json()
         plan = client.post('/api/migrate', json={**payload, 'decision_document': approved.get_json()['decision_document']}).get_json()
-        assert plan['plan_status'] == ('PARTIAL' if unsupported else 'READY')
+        assert plan['plan_status'] == 'READY'
+        assert plan['report']['readiness']['migration']['scope_complete'] is True
+        assert plan['report']['readiness']['migration']['complete'] is (not bool(unsupported))
         assert any('address Web_Server ip-netmask' in command for command in plan['commands'])
         assert any('service TCP_8443 protocol tcp port 8443' in command for command in plan['commands'])
         if unsupported:
-            assert plan['report']['coverage']['unplanned']
+            assert plan['report']['coverage']['outside_scope_count'] > 0
+            assert all(row.get('scope_excluded') for row in plan['report']['coverage']['unplanned'])
 
 def test_offline_vpn_crypto_profile_export_stays_partial_and_never_exports_authentication():
     source = '''config vpn ipsec phase1-interface

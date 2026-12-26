@@ -57,9 +57,10 @@ export const fortigateToPaloAltoAdapter: MigrationAdapter = {
           fieldRole: role,
         }
       })
-    const readyCount = result.draft.configuration.filter((row) => row.status === 'READY').length
-    const manualCount = result.draft.configuration.filter((row) => row.status === 'UNSUPPORTED').length
-    const blockedCount = result.draft.configuration.length - readyCount - manualCount
+    const scoped = result.draft.configuration.filter(row => !row.scope_excluded)
+    const readyCount = scoped.filter((row) => row.status === 'READY').length
+    const manualCount = scoped.filter((row) => row.status === 'UNSUPPORTED').length
+    const blockedCount = scoped.length - readyCount - manualCount
     return {
       pairId,
       targetLabel: meta.targetLabel,
@@ -67,11 +68,11 @@ export const fortigateToPaloAltoAdapter: MigrationAdapter = {
       preparedValues: Object.fromEntries(result.draft.decisions
         .filter(row => row.status === 'READY' && row.decision_key && row.proposed_value)
         .map(row => [row.decision_key!, row.proposed_value!])),
-      scopeFamilies: summarizePreparedScope(result.draft.configuration),
+      scopeFamilies: summarizePreparedScope(scoped),
       readyCount,
       blockedCount,
       manualCount,
-      totalCount: result.draft.configuration.length,
+      totalCount: scoped.length,
       raw: result,
     }
   },

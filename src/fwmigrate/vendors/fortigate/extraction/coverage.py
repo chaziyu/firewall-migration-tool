@@ -379,9 +379,11 @@ def supports_path(source_path: str) -> bool:
     return source_path in _SPEC_BY_PATH
 
 
-def build_typed_source_inventory(config: FGConfig) -> TypedSourceInventory:
+def build_typed_source_inventory(config: FGConfig, *, source_paths: set[str] | None = None) -> TypedSourceInventory:
     inventory: TypedSourceInventory = {}
     for spec in _SPECS:
+        if source_paths is not None and spec.source_path not in source_paths:
+            continue
         roots = getattr(config, spec.config_field)
         found: list[TypedSourceObject] = []
         for root in roots:

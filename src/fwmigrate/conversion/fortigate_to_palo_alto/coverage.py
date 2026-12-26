@@ -7,8 +7,8 @@ from ..fortigate_review_coverage import inventory_review_annotation, known_consu
 
 
 # FortiGate source families that are extracted and preserved but are not currently
-# represented by PANMigrationPlan or by the recommendation engine. Their presence
-# must prevent a rendered subset from being reported as a complete migration.
+# represented by PANMigrationPlan. Track only source evidence, never suggested
+# target objects or deployment recommendations.
 _SOURCE_ONLY_FAMILIES = (
     ("central_snat", "central_snat"),
     ("wildcard_fqdns", "wildcard_fqdn"),
@@ -38,7 +38,71 @@ _SOURCE_ONLY_FAMILIES = (
     ("ssl_vpn_user_group_bookmarks", "ssl_vpn_user_group_bookmark"),
     ("ssl_vpn_host_check_software", "ssl_vpn_host_check_software"),
     ("service_categories", "service_category"),
+    ("ipsec_phase1", "ipsec_phase1"),
+    ("ipsec_phase2", "ipsec_phase2"),
+    ("ipsec_policy_phase1", "ipsec_policy_phase1"),
+    ("ipsec_policy_phase2", "ipsec_policy_phase2"),
+    ("schedule_groups", "schedule_group"),
+    ("dhcp6_servers", "dhcp6_server"),
+    ("proxy_policies", "proxy_policy"),
+    ("local_in_policies", "local_in_policy"),
+    ("multicast_policies", "multicast_policy"),
+    ("shaping_policies", "shaping_policy"),
+    ("dos_policies", "dos_policy"),
+    ("local_users", "local_user"),
+    ("user_groups", "user_group"),
+    ("administrators", "administrator"),
+    ("admin_profiles", "admin_profile"),
+    ("ips_sensors", "ips_sensor"),
+    ("profile_groups", "profile_group"),
+    ("sdwans", "sdwan_settings"),
+    ("ssl_vpn_settings", "ssl_vpn_settings"),
+    ("ssl_vpn_portals", "ssl_vpn_portal"),
+    ("external_resources", "external_resource"),
 )
+
+# Scope is based on the implemented planner families, not all parsed FortiOS
+# configuration. Related unsupported native records remain visible.
+_SCOPED_FAMILIES = frozenset({
+    "central_snat", "wildcard_fqdns", "ip_pools6", "vip_groups", "vips6",
+    "vip_groups6", "security_policies", "protocol_options", "per_ip_shapers",
+    "session_helpers", "address6_templates", "ipsec_phase1", "ipsec_phase2",
+    "ipsec_policy_phase1", "ipsec_policy_phase2", "schedule_groups",
+    "dhcp6_servers", "proxy_policies", "local_in_policies", "multicast_policies",
+    "shaping_policies", "dos_policies",
+})
+_SCOPED_PATHS = (
+    "firewall address", "firewall address6", "firewall address6-template",
+    "firewall addrgrp", "firewall addrgrp6", "firewall wildcard-fqdn",
+    "firewall service", "firewall schedule", "firewall ippool", "firewall ippool6",
+    "firewall vip", "firewall vip6", "firewall vipgrp", "firewall vipgrp6",
+    "firewall policy", "firewall policy6", "firewall security-policy",
+    "firewall proxy-policy", "firewall local-in-policy", "firewall multicast-policy",
+    "firewall central-snat-map", "firewall profile-protocol-options",
+    "firewall shaping-policy", "firewall shaper", "firewall DoS-policy",
+    "router static", "router static6", "system interface", "system zone",
+    "system switch-interface", "system virtual-switch", "system physical-switch",
+    "system dhcp server", "system dhcp6 server", "system settings",
+    "system session-helper", "system ike", "vpn ipsec",
+)
+
+def _selected_path(path, scope):
+    if path == "firewall service category":
+        return False
+    prefixes = ("firewall service",) if scope == "services" else _SCOPED_PATHS
+    return any(path == prefix or path.startswith(prefix + " ") for prefix in prefixes)
+
+
+def _outside_scope_record(scope, count):
+    label = "Services" if scope == "services" else "supported conversion"
+    return {
+        "status": "SOURCE_ONLY", "source_vdom": None, "source_kind": "source_section",
+        "scope_excluded": True, "source_name": f"Outside selected {label} scope",
+        "family": "source_sections", "target_object_type": None, "readiness": "UNSUPPORTED",
+        "review_classification": "REFERENCE_ONLY", "source_record_count": count,
+        "reason": "Configuration outside the selected conversion scope remains in Read Config. "
+                  "This is not a complete firewall migration.",
+    }
 
 
 # Typed source reporting does not imply that this migration pair can render it.
@@ -63,6 +127,14 @@ _SOURCE_IDENTITY_FIELDS = {
     "ssl_vpn_user_group_bookmarks": "owner_name",
     "ips_settings": None,
     "router_settings": None,
+    "sdwans": None,
+    "ssl_vpn_settings": None,
+    "dhcp6_servers": "id",
+    "proxy_policies": "policy_id",
+    "local_in_policies": "policy_id",
+    "multicast_policies": "policy_id",
+    "shaping_policies": "policy_id",
+    "dos_policies": "policy_id",
 }
 
 
@@ -78,68 +150,65 @@ def _identity(item, index, family):
     return vdom, str(value) if value not in (None, "") else f"<unidentified:{index}>"
 
 
-def build_migration_coverage(source, recommendations=(), *, planned_vpn_sources=(), planned_vip_groups=(),
-                             plan=None, options=None, source_inventory=None):
+def build_migration_coverage(source, *, planned_vpn_sources=(), planned_vip_groups=(),
+                             plan=None, options=None, source_inventory=None, scoped_only=False):
     """Return migration work that is preserved but not executable yet.
 
     This is deliberately FortiGate -> PAN-OS specific. It does not create a
     vendor-neutral model and it does not infer target configuration.
     """
-    if getattr(options, 'conversion_settings', {}).get('planning_scope') == 'services':
-        # Preserve explicit source scope accounting without classifying unrelated
-        # policies, routing, VPN or system records as conversion failures.
-        records = tuple(source_inventory or ())
-        service_records = tuple(row for row in records if row.source_path.startswith('firewall service '))
-        unplanned = list(_unmodeled_source_records(source, service_records if source_inventory is not None else None))
-        scope_complete = not unplanned
-        unplanned.append({
-            'status': 'SOURCE_ONLY', 'source_vdom': None, 'source_kind': 'source_section',
-            'scope_excluded': True,
-            'source_name': 'Outside selected Services scope', 'family': 'source_sections',
-            'target_object_type': None, 'readiness': 'UNSUPPORTED',
-            'review_classification': 'REFERENCE_ONLY',
-            'reason': 'Only service objects and groups were planned. Other source configuration remains in Read Config and was not evaluated for conversion.',
-            'source_record_count': len(records) - len(service_records),
-        })
-        return {'inventory_available': source_inventory is not None, 'complete': False,
-                'scope_complete': scope_complete, 'unplanned_count': len(unplanned), 'reference_only_count': sum(row.get('review_classification') == 'REFERENCE_ONLY' for row in unplanned),
-                'counts': {'RECOMMENDATION_ONLY': 0, 'SOURCE_ONLY': len(unplanned)}, 'unplanned': unplanned}
-    unplanned = []
-    consumers = known_consumers(source)
-    # The same inventory is consumed by several independent coverage checks.
+    scope = getattr(options, 'conversion_settings', {}).get('planning_scope', 'full')
+    scoped_only = scoped_only or scope == 'services'
+    inventory_available = source_inventory is not None
     if source_inventory is not None and not isinstance(source_inventory, (tuple, list)):
         source_inventory = tuple(source_inventory)
-    disabled_ssl_vpn = explicitly_disabled_ssl_vpn_scopes(source, source_inventory)
+    outside_count = 0
+    if scoped_only and source_inventory is not None:
+        selected_records = []
+        for record in source_inventory:
+            if _selected_path(record.source_path, scope):
+                selected_records.append(record)
+            elif record.object_name is not None or record.commands:
+                outside_count += 1
+        source_inventory = tuple(selected_records)
+    unplanned = []
+    if scope == 'services':
+        unplanned.extend(_unmodeled_source_records(source, source_inventory))
+        scope_complete = not unplanned
+        unplanned.append(_outside_scope_record(scope, outside_count))
+        return {'inventory_available': inventory_available, 'complete': False,
+                'scope_complete': scope_complete, 'outside_scope_count': outside_count,
+                'unplanned_count': len(unplanned), 'reference_only_count': 1,
+                'counts': {'SOURCE_ONLY': len(unplanned)}, 'unplanned': unplanned}
+
+    # Direct source evidence replaces the old recommendation engine. Outside
+    # scope metadata is counted, not individually classified or indexed.
+    consumers = known_consumers(source) if not scoped_only or getattr(source, "wildcard_fqdns", ()) or getattr(source, "vip_groups", ()) else {}
+    disabled_ssl_vpn = explicitly_disabled_ssl_vpn_scopes(source, source_inventory) if not scoped_only else ()
     if plan is not None:
         unplanned.extend(_unplanned_interfaces(source, plan, options))
         unplanned.extend(_unplanned_zones(source, plan, options))
     unplanned.extend(_unplanned_ip_pools(source, plan))
     unplanned.extend(_unmodeled_source_records(source, source_inventory, consumers))
-
-    for recommendation in recommendations:
-        if recommendation.family == 'VPN' and (recommendation.source_vdom or 'root', recommendation.source_kind, recommendation.source_name) in planned_vpn_sources:
-            continue
-        unplanned.append({
-            "status": "RECOMMENDATION_ONLY",
-            "source_vdom": recommendation.source_vdom,
-            "source_kind": recommendation.source_kind,
-            "source_name": recommendation.source_name,
-            "family": recommendation.family,
-            "target_object_type": recommendation.target_object_type,
-            "readiness": recommendation.readiness.value,
-            "reason": f"{recommendation.family} source configuration is represented as review guidance but is not emitted by PANMigrationPlan.",
-            **source_review_annotation(recommendation.source_kind, recommendation.source_vdom, recommendation.source_name, consumers, disabled_ssl_vpn_scopes=disabled_ssl_vpn),
-        })
+    if scoped_only and not inventory_available:
+        # Direct planner callers may not have native inventory. Never claim
+        # full migration coverage for known unselected typed families.
+        outside_count = sum(len(getattr(source, attribute, ()) or ()) for attribute, _ in _SOURCE_ONLY_FAMILIES
+                            if attribute not in _SCOPED_FAMILIES)
 
     central_rows = {(item.source_vdom or "root", item.source_policy_id)
                     for item in getattr(plan, "nat_rules", ()) if item.source_kind == "central_snat"
                     and item.source_policy_id is not None}
     for attribute, source_kind in _SOURCE_ONLY_FAMILIES:
+        if scoped_only and attribute not in _SCOPED_FAMILIES:
+            continue
         for index, item in enumerate(getattr(source, attribute, ()) or ()):
             if attribute == "central_snat" and (item.vdom or "root", item.policy_id) in central_rows:
                 # Planned rows (including blocked ones) already appear in the review.
                 continue
             vdom, name = _identity(item, index, attribute)
+            if source_kind.startswith('ipsec_') and (vdom or 'root', source_kind, name) in planned_vpn_sources:
+                continue
             represented_group = attribute == 'vip_groups' and (vdom, name) in planned_vip_groups
             group_comment = attribute == 'vip_groups' and item.comments is not None
             if represented_group and not group_comment:
@@ -165,6 +234,9 @@ def build_migration_coverage(source, recommendations=(), *, planned_vpn_sources=
                 **source_review_annotation(source_kind, vdom, name, consumers, disabled_ssl_vpn_scopes=disabled_ssl_vpn),
             })
 
+    scope_complete = not unplanned
+    if scoped_only and outside_count:
+        unplanned.append(_outside_scope_record(scope, outside_count))
     unplanned.sort(key=lambda item: (
         item["status"],
         str(item["source_vdom"]).casefold(),
@@ -173,13 +245,13 @@ def build_migration_coverage(source, recommendations=(), *, planned_vpn_sources=
     ))
     counts = Counter(item["status"] for item in unplanned)
     return {
-        "inventory_available": source_inventory is not None,
-        "complete": not unplanned,
-        "scope_complete": not unplanned,
+        "inventory_available": inventory_available,
+        "complete": scope_complete and not outside_count,
+        "scope_complete": scope_complete,
+        "outside_scope_count": outside_count,
         "unplanned_count": len(unplanned),
         "reference_only_count": sum(row.get("review_classification") == "REFERENCE_ONLY" for row in unplanned),
         "counts": {
-            "RECOMMENDATION_ONLY": counts["RECOMMENDATION_ONLY"],
             "SOURCE_ONLY": counts["SOURCE_ONLY"],
         },
         "unplanned": unplanned,
@@ -194,7 +266,10 @@ def _unmodeled_source_records(source, inventory, consumers=None):
         build_typed_source_identity_index, build_typed_source_inventory,
         extraction_status, find_typed_source_object, supports_path,
     )
-    index = build_typed_source_identity_index(build_typed_source_inventory(source))
+    paths = {record.source_path for record in inventory}
+    if not paths:
+        return
+    index = build_typed_source_identity_index(build_typed_source_inventory(source, source_paths=paths))
     for record in inventory:
         status = extraction_status(supports_path(record.source_path),
                                    find_typed_source_object(index, record), record)

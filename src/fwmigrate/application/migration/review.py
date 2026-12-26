@@ -150,7 +150,6 @@ class MigrationReviewService:
             "target_evidence": target_context.metadata if target_context else None,
             "target_evidence_changed": state["target_evidence_changed"],
             "invalidated_target_decisions": list(state["invalidated_target_decisions"]),
-            "recommendations": [item.to_dict() for item in state["recommendations"]],
         }
 
     def confirm_fortigate_to_palo_alto_interfaces(

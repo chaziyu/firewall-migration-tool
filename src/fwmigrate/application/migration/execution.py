@@ -258,7 +258,6 @@ class MigrationExecutionService:
                     "decision_evidence": decision_evidence,
                     "evidence_summary": app_mod.evidence_summary(decision_set, decision_evidence),
                     "support_guidance": [item.to_dict() for item in result.support_guidance],
-                    "recommendations": [item.to_dict() for item in result.recommendations],
                 },
             },
         )
@@ -369,7 +368,7 @@ class MigrationExecutionService:
                 "source_name": item["source_name"],
                 "target_name": item.get("target_object_type"),
             }
-            for item in result.coverage.get("unplanned", ())
+            for item in result.coverage.get("unplanned", ()) if not item.get("scope_excluded")
         )
         blocking_reasons = list(
             {
@@ -407,7 +406,6 @@ class MigrationExecutionService:
             "decision_evidence": decision_evidence,
             "evidence_summary": app_mod.evidence_summary(decision_set, decision_evidence),
             "support_guidance": [item.to_dict() for item in result.support_guidance],
-            "recommendations": [item.to_dict() for item in result.recommendations],
             "coverage": result.coverage,
             "target_evidence": safe_target_evidence,
             "target_evidence_changed": target_evidence_changed,

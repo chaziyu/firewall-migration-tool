@@ -21,7 +21,6 @@ from .decisions import (
 from .options import PANMigrationOptions
 from .plan_dependencies import PANPlanDependencyIndex, build_plan_dependency_index, policy_order_predecessors
 from .planner import FortiGateToPaloAltoPlanner
-from .recommendations.recommendation_engine import build_recommendations
 from .rendering.renderer import PANSetRenderer, RenderedMigration
 from .requirements import build_mapping_requirements
 from .recommendations.support_guidance import build_support_guidance
@@ -48,7 +47,6 @@ class PANMigrationPipelineResult:
     dependency_index: PANPlanDependencyIndex
     dispositions: dict
     render_blockers: dict
-    recommendations: tuple
     coverage: dict
     support_guidance: tuple
     invalidated_target_decisions: tuple[dict, ...]
@@ -239,7 +237,6 @@ def run_migration_pipeline(
         for key in expand_plan_dependents(dependencies, unapproved):
             dispositions[key] = PANRenderDisposition.BLOCK
             render_blockers.setdefault(key, []).append("DESIGN_GROUP_NOT_APPROVED")
-    recommendations = build_recommendations(source, derived, current, target, target_device) if planning_scope == 'full' else ()
     from .planning.vpn import represented_vpn_sources
     rendered, validation = PANSetRenderer()._render_with_validation(
         plan,
@@ -260,8 +257,8 @@ def run_migration_pipeline(
 
     support_guidance = build_support_guidance(plan, validation, current, target_findings)
     from .coverage import represented_vip_groups
-    coverage = build_migration_coverage(source, recommendations, plan=plan, options=final_options,
-        source_inventory=source_inventory,
+    coverage = build_migration_coverage(source, plan=plan, options=final_options,
+        source_inventory=source_inventory, scoped_only=workflow_mode == 'OFFLINE_EXPORT',
         planned_vpn_sources=represented_vpn_sources(plan),
         planned_vip_groups=represented_vip_groups(source, plan, {row['item_key'] for row in rendered.report['items'] if row['satisfied']}) if planning_scope == 'full' else ())
     unresolved = tuple(
@@ -297,7 +294,6 @@ def run_migration_pipeline(
         dependency_index=dependencies,
         dispositions=dispositions,
         render_blockers=render_blockers,
-        recommendations=recommendations,
         coverage=coverage,
         support_guidance=support_guidance,
         invalidated_target_decisions=invalidated_target_decisions,

@@ -18,7 +18,6 @@ from ..target.profile import bind_vip_external_zones
 from ..validation import validate_plan, validate_source_interfaces
 from ..requirements import build_mapping_requirements
 from ..coverage import build_migration_coverage, represented_vip_groups
-from ..recommendations.recommendation_engine import build_recommendations
 from ..recommendations.support_guidance import _warning_guidance, shared_action_groups
 from ..options import PANMigrationOptions
 from ..target.profile import MODEL_PORTS, parse_conversion_settings, interface_scope_suggestions, interface_consumers, site_to_site_phase1, management_profile_groups, policy_identity_groups
@@ -468,9 +467,8 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
         if comparison and comparison['status'] != 'NO_MATCH':
             configuration[-1]['target_comparison'] = comparison
     findings.extend(shared_action_groups(configuration))
-    coverage = build_migration_coverage(config,
-        build_recommendations(config, derived, provisional, destination, target_device) if planning_scope == 'full' else (), plan=plan, options=planner_options,
-        source_inventory=source_inventory,
+    coverage = build_migration_coverage(config, plan=plan, options=planner_options,
+        source_inventory=source_inventory, scoped_only=context['workflow_mode'] == 'OFFLINE_EXPORT',
         planned_vpn_sources=represented_vpn_sources(plan),
         planned_vip_groups=represented_vip_groups(config, plan, {row['item_key'] for row in configuration if row['status'] == 'READY'}) if planning_scope == 'full' else ())
     for number, gap in enumerate(coverage["unplanned"]):
@@ -483,7 +481,7 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
             "source_name": gap["source_name"], "family": gap["family"],
             "target_name": None, "target_scope": None, "operation": None,
             "status": "NEEDS_INPUT" if pending else "UNSUPPORTED",
-            **{key: value for key, value in gap.items() if key.startswith("review_") or key in {"source_path", "source_line", "parent_objects", "source_scope", "extraction_status"}},
+            **{key: value for key, value in gap.items() if key.startswith("review_") or key in {"source_path", "source_line", "parent_objects", "source_scope", "extraction_status", "scope_excluded", "source_record_count"}},
             "dependencies": [mapping_key] if pending and mapping_key in rows else [],
             "blocking_reasons": [gap.get("review_reason", gap["reason"]), "Review target placement; approving supported groups leaves a partial migration." if pending
                                  else "Preserved for reference; approval and completeness checks remain unchanged." if gap.get("review_classification") == "REFERENCE_ONLY"

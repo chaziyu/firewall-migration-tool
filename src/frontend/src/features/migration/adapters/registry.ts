@@ -52,7 +52,7 @@ export function previewReviewItems(pairId: string, raw: unknown) {
   const items = (pairId === 'cisco_asa_to_fortigate' || pairId === 'cisco_asa_to_palo_alto') && review?.plan?.items
     ? normalizeAsaPlanItems(review.plan.items)
     : review?.draft?.configuration ?? review?.report?.items ?? []
-  const summary = summarizePlanItems([...items, ...(pairId.startsWith('fortigate_to_') && pairId !== 'fortigate_to_palo_alto' ? coverageReviewRows(review?.report?.coverage) : [])])
+  const summary = summarizePlanItems([...items.filter(item => !item.scope_excluded), ...(pairId.startsWith('fortigate_to_') && pairId !== 'fortigate_to_palo_alto' ? coverageReviewRows(review?.report?.coverage) : [])])
   return [...summary.convertedItems, ...summary.excludedItems]
 }
 

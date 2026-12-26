@@ -57,7 +57,7 @@ class PANMigrationDraft:
             'choices': sum(row['category'] == 'CHOICE' for row in body['issues']),
             'prerequisites': sum(row['category'] == 'PREREQUISITE' for row in body['issues']),
             'conflicts': sum(row['category'] == 'CONFLICT' for row in body['issues']),
-            'manual_items': sum(row['status'] == 'UNSUPPORTED' for row in self.configuration),
+            'manual_items': sum(row['status'] == 'UNSUPPORTED' and not row.get("scope_excluded") for row in self.configuration),
             'manual_issues': sum(row['category'] == 'MANUAL' for row in body['issues']),
         }
         missing = []
@@ -68,7 +68,7 @@ class PANMigrationDraft:
             missing.append("destination_evidence")
         body["readiness"] = {
             "coverage": {"supported": sum(row["status"] == "READY" for row in self.configuration),
-                         "manual": sum(row["status"] == "UNSUPPORTED" for row in self.configuration)},
+                         "manual": sum(row["status"] == "UNSUPPORTED" and not row.get("scope_excluded") for row in self.configuration)},
             "approval": "REVIEW_REQUIRED",
             "deployment": {"assessment": "PRE_ARTIFACT", "eligible": False,
                            "missing_prerequisites": missing},
@@ -136,6 +136,8 @@ def draft_issues(decisions, configuration, findings=()):
                 "; ".join(row["blocking_reasons"]) or "Choose an explicit target value.",
                 "MANUAL_IMPLEMENTATION" if category == "MANUAL" else "MAPPING", root, parents)
     for row in configuration:
+        if row.get("scope_excluded"):
+            continue
         for cause in row.get("causes", ()):
             category = "CHOICE" if cause["resolution_type"] == "MISSING_MAPPING" and cause["decision_key"] in rows else "CONFLICT" if cause["resolution_type"] == "TARGET_CONFLICT" else "MANUAL"
             if category == "CHOICE":
