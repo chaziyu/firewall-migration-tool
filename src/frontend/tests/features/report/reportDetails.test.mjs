@@ -17,6 +17,7 @@ function loadDetails() {
     '../../components/common/useInspectorDialog': { useInspectorDialog },
     '../../components/common/InspectorDrawer.module.css': objectStyles,
     '../../components/templates/TabBar': { TabBar: 'TabBar' },
+    '../../components/common/Button': { Button: 'Button' },
     './presentation/columns': presentation,
     './reportFormatting': formatting,
     './reportPresentation': presentation,
@@ -210,4 +211,24 @@ test('interface inspector hides duplicate primary labels and keeps source eviden
   assert.ok(!labels.includes('Aggregate'))
   assert.ok(labels.includes('Management access'))
   assert.ok(tree.some(n => n.type === 'details' && n.props.className === 'inspector-advanced'))
+})
+
+test('inspector expansion has explicit labels and restores its existing width', () => {
+  const { ReportDetails, harness } = loadDetails()
+  const props = { row: { name: 'policy' }, subsection: 'policies', onClose() {} }
+  const render = () => withWindow(() => { harness.resetCursor(); return ReportDetails(props) })
+  const control = (tree) => nodes(tree).find(n => n.props?.className === 'fw-drawer-expand-btn')
+  let dialog = render()
+  assert.equal(text(control(dialog)), 'Expand')
+  assert.equal(control(dialog).props['aria-label'], 'Expand inspector')
+  const originalWidth = dialog.props.style.width
+  control(dialog).props.onClick()
+  dialog = render()
+  assert.equal(text(control(dialog)), 'Restore')
+  assert.equal(control(dialog).props['aria-label'], 'Restore inspector width')
+  assert.match(dialog.props.style.width, /960px/)
+  control(dialog).props.onClick()
+  dialog = render()
+  assert.equal(text(control(dialog)), 'Expand')
+  assert.equal(dialog.props.style.width, originalWidth)
 })

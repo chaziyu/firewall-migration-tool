@@ -1,4 +1,5 @@
 import { useId, useMemo, useRef, useState } from 'react'
+import { Button } from '../../components/common/Button'
 import { TabBar } from '../../components/templates/TabBar'
 import { SecurityProfileDetails, SecurityProfileReferences } from './securityProfiles/SecurityProfileDetails'
 import { useInspectorDialog } from '../../components/common/useInspectorDialog'
@@ -175,7 +176,12 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
             <button type="button" className="secondary-button button-compact" disabled={!next} onClick={next} aria-label="Next item" title="Next (↓)">›</button>
           </div>
         )}
-        {!mobile && <button type="button" className="secondary-button button-compact" aria-pressed={expanded} aria-label={expanded ? 'Restore inspector width' : 'Expand inspector'} title={expanded ? 'Restore width' : 'Expand inspector'} onClick={() => setExpanded(v => !v)}>{expanded ? '↙' : '↗'}</button>}
+        {!mobile && <Button type="button" variant="secondary" size="compact" className="fw-drawer-expand-btn" aria-label={expanded ? 'Restore inspector width' : 'Expand inspector'} title={expanded ? 'Restore inspector width' : 'Expand inspector width'} onClick={() => setExpanded(v => !v)}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+            {expanded ? <path d="M9 3v6H3m12 12v-6h6M3 3l6 6m12 12-6-6" /> : <path d="M15 3h6v6M9 21H3v-6M21 3l-6 6M3 21l6-6" />}
+          </svg>
+          {expanded ? 'Restore' : 'Expand'}
+        </Button>}
         <button data-close type="button" className="fw-drawer-close-btn" onClick={onClose} aria-label="Close details" title="Close (Esc)">×</button>
       </div>
     </div>
