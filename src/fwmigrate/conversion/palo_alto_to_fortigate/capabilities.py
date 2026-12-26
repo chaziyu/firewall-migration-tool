@@ -21,19 +21,68 @@ from ..contracts import (
     UnitResult,
 )
 from .design.proposals import build_target_proposals
-from .models import FGMigrationPlan, FGPlannedItem
+from .models import FGMigrationPlan, FGPlannedItem, digest
 from .options import FGMigrationOptions
 from .planning.context import PlanningContext
 from .planning.nat import link_nat_and_policies, plan_nat
 from .planning.objects import plan_addresses, plan_schedules, plan_services
 from .planning.policies import plan_default_policies, plan_policies
-from .planning.source_findings import classify_validation_findings
+from .planning.source_findings import classify_extraction_findings, classify_validation_findings
 from .planning.source_scope import identity, in_scope, select_source_scope, source_scopes
 from .planning.topology import plan_interfaces, plan_routes, plan_zones
 from .planning.vpn import plan_vpn
 from .rendering.renderer import FGCLIRenderer
 from .requirements import build_mapping_requirements
 from .target.profile import profile_findings
+from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
+
+INDEPENDENT_FAMILIES = frozenset({"address", "address_group", "service", "service_group", "schedule", "manual"})
+
+
+def _scope_topology_blockers(items: list[Any], issues: Any, scope: Any) -> tuple[list[Any], list[Any]]:
+    """Preserve PAN-OS source topology blockers scoped to the selected device/VSYS."""
+    global_issues: list[Any] = []
+    if scope is None:
+        return items, list(issues or ())
+    for issue in issues or ():
+        if (
+            issue.category not in {"interface-topology", "interface-import"}
+            or issue.source_scope is None
+            or issue.source_scope.kind not in {"device", "vsys"}
+        ):
+            global_issues.append(issue)
+            continue
+        issue_scope = pan_scope_identity(issue.source_scope)
+        reason = "Source topology: " + issue.message
+        device = issue.source_scope.device_serial or issue.source_scope.device_name
+        if not device:
+            global_issues.append(issue)
+            continue
+        same_device = device == (scope.device_serial or scope.device_name)
+        relevant = same_device and (
+            issue.source_scope.kind == "device" or issue_scope == pan_scope_identity(scope)
+        )
+        affected = {
+            item.key for item in items
+            if relevant and item.family == "interface"
+            and item.source_name == issue.source_name
+            and item.source_scope == issue_scope
+        }
+        if relevant:
+            items = [
+                replace(item, reasons=tuple(dict.fromkeys((*item.reasons, reason))))
+                if item.key in affected or (not affected and item.family not in INDEPENDENT_FAMILIES)
+                else item
+                for item in items
+            ]
+        if not affected:
+            key = "source-topology:" + digest((issue_scope, issue.source_name, issue.message))
+            if not any(item.key == key for item in items):
+                items.append(FGPlannedItem(
+                    key, "manual", issue_scope, issue.source_name or "Source topology", "",
+                    "source_topology", "", "", reasons=(reason,), disposition="BLOCK",
+                ))
+    return items, global_issues
 
 FULL = frozenset({"full"})
 FULL_OBJ = frozenset({"full", "objects"})
@@ -306,9 +355,38 @@ class PaloAltoToFortiGateProvider:
             if isinstance(res.payload, dict):
                 all_findings.extend(res.payload.get("findings", ()))
 
+        rel_issues = getattr(derived, "relationship_issues", ()) if derived is not None else ()
+        scoped_items, global_issues = _scope_topology_blockers(list(all_plan_items), rel_issues, sel_scope)
+        if scope != "full":
+            scoped_items = [item for item in scoped_items if item.family != "manual"]
+
+        ext_issues = getattr(source, "extraction_issues", ()) or ()
+        extraction_findings = classify_extraction_findings(ext_issues, scoped_items, sel_scope) if sel_scope is not None else ()
+        all_findings.extend(f.message for f in extraction_findings if f.scope == "GLOBAL_FATAL")
+        if global_issues:
+            reason = "Source extraction or topology is incomplete; correct the source before executable conversion."
+            scoped_items = [
+                replace(item, reasons=tuple(dict.fromkeys((*item.reasons, reason))))
+                if item.family not in INDEPENDENT_FAMILIES else item
+                for item in scoped_items
+            ]
+            scoped_items.append(FGPlannedItem(
+                "source-global-issues:" + (parsed.source_scope or ""),
+                "manual",
+                parsed.source_scope or "",
+                "Source topology",
+                "",
+                "source_topology",
+                "",
+                "",
+                reasons=(reason,),
+                disposition="BLOCK",
+            ))
+
         plan = FGMigrationPlan(
-            items=all_plan_items,
+            items=tuple(scoped_items),
             findings=tuple(dict.fromkeys(all_findings)),
+            scoped_findings=tuple(dict.fromkeys(extraction_findings)),
         )
         validation = getattr(analysis, "validation", None)
         issues = getattr(validation, "issues", ()) if validation is not None else ()

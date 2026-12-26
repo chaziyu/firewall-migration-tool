@@ -94,6 +94,7 @@ class ConversionCache:
         self._lock = RLock()
         self._scope: OrderedDict[str, _TimedEntry] = OrderedDict()
         self._units: OrderedDict[str, _TimedEntry] = OrderedDict()
+        self._assembled: OrderedDict[str, _TimedEntry] = OrderedDict()
         self._sessions: OrderedDict[str, ConversionSession] = OrderedDict()
         self._session_expires: dict[str, float] = {}
         self._unit_bytes = 0
@@ -206,7 +207,38 @@ class ConversionCache:
             self._prune_expired_units(self._now())
             return len(self._units)
 
-    # --- L4: Session & assembled output store ---
+    # --- L4: Retained assembled output & session store ---
+    def get_assembled(self, key: str) -> Any | None:
+        with self._lock:
+            now = self._now()
+            entry = self._assembled.get(key)
+            if entry is None:
+                return None
+            if now >= entry.expires_at:
+                del self._assembled[key]
+                self.stats.evictions += 1
+                return None
+            self._assembled.move_to_end(key)
+            self.stats.l4_hits += 1
+            return entry.value
+
+    def put_assembled(self, key: str, value: Any, *, session_id: str | None = None) -> None:
+        with self._lock:
+            now = self._now()
+            for k in [k for k, v in self._assembled.items() if now >= v.expires_at]:
+                del self._assembled[k]
+                self.stats.evictions += 1
+            self._assembled[key] = _TimedEntry(
+                value=value,
+                expires_at=now + self._ttl_seconds,
+                size_bytes=0,
+                session_id=session_id,
+            )
+            self._assembled.move_to_end(key)
+            while len(self._assembled) > self._max_sessions * 2:
+                self._assembled.popitem(last=False)
+                self.stats.evictions += 1
+
     def get_session(self, conversion_id: str, *, session_id: str | None = None) -> ConversionSession | None:
         with self._lock:
             now = self._now()
@@ -260,11 +292,14 @@ class ConversionCache:
             for k in [k for k, v in self._units.items() if v.session_id == session_id]:
                 removed = self._units.pop(k)
                 self._unit_bytes -= removed.size_bytes
+            for k in [k for k, v in self._assembled.items() if v.session_id == session_id]:
+                self._assembled.pop(k, None)
 
     def clear_all(self) -> None:
         with self._lock:
             self._scope.clear()
             self._units.clear()
+            self._assembled.clear()
             self._unit_bytes = 0
             self._sessions.clear()
             self._session_expires.clear()

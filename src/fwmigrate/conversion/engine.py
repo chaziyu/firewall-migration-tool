@@ -433,16 +433,31 @@ class ConversionEngine:
             unit_results[cap.family] = result
             recomputed.append(cap.family)
 
-        provider = reg.load_provider()
-        assembled = provider.finalize(
-            unit_results,
-            analysis=entry.analysis,
-            source_digest=entry.source_digest,
-            scope=scope,
-            target_settings=target_settings,
-            mappings=mappings,
-            selected_keys=frozenset(selected_keys) if selected_keys is not None else None,
-        )
+        assembled_key = fingerprint({
+            "session": session_id or "",
+            "source_digest": entry.source_digest,
+            "pair": reg.pair_id,
+            "target_version": reg.target_version,
+            "converter_version": reg.converter_version,
+            "scope": scope,
+            "settings_fp": settings_fp,
+            "mappings_fp": fingerprint(mappings),
+            "selected_keys": list(selected_keys) if selected_keys is not None else None,
+            "unit_fps": {k: v.output_fingerprint for k, v in sorted(unit_results.items())},
+        })
+        assembled = self.cache.get_assembled(assembled_key)
+        if assembled is None:
+            provider = reg.load_provider()
+            assembled = provider.finalize(
+                unit_results,
+                analysis=entry.analysis,
+                source_digest=entry.source_digest,
+                scope=scope,
+                target_settings=target_settings,
+                mappings=mappings,
+                selected_keys=frozenset(selected_keys) if selected_keys is not None else None,
+            )
+            self.cache.put_assembled(assembled_key, assembled, session_id=session_id)
 
         cmd_sha = command_sha256(assembled.commands, trailing_newline=reg.trailing_newline)
         output = ConversionOutput(
