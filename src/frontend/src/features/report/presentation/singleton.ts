@@ -401,11 +401,21 @@ const SINGLETON_TAB_LABELS: Readonly<Record<string, string>> = {
   router_settings: 'Router Settings', system_ike: 'IKE Settings',
 }
 
-/** These FortiOS sections are configuration blocks, not named inventories.
- * NAC policies deliberately excluded: they combine named rules and settings.
- */
+// Classify the report's configuration blocks, not its current row count.
+// Vendor exceptions are real per-server/destination inventories even with one row.
+const SYSTEM_SETTINGS_SECTIONS = new Set([
+  'system_global', 'system_dns', 'system_ntp', 'system_settings', 'device_setup_settings',
+  'ssh_settings', 'system_password_policies', 'ha_config', 'ha_configs',
+  'juniper_chassis_cluster', 'snmp_sysinfo', 'fortiguard', 'log_settings',
+  'log_threat_weights', 'syslog_settings', 'fortianalyzer_settings',
+  'log_fortiguard_settings', 'log_memory_settings', 'log_disk_settings', 'ssl_vpn_settings',
+])
+const FORTIGATE_SETTINGS_SECTIONS = new Set(['ips_settings', 'antivirus_settings', 'router_settings', 'system_ike'])
+
 export function isScopedSettingsSection(section: string, vendor?: string): boolean {
-  return vendor === 'fortigate' && ['ips_settings', 'antivirus_settings', 'router_settings', 'system_ike'].includes(section)
+  if (vendor === 'juniper_srx' && ['system_dns', 'system_ntp', 'syslog_settings'].includes(section)) return false
+  if (vendor === 'checkpoint' && ['system_ntp', 'syslog_settings'].includes(section)) return false
+  return SYSTEM_SETTINGS_SECTIONS.has(section) || (vendor === 'fortigate' && FORTIGATE_SETTINGS_SECTIONS.has(section))
 }
 
 /** Explicit configuration families, not arbitrary one-row inventories. */
