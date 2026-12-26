@@ -231,21 +231,28 @@ def finalize_asa_units(
             key="source_context", label="Source security context", value=value,
             choices=contexts, status="confirmed" if value else "pending",
         )
-    for decision in getattr(plan, "decisions", ()):
-        if getattr(decision, "code", "") != "MISSING_INTERFACE_MAPPING" or getattr(decision, "resolved", False):
-            continue
-        name = getattr(decision, "source_reference", None)
-        if not name:
-            continue
-        for family in (("interface_mapping", "zone_mapping") if target_scope_attr == "target_vsys" else ("interface_mapping",)):
+    if scope == "full":
+        def add_mapping(family, name, value=None, reason=None):
             key = f"{family}:{name}"
-            value = (merged.get(family) or {}).get(name)
             mapping_fields[key] = ConversionMappingField(
                 key=key, label=f"{name} — {'target interface' if family == 'interface_mapping' else 'target zone'}",
                 family="interfaces" if family == "interface_mapping" else "zones",
                 value=value, status="confirmed" if value else "pending", source_name=name,
-                mapping_path=(family, name),
+                reason=reason, mapping_path=(family, name),
             )
+
+        for family in ("interface_mapping", "zone_mapping"):
+            for name, value in (merged.get(family) or {}).items():
+                add_mapping(family, name, value)
+        for decision in getattr(plan, "decisions", ()):
+            if getattr(decision, "code", "") != "MISSING_INTERFACE_MAPPING" or getattr(decision, "resolved", False):
+                continue
+            name = getattr(decision, "source_reference", None)
+            if not name:
+                continue
+            for family in (("interface_mapping", "zone_mapping") if target_scope_attr == "target_vsys" else ("interface_mapping",)):
+                value = (merged.get(family) or {}).get(name)
+                add_mapping(family, name, value, getattr(decision, "reason", None))
 
     selected = ready_keys if selected_keys is None else (ready_keys & set(selected_keys))
     if selected and not getattr(plan, "deployment_blockers", ()):

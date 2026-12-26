@@ -3,6 +3,7 @@ import { Button } from '../../../components/common/Button'
 import { FormGrid } from '../../../components/common/FormGrid'
 import { StatusText } from '../../../components/common/StatusText'
 import type { ConversionMappingField } from '../types'
+import { mappingPatch } from '../presentation'
 import styles from '../ConversionWorkspace.module.css'
 
 interface Props {
@@ -13,15 +14,6 @@ interface Props {
 
 const present = (value: unknown) => value !== null && value !== undefined && value !== ''
 const unresolved = (field: ConversionMappingField) => field.required && field.status === 'pending'
-
-function writeMapping(patch: Record<string, unknown>, path: string[], value: unknown) {
-  let node = patch
-  for (const key of path.slice(0, -1)) {
-    if (!Object.hasOwn(node, key)) node[key] = Object.create(null)
-    node = node[key] as Record<string, unknown>
-  }
-  node[path[path.length - 1]] = value
-}
 
 export function MappingEditor({ mappings, busy, onApply }: Props) {
   const [draft, setDraft] = useState<Record<string, unknown>>({})
@@ -35,12 +27,7 @@ export function MappingEditor({ mappings, busy, onApply }: Props) {
     (Object.hasOwn(draft, field.key) || (unresolved(field) && present(valueFor(field)))))
   const setValue = (key: string, value: unknown) => setDraft(previous => ({ ...previous, [key]: value }))
   async function apply() {
-    const patch: Record<string, unknown> = Object.create(null)
-    for (const field of changed) {
-      const value = valueFor(field)
-      writeMapping(patch, field.mapping_path?.length ? field.mapping_path : [field.key], present(value) ? value : null)
-    }
-    if (await onApply(patch)) setDraft({})
+    if (await onApply(mappingPatch(changed, valueFor))) setDraft({})
   }
   if (!mappings.length) return <p className={styles.muted}>No mappings are required for this scope.</p>
   return <>
@@ -67,11 +54,14 @@ export function MappingEditor({ mappings, busy, onApply }: Props) {
               onChange={event => setValue(field.key, event.target.value === '' ? null : event.target.value === 'true')}>
               <option value="">Select…</option><option value="true">Yes</option><option value="false">No</option>
             </select>
+          ) : field.input_type === 'number' || typeof value === 'number' ? (
+            <input aria-label={field.label} type="number" value={String(value ?? '')} disabled={disabled}
+              onChange={event => setValue(field.key, Number.isFinite(event.target.valueAsNumber) ? event.target.valueAsNumber : null)}/>
           ) : (
             <input aria-label={field.label} type="text" value={String(value ?? '')} disabled={disabled}
               onChange={event => setValue(field.key, event.target.value)}/>
           )}
-          {field.reason && field.status !== 'confirmed' && field.status !== 'auto' && <small className={styles.muted}>{field.reason}</small>}
+          {field.reason && <small className={styles.muted}>{field.reason}</small>}
         </label>
       })}
     </FormGrid>

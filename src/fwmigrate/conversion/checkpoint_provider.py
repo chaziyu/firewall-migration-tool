@@ -162,7 +162,7 @@ def finalize_checkpoint_units(
         ))
     has_blocked = any(i.status is ConversionItemStatus.BLOCKED for i in items)
     if (has_blocking_finding and scope == "full") or (not commands and not ready_keys):
-        status = ConversionStatus.NEEDS_INPUT if any(m.required and m.status == "pending" for m in mapping_fields) else ConversionStatus.BLOCKED
+        status = ConversionStatus.BLOCKED
     elif has_blocked or scope != "full" or len(selected) < len(ready_keys):
         status = ConversionStatus.PARTIAL
     else:

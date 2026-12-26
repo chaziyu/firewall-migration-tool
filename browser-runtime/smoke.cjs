@@ -420,6 +420,14 @@ function syntheticFmcArchive() {
     assert.ok(generatedMetrics.some(row => row.stage === 'conversion' && row.status === 200 && row.responseBytes > 0));
     assert.ok(generatedMetrics.every(row => row.status !== 413));
     console.log(JSON.stringify({engine: 'chromium', conversion: generatedMetrics}));
+    // Verify the full inventory is navigable, not just the first 500 rows.
+    const inventory = conversion.getByRole('region', {name: 'Converted configuration'});
+    await inventory.waitFor({state: 'visible', timeout: 120000});
+    assert.ok(Number(await inventory.getByRole('table').getAttribute('aria-rowcount')) >= addressCount + 1);
+    const filter = conversion.getByRole('searchbox', {name: 'Filter configuration…'});
+    await filter.fill('wasm-host-' + (addressCount - 1));
+    await inventory.getByRole('row').filter({hasText: 'wasm-host-' + (addressCount - 1)}).waitFor({state: 'visible'});
+    await filter.fill('');
     // Check tab navigation and export the exact retained revision.
     await conversion.getByRole('tab', {name: 'CLI', exact: true}).click();
     await conversion.getByRole('tab', {name: 'Configuration', exact: true}).click();

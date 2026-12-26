@@ -459,7 +459,8 @@ class PaloAltoToFortiGateProvider:
                 required=bool(req.get("required", True)),
                 choices=tuple(req.get("choices") or ()),
                 status="confirmed" if req.get("value") not in (None, "") else "pending",
-                reason=req.get("reason") or (prop_map[req["key"]].get("evidence_source") if req["key"] in prop_map else None),
+                reason=req.get("reason") or (prop_map[req["key"]].get("reason") if req["key"] in prop_map else None),
+                input_type="number" if req["key"].startswith("routers:") else "text",
                 mapping_path=(("policy_settings", req["policy_key"], req["field"]) if "policy_key" in req
                               else tuple(req["key"].split(":", 1)) if ":" in req["key"] else ()),
             )

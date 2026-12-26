@@ -3,6 +3,7 @@
 from dataclasses import asdict, dataclass, replace
 from enum import Enum
 import json
+import re
 from typing import Any
 
 from .options import InterfaceMapping, PANMigrationOptions, VDOMMapping, ZoneMapping
@@ -153,17 +154,22 @@ class PANMigrationDecisionSet:
         )
 
 
-def build_decision_set(config, derived, requirements, previous=None) -> PANMigrationDecisionSet:
-    """Create deterministic mapping suggestions and carry forward confirmed values."""
+def build_decision_set(config, derived, requirements, previous=None, *, mappings=None) -> PANMigrationDecisionSet:
+    """Resolve scoped suggestions and explicit overrides through one decision path."""
     from .requirements import build_mapping_requirements
 
     requirements = requirements or build_mapping_requirements(config, derived)
     previous_by_key = {item.key: item for item in getattr(previous, "decisions", ())}
-    zones_by_vdom: dict[str, list[str]] = {}
+    mappings = mappings or {}
+    memberships_by_interface: dict[tuple[str, str], set[str]] = {}
+    source_interfaces = {}
     if requirements.get("interfaces"):
+        source_interfaces = {(item.vdom or "root", item.name): item
+                             for item in getattr(config, "interfaces", ()) if item.name}
         for zone in getattr(config, "zones", ()):
             if zone.name:
-                zones_by_vdom.setdefault(zone.vdom or "root", []).append(zone.name)
+                for member in zone.members or ():
+                    memberships_by_interface.setdefault((zone.vdom or "root", member), set()).add(zone.name)
     decisions = []
 
     def add(vdom, kind, name, field, *, suggestion=None, mode=PANDecisionMode.REQUIRED, reason="", impact=None,
@@ -193,6 +199,17 @@ def build_decision_set(config, derived, requirements, previous=None) -> PANMigra
                 approved_operation=old.approved_operation,
                 approval_context=old.approval_context,
             )
+        if decision.key in mappings:
+            raw = mappings[decision.key]
+            if raw is None or (isinstance(raw, str) and not raw.strip()):
+                decision = replace(decision, value=None, review_state=PANDecisionReviewState.PENDING)
+            else:
+                value = raw.strip() if isinstance(raw, str) else str(raw)
+                decision = replace(
+                    decision, value=value, review_state=PANDecisionReviewState.CONFIRMED,
+                    evidence_source="ENGINEER", evidence_type="EXPLICIT_MAPPING",
+                    evidence_value=value, target_object=value,
+                )
         decisions.append(decision)
 
     vdom_requirements = requirements.get("vdoms", ())
@@ -215,14 +232,18 @@ def build_decision_set(config, derived, requirements, previous=None) -> PANMigra
                 reason = "same-name FortiGate zone suggestion"
                 evidence_source, evidence_type, evidence_value = "SOURCE", "SOURCE_ZONE_NAME", name
             elif field == "target_zone" and kind == "interface":
-                memberships = sorted(set(zones_by_vdom.get(vdom, ())) & {
-                    zone.name for zone in getattr(config, "zones", ())
-                    if (zone.vdom or "root") == vdom and name in (zone.members or ())
-                })
+                memberships = sorted(memberships_by_interface.get((vdom, name), ()))
                 if len(memberships) == 1:
                     suggestion, mode = memberships[0], PANDecisionMode.SUGGESTED
                     reason = "interface belongs to one explicit FortiGate zone"
                     evidence_source, evidence_type, evidence_value = "SOURCE", "SOURCE_ZONE_MEMBERSHIP", memberships[0]
+            elif field == "target_interface" and kind == "interface":
+                source = source_interfaces.get((vdom, name))
+                port = re.fullmatch(r"port([1-9][0-9]*)", name or "")
+                if (source is not None and port and (source.type or "").casefold() in {"physical", "ethernet"}
+                        and not source.interface and source.vlanid is None):
+                    suggestion, mode = f"ethernet1/{port[1]}", PANDecisionMode.SUGGESTED
+                    reason = "Assumed same-number physical port; verify target hardware and cabling"
             impact = item
             add(vdom, kind, name, field, suggestion=suggestion, mode=mode, reason=reason, impact=impact,
                 evidence_source=evidence_source, evidence_type=evidence_type, evidence_value=evidence_value)

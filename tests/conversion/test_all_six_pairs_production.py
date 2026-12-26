@@ -106,6 +106,11 @@ def test_fortigate_to_panos_acceptance_patch_parity_and_export():
 
     s_addr_unmapped = eng.convert(entry, pair_id="fortigate_to_palo_alto", scope="addresses")
     assert s_addr_unmapped.status.value == "needs_input"
+    assert not s_addr_unmapped.output.commands
+    vsys = next(m for m in s_addr_unmapped.result["mappings"] if m["key"] == next(iter(FG_VALID_MAPPINGS)))
+    assert vsys["suggested_value"] == "vsys1" and vsys["value"] is None
+    assert vsys["required"] and vsys["status"] == "pending"
+    assert s_addr_unmapped.result["summary"]["pending_mappings"] >= 1
     s_obj_unmapped = eng.convert(entry, pair_id="fortigate_to_palo_alto", scope="objects")
     assert "addresses" in s_obj_unmapped.last_reused_families
 
@@ -179,6 +184,8 @@ def test_palo_alto_to_fortigate_acceptance_patch_parity_and_export():
     assert "addresses" in s_full.last_reused_families
     assert len(s_full.output.commands) > 0
 
+    assert any(m["mapping_path"] == ["interfaces", "ethernet1/1"] for m in s_full.result["mappings"])
+
     # Actual mapping PATCH: change interface mapping and verify unaffected units are reused
     s_patch = eng.update(
         s_full.conversion_id,
@@ -228,6 +235,8 @@ def test_asa_pairs_acceptance_patch_parity_with_zero_legacy_planner_calls(pair_i
             "zone_mapping": {"inside": "trust", "outside": "untrust"},
         }
     )
+    unmapped = eng.convert(entry, pair_id=pair_id, scope="full")
+    assert any(m["mapping_path"] == ["interface_mapping", "inside"] for m in unmapped.result["mappings"])
     with (
         patch.object(af_conv, "plan_migration", side_effect=AssertionError("Legacy ASA-FG plan_migration called!")),
         patch.object(ap_conv, "plan_migration", side_effect=AssertionError("Legacy ASA-PAN plan_migration called!")),
@@ -241,6 +250,7 @@ def test_asa_pairs_acceptance_patch_parity_with_zero_legacy_planner_calls(pair_i
         assert "services" in s_full.last_reused_families
         assert s_full.status.value == "ready"
         assert len(s_full.output.commands) > 0
+        assert any(m["mapping_path"] == ["interface_mapping", "inside"] and m["value"] for m in s_full.result["mappings"])
 
         # Mapping PATCH only recomputes policies, reuses addresses & services
         updated_port = "port9" if pair_id == "cisco_asa_to_fortigate" else "ethernet1/9"
@@ -330,6 +340,8 @@ def test_checkpoint_pairs_non_empty_native_output_patch_and_parity(
         assert "addresses" in s_full.last_reused_families
         assert "services" in s_full.last_reused_families
         assert len(s_full.output.commands) > 0, f"Expected non-empty {pair_id} full commands, got {s_full.status}"
+        assert any(m["key"] == "policy_package" and m["value"] == "Standard" for m in s_full.result["mappings"])
+        assert any(m["key"] == "access_layer" and m["value"] == "Network" for m in s_full.result["mappings"])
 
         # Clean-rebuild parity check
         clean = ConversionEngine(cache=ConversionCache()).convert(entry, pair_id=pair_id, scope="full", mappings=mappings)

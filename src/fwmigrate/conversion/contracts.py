@@ -133,7 +133,7 @@ class ConversionMappingField:
     reason: str | None = None
     source_scope: str | None = None
     source_name: str | None = None
-    input_type: str = "text"  # "text" | "select" | "boolean"
+    input_type: str = "text"  # "text" | "select" | "boolean" | "number"
     mapping_path: tuple[str, ...] = ()  # Nested option path; otherwise key is literal.
 
     def to_dict(self) -> dict[str, Any]:

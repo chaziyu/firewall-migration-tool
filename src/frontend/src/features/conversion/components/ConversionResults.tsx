@@ -4,15 +4,13 @@ import { StatusText, type StatusTone } from '../../../components/common/StatusTe
 import { FilterToolbar } from '../../../components/templates/FilterToolbar'
 import { TabBar } from '../../../components/templates/TabBar'
 import type { ConversionItem, ConversionItemStatus } from '../types'
+import { conversionLabel } from '../presentation'
 
 const STATUS_LABELS: Record<ConversionItemStatus, string> = {
   converted: 'Converted', needs_input: 'Needs input', blocked: 'Blocked', excluded: 'Excluded',
 }
 const STATUS_TONES: Record<ConversionItemStatus, StatusTone> = {
   converted: 'neutral', needs_input: 'warn', blocked: 'deny', excluded: 'muted',
-}
-export function conversionLabel(value: string) {
-  return value.replace(/[_-]+/g, ' ').replace(/^./, letter => letter.toUpperCase())
 }
 const COLUMNS: DataTableColumn<ConversionItem>[] = [
   { key: 'source_name', label: 'Name', widthPx: 220, cellText: row => row.source_name },

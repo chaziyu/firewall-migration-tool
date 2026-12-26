@@ -42,7 +42,7 @@ export interface ConversionMappingField {
   reason?: string | null
   source_scope?: string | null
   source_name?: string | null
-  input_type?: 'text' | 'select' | 'boolean'
+  input_type?: 'text' | 'select' | 'boolean' | 'number'
   mapping_path?: string[]
 }
 

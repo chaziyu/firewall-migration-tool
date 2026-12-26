@@ -67,23 +67,7 @@ def _options_from_ctx(ctx: UnitContext) -> tuple[PANMigrationOptions, PANMigrati
         requirements = build_mapping_requirements(
             ctx.config, ctx.derived, include_configuration=False, planning_scope=ctx.scope,
         )
-        base = build_decision_set(ctx.config, ctx.derived, requirements)
-        updated = []
-        for item in base.decisions:
-            if item.key in ctx.mappings:
-                raw = ctx.mappings[item.key]
-                if raw is None or (isinstance(raw, str) and not raw.strip()):
-                    updated.append(replace(item, value=None, review_state=PANDecisionReviewState.PENDING))
-                else:
-                    val = raw.strip() if isinstance(raw, str) else str(raw)
-                    updated.append(replace(
-                        item, value=val, review_state=PANDecisionReviewState.CONFIRMED,
-                        evidence_source="ENGINEER", evidence_type="EXPLICIT_MAPPING",
-                        evidence_value=val, target_object=val,
-                    ))
-            else:
-                updated.append(item)
-        decisions = PANMigrationDecisionSet(tuple(updated))
+        decisions = build_decision_set(ctx.config, ctx.derived, requirements, mappings=ctx.mappings)
         opts = replace(decisions.to_options(), service_names=service_names, conversion_settings=settings)
         return opts, decisions
     opts = PANMigrationOptions(service_names=service_names, conversion_settings=settings)
@@ -462,23 +446,7 @@ class FortiGateToPaloAltoProvider:
         requirements = build_mapping_requirements(
             config, derived, include_configuration=False, planning_scope=scope,
         )
-        base_decisions = build_decision_set(config, derived, requirements)
-        updated = []
-        for dec in base_decisions.decisions:
-            if dec.key in mappings:
-                raw = mappings[dec.key]
-                if raw is None or (isinstance(raw, str) and not raw.strip()):
-                    updated.append(replace(dec, value=None, review_state=PANDecisionReviewState.PENDING))
-                else:
-                    val = raw.strip() if isinstance(raw, str) else str(raw)
-                    updated.append(replace(
-                        dec, value=val, review_state=PANDecisionReviewState.CONFIRMED,
-                        evidence_source="ENGINEER", evidence_type="EXPLICIT_MAPPING",
-                        evidence_value=val, target_object=val,
-                    ))
-            else:
-                updated.append(dec)
-        current = PANMigrationDecisionSet(tuple(updated))
+        current = build_decision_set(config, derived, requirements, mappings=mappings)
 
         target_findings = validate_against_target(config, current)
         predecessors = policy_order_predecessors(plan)
