@@ -649,7 +649,7 @@ end
         reporter.export_excel(analysis, output, profile=profile)
         output.seek(0)
         workbook = load_workbook(output, read_only=True, data_only=True)
-        records = iter(workbook["FSSO Groups"].values)
+        records = iter(workbook["FSSO Groups"].iter_rows(min_row=3, values_only=True))
         headers = next(records)
         exported = {record[headers.index("Distinguished Name / Identifier")]: dict(zip(headers, record)) for record in records}
         for row in rows:
