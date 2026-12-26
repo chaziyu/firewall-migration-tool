@@ -284,7 +284,7 @@
 .fw-nav-btn.active {
   background: var(--color-primary-subtle);
   color: var(--color-primary);
-  border-color: var(--color-primary);
+  border-color: transparent;
   font-weight: 600;
 }
 
@@ -370,15 +370,12 @@
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
-.fw-nav-list:not(.fw-nav-list-modes) .fw-nav-btn.active {
-  border-color: transparent;
-}
-.fw-nav-list:not(.fw-nav-list-modes) .fw-nav-btn:focus-visible {
+.fw-nav-btn:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 @media (forced-colors: active) {
-  .fw-nav-list:not(.fw-nav-list-modes) .fw-nav-btn.active {
+  .fw-nav-btn.active {
     border-color: Highlight;
   }
 }

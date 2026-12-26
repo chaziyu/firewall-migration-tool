@@ -88,7 +88,7 @@ export const CORE_COLUMNS: Record<string, Record<string, string[]>> = {
     waf_profiles: ['name', 'extended_log', 'external'],
     automation_triggers: ['name', 'trigger_type', 'event_type'],
     sdwan: ['status', 'zones', 'members', 'health_checks', 'services'],
-    routes: ['route_id', 'destination', 'gateway', 'device', 'distance', 'status'],
+    routes: ['route_id', 'destination', 'gateway', 'device', 'distance', 'priority', 'status'],
     addresses: ['name', 'type', 'value'],
     address_groups: ['name', 'members', 'exclude_members'],
   },

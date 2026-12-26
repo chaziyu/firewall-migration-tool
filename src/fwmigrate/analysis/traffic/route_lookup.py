@@ -8,6 +8,9 @@ from typing import Any
 from fwmigrate.vendors.cisco_asa.derived import ASADerivedViews
 from fwmigrate.vendors.cisco_asa.model.source import CiscoASAConfig
 from fwmigrate.vendors.fortigate.model.source import FGConfig
+from fwmigrate.vendors.fortigate.model.route_static import (
+    route_has_internet_service, static_route_network, static_route_preference, static_route_zones,
+)
 from fwmigrate.vendors.fortigate.exposure_context import ExposureContext
 from fwmigrate.vendors.palo_alto.model.source import PANOSConfig
 
@@ -131,15 +134,13 @@ def lookup_fortigate_route(
 
         if (sr.address_family == "ipv4") != (target.version == 4):
             continue
-        if sr.dstaddr:
-            nets = networks(sr_vdom, sr.dstaddr, sr.address_family)
-        elif sr.dst:
-            net = _parse_network(sr.dst)
-            nets = [net] if net is not None else None
-        elif any("internet-service" in str(key).replace("_", "-") for key in sr.raw_extra):
+        if route_has_internet_service(sr):
             nets = None
+        elif sr.dstaddr:
+            nets = networks(sr_vdom, sr.dstaddr, sr.address_family)
         else:
-            nets = [_parse_network("0.0.0.0/0" if target.version == 4 else "::/0")]
+            net = static_route_network(sr)
+            nets = [net] if net is not None else None
         if nets is None:
             unresolved.append(f"Route #{sr.seq_num}: unresolved destination")
             continue
@@ -147,12 +148,7 @@ def lookup_fortigate_route(
             unresolved.append(f"Route #{sr.seq_num}: source-specific route")
             continue
         is_blackhole = (sr.blackhole or "").lower() == "enable"
-        zones = list(sr.sdwan_zone)
-        if sr.device and not zones:
-            if any(sr.device in zone_names for (owner, _), zone_names in context.sdwan.items() if owner == sr_vdom):
-                zones = [sr.device]
-            elif sr.device in {"virtual-wan-link", "sdwan"}:
-                zones = ["virtual-wan-link"]
+        zones = static_route_zones(sr, config)
         paths = []
         if is_blackhole:
             paths = [("blackhole", "Blackhole")]
@@ -178,8 +174,7 @@ def lookup_fortigate_route(
         for net in nets:
             if net is None or net.version != target.version or target not in net:
                 continue
-            dist = sr.distance if sr.distance is not None else (1 if zones else 10)
-            prio = sr.priority if sr.priority is not None else 0
+            dist, prio = static_route_preference(sr, zones)
             for iface_name, gateway in dict.fromkeys(paths):
                 candidates.append({
                     "vdom": sr_vdom, "type": "Blackhole" if is_blackhole else "SD-WAN" if zones else "Static",

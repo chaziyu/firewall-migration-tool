@@ -52,7 +52,7 @@ export const FORTIGATE_COLUMNS: Record<string, string[]> = {
   administrators: ['name', 'vdom', 'accprofile', 'vdoms', 'trusthosts', 'remote_auth', 'remote_group', 'remote_group_resolved_vdom', 'remote_group_status', 'two_factor'],
   services: ['name', 'vdom', 'protocol', 'port', 'source_port'],
   service_groups: ['name', 'vdom', 'members'],
-  routes: ['route_id', 'vdom', 'destination', 'gateway', 'device', 'distance', 'status'],
+  routes: ['route_id', 'vdom', 'destination', 'gateway', 'device', 'distance', 'priority', 'status'],
   policy_routes: ['seq_num', 'vdom', 'address_family', 'input_device', 'src', 'dst', 'gateway', 'output_device', 'action', 'status'],
   router_bgp: ['vdom', 'bgp_as', 'router_id', 'ebgp_multipath', 'ibgp_multipath', 'graceful_restart'],
   router_ospf: ['vdom', 'router_id', 'distance', 'abr_type', 'bfd'],
@@ -286,6 +286,7 @@ export const VENDOR_POLICY_TABLE_LABELS: Record<string, Record<string, string>> 
 }
 
 export const SECTION_TABLE_LABELS: Record<string, Record<string, string>> = {
+  'fortigate:routes': { device: 'Interface' },
   'palo_alto:nat': {
     source_translation_display: 'Source Translation',
     destination_translation_display: 'Destination Translation',

@@ -329,7 +329,7 @@ export function SourceReport({
     const compactSingletonLabel = (activeSection === 'System & Logs' || item === 'ssl_vpn_settings' || isScopedSettingsSection(item, data.vendor)) ? singletonTabLabel(item, tabRawCount(item) ?? 0) : undefined
     if (compactSingletonLabel) return systemMapping ? (systemTabLabels[item] ?? compactSingletonLabel) : compactSingletonLabel
     const label = (systemMapping && systemTabLabels[item]) || (data.vendor === 'juniper_srx' && JUNIPER_SECTION_LABELS[item]) || (identityMapping && identityTabLabels[item]) || COMPACT_TAB_LABELS[item] || shortLabels[item] || subsectionLabel(item)
-    return `${data.vendor === 'fortigate' && item === 'nat' ? 'Source NAT' : data.vendor === 'fortigate' && item === 'vpn_tunnels' ? 'Phase 1' : label} (${count})`
+    return `${data.vendor === 'fortigate' && item === 'nat' ? 'Source NAT' : data.vendor === 'fortigate' && item === 'vpn_tunnels' ? 'Phase 1' : data.vendor === 'fortigate' && item === 'routes' ? 'Static Routes' : label} (${count})`
   }
 
   const pendingTargetIndex = pendingUserGroupTarget && activeSection === 'Users & Auth' && activeObjectSection === 'user_groups'

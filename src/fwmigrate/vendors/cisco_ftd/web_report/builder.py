@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..derived.reconciliation import (
     build_reconciled_interfaces,
+    build_ftd_topology_rows,
 )
 from ..fmc.resolution.report_views import build_fmc_resolved_views
 from ..reference_reporting import reference_findings
@@ -257,7 +258,7 @@ def build_ftd_preview(
     user_address_groups = [row for row in address_groups if not generated(row)]
     sections = {
         "interfaces": interfaces,
-        "interface_topology": interfaces,
+        "interface_topology": build_ftd_topology_rows(interfaces),
         "addresses": [] if defer_details else user_addresses,
         "address_groups": [] if defer_details else user_address_groups,
         "services": services,

@@ -132,3 +132,58 @@ def test_inspection_column_presence_uses_raw_archived_values():
     policy.raw_extra = {"configured": False}
     indices, _ = prepare_report_columns(headers, _inspection_rows(config))
     assert "Additional Settings" in [headers[i] for i in indices]
+
+
+def test_fmc_topology_separates_archived_parent_references_from_inventory(tmp_path):
+    from fwmigrate.vendors.cisco_ftd.fmc.backup.lina import add_selected_lina
+
+    config = map_deployment([], "1", "2")
+    member = tmp_path / "cli"
+    member.write_text(
+        "interface Ethernet1/1.97\n vlan 97\n nameif Trust\n"
+        " ip address 10.88.2.36 255.255.255.248 standby 10.88.2.35\n"
+        "interface Ethernet1/1.151\n vlan 151\n nameif DMZ\n"
+        "interface Ethernet2/7\n no shutdown\n"
+        "interface Ethernet2/7.4000\n vlan 4000\n nameif transit\n",
+        encoding="utf-8",
+    )
+    add_selected_lina(config, member, "member", byte_limit=4096)
+    sections = build_ftd_preview(result_for(config))["sections"]
+    inventory = {row["name"]: row for row in sections["interfaces"]}
+    topology = {row["name"]: row for row in sections["interface_topology"]}
+    assert set(inventory) == {"Ethernet1/1.97", "Ethernet1/1.151", "Ethernet2/7", "Ethernet2/7.4000"}
+    assert set(topology) == set(inventory) | {"Ethernet1/1"}
+    missing = topology["Ethernet1/1"]
+    assert missing["status"] == "Referenced only"
+    assert missing["object_family"] == "interface-reference"
+    assert missing["topology_child_count"] == 2
+    assert not any(key in missing for key in ("ip", "zone", "source_id"))
+    for name in ("Ethernet1/1.97", "Ethernet1/1.151"):
+        assert topology[name]["topology_parent_id"] == missing["topology_id"]
+        assert topology[name]["topology_depth"] == 1
+    assert topology["Ethernet2/7.4000"]["topology_parent_id"] == topology["Ethernet2/7"]["topology_id"]
+    assert topology["Ethernet2/7"]["topology_child_count"] == 1
+    assert not any("topology_id" in row for row in inventory.values())
+
+
+def test_ftd_topology_preserves_device_scope_and_ambiguous_parents():
+    from fwmigrate.vendors.cisco_ftd.derived.reconciliation import build_ftd_topology_rows
+
+    rows = [
+        {"name": "parent-a", "physical_interface": "Ethernet1/1", "device_id": "a"},
+        {"name": "parent-b", "physical_interface": "Ethernet1/1", "device_id": "b"},
+        {"name": "child", "parent": "Ethernet1/1", "device_id": "a"},
+        {"name": "archived-child", "parent": "Ethernet1/1", "backup_member": "member"},
+        {"name": "duplicate-1", "physical_interface": "Ethernet2/1", "device_id": "a"},
+        {"name": "duplicate-2", "physical_interface": "Ethernet2/1", "device_id": "a"},
+        {"name": "ambiguous", "parent": "Ethernet2/1", "device_id": "a"},
+    ]
+    projected = build_ftd_topology_rows(rows)
+    by_name = {row["name"]: row for row in projected}
+    assert by_name["child"]["topology_parent_id"] == by_name["parent-a"]["topology_id"]
+    assert by_name["parent-b"]["topology_child_count"] == 0
+    assert by_name["archived-child"]["topology_parent_id"] == by_name["Ethernet1/1"]["topology_id"]
+    assert by_name["Ethernet1/1"]["status"] == "Referenced only"
+    assert by_name["ambiguous"]["topology_parent_id"] is None
+    assert by_name["ambiguous"]["topology_issues"]
+    assert all("topology_id" not in row for row in rows)
