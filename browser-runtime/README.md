@@ -29,7 +29,7 @@ Open http://127.0.0.1:8765/ for a local static build. The deployment build tests
 - `engine/<hash>/`: `application.zip`, `bootstrap.js`, `python-worker.mjs`, `wsgi_adapter.py`, `migration_transport.py`, and `manifest.json`.
 - `version.json` and `web.config`: root release metadata and IIS static hosting configuration.
 
-The optional Service Worker caches only exact allowlisted URLs in per-tier buckets (`runtime`, `packages`, `engine`, `assets`). It never caches HTML, `version.json`, API responses, or customer files. Updating `engine/` preserves cached `runtime/` and `packages/` buckets.
+The optional Service Worker caches only exact allowlisted URLs in per-tier buckets (`runtime`, `package-core`, `package-excel`, `package-word`, `package-pdf`, `engine`, `assets`). It never caches HTML, `version.json`, API responses, or customer files. Updating `engine/` preserves unchanged runtime and package buckets. Each package ZIP has its own content-derived identity.
 
 The worker initializes with `BROWSER_RUNTIME=True` in `create_app()`, skipping unsupported route registrations (`update`, `chat`) while preserving fail-closed 403 responses in `wsgi_adapter.py`. File selection is available during startup. Calling `Reset Workspace` invokes `fwmigrateResetBrowserWorker()` to terminate the worker (reclaiming WebAssembly linear memory) and start a fresh worker. Request abort signals forward `{type: 'cancel', id}` to skip queued work before Python executes.
 
@@ -93,7 +93,7 @@ The Build Static Web workflow restores pip/npm downloads, native binaries with t
 
 Runtime directories include a content hash covering the local package lock, WASM wheels and Pyodide assets. A new engine build cannot accidentally use a cached lock or wheel from a different runtime. Request failures report a fixed local processing stage (WASM, document packages, file mount, dispatch, response conversion, cleanup or runtime); diagnostics contain no source configuration or exception text. Reload after a runtime/cleanup error; retry a failed asset request while online.
 
-Cloudflare serves HTML, version metadata and startup/service-worker scripts with `no-store`; other successful assets are privately revalidated, including 304 responses. Service-worker updates wait for old controlled tabs to close. The static entry point shows a startup message and retries a failed initial module once, without reloading an active workspace. The existing browser acceptance runs through local Wrangler with simulated Malaysian edge metadata and checks ordinary reload, reopen and a failed initial module. This does not replace live deployment verification.
+Cloudflare serves HTML, version metadata and startup/service-worker scripts with `no-store`; other successful assets are privately revalidated, including 304 responses. Service-worker updates wait for old controlled tabs to close. The static entry point shows a startup message and retries a failed initial module once, without reloading an active workspace. The existing browser acceptance runs through local Wrangler with simulated Malaysian edge metadata, logs startup measurements for a fresh browser context, reload and reopen, verifies independent package cache identities, and checks recovery from a failed initial module. This does not replace live deployment verification.
 
 ### Lifecycle catalog maintenance
 

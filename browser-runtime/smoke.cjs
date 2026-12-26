@@ -70,6 +70,16 @@ function syntheticFmcArchive() {
     const runtimeManifestResponse = await page.request.get(new URL('manifest.json', bootstrapUrl).href);
     assert.ok(runtimeManifestResponse.ok(), 'Engine manifest is published');
     const runtimeManifest = await runtimeManifestResponse.json();
+    const cacheScriptResponse = await page.request.get(new URL('static-cache.js', projectUrl).href);
+    assert.ok(cacheScriptResponse.ok());
+    const cacheScript = await cacheScriptResponse.text();
+    const cacheBuckets = JSON.parse(cacheScript.split('\n', 1)[0].replace(/^const CACHE_BUCKETS = /, '').replace(/;$/, ''));
+    for (const [name, entry] of Object.entries(runtimeManifest.packages)) {
+      const bucket = cacheBuckets.find(item => item.name === 'package-' + name);
+      assert.ok(bucket, 'Independent package cache: ' + name);
+      assert.equal(bucket.version, entry.sha256.slice(0, 16));
+      assert.deepEqual(bucket.assets, [entry.url.replace(/^\.\.\/\.\.\//, '')]);
+    }
     const lifecycleUrl = new URL('lifecycle/manifest.json', projectUrl);
     const lifecycleResponse = await page.request.get(lifecycleUrl.href);
     assert.ok(lifecycleResponse.ok(), 'Lifecycle manifest is published');
@@ -515,15 +525,25 @@ function syntheticFmcArchive() {
     const startupContext = await browser.newContext();
     try {
       const first = await startupContext.newPage();
-      const ready = target => target.locator('.fw-read-source-options input[value="fmc_backup"]').waitFor({state:'attached', timeout:60000});
-      await first.goto(projectUrl);
-      await ready(first);
-      await first.reload();
-      await ready(first);
+      const samples = [];
+      async function measure(target, scenario, navigate) {
+        const started = Date.now();
+        await navigate();
+        await target.locator('.fw-read-source-options input[value="fmc_backup"]').waitFor({state:'attached', timeout:60000});
+        const capabilities = await target.evaluate(async () => {
+          const response = await fetch('/api/capabilities');
+          return {ok: response.ok, startup: globalThis.fwmigrateBrowserDiagnostics().find(row => row.stage === 'startup')};
+        });
+        assert.ok(capabilities.ok && capabilities.startup);
+        samples.push({scenario, navigationToCapabilitiesMs: Date.now() - started, ...capabilities.startup});
+      }
+      await measure(first, 'fresh-context', () => first.goto(projectUrl));
+      await measure(first, 'reload', () => first.reload());
       await first.close();
       const reopened = await startupContext.newPage();
-      await reopened.goto(projectUrl);
-      await ready(reopened);
+      await measure(reopened, 'reopen', () => reopened.goto(projectUrl));
+      // Report measurements, not brittle absolute time gates on shared runners.
+      console.log(JSON.stringify({engine: 'chromium', startupSamples: samples}));
       assert.equal(await reopened.locator('#fmt-startup').count(), 0);
       await reopened.evaluate(() => window.dispatchEvent(new Event('vite:preloadError', {cancelable: true})));
       await reopened.getByText('Application file unavailable', {exact:true}).waitFor({state:'visible'});
