@@ -47,7 +47,7 @@ def export(reporter, source, profile="full"):
 
 
 def rows(workbook, sheet, header=None):
-    header = header or (3 if sheet in {"Security Policies", "NAT Rules", "Virtual Router Routes", "Interfaces",
+    header = header or (3 if sheet in {"Security Policies", "NAT Rules", "Static Routes - VR", "Interfaces",
                                       "Source Inventory", "Extraction Coverage"} else 1)
     values = list(workbook[sheet].values)
     return [dict(zip(values[header - 1], value)) for value in values[header:]]
@@ -118,7 +118,7 @@ def test_pan_route_diagnostics_stay_with_nested_owner_in_preview_and_excel():
         for name, destination in (("VR1", "0.0.0.0/0"), ("VR2", "BAD"))
     ) + '</virtual-router></network></entry></devices></config>'
     analysis, workbook = export(PAN, source)
-    data = {row["Virtual Router"]: row for row in rows(workbook, "Virtual Router Routes")}
+    data = {row["Virtual Router"]: row for row in rows(workbook, "Static Routes - VR")}
     assert data["VR1"]["Analysis Status"] == "NO_VALIDATION_ISSUES"
     assert data["VR2"]["Analysis Status"] == "REVIEW_REQUIRED"
     assert len([issue for issue in analysis.validation.issues if "BAD" in issue.message]) == 1
@@ -383,7 +383,7 @@ def test_remaining_vendors_fast_and_full_excel_exports_use_streaming_workbook(mo
             "cisco_asa",
             CiscoASASourceReporter(),
             "hostname asa-edge\nobject network web-1\n host 192.0.2.10\n",
-            "Network Objects",
+            "Addresses",
         ),
         (
             "cisco_ftd",
@@ -396,7 +396,7 @@ def test_remaining_vendors_fast_and_full_excel_exports_use_streaming_workbook(mo
                 "access_policies": [],
                 "nat_policies": [],
             }),
-            "Managed Objects",
+            "Addresses",
         ),
         (
             "juniper_srx",

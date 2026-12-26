@@ -17,9 +17,9 @@ def _name(value: Any) -> Any:
 def _row(sheet: str, item: Any) -> tuple[Any, ...]:
     if sheet == "Interfaces":
         return item.name, item.nameif, item.source_context, item.ip, item.mask, item.security_level
-    if sheet == "Network Objects":
+    if sheet == "Addresses":
         return item.name, item.type, item.value, item.source_context
-    if sheet == "Network Groups":
+    if sheet == "Address Groups":
         return item.name, ", ".join(item.members), item.source_context
     if sheet == "ACL Rules":
         return (item.acl_name, item.source_order, item.action,
@@ -35,11 +35,11 @@ def _row(sheet: str, item: Any) -> tuple[Any, ...]:
         return (item.source_rule.name, item.pool_type, item.mapped_source, _name(item.mapped_object),
                 _name(item.mapped_interface), item.address_family, item.translation_semantics, _name(item.source_interface),
                 _name(item.destination_interface), item.source_context, item.issues)
-    if sheet == "Published Services - VIPs":
+    if sheet == "Static NAT Mappings":
         return (item.source_rule.name, item.mapped_address, item.real_address, item.mapped_service,
                 item.real_service, item.protocol, _name(item.source_nat_interface), _name(item.destination_nat_interface),
                 item.source_nat_order, item.source_context, item.issues)
-    if sheet == "Routes":
+    if sheet == "Static Routes":
         route = item.source_route
         return (item.interface, item.configured_destination, item.configured_mask, item.normalized_destination,
                 item.gateway, item.configured_administrative_distance, item.effective_administrative_distance,
@@ -217,7 +217,7 @@ def _configuration_rows(result, name):
                       rule.options, item.issues, rule.raw_line)
             yield values
         return
-    if name == "Routes":
+    if name == "Static Routes":
         for item in result.derived.routes.routes:
             yield _row(name, item)
         return

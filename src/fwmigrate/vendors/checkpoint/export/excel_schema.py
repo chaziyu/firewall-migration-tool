@@ -15,16 +15,16 @@ SOURCE_SHEETS = {
     "Policy Packages": "policy_packages", "Access Layers": "access_layers",
     "Access Sections": "access_sections", "Access Rules": "access_rules",
     "NAT Sections": "nat_sections", "NAT Rules": "nat_rules",
-    "Threat Profiles": "threat_profiles", "Threat Layers": "threat_layers",
-    "Threat Sections": "threat_sections", "Threat Rules": "threat_rules",
-    "Threat Exceptions": "threat_rule_exceptions", "HTTPS Inspection": "https_inspection_rules",
+    "Threat Prevention Profiles": "threat_profiles", "Threat Layers": "threat_layers",
+    "Threat Sections": "threat_sections", "Threat Prevention Rules": "threat_rules",
+    "Threat Prevention Exceptions": "threat_rule_exceptions", "HTTPS Inspection Rules": "https_inspection_rules",
     "Implied Rules": "implied_rules", "Mobile Access Rules": "mobile_access_rules",
-    "Gaia Interfaces": "gaia_interfaces", "Gaia Routes": "gaia_static_routes",
+    "Gaia Interfaces": "gaia_interfaces", "Static Routes": "gaia_static_routes",
     "Gaia DHCP Servers": "gaia_dhcp_servers", "Gaia Users": "gaia_users",
     "Gaia RBA Roles": "gaia_rba_roles", "Gaia RBA Assignments": "gaia_rba_user_assignments",
     "VTIs": "vtis",
 }
-DERIVED_SHEETS = ("NAT Migration Views", "Policy Traversal", "Interface Views", "VPN Views", "Unresolved References")
+DERIVED_SHEETS = ("NAT Migration Views", "Policy Traversal", "Interfaces", "VPN Community Inspector", "Unresolved References")
 SHEET_ORDER = ("Summary", "Config Findings", "Collection Coverage", "Scope", *SOURCE_SHEETS,
                "Derived Coverage", *DERIVED_SHEETS,
                "Source Inventory", "Unsupported Source")
@@ -35,8 +35,8 @@ SHEET_HEADERS = {
     "Derived Coverage": ("Derived View", "Source Complete", "Coverage Unknown", "Incomplete Commands"),
     "NAT Migration Views": ("Source Kind", "Source Owner", "Translation Classification", "Resolved Source", "Resolved Destination", "Resolved Translation", "Issues", "Domain", "Package", "Rule Order", "Enabled", "Original Service", "Translated Destination", "Translated Service", "Install On", "Reconciled Owner UID", "Reconciled Rule UIDs", "Effective Precedence", "Ordering Evidence", "Stored Position"),
     "Policy Traversal": ("Package", "Layer", "Section", "Rule", "Source Rule Order", "Derived Traversal Position", "Parent Rule", "Inline Depth", "Issues", "Domain", "Rule UID", "Enabled", "VPN", "Track", "Time", "Install On", "Source Negated", "Destination Negated", "Service Negated", "Content Negated", "Ordering Evidence", "Stored Position"),
-    "Interface Views": ("Device", "Device Kind", "Interface", "Resolved Zone", "Zone Assignment Source", "Management Source Present", "Gaia Source Present", "Topology Issues", "IPv4", "IPv6", "Gaia State", "Parent Interface", "VLAN ID", "Bond Members", "Bond Mode", "Anti-Spoofing", "Routing Instance", "IPv6 Mask Length", "Link Speed", "Speed", "Duplex", "Auto Negotiation", "MTU", "Label", "Depend On", "Monitor Mode", "Original MAC Address", "Bond Group", "Bond Member Of", "Bond Ports", "Bond LACP Rate", "Bond Xmit Hash Policy", "Bond MII Interval", "Bond Up Delay", "Bond Down Delay", "Bond Primary", "Duplicity", "Native Interface Candidate Evidence"),
-    "VPN Views": ("Community", "Community Type", "Gateways", "Clusters", "Interoperable Devices", "Centers", "Satellites", "VPN Domains", "VTIs", "Route Based", "Issues"),
+    "Interfaces": ("Device", "Device Kind", "Interface", "Resolved Zone", "Zone Assignment Source", "Management Source Present", "Gaia Source Present", "Topology Issues", "IPv4", "IPv6", "Gaia State", "Parent Interface", "VLAN ID", "Bond Members", "Bond Mode", "Anti-Spoofing", "Routing Instance", "IPv6 Mask Length", "Link Speed", "Speed", "Duplex", "Auto Negotiation", "MTU", "Label", "Depend On", "Monitor Mode", "Original MAC Address", "Bond Group", "Bond Member Of", "Bond Ports", "Bond LACP Rate", "Bond Xmit Hash Policy", "Bond MII Interval", "Bond Up Delay", "Bond Down Delay", "Bond Primary", "Duplicity", "Native Interface Candidate Evidence"),
+    "VPN Community Inspector": ("Community", "Community Type", "Gateways", "Clusters", "Interoperable Devices", "Centers", "Satellites", "VPN Domains", "VTIs", "Route Based", "Issues"),
     "Unresolved References": ("Source", "Field", "Reference", "Status", "Issue"),
     "Source Inventory": ("Source Plane", "Domain", "Domain UID", "Command", "Object Type", "UID", "Name", "Package", "Layer", "Gateway", "Order", "Explicit Fields", "Source Values", "Additional Settings"),
     "Unsupported Source": ("Source Area / Command", "Scope", "Object Count", "Reason / Status", "Inventory Reference"),

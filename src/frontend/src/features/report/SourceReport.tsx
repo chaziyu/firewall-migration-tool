@@ -320,7 +320,13 @@ export function SourceReport({
     const compactSingletonLabel = isScopedSettingsSection(item, data.vendor) ? singletonTabLabel(item, 1) : undefined
     if (compactSingletonLabel) return systemMapping ? (systemTabLabels[item] ?? compactSingletonLabel) : compactSingletonLabel
     const label = (systemMapping && systemTabLabels[item]) || (data.vendor === 'juniper_srx' && JUNIPER_SECTION_LABELS[item]) || (identityMapping && identityTabLabels[item]) || COMPACT_TAB_LABELS[item] || shortLabels[item] || subsectionLabel(item)
-    return `${data.vendor === 'fortigate' && item === 'nat' ? 'Source NAT' : data.vendor === 'fortigate' && item === 'vpn_tunnels' ? 'Phase 1' : data.vendor === 'fortigate' && item === 'routes' ? 'Static Routes' : label} (${count})`
+    const vendorLabel = item === 'policies'
+      ? ({ palo_alto: 'Security Policies', cisco_asa: 'ACL Rules', cisco_ftd: 'Access Control Rules', juniper_srx: 'Security Policies' } as Record<string, string>)[data.vendor ?? '']
+      : item === 'nat' ? (data.vendor === 'fortigate' ? 'Source NAT' : 'NAT Rules')
+        : item === 'routes' && data.vendor !== 'cisco_ftd' ? 'Static Routes'
+          : item === 'vpn_tunnels' && data.vendor === 'fortigate' ? 'Phase 1'
+            : item === 'schedules' && data.vendor === 'cisco_asa' ? 'Time Ranges' : undefined
+    return `${vendorLabel ?? label} (${count})`
   }
 
   const pendingTargetIndex = pendingUserGroupTarget && activeSection === 'Users & Auth' && activeObjectSection === 'user_groups'

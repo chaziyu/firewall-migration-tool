@@ -210,3 +210,21 @@ def test_system_summary_uses_native_junos_evidence_and_separates_fmc_version(pro
     assert values["FMC Version"] == "7.6.0"
     assert values["FTD Version"] == "Not reported"
     assert values["Serial Number"] == "Not reported"
+
+
+def test_report_sheet_groups_follow_frontend_sections():
+    from fwmigrate.source_reporting.engineer_excel import sheet_group, order_engineer_sheets
+
+    expected = {
+        "Source NAT": "Policies & NAT", "ACL Rules": "Policies & NAT",
+        "Access Control Rules": "Policies & NAT", "Static NAT Mappings": "Policies & NAT",
+        "Static Routes - VR": "Interfaces & Network", "SD-WAN Members": "Interfaces & Network",
+        "Addresses": "Objects", "DNS Filter Profiles": "Security Profiles",
+        "VPN Overview": "VPN", "VPN Address Pools": "VPN",
+        "Authentication Profiles": "Users & Auth", "Managed FortiSwitches": "WiFi & Switch",
+        "HA Configuration": "System & Logs", "Unresolved References": "Diagnostics & Coverage",
+    }
+    assert {name: sheet_group(name)[0] for name in expected} == expected
+    assert order_engineer_sheets(("Source Inventory", "Summary", "Addresses", "Source NAT")) == (
+        "Summary", "Source NAT", "Addresses", "Source Inventory",
+    )
