@@ -314,13 +314,13 @@ def test_offline_workspace_reuses_prepared_draft_and_rejects_stale_digest(monkey
     client, payload = setup(None)
     payload.update(workflow_mode="OFFLINE_EXPORT", workspace_review=True)
     calls = []
-    original = MigrationDesignService.build_deterministic_state
+    original = MigrationDesignService.prepare_offline_design
 
     def counted(self, *args, **kwargs):
         calls.append(1)
         return original(self, *args, **kwargs)
 
-    monkeypatch.setattr(MigrationDesignService, "build_deterministic_state", counted)
+    monkeypatch.setattr(MigrationDesignService, "prepare_offline_design", counted)
     data, payload = prepare(client, payload)
     assert len(calls) == 1
     assert set(data) == {"success", "source_digest", "decisions", "decision_document", "draft"}
