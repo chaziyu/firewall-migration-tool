@@ -1,46 +1,23 @@
 import { Button } from '../../../components/common/Button'
+import { StatusText } from '../../../components/common/StatusText'
+import { ToolbarDisclosure } from '../../../components/templates/ToolbarDisclosure'
 import type { ConversionOutputSummary } from '../types'
-import styles from '../ConversionWorkspace.module.css'
 
 interface Props {
   output: ConversionOutputSummary
   exporting: string | null
+  busy: boolean
   onExport: (format: 'commands' | 'bundle' | 'report') => void
 }
 
-export function ExportControls({ output, exporting, onExport }: Props) {
-  return (
-    <div className={styles.exportBar}>
-      <span className={styles.muted}>
-        {output.command_count} command(s) ready · {output.filename}
-        {output.is_partial ? ' (partial)' : ''}
-      </span>
-      <div className={styles.exportActions}>
-        <Button
-          type="button"
-          variant="primary"
-          disabled={!output.export_available || exporting !== null}
-          onClick={() => onExport('commands')}
-        >
-          {exporting === 'commands' ? 'Exporting…' : 'Export Config'}
-        </Button>
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={!output.export_available || exporting !== null}
-          onClick={() => onExport('bundle')}
-        >
-          {exporting === 'bundle' ? 'Exporting…' : 'Export Bundle (.zip)'}
-        </Button>
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={exporting !== null}
-          onClick={() => onExport('report')}
-        >
-          {exporting === 'report' ? 'Exporting…' : 'Export Report (.json)'}
-        </Button>
-      </div>
-    </div>
-  )
+export function ExportControls({ output, exporting, busy, onExport }: Props) {
+  const disabled = busy || exporting !== null
+  return <ToolbarDisclosure label={exporting ? 'Exporting…' : 'Export'} align="end">
+    <StatusText tone="muted">Offline candidate — verify target before applying.</StatusText>
+    <Button type="button" size="compact" disabled={disabled || !output.export_available} onClick={() => onExport('commands')}>
+      {output.is_partial ? 'Export partial config' : 'Export Config'}
+    </Button>
+    <Button type="button" variant="secondary" size="compact" disabled={disabled || !output.export_available} onClick={() => onExport('bundle')}>Export Bundle (.zip)</Button>
+    <Button type="button" variant="secondary" size="compact" disabled={disabled} onClick={() => onExport('report')}>Export Report (.json)</Button>
+  </ToolbarDisclosure>
 }

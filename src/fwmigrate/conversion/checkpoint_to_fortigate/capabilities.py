@@ -12,7 +12,7 @@ from ..checkpoint_provider import (
     finalize_checkpoint_units,
     resolve_cp_scope,
 )
-from ..contracts import AssembledOutput, ConversionCapability, UnitContext, UnitResult
+from ..contracts import AssembledOutput, ConversionCapability, ResolvedRun, RunContext, UnitContext, UnitResult
 from .models import CPFGFinding, CPFGMigrationPlan, CPFGPlanItem
 from .options import CPFGMigrationOptions
 from .plan_dependencies import validate_plan
@@ -31,13 +31,11 @@ FULL_SVC = frozenset({"full", "services", "objects"})
 
 
 def _handle_addresses(ctx: UnitContext) -> UnitResult:
-    parsed, decisions, scoped, scope_finding = resolve_cp_scope(
-        ctx, options_type=CPFGMigrationOptions, finding_type=CPFGFinding, req_builder=build_mapping_requirements,
-    )
+    parsed, _, scoped, _ = ctx.resolved
     if scoped is None:
         return UnitResult(
             family="addresses",
-            payload={"blocked": True, "options": parsed, "decisions": decisions, "scope_finding": scope_finding, "items": ()},
+            payload={"blocked": True, "items": ()},
             report_fragment={"item_count": 0, "blocked": True},
         )
     naming = DeterministicNamingRegistry()
@@ -46,9 +44,7 @@ def _handle_addresses(ctx: UnitContext) -> UnitResult:
         family="addresses",
         payload={
             "blocked": False,
-            "options": parsed,
             "scope_label": scoped.scope_label,
-            "decisions": decisions,
             "objects": objects,
             "naming": naming,
             "items": tuple(objects.items),
@@ -58,13 +54,11 @@ def _handle_addresses(ctx: UnitContext) -> UnitResult:
 
 
 def _handle_services(ctx: UnitContext) -> UnitResult:
-    parsed, decisions, scoped, scope_finding = resolve_cp_scope(
-        ctx, options_type=CPFGMigrationOptions, finding_type=CPFGFinding, req_builder=build_mapping_requirements,
-    )
+    parsed, _, scoped, _ = ctx.resolved
     if scoped is None:
         return UnitResult(
             family="services",
-            payload={"blocked": True, "options": parsed, "decisions": decisions, "scope_finding": scope_finding, "items": ()},
+            payload={"blocked": True, "items": ()},
             report_fragment={"item_count": 0, "blocked": True},
         )
     naming = DeterministicNamingRegistry()
@@ -73,9 +67,7 @@ def _handle_services(ctx: UnitContext) -> UnitResult:
         family="services",
         payload={
             "blocked": False,
-            "options": parsed,
             "scope_label": scoped.scope_label,
-            "decisions": decisions,
             "services": services,
             "naming": naming,
             "items": tuple(services.items),
@@ -85,13 +77,11 @@ def _handle_services(ctx: UnitContext) -> UnitResult:
 
 
 def _handle_traffic(ctx: UnitContext) -> UnitResult:
-    parsed, decisions, scoped, scope_finding = resolve_cp_scope(
-        ctx, options_type=CPFGMigrationOptions, finding_type=CPFGFinding, req_builder=build_mapping_requirements,
-    )
+    parsed, _, scoped, _ = ctx.resolved
     if scoped is None:
         return UnitResult(
             family="policies",
-            payload={"blocked": True, "options": parsed, "decisions": decisions, "scope_finding": scope_finding, "items": ()},
+            payload={"blocked": True, "items": ()},
             report_fragment={"item_count": 0, "blocked": True},
         )
     addr_p = ctx.dependency_results["addresses"].payload if "addresses" in ctx.dependency_results else {}
@@ -179,9 +169,8 @@ def _handle_traffic(ctx: UnitContext) -> UnitResult:
         family="policies",
         payload={
             "blocked": False,
-            "options": parsed,
             "scope_label": scoped.scope_label,
-            "decisions": (*decisions, *topo_decisions),
+            "topology_decisions": tuple(topo_decisions),
             "items": items,
             "findings": tuple(findings),
         },
@@ -193,13 +182,13 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
     ConversionCapability(
         "addresses", "network_objects", "Check Point hosts, networks, ranges and groups",
         handler=_handle_addresses, cache_boundary="family", scopes=FULL_ADDR,
-        global_mapping_keys=("source_domain", "domain", "policy_package", "target_vdom", "gateway"),
+        global_mapping_keys=("source_domain", "domain", "policy_package", "target_vdom", "gateway", "source_gateway", "gaia_gateway"),
         display_name="Network Objects",
     ),
     ConversionCapability(
         "services", "service_objects", "Check Point TCP/UDP/ICMP services and groups",
         handler=_handle_services, cache_boundary="family", scopes=FULL_SVC,
-        global_mapping_keys=("source_domain", "domain", "policy_package", "target_vdom", "gateway"),
+        global_mapping_keys=("source_domain", "domain", "policy_package", "target_vdom", "gateway", "source_gateway", "gaia_gateway"),
         display_name="Service Objects",
     ),
     ConversionCapability(
@@ -209,7 +198,7 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
         dependencies=("addresses", "services"),
         cache_boundary="atomic_group",
         scopes=FULL,
-        global_mapping_keys=("source_domain", "domain", "policy_package", "access_layer", "target_vdom", "gateway"),
+        global_mapping_keys=("source_domain", "domain", "policy_package", "access_layer", "target_vdom", "gateway", "source_gateway", "gaia_gateway"),
         display_name="Access Policies & NAT",
     ),
 )
@@ -225,6 +214,11 @@ class CheckPointToFortiGateProvider:
     def capabilities(self) -> tuple[ConversionCapability, ...]:
         return CAPABILITIES
 
+    def resolve_context(self, ctx: RunContext) -> ResolvedRun:
+        return resolve_cp_scope(
+            ctx, options_type=CPFGMigrationOptions, finding_type=CPFGFinding, req_builder=build_mapping_requirements,
+        )
+
     def finalize(
         self,
         unit_results: Mapping[str, UnitResult],
@@ -235,17 +229,16 @@ class CheckPointToFortiGateProvider:
         target_settings: Mapping[str, Any],
         mappings: Mapping[str, Any],
         selected_keys: frozenset[str] | None,
+        resolved: Any,
     ) -> AssembledOutput:
         derived = getattr(analysis, "derived", None)
         addr_p = unit_results["addresses"].payload if "addresses" in unit_results else {}
         svc_p = unit_results["services"].payload if "services" in unit_results else {}
         traf_p = unit_results["policies"].payload if "policies" in unit_results else {}
-        primary = traf_p or addr_p or svc_p
-        parsed = primary.get("options") or CPFGMigrationOptions(**{**dict(target_settings), **dict(mappings)})
-        decisions = primary.get("decisions") or ()
+        parsed, decisions, scoped, sf = resolved
+        decisions = (*decisions, *traf_p.get("topology_decisions", ()))
 
-        if primary.get("blocked"):
-            sf = primary.get("scope_finding")
+        if scoped is None:
             plan = CPFGMigrationPlan(parsed.source_domain, parsed.to_dict(), (), decisions, (sf,) if sf else ())
         else:
             rows = [*addr_p.get("items", ()), *svc_p.get("items", ()), *traf_p.get("items", ())]
@@ -257,7 +250,7 @@ class CheckPointToFortiGateProvider:
                     "Incomplete Check Point collection evidence must be resolved before generation.", blocking=True,
                 ))
             plan = CPFGMigrationPlan(
-                primary.get("scope_label", parsed.source_domain),
+                scoped.scope_label,
                 parsed.to_dict(),
                 tuple(rows),
                 decisions,

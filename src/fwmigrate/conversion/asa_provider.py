@@ -211,19 +211,48 @@ def finalize_asa_units(
         ))
 
     merged = {**dict(target_settings), **dict(mappings)}
-    mapping_fields: list[ConversionMappingField] = []
-    for req in getattr(plan, "target_requirements", ()) or ():
-        if isinstance(req, dict):
-            key = str(req.get("key") or req.get("name") or "option")
-            mapping_fields.append(ConversionMappingField(
-                key=key,
-                label=str(req.get("label") or key),
-                family=str(req.get("family") or "general"),
-                value=merged.get(key, req.get("value")),
-                required=bool(req.get("required", True)),
-                status="confirmed" if merged.get(key) not in (None, "") else "pending",
-                reason=req.get("reason"),
-            ))
+    mapping_fields: dict[str, ConversionMappingField] = {}
+    target_value = getattr(plan, target_scope_attr, merged.get(target_scope_attr))
+    mapping_fields[target_scope_attr] = ConversionMappingField(
+        key=target_scope_attr, label="Target VDOM" if target_scope_attr == "target_vdom" else "Target VSYS",
+        value=target_value, status="confirmed" if target_value else "pending",
+    )
+    if target_scope_attr == "target_vsys" and scope == "full":
+        value = getattr(plan, "virtual_router", merged.get("virtual_router"))
+        mapping_fields["virtual_router"] = ConversionMappingField(
+            key="virtual_router", label="Virtual router", value=value,
+            status="confirmed" if value else "pending",
+        )
+    scope_info = getattr(plan, "scope", None)
+    contexts = tuple(getattr(scope_info, "available_contexts", ()) or ())
+    if contexts:
+        value = getattr(scope_info, "selected_context", None) or merged.get("source_context")
+        mapping_fields["source_context"] = ConversionMappingField(
+            key="source_context", label="Source security context", value=value,
+            choices=contexts, status="confirmed" if value else "pending",
+        )
+    if scope == "full":
+        def add_mapping(family, name, value=None, reason=None):
+            key = f"{family}:{name}"
+            mapping_fields[key] = ConversionMappingField(
+                key=key, label=f"{name} — {'target interface' if family == 'interface_mapping' else 'target zone'}",
+                family="interfaces" if family == "interface_mapping" else "zones",
+                value=value, status="confirmed" if value else "pending", source_name=name,
+                reason=reason, mapping_path=(family, name),
+            )
+
+        for family in ("interface_mapping", "zone_mapping"):
+            for name, value in (merged.get(family) or {}).items():
+                add_mapping(family, name, value)
+        for decision in getattr(plan, "decisions", ()):
+            if getattr(decision, "code", "") != "MISSING_INTERFACE_MAPPING" or getattr(decision, "resolved", False):
+                continue
+            name = getattr(decision, "source_reference", None)
+            if not name:
+                continue
+            for family in (("interface_mapping", "zone_mapping") if target_scope_attr == "target_vsys" else ("interface_mapping",)):
+                value = (merged.get(family) or {}).get(name)
+                add_mapping(family, name, value, getattr(decision, "reason", None))
 
     selected = ready_keys if selected_keys is None else (ready_keys & set(selected_keys))
     if selected and not getattr(plan, "deployment_blockers", ()):
@@ -246,7 +275,7 @@ def finalize_asa_units(
         for d in getattr(plan, "decisions", ()) or ()
     )
     if not commands and not ready_keys:
-        status = ConversionStatus.NEEDS_INPUT if mapping_fields else ConversionStatus.BLOCKED
+        status = ConversionStatus.NEEDS_INPUT if any(m.required and m.status == "pending" for m in mapping_fields.values()) else ConversionStatus.BLOCKED
     elif has_blocked or has_needs_input or has_unresolved_blocker or scope != "full" or len(selected) < len(ready_keys):
         status = ConversionStatus.PARTIAL
     else:
@@ -256,7 +285,7 @@ def finalize_asa_units(
         status=status,
         commands=tuple(commands),
         items=tuple(items),
-        mappings=tuple(mapping_fields),
+        mappings=tuple(mapping_fields.values()),
         diagnostics=tuple(diagnostics),
         report={
             "plan_digest": getattr(plan, "plan_digest", None),

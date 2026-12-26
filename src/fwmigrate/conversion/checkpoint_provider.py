@@ -21,8 +21,10 @@ from .contracts import (
     ConversionDiagnostic,
     ConversionItem,
     ConversionItemStatus,
+    ConversionMappingField,
     ConversionStatus,
-    UnitContext,
+    ResolvedRun,
+    RunContext,
     UnitResult,
 )
 
@@ -30,7 +32,7 @@ _READY = frozenset({"CREATE", "CONFIGURE"})
 
 
 def resolve_cp_scope(
-    ctx: UnitContext,
+    ctx: RunContext,
     *,
     options_type: Any,
     finding_type: Any,
@@ -51,7 +53,13 @@ def resolve_cp_scope(
         ctx.config, parsed, ctx.derived, finding_type=finding_type,
         planning_scope=ctx.scope, domains=domains, aliases=aliases,
     )
-    return parsed, decisions, scoped, scope_finding
+    # Domain-filtered objects can be reused across scopes, but a failed full
+    # scope resolution must never reuse successful object-only units (or vice versa).
+    object_inputs = {"domain": parsed.source_domain, "blocked": scoped is None}
+    return ResolvedRun(
+        (parsed, tuple(decisions), scoped, scope_finding),
+        {"addresses": object_inputs, "services": object_inputs, "policies": parsed.to_dict()},
+    )
 
 
 def clone_cp_naming(naming_cls: Any, *sources: Any) -> Any:
@@ -144,6 +152,21 @@ def finalize_checkpoint_units(
         )
         for f in findings
     ]
+    mapping_fields = []
+    for decision in getattr(plan, "decisions", ()):
+        key = decision.key
+        family, sep, name = key.partition(":")
+        path = ({"interfaces": "interface_mapping", "zones": "zone_mapping"}[family], name) if sep and family in {"interfaces", "zones"} else ()
+        # Do not require an absent optional package/layer when there are no choices.
+        if key in {"policy_package", "access_layer", "source_gateway", "gaia_gateway"} and not decision.choices and not decision.value:
+            continue
+        mapping_fields.append(ConversionMappingField(
+            key=key, label=decision.label, family=family if path else "general",
+            value=decision.value, choices=tuple(decision.choices),
+            status="confirmed" if decision.value not in (None, "") else "pending",
+            source_scope=decision.source_scope, source_name=decision.source_name,
+            mapping_path=path,
+        ))
     has_blocked = any(i.status is ConversionItemStatus.BLOCKED for i in items)
     if (has_blocking_finding and scope == "full") or (not commands and not ready_keys):
         status = ConversionStatus.BLOCKED
@@ -156,7 +179,7 @@ def finalize_checkpoint_units(
         status=status,
         commands=commands,
         items=tuple(items),
-        mappings=(),
+        mappings=tuple(mapping_fields),
         diagnostics=tuple(diagnostics),
         report={
             **report,
