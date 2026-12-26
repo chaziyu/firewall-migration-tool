@@ -1,8 +1,6 @@
 """FortiGate to Palo Alto migration planner."""
 
 from typing import Any
-
-from ..contracts import VendorDerivedViews, VendorSourceConfig
 from .planning.addresses import explicit_all_vdoms, plan_addresses
 from .planning.dhcp import plan_dhcp
 from .planning.nat import plan_nat
@@ -25,8 +23,8 @@ class FortiGateToPaloAltoPlanner:
 
     def plan(
         self,
-        source: VendorSourceConfig,
-        derived: VendorDerivedViews,
+        source: Any,
+        derived: Any,
         options: PANMigrationOptions | dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> PANMigrationPlan:

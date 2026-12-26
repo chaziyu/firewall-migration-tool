@@ -26,7 +26,7 @@ export interface ConversionPair {
   supported_scopes: ConversionScope[]
   output_filename: string
   export_available: boolean
-  deployment_available: boolean
+  offline_only: boolean
   capabilities?: ConversionCapability[]
 }
 
@@ -76,6 +76,8 @@ export interface ConversionOutputSummary {
   export_available: boolean
   preview_lines: string[]
   preview_truncated: boolean
+  offline_candidate: boolean
+  destination_verified: boolean
 }
 
 export interface ConversionSummary {

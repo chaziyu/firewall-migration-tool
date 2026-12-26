@@ -30,11 +30,8 @@ from fwmigrate.web_support.public_errors import safe_validation_message
 
 from fwmigrate.collection.builtin import register_builtin_collectors
 from fwmigrate.collection.snapshot import MAX_BYTES
-from fwmigrate.conversion import migration_planners
-from fwmigrate.conversion.builtin import (
-    register_builtin_conversion_pairs,
-    register_builtin_migration_planners,
-)
+from fwmigrate.conversion.builtin import register_builtin_conversion_pairs
+from fwmigrate.conversion.registry import conversion_pairs
 from fwmigrate.source_reporting import source_reporters as source_reporters
 from fwmigrate.source_reporting.builtin import register_builtin_source_reporters
 from fwmigrate.web_api.conversion import register_conversion_routes
@@ -51,7 +48,6 @@ from fwmigrate.web_support.frontend import register_frontend_routes
 
 register_builtin_collectors()
 register_builtin_source_reporters()
-register_builtin_migration_planners()
 register_builtin_conversion_pairs()
 
 _LOGGER = logging.getLogger(__name__)
@@ -264,13 +260,11 @@ def create_app(test_config=None):
     )
     from fwmigrate.application.dependencies import build_application_dependencies
     from fwmigrate.collection import source_collectors
-    from fwmigrate.conversion.workflow_registry import migration_workflows
 
     app.extensions['application_dependencies'] = build_application_dependencies(
         source_reporters=source_reporters,
         source_collectors=app.config.get('SOURCE_COLLECTOR_REGISTRY') or source_collectors,
-        migration_planners=migration_planners,
-        migration_workflows=migration_workflows,
+        conversion_pairs=conversion_pairs,
         analysis_cache=app.extensions['analysis_cache'],
         sealed_source_store=app.extensions['sealed_source_store'],
         source_session_store=app.extensions['source_session_store'],

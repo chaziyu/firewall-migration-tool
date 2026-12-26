@@ -1,13 +1,144 @@
-"""Authoritative supported scope capabilities for PAN-OS -> FortiGate 7.4.6."""
+"""Executable capability handlers for PAN-OS -> FortiGate 7.4.6.
+
+Calls pair-native planning functions directly per family and caches typed
+results in L3. Removes legacy planner wrapper and unrelated manual_inventory().
+"""
 
 from __future__ import annotations
 
-from ..contracts import ConversionCapability
+from dataclasses import asdict, replace
+from typing import Any, Mapping
+
+from ..contracts import (
+    AssembledOutput,
+    ConversionCapability,
+    ConversionDiagnostic,
+    ConversionItem,
+    ConversionItemStatus,
+    ConversionMappingField,
+    ConversionStatus,
+    UnitContext,
+    UnitResult,
+)
+from .design.proposals import build_target_proposals
+from .models import FGMigrationPlan
+from .options import FGMigrationOptions
+from .planning.context import PlanningContext
+from .planning.nat import link_nat_and_policies, plan_nat
+from .planning.objects import plan_addresses, plan_schedules, plan_services
+from .planning.policies import plan_default_policies, plan_policies
+from .planning.source_findings import classify_validation_findings
+from .planning.source_scope import identity, in_scope, select_source_scope, source_scopes
+from .planning.topology import plan_interfaces, plan_routes, plan_zones
+from .planning.vpn import plan_vpn
+from .rendering.renderer import FGCLIRenderer
+from .requirements import build_mapping_requirements
 
 FULL = frozenset({"full"})
 FULL_OBJ = frozenset({"full", "objects"})
 FULL_ADDR = frozenset({"full", "addresses", "objects"})
 FULL_SVC = frozenset({"full", "services", "objects"})
+_READY = frozenset({"CREATE", "CONFIGURE"})
+
+
+def _build_ctx(unit_ctx: UnitContext) -> tuple[PlanningContext, FGMigrationOptions, list[dict[str, Any]]]:
+    merged = {**dict(unit_ctx.target_settings), **dict(unit_ctx.mappings)}
+    try:
+        requested = FGMigrationOptions(**merged)
+    except TypeError as exc:
+        raise ValueError("Invalid PAN-OS to FortiGate conversion options") from exc
+    parsed, proposals = build_target_proposals(
+        unit_ctx.config, unit_ctx.derived, requested, planning_scope=unit_ctx.scope,
+    )
+    scope, findings = select_source_scope(unit_ctx.config, parsed)
+    if requested.policy_settings:
+        rules = {
+            identity(rule, "policy"): rule
+            for rule in unit_ctx.config.security_rules
+            if scope and in_scope(rule, scope)
+        }
+        for key, fields in requested.policy_settings.items():
+            if key not in rules or any(getattr(rules[key], field) is not None for field in fields):
+                raise ValueError("Policy choices cannot override explicit source values or select another scope")
+    pctx = PlanningContext(
+        unit_ctx.config,
+        unit_ctx.derived,
+        parsed,
+        scope,
+        planning_scope=unit_ctx.scope,
+    )
+    return pctx, parsed, proposals, list(findings)
+
+
+def _handle_addresses(ctx: UnitContext) -> UnitResult:
+    pctx, _, _, findings = _build_ctx(ctx)
+    items = tuple(plan_addresses(pctx))
+    return UnitResult(family="addresses", payload={"items": items, "findings": tuple(findings)}, report_fragment={"count": len(items)})
+
+
+def _handle_services(ctx: UnitContext) -> UnitResult:
+    pctx, _, _, findings = _build_ctx(ctx)
+    items = tuple(plan_services(pctx))
+    return UnitResult(family="services", payload={"items": items, "findings": tuple(findings)}, report_fragment={"count": len(items)})
+
+
+def _handle_schedules(ctx: UnitContext) -> UnitResult:
+    pctx, _, _, findings = _build_ctx(ctx)
+    items = tuple(plan_schedules(pctx))
+    return UnitResult(family="schedules", payload={"items": items, "findings": tuple(findings)}, report_fragment={"count": len(items)})
+
+
+def _handle_topology(ctx: UnitContext) -> UnitResult:
+    pctx, _, _, findings = _build_ctx(ctx)
+    interfaces = tuple(plan_interfaces(pctx))
+    vpn_res = plan_vpn(pctx, interfaces)
+    tunnel_map = getattr(vpn_res, "tunnel_to_phase1", None) or {}
+    vpn_items = tuple(vpn_res[0]) if isinstance(vpn_res, tuple) else tuple(getattr(vpn_res, "items", ()))
+    zones = tuple(plan_zones(pctx, interfaces, tunnel_to_phase1=tunnel_map))
+    routes = tuple(plan_routes(pctx, interfaces, tunnel_to_phase1=tunnel_map))
+    return UnitResult(
+        family="topology",
+        payload={
+            "interfaces": interfaces,
+            "zones": zones,
+            "routes": routes,
+            "vpn": vpn_items,
+            "findings": tuple(findings),
+        },
+        report_fragment={"interfaces": len(interfaces), "zones": len(zones), "routes": len(routes), "vpn": len(vpn_items)},
+    )
+
+
+def _handle_nat(ctx: UnitContext) -> UnitResult:
+    pctx, _, _, findings = _build_ctx(ctx)
+    nat_items = tuple(plan_nat(pctx))
+    return UnitResult(family="nat", payload={"items": nat_items, "findings": tuple(findings)}, report_fragment={"count": len(nat_items)})
+
+
+def _handle_policies(ctx: UnitContext) -> UnitResult:
+    pctx, _, _, findings = _build_ctx(ctx)
+    policies = tuple(plan_policies(pctx))
+    topo = ctx.dependency_results.get("topology")
+    zones = topo.payload.get("zones", ()) if topo and isinstance(topo.payload, dict) else ()
+    defaults = tuple(plan_default_policies(pctx, zones, policies, start_index=len(policies) + 1))
+    nat_res = ctx.dependency_results.get("nat")
+    nat_items = list(nat_res.payload.get("items", ())) if nat_res and isinstance(nat_res.payload, dict) else []
+    linked = link_nat_and_policies(pctx, nat_items, list(policies))
+    if isinstance(linked, tuple) and len(linked) == 2:
+        nat_items, policies_linked = tuple(linked[0]), tuple(linked[1])
+    else:
+        nat_items, policies_linked = tuple(nat_items), policies
+    return UnitResult(
+        family="policies",
+        payload={
+            "policies": policies_linked,
+            "default_policies": defaults,
+            "nat_items": nat_items,
+            "findings": tuple(findings),
+        },
+        report_fragment={"policies": len(policies_linked), "default_policies": len(defaults)},
+    )
+
 
 CAPABILITIES: tuple[ConversionCapability, ...] = (
     ConversionCapability(
@@ -15,85 +146,232 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
         display_name="Addresses & Address Groups",
         source_selector="addresses",
         eligibility="IPv4/IPv6 addresses and address groups within selected VSYS",
-        required_mappings=(),
-        handler="planner",
-        dependencies=(),
-        cache_boundary="object",
-        scopes=FULL_ADDR,
+        handler=_handle_addresses,
         global_mapping_keys=("source_scope", "vdom"),
+        cache_boundary="family",
+        scopes=FULL_ADDR,
     ),
     ConversionCapability(
         family="services",
         display_name="Services & Service Groups",
         source_selector="services",
         eligibility="Custom TCP/UDP services and groups within selected VSYS",
-        required_mappings=(),
-        handler="planner",
-        dependencies=(),
-        cache_boundary="object",
-        scopes=FULL_SVC,
+        handler=_handle_services,
         global_mapping_keys=("source_scope", "vdom"),
+        cache_boundary="family",
+        scopes=FULL_SVC,
     ),
     ConversionCapability(
         family="schedules",
         display_name="Schedules",
         source_selector="schedules",
         eligibility="PAN-OS schedules within selected VSYS",
-        required_mappings=(),
-        handler="planner",
-        dependencies=(),
-        cache_boundary="object",
-        scopes=FULL_OBJ,
+        handler=_handle_schedules,
         global_mapping_keys=("source_scope", "vdom"),
-    ),
-    ConversionCapability(
-        family="interfaces",
-        display_name="Interfaces & Zones",
-        source_selector="interfaces",
-        eligibility="Mapped L3/subinterface/tunnel interfaces and zones",
-        required_mappings=("interface_map", "zone_map"),
-        handler="planner",
-        dependencies=(),
         cache_boundary="family",
-        scopes=FULL,
-        global_mapping_keys=("source_scope", "vdom"),
+        scopes=FULL_OBJ,
     ),
     ConversionCapability(
-        family="routing",
-        display_name="Static Routes",
-        source_selector="static_routes",
-        eligibility="Static routes referencing mapped interfaces",
-        required_mappings=("interface_map",),
-        handler="planner",
-        dependencies=("interfaces",),
+        family="topology",
+        display_name="Interfaces, Zones, Routes & VPN",
+        source_selector="interfaces",
+        eligibility="Mapped L3/subinterface/tunnel interfaces, zones, routes, and IPsec VPN",
+        handler=_handle_topology,
+        required_mappings=("interface_map", "zone_map"),
+        global_mapping_keys=("source_scope", "vdom"),
         cache_boundary="atomic_group",
         scopes=FULL,
-        global_mapping_keys=("source_scope", "vdom"),
     ),
     ConversionCapability(
         family="nat",
         display_name="NAT Rules",
         source_selector="nat_rules",
         eligibility="Supported NAT rules in FortiGate Central NAT mode",
+        handler=_handle_nat,
         required_mappings=("interface_map", "zone_map"),
-        handler="planner",
-        dependencies=("addresses", "services", "interfaces"),
+        global_mapping_keys=("source_scope", "vdom"),
+        dependencies=("addresses", "services", "topology"),
         cache_boundary="atomic_group",
         scopes=FULL,
-        global_mapping_keys=("source_scope", "vdom"),
     ),
     ConversionCapability(
         family="policies",
         display_name="Security Rules",
         source_selector="security_rules",
         eligibility="Ordered PAN-OS security rules within selected scope",
+        handler=_handle_policies,
         required_mappings=("interface_map", "zone_map", "policy_settings"),
-        handler="planner",
-        dependencies=("addresses", "services", "schedules", "interfaces", "nat"),
+        global_mapping_keys=("source_scope", "vdom"),
+        dependencies=("addresses", "services", "schedules", "topology", "nat"),
         cache_boundary="atomic_group",
         scopes=FULL,
-        global_mapping_keys=("source_scope", "vdom"),
     ),
 )
 
-__all__ = ["CAPABILITIES"]
+
+class PaloAltoToFortiGateProvider:
+    pair_id = "palo_alto_to_fortigate"
+    source_vendor = "palo_alto"
+    target_vendor = "fortigate"
+    target_version = "7.4.6"
+    converter_version = "2"
+
+    def capabilities(self) -> tuple[ConversionCapability, ...]:
+        return CAPABILITIES
+
+    def finalize(
+        self,
+        unit_results: Mapping[str, UnitResult],
+        *,
+        analysis: Any,
+        source_digest: str,
+        scope: str,
+        target_settings: Mapping[str, Any],
+        mappings: Mapping[str, Any],
+        selected_keys: frozenset[str] | None,
+    ) -> AssembledOutput:
+        source = getattr(analysis, "config", analysis)
+        derived = getattr(analysis, "derived", None)
+        merged = {**dict(target_settings), **dict(mappings)}
+        requested = FGMigrationOptions(**merged)
+        parsed, proposals = build_target_proposals(source, derived, requested, planning_scope=scope)
+        sel_scope, _ = select_source_scope(source, parsed)
+
+        def _items(fam: str, key: str = "items") -> tuple:
+            res = unit_results.get(fam)
+            if res is None or not isinstance(res.payload, dict):
+                return ()
+            return tuple(res.payload.get(key, ()))
+
+        pol_res = unit_results.get("policies")
+        nat_items = _items("policies", "nat_items") if pol_res else _items("nat", "items")
+        all_plan_items = (
+            *_items("addresses"),
+            *_items("services"),
+            *_items("schedules"),
+            *_items("topology", "interfaces"),
+            *_items("topology", "zones"),
+            *_items("topology", "routes"),
+            *_items("topology", "vpn"),
+            *nat_items,
+            *_items("policies", "policies"),
+            *_items("policies", "default_policies"),
+        )
+        all_findings: list[Any] = []
+        for res in unit_results.values():
+            if isinstance(res.payload, dict):
+                all_findings.extend(res.payload.get("findings", ()))
+
+        plan = FGMigrationPlan(
+            items=all_plan_items,
+            findings=tuple(dict.fromkeys(all_findings)),
+        )
+        validation = getattr(analysis, "validation", None)
+        issues = getattr(validation, "issues", ()) if validation is not None else ()
+        scoped = classify_validation_findings(issues, plan.items, sel_scope)
+        if scoped:
+            plan = replace(
+                plan,
+                scoped_findings=tuple(dict.fromkeys((*plan.scoped_findings, *scoped))),
+                findings=tuple(dict.fromkeys((*plan.findings, *(f.message for f in scoped if f.scope == "GLOBAL_FATAL")))),
+            )
+
+        renderer = FGCLIRenderer()
+        rows = renderer.describe(plan)
+        ready_keys: set[str] = set()
+        items: list[ConversionItem] = []
+        for row in rows:
+            disp = row.get("render_disposition", "")
+            blockers = row.get("blocking_reasons") or row.get("blockers") or ()
+            if (disp in _READY and not blockers) or disp == "REUSE":
+                st = ConversionItemStatus.CONVERTED
+                ready_keys.add(row["key"])
+            elif any("missing" in str(b).lower() or "mapping" in str(b).lower() or "required" in str(b).lower() for b in blockers):
+                st = ConversionItemStatus.NEEDS_INPUT
+            elif disp == "EXCLUDE":
+                st = ConversionItemStatus.EXCLUDED
+            else:
+                st = ConversionItemStatus.BLOCKED
+            items.append(ConversionItem(
+                key=row["key"],
+                family=str(row.get("family", row.get("object_type", "general"))),
+                source_scope=str(row.get("source_scope", parsed.source_scope or "")),
+                source_kind=str(row.get("source_kind", row.get("object_type", ""))),
+                source_name=str(row.get("source_name", row["key"])),
+                target_kind=str(row.get("target_kind", "")),
+                target_name=str(row.get("target_name", "")),
+                status=st,
+                reason="; ".join(str(b) for b in blockers) or None,
+                dependencies=tuple(row.get("dependencies") or ()),
+                selectable=st is ConversionItemStatus.CONVERTED,
+            ))
+
+        approved = ready_keys if selected_keys is None else (ready_keys & set(selected_keys))
+        rendered = renderer.render(plan, parsed, approved=approved)
+
+        if scope == "full":
+            raw_reqs = build_mapping_requirements(source, derived, parsed)
+        else:
+            raw_reqs = [
+                {"key": "source_scope", "label": "Source device / VSYS", "choices": source_scopes(source), "value": parsed.source_scope},
+                {"key": "vdom", "label": "Target VDOM", "value": parsed.vdom},
+            ]
+        prop_map = {r["key"]: r for r in proposals}
+        mapping_fields = [
+            ConversionMappingField(
+                key=req["key"],
+                label=req.get("label", req["key"]),
+                family=req.get("family", "general"),
+                value=req.get("value"),
+                suggested_value=prop_map[req["key"]]["value"] if req["key"] in prop_map else req.get("suggested_value"),
+                required=bool(req.get("required", True)),
+                choices=tuple(req.get("choices") or ()),
+                status="confirmed" if req.get("value") not in (None, "") else "pending",
+                reason=req.get("reason") or (prop_map[req["key"]].get("evidence_source") if req["key"] in prop_map else None),
+            )
+            for req in raw_reqs
+        ]
+
+        diagnostics = [
+            ConversionDiagnostic(
+                code=getattr(f, "code", "SCOPED_FINDING"),
+                severity="error" if getattr(f, "scope", "") == "GLOBAL_FATAL" else "warning",
+                message=getattr(f, "message", str(f)),
+                family="general",
+            )
+            for f in plan.scoped_findings
+        ]
+
+        plan_status = rendered.report.get("plan_status", "PARTIAL")
+        if scope != "full":
+            plan_status = "PARTIAL"
+        if not rendered.commands and not ready_keys:
+            status = ConversionStatus.NEEDS_INPUT if any(m.required and m.status == "pending" for m in mapping_fields) else ConversionStatus.BLOCKED
+        elif plan_status == "READY":
+            status = ConversionStatus.READY
+        elif plan_status == "READY_NO_CHANGES":
+            status = ConversionStatus.NO_CHANGES
+        else:
+            status = ConversionStatus.PARTIAL
+
+        effective = (
+            [{**asdict(r), "identity": list(r.identity)} for r in derived.effective_values if r.identity[0] == parsed.source_scope]
+            if derived is not None and scope == "full"
+            else []
+        )
+        return AssembledOutput(
+            status=status,
+            commands=tuple(rendered.commands),
+            items=tuple(items),
+            mappings=tuple(mapping_fields),
+            diagnostics=tuple(diagnostics),
+            report={
+                **rendered.report,
+                "target_proposals": proposals,
+                "effective_values": effective,
+            },
+            is_partial=status is not ConversionStatus.READY,
+        )
+
+
+__all__ = ["CAPABILITIES", "PaloAltoToFortiGateProvider"]

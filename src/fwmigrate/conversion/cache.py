@@ -1,13 +1,17 @@
 """Bounded, session-isolated, in-memory conversion cache (L2, L3, L4).
 
 L1 (source analysis and indexes) is reused directly from AnalysisCache.
+L2 stores scope-filtered candidate selections and outside-scope counts.
+L3 stores actual converted and validated UnitResult entries by unit fingerprint.
+L4 stores retained ConversionSession objects and final ConversionOutput bytes.
 No Redis, SQLite, disk persistence, or external cache infrastructure is used.
 """
 
 from __future__ import annotations
 
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from sys import getsizeof
 from threading import RLock
 import time
 from typing import Any
@@ -17,7 +21,26 @@ from .contracts import ConversionSession
 DEFAULT_MAX_SESSIONS = 16
 DEFAULT_MAX_SCOPE_ENTRIES = 64
 DEFAULT_MAX_UNIT_ENTRIES = 512
+DEFAULT_MAX_BYTES = 128 * 1024 * 1024
 DEFAULT_TTL_SECONDS = 1800.0
+
+
+def _approx_size(value: Any) -> int:
+    seen: set[int] = set()
+    stack = [value]
+    total = 0
+    while stack and len(seen) < 2000:
+        item = stack.pop()
+        ident = id(item)
+        if ident in seen:
+            continue
+        seen.add(ident)
+        total += getsizeof(item)
+        if isinstance(item, dict):
+            stack.extend(item.values())
+        elif isinstance(item, (list, tuple, set, frozenset)):
+            stack.extend(item)
+    return total
 
 
 @dataclass(slots=True)
@@ -44,6 +67,7 @@ class CacheStats:
 class _TimedEntry:
     value: Any
     expires_at: float
+    size_bytes: int
     session_id: str | None = None
     pair_id: str | None = None
     source_digest: str | None = None
@@ -51,7 +75,7 @@ class _TimedEntry:
 
 
 class ConversionCache:
-    """Thread-safe bounded LRU+TTL in-memory cache for conversion layers L2-L4."""
+    """Thread-safe bounded LRU+TTL+byte-budget in-memory cache for L2-L4."""
 
     def __init__(
         self,
@@ -59,36 +83,43 @@ class ConversionCache:
         max_sessions: int = DEFAULT_MAX_SESSIONS,
         max_scope_entries: int = DEFAULT_MAX_SCOPE_ENTRIES,
         max_unit_entries: int = DEFAULT_MAX_UNIT_ENTRIES,
+        max_bytes: int = DEFAULT_MAX_BYTES,
         ttl_seconds: float = DEFAULT_TTL_SECONDS,
     ) -> None:
         self._max_sessions = max(1, int(max_sessions))
         self._max_scope_entries = max(1, int(max_scope_entries))
         self._max_unit_entries = max(1, int(max_unit_entries))
+        self._max_bytes = max(1024, int(max_bytes))
         self._ttl_seconds = float(ttl_seconds)
         self._lock = RLock()
         self._scope: OrderedDict[str, _TimedEntry] = OrderedDict()
         self._units: OrderedDict[str, _TimedEntry] = OrderedDict()
         self._sessions: OrderedDict[str, ConversionSession] = OrderedDict()
         self._session_expires: dict[str, float] = {}
+        self._unit_bytes = 0
         self.stats = CacheStats()
 
     def _now(self) -> float:
         return time.monotonic()
 
-    def _prune_expired(self, store: OrderedDict[str, _TimedEntry], now: float) -> None:
-        expired = [k for k, v in store.items() if now >= v.expires_at]
-        for k in expired:
-            del store[k]
+    def _prune_expired_scope(self, now: float) -> None:
+        for k in [k for k, v in self._scope.items() if now >= v.expires_at]:
+            del self._scope[k]
+            self.stats.evictions += 1
+
+    def _prune_expired_units(self, now: float) -> None:
+        for k in [k for k, v in self._units.items() if now >= v.expires_at]:
+            removed = self._units.pop(k)
+            self._unit_bytes -= removed.size_bytes
             self.stats.evictions += 1
 
     def _prune_sessions(self, now: float) -> None:
-        expired = [k for k, exp in self._session_expires.items() if now >= exp]
-        for k in expired:
+        for k in [k for k, exp in self._session_expires.items() if now >= exp]:
             self._sessions.pop(k, None)
             self._session_expires.pop(k, None)
             self.stats.evictions += 1
 
-    # --- L2: Scope cache ---
+    # --- L2: Scope & candidate selection cache ---
     def get_scope(self, key: str) -> Any | None:
         with self._lock:
             now = self._now()
@@ -108,10 +139,11 @@ class ConversionCache:
     def put_scope(self, key: str, value: Any, *, session_id: str | None = None) -> None:
         with self._lock:
             now = self._now()
-            self._prune_expired(self._scope, now)
+            self._prune_expired_scope(now)
             self._scope[key] = _TimedEntry(
                 value=value,
                 expires_at=now + self._ttl_seconds,
+                size_bytes=0,
                 session_id=session_id,
             )
             self._scope.move_to_end(key)
@@ -119,7 +151,7 @@ class ConversionCache:
                 self._scope.popitem(last=False)
                 self.stats.evictions += 1
 
-    # --- L3: Unit / family conversion cache ---
+    # --- L3: Real converted & validated unit cache ---
     def get_unit(self, key: str) -> Any | None:
         with self._lock:
             now = self._now()
@@ -128,7 +160,8 @@ class ConversionCache:
                 self.stats.l3_misses += 1
                 return None
             if now >= entry.expires_at:
-                del self._units[key]
+                removed = self._units.pop(key)
+                self._unit_bytes -= removed.size_bytes
                 self.stats.evictions += 1
                 self.stats.l3_misses += 1
                 return None
@@ -146,46 +179,32 @@ class ConversionCache:
         source_digest: str | None = None,
         family: str | None = None,
     ) -> None:
+        size = _approx_size(value)
         with self._lock:
             now = self._now()
-            self._prune_expired(self._units, now)
+            self._prune_expired_units(now)
+            if key in self._units:
+                self._unit_bytes -= self._units[key].size_bytes
             self._units[key] = _TimedEntry(
                 value=value,
                 expires_at=now + self._ttl_seconds,
+                size_bytes=size,
                 session_id=session_id,
                 pair_id=pair_id,
                 source_digest=source_digest,
                 family=family,
             )
+            self._unit_bytes += size
             self._units.move_to_end(key)
-            while len(self._units) > self._max_unit_entries:
-                self._units.popitem(last=False)
+            while (len(self._units) > self._max_unit_entries or self._unit_bytes > self._max_bytes) and self._units:
+                _, evicted = self._units.popitem(last=False)
+                self._unit_bytes -= evicted.size_bytes
                 self.stats.evictions += 1
 
-    def invalidate_units(
-        self,
-        *,
-        session_id: str | None = None,
-        pair_id: str | None = None,
-        source_digest: str | None = None,
-        families: frozenset[str] | None = None,
-    ) -> int:
+    def unit_count(self) -> int:
         with self._lock:
-            removed = 0
-            keys = list(self._units.keys())
-            for key in keys:
-                entry = self._units[key]
-                if session_id is not None and entry.session_id != session_id:
-                    continue
-                if pair_id is not None and entry.pair_id != pair_id:
-                    continue
-                if source_digest is not None and entry.source_digest != source_digest:
-                    continue
-                if families is not None and entry.family not in families:
-                    continue
-                del self._units[key]
-                removed += 1
-            return removed
+            self._prune_expired_units(self._now())
+            return len(self._units)
 
     # --- L4: Session & assembled output store ---
     def get_session(self, conversion_id: str, *, session_id: str | None = None) -> ConversionSession | None:
@@ -200,9 +219,9 @@ class ConversionCache:
                 self._session_expires.pop(conversion_id, None)
                 self.stats.evictions += 1
                 return None
-            if session_id is not None and conv.session_id != session_id:
-                return None
             if conv.session_id is not None and session_id != conv.session_id:
+                return None
+            if session_id is not None and conv.session_id != session_id:
                 return None
             self._sessions.move_to_end(conversion_id)
             self.stats.l4_hits += 1
@@ -239,12 +258,14 @@ class ConversionCache:
             for k in [k for k, v in self._scope.items() if v.session_id == session_id]:
                 self._scope.pop(k, None)
             for k in [k for k, v in self._units.items() if v.session_id == session_id]:
-                self._units.pop(k, None)
+                removed = self._units.pop(k)
+                self._unit_bytes -= removed.size_bytes
 
     def clear_all(self) -> None:
         with self._lock:
             self._scope.clear()
             self._units.clear()
+            self._unit_bytes = 0
             self._sessions.clear()
             self._session_expires.clear()
 
@@ -257,6 +278,7 @@ class ConversionCache:
 __all__ = [
     "CacheStats",
     "ConversionCache",
+    "DEFAULT_MAX_BYTES",
     "DEFAULT_MAX_SCOPE_ENTRIES",
     "DEFAULT_MAX_SESSIONS",
     "DEFAULT_MAX_UNIT_ENTRIES",

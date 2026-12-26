@@ -14,7 +14,8 @@ from flask import current_app, has_app_context, has_request_context, request, se
 from fwmigrate.application.contracts import AnalysisResult, SourceInput
 from fwmigrate.application.dependencies import ApplicationDependencies, build_application_dependencies
 from fwmigrate.application.errors import SourceCacheExpired, SourceDecodeError, SourceLimitError
-from fwmigrate.application.migration.design import clone_analysis, require_complete_collection
+from fwmigrate.conversion.engine import require_complete_collection
+from fwmigrate.conversion.registry import conversion_pairs
 from fwmigrate.application.source.intake import (
     SourceIntakeService,
     compute_source_digest,  # noqa: F401
@@ -22,8 +23,6 @@ from fwmigrate.application.source.intake import (
 )
 from fwmigrate.collection import source_collectors
 from fwmigrate.collection.snapshot import MAX_BYTES
-from fwmigrate.conversion import migration_planners
-from fwmigrate.conversion.workflow_registry import migration_workflows
 from fwmigrate.source_reporting import source_reporters
 from .reporting import ConfigurationDecodeError, SourceSizeError
 
@@ -96,8 +95,7 @@ def build_app_dependencies(*, collector_registry: Any = None, use_cache: bool = 
         base=base,
         source_reporters=source_reporters,
         source_collectors=active_collectors,
-        migration_planners=migration_planners,
-        migration_workflows=migration_workflows,
+        conversion_pairs=conversion_pairs,
         analysis_cache=analysis_cache,
         sealed_source_store=sealed_source_store,
         source_session_store=source_session_store,
@@ -195,7 +193,9 @@ def analyze_request_source(payload, vendor, *, target=False, metrics=None, use_c
 
 def _clone_preview(entry):
     """Give pair-specific transforms their own mutable view of cached analysis."""
-    return clone_analysis(entry)
+    from copy import deepcopy
+
+    return deepcopy(entry.analysis)
 
 
 def _require_complete_collection(entry):

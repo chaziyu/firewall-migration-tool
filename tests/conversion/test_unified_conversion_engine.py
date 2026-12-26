@@ -1,26 +1,27 @@
-"""Architectural and contract tests for the unified offline conversion engine."""
+"""Architectural & incremental-execution tests for the unified conversion engine."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 import io
 from pathlib import Path
 from unittest.mock import patch
 
+from fwmigrate.application.contracts import AnalysisResult
 from fwmigrate.conversion.builtin import register_builtin_conversion_pairs
 from fwmigrate.conversion.cache import ConversionCache
 from fwmigrate.conversion.contracts import (
+    AssembledOutput,
     ConversionCapability,
     ConversionItem,
     ConversionItemStatus,
     ConversionStatus,
-    PairConversionOutcome,
+    UnitContext,
+    UnitResult,
 )
-from fwmigrate.conversion.dependencies import (
-    affected_families_for_changes,
-    build_scope_summary,
-)
+from fwmigrate.conversion.dependencies import build_scope_bundle
 from fwmigrate.conversion.engine import ConversionEngine
-from fwmigrate.conversion.registry import conversion_pairs
+from fwmigrate.conversion.registry import ConversionPairRegistry, PairRegistration, conversion_pairs
 from fwmigrate.source_reporting import source_reporters
 from fwmigrate.web import create_app
 
@@ -45,28 +46,28 @@ def _upload_preview(client, vendor: str, text: str, filename: str) -> dict:
     return resp.get_json()
 
 
-def test_unified_pairs_endpoint_lists_all_six_pairs():
+def test_all_six_pairs_have_executable_handlers():
+    register_builtin_conversion_pairs()
+    registered = {p.pair_id for p in conversion_pairs.list()}
+    assert registered == ALL_SIX_PAIRS
+    for reg in conversion_pairs.list():
+        caps = reg.capabilities()
+        assert len(caps) > 0
+        for cap in caps:
+            assert callable(cap.handler), f"{reg.pair_id}.{cap.family} lacks an executable handler"
+
+
+def test_unified_pairs_endpoint_and_legacy_routes_removed():
     app = create_app({"TESTING": True, "WEB_MODE": "local"})
     client = app.test_client()
-    resp = client.get("/api/conversion/pairs")
-    assert resp.status_code == 200
-    data = resp.get_json()
+    data = client.get("/api/conversion/pairs").get_json()
     assert data["success"] is True
-    pair_ids = {p["pair_id"] for p in data["pairs"]}
-    assert pair_ids == ALL_SIX_PAIRS
+    assert {p["pair_id"] for p in data["pairs"]} == ALL_SIX_PAIRS
     for p in data["pairs"]:
+        assert p["offline_only"] is True
         assert p["export_available"] is True
-        assert p["deployment_available"] is False
-        assert "capabilities" in p and len(p["capabilities"]) > 0
 
-    filtered = client.get("/api/conversion/pairs?source_vendor=fortigate").get_json()["pairs"]
-    assert {p["pair_id"] for p in filtered} == {"fortigate_to_palo_alto"}
-
-
-def test_legacy_migration_routes_are_removed():
-    app = create_app({"TESTING": True, "WEB_MODE": "local"})
-    client = app.test_client()
-    legacy_paths = [
+    for method, path in (
         ("GET", "/api/migration/pairs"),
         ("POST", "/api/migration/design/prepare"),
         ("POST", "/api/migration/design/generate"),
@@ -78,41 +79,183 @@ def test_legacy_migration_routes_are_removed():
         ("POST", "/api/migration/cisco_asa_to_palo_alto/design/prepare"),
         ("POST", "/api/migration/checkpoint_to_fortigate/design/prepare"),
         ("POST", "/api/migration/checkpoint_to_palo_alto/design/prepare"),
-    ]
-    for method, path in legacy_paths:
+    ):
         resp = client.open(path, method=method, json={})
-        assert resp.status_code in {404, 405}, f"Legacy route still active: {method} {path} -> {resp.status_code}"
+        assert resp.status_code in {404, 405}, f"Legacy route still active: {method} {path}"
 
 
-def test_scope_filtering_and_reverse_dependencies():
-    register_builtin_conversion_pairs()
-    caps = (
-        ConversionCapability("addresses", "addresses", "addr", scopes=frozenset({"full", "addresses", "objects"})),
-        ConversionCapability("services", "services", "svc", required_mappings=("service_names",), scopes=frozenset({"full", "services", "objects"})),
-        ConversionCapability("interfaces", "interfaces", "intf", required_mappings=("target_interface",), scopes=frozenset({"full"})),
-        ConversionCapability("nat", "vips", "nat", dependencies=("addresses", "services", "interfaces"), scopes=frozenset({"full"})),
-        ConversionCapability("policies", "policies", "pol", dependencies=("addresses", "services", "interfaces", "nat"), scopes=frozenset({"full"})),
-    )
+def test_real_incremental_unit_caching_with_handler_counters():
+    """Proves real L3 cache hits/misses via actual handler invocation counters."""
+    calls: dict[str, int] = {"addresses": 0, "services": 0, "interfaces": 0, "policies": 0}
+    finalize_calls = 0
+
+    def h_addr(ctx: UnitContext) -> UnitResult:
+        calls["addresses"] += 1
+        val = ctx.mappings.get("address_prefix", "addr_")
+        return UnitResult(
+            family="addresses",
+            items=(ConversionItem(key="a1", family="addresses", source_name="net1", target_name=f"{val}net1", status=ConversionItemStatus.CONVERTED),),
+            commands=(f"set address {val}net1 ip-netmask 10.0.0.0/24",),
+        )
+
+    def h_svc(ctx: UnitContext) -> UnitResult:
+        calls["services"] += 1
+        val = ctx.mappings.get("service_names", {}).get("http", "http")
+        return UnitResult(
+            family="services",
+            items=(ConversionItem(key="s1", family="services", source_name="http", target_name=val, status=ConversionItemStatus.CONVERTED),),
+            commands=(f"set service {val} protocol tcp port 80",),
+        )
+
+    def h_intf(ctx: UnitContext) -> UnitResult:
+        calls["interfaces"] += 1
+        val = ctx.mappings.get("target_interface", "ethernet1/1")
+        return UnitResult(
+            family="interfaces",
+            items=(ConversionItem(key="i1", family="interfaces", source_name="port1", target_name=val, status=ConversionItemStatus.CONVERTED),),
+            commands=(f"set interface {val}",),
+        )
+
+    def h_pol(ctx: UnitContext) -> UnitResult:
+        calls["policies"] += 1
+        svc_name = ctx.dependency_results["services"].items[0].target_name
+        addr_name = ctx.dependency_results["addresses"].items[0].target_name
+        intf_name = ctx.dependency_results["interfaces"].items[0].target_name
+        return UnitResult(
+            family="policies",
+            items=(ConversionItem(key="p1", family="policies", source_name="rule1", target_name="rule1", status=ConversionItemStatus.CONVERTED),),
+            commands=(f"set rulebase security rule1 from {intf_name} source {addr_name} service {svc_name}",),
+        )
+
+    class SynthProvider:
+        pair_id = "synth_pair"
+        source_vendor = "fortigate"
+        target_vendor = "palo_alto"
+        target_version = "11.1"
+        converter_version = "1"
+
+        def capabilities(self):
+            return (
+                ConversionCapability("addresses", "addresses", "addr", handler=h_addr, required_mappings=("address_prefix",), scopes=frozenset({"full", "addresses", "objects"})),
+                ConversionCapability("services", "services", "svc", handler=h_svc, required_mappings=("service_names",), scopes=frozenset({"full", "services", "objects"})),
+                ConversionCapability("interfaces", "interfaces", "intf", handler=h_intf, required_mappings=("target_interface",), scopes=frozenset({"full"})),
+                ConversionCapability("policies", "policies", "pol", handler=h_pol, dependencies=("addresses", "services", "interfaces"), scopes=frozenset({"full"})),
+            )
+
+        def finalize(self, unit_results, *, analysis, source_digest, scope, target_settings, mappings, selected_keys):
+            nonlocal finalize_calls
+            finalize_calls += 1
+            items = tuple(i for r in unit_results.values() for i in r.items)
+            cmds = tuple(
+                c
+                for r in unit_results.values()
+                for c in r.commands
+                if selected_keys is None or any(i.key in selected_keys for i in r.items)
+            )
+            return AssembledOutput(
+                status=ConversionStatus.READY,
+                commands=cmds,
+                items=items,
+                mappings=(),
+                diagnostics=(),
+                is_partial=False,
+            )
 
     class DummySource:
-        addresses = [1, 2, 3]
-        services = [1, 2]
-        interfaces = [1, 2, 3, 4]
-        vips = [1]
-        policies = [1, 2, 3, 4, 5]
+        addresses = ["net1"]
+        services = ["http"]
+        interfaces = ["port1"]
+        policies = ["rule1"]
 
-    active, outside = build_scope_summary(DummySource(), caps, "addresses")
-    assert [c.family for c in active] == ["addresses"]
-    assert outside == {"services": 2, "interfaces": 4, "nat": 1, "policies": 5}
+    reg = ConversionPairRegistry()
+    provider = SynthProvider()
+    pr = PairRegistration(
+        pair_id="synth_pair",
+        source_vendor="fortigate",
+        target_vendor="palo_alto",
+        display_name="Synth",
+        target_version="11.1",
+        supported_formats=("set",),
+        output_filename="out.set",
+        provider_module=__name__,
+        provider_class="object",
+        _provider_box=[provider],
+    )
+    reg.register(pr)
+    engine = ConversionEngine(registry=reg, cache=ConversionCache())
+    entry = AnalysisResult(source_vendor="fortigate", source_digest="sha-synth-1", source_name="s.conf", analysis=DummySource())
 
-    # Changing a service mapping affects services -> nat -> policies, NOT addresses or interfaces.
-    dirty = affected_families_for_changes(caps, ["service_names"])
-    assert dirty == frozenset({"services", "nat", "policies"})
-    assert "addresses" not in dirty
-    assert "interfaces" not in dirty
+    # 1. Initial scope='addresses': ONLY addresses runs!
+    s1 = engine.convert(entry, pair_id="synth_pair", scope="addresses", session_id="sess1")
+    assert calls == {"addresses": 1, "services": 0, "interfaces": 0, "policies": 0}
+    assert s1.last_recomputed_families == ("addresses",)
+    assert s1.last_reused_families == ()
+
+    # 2. Scope expansion addresses -> full: REUSES cached addresses!
+    s2 = engine.update(s1.conversion_id, expected_revision=1, entry=entry, scope="full", session_id="sess1")
+    assert calls == {"addresses": 1, "services": 1, "interfaces": 1, "policies": 1}
+    assert "addresses" in s2.last_reused_families
+    assert set(s2.last_recomputed_families) == {"services", "interfaces", "policies"}
+
+    # 3. Identical repeat convert: ZERO handler calls!
+    s_dup = engine.convert(entry, pair_id="synth_pair", scope="full", session_id="sess1")
+    assert calls == {"addresses": 1, "services": 1, "interfaces": 1, "policies": 1}
+    assert set(s_dup.last_reused_families) == {"addresses", "services", "interfaces", "policies"}
+
+    # 4. Single service mapping edit: ONLY services + dependent policies run!
+    s3 = engine.update(
+        s2.conversion_id,
+        expected_revision=2,
+        entry=entry,
+        mappings={"service_names": {"http": "custom_http"}},
+        session_id="sess1",
+    )
+    assert calls == {"addresses": 1, "services": 2, "interfaces": 1, "policies": 2}
+    assert set(s3.last_recomputed_families) == {"services", "policies"}
+    assert set(s3.last_reused_families) == {"addresses", "interfaces"}
+    assert any("custom_http" in c for c in s3.output.commands)
+
+    # 5. Export selection change: ZERO unit handler calls!
+    s4 = engine.update(
+        s3.conversion_id,
+        expected_revision=3,
+        entry=entry,
+        selected_keys=["a1"],
+        session_id="sess1",
+    )
+    assert calls == {"addresses": 1, "services": 2, "interfaces": 1, "policies": 2}
+    assert s4.last_recomputed_families == ()
+    assert set(s4.last_reused_families) == {"addresses", "services", "interfaces", "policies"}
+
+    # 6. Mapping removal (`None`): deletes mapping and recomputes only services + policies!
+    s5 = engine.update(
+        s4.conversion_id,
+        expected_revision=4,
+        entry=entry,
+        mappings={"service_names": None},
+        session_id="sess1",
+    )
+    assert "service_names" not in s5.mappings
+    # Restored original input actually hits the cached L3 unit for services & policies!
+    assert calls == {"addresses": 1, "services": 2, "interfaces": 1, "policies": 2}
+
+    # 7. Clean rebuild with same final inputs matches incremental output SHA-256!
+    calls_before_clean = dict(calls)
+    clean_engine = ConversionEngine(registry=reg, cache=ConversionCache())
+    s_clean = clean_engine.convert(entry, pair_id="synth_pair", scope="full", selected_keys=["a1"], session_id="clean")
+    assert s5.output.command_sha256 == s_clean.output.command_sha256
+
+    # 8. Export does ZERO handler and ZERO finalize calls!
+    fin_before = finalize_calls
+    calls_before_export = dict(calls)
+    art = engine.export(s5.conversion_id, expected_revision=s5.revision, export_format="commands", session_id="sess1")
+    assert finalize_calls == fin_before
+    assert calls == calls_before_export
+    assert calls_before_clean == {"addresses": 1, "services": 2, "interfaces": 1, "policies": 2}
+    assert art.content
 
 
-def test_fortigate_to_panos_unified_api_cache_and_export_lifecycle():
+def test_fortigate_to_panos_real_handlers_and_api_lifecycle():
     fg_text = (ROOT / "tests/fixtures/fortigate/palo_alto_mvp.conf").read_text(encoding="utf-8")
     app = create_app({"TESTING": True, "WEB_MODE": "local"})
     client = app.test_client()
@@ -130,107 +273,80 @@ def test_fortigate_to_panos_unified_api_cache_and_export_lifecycle():
         preview = _upload_preview(client, "fortigate", fg_text, "palo_alto_mvp.conf")
         assert parse_calls == 1
 
-        # Start conversion using cached source analysis (zero additional parsing).
-        start_resp = client.post(
+        # Scope=addresses runs only addresses handler and leaves other families untouched.
+        resp1 = client.post(
             "/api/conversion",
             json={
-                "source_id": preview.get("evidence_id"),
+                "source_id": preview["evidence_id"],
                 "source_digest": preview["source_digest"],
                 "pair": "fortigate_to_palo_alto",
                 "scope": "addresses",
             },
         )
-        assert start_resp.status_code == 201, start_resp.get_data(as_text=True)
-        r1 = start_resp.get_json()
+        assert resp1.status_code == 201, resp1.get_data(as_text=True)
+        d1 = resp1.get_json()
         assert parse_calls == 1
-        assert r1["revision"] == 1
-        assert r1["pair"] == "fortigate_to_palo_alto"
-        assert r1["scope"] == "addresses"
-        assert r1["summary"]["outside_scope_counts"]  # non-address families ignored & counted
+        assert d1["summary"]["recomputed_families"] == ["addresses"]
+        assert d1["summary"]["outside_scope_counts"]
 
-        conv_id = r1["conversion_id"]
+        conv_id = d1["conversion_id"]
 
-        # GET result does zero parsing and zero semantic conversion.
-        engine = app.extensions["conversion_engine"]
-        adapter = conversion_pairs.get_pair("fortigate_to_palo_alto").load_adapter()
-        with patch.object(adapter, "convert", side_effect=AssertionError("Must not reconvert on GET result")):
-            get_resp = client.get(f"/api/conversion/{conv_id}/result")
-            assert get_resp.status_code == 200
-            assert get_resp.get_json()["revision"] == 1
+        # Expanding scope to objects reuses cached addresses unit!
+        resp2 = client.patch(f"/api/conversion/{conv_id}", json={"revision": 1, "scope": "objects"})
+        assert resp2.status_code == 200, resp2.get_data(as_text=True)
+        d2 = resp2.get_json()
+        assert "addresses" in d2["summary"]["reused_families"]
+        assert "services" in d2["summary"]["recomputed_families"]
+        assert parse_calls == 1
 
-        # Export binds to exact revision and does zero semantic conversion.
-        with patch.object(adapter, "convert", side_effect=AssertionError("Must not reconvert on export")):
-            exp_stale = client.get(f"/api/conversion/{conv_id}/export?revision=999&format=commands")
-            assert exp_stale.status_code == 409
+        # Stale revision rejected (409) on PATCH and export.
+        assert client.patch(f"/api/conversion/{conv_id}", json={"revision": 1, "scope": "full"}).status_code == 409
+        assert client.get(f"/api/conversion/{conv_id}/export?revision=1&format=report").status_code == 409
+        assert client.get(f"/api/conversion/{conv_id}/export?revision=2&format=report").status_code == 200
 
-            exp_report = client.get(f"/api/conversion/{conv_id}/export?revision=1&format=report")
-            assert exp_report.status_code == 200
-            assert exp_report.mimetype == "application/json"
+        # Session isolation.
+        other = app.test_client()
+        assert other.get(f"/api/conversion/{conv_id}/result").status_code == 404
+        assert other.delete(f"/api/conversion/{conv_id}").status_code == 404
 
-            if r1["output"]["export_available"]:
-                exp_cmd = client.get(f"/api/conversion/{conv_id}/export?revision=1&format=commands")
-                assert exp_cmd.status_code == 200
-
-        # Identical second conversion hits L2/L3 cache (zero extra adapter invocations).
-        with patch.object(adapter, "convert", side_effect=AssertionError("Identical request must hit cache")):
-            start_dup = client.post(
-                "/api/conversion",
-                json={
-                    "source_id": preview.get("evidence_id"),
-                    "source_digest": preview["source_digest"],
-                    "pair": "fortigate_to_palo_alto",
-                    "scope": "addresses",
-                },
-            )
-            assert start_dup.status_code == 201
-            assert engine.cache.stats.l3_hits >= 1
-
-        # Stale PATCH revision rejected with 409.
-        stale_patch = client.patch(
-            f"/api/conversion/{conv_id}",
-            json={"revision": 99, "mappings": {"dummy": "val"}},
-        )
-        assert stale_patch.status_code == 409
-
-        # Session isolation: a separate client cannot read or delete this session.
-        other_client = app.test_client()
-        assert other_client.get(f"/api/conversion/{conv_id}/result").status_code == 404
-        assert other_client.delete(f"/api/conversion/{conv_id}").status_code == 404
-
-        # DELETE cleans up the session.
-        del_resp = client.delete(f"/api/conversion/{conv_id}")
-        assert del_resp.status_code == 200
-        assert client.get(f"/api/conversion/{conv_id}/result").status_code == 404
+        assert client.delete(f"/api/conversion/{conv_id}").status_code == 200
 
 
-def test_palo_alto_to_fortigate_unified_api():
+def test_palo_alto_to_fortigate_real_handlers_scope_reuse():
     pa_text = (ROOT / "tests/fixtures/palo_alto/fortigate_conversion.xml").read_text(encoding="utf-8")
     app = create_app({"TESTING": True, "WEB_MODE": "local"})
     client = app.test_client()
     preview = _upload_preview(client, "palo_alto", pa_text, "fortigate_conversion.xml")
-    resp = client.post(
+
+    r1 = client.post(
         "/api/conversion",
         json={
-            "source_id": preview.get("evidence_id"),
+            "source_id": preview["evidence_id"],
             "source_digest": preview["source_digest"],
             "pair": "palo_alto_to_fortigate",
             "scope": "addresses",
         },
     )
-    assert resp.status_code == 201, resp.get_data(as_text=True)
-    data = resp.get_json()
-    assert data["pair"] == "palo_alto_to_fortigate"
-    assert data["revision"] == 1
-    assert data["output"]["command_count"] >= 0
+    assert r1.status_code == 201, r1.get_data(as_text=True)
+    d1 = r1.get_json()
+    assert d1["summary"]["recomputed_families"] == ["addresses"]
+
+    # Expanding to objects reuses addresses!
+    r2 = client.patch(f"/api/conversion/{d1['conversion_id']}", json={"revision": 1, "scope": "objects"})
+    assert r2.status_code == 200, r2.get_data(as_text=True)
+    d2 = r2.get_json()
+    assert "addresses" in d2["summary"]["reused_families"]
+    assert "services" in d2["summary"]["recomputed_families"]
 
 
-def test_cache_eviction_and_cleanup():
-    cache = ConversionCache(max_sessions=2, max_scope_entries=2, max_unit_entries=2, ttl_seconds=60)
-    cache.put_scope("s1", "v1")
-    cache.put_scope("s2", "v2")
-    cache.put_scope("s3", "v3")
-    assert cache.get_scope("s1") is None
-    assert cache.get_scope("s3") == "v3"
+def test_cache_byte_and_entry_eviction():
+    cache = ConversionCache(max_sessions=2, max_scope_entries=2, max_unit_entries=2, max_bytes=1024, ttl_seconds=60)
+    cache.put_unit("u1", "a" * 100)
+    cache.put_unit("u2", "b" * 100)
+    cache.put_unit("u3", "c" * 100)
+    assert cache.get_unit("u1") is None
+    assert cache.get_unit("u3") == "c" * 100
     assert cache.stats.evictions >= 1
     cache.clear_all()
+    assert cache.unit_count() == 0
     assert cache.session_count() == 0

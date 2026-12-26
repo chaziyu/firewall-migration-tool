@@ -1,6 +1,6 @@
-"""Unified contracts for the offline conversion engine.
+"""Unified contracts for the executable, scope-aware offline conversion engine.
 
-All supported conversion pairs share these request, capability, result, and
+All six conversion pairs share these request, capability, unit, result, and
 session contracts without introducing a vendor-neutral firewall IR.
 """
 
@@ -30,38 +30,79 @@ class ConversionStatus(str, Enum):
 
 
 @dataclass(frozen=True, slots=True)
+class UnitContext:
+    """Read-only context passed to one executable capability handler."""
+
+    analysis: Any
+    config: Any
+    derived: Any
+    source_digest: str
+    scope: str
+    target_settings: Mapping[str, Any]
+    mappings: Mapping[str, Any]
+    family: str
+    selected_candidates: Any
+    dependency_results: Mapping[str, UnitResult] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class UnitResult:
+    """Actual cached L3 output for one converted object/family/atomic group."""
+
+    family: str
+    items: tuple[ConversionItem, ...] = ()
+    commands: tuple[str, ...] = ()
+    mappings: tuple[ConversionMappingField, ...] = ()
+    diagnostics: tuple[ConversionDiagnostic, ...] = ()
+    payload: Any = None  # Pair-native typed data passed downstream (never a vendor-neutral IR)
+    report_fragment: dict[str, Any] = field(default_factory=dict)
+    is_partial: bool = False
+    output_fingerprint: str = ""
+
+
+UnitHandler = Callable[[UnitContext], UnitResult]
+
+
+@dataclass(frozen=True, slots=True)
 class ConversionCapability:
-    """Authoritative definition of one supported configuration family for a pair."""
+    """Authoritative, executable definition of one supported configuration family."""
 
     family: str
     source_selector: str | Callable[[Any], Any]
     eligibility: str
+    handler: UnitHandler | None = None
     required_mappings: tuple[str, ...] = ()
-    handler: str = ""
+    global_mapping_keys: tuple[str, ...] = ()
     dependencies: tuple[str, ...] = ()
     cache_boundary: str = "atomic_group"  # "object" | "family" | "atomic_group"
     scopes: frozenset[str] = frozenset({"full"})
-    global_mapping_keys: tuple[str, ...] = ()
     display_name: str = ""
+    converter_version: str = "1"
+    mapping_key_matcher: Callable[[str], bool] | None = None
+    source_fingerprint_fn: Callable[[Any], str] | None = None
 
     def applies_to_scope(self, scope: str) -> bool:
         return scope in self.scopes
 
+    def select_candidates(self, source: Any) -> Any:
+        if source is None:
+            return ()
+        if callable(self.source_selector):
+            value = self.source_selector(source)
+        else:
+            value = getattr(source, self.source_selector, None)
+        return () if value is None else value
+
     def count_source_items(self, source: Any) -> int:
         if source is None:
             return 0
-        if callable(self.source_selector):
-            try:
-                value = self.source_selector(source)
-            except Exception:
-                return 0
-        else:
-            value = getattr(source, self.source_selector, None)
-        if value is None:
+        try:
+            value = self.select_candidates(source)
+        except Exception:
             return 0
         if isinstance(value, (list, tuple, dict, set, frozenset)):
             return len(value)
-        return 1
+        return 1 if value is not None else 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -72,6 +113,7 @@ class ConversionCapability:
             "dependencies": list(self.dependencies),
             "cache_boundary": self.cache_boundary,
             "scopes": sorted(self.scopes),
+            "converter_version": self.converter_version,
         }
 
 
@@ -203,12 +245,14 @@ class ConversionOutput:
             "export_available": len(self.commands) > 0,
             "preview_lines": list(self.commands[:500]),
             "preview_truncated": len(self.commands) > 500,
+            "offline_candidate": True,
+            "destination_verified": False,
         }
 
 
 @dataclass(frozen=True, slots=True)
-class PairConversionOutcome:
-    """Result returned by a pair-specific ConversionAdapter."""
+class AssembledOutput:
+    """Final validated and rendered result assembled from unit results."""
 
     status: ConversionStatus
     commands: tuple[str, ...]
@@ -217,9 +261,6 @@ class PairConversionOutcome:
     diagnostics: tuple[ConversionDiagnostic, ...]
     report: dict[str, Any] = field(default_factory=dict)
     is_partial: bool = False
-    resolved_settings: dict[str, Any] = field(default_factory=dict)
-    outside_scope_counts: dict[str, int] = field(default_factory=dict)
-    cache_stats: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -242,7 +283,6 @@ class ConversionSession:
     selected_keys: tuple[str, ...] | None = None
     created_at: float = 0.0
     updated_at: float = 0.0
-    unit_fingerprints: dict[str, str] = field(default_factory=dict)
     last_recomputed_families: tuple[str, ...] = ()
     last_reused_families: tuple[str, ...] = ()
 
@@ -250,8 +290,8 @@ class ConversionSession:
         return dict(self.result)
 
 
-class ConversionAdapter(Protocol):
-    """Unified protocol implemented by each of the six conversion pairs."""
+class ConversionPairProvider(Protocol):
+    """Authoritative pair definition supplying executable capability handlers."""
 
     pair_id: str
     source_vendor: str
@@ -260,57 +300,37 @@ class ConversionAdapter(Protocol):
     converter_version: str
 
     def capabilities(self) -> tuple[ConversionCapability, ...]:
-        """Return the authoritative supported capabilities for this pair."""
+        """Return ordered executable capabilities for this pair."""
         ...
 
-    def convert(
+    def finalize(
         self,
-        analysis: Any,
+        unit_results: Mapping[str, UnitResult],
         *,
+        analysis: Any,
         source_digest: str,
         scope: str,
         target_settings: Mapping[str, Any],
         mappings: Mapping[str, Any],
-        selected_keys: frozenset[str] | None = None,
-        unit_cache: Any | None = None,
-        dirty_families: frozenset[str] | None = None,
-    ) -> PairConversionOutcome:
-        """Execute scope-filtered conversion, validation, and rendering."""
-        ...
-
-
-# Backwards-compatibility alias kept minimal for existing vendor-neutral protocol imports.
-class VendorSourceConfig(Protocol):
-    """Opaque source-native vendor configuration."""
-
-
-class VendorDerivedViews(Protocol):
-    """Opaque source-native derived views."""
-
-
-class PairMigrationPlanner(Protocol):
-    """Plans supported conversion work for one directional vendor pair."""
-
-    source_vendor: str
-    target_vendor: str
-
-    def plan(self, source: VendorSourceConfig, derived: VendorDerivedViews, **options: Any) -> Any:
+        selected_keys: frozenset[str] | None,
+    ) -> AssembledOutput:
+        """Validate cross-family invariants and render final target-native output."""
         ...
 
 
 __all__ = [
     "VALID_SCOPES",
-    "ConversionAdapter",
+    "AssembledOutput",
     "ConversionCapability",
     "ConversionDiagnostic",
     "ConversionItem",
     "ConversionItemStatus",
     "ConversionMappingField",
     "ConversionOutput",
+    "ConversionPairProvider",
     "ConversionSession",
     "ConversionStatus",
-    "PairConversionOutcome",
-    "PairMigrationPlanner",
-    "VendorDerivedViews",
-    "VendorSourceConfig",
+    "UnitContext",
+    "UnitHandler",
+    "UnitResult",
 ]

@@ -1,7 +1,6 @@
-"""Scope filtering and reverse-dependency helpers for incremental conversion.
+"""Scope filtering, topological ordering, and mapping fingerprint helpers.
 
-Intentionally concise: computes active capabilities, inexpensive outside-scope
-counts, and affected families for mapping changes without a generic graph IR.
+Concise, direct helpers with zero generic computation-graph framework.
 """
 
 from __future__ import annotations
@@ -20,161 +19,117 @@ def validate_scope(scope: str) -> str:
     return scope
 
 
-def filter_capabilities(
-    capabilities: Iterable[ConversionCapability],
-    scope: str,
-) -> tuple[ConversionCapability, ...]:
-    """Select only capabilities that belong to the requested target scope."""
-    validated = validate_scope(scope)
-    return tuple(cap for cap in capabilities if cap.applies_to_scope(validated))
+def order_capabilities(capabilities: Iterable[ConversionCapability]) -> tuple[ConversionCapability, ...]:
+    """Sort capabilities in dependency order (upstream before downstream)."""
+    caps = list(capabilities)
+    by_family = {c.family: c for c in caps}
+    indegree: dict[str, int] = {c.family: 0 for c in caps}
+    dependents: dict[str, list[str]] = {c.family: [] for c in caps}
+    for cap in caps:
+        for dep in cap.dependencies:
+            if dep in by_family:
+                indegree[cap.family] += 1
+                dependents[dep].append(cap.family)
+    queue = deque(c.family for c in caps if indegree[c.family] == 0)
+    ordered: list[ConversionCapability] = []
+    while queue:
+        fam = queue.popleft()
+        ordered.append(by_family[fam])
+        for child in dependents[fam]:
+            indegree[child] -= 1
+            if indegree[child] == 0:
+                queue.append(child)
+    if len(ordered) != len(caps):
+        missing = [c.family for c in caps if c not in ordered]
+        raise ValueError(f"Circular capability dependencies detected: {', '.join(missing)}")
+    return tuple(ordered)
 
 
-def build_scope_summary(
+def build_scope_bundle(
     source: Any,
     capabilities: Iterable[ConversionCapability],
     scope: str,
-) -> tuple[tuple[ConversionCapability, ...], dict[str, int]]:
-    """Return active capabilities and inexpensive aggregated outside-scope counts."""
+) -> tuple[tuple[ConversionCapability, ...], dict[str, int], dict[str, Any]]:
+    """Return ordered active capabilities, outside-scope counts, and selected candidates."""
     validated = validate_scope(scope)
     active: list[ConversionCapability] = []
     outside_counts: dict[str, int] = {}
+    candidates: dict[str, Any] = {}
     for cap in capabilities:
         if cap.applies_to_scope(validated):
             active.append(cap)
+            candidates[cap.family] = cap.select_candidates(source)
         else:
             count = cap.count_source_items(source)
             if count > 0:
                 outside_counts[cap.family] = count
-    return tuple(active), outside_counts
+    return order_capabilities(active), outside_counts, candidates
 
 
-def build_reverse_dependencies(
-    capabilities: Iterable[ConversionCapability],
-) -> dict[str, tuple[str, ...]]:
-    """Map each family to the families that directly depend on it."""
-    rev: dict[str, list[str]] = {}
-    for cap in capabilities:
-        rev.setdefault(cap.family, [])
-    for cap in capabilities:
-        for dep in cap.dependencies:
-            rev.setdefault(dep, []).append(cap.family)
-    return {family: tuple(dict.fromkeys(deps)) for family, deps in rev.items()}
-
-
-def _expand_dependents(
-    capabilities: tuple[ConversionCapability, ...],
-    roots: set[str],
-) -> frozenset[str]:
-    rev = build_reverse_dependencies(capabilities)
-    affected = set(roots)
-    queue = deque(roots)
-    while queue:
-        current = queue.popleft()
-        for dependent in rev.get(current, ()):
-            if dependent not in affected:
-                affected.add(dependent)
-                queue.append(dependent)
-    return frozenset(affected)
-
-
-def affected_families_for_changes(
-    capabilities: tuple[ConversionCapability, ...],
-    changed_mapping_keys: Iterable[str],
-    *,
-    target_settings_changed: bool = False,
-    scope_changed: bool = False,
-) -> frozenset[str]:
-    """Identify the smallest safe set of families impacted by input changes."""
-    all_families = frozenset(cap.family for cap in capabilities)
-    if target_settings_changed or scope_changed:
-        return all_families
-    changed_keys = tuple(changed_mapping_keys)
-    if not changed_keys:
-        return frozenset()
-
-    roots: set[str] = set()
-    for key in changed_keys:
-        matched = False
-        for cap in capabilities:
-            if key in cap.global_mapping_keys:
-                # Global mapping key invalidates every capability declaring it
-                # (and its transitive dependents).
-                roots.add(cap.family)
-                matched = True
-            elif key in cap.required_mappings or _key_matches_family(key, cap.family):
-                roots.add(cap.family)
-                matched = True
-        if not matched:
-            # Conservative fail-safe: if a mapping key cannot be scoped,
-            # invalidate all active families rather than risking stale output.
-            return all_families
-    return _expand_dependents(capabilities, roots)
-
-
-def _key_matches_family(key: str, family: str) -> bool:
-    parts = key.casefold().replace("-", "_").split(":")
-    if not parts:
-        return False
-    fam = family.casefold()
-    # Common decision key conventions: "vdom:kind:name:field" or "family.name"
-    tokens = set(parts) | set(key.casefold().split("."))
+def key_matches_capability(key: str, cap: ConversionCapability) -> bool:
+    """Return True if a mapping key can affect this capability."""
+    if key in cap.required_mappings or key in cap.global_mapping_keys:
+        return True
+    if cap.mapping_key_matcher is not None:
+        return bool(cap.mapping_key_matcher(key))
+    k = key.casefold().replace("-", "_")
+    fam = cap.family.casefold()
+    tokens = set(k.split(":")) | set(k.split("."))
     if fam in tokens:
         return True
     singular = fam[:-1] if fam.endswith("s") else fam
     if singular in tokens:
         return True
-    if fam == "addresses" and ("address" in tokens or "address6" in tokens or "address_group" in tokens or "address_group6" in tokens):
-        return True
-    if fam == "services" and ("service" in tokens or "service_group" in tokens or "service_name" in tokens or "service_names" in tokens):
-        return True
-    if fam == "interfaces" and ("interface" in tokens or "target_interface" in tokens):
-        return True
-    if fam == "zones" and ("zone" in tokens or "target_zone" in tokens):
-        return True
-    if fam == "policies" and ("policy" in tokens or "security_rule" in tokens or "policy_settings" in tokens):
-        return True
-    if fam == "nat" and ("vip" in tokens or "ippool" in tokens or "nat_rule" in tokens):
-        return True
-    return False
+    aliases = {
+        "addresses": {"address", "address6", "address_group", "address_group6", "network_objects"},
+        "services": {"service", "service_group", "service_name", "service_names", "service_objects"},
+        "schedules": {"schedule", "schedule_group"},
+        "interfaces": {"interface", "target_interface", "interface_map", "management_profile"},
+        "zones": {"zone", "target_zone", "zone_map"},
+        "routing": {"route", "static_route", "virtual_router"},
+        "nat": {"vip", "ippool", "nat_rule", "snat", "external_zone"},
+        "policies": {"policy", "security_rule", "policy_settings", "access_layer"},
+        "vpn": {"phase1", "phase2", "ipsec", "ike"},
+        "dhcp": {"dhcp_server"},
+    }
+    return bool(tokens & aliases.get(fam, set()))
+
+
+def relevant_mappings_for_capability(
+    cap: ConversionCapability,
+    mappings: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Extract only mapping entries that affect this capability."""
+    return {
+        k: v
+        for k, v in mappings.items()
+        if key_matches_capability(k, cap)
+    }
 
 
 def fingerprint(value: Any) -> str:
-    """Deterministic SHA-256 fingerprint for cache keys."""
+    """Deterministic SHA-256 fingerprint for L2/L3 cache keys."""
     return canonical_digest(value)
 
 
-def family_fingerprints(
-    capabilities: Iterable[ConversionCapability],
-    *,
-    target_settings: Mapping[str, Any],
-    mappings: Mapping[str, Any],
-) -> dict[str, str]:
-    """Compute a stable input fingerprint per capability family."""
-    settings_fp = fingerprint(dict(target_settings))
-    out: dict[str, str] = {}
-    for cap in capabilities:
-        relevant: dict[str, Any] = {}
-        for key, value in mappings.items():
-            if (
-                key in cap.required_mappings
-                or key in cap.global_mapping_keys
-                or _key_matches_family(key, cap.family)
-            ):
-                relevant[key] = value
-        out[cap.family] = fingerprint({
-            "family": cap.family,
-            "settings": settings_fp,
-            "mappings": relevant,
-        })
-    return out
+def source_candidates_fingerprint(cap: ConversionCapability, candidates: Any) -> str:
+    """Compute a fast, deterministic fingerprint of selected native candidates."""
+    if cap.source_fingerprint_fn is not None:
+        return cap.source_fingerprint_fn(candidates)
+    if isinstance(candidates, dict):
+        return fingerprint(sorted(str(k) for k in candidates.keys()))
+    if isinstance(candidates, (list, tuple)):
+        keys = [getattr(item, "name", None) or getattr(item, "id", None) or i for i, item in enumerate(candidates)]
+        return fingerprint({"count": len(candidates), "keys": keys})
+    return fingerprint(type(candidates).__name__)
 
 
 __all__ = [
-    "affected_families_for_changes",
-    "build_reverse_dependencies",
-    "build_scope_summary",
-    "family_fingerprints",
-    "filter_capabilities",
+    "build_scope_bundle",
     "fingerprint",
+    "key_matches_capability",
+    "order_capabilities",
+    "relevant_mappings_for_capability",
+    "source_candidates_fingerprint",
     "validate_scope",
 ]
