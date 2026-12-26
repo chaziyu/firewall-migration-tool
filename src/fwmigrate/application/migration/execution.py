@@ -40,30 +40,27 @@ class MigrationExecutionService:
         target_config_path: Any = None,
         output_format: str = "set",
     ) -> dict[str, Any]:
-        pair = (source_vendor.casefold(), target_vendor.casefold())
-        if pair not in {("fortigate", "palo_alto"), ("palo_alto", "fortigate")}:
-            if self.deps.migration_workflows is None:
-                raise NotFoundError("Migration pair is not implemented")
-            try:
-                workflow = self.deps.migration_workflows.get(source_vendor, target_vendor)
-            except KeyError as exc:
-                raise NotFoundError("Migration pair is not implemented") from exc
-            if not workflow.export_available or workflow.cli_application is None:
-                raise ConflictError("Migration pair is registered but its CLI export is not available")
-            if output_format not in workflow.supported_formats:
-                raise ValidationError(
-                    f"Use --format {' or '.join(workflow.supported_formats)} "
-                    f"for {workflow.source_vendor} -> {workflow.target_vendor}"
-                )
-            workflow.cli_application(
-                input_path=input_path,
-                output_path=output_path,
-                format=output_format,
-                mapping_path=zone_map_path,
-                target_config_path=target_config_path,
+        if self.deps.migration_workflows is None:
+            raise NotFoundError("Migration pair is not implemented")
+        try:
+            workflow = self.deps.migration_workflows.get(source_vendor, target_vendor)
+        except KeyError as exc:
+            raise NotFoundError("Migration pair is not implemented") from exc
+        if not workflow.export_available or workflow.cli_application is None:
+            raise ConflictError("Migration pair is registered but its CLI export is not available")
+        if output_format not in workflow.supported_formats:
+            raise ValidationError(
+                f"Use --format {' or '.join(workflow.supported_formats)} "
+                f"for {workflow.source_vendor} -> {workflow.target_vendor}"
             )
-            return {"mode": "workflow", "workflow": workflow}
-        return {"mode": "legacy_pair", "pair": pair}
+        workflow.cli_application(
+            input_path=input_path,
+            output_path=output_path,
+            format=output_format,
+            mapping_path=zone_map_path,
+            target_config_path=target_config_path,
+        )
+        return {"mode": "workflow", "workflow": workflow}
 
     def run_cli_palo_alto_to_fortigate(
         self,
@@ -208,17 +205,31 @@ class MigrationExecutionService:
                 "issues": [item.to_dict() for item in result.support_guidance],
             },
         )
+        from fwmigrate.conversion.artifact import build_signed_artifact
+
         artifact_id = uuid_factory().hex
-        artifact = {
-            "artifact_id": artifact_id,
-            "expires_at": design_approval.get("expires_at"),
-            "commands": list(rendered.commands),
-            "command_count": len(rendered.commands),
-            "command_sha256": rendered.report["command_sha256"],
-            "report": rendered.report,
-            "decision_document": decision_document,
-            "mapping": mapping,
+        fg_pa_pair = {
+            "pair_id": "fortigate_to_palo_alto",
+            "source_vendor": "fortigate",
+            "target_vendor": "palo_alto",
+            "target_version": "11.1",
         }
+        artifact = build_signed_artifact(
+            pair=fg_pa_pair,
+            source_digest=entry.source_digest,
+            draft_digest=design_approval["draft_digest"],
+            planning_scope=design_approval["context"].get("conversion_settings", {}).get("planning_scope", "full"),
+            selected_groups=list(selected_groups),
+            commands=rendered.commands,
+            report=rendered.report,
+            is_partial=plan_status not in {"READY", "READY_NO_CHANGES"},
+            trailing_newline=False,
+            artifact_id=artifact_id,
+            extra_fields={
+                "decision_document": decision_document,
+                "mapping": mapping,
+            },
+        )
 
         counts = rendered.report["counts"]
         render_counts = rendered.report["render_dispositions"]

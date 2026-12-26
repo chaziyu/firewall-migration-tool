@@ -509,7 +509,7 @@ def test_compact_generation_does_not_rebuild_decisions_or_roundtrip_approval(mon
     def forbidden(*args, **kwargs):
         pytest.fail("Generation round-tripped a server-owned approval or rebuilt decisions")
 
-    monkeypatch.setattr(pair_app, "load_decision_document", forbidden)
+    assert not hasattr(pair_app, "load_decision_document")
     monkeypatch.setattr(pipeline, "build_decision_set", forbidden)
     monkeypatch.setattr(pipeline, "validate_against_target", forbidden)
     monkeypatch.setattr(pipeline, "validate_target_plan", forbidden)

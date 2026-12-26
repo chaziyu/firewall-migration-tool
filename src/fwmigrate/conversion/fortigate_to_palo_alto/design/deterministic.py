@@ -7,10 +7,8 @@ from .graph import build_decision_graph
 from .models import PANDecisionGraph, PANDecisionDependency
 from ..decisions import PANDecisionMode, PANDecisionReviewState, PANMigrationDecisionSet, make_decision_key
 from ..planner import FortiGateToPaloAltoPlanner
-from ..target.suggestions import discover_target_candidates, _device
 from ..target.validation import validate_against_target
 from ..target.name_validation import zone_name_issue
-from ..target.object_reuse import classify_target_object_reuse
 from ..target.plan_validation import assess_target_plan, _items, item_key
 from ..plan_dependencies import build_plan_dependency_index, policy_order_predecessors, target_identity
 from ..target.profile import bind_vip_external_zones
@@ -25,20 +23,16 @@ from ..planning.vpn import vpn_parameter_requirements, represented_vpn_sources, 
 from ..planning.policies import inspection_design_groups
 
 
-def draft_context(source_digest, reference=None, reference_role=None, target_device=None,
-                  workflow_mode=None, conversion_settings=None):
-    mode = "DESTINATION_AWARE" if workflow_mode is None else workflow_mode
+def draft_context(source_digest, workflow_mode=None, conversion_settings=None):
+    mode = "OFFLINE_EXPORT" if workflow_mode is None else workflow_mode
     if not isinstance(mode, str):
-        raise ValueError("workflow_mode must be OFFLINE_EXPORT or DESTINATION_AWARE")
-    mode = {"offline": "OFFLINE_EXPORT", "destination": "DESTINATION_AWARE"}.get(mode, mode)
-    if mode not in {"OFFLINE_EXPORT", "DESTINATION_AWARE"}:
-        raise ValueError("workflow_mode must be OFFLINE_EXPORT or DESTINATION_AWARE")
-    role = reference_role or ("DESTINATION" if reference else None)
-    if role not in {None, "DESTINATION", "TEMPLATE"}:
-        raise ValueError("reference_role must be DESTINATION, TEMPLATE, or null")
-    context = {"source_digest": source_digest, "reference_digest": (reference or {}).get("config_digest"),
-            "reference_role": role, "target_device": target_device,
-            "workflow_mode": mode, "schema_version": 2}
+        raise ValueError("workflow_mode must be OFFLINE_EXPORT")
+    mode = {"offline": "OFFLINE_EXPORT"}.get(mode, mode)
+    if mode != "OFFLINE_EXPORT":
+        raise ValueError("workflow_mode must be OFFLINE_EXPORT")
+    context = {"source_digest": source_digest, "reference_digest": None,
+               "reference_role": None, "target_device": None,
+               "workflow_mode": mode, "schema_version": 2}
     if conversion_settings:
         context['conversion_settings'] = parse_conversion_settings(conversion_settings)
     elif conversion_settings is not None:
@@ -46,20 +40,15 @@ def draft_context(source_digest, reference=None, reference_role=None, target_dev
     return context
 
 
-def build_deterministic_draft(config, derived, decisions, *, source_digest, target=None,
-                              target_device=None, reference=None, reference_role=None,
+def build_deterministic_draft(config, derived, decisions, *, source_digest,
                               overrides=None, service_names=None, workflow_mode=None, conversion_settings=None,
                               requirements=None, source_inventory=None):
-    context = draft_context(source_digest, reference, reference_role, target_device, workflow_mode, conversion_settings)
+    context = draft_context(source_digest, workflow_mode, conversion_settings)
     settings = context.get('conversion_settings', {})
     planning_scope = settings.get('planning_scope', 'full')
-    if planning_scope != 'full' and context['workflow_mode'] != 'OFFLINE_EXPORT':
-        raise ValueError('Early selective planning requires offline export')
     excluded = set(settings.get('excluded_interfaces', ()))
     if excluded and excluded - {f'{item.vdom or "root"}/{item.name}' for item in config.interfaces}:
         raise ValueError('Excluded interfaces must select current source interfaces')
-    if context["workflow_mode"] == "OFFLINE_EXPORT" and (reference or target is not None or target_device):
-        raise ValueError("Offline export cannot use destination or template evidence")
     overrides = overrides or {}
     by_key = {item.key: item for item in decisions.decisions}
     if not isinstance(overrides, dict) or set(overrides) - set(by_key):
@@ -118,7 +107,6 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
                 (item.review_state is PANDecisionReviewState.CONFIRMED or item.mode is PANDecisionMode.AUTO)}
     values.update({key: by_key[key].value for key in approved if key not in explicit})
     vdoms = sorted({item.source_vdom for item in decisions.decisions})
-    destination = target if context["reference_role"] == "DESTINATION" and target_device else None
     evidence = {key: ["Explicit engineer allocation" if key in explicit else "Existing engineer decision"] for key in values}
     if network_scope and context["workflow_mode"] == "OFFLINE_EXPORT":
         reserved_ports = {value.split(".", 1)[0] for key, value in values.items()
@@ -170,12 +158,10 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
                 reserved_ports.add(values[key])
                 number += 1
             evidence[key] = ["Automatic offline port allocation proposal; target port availability, hardware and cabling are unverified. Engineer approval is required."]
-    # Draft parents unlock evidence discovery; authoritative decisions never change.
+    # Draft parents unlock dependency discovery; authoritative decisions never change.
     decision_order = tuple(graph.topological_order())
     for _ in range(len(by_key) + 1):
         previous = dict(values)
-        candidates = discover_target_candidates(config, decisions, target, target_device,
-                        draft_values=values) if target is not None and target_device else {}
         for key in decision_order:
             item = by_key[key]
             if key in zone_parents and key not in explicit and key not in approved and values.get(zone_parents[key]):
@@ -183,23 +169,7 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
                 evidence[key] = ["Derived from the proposed mapping of the explicit source zone"]
             if key in values or item.mode is PANDecisionMode.UNSUPPORTED:
                 continue
-            options = candidates.get(key, ())
-            compatible = [row for row in options if row.get("class") == "STRONG"
-                          and row.get("available", True) and not row.get("contested")]
-            if destination is None and item.target_field == "target_interface":
-                compatible = []
             if item.target_field == "vsys":
-                # Never silently merge multiple VDOMs into a single destination VSYS.
-                compatible = list(options) if len(vdoms) == 1 else compatible
-            if item.target_field == "virtual_router":
-                compatible = [row for row in options if row.get("class") == "STRONG"]
-                if not compatible and len(options) == 1 and len(vdoms) == 1:
-                    compatible = list(options)
-            if len(compatible) == 1:
-                values[key] = compatible[0]["value"]
-                evidence[key] = list(compatible[0].get("strong_evidence", ())) or ["Unique reference scope"]
-                continue
-            if item.target_field == "vsys" and context["workflow_mode"] == "OFFLINE_EXPORT":
                 values[key] = f"vsys{vdoms.index(item.source_vdom) + 1}"
                 evidence[key] = ["Proposed VDOM ownership; engineer must confirm the target VSYS"]
             elif item.target_field == "virtual_router":
@@ -223,8 +193,6 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
                     evidence[key] = ["Proposed loopback identifier; engineer must confirm identifier and ownership"]
                 elif (item.source_vdom, item.source_name) in tunnel_sources:
                     used = set(values.values())
-                    if destination is not None:
-                        used.update(row.name for row in (*destination.config.interfaces, *destination.config.interface_units) if _device(row) == target_device)
                     number = tunnel_sources.index((item.source_vdom, item.source_name)) + 1
                     while f'tunnel.{number}' in used:
                         number += 1
@@ -252,35 +220,14 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
         if any((vdom, name) not in eligible for vdom, names in service_names.items() for name in names):
             raise ValueError("Service name overrides must select current supported services")
     prepared_options = planner_options
-    plan = allocate_plan_names(plan, destination, target_device, service_names)
-    plan = bind_vip_external_zones(plan, settings, destination, target_device)
-    # Discover additive deltas using proposed values, never the executable pipeline.
-    classifications = classify_target_object_reuse(plan, destination, target_device, allow_additive=True) if destination is not None else ()
-    operations = {}
-    classification_by_source = {(row["source_vdom"], row.get("source_kind"), row["source_name"], row["family"]): row
-                                for row in classifications}
-    for zone in plan.zones:
-        classification = classification_by_source.get((zone.source_vdom, zone.source_kind, zone.source_name, 'zone'))
-        if classification:
-            for ref in zone.source_contributors:
-                classification_by_source[(ref.source_vdom, ref.source_kind, ref.source_name, 'zone')] = classification
-    classification_by_item = {(row['source_vdom'], row.get('source_kind'), row['source_name'], row['family'], row.get('target_name')): row for row in classifications}
-    for key, item in by_key.items():
-        operation = None if item.target_field == "vsys" and destination is None else "CREATE"
-        family = "interface" if item.target_field == "target_interface" else "zone" if item.target_field == "target_zone" else item.target_field
-        classification = classification_by_source.get((item.source_vdom, item.source_kind, item.source_name, family))
-        if classification and classification["status"] == "EXACT_MATCH":
-            operation = "REUSE"
-        elif classification and classification["status"] == "ADDITIVE":
-            operation = "CONFIGURE"
-        elif destination is not None and item.target_field in {"vsys", "virtual_router"}:
-            records = destination.config.scopes if item.target_field == "vsys" else destination.config.virtual_routers
-            if any((row.vsys if item.target_field == "vsys" else row.name) == values.get(key)
-                   and _device(row) == target_device for row in records):
-                operation = "REUSE"
-        operations[key] = operation
+    plan = allocate_plan_names(plan, service_names)
+    plan = bind_vip_external_zones(plan, settings)
+    classifications = ()
+    operations = {key: (None if item.target_field == "vsys" else "CREATE") for key, item in by_key.items()}
+    classification_by_source = {}
+    classification_by_item = {}
     provisional = PANMigrationDecisionSet(tuple(replace(item, approved_operation=operations[item.key]) for item in provisional.decisions))
-    target_findings = validate_against_target(config, provisional, destination, target_device)
+    target_findings = validate_against_target(config, provisional)
     findings = [row.to_dict() for row in target_findings]
     findings.extend({'code': 'VIP_EXTERNAL_ZONE_REQUIRED', 'source_vdom': vip.vdom or 'root',
         'identity': vip.name, 'message': 'Choose the original-packet destination zone before destination translation.'}
@@ -467,10 +414,7 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
     findings.extend({"code": row.code, "message": row.message} for row in validation.issues)
     if network_scope:
         findings.extend({'code': 'SCOPE_SUGGESTION', 'message': row['reason'], 'identity': row['identity']} for row in interface_scope_suggestions(config))
-    if destination is None:
-        findings.append({"code": "DESTINATION_UNVERIFIED", "message": "Destination compatibility, collisions, hardware capacity and licensing are unverified."})
-    else:
-        findings.append({"code": "CAPABILITY_UNVERIFIED", "message": "XML establishes configured objects. Hardware capacity and licensing need engineer verification."})
+    findings.append({"code": "DESTINATION_UNVERIFIED", "message": "Destination compatibility, collisions, hardware capacity and licensing are unverified."})
     for finding in findings:
         if finding['code'].startswith('SOURCE_'):
             mapping_key = make_decision_key(finding['source_vdom'], 'interface', finding['source_name'], 'target_interface')

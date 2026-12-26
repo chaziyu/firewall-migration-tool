@@ -8,8 +8,10 @@ from typing import Any
 
 from ...asa_offline import (
     build_draft_envelope,
+    build_empty_artifact,
     build_signed_artifact,
     describe_plan_items,
+    extract_interface_suggestions,
     generate_all_ready as _generate_all_ready,
     project_selected_plan,
     validate_planning_scope,
@@ -49,26 +51,6 @@ def _coerce_options(options: ASAFGMigrationOptions | dict[str, Any] | None) -> A
     raise ValueError("Invalid Cisco ASA to FortiGate options")
 
 
-def _extract_interface_suggestions(analysis: Any, selected_context: str | None) -> dict[str, Any]:
-    config = getattr(analysis, "config", analysis)
-    interfaces = []
-    for iface in getattr(config, "interfaces", ()) or ():
-        ctx = getattr(iface, "source_context", None) or getattr(iface, "source_attributes", {}).get("source_context")
-        if selected_context is not None and ctx != selected_context:
-            continue
-        nameif = getattr(iface, "nameif", None)
-        name = getattr(iface, "name", None)
-        if nameif or name:
-            interfaces.append(
-                {
-                    "name": name or "",
-                    "nameif": nameif or "",
-                    "security_level": getattr(iface, "security_level", None),
-                }
-            )
-    return {"interfaces": interfaces}
-
-
 def prepare_design(
     analysis: Any,
     options: ASAFGMigrationOptions | dict[str, Any] | None,
@@ -103,7 +85,7 @@ def prepare_design(
         "reference_errors": ref_errs,
         "ordering_errors": order_errs,
     }
-    suggestions = _extract_interface_suggestions(
+    suggestions = extract_interface_suggestions(
         analysis,
         plan.scope.selected_context if plan.scope else requested.source_context,
     )
@@ -197,25 +179,12 @@ def generate_design(
 
 
 def _build_empty_artifact(prepared: dict[str, Any], source_digest: str, draft_digest: str) -> dict[str, Any]:
-    draft = prepared["draft"]
-    plan = prepared["_plan"]
-    report = _build_report(
-        plan,
-        command_sha256="",
-        command_count=0,
-        planning_scope=draft["planning_scope"],
-        selected_count=0,
-        total_count=len(draft["configuration"]),
-    )
-    return build_signed_artifact(
+    return build_empty_artifact(
+        prepared,
+        source_digest,
+        draft_digest,
         pair=PAIR,
-        source_digest=source_digest,
-        draft_digest=draft_digest,
-        planning_scope=draft["planning_scope"],
-        selected_groups=[],
-        commands=(),
-        report=report,
-        is_partial=True,
+        build_report=_build_report,
     )
 
 

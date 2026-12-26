@@ -215,7 +215,7 @@ test('blocked items retain every reason and cannot be counted as generated', () 
   assert.equal(summary.excludedCount, 1)
   assert.match(summary.excludedItems[0].detail, /missing zone; missing route/)
   assert.equal(summary.excludedItems[0].disposition, 'BLOCK')
-  assert.equal(resolveSimpleStatus('BLOCKED', 0, 0), 'PARTIAL')
+  assert.equal(resolveSimpleStatus('BLOCKED', 0, 0), 'BLOCKED')
 })
 
 test('manual task CSV escapes spreadsheet formulas and retains reason codes', () => {

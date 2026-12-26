@@ -110,9 +110,8 @@ def parse_conversion_settings(value):
     return result
 
 
-def bind_vip_external_zones(plan, settings, target=None, device=None):
-    """Verify explicit target choices against planned zones or selected destination evidence."""
-    from .suggestions import _device
+def bind_vip_external_zones(plan, settings):
+    """Verify explicit VIP external zone choices against planned zones."""
     references = set()
     for vdom, mappings in settings.get('vip_external_zones', {}).items():
         for name, zone in mappings.items():
@@ -123,11 +122,7 @@ def bind_vip_external_zones(plan, settings, target=None, device=None):
                 raise ValueError(f'VIP {vdom}/{name} requires a selected target VSYS')
             if any(item.target_vsys == vsys and item.target_name == zone for item in plan.zones):
                 continue
-            matches = [item for item in getattr(getattr(target, 'config', None), 'zones', ())
-                       if device and _device(item) == device and getattr(item.scope, 'vsys', None) == vsys
-                       and item.name == zone]
-            if len(matches) != 1 or matches[0].network_type != 'layer3' or matches[0].raw_extra:
-                raise ValueError(f'VIP {vdom}/{name}: original-packet destination zone is unavailable in target VSYS {vsys}')
+            raise ValueError(f'VIP {vdom}/{name}: original-packet destination zone is unavailable in target VSYS {vsys}')
             references.add((vsys, zone))
     return replace(plan, target_zone_references=tuple(sorted(references)))
 

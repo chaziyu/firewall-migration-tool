@@ -247,12 +247,16 @@ export function summarizePlanItems(items: PlanItemLike[], configByItemKey?: Map<
 }
 
 export function resolveSimpleStatus(planStatus: string | undefined, convertedTotal: number, excludedCount: number): UnifiedConversionResult['status'] {
+  if (planStatus === 'BLOCKED') return 'BLOCKED'
+  if (planStatus === 'NEEDS_INPUT') return 'NEEDS_INPUT'
   if (excludedCount > 0 || (planStatus && !['READY', 'READY_NO_CHANGES'].includes(planStatus))) return 'PARTIAL'
   if (planStatus === 'READY_NO_CHANGES' || convertedTotal === 0) return 'NO_CHANGES'
   return 'READY'
 }
 
 export function statusLabelFor(status: UnifiedConversionResult['status']): string {
+  if (status === 'BLOCKED') return 'Blocked — resolve unsafe or unsupported configuration'
+  if (status === 'NEEDS_INPUT') return 'Input required — complete target mappings'
   if (status === 'NO_CHANGES') return 'No exportable changes'
   if (status === 'PARTIAL') return 'Partial candidate — review exclusions'
   return 'Candidate generated — device validation pending'

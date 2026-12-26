@@ -1,4 +1,3 @@
-import { postJson } from '../../../api/client'
 import type { SourceEvidence } from '../../../storage/workspaceTypes'
 import type { MigrationPairOption } from '../../source/types'
 import { coverageReviewRows, summarizePlanItems } from './normalization'
@@ -13,7 +12,6 @@ import {
   type PlanItemLike,
   type UnifiedPairMeta,
   type UnifiedConversionResult,
-  type UnifiedMatchField,
   type UnifiedPreparedState,
 } from './contracts'
 
@@ -57,21 +55,6 @@ export function partialExportFilename(filename: string): string {
   return dot > 0 ? filename.slice(0, dot) + '_PARTIAL' + filename.slice(dot) : filename + '_PARTIAL'
 }
 
-async function fetchBackendRecommendations(
-  pairId: string,
-  fields: UnifiedMatchField[],
-): Promise<UnifiedMatchField[]> {
-  const eligible = fields.filter(field => field.autoSuggest !== false)
-  if (!eligible.some(field => !field.value.trim())) return fields
-  const res = await postJson<{ fields?: UnifiedMatchField[] }>('/api/migration/recommendations', {
-    pair_id: pairId,
-    fields: eligible,
-  })
-  if (!Array.isArray(res?.fields)) return fields
-  const suggestions = new Map(res.fields.map(field => [field.key, field]))
-  return fields.map(field => field.autoSuggest === false ? field : suggestions.get(field.key) ?? field)
-}
-
 function resolveAdapter(pairId: string) {
   const meta = UNIFIED_PAIR_CATALOG.find((item) => item.id === pairId)
   const adapter = ADAPTER_REGISTRY[pairId]
@@ -90,8 +73,7 @@ export async function prepareUnifiedMigration(
 ): Promise<UnifiedPreparedState> {
   const { meta, adapter } = resolveAdapter(pairId)
   const state = await adapter.prepare({ pairId, meta, source, matchValues })
-  const fields = supportsSelectiveConversion(pairId) ? state.fields : await fetchBackendRecommendations(pairId, state.fields)
-  return { ...state, fields, ...(includeReviewItems ? { reviewItems: previewReviewItems(pairId, state.raw) } : {}) }
+  return { ...state, ...(includeReviewItems ? { reviewItems: previewReviewItems(pairId, state.raw) } : {}) }
 }
 
 /** Build an offline artifact from the engineer-reviewed prepared state. */

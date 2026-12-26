@@ -2,7 +2,6 @@
 
 from fwmigrate.vendors.cisco_asa.source_report import extract_cisco_asa_source
 from fwmigrate.conversion.cisco_asa_to_fortigate.design.safety_validation import (
-    evaluate_deployment_readiness,
     resolve_safety_fixed_point,
 )
 from fwmigrate.conversion.cisco_asa_to_fortigate.models import ASAFGMigrationPlan, PlanningStatus, ValidationStatus
@@ -19,31 +18,7 @@ from fwmigrate.conversion.cisco_asa_to_fortigate.planning.source_scope import re
 from fwmigrate.conversion.cisco_asa_to_fortigate.planning.topology import plan_topology
 from fwmigrate.conversion.cisco_asa_to_fortigate.planning.vpn import plan_vpn
 from fwmigrate.conversion.cisco_asa_to_fortigate.rendering.cli_writer import render_fortigate_cli
-from fwmigrate.conversion.cisco_asa_to_fortigate.target.comparison import compare_items_with_target
-from fwmigrate.conversion.cisco_asa_to_fortigate.target.requirements import verify_target_requirements
-from fwmigrate.conversion.cisco_asa_to_fortigate.target.snapshot import build_target_snapshot
-
-
-def _vpn_snap():
-    return {
-        "version": "7.4.6",
-        "vdom_mode": "no-vdom",
-        "system_settings": {"root": {"opmode": "nat", "ngfw-mode": "profile-based", "central-nat": "enable"}},
-        "present_sections": [
-            ("system interface", "root"),
-            ("firewall address", "root"),
-            ("firewall service custom", "root"),
-            ("firewall central-snat-map", "root"),
-            ("router static", "root"),
-            ("firewall policy", "root"),
-            ("vpn ipsec phase1-interface", "root"),
-            ("vpn ipsec phase2-interface", "root"),
-        ],
-        "objects": [
-            {"section": "system interface", "vdom": "root", "name": "port1", "values": {"type": "physical", "ip": "0.0.0.0 0.0.0.0", "vdom": "root"}},
-            {"section": "system interface", "vdom": "root", "name": "port2", "values": {"type": "physical", "ip": "0.0.0.0 0.0.0.0", "vdom": "root"}},
-        ],
-    }
+from fwmigrate.conversion.cisco_asa_to_fortigate.target.requirements import verify_offline_constraints
 
 
 def _run_vpn(cfg_text: str):
@@ -56,8 +31,7 @@ def _run_vpn(cfg_text: str):
     scoped, scope, scope_decs = resolve_source_scope(analysis.config, analysis.derived, options)
     assert scoped is not None
     naming = DeterministicNamingRegistry(options.target_vdom)
-    snap = build_target_snapshot(_vpn_snap())
-    req = verify_target_requirements(options, snap, requires_central_nat=True)
+    req = verify_offline_constraints(options, requires_central_nat=True)
 
     objs = plan_network_objects_and_groups(scoped, naming, options.target_vdom)
     svcs = plan_services_and_groups(scoped, naming, options.target_vdom)
@@ -89,8 +63,7 @@ def _run_vpn(cfg_text: str):
 
     all_items = (*topo.items, *objs.items, *svcs.items, *scheds.items, *routes.items, *nat.items, *vpn.items, *rec.policy_items)
     all_decs = (*scope_decs, *req.decisions, *topo.decisions, *objs.decisions, *svcs.decisions, *routes.decisions, *nat.decisions, *vpn.decisions, *pols.decisions, *rec.decisions)
-    compared, cmp_decs = compare_items_with_target(all_items, snap, options)
-    final_items, final_decs = resolve_safety_fixed_point(compared, (*all_decs, *cmp_decs))
+    final_items, final_decs = resolve_safety_fixed_point(all_items, all_decs)
 
     plan = ASAFGMigrationPlan(
         target_vdom=options.target_vdom,
@@ -99,8 +72,8 @@ def _run_vpn(cfg_text: str):
         items=final_items,
         decisions=final_decs,
         target_requirements=req.to_dict(),
+        deployment_ready=False,
     )
-    plan = evaluate_deployment_readiness(plan)
     cand, _ = render_fortigate_cli(plan, mode="candidate")
     dep, _ = render_fortigate_cli(plan, mode="deployable")
     return plan, vpn, "\n".join(cand), "\n".join(dep)

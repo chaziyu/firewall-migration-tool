@@ -24,10 +24,7 @@ from .planner import FortiGateToPaloAltoPlanner
 from .rendering.renderer import PANSetRenderer, RenderedMigration
 from .requirements import build_mapping_requirements
 from .recommendations.support_guidance import build_support_guidance
-from .target.evidence import reconcile_target_evidence
-from .target.object_reuse import classify_target_object_reuse
 from .target.plan_validation import assess_target_plan, validate_target_plan
-from .target.suggestions import suggest_from_target
 from .target.validation import validate_against_target
 from .validation import MigrationValidationResult
 
@@ -163,36 +160,28 @@ def run_migration_pipeline(
     *,
     decisions: PANMigrationDecisionSet | None = None,
     options: PANMigrationOptions | dict | None = None,
-    target=None,
-    target_device: str | None = None,
-    target_evidence=None,
     source_digest: str | None = None,
     planner: FortiGateToPaloAltoPlanner | None = None,
-    target_object_reuse_classifier=None,
     approved_item_keys=None,
-    workflow_mode: str = "DESTINATION_AWARE",
+    workflow_mode: str = "OFFLINE_EXPORT",
     include_interface_zones: bool = False,
     source_inventory=None,
     _prepared_plan=None,
     _trusted_prepared_decisions=False,
 ) -> PANMigrationPipelineResult:
-    """Run the complete supported FortiGate -> PAN-OS planning pipeline.
+    """Run the complete supported FortiGate -> PAN-OS offline planning pipeline.
 
     Suggestions remain unconfirmed; only explicit mappings or approved decisions
     may provide planner inputs. Rebuild final options to prevent stale mappings.
     CLI exports may request interface-backed zones from those final mappings;
     this does not grant web design approval or enable other configuration items.
     """
-    if workflow_mode not in {"OFFLINE_EXPORT", "DESTINATION_AWARE"}:
-        raise ValueError("Invalid migration workflow mode")
-    if workflow_mode == "OFFLINE_EXPORT" and (target is not None or target_device or target_evidence):
-        raise ValueError("Offline export cannot use destination evidence")
+    if workflow_mode != "OFFLINE_EXPORT":
+        raise ValueError("Only OFFLINE_EXPORT workflow mode is supported")
     from .plan_dependencies import item_key
     settings = options.conversion_settings if isinstance(options, PANMigrationOptions) else (options or {}).get('conversion_settings', {})
     planning_scope = settings.get('planning_scope', 'full')
-    if planning_scope != 'full' and workflow_mode != 'OFFLINE_EXPORT':
-        raise ValueError('Early selective planning requires offline export')
-    retained = (_prepared_plan if workflow_mode == 'OFFLINE_EXPORT' and approved_item_keys is not None
+    retained = (_prepared_plan if approved_item_keys is not None
                 and _prepared_plan is not None and _prepared_plan.context.get('source_digest') == source_digest
                 and _prepared_plan.context.get('conversion_settings', {}) == settings else None)
     requirements = (retained.prepared_requirements if retained is not None and retained.prepared_requirements is not None
@@ -208,20 +197,15 @@ def run_migration_pipeline(
         current, invalidated_target_decisions = decisions, ()
     else:
         current = build_decision_set(source, derived, requirements, decisions)
-        current, invalidated_target_decisions = reconcile_target_evidence(
-            current,
-            target_evidence,
-        )
+        invalidated_target_decisions = ()
         current = apply_explicit_options(source, current, options)
 
     target_warnings = {}
-    if target is not None and target_device:
-        current, target_warnings = suggest_from_target(source, current, target, target_device)
 
     # All target validation and planning use the same final decisions.
     # The retained offline review has already checked all proposed mappings.
     # A dependency-closed READY subset cannot introduce a mapping conflict.
-    target_findings = () if _trusted_prepared_decisions else validate_against_target(source, current, target, target_device)
+    target_findings = () if _trusted_prepared_decisions else validate_against_target(source, current)
     final_options = current.to_options()
     if options is not None:
         final_options = replace(final_options, service_names=(options.service_names
@@ -241,20 +225,14 @@ def run_migration_pipeline(
                                    **({"source_inventory": source_inventory} if source_inventory is not None else {}),
                                    **({"include_interface_zones": True} if include_interface_zones else {}))
         from .planning.naming import allocate_plan_names
-        named_plan = allocate_plan_names(plan, target, target_device, final_options.service_names)
+        named_plan = allocate_plan_names(plan, final_options.service_names)
         plan = named_plan if approved_item_keys is not None else replace(plan, static_routes=named_plan.static_routes,
             addresses=tuple(named if item.source_kind == 'address6' else item for item, named in zip(plan.addresses, named_plan.addresses)),
             address_groups=tuple(named if item.source_kind == 'address_group6' else item for item, named in zip(plan.address_groups, named_plan.address_groups)))
         from .target.profile import bind_vip_external_zones
-        plan = bind_vip_external_zones(plan, final_options.conversion_settings, target, target_device)
+        plan = bind_vip_external_zones(plan, final_options.conversion_settings)
 
-    reuse_classifier = target_object_reuse_classifier or classify_target_object_reuse
-    if workflow_mode == "OFFLINE_EXPORT":
-        target_object_reuse = ()
-    elif any(item.approved_operation == "CONFIGURE" for item in current.decisions):
-        target_object_reuse = reuse_classifier(plan, target, target_device, allow_additive=True)
-    else:
-        target_object_reuse = reuse_classifier(plan, target, target_device)
+    target_object_reuse = ()
     predecessors = retained.prepared_predecessors if reuse_prepared else policy_order_predecessors(plan)
     dependencies = (retained.prepared_index if reuse_prepared and retained.prepared_index is not None else
                     build_plan_dependency_index(plan, current, predecessors=predecessors))

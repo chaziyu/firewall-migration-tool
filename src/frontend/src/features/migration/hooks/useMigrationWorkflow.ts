@@ -97,36 +97,29 @@ export function useMigrationWorkflow({
     onResetResults?.()
     setPhase('preparing')
     try {
-      let input = { ...values }
+      const input = { ...values }
       const fieldsByKey = new Map(retainedFields.map((field) => [field.key, field]))
-      // Incorporate suggested defaults into the actual backend draft before approval.
-      // Bound retries when new dependent requirements appear.
-      for (let attempt = 0; attempt < 3; attempt += 1) {
-        const draft = await prepareUnifiedMigration(pairId, sourceEvidence, input, false)
-        if (seq !== requestSeq.current) return
-        const merged = { ...input }
-        for (const field of draft.fields) {
-          fieldsByKey.set(field.key, field)
-          if (!merged[field.key]?.trim() && field.value.trim()) merged[field.key] = field.value
-        }
-        const inputKey = migrationValuesKey(input)
-        const mergedKey = migrationValuesKey(merged)
-        const sameInputs = mergedKey === inputKey || Object.entries(merged).every(([key, value]) =>
-          input[key] === value || draft.preparedValues?.[key] === value)
-        if (!sameInputs && attempt < 2) { input = merged; continue }
-        const currentKeys = new Set(draft.fields.map((field) => field.key))
-        const fields = [...fieldsByKey.values()].filter((field) => currentKeys.has(field.key) || (Boolean(merged[field.key]?.trim()) && (field.autoSuggest !== false || field.key === 'source_vdom')))
-        // Normalize only the final review; retain all planner and validation passes.
-        const reviewItems = draft.reviewItems ?? previewReviewItems(pairId, draft.raw)
-        setPrepared({ ...draft, fields, reviewItems })
-        const selectable = new Set(reviewItems.filter((item) => ['CREATE', 'CONFIGURE', 'REUSE'].includes(item.disposition)).map((item) => item.category))
-        setSelectedCategories((previous) => previous?.filter((category) => selectable.has(category)))
-        setPreparedInputKey(sameInputs ? mergedKey : inputKey)
-        setMatchValues(merged)
-        setInitialAutoValues((previous) => ({ ...Object.fromEntries(fields.map((f) => [f.key, f.value.trim()])), ...previous }))
-        setPhase('matching')
-        return
+      const draft = await prepareUnifiedMigration(pairId, sourceEvidence, input, false)
+      if (seq !== requestSeq.current) return
+      const merged = { ...input }
+      for (const field of draft.fields) {
+        fieldsByKey.set(field.key, field)
+        if (!merged[field.key]?.trim() && field.value.trim()) merged[field.key] = field.value
       }
+      const inputKey = migrationValuesKey(input)
+      const mergedKey = migrationValuesKey(merged)
+      const sameInputs = mergedKey === inputKey || Object.entries(merged).every(([key, value]) =>
+        input[key] === value || draft.preparedValues?.[key] === value)
+      const currentKeys = new Set(draft.fields.map((field) => field.key))
+      const fields = [...fieldsByKey.values()].filter((field) => currentKeys.has(field.key) || (Boolean(merged[field.key]?.trim()) && (field.autoSuggest !== false || field.key === 'source_vdom')))
+      const reviewItems = draft.reviewItems ?? previewReviewItems(pairId, draft.raw)
+      setPrepared({ ...draft, fields, reviewItems })
+      const selectable = new Set(reviewItems.filter((item) => ['CREATE', 'CONFIGURE', 'REUSE'].includes(item.disposition)).map((item) => item.category))
+      setSelectedCategories((previous) => previous?.filter((category) => selectable.has(category)))
+      setPreparedInputKey(sameInputs ? mergedKey : inputKey)
+      setMatchValues(merged)
+      setInitialAutoValues((previous) => ({ ...Object.fromEntries(fields.map((f) => [f.key, f.value.trim()])), ...previous }))
+      setPhase('matching')
     } catch (cause) {
       if (seq !== requestSeq.current) return
       setError(cause instanceof Error ? cause.message : 'Conversion preparation failed')

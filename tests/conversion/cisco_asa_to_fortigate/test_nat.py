@@ -2,7 +2,6 @@
 
 from fwmigrate.vendors.cisco_asa.source_report import extract_cisco_asa_source
 from fwmigrate.conversion.cisco_asa_to_fortigate.design.safety_validation import (
-    evaluate_deployment_readiness,
     resolve_safety_fixed_point,
 )
 from fwmigrate.conversion.cisco_asa_to_fortigate.models import ASAFGMigrationPlan, PlanningStatus, ValidationStatus
@@ -18,36 +17,11 @@ from fwmigrate.conversion.cisco_asa_to_fortigate.planning.services import plan_s
 from fwmigrate.conversion.cisco_asa_to_fortigate.planning.source_scope import resolve_source_scope
 from fwmigrate.conversion.cisco_asa_to_fortigate.planning.topology import plan_topology
 from fwmigrate.conversion.cisco_asa_to_fortigate.rendering.cli_writer import render_fortigate_cli
-from fwmigrate.conversion.cisco_asa_to_fortigate.target.comparison import compare_items_with_target
-from fwmigrate.conversion.cisco_asa_to_fortigate.target.requirements import verify_target_requirements
-from fwmigrate.conversion.cisco_asa_to_fortigate.target.rule_order import validate_target_rule_ordering
-from fwmigrate.conversion.cisco_asa_to_fortigate.target.snapshot import build_target_snapshot
+from fwmigrate.conversion.cisco_asa_to_fortigate.target.requirements import verify_offline_constraints
+from fwmigrate.conversion.cisco_asa_to_fortigate.validation.ordering import assign_offline_rule_order
 
 
-def _base_snap(*, central_nat="enable", extra_objects=()):
-    return {
-        "version": "7.4.6",
-        "vdom_mode": "no-vdom",
-        "system_settings": {"root": {"opmode": "nat", "ngfw-mode": "profile-based", "central-nat": central_nat}},
-        "present_sections": [
-            ("system interface", "root"),
-            ("firewall address", "root"),
-            ("firewall service custom", "root"),
-            ("firewall ippool", "root"),
-            ("firewall vip", "root"),
-            ("firewall central-snat-map", "root"),
-            ("router static", "root"),
-            ("firewall policy", "root"),
-        ],
-        "objects": [
-            {"section": "system interface", "vdom": "root", "name": "port1", "values": {"type": "physical", "ip": "0.0.0.0 0.0.0.0", "vdom": "root"}},
-            {"section": "system interface", "vdom": "root", "name": "port2", "values": {"type": "physical", "ip": "0.0.0.0 0.0.0.0", "vdom": "root"}},
-            *extra_objects,
-        ],
-    }
-
-
-def _run_phase2(cfg_text: str, snap_dict=None):
+def _run_phase2(cfg_text: str):
     options = ASAFGMigrationOptions(
         interface_mapping={"inside": "port1", "outside": "port2"},
         authorized_configure_interfaces=("port1", "port2"),
@@ -57,8 +31,7 @@ def _run_phase2(cfg_text: str, snap_dict=None):
     scoped, scope, scope_decs = resolve_source_scope(analysis.config, analysis.derived, options)
     assert scoped is not None
     naming = DeterministicNamingRegistry(options.target_vdom)
-    snap = build_target_snapshot(snap_dict if snap_dict is not None else _base_snap())
-    req = verify_target_requirements(options, snap, requires_central_nat=True)
+    req = verify_offline_constraints(options, requires_central_nat=True)
 
     objs = plan_network_objects_and_groups(scoped, naming, options.target_vdom)
     svcs = plan_services_and_groups(scoped, naming, options.target_vdom)
@@ -72,9 +45,8 @@ def _run_phase2(cfg_text: str, snap_dict=None):
     all_items = (*topo.items, *objs.items, *svcs.items, *scheds.items, *routes.items, *nat.items, *rec.policy_items)
     all_decs = (*scope_decs, *req.decisions, *topo.decisions, *objs.decisions, *svcs.decisions, *routes.decisions, *nat.decisions, *pols.decisions, *rec.decisions)
 
-    compared, cmp_decs = compare_items_with_target(all_items, snap, options)
-    ordered, _, ord_decs = validate_target_rule_ordering(compared, snap, options.target_vdom)
-    final_items, final_decs = resolve_safety_fixed_point(ordered, (*all_decs, *cmp_decs, *ord_decs))
+    ordered = assign_offline_rule_order(all_items)
+    final_items, final_decs = resolve_safety_fixed_point(ordered, all_decs)
 
     plan = ASAFGMigrationPlan(
         target_vdom=options.target_vdom,
@@ -83,32 +55,11 @@ def _run_phase2(cfg_text: str, snap_dict=None):
         items=final_items,
         decisions=final_decs,
         target_requirements=req.to_dict(),
+        deployment_ready=False,
     )
-    plan = evaluate_deployment_readiness(plan)
     cand, _ = render_fortigate_cli(plan, mode="candidate")
     dep, _ = render_fortigate_cli(plan, mode="deployable")
     return plan, "\n".join(cand), "\n".join(dep)
-
-
-def test_central_nat_disabled_on_target_blocks_deployment():
-    cfg = """
-interface GigabitEthernet0/0
-  nameif inside
-  security-level 100
-  ip address 10.1.0.1 255.255.255.0
-interface GigabitEthernet0/1
-  nameif outside
-  security-level 0
-  ip address 198.51.100.1 255.255.255.248
-object network LAN
-  subnet 10.1.0.0 255.255.255.0
-  nat (inside,outside) dynamic interface
-"""
-    plan, cand, dep = _run_phase2(cfg, _base_snap(central_nat="disable"))
-    assert plan.deployment_ready is False
-    assert any(d.code == "CENTRAL_NAT_REQUIRED" for d in plan.decisions)
-    assert "set central-nat enable" not in cand
-    assert dep == ""
 
 
 def test_static_pat_same_port_and_different_port():
@@ -128,7 +79,7 @@ object network WEB_DIFF
   host 10.10.10.21
   nat (inside,outside) static 203.0.113.21 service tcp 443 8443
 """
-    plan, _, dep = _run_phase2(cfg)
+    plan, cand, dep = _run_phase2(cfg)
     vips = [i for i in plan.items if i.family == "vip"]
     assert len(vips) == 2
     for vip in vips:
@@ -138,8 +89,9 @@ object network WEB_DIFF
     ports = {v.settings_dict()["extip"][0]: (v.settings_dict()["extport"][0], v.settings_dict()["mappedport"][0]) for v in vips}
     assert ports["203.0.113.20"] == ("443", "443")
     assert ports["203.0.113.21"] == ("8443", "443")
-    assert plan.deployment_ready is True
-    assert "set portforward enable" in dep
+    assert plan.deployment_ready is False
+    assert dep == ""
+    assert "set portforward enable" in cand
 
 
 def test_three_section_precedence_and_identity_nat_not_hoisted():
@@ -248,29 +200,6 @@ nat (inside,outside) source dynamic LAN pat-pool PAT_POOL_OBJ
     plan, _, _ = _run_phase2(cfg)
     assert any(d.code == "NAT_PRECEDENCE_CONFLICT" for d in plan.decisions)
     assert plan.deployment_ready is False
-
-    # Existing Central SNAT rule on target blocks new SNAT insertion
-    cfg2 = """
-interface GigabitEthernet0/0
-  nameif inside
-  security-level 100
-  ip address 10.1.0.1 255.255.255.0
-interface GigabitEthernet0/1
-  nameif outside
-  security-level 0
-  ip address 203.0.113.1 255.255.255.0
-object network LAN
-  subnet 10.1.0.0 255.255.255.0
-  nat (inside,outside) dynamic interface
-"""
-    snap_with_snat = _base_snap(
-        extra_objects=[
-            {"section": "firewall central-snat-map", "vdom": "root", "name": "1", "values": {"srcintf": "port1", "dstintf": "port2", "nat": "enable"}}
-        ]
-    )
-    plan2, _, dep2 = _run_phase2(cfg2, snap_with_snat)
-    assert any(d.code == "NAT_PRECEDENCE_CONFLICT" for d in plan2.decisions)
-    assert dep2 == ""
 
 
 def test_public_vip_collision_with_disjoint_private_hosts():

@@ -105,7 +105,7 @@ export type UnifiedPreparedState = {
 export type UnifiedConversionResult = {
   pairId: string
   targetLabel: string
-  status: 'READY' | 'PARTIAL' | 'NO_CHANGES'
+  status: 'READY' | 'PARTIAL' | 'NEEDS_INPUT' | 'BLOCKED' | 'NO_CHANGES'
   statusLabel: string
   convertedFamilies: UnifiedSummaryFamily[]
   convertedItems: UnifiedResultItem[]

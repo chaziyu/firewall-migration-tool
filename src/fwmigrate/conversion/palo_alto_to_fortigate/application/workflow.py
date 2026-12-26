@@ -1,9 +1,7 @@
 """Source-only PAN-OS to FortiGate preparation and generation."""
 from dataclasses import asdict, replace
-import hashlib
-import time
-import uuid
 
+from ...artifact import build_signed_artifact, verify_artifact
 from ..design.deterministic import PAIR, READY, build_draft, select_configuration
 from ..options import FGMigrationOptions
 from ..planner import PaloAltoToFortiGatePlanner
@@ -65,28 +63,34 @@ def generate_design(prepared, source_digest, draft_digest, selected_groups):
               "verification": "Offline FortiOS export. Destination collisions, hardware compatibility and licensing remain unverified."}
     if draft["planning_scope"] != "full":
         report["plan_status"] = "PARTIAL"
-    artifact = {"envelope_type": "fg_migration_artifact_v1", **PAIR, "artifact_id": uuid.uuid4().hex,
-                "commands": list(rendered.commands), "command_count": len(rendered.commands),
-                "command_sha256": report["command_sha256"], "report": report,
-                "expires_at": time.time() + ARTIFACT_TTL}
-    verify_export_artifact(artifact)
-    return artifact
+    is_partial = draft["planning_scope"] != "full" or report.get("plan_status") == "PARTIAL"
+    return build_signed_artifact(
+        pair=PAIR,
+        source_digest=source_digest,
+        draft_digest=draft_digest,
+        planning_scope=draft["planning_scope"],
+        selected_groups=selected_groups,
+        commands=rendered.commands,
+        report=report,
+        is_partial=is_partial,
+        envelope_type="fg_migration_artifact_v1",
+        ttl_seconds=ARTIFACT_TTL,
+        trailing_newline=False,
+    )
 
 
 def verify_export_artifact(artifact):
-    if not isinstance(artifact, dict) or artifact.get("envelope_type") != "fg_migration_artifact_v1" or any(artifact.get(k) != v for k, v in PAIR.items()):
-        raise ValueError("A PAN-OS to FortiGate artifact is required")
-    if type(artifact.get("expires_at")) not in {int, float} or not time.time() < artifact["expires_at"]:
-        raise ValueError("Migration artifact has expired")
-    commands, report = artifact.get("commands"), artifact.get("report")
-    if not isinstance(commands, list) or any(not isinstance(line, str) for line in commands) or not isinstance(report, dict):
-        raise ValueError("Invalid artifact commands")
-    actual = hashlib.sha256("\n".join(commands).encode()).hexdigest()
-    if (artifact.get("command_count") != len(commands) or artifact.get("command_sha256") != actual
-            or report.get("command_sha256") != actual or report.get("source_vendor") != "palo_alto"
-            or report.get("target_vendor") != "fortigate" or not report.get("source_digest")):
-        raise ValueError("Artifact command count, source or digest does not match")
-    return artifact
+    try:
+        return verify_artifact(
+            artifact,
+            pair=PAIR,
+            envelope_type="fg_migration_artifact_v1",
+            trailing_newline=False,
+        )
+    except ValueError as exc:
+        if "envelope type" in str(exc).lower() or "pair metadata" in str(exc).lower():
+            raise ValueError("A PAN-OS to FortiGate artifact is required") from exc
+        raise
 
 
 def write_files(artifact, output):
@@ -104,6 +108,16 @@ def generate_all_ready(prepared, source_digest):
     rendered = FGCLIRenderer().render(prepared["_plan"], prepared["_options"], approved=set())
     report = {**rendered.report, "source_digest": source_digest, "workflow_mode": "OFFLINE_EXPORT",
               "destination_verified": False, "verification": "No executable FortiOS configuration."}
-    return {"envelope_type": "fg_migration_artifact_v1", **PAIR, "artifact_id": uuid.uuid4().hex,
-            "commands": [], "command_count": 0, "command_sha256": report["command_sha256"],
-            "report": report, "expires_at": time.time() + ARTIFACT_TTL}
+    return build_signed_artifact(
+        pair=PAIR,
+        source_digest=source_digest,
+        draft_digest=prepared["draft"]["digest"],
+        planning_scope=prepared["draft"]["planning_scope"],
+        selected_groups=[],
+        commands=(),
+        report=report,
+        is_partial=True,
+        envelope_type="fg_migration_artifact_v1",
+        ttl_seconds=ARTIFACT_TTL,
+        trailing_newline=False,
+    )

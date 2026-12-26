@@ -29,7 +29,6 @@ from .decisions import (
 from .planner import FortiGateToPaloAltoPlanner
 from .target.validation import PANTargetFinding, validate_against_target
 from .recommendations.support_guidance import PANSupportGuidance, build_support_guidance
-from .target.candidates import PANTargetCandidate, PANTargetCandidateMatchClass
 from .pipeline import (
     PANMigrationPipelineResult,
     apply_explicit_options,
@@ -66,8 +65,6 @@ __all__ = [
     "validate_against_target",
     "PANSupportGuidance",
     "build_support_guidance",
-    "PANTargetCandidate",
-    "PANTargetCandidateMatchClass",
     "PANMigrationPipelineResult",
     "apply_explicit_options",
     "run_migration_pipeline",

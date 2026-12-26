@@ -142,7 +142,7 @@ def test_prepare_rejects_overrides_of_explicit_source_policy_values(setup_revers
 
 def test_draft_rebuild_is_deterministic_without_rendering_commands(setup_reverse, monkeypatch):
     from fwmigrate.conversion.palo_alto_to_fortigate.rendering.renderer import FGCLIRenderer
-    from fwmigrate.web_api.palo_alto_to_fortigate import _prepare
+    from fwmigrate.conversion.palo_alto_to_fortigate.application import prepare_design
     from fwmigrate.source_reporting import source_reporters
 
     def unexpected_render(*args, **kwargs):
@@ -151,9 +151,8 @@ def test_draft_rebuild_is_deterministic_without_rendering_commands(setup_reverse
     monkeypatch.setattr(FGCLIRenderer, "render", unexpected_render)
     _, payload = setup_reverse
     analysis = source_reporters.get("palo_alto").analyze_source(SOURCE)
-    inputs = {"options": payload["options"], "planning_scope": "full"}
-    first = _prepare(analysis, inputs, "source")
-    second = _prepare(analysis, inputs, "source")
+    first = prepare_design(analysis, payload["options"], "source", planning_scope="full")
+    second = prepare_design(analysis, payload["options"], "source", planning_scope="full")
     assert first["draft"]["digest"] == second["draft"]["digest"]
 
 

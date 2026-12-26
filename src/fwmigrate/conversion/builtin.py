@@ -122,7 +122,7 @@ _BUILTIN_WORKFLOWS = (
     MigrationWorkflowRegistration(
         pair_id="fortigate_to_palo_alto",
         mapping_workflow="Assisted mapping with evidence-based suggestions and engineer confirmation.",
-        destination_comparison="Native XML comparison, reuse and approved additive configuration; unsupported dependencies remain blocked.",
+        destination_comparison="Destination snapshots are not used. Review target collisions manually.",
         execution_mode="Offline PAN-OS 11.1 .set candidate export; live device execution unavailable.",
         activation_steps=("Review mappings and exclusions", "Generate the offline export", "Validate and apply the configuration manually"),
         supported_target_versions=("11.1",),
@@ -133,8 +133,9 @@ _BUILTIN_WORKFLOWS = (
         api_prefix="/api/migration",
         supported_formats=("set",),
         export_available=True,
-        destination_aware_available=True,
+        destination_aware_available=False,
         deployment_available=False,
+        cli_application=_lazy_cli_application("fwmigrate.conversion.fortigate_to_palo_alto.application.cli"),
     ),
     MigrationWorkflowRegistration(
         pair_id="palo_alto_to_fortigate",
@@ -152,6 +153,7 @@ _BUILTIN_WORKFLOWS = (
         export_available=True,
         destination_aware_available=False,
         deployment_available=False,
+        cli_application=_lazy_cli_application("fwmigrate.conversion.palo_alto_to_fortigate.application.cli"),
     ),
 )
 

@@ -180,15 +180,17 @@ export function ciscoAsaAdapter(target: 'fortigate' | 'palo_alto'): MigrationAda
             matchesSelectedCategory(toPlanItemLike(row), selectedCategories),
         )
         .map((row) => row.key)
-      if (!roots.length || draft.scope_blocked || draft.findings.some((f) => f.blocking)) {
+      const isBlocked = draft.scope_blocked || draft.findings.some((f) => f.blocking)
+      if (!roots.length || isBlocked) {
         if (selectedCategories !== undefined) {
           throw new Error('Selected categories contain no ready items')
         }
+        const status = isBlocked ? 'BLOCKED' : 'NO_CHANGES'
         return {
           pairId,
           targetLabel: meta.targetLabel,
-          status: 'NO_CHANGES',
-          statusLabel: statusLabelFor('NO_CHANGES'),
+          status,
+          statusLabel: statusLabelFor(status),
           ...summarizePlanItems(planItems),
           commandCount: 0,
           commandPreview: '',
@@ -196,8 +198,14 @@ export function ciscoAsaAdapter(target: 'fortigate' | 'palo_alto'): MigrationAda
         }
       }
       const selected = api.selection(draft.configuration, roots)
+      const selectedSet = new Set(selected)
       const { artifact } = await api.generate(pair, source, inputs, draft.digest, selected)
-      const summary = summarizePlanItems(planItems)
+      const artifactItems = draft.configuration.map((row) =>
+        selectedSet.has(row.key)
+          ? toPlanItemLike(row)
+          : { ...toPlanItemLike(row), render_disposition: 'OMIT' },
+      )
+      const summary = summarizePlanItems(artifactItems)
       const status = resolveSimpleStatus(artifact.report.plan_status, summary.convertedTotal, summary.excludedCount)
       const suffix = status === 'PARTIAL' || artifact.is_partial ? '_PARTIAL' : ''
       const downloadArtifact = artifact._browser_ref ? { _browser_ref: artifact._browser_ref } : artifact

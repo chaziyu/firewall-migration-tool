@@ -28,14 +28,6 @@ from fwmigrate.conversion.fortigate_to_palo_alto.plan_dependencies import (
     item_key,
 )
 from fwmigrate.conversion.fortigate_to_palo_alto.planning.vpn import validate_vpn_parameters
-from fwmigrate.conversion.fortigate_to_palo_alto.target.object_reuse import (
-    classify_target_object_reuse,
-)
-from fwmigrate.conversion.fortigate_to_palo_alto.target.plan_validation import (
-    PANRenderDisposition,
-    assess_target_plan,
-    validate_target_plan,
-)
 from fwmigrate.conversion.fortigate_to_palo_alto.validation import validate_plan
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 from fwmigrate.vendors.fortigate.transform.effective_values import FGEffectiveValue
@@ -208,102 +200,6 @@ def test_validate_plan_rejects_bool_or_zero_dhcp_timeout():
         )
         validation = validate_plan(plan)
         assert any(issue.code == "invalid_dhcp_lease" for issue in validation.issues)
-
-
-# ---------------------------------------------------------------------------
-# 3. Target NAT overlap & static-route destination collision keys
-# ---------------------------------------------------------------------------
-
-
-def test_target_nat_overlap_and_route_destination_collision_block_planned_items():
-    target_xml = """
-<config>
-  <devices>
-    <entry name="localhost.localdomain" serial="00112233">
-      <network>
-        <virtual-router>
-          <entry name="vr1">
-            <routing-table>
-              <ip>
-                <static-route>
-                  <entry name="existing-default">
-                    <destination>0.0.0.0/0</destination>
-                    <nexthop><ip-address>198.51.100.1</ip-address></nexthop>
-                    <interface>ethernet1/2</interface>
-                  </entry>
-                </static-route>
-              </ip>
-            </routing-table>
-          </entry>
-        </virtual-router>
-      </network>
-      <vsys>
-        <entry name="vsys1">
-          <rulebase>
-            <nat>
-              <rules>
-                <entry name="existing-snat">
-                  <from><member>trust</member></from>
-                  <to><member>untrust</member></to>
-                  <source><member>any</member></source>
-                  <destination><member>any</member></destination>
-                  <service>any</service>
-                </entry>
-              </rules>
-            </nat>
-          </rulebase>
-        </entry>
-      </vsys>
-    </entry>
-  </devices>
-</config>
-"""
-    target = _analyze_pan(target_xml)
-    route = PlannedStaticRoute(
-        source_vdom="root",
-        source_kind="static_route",
-        source_object_type="static_route",
-        source_name="1",
-        source_policy_id=1,
-        target_vsys="vsys1",
-        target_name="1",
-        status=PANMigrationStatus.SUPPORTED,
-        destination="0.0.0.0/0",
-        nexthop_type="ip-address",
-        nexthop="198.51.100.254",
-        interface="ethernet1/2",
-        virtual_router="vr1",
-    )
-    nat = PlannedNATRule(
-        source_vdom="root",
-        source_kind="source_nat",
-        source_object_type="nat_rule",
-        source_name="outbound-nat",
-        source_policy_id=10,
-        target_vsys="vsys1",
-        target_name="outbound-nat",
-        status=PANMigrationStatus.SUPPORTED,
-        from_zones=("trust",),
-        to_zones=("untrust",),
-        source_addresses=("any",),
-        destination_addresses=("any",),
-        service="any",
-        to_interface="ethernet1/2",
-        source_translation_type="dynamic-ip-and-port",
-        source_interface_address=True,
-    )
-    plan = PANMigrationPlan(static_routes=(route,), nat_rules=(nat,))
-    decisions = SimpleNamespace(decisions=())
-    classifications = classify_target_object_reuse(plan, target, "00112233")
-    deps = build_plan_dependency_index(plan, decisions)
-    findings = validate_target_plan(plan, classifications, (), decisions, deps)
-    dispositions, blockers = assess_target_plan(plan, classifications, (), decisions, deps)
-
-    assert dispositions[item_key(route)] is PANRenderDisposition.BLOCK
-    assert dispositions[item_key(nat)] is PANRenderDisposition.BLOCK
-    assert "TARGET_NAME_CONFLICT" in blockers[item_key(route)]
-    assert "TARGET_OBJECT_AMBIGUOUS" in blockers[item_key(nat)]
-    assert all(finding.affected_item_keys for finding in findings)
 
 
 # ---------------------------------------------------------------------------

@@ -29,7 +29,9 @@ def test_forward_migration_sanitizes_source_before_offline_analysis(tmp_path, mo
         captured.update(kwargs)
         raise StopAfterPlanning
 
-    monkeypatch.setattr(migration_cli, "run_migration_pipeline", stop_after_planning)
+    from fwmigrate.conversion.fortigate_to_palo_alto.application import cli as fg_pa_cli
+
+    monkeypatch.setattr(fg_pa_cli, "run_migration_pipeline", stop_after_planning)
     result = CliRunner().invoke(migration_cli.cli, [
         "migrate", "--input", str(source_path), "--output", str(tmp_path / "out"),
         "--source-vendor", "fortigate", "--target-vendor", "palo_alto",

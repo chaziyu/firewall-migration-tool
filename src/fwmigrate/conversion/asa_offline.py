@@ -9,59 +9,28 @@ validators, and CLI renderers stay inside each pair package.
 from __future__ import annotations
 
 from dataclasses import replace
-from enum import Enum
-import hashlib
-import hmac
-import json
-import math
 from pathlib import Path
-import secrets
-import time
 from typing import Any, Callable
-import uuid
 
-VALID_PLANNING_SCOPES = frozenset({"full", "addresses", "services", "objects"})
-_READY_DISPOSITIONS = frozenset({"CREATE", "CONFIGURE"})
-ARTIFACT_TTL = 1200
-
-# Process-local signing key scoped strictly to ASA offline artifacts.
-_ARTIFACT_KEY = secrets.token_bytes(32)
-
-
-def _json_default(value: Any) -> Any:
-    if isinstance(value, Enum):
-        return value.value
-    if hasattr(value, "to_dict"):
-        return value.to_dict()
-    if isinstance(value, (set, frozenset)):
-        return sorted(str(item) for item in value)
-    if isinstance(value, tuple):
-        return list(value)
-    return str(value)
-
-
-def canonical_digest(value: Any) -> str:
-    """Return deterministic SHA-256 hex digest over canonical JSON serialization."""
-    encoded = json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=True,
-        default=_json_default,
-    ).encode("utf-8")
-    return hashlib.sha256(encoded).hexdigest()
-
-
-def validate_planning_scope(planning_scope: str) -> str:
-    if not isinstance(planning_scope, str) or planning_scope not in VALID_PLANNING_SCOPES:
-        allowed = ", ".join(sorted(VALID_PLANNING_SCOPES))
-        raise ValueError(f"Unsupported planning_scope '{planning_scope}'; expected one of: {allowed}")
-    return planning_scope
+from .artifact import (
+    DEFAULT_ARTIFACT_TTL as ARTIFACT_TTL,
+    build_signed_artifact as _build_signed_artifact,
+    canonical_digest,
+    command_text as _command_text,
+    verify_artifact as _verify_artifact,
+    write_artifact_files as _write_artifact_files,
+)
+from .offline import (
+    READY_DISPOSITIONS as _READY_DISPOSITIONS,
+    VALID_PLANNING_SCOPES as VALID_PLANNING_SCOPES,
+    validate_planning_scope as validate_planning_scope,
+    validate_selection_keys,
+    verify_draft_identity,
+)
 
 
 def command_text(artifact: dict[str, Any]) -> str:
-    commands = artifact["commands"]
-    return "\n".join(commands) + ("\n" if commands else "")
+    return _command_text(artifact["commands"], trailing_newline=True)
 
 
 def item_disposition(item: Any) -> str:
@@ -207,15 +176,12 @@ def validate_selection(
     allow_empty: bool = False,
 ) -> set[str]:
     """Validate draft identity, digest, uniqueness, readiness, and dependency closure."""
-    body = {k: v for k, v in draft.items() if k != "digest"}
-    if (
-        draft.get("envelope_type") != pair["pair_id"] + "_draft_v2"
-        or any(draft.get(k) != v for k, v in pair.items())
-        or draft.get("source_digest") != source_digest
-        or draft.get("digest") != canonical_digest(body)
-        or draft_digest != draft.get("digest")
-    ):
-        raise ValueError("Source or draft changed; prepare the current design again")
+    rows = verify_draft_identity(
+        draft,
+        pair=pair,
+        source_digest=source_digest,
+        draft_digest=draft_digest,
+    )
 
     if draft.get("scope_blocked") and not (allow_empty and selected_groups == []):
         raise ValueError("Blocking source scope issues must be resolved before generation")
@@ -229,53 +195,20 @@ def validate_selection(
     if not validation.get("passed", True) and not (allow_empty and selected_groups == []):
         raise ValueError("Blocking validation errors must be resolved before generation")
 
-    rows_list = draft.get("configuration") or []
-    rows = {row["key"]: row for row in rows_list}
-    if len(rows) != len(rows_list):
-        raise ValueError("Duplicate configuration item identity in draft")
-
-    if not isinstance(selected_groups, list):
-        raise ValueError("selected_groups must be a list of configuration item keys")
-    if not selected_groups and not allow_empty:
-        raise ValueError("Select at least one ready configuration item")
-    if any(not isinstance(key, str) for key in selected_groups):
-        raise ValueError("selected_groups entries must be strings")
-    if len(set(selected_groups)) != len(selected_groups):
-        raise ValueError("selected_groups must contain unique keys")
-
-    selected = set(selected_groups)
-    for key in selected:
-        if key not in rows:
-            raise ValueError(f"Unknown configuration item '{key}'")
-        row = rows[key]
-        if row["render_disposition"] not in _READY_DISPOSITIONS or row["blockers"]:
-            raise ValueError(f"Configuration item '{key}' is blocked and cannot be generated")
-        if key in row.get("dependencies", ()):
-            raise ValueError(f"Configuration item '{key}' has a self-dependency")
-        missing_deps = [dep for dep in row.get("dependencies", ()) if dep not in selected]
-        if missing_deps:
-            raise ValueError(
-                f"Configuration item '{key}' requires missing selected dependencies: {', '.join(missing_deps)}"
-            )
-        missing_sem_deps = [
-            dep for dep in row.get("semantic_dependencies", ())
-            if dep in rows and rows[dep]["render_disposition"] in _READY_DISPOSITIONS and dep not in selected
-        ]
-        if missing_sem_deps:
-            raise ValueError(
-                f"Configuration item '{key}' requires missing semantic dependencies: {', '.join(missing_sem_deps)}"
-            )
-    return selected
+    return validate_selection_keys(
+        rows,
+        selected_groups,
+        allow_empty=allow_empty,
+        ready_dispositions=_READY_DISPOSITIONS,
+        blockers_key="blockers",
+        check_semantic_dependencies=True,
+    )
 
 
 def project_selected_plan(plan: Any, selected: set[str]) -> Any:
     """Project selected items while preserving original IDs, order, blockers, and metadata."""
     projected = tuple(item for item in plan.items if item.item_id in selected)
     return replace(plan, items=projected)
-
-
-def _sign(artifact: dict[str, Any]) -> str:
-    return hmac.new(_ARTIFACT_KEY, canonical_digest(artifact).encode("ascii"), hashlib.sha256).hexdigest()
 
 
 def build_signed_artifact(
@@ -290,83 +223,37 @@ def build_signed_artifact(
     is_partial: bool,
 ) -> dict[str, Any]:
     cmd_list = list(commands)
-    text = "\n".join(cmd_list) + ("\n" if cmd_list else "")
-    cmd_sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    final_report = {
-        **pair,
+    enriched_report = {
         **report,
-        "source_digest": source_digest,
-        "draft_digest": draft_digest,
-        "planning_scope": planning_scope,
-        "selected_groups": list(selected_groups),
-        "command_count": len(cmd_list),
-        "command_sha256": cmd_sha,
         "plan_status": "PARTIAL" if is_partial else ("READY" if cmd_list else "EMPTY"),
-        "workflow_mode": "OFFLINE_EXPORT",
-        "destination_verified": False,
-        "deployment_available": False,
         "verification": "Offline export. Destination collisions, hardware compatibility and licensing remain unverified.",
     }
-    artifact: dict[str, Any] = {
-        "envelope_type": pair["pair_id"] + "_artifact_v2",
-        **pair,
-        "artifact_id": uuid.uuid4().hex,
-        "source_digest": source_digest,
-        "draft_digest": draft_digest,
-        "planning_scope": planning_scope,
-        "selected_groups": list(selected_groups),
-        "commands": cmd_list,
-        "command_count": len(cmd_list),
-        "command_sha256": cmd_sha,
-        "deployment_available": False,
-        "destination_verified": False,
-        "is_partial": bool(is_partial),
-        "expires_at": time.time() + ARTIFACT_TTL,
-        "report": final_report,
-    }
-    artifact["signature"] = _sign(artifact)
-    return verify_artifact(artifact, pair=pair)
+    return _build_signed_artifact(
+        pair=pair,
+        source_digest=source_digest,
+        draft_digest=draft_digest,
+        planning_scope=planning_scope,
+        selected_groups=selected_groups,
+        commands=cmd_list,
+        report=enriched_report,
+        is_partial=is_partial,
+        ttl_seconds=ARTIFACT_TTL,
+        trailing_newline=True,
+    )
 
 
 def verify_artifact(artifact: Any, *, pair: dict[str, str]) -> dict[str, Any]:
-    if (
-        not isinstance(artifact, dict)
-        or artifact.get("envelope_type") != pair["pair_id"] + "_artifact_v2"
-        or any(artifact.get(k) != v for k, v in pair.items())
-    ):
-        raise ValueError("A Cisco ASA offline artifact for this pair is required")
-
-    signature = artifact.get("signature")
-    body = {k: v for k, v in artifact.items() if k != "signature"}
-    if not isinstance(signature, str) or not hmac.compare_digest(signature, _sign(body)):
-        raise ValueError("Artifact signature is invalid")
-
-    expiry = artifact.get("expires_at")
-    commands = artifact.get("commands")
-    report = artifact.get("report")
-    if (
-        type(expiry) not in {int, float}
-        or not math.isfinite(expiry)
-        or time.time() >= expiry
-        or not isinstance(commands, list)
-        or any(not isinstance(line, str) for line in commands)
-        or not isinstance(report, dict)
-        or artifact.get("deployment_available") is not False
-        or not artifact.get("source_digest")
-        or report.get("source_digest") != artifact["source_digest"]
-        or report.get("draft_digest") != artifact.get("draft_digest")
-        or any(report.get(k) != v for k, v in pair.items())
-    ):
-        raise ValueError("Artifact source or expiry is invalid")
-
-    actual_sha = hashlib.sha256(command_text(artifact).encode("utf-8")).hexdigest()
-    if (
-        artifact.get("command_count") != len(commands)
-        or artifact.get("command_sha256") != actual_sha
-        or report.get("command_sha256") != actual_sha
-    ):
-        raise ValueError("Artifact command digest is invalid")
-    return artifact
+    try:
+        return _verify_artifact(
+            artifact,
+            pair=pair,
+            envelope_type=pair["pair_id"] + "_artifact_v2",
+            trailing_newline=True,
+        )
+    except ValueError as exc:
+        if "envelope type" in str(exc).lower() or "pair metadata" in str(exc).lower():
+            raise ValueError("A Cisco ASA offline artifact for this pair is required") from exc
+        raise
 
 
 def write_artifact_files(
@@ -376,17 +263,67 @@ def write_artifact_files(
     pair: dict[str, str],
     filename: str,
 ) -> Path:
-    verify_artifact(artifact, pair=pair)
-    folder = Path(output)
-    folder.mkdir(parents=True, exist_ok=True)
-    stem, dot, ext = filename.partition(".")
-    out_name = f"{stem}_partial{dot}{ext}" if artifact.get("is_partial") else filename
-    (folder / out_name).write_bytes(command_text(artifact).encode("utf-8"))
-    (folder / "migration_report.json").write_text(
-        json.dumps(artifact["report"], ensure_ascii=False, sort_keys=True, indent=2) + "\n",
-        encoding="utf-8",
+    return _write_artifact_files(
+        artifact,
+        output,
+        pair=pair,
+        filename=filename,
+        envelope_type=pair["pair_id"] + "_artifact_v2",
+        trailing_newline=True,
+        partial_suffix=True,
     )
-    return folder / out_name
+
+
+def extract_interface_suggestions(analysis: Any, selected_context: str | None) -> dict[str, Any]:
+    """Project explicit ASA interface names and security levels for UI mapping."""
+    config = getattr(analysis, "config", analysis)
+    interfaces = []
+    for iface in getattr(config, "interfaces", ()) or ():
+        ctx = getattr(iface, "source_context", None) or getattr(iface, "source_attributes", {}).get("source_context")
+        if selected_context is not None and ctx != selected_context:
+            continue
+        nameif = getattr(iface, "nameif", None)
+        name = getattr(iface, "name", None)
+        if nameif or name:
+            interfaces.append(
+                {
+                    "name": name or "",
+                    "nameif": nameif or "",
+                    "security_level": getattr(iface, "security_level", None),
+                }
+            )
+    return {"interfaces": interfaces}
+
+
+def build_empty_artifact(
+    prepared: dict[str, Any],
+    source_digest: str,
+    draft_digest: str,
+    *,
+    pair: dict[str, str],
+    build_report: Callable[..., dict[str, Any]],
+) -> dict[str, Any]:
+    """Build a signed empty partial artifact when no ready items can be generated."""
+    draft = prepared["draft"]
+    plan = prepared["_plan"]
+    report = build_report(
+        plan,
+        command_sha256="",
+        command_count=0,
+        planning_scope=draft["planning_scope"],
+        selected_count=0,
+        total_count=len(draft["configuration"]),
+    )
+    return build_signed_artifact(
+        pair=pair,
+        source_digest=source_digest,
+        draft_digest=draft_digest,
+        planning_scope=draft["planning_scope"],
+        selected_groups=[],
+        commands=(),
+        report=report,
+        is_partial=True,
+    )
 
 
 def generate_all_ready(
