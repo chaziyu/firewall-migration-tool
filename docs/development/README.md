@@ -20,7 +20,7 @@
   - `scripts/benchmarks/`: Startup, HTTP transport, Excel export, topology scaling, and semantic benchmarks (`benchmark_excel_exports.py`, `benchmark_fortigate_topology_scaling.py`, `benchmark_e2e.py`, `benchmark_juniper_semantics.py`, `benchmark_palo_alto_topology.py`, `benchmark_desktop_startup.py`, `benchmark_desktop_http.py`, `benchmark_cache_lifecycle.py`, `run_performance_benchmark.py`).
   - `scripts/diagnostics/`: Local archive inspection and count-only diagnostics. Do not commit customer configurations or diagnostic output.
   - `scripts/audits/`: Vendor coverage, backend structure and documentation audit utilities (`audit_fortigate_coverage.py`, `audit_juniper_coverage.py`, `audit_backend_structure.py`, `audit_documentation.py`).
-  - `scripts/browser/`: Playwright smoke and HTTP upload stress utilities (`migration_automation.py`, `migration_pair_destinations.py`, `migration_workflow.py`, `source_report.py`, `stress_upload.py`).
+  - `scripts/browser/`: Playwright smoke and HTTP upload stress utilities (`migration_pair_destinations.py`, `source_report.py`, `stress_upload.py`).
   - `scripts/release/`: Release manifest signing and key compatibility verification.
   - `scripts/acceptance/`: Packaged installer A/B acceptance.
   - `scripts/desktop_server.py`, `scripts/desktop_version.py`, `scripts/desktop_runtime/`, `scripts/native_launcher/`, `scripts/installer/`: Desktop runtime entry points and native packaging sources.
