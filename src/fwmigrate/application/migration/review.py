@@ -1,16 +1,14 @@
-"""Transport-independent migration review state, interface confirmation, and rule application."""
+"""Transport-independent migration review state."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from functools import lru_cache
-from typing import Any, Callable
+from typing import Any
 
 from fwmigrate.application.contracts import AnalysisResult
 from fwmigrate.application.dependencies import ApplicationDependencies
 from fwmigrate.application.errors import ValidationError
-from fwmigrate.application.migration.approval import MigrationApprovalService
-from fwmigrate.application.migration.artifact_integrity import verify_envelope
 from fwmigrate.application.migration.design import clone_analysis, require_complete_collection
 
 
@@ -133,67 +131,3 @@ class MigrationReviewService:
             "target_evidence_changed": state["target_evidence_changed"],
             "invalidated_target_decisions": list(state["invalidated_target_decisions"]),
         }
-
-    def confirm_fortigate_to_palo_alto_interfaces(
-        self,
-        payload: dict[str, Any],
-        entry: AnalysisResult,
-        *,
-        target_context_loader: Callable[[dict[str, Any]], TargetEvidenceContext | None],
-        envelope_verifier: Callable[[Any], dict[str, Any]] = verify_envelope,
-        confirm_fn: Callable[..., dict[str, Any]] | None = None,
-    ) -> dict[str, Any]:
-        app_mod = _fg_pa_app()
-        require_complete_collection(entry)
-        analysis = clone_analysis(entry)
-        approval_service = MigrationApprovalService()
-        document, approval = approval_service.validate_reviewed_design_document(
-            payload,
-            entry,
-            target_context_loader=target_context_loader,
-            strict=True,
-            envelope_verifier=envelope_verifier,
-        )
-        if approval:
-            # Manual allocation revokes operation approval, not the engineer's mapping values.
-            decisions = app_mod.load_decision_document(document, entry.source_digest)
-            decisions = app_mod.PANMigrationDecisionSet(
-                tuple(replace(row, approved_operation=None, approval_context=None) for row in decisions.decisions)
-            )
-            document = app_mod.build_decision_document(entry.source_digest, decisions, document.get("target_evidence"))
-        role = payload.get("reference_role", (approval or {}).get("context", {}).get("reference_role"))
-        target_context = target_context_loader(payload)
-        role = app_mod.draft_context(
-            entry.source_digest,
-            target_context.metadata if target_context else None,
-            role,
-        )["reference_role"]
-        destination = target_context if role != "TEMPLATE" else None
-        if role == "TEMPLATE":
-            reviewed_reference = target_context.metadata if target_context else None
-            if payload.get("reviewed_target_evidence") != reviewed_reference:
-                raise app_mod.InterfaceMappingConfirmationError(
-                    "Target evidence changed; refresh and review the mappings again."
-                )
-            decisions, _ = app_mod.reconcile_target_evidence(
-                app_mod.load_decision_document(document, entry.source_digest),
-                None,
-            )
-            document = {**document, **app_mod.build_decision_document(entry.source_digest, decisions)}
-            document.pop("target_evidence", None)
-        confirm = confirm_fn or app_mod.confirm_interface_mappings
-        state = confirm(
-            analysis.extracted.config,
-            analysis.derived,
-            entry.source_digest,
-            previous_document=document,
-            selections=payload.get("selections"),
-            reviewed_target_evidence=None if role == "TEMPLATE" else payload.get("reviewed_target_evidence"),
-            target=destination.analysis if destination else None,
-            target_device=destination.selected_device if destination else None,
-            target_metadata=destination.metadata if destination else None,
-            target_device_count=len(target_context.devices) if target_context else 0,
-        )
-        response = self.build_review_payload(entry, {"target_context": target_context, **state})
-        response["decision_document"]["draft_required"] = True
-        return response

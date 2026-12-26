@@ -51,7 +51,7 @@ def test_target_preview_adds_pending_evidence_based_suggestions():
     client = create_app({"TESTING": True}).test_client()
     source_preview = _preview(client)
     target_preview = _target_preview(client)
-    response = client.post("/api/migration/requirements", json={
+    response = client.post("/api/migration/design/prepare", json={
         "source": source_preview,
         "target_source": target_preview,
     })
@@ -91,7 +91,7 @@ def test_target_preview_adds_pending_evidence_based_suggestions():
 def test_migrate_rejects_unsigned_automated_decision_document():
     client = create_app({"TESTING": True}).test_client()
     source_preview, target_preview = _preview(client), _target_preview(client)
-    requirements = client.post("/api/migration/requirements", json={
+    requirements = client.post("/api/migration/design/prepare", json={
         "source": source_preview,
         "target_source": target_preview,
     }).get_json()
@@ -128,7 +128,7 @@ def _historical_auto_document(requirements):
 def test_source_only_requirements_show_facts_and_next_action_without_candidates():
     client = create_app({"TESTING": True}).test_client()
     source_preview = _preview(client)
-    payload = client.post("/api/migration/requirements", json={"source": source_preview}).get_json()
+    payload = client.post("/api/migration/design/prepare", json={"source": source_preview}).get_json()
     decision = next(item for item in payload["decisions"]["decisions"]
                     if item["source_kind"] == "interface" and item["target_field"] == "target_zone")
     assert payload["decision_candidates"] == {}
@@ -141,7 +141,7 @@ def test_changed_target_evidence_restores_decisions_and_reports_staleness():
     client = create_app({"TESTING": True}).test_client()
     source_preview = _preview(client)
     first_target = _target_preview(client)
-    first = client.post("/api/migration/requirements", json={
+    first = client.post("/api/migration/design/prepare", json={
         "source": source_preview,
         "target_source": first_target,
     }).get_json()
@@ -156,7 +156,7 @@ def test_changed_target_evidence_restores_decisions_and_reports_staleness():
     }, content_type="multipart/form-data")
     assert second_target_response.status_code == 200
     second_target = second_target_response.get_json()["source_evidence"]
-    second = client.post("/api/migration/requirements", json={
+    second = client.post("/api/migration/design/prepare", json={
         "source": source_preview,
         "target_source": second_target,
         "decision_document": document,
@@ -183,7 +183,7 @@ def test_changed_target_evidence_invalidates_auto_confirmations_until_reproved()
     client = create_app({"TESTING": True}).test_client()
     source_preview = _preview(client)
     first_target = _target_preview(client)
-    requirements = client.post("/api/migration/requirements", json={
+    requirements = client.post("/api/migration/design/prepare", json={
         "source": source_preview,
         "target_source": first_target,
     }).get_json()
@@ -201,7 +201,7 @@ def test_changed_target_evidence_invalidates_auto_confirmations_until_reproved()
     assert changed_target_response.status_code == 200
     changed_target = changed_target_response.get_json()["source_evidence"]
 
-    review = client.post("/api/migration/requirements", json={
+    review = client.post("/api/migration/design/prepare", json={
         "source": source_preview,
         "target_source": changed_target,
         "decision_document": auto_document,
@@ -227,7 +227,7 @@ def test_legacy_v2_auto_confirmations_are_bound_then_invalidated_by_new_target()
     client = create_app({"TESTING": True}).test_client()
     source_preview = _preview(client)
     first_target = _target_preview(client)
-    requirements = client.post("/api/migration/requirements", json={
+    requirements = client.post("/api/migration/design/prepare", json={
         "source": source_preview,
         "target_source": first_target,
     }).get_json()
@@ -241,7 +241,7 @@ def test_legacy_v2_auto_confirmations_are_bound_then_invalidated_by_new_target()
         "source_vendor": "palo_alto",
         "file": (io.BytesIO(PANOS_TARGET_FIXTURE.read_bytes() + b"\n"), "changed-target.xml"),
     }, content_type="multipart/form-data").get_json()["source_evidence"]
-    review = client.post("/api/migration/requirements", json={
+    review = client.post("/api/migration/design/prepare", json={
         "source": source_preview,
         "target_source": changed_target,
         "decision_document": legacy,
@@ -259,7 +259,7 @@ def test_legacy_v2_auto_confirmations_are_bound_then_invalidated_by_new_target()
 def test_target_preview_rejects_wrong_vendor_preview():
     client = create_app({"TESTING": True}).test_client()
     source_preview = _preview(client)
-    response = client.post("/api/migration/requirements", json={
+    response = client.post("/api/migration/design/prepare", json={
         "source": source_preview,
         "target_source": source_preview,
     })
@@ -270,7 +270,7 @@ def test_target_preview_rejects_wrong_vendor_preview():
 def test_plan_reports_missing_mappings_and_blocks_empty_bundle():
     client = create_app({"TESTING": True}).test_client()
     preview_id = _preview(client)
-    requirements = client.post("/api/migration/requirements", json={"source": preview_id}).get_json()["requirements"]
+    requirements = client.post("/api/migration/design/prepare", json={"source": preview_id}).get_json()["requirements"]
     assert {item["source_vdom"] for item in requirements["vdoms"]} == {"root"}
     plan = client.post("/api/migrate", json=approved_payload(client, {"source": preview_id}, configuration=False)).get_json()
     assert plan["plan_status"] == "NEEDS_MAPPING"
@@ -364,7 +364,7 @@ def test_legacy_recommendations_retired_and_source_evidence_preserved():
         "file": (io.BytesIO(fixture.read_bytes() + b'\nconfig firewall address\n edit host-a\n set subnet 192.0.2.10 255.255.255.255\n next\nend\n'), fixture.name),
     }, content_type="multipart/form-data").get_json()["source_evidence"]
 
-    requirements = client.post("/api/migration/requirements", json={"source": preview}).get_json()
+    requirements = client.post("/api/migration/design/prepare", json={"source": preview}).get_json()
     assert "recommendations" not in requirements
 
     plan = approved_migrate(client, json={"source": preview, "mapping": {}}).get_json()

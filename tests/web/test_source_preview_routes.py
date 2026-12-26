@@ -380,7 +380,7 @@ def test_source_is_reanalyzed_for_each_request_and_survives_restart(monkeypatch)
     response = restarted.post('/api/extract/excel', json={'source_vendor': 'fortigate', 'source': preview['source_evidence']})
     assert response.status_code == 200
     assert len(calls) == 2
-    assert restarted.post('/api/migration/requirements', json={'source': preview['source_evidence']}).status_code == 200
+    assert restarted.post('/api/migration/design/prepare', json={'source': preview['source_evidence'], 'workflow_mode': 'OFFLINE_EXPORT', 'workspace_review': True}).status_code == 200
 
 def test_source_excel_vendor_mismatch_does_not_use_cached_preview():
     client = create_app({"TESTING": True}).test_client()

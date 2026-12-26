@@ -17,7 +17,7 @@ from fwmigrate.application.migration.artifact_integrity import verify_envelope
 from fwmigrate.application.migration.artifacts import MigrationArtifactsService
 from fwmigrate.application.migration.design import MigrationDesignService
 from fwmigrate.application.migration.execution import MigrationExecutionService
-from fwmigrate.application.migration.review import MigrationReviewService, TargetEvidenceContext
+from fwmigrate.application.migration.review import MigrationReviewService
 from fwmigrate.infrastructure.artifact_storage import (
     ArtifactSizeLimitError,
     ArtifactStorageBusyError,
@@ -34,8 +34,6 @@ from fwmigrate.web_support.request_source import (
 )
 
 _LOGGER = logging.getLogger(__name__)
-_SAFE_COLLECTION_ERROR = 'Migration requires a complete live collection; this source is PARTIAL or FAILED.'
-_SAFE_TARGET_SOURCE_ERROR = 'Vendor-native source evidence is required'
 
 
 @lru_cache(maxsize=1)
@@ -43,14 +41,6 @@ def _app():
     import fwmigrate.conversion.fortigate_to_palo_alto.application as mod
 
     return mod
-
-
-def confirm_interface_mappings(*args, **kwargs):
-    """Defer importing interface mapping confirmation until first use."""
-    return _app().confirm_interface_mappings(*args, **kwargs)
-
-
-_TargetEvidenceContext = TargetEvidenceContext
 
 
 def _target_evidence(payload):
@@ -69,19 +59,6 @@ def _target_evidence(payload):
         entry,
         workflow_mode=payload.get('workflow_mode'),
         target_device=payload.get('target_device'),
-    )
-
-
-def _build_migration_review_state(entry, payload):
-    """Adapt request-owned evidence into the pair-specific review service."""
-    review_service = MigrationReviewService(build_app_dependencies(use_cache=True))
-    target_context = _target_evidence(payload)
-    return review_service.build_fortigate_to_palo_alto_review(
-        entry,
-        previous_document=payload.get('decision_document'),
-        target_context=target_context,
-        reference_role=payload.get('reference_role'),
-        include_configuration=payload.get('_deterministic_draft', False),
     )
 
 
@@ -197,49 +174,6 @@ def register_migration_routes(
         except (ValueError, KeyError, TypeError):
             _LOGGER.warning('Migration design approval failed')
             return jsonify({'success': False, 'error': 'Invalid request or stale draft'}), 409
-
-    @app.route('/api/migration/requirements', methods=['POST'])
-    def migration_requirements():
-        payload = request.get_json(silent=True) or request.form
-        try:
-            entry = _migration_source(payload)
-            state = _build_migration_review_state(entry, payload)
-            return jsonify(MigrationReviewService(_deps()).build_review_payload(entry, state))
-        except (ValueError, KeyError, TypeError) as exc:
-            _LOGGER.warning('Invalid migration requirements request')
-            message = 'Invalid migration requirements request'
-            if isinstance(exc, ValueError):
-                if str(exc) == _SAFE_COLLECTION_ERROR:
-                    message = _SAFE_COLLECTION_ERROR
-                elif str(exc) == _SAFE_TARGET_SOURCE_ERROR:
-                    message = _SAFE_TARGET_SOURCE_ERROR
-            return jsonify({'success': False, 'error': message}), 400
-        except Exception:
-            _LOGGER.error('Migration requirements failed')
-            return jsonify({'success': False, 'error': 'Migration requirements failed'}), 500
-
-    @app.route('/api/migration/interfaces/confirm', methods=['POST'])
-    def migration_interfaces_confirm():
-        app_mod = _app()
-        payload = request.get_json(silent=True)
-        try:
-            if not isinstance(payload, dict):
-                raise ValueError('An interface confirmation request is required')
-            entry = _migration_source(payload)
-            response = MigrationReviewService(_deps()).confirm_fortigate_to_palo_alto_interfaces(
-                payload,
-                entry,
-                target_context_loader=_target_evidence,
-                envelope_verifier=verify_envelope,
-                confirm_fn=confirm_interface_mappings,
-            )
-            return jsonify(response)
-        except Exception as exc:
-            if isinstance(exc, app_mod.InterfaceMappingConfirmationError):
-                return jsonify({'success': False, 'error': 'Interface mapping confirmation failed.', 'errors': exc.errors}), 400
-            if isinstance(exc, (ValueError, KeyError, TypeError)):
-                return jsonify({'success': False, 'error': safe_validation_message(exc, 'Invalid migration request')}), 400
-            raise
 
     def _retained_offline_plan(entry, approval):
         context = approval["context"]

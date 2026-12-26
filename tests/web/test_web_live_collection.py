@@ -193,12 +193,14 @@ def test_partial_fortigate_snapshot_blocks_migration_but_manual_upload_is_allowe
     source = 'config system interface\n edit "port1"\n next\nend\n'
     client = create_app({'TESTING': True}).test_client()
     snapshot = make_snapshot(CollectedSource('fortigate', source, 'partial.conf', 'ssh', CollectionStatus.PARTIAL))
-    for path in ('/api/migration/requirements', '/api/migrate'):
+    for path in ('/api/migration/design/prepare', '/api/migrate'):
         response = client.post(path, json={'source': snapshot})
         assert response.status_code == 400
         assert 'complete live collection' in response.get_json()['error']
-    manual = client.post('/api/migration/requirements', data={'file': (io.BytesIO(source.encode()), 'manual.conf')})
+    manual = client.post('/api/preview', data={'file': (io.BytesIO(source.encode()), 'manual.conf')})
     assert manual.status_code == 200
+    assert client.post('/api/migration/design/prepare', json={'source': manual.get_json()['source_evidence'],
+        'workflow_mode': 'OFFLINE_EXPORT', 'workspace_review': True}).status_code == 200
 
 
 def test_failed_collection_is_rejected(monkeypatch):

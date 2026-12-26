@@ -13,9 +13,7 @@ from .decision_documents import (
     options_mapping,
 )
 from .review import (
-    InterfaceMappingConfirmationError,
     build_review_state,
-    confirm_interface_mappings,
     decision_evidence,
     evidence_summary,
 )
@@ -71,5 +69,5 @@ __all__ = [
     "build_mapping_requirements", "build_review_context", "build_review_evidence",
     "build_review_workflow",
     "run_migration_pipeline", "build_deterministic_draft", "approve_draft",
-    "draft_context", "confirm_interface_mappings", "InterfaceMappingConfirmationError",
+    "draft_context",
 ]
