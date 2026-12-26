@@ -21,7 +21,7 @@ from ..contracts import (
     UnitResult,
 )
 from .design.proposals import build_target_proposals
-from .models import FGMigrationPlan
+from .models import FGMigrationPlan, FGPlannedItem
 from .options import FGMigrationOptions
 from .planning.context import PlanningContext
 from .planning.nat import link_nat_and_policies, plan_nat
@@ -33,6 +33,7 @@ from .planning.topology import plan_interfaces, plan_routes, plan_zones
 from .planning.vpn import plan_vpn
 from .rendering.renderer import FGCLIRenderer
 from .requirements import build_mapping_requirements
+from .target.profile import profile_findings
 
 FULL = frozenset({"full"})
 FULL_OBJ = frozenset({"full", "objects"})
@@ -79,7 +80,16 @@ def _handle_addresses(ctx: UnitContext) -> UnitResult:
 def _handle_services(ctx: UnitContext) -> UnitResult:
     pctx, _, _, findings = _build_ctx(ctx)
     items = tuple(plan_services(pctx))
-    return UnitResult(family="services", payload={"items": items, "findings": tuple(findings)}, report_fragment={"count": len(items)})
+    return UnitResult(
+        family="services",
+        payload={
+            "items": items,
+            "predefined_services": tuple(pctx.predefined_services.values()),
+            "dnat_services": tuple(pctx.dnat_services.values()),
+            "findings": tuple(findings),
+        },
+        report_fragment={"count": len(items)},
+    )
 
 
 def _handle_schedules(ctx: UnitContext) -> UnitResult:
@@ -89,11 +99,10 @@ def _handle_schedules(ctx: UnitContext) -> UnitResult:
 
 
 def _handle_topology(ctx: UnitContext) -> UnitResult:
-    pctx, _, _, findings = _build_ctx(ctx)
+    pctx, parsed, _, findings = _build_ctx(ctx)
     interfaces = tuple(plan_interfaces(pctx))
-    vpn_res = plan_vpn(pctx, interfaces)
-    tunnel_map = getattr(vpn_res, "tunnel_to_phase1", None) or {}
-    vpn_items = tuple(vpn_res[0]) if isinstance(vpn_res, tuple) else tuple(getattr(vpn_res, "items", ()))
+    vpn_items_raw, tunnel_map, consumed_vpn_sources = plan_vpn(pctx, interfaces)
+    vpn_items = tuple(vpn_items_raw)
     zones = tuple(plan_zones(pctx, interfaces, tunnel_to_phase1=tunnel_map))
     routes = tuple(plan_routes(pctx, interfaces, tunnel_to_phase1=tunnel_map))
     return UnitResult(
@@ -103,7 +112,11 @@ def _handle_topology(ctx: UnitContext) -> UnitResult:
             "zones": zones,
             "routes": routes,
             "vpn": vpn_items,
-            "findings": tuple(findings),
+            "tunnel_to_phase1": dict(tunnel_map),
+            "consumed_vpn_sources": tuple(consumed_vpn_sources),
+            "predefined_services": tuple(pctx.predefined_services.values()),
+            "dnat_services": tuple(pctx.dnat_services.values()),
+            "findings": tuple((*findings, *profile_findings(parsed))),
         },
         report_fragment={"interfaces": len(interfaces), "zones": len(zones), "routes": len(routes), "vpn": len(vpn_items)},
     )
@@ -112,31 +125,55 @@ def _handle_topology(ctx: UnitContext) -> UnitResult:
 def _handle_nat(ctx: UnitContext) -> UnitResult:
     pctx, _, _, findings = _build_ctx(ctx)
     nat_items = tuple(plan_nat(pctx))
-    return UnitResult(family="nat", payload={"items": nat_items, "findings": tuple(findings)}, report_fragment={"count": len(nat_items)})
+    return UnitResult(
+        family="nat",
+        payload={
+            "items": nat_items,
+            "predefined_services": tuple(pctx.predefined_services.values()),
+            "dnat_services": tuple(pctx.dnat_services.values()),
+            "findings": tuple(findings),
+        },
+        report_fragment={"count": len(nat_items)},
+    )
 
 
 def _handle_policies(ctx: UnitContext) -> UnitResult:
-    pctx, _, _, findings = _build_ctx(ctx)
-    policies = tuple(plan_policies(pctx))
+    pctx, parsed, _, findings = _build_ctx(ctx)
+    policies = list(plan_policies(pctx))
     topo = ctx.dependency_results.get("topology")
     zones = topo.payload.get("zones", ()) if topo and isinstance(topo.payload, dict) else ()
-    defaults = tuple(plan_default_policies(pctx, zones, policies, start_index=len(policies) + 1))
     nat_res = ctx.dependency_results.get("nat")
     nat_items = list(nat_res.payload.get("items", ())) if nat_res and isinstance(nat_res.payload, dict) else []
-    linked = link_nat_and_policies(pctx, nat_items, list(policies))
-    if isinstance(linked, tuple) and len(linked) == 2:
-        nat_items, policies_linked = tuple(linked[0]), tuple(linked[1])
+    linked_policies = tuple(link_nat_and_policies(pctx, nat_items, policies))
+    if linked_policies:
+        if parsed.profile.get("intrazone_fallback") == "generate":
+            defaults = tuple(plan_default_policies(pctx, zones, linked_policies, start_index=len(linked_policies) + 1))
+        else:
+            defaults = (FGPlannedItem(
+                "default-behavior:" + (parsed.source_scope or ""),
+                "manual",
+                parsed.source_scope or "",
+                "Default security and intrazone behavior",
+                "",
+                "default_behavior",
+                parsed.vdom,
+                "",
+                reasons=("Default security and intrazone equivalence remains manual; generated zones explicitly deny intrazone traffic.",),
+                disposition="BLOCK",
+            ),)
     else:
-        nat_items, policies_linked = tuple(nat_items), policies
+        defaults = ()
     return UnitResult(
         family="policies",
         payload={
-            "policies": policies_linked,
+            "policies": linked_policies,
             "default_policies": defaults,
-            "nat_items": nat_items,
+            "nat_items": tuple(nat_items),
+            "predefined_services": tuple(pctx.predefined_services.values()),
+            "dnat_services": tuple(pctx.dnat_services.values()),
             "findings": tuple(findings),
         },
-        report_fragment={"policies": len(policies_linked), "default_policies": len(defaults)},
+        report_fragment={"policies": len(linked_policies), "default_policies": len(defaults)},
     )
 
 
@@ -245,6 +282,12 @@ class PaloAltoToFortiGateProvider:
 
         pol_res = unit_results.get("policies")
         nat_items = _items("policies", "nat_items") if pol_res else _items("nat", "items")
+        gen_services_by_key: dict[str, Any] = {}
+        for fam in ("addresses", "services", "schedules", "topology", "nat", "policies"):
+            for svc in _items(fam, "predefined_services"):
+                gen_services_by_key.setdefault(svc.key, svc)
+            for svc in _items(fam, "dnat_services"):
+                gen_services_by_key.setdefault(svc.key, svc)
         all_plan_items = (
             *_items("addresses"),
             *_items("services"),
@@ -255,6 +298,7 @@ class PaloAltoToFortiGateProvider:
             *_items("topology", "vpn"),
             *nat_items,
             *_items("policies", "policies"),
+            *gen_services_by_key.values(),
             *_items("policies", "default_policies"),
         )
         all_findings: list[Any] = []

@@ -67,32 +67,14 @@ def build_scope_bundle(
 
 
 def key_matches_capability(key: str, cap: ConversionCapability) -> bool:
-    """Return True if a mapping key can affect this capability."""
+    """Return True if a mapping key explicitly affects this capability."""
     if key in cap.required_mappings or key in cap.global_mapping_keys:
         return True
     if cap.mapping_key_matcher is not None:
         return bool(cap.mapping_key_matcher(key))
-    k = key.casefold().replace("-", "_")
     fam = cap.family.casefold()
-    tokens = set(k.split(":")) | set(k.split("."))
-    if fam in tokens:
-        return True
-    singular = fam[:-1] if fam.endswith("s") else fam
-    if singular in tokens:
-        return True
-    aliases = {
-        "addresses": {"address", "address6", "address_group", "address_group6", "network_objects"},
-        "services": {"service", "service_group", "service_name", "service_names", "service_objects"},
-        "schedules": {"schedule", "schedule_group"},
-        "interfaces": {"interface", "target_interface", "interface_map", "management_profile"},
-        "zones": {"zone", "target_zone", "zone_map"},
-        "routing": {"route", "static_route", "virtual_router"},
-        "nat": {"vip", "ippool", "nat_rule", "snat", "external_zone"},
-        "policies": {"policy", "security_rule", "policy_settings", "access_layer"},
-        "vpn": {"phase1", "phase2", "ipsec", "ike"},
-        "dhcp": {"dhcp_server"},
-    }
-    return bool(tokens & aliases.get(fam, set()))
+    k = key.casefold().replace("-", "_")
+    return k == fam or k.startswith(f"{fam}:") or k.startswith(f"{fam}.")
 
 
 def relevant_mappings_for_capability(

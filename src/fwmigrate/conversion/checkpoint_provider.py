@@ -1,9 +1,21 @@
-"""Direct executable Check Point capability helpers (no checkpoint_offline draft/artifact)."""
+"""Shared scoped unit helpers for Check Point -> FortiGate / PAN-OS.
+
+Each pair runs real scoped handlers:
+  - addresses: Check Point hosts, networks, ranges and groups only
+  - services: Check Point services and groups only
+  - policies (atomic traffic unit): topology, ordered-layer flattening,
+    access policies, and NAT — reusing cached addresses & services.
+
+The finalizer validates and renders the assembled plan built directly from
+unit results and never falls back to a complete legacy planner.
+"""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, Mapping
 
+from .checkpoint_source_scope import _domain_aliases, available_domains, propose_source_options, resolve_source_scope
 from .contracts import (
     AssembledOutput,
     ConversionDiagnostic,
@@ -17,56 +29,64 @@ from .contracts import (
 _READY = frozenset({"CREATE", "CONFIGURE"})
 
 
-def make_checkpoint_handler(
-    family: str,
+def resolve_cp_scope(
+    ctx: UnitContext,
     *,
     options_type: Any,
-    planner_cls: Any,
+    finding_type: Any,
+    req_builder: Any,
 ):
-    """Build a direct UnitHandler invoking the Check Point planner directly."""
-    def _handler(ctx: UnitContext) -> UnitResult:
-        merged = {**dict(ctx.target_settings), **dict(ctx.mappings)}
-        try:
-            options = options_type(**merged)
-        except TypeError as exc:
-            raise ValueError("Invalid Check Point conversion options") from exc
-        plan = planner_cls().plan(ctx.config, ctx.derived, options, planning_scope=ctx.scope)
-        return UnitResult(
-            family=family,
-            payload={"plan": plan, "options": options},
-            report_fragment={"item_count": len(getattr(plan, "items", ()) or ())},
-        )
-    return _handler
+    merged = {**dict(ctx.target_settings), **dict(ctx.mappings)}
+    try:
+        raw_opts = options_type(**merged)
+    except TypeError as exc:
+        raise ValueError("Invalid Check Point conversion options") from exc
+    aliases = _domain_aliases(ctx.config)
+    domains = available_domains(ctx.config, aliases=aliases)
+    parsed = propose_source_options(
+        ctx.config, raw_opts, planning_scope=ctx.scope, domains=domains, aliases=aliases,
+    )
+    decisions = req_builder(ctx.config, parsed, planning_scope=ctx.scope, domains=domains, aliases=aliases)
+    scoped, scope_finding = resolve_source_scope(
+        ctx.config, parsed, ctx.derived, finding_type=finding_type,
+        planning_scope=ctx.scope, domains=domains, aliases=aliases,
+    )
+    return parsed, decisions, scoped, scope_finding
+
+
+def clone_cp_naming(naming_cls: Any, *sources: Any) -> Any:
+    merged = naming_cls()
+    for src in sources:
+        if src is None:
+            continue
+        for ns, bucket in src._used.items():
+            merged._used.setdefault(ns, {}).update(bucket)
+    return merged
+
+
+def clone_cp_object_bundle(bundle: Any) -> Any:
+    if bundle is None:
+        return None
+    return replace(
+        bundle,
+        items=list(bundle.items),
+        by_uid=dict(bundle.by_uid),
+    )
 
 
 def finalize_checkpoint_units(
     unit_results: Mapping[str, UnitResult],
     *,
+    plan: Any,
+    options: Any,
     scope: str,
-    target_settings: Mapping[str, Any],
-    mappings: Mapping[str, Any],
     selected_keys: frozenset[str] | None,
-    options_type: Any,
-    planner_cls: Any,
+    validate_plan_fn: Any,
     renderer_cls: Any,
-    config: Any,
-    derived: Any,
 ) -> AssembledOutput:
-    plan = None
-    options = None
-    for fam in ("policies", "services", "addresses"):
-        res = unit_results.get(fam)
-        if res is not None and isinstance(res.payload, dict) and res.payload.get("plan") is not None:
-            plan = res.payload["plan"]
-            options = res.payload.get("options")
-            break
-    if plan is None:
-        merged = {**dict(target_settings), **dict(mappings)}
-        options = options_type(**merged)
-        plan = planner_cls().plan(config, derived, options, planning_scope=scope)
-
+    validated = validate_plan_fn(plan)
     renderer = renderer_cls()
-    rows = renderer.describe(plan) if hasattr(renderer, "describe") else []
+    rows = renderer.describe(validated) if hasattr(renderer, "describe") else []
     items: list[ConversionItem] = []
     ready_keys: set[str] = set()
     for row in rows:
@@ -98,7 +118,7 @@ def finalize_checkpoint_units(
 
     selected = ready_keys if selected_keys is None else (ready_keys & set(selected_keys))
     if hasattr(renderer, "render"):
-        rendered = renderer.render(plan, options, approved=selected)
+        rendered = renderer.render(validated, approved_items=selected)
         commands = tuple(getattr(rendered, "commands", ()) or ())
         report = dict(getattr(rendered, "report", {}) or {})
     else:
@@ -107,7 +127,7 @@ def finalize_checkpoint_units(
 
     diagnostics = [
         ConversionDiagnostic("FINDING", "warning", str(f), "general")
-        for f in getattr(plan, "findings", ()) or ()
+        for f in getattr(validated, "findings", ()) or ()
     ]
     has_blocked = any(i.status is ConversionItemStatus.BLOCKED for i in items)
     if not commands and not ready_keys:
@@ -123,9 +143,17 @@ def finalize_checkpoint_units(
         items=tuple(items),
         mappings=(),
         diagnostics=tuple(diagnostics),
-        report=report,
+        report={
+            **report,
+            "unit_summaries": {fam: res.report_fragment for fam, res in unit_results.items()},
+        },
         is_partial=status is not ConversionStatus.READY,
     )
 
 
-__all__ = ["finalize_checkpoint_units", "make_checkpoint_handler"]
+__all__ = [
+    "clone_cp_naming",
+    "clone_cp_object_bundle",
+    "finalize_checkpoint_units",
+    "resolve_cp_scope",
+]

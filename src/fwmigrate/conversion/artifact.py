@@ -8,6 +8,7 @@ another process (fail-closed by design).
 
 from __future__ import annotations
 
+import dataclasses
 from enum import Enum
 import hashlib
 import hmac
@@ -25,26 +26,70 @@ DEFAULT_ARTIFACT_TTL = 1200
 _ARTIFACT_KEY = secrets.token_bytes(32)
 
 
-def _json_default(value: Any) -> Any:
+def _canonicalize(value: Any, _seen: set[int]) -> Any:
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
     if isinstance(value, Enum):
-        return value.value
-    if hasattr(value, "to_dict"):
-        return value.to_dict()
+        return {"__enum__": f"{type(value).__qualname__}.{value.name}", "value": value.value}
+    if isinstance(value, (bytes, bytearray)):
+        return {"__bytes_sha256__": hashlib.sha256(value).hexdigest()}
+    obj_id = id(value)
+    if obj_id in _seen:
+        return {"__cycle__": type(value).__qualname__}
+    if isinstance(value, dict):
+        _seen.add(obj_id)
+        try:
+            if all(isinstance(k, (str, int, float, bool)) or k is None for k in value.keys()):
+                return {
+                    ("null" if k is None else str(k)): _canonicalize(v, _seen)
+                    for k, v in sorted(value.items(), key=lambda kv: repr(kv[0]))
+                }
+            return {
+                "__dict__": [
+                    [_canonicalize(k, _seen), _canonicalize(v, _seen)]
+                    for k, v in sorted(value.items(), key=lambda kv: repr(kv[0]))
+                ]
+            }
+        finally:
+            _seen.discard(obj_id)
+    if isinstance(value, (list, tuple)):
+        _seen.add(obj_id)
+        try:
+            return [_canonicalize(item, _seen) for item in value]
+        finally:
+            _seen.discard(obj_id)
     if isinstance(value, (set, frozenset)):
-        return sorted(str(item) for item in value)
-    if isinstance(value, tuple):
-        return list(value)
-    return str(value)
+        _seen.add(obj_id)
+        try:
+            return {"__set__": sorted(json.dumps(_canonicalize(i, _seen), sort_keys=True, ensure_ascii=True) for i in value)}
+        finally:
+            _seen.discard(obj_id)
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        _seen.add(obj_id)
+        try:
+            return {
+                "__dataclass__": type(value).__qualname__,
+                **{f.name: _canonicalize(getattr(value, f.name), _seen) for f in dataclasses.fields(value)},
+            }
+        finally:
+            _seen.discard(obj_id)
+    if hasattr(value, "to_dict"):
+        _seen.add(obj_id)
+        try:
+            return _canonicalize(value.to_dict(), _seen)
+        finally:
+            _seen.discard(obj_id)
+    return {"__repr__": repr(value)}
 
 
 def canonical_digest(value: Any) -> str:
     """Return deterministic SHA-256 hex digest over canonical JSON serialization."""
+    normalized = _canonicalize(value, set())
     encoded = json.dumps(
-        value,
+        normalized,
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=True,
-        default=_json_default,
     ).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 

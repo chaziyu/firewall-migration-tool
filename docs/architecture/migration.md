@@ -1,40 +1,44 @@
-# Migration Pipeline Overview
+# Unified Offline Conversion Architecture
 
-1. **Source Analysis**: `Vendor Source -> Parser / Adapter -> Immutable VendorConfig -> Relationships / Transforms -> DerivedViews -> Validation`.
-2. **Design Preparation (`application/migration/design.py`)**: Enforces complete source collection when required and computes pair-specific requirements, candidate decisions, and deterministic draft digests.
-3. **Review & Recommendations (`application/migration/review.py`, `recommendations.py`)**: Exposes unresolved interface/zone/setting decisions and backend-authoritative suggested defaults.
-4. **Approval & Integrity (`application/migration/approval.py`, `artifact_integrity.py`)**: Records approved decision sets bound to source, target, evidence, and SHA-256 structural envelopes (`verify_envelope`, `verify_artifact_payload`).
-5. **Artifact Execution (`application/migration/artifacts.py`, `execution.py`)**: Renders pair-specific offline configurations (`.set`, `.conf`) and `.zip` bundles without mutating source `VendorConfig` or introducing a vendor-neutral intermediate representation.
+All six supported directional firewall conversion pairs execute through a single `ConversionEngine`, registry (`conversion_pairs`), REST API (`/api/conversion`), CLI (`fwmigrate migrate --scope`), browser-local transport, and frontend workspace (`src/frontend/src/features/conversion/`).
 
-## Conversion performance
+1. **Native Source Analysis (L1 `AnalysisCache`)**: `Vendor Source -> Parser / Adapter -> Immutable VendorConfig -> Relationships / Transforms -> DerivedViews -> Validation`. Reused directly without re-parsing.
+2. **Supported Scope Filtering (L2 `ConversionCache`)**: Resolves active `ConversionCapability` handlers for the requested scope (`full`, `addresses`, `services`, `objects`), orders them topologically, and records inexpensive outside-scope counts without generating unrelated manual inventory.
+3. **Unit-Level Execution & Caching (L3 `ConversionCache`)**: Each capability executes as an independent object, family, or atomic-group handler returning a typed pair-native `UnitResult`. Cache keys include session, source digest, pair, target version, converter version, family, capability `scope_identity_fn` (when scope-dependent, e.g. FortiGate `addresses` with/without VIPs), source candidate fingerprint, target settings, explicitly matched mapping inputs, and upstream `output_fingerprint`s (which include `UnitResult.payload`).
+4. **Cross-Family Validation & Native Rendering**: Pair providers combine actual unit results directly inside `finalize()`, run cross-family semantic/reference/ordering checks, and render target-native CLI commands (`.set` / `.conf`). No pair falls back to a legacy full planner.
+5. **Retained Session & Export (L4 `ConversionCache`)**: Outputs are retained per conversion revision. `GET /result` and `GET /export?revision=<n>&format=commands|bundle|report` perform zero semantic conversion, validation, or rendering and reject stale revisions with `409 Conflict`.
 
-PAN-OS → FortiGate uses pair-specific `design/prepare` and `design/generate` routes. Preparation retains the validated source-only plan in the bounded analysis cache. Generation requires the same options, planning scope, source and draft digest, plus the selected configuration and its dependencies. Cache eviction rebuilds the draft and checks its digest. Address, service and combined object scopes skip network and traffic planning. Scoped exports are marked partial. Commands, preview and bundles verify the source identity and command digest. CLI mappings remain available through `--zone-map`; destination snapshots are retired for this pair. PAN-OS application, zone, NAT, VIP, policy ordering and VPN translation remain pair-specific.
+## Unified API
 
-### Check Point offline conversion
+- `GET /api/conversion/pairs`
+- `POST /api/conversion`
+- `PATCH /api/conversion/<conversion_id>` (supports recursive nested mapping updates and unambiguous `null` key deletion; serialized with `RLock`)
+- `GET /api/conversion/<conversion_id>/result`
+- `GET /api/conversion/<conversion_id>/export?revision=<n>&format=commands|bundle|report`
+- `DELETE /api/conversion/<conversion_id>`
 
-Both Check Point destinations use `design/prepare` and `design/generate` under their existing `/api/migration/checkpoint_to_fortigate` and `/api/migration/checkpoint_to_palo_alto` prefixes. The former `requirements`, `design/approve` and `build` routes are removed. CLI users can supply offline YAML mappings with `--zone-map`. Both pairs reject destination snapshots and `target_evidence`. The CLI no longer writes a separate decision transfer file.
+All pairs emit offline candidates only (`offline_only=True`, `offline_candidate=True`, `destination_verified=False`).
 
-Choose `full`, `addresses`, `services` or `objects` when preparing a draft. The last three produce partial candidates. They resolve the source domain and object identities without planning topology, policy or NAT. Full conversion retains package, gateway, layer, installation target and collection checks. Review the proposed interface and zone mappings before generation.
+## Scoped Unit Boundaries
 
-Generation requires the original inputs, draft digest and selected keys including dependencies. The bounded session cache separates destinations and planning scopes. After eviction the server rebuilds the draft and checks its digest. Ordered policy branches must remain together. Each destination renders its own commands. Preview, native download and bundle requests verify the source and signed artifact. Check Point artifacts expire after 20 minutes or when the issuing process ends.
+- **FortiGate → PAN-OS 11.1**: 9 executable handlers (`addresses`, `services`, `schedules`, `topology`, `routing`, `nat`, `policies`, `vpn`, `dhcp`). `addresses` distinguishes `with_vips` (`full`) vs `no_vips` (`addresses`/`objects`). FortiGate JSON-array decision keys are explicitly matched per capability.
+- **PAN-OS → FortiGate 7.4.6**: 6 executable handlers (`addresses`, `services`, `schedules`, `topology`, `nat`, `policies`). Preserves `plan_vpn()`'s `(items, tunnel_to_phase1, consumed_sources)`, `link_nat_and_policies()`'s updated policy list, generated `predefined_services`/`dnat_services`, and explicit `intrazone_fallback` behavior.
+- **Cisco ASA → FortiGate / PAN-OS**: 3 executable handlers (`addresses`, `services`, `policies` atomic traffic group). Reuses cloned upstream naming and object/service bundles so newly generated inline traffic items never mutate L3 cache entries. Zero calls to legacy `plan_migration()`.
+- **Check Point → FortiGate / PAN-OS**: 3 executable handlers (`addresses`, `services`, `policies` atomic traffic group). Reuses cloned upstream naming and object/service bundles so ordered-layer flattening never mutates L3 cache entries. Zero calls to legacy `planner.plan()`.
 
-### FortiGate to PAN-OS
+## Retired Legacy Infrastructure
 
-The FortiGate-to-PAN-OS workspace uses two source-only JSON requests: design/prepare returns the authoritative draft; design/generate accepts the original preparation inputs, draft digest and selected group keys. The server retains the validated plan in the bounded session analysis cache, checks selected dependencies, and signs the resulting artifact. Cache eviction rebuilds the source-only draft and requires the same digest. Address-only, service-only, combined object and full supported conversion scopes bypass unrelated planners when possible. Selection changes reuse the retained plan without mutating it. The former standalone approval and /api/migrate routes, destination/template upload and alternate review presentation are retired. Source identity and export integrity checks remain mandatory. Browser transport retains the generated artifact locally; other conversion pairs retain their own approval contracts.
+The following legacy orchestration layers have been removed:
 
-For FortiGate-to-PAN-OS, legacy fixed-point automation, design sessions, automatic bulk approval and propagation endpoints, and generic configuration recommendation builders are retired. Explicit engineer approval and deterministic mapping proposals remain; target-backed web review is retired. Offline coverage evaluates selected conversion families and their dependencies, summarizing unrelated inventory separately without implying a complete firewall migration.
+- `src/fwmigrate/application/migration/` (`design.py`, `execution.py`, `approval.py`, `artifacts.py`, `artifact_integrity.py`)
+- `src/fwmigrate/conversion/workflow_registry.py`, `asa_offline.py`, `checkpoint_offline.py`
+- `src/fwmigrate/conversion/fortigate_to_palo_alto/pipeline.py`, `coverage.py`, and `fortigate_review_coverage.py`
+- Pair-specific `application/` directories for all six pairs
+- Legacy `/api/migration/*` routes, wrapper `adapter.py` modules, and `src/frontend/src/features/migration/`
 
-The FortiGate-to-PAN-OS workspace generates through one request to `/api/migration/design/generate`, using the original preparation inputs, reviewed digest and explicitly selected groups. The server resolves or reconstructs the authoritative review, checks the digest and dependencies, and approves and renders internally. The browser does not submit the full review or decision document. Generation also consumes the server-owned approved decisions directly, without serializing and parsing an intermediate approval document or rebuilding the decision set. The final artifact retains its approval evidence and is independently checked on export. Compact preparation also returns only the authoritative draft; mapping fields and defaults are projected from its decisions without a separate recommendation call. Older explicit approval and execution routes remain compatibility paths pending retirement. The standalone requirements and interface-confirmation endpoints are retired; mapping edits must produce a new deterministic draft.
+---
 
-## Unified workspace review and export
-
-The conversion review uses two flat subsections (Review and Mappings), omitting Mappings when no input fields exist. Target settings share the mapping editor, and export selection is on Review. The review opens directly on planned items requiring attention, with category/status filters and an optional category-total breakdown. Mapping and plan tables reuse the report DataTable and filter toolbar; editable rows deliberately avoid virtualization to keep keyboard focus stable. Item attributes and dependencies appear in an inspector, not expanded table rows. The workspace accepts source configurations only; mapping import/export and destination snapshot upload are retired; web mapping, decision-document and target-intent transfer endpoints have been removed. CLI mappings and internal decision validation remain supported. The separate PAN-OS target-intent YAML contract and parser are retired; mapping overrides are the only editable design input. Manual mappings, target settings and selective category controls retain validation and approval gates. Lower-level destination-aware web conversion APIs remain for existing integration compatibility; they are not used by the workspace. The FortiGate-to-PAN-OS CLI accepts source-only conversion and explicit mappings. Live deployment eligibility, target baseline fingerprints and disabled deploy/commit commands have been retired. The Generate/Revalidate action remains available across review subsections.
-
-- The backend pair registry determines which locally implemented adapters are exposed; unsupported sources remain inspectable.
-- Proposed mappings are incorporated into the actual prepared draft before approval. Changing mapping inputs invalidates that review; validating changes does not generate artifacts. The engineer must explicitly approve the prepared candidate, including when no mapping fields are required.
-- Conversion is limited to FortiGate and PAN-OS destinations. Retired ASA, SRX, Check Point and FMC destination workflows are not exposed; source readers remain available.
-- Included item counts distinguish reused items; partial artifacts carry a filename suffix. Manual items preserve blocking reasons and dependencies where supplied by the planner, and the UI can export an actionable CSV. Candidate generation is not device validation or deployment.
-- Selective category approval uses signed pair-specific selection/dependency closure for four pairs. Legacy ASA → FortiGate/PAN-OS retain full-candidate exports. Selective output is always labeled partial and not a complete firewall replacement. Native vendor bundles are preserved byte-for-byte; the current shared export UI is described under Engineer-facing migration exports. Device validation remains manual.
+## Semantic and Safety Notes (Preserved)
 
 ### C3 — bounded NAT and VPN fidelity
 

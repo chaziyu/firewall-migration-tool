@@ -7,6 +7,7 @@ run_migration_pipeline(), deterministic drafts, or approval documents occurs.
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from typing import Any, Mapping
 
@@ -62,7 +63,7 @@ def _options_from_ctx(ctx: UnitContext) -> tuple[PANMigrationOptions, PANMigrati
     if isinstance(ctx.mappings.get("service_names"), dict):
         service_names.update(ctx.mappings["service_names"])
     # Build decision options directly from explicit mappings without running full pipeline.
-    if ctx.scope == "full" and ctx.mappings:
+    if ctx.scope == "full" and ctx.mappings and ctx.family not in {"addresses", "services", "schedules"}:
         requirements = build_mapping_requirements(
             ctx.config, ctx.derived, include_configuration=False, planning_scope=ctx.scope,
         )
@@ -126,7 +127,7 @@ def _handle_topology(ctx: UnitContext) -> UnitResult:
     interfaces = plan_interfaces(ctx.config, options)
     mgmt_profiles = plan_management_profiles(ctx.config, options)
     reqs = build_mapping_requirements(ctx.config, ctx.derived, include_configuration=(ctx.scope == "full"), planning_scope=ctx.scope)
-    zones = plan_topology(ctx.config, ctx.derived, options, reqs["required_zone_keys"], include_configuration=False)
+    zones = plan_topology(ctx.config, ctx.derived, options, reqs["required_zone_keys"], include_configuration=(ctx.scope == "full"))
     return UnitResult(
         family="topology",
         payload={
@@ -223,6 +224,32 @@ def _family_for_kind(kind: str) -> str:
     return "general"
 
 
+def _fg_mapping_matcher(
+    *,
+    source_kinds: frozenset[str] = frozenset(),
+    target_fields: frozenset[str] = frozenset(),
+    exact_keys: frozenset[str] = frozenset(),
+):
+    """Explicit matcher for FortiGate decision keys (JSON arrays) and named keys."""
+    def _match(key: str) -> bool:
+        if key in exact_keys:
+            return True
+        if key.startswith("["):
+            try:
+                parsed = json.loads(key)
+            except (TypeError, ValueError):
+                return False
+            if isinstance(parsed, list) and len(parsed) == 4:
+                _, src_kind, _, tgt_field = parsed
+                return (not source_kinds or src_kind in source_kinds) and (not target_fields or tgt_field in target_fields)
+        return False
+    return _match
+
+
+def _fg_addr_scope_identity(scope: str) -> str:
+    return "with_vips" if scope == "full" else "no_vips"
+
+
 CAPABILITIES: tuple[ConversionCapability, ...] = (
     ConversionCapability(
         family="addresses",
@@ -234,6 +261,7 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
         dependencies=(),
         cache_boundary="family",
         scopes=FULL_ADDR,
+        scope_identity_fn=_fg_addr_scope_identity,
     ),
     ConversionCapability(
         family="services",
@@ -245,6 +273,7 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
         dependencies=(),
         cache_boundary="family",
         scopes=FULL_SVC,
+        mapping_key_matcher=_fg_mapping_matcher(exact_keys=frozenset({"service_names"})),
     ),
     ConversionCapability(
         family="schedules",
@@ -268,6 +297,10 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
         dependencies=(),
         cache_boundary="atomic_group",
         scopes=FULL,
+        mapping_key_matcher=_fg_mapping_matcher(
+            source_kinds=frozenset({"interface", "zone", "vdom"}),
+            target_fields=frozenset({"target_interface", "target_zone", "target_vsys", "virtual_router", "parent_interface", "vlan_id", "management_profile"}),
+        ),
     ),
     ConversionCapability(
         family="routing",
@@ -280,6 +313,10 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
         dependencies=("topology",),
         cache_boundary="atomic_group",
         scopes=FULL,
+        mapping_key_matcher=_fg_mapping_matcher(
+            source_kinds=frozenset({"interface", "vdom"}),
+            target_fields=frozenset({"virtual_router", "target_interface"}),
+        ),
     ),
     ConversionCapability(
         family="nat",
@@ -291,6 +328,10 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
         dependencies=("addresses", "services", "topology"),
         cache_boundary="atomic_group",
         scopes=FULL,
+        mapping_key_matcher=_fg_mapping_matcher(
+            source_kinds=frozenset({"interface", "zone", "vdom"}),
+            target_fields=frozenset({"target_interface", "target_zone", "external_zone", "target_vsys"}),
+        ),
     ),
     ConversionCapability(
         family="policies",
@@ -302,6 +343,10 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
         dependencies=("addresses", "services", "schedules", "topology", "nat"),
         cache_boundary="atomic_group",
         scopes=FULL,
+        mapping_key_matcher=_fg_mapping_matcher(
+            source_kinds=frozenset({"interface", "zone", "vdom"}),
+            target_fields=frozenset({"target_zone", "target_vsys", "target_interface"}),
+        ),
     ),
     ConversionCapability(
         family="vpn",
@@ -313,6 +358,10 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
         dependencies=("topology", "routing"),
         cache_boundary="atomic_group",
         scopes=FULL,
+        mapping_key_matcher=_fg_mapping_matcher(
+            source_kinds=frozenset({"interface", "zone", "vdom"}),
+            target_fields=frozenset({"target_interface", "target_zone", "virtual_router", "target_vsys"}),
+        ),
     ),
     ConversionCapability(
         family="dhcp",
@@ -324,6 +373,10 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
         dependencies=("topology",),
         cache_boundary="family",
         scopes=FULL,
+        mapping_key_matcher=_fg_mapping_matcher(
+            source_kinds=frozenset({"interface", "vdom"}),
+            target_fields=frozenset({"target_interface", "target_vsys"}),
+        ),
     ),
 )
 

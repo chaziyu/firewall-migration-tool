@@ -83,18 +83,38 @@ def require_complete_collection(entry: AnalysisResult) -> None:
             raise ValidationError("Conversion requires a complete live collection; one or more collection parts are incomplete.")
 
 
+def _clone_value(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {k: _clone_value(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_clone_value(v) for v in value]
+    return value
+
+
 def _apply_mapping_patch(old: Mapping[str, Any], patch: Mapping[str, Any]) -> tuple[dict[str, Any], bool]:
-    """Merge individual mapping updates and removals (`None` deletes a key)."""
-    merged = dict(old)
+    """Recursively merge individual mapping updates and removals (`None` deletes a key)."""
+    merged = _clone_value(old)
     changed = False
     for key, value in patch.items():
         if value is None:
             if key in merged:
                 del merged[key]
                 changed = True
-        elif key not in merged or merged[key] != value:
-            merged[key] = value
-            changed = True
+        elif isinstance(value, Mapping) and isinstance(merged.get(key), Mapping):
+            nested, nested_changed = _apply_mapping_patch(merged[key], value)
+            if nested_changed:
+                merged[key] = nested
+                changed = True
+        elif isinstance(value, Mapping):
+            cleaned, _ = _apply_mapping_patch({}, value)
+            if key not in merged or merged[key] != cleaned:
+                merged[key] = cleaned
+                changed = True
+        else:
+            cloned = _clone_value(value)
+            if key not in merged or merged[key] != cloned:
+                merged[key] = cloned
+                changed = True
     return merged, changed
 
 
@@ -105,6 +125,7 @@ def _unit_output_fingerprint(result: UnitResult) -> str:
         "commands": list(result.commands),
         "mappings": [m.to_dict() for m in result.mappings],
         "diagnostics": [d.to_dict() for d in result.diagnostics],
+        "payload": result.payload,
         "report_fragment": result.report_fragment,
         "is_partial": result.is_partial,
     })
@@ -365,6 +386,7 @@ class ConversionEngine:
                 for dep in cap.dependencies
                 if dep in unit_results
             }
+            scope_fp = cap.scope_identity_fn(scope) if cap.scope_identity_fn is not None else "independent"
             unit_key = fingerprint({
                 "session": session_id or "",
                 "source_digest": entry.source_digest,
@@ -372,6 +394,7 @@ class ConversionEngine:
                 "target_version": reg.target_version,
                 "converter_version": cap.converter_version,
                 "family": cap.family,
+                "scope_fp": scope_fp,
                 "source_fp": src_fp,
                 "settings_fp": settings_fp,
                 "mapping_fp": mapping_fp,

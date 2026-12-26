@@ -1,15 +1,21 @@
-"""Executable capability providers for Cisco ASA -> FortiGate / PAN-OS.
+"""Shared scoped unit helpers for Cisco ASA -> FortiGate / PAN-OS.
 
-Replaces the legacy run_asa_adapter() wrapper with direct per-family handlers
-and shared finalize logic preserving ordering, reference, and egress safety.
+Each pair runs real scoped handlers:
+  - addresses: network objects & groups only
+  - services: service objects & groups only
+  - policies (atomic traffic unit): schedules, topology, routes, NAT, VPN,
+    policies, and reconciliation — reusing upstream cached addresses & services.
+
+The finalizer combines actual unit results directly and never invokes a full
+pair planner fallback.
 """
 
 from __future__ import annotations
 
+import copy
 from dataclasses import replace
 from typing import Any, Callable, Mapping
 
-from .asa_offline import describe_plan_items, project_selected_plan
 from .contracts import (
     AssembledOutput,
     ConversionDiagnostic,
@@ -17,33 +23,128 @@ from .contracts import (
     ConversionItemStatus,
     ConversionMappingField,
     ConversionStatus,
-    UnitContext,
     UnitResult,
 )
 
 _READY = frozenset({"CREATE", "CONFIGURE"})
 
 
-def make_asa_family_handler(
-    family: str,
-    *,
-    options_cls: Any,
-    plan_fn: Callable[..., Any],
-):
-    """Build a direct UnitHandler that caches the ASA family plan slice in L3."""
-    def _handler(ctx: UnitContext) -> UnitResult:
-        merged = {**dict(ctx.target_settings), **dict(ctx.mappings)}
+def _item_disposition(item: Any) -> str:
+    planning = getattr(item.planning_status, "value", str(item.planning_status))
+    action = getattr(item.target_action, "value", str(item.target_action))
+    if planning != "supported" or not item.is_candidate_renderable:
+        return "BLOCK"
+    if action == "create":
+        return "CREATE"
+    if action == "configure":
+        return "CONFIGURE"
+    if action == "reuse":
+        return "REUSE"
+    return "OMIT"
+
+
+def describe_plan_items(plan: Any, *, target_scope_attr: str) -> list[dict[str, Any]]:
+    """Build compact, deterministic item rows keyed by PlannedItem.item_id."""
+    blocked_decision_codes = {d.code for d in plan.decisions if d.severity == "blocker" and not d.resolved}
+    warning_decision_codes = {d.code for d in plan.decisions if d.severity == "warning"}
+    rows: list[dict[str, Any]] = []
+    for item in plan.items:
+        disposition = _item_disposition(item)
+        blockers: list[str] = []
+        warnings: list[str] = []
+        if disposition == "BLOCK":
+            for code in item.decision_codes:
+                if code in blocked_decision_codes or item.validation_status.value in {
+                    "blocked", "conflict", "dependency_blocked", "semantic_blocked",
+                }:
+                    blockers.append(code)
+            if not blockers and item.reasons:
+                blockers.append(item.validation_status.value.upper())
+            if not blockers:
+                blockers.append(item.planning_status.value.upper())
+        for code in item.decision_codes:
+            if code in warning_decision_codes and code not in blockers:
+                warnings.append(code)
+        meta = item.metadata_dict()
+        if meta.get("missing_secret") and "MANUAL_PSK_REQUIRED" not in warnings:
+            warnings.append("MANUAL_PSK_REQUIRED")
+        rows.append({
+            "key": item.item_id,
+            "item_id": item.item_id,
+            "family": item.family,
+            "section": item.section,
+            "source_references": list(item.source_references),
+            "source_context": item.source_context,
+            "target_name": item.target_name,
+            "target_scope": getattr(item, target_scope_attr),
+            "render_disposition": disposition,
+            "planning_status": item.planning_status.value,
+            "target_action": item.target_action.value,
+            "validation_status": item.validation_status.value,
+            "dependencies": list(item.dependencies),
+            "semantic_dependencies": list(item.semantic_dependencies),
+            "decision_codes": list(item.decision_codes),
+            "reasons": list(item.reasons),
+            "blockers": list(dict.fromkeys(blockers)),
+            "warnings": list(dict.fromkeys(warnings)),
+            "source_order": item.source_order,
+            "missing_secret": bool(meta.get("missing_secret")),
+        })
+    return rows
+
+
+def project_selected_plan(plan: Any, selected: set[str]) -> Any:
+    """Project selected items while preserving original IDs, order, blockers, and metadata."""
+    return replace(plan, items=tuple(item for item in plan.items if item.item_id in selected))
+
+
+def coerce_options(options_cls: Any, target_settings: Mapping[str, Any], mappings: Mapping[str, Any]) -> Any:
+    merged = {**dict(target_settings), **dict(mappings)}
+    try:
+        return options_cls(**merged)
+    except TypeError as exc:
+        raise ValueError("Invalid Cisco ASA conversion options") from exc
+
+
+def merge_asa_naming(target_naming: Any, *sources: Any) -> Any:
+    """Seed an atomic traffic naming registry with immutable upstream allocations."""
+    for src in sources:
+        if src is None:
+            continue
+        target_naming.source_to_target.update(src.source_to_target)
+        target_naming.target_to_source.update(src.target_to_source)
+        target_naming._inline_dedup.update(src._inline_dedup)
+        existing_attr = "_existing_target_names" if hasattr(src, "_existing_target_names") else "_existing_target"
+        existing_map = getattr(src, existing_attr, None)
+        if isinstance(existing_map, dict):
+            dst_map = getattr(target_naming, existing_attr, None)
+            if isinstance(dst_map, dict):
+                for ns_key, entries in existing_map.items():
+                    if isinstance(entries, dict):
+                        dst_map.setdefault(ns_key, {}).update(entries)
+                    else:
+                        dst_map[ns_key] = entries
+        target_naming.decisions.extend(src.decisions)
+    return target_naming
+
+
+def clone_asa_object_result(obj_result: Any) -> Any:
+    """Copy list/dict container fields so downstream units never mutate L3 cache."""
+    if obj_result is None:
+        return None
+    cloned = copy.copy(obj_result)
+    for attr in dir(cloned):
+        if attr.startswith("__"):
+            continue
         try:
-            requested = options_cls(**merged)
-        except TypeError as exc:
-            raise ValueError("Invalid Cisco ASA conversion options") from exc
-        plan = plan_fn(ctx.config, ctx.derived, requested, planning_scope=ctx.scope)
-        return UnitResult(
-            family=family,
-            payload={"plan": plan},
-            report_fragment={"item_count": len(getattr(plan, "items", ()) or ())},
-        )
-    return _handler
+            val = getattr(cloned, attr)
+        except Exception:
+            continue
+        if isinstance(val, list):
+            setattr(cloned, attr, list(val))
+        elif isinstance(val, dict):
+            setattr(cloned, attr, dict(val))
+    return cloned
 
 
 def finalize_asa_units(
@@ -53,28 +154,16 @@ def finalize_asa_units(
     target_settings: Mapping[str, Any],
     mappings: Mapping[str, Any],
     selected_keys: frozenset[str] | None,
-    options_cls: Any,
-    plan_fn: Callable[..., Any],
+    plan: Any,
     finalize_fn: Callable[[Any], Any],
     validate_schema_fn: Callable[[Any], list[Any]],
     validate_refs_fn: Callable[[Any], Any],
     validate_order_fn: Callable[[Any], Any] | None,
     render_fn: Callable[..., tuple[tuple[str, ...], str]],
     target_scope_attr: str,
-    config: Any,
-    derived: Any,
 ) -> AssembledOutput:
-    # Reuse the latest atomic unit plan from L3 without re-running planning.
-    plan = None
-    for fam in ("policies", "nat", "routing", "interfaces", "services", "addresses"):
-        res = unit_results.get(fam)
-        if res is not None and isinstance(res.payload, dict) and res.payload.get("plan") is not None:
-            plan = res.payload["plan"]
-            break
-    if plan is None:
-        merged = {**dict(target_settings), **dict(mappings)}
-        plan = plan_fn(config, derived, options_cls(**merged), planning_scope=scope)
-
+    """Validate and render an assembled ASA migration plan built from unit results."""
+    plan = finalize_fn(plan)
     schema_errs = list(validate_schema_fn(plan))
     if validate_order_fn is not None:
         ref_errs = list(validate_refs_fn(plan))
@@ -171,9 +260,15 @@ def finalize_asa_units(
             "selected_count": len(selected),
             "total_plan_items": len(rows),
             "findings": list(getattr(plan, "findings", ()) or ()),
+            "unit_summaries": {fam: res.report_fragment for fam, res in unit_results.items()},
         },
         is_partial=status is not ConversionStatus.READY,
     )
 
 
-__all__ = ["finalize_asa_units", "make_asa_family_handler"]
+__all__ = [
+    "clone_asa_object_result",
+    "coerce_options",
+    "finalize_asa_units",
+    "merge_asa_naming",
+]

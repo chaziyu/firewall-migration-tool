@@ -80,6 +80,7 @@ class ConversionCapability:
     converter_version: str = "1"
     mapping_key_matcher: Callable[[str], bool] | None = None
     source_fingerprint_fn: Callable[[Any], str] | None = None
+    scope_identity_fn: Callable[[str], str] | None = None
 
     def applies_to_scope(self, scope: str) -> bool:
         return scope in self.scopes

@@ -19,7 +19,8 @@ interface UseConversionOptions {
 
 export function useConversion({ sourceVendor, sourceId, sourceDigest, sourceName }: UseConversionOptions) {
   const [pairs, setPairs] = useState<ConversionPair[]>([])
-  const [pairsLoading, setPairsLoading] = useState(true)
+  const [loadedVendor, setLoadedVendor] = useState<string | null>(null)
+  const pairsLoading = loadedVendor !== sourceVendor
   const [selectedPair, setSelectedPair] = useState<string>('')
   const [scope, setScope] = useState<ConversionScope>('full')
   const [result, setResult] = useState<ConversionResult | null>(null)
@@ -29,7 +30,6 @@ export function useConversion({ sourceVendor, sourceId, sourceDigest, sourceName
 
   useEffect(() => {
     let active = true
-    setPairsLoading(true)
     listConversionPairs(sourceVendor)
       .then((list) => {
         if (!active) return
@@ -43,7 +43,7 @@ export function useConversion({ sourceVendor, sourceId, sourceDigest, sourceName
         setError(err instanceof Error ? err.message : 'Unable to load conversion pairs.')
       })
       .finally(() => {
-        if (active) setPairsLoading(false)
+        if (active) setLoadedVendor(sourceVendor)
       })
     return () => {
       active = false
@@ -73,7 +73,7 @@ export function useConversion({ sourceVendor, sourceId, sourceDigest, sourceName
     } finally {
       setBusy(false)
     }
-  }, [selectedPair, scope, sourceId, sourceDigest, sourceName, result?.conversion_id])
+  }, [selectedPair, scope, sourceId, sourceDigest, sourceName, result])
 
   const updateMappings = useCallback(
     async (changedMappings: Record<string, unknown>) => {

@@ -1,10 +1,10 @@
-"""Multi-pass Orchestrator & PairMigrationPlanner for Cisco ASA -> Palo Alto PAN-OS 11.1."""
+"""Multi-pass planner for Cisco ASA -> Palo Alto PAN-OS 11.1."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from ..asa_offline import validate_planning_scope
+from ..dependencies import validate_scope as validate_planning_scope
 from .design.deterministic import finalize_deterministic_plan, sort_items_deterministically
 from .design.safety_validation import resolve_safety_fixed_point
 from .models import ASAPAMigrationPlan
