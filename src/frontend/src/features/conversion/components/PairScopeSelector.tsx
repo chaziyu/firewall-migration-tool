@@ -36,6 +36,7 @@ export function PairScopeSelector({
       <label className={styles.field}>
         <span className={styles.label}>Target</span>
         <select
+          aria-label="Target"
           className={styles.select}
           value={selectedPair}
           disabled={busy || pairs.length === 0}
@@ -52,6 +53,7 @@ export function PairScopeSelector({
       <label className={styles.field}>
         <span className={styles.label}>Scope</span>
         <select
+          aria-label="Scope"
           className={styles.select}
           value={scope}
           disabled={busy}
