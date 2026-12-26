@@ -38,9 +38,7 @@ def draft_context(source_digest, reference=None, reference_role=None, target_dev
     if role not in {None, "DESTINATION", "TEMPLATE"}:
         raise ValueError("reference_role must be DESTINATION, TEMPLATE, or null")
     context = {"source_digest": source_digest, "reference_digest": (reference or {}).get("config_digest"),
-            "reference_role": role, "target_device": target_device, "target_serial": (reference or {}).get("serial"),
-            "baseline_sha256": (reference or {}).get("baseline_sha256"),
-            "baseline_format": (reference or {}).get("baseline_format"),
+            "reference_role": role, "target_device": target_device,
             "intent": parse_target_intent(intent), "workflow_mode": mode, "schema_version": 1}
     if conversion_settings:
         context['conversion_settings'] = parse_conversion_settings(conversion_settings)

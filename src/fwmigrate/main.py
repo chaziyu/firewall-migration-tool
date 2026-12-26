@@ -6,7 +6,6 @@ import click
 from fwmigrate.application.errors import ApplicationError
 from fwmigrate.conversion.builtin import register_builtin_migration_planners, register_builtin_migration_workflows
 from fwmigrate.conversion.fortigate_to_palo_alto import run_migration_pipeline
-from fwmigrate.conversion.fortigate_to_palo_alto.target.suggestions import target_devices
 from fwmigrate.conversion.workflow_registry import migration_workflows
 from fwmigrate.source_reporting import source_reporters
 from fwmigrate.source_reporting.builtin import register_builtin_source_reporters
@@ -58,12 +57,8 @@ def vendors():
 @click.option('--target-vendor', type=str, default='palo_alto', help='Registered target vendor identifier')
 @click.option('--zone-map', type=click.Path(exists=True), help='YAML file with explicit pair-specific target mappings')
 @click.option('--target-config', type=click.Path(exists=True, dir_okay=False), help='Vendor-native target configuration evidence')
-@click.option('--target-device', type=str, help='Target PAN-OS device/serial when XML contains more than one device')
-@click.option('--target-intent', type=click.Path(exists=True, dir_okay=False), help='Engineer target-intent YAML')
 @click.option('--format', type=click.Choice(['xml', 'set', 'cli', 'conf', 'cfg', 'bundle', 'json']), default='set', show_default=True, help='Output format')
-@click.pass_context
-def migrate(ctx, input, output, source_vendor, target_vendor, zone_map, target_config,
-            target_device, target_intent, format):
+def migrate(input, output, source_vendor, target_vendor, zone_map, target_config, format):
     """Plan and render a supported directional migration pair."""
     import yaml
     from fwmigrate.application.migration.execution import MigrationExecutionService
@@ -72,10 +67,6 @@ def migrate(ctx, input, output, source_vendor, target_vendor, zone_map, target_c
     exec_service = MigrationExecutionService(deps)
     pair = (source_vendor.casefold(), target_vendor.casefold())
     if pair not in {("fortigate", "palo_alto"), ("palo_alto", "fortigate")}:
-        explicit_pan_options = any(
-            ctx.get_parameter_source(name).name != "DEFAULT"
-            for name in ("target_device", "target_intent")
-        )
         try:
             exec_service.run_cli_pair(
                 source_vendor=source_vendor,
@@ -85,7 +76,6 @@ def migrate(ctx, input, output, source_vendor, target_vendor, zone_map, target_c
                 zone_map_path=zone_map,
                 target_config_path=target_config,
                 output_format=format,
-                explicit_pan_options=explicit_pan_options,
             )
         except ApplicationError as exc:
             raise click.ClickException(str(exc)) from exc
@@ -101,8 +91,6 @@ def migrate(ctx, input, output, source_vendor, target_vendor, zone_map, target_c
             raise click.ClickException("Target mapping YAML must contain an object")
 
     if pair == ("palo_alto", "fortigate"):
-        if target_device or target_intent:
-            raise click.ClickException("Reverse-pair target choices belong in --zone-map; target-device and target-intent are PAN-OS target options")
         try:
             input_text = Path(input).read_text(encoding="utf-8")
             target_text = Path(target_config).read_text(encoding="utf-8") if target_config else None
@@ -118,18 +106,14 @@ def migrate(ctx, input, output, source_vendor, target_vendor, zone_map, target_c
         click.echo(f"Plan status: {rendered.report['plan_status']}; FortiGate live deployment is disabled")
         return
 
-    intent = Path(target_intent).read_text(encoding="utf-8") if target_intent else None
+    if target_config:
+        raise click.ClickException("FortiGate to PAN-OS supports offline source-only conversion; use --zone-map for target mappings")
     input_text = Path(input).read_text(encoding="utf-8")
-    target_text = Path(target_config).read_text(encoding="utf-8") if target_config else None
     try:
         result = exec_service.run_cli_fortigate_to_palo_alto(
             input_text=input_text,
             mapping=mapping,
-            target_text=target_text,
-            target_device=target_device,
-            target_intent=intent,
             output_path=output,
-            target_devices_fn=target_devices,
             run_pipeline_fn=run_migration_pipeline,
         )
     except ApplicationError as exc:
@@ -141,27 +125,6 @@ def migrate(ctx, input, output, source_vendor, target_vendor, zone_map, target_c
     click.echo(f"Unplanned source configuration: {result.coverage['unplanned_count']} source-only records; "
                f"{result.coverage.get('outside_scope_count', 0)} outside scope")
     click.echo(f"Migration report: {Path(output) / 'migration_report.json'}")
-
-
-@cli.command()
-@click.argument('commands_file', type=click.Path(exists=True, dir_okay=False))
-@click.option('--host', required=True)
-@click.option('--port', default=22, show_default=True, type=click.IntRange(1, 65535))
-@click.option('--username', required=True)
-@click.option('--password', hide_input=True, help='Ignored; CLI deployment is disabled.')
-def deploy(commands_file, host, port, username, password):
-    """Disabled: use the reviewed web candidate workflow."""
-    raise click.ClickException('CLI deployment is disabled. Use the web workflow to approve the design, prepare and validate the candidate, then explicitly commit.')
-
-
-@cli.command()
-@click.option('--host', required=True)
-@click.option('--port', default=22, show_default=True, type=click.IntRange(1, 65535))
-@click.option('--username', required=True)
-@click.option('--password', hide_input=True, help='Ignored; CLI commit is disabled.')
-def commit(host, port, username, password):
-    """Disabled: use the reviewed web candidate workflow."""
-    raise click.ClickException('CLI commit is disabled. Use the web workflow to commit an artifact-bound validated candidate.')
 
 
 @cli.command()

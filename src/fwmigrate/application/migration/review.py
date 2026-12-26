@@ -21,13 +21,6 @@ def _fg_pa_app() -> Any:
     return mod
 
 
-@lru_cache(maxsize=1)
-def _pa_fingerprint() -> Any:
-    import fwmigrate.vendors.palo_alto.config_fingerprint as mod
-
-    return mod
-
-
 @dataclass(frozen=True)
 class TargetEvidenceContext:
     """Validated target PAN-OS evidence bound to a FortiGate-to-PAN-OS review."""
@@ -36,19 +29,13 @@ class TargetEvidenceContext:
     source_digest: str
     devices: tuple[str, ...]
     selected_device: str | None
-    baseline_sha256: str
 
     @property
     def metadata(self) -> dict[str, Any]:
-        app_mod = _fg_pa_app()
-        fp_mod = _pa_fingerprint()
         return {
             "vendor": "palo_alto",
             "config_digest": self.source_digest,
             "device": self.selected_device,
-            "serial": app_mod.target_serial(self.analysis, self.selected_device),
-            "baseline_sha256": self.baseline_sha256,
-            "baseline_format": fp_mod.BASELINE_FORMAT,
         }
 
 
@@ -64,7 +51,6 @@ class MigrationReviewService:
         *,
         workflow_mode: str | None = None,
         target_device: str | None = None,
-        source_text: str | None = None,
     ) -> TargetEvidenceContext | None:
         app_mod = _fg_pa_app()
         if app_mod.draft_context("", workflow_mode=workflow_mode)["workflow_mode"] == "OFFLINE_EXPORT":
@@ -76,14 +62,11 @@ class MigrationReviewService:
         selected = target_device or (devices[0] if len(devices) == 1 else None)
         if selected and selected not in devices:
             raise ValidationError("Selected target device is not in the uploaded PAN-OS configuration")
-        if source_text is None:
-            source_text = (target_entry.evidence or {}).get("source_text", "")
         return TargetEvidenceContext(
             analysis,
             target_entry.source_digest,
             tuple(devices),
             selected,
-            _pa_fingerprint().destination_fingerprint(source_text),
         )
 
     def build_fortigate_to_palo_alto_review(

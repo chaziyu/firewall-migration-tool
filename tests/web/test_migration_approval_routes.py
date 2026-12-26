@@ -22,16 +22,16 @@ def test_hostname_evidence_does_not_allow_live_candidate_preparation():
     artifact = client.post('/api/migrate', json=payload).get_json()['artifact']
     assert artifact['report']['plan_status'] == 'READY'
     assert artifact['report']['deployment_eligibility']['eligible'] is False
-    assert 'serial evidence' in artifact['report']['deployment_eligibility']['reason']
+    assert 'Live deployment is unavailable' in artifact['report']['deployment_eligibility']['reason']
 
 
-def test_serial_evidence_enables_candidate_preparation():
+def test_serial_evidence_cannot_enable_retired_deployment():
     client, payload = setup(TARGET.replace('name="fw"', 'name="fw" serial="012345678901"'))
     data, payload = allocate(client, payload)
     payload['decision_document'] = approve(client, payload, data).get_json()['decision_document']
     payload['compact_response'] = True
     result = client.post('/api/migrate', json=payload).get_json()
-    assert result['artifact']['report']['deployment_eligibility'] == {'eligible': True, 'reason': None}
+    assert result['artifact']['report']['deployment_eligibility']['eligible'] is False
 
 def test_conversion_settings_are_bound_to_approval_and_rechecked_at_export():
     client, payload = setup(None)

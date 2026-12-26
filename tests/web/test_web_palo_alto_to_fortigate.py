@@ -248,7 +248,7 @@ def test_new_pair_cli_rejects_explicit_pan_only_options(option, tmp_path, monkey
     result = CliRunner().invoke(cli, args)
 
     assert result.exit_code != 0
-    assert "PAN-OS-specific" in result.output
+    assert "No such option" in result.output
 
 
 def test_invalid_api_payloads_are_rejected_without_server_errors(setup_reverse):

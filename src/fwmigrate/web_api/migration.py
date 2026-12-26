@@ -31,7 +31,6 @@ from fwmigrate.web_support.request_source import (
     analyze_request_source,
     build_app_dependencies,
     cached_migration_review,
-    resolve_entry_source_text,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -70,7 +69,6 @@ def _target_evidence(payload):
         entry,
         workflow_mode=payload.get('workflow_mode'),
         target_device=payload.get('target_device'),
-        source_text=resolve_entry_source_text(entry),
     )
 
 

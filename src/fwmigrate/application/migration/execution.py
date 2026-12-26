@@ -41,7 +41,6 @@ class MigrationExecutionService:
         zone_map_path: Any = None,
         target_config_path: Any = None,
         output_format: str = "set",
-        explicit_pan_options: bool = False,
     ) -> dict[str, Any]:
         pair = (source_vendor.casefold(), target_vendor.casefold())
         if pair not in {("fortigate", "palo_alto"), ("palo_alto", "fortigate")}:
@@ -51,8 +50,6 @@ class MigrationExecutionService:
                 workflow = self.deps.migration_workflows.get(source_vendor, target_vendor)
             except KeyError as exc:
                 raise NotFoundError("Migration pair is not implemented") from exc
-            if explicit_pan_options:
-                raise ValidationError("--target-device and --target-intent are PAN-OS-specific options")
             if not workflow.export_available or workflow.cli_application is None:
                 raise ConflictError("Migration pair is registered but its CLI export is not available")
             if output_format not in workflow.supported_formats:
@@ -106,11 +103,7 @@ class MigrationExecutionService:
         *,
         input_text: str,
         mapping: dict[str, Any],
-        target_text: str | None = None,
-        target_device: str | None = None,
-        target_intent: str | None = None,
         output_path: Any,
-        target_devices_fn: Callable[[Any], Any] | None = None,
         run_pipeline_fn: Callable[..., Any] | None = None,
     ) -> Any:
         from fwmigrate.conversion.fortigate_to_palo_alto import (
@@ -118,45 +111,16 @@ class MigrationExecutionService:
             run_migration_pipeline,
         )
         from fwmigrate.conversion.fortigate_to_palo_alto.rendering.renderer import PANSetRenderer
-        from fwmigrate.conversion.fortigate_to_palo_alto.target.suggestions import target_devices
-
-        resolve_devices = target_devices_fn or target_devices
         execute_pipeline = run_pipeline_fn or run_migration_pipeline
 
         source_text = sanitize_source("fortigate", input_text)
         analysis = self.deps.source_reporters.get("fortigate").analyze_source(source_text)
 
-        target = None
-        selected_device = None
-        target_evidence = None
-        if target_text is not None:
-            sanitized_target = sanitize_source("palo_alto", target_text)
-            target = self.deps.source_reporters.get("palo_alto").analyze_source(sanitized_target)
-            target_digest = compute_source_digest_bytes(sanitized_target.encode("utf-8"), "palo_alto")
-            devices = resolve_devices(target)
-            selected_device = target_device or (devices[0] if len(devices) == 1 else None)
-            if target_device and target_device not in devices:
-                raise ValidationError("Selected target device is not present in the PAN-OS XML")
-            if len(devices) > 1 and not selected_device:
-                raise ValidationError(
-                    "PAN-OS XML contains multiple devices; specify --target-device explicitly"
-                )
-            target_evidence = {
-                "vendor": "palo_alto",
-                "config_digest": target_digest,
-                "device": selected_device,
-            }
-        elif target_device:
-            raise ValidationError("--target-device requires --target-config")
-
         result = execute_pipeline(
             analysis.extracted.config,
             analysis.derived,
             options=PANMigrationOptions(**mapping),
-            target=target,
-            target_device=selected_device,
-            target_evidence=target_evidence,
-            target_intent=target_intent,
+            workflow_mode="OFFLINE_EXPORT",
             include_interface_zones=True,
             source_inventory=analysis.extracted.source_objects,
         )
@@ -266,17 +230,9 @@ class MigrationExecutionService:
         if workflow_mode != "OFFLINE_EXPORT" and not rendered.report["destination_verified"]:
             plan_status = "PARTIAL"
             rendered = replace(rendered, report={**rendered.report, "plan_status": plan_status})
-        try:
-            app_mod.deployment_serial(rendered, decision_document, design_approval)
-            deployment_eligibility = {"eligible": True, "reason": None}
-        except app_mod.ArtifactEligibilityError as exc:
-            deployment_eligibility = {
-                "eligible": False,
-                "reason": app_mod.ARTIFACT_ELIGIBILITY_MESSAGES.get(
-                    exc.reason_code,
-                    "Artifact is not eligible; review approval and try again.",
-                ),
-            }
+        # Verify export integrity without implying live deployment is available.
+        app_mod.validate_artifact_approval(rendered, decision_document, design_approval)
+        deployment_eligibility = {"eligible": False, "reason": "Live deployment is unavailable; validate and apply the offline export manually."}
         rendered = replace(
             rendered,
             report={

@@ -1,11 +1,9 @@
 """Application services for the FortiGate to PAN-OS workflow."""
 
 from .artifact_eligibility import (
-    ARTIFACT_ELIGIBILITY_MESSAGES,
     ArtifactEligibilityError,
     DESIGN_APPROVAL_TTL_SECONDS,
     approval_is_current,
-    deployment_serial,
     validate_artifact_approval,
     validate_approved_plan,
 )
@@ -42,7 +40,7 @@ from ..target.evidence import (
 from ..target.intent import apply_target_intent
 from ..target.object_reuse import classify_target_object_reuse
 from ..target.plan_validation import assess_target_plan, validate_target_plan
-from ..target.suggestions import target_device_metadata, target_devices, target_serial
+from ..target.suggestions import target_device_metadata, target_devices
 from ..validation import validate_plan
 from ..target.suggestions import suggest_from_target
 from ..target.suggestions import discover_target_candidates
@@ -53,8 +51,8 @@ from ..review.review_evidence import build_review_evidence
 from ..review.review_workflow import build_review_workflow
 
 __all__ = [
-    "ARTIFACT_ELIGIBILITY_MESSAGES", "ArtifactEligibilityError", "DESIGN_APPROVAL_TTL_SECONDS", "approval_is_current",
-    "deployment_serial", "validate_artifact_approval", "validate_approved_plan", "target_serial",
+    "ArtifactEligibilityError", "DESIGN_APPROVAL_TTL_SECONDS", "approval_is_current",
+    "validate_artifact_approval", "validate_approved_plan",
     "build_decision_document",
     "load_decision_document",
     "options_mapping",

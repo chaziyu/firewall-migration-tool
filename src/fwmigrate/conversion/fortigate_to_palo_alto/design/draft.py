@@ -62,18 +62,11 @@ class PANMigrationDraft:
             'manual_items': sum(row['status'] == 'UNSUPPORTED' and not row.get("scope_excluded") for row in self.configuration),
             'manual_issues': sum(row['category'] == 'MANUAL' for row in body['issues']),
         }
-        missing = []
-        for field in ("reference_digest", "target_device", "target_serial", "baseline_sha256", "baseline_format"):
-            if not self.context.get(field):
-                missing.append(field)
-        if self.context["reference_role"] != "DESTINATION":
-            missing.append("destination_evidence")
         body["readiness"] = {
             "coverage": {"supported": sum(row["status"] == "READY" for row in self.configuration),
                          "manual": sum(row["status"] == "UNSUPPORTED" and not row.get("scope_excluded") for row in self.configuration)},
             "approval": "REVIEW_REQUIRED",
-            "deployment": {"assessment": "PRE_ARTIFACT", "eligible": False,
-                           "missing_prerequisites": missing},
+            "deployment": {"eligible": False, "reason": "Live deployment is unavailable"},
         }
         body["digest"] = design_digest(body)
         return body
