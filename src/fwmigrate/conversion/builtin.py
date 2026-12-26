@@ -1,15 +1,16 @@
-"""Registration of built-in pair-specific migration planners."""
+"""Registration of all six built-in offline conversion pairs."""
+
+from __future__ import annotations
 
 from importlib import import_module
 from threading import Lock
 from typing import Any
 
-from .registry import migration_planners
-from .workflow_registry import MigrationWorkflowRegistration, migration_workflows
+from .registry import PairRegistration, conversion_pairs, migration_planners
 
 
 class _LazyMigrationPlanner:
-    """Defer importing pair-specific planners until the pair is actually requested."""
+    """Defer importing pair-specific planners until requested directly."""
 
     def __init__(self, source_vendor: str, target_vendor: str, module_name: str, class_name: str) -> None:
         self.source_vendor = source_vendor
@@ -30,13 +31,92 @@ class _LazyMigrationPlanner:
         return self._load().plan(source, derived, **options)
 
 
-def _lazy_cli_application(module_name: str):
-    def _run_cli(*args, **kwargs):
-        module = import_module(module_name)
-        return module.run_cli(*args, **kwargs)
-
-    return _run_cli
-
+_BUILTIN_PAIRS: tuple[PairRegistration, ...] = (
+    PairRegistration(
+        pair_id="checkpoint_to_fortigate",
+        source_vendor="checkpoint",
+        target_vendor="fortigate",
+        display_name="Check Point R81 to FortiGate",
+        target_version="7.4.6",
+        supported_formats=("conf", "cli"),
+        output_filename="fortigate_config.conf",
+        trailing_newline=True,
+        partial_suffix=True,
+        adapter_module="fwmigrate.conversion.checkpoint_to_fortigate.adapter",
+        adapter_class="CheckPointToFortiGateAdapter",
+        cli_module="fwmigrate.conversion.checkpoint_to_fortigate.application.cli",
+    ),
+    PairRegistration(
+        pair_id="checkpoint_to_palo_alto",
+        source_vendor="checkpoint",
+        target_vendor="palo_alto",
+        display_name="Check Point R81 to Palo Alto PAN-OS",
+        target_version="11.1",
+        supported_formats=("set",),
+        output_filename="palo_alto_config.set",
+        trailing_newline=True,
+        partial_suffix=True,
+        adapter_module="fwmigrate.conversion.checkpoint_to_palo_alto.adapter",
+        adapter_class="CheckPointToPaloAltoAdapter",
+        cli_module="fwmigrate.conversion.checkpoint_to_palo_alto.application.cli",
+    ),
+    PairRegistration(
+        pair_id="cisco_asa_to_fortigate",
+        source_vendor="cisco_asa",
+        target_vendor="fortigate",
+        display_name="Cisco ASA to FortiGate",
+        target_version="7.4.6",
+        supported_formats=("conf", "cli"),
+        output_filename="fortigate_config.conf",
+        trailing_newline=True,
+        partial_suffix=True,
+        adapter_module="fwmigrate.conversion.cisco_asa_to_fortigate.adapter",
+        adapter_class="CiscoASAToFortiGateAdapter",
+        cli_module="fwmigrate.conversion.cisco_asa_to_fortigate.application.cli",
+    ),
+    PairRegistration(
+        pair_id="cisco_asa_to_palo_alto",
+        source_vendor="cisco_asa",
+        target_vendor="palo_alto",
+        display_name="Cisco ASA to Palo Alto PAN-OS",
+        target_version="11.1",
+        supported_formats=("set",),
+        output_filename="palo_alto_config.set",
+        trailing_newline=True,
+        partial_suffix=True,
+        adapter_module="fwmigrate.conversion.cisco_asa_to_palo_alto.adapter",
+        adapter_class="CiscoASAToPaloAltoAdapter",
+        cli_module="fwmigrate.conversion.cisco_asa_to_palo_alto.application.cli",
+    ),
+    PairRegistration(
+        pair_id="fortigate_to_palo_alto",
+        source_vendor="fortigate",
+        target_vendor="palo_alto",
+        display_name="FortiGate to Palo Alto PAN-OS",
+        target_version="11.1",
+        supported_formats=("set",),
+        output_filename="palo_alto_config.set",
+        trailing_newline=False,
+        partial_suffix=True,
+        adapter_module="fwmigrate.conversion.fortigate_to_palo_alto.adapter",
+        adapter_class="FortiGateToPaloAltoAdapter",
+        cli_module="fwmigrate.conversion.fortigate_to_palo_alto.application.cli",
+    ),
+    PairRegistration(
+        pair_id="palo_alto_to_fortigate",
+        source_vendor="palo_alto",
+        target_vendor="fortigate",
+        display_name="Palo Alto PAN-OS to FortiGate",
+        target_version="7.4.6",
+        supported_formats=("cli", "conf"),
+        output_filename="fortigate_config.conf",
+        trailing_newline=False,
+        partial_suffix=False,
+        adapter_module="fwmigrate.conversion.palo_alto_to_fortigate.adapter",
+        adapter_class="PaloAltoToFortiGateAdapter",
+        cli_module="fwmigrate.conversion.palo_alto_to_fortigate.application.cli",
+    ),
+)
 
 _BUILTIN_PLANNERS = (
     _LazyMigrationPlanner("checkpoint", "fortigate", "fwmigrate.conversion.checkpoint_to_fortigate", "CheckPointToFortiGatePlanner"),
@@ -46,116 +126,12 @@ _BUILTIN_PLANNERS = (
     _LazyMigrationPlanner("fortigate", "palo_alto", "fwmigrate.conversion.fortigate_to_palo_alto", "FortiGateToPaloAltoPlanner"),
     _LazyMigrationPlanner("palo_alto", "fortigate", "fwmigrate.conversion.palo_alto_to_fortigate", "PaloAltoToFortiGatePlanner"),
 )
-_BUILTIN_WORKFLOWS = (
-    MigrationWorkflowRegistration(
-        pair_id="checkpoint_to_fortigate",
-        source_vendor="checkpoint",
-        target_vendor="fortigate",
-        display_name="Check Point R81 to FortiGate",
-        api_prefix="/api/migration/checkpoint_to_fortigate",
-        supported_formats=("conf", "cli"),
-        supported_target_versions=("7.4.6",),
-        export_available=True,
-        destination_aware_available=False,
-        deployment_available=False,
-        mapping_workflow="Select one Check Point domain, policy package, access layer, and explicit target VDOM in Central NAT mode.",
-        destination_comparison="Destination snapshots are not used. Review target collisions manually.",
-        execution_mode="Offline FortiOS 7.4.6 CLI export; live device execution unavailable.",
-        activation_steps=("Review mappings and blockers", "Validate and apply the generated configuration manually"),
-        coverage_documentation="docs/architecture/migration.md",
-        cli_application=_lazy_cli_application("fwmigrate.conversion.checkpoint_to_fortigate.application.cli"),
-    ),
-    MigrationWorkflowRegistration(
-        pair_id="checkpoint_to_palo_alto",
-        source_vendor="checkpoint",
-        target_vendor="palo_alto",
-        display_name="Check Point R81 to Palo Alto PAN-OS",
-        api_prefix="/api/migration/checkpoint_to_palo_alto",
-        supported_formats=("set",),
-        supported_target_versions=("11.1",),
-        export_available=True,
-        destination_aware_available=False,
-        deployment_available=False,
-        mapping_workflow="Select one Check Point domain, policy package, access layer, standalone PAN-OS 11.1 VSYS, and Virtual Router.",
-        destination_comparison="Destination snapshots are not used. Review target collisions manually.",
-        execution_mode="Offline PAN-OS 11.1 `.set` export; live device execution unavailable.",
-        activation_steps=("Review mappings and blockers", "Validate and apply the generated configuration manually"),
-        coverage_documentation="docs/architecture/migration.md",
-        cli_application=_lazy_cli_application("fwmigrate.conversion.checkpoint_to_palo_alto.application.cli"),
-    ),
-    MigrationWorkflowRegistration(
-        pair_id="cisco_asa_to_fortigate",
-        source_vendor="cisco_asa",
-        target_vendor="fortigate",
-        display_name="Cisco ASA to FortiGate",
-        api_prefix="/api/migration/cisco_asa_to_fortigate",
-        supported_formats=("conf", "cli"),
-        supported_target_versions=("7.4.6",),
-        export_available=True,
-        destination_aware_available=False,
-        deployment_available=False,
-        mapping_workflow="Select one routed ASA context, explicit target VDOM, Central NAT mode, and interface/egress mappings.",
-        destination_comparison="Destination snapshots are not used. Review target collisions manually.",
-        execution_mode="Offline FortiOS 7.4.6 CLI export; live device execution unavailable.",
-        activation_steps=("Review mappings, decisions, and egress proofs", "Generate the offline export", "Validate and apply the generated configuration manually"),
-        coverage_documentation="docs/architecture/migration.md",
-        cli_application=_lazy_cli_application("fwmigrate.conversion.cisco_asa_to_fortigate.application.cli"),
-    ),
-    MigrationWorkflowRegistration(
-        pair_id="cisco_asa_to_palo_alto",
-        source_vendor="cisco_asa",
-        target_vendor="palo_alto",
-        display_name="Cisco ASA to Palo Alto PAN-OS",
-        api_prefix="/api/migration/cisco_asa_to_palo_alto",
-        supported_formats=("set",),
-        supported_target_versions=("11.1",),
-        export_available=True,
-        destination_aware_available=False,
-        deployment_available=False,
-        mapping_workflow="Select one routed ASA context, standalone PAN-OS 11.1 VSYS, Virtual Router, and interface/zone mappings.",
-        destination_comparison="Destination snapshots are not used. Review target collisions manually.",
-        execution_mode="Offline PAN-OS 11.1 `.set` export; live device execution unavailable.",
-        activation_steps=("Review mappings, decisions, and Pre-NAT/Post-NAT reconciliation", "Generate the offline export", "Validate and apply the generated configuration manually"),
-        coverage_documentation="docs/architecture/migration.md",
-        cli_application=_lazy_cli_application("fwmigrate.conversion.cisco_asa_to_palo_alto.application.cli"),
-    ),
-    MigrationWorkflowRegistration(
-        pair_id="fortigate_to_palo_alto",
-        mapping_workflow="Assisted mapping with evidence-based suggestions and engineer confirmation.",
-        destination_comparison="Destination snapshots are not used. Review target collisions manually.",
-        execution_mode="Offline PAN-OS 11.1 .set candidate export; live device execution unavailable.",
-        activation_steps=("Review mappings and exclusions", "Generate the offline export", "Validate and apply the configuration manually"),
-        supported_target_versions=("11.1",),
-        coverage_documentation="docs/architecture/migration.md",
-        source_vendor="fortigate",
-        target_vendor="palo_alto",
-        display_name="FortiGate to Palo Alto PAN-OS",
-        api_prefix="/api/migration",
-        supported_formats=("set",),
-        export_available=True,
-        destination_aware_available=False,
-        deployment_available=False,
-        cli_application=_lazy_cli_application("fwmigrate.conversion.fortigate_to_palo_alto.application.cli"),
-    ),
-    MigrationWorkflowRegistration(
-        pair_id="palo_alto_to_fortigate",
-        mapping_workflow="Automatic target proposals with reviewed placement, verified source behavior and grouped remaining choices.",
-        destination_comparison="Exact reuse and explicitly empty target tables; populated traffic placement stays blocked.",
-        execution_mode="Offline CLI export; live execution unavailable.",
-        activation_steps=("Review and approve the export", "Apply and validate on the device manually", "Activate and save manually"),
-        supported_target_versions=("7.4.6",),
-        coverage_documentation="docs/architecture/migration.md",
-        source_vendor="palo_alto",
-        target_vendor="fortigate",
-        display_name="Palo Alto PAN-OS to FortiGate",
-        api_prefix="/api/migration/palo_alto_to_fortigate",
-        supported_formats=("cli",),
-        export_available=True,
-        destination_aware_available=False,
-        deployment_available=False,
-        cli_application=_lazy_cli_application("fwmigrate.conversion.palo_alto_to_fortigate.application.cli"),
-    ),
-)
+
+
+def register_builtin_conversion_pairs() -> None:
+    for pair in _BUILTIN_PAIRS:
+        if not conversion_pairs.has_pair(pair.pair_id):
+            conversion_pairs.register(pair)
 
 
 def register_builtin_migration_planners() -> None:
@@ -165,17 +141,12 @@ def register_builtin_migration_planners() -> None:
 
 
 def register_builtin_migration_workflows() -> None:
-    for workflow in _BUILTIN_WORKFLOWS:
-        if not migration_planners.has(workflow.source_vendor, workflow.target_vendor):
-            raise KeyError(
-                f"Planner '{workflow.source_vendor}_to_{workflow.target_vendor}' is not implemented"
-            )
-        if not workflow.api_prefix or not workflow.supported_formats:
-            raise ValueError(f"Export workflow '{workflow.pair_id}' requires an application path and format")
-        try:
-            migration_workflows.get(workflow.source_vendor, workflow.target_vendor)
-        except KeyError:
-            migration_workflows.register(workflow)
+    # Unified into register_builtin_conversion_pairs().
+    register_builtin_conversion_pairs()
 
 
-__all__ = ["register_builtin_migration_planners", "register_builtin_migration_workflows"]
+__all__ = [
+    "register_builtin_conversion_pairs",
+    "register_builtin_migration_planners",
+    "register_builtin_migration_workflows",
+]

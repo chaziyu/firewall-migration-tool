@@ -1,38 +1,39 @@
 """Command-line entry point for the Firewall Migration Tool."""
 
-import click
+from __future__ import annotations
 
+import json
+from pathlib import Path
+
+import click
+import yaml
+
+from fwmigrate.application.contracts import AnalysisResult
 from fwmigrate.application.errors import ApplicationError
-from fwmigrate.conversion.builtin import register_builtin_migration_planners, register_builtin_migration_workflows
-from fwmigrate.conversion.workflow_registry import migration_workflows
+from fwmigrate.application.source.intake import compute_source_digest_bytes
+from fwmigrate.collection.snapshot import sanitize_source
+from fwmigrate.conversion.builtin import register_builtin_conversion_pairs
+from fwmigrate.conversion.engine import ConversionEngine
+from fwmigrate.conversion.registry import conversion_pairs
 from fwmigrate.source_reporting import source_reporters
 from fwmigrate.source_reporting.builtin import register_builtin_source_reporters
 
 register_builtin_source_reporters()
-register_builtin_migration_planners()
-register_builtin_migration_workflows()
+register_builtin_conversion_pairs()
 
 
-def _cli_dependencies():
-    from fwmigrate.application.dependencies import build_application_dependencies
-
-    return build_application_dependencies(
-        source_reporters=source_reporters,
-        migration_workflows=migration_workflows,
-    )
+def _engine() -> ConversionEngine:
+    return ConversionEngine(registry=conversion_pairs, source_reporters=source_reporters)
 
 
 @click.group()
 def cli():
     """Universal Multi-Vendor Firewall Migration Platform."""
-    pass
 
 
 @cli.command()
 def vendors():
-    """List all registered source-reporting vendor plugins."""
-    from fwmigrate.application.migration.design import MigrationDesignService
-
+    """List all registered source-reporting vendor plugins and conversion pairs."""
     click.echo("\n--- Supported Source Vendors ---")
     for s in source_reporters.list():
         click.echo(
@@ -40,10 +41,10 @@ def vendors():
             f"(Ext: {', '.join(s.supported_extensions)})"
         )
 
-    click.echo("\n--- Migration Planning Pairs (Offline Export) ---")
+    click.echo("\n--- Conversion Pairs (Offline Export) ---")
     grouped: dict[str, list[str]] = {}
-    for w in MigrationDesignService(_cli_dependencies()).list_pairs():
-        grouped.setdefault(w["source_vendor"], []).append(w["target_vendor"])
+    for pair in _engine().list_pairs():
+        grouped.setdefault(pair["source_vendor"], []).append(pair["target_vendor"])
     for src, targets in grouped.items():
         click.echo(f"  • {src:<15} -> {', '.join(targets)}")
 
@@ -53,24 +54,57 @@ def vendors():
 @click.option('--output', '-o', required=True, type=click.Path(), help='Output directory')
 @click.option('--source-vendor', type=str, default='fortigate', help='Registered source vendor identifier')
 @click.option('--target-vendor', type=str, default='palo_alto', help='Registered target vendor identifier')
+@click.option('--scope', type=click.Choice(['full', 'addresses', 'services', 'objects']), default='full', show_default=True, help='Supported conversion scope')
 @click.option('--zone-map', type=click.Path(exists=True), help='YAML file with explicit pair-specific target mappings')
-@click.option('--target-config', type=click.Path(exists=True, dir_okay=False), help='Vendor-native target configuration evidence')
-@click.option('--format', type=click.Choice(['xml', 'set', 'cli', 'conf', 'cfg', 'bundle', 'json']), default='set', show_default=True, help='Output format')
-def migrate(input, output, source_vendor, target_vendor, zone_map, target_config, format):
-    """Plan and render a supported directional migration pair."""
-    from fwmigrate.application.migration.execution import MigrationExecutionService
-
-    exec_service = MigrationExecutionService(_cli_dependencies())
+@click.option('--format', 'output_format', type=click.Choice(['set', 'cli', 'conf', 'json']), default='set', show_default=True, help='Output format')
+def migrate(input, output, source_vendor, target_vendor, scope, zone_map, output_format):
+    """Convert a supported directional firewall pair using the unified offline engine."""
     try:
-        exec_service.run_cli_pair(
-            source_vendor=source_vendor,
-            target_vendor=target_vendor,
-            input_path=input,
-            output_path=output,
-            zone_map_path=zone_map,
-            target_config_path=target_config,
-            output_format=format,
+        reg = conversion_pairs.get(source_vendor, target_vendor)
+    except KeyError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+    if output_format != "json" and output_format not in reg.supported_formats:
+        raise click.ClickException(
+            f"Use --format {' or '.join(reg.supported_formats)} for {reg.source_vendor} -> {reg.target_vendor}"
         )
+
+    raw_text = Path(input).read_text(encoding="utf-8", errors="replace")
+    source_text = sanitize_source(reg.source_vendor, raw_text)
+    source_digest = compute_source_digest_bytes(source_text.encode("utf-8"), reg.source_vendor)
+    analysis = source_reporters.get(reg.source_vendor).analyze_source(source_text)
+    entry = AnalysisResult(
+        source_vendor=reg.source_vendor,
+        source_digest=source_digest,
+        source_name=Path(input).name,
+        analysis=analysis,
+    )
+
+    mappings: dict = {}
+    if zone_map:
+        loaded = yaml.safe_load(Path(zone_map).read_text(encoding="utf-8")) or {}
+        if not isinstance(loaded, dict):
+            raise click.ClickException("Mapping file must contain a YAML object")
+        mappings = loaded
+
+    engine = _engine()
+    try:
+        conv = engine.convert(
+            entry,
+            pair_id=reg.pair_id,
+            scope=scope,
+            mappings=mappings,
+        )
+        out_dir = Path(output)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out_file = out_dir / conv.output.download_filename
+        out_file.write_bytes(conv.output.command_text.encode("utf-8"))
+        report_file = out_dir / "conversion_report.json"
+        report_file.write_text(
+            json.dumps(conv.output.report, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        click.echo(f"Conversion {conv.pair} ({conv.status.value}): {len(conv.output.commands)} commands -> {out_file}")
     except ApplicationError as exc:
         raise click.ClickException(str(exc)) from exc
 
