@@ -76,7 +76,7 @@ end
         result,
         [
             ("Policies", "Match VIP", "enable"),
-            ("VPN Tunnels", "Authentication Group", "employees"),
+            ("VPN Phase 1", "Authentication Group", "employees"),
             ("SD-WAN Rules", "Internet Service Names", "example"),
         ],
     )
@@ -149,7 +149,7 @@ end
     check_exports(
         result,
         [
-            ("Authentication Rule Bindings", "Active Scheme", "local"),
+            ("Authentication Rules", "Active Scheme", "local"),
             ("Session TTL Ports", "Timeout", "7200"),
             ("SSL VPN Settings", "Login Block Time", "120"),
         ],
