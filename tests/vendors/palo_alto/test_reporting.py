@@ -453,7 +453,7 @@ def test_panos_dhcp_relay_device_objects_scp_ssh_references_and_excel():
     export_panos_excel(analysis, buf, source_name="test.xml")
     buf.seek(0)
     wb = load_workbook(buf, read_only=True)
-    for sheet_name in ("Device Objects", "SCP Server Profiles", "SSH Server Profiles", "Decryption Rules", "Log Setting Categories"):
+    for sheet_name in ("Device Objects", "SCP Server Profiles", "SSH Server Profiles", "Decryption Policies", "Log Setting Categories"):
         assert sheet_name in wb.sheetnames
     wb.close()
 

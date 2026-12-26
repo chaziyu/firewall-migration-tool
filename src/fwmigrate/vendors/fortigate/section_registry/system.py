@@ -609,3 +609,16 @@ register_section(
         scalar_fields=_fields("status", "media-status", "partition", "device", "usage", "wanopt-mode"),
     )
 )
+
+
+# Email notifications and SMTP transport are separate source configuration blocks.
+register_section(SectionSpec(
+    source_path="alertemail setting",
+    scalar_fields=_fields("username", "mailto1", "mailto2", "mailto3", "filter-mode", "severity", "IPS-logs", "firewall-authentication-failure-logs", "HA-logs", "IPsec-errors-logs", "FDS-update-logs", "PPP-errors-logs", "sslvpn-authentication-errors-logs", "antivirus-logs", "webfilter-logs", "configuration-changes-logs", "violation-traffic-logs", "admin-login-logs", "FDS-license-expiring-warning", "log-disk-usage-warning", "fortiguard-log-quota-warning", "amc-interface-bypass-mode", "FIPS-CC-errors", "FSSO-disconnect-logs", "ssh-logs"),
+    integer_fields=_fields("email-interval", "FDS-license-expiring-days", "local-disk-usage", "emergency-interval", "alert-interval", "critical-interval", "error-interval", "warning-interval", "notification-interval", "information-interval", "debug-interval"),
+))
+register_section(SectionSpec(
+    source_path="system email-server",
+    scalar_fields=_fields("type", "server", "authenticate", "username", "security", "ssl-min-proto-version", "reply-to", "source-ip", "source-ip6", "interface-select-method", "interface", "validate-server", "password"),
+    integer_fields=_fields("port"),
+))

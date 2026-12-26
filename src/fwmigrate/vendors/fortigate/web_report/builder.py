@@ -12,7 +12,7 @@ from ..address_semantics import classify_address
 from ..derived import DerivedViews
 from ..extraction.result import ExtractionResult
 from ..model.source import FGConfig
-from ..report_values import fctems_inventory_counts
+from ..report_values import fctems_inventory_counts, replacement_message_rows
 from ..validation.index import ValidationIssueIndex
 from ..validation.models import ValidationResult
 from .network import build_network_sections
@@ -116,6 +116,7 @@ def build_web_report(
         **network_sections,
         **vpn_sections,
         **system_sections,
+        "replacement_messages": list(replacement_message_rows(extracted.source_objects)) if extracted is not None else [],
         "validation": validation_rows,
         "unresolved_references": unresolved,
     }

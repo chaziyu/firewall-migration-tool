@@ -211,6 +211,7 @@ def evaluate_cisco_asa_policy_lookup(
     dst_addr: str = "",
     dst_port: str = "",
     protocol: str = "any",
+    packet_trace: bool = False,
     direction: str | None = None,
 ) -> dict[str, Any]:
     """Evaluate Cisco ASA ACL rules (and security-level default) for a 5-tuple query."""
@@ -309,7 +310,15 @@ def evaluate_cisco_asa_policy_lookup(
     for b in all_bindings:
         bindings_by_acl.setdefault((_asa_ctx_key(b.source_context), b.acl_name.lower()), []).append(b)
 
-    has_any_bindings = bool(all_bindings)
+    has_any_bindings = bool(all_bindings) or packet_trace
+    applicable_outbound = any(
+        (b.direction or "").lower() == "out" and (b.interface or "").lower() == di_q
+        and (not ctx_filter or ctx_filter.lower() == "all" or _asa_ctx_key(b.source_context) == ctx_filter.lower())
+        for b in all_bindings
+    )
+    if packet_trace and dir_filter == "out" and not applicable_outbound:
+        return {"vendor": "cisco_asa", "matched": False, "action": "ALLOW",
+                "reason": "No outbound ACL bound to egress interface.", "match": None, "shadowed": []}
     matches: list[dict[str, Any]] = []
 
     for idx, rule in enumerate(getattr(config, "access_rules", ()) or (), start=1):
@@ -330,7 +339,8 @@ def evaluate_cisco_asa_policy_lookup(
                 if dir_filter and b_dir != "global" and b_dir != dir_filter:
                     continue
                 if b_dir == "global":
-                    matched_binding_labels.append("global")
+                    if not packet_trace or dir_filter != "out":
+                        matched_binding_labels.append("global")
                 elif b_dir == "in" and (si_q in ("", "any") or b_iface == si_q):
                     if not dir_filter or dir_filter == "in":
                         matched_binding_labels.append(f"{b.interface} (in)")
@@ -386,6 +396,10 @@ def evaluate_cisco_asa_policy_lookup(
 
         raw_action = (rule.action or "permit").strip().lower()
         norm_action = "ALLOW" if raw_action == "permit" else "DENY"
+        if packet_trace and (rule.source_port is not None or rule.time_range or rule.user or rule.user_group
+                             or rule.security_group or rule.source_security_group_value or rule.destination_security_group_value
+                             or rule.icmp_type or rule.icmp_code is not None or rule.icmp_object_group):
+            norm_action = "INDETERMINATE"
         src_disp = getattr(rule.source_endpoint, "raw", None) or getattr(rule.source_endpoint, "value", None) or "any"
         dst_disp = (
             getattr(rule.destination_endpoint, "raw", None)
@@ -412,6 +426,8 @@ def evaluate_cisco_asa_policy_lookup(
         )
 
     if matches:
+        if packet_trace and dir_filter == "in":
+            matches.sort(key=lambda row: row["binding"] == "global")
         first = matches[0]
         return {
             "vendor": "cisco_asa",
@@ -421,6 +437,10 @@ def evaluate_cisco_asa_policy_lookup(
             "match": first,
             "shadowed": matches[1:],
         }
+
+    if packet_trace and dir_filter == "out":
+        return {"vendor": "cisco_asa", "matched": False, "action": "DENY",
+                "reason": "Applied outbound ACL has no matching ACE (implicit deny).", "match": None, "shadowed": []}
 
     ctx_key_for_sec = ctx_filter.lower() if ctx_filter and ctx_filter.lower() != "all" else "global"
     has_inbound_acl = any(

@@ -185,7 +185,7 @@ export function SourceIntakeView({
         )}
 
         <fieldset className="fw-supported-strip fw-read-source-options" disabled={loading || fileSelectionDisabled}>
-          <legend className="fw-supported-label">1. Select configuration source</legend>
+          <legend className="fw-supported-label">Select configuration source</legend>
           <div className="fw-supported-chips">
             {choices.map(item => (
               <label key={item.id} className="fw-supported-chip fw-source-choice">
@@ -202,7 +202,7 @@ export function SourceIntakeView({
           <label><input type="radio" name={checkpointGroup} checked={cpNative} onChange={() => changeCheckpointMode(true)} /> Native backup</label>
           <label><input type="radio" name={checkpointGroup} checked={!cpNative} onChange={() => changeCheckpointMode(false)} /> Configuration export</label>
         </fieldset>}
-        <span className="fw-supported-label">2. {choice.id === 'fmc_backup' ? 'Open backup' : 'Upload file'}</span>
+        <span className="fw-supported-label">{choice.id === 'fmc_backup' ? 'Open backup' : 'Upload file'}</span>
         {nativeArchiveName && <SelectedFileCard name={nativeArchiveName} description="Local archive" disabled={loading}
           onReplace={onOpenNativeBackup ? () => void onOpenNativeBackup() : undefined} onRemove={() => onSelectFile(null, false)}>
           {loading ? archiveStatus('Indexing FMC archive…', true) : error ? <><ErrorBanner message={error} />
@@ -299,63 +299,20 @@ export function SourceIntakeView({
 
       <div className="fw-migration-pairs-grid" aria-label="Supported migration pairs">
         <div className="vendor-card">
-          <div className="vendor-card-head">
-            <div>
-              <h3>From FortiGate (.conf · .cfg · .txt)</h3>
-              <p>Convert FortiOS policies, objects, NAT, routes, and VPNs</p>
-            </div>
-            <span className="fw-badge fw-badge-warn">{fortigatePairs.length} targets</span>
-          </div>
-          <div className="vendor-card-meta">
-            {fortigatePairs.map((pair) => (
-              <span key={pair.id} className="fw-badge fw-badge-muted">{pair.targetLabel}</span>
-            ))}
-          </div>
+          <h3>From FortiGate (.conf · .cfg · .txt)</h3>
+          <p className="fw-migration-targets">{fortigatePairs.map(pair => pair.targetLabel).join(' · ')}</p>
         </div>
-
         <div className="vendor-card">
-          <div className="vendor-card-head">
-            <div>
-              <h3>From Palo Alto PAN-OS (.xml)</h3>
-              <p>Convert PAN-OS security rules, objects, zones, NAT, and VPNs</p>
-            </div>
-            <span className="fw-badge fw-badge-info">{paloAltoPairs.length} targets</span>
-          </div>
-          <div className="vendor-card-meta">
-            {paloAltoPairs.map((pair) => (
-              <span key={pair.id} className="fw-badge fw-badge-muted">{pair.targetLabel}</span>
-            ))}
-          </div>
+          <h3>From Palo Alto PAN-OS (.xml)</h3>
+          <p className="fw-migration-targets">{paloAltoPairs.map(pair => pair.targetLabel).join(' · ')}</p>
         </div>
-
         <div className="vendor-card">
-          <div className="vendor-card-head">
-            <div>
-              <h3>From Cisco ASA (.cfg · .conf · .txt)</h3>
-              <p>Convert ASA ACLs, objects, NAT, routes, and site-to-site VPNs</p>
-            </div>
-            <span className="fw-badge fw-badge-info">{ciscoAsaPairs.length} targets</span>
-          </div>
-          <div className="vendor-card-meta">
-            {ciscoAsaPairs.map((pair) => (
-              <span key={pair.id} className="fw-badge fw-badge-muted">{pair.targetLabel}</span>
-            ))}
-          </div>
+          <h3>From Cisco ASA (.cfg · .conf · .txt)</h3>
+          <p className="fw-migration-targets">{ciscoAsaPairs.map(pair => pair.targetLabel).join(' · ')}</p>
         </div>
-
         <div className="vendor-card">
-          <div className="vendor-card-head">
-            <div>
-              <h3>From Check Point R81 (.json · .txt · .cfg)</h3>
-              <p>Convert Check Point objects, rules, NAT, and Gaia routing</p>
-            </div>
-            <span className="fw-badge fw-badge-info">{checkpointPairs.length} targets</span>
-          </div>
-          <div className="vendor-card-meta">
-            {checkpointPairs.map((pair) => (
-              <span key={pair.id} className="fw-badge fw-badge-muted">{pair.targetLabel}</span>
-            ))}
-          </div>
+          <h3>From Check Point R81 (.json · .txt · .cfg)</h3>
+          <p className="fw-migration-targets">{checkpointPairs.map(pair => pair.targetLabel).join(' · ')}</p>
         </div>
       </div>
 
@@ -376,8 +333,8 @@ export function SourceIntakeView({
         maxBytes={maxConfigUploadBytes}
         file={file}
         onChange={(nextFile) => onSelectFile(nextFile, true)}
-        title="Drop source configuration (.xml, .conf, .cfg, .txt, .json) to start conversion"
-        helpText={`FortiGate, Palo Alto PAN-OS, Cisco ASA, or Check Point configs up to ${maxUploadMb} MB · Opens directly on Convert / Migrate`}
+        title="Drop a source configuration to start conversion"
+        helpText={`FortiGate, Palo Alto PAN-OS, Cisco ASA, or Check Point configs up to ${maxUploadMb} MiB · .xml · .conf · .cfg · .txt · .json`}
       >
         {loading ? (
           <LoadingState label="Detecting vendor and preparing conversion workspace…" />

@@ -85,7 +85,7 @@ _VISIBLE_MODEL_FIELDS_BY_SHEET: dict[str, frozenset[str]] = {
         "casb_profile", "icap_profile", "virtual_patch_profile",
     }),
     "VIP Real Servers": frozenset({"id", "ip", "address", "port", "status", "weight", "monitor"}),
-    "VPN Tunnels": frozenset({
+    "VPN Phase 1": frozenset({
         "name", "interface", "remote_gw", "remotegw_ddns", "type", "ike_version", "mode",
         "authmethod", "authmethod_remote", "proposal", "dhgrp", "keylife", "nattraversal",
         "dpd", "dpd_retrycount", "dpd_retryinterval", "local_gw", "localid", "localid_type",
@@ -127,7 +127,7 @@ _VISIBLE_MODEL_FIELDS_BY_SHEET: dict[str, frozenset[str]] = {
         "id", "auth", "cipher", "client_cert", "realm", "source_interface", "source_address",
         "source_address_negate", "users", "user_peer", "groups", "portal",
     }),
-    "User Group Matches": frozenset({"id", "server_name", "group_name"}),
+    "Remote Group Matches": frozenset({"id", "server_name", "group_name"}),
     "IPS Sensor Entries": frozenset({
         "id", "rule", "cve", "application", "os", "protocol", "severity", "location",
         "default_action", "default_status", "action", "status", "log", "log_packet",
@@ -481,14 +481,14 @@ def _sheet_for_domain(domain: str) -> str:
         "schedule_group": "Schedule Groups",
         "policy": "Policies",
         "sdwan_rule": "SD-WAN Rules",
-        "nat": "NAT Rules",
+        "nat": "Source NAT",
         "vip": "Virtual IPs",
         "vip_group": "VIP Groups",
         "ip_pool": "IP Pools",
-        "ipsec_phase1": "VPN Tunnels",
-        "vpn_topology": "VPN Tunnels",
+        "ipsec_phase1": "VPN Phase 1",
+        "vpn_topology": "VPN Phase 1",
         "vpn_phase2": "VPN Phase 2",
-        "static_route": "Routes",
+        "static_route": "Static Routes",
         "user_group": "User Groups",
         "ips_sensor": "IPS Sensors",
     }.get(domain, "Source Inventory")

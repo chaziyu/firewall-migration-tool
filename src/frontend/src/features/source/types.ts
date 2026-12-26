@@ -336,12 +336,17 @@ export type PolicyLookupResponse = {
 
 export type RouteLookupRequest = {
   dest_ip: string
+  vrf?: number
+  context?: string
+  routing_instance?: string
   gateway_context?: string
   vdom?: string
   virtual_router?: string
 }
 
 export type RouteCandidate = {
+  vrf?: number
+  member_priority?: number | null
   gateway_context?: string | null
   scope?: string | null
   configured_priority?: number | string | null
@@ -363,6 +368,7 @@ export type RouteCandidate = {
   metric?: number
   preference?: number | null
   next_hop_state?: string
+  next_hop_evidence?: { address: string; prefix: string; interface: string }[]
   effective_state?: string
   source_path?: string | null
   comment?: string
@@ -376,6 +382,7 @@ export type RouteLookupResponse = {
   winner?: RouteCandidate | null
   candidates?: RouteCandidate[]
   best_candidates?: RouteCandidate[]
+  multiple_contexts?: boolean
   ambiguous?: boolean
   dynamic_routing?: boolean
   unresolved_routes?: string[]
@@ -426,6 +433,8 @@ export type PacketTraceResponse = {
   egress_name?: string | null
   translated_destination?: string | null
   source_nat_candidate?: string | null
+  reverse_dnat?: string | null
+  reverse_snat?: string | null
   egress_candidates?: string[]
   sdwan_zones?: string[]
   policy_identity?: { id?: string; name: string; scope?: string | null } | null

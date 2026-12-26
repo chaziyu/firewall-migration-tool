@@ -1,9 +1,8 @@
-import { useId, useMemo, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { LoadingState } from '../../components/common/LoadingState'
 import { Button } from '../../components/common/Button'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
-import { FormGrid } from '../../components/common/FormGrid'
 import { Toast } from '../../components/common/Toast'
 import { ToolResultHeader } from '../../components/layout/ToolResultHeader'
 import { ToolbarDisclosure } from '../../components/templates/ToolbarDisclosure'
@@ -52,10 +51,13 @@ export function ConfigurationSanitizerPanel({
   const hasLoaded = Boolean(
     sourceEvidence && (vendor === 'fortigate' || vendor === 'palo_alto' || vendor === 'cisco_asa'),
   )
-  const [sourceChoice, setSourceChoice] = useState<'loaded' | 'upload'>(hasLoaded ? 'loaded' : 'upload')
+  const [sourceChoice, setSourceChoice] = useState<'loaded' | 'upload'>('upload')
   const [uploadFile, setUploadFile] = useState<File | null>(null)
   const [mode, setMode] = useState<SanitizeMode>('secrets_only')
   const [customKeywords, setCustomKeywords] = useState('')
+  const [appliedKeywords, setAppliedKeywords] = useState('')
+  const running = useRef(false)
+  const loadedInput = useRef<{ vendor: SourceVendor; evidence: SourceEvidence } | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<SanitizeResponse | null>(null)
@@ -66,7 +68,8 @@ export function ConfigurationSanitizerPanel({
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('')
   const [revealOriginals, setRevealOriginals] = useState(false)
-  const effectiveSourceChoice = hasLoaded ? sourceChoice : 'upload'
+  const effectiveSourceChoice = sourceChoice
+  const keywordsDirty = mode !== 'secrets_only' && customKeywords !== appliedKeywords
   useToolChatSnapshot('sanitize', {
     stage: loading ? 'running' : result ? 'done' : error ? 'failed' : 'setup',
     vendor: result?.vendor ?? null,
@@ -80,45 +83,74 @@ export function ConfigurationSanitizerPanel({
     warnings: result?.warnings.length ?? null,
   }, result ?? uploadFile)
 
-  function editSettings() {
+  function clearOutput() {
     setResult(null)
     setError(null)
     setDownloadStatus('')
     setRevealOriginals(false)
     setQuery('')
     setCategory('')
+    setActiveTab('diff')
   }
 
-  async function handleRun() {
-    setError(null)
-    setDownloadStatus('')
-    const options = sanitizePresetOptions(mode, customKeywords)
+  function changeFile() {
+    if (running.current) return
+    clearOutput()
+    setSourceChoice('upload')
+    setUploadFile(null)
+    loadedInput.current = null
+  }
 
-    if (effectiveSourceChoice === 'upload' && !uploadFile) {
-      setError('Choose a FortiGate (.conf, .txt), Cisco ASA (.cfg, .conf, .txt), or Palo Alto (.xml) configuration file first.')
-      return
-    }
-
-    setResult(null)
-    setRevealOriginals(false)
-    setQuery('')
-    setCategory('')
+  async function handleRun(nextMode: SanitizeMode, keywords: string, choice: 'loaded' | 'upload', file: File | null) {
+    if (running.current || (choice === 'upload' ? !file : !loadedInput.current)) return
+    running.current = true
+    clearOutput()
     setLoading(true)
+    setAppliedKeywords(keywords)
+    const options = sanitizePresetOptions(nextMode, keywords)
     try {
-      const res = effectiveSourceChoice === 'loaded' && sourceEvidence && vendor
-        ? await sanitizeLoadedConfig(vendor, sourceEvidence, options)
-        : await sanitizeUploadedConfig(uploadFile!, options)
+      const loaded = loadedInput.current
+      const res = choice === 'loaded' && loaded
+        ? await sanitizeLoadedConfig(loaded.vendor, loaded.evidence, options)
+        : await sanitizeUploadedConfig(file!, options)
       setResult(res)
-      setActiveTab('diff')
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Configuration sanitization failed.')
     } finally {
+      running.current = false
       setLoading(false)
     }
   }
 
+  function handleFileChange(file: File | null) {
+    if (running.current) return
+    setUploadFile(file)
+    setSourceChoice('upload')
+    loadedInput.current = null
+    if (file) return handleRun(mode, customKeywords, 'upload', file)
+    clearOutput()
+  }
+
+  function handleLoadedConfig() {
+    if (running.current || !sourceEvidence || !vendor || !hasLoaded) return
+    loadedInput.current = { vendor, evidence: sourceEvidence }
+    setSourceChoice('loaded')
+    setUploadFile(null)
+    return handleRun(mode, customKeywords, 'loaded', null)
+  }
+
+  function handleModeChange(nextMode: SanitizeMode) {
+    if (running.current || nextMode === mode) return
+    setMode(nextMode)
+    return handleRun(nextMode, customKeywords, effectiveSourceChoice, uploadFile)
+  }
+
+  function rerun() {
+    return handleRun(mode, customKeywords, effectiveSourceChoice, uploadFile)
+  }
+
   async function handleDownloadConfig() {
-    if (!result) return
+    if (!result || keywordsDirty) return
     const blob = new Blob([result.sanitized_text], { type: 'text/plain;charset=utf-8' })
     const saved = await saveBlobWithFallback(blob, exportFilename(result))
     if (saved.status === 'saved') {
@@ -129,7 +161,7 @@ export function ConfigurationSanitizerPanel({
   }
 
   async function handleDownloadMapJson() {
-    if (!result || !revealOriginals) return
+    if (!result || !revealOriginals || keywordsDirty) return
     const stem = exportFilename(result).replace(/\.[^.]+$/, '')
     const blob = new Blob([JSON.stringify(result.mapping, null, 2)], { type: 'application/json;charset=utf-8' })
     const saved = await saveBlobWithFallback(blob, `${stem}_redaction_map.json`)
@@ -141,7 +173,7 @@ export function ConfigurationSanitizerPanel({
   }
 
   function handleOpenInInspector() {
-    if (!result || !onOpenSanitized) return
+    if (!result || !onOpenSanitized || keywordsDirty) return
     const file = new File([result.sanitized_text], exportFilename(result), { type: 'text/plain' })
     onOpenSanitized(file)
   }
@@ -174,83 +206,63 @@ export function ConfigurationSanitizerPanel({
   const visibleDiff = useMemo(() => result?.diff_lines.map(safeDiffLine) ?? [], [result])
   const vendorLabel = result?.vendor === 'palo_alto' ? 'Palo Alto PAN-OS' : result?.vendor === 'cisco_asa' ? 'Cisco ASA' : result?.vendor === 'fortigate' ? 'FortiGate' : result?.vendor
 
-  const inputPanel = (
+  const modePanel = (
     <fieldset className="fw-sanitizer-setup" disabled={loading}>
       <legend className="visually-hidden">Sanitization settings</legend>
-      {hasLoaded && (
-        <div className="fw-sanitizer-source-toggle" role="radiogroup" aria-label="Configuration source">
-          <label className="fw-sanitizer-radio">
-            <input
-              type="radio"
-              name={`${controlId}-source`}
-              checked={effectiveSourceChoice === 'loaded'}
-              onChange={() => setSourceChoice('loaded')}
-            />
-            <span>Use loaded configuration ({currentFilename || 'Active config'})</span>
-          </label>
-          <label className="fw-sanitizer-radio">
-            <input
-              type="radio"
-              name={`${controlId}-source`}
-              checked={effectiveSourceChoice === 'upload'}
-              onChange={() => setSourceChoice('upload')}
-            />
-            <span>Upload another configuration</span>
-          </label>
+      <div className="fw-sanitizer-actions">
+        <label htmlFor={`${controlId}-mode`} className="fw-sanitizer-mode-label">Sanitization mode</label>
+        <select id={`${controlId}-mode`} value={mode} onChange={(event) => handleModeChange(event.target.value as SanitizeMode)}>
+          {SANITIZE_MODES.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+        </select>
+        <p className="fw-sanitizer-note fw-sanitizer-coverage">
+          {mode === 'secrets_only' ? 'Credentials and keys redacted; names and IPs preserved.' : mode === 'identifiers_only' ? 'Secrets and supported identifiers anonymized; IPs preserved.' : 'Secrets, supported identifiers and IPv4 addresses anonymized.'}
+        </p>
+      </div>
+      {mode !== 'secrets_only' && (
+        <div className="fw-sanitizer-actions">
+          <label htmlFor={`${controlId}-keywords`} className="fw-sanitizer-mode-label">Additional keywords (optional)</label>
+          <input className="fw-sanitizer-keywords" id={`${controlId}-keywords`} type="text" placeholder="Customer name, site name…" value={customKeywords} onChange={(event) => setCustomKeywords(event.target.value)} />
+          {result && <Button type="button" variant="secondary" size="compact" disabled={!keywordsDirty} onClick={rerun}>Apply keywords</Button>}
+          {result && keywordsDirty && <p className="fw-sanitizer-note" role="status">Apply keywords to update the output before exporting.</p>}
         </div>
       )}
+    </fieldset>
+  )
 
+  const inputPanel = (
+    <>
+      {modePanel}
       {effectiveSourceChoice === 'upload' && (
         <FileUpload
           accept=".conf,.cfg,.txt,.xml"
           file={uploadFile}
           disabled={loading}
-          onChange={setUploadFile}
+          onChange={handleFileChange}
           title="Drop a configuration file here"
-          helpText="Supports FortiGate (.conf, .cfg, .txt), Cisco ASA (.cfg, .conf, .txt), and Palo Alto PAN-OS (.xml) · Processed in memory only"
+          helpText="FortiGate (.conf, .cfg, .txt), Cisco ASA (.cfg, .conf, .txt), Palo Alto PAN-OS (.xml) · Sanitization starts automatically"
         />
       )}
-
-      <fieldset className="fw-sanitizer-modes">
-        <legend>Sanitization mode</legend>
-        {SANITIZE_MODES.map(({ id, label, description }) => (
-          <label key={id} className={`fw-sanitizer-mode${mode === id ? ' active' : ''}`}>
-            <input type="radio" name={`${controlId}-mode`} checked={mode === id} onChange={() => setMode(id)} />
-            <span><strong>{label}</strong><small>{description}</small></span>
-          </label>
-        ))}
-      </fieldset>
-
-      {mode !== 'secrets_only' && (
-        <FormGrid>
-          <label htmlFor={`${controlId}-keywords`}>
-            Additional keywords (optional, comma-separated)
-            <input id={`${controlId}-keywords`} type="text" placeholder="Customer name, site name, abbreviation…" value={customKeywords} onChange={(e) => setCustomKeywords(e.target.value)} />
-          </label>
-        </FormGrid>
+      {hasLoaded && effectiveSourceChoice === 'upload' && (
+        <div className="fw-sanitizer-actions">
+          <Button type="button" variant="secondary" size="compact" disabled={loading} onClick={handleLoadedConfig}>Use loaded configuration ({currentFilename || 'Active config'})</Button>
+          <p className="fw-sanitizer-note">Loaded configurations already have upload-time secret redaction.</p>
+        </div>
       )}
-
-      <div className="fw-sanitizer-actions">
-        <p className="fw-sanitizer-note fw-sanitizer-coverage">
-          {mode === 'secrets_only' ? 'Supported secrets redacted; names and IPs preserved.' : mode === 'identifiers_only' ? 'Supported identifiers detected automatically; IP remapping disabled.' : 'Supported identifiers and public/private IPv4 addresses remapped.'}
-          {effectiveSourceChoice === 'loaded' && ' Loaded configurations already have upload-time secret redaction.'}
-        </p>
-        <Button
-          type="button"
-          variant="primary"
-          size="compact"
-          disabled={loading || (effectiveSourceChoice === 'upload' && !uploadFile)}
-          onClick={() => void handleRun()}
-        >
-          {loading ? 'Sanitizing…' : 'Sanitize Config'}
-        </Button>
-      </div>
-    </fieldset>
+      {effectiveSourceChoice === 'loaded' && (
+        <div className="fw-sanitizer-actions">
+          <p className="fw-sanitizer-note">Using loaded configuration: {currentFilename || 'Active config'}</p>
+          <Button type="button" variant="secondary" size="compact" disabled={loading} onClick={changeFile}>Change file</Button>
+        </div>
+      )}
+      <p className="fw-sanitizer-note">Processed in memory only. Review the result before sharing.</p>
+      {error && <Button type="button" variant="secondary" size="compact" disabled={loading} onClick={rerun}>Retry</Button>}
+    </>
   )
 
   const resultPanel = result ? (
     <div className="fw-sanitizer-results" aria-label="Sanitization results">
-      <ToolResultHeader filename={result.filename || 'Loaded configuration'} description={`${vendorLabel} · ${sanitizeModeLabel(result.mode)}`} onEdit={editSettings} onBack={onBack} />
+      <ToolResultHeader filename={result.filename || 'Loaded configuration'} description={`${vendorLabel} · ${sanitizeModeLabel(result.mode)}`} onEdit={changeFile} editLabel="Change file" onBack={onBack} />
+      {modePanel}
       <div className="fw-sanitizer-actions fw-sanitizer-result-toolbar">
         <div className={`fw-sanitizer-status ${result.parser_valid && !result.warnings.length ? 'fw-sanitizer-status-ok' : 'fw-sanitizer-status-warn'}`}>
           <ToolbarDisclosure label={result.parser_valid && !result.warnings.length ? 'Validation passed · Review before sharing' : `Review validation${result.warnings.length ? ` (${result.warnings.length} warnings)` : ''}`}>
@@ -259,8 +271,8 @@ export function ConfigurationSanitizerPanel({
             <p className="fw-sanitizer-note">Review output before sharing. Automated checks do not guarantee removal of every identifier.</p>
           </ToolbarDisclosure>
         </div>
-        <Button type="button" variant="primary" size="compact" onClick={() => void handleDownloadConfig()}>Export Sanitized Config</Button>
-        {onOpenSanitized && <Button type="button" variant="secondary" size="compact" onClick={handleOpenInInspector}>Open in Inspector</Button>}
+        <Button type="button" variant="primary" size="compact" disabled={keywordsDirty} onClick={() => void handleDownloadConfig()}>Export Sanitized Config</Button>
+        {onOpenSanitized && <Button type="button" variant="secondary" size="compact" disabled={keywordsDirty} onClick={handleOpenInInspector}>Open in Inspector</Button>}
       </div>
       <TabBar
         ariaLabel="Sanitizer output view"
@@ -269,7 +281,7 @@ export function ConfigurationSanitizerPanel({
         tabs={[
           { id: 'diff', label: 'Changes', domId: `${controlId}-diff`, ariaControls: `${controlId}-output` },
           { id: 'sanitized', label: 'Sanitized Config', domId: `${controlId}-sanitized`, ariaControls: `${controlId}-output` },
-          { id: 'mapping', label: 'Redaction Map', count: mapRows.length, domId: `${controlId}-mapping`, ariaControls: `${controlId}-output` },
+          ...(mapRows.length ? [{ id: 'mapping', label: 'Redaction Map', count: mapRows.length, domId: `${controlId}-mapping`, ariaControls: `${controlId}-output` }] : []),
         ]}
       />
 
@@ -305,9 +317,9 @@ export function ConfigurationSanitizerPanel({
               placeholder="Search mappings…"
               filters={<select aria-label="Mapping category" value={category} onChange={(event) => setCategory(event.target.value)}><option value="">All categories</option>{categories.map((item) => <option key={item}>{item}</option>)}</select>}
               actions={<>
-                <Button type="button" variant="secondary" size="compact" disabled={!revealOriginals} onClick={() => void handleDownloadMapJson()}>Export JSON</Button>
-                <Button type="button" variant="secondary" size="compact" disabled={!revealOriginals} onClick={() => {
-                  if (!revealOriginals) return
+                <Button type="button" variant="secondary" size="compact" disabled={!revealOriginals || keywordsDirty} onClick={() => void handleDownloadMapJson()}>Export JSON</Button>
+                <Button type="button" variant="secondary" size="compact" disabled={!revealOriginals || keywordsDirty} onClick={() => {
+                  if (!revealOriginals || keywordsDirty) return
                   const stem = exportFilename(result).replace(/\.[^.]+$/, '')
                   downloadCsvRows(['category', 'original', 'replacement'], mapRows, `${stem}_redaction_map.csv`)
                 }}>Export CSV</Button>

@@ -111,7 +111,7 @@ def _native_source_rows(
             "Schedulers",
             "Interface Details",
             "Interface Addresses",
-            "Policies",
+            "Security Policies",
             "NAT Pools",
             "NAT Rules",
             "Administrators",
@@ -169,7 +169,7 @@ def _native_sheet_rows(
         "Interface Details",
         "NAT Pools",
         "NAT Rules",
-        "Policies",
+        "Security Policies",
         "Schedulers",
         "Static Routes",
         "Traffic Selectors",
@@ -341,7 +341,7 @@ def _native_sheet_rows(
                             ("schedulers", "scheduler", item.name)
                         ),
                     }
-            if sheet_name == "Policies":
+            if sheet_name == "Security Policies":
                 for row in _policy_rows(context, scope, state_index):
                     yield {**row, "context": scope, "order": row["rule_order"],
                            "from_zones": row["source_zones"], "to_zones": row["destination_zones"],

@@ -142,8 +142,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [capabilitiesAttempt, browserRuntime])
 
   const retryCapabilities = useCallback(() => {
-    // Explicit retry only: a failed browser worker must be restarted.
-    if (browserRuntime) { window.location.reload(); return }
+    // Restart only the local engine, not the tab or its React workspace.
+    if (browserRuntime) {
+      const resetWorker = (globalThis as { fwmigrateResetBrowserWorker?: () => boolean }).fwmigrateResetBrowserWorker
+      if (!resetWorker?.()) return
+    }
     setBackendStartupState('starting')
     setCapabilitiesAttempt((attempt) => attempt + 1)
   }, [browserRuntime])

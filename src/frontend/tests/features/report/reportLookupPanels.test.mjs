@@ -64,7 +64,7 @@ test('Phase 3 panels render forms and results cleanly for FortiGate and Palo Alt
   const contextualHtml = renderToStaticMarkup(createElement(RouteLookupPanel, {
     vendor: 'fortigate', sourceEvidence: { vendor: 'fortigate', source_text: '' }, sections: fgSections, onClose() {},
   }))
-  assert.match(contextualHtml, /Close Lookup/)
+  assert.match(contextualHtml, /Back to network/)
   assert.doesNotMatch(contextualHtml, /fw-route-context/)
 
   const traceHtml = renderToStaticMarkup(createElement(PacketTracePanel, {
@@ -163,7 +163,14 @@ test('SourceReport wires Overview sub-tabs, Policy Lookup tab, and Route Lookup 
   assert.ok(routeAction)
   ;(routeAction.props.onOpenRouteLookup ?? routeAction.props.onClick)()
   tree = render()
-  assert.ok(tree.some((n) => n.type === 'RouteLookupPanel'))
+  const lookup = tree.find(n => n.type === 'RouteLookupPanel')
+  assert.ok(lookup)
+  assert.ok(!tree.some(n => n.props?.['aria-label'] === 'Source subsections'))
+  assert.ok(!tree.some(n => n.props?.id === 'subsection-tab-interfaces'))
+  lookup.props.onClose()
+  tree = render()
+  assert.ok(!tree.some(n => n.type === 'RouteLookupPanel'))
+  assert.ok(tree.some(n => n.props?.id === 'subsection-tab-interfaces' && n.props['aria-selected']))
 })
 
 test('SourceReport exposes Juniper Config Diff and configuration-only Route Lookup without packet trace', () => {
@@ -305,7 +312,7 @@ test('route result preserves configuration ranking and uncertainty without redun
   const result = { valid: true, vendor: 'fortigate', dest_ip: '192.168.200.1', winner: connected, candidates: [connected, fallback], best_candidates: [connected], selection_status: 'unverified', dynamic_routing: true, active_policy_routes: 1 }
   const render = (response, vendor = 'fortigate') => renderToStaticMarkup(createElement(RouteLookupResult, { result: response, vendor }))
   const html = render(result)
-  assert.match(html, /Best configured candidate/)
+  assert.match(html, /Best configured route/)
   assert.match(html, /Best match/)
   assert.match(html, /Lower rank/)
   assert.match(html, /Dynamic routing is configured/)
@@ -315,13 +322,13 @@ test('route result preserves configuration ranking and uncertainty without redun
   assert.doesNotMatch(html, /title="Prefix"/)
   const equal = { ...connected, interface: 'mgmt2' }
   const tied = render({ ...result, candidates: [connected, equal, fallback], best_candidates: [connected, equal], ambiguous: true })
-  assert.match(tied, /Multiple best configured candidates/)
+  assert.match(tied, /2 equal-ranked route candidates/)
   assert.match(tied, /Equal rank/)
   assert.doesNotMatch(tied, /Best match/)
   const cross = render({ ...result, candidates: [connected, { ...fallback, vdom: 'tenant' }] })
   assert.match(cross, /independent routing contexts/)
   assert.doesNotMatch(cross, /Best match|Lower rank/)
-  assert.match(render({ ...result, winner: null, candidates: [], best_candidates: [] }), /No configured match/)
+  assert.match(render({ ...result, winner: null, candidates: [], best_candidates: [] }), /No configured route match/)
   for (const vendor of ['juniper_srx', 'checkpoint']) {
     const row = { type: 'Configured static route', destination: '192.0.2.0/24', prefix_len: 24, routing_instance: 'default', interface: '-', effective_state: 'INACTIVE' }
     const evidence = render({ valid: true, vendor, dest_ip: '192.0.2.1', winner: null, candidates: [row], selection_status: 'CONFIGURED_CANDIDATES_ONLY' }, vendor)
@@ -329,4 +336,19 @@ test('route result preserves configuration ranking and uncertainty without redun
     assert.match(evidence, /INACTIVE/)
     assert.doesNotMatch(evidence, /Best match|Lower rank/)
   }
+})
+
+test('route lookup highlights default prefix, keeps SD-WAN uncertainty and only links unique scoped interfaces', async () => {
+  const { RouteLookupResult } = await vite.load('/src/features/report/RouteLookupPanel.tsx')
+  const wan = { vdom: 'root', type: 'SD-WAN', destination: '0.0.0.0/0', prefix_len: 0, interface: 'wan2', gateway: '192.0.2.1', distance: 1, priority: 0 }
+  const ppp = { ...wan, interface: 'pppoe', gateway: '198.51.100.1' }
+  const result = { valid: true, vendor: 'fortigate', dest_ip: '8.8.8.8', winner: wan, candidates: [wan, ppp], best_candidates: [wan, ppp], ambiguous: true }
+  const render = interfaces => renderToStaticMarkup(createElement(RouteLookupResult, { result, vendor: 'fortigate', sections: { interfaces } }))
+  const html = render([{ name: 'wan2', vdom: 'root' }, { name: 'wan2', vdom: 'tenant' }, { name: 'pppoe', vdom: 'tenant' }])
+  assert.match(html, /0\.0\.0\.0\/0 \(Default route\)/)
+  assert.match(html, /Equal-ranked SD-WAN candidates do not establish active forwarding/)
+  assert.match(html, /aria-label="View interface wan2"/)
+  assert.doesNotMatch(html, /aria-label="View interface pppoe"/)
+  assert.doesNotMatch(render([{ name: 'wan2', vdom: 'root' }, { name: 'wan2', vdom: 'root' }]), /aria-label="View interface wan2"/)
+  assert.doesNotMatch(html, /Equal-ranked candidates<\/dt>/)
 })

@@ -32,7 +32,7 @@ class ExcelReportTest(unittest.TestCase):
         workbook = self._workbook()
         self.assertEqual([name for name in SHEET_ORDER if name in workbook.sheetnames], workbook.sheetnames)
         self.assertNotIn("Policies", workbook.sheetnames)
-        self.assertNotIn("VPN Tunnels", workbook.sheetnames)
+        self.assertNotIn("VPN Phase 1", workbook.sheetnames)
         self.assertNotIn("Managed Switch Ports", workbook.sheetnames)
         removed = {
             "System Settings", "Session Helpers", "Router Settings", "IPS Settings",

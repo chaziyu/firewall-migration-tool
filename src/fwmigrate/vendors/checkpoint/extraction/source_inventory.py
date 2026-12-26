@@ -75,4 +75,9 @@ def is_unsupported_inventory_item(item: CheckPointSourceRecord) -> bool:
     return item.object_type not in _PROMOTED_OR_TELEMETRY_INVENTORY_TYPES
 
 
-__all__ = ["CheckPointSourceRecord", "is_unsupported_inventory_item"]
+def inventory_extraction_status(item: CheckPointSourceRecord) -> str | None:
+    # Diagnostic/telemetry records do not establish configuration extraction coverage.
+    return "SOURCE_ONLY" if is_unsupported_inventory_item(item) else None
+
+
+__all__ = ["CheckPointSourceRecord", "is_unsupported_inventory_item", "inventory_extraction_status"]

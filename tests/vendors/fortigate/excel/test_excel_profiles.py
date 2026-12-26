@@ -159,7 +159,7 @@ end
 
         assert set(full.sheetnames) - {"Source Inventory", "Extraction Coverage"} == set(fast.sheetnames)
         common_sheets = set(fast.sheetnames) - {"Summary", "Unsupported Source"}
-        styled_sheets = {"Addresses", "Interfaces", "Policies", "NAT Rules", "Routes", "VPN Tunnels"}
+        styled_sheets = {"Addresses", "Interfaces", "Policies", "Source NAT", "Static Routes", "VPN Phase 1"}
         for sheet_name in common_sheets:
             full_rows = list(full[sheet_name].iter_rows(min_row=3, values_only=True))
             fast_rows = list(fast[sheet_name].iter_rows(min_row=3, values_only=True))
@@ -296,7 +296,7 @@ end
         self.assertIn("other_sheet_total", metrics.stages)
         self.assertIn("excel_total", metrics.stages)
         by_name = {sheet["sheet_name"]: sheet for sheet in metrics.sheets}
-        for name in ("Addresses", "Policies", "Interfaces", "NAT Rules", "Routes", "VPN Tunnels"):
+        for name in ("Addresses", "Policies", "Interfaces", "Source NAT", "Static Routes", "VPN Phase 1"):
             self.assertIn(name, by_name)
             self.assertEqual(
                 set(by_name[name]),

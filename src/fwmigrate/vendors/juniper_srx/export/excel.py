@@ -47,7 +47,7 @@ def export_juniper_excel(
                 **_native_source_rows(result.config, views.inheritance_view),
                 "DHCP Local Servers": tuple(item for item in views.dhcp if item["kind"] == "local-server"),
                 "DHCP Relay Groups": tuple(item for item in views.dhcp if item["kind"] == "relay-group"),
-                "DHCP Pools": tuple(item for item in views.dhcp if item["kind"] == "address-assignment-pool"),
+                "Address Assignment Pools": tuple(item for item in views.dhcp if item["kind"] == "address-assignment-pool"),
                 "Access Profiles": views.access_profiles, "Firewall Users": views.firewall_users,
                 "APBR": views.apbr, "Remote Access": views.remote_access,
                 "Policy Relationships": tuple(row for item in views.policy_relationships

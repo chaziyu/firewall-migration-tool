@@ -62,6 +62,7 @@ from .selected_sections import (
     FGRouterSettings, FGSDNProxy, FGOnDemandSniffer, FGAffinityInterrupt,
     FGSerialPort, FGFirewallRegion, FGVendorMAC,
     FGSystemGlobal, FGSystemDNS, FGSystemNTP, FGSystemHA, FGSystemNetflow,
+    FGEmailAlertSettings, FGEmailServer,
     FGSNMPSysinfo, FGSNMPCommunity, FGSNMPUser, FGFortiGuard,
     FGRouterBGP, FGRouterOSPF, FGRouterOSPF6, FGRouterRIP,
     FGPolicyRoute, FGPrefixList, FGRouteMap, FGASPathList, FGCommunityList,
@@ -195,6 +196,8 @@ class FGConfig(BaseModel):
     system_settings: list[FGSystemSettings] = Field(default_factory=list)
     system_ike: list[FGSystemIKE] = Field(default_factory=list)
     system_dns: tuple[FGSystemDNS, ...] = ()
+    email_alert_settings: list[FGEmailAlertSettings] = Field(default_factory=list)
+    email_servers: list[FGEmailServer] = Field(default_factory=list)
     system_ntp: tuple[FGSystemNTP, ...] = ()
     ha_config: list[FGSystemHA] = Field(default_factory=list)
     snmp_sysinfo: list[FGSNMPSysinfo] = Field(default_factory=list)

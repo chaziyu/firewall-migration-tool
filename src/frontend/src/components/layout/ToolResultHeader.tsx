@@ -4,10 +4,11 @@ import { Button } from '../common/Button'
 import { ToolHeaderContext } from './toolHeaderContext'
 import styles from './ToolResultHeader.module.css'
 
-export function ToolResultHeader({ filename, description, onEdit, onBack }: {
+export function ToolResultHeader({ filename, description, onEdit, editLabel = 'Edit settings', onBack }: {
   filename: string
   description?: string
   onEdit: () => void
+  editLabel?: string
   onBack?: () => void
 }) {
   const host = useContext(ToolHeaderContext)
@@ -19,7 +20,7 @@ export function ToolResultHeader({ filename, description, onEdit, onBack }: {
         </svg>
         <span className="fw-workspace-file-name">{filename}</span>
       </span>
-      <Button type="button" variant="secondary" size="compact" onClick={onEdit}>Edit settings</Button>
+      <Button type="button" variant="secondary" size="compact" onClick={onEdit}>{editLabel}</Button>
       {onBack && <Button type="button" variant="text" size="compact" onClick={onBack}>Back to Read Config</Button>}
     </div>
   )

@@ -76,7 +76,7 @@ end
             self.assertEqual(preview_by_name["global-admin"]["remote_group_status"], by_name["global-admin"]["Remote Group Status"])
             self.assertEqual(preview_by_name["global-admin"]["remote_group_resolved_vdom"], by_name["global-admin"]["Remote Group VDOM"])
             self.assertIn("User Groups", workbook.sheetnames)
-            self.assertIn("User Group Matches", workbook.sheetnames)
+            self.assertIn("Remote Group Matches", workbook.sheetnames)
             outputs.append({name: by_name[name] for name in by_name})
             workbook.close()
         self.assertEqual(outputs[0], outputs[1])
@@ -224,7 +224,7 @@ end
         first = self._workbook(source)
         second = self._workbook(source)
         sheets = (
-            "Policies", "VPN Tunnels", "VPN Phase 2", "VIP Real Servers",
+            "Policies", "VPN Phase 1", "VPN Phase 2", "VIP Real Servers",
             "Admin Profiles", "Admin Profile Permissions", "IPS Sensor Entries",
         )
         for name in sheets:
@@ -235,7 +235,7 @@ end
             )
         expected_markers = {
             "Policies": "policy-marker",
-            "VPN Tunnels": "tunnel-marker",
+            "VPN Phase 1": "tunnel-marker",
             "VPN Phase 2": "phase2-marker",
             "VIP Real Servers": "realserver-marker",
             "Admin Profiles": "profile-marker",
@@ -628,7 +628,7 @@ end
         self.assertEqual("pool1", rows[1][policies.index("IP Pool Name")])
         self.assertEqual("port1: 192.0.2.1; port2: No configured IPv4", rows[2][policies.index("SNAT Address")])
 
-        nat, rows = self._rows(workbook["NAT Rules"])
+        nat, rows = self._rows(workbook["Source NAT"])
         nat_by_rule = {row[nat.index("Rule #")]: row for row in rows}
         self.assertEqual("port1: 192.0.2.1", nat_by_rule[1][nat.index("SNAT Address")])
         self.assertEqual("198.51.100.10-198.51.100.20", nat_by_rule[2][nat.index("SNAT Address")])

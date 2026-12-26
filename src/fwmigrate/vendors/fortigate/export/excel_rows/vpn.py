@@ -94,7 +94,7 @@ def _vpn_phase1_rows(
             "Source Explicit Fields": sorted(
                 item.explicit_fields
             ),
-            "Additional Settings": _additional_settings(item, sheet_name="VPN Tunnels"),
+            "Additional Settings": _additional_settings(item, sheet_name="VPN Phase 1"),
         }
 
         _add_analysis_status(

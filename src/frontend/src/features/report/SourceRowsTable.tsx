@@ -133,7 +133,7 @@ export function SourceRowsTable({
   })), [columns, rows, topology, subsection, vendor, compactPolicy])
   const tableColumns = useMemo<DataTableColumn<ReportRowRecord>[]>(() => columns.map((key) => {
     const label = topology && key === 'name' ? 'Interface' : tableColumnLabel(key, subsection, vendor)
-    const fullLabel = topology && key === 'name' ? 'Interface' : fieldLabel(key)
+    const fullLabel = topology && key === 'name' ? 'Interface' : fieldLabel(key, subsection, vendor)
     return {
       key,
       label,
@@ -144,7 +144,7 @@ export function SourceRowsTable({
       mono: isMonoColumn(key),
       singleLine: compactPolicy && ['rule_order', 'policy_id', 'action', 'effective_action', 'nat', 'status', 'effective_status', 'disabled', 'enabled', 'inactive', 'effective_state', 'position', 'source_sequence', 'source_order'].includes(key),
       sortable: hasSort,
-      cellText: (row) => key === 'address_kind' ? addressKindLabel(row) : (topology || subsection === 'interfaces') && ['ip', 'zone', 'security_zone', 'virtual_routers'].includes(key) && Array.isArray(row[key]) && row[key].length === 0 ? '—' : isCoverageSection(subsection) && ['status', 'extraction_status'].includes(key) ? coverageStatusLabel(row[key]) : isCoverageSection(subsection) && Array.isArray(row[key]) && row[key].length === 0 ? '—' : cellSummary(topology && key === 'ip'
+      cellText: (row) => key === 'address_kind' ? addressKindLabel(row) : (topology || subsection === 'interfaces') && ['ip', 'zone', 'security_zone', 'virtual_routers'].includes(key) && Array.isArray(row[key]) && row[key].length === 0 ? '—' : (key === 'extraction_status' || isCoverageSection(subsection) && key === 'status') ? coverageStatusLabel(row[key]) : isCoverageSection(subsection) && Array.isArray(row[key]) && row[key].length === 0 ? '—' : cellSummary(topology && key === 'ip'
         ? interfaceAddressDisplay(row[key])
         : topology && key === 'alias' && !String(row.alias ?? '').trim() ? row.description : row[key]),
       cellTitle: (row, summaryText) => cellTooltip(topology && key === 'ip'
@@ -183,9 +183,8 @@ export function SourceRowsTable({
         const shownText = key === 'address_kind' ? addressKindLabel(row) : inventoryDisplayText(key, value, subsection, topology && key === 'ip' && !(Array.isArray(value) && !value.length) ? cellSummary(interfaceAddressDisplay(value)) : summaryText)
         if (topology && !issueLabel && ['alias', 'description', 'security_zone', 'sdwan_zone', 'vdom', 'scope', 'role', 'vrf'].includes(key)) return <span className="topology-secondary-cell">{shownText}</span>
         if (isCoverageSection(subsection) && ['status', 'extraction_status'].includes(key)) {
-          const status = String(value ?? '').toUpperCase()
-          const tone = status === 'PARSE_ERROR' ? 'danger' : ['PARTIAL', 'SOURCE_ONLY', 'MODEL_GAP', 'TYPED_WITH_RAW_EXTRA', 'UNSUPPORTED', 'UNKNOWN'].includes(status) ? 'warn' : ''
-          return tone ? <span className={'fw-coverage-status-' + tone}>{shownText}</span> : shownText
+          const tone = inventoryCellTone(key, value, subsection)
+          return tone ? <span className={`inventory-tone-${tone}`}>{shownText}</span> : shownText
         }
         if (isCoverageSection(subsection) && typeof value === 'number') return <span className="fw-coverage-number">{shownText}</span>
         if (interfaceView) {

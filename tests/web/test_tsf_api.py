@@ -239,3 +239,15 @@ def test_browser_mounted_tsf_preserves_comparison_and_uses_shared_budget(tmp_pat
         assert app.extensions["tsf_session_manager"].retained_bytes() == 40
     finally:
         app.extensions["tsf_cleanup_all"]()
+
+def test_browser_tsf_services_deferred_until_first_tsf_request(tmp_path):
+    app = create_app({"TESTING": True, "WEB_MODE": "public", "BROWSER_RUNTIME": True,
+                      "TSF_SESSIONS_DIR": str(tmp_path)})
+    client = app.test_client()
+    assert client.get("/api/capabilities").json["tsf_enabled"] is True
+    assert "tsf_session_manager" not in app.extensions
+    assert client.post("/api/tsf/upload").status_code == 400
+    sessions = app.extensions["tsf_session_manager"]
+    assert client.post("/api/tsf/upload").status_code == 400
+    assert app.extensions["tsf_session_manager"] is sessions
+    app.extensions["tsf_cleanup_all"]()

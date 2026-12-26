@@ -424,6 +424,7 @@ test('AuditRecordTable opens an inspector with full untruncated evidence', async
     react: harness.hooks,
     'react/jsx-runtime': jsxRuntime,
     '../../components/common/DataTable': await vite.load('/src/components/common/DataTable.tsx'),
+    '../../components/common/Button': await vite.load('/src/components/common/Button.tsx'),
     '../../components/common/useInspectorDialog': await vite.load('/src/components/common/useInspectorDialog.ts'),
   })
   const evidence = 'Full evidence: ' + 'configuration context and reference details; '.repeat(30)

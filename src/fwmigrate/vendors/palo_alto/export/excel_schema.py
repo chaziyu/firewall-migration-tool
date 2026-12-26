@@ -20,13 +20,13 @@ SHEET_ORDER: tuple[str, ...] = (
     # Policy
     "Security Policies",
     "NAT Rules",
-    "QoS Rules",
+    "QoS Policies",
     "PBF Rules",
-    "Decryption Rules",
-    "Tunnel Inspect Rules",
-    "App Override Rules",
-    "Authentication Rules",
-    "DoS Rules",
+    "Decryption Policies",
+    "Tunnel Inspection",
+    "Application Override",
+    "Authentication Policies",
+    "DoS Policies",
 
     # Extended Objects & Security profiles
     "Application Groups",
@@ -76,8 +76,8 @@ SHEET_ORDER: tuple[str, ...] = (
     # Routing
     "Virtual Routers",
     "Logical Routers",
-    "Virtual Router Routes",
-    "Logical Router Routes",
+    "Static Routes - VR",
+    "Static Routes - LR",
     "Route Path Monitors",
 
     # DHCP
@@ -127,8 +127,8 @@ SHEET_ORDER: tuple[str, ...] = (
 
     # System, Auth Servers, Certificates & Logging
     "System Settings",
-    "High Availability",
-    "Device Setup Settings",
+    "HA Configuration",
+    "Device Setup",
     "Panorama Scopes",
     "RADIUS Server Profiles",
     "LDAP Server Profiles",
@@ -524,7 +524,7 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
     # Routing
     # ------------------------------------------------------------------
 
-    "Virtual Router Routes": (
+    "Static Routes - VR": (
         "Virtual Router",
         "Route Name",
         "Address Family",
@@ -547,7 +547,7 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
         "Additional Settings",
     ),
 
-    "Logical Router Routes": (
+    "Static Routes - LR": (
         "Logical Router",
         "VRF",
         "Route Name",
@@ -1188,13 +1188,13 @@ SHEET_HEADERS["Security Policies"] += ("Target Negate", "Target Devices", "Targe
 SHEET_HEADERS["Panorama Scopes"] = ("Name", "Kind", "Parent Device Group", "Devices", "Templates", "Reference Templates", "Description", "Software Version", "Authorization Code Configured", "Settings", "User Group Source", *_PAN_META_COLS)
 
 SHEET_HEADERS.update({
-    "QoS Rules": ("Name", "Rulebase Position", "Source Order", "From Zones", "To Zones", "Source Addresses", "Destination Addresses", "Services", "QoS Class", "Schedule", "Disabled", "Tags", "Description", *_PAN_META_COLS),
+    "QoS Policies": ("Name", "Rulebase Position", "Source Order", "From Zones", "To Zones", "Source Addresses", "Destination Addresses", "Services", "QoS Class", "Schedule", "Disabled", "Tags", "Description", *_PAN_META_COLS),
     "PBF Rules": ("Name", "Rulebase Position", "Source Order", "From Zones", "From Interfaces", "Source Addresses", "Destination Addresses", "Source User", "Applications", "Services", "Schedule", "Action", "Egress Interface", "Nexthop Type", "Nexthop", "Forwarding Monitor", "Enforce Symmetric Return", "Active-Active Device Binding", "Negate Source", "Negate Destination", "Disabled", "Tags", "Description", *_PAN_META_COLS),
-    "Decryption Rules": ("Name", "Rulebase Position", "Source Order", "From Zones", "To Zones", "Source Addresses", "Destination Addresses", "Services", "Action", "Profile", "Log Setting", "Disabled", "Description", *_PAN_META_COLS),
-    "Tunnel Inspect Rules": ("Name", "Rulebase Position", "Source Order", "From Zones", "To Zones", "Source Addresses", "Destination Addresses", "Tunnel Protocol", "Action", "Profile", "Disabled", "Description", *_PAN_META_COLS),
-    "App Override Rules": ("Name", "Rulebase Position", "Source Order", "From Zones", "To Zones", "Source Addresses", "Destination Addresses", "Protocol", "Port", "Application", "Disabled", "Description", *_PAN_META_COLS),
-    "Authentication Rules": ("Name", "Rulebase Position", "Source Order", "From Zones", "To Zones", "Source Addresses", "Destination Addresses", "Services", "Authentication Enforcement", "Action", "Timeout", "Disabled", "Description", *_PAN_META_COLS),
-    "DoS Rules": ("Name", "Rulebase Position", "Source Order", "From Zones", "To Zones", "Source Addresses", "Destination Addresses", "Services", "Schedule", "Log Setting", "Disabled", "Description", *_PAN_META_COLS),
+    "Decryption Policies": ("Name", "Rulebase Position", "Source Order", "From Zones", "To Zones", "Source Addresses", "Destination Addresses", "Services", "Action", "Profile", "Log Setting", "Disabled", "Description", *_PAN_META_COLS),
+    "Tunnel Inspection": ("Name", "Rulebase Position", "Source Order", "From Zones", "To Zones", "Source Addresses", "Destination Addresses", "Tunnel Protocol", "Action", "Profile", "Disabled", "Description", *_PAN_META_COLS),
+    "Application Override": ("Name", "Rulebase Position", "Source Order", "From Zones", "To Zones", "Source Addresses", "Destination Addresses", "Protocol", "Port", "Application", "Disabled", "Description", *_PAN_META_COLS),
+    "Authentication Policies": ("Name", "Rulebase Position", "Source Order", "From Zones", "To Zones", "Source Addresses", "Destination Addresses", "Services", "Authentication Enforcement", "Action", "Timeout", "Disabled", "Description", *_PAN_META_COLS),
+    "DoS Policies": ("Name", "Rulebase Position", "Source Order", "From Zones", "To Zones", "Source Addresses", "Destination Addresses", "Services", "Schedule", "Log Setting", "Disabled", "Description", *_PAN_META_COLS),
     "Application Groups": ("Name", "Members", "Disable Override", *_PAN_META_COLS),
     "Custom Applications": ("Name", "Category", "Subcategory", "Technology", "Risk", "Description", "Signature", "Default", "Tunnel Other Application", *_PAN_META_COLS),
     "Regions": ("Name", "Addresses", "Geo Location", *_PAN_META_COLS),
@@ -1235,8 +1235,8 @@ SHEET_HEADERS.update({
     "GP Clientless App Groups": ("Name", "Members", "Description", *_PAN_META_COLS),
     "GP MDM Servers": ("Name", "Server", "Port", "Description", *_PAN_META_COLS),
     "System Settings": ("Name", "Hostname", "IP Address", "Netmask", "Default Gateway", "Timezone", "Domain", "Advanced Routing", "DNS Setting", "NTP Servers", "Service Routes", "SSH", "Update Schedule", *_PAN_META_COLS),
-    "High Availability": ("Name", "Enabled", "Mode", "Group", "Interface", "Election Option", "State Synchronization", *_PAN_META_COLS),
-    "Device Setup Settings": ("Name", "Config", "Management", "WildFire", "TCP", "Session", "Logging", "Alarm", "Rematch Sessions", "GTP Security", "SCTP Security", *_PAN_META_COLS),
+    "HA Configuration": ("Name", "Enabled", "Mode", "Group", "Interface", "Election Option", "State Synchronization", *_PAN_META_COLS),
+    "Device Setup": ("Name", "Config", "Management", "WildFire", "TCP", "Session", "Logging", "Alarm", "Rematch Sessions", "GTP Security", "SCTP Security", *_PAN_META_COLS),
     "RADIUS Server Profiles": ("Name", "Protocol", "Timeout", "Retries", "Servers", "Secret Configured", *_PAN_META_COLS),
     "LDAP Server Profiles": ("Name", "LDAP Type", "SSL", "Base", "Bind DN", "Bind Password Configured", "Servers", *_PAN_META_COLS),
     "TACACS+ Server Profiles": ("Name", "Protocol", "Timeout", "Servers", "Secret Configured", "Use Single Connection", *_PAN_META_COLS),
@@ -1330,9 +1330,9 @@ _promote_columns("Security Policies", ("Rule Position", "Name", "Rulebase Positi
 _promote_columns("NAT Rules", ("Rule Position", "Name", "Rulebase Position", "From Zones", "Source Addresses",
                               "To Zones", "Destination Addresses", "Service", "Translation Summary", "Disabled", "Source Order", "Effective Order"),
                  ("Rule Position", "Translation Summary", "Unresolved References", "Rule UUID", "Active-Active Device Binding", "Group Tag"))
-_promote_columns("Virtual Router Routes", ("Virtual Router", "Route Name", "Destination", "Next Hop Type", "Next Hop",
+_promote_columns("Static Routes - VR", ("Virtual Router", "Route Name", "Destination", "Next Hop Type", "Next Hop",
                                             "Interface", "Metric", "Admin Distance"), ("Reference Evidence",))
-_promote_columns("Logical Router Routes", ("Logical Router", "VRF", "Route Name", "Destination", "Next Hop Type",
+_promote_columns("Static Routes - LR", ("Logical Router", "VRF", "Route Name", "Destination", "Next Hop Type",
                                             "Next Hop", "Interface", "Metric", "Admin Distance"), ("Reference Evidence",))
 _promote_columns("Certificates", ("Name", "Common Name", "Not Valid After", "CA", "Algorithm",
                                   "Private Key Configured", "Referenced By"), ("Referenced By",))
@@ -1351,8 +1351,8 @@ _PAN_SECONDARY = {
                    "Upstream NAT Static IP", "LACP", "Management Profile Resolution"},
     "Administrators": {"Role Type", "Built-In Role", "Custom Admin Role", "Reference Evidence"},
     "Authentication Profiles": {"Method"},
-    "Virtual Router Routes": {"Path Monitor Failure Condition", "Path Monitor Hold Time"},
-    "Logical Router Routes": {"Path Monitor Failure Condition", "Path Monitor Hold Time"},
+    "Static Routes - VR": {"Path Monitor Failure Condition", "Path Monitor Hold Time"},
+    "Static Routes - LR": {"Path Monitor Failure Condition", "Path Monitor Hold Time"},
 }
 HIDDEN_COLUMNS_BY_DEFAULT = {
     name: tuple(header for header in headers if header in hidden_engineer_columns(name) or header in _PAN_SECONDARY.get(name, ()))
@@ -1376,8 +1376,8 @@ REQUIRED_COLUMNS_BY_SHEET = {
     "Services": ("Name", "Protocol", "Destination Port", "Source Port"),
     "Service Groups": ("Name", "Members"),
     "Interfaces": ("Name", "Kind", "Management Access"),
-    "Virtual Router Routes": ("Virtual Router", "Route Name", "Destination", "Next Hop Type", "Next Hop", "Interface"),
-    "Logical Router Routes": ("Logical Router", "VRF", "Route Name", "Destination", "Next Hop Type", "Next Hop", "Interface"),
+    "Static Routes - VR": ("Virtual Router", "Route Name", "Destination", "Next Hop Type", "Next Hop", "Interface"),
+    "Static Routes - LR": ("Logical Router", "VRF", "Route Name", "Destination", "Next Hop Type", "Next Hop", "Interface"),
     "IKE Gateways": ("Name", "Local Interface", "Peer Address", "IKE Version"),
     "IPsec Tunnels": ("Name", "Tunnel Interface", "IKE Gateways", "Disabled"),
 }

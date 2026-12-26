@@ -62,7 +62,7 @@ end
         assert 'Interface Address' in row['SNAT Type']
         assert 'NAT64 IP Pool' in row['SNAT Type']
         assert 'Multiple NAT modes' in row['Review Reasons']
-        assert workbook['NAT Rules'].max_row == 5
+        assert workbook['Source NAT'].max_row == 5
     assert analysis.extracted.config == before
 
 
@@ -264,7 +264,7 @@ end
             row = dict(zip(headers, values))
             assert row.get('SNAT Type') is None
             assert 'Ambiguous policy identity' in row['Review Reasons']
-        assert workbook['NAT Rules'].max_row == 5
+        assert workbook['Source NAT'].max_row == 5
 
 
 @pytest.mark.parametrize("profile", [ExcelExportProfile.FAST, ExcelExportProfile.FULL])
@@ -276,7 +276,7 @@ def test_empty_routing_containers_do_not_export_phantom_configuration_rows(profi
     output.seek(0)
     workbook = load_workbook(output, read_only=True)
     try:
-        for sheet_name in ("BGP Configuration", "OSPF Configuration"):
+        for sheet_name in ("BGP", "OSPF"):
             assert sheet_name not in workbook.sheetnames
         assert not analysis.extracted.config.router_bgp
         assert not analysis.extracted.config.router_ospf

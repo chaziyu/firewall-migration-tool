@@ -1,9 +1,9 @@
 import type { SanitizeMode, SanitizeRequestOptions, SanitizeResponse } from '../source/types'
 
 export const SANITIZE_MODES = [
-  { id: 'secrets_only', label: 'Secrets', description: 'Credentials & keys' },
-  { id: 'identifiers_only', label: 'Identity', description: 'Secrets, names & comments' },
-  { id: 'full_anonymize', label: 'Full', description: 'Identity & IPv4 remapping' },
+  { id: 'secrets_only', label: 'Secrets Only', description: 'Credentials & keys' },
+  { id: 'identifiers_only', label: 'Identifiers', description: 'Secrets, names & comments' },
+  { id: 'full_anonymize', label: 'Full Anonymization', description: 'Identity & IPv4 remapping' },
 ] as const satisfies readonly { id: SanitizeMode; label: string; description: string }[]
 
 export function sanitizeModeLabel(mode: SanitizeMode): string {

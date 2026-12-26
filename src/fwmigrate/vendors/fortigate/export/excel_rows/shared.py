@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Iterator, Sequence
 
 from fwmigrate.source_reporting import ExcelExportProfile
+from fwmigrate.extraction.models import aggregate_record_status, extraction_status_label
 
 from ...extraction.coverage import extraction_status, find_typed_source_object, supports_path
 from ...security.extraction import sanitize_source_attributes
@@ -99,6 +100,7 @@ def _iter_fortigate_source_inventory_rows(
         status = extraction_status(supports_path(record.source_path), typed, record)
         if context.profile is ExcelExportProfile.FAST and status == "TYPED":
             continue
+        status = extraction_status_label(status)
         registration = "REGISTERED" if record.source_path in context.registered_sections else "GENERIC"
         base = (
             _source_category(record.source_path),
@@ -145,11 +147,12 @@ def _coverage_rows(
         records = context.source_by_path.get(path, [])
         typed_objects = context.typed_source_inventory.get(path, ())
         typed_support = supports_path(path)
-        source_only = 0 if typed_support else len(records)
-        model_gaps = sum(
-            extraction_status(typed_support, find_typed_source_object(context.typed_source_identity_index, record), record) == "MODEL_GAP"
+        statuses = [
+            extraction_status(typed_support, find_typed_source_object(context.typed_source_identity_index, record), record)
             for record in records
-        )
+        ]
+        source_only = statuses.count("SOURCE_ONLY")
+        model_gaps = statuses.count("MODEL_GAP")
         raw_extra_objects = sum(bool(getattr(item.model, "raw_extra", {})) for item in typed_objects)
         raw_extra_entries = sum(len(getattr(item.model, "raw_extra", {})) for item in typed_objects)
 
@@ -159,7 +162,7 @@ def _coverage_rows(
                 "Found": "Yes",
                 "Source Records": len(records),
                 "Primitive Registration": "REGISTERED" if path in context.registered_sections else "GENERIC",
-                "Model Coverage": "TYPED" if typed_support else "SOURCE_ONLY",
+                "Model Coverage": extraction_status_label(aggregate_record_status(statuses)),
                 "Typed Objects": len(typed_objects),
                 "Raw Extra Objects": raw_extra_objects,
                 "Raw Extra Entries": raw_extra_entries,

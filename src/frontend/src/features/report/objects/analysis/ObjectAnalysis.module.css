@@ -1,8 +1,11 @@
 .note, .object small { color: var(--text-muted); }
 .controls { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .controls :is(input, select) { color: var(--text-main); background: var(--bg-input); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); min-height: var(--control-height-compact); max-width: 100%; padding-inline: var(--space-2); }
-.object { display: grid; justify-items: start; gap: var(--space-1); padding-block: var(--space-1); overflow-wrap: anywhere; }
+.object { display: grid; justify-items: start; gap: 2px; padding-block: var(--space-1); overflow-wrap: anywhere; border-bottom: 1px solid var(--line-divider); min-width: 0; }
 .link { color: var(--color-primary); border: 0; padding: 0; font: inherit; text-align: start; background: transparent; cursor: pointer; }
 .link:hover { text-decoration: underline; }
 .note { margin: 0; max-width: 70ch; }
-.link { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
+.groupTitle { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); border-bottom: 1px solid var(--line-divider); padding-block: var(--space-1); margin: 0; }
+.groupTitle span { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+@media (pointer: coarse) { .object .link { min-block-size: 44px; } }

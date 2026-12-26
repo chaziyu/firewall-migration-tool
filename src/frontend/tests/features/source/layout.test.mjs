@@ -277,11 +277,12 @@ test('Sidebar renders pre-upload Workspace Mode navigation when workspaceMeta is
     liveDeviceAccess: false,
   }))
   assert.ok(publicHtml.includes('Workspace Mode'))
-  assert.ok(publicHtml.includes('1. Read Config'))
-  assert.ok(publicHtml.includes('2. Live Collect'))
-  assert.ok(publicHtml.includes('3. Convert Config'))
-  assert.ok(publicHtml.includes('4. Sanitize Config'))
-  assert.ok(publicHtml.includes('5. Portable CLI'))
+  assert.doesNotMatch(publicHtml, /aria-label="\d+\. (?:Read Config|Live Collect|Convert Config|Sanitize Config|Portable CLI)"/)
+  assert.ok(publicHtml.includes('aria-label="Read Config"'))
+  assert.ok(publicHtml.includes('aria-label="Live Collect"'))
+  assert.ok(publicHtml.includes('aria-label="Convert Config"'))
+  assert.ok(publicHtml.includes('aria-label="Sanitize Config"'))
+  assert.ok(publicHtml.includes('aria-label="Portable CLI"'))
   assert.ok(publicHtml.includes('Local'))
 
   const localHtml = renderToStaticMarkup(createElement(Sidebar, {

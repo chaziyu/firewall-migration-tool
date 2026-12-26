@@ -22,3 +22,8 @@ PAN-OS native worksheets prioritize configured management access, routing contex
 Policy and NAT unresolved-reference columns use existing scoped resolution results. Routing retains native next-hop type and value (including next virtual/logical router and discard), and shows existing reference evidence. GlobalProtect, SSL/TLS and certificate worksheets expose direct relationship evidence where the reference resolver supports it. Unresolved references are not guessed or repaired. MFA exports expose only the configured switch and server profile name, not arbitrary MFA configuration payloads.
 
 Config Findings CSV uses the shared filtered-row export, preserves full sanitized structured values, and includes source-specific evidence fields. Workbook filenames use the source name, vendor and FAST/FULL profile; CSV filenames use the source name, vendor and subsection.
+
+
+### Worksheet labels
+
+Use the report subsection's descriptive name, qualifying short labels where a standalone worksheet needs context. Preserve vendor-specific semantics and separate evidence sheets. Shared worksheet ordering and colors are maintained in `engineer_excel.py`. When renaming a worksheet, update its schema, row registry, summary and source links, and FAST/FULL tests together. Titles must be unique, at most 31 characters and contain no Excel-invalid title characters.

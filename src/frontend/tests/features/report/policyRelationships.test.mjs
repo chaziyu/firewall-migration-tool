@@ -35,3 +35,13 @@ test('incoming references preserve explicit direction and owner identity', () =>
   assert.deepEqual(model.groups[0].nodes[0].evidence, { sourceId: 'policy-id', targetId: 'vip-id', field: 'dstaddr', direction: 'incoming' })
   assert.equal(model.groups[0].nodes[0].target.id, 'policy-id')
 })
+
+test('policy references distinguish direction and retain the field once', () => {
+  const model = policyRelationshipModel('fortigate', 'vips', { name: 'VIP', vdom: 'root' }, [
+    { source_id: 'vip', category: 'Network', field: 'extintf', name: 'wan2', status: 'resolved', scope: 'root', target: { id: 'i', section: 'interfaces' } },
+    { source_id: 'group', direction: 'incoming', category: 'Referencing configuration', field: 'members', name: 'VIP-GROUP', status: 'resolved', scope: 'root', target: { id: 'g', section: 'vip_groups' } },
+  ])
+  assert.deepEqual(model.groups.map(g => g.label), ['References to · Network', 'Used by'])
+  assert.equal(model.groups[0].nodes[0].detail, 'Interface · External interface (extintf)')
+  assert.equal(model.groups[1].nodes[0].detail, 'VIP group · Member (members)')
+})

@@ -280,7 +280,7 @@ end
 ''',
         )
         for sheet_name, identity_header, identity, expected in (
-            ("Routes", "Route ID", 1, ("missing-address", "missing-route-interface")),
+            ("Static Routes", "Route ID", 1, ("missing-address", "missing-route-interface")),
             ("DHCP Servers", "Server ID", 7, ("missing-dhcp-interface",)),
             ("Administrators", "Name", "operator", ("missing-profile",)),
             ("Virtual IPs", "Name", "broken-vip", ("missing-vip-interface",)),
@@ -311,7 +311,7 @@ end
 '''
         )
 
-        nat, nat_rows = self._rows(workbook["NAT Rules"])
+        nat, nat_rows = self._rows(workbook["Source NAT"])
         nat_row = nat_rows[0]
         reason = nat_row[nat.index("Review Reasons")]
         self.assertTrue(reason)
@@ -336,7 +336,7 @@ end
             source,
         )
 
-        nat, nat_rows = self._rows(workbook["NAT Rules"])
+        nat, nat_rows = self._rows(workbook["Source NAT"])
         nat_row = nat_rows[0]
         self.assertEqual("REVIEW_REQUIRED", nat_row[nat.index("Analysis Status")])
         reason = nat_row[nat.index("Review Reasons")]

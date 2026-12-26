@@ -332,10 +332,10 @@ def export_ftd_excel(
         )
 
         rows = {
-            "Managed Objects": ((_source_name(x), x.source_id, address_type(x), x.value, x.description, x.address_family or (classify_address(x).literal_ip_family if is_backup else None),
+            "Addresses": ((_source_name(x), x.source_id, address_type(x), x.value, x.description, x.address_family or (classify_address(x).literal_ip_family if is_backup else None),
                 x.fqdn_lookup_type, x.override_metadata, plane,
                 fqdn_evidence(x, getattr(derived, "fqdn_evidence", {})), evidence) for x, plane, evidence in reconciled_addrs),
-            "Object Groups": ((_source_name(x), _refs(x.members), _refs(x.literal_members), x.description,
+            "Address Groups": ((_source_name(x), _refs(x.members), _refs(x.literal_members), x.description,
                 x.override_metadata, plane, evidence) for x, plane, evidence in reconciled_groups),
             "Services": (backup_services() if is_backup else chain(((_source_name(x), x.protocol, x.port if x.port is not None else x.ports, x.end_port, x.icmp_type, x.icmp_code,
                 x.description, x.override_metadata, None, x.source_plane, x.source_attributes.get("source_port"), x.source_attributes.get("destination_port")) for x in config.protocol_port_objects), ((_source_name(x), None, None, None, None, None, x.description, x.override_metadata,
@@ -351,12 +351,12 @@ def export_ftd_excel(
                      x.virtual_router or ""), []))), None) for x in config.routes), ((route.name, None, None, route.interface, route.destination, route.gateway, None, route.source_attributes.get("track_id"), route.source_attributes.get("tunneled"),
                     route.source_attributes.get("source_plane", config.source_plane), route.address_family, route.mask,
                     ", ".join(filter(None, normalized_routes.get(("", route.name, ""), []))), route.administrative_distance) for route in config.static_routes)),
-            "ACP Policies": ((_source_name(policy), policy.source_id, policy.description, policy.inherit,
+            "Access Control Policies": ((_source_name(policy), policy.source_id, policy.description, policy.inherit,
                 ref_text(policy.base_policy), ref_text(policy.default_action), ref_text(policy.prefilter_policy),
                 ref_text(policy.network_analysis_policy), ref_text(policy.decryption_policy), ref_text(policy.dns_policy),
                 ref_text(policy.identity_policy), policy.logging_settings if is_backup else (json.dumps(policy.logging_settings, sort_keys=True) if policy.logging_settings is not None else None),
                 policy.source_plane, policy.source_attributes.get("default_settings")) for policy in config.access_control_policies),
-            "ACP Rules": (backup_policy_rows() if is_backup else ((rule.policy_name, _source_name(rule), rule.source_id, rule.enabled, rule.position,
+            "Access Control Rules": (backup_policy_rows() if is_backup else ((rule.policy_name, _source_name(rule), rule.source_id, rule.enabled, rule.position,
                 rule.section, rule.category, rule.action, selector_refs(rule.source_zones), selector_refs(rule.destination_zones),
                 selector_refs(rule.source_networks), selector_refs(rule.destination_networks), selector_refs(rule.source_ports),
                 selector_refs(rule.destination_ports), _refs(rule.realm_users), _refs(rule.users), _refs(rule.user_groups),
@@ -398,17 +398,17 @@ def export_ftd_excel(
                 _refs(x.certificates), _refs(x.certificate_maps), x.certificate_map_settings, _refs(x.connection_profiles),
                 _refs(x.group_policies), _refs(x.address_pools), _refs(x.realms), x.ssl_tls_settings,
                 x.dtls_settings, x.session_settings, x.raw_extra) for x in config.ra_vpn_policies),
-            "RA Connection Profiles": ((x.parent_policy_name, _source_name(x), x.source_id, x.alias, x.group_url,
+            "RA VPN Connection Profiles": ((x.parent_policy_name, _source_name(x), x.source_id, x.alias, x.group_url,
                 x.enabled, x.authentication_method, _ra_ref(x.realm), _ra_ref(x.authentication_server),
                 _ra_ref(x.authorization), _ra_ref(x.accounting_server), _ra_ref(x.default_group_policy),
                 _refs(x.address_pools), x.address_assignment, _refs(x.certificates), _refs(x.certificate_maps),
                 x.connection_settings, x.raw_extra) for x in config.ra_vpn_connection_profiles),
-            "RA Group Policies": ((_source_name(x), x.source_id, x.vpn_access, x.protocols, x.connection_settings,
+            "Group Policies": ((_source_name(x), x.source_id, x.vpn_access, x.protocols, x.connection_settings,
                 x.dns_servers, x.wins_servers, x.domain_name, _ra_ref(x.realm), _ra_ref(x.aaa_server_group),
                 _refs(x.address_pools), x.split_tunnel_policy, _refs(x.split_tunnel_networks), _ra_ref(x.split_tunnel_acl), x.split_dns,
                 _refs(x.secure_client), x.session_settings, x.simultaneous_logins, x.raw_extra)
                 for x in config.group_policies),
-            "RA Address Pools": ((_source_name(x), x.source_id, x.address_family, x.start_address, x.end_address,
+            "VPN Address Pools": ((_source_name(x), x.source_id, x.address_family, x.start_address, x.end_address,
                 x.source_representation, x.address_reuse_delay, x.override_metadata, x.raw_extra)
                 for x in config.address_pools),
             "RA Certificates": ((_source_name(x), x.source_id, x.certificate_type, x.issuer, x.subject,
@@ -456,7 +456,7 @@ def export_ftd_excel(
                     continue
                 indices, records = prepared
                 sheet = workbook.create_sheet(name)
-                if name == "ACP Rules":
+                if name == "Access Control Rules":
                     evidence = tuple(i for i in indices if headers[i] in ACP_EVIDENCE_COLUMNS)
                     order_index = headers.index("Collection Order")
                     position_index = headers.index("Position")
@@ -465,7 +465,7 @@ def export_ftd_excel(
                         evidence = tuple(i for i in evidence if i != order_index)
                     if evidence:
                         identity = tuple(headers.index(key) for key in ("Policy", "Rule", "Position", "Rule ID"))
-                        detail = workbook.create_sheet("ACP Rule Evidence")
+                        detail = workbook.create_sheet("Access Control Rule Evidence")
                         append_report_row(detail, tuple(headers[i] for i in (*identity, *evidence)))
                         for row in records:
                             append_report_row(detail, tuple(_text(row[i]) for i in (*identity, *evidence)))
@@ -608,7 +608,7 @@ def export_ftd_excel(
                         ("Validation Issues", len(result.validation.issues))),
             inventory=((name, workbook[name]._report_row_count - 1, name) for name in workbook.sheetnames
                        if name in rows or name in {"CLI Source Evidence", "Native Sources", "Source Evidence",
-                                                    "ACP Rule Evidence", "Extraction Coverage", "Resolved References", "External CA Metadata"}),
+                                                    "Access Control Rule Evidence", "Extraction Coverage", "Resolved References", "External CA Metadata"}),
             coverage=(*collection_summary(collection_status),
                       ("Native Collection Status" if collection_status is not None else "Collection Status",
                        config.collection_metadata.status if collection_provided else "NOT_PROVIDED"),

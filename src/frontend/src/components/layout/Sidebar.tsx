@@ -186,7 +186,7 @@ function renderSidebarBody({
         <div className="fw-nav-group fw-nav-group-sections">
           <div className="fw-nav-label">Workspace Mode</div>
           <nav className="fw-nav-list fw-nav-list-modes" role="tablist" aria-orientation="vertical" aria-label="Workspace mode navigation">
-            {WORKSPACE_MODES.map((item, index) => {
+            {WORKSPACE_MODES.map((item) => {
               const isActive = activeMode === item.id
               return (
                 <button
@@ -194,14 +194,14 @@ function renderSidebarBody({
                   type="button"
                   role="tab"
                   aria-selected={isActive}
-                  aria-label={`${index + 1}. ${item.label}`}
+                  aria-label={item.label}
                   className={`fw-nav-btn${isActive ? ' active' : ''}`}
                   onClick={() => onSelectMode(item.id)}
                 >
                   <span className="fw-nav-icon" aria-hidden="true">
                     <SectionIcon label={item.label} />
                   </span>
-                  <span className="fw-nav-text">{index + 1}. {item.label}</span>
+                  <span className="fw-nav-text">{item.label}</span>
                   {item.id === 'collect' && !liveDeviceAccess && (
                     <span className="fw-nav-count" aria-label="Local mode only">Local</span>
                   )}

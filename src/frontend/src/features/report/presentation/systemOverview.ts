@@ -283,11 +283,22 @@ function ntpOverview(data: ReportRow, sections: ReportRow): SystemOverviewItem {
     const row = asRecord(pan[key])
     return row['ntp-server-address'] ?? row.ntp_server_address
   })
-  return { label: 'NTP Servers', value: joinedValues([
+  const servers = joinedValues([
     ...rows.map(row => row.server ?? (data.vendor === 'juniper_srx' ? row.name : null)),
-    ...rows.flatMap(row => asRows(row.ntpserver ?? row.ntp_servers).map(server => server.server)),
+    ...rows.flatMap(row => [row.ntpservers, row.ntpserver, row.ntp_servers].flatMap(list => asRows(list).map(server => server.server))),
     ...asa.map(row => row.server), ...panServers,
-  ]) }
+  ])
+  if (data.vendor === 'fortigate' && rows.length === 1) {
+    const row = rows[0]
+    const mode = nonEmptyText(row.type)?.toLowerCase()
+    const sync = nonEmptyText(row.ntpsync)?.toLowerCase()
+    const detail = sync === 'enable' ? 'Synchronization enabled' : sync === 'disable' ? 'Synchronization disabled' : null
+    // Explicit FortiGuard mode identifies the configured provider, not live servers.
+    // A custom server list can remain in the backup even when that mode is selected.
+    if (mode === 'fortiguard') return { label: 'NTP Servers', value: 'FortiGuard', detail: [detail, servers && 'Stored custom servers: ' + servers].filter(Boolean).join(' · ') || null }
+    return { label: 'NTP Servers', value: servers, detail }
+  }
+  return { label: 'NTP Servers', value: servers }
 }
 
 function configuredManagementIp(data: ReportRow, sections: ReportRow): SystemOverviewItem {

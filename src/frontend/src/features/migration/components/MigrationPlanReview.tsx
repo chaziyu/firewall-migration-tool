@@ -27,7 +27,7 @@ function PlanItemDetails({ item, onClose }: { item: UnifiedResultItem; onClose: 
     {resizeHandleProps && <button {...resizeHandleProps} className={drawerStyles.resizeHandle} />}
     <div className="finding-inspector-header">
       <div><div className="fw-inspector-eyebrow">Planned item</div><h3>{item.sourceName}</h3><p>{item.category}{item.scope ? ' · ' + item.scope : ''}</p></div>
-      <button type="button" data-close onClick={onClose} aria-label="Close planned item">×</button>
+      <Button type="button" variant="secondary" size="compact" iconOnly data-close onClick={onClose} aria-label="Close planned item" title="Close (Esc)">×</Button>
     </div>
     <div className="finding-inspector-content" tabIndex={0}>
       <section className="inspector-flat-section">

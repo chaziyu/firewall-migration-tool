@@ -367,7 +367,7 @@ def test_route_next_hop_and_certificate_reference_evidence():
         return {row[headers.index(name)]: dict(zip(headers, row))
                 for row in workbook[sheet].iter_rows(min_row=4, values_only=True)}
 
-    routes = records("Virtual Router Routes", "Route Name")
+    routes = records("Static Routes - VR", "Route Name")
     assert routes["ip-route"]["Next Hop Type"] == "ip-address"
     assert routes["ip-route"]["Next Hop"] == "198.51.100.1"
     assert routes["vr-route"]["Next Hop Type"] == "next-vr"

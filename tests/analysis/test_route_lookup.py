@@ -167,3 +167,49 @@ end
     assert result["candidate_interfaces"] == ["wan1", "wan2"]
     assert result["ambiguous"] is True
     assert result["selection_status"] == "unverified"
+
+def test_fortigate_vrf_contexts_are_not_ranked_together():
+    cfg = extract_fortigate_config(parse_fortigate_config(_FG_ROUTE_CONF)).config
+    internal = next(row for row in cfg.interfaces if row.name == "internal")
+    cfg.interfaces.append(internal.model_copy(update={"name": "tenant", "vrf": 10, "ip": "10.20.5.1 255.255.255.0"}))
+    result = lookup_fortigate_route(cfg, "10.20.5.9")
+    assert result["winner"] is None
+    assert result["multiple_contexts"]
+    assert lookup_fortigate_route(cfg, "10.20.5.9", vrf=0)["winner"]["destination"] == "10.20.0.0/16"
+    assert lookup_fortigate_route(cfg, "10.20.5.9", vrf=10)["winner"]["interface"] == "tenant"
+
+
+def test_paloalto_no_install_and_multicast_are_not_unicast_candidates():
+    cfg = build_panos_config(_PA_ROUTE_XML)
+    routes = cfg.virtual_routers[0].static_routes
+    routes.append(routes[0].model_copy(update={"name": "not-installed", "destination": "10.50.1.0/24", "route_table": "no-install"}))
+    routes.append(routes[0].model_copy(update={"name": "multicast", "destination": "10.50.1.0/24", "route_table": "multicast"}))
+    assert lookup_paloalto_route(cfg, "10.50.1.2")["winner"]["route_name"] == "corp_b"
+
+
+def test_paloalto_multiple_routers_do_not_produce_global_winner():
+    cfg = build_panos_config(_PA_ROUTE_XML)
+    cfg.virtual_routers.append(cfg.virtual_routers[0].model_copy(update={"name": "isolated"}))
+    result = lookup_paloalto_route(cfg, "10.50.1.2")
+    assert result["winner"] is None
+    assert result["multiple_contexts"]
+    assert lookup_paloalto_route(cfg, "10.50.1.2", virtual_router="vr-main")["winner"]["route_name"] == "corp_b"
+
+def test_configured_gateway_dependency_is_evidence_not_live_resolution():
+    cfg = extract_fortigate_config(parse_fortigate_config(_FG_ROUTE_CONF)).config
+    result = lookup_fortigate_route(cfg, "10.20.5.9")
+    assert result["winner"]["next_hop_state"] == "Connected gateway evidence"
+    assert result["winner"]["next_hop_evidence"][0]["interface"] == "internal"
+
+
+def test_gateway_dependency_loop_is_bounded():
+    from fwmigrate.analysis.traffic.route_lookup import _gateway_evidence
+
+    calls = []
+    def lookup(address):
+        calls.append(address)
+        return {"best_candidates": [{"type": "Static", "destination": "192.0.2.0/24", "prefix_len": 24,
+                                     "interface": "-", "gateway": address}]}
+    state, chain = _gateway_evidence("192.0.2.1", lookup, destination="198.51.100.1", interface="-")
+    assert state == "Dependency loop"
+    assert len(calls) == len(chain) == 1

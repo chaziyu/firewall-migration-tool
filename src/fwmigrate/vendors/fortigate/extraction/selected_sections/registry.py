@@ -113,6 +113,7 @@ from .vpn import (
     _extract_system_ike,
 )
 from .system import (
+    _extract_email_settings,
     _extract_fortianalyzer_setting,
     _extract_fortitokens,
     _extract_fsso_pollings,
@@ -161,6 +162,7 @@ def extract_selected_sections(tree: SectionIndex, config: FGConfig) -> None:
     _extract_tuple_config_settings(tree, config, "system dns", "system_dns", FGSystemDNS)
     _extract_dns_databases(tree, config)
     _extract_system_ntp(tree, config)
+    _extract_email_settings(tree, config)
     _extract_system_netflow(tree, config)
     _extract_config_settings(tree, config, "system settings", "system_settings", FGSystemSettings)
     _extract_system_ike(tree, config)

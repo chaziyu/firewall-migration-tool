@@ -336,10 +336,28 @@ def style_fast_sheet(sheet, *, header_row: int = 1) -> None:
     sheet.auto_filter.ref = f"A{header_row}:{get_column_letter(sheet.max_column)}{sheet.max_row}"
 
 
+def extraction_report_value(sheet_name, header, value):
+    """Translate only extraction evidence columns, never operational statuses."""
+    from fwmigrate.extraction.models import extraction_status_label
+
+    if sheet_name in {"Source Inventory", "Extraction Coverage"} and header in {
+        "Status", "Extraction Status", "Extraction", "Model Coverage",
+    }:
+        return extraction_status_label(value)
+    return value
+
+
 def append_report_row(sheet, values) -> None:
     """Append vendor-owned values to either a normal or streaming worksheet."""
     count = getattr(sheet, "_report_row_count", 0)
     values = tuple(values)
+    if sheet.title in {"Source Inventory", "Extraction Coverage"}:
+        if count == 0:
+            sheet._report_extraction_headers = values
+        else:
+            headers = sheet._report_extraction_headers
+            values = tuple(extraction_report_value(sheet.title, header, value)
+                           for header, value in zip(headers, values, strict=True))
     if not sheet.parent.write_only:
         if count == 0 and sheet.title != "Summary":
             sheet._report_header_row = 3

@@ -1,4 +1,4 @@
-import type { RelationshipGroup, RelationshipModel, RelationshipNode } from './model'
+import { referenceSectionLabel, referenceFieldLabel, type RelationshipGroup, type RelationshipModel, type RelationshipNode } from './model.ts'
 import type { ReportRow } from '../reportFormatting'
 import { isSystemRelationshipSection, systemNeedsEvidence } from './systemModel.ts'
 
@@ -20,7 +20,6 @@ export function needsReferenceEvidence(vendor: string, section: string) {
 const record = (v: unknown): ReportRow => v && typeof v === 'object' && !Array.isArray(v) ? v as ReportRow : {}
 const value = (v: unknown): string => Array.isArray(v) ? v.map(value).filter(Boolean).join(', ') : ['string', 'number', 'boolean'].includes(typeof v) ? String(v) : ''
 const join = (...values: unknown[]) => values.map(value).filter(Boolean).join(' · ')
-const label = (s: string) => s.replaceAll('_', ' ').replaceAll('.', ' / ')
 function mapping(label: string, original: unknown, translated: unknown, ...detail: unknown[]): NatMapping {
   return { label, original: value(original) || 'Not reported', translated: value(translated) || 'Not reported', detail: join(...detail) }
 }
@@ -45,10 +44,12 @@ export function policyRelationshipModel(vendor: string, section: string, row: Re
   const groups = new Map<string, RelationshipGroup>()
   for (const edge of edges) {
     const category = edge.category
-    let group = groups.get(category)
-    if (!group) { group = { label: category, relation: 'direct', nodes: [] }; groups.set(category, group) }
     const incoming = edge.direction === 'incoming' || (!edge.direction && category === 'Referencing configuration')
-    group.nodes.push({ label: edge.name, detail: join(label(edge.field), edge.scope, edge.reason, incoming ? 'References selected configuration' : 'Referenced by selected configuration'), status: edge.status,
+    const groupLabel = incoming ? (category === 'Referencing configuration' ? 'Used by' : 'Used by · ' + category) : 'References to · ' + category
+    let group = groups.get(groupLabel)
+    if (!group) { group = { label: groupLabel, relation: 'direct', nodes: [] }; groups.set(groupLabel, group) }
+    const reason = edge.status === 'resolved' && edge.reason === 'Explicit reference to selected object' ? '' : edge.reason
+    group.nodes.push({ label: edge.name, detail: join(referenceSectionLabel(edge.target?.section), referenceFieldLabel(edge.field), edge.scope !== value(row.vdom ?? row.scope) ? edge.scope : '', reason), status: edge.status,
       evidence: { sourceId: edge.source_id, targetId: edge.target_id ?? undefined, field: edge.field, direction: incoming ? 'incoming' : 'outgoing' },
       target: edge.status === 'resolved' && edge.target ? edge.target : undefined })
   }
@@ -57,5 +58,5 @@ export function policyRelationshipModel(vendor: string, section: string, row: Re
   if (!groups.size) groups.set('Configuration references', { label: 'Configuration references', relation: 'direct', nodes: [], empty: 'No reference evidence reported for this record.' })
   return { root: { label: value(row.name ?? row.policy_name ?? row.policy_id) || 'Selected configuration', detail: join(vendor === 'fortigate' ? row.vdom : row.scope, row.action, row.status, row.disabled == null ? '' : 'Disabled: ' + value(row.disabled)) },
     groups: [...groups.values()], layout: section === 'policies' ? 'policy' : 'nat',
-    note: 'Configured references and existing review findings only. Missing or unresolved evidence does not establish a fault. No policy match, translation activation or runtime forwarding is inferred.' }
+    note: 'Configuration evidence only. Unresolved references do not establish a fault; runtime translation and forwarding are not verified.' }
 }

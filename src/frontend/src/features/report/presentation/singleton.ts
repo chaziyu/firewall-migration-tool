@@ -228,7 +228,7 @@ export function singletonPropertyGroups(
     const value = formatSingletonFieldValue(key, val, vendor)
     return {
       key,
-      label: singletonFieldLabel(key),
+      label: fieldLabel(key, subsection, vendor),
       value,
       mono: isMonoColumn(key) || /^(admin_.*port|primary|secondary|server|source_ip|hostname|login_banner)$/i.test(key),
       wide: value.includes('\n') || value.length > 96,
@@ -283,6 +283,13 @@ export function singletonPropertyGroups(
       ['Expiration', ['expire_status', 'expire_day']],
       ['Complexity', ['min_lower_case_letter', 'min_upper_case_letter', 'min_non_alphanumeric', 'min_number']],
     ], 'Other password settings')
+  } else if (subsection === 'email_alerts') {
+    applyGroupedScalars([
+      ['Configuration', ['name', 'source_path', 'vdom']],
+      ['Email recipients', ['username', 'mailto1', 'mailto2', 'mailto3', 'reply_to']],
+      ['SMTP transport', ['type', 'server', 'port', 'security', 'authenticate', 'password_configured', 'ssl_min_proto_version', 'validate_server', 'interface_select_method', 'interface', 'source_ip', 'source_ip6']],
+      ['Alert filters', ['filter_mode', 'severity', 'email_interval']],
+    ], 'Notification settings')
   } else if (subsection === 'system_global') {
     applyGroupedScalars(SYSTEM_GLOBAL_GROUPS, 'Other global settings')
   } else if (subsection === 'system_settings') {
@@ -312,7 +319,7 @@ export function singletonPropertyGroups(
       if (normSubKey === 'device_telemetry' && isPlainRecord(v)) {
         const telemetryEntries = Object.entries(v).filter(([, tv]) => !isEmptySingletonValue(tv))
         if (telemetryEntries.length) {
-          groups.push(withBooleanGroupFlag(fieldLabel(k), telemetryEntries.map(([tk, tv]) => toItem(tk, tv))))
+          groups.push(withBooleanGroupFlag(fieldLabel(k, subsection, vendor), telemetryEntries.map(([tk, tv]) => toItem(tk, tv))))
           continue
         }
       }
@@ -321,10 +328,10 @@ export function singletonPropertyGroups(
         if (schedEntries.length) {
           tables.push({
             key: `${key}.${k}`,
-            title: fieldLabel(k),
+            title: fieldLabel(k, subsection, vendor),
             columns: ['component', 'configuration'],
             rows: schedEntries.map(([sk, sv]) => ({
-              component: fieldLabel(sk),
+              component: fieldLabel(sk, subsection, vendor),
               configuration: formatSingletonFieldValue(sk, sv, vendor),
             })),
           })
@@ -341,7 +348,7 @@ export function singletonPropertyGroups(
             fields.push({
               ...item,
               key: `${k}.${subKey}`,
-              label: nonEmptyEntries.length === 1 ? item.label : `${fieldLabel(k)} · ${item.label}`,
+              label: nonEmptyEntries.length === 1 ? item.label : `${fieldLabel(k, subsection, vendor)} · ${item.label}`,
             })
           }
           continue
@@ -353,9 +360,9 @@ export function singletonPropertyGroups(
       if (vendor === 'fortigate' && subsection === 'system_settings') {
         const gui = fields.filter(field => /^gui[_-]/i.test(field.key) && BOOLEAN_SINGLETON_VALUE.test(field.value.trim()))
         const rest = fields.filter(field => !gui.includes(field))
-        if (gui.length) groups.push(withBooleanGroupFlag('GUI feature visibility', gui.map(field => ({ ...field, label: singletonFieldLabel(field.key.replace(/^gui[_-]/i, '')) }))))
-        if (rest.length) groups.push(withBooleanGroupFlag(fieldLabel(key), rest))
-      } else groups.push(withBooleanGroupFlag(fieldLabel(key), fields))
+        if (gui.length) groups.push(withBooleanGroupFlag('GUI feature visibility', gui.map(field => ({ ...field, label: fieldLabel(field.key.replace(/^gui[_-]/i, ''), subsection, vendor) }))))
+        if (rest.length) groups.push(withBooleanGroupFlag(fieldLabel(key, subsection, vendor), rest))
+      } else groups.push(withBooleanGroupFlag(fieldLabel(key, subsection, vendor), fields))
     }
   }
   for (const key of objectArrayKeys) {
@@ -375,7 +382,7 @@ export function singletonPropertyGroups(
     if (!colOrder.length) continue
     tables.push({
       key,
-      title: `${fieldLabel(key)} (${items.length})`,
+      title: `${fieldLabel(key, subsection, vendor)} (${items.length})`,
       columns: colOrder,
       rows: items.map((item) => {
         const formatted: Record<string, string> = {}
@@ -391,7 +398,7 @@ export function singletonPropertyGroups(
 }
 
 const SINGLETON_TAB_LABELS: Readonly<Record<string, string>> = {
-  system_global: 'Global', system_dns: 'DNS', system_ntp: 'NTP',
+  system_global: 'Global', system_dns: 'DNS', system_ntp: 'NTP', email_alerts: 'Email Alerts',
   system_settings: 'Settings', ssh_settings: 'SSH', ha_config: 'HA', ha_configs: 'HA',
   system_password_policies: 'Password Policy', snmp_sysinfo: 'SNMP System',
   fortiguard: 'FortiGuard', log_settings: 'Settings', log_threat_weights: 'Threat Weights',
@@ -401,42 +408,26 @@ const SINGLETON_TAB_LABELS: Readonly<Record<string, string>> = {
   router_settings: 'Router Settings', system_ike: 'IKE Settings',
 }
 
-/** These FortiOS sections are configuration blocks, not named inventories.
- * NAC policies deliberately excluded: they combine named rules and settings.
- */
+// Classify the report's configuration blocks, not its current row count.
+// Vendor exceptions are real per-server/destination inventories even with one row.
+const SYSTEM_SETTINGS_SECTIONS = new Set([
+  'system_global', 'system_dns', 'system_ntp', 'system_settings', 'device_setup_settings',
+  'ssh_settings', 'system_password_policies', 'ha_config', 'ha_configs',
+  'juniper_chassis_cluster', 'snmp_sysinfo', 'fortiguard', 'log_settings',
+  'log_threat_weights', 'syslog_settings', 'fortianalyzer_settings',
+  'log_fortiguard_settings', 'log_memory_settings', 'log_disk_settings', 'ssl_vpn_settings',
+])
+const FORTIGATE_SETTINGS_SECTIONS = new Set(['email_alerts', 'ips_settings', 'antivirus_settings', 'router_settings', 'system_ike'])
+
 export function isScopedSettingsSection(section: string, vendor?: string): boolean {
-  return vendor === 'fortigate' && ['ips_settings', 'antivirus_settings', 'router_settings', 'system_ike'].includes(section)
+  if (vendor === 'juniper_srx' && ['system_dns', 'system_ntp', 'syslog_settings'].includes(section)) return false
+  if (vendor === 'checkpoint' && ['system_ntp', 'syslog_settings'].includes(section)) return false
+  return SYSTEM_SETTINGS_SECTIONS.has(section) || (vendor === 'fortigate' && FORTIGATE_SETTINGS_SECTIONS.has(section))
 }
 
 /** Explicit configuration families, not arbitrary one-row inventories. */
 export function singletonTabLabel(section: string, count: number): string | undefined {
   return count === 1 ? SINGLETON_TAB_LABELS[section] : undefined
-}
-
-const SINGLETON_FIELD_LABELS: Readonly<Record<string, string>> = {
-  admintimeout: 'Admin idle timeout', admin_port: 'Admin HTTP port', admin_sport: 'Admin HTTPS port',
-  admin_ssh_port: 'Admin SSH port', admin_telnet_port: 'Admin Telnet port',
-  management_port_use_admin_sport: 'Management port uses admin HTTPS port',
-  admin_https_redirect: 'HTTPS redirect', gui_https_redirect: 'GUI HTTPS redirect',
-  admin_server_cert: 'Admin server certificate', admin_lockout_duration: 'Admin lockout duration',
-  admin_lockout_threshold: 'Admin lockout threshold', gui_date_time_source: 'GUI date/time source',
-  gui_auto_upgrade_setup_warning: 'GUI auto-upgrade setup warning', gui_device_latitude: 'GUI device latitude',
-  gui_device_longitude: 'GUI device longitude', gui_ipv6: 'GUI IPv6', proxy_auth_timeout: 'Proxy authentication timeout',
-  proxy_inline_ips: 'Proxy-mode inline IPS', ha_session_pickup: 'HA session pickup preference',
-  ips_packet_quota: 'Packet log disk quota', packet_log_history: 'Packet log history',
-  packet_log_memory: 'Packet log memory', packet_log_post_attack: 'Post-attack packet capture',
-  sip_nat_trace: 'SIP NAT trace', h323_direct_model: 'H.323 direct model',
-  hbdev: 'Heartbeat interfaces', password_configured: 'Password configured',
-  expire_status: 'Password expiration', expire_day: 'Expiration period',
-  expire_days: 'Expiration period', reuse_password: 'Password reuse',
-  dns_database: 'DNS database', load_balance: 'Load balancing', dos_policy: 'DoS policy',
-  explicit_proxy: 'Explicit proxy', dynamic_routing: 'Dynamic routing',
-  policy_based_ipsec: 'Policy-based IPsec', ips: 'IPS', waf_profile: 'WAF profile',
-  allow_unnamed_policy: 'Unnamed policy', multiple_interface_policy: 'Multiple interface policy',
-}
-
-function singletonFieldLabel(key: string) {
-  return SINGLETON_FIELD_LABELS[key.toLowerCase().replace(/-/g, '_')] ?? fieldLabel(key)
 }
 
 export function singletonDisplayValue(field: SingletonPropertyField, subsection: string, booleanGroup = false) {
@@ -449,6 +440,9 @@ export function singletonDisplayValue(field: SingletonPropertyField, subsection:
   let value = inventoryDisplayText(key, raw, subsection, raw)
   if (raw === '[REDACTED]') value = 'Redacted'
   else if (key.endsWith('_configured') && (positive || negative)) value = positive ? 'Configured' : 'Not configured'
+  else if (subsection === 'system_ntp' && key === 'ntpsync' && (positive || negative)) value = positive ? 'Enabled' : 'Disabled'
+  else if (subsection === 'system_ntp' && key === 'type' && normalized === 'custom') value = 'Custom'
+  else if (subsection === 'system_ntp' && key === 'type' && normalized === 'fortiguard') value = 'FortiGuard'
   else if (subsection === 'ips_settings' && /^(ips_packet_quota|packet_log_history|packet_log_memory|packet_log_post_attack)$/.test(key) && /^\d+$/.test(raw)) {
     const unit = key === 'ips_packet_quota' ? 'MB' : key === 'packet_log_memory' ? 'kB' : raw === '1' ? 'packet' : 'packets'
     value = raw + ' ' + unit

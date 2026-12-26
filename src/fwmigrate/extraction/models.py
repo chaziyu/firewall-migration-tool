@@ -15,6 +15,40 @@ class ExtractionStatus(str, Enum):
     PARSE_ERROR = "PARSE_ERROR"
 
 
+# Presentation only: vendor status codes remain unchanged in API and evidence.
+EXTRACTION_STATUS_LABELS = {
+    "TYPED": "Extracted", "EXTRACTED": "Extracted", "COMPLETE": "Extracted",
+    "TYPED_WITH_RAW_EXTRA": "Extracted + Extra",
+    "PARTIAL": "Partial", "SOURCE_ONLY": "Source Only", "MODEL_GAP": "Extraction Gap",
+    "MIXED": "Mixed", "UNSUPPORTED": "Unsupported", "UNKNOWN": "Unknown",
+    "PARSE_ERROR": "Parse Error", "EMPTY_SECTION": "Empty", "NOT_PRESENT": "Not Present",
+    "IGNORED": "Ignored", "UNAVAILABLE": "Unavailable", "CONFIRMED EMPTY": "Empty",
+}
+
+
+def extraction_status_label(value):
+    if value is None:
+        return None
+    key = str(getattr(value, "value", value)).strip().upper()
+    return EXTRACTION_STATUS_LABELS.get(key, value)
+
+
+def aggregate_record_status(statuses):
+    """Classify only from actual record outcomes, not inferred object totals."""
+    states = set(statuses) - {"EMPTY_SECTION"}
+    if "PARSE_ERROR" in states:
+        return "PARSE_ERROR"
+    if "MODEL_GAP" in states:
+        return "MODEL_GAP"
+    if not states:
+        return "EMPTY_SECTION"
+    if states <= {"TYPED", "EXTRACTED", "TYPED_WITH_RAW_EXTRA"}:
+        return "TYPED_WITH_RAW_EXTRA" if "TYPED_WITH_RAW_EXTRA" in states else "TYPED"
+    if "PARTIAL" in states or ("SOURCE_ONLY" in states and states & {"TYPED", "EXTRACTED", "TYPED_WITH_RAW_EXTRA"}):
+        return "PARTIAL"
+    return next(iter(states)) if len(states) == 1 else "MIXED"
+
+
 class SourceSectionResult(BaseModel):
     path: str
     source_context: Optional[str] = None

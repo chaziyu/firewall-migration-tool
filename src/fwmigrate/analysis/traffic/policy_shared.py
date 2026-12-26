@@ -216,3 +216,16 @@ def service_tokens_match(
         if not q_specs and q_upper in tok_upper:
             return True
     return False
+
+
+def contains_unresolved_member(tokens, unresolved, groups, *, normalize=str.upper, visited=frozenset()):
+    """Check nested object/service groups for runtime-dependent criteria."""
+    for token in tokens or ():
+        key = normalize(token)
+        if key in unresolved:
+            return True
+        if key in groups and key not in visited and contains_unresolved_member(
+            groups[key], unresolved, groups, normalize=normalize, visited=visited | {key}
+        ):
+            return True
+    return False

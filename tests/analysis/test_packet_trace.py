@@ -182,10 +182,13 @@ def test_fortigate_trace_vip_port_translation_and_protocol():
                                     protocol="tcp", dst_port="8443", ingress_interface="wan1")
     assert result["verdict"] == "ALLOW"
     assert "172.16.10.50:443" in result["steps"][1]["details"]
+    assert result["reverse_dnat"] == "172.16.10.50:443 → 198.51.100.5:8443"
+    assert any(step["stage"] == "Expected Reply Session NAT" for step in result["steps"])
     wrong = trace_fortigate_packet(cfg, src_ip="203.0.113.5", dst_ip="198.51.100.5",
                                    protocol="udp", dst_port="8443", ingress_interface="wan1")
     assert wrong["steps"][1]["outcome"] == "No DNAT"
     assert wrong["verdict"] != "ALLOW"
+    assert not wrong.get("reverse_dnat")
 
 
 def test_fortigate_trace_explicit_ingress_does_not_claim_symmetric():
@@ -363,9 +366,64 @@ end
     assert result["translated_destination"] == "172.16.10.50:443"
     assert result["egress"] == "dmz"
     assert result["policy_identity"]["id"] == "20"
+    assert result["reverse_dnat"] == "172.16.10.50:443 → 198.51.100.5:443"
+    assert "asymmetric" not in result["return_path"]
     assert result["policy_verdict"] == "ALLOW"
     assert result["verdict"] == "INDETERMINATE"
     direct = trace_fortigate_packet(cfg, src_ip="203.0.113.5", dst_ip="172.16.10.50", ingress_interface="wan1")
     assert direct["reverse_vips"][0]["external_ip"] == "198.51.100.5"
     assert direct["policy_verdict"] == "DENY"
     assert not direct.get("translated_destination")
+
+
+def test_packet_trace_rejects_invalid_transport():
+    fg = extract_fortigate_config(parse_fortigate_config(_FG_TRACE_CONF)).config
+    pa = build_panos_config(_PA_TRACE_XML)
+    for trace, cfg in ((trace_fortigate_packet, fg), (trace_paloalto_packet, pa)):
+        for port in ("", "0", "65536", "443-445", "abc"):
+            result = trace(cfg, src_ip="10.10.0.50", dst_ip="8.8.8.8", dst_port=port)
+            assert result["valid"] is False
+        assert not trace(cfg, src_ip="10.10.0.50", dst_ip="8.8.8.8", protocol="invalid")["valid"]
+
+
+def test_fortigate_trace_schedule_is_not_unconditional():
+    cfg = extract_fortigate_config(parse_fortigate_config(_FG_TRACE_CONF)).config
+    cfg.policies[0].schedule = "business-hours"
+    result = trace_fortigate_packet(cfg, src_ip="10.10.10.25", dst_ip="8.8.8.8")
+    assert result["verdict"] == "INDETERMINATE"
+
+
+def test_panos_trace_application_default_and_user_are_unresolved():
+    for restriction in ('<application><member>ssh</member></application>', '<source-user><member>corp-user</member></source-user>'):
+        xml = _PA_TRACE_XML.replace('<service><member>service-https</member></service>', restriction + '<service><member>application-default</member></service>')
+        result = trace_paloalto_packet(build_panos_config(xml), src_ip="10.10.0.50", dst_ip="8.8.8.8")
+        assert result["verdict"] == "INDETERMINATE"
+
+
+def test_fortigate_trace_fqdn_rule_is_not_skipped():
+    cfg = extract_fortigate_config(parse_fortigate_config(_FG_TRACE_CONF + """
+config firewall address
+    edit "runtime-fqdn"
+        set type fqdn
+        set fqdn "example.org"
+    next
+end
+""")).config
+    cfg.policies[0].dstaddr = ["runtime-fqdn"]
+    result = trace_fortigate_packet(cfg, src_ip="10.10.10.25", dst_ip="8.8.8.8")
+    assert result["verdict"] == "INDETERMINATE"
+
+
+def test_panos_trace_interface_ip_can_be_dnat_destination():
+    xml = _PA_TRACE_XML.replace('<entry name="Allow_HTTPS">', '''<entry name="Inbound">
+        <from><member>untrust</member></from><to><member>trust</member></to>
+        <source><member>any</member></source><destination><member>198.51.100.2</member></destination>
+        <service><member>service-https</member></service><action>allow</action></entry>
+        <entry name="Allow_HTTPS">''').replace('<entry name="Outbound_NAT">', '''<entry name="Inbound_NAT">
+        <from><member>untrust</member></from><to><member>untrust</member></to>
+        <source><member>any</member></source><destination><member>198.51.100.2</member></destination><service>any</service>
+        <destination-translation><translated-address>10.10.0.50</translated-address></destination-translation></entry>
+        <entry name="Outbound_NAT">''')
+    result = trace_paloalto_packet(build_panos_config(xml), src_ip="203.0.113.7", dst_ip="198.51.100.2")
+    assert result["verdict"] == "ALLOW"
+    assert result["translated_destination"] == "10.10.0.50:443"

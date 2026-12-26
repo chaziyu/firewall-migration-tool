@@ -52,7 +52,7 @@ export const FORTIGATE_COLUMNS: Record<string, string[]> = {
   administrators: ['name', 'vdom', 'accprofile', 'vdoms', 'trusthosts', 'remote_auth', 'remote_group', 'remote_group_resolved_vdom', 'remote_group_status', 'two_factor'],
   services: ['name', 'vdom', 'protocol', 'port', 'source_port'],
   service_groups: ['name', 'vdom', 'members'],
-  routes: ['route_id', 'vdom', 'destination', 'gateway', 'device', 'distance', 'status'],
+  routes: ['route_id', 'vdom', 'destination', 'gateway', 'device', 'distance', 'priority', 'status'],
   policy_routes: ['seq_num', 'vdom', 'address_family', 'input_device', 'src', 'dst', 'gateway', 'output_device', 'action', 'status'],
   router_bgp: ['vdom', 'bgp_as', 'router_id', 'ebgp_multipath', 'ibgp_multipath', 'graceful_restart'],
   router_ospf: ['vdom', 'router_id', 'distance', 'abr_type', 'bfd'],
@@ -87,7 +87,7 @@ export const FORTIGATE_COLUMNS: Record<string, string[]> = {
   radius_servers: ['name', 'vdom', 'server', 'auth_type', 'radius_port', 'secret_configured'],
   tacacs_servers: ['name', 'vdom', 'server', 'port', 'authen_type', 'secret_configured'],
   fsso_servers: ['name', 'vdom', 'server', 'port', 'type', 'ssl', 'password_configured'],
-  fsso_groups: ['name', 'vdom', 'server_name', 'server_resolution', 'user_groups', 'policy_ids', 'id', 'connector_source'],
+  fsso_groups: ['directory_group_name', 'directory_location', 'directory_domain', 'server_name', 'directory_policy_count', 'name', 'vdom', 'server_resolution', 'user_groups', 'policy_ids', 'id', 'connector_source'],
   multicast_addresses: ['name', 'vdom', 'family', 'start_ip', 'end_ip', 'ip6', 'visibility'],
   multicast_policies: ['policy_id', 'vdom', 'uuid', 'srcintf', 'dstintf', 'srcaddr', 'srcaddr_resolution', 'dstaddr', 'dstaddr_resolution', 'action'],
   fortitokens: ['serial_number', 'vdom', 'status', 'license', 'seed_configured', 'comments'],
@@ -125,6 +125,7 @@ export const FORTIGATE_COLUMNS: Record<string, string[]> = {
   ssl_vpn_clients: ['name', 'vdom', 'interface', 'server', 'port', 'status', 'psk_configured'],
   schedules: ['name', 'vdom', 'type', 'days', 'start', 'end'],
   source_inventory: ['source_path', 'name', 'vdom', 'cli_scope', 'parent_objects', 'extraction_status', 'start_line_number', 'end_line_number'],
+  replacement_messages: ['name', 'category', 'format', 'header', 'vdom', 'extraction_status'],
   extraction_coverage: ['source_path', 'status', 'source_records', 'typed_objects', 'source_only_records', 'empty_sections', 'model_gaps', 'typed_with_additional_settings'],
 }
 
@@ -285,7 +286,18 @@ export const VENDOR_POLICY_TABLE_LABELS: Record<string, Record<string, string>> 
   },
 }
 
+// Semantic exceptions shared by property grids, inspectors and inventory headers.
+export const SECTION_FIELD_LABELS: Record<string, Record<string, string>> = {
+  'fortigate:fsso_groups': { name: 'Distinguished Name / Identifier', server_name: 'FSSO Agent', user_groups: 'Firewall User Groups', policy_ids: 'Policy IDs' },
+  'juniper_srx:*': { management_access: 'Configured host-inbound services' },
+  'palo_alto:interfaces': { management_profile: 'Interface Management Profile' },
+  'juniper_srx:interfaces': { unit: 'Logical Unit' },
+  'juniper_srx:routes': { next_table: 'Next Routing Table' },
+  system_ntp: { type: 'Server Type', server: 'Server Address', key_configured: 'Authentication Key' },
+}
+
 export const SECTION_TABLE_LABELS: Record<string, Record<string, string>> = {
+  'fortigate:routes': { device: 'Interface' },
   'palo_alto:nat': {
     source_translation_display: 'Source Translation',
     destination_translation_display: 'Destination Translation',

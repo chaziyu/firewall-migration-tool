@@ -1,4 +1,4 @@
-name: Lifecycle snapshot review
+name: Refresh lifecycle catalogs
 on:
   workflow_dispatch:
     inputs:
@@ -20,7 +20,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: lifecycle-review-${{ github.ref }}
+  group: lifecycle-refresh-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -48,7 +48,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write
-      pull-requests: write
+      actions: write
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -93,25 +93,30 @@ jobs:
           path: |
             lifecycle-review.json
             src/fwmigrate/analysis/maintenance/lifecycle_data/*.json
-      - name: Publish review pull request only if catalogs changed
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Publish validated catalog changes to main
+        id: publish
         run: |
           dir=src/fwmigrate/analysis/maintenance/lifecycle_data
-          if git diff --quiet -- "$dir"; then
+          git add -- "$dir"
+          if git diff --cached --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "No catalog changes." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          branch=automation/lifecycle-snapshot-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT
-          existing=$(gh pr list --state open --base main --json headRefName,url --jq '[.[] | select(.headRefName | startswith("automation/lifecycle-snapshot-"))][0].url // empty')
-          if [[ -n "$existing" ]]; then
-            echo "Existing review PR retained: $existing. Latest candidate is in the artifact." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
+          git diff --cached --check
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git switch -c "$branch"
-          git add -- "$dir"
           git commit -m "Refresh lifecycle catalog snapshots"
-          git push origin "$branch"
-          gh pr create --base main --head "$branch" --title "Refresh lifecycle catalog snapshots" --body "Validated candidate lifecycle data. Review source conflicts and hardware evidence in the lifecycle-candidate artifact for workflow run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. No auto-merge."
+          # Never force-push or publish over a concurrent main change.
+          # A rejected push leaves the candidate in the evidence artifact.
+          git push origin HEAD:refs/heads/main
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "Published lifecycle catalogs: $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Dispatch Cloudflare deployment
+        if: steps.publish.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A GITHUB_TOKEN push does not trigger push-based workflows.
+          gh workflow run cloudflare.yml --ref main --repo "$GITHUB_REPOSITORY"
+          echo "Cloudflare deployment dispatched. Check its separate workflow run for the result." >> "$GITHUB_STEP_SUMMARY"

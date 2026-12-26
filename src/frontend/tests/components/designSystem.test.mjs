@@ -38,7 +38,7 @@ const FRONTEND_SRC_DIR = fileURLToPath(new URL('../../src', import.meta.url))
 
 test('common design-system primitives render expected semantic markup and classes', () => {
   const loadCommon = (file, exportName) =>
-    loadCjs(`../src/components/common/${file}`, { 'react/jsx-runtime': jsxRuntime })[exportName]
+    loadCjs(`../src/components/common/${file}`, { 'react/jsx-runtime': jsxRuntime, './Button': { Button } })[exportName]
 
   const Badge = loadCommon('Badge.tsx', 'Badge')
   const badge = Badge({ children: 'Allow', variant: 'allow', className: 'extra', title: 'Permitted' })
@@ -63,6 +63,21 @@ test('common design-system primitives render expected semantic markup and classe
   assert.equal(warn.props.children[0].type, 'strong')
   assert.equal(warn.props.children[0].props.className, 'ui-alert-title')
   assert.equal(AlertBox({ children: 'Failed', tone: 'danger' }).props.role, 'alert')
+  let dismissed = 0
+  const action = Button({ children: 'Reload', variant: 'secondary', size: 'compact' })
+  const compact = AlertBox({ children: 'Reload clears the workspace.', title: 'New web edition available', compact: true, actions: action, onDismiss: () => dismissed++ })
+  assert.equal(compact.props.className, 'ui-alert ui-alert-info ui-alert-compact')
+  assert.equal(compact.props.role, 'status')
+  assert.equal(compact.props.children[0].props.className, 'ui-alert-content')
+  const controls = compact.props.children[1]
+  assert.equal(controls.props.className, 'ui-alert-actions')
+  assert.equal(controls.props.children[0], action)
+  const dismiss = controls.props.children[1]
+  assert.equal(dismiss.type, Button)
+  assert.equal(dismiss.props.iconOnly, true)
+  assert.equal(dismiss.props['aria-label'], 'Dismiss notification')
+  dismiss.props.onClick()
+  assert.equal(dismissed, 1)
 
   const CollapsibleSection = loadCommon('CollapsibleSection.tsx', 'CollapsibleSection')
   const details = CollapsibleSection({ title: 'Details', meta: '3 items', defaultOpen: true, children: 'Body' })
@@ -184,4 +199,21 @@ test('segmented view modes use explicit pressed state and keep text labels', () 
   assert.equal(view.props.children[1].props.children[0].type, 'svg')
   view.props.children[0].props.onClick()
   assert.equal(changed, 'table')
+})
+
+test('compact icon buttons share a square geometry variant without forwarding iconOnly', () => {
+  const icon = Button({ children: '×', variant: 'secondary', size: 'compact', iconOnly: true, 'aria-label': 'Close' })
+  assert.equal(icon.props.className, 'secondary-button button-compact button-icon')
+  assert.equal(icon.props.iconOnly, undefined)
+  assert.equal(icon.props['aria-label'], 'Close')
+  const label = Button({ children: 'Expand', variant: 'secondary', size: 'compact' })
+  assert.equal(label.props.className, 'secondary-button button-compact')
+})
+
+test('inspector headers do not override shared button geometry or typography', async () => {
+  const source = await readFile(path.join(FRONTEND_SRC_DIR, 'features/report/SourceReport.css'), 'utf8')
+  const details = await readFile(path.join(FRONTEND_SRC_DIR, 'features/report/ReportDetails.css'), 'utf8')
+  assert.doesNotMatch(source, /\.finding-inspector-header\s+button\s*\{/)
+  assert.doesNotMatch(details, /\.fw-drawer-nav-group\s+button\s*\{/)
+  assert.doesNotMatch(details, /\.fw-drawer-header-actions\s*>\s*:is\(\.fw-drawer-expand-btn/)
 })

@@ -14,15 +14,13 @@
   min-width: 0;
 }
 
-.fw-sanitizer-setup,
-.fw-sanitizer-modes {
+.fw-sanitizer-setup {
   margin: 0;
   padding: 0;
   border: 0;
   min-inline-size: 0;
 }
 
-.fw-sanitizer-source-toggle,
 .fw-sanitizer-actions {
   display: flex;
   align-items: center;
@@ -39,47 +37,17 @@
   color: var(--text-main);
 }
 
-.fw-sanitizer-modes {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
-  gap: var(--space-2);
-}
-
-.fw-sanitizer-modes legend {
-  margin-bottom: var(--space-2);
+.fw-sanitizer-mode-label {
   color: var(--text-heading);
   font-size: var(--font-size-small);
   font-weight: 600;
 }
 
-.fw-sanitizer-mode {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-
-.fw-sanitizer-mode.active {
-  border-color: var(--color-primary);
-  background: var(--color-primary-subtle);
-}
-
-.fw-sanitizer-mode:focus-within {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
-.fw-sanitizer-mode > span {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+.fw-sanitizer-keywords {
+  flex: 1 1 240px;
   min-width: 0;
 }
 
-.fw-sanitizer-mode small,
 .fw-sanitizer-note {
   margin: 0;
   color: var(--text-muted);

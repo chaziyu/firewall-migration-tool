@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from fwmigrate.source_reporting.identity_names import directory_group_fields
 from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
 from ..derived import DerivedViews
 from ..model.source import FGConfig
-from ..report_values import fctems_configuration_state
+from ..report_values import email_alert_records, fctems_configuration_state
 from ..relationships.references import index_dns_domain_filter_tables, resolve_auth_schemes
 from ..validation.index import ValidationIssueIndex
 from .shared import (
@@ -147,6 +148,8 @@ def build_system_sections(
         "fsso_groups": [
             {
                 **_source_details(item),
+                **directory_group_fields(item.name),
+                "directory_policy_count": len(set(evidence.policy_ids)),
                 "server_resolution": evidence.server_resolution,
                 "user_groups": list(evidence.user_groups),
                 "policy_ids": list(evidence.policy_ids),
@@ -202,6 +205,10 @@ def build_system_sections(
         "system_global": [_source_details(item) for item in config.system_global],
         "system_settings": [_source_details(item) for item in config.system_settings],
         "system_dns": [_source_details(item) for item in config.system_dns],
+        "email_alerts": [
+            {"name": name, "source_path": path, **_source_details(item)}
+            for path, name, item in email_alert_records(config)
+        ],
         "system_ntp": [_source_details(item) for item in config.system_ntp],
         "ha_config": [{**_source_details(item), "object_id": fortigate_owner_id("ha_config", item, i)} for i, item in enumerate(config.ha_config)],
         "snmp_sysinfo": [_source_details(item) for item in config.snmp_sysinfo],

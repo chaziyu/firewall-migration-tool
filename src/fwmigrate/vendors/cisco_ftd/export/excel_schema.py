@@ -1,7 +1,7 @@
 SHEET_ORDER = (
-    "Summary", "Managed Objects", "Object Groups", "Services", "Zones",
-    "Interfaces", "Routes", "ACP Policies", "ACP Rules", "Object Overrides", "DHCP", "Inspection Policies", "NAT Rules",
-    "RA VPN Policies", "RA Connection Profiles", "RA Group Policies", "RA Address Pools",
+    "Summary", "Addresses", "Address Groups", "Services", "Zones",
+    "Interfaces", "Routes", "Access Control Policies", "Access Control Rules", "Object Overrides", "DHCP", "Inspection Policies", "NAT Rules",
+    "RA VPN Policies", "RA VPN Connection Profiles", "Group Policies", "VPN Address Pools",
     "RA Certificates", "RA Certificate Maps", "RA Secure Client", "RA IPsec Settings",
     "RA Address Assignment", "Source Inventory", "Collection Coverage", "Derived Coverage",
     "Native Sources", "CLI Source Evidence", "Source Evidence", "Unresolved References", "Config Findings",
@@ -11,18 +11,18 @@ SHEET_HEADERS = {
     "Unresolved References": ("Source Kind", "Source Name", "Source Identity", "Source Field", "Reference",
         "Expected Kinds", "Status", "Resolution", "Reason", "Domain ID", "Device ID", "Scope",
         "Source Context", "Source Evidence"),
-    "Managed Objects": ("Name", "ID", "Type", "Value", "Description", "Address Family", "FQDN Lookup Type", "Overrides", "Source Plane"),
-    "Object Groups": ("Name", "Members", "Literal Members", "Description", "Overrides", "Source Plane"),
+    "Addresses": ("Name", "ID", "Type", "Value", "Description", "Address Family", "FQDN Lookup Type", "Overrides", "Source Plane"),
+    "Address Groups": ("Name", "Members", "Literal Members", "Description", "Overrides", "Source Plane"),
     "Services": ("Name", "Protocol", "Port", "End Port", "ICMP Type", "ICMP Code", "Description", "Overrides", "Members", "Source Plane"),
     "Zones": ("Name", "Interfaces", "Source Plane"),
     "Interfaces": ("Name", "Device", "Type", "Address", "Zone", "Source Plane", "Derived Kind", "Derived Parent", "Explicit VLAN ID"),
     "Routes": ("Name", "Device", "Virtual Router", "Interface", "Destination", "Gateway", "SLA Monitor",
         "Route Tracking", "Tunneled", "Source Plane", "Address Family", "Mask", "Normalized Destination(s)"),
-    "ACP Policies": ("Policy", "ID", "Description", "Inherit", "Base Policy", "Default Action",
+    "Access Control Policies": ("Policy", "ID", "Description", "Inherit", "Base Policy", "Default Action",
         "Prefilter Policy", "Network Analysis Policy", "Decryption Policy", "DNS Policy", "Identity Policy", "Logging Settings", "Source Plane"),
     "Object Overrides": ("Name", "ID", "Base Object", "Target", "Type", "Value", "Domain", "Source Plane", "Additional Settings"),
     "DHCP": ("Kind", "Name", "ID", "Device", "Interface", "Server Settings", "Relay Settings", "Source Plane"),
-    "ACP Rules": ("Policy", "Rule", "Rule ID", "Enabled", "Position", "Section", "Category", "Action",
+    "Access Control Rules": ("Policy", "Rule", "Rule ID", "Enabled", "Position", "Section", "Category", "Action",
         "Source Zones", "Destination Zones", "Source Networks", "Destination Networks", "Source Ports", "Destination Ports",
         "Realm Users", "Users", "User Groups", "Applications", "Application Filters", "Inline Application Filters",
         "URLs", "URL Categories", "Time Range", "Intrusion Policy", "Variable Set", "File Policy",
@@ -42,15 +42,15 @@ SHEET_HEADERS = {
     "RA VPN Policies": ("Name", "ID", "Target Devices", "Access Interfaces", "Certificates",
         "Certificate Maps", "Certificate Map Settings", "Connection Profiles", "Group Policies", "Address Pools", "Realms",
         "SSL/TLS", "DTLS", "Session Settings", "Additional Settings"),
-    "RA Connection Profiles": ("Policy", "Name", "ID", "Alias", "Group URL", "Enabled",
+    "RA VPN Connection Profiles": ("Policy", "Name", "ID", "Alias", "Group URL", "Enabled",
         "Authentication Method", "Realm", "Authentication Server", "Authorization Server",
         "Accounting Server", "Default Group Policy", "Address Pools", "Address Assignment",
         "Certificates", "Certificate Maps", "Connection Settings", "Additional Settings"),
-    "RA Group Policies": ("Name", "ID", "VPN Access", "Protocols", "Connection Settings",
+    "Group Policies": ("Name", "ID", "VPN Access", "Protocols", "Connection Settings",
         "DNS", "WINS", "Domain", "Realm", "AAA Server Group", "Address Pools",
         "Split Tunnel Policy", "Split Tunnel Networks", "Split Tunnel ACL", "Split DNS", "Secure Client",
         "Session Settings", "Simultaneous Logins", "Additional Settings"),
-    "RA Address Pools": ("Name", "ID", "Address Family", "Start", "End", "Source Representation",
+    "VPN Address Pools": ("Name", "ID", "Address Family", "Start", "End", "Source Representation",
         "Address Reuse Delay", "Overrides", "Additional Settings"),
     "RA Certificates": ("Name", "ID", "Type", "Issuer", "Subject", "Validity",
         "Metadata", "Private Key Present", "Additional Settings"),
@@ -75,13 +75,13 @@ SHEET_HEADERS = {
 }
 
 BACKUP_COLUMNS = {
-    "ACP Rules": ("Native Rule ID", "ACL Evidence"),
-    "Managed Objects": ("FQDN Evidence", "LINA Description Evidence"),
-    "Object Groups": ("LINA Description Evidence",),
+    "Access Control Rules": ("Native Rule ID", "ACL Evidence"),
+    "Addresses": ("FQDN Evidence", "LINA Description Evidence"),
+    "Address Groups": ("LINA Description Evidence",),
     "Interfaces": ("Nameif", "MTU", "Management"),
     "Services": ("Source Port", "Destination Port"),
     "Routes": ("Distance",),
-    "ACP Policies": ("Default Settings",),
+    "Access Control Policies": ("Default Settings",),
     "NAT Rules": ("Observed Order", "Evaluation Order", "Auto NAT Original Service",
                   "Auto NAT Translated Service", "Auto NAT Service Protocol"),
 }
@@ -89,20 +89,20 @@ BACKUP_COLUMNS = {
 
 # Native backup report presentation only. REST/FDM retain their existing schema.
 _BACKUP_FIRST_SHEETS = (
-    "Summary", "ACP Rules", "ACP Policies", "NAT Rules",
-    "Managed Objects", "Object Groups", "Services", "Object Overrides",
+    "Summary", "Access Control Rules", "Access Control Policies", "NAT Rules",
+    "Addresses", "Address Groups", "Services", "Object Overrides",
     "Interfaces", "Zones", "Routes", "DHCP", "Inspection Policies",
 )
 BACKUP_SHEET_ORDER = (*_BACKUP_FIRST_SHEETS, *(name for name in SHEET_ORDER if name not in _BACKUP_FIRST_SHEETS))
 
 # The first fields are stable even when a source does not report their values.
 BACKUP_REQUIRED_COLUMNS = {
-    "ACP Rules": ("Policy", "Rule", "Position", "Source Zones", "Source Networks",
+    "Access Control Rules": ("Policy", "Rule", "Position", "Source Zones", "Source Networks",
                   "Destination Zones", "Destination Networks", "Destination Ports", "Action", "Enabled"),
-    "ACP Policies": ("Policy", "Default Action"),
+    "Access Control Policies": ("Policy", "Default Action"),
     "NAT Rules": ("Rule", "Rule Type", "Section", "Original Source", "Translated Source", "NAT Type", "Enabled"),
-    "Managed Objects": ("Name", "Type", "Value"),
-    "Object Groups": ("Name", "Members"),
+    "Addresses": ("Name", "Type", "Value"),
+    "Address Groups": ("Name", "Members"),
     "Services": ("Name", "Protocol", "Port"),
     "Zones": ("Name", "Interfaces"),
     "Interfaces": ("Name", "Type", "Address", "Zone"),
@@ -112,7 +112,7 @@ BACKUP_REQUIRED_COLUMNS = {
 
 # Engineering order; fields not listed are kept at the end if populated.
 BACKUP_COLUMN_ORDER = {
-    "ACP Rules": (
+    "Access Control Rules": (
         "Position", "Rule", "Policy", "Source Zones", "Source Networks", "Source Ports",
         "Source Dynamic Objects", "Source Security Group Tags", "Destination Zones",
         "Destination Networks", "Destination Ports", "Destination Dynamic Objects",
@@ -130,8 +130,8 @@ BACKUP_COLUMN_ORDER = {
         "Auto NAT Original Service", "Auto NAT Translated Service", "NAT Type", "Interface PAT",
         "DNS", "Route Lookup", "No Proxy ARP", "Enabled",
     ),
-    "Managed Objects": ("Name", "Type", "Value", "Description", "Address Family"),
-    "Object Groups": ("Name", "Members", "Literal Members", "Description"),
+    "Addresses": ("Name", "Type", "Value", "Description", "Address Family"),
+    "Address Groups": ("Name", "Members", "Literal Members", "Description"),
     "Services": ("Name", "Protocol", "Port", "End Port", "Source Port", "Destination Port",
                  "ICMP Type", "ICMP Code", "Members", "Description"),
     "Interfaces": ("Name", "Nameif", "Type", "Address", "Zone", "Derived Parent",

@@ -117,17 +117,50 @@ def build(out: Path, modules: list[str] | None = None, *, group='all', install_e
     return result
 
 
+def _split_wheel(out: Path, group: str) -> Path | None:
+    """Check a wheel restored by an exact source/ABI cache key."""
+    candidates = sorted(out.glob(f"fwmigrate_wasm_{group}-*.whl"))
+    if not candidates:
+        return None
+    if len(candidates) != 1:
+        raise ValueError(f"Expected one WASM wheel for {group}")
+    validate_wheel(candidates[0])
+    return candidates[0]
+
+
+def verify_split(out: Path) -> None:
+    for group in GROUPS:
+        if _split_wheel(out, group) is None:
+            raise ValueError(f"Missing WASM wheel for {group}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--module", action="append", help="Build selected module(s); defaults to all eight.")
     parser.add_argument('--split', action='store_true')
+    parser.add_argument('--reuse-existing', action='store_true',
+                        help='Reuse split wheels restored by an exact source/ABI cache key.')
+    parser.add_argument('--verify-split', action='store_true', help='Validate all split wheel groups without compiling.')
     args = parser.parse_args()
+    if args.verify_split:
+        if args.module or args.split or args.reuse_existing:
+            parser.error('--verify-split cannot be combined with build options')
+        verify_split(args.out_dir)
+        return
+    if args.reuse_existing and not args.split:
+        parser.error('--reuse-existing requires --split')
     if args.split:
         if args.module:
             parser.error('--split cannot be combined with --module')
-        for i, (group, modules) in enumerate(GROUPS.items()):
-            build(args.out_dir, sorted(modules), group=group, install_env=i == 0)
+        install_env = True
+        for group, modules in GROUPS.items():
+            if args.reuse_existing and _split_wheel(args.out_dir, group) is not None:
+                print(f"Reused validated WASM wheel: {group}")
+                continue
+            build(args.out_dir, sorted(modules), group=group, install_env=install_env)
+            install_env = False
+        verify_split(args.out_dir)
     else:
         build(args.out_dir, args.module)
 

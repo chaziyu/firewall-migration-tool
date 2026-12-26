@@ -210,3 +210,38 @@ def test_system_summary_uses_native_junos_evidence_and_separates_fmc_version(pro
     assert values["FMC Version"] == "7.6.0"
     assert values["FTD Version"] == "Not reported"
     assert values["Serial Number"] == "Not reported"
+
+
+def test_report_sheet_groups_follow_frontend_sections():
+    from fwmigrate.source_reporting.engineer_excel import sheet_group, order_engineer_sheets
+
+    expected = {
+        "Source NAT": "Policies & NAT", "ACL Rules": "Policies & NAT",
+        "Access Control Rules": "Policies & NAT", "Static NAT Mappings": "Policies & NAT",
+        "Static Routes - VR": "Interfaces & Network", "SD-WAN Members": "Interfaces & Network",
+        "Addresses": "Objects", "DNS Filter Profiles": "Security Profiles",
+        "VPN Overview": "VPN", "VPN Address Pools": "VPN",
+        "Authentication Profiles": "Users & Auth", "Managed FortiSwitches": "WiFi & Switch",
+        "HA Configuration": "System & Logs", "Unresolved References": "Diagnostics & Coverage",
+    }
+    assert {name: sheet_group(name)[0] for name in expected} == expected
+    assert order_engineer_sheets(("Source Inventory", "Summary", "Addresses", "Source NAT")) == (
+        "Summary", "Source NAT", "Addresses", "Source Inventory",
+    )
+
+
+@pytest.mark.parametrize("defer_details", [False, True])
+def test_asa_source_sections_keep_object_keys_after_worksheet_rename(defer_details):
+    from fwmigrate.vendors.cisco_asa.source_report import CiscoASASourceReporter
+    from fwmigrate.vendors.cisco_asa.web_report.shared import build_source_sections
+
+    analysis = CiscoASASourceReporter().analyze_source(
+        "object network HOST_A\n host 192.0.2.1\n"
+        "object-group network GROUP_A\n network-object object HOST_A\n"
+        "object service SERVICE_A\n service tcp destination eq 443\n"
+    )
+    source = build_source_sections(analysis.config, defer_details)
+    assert [row["name"] for row in source["addresses"]] == ([] if defer_details else ["HOST_A"])
+    assert [row["name"] for row in source["address_groups"]] == ["GROUP_A"]
+    assert [row["name"] for row in source["services"]] == ["SERVICE_A"]
+    assert not {"addresses", "address_groups", "services"} & source["other_source"].keys()
