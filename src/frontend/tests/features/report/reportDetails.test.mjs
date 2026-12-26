@@ -199,3 +199,15 @@ test('inspector uses subsection-aware text instead of type and state pills', () 
   check('local_users', 'account_status', 'Unverified', 'muted')
   check('automation_stitches', 'status', 'disable', 'muted', 'Disabled')
 })
+
+test('interface inspector hides duplicate primary labels and keeps source evidence', () => {
+  const { ReportDetails } = loadDetails()
+  const row = { name: 'fortilink', display_name: '◆ fortilink', kind: 'aggregate', type: 'aggregate', aggregate: 'fortilink', topology_path: ['fortilink'], fortilink: 'enable', allowaccess: ['ping'], snmp_index: 8 }
+  const tree = nodes(withWindow(() => ReportDetails({ row, subsection: 'interface_topology', vendor: 'fortigate', onClose() {} })))
+  const labels = tree.filter(n => n.type === 'dt').map(n => text(n))
+  assert.ok(!labels.includes('Display Name'))
+  assert.ok(!labels.includes('Type'))
+  assert.ok(!labels.includes('Aggregate'))
+  assert.ok(labels.includes('Management access'))
+  assert.ok(tree.some(n => n.type === 'details' && n.props.className === 'inspector-advanced'))
+})

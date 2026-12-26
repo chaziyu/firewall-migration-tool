@@ -62,8 +62,17 @@ function AllFields({ groups, primaryKeys, subsection = '' }: { groups: FieldGrou
   const [source, setSource] = useState(false)
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase()
+    const primary = new Map(groups.flatMap(g => g.fields).filter(([key]) => primaryKeys?.has(key)))
     return groups.flatMap(group => group.title === 'Empty / not reported fields' && !showEmpty ? [] : [{
-      title: group.title, fields: group.fields.filter(([key, value]) => q ? [key, fieldLabel(key), JSON.stringify(value) ?? ''].some(text => text.toLowerCase().includes(q)) : !primaryKeys?.has(key)),
+      title: group.title, fields: group.fields.flatMap(([key, value]): Array<[string, unknown]> => {
+        if (q) return [key, fieldLabel(key), JSON.stringify(value) ?? ''].some(text => text.toLowerCase().includes(q)) ? [[key, value]] : []
+        if (primaryKeys?.has(key)) return []
+        if (key === 'additional_settings' && value && typeof value === 'object' && !Array.isArray(value)) {
+          const remaining = Object.fromEntries(Object.entries(value).filter(([k, v]) => !primary.has(k) || JSON.stringify(primary.get(k)) !== JSON.stringify(v)))
+          return Object.keys(remaining).length ? [[key, remaining]] : []
+        }
+        return [[key, value]]
+      }),
     }]).filter(group => group.fields.length)
   }, [groups, primaryKeys, query, showEmpty])
   const count = matches.reduce((n, group) => n + group.fields.length, 0)
@@ -132,8 +141,20 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
     .map(tab => ({ ...tab, domId: tabId + '-' + tab.id, ariaControls: tabId + '-panel-' + tab.id }))
   const activeTab = tabs.some(t => t.id === requestedTab) ? requestedTab : 'details'
   const changeTab = (id: string) => { setTab(id); if (scrollRef.current) scrollRef.current.scrollTop = 0 }
+  const interfaceRecord = subsection === 'interfaces' || subsection === 'interface_topology'
+  const same = (a: unknown, b: unknown) => a != null && b != null && JSON.stringify(a) === JSON.stringify(b)
+  const self = (value: unknown) => same(value, identity) || (Array.isArray(value) && value.length === 1 && same(value[0], identity))
   const mainGroups = groups.filter(g => !['Advanced Configuration', 'Additional fields', 'Empty / not reported fields'].includes(g.title))
-        .map(g => ({ ...g, fields: g.fields.filter(([key]) => key !== identityKey && !['scope', 'vdom', 'Source section', 'source_section'].includes(key)) })).filter(g => g.fields.length)
+    .map(g => ({ ...g, fields: g.fields.filter(([key, value]) => {
+      if (key === identityKey || ['scope', 'vdom', 'Source section', 'source_section'].includes(key)) return false
+      if (interfaceRecord && (
+        (key === 'display_name' && typeof value === 'string' && value.replace(/^[◆◇●○▸▾]+\s*/, '').trim() === String(identity)) ||
+        (key === 'type' && same(value, row.kind)) ||
+        (['aggregate', 'topology_path'].includes(key) && self(value)) ||
+        (key === 'physical_interfaces' && (same(value, row.parent) || (Array.isArray(value) && value.length === 1 && same(value[0], row.parent))))
+      )) return false
+      return true
+    }) })).filter(g => g.fields.length)
   const primaryKeys = new Set(mainGroups.flatMap(g => g.fields.map(([key]) => key)))
   const key = String(row.object_id ?? row.topology_id ?? displayIdentity) + ':' + String(scope ?? '') + ':' + subsection
   return <dialog {...dialogProps} style={expanded && !mobile ? { width: 'min(960px, calc(100vw - 36px))' } : dialogProps.style} className={`report-details fw-inspector-drawer${mobile ? ' report-details-mobile' : ''}${resizing ? ` ${drawerStyles.resizing}` : ''}`} aria-label={title}>

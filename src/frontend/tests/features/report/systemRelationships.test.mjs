@@ -48,3 +48,9 @@ test('PAN nested HA monitoring preserves configured group names without guessing
   assert.match(model.groups.find(g => g.label === 'Configured path groups').nodes[0].detail, /probe/)
   assert.equal(model.groups.find(g => g.label === 'Configured link groups').nodes[0].target, undefined)
 })
+
+test('topology references prioritize reported attachment and membership over management settings', () => {
+  const model = systemRelationshipModel('fortigate', 'interface_topology', { name: 'agg', parent: 'port1', members: ['port2'], allowaccess: ['ping'] }, [])
+  assert.deepEqual(model.groups.slice(0, 3).map(g => g.nodes[0].label), ['port1', 'port2', 'ping'])
+  assert.equal(model.groups[0].nodes[0].target, undefined)
+})

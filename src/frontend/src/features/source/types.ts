@@ -426,6 +426,8 @@ export type PacketTraceResponse = {
   egress_name?: string | null
   translated_destination?: string | null
   source_nat_candidate?: string | null
+  reverse_dnat?: string | null
+  reverse_snat?: string | null
   egress_candidates?: string[]
   sdwan_zones?: string[]
   policy_identity?: { id?: string; name: string; scope?: string | null } | null

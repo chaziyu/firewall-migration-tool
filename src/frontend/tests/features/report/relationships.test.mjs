@@ -145,3 +145,16 @@ test('small relationship groups are simultaneously visible without nested dialog
   assert.ok(tree.some(n => n.type === 'section' && n.props['aria-label'] === 'Administrators'))
   assert.ok(!tree.some(n => ['dialog', 'select', 'input'].includes(n.type)))
 })
+
+test('identical reference detail appears once while distinct evidence remains per row', () => {
+  const harness = createHookHarness()
+  const { RelationshipViewer } = loadCjs('../src/features/report/relationships/RelationshipViewer.tsx', {
+    react: harness.hooks, 'react/jsx-runtime': jsxRuntime,
+    './model': { relationshipStatusLabel, relationshipStatusTone, relationshipPageTotal },
+  })
+  const model = { root: { label: 'EUC', detail: '' }, note: '', groups: [
+    { label: 'Administrators', relation: 'associated', nodes: [{ label: 'admin1', detail: 'Scope only', status: 'reported' }, { label: 'admin2', detail: 'Scope only', status: 'reported' }] },
+  ] }
+  const tree = nodes(RelationshipViewer({ model }))
+  assert.equal(tree.filter(n => n.props?.children === 'Scope only').length, 1)
+})

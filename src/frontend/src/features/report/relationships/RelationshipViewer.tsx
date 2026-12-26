@@ -36,16 +36,19 @@ export function RelationshipViewer({ model, navigate, serverPage, initialGroup =
       {displayed.map(({ group, matches }) => {
         if (q && !matches.length && !serverPage) return null
         const limit = serverPage ? matches.length : limits[group.label] ?? PAGE_SIZE
+        const sharedDetail = group.nodes.length > 1 && group.nodes[0]?.detail && group.nodes.every(n => n.detail === group.nodes[0].detail) ? group.nodes[0].detail : ''
+        const sharedStatus = group.nodes.length > 1 && group.nodes[0]?.status && group.nodes.every(n => n.status === group.nodes[0].status) ? group.nodes[0].status : undefined
         return <section className={styles.records} key={group.label} aria-label={group.label}>
           <h4>{group.label} <span>{group.total ?? group.nodes.length}</span></h4>
-          <p className={styles.relation}>{relationLabels[group.relation]}</p>
+          <p className={styles.relation}>{relationLabels[group.relation]}{sharedStatus && <> · {relationshipStatusLabel(sharedStatus)}</>}</p>
+          {sharedDetail && <p className={styles.note}>{sharedDetail}</p>}
           {matches.length ? <ul className={styles.nodes}>{matches.slice(0, limit).map((node, i) => <li key={i} className={styles.listRow}>
             <div className={styles.listText}>
               {node.target && navigate ? <button type="button" className="text-button" onClick={() => { if (node.target) navigate(node.target.id, node.target.section) }}>{node.label}</button> : <strong>{node.label}</strong>}
-              {node.detail && <small>{node.detail}</small>}
+              {node.detail && !sharedDetail && <small>{node.detail}</small>}
               {node.evidence && <small>{node.evidence.direction === 'incoming' ? 'References selected' : 'Referenced field'} · {node.evidence.field.replaceAll('_', ' ')}</small>}
             </div>
-            {node.status && <span className={styles.status} data-tone={relationshipStatusTone(node.status)}>{relationshipStatusLabel(node.status)}</span>}
+            {node.status && !sharedStatus && <span className={styles.status} data-tone={relationshipStatusTone(node.status)}>{relationshipStatusLabel(node.status)}</span>}
           </li>)}</ul>
             : <p className={styles.note}>{q ? 'No matching relationships on this page.' : group.empty || 'No evidence reported on this page.'}</p>}
           {!serverPage && matches.length > limit && <button type="button" className="text-button" onClick={() => setLimits(previous => ({ ...previous, [group.label]: limit + PAGE_SIZE }))}>Show {Math.min(PAGE_SIZE, matches.length - limit)} more ({limit} of {matches.length})</button>}

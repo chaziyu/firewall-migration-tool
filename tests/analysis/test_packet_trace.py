@@ -182,10 +182,13 @@ def test_fortigate_trace_vip_port_translation_and_protocol():
                                     protocol="tcp", dst_port="8443", ingress_interface="wan1")
     assert result["verdict"] == "ALLOW"
     assert "172.16.10.50:443" in result["steps"][1]["details"]
+    assert result["reverse_dnat"] == "172.16.10.50:443 → 198.51.100.5:8443"
+    assert any(step["stage"] == "Expected Reply Session NAT" for step in result["steps"])
     wrong = trace_fortigate_packet(cfg, src_ip="203.0.113.5", dst_ip="198.51.100.5",
                                    protocol="udp", dst_port="8443", ingress_interface="wan1")
     assert wrong["steps"][1]["outcome"] == "No DNAT"
     assert wrong["verdict"] != "ALLOW"
+    assert not wrong.get("reverse_dnat")
 
 
 def test_fortigate_trace_explicit_ingress_does_not_claim_symmetric():
@@ -363,6 +366,8 @@ end
     assert result["translated_destination"] == "172.16.10.50:443"
     assert result["egress"] == "dmz"
     assert result["policy_identity"]["id"] == "20"
+    assert result["reverse_dnat"] == "172.16.10.50:443 → 198.51.100.5:443"
+    assert "asymmetric" not in result["return_path"]
     assert result["policy_verdict"] == "ALLOW"
     assert result["verdict"] == "INDETERMINATE"
     direct = trace_fortigate_packet(cfg, src_ip="203.0.113.5", dst_ip="172.16.10.50", ingress_interface="wan1")

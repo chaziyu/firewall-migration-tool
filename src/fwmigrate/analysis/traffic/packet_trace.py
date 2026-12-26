@@ -589,10 +589,37 @@ def trace_fortigate_packet(
                       "tone": "warn" if mode != "Policy NAT" else "info"})
 
     ret_summary: str | None = None
+    return_step_num = "6"
+    if is_allow and check_return:
+        if vip_name:
+            original = f"{d_ip}:{port_clean}" if port_clean else d_ip
+            mapped = f"{post_dst_ip}:{post_dst_port}" if post_dst_port else post_dst_ip
+            ingress_evidence["reverse_dnat"] = f"{mapped} → {original}"
+        if mode == "Policy NAT" and nat_flag != "enable":
+            ingress_evidence["reverse_snat"] = "Not required for modeled policy SNAT"
+        else:
+            ingress_evidence["reverse_snat"] = f"If forward SNAT occurs, restore reply destination to {s_ip}; allocation unverified"
+        if vip_name or mode != "Policy NAT" or nat_flag == "enable":
+            reply = []
+            if vip_name:
+                reply.append("Reverse DNAT: " + ingress_evidence["reverse_dnat"])
+            reply.append("Reverse SNAT: " + ingress_evidence["reverse_snat"])
+            steps.append({"step": "6", "stage": "Expected Reply Session NAT", "outcome": "; ".join(reply),
+                          "details": "Conditional on a matching stateful session and reply traversing the firewall. Not an independent outbound NAT policy lookup or verified session.",
+                          "tone": "info"})
+            return_step_num = "7"
     if is_allow and check_return and (reverse_iface != src_iface or ambiguous or ing_res["dynamic_routing"] or ing_res["unresolved_routes"]):
-        ret_summary = f"Reverse path unverified (configured candidates: {', '.join(reverse_paths) or 'none'}); potential asymmetric routing"
-        steps.append({"step": "6", "stage": "Return Path & Symmetry Check", "outcome": ret_summary,
-                      "details": "Selected ingress differs from configured reverse route; live routing and session state are required.", "tone": "warn"})
+        mismatch = src_iface != "-" and bool(reverse_paths) and src_iface not in reverse_paths
+        ret_summary = f"Reverse path unverified (configured candidates: {', '.join(reverse_paths) or 'none'})"
+        if mismatch:
+            ret_summary += "; potential asymmetric routing"
+            detail = "Selected ingress is absent from configured reverse-route candidates."
+        elif src_iface in reverse_paths:
+            detail = "Selected ingress is among configured reverse-route candidates; actual route selection is unverified."
+        else:
+            detail = "Configured reverse-route or ingress evidence is incomplete."
+        steps.append({"step": return_step_num, "stage": "Return Path & Symmetry Check", "outcome": ret_summary,
+                      "details": detail + " Live routing and session state are required.", "tone": "warn"})
     elif is_allow and check_return:
         ret_summary, ret_step, ret_warn = _build_return_path_step(
             "fortigate",
@@ -603,7 +630,7 @@ def trace_fortigate_packet(
             ing_winner,
             eg_winner,
             active_policy_routes=active_pr,
-            step_num="6",
+            step_num=return_step_num,
         )
         steps.append(ret_step)
         if ret_warn and not (src_iface == dst_iface and any("hairpin" in w for w in warnings)):
