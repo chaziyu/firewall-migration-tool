@@ -152,7 +152,9 @@ class MigrationApprovalService:
         if signed.get("envelope_type") != "pan_migration_draft":
             raise ValueError("A signed deterministic draft is required")
         state, draft, previous_approval = deterministic_state_builder(payload, entry)
-        body = draft.to_dict()
+        body = state.get('_draft_body')
+        if body is None:
+            body = draft.to_dict()
         if signed.get("digest") != body["digest"] or payload.get("draft_digest") != body["digest"]:
             raise ValueError("Draft is stale; prepare and review the current configuration")
         selected = payload.get("selected_groups")
@@ -161,6 +163,7 @@ class MigrationApprovalService:
             draft,
             selected,
             approved_groups=tuple("item:" + key for key in (previous_approval or {}).get("configuration", {})),
+            _body=body,
         )
         selected_set = set(selected)
         approved_rows = dict((previous_approval or {}).get("configuration", {}))

@@ -45,12 +45,18 @@ class PANSetRenderer:
 
     def _render_with_validation(self, plan, validation=None, *, dispositions=None,
                                 render_blockers=None, decision_keys=None,
-                                configure_paths=None, virtual_router_names=(), predecessors=None):
+                                configure_paths=None, virtual_router_names=(), predecessors=None,
+                                _prepared_validation=None):
         # Keep the renderer authoritative, including for direct callers.
         # The internal pipeline receives this same validation result for reporting.
         if predecessors is None:
             predecessors = policy_order_predecessors(plan)
-        actual_validation = validate_plan(plan, predecessors=predecessors)
+        # Only the private, server-retained path can supply a prevalidated plan.
+        # Public render() still recomputes validation and rejects mismatches.
+        if _prepared_validation is not None and _prepared_validation.plan is not plan:
+            raise ValueError("prepared validation belongs to a different plan")
+        actual_validation = (_prepared_validation if _prepared_validation is not None
+                             else validate_plan(plan, predecessors=predecessors))
         if validation is not None and validation != actual_validation:
             raise ValueError("validation result does not match this migration plan")
         validation = actual_validation

@@ -134,7 +134,8 @@ def register_migration_routes(
             document["draft_required"] = True
             # Retain only approval-relevant state; do not retain the cloned
             # analysis, review evidence, or redundant presentation data.
-            return {"state": {"decisions": state["decisions"], "target_context": None},
+            return {"state": {"decisions": state["decisions"], "target_context": None,
+                              "_draft_body": draft.to_dict()},
                     "draft": draft, "document": document}
         return cached_migration_review(entry, options, build, lookup_only=lookup_only)
 
@@ -165,7 +166,7 @@ def register_migration_routes(
                 "success": True, "source_digest": entry.source_digest,
                 "decisions": prepared["state"]["decisions"].to_dict(),
                 "decision_document": prepared["document"],
-                "draft": prepared["draft"].to_dict(),
+                "draft": prepared["state"]["_draft_body"],
             })
             _LOGGER.debug("offline PAN preparation %.1f ms, response %d bytes",
                           (perf_counter() - started) * 1000, response.calculate_content_length())
@@ -290,7 +291,7 @@ def register_migration_routes(
                    "service_name_overrides": context.get("service_names", {}),
                    "conversion_settings": context.get("conversion_settings", {})}
         retained = _workspace_draft(entry, options, lookup_only=True)
-        if retained is None or retained["draft"].to_dict()["digest"] != approval.get("draft_digest"):
+        if retained is None or retained["state"]["_draft_body"]["digest"] != approval.get("draft_digest"):
             return None
         return retained["draft"]
 

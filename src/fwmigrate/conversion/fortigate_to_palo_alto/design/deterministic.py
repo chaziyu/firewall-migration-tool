@@ -275,7 +275,6 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
         eligible = {(item.source_vdom or "root", item.source_name) for item in plan.services if item.status.value == "SUPPORTED"}
         if any((vdom, name) not in eligible for vdom, names in service_names.items() for name in names):
             raise ValueError("Service name overrides must select current supported services")
-    raw_plan = plan
     prepared_options = planner_options
     plan = allocate_plan_names(plan, destination, target_device, service_names)
     plan = bind_vip_external_zones(plan, settings, destination, target_device)
@@ -501,12 +500,14 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
             mapping_key = make_decision_key(finding['source_vdom'], 'interface', finding['source_name'], 'target_interface')
             finding['affected_keys'] = [row['group_key'] for row in configuration if mapping_key in row['dependencies']]
     return PANMigrationDraft(context, tuple(rows[key] for key in sorted(rows)), tuple(configuration), tuple(findings),
-                             design_digest(decisions.to_dict()), raw_plan, prepared_options)
+                             design_digest(decisions.to_dict()), plan, prepared_options,
+                             validation, predecessors, index,
+                             tuple((item.key, item.value) for item in provisional.decisions), requirements)
 
 
-def approve_draft(decisions, draft, selected_groups, *, approved_groups=()):
+def approve_draft(decisions, draft, selected_groups, *, approved_groups=(), _body=None):
     """Validate the entire selection before returning any confirmed decision."""
-    body = draft.to_dict()
+    body = draft.to_dict() if _body is None else _body
     rows = {row["decision_key"]: row for row in body["decisions"]}
     groups = {**rows, **{row["group_key"]: row for row in body["configuration"]}}
     if (not isinstance(selected_groups, list) or not selected_groups

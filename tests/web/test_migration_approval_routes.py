@@ -419,6 +419,8 @@ def test_services_scope_skips_traffic_planners_and_reuses_approved_plan(monkeypa
     from fwmigrate.application.migration import review
     from fwmigrate.conversion.fortigate_to_palo_alto.design import deterministic
     from fwmigrate.conversion.fortigate_to_palo_alto.application import review as pair_review
+    from fwmigrate.conversion.fortigate_to_palo_alto.rendering import renderer
+    from fwmigrate.conversion.fortigate_to_palo_alto.design.draft import PANMigrationDraft
 
     source = SOURCE + """config firewall service custom
     edit "SVC-HTTPS"
@@ -456,6 +458,10 @@ end
     assert all(row["family"] in {"service", "service_group", "source_sections"} for row in draft["configuration"])
     assert any(row["source_name"] == "SVC-HTTPS" and row["status"] == "READY" for row in draft["configuration"])
     assert any(row["source_name"] == "Outside selected Services scope" for row in draft["configuration"])
+    original_validate = renderer.validate_plan
+    original_serialize = PANMigrationDraft.to_dict
+    monkeypatch.setattr(renderer, "validate_plan", forbidden)
+    monkeypatch.setattr(PANMigrationDraft, "to_dict", forbidden)
     payload.update(draft_overrides=draft["context"]["overrides"],
                    service_name_overrides=draft["context"]["service_names"])
     result = approve(client, payload, data)
@@ -474,6 +480,8 @@ end
                                             "conversion_settings": {"planning_scope": "full"}}).status_code == 400
     # Cache eviction must fall back to authoritative scoped planning, not to
     # trusting the caller's draft or claiming a complete migration.
+    monkeypatch.setattr(renderer, "validate_plan", original_validate)
+    monkeypatch.setattr(PANMigrationDraft, "to_dict", original_serialize)
     client.application.extensions["analysis_cache"].release_derived()
     again = client.post("/api/migrate", json={**payload, "decision_document": document})
     assert again.status_code == 200, again.get_json()

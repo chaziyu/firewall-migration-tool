@@ -167,7 +167,11 @@ def run_migration_pipeline(
     planning_scope = settings.get('planning_scope', 'full')
     if planning_scope != 'full' and workflow_mode != 'OFFLINE_EXPORT':
         raise ValueError('Early selective planning requires offline export')
-    requirements = build_mapping_requirements(source, derived, include_configuration=approved_item_keys is not None, planning_scope=planning_scope)
+    retained = (_prepared_plan if workflow_mode == 'OFFLINE_EXPORT' and approved_item_keys is not None
+                and _prepared_plan is not None and _prepared_plan.context.get('source_digest') == source_digest
+                and _prepared_plan.context.get('conversion_settings', {}) == settings else None)
+    requirements = (retained.prepared_requirements if retained is not None and retained.prepared_requirements is not None
+                    else build_mapping_requirements(source, derived, include_configuration=approved_item_keys is not None, planning_scope=planning_scope))
     # Rebuild from current requirements so stale decision documents cannot keep
     # obsolete pending mappings alive. Confirmed values for still-relevant keys
     # are carried forward by build_decision_set.
@@ -193,21 +197,23 @@ def run_migration_pipeline(
             if isinstance(options, PANMigrationOptions) else options.get("service_names", {})),
             conversion_settings=(options.conversion_settings if isinstance(options, PANMigrationOptions) else options.get('conversion_settings', {})))
     actual_planner = planner or FortiGateToPaloAltoPlanner()
-    if (workflow_mode == 'OFFLINE_EXPORT' and approved_item_keys is not None
-            and _prepared_plan is not None and _prepared_plan.prepared_options == final_options):
-        plan = _prepared_plan.prepared_plan
+    reuse_prepared = (retained is not None and retained.prepared_options == final_options
+                      and retained.prepared_validation is not None
+                      and retained.prepared_validation.plan is retained.prepared_plan)
+    if reuse_prepared:
+        plan = retained.prepared_plan
     else:
         plan = actual_planner.plan(source, derived, options=final_options,
                                    **({"include_configuration": True} if approved_item_keys is not None else {}),
                                    **({"source_inventory": source_inventory} if source_inventory is not None else {}),
                                    **({"include_interface_zones": True} if include_interface_zones else {}))
-    from .planning.naming import allocate_plan_names
-    named_plan = allocate_plan_names(plan, target, target_device, final_options.service_names)
-    plan = named_plan if approved_item_keys is not None else replace(plan, static_routes=named_plan.static_routes,
-        addresses=tuple(named if item.source_kind == 'address6' else item for item, named in zip(plan.addresses, named_plan.addresses)),
-        address_groups=tuple(named if item.source_kind == 'address_group6' else item for item, named in zip(plan.address_groups, named_plan.address_groups)))
-    from .target.profile import bind_vip_external_zones
-    plan = bind_vip_external_zones(plan, final_options.conversion_settings, target, target_device)
+        from .planning.naming import allocate_plan_names
+        named_plan = allocate_plan_names(plan, target, target_device, final_options.service_names)
+        plan = named_plan if approved_item_keys is not None else replace(plan, static_routes=named_plan.static_routes,
+            addresses=tuple(named if item.source_kind == 'address6' else item for item, named in zip(plan.addresses, named_plan.addresses)),
+            address_groups=tuple(named if item.source_kind == 'address_group6' else item for item, named in zip(plan.address_groups, named_plan.address_groups)))
+        from .target.profile import bind_vip_external_zones
+        plan = bind_vip_external_zones(plan, final_options.conversion_settings, target, target_device)
 
     reuse_classifier = target_object_reuse_classifier or classify_target_object_reuse
     if workflow_mode == "OFFLINE_EXPORT":
@@ -216,8 +222,10 @@ def run_migration_pipeline(
         target_object_reuse = reuse_classifier(plan, target, target_device, allow_additive=True)
     else:
         target_object_reuse = reuse_classifier(plan, target, target_device)
-    predecessors = policy_order_predecessors(plan)
-    dependencies = build_plan_dependency_index(plan, current, predecessors=predecessors)
+    predecessors = retained.prepared_predecessors if reuse_prepared else policy_order_predecessors(plan)
+    same_mapping_values = reuse_prepared and retained.prepared_mapping_values == tuple((item.key, item.value) for item in current.decisions)
+    dependencies = (retained.prepared_index if same_mapping_values else
+                    build_plan_dependency_index(plan, current, predecessors=predecessors))
     target_plan_findings = validate_target_plan(
         plan, target_object_reuse, target_findings, current, dependencies
     )
@@ -236,6 +244,7 @@ def run_migration_pipeline(
     rendered, validation = PANSetRenderer()._render_with_validation(
         plan,
         predecessors=predecessors,
+        _prepared_validation=retained.prepared_validation if reuse_prepared else None,
         dispositions=dispositions,
         render_blockers=render_blockers,
         decision_keys=dependencies.decision_keys_by_item,

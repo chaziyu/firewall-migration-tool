@@ -38,6 +38,11 @@ class PANMigrationDraft:
     decision_state_digest: str | None = None
     prepared_plan: object = field(default=None, repr=False, compare=False)
     prepared_options: object = field(default=None, repr=False, compare=False)
+    prepared_validation: object = field(default=None, repr=False, compare=False)
+    prepared_predecessors: object = field(default=None, repr=False, compare=False)
+    prepared_index: object = field(default=None, repr=False, compare=False)
+    prepared_mapping_values: tuple = field(default=(), repr=False, compare=False)
+    prepared_requirements: object = field(default=None, repr=False, compare=False)
 
     def to_dict(self):
         body = {"envelope_type": "pan_migration_draft", "schema_version": 1,
