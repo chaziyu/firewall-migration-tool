@@ -96,7 +96,7 @@ jobs:
           python -m pytest -q tests/tsf/test_tsf_core.py tests/web/test_tsf_api.py tests/web/test_fmc_backup_routes.py tests/collection/cisco_ftd/test_fmc_backup_archive.py tests/tooling/test_build_wasm_exts.py tests/infrastructure/test_native_runtime.py
 
       - name: Test workbook and report parity
-        run: python -m pytest -q tests/reporting/test_engineer_excel.py tests/reporting/test_excel_pipeline_review_regressions.py
+        run: python -m pytest -q tests/reporting/test_engineer_excel.py tests/reporting/test_excel_pipeline_review_regressions.py tests/vendors/fortigate/test_operational_settings.py
 
       - name: Install frontend dependencies
         working-directory: src/frontend
