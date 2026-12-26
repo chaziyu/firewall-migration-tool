@@ -228,3 +228,20 @@ def test_report_sheet_groups_follow_frontend_sections():
     assert order_engineer_sheets(("Source Inventory", "Summary", "Addresses", "Source NAT")) == (
         "Summary", "Source NAT", "Addresses", "Source Inventory",
     )
+
+
+@pytest.mark.parametrize("defer_details", [False, True])
+def test_asa_source_sections_keep_object_keys_after_worksheet_rename(defer_details):
+    from fwmigrate.vendors.cisco_asa.source_report import CiscoASASourceReporter
+    from fwmigrate.vendors.cisco_asa.web_report.shared import build_source_sections
+
+    analysis = CiscoASASourceReporter().analyze_source(
+        "object network HOST_A\n host 192.0.2.1\n"
+        "object-group network GROUP_A\n network-object object HOST_A\n"
+        "object service SERVICE_A\n service tcp destination eq 443\n"
+    )
+    source = build_source_sections(analysis.config, defer_details)
+    assert [row["name"] for row in source["addresses"]] == ([] if defer_details else ["HOST_A"])
+    assert [row["name"] for row in source["address_groups"]] == ["GROUP_A"]
+    assert [row["name"] for row in source["services"]] == ["SERVICE_A"]
+    assert not {"addresses", "address_groups", "services"} & source["other_source"].keys()

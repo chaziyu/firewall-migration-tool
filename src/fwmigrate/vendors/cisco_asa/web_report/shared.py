@@ -28,8 +28,8 @@ from ..presentation_schema import SOURCE_SECTIONS
 def build_source_sections(config, defer_details):
     source = {}
     for section, spec in SOURCE_SECTIONS.items():
-        if defer_details and section == "Network Objects":
-            source["network_objects"] = []
+        if defer_details and section == "Addresses":
+            source["addresses"] = []
             continue
         records = getattr(config, spec[0], ()) or ()
         singleton = bool(getattr(type(records), "model_fields", None))
@@ -88,9 +88,9 @@ def build_source_sections(config, defer_details):
     source = {
         "interfaces": source.pop("interfaces"),
         "zones": source.pop("zones"),
-        "addresses": source.pop("network_objects"),
-        "address_groups": source.pop("network_groups"),
-        "services": source.pop("service_objects"),
+        "addresses": source.pop("addresses"),
+        "address_groups": source.pop("address_groups"),
+        "services": source.pop("services"),
         "service_groups": source.pop("service_groups"),
         "schedules": source.pop("time_ranges"),
         "acl_rules": source.pop("acl_rules"),
