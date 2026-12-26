@@ -11,11 +11,9 @@ from .artifact_eligibility import (
 )
 from .decision_documents import (
     build_decision_document,
-    confirm_mapping_decisions,
     load_decision_document,
     options_mapping,
 )
-from .deployment_feedback import deployment_validation_feedback
 from .review import (
     InterfaceMappingConfirmationError,
     auto_review_results,
@@ -50,7 +48,7 @@ from ..target.evidence import (
     target_evidence_changed,
     target_evidence_identity,
 )
-from ..target.intent import apply_target_intent, export_target_intent
+from ..target.intent import apply_target_intent
 from ..target.object_reuse import classify_target_object_reuse
 from ..target.plan_validation import assess_target_plan, validate_target_plan
 from ..target.suggestions import target_device_metadata, target_devices, target_serial
@@ -71,9 +69,7 @@ __all__ = [
     "build_decision_document",
     "load_decision_document",
     "options_mapping",
-    "deployment_validation_feedback",
     "build_review_state",
-    "confirm_mapping_decisions",
     "evidence_summary",
     "auto_review_results", "decision_evidence",
     "PANAutomationMode", "PANDecisionMode", "PANDecisionReviewState",
@@ -83,7 +79,7 @@ __all__ = [
     "apply_zone_to_members", "rule_affected_decision_keys", "build_plan_dependency_index",
     "item_key", "build_support_guidance", "reconcile_target_evidence",
     "target_evidence_changed", "target_evidence_identity", "apply_target_intent",
-    "export_target_intent", "classify_target_object_reuse", "assess_target_plan",
+    "classify_target_object_reuse", "assess_target_plan",
     "validate_target_plan", "target_device_metadata", "target_devices", "validate_plan",
     "discover_target_candidates", "suggest_from_target", "validate_against_target",
     "build_mapping_requirements", "build_review_context", "build_review_evidence",

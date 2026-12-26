@@ -1,6 +1,6 @@
 from dataclasses import asdict
 
-from .. import PANMigrationDecisionSet, apply_explicit_options
+from .. import PANMigrationDecisionSet
 from ..target.evidence import bind_legacy_target_evidence
 
 _DECISION_FORMAT_VERSION = 4
@@ -51,7 +51,3 @@ def options_mapping(options):
     if options.service_names:
         mapping['service_names'] = {vdom: dict(names) for vdom, names in options.service_names.items()}
     return mapping
-
-
-def confirm_mapping_decisions(decision_set, options, config):
-    return apply_explicit_options(config, decision_set, options)

@@ -2,9 +2,7 @@ from tests.support.web import approved_migrate, approved_payload
 import io
 import json
 import zipfile
-from types import SimpleNamespace
 from fwmigrate.web import create_app
-from fwmigrate.conversion.fortigate_to_palo_alto.application import deployment_validation_feedback
 from pathlib import Path
 
 MIGRATION_FIXTURE = Path(__file__).parents[1] / "fixtures" / "fortigate" / "palo_alto_mvp.conf"
@@ -440,19 +438,6 @@ def test_vsys_only_mapping_renders_objects_and_keeps_policy_for_review():
         commands = archive.read("palo_alto_config.set").decode()
     assert "allow-web" not in commands
     assert any(item["source_name"] == "allow-web" and not item["renderable"] for item in plan["report"]["items"])
-
-
-def test_candidate_validation_failure_maps_to_rendered_migration_item_when_unique():
-    rendered = SimpleNamespace(report={"items": [{"source_vdom": "root", "source_kind": "service",
-        "source_name": "web-https", "target_name": "web-https", "decision_keys": ["decision-1"], "commands": [
-            "set vsys vsys1 service web-https protocol tcp port 443"]}]})
-    document = {"decisions": [{"source_vdom": "root", "source_name": "web-https", "key": "decision-1"},
-                              {"source_vdom": "root", "source_name": "web-https", "key": "wrong-kind-decision"}]}
-    validation = SimpleNamespace(status="FAILED", response="validation error: service web-https is invalid")
-    feedback = deployment_validation_feedback(rendered, document, validation)
-    assert feedback["mapping_status"] == "MAPPED"
-    assert feedback["migration_items"][0]["decision_keys"] == ["decision-1"]
-    assert feedback["migration_items"][0]["generated_commands"][0].endswith("port 443")
 
 
 def test_terraform_endpoints_are_removed():
