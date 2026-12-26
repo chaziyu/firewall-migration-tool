@@ -328,3 +328,59 @@ end
         for row in sections["extraction_coverage"]
     )
     check_exports(result, [("WAF Profiles", "Child Settings", "20000000")])
+
+
+def test_email_alerts_and_custom_replacement_messages_cross_surface():
+    reporter = FortiGateSourceReporter()
+    result = reporter.analyze_source("""config alertemail setting
+ set mailto1 "admin@example.test"
+ set filter-mode category
+ set email-interval 2
+ set IPS-logs enable
+ set HA-logs disable
+end
+config system email-server
+ set server "smtp.example.test"
+ set port 587
+ set security starttls
+ set authenticate enable
+ set password ENC synthetic-email-secret
+end
+config system replacemsg alertmail "alertmail-virus"
+end
+config system replacemsg alertmail "alertmail-block"
+ set buffer "Custom notification"
+ set format text
+end
+""")
+    sections = reporter.build_preview(result)["sections"]
+    alerts = {row["source_path"]: row for row in sections["email_alerts"]}
+    assert alerts["alertemail setting"]["mailto1"] == "admin@example.test"
+    assert alerts["alertemail setting"]["email_interval"] == 2
+    assert alerts["alertemail setting"]["ips_logs"] == "enable"
+    assert alerts["system email-server"]["server"] == "smtp.example.test"
+    assert alerts["system email-server"]["password_configured"] is True
+    assert "synthetic-email-secret" not in str(sections)
+    assert len(sections["replacement_messages"]) == 1
+    assert sections["replacement_messages"][0]["name"] == "alertmail-block"
+    assert sections["replacement_messages"][0]["extraction_status"] == "SOURCE_ONLY"
+    check_exports(result, [
+        ("Email Alerts", "Value", "admin@example.test"),
+        ("Email Alerts", "Value", "smtp.example.test"),
+        ("Replacement Messages", "Name", "alertmail-block"),
+        ("Replacement Messages", "Extraction Status", "Source Only"),
+    ])
+
+
+def test_empty_email_and_message_defaults_do_not_create_report_sections():
+    reporter = FortiGateSourceReporter()
+    result = reporter.analyze_source("""config alertemail setting
+end
+config system email-server
+end
+config system replacemsg alertmail "alertmail-virus"
+end
+""")
+    sections = reporter.build_preview(result)["sections"]
+    assert not sections["email_alerts"]
+    assert not sections["replacement_messages"]

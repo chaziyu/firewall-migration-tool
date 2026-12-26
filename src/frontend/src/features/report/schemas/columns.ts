@@ -125,6 +125,7 @@ export const FORTIGATE_COLUMNS: Record<string, string[]> = {
   ssl_vpn_clients: ['name', 'vdom', 'interface', 'server', 'port', 'status', 'psk_configured'],
   schedules: ['name', 'vdom', 'type', 'days', 'start', 'end'],
   source_inventory: ['source_path', 'name', 'vdom', 'cli_scope', 'parent_objects', 'extraction_status', 'start_line_number', 'end_line_number'],
+  replacement_messages: ['name', 'category', 'format', 'header', 'vdom', 'extraction_status'],
   extraction_coverage: ['source_path', 'status', 'source_records', 'typed_objects', 'source_only_records', 'empty_sections', 'model_gaps', 'typed_with_additional_settings'],
 }
 

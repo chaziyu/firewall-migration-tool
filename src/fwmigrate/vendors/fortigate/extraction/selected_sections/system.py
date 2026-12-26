@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ...model.selected_sections import (
+    FGEmailAlertSettings, FGEmailServer,
     FGKerberosKeytab, FGSystemNTP, FGNTPServerEntry, FGSystemNetflow, FGNetflowCollector,
     FGSystemHA, FGHAMgmtInterface,
     FGSNMPCommunity, FGSNMPCommunityHost, FGSNMPUser, FGLDAPServer, FGRADIUSServer, FGTACACSServer, FGFSSOServer, FGFSSOPolling,
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
 
 from .shared import (
     _assign_numeric_id,
+    _extract_config_settings,
     _secret_present,
 )
 
@@ -227,3 +229,23 @@ def _extract_fortianalyzer_setting(tree, config, path: str, target_name: str):
         values = source_model_kwargs(evaluation, model_type=FGFortiAnalyzerSetting, vdom=source.vdom)
         values["target_name"] = target_name
         config.fortianalyzer_settings.append(FGFortiAnalyzerSetting(**values))
+
+
+def _extract_email_settings(tree, config):
+    _extract_config_settings(
+        tree, config, "alertemail setting", "email_alert_settings", FGEmailAlertSettings,
+        field_map={"IPS-logs": "ips_logs", "HA-logs": "ha_logs", "IPsec-errors-logs": "ipsec_errors_logs", "FDS-update-logs": "fds_update_logs", "PPP-errors-logs": "ppp_errors_logs", "FDS-license-expiring-warning": "fds_license_expiring_warning", "FIPS-CC-errors": "fips_cc_errors", "FSSO-disconnect-logs": "fsso_disconnect_logs", "FDS-license-expiring-days": "fds_license_expiring_days"},
+        skip_empty=True,
+    )
+    path = "system email-server"
+    for source in iter_section_configs(tree, path):
+        if not source.config.commands:
+            continue
+        evaluation = evaluate_config(path, source.config)
+        values = source_model_kwargs(evaluation, model_type=FGEmailServer, vdom=source.vdom)
+        # Only report the presence of SMTP credentials, never the credential.
+        if "password" in evaluation.explicit_fields or "password" in evaluation.unset_fields:
+            values["password_configured"] = _secret_present(source.config, "password")
+        for key in ("password", "unparsed_password", "unsupported_append_password"):
+            values["raw_extra"].pop(key, None)
+        config.email_servers.append(FGEmailServer(**values))

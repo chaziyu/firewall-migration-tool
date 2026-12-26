@@ -127,6 +127,8 @@ from .vpn import (
     _vpn_phase2_rows,
 )
 from .system import (
+    _email_alert_rows,
+    _replacement_message_rows,
     _admin_permission_rows,
     _admin_profile_rows,
     _administrator_rows,
@@ -219,6 +221,8 @@ def rows_for_sheet(
         "SSL VPN Portals": _ssl_portal_rows,
         "SSL VPN Authentication Rules": _ssl_auth_rule_rows,
         "NTP Settings": _ntp_setting_rows,
+        "Email Alerts": _email_alert_rows,
+        "Replacement Messages": _replacement_message_rows,
         "NTP Servers": _ntp_server_rows,
         "System Global": _system_global_rows,
         "VDOM Operating Settings": _system_settings_rows,

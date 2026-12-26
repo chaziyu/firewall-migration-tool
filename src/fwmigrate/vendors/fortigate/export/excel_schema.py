@@ -7,7 +7,7 @@ from fwmigrate.source_reporting.engineer_excel import ENGINEER_HEADERS, hidden_e
 
 SHEET_ORDER: tuple[str, ...] = (
     "Summary", "Config Findings", "Review Summary",
-    "DNS Settings", "NTP Settings", "NTP Servers", "System Global", "VDOM Operating Settings", "IKE Settings", "NetFlow Collectors", "IPAM Pools", "IPAM Rules",
+    "DNS Settings", "NTP Settings", "NTP Servers", "Email Alerts", "Replacement Messages", "System Global", "VDOM Operating Settings", "IKE Settings", "NetFlow Collectors", "IPAM Pools", "IPAM Rules",
     "Interfaces", "Interface Secondary IPs", "Zones",
     "Addresses", "Wildcard FQDN", "Address Groups", "Services", "Service Groups",
     "Service Categories", "Derived Service Expansions",
@@ -60,6 +60,8 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
     "Automation Chain": ("Stitch", "Status", "Trigger", "Order", "Action ID", "Action", "Required", "Delay", "VDOM", "CLI Scope"),
     "DNS Settings": ("Setting", "Value", "Source Path", "Analysis Status", "Review Reasons"),
     "NTP Settings": ("Setting", "Value", "Source Path", "Analysis Status", "Review Reasons"),
+    "Email Alerts": ("Configuration", "VDOM", "Source Path", "Setting", "Value"),
+    "Replacement Messages": ("Name", "Category", "VDOM", "Source Path", "Format", "Header", "Extraction Status", "Additional Settings", "Line Start", "Line End"),
     "NTP Servers": ("Server ID", "Setting", "Value", "Source Path", "Analysis Status", "Review Reasons"),
     "System Global": (
         "Hostname", "VDOM Mode", "Admin HTTP Port", "Admin HTTPS Port", "Admin SSH Port",

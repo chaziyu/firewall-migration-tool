@@ -283,6 +283,13 @@ export function singletonPropertyGroups(
       ['Expiration', ['expire_status', 'expire_day']],
       ['Complexity', ['min_lower_case_letter', 'min_upper_case_letter', 'min_non_alphanumeric', 'min_number']],
     ], 'Other password settings')
+  } else if (subsection === 'email_alerts') {
+    applyGroupedScalars([
+      ['Configuration', ['name', 'source_path', 'vdom']],
+      ['Email recipients', ['username', 'mailto1', 'mailto2', 'mailto3', 'reply_to']],
+      ['SMTP transport', ['type', 'server', 'port', 'security', 'authenticate', 'password_configured', 'ssl_min_proto_version', 'validate_server', 'interface_select_method', 'interface', 'source_ip', 'source_ip6']],
+      ['Alert filters', ['filter_mode', 'severity', 'email_interval']],
+    ], 'Notification settings')
   } else if (subsection === 'system_global') {
     applyGroupedScalars(SYSTEM_GLOBAL_GROUPS, 'Other global settings')
   } else if (subsection === 'system_settings') {
@@ -391,7 +398,7 @@ export function singletonPropertyGroups(
 }
 
 const SINGLETON_TAB_LABELS: Readonly<Record<string, string>> = {
-  system_global: 'Global', system_dns: 'DNS', system_ntp: 'NTP',
+  system_global: 'Global', system_dns: 'DNS', system_ntp: 'NTP', email_alerts: 'Email Alerts',
   system_settings: 'Settings', ssh_settings: 'SSH', ha_config: 'HA', ha_configs: 'HA',
   system_password_policies: 'Password Policy', snmp_sysinfo: 'SNMP System',
   fortiguard: 'FortiGuard', log_settings: 'Settings', log_threat_weights: 'Threat Weights',
@@ -410,7 +417,7 @@ const SYSTEM_SETTINGS_SECTIONS = new Set([
   'log_threat_weights', 'syslog_settings', 'fortianalyzer_settings',
   'log_fortiguard_settings', 'log_memory_settings', 'log_disk_settings', 'ssl_vpn_settings',
 ])
-const FORTIGATE_SETTINGS_SECTIONS = new Set(['ips_settings', 'antivirus_settings', 'router_settings', 'system_ike'])
+const FORTIGATE_SETTINGS_SECTIONS = new Set(['email_alerts', 'ips_settings', 'antivirus_settings', 'router_settings', 'system_ike'])
 
 export function isScopedSettingsSection(section: string, vendor?: string): boolean {
   if (vendor === 'juniper_srx' && ['system_dns', 'system_ntp', 'syslog_settings'].includes(section)) return false

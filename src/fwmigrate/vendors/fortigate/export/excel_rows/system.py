@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Iterator, Mapping, Sequence
 
 from fwmigrate.source_reporting.identity_names import directory_group_fields
 from ...security.extraction import sanitize_source_attributes
+from ...report_values import email_alert_records, replacement_message_rows
 from ...relationships.references import (
     resolve_auth_schemes,
 )
@@ -390,3 +391,29 @@ def _ntp_server_rows(
             rows.append(row)
 
     return rows
+
+
+def _email_alert_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
+    del headers
+    for path, name, item in email_alert_records(context.config):
+        for key, value in item.model_dump(exclude_none=True, exclude={"vdom", "raw_extra", "explicit_fields"}).items():
+            yield {
+                "Configuration": name, "VDOM": item.vdom, "Source Path": path,
+                "Setting": key.replace("_", " ").title(), "Value": value,
+            }
+        if item.raw_extra:
+            yield {
+                "Configuration": name, "VDOM": item.vdom, "Source Path": path,
+                "Setting": "Additional Settings", "Value": sanitize_source_attributes(item.raw_extra),
+            }
+
+
+def _replacement_message_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
+    del headers
+    for row in replacement_message_rows(context.extracted.source_objects):
+        yield {
+            "Name": row["name"], "Category": row["category"], "VDOM": row["vdom"],
+            "Source Path": row["source_path"], "Format": row["format"], "Header": row["header"],
+            "Extraction Status": "Source Only", "Additional Settings": row["settings"],
+            "Line Start": row["start_line_number"], "Line End": row["end_line_number"],
+        }

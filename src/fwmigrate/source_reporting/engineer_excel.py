@@ -126,7 +126,7 @@ _SHEET_GROUPS = {
     )),
     "System & Logs": ("475569", (
         "System Global|System Settings|VDOM Operating Settings|Device Setup|Device Settings|DNS|DNS Settings|"
-        "NTP|NTP Settings|NTP Servers|HA Configuration|Failover|Management Access|HTTP Server|"
+        "NTP|NTP Settings|NTP Servers|Email Alerts|Replacement Messages|HA Configuration|Failover|Management Access|HTTP Server|"
         "SSH Proxy Settings|SNMP|SNMP Communities|SNMP Users|Syslog Settings|Logging|Log Forwarding Profiles|"
         "Log Setting Categories|FortiGuard|FortiClient EMS|Automation Stitches|Automation Triggers|"
         "Automation Actions|Automation Chain|Panorama Scopes|Contexts|Domains|Scope|Chassis Cluster|"

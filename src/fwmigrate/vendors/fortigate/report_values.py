@@ -146,3 +146,34 @@ def fctems_inventory_counts(items) -> dict[str, int]:
         "partial_configuration": states["Partial configuration"],
         "review_required": states["Review required"],
     }
+
+
+def email_alert_records(config):
+    """Keep SMTP transport and alert settings separately scoped in one report section."""
+    for path, name, items in (
+        ("alertemail setting", "Alert Settings", config.email_alert_settings),
+        ("system email-server", "SMTP Server", config.email_servers),
+    ):
+        for item in items:
+            yield path, name, item
+
+
+def replacement_message_rows(records):
+    """Project customized source evidence only; empty templates stay in diagnostics."""
+    for record in records:
+        parts = record.source_path.split(maxsplit=3)
+        if len(parts) < 3 or parts[:2] != ["system", "replacemsg"] or not record.commands:
+            continue
+        name = record.object_name or (parts[3].strip('"') if len(parts) > 3 else None)
+        if not name:
+            continue
+        # Use the sanitized source inventory, not unsanitized CLI or HTML rendering.
+        values = sanitize_source_attributes(record.values, preserve_keys=True)
+        yield {
+            "name": name, "category": parts[2], "vdom": record.vdom,
+            "source_path": record.source_path, "extraction_status": "SOURCE_ONLY",
+            "format": values.get("format"), "header": values.get("header"),
+            "settings": values,
+            "start_line_number": record.start_line_number,
+            "end_line_number": record.end_line_number,
+        }
