@@ -11,6 +11,7 @@ from fwmigrate.application.migration.artifact_integrity import verify_envelope
 from fwmigrate.web_support.request_source import (
     _require_complete_collection,
     analyze_request_source,
+    cached_migration_review,
     resolve_entry_source_text,
 )
 
@@ -50,7 +51,7 @@ def register_palo_alto_to_cisco_ftd_routes(app):
         ):
             if payload.get("target_metadata") is not None:
                 raise ValueError("Target metadata requires a destination snapshot")
-            return {}
+            return {}, None
         entry = analyze_request_source(payload, "cisco_ftd", target=True, use_cache=True)
         _require_complete_collection(entry)
         text = resolve_entry_source_text(entry)
@@ -58,7 +59,7 @@ def register_palo_alto_to_cisco_ftd_routes(app):
             "target": entry.analysis,
             "target_source_text": text,
             "target_metadata": payload.get("target_metadata"),
-        }
+        }, entry
 
     def approved_artifact(app_mod, payload, entry):
         artifact = app_mod.verify_export_artifact(verify_envelope(payload.get("artifact")))
@@ -132,8 +133,8 @@ def register_palo_alto_to_cisco_ftd_routes(app):
                     "success": True,
                     "document": app_mod.export_decisions(entry.source_digest, options),
                 })
-            destination = target_evidence(payload)
-            review = app_mod.build_review(entry.analysis, options, entry.source_digest, **destination)
+            destination, target_entry = target_evidence(payload)
+            review = cached_migration_review(entry, options, app_mod.build_review, target_entry=target_entry, **destination)
             if action == "requirements":
                 return jsonify({
                     "success": True,
@@ -162,7 +163,7 @@ def register_palo_alto_to_cisco_ftd_routes(app):
                 })
             if action == "build":
                 approval = verify_envelope(payload.get("approval"))
-                artifact = app_mod.build_artifact(entry.analysis, options, entry.source_digest, approval, **destination)
+                artifact = app_mod.build_artifact(entry.analysis, options, entry.source_digest, approval, _prepared_review=review, **destination)
                 return jsonify({
                     "success": True,
                     "artifact": artifact,

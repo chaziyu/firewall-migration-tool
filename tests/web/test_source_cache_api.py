@@ -15,6 +15,7 @@ from fwmigrate.web_support.request_source import (
     _source_session_id,
     analyze_request_source,
     cache_source_analysis,
+    cached_migration_review,
     compute_source_digest,
 )
 
@@ -319,3 +320,38 @@ def test_reset_during_analysis_does_not_remove_another_sessions_shared_core():
     coordinator.reset_session("second")
     assert not cache.has_valid(vendor, digest)
     assert sealed.get_text(vendor, digest) is None
+
+
+def test_migration_review_cache_is_session_and_evidence_bound():
+    app = create_app({"TESTING": True, "WEB_MODE": "local"})
+    cache = AnalysisCache(max_bytes=1_000_000)
+    app.extensions["analysis_cache"] = cache
+    source = RequestSource("fortigate", "source", {"source": True}, cache_key=("fortigate", "source"))
+    target = RequestSource("palo_alto", "target", {"target": True}, cache_key=("palo_alto", "target"))
+    cache.put(*source.cache_key, source.analysis)
+    cache.put(*target.cache_key, target.analysis)
+    calls = []
+
+    def build(analysis, options, digest, **destination):
+        calls.append((options, destination))
+        return {"draft": {"value": len(calls)}, "plan": ("item",)}
+
+    with app.test_request_context("/api/test"):
+        session_id = _source_session_id()
+        first = cached_migration_review(source, {"zone": "LAN"}, build)
+        first.pop("plan")  # API projection must not mutate the retained review.
+        assert cached_migration_review(source, {"zone": "LAN"}, build)["plan"] == ("item",)
+        assert len(calls) == 1
+        cached_migration_review(source, {"zone": "DMZ"}, build)
+        cached_migration_review(source, {"zone": "LAN"}, build, target_entry=target,
+                                target=target.analysis, target_metadata={"context": "vsys1"})
+        cached_migration_review(source, {"zone": "LAN"}, build, target_entry=target,
+                                target=target.analysis, target_metadata={"context": "vsys1"})
+        assert len(calls) == 3
+        cached_migration_review(source, {"zone": "LAN"}, build, target_entry=target,
+                                target=target.analysis, target_metadata={"context": "vsys2"})
+        assert len(calls) == 4
+    with app.test_request_context("/api/test"):
+        assert _source_session_id() != session_id
+        cached_migration_review(source, {"zone": "LAN"}, build)
+        assert len(calls) == 5

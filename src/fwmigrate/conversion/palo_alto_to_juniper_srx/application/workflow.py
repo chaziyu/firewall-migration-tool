@@ -90,8 +90,8 @@ def approve_design(review, signed_draft, selected_items):
     return approve_draft(review["plan"], review["draft"], selected_items, review.get("target_evidence"))
 
 
-def build_artifact(analysis, options, source_digest, approval, *, target=None, target_source_text=None, target_metadata=None):
-    review = build_review(analysis, options, source_digest, target=target,
+def build_artifact(analysis, options, source_digest, approval, *, target=None, target_source_text=None, target_metadata=None, _prepared_review=None):
+    review = _prepared_review if _prepared_review is not None else build_review(analysis, options, source_digest, target=target,
                           target_source_text=target_source_text, target_metadata=target_metadata)
     selected, rendered = validate_approval(review["plan"], review["draft"], approval, review.get("target_evidence"))
     command_bytes = rendered.command_text.encode("utf-8")

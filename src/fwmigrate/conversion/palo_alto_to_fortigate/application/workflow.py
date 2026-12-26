@@ -36,7 +36,7 @@ def run_migration_pipeline(analysis, options=None, *, target=None, target_digest
     return plan, rendered, parsed
 
 
-def build_review(analysis, options, source_digest, *, target=None, target_digest=None):
+def build_review(analysis, options, source_digest, *, target=None, target_digest=None, _include_plan=False):
     requested = options if isinstance(options, FGMigrationOptions) else FGMigrationOptions(**(options or {}))
     evidence = build_target_evidence(target, target_digest) if target is not None else None
     parsed, proposals = build_target_proposals(analysis.config, analysis.derived, requested, evidence)
@@ -62,7 +62,8 @@ def build_review(analysis, options, source_digest, *, target=None, target_digest
                                       requested_options=requested.to_dict(), proposals=proposals, effective_values=effective)
     return {"draft": draft, "requirements": requirements, "decisions": build_decision_set(requirements),
             "resolved_options": parsed.to_dict(), "proposals": proposals, "effective_values": effective,
-            "issues": build_review_issues(rendered.report), "report": rendered.report}
+            "issues": build_review_issues(rendered.report), "report": rendered.report,
+            **({"_plan": plan} if _include_plan else {})}
 
 
 def approve_design(review, signed_draft, selected):
@@ -72,10 +73,10 @@ def approve_design(review, signed_draft, selected):
     return approve_draft(draft, selected)
 
 
-def build_artifact(analysis, options, source_digest, approval, *, target=None, target_digest=None):
-    review = build_review(analysis, options, source_digest, target=target, target_digest=target_digest)
+def build_artifact(analysis, options, source_digest, approval, *, target=None, target_digest=None, _prepared_review=None):
+    review = _prepared_review if _prepared_review is not None else build_review(analysis, options, source_digest, target=target, target_digest=target_digest, _include_plan=True)
     approved = validate_approval(approval, review["draft"])
-    _, rendered, _ = run_migration_pipeline(analysis, review["resolved_options"], target=target, target_digest=target_digest, approved=approved)
+    rendered = FGCLIRenderer().render(review["_plan"], FGMigrationOptions(**review["resolved_options"]), approved=approved)
     report = {**rendered.report, "source_digest": source_digest, "target_digest": target_digest,
               "effective_values": review["effective_values"], "target_proposals": review["proposals"],
               "approved_design_digest": approval["draft_digest"], "workflow_mode": review["draft"]["context"]["workflow_mode"],

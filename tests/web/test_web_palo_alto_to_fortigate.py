@@ -422,3 +422,37 @@ def test_extraction_issues_still_block_entire_conversion():
         for item in review["draft"]["configuration"]
         if item["family"] in {"address", "service", "policy"}
     )
+
+
+def test_prepare_approve_build_reuse_exact_planning_input(setup_reverse, monkeypatch):
+    from fwmigrate.conversion.palo_alto_to_fortigate.planner import PaloAltoToFortiGatePlanner
+
+    client, payload = setup_reverse
+    preview = client.post("/api/preview", data={
+        "source_vendor": "palo_alto",
+        "file": (io.BytesIO(SOURCE.encode()), "panos.xml"),
+        "defer_details": "true",
+    })
+    assert preview.status_code == 200
+    evidence = preview.get_json()
+    payload = {"source_digest": evidence["source_digest"], "options": payload["options"]}
+    if evidence.get("evidence_id"):
+        payload["evidence_id"] = evidence["evidence_id"]
+    calls = []
+    original = PaloAltoToFortiGatePlanner.plan
+
+    def counted(self, *args, **kwargs):
+        calls.append(1)
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(PaloAltoToFortiGatePlanner, "plan", counted)
+    artifact, approval = approved_artifact(client, payload)
+    assert len(calls) == 1
+    assert artifact["command_count"] > 0
+    assert artifact["report"]["approved_design_digest"] == approval["draft_digest"]
+    assert client.post(PREFIX + "/commands", json={"artifact": artifact}).status_code == 200
+    assert len(calls) == 1
+    changed = deepcopy(payload)
+    changed["options"]["zones"]["trust"] = "changed-zone"
+    assert client.post(PREFIX + "/build", json={**changed, "approval": approval}).status_code == 400
+    assert len(calls) == 2

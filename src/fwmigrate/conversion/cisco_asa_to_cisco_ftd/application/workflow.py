@@ -185,8 +185,9 @@ def build_artifact(
     target=None,
     target_source_text=None,
     target_metadata=None,
+    _prepared_review=None,
 ):
-    review = build_review(
+    review = _prepared_review if _prepared_review is not None else build_review(
         analysis,
         options,
         source_digest,

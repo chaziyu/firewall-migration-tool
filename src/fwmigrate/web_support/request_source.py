@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import logging
 import secrets
+from time import perf_counter
 from typing import Any
 
 from flask import current_app, has_app_context, has_request_context, request, session
@@ -216,3 +220,55 @@ def resolve_entry_source_text(entry: AnalysisResult) -> str:
         if text is not None:
             return text
     raise ValueError("Source configuration text is unavailable")
+
+
+def cached_migration_review(entry, options, builder, *, target_entry=None, **destination):
+    """Retain deterministic review work in the existing bounded analysis cache.
+
+    Both source and destination have already been resolved through request-owned
+    evidence. No plan or approval supplied by the caller enters this cache.
+    """
+    def build():
+        started = perf_counter()
+        try:
+            return builder(entry.analysis, options, entry.source_digest, **destination)
+        finally:
+            logging.getLogger(__name__).debug(
+                "migration review %s built in %.1f ms",
+                builder.__module__, (perf_counter() - started) * 1000,
+            )
+
+    cache = build_app_dependencies(use_cache=True).analysis_cache
+    session_id = _source_session_id()
+    if cache is None or not entry.cache_key or not session_id:
+        return build()
+    if destination.get("target") is not None and (target_entry is None or not target_entry.cache_key):
+        return build()
+
+    def evidence_identity(value):
+        return None if value is None else (
+            value.source_vendor, value.source_digest, value.evidence_id,
+            str(value.collection_status),
+        )
+
+    # Keep list order and mapping insertion order: any input difference can
+    # safely miss the cache, but must never reuse a different design.
+    context = {
+        "source": evidence_identity(entry),
+        "target": evidence_identity(target_entry),
+        "options": options,
+        "metadata": destination.get("target_metadata"),
+        "target_digest": destination.get("target_digest"),
+        "include_plan": destination.get("_include_plan", False),
+    }
+    digest = hashlib.sha256(json.dumps(context, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+    key = f"migration.review.{session_id}.{builder.__module__}.{digest}"
+    started = perf_counter()
+    review = cache.get_or_build_derived(*entry.cache_key, key, build)
+    logging.getLogger(__name__).debug(
+        "migration review %s resolved in %.1f ms",
+        builder.__module__, (perf_counter() - started) * 1000,
+    )
+    # Callers may remove internal fields before JSON projection, not mutate
+    # the retained review or its plan.
+    return dict(review)

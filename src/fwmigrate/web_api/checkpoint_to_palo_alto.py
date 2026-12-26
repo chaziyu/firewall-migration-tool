@@ -11,6 +11,7 @@ from fwmigrate.application.migration.artifact_integrity import verify_envelope
 from fwmigrate.web_support.request_source import (
     _require_complete_collection,
     analyze_request_source,
+    cached_migration_review,
     resolve_entry_source_text,
 )
 
@@ -91,7 +92,7 @@ def register_checkpoint_to_palo_alto_routes(app):
                 "target_metadata": target_metadata,
             }
             if action == "decisions/export":
-                review = app_mod.build_review(entry.analysis, options, entry.source_digest, **kwargs)
+                review = cached_migration_review(entry, options, app_mod.build_review, target_entry=target, **kwargs)
                 return jsonify(
                     {
                         "success": True,
@@ -100,9 +101,10 @@ def register_checkpoint_to_palo_alto_routes(app):
                 )
             if action == "build":
                 approval = verify_envelope(payload.get("approval"))
-                artifact = app_mod.build_artifact(entry.analysis, options, entry.source_digest, approval, **kwargs)
+                review = cached_migration_review(entry, options, app_mod.build_review, target_entry=target, **kwargs)
+                artifact = app_mod.build_artifact(entry.analysis, options, entry.source_digest, approval, _prepared_review=review, **kwargs)
                 return jsonify({"success": True, "artifact": artifact})
-            review = app_mod.build_review(entry.analysis, options, entry.source_digest, **kwargs)
+            review = cached_migration_review(entry, options, app_mod.build_review, target_entry=target, **kwargs)
             if action == "design/approve":
                 draft = verify_envelope(payload.get("draft"))
                 approval = app_mod.approve_design(review, draft, payload.get("selected_items"))

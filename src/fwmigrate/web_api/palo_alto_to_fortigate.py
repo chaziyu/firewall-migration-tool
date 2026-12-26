@@ -6,7 +6,7 @@ from flask import Response, jsonify, request, send_file
 
 from fwmigrate.source_reporting import source_reporters
 from fwmigrate.application.migration.artifact_integrity import verify_envelope
-from fwmigrate.web_support.request_source import analyze_request_source, _require_complete_collection
+from fwmigrate.web_support.request_source import analyze_request_source, _require_complete_collection, cached_migration_review
 
 
 def register_palo_alto_to_fortigate_routes(app):
@@ -54,17 +54,19 @@ def register_palo_alto_to_fortigate_routes(app):
                 _require_complete_collection(target)
             kwargs = {"target": target.analysis if target else None, "target_digest": target.source_digest if target else None}
             if action == "decisions/export":
-                review = build_review(entry.analysis, options, entry.source_digest, **kwargs)
+                review = cached_migration_review(entry, options, build_review, target_entry=target, _include_plan=True, **kwargs)
                 return jsonify({"success": True, "document": export_decisions(entry.source_digest, review["resolved_options"])})
             if action == "build":
                 approval = verify_envelope(payload.get("approval"))
-                artifact = build_artifact(entry.analysis, options, entry.source_digest, approval, **kwargs)
+                review = cached_migration_review(entry, options, build_review, target_entry=target, _include_plan=True, **kwargs)
+                artifact = build_artifact(entry.analysis, options, entry.source_digest, approval, _prepared_review=review, **kwargs)
                 return jsonify({"success": True, "artifact": artifact})
-            review = build_review(entry.analysis, options, entry.source_digest, **kwargs)
+            review = cached_migration_review(entry, options, build_review, target_entry=target, _include_plan=True, **kwargs)
             if action == "design/approve":
                 signed_draft = verify_envelope(payload.get("draft"))
                 approval = approve_design(review, signed_draft, payload.get("selected_items"))
                 return jsonify({"success": True, "approval": approval})
+            review.pop("_plan", None)
             return jsonify({"success": True, "source_digest": entry.source_digest, **review})
         except (ValueError, TypeError, KeyError):
             return jsonify({"success": False, "error": "Invalid, blocked or stale FortiGate migration request. Check source scope, target choices, approval and dependencies."}), 400

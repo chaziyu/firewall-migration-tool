@@ -11,6 +11,7 @@ from fwmigrate.application.migration.artifact_integrity import verify_envelope
 from fwmigrate.web_support.request_source import (
     _require_complete_collection,
     analyze_request_source,
+    cached_migration_review,
     resolve_entry_source_text,
 )
 
@@ -31,12 +32,12 @@ def register_fortigate_to_juniper_srx_routes(app):
             and payload.get("target_source_digest") is None
             and not request.files.get("target_file")
         ):
-            return None, None, None
+            return None, None, None, None
         entry = analyze_request_source(payload, "juniper_srx", target=True, use_cache=True)
         _require_complete_collection(entry)
         target_text = resolve_entry_source_text(entry)
         metadata = payload.get("target_metadata")
-        return entry.analysis, target_text, metadata
+        return entry.analysis, target_text, metadata, entry
 
     def handle(action):
         app_mod = _app()
@@ -104,9 +105,9 @@ def register_fortigate_to_juniper_srx_routes(app):
                 proposed = app_mod.propose_new_target(entry.analysis.extracted.config, entry.analysis.derived, options)
                 return jsonify({"success": True, "options": app_mod.options_mapping(proposed),
                     "hardware_verified": False, "approval_required": True})
-            target, target_text, target_metadata = target_source(payload)
-            review = app_mod.build_review(
-                entry.analysis, options, entry.source_digest, target=target,
+            target, target_text, target_metadata, target_entry = target_source(payload)
+            review = cached_migration_review(
+                entry, options, app_mod.build_review, target_entry=target_entry, target=target,
                 target_source_text=target_text, target_metadata=target_metadata,
             )
             if action == "requirements":
@@ -133,7 +134,7 @@ def register_fortigate_to_juniper_srx_routes(app):
             if action == "build":
                 approval = verify_envelope(payload.get("approval"))
                 artifact = app_mod.build_artifact(
-                    entry.analysis, options, entry.source_digest, approval, target=target,
+                    entry.analysis, options, entry.source_digest, approval, _prepared_review=review, target=target,
                     target_source_text=target_text, target_metadata=target_metadata,
                 )
                 return jsonify({"success": True, "artifact": artifact})
