@@ -570,7 +570,7 @@ def test_offline_prepare_never_enters_legacy_review_or_approval(monkeypatch):
         pytest.fail("Source-only preparation entered a legacy workflow")
 
     monkeypatch.setattr(MigrationDesignService, "plan_migration", forbidden)
-    monkeypatch.setattr(MigrationApprovalService, "validate_reviewed_design_document", forbidden)
+    monkeypatch.setattr(MigrationApprovalService, "approve_prepared_design", forbidden)
     client, payload = setup(None)
     payload.update(workflow_mode="OFFLINE_EXPORT", workspace_review=True, compact_review=True)
     response = client.post("/api/migration/design/prepare", json=payload)

@@ -116,7 +116,7 @@ test('fortigate_to_palo_alto minimizes user matching and auto-converts when all 
   const approveCall = calls.find((c) => c.url === '/api/migration/design/generate')
   assert.ok(approveCall)
   assert.deepEqual(approveCall.body.source, { source_text: 'config' })
-  assert.equal(approveCall.body.workflow_mode, 'OFFLINE_EXPORT')
+  assert.equal(approveCall.body.workflow_mode, undefined)
   assert.equal(approveCall.body.reference_role, undefined)
   assert.ok(approveCall.body.selected_groups.includes('d_auto'))
   assert.ok(approveCall.body.selected_groups.includes('d_standalone'))

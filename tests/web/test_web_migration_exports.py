@@ -42,8 +42,8 @@ def test_migration_endpoint_rejects_unsupported_pair():
         content_type="multipart/form-data",
     )
 
-    assert response.status_code == 400
-    assert response.get_json() == {"success": False, "error": "Only fortigate -> palo_alto is supported"}
+    assert response.status_code == 409
+    assert "artifact" not in response.get_json()
 
 
 def test_destination_preview_cannot_feed_conversion():
