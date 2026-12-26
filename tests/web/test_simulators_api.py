@@ -313,3 +313,21 @@ def test_config_diff_large_multipart_source_and_source_digest_cache():
     })
     assert expired.status_code == 410
     assert expired.get_json()["error_code"] == "source_expired"
+
+def test_juniper_route_lookup_includes_connected_and_qualified_candidates():
+    client = create_app({"TESTING": True, "WEB_MODE": "public"}).test_client()
+    source = """set interfaces ge-0/0/0 unit 0 family inet address 192.0.2.1/24
+set routing-instances blue instance-type virtual-router
+set routing-instances blue interface ge-0/0/0.0
+set routing-instances blue routing-options static route 192.0.2.0/24 qualified-next-hop 198.51.100.1 preference 15
+"""
+    response = client.post("/api/source/route-lookup", json={
+        "source_vendor": "juniper_srx", "source": {"vendor": "juniper_srx", "source_text": source},
+        "dest_ip": "192.0.2.10", "routing_instance": "blue",
+    })
+    assert response.status_code == 200
+    result = response.get_json()
+    assert result["winner"] is None
+    assert all(row["routing_instance"] == "blue" for row in result["candidates"])
+    assert any(row["type"] == "Configured connected network" and row["interface"] == "ge-0/0/0.0" for row in result["candidates"])
+    assert any(row["next_hop_state"] == "Qualified next hop" and row["preference"] == 15 for row in result["candidates"])

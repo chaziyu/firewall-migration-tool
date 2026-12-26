@@ -194,3 +194,22 @@ def test_paloalto_multiple_routers_do_not_produce_global_winner():
     assert result["winner"] is None
     assert result["multiple_contexts"]
     assert lookup_paloalto_route(cfg, "10.50.1.2", virtual_router="vr-main")["winner"]["route_name"] == "corp_b"
+
+def test_configured_gateway_dependency_is_evidence_not_live_resolution():
+    cfg = extract_fortigate_config(parse_fortigate_config(_FG_ROUTE_CONF)).config
+    result = lookup_fortigate_route(cfg, "10.20.5.9")
+    assert result["winner"]["next_hop_state"] == "Connected gateway evidence"
+    assert result["winner"]["next_hop_evidence"][0]["interface"] == "internal"
+
+
+def test_gateway_dependency_loop_is_bounded():
+    from fwmigrate.analysis.traffic.route_lookup import _gateway_evidence
+
+    calls = []
+    def lookup(address):
+        calls.append(address)
+        return {"best_candidates": [{"type": "Static", "destination": "192.0.2.0/24", "prefix_len": 24,
+                                     "interface": "-", "gateway": address}]}
+    state, chain = _gateway_evidence("192.0.2.1", lookup, destination="198.51.100.1", interface="-")
+    assert state == "Dependency loop"
+    assert len(calls) == len(chain) == 1

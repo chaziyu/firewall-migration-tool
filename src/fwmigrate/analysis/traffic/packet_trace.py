@@ -703,7 +703,7 @@ def trace_paloalto_packet(
                 "steps": [{"step": "1", "stage": "Routing context", "outcome": "Select a virtual / logical router",
                            "details": "Independent routing tables cannot be compared as one forwarding table.", "tone": "warn"}],
                 "warnings": []}
-    src_iface = str(ing_w.get("interface", "-")) if ing_w else "-"
+    src_iface = str(ing_w.get("interface", "-")) if ing_w and ing_w.get("type") != "Blackhole" else "-"
     src_zone = zone_map.get(src_iface, "any") if src_iface != "-" else "any"
     if src_iface == "-":
         warnings.append(f"No reverse route to {s_ip} — check asymmetric routing or Strict RPF.")
@@ -782,6 +782,10 @@ def trace_paloalto_packet(
                 "policy": "Not evaluated (routing eligibility unresolved)", "steps": steps,
                 "warnings": [*warnings, *eg_res.get("unresolved_routes", ()), "Configured egress selection requires routing evidence."]}
     dst_iface = str(eg_w.get("interface", "-")) if eg_w else "-"
+    if dst_iface == "blackhole":
+        steps.append({"step": "2", "stage": "Egress Route (LPM)", "outcome": "Configured discard", "details": "The preferred configured route discards matching traffic; installation is unverified.", "tone": "warn"})
+        return {"valid": True, "vendor": "palo_alto", "verdict": "INDETERMINATE" if eg_res.get("dynamic_routing") else "DROP", "src": s_ip, "dst": f"{d_ip}:{port_clean}".rstrip(":"),
+                "policy": "Not evaluated (configured discard)", "steps": steps, "warnings": warnings}
     dst_zone = zone_map.get(dst_iface, "any") if dst_iface != "-" else "any"
     if dst_iface == "-":
         warnings.append(f"No route matched destination {d_ip} — packet dropped at routing lookup.")
@@ -876,6 +880,10 @@ def trace_paloalto_packet(
                     "policy": "Not evaluated (post-NAT route unresolved)", "steps": steps,
                     "warnings": [*warnings, *eg_res.get("unresolved_routes", ()), "Post-NAT egress selection unverified."]}
         dst_iface = str(eg_w.get("interface", "-")) if eg_w else "-"
+        if dst_iface == "blackhole":
+            steps.append({"step": "4", "stage": "Post-NAT Route", "outcome": "Configured discard", "details": "Translated destination matches a configured discard route.", "tone": "warn"})
+            return {"valid": True, "vendor": "palo_alto", "verdict": "INDETERMINATE" if eg_res.get("dynamic_routing") else "DROP", "src": s_ip, "dst": f"{d_ip}:{port_clean}".rstrip(":"),
+                    "policy": "Not evaluated (configured discard)", "nat": nat_summary, "steps": steps, "warnings": warnings}
         dst_zone = zone_map.get(dst_iface, "any")
         steps.append({"step": "4", "stage": "Post-NAT Route",
                       "outcome": f"{dst_iface} (Zone: {dst_zone})" if dst_zone != "any" else "Path unverified",

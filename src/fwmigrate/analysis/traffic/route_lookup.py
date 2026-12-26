@@ -50,6 +50,53 @@ def _rank_configured(candidates, contexts, context_key):
     return best, ambiguous, multiple
 
 
+def _gateway_evidence(gateway, lookup, *, destination, interface):
+    """Follow an explicit IP dependency, bounded to eight lookups.
+
+    Evidence only: a configured chain is not proof of recursive resolution
+    support, adjacency or RIB installation. Never follow a default route to
+    justify the route that depends on it, or choose among different paths.
+    """
+    visited = {str(destination)}
+    chain = []
+    for _ in range(8):
+        try:
+            address = ip_address(gateway)
+        except (ValueError, TypeError):
+            return "Unresolved gateway", chain
+        if address.is_unspecified:
+            return "Gateway not reported", chain
+        key = str(address)
+        if key in visited:
+            return "Dependency loop", chain
+        visited.add(key)
+        result = lookup(key)
+        best = result.get("best_candidates", [])
+        if result.get("multiple_contexts") or result.get("ambiguous") or len(best) != 1:
+            return "Ambiguous or missing gateway route", chain
+        row = best[0]
+        chain.append({"address": key, "prefix": row["destination"], "interface": row["interface"]})
+        if row["type"] == "Connected":
+            if interface not in {"", "-"} and interface != row["interface"]:
+                return "Configured gateway uses a different interface", chain
+            return ("Connected gateway evidence" if len(chain) == 1 else "Configured recursive dependency"), chain
+        if not row["prefix_len"] or row["type"] != "Static" or row.get("effective_state") in {"CONDITIONAL", "CONDITIONAL_ONLY"}:
+            return "Conditional or default gateway dependency", chain
+        gateway = row.get("gateway_ip") or row.get("gateway")
+    return "Dependency depth limit", chain
+
+
+def _annotate_gateways(best, lookup, destination):
+    # Bound total work independently of the number of equal-rank members.
+    for row in best[:4]:
+        gateway = row.get("gateway_ip")
+        if not gateway or row["type"] not in {"Static", "SD-WAN"}:
+            continue
+        state, chain = _gateway_evidence(gateway, lambda ip: lookup(row, ip), destination=destination, interface=row["interface"])
+        row["next_hop_state"] = state
+        row["next_hop_evidence"] = chain
+
+
 def _pa_scope(row):
     return pan_scope_identity(row.scope) if row.scope is not None else ""
 
@@ -60,6 +107,7 @@ def lookup_fortigate_route(
     *,
     vdom: str | None = None,
     vrf: int | None = None,
+    _resolve_dependencies: bool = True,
 ) -> dict[str, Any]:
     """Perform LPM route lookup across FortiGate connected interfaces and static routes."""
     raw_ip = (dest_ip or "").strip()
@@ -224,7 +272,7 @@ def lookup_fortigate_route(
                 candidates.append({
                     "vdom": sr_vdom, "vrf": path_vrf, "member_priority": member_priority, "type": "Blackhole" if is_blackhole else "SD-WAN" if zones else "Static",
                     "destination": str(net), "prefix_len": net.prefixlen,
-                    "gateway": gateway, "interface": iface_name,
+                    "gateway": gateway, "gateway_ip": gateway, "interface": iface_name,
                     "distance": dist, "priority": prio, "comment": sr.comment or "-",
                     "route_id": sr.seq_num, "sdwan_zones": zones,
                     "_sort": (-net.prefixlen, dist, prio),
@@ -237,6 +285,8 @@ def lookup_fortigate_route(
         for row in (*config.router_bgp, *config.router_ospf, *config.router_ospf6, *config.router_rip)
     )
     ambiguous = ambiguous or bool(best and (best[0]["type"] == "SD-WAN" or best[0]["interface"] == "-"))
+    if _resolve_dependencies:
+        _annotate_gateways(best, lambda row, ip: lookup_fortigate_route(config, ip, vdom=row["vdom"], vrf=row["vrf"], _resolve_dependencies=False), target)
 
     active_pr = sum(
         1
@@ -313,6 +363,7 @@ def lookup_paloalto_route(
     dest_ip: str,
     *,
     virtual_router: str = "all",
+    _resolve_dependencies: bool = True,
 ) -> dict[str, Any]:
     """Perform LPM route lookup across Palo Alto Virtual Routers and Logical Routers."""
     raw_ip = (dest_ip or "").strip()
@@ -387,6 +438,7 @@ def lookup_paloalto_route(
                         "destination": str(net),
                         "prefix_len": net.prefixlen,
                         "next_hop": nh_display,
+                        "gateway_ip": sr.nexthop_ip_address or (nh_val if nh_type.lower() == "ip-address" else None),
                         "interface": "blackhole" if discard else sr.interface or "-",
                         "ad": ad,
                         "metric": metric,
@@ -409,6 +461,8 @@ def lookup_paloalto_route(
             _eval_router(vrf_label, _pa_scope(lr), vrf_intfs, vrf.static_routes or [], 10, bool(vrf.routing_protocol))
 
     best, ambiguous, multiple = _rank_configured(candidates, routing_contexts, lambda row: (row["scope"], row["virtual_router"]))
+    if _resolve_dependencies:
+        _annotate_gateways(best, lambda row, ip: lookup_paloalto_route(config, ip, virtual_router=row["virtual_router"], _resolve_dependencies=False), target)
 
     return {
         "valid": True,

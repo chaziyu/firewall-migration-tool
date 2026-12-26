@@ -278,3 +278,9 @@ def test_asa_phase4_web_endpoints():
     r_pm_xls = client.post("/api/source/pm-lookup/export", json=src_payload)
     assert r_pm_xls.status_code == 200
     assert r_pm_xls.data[:2] == b"PK"
+
+def test_asa_tunneled_default_is_not_ranked_as_ordinary_route():
+    analysis = _analyze(_SAMPLE_ASA_A + "\nroute inside 0.0.0.0 0.0.0.0 10.10.10.254 tunneled\n")
+    result = lookup_cisco_asa_route(analysis.config, "203.0.113.50", derived=analysis.derived)
+    assert result["winner"] is not None and result["winner"]["type"] != "Tunneled"
+    assert any(row["type"] == "Tunneled" and row["effective_state"] == "CONDITIONAL_ONLY" for row in result["candidates"])

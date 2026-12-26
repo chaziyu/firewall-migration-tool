@@ -368,6 +368,7 @@ export type RouteCandidate = {
   metric?: number
   preference?: number | null
   next_hop_state?: string
+  next_hop_evidence?: { address: string; prefix: string; interface: string }[]
   effective_state?: string
   source_path?: string | null
   comment?: string

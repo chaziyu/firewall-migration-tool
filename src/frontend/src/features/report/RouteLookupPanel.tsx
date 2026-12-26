@@ -112,6 +112,7 @@ export function RouteLookupResult({ result, vendor, gatewayLabels = new Map(), s
       } },
     { key: 'next_hop', label: vendor === 'juniper_srx' ? 'Next hop / Table' : 'Next hop / Gateway', widthPx: 150, mono: true, cellText: row => display(row.gateway ?? row.next_hop) },
     { key: 'preference', label: preferenceLabel(vendor), widthPx: 120, mono: true, cellText: row => routePreference(row, vendor) },
+    ...(candidates.some(row => row.next_hop_state) ? [{ key: 'next_hop_state', label: 'Next-hop evidence', widthPx: 175, cellText: (row: RouteCandidate) => display(row.next_hop_state) }] : []),
     ...(candidateOnly || candidates.some(row => row.effective_state && row.effective_state !== 'CONFIGURED') ? [{ key: 'effective_state', label: 'Source state', widthPx: 110, cellText: (row: RouteCandidate) => display(row.effective_state) }] : []),
   ]
 
@@ -188,6 +189,10 @@ export function RouteLookupResult({ result, vendor, gatewayLabels = new Map(), s
         <strong>Route selection limitations</strong>
         <ul>{warnings.map(message => <li key={message}>{message}</li>)}</ul>
       </div>}
+      {best.some(row => row.next_hop_evidence?.length) && <details className="fw-sim-details"><summary>Configured next-hop dependencies</summary>
+        {best.filter(row => row.next_hop_evidence?.length).map((row, index) => <p key={index}>{display(row.interface)} · {row.next_hop_state}: {row.next_hop_evidence?.map(hop => `${hop.address} via ${hop.prefix} (${hop.interface})`).join(' → ')}</p>)}
+        <p>Dependency evidence does not establish recursive installation or gateway reachability.</p>
+      </details>}
       {unresolved.length > 0 && <details className="fw-sim-details"><summary>Unresolved route evidence ({unresolved.length})</summary><ul>{unresolved.map(message => <li key={message}>{message}</li>)}</ul></details>}
       <p className="fw-route-evidence-note">{result.warning || 'Live route installation and packet forwarding are not verified.'}</p>
       {inspector && <ReportDetails sourceEvidence={sourceEvidence} row={inspector} subsection="interfaces" vendor={vendor} onClose={() => setInspector(null)} />}
@@ -233,7 +238,7 @@ export function RouteLookupPanel({
   const scopedRows = [...asRows(sections.interfaces), ...asRows(sections.routes)]
   const vrfs = [...new Set(scopedRows.filter(row => !vdom || row.vdom === vdom).map(row => Number(row.vrf ?? 0)))].filter(Number.isInteger).sort((a,b) => a-b)
   const contexts = [...new Set(scopedRows.map(row => String(row.context ?? row.source_context ?? row.scope ?? '')).filter(Boolean))].sort()
-  const instances = [...new Set(scopedRows.map(row => String(row.routing_instance ?? 'default')))].sort()
+  const instances = [...new Set(scopedRows.filter(row => !isCheckpoint || !gatewayContext || row.gateway_context === gatewayContext).map(row => String(row.routing_instance ?? (isCheckpoint ? '' : 'default'))).filter(Boolean))].sort()
   const [virtualRouter, setVirtualRouter] = useState('all')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -248,7 +253,7 @@ export function RouteLookupPanel({
     try {
       const res = await runRouteLookup(vendor, sourceEvidence, {
         dest_ip: destIp.trim(),
-        ...(isFortiGate ? { vdom: vdom || undefined, vrf: vrf === '' ? undefined : Number(vrf) } : isCheckpoint ? { gateway_context: gatewayContext || undefined } : isJuniper ? { routing_instance: instance || undefined } : isCiscoAsa ? { context: context || undefined } : { virtual_router: virtualRouter }),
+        ...(isFortiGate ? { vdom: vdom || undefined, vrf: vrf === '' ? undefined : Number(vrf) } : isCheckpoint ? { gateway_context: gatewayContext || undefined, routing_instance: instance || undefined } : isJuniper ? { routing_instance: instance || undefined } : isCiscoAsa ? { context: context || undefined } : { virtual_router: virtualRouter }),
       })
       if (!res.valid) {
         setError(res.error || 'Invalid destination IP address.')
@@ -306,8 +311,8 @@ export function RouteLookupPanel({
 
         {isFortiGate && vrfs.length > 1 && <label className="fw-sim-field"><span>VRF</span><select value={vrf} disabled={loading} onChange={e => { setVrf(e.target.value); clearResult() }}><option value="">All VRFs</option>{vrfs.map(id => <option key={id} value={id}>{id}</option>)}</select></label>}
         {isCiscoAsa && contexts.length > 1 && <label className="fw-sim-field"><span>Security context</span><select value={context} disabled={loading} onChange={e => { setContext(e.target.value); clearResult() }}><option value="">All contexts</option>{contexts.map(id => <option key={id} value={id}>{id}</option>)}</select></label>}
-        {isJuniper && instances.length > 1 && <label className="fw-sim-field"><span>Routing instance</span><select value={instance} disabled={loading} onChange={e => { setInstance(e.target.value); clearResult() }}><option value="">All instances</option>{instances.map(id => <option key={id} value={id}>{id}</option>)}</select></label>}
-        {isCheckpoint && gatewayOptions.length > 0 && <label className="fw-sim-field"><span>Gateway / member</span><select value={gatewayContext} disabled={loading} onChange={e => { setGatewayContext(e.target.value); clearResult() }}><option value="">All collected contexts</option>{gatewayOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>}
+        {(isJuniper || isCheckpoint) && instances.length > 1 && <label className="fw-sim-field"><span>Routing instance</span><select value={instance} disabled={loading} onChange={e => { setInstance(e.target.value); clearResult() }}><option value="">All instances</option>{instances.map(id => <option key={id} value={id}>{id}</option>)}</select></label>}
+        {isCheckpoint && gatewayOptions.length > 0 && <label className="fw-sim-field"><span>Gateway / member</span><select value={gatewayContext} disabled={loading} onChange={e => { setGatewayContext(e.target.value); setInstance(''); clearResult() }}><option value="">All collected contexts</option>{gatewayOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>}
         {!isFortiGate && !isJuniper && !isCheckpoint && !isCiscoAsa && (
           <label className="fw-sim-field">
             <span>Virtual / Logical Router</span>
