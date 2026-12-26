@@ -53,7 +53,7 @@ test('result config view keeps exact preview and secondary exports accessible', 
 })
 
 
-test('planned review shares table and toolbar, keeps scope selection separate', async () => {
+test('planned review shares table and toolbar with inline export selection', async () => {
   const { MigrationPlanReview } = await vite.load('/src/features/migration/components/MigrationPlanReview.tsx')
   const items = [
     { sourceName: 'ready-address', targetName: 'target', category: 'Addresses', family: 'address', disposition: 'CREATE', detail: '' },
@@ -61,18 +61,18 @@ test('planned review shares table and toolbar, keeps scope selection separate', 
     { sourceName: 'source-hardware', targetName: '—', category: 'System', family: 'source_section', disposition: 'UNSUPPORTED', reviewClassification: 'Reference only', detail: 'Platform-specific hardware' },
   ]
   const props = { items, reviewCurrent: true, selectiveAvailable: true, onSelectCategories() {}, onExportCsv() {} }
-  const review = renderToStaticMarkup(createElement(MigrationPlanReview, { ...props, section: 'items' }))
+  const review = renderToStaticMarkup(createElement(MigrationPlanReview, props))
   assert.ok(review.includes('data-shared-table="true"'))
   assert.ok(review.includes('blocked-address') && !review.includes('ready-address') && !review.includes('source-hardware'))
   assert.ok(review.includes('Action required') && review.includes('All categories'))
   assert.ok(review.includes('aria-label="Download planned review CSV"'))
-  const stale = renderToStaticMarkup(createElement(MigrationPlanReview, { ...props, section: 'items', reviewCurrent: false }))
+  const stale = renderToStaticMarkup(createElement(MigrationPlanReview, { ...props, reviewCurrent: false }))
   assert.match(stale, /<button[^>]*aria-label="Download planned review CSV"[^>]*disabled=""/)
   assert.ok(!review.includes('Settings / dependencies') && !review.includes('Previous'))
-  const scope = renderToStaticMarkup(createElement(MigrationPlanReview, { ...props, section: 'scope', selectedCategories: [] }))
-  assert.ok(scope.includes('Conversion scope') && scope.includes('Select categories') && scope.includes('Addresses (1)'))
-  assert.ok(!scope.includes('data-shared-table'))
-  assert.ok(!scope.includes('Download planned review CSV'))
+  const scope = renderToStaticMarkup(createElement(MigrationPlanReview, { ...props, selectedCategories: [] }))
+  assert.ok(scope.includes('Export selection') && scope.includes('Select categories') && scope.includes('Addresses (1)'))
+  assert.ok(scope.includes('data-shared-table="true"'))
+  assert.ok(scope.includes('Download planned review CSV'))
 })
 
 test('mapping editor shares table while retaining controlled inputs', async () => {
@@ -80,7 +80,7 @@ test('mapping editor shares table while retaining controlled inputs', async () =
   const field = { key: 'if1', label: 'Target interface', value: 'ethernet1/1', groupKind: 'mapping', fieldRole: 'target_interface' }
   const row = { id: 'row1', sourceName: 'port1', fields: { target_interface: field } }
   const html = renderToStaticMarkup(createElement(MappingEditor, {
-    section: 'mappings', prepared: { ...prepared, fields: [field] }, globalFields: [], mappingColumns: [{ role: 'target_interface', label: 'Target interface' }],
+    prepared: { ...prepared, fields: [field] }, globalFields: [], mappingColumns: [{ role: 'target_interface', label: 'Target interface' }],
     mappingRows: [row], filteredRows: [row], hasScopeColumn: false, matchValues: { if1: field.value }, initialAutoValues: { if1: field.value },
     missingCount: 0, editedCount: 0, rowCounts: { total: 1, missing: 0, edited: 0 }, searchQuery: '', rowFilter: 'all',
     onSearchChange() {}, onRowFilterChange() {}, onFieldChange() {}, onResetDefaults() {}, onClearFilters() {},
