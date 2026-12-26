@@ -729,3 +729,25 @@ test('global settings retain property layout when navigating from an inventory s
   assert.ok(!tree.some(node => node.props.placeholder === 'Filter rows...'))
   assert.ok(!tree.some(node => node.props['aria-label'] === 'Filter settings scope'))
 })
+
+test('FortiGate NTP overview and property grid agree on the configured server and synchronization state', async () => {
+  const { SingletonPropertyGrid } = await vite.load('/src/features/report/SingletonPropertyGrid.tsx')
+  const row = { vdom: 'root', ntpsync: 'enable', type: 'custom', key_configured: false,
+    ntpservers: [{ id: 1, server: '192.0.2.123', key_configured: false }] }
+  const original = structuredClone(row)
+  const overview = settings => extendedSystemOverviewItems({ vendor: 'fortigate', sections: { system_ntp: settings } }).find(item => item.label === 'NTP Servers')
+  assert.equal(overview([row]).value, '192.0.2.123')
+  assert.equal(overview([row]).detail, 'Synchronization enabled')
+  assert.equal(overview([{ ...row, ntpsync: 'disable' }]).detail, 'Synchronization disabled')
+  assert.equal(overview([{ ...row, ntpsync: undefined }]).detail, null)
+  assert.equal(overview([{ ntpservers: [], ntp_servers: [{ server: '192.0.2.124' }] }]).value, '192.0.2.124')
+  assert.equal(overview([{ ntpservers: row.ntpservers, ntpserver: row.ntpservers }]).value, '192.0.2.123')
+  assert.equal(overview([{ type: 'fortiguard', ntpsync: 'enable' }]).value, 'FortiGuard')
+  assert.match(overview([{ ...row, type: 'fortiguard' }]).detail, /Stored custom servers: 192.0.2.123/)
+  assert.equal(overview([]).value, null)
+  const html = renderToStaticMarkup(createElement(SingletonPropertyGrid, { row, subsection: 'system_ntp', vendor: 'fortigate' }))
+  for (const label of ['NTP Settings', 'NTP Synchronization', 'Enabled', 'Server Type', 'Custom', 'NTP Servers (1)', 'Server Address', 'Authentication Key', '192.0.2.123']) assert.ok(html.includes(label), label)
+  assert.ok((html.match(/>Not configured</g) || []).length >= 2)
+  assert.doesNotMatch(html, />false<|>Ntpsync<|>Ntpservers/)
+  assert.deepEqual(row, original)
+})

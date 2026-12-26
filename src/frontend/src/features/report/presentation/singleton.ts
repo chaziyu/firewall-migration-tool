@@ -228,7 +228,7 @@ export function singletonPropertyGroups(
     const value = formatSingletonFieldValue(key, val, vendor)
     return {
       key,
-      label: singletonFieldLabel(key),
+      label: singletonFieldLabel(key, subsection),
       value,
       mono: isMonoColumn(key) || /^(admin_.*port|primary|secondary|server|source_ip|hostname|login_banner)$/i.test(key),
       wide: value.includes('\n') || value.length > 96,
@@ -297,7 +297,7 @@ export function singletonPropertyGroups(
   } else if (scalarKeys.length) {
     groups.push(
       withBooleanGroupFlag(
-        fieldLabel(subsection) || 'Configuration',
+        singletonFieldLabel(subsection) || 'Configuration',
         scalarKeys.map((k) => toItem(k)),
       ),
     )
@@ -375,7 +375,7 @@ export function singletonPropertyGroups(
     if (!colOrder.length) continue
     tables.push({
       key,
-      title: `${fieldLabel(key)} (${items.length})`,
+      title: `${singletonFieldLabel(key, subsection)} (${items.length})`,
       columns: colOrder,
       rows: items.map((item) => {
         const formatted: Record<string, string> = {}
@@ -424,6 +424,9 @@ export function singletonTabLabel(section: string, count: number): string | unde
 }
 
 const SINGLETON_FIELD_LABELS: Readonly<Record<string, string>> = {
+  system_ntp: 'NTP Settings', ntpsync: 'NTP Synchronization',
+  ntpservers: 'NTP Servers', ntpserver: 'NTP Servers', ntp_servers: 'NTP Servers',
+  syncinterval: 'Synchronization interval',
   admintimeout: 'Admin idle timeout', admin_port: 'Admin HTTP port', admin_sport: 'Admin HTTPS port',
   admin_ssh_port: 'Admin SSH port', admin_telnet_port: 'Admin Telnet port',
   management_port_use_admin_sport: 'Management port uses admin HTTPS port',
@@ -445,8 +448,14 @@ const SINGLETON_FIELD_LABELS: Readonly<Record<string, string>> = {
   allow_unnamed_policy: 'Unnamed policy', multiple_interface_policy: 'Multiple interface policy',
 }
 
-function singletonFieldLabel(key: string) {
-  return SINGLETON_FIELD_LABELS[key.toLowerCase().replace(/-/g, '_')] ?? fieldLabel(key)
+export function singletonFieldLabel(key: string, subsection = '') {
+  const normalized = key.toLowerCase().replace(/-/g, '_')
+  if (subsection === 'system_ntp') {
+    if (normalized === 'type') return 'Server Type'
+    if (normalized === 'server') return 'Server Address'
+    if (normalized === 'key_configured') return 'Authentication Key'
+  }
+  return SINGLETON_FIELD_LABELS[normalized] ?? fieldLabel(key)
 }
 
 export function singletonDisplayValue(field: SingletonPropertyField, subsection: string, booleanGroup = false) {
@@ -459,6 +468,9 @@ export function singletonDisplayValue(field: SingletonPropertyField, subsection:
   let value = inventoryDisplayText(key, raw, subsection, raw)
   if (raw === '[REDACTED]') value = 'Redacted'
   else if (key.endsWith('_configured') && (positive || negative)) value = positive ? 'Configured' : 'Not configured'
+  else if (subsection === 'system_ntp' && key === 'ntpsync' && (positive || negative)) value = positive ? 'Enabled' : 'Disabled'
+  else if (subsection === 'system_ntp' && key === 'type' && normalized === 'custom') value = 'Custom'
+  else if (subsection === 'system_ntp' && key === 'type' && normalized === 'fortiguard') value = 'FortiGuard'
   else if (subsection === 'ips_settings' && /^(ips_packet_quota|packet_log_history|packet_log_memory|packet_log_post_attack)$/.test(key) && /^\d+$/.test(raw)) {
     const unit = key === 'ips_packet_quota' ? 'MB' : key === 'packet_log_memory' ? 'kB' : raw === '1' ? 'packet' : 'packets'
     value = raw + ' ' + unit
