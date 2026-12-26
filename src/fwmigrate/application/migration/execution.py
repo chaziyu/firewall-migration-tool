@@ -308,21 +308,6 @@ class MigrationExecutionService:
 
         counts = rendered.report["counts"]
         render_counts = rendered.report["render_dispositions"]
-        mapping_codes = {
-            "missing_vsys_mapping",
-            "missing_target_vsys",
-            "missing_virtual_router",
-            "missing_route_interface",
-            "missing_nat_zone",
-            "missing_nat_interface",
-        }
-        missing = [
-            issue
-            for issue in rendered.report["issue_summary"]
-            if issue["code"] in mapping_codes
-            or "missing target" in issue["message"].lower()
-            or "missing palo alto vsys mapping" in issue["message"].lower()
-        ]
         issue_messages = {item["code"]: item["message"] for item in rendered.report["issue_summary"]}
         reasons = []
         for item in rendered.report["items"]:
@@ -380,16 +365,35 @@ class MigrationExecutionService:
             "success": True,
             "artifact_id": artifact_id,
             "plan_status": plan_status,
-            "commands": list(rendered.commands),
             "command_count": len(rendered.commands),
             "command_sha256": artifact["command_sha256"],
             "artifact": artifact,
             "counts": {**counts, "renderable": rendered.report["command_renderable"]},
-            "render_dispositions": render_counts,
             "render_summary": render_summary,
+            "blocking_reasons": blocking_reasons,
+        }
+        if compact_response:
+            return response
+        mapping_codes = {
+            "missing_vsys_mapping",
+            "missing_target_vsys",
+            "missing_virtual_router",
+            "missing_route_interface",
+            "missing_nat_zone",
+            "missing_nat_interface",
+        }
+        missing = [
+            issue
+            for issue in rendered.report["issue_summary"]
+            if issue["code"] in mapping_codes
+            or "missing target" in issue["message"].lower()
+            or "missing palo alto vsys mapping" in issue["message"].lower()
+        ]
+        response.update({
+            "commands": artifact["commands"],
+            "render_dispositions": render_counts,
             "missing_mappings": missing,
             "unresolved_required_mappings": [item.to_dict() for item in result.unresolved_decisions],
-            "blocking_reasons": blocking_reasons,
             "target_warnings": result.target_warnings,
             "target_findings": [item.to_dict() for item in result.target_findings],
             "target_plan_findings": [item.to_dict() for item in result.target_plan_findings],
@@ -405,21 +409,5 @@ class MigrationExecutionService:
             "decision_document": decision_document,
             "report": rendered.report,
             "validation": {"issue_summary": rendered.report["issue_summary"]},
-        }
-        if compact_response:
-            # The signed artifact contains the complete evidence; keep only the React summaries beside it.
-            response = {
-                key: response[key]
-                for key in (
-                    "success",
-                    "artifact_id",
-                    "plan_status",
-                    "command_count",
-                    "command_sha256",
-                    "artifact",
-                    "counts",
-                    "render_summary",
-                    "blocking_reasons",
-                )
-            }
+        })
         return response

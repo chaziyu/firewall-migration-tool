@@ -546,3 +546,30 @@ def test_compact_generation_does_not_rebuild_decisions_or_roundtrip_approval(mon
     assert artifact["commands"]
     assert artifact["decision_document"]["design_approval"]["draft_digest"] == draft["digest"]
     assert client.post("/api/migration/download", json={"artifact": artifact}).status_code == 200
+
+
+def test_addresses_scope_does_not_plan_services_or_network(monkeypatch):
+    from fwmigrate.conversion.fortigate_to_palo_alto import planner
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Address-only scope invoked unrelated planning")
+
+    for name in ("plan_services", "plan_interfaces", "plan_topology", "plan_routes", "plan_dhcp",
+                 "plan_policies", "plan_nat", "plan_vpn_crypto", "plan_management_profiles"):
+        monkeypatch.setattr(planner, name, forbidden)
+    client, payload = setup(None)
+    payload.update(workflow_mode="OFFLINE_EXPORT", workspace_review=True, compact_review=True,
+                   conversion_settings={"planning_scope": "addresses"})
+    response = client.post("/api/migration/design/prepare", json=payload)
+    assert response.status_code == 200, response.get_json()
+    draft = response.get_json()["draft"]
+    assert {row["target_field"] for row in draft["decisions"]} == {"vsys"}
+    assert all(row["family"] in {"address", "address_group", "source_sections"} for row in draft["configuration"])
+    selected = [row["decision_key"] for row in draft["decisions"] if row["status"] == "READY"]
+    selected += [row["group_key"] for row in draft["configuration"] if row["status"] == "READY"]
+    result = client.post("/api/migration/design/generate", json={**payload,
+        "draft_digest": draft["digest"], "selected_groups": selected})
+    assert result.status_code == 200, result.get_json()
+    artifact = result.get_json()["artifact"]
+    assert artifact["commands"] == ["set vsys vsys1 address net ip-netmask 192.0.2.0/24"]
+    assert artifact["report"]["readiness"]["migration"] == {"complete": False, "scope_complete": True}

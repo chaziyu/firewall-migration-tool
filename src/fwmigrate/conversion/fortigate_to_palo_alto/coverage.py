@@ -91,17 +91,19 @@ def _selected_path(path, scope):
         return False
     if scope == "services":
         prefixes = ("firewall service",)
-    elif scope == "objects":
-        prefixes = ("firewall service", "firewall address", "firewall address6",
-                    "firewall address6-template", "firewall addrgrp", "firewall addrgrp6",
-                    "firewall wildcard-fqdn", "firewall proxy-address")
+    elif scope in {"objects", "addresses"}:
+        prefixes = ("firewall address", "firewall address6", "firewall address6-template",
+                    "firewall addrgrp", "firewall addrgrp6", "firewall wildcard-fqdn",
+                    "firewall proxy-address")
+        if scope == "objects":
+            prefixes += ("firewall service",)
     else:
         prefixes = _SCOPED_PATHS
     return any(path == prefix or path.startswith(prefix + " ") for prefix in prefixes)
 
 
 def _outside_scope_record(scope, count):
-    label = {"services": "Services", "objects": "Objects"}.get(scope, "supported conversion")
+    label = {"services": "Services", "objects": "Objects", "addresses": "Addresses"}.get(scope, "supported conversion")
     return {
         "status": "SOURCE_ONLY", "source_vdom": None, "source_kind": "source_section",
         "scope_excluded": True, "source_name": f"Outside selected {label} scope",
@@ -179,9 +181,9 @@ def build_migration_coverage(source, *, planned_vpn_sources=(), planned_vip_grou
                 outside_count += 1
         source_inventory = tuple(selected_records)
     unplanned = []
-    if scope in {'services', 'objects'}:
+    if scope in {'services', 'objects', 'addresses'}:
         unplanned.extend(_unmodeled_source_records(source, source_inventory))
-        if scope == 'objects':
+        if scope != 'services':
             for attribute, kind in (('wildcard_fqdns', 'wildcard_fqdn'), ('address6_templates', 'address6_template')):
                 for index, item in enumerate(getattr(source, attribute, ()) or ()):
                     vdom, name = _identity(item, index, attribute)

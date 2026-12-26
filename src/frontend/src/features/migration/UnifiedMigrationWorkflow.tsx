@@ -249,6 +249,7 @@ export function UnifiedMigrationWorkflow({
             <label>Plan <select value={matchValues.__planning_scope || 'full'} onChange={event => setMatchValues(event.target.value === 'full' ? {} : { __planning_scope: event.target.value })}>
               <option value="full">Full supported configuration</option>
               <option value="objects">Addresses and services only</option>
+              <option value="addresses">Addresses and address groups only</option>
               <option value="services">Services and service groups only</option>
             </select></label>
             <p className={styles.muted}>Object-only scopes skip network and traffic planning. Interface-dependent addresses may require full conversion. Other source configuration remains available in Read Config.</p>

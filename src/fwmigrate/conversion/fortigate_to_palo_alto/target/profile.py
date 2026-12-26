@@ -25,7 +25,7 @@ def parse_conversion_settings(value):
     if not isinstance(value, dict) or set(value) - {'target_model', 'panos_version', 'excluded_interfaces', 'management_profiles', 'generated_management_profiles', 'existing_vpns', 'vpn_parameters', 'security_profiles', 'identity_mappings', 'identity_prerequisites', 'vip_external_zones', 'planning_scope'}:
         raise ValueError('Invalid conversion settings')
     result = dict(value)
-    if result.get('planning_scope', 'full') not in ('full', 'services', 'objects'):
+    if result.get('planning_scope', 'full') not in ('full', 'services', 'objects', 'addresses'):
         raise ValueError('Unsupported early conversion scope')
     if result.get('planning_scope', 'full') != 'full' and set(result) - {'planning_scope', 'panos_version'}:
         raise ValueError('Object-only scope does not accept network or policy settings')
