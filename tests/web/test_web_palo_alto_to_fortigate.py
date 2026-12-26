@@ -107,11 +107,6 @@ def test_proposal_first_api_approval_bundle_and_cli_use_one_resolved_design(setu
     result = CliRunner().invoke(cli, ["migrate", "-i", str(source), "-o", str(output), "--source-vendor", "palo_alto", "--target-vendor", "fortigate", "--format", "cli", "--zone-map", str(mapping)])
     assert result.exit_code == 0, result.output
     assert (output / "fortigate_config.conf").read_bytes() == command_bytes
-    exported = client.post(PREFIX + "/decisions/export", json=payload).get_json()["document"]
-    assert exported["options"] == review["resolved_options"]
-    restored = client.post(PREFIX + "/decisions/import", json={"source": payload["source"], "document": {**exported, "approval": artifact["design_approval"]}}).get_json()
-    assert restored["options"] == review["resolved_options"]
-    assert "approval" not in restored
 
 
 def test_client_proposal_labels_cannot_change_server_resolution(setup_reverse):
@@ -161,17 +156,6 @@ def test_reverse_artifact_never_reaches_removed_deployment_routes(setup_reverse,
     artifact, _ = approved_artifact(client, payload)
     response = client.post(endpoint, json={"artifact": artifact, "host": "fw", "port": 22, "username": "admin", "password": "secret", "deployment_session_id": "forged"})
     assert response.status_code == 404
-
-
-def test_mapping_import_requires_pair_and_source_and_drops_approval(setup_reverse):
-    client, payload = setup_reverse
-    document = client.post(PREFIX + "/decisions/export", json=payload).get_json()["document"]
-    document["design_approval"] = {"signature": "forged"}
-    imported = client.post(PREFIX + "/decisions/import", json={**payload, "document": document})
-    assert imported.status_code == 200
-    assert "approval" not in imported.get_json()
-    document["target_vendor"] = "palo_alto"
-    assert client.post(PREFIX + "/decisions/import", json={**payload, "document": document}).status_code == 400
 
 
 def test_target_context_change_revokes_approval(setup_reverse):

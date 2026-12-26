@@ -52,3 +52,11 @@ def test_pair_discovery_is_stably_ordered():
     second = client.get("/api/migration/pairs").get_json()["pairs"]
 
     assert first == second
+
+
+def test_retired_mapping_transfer_endpoints_are_not_registered():
+    app = create_app({"TESTING": True, "WEB_MODE": "local"})
+    routes = {rule.rule for rule in app.url_map.iter_rules()}
+    retired_suffixes = ("/decisions/import", "/decisions/export", "/target-intent/import",
+                        "/target-intent/export", "/mapping/import")
+    assert not any(path.startswith("/api/migration/") and path.endswith(retired_suffixes) for path in routes)

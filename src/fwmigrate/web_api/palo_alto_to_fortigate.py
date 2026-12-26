@@ -14,7 +14,7 @@ def register_palo_alto_to_fortigate_routes(app):
 
     def handle(action):
         from fwmigrate.conversion.palo_alto_to_fortigate.application import (
-            approve_design, build_artifact, build_review, export_decisions, import_decisions, verify_export_artifact,
+            approve_design, build_artifact, build_review, verify_export_artifact,
         )
 
         payload = request.get_json(silent=True)
@@ -46,16 +46,11 @@ def register_palo_alto_to_fortigate_routes(app):
             options = payload.get("options", {})
             if not isinstance(options, dict):
                 raise ValueError("Target mapping options must be an object")
-            if action == "decisions/import":
-                return jsonify({"success": True, "options": import_decisions(payload.get("document"), entry.source_digest)})
             target = None
             if payload.get("target_source") is not None or payload.get("target_source_digest") is not None:
                 target = analyze_request_source(payload, "fortigate", target=True, use_cache=True)
                 _require_complete_collection(target)
             kwargs = {"target": target.analysis if target else None, "target_digest": target.source_digest if target else None}
-            if action == "decisions/export":
-                review = cached_migration_review(entry, options, build_review, target_entry=target, _include_plan=True, **kwargs)
-                return jsonify({"success": True, "document": export_decisions(entry.source_digest, review["resolved_options"])})
             if action == "build":
                 approval = verify_envelope(payload.get("approval"))
                 review = cached_migration_review(entry, options, build_review, target_entry=target, _include_plan=True, **kwargs)
@@ -71,6 +66,6 @@ def register_palo_alto_to_fortigate_routes(app):
         except (ValueError, TypeError, KeyError):
             return jsonify({"success": False, "error": "Invalid, blocked or stale FortiGate migration request. Check source scope, target choices, approval and dependencies."}), 400
 
-    for action in ("requirements", "design/prepare", "design/approve", "build", "command-preview", "commands", "bundle", "decisions/import", "decisions/export"):
+    for action in ("requirements", "design/prepare", "design/approve", "build", "command-preview", "commands", "bundle"):
         app.add_url_rule(prefix + "/" + action, "fg_migration_" + action.replace("/", "_"),
                          lambda action=action: handle(action), methods=["POST"])

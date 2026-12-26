@@ -70,13 +70,6 @@ def register_checkpoint_to_palo_alto_routes(app):
             options = payload.get("options", {})
             if not isinstance(options, dict):
                 raise ValueError("Target mapping options must be an object")
-            if action == "decisions/import":
-                return jsonify(
-                    {
-                        "success": True,
-                        "options": app_mod.import_decisions(payload.get("document"), entry.source_digest),
-                    }
-                )
             target = None
             target_source_text = None
             target_metadata = payload.get("target_metadata")
@@ -91,14 +84,6 @@ def register_checkpoint_to_palo_alto_routes(app):
                 "target_source_text": target_source_text,
                 "target_metadata": target_metadata,
             }
-            if action == "decisions/export":
-                review = cached_migration_review(entry, options, app_mod.build_review, target_entry=target, **kwargs)
-                return jsonify(
-                    {
-                        "success": True,
-                        "document": app_mod.export_decisions(entry.source_digest, review["options"].to_dict()),
-                    }
-                )
             if action == "build":
                 approval = verify_envelope(payload.get("approval"))
                 review = cached_migration_review(entry, options, app_mod.build_review, target_entry=target, **kwargs)
@@ -142,8 +127,6 @@ def register_checkpoint_to_palo_alto_routes(app):
         "command-preview",
         "commands",
         "bundle",
-        "decisions/import",
-        "decisions/export",
     ):
         app.add_url_rule(
             f"{prefix}/{action}",

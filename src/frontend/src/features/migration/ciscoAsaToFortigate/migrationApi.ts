@@ -75,14 +75,12 @@ const prefix = '/api/migration/cisco_asa_to_fortigate'
 export const review = (
   source: SourceEvidence,
   options: Record<string, unknown>,
-  targetSource?: SourceEvidence | null,
 ) =>
-  postMigrationJson<AsaMigrationReview>(`${prefix}/review`, source, { options }, { targetSource })
+  postMigrationJson<AsaMigrationReview>(`${prefix}/review`, source, { options })
 
 export const commandPreview = (
   source: SourceEvidence,
   options: Record<string, unknown>,
-  targetSource?: SourceEvidence | null,
 ) =>
   postMigrationJson<{
     success: boolean
@@ -91,16 +89,14 @@ export const commandPreview = (
     deployable_text?: string | null
     deployable_sha256?: string | null
     deployment_ready: boolean
-  }>(`${prefix}/command-preview`, source, { options }, { targetSource })
+  }>(`${prefix}/command-preview`, source, { options })
 
 export const download = (
   source: SourceEvidence,
   options: Record<string, unknown>,
   kind: 'commands' | 'bundle',
-  targetSource?: SourceEvidence | null,
   asBlob = false,
 ) =>
   postMigrationBlob(`${prefix}/${kind}`, source, {
     options,
-    ...(targetSource ? { target_source: targetSource } : {}),
   }, { desktopTransfer: !asBlob })

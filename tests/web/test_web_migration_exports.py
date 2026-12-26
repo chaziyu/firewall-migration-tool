@@ -49,13 +49,6 @@ def test_migration_endpoint_rejects_unsupported_pair():
     assert response.get_json() == {"success": False, "error": "Only fortigate -> palo_alto is supported"}
 
 
-def test_mapping_yaml_import_preserves_vdom_scopes():
-    client = create_app({"TESTING": True}).test_client()
-    response = client.post("/api/migration/mapping/import", json={"yaml": "vdoms:\n  root:\n    vsys: vsys1\ninterfaces:\n  root:\n    port1:\n      target_zone: trust\n  blue:\n    port1:\n      target_zone: dmz\n"})
-    assert response.status_code == 200
-    assert response.get_json()["mapping"]["interfaces"]["blue"]["port1"]["target_zone"] == "dmz"
-
-
 def test_target_preview_adds_pending_evidence_based_suggestions():
     client = create_app({"TESTING": True}).test_client()
     source_preview = _preview(client)
@@ -98,28 +91,12 @@ def test_target_preview_adds_pending_evidence_based_suggestions():
     assert decisions[("root", "virtual_router")]["suggested_value"] == "vr-main"
 
 
-def test_target_intent_import_export_and_bulk_approval_recheck_current_evidence():
+def test_bulk_approval_rechecks_current_evidence():
     client = create_app({"TESTING": True}).test_client()
     source_preview, target_preview = _preview(client), _target_preview(client)
     requirements = client.post("/api/migration/requirements", json={
         "source": source_preview, "target_source": target_preview,
     }).get_json()
-    imported = client.post("/api/migration/target-intent/import", json={
-        "source": source_preview, "decision_document": requirements["decision_document"],
-        "yaml": "interfaces:\n  lan:\n    zone: trust\n",
-    })
-    assert imported.status_code == 200
-    imported_document = imported.get_json()["decision_document"]
-    lan = next(item for item in imported_document["decisions"]
-               if item["source_kind"] == "interface" and item["source_name"] == "lan"
-               and item["target_field"] == "target_zone")
-    assert lan["review_state"] == "CONFIRMED" and lan["value"] == "trust"
-    exported = client.post("/api/migration/target-intent/export", json={
-        "source": source_preview, "decision_document": imported_document,
-    })
-    assert exported.status_code == 200
-    assert "zone: trust" in exported.get_json()["yaml"]
-
     safe_keys = [key for key, item in requirements["auto_decisions"].items()
                  if item["status"] in {"VERIFIED", "DERIVED"}]
     assert safe_keys
@@ -387,81 +364,6 @@ def test_target_preview_rejects_wrong_vendor_preview():
     })
     assert response.status_code == 400
     assert "source evidence" in response.get_json()["error"]
-
-
-def test_decision_documents_round_trip_confirmed_values_and_reject_other_sources():
-    client = create_app({"TESTING": True}).test_client()
-    preview_id = _preview(client)
-    requirements = client.post("/api/migration/requirements", json={"source": preview_id}).get_json()
-    document = requirements["decision_document"]
-    assert requirements["decisions"]["decisions"]
-
-    mapping = {
-        "vdoms": {"root": {"vsys": "vsys1"}},
-        "interfaces": {"root": {
-            "lan": {"target_zone": "trust"},
-            "wan": {"target_zone": "untrust"},
-        }},
-    }
-    for decision in document["decisions"]:
-        value = (mapping.get("vdoms", {}).get(decision["source_vdom"], {}).get(decision["target_field"])
-                 if decision["source_kind"] == "vdom" else
-                 mapping.get("interfaces", {}).get(decision["source_vdom"], {}).get(decision["source_name"], {}).get(decision["target_field"]))
-        if value is not None:
-            decision["value"] = value
-            decision["review_state"] = "CONFIRMED"
-
-    planned = approved_migrate(client, json={
-        "source": preview_id, "decision_document": document,
-    })
-    assert planned.status_code == 200
-    assert planned.get_json()["command_count"] > 0
-
-    # Same-named interfaces in different VDOMs remain distinct decision identities.
-    from fwmigrate.conversion.fortigate_to_palo_alto import PANDecisionReviewState, PANMigrationDecision
-    document["decisions"].append(PANMigrationDecision(
-        "blue", "interface", "port1", "target_zone", value="dmz",
-        review_state=PANDecisionReviewState.CONFIRMED,
-    ).to_dict())
-    exported = client.post("/api/migration/decisions/export", json={
-        "source": preview_id, "decision_document": document,
-    })
-    assert exported.status_code == 200
-    saved = exported.get_json()["document"]
-    imported = client.post("/api/migration/decisions/import", json={
-        "source": preview_id, "document": saved,
-    })
-    assert imported.status_code == 200
-    restored = imported.get_json()
-    assert restored["decision_document"] == saved
-    assert restored["mapping"]["vdoms"]["root"]["vsys"] == "vsys1"
-    assert restored["mapping"]["interfaces"]["root"]["lan"]["target_zone"] == "trust"
-    assert restored["mapping"]["interfaces"]["blue"]["port1"]["target_zone"] == "dmz"
-
-    malformed = json.loads(json.dumps(saved))
-    malformed["decisions"][0].pop("key", None)
-    malformed["decisions"][0]["target_field"] = "unknown"
-    rejected = client.post("/api/migration/decisions/import", json={
-        "source": preview_id, "document": malformed,
-    })
-    assert rejected.status_code == 400
-
-    changed_source = client.post("/api/preview", data={
-        "file": (io.BytesIO(MIGRATION_FIXTURE.read_bytes() + b"\n# source digest change\n"), MIGRATION_FIXTURE.name),
-    }, content_type="multipart/form-data").get_json()["source_evidence"]
-    mismatch = client.post("/api/migration/decisions/import", json={
-        "source": changed_source, "document": saved,
-    })
-    assert mismatch.status_code == 400
-    assert "different source" in mismatch.get_json()["error"]
-
-    for legacy_version in (1, 2):
-        legacy = json.loads(json.dumps(saved))
-        legacy["format_version"] = legacy_version
-        accepted = client.post("/api/migration/decisions/import", json={
-            "source": preview_id, "document": legacy,
-        })
-        assert accepted.status_code == 200
 
 
 def test_plan_reports_missing_mappings_and_blocks_empty_bundle():

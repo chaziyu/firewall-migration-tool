@@ -38,7 +38,6 @@ from fwmigrate.web_support.request_source import (
 _LOGGER = logging.getLogger(__name__)
 _SAFE_COLLECTION_ERROR = 'Migration requires a complete live collection; this source is PARTIAL or FAILED.'
 _SAFE_TARGET_SOURCE_ERROR = 'Vendor-native source evidence is required'
-_SAFE_DECISION_SOURCE_ERROR = 'Migration decisions belong to a different source configuration'
 
 
 @lru_cache(maxsize=1)
@@ -279,34 +278,6 @@ def register_migration_routes(
         except (ValueError, KeyError, TypeError) as exc:
             return jsonify({'success': False, 'error': safe_validation_message(exc, 'Invalid migration request')}), 400
 
-    @app.route('/api/migration/target-intent/import', methods=['POST'])
-    def import_target_intent():
-        payload = request.get_json(silent=True)
-        try:
-            if not isinstance(payload, dict):
-                raise ValueError('A JSON object is required')
-            entry = _migration_source(payload)
-            return jsonify(
-                MigrationExecutionService(_deps()).import_target_intent(
-                    payload,
-                    entry,
-                    target_context_loader=_target_evidence,
-                )
-            )
-        except (ValueError, KeyError, TypeError) as exc:
-            return jsonify({'success': False, 'error': safe_validation_message(exc, 'Invalid migration request')}), 400
-
-    @app.route('/api/migration/target-intent/export', methods=['POST'])
-    def export_target_intent_document():
-        payload = request.get_json(silent=True)
-        try:
-            if not isinstance(payload, dict):
-                raise ValueError('A JSON object is required')
-            entry = _migration_source(payload)
-            return jsonify(MigrationExecutionService(_deps()).export_target_intent(payload, entry))
-        except (ValueError, KeyError, TypeError) as exc:
-            return jsonify({'success': False, 'error': safe_validation_message(exc, 'Invalid migration request')}), 400
-
     @app.route('/api/migration/rules/apply', methods=['POST'])
     def apply_migration_rule():
         payload = request.get_json(silent=True)
@@ -327,58 +298,6 @@ def register_migration_routes(
         except Exception:
             _LOGGER.error('Migration re-evaluation failed')
             return jsonify({'success': False, 'error': 'Migration re-evaluation failed'}), 500
-
-    @app.route('/api/migration/mapping/import', methods=['POST'])
-    def import_migration_mapping():
-        import yaml
-
-        try:
-            raw_yaml = request.get_json(force=True).get('yaml', '')
-            return jsonify(MigrationExecutionService(_deps()).import_mapping_yaml(raw_yaml))
-        except (ValueError, TypeError, yaml.YAMLError):
-            _LOGGER.warning('Invalid migration mapping payload')
-            return jsonify({'success': False, 'error': 'Invalid migration mapping payload'}), 400
-        except Exception:
-            _LOGGER.error('Migration mapping import failed')
-            return jsonify({'success': False, 'error': 'Migration mapping import failed'}), 500
-
-    @app.route('/api/migration/decisions/export', methods=['POST'])
-    def export_migration_decisions():
-        payload = request.get_json(silent=True) or {}
-        entry = _migration_source(payload)
-        try:
-            return jsonify(
-                MigrationApprovalService().export_decisions(
-                    payload,
-                    entry,
-                    cloned_analysis=_clone_preview(entry),
-                    envelope_verifier=verify_envelope,
-                )
-            )
-        except (ValueError, KeyError, TypeError):
-            _LOGGER.warning("Failed to export migration decisions due to invalid input.")
-            return jsonify({'success': False, 'error': 'Invalid decision document payload.'}), 400
-
-    @app.route('/api/migration/decisions/import', methods=['POST'])
-    def import_migration_decisions():
-        payload = request.get_json(silent=True) or {}
-        entry = _migration_source(payload)
-        try:
-            return jsonify(
-                MigrationApprovalService().import_decisions(
-                    payload,
-                    entry,
-                    envelope_verifier=verify_envelope,
-                )
-            )
-        except (ValueError, KeyError, TypeError) as exc:
-            _LOGGER.warning('Invalid migration decisions import request')
-            message = (
-                _SAFE_DECISION_SOURCE_ERROR
-                if isinstance(exc, ValueError) and str(exc) == _SAFE_DECISION_SOURCE_ERROR
-                else 'Invalid decision document'
-            )
-            return jsonify({'success': False, 'error': message}), 400
 
     def _retained_offline_plan(entry, approval):
         context = approval["context"]

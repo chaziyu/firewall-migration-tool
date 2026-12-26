@@ -70,8 +70,8 @@ export const paloAltoToFortigateAdapter: MigrationAdapter = {
       }
     }
     const eligible = paFgApi.approvalSelection(review.draft.configuration, eligibleKeys)
-    const { approval } = await paFgApi.approve(source, options, null, review.draft, eligible)
-    const { artifact } = await paFgApi.build(source, options, null, approval)
+    const { approval } = await paFgApi.approve(source, options, review.draft, eligible)
+    const { artifact } = await paFgApi.build(source, options, approval)
     return buildCommandTextConversionResult(
       pairId,
       meta.targetLabel,

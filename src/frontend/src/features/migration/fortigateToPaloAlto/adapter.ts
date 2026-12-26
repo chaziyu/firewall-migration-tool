@@ -95,7 +95,7 @@ export const fortigateToPaloAltoAdapter: MigrationAdapter = {
       service_name_overrides: review.draft.context.service_names ?? {},
       conversion_settings: review.draft.context.conversion_settings ?? {},
     })
-    const artifact = await buildPlan(source, approved.decision_document, undefined, undefined, 'offline')
+    const artifact = await buildPlan(source, approved.decision_document)
     const configByItemKey = new Map<string, Record<string, unknown>>()
     for (const row of review.draft.configuration) {
       if (row.item_key && row.configuration) {

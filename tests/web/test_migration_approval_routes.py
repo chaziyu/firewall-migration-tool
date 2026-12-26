@@ -266,7 +266,7 @@ def test_changed_approved_parent_and_reference_invalidate_approval():
     assert client.post('/api/migrate', json=payload).status_code == 400
 
 
-def test_partial_group_approval_and_decision_export_import_keep_the_boundary():
+def test_partial_group_approval_keeps_the_boundary():
     client, payload = setup()
     data, payload = allocate(client, payload)
     scope = next(row['decision_key'] for row in data['draft']['decisions'] if row['target_field'] == 'vsys')
@@ -277,11 +277,7 @@ def test_partial_group_approval_and_decision_export_import_keep_the_boundary():
     partial = client.post('/api/migrate', json={**payload, 'decision_document': document}).get_json()
     assert partial['plan_status'] != 'READY'
     assert partial['commands'] == ['set vsys vsys1 address net ip-netmask 192.0.2.0/24']
-    exported = client.post('/api/migration/decisions/export', json={**payload, 'decision_document': document}).get_json()['document']
-    assert exported['design_approval'] == document['design_approval']
-    imported = client.post('/api/migration/decisions/import', json={**payload, 'document': exported}).get_json()['decision_document']
-    assert imported['design_approval'] == document['design_approval']
-    data, payload = prepare(client, {**payload, 'decision_document': imported})
+    data, payload = prepare(client, {**payload, 'decision_document': document})
     remaining = [row['decision_key'] for row in data['draft']['decisions'] if row['status'] == 'READY' and not row['approved']]
     remaining += [row['group_key'] for row in data['draft']['configuration'] if row['status'] == 'READY' and row['group_key'] != address]
     response = approve(client, payload, data, remaining)

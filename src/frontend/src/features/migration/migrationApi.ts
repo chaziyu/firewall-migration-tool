@@ -32,15 +32,14 @@ export type PlanArtifact = {
   decision_document?: DecisionDocument
 }
 
-export const buildPlan = (source: SourceEvidence, document: unknown, targetSource?: SourceEvidence | null, targetDevice?: string, workflowMode?: 'offline' | 'destination') =>
+export const buildPlan = (source: SourceEvidence, document: unknown) =>
   postMigrationJson<Omit<PlanArtifact, 'commands' | 'report' | 'decision_document' | 'recommendations' | 'support_guidance'>>('/api/migrate', source, {
     compact_response: true,
     source_vendor: 'fortigate',
     target_vendor: 'palo_alto',
     decision_document: document,
-    ...(workflowMode ? { workflow_mode: workflowMode === 'offline' ? 'OFFLINE_EXPORT' : 'DESTINATION_AWARE' } : {}),
-    ...(targetDevice ? { target_device: targetDevice } : {}),
-  }, { targetSource }).then((result): PlanArtifact => ({ ...result, commands: result.artifact.commands,
+    workflow_mode: 'OFFLINE_EXPORT',
+  }).then((result): PlanArtifact => ({ ...result, commands: result.artifact.commands,
     report: result.artifact.report, decision_document: result.artifact.decision_document,
     recommendations: result.artifact.report.review?.recommendations ?? [],
     support_guidance: result.artifact.report.review?.support_guidance,
