@@ -376,3 +376,32 @@ def test_checkpoint_pairs_non_empty_native_output_patch_and_parity(
         assert exp.content
         with pytest.raises(Exception):
             eng.export(s_restored.conversion_id, expected_revision=s_restored.revision - 1, export_format="commands")
+
+
+@pytest.mark.parametrize("pair_id,vendor,fixture", [
+    ("fortigate_to_palo_alto", "fortigate", "fortigate/palo_alto_mvp.conf"),
+    ("palo_alto_to_fortigate", "palo_alto", "palo_alto/fortigate_conversion.xml"),
+    ("cisco_asa_to_fortigate", "cisco_asa", None),
+    ("cisco_asa_to_palo_alto", "cisco_asa", None),
+    ("checkpoint_to_fortigate", "checkpoint", None),
+    ("checkpoint_to_palo_alto", "checkpoint", None),
+])
+def test_resolve_mapping_context_once_per_run(pair_id, vendor, fixture):
+    if fixture:
+        raw = (FIXTURES / fixture).read_bytes()
+    elif vendor == "cisco_asa":
+        raw = SAMPLE_ASA
+    else:
+        raw = json.dumps(complete_checkpoint_scope(_cp_bundle())).encode()
+    entry = _entry(vendor, raw, "context-test")
+    eng = ConversionEngine(cache=ConversionCache())
+    provider = eng.registry.get_pair(pair_id).load_provider()
+    with patch.object(provider, "resolve_context", wraps=provider.resolve_context) as resolver:
+        first = eng.convert(entry, pair_id=pair_id, scope="objects")
+        assert resolver.call_count == 1
+        full = eng.update(first.conversion_id, expected_revision=first.revision, entry=entry, scope="full")
+        assert resolver.call_count == 2
+        same = eng.update(full.conversion_id, expected_revision=full.revision, entry=entry)
+        assert same is full and resolver.call_count == 2
+        eng.export(full.conversion_id, expected_revision=full.revision, export_format="report")
+        assert resolver.call_count == 2

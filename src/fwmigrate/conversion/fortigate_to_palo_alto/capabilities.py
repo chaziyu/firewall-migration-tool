@@ -19,6 +19,8 @@ from ..contracts import (
     ConversionItemStatus,
     ConversionMappingField,
     ConversionStatus,
+    ResolvedRun,
+    RunContext,
     UnitContext,
     UnitResult,
 )
@@ -56,26 +58,19 @@ FULL_ADDR = frozenset({"full", "addresses", "objects"})
 FULL_SVC = frozenset({"full", "services", "objects"})
 
 
-def _options_from_ctx(ctx: UnitContext) -> tuple[PANMigrationOptions, PANMigrationDecisionSet]:
-    settings = dict(ctx.target_settings)
-    settings["planning_scope"] = ctx.scope
-    service_names = dict(settings.pop("service_names", {}))
-    if isinstance(ctx.mappings.get("service_names"), dict):
-        service_names.update(ctx.mappings["service_names"])
-    # Build decision options directly from explicit mappings without running full pipeline.
-    if ctx.mappings:
-        requirements = build_mapping_requirements(
-            ctx.config, ctx.derived, include_configuration=False, planning_scope=ctx.scope,
-        )
-        decisions = build_decision_set(ctx.config, ctx.derived, requirements, mappings=ctx.mappings)
-        opts = replace(decisions.to_options(), service_names=service_names, conversion_settings=settings)
-        return opts, decisions
-    opts = PANMigrationOptions(service_names=service_names, conversion_settings=settings)
-    return opts, PANMigrationDecisionSet(())
+def _options_from_ctx(ctx: UnitContext) -> PANMigrationOptions:
+    decisions, settings, service_names, _ = ctx.resolved
+    # Keep the established family-specific mapping boundary. Only project the
+    # already-resolved decisions; never rescan the source or build suggestions here.
+    relevant = PANMigrationDecisionSet(tuple(
+        item for item in decisions.decisions if item.key in ctx.mappings
+    ))
+    names = service_names if "service_names" in ctx.mappings else ctx.target_settings.get("service_names", {})
+    return replace(relevant.to_options(), service_names=names, conversion_settings=settings)
 
 
 def _handle_addresses(ctx: UnitContext) -> UnitResult:
-    options, _ = _options_from_ctx(ctx)
+    options = _options_from_ctx(ctx)
     addresses, groups, issues = plan_addresses(
         ctx.config, options, ctx.derived, include_vips=(ctx.scope == "full"),
     )
@@ -87,7 +82,7 @@ def _handle_addresses(ctx: UnitContext) -> UnitResult:
 
 
 def _handle_services(ctx: UnitContext) -> UnitResult:
-    options, _ = _options_from_ctx(ctx)
+    options = _options_from_ctx(ctx)
     services, groups = plan_services(ctx.derived, options, ctx.config)
     return UnitResult(
         family="services",
@@ -97,7 +92,7 @@ def _handle_services(ctx: UnitContext) -> UnitResult:
 
 
 def _handle_schedules(ctx: UnitContext) -> UnitResult:
-    options, _ = _options_from_ctx(ctx)
+    options = _options_from_ctx(ctx)
     schedules = plan_schedules(ctx.config, options)
     return UnitResult(
         family="schedules",
@@ -107,11 +102,10 @@ def _handle_schedules(ctx: UnitContext) -> UnitResult:
 
 
 def _handle_topology(ctx: UnitContext) -> UnitResult:
-    options, _ = _options_from_ctx(ctx)
+    options = _options_from_ctx(ctx)
     interfaces = plan_interfaces(ctx.config, options)
     mgmt_profiles = plan_management_profiles(ctx.config, options)
-    reqs = build_mapping_requirements(ctx.config, ctx.derived, include_configuration=(ctx.scope == "full"), planning_scope=ctx.scope)
-    zones = plan_topology(ctx.config, ctx.derived, options, reqs["required_zone_keys"], include_configuration=(ctx.scope == "full"))
+    zones = plan_topology(ctx.config, ctx.derived, options, ctx.resolved[3], include_configuration=(ctx.scope == "full"))
     return UnitResult(
         family="topology",
         payload={
@@ -126,7 +120,7 @@ def _handle_topology(ctx: UnitContext) -> UnitResult:
 
 
 def _handle_routing(ctx: UnitContext) -> UnitResult:
-    options, _ = _options_from_ctx(ctx)
+    options = _options_from_ctx(ctx)
     routes = plan_routes(ctx.config, options, ctx.derived)
     return UnitResult(
         family="routing",
@@ -136,7 +130,7 @@ def _handle_routing(ctx: UnitContext) -> UnitResult:
 
 
 def _handle_nat(ctx: UnitContext) -> UnitResult:
-    options, _ = _options_from_ctx(ctx)
+    options = _options_from_ctx(ctx)
     source_inventory = getattr(getattr(ctx.analysis, "extracted", None), "source_objects", None)
     nat_rules = plan_nat(
         ctx.config, ctx.derived, options, source_inventory=source_inventory,
@@ -149,7 +143,7 @@ def _handle_nat(ctx: UnitContext) -> UnitResult:
 
 
 def _handle_policies(ctx: UnitContext) -> UnitResult:
-    options, _ = _options_from_ctx(ctx)
+    options = _options_from_ctx(ctx)
     rules = plan_policies(ctx.config, options, ctx.derived)
     return UnitResult(
         family="policies",
@@ -159,7 +153,7 @@ def _handle_policies(ctx: UnitContext) -> UnitResult:
 
 
 def _handle_vpn(ctx: UnitContext) -> UnitResult:
-    options, _ = _options_from_ctx(ctx)
+    options = _options_from_ctx(ctx)
     ike_crypto, ipsec_crypto = plan_vpn_crypto(ctx.config, options, ctx.derived)
     ike_gw, ipsec_tunnels = plan_vpn_structure(ctx.config, options)
     return UnitResult(
@@ -176,7 +170,7 @@ def _handle_vpn(ctx: UnitContext) -> UnitResult:
 
 
 def _handle_dhcp(ctx: UnitContext) -> UnitResult:
-    options, _ = _options_from_ctx(ctx)
+    options = _options_from_ctx(ctx)
     servers = plan_dhcp(ctx.config, options, ctx.derived)
     return UnitResult(
         family="dhcp",
@@ -387,6 +381,22 @@ class FortiGateToPaloAltoProvider:
     def capabilities(self) -> tuple[ConversionCapability, ...]:
         return CAPABILITIES
 
+    def resolve_context(self, ctx: RunContext) -> ResolvedRun:
+        requirements = build_mapping_requirements(
+            ctx.config, ctx.derived, include_configuration=False, planning_scope=ctx.scope,
+        )
+        decisions = build_decision_set(ctx.config, ctx.derived, requirements, mappings=ctx.mappings)
+        settings = dict(ctx.target_settings)
+        settings["planning_scope"] = ctx.scope
+        service_names = dict(settings.pop("service_names", {}))
+        if isinstance(ctx.mappings.get("service_names"), dict):
+            service_names.update(ctx.mappings["service_names"])
+        # The former include_configuration=True scan supplied only these zone keys.
+        zone_keys = set(requirements["required_zone_keys"])
+        if ctx.scope == "full":
+            zone_keys.update((zone.vdom or "root", zone.name) for zone in ctx.config.zones if zone.name)
+        return ResolvedRun((decisions, settings, service_names, tuple(sorted(zone_keys))))
+
     def finalize(
         self,
         unit_results: Mapping[str, UnitResult],
@@ -397,9 +407,9 @@ class FortiGateToPaloAltoProvider:
         target_settings: Mapping[str, Any],
         mappings: Mapping[str, Any],
         selected_keys: frozenset[str] | None,
+        resolved: Any,
     ) -> AssembledOutput:
         config = analysis.extracted.config
-        derived = analysis.derived
 
         def _part(family: str, key: str, default=()):
             res = unit_results.get(family)
@@ -433,20 +443,9 @@ class FortiGateToPaloAltoProvider:
             issues=tuple(all_issues),
         )
 
-        settings = dict(target_settings)
-        settings["planning_scope"] = scope
-        service_names = dict(settings.pop("service_names", {}))
-        if isinstance(mappings.get("service_names"), dict):
-            service_names.update(mappings["service_names"])
-
+        current, settings, service_names, _ = resolved
         plan = allocate_plan_names(plan, service_names)
         plan = bind_vip_external_zones(plan, settings)
-
-        # Build authoritative mapping requirements & apply user-supplied mappings.
-        requirements = build_mapping_requirements(
-            config, derived, include_configuration=False, planning_scope=scope,
-        )
-        current = build_decision_set(config, derived, requirements, mappings=mappings)
 
         target_findings = validate_against_target(config, current)
         predecessors = policy_order_predecessors(plan)

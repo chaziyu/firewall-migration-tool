@@ -30,8 +30,8 @@ class ConversionStatus(str, Enum):
 
 
 @dataclass(frozen=True, slots=True)
-class UnitContext:
-    """Read-only context passed to one executable capability handler."""
+class RunContext:
+    """Source and inputs shared by every capability in one conversion run."""
 
     analysis: Any
     config: Any
@@ -40,8 +40,23 @@ class UnitContext:
     scope: str
     target_settings: Mapping[str, Any]
     mappings: Mapping[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedRun:
+    """Pair-native resolved inputs and any additional effective cache dependencies."""
+
+    native: Any
+    unit_inputs: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class UnitContext(RunContext):
+    """One semantic unit with its run's resolved inputs and isolated planner state."""
+
     family: str
     selected_candidates: Any
+    resolved: Any
     dependency_results: Mapping[str, UnitResult] = field(default_factory=dict)
 
 
@@ -306,6 +321,10 @@ class ConversionPairProvider(Protocol):
         """Return ordered executable capabilities for this pair."""
         ...
 
+    def resolve_context(self, ctx: RunContext) -> ResolvedRun:
+        """Resolve source scope and mapping intent once per run."""
+        ...
+
     def finalize(
         self,
         unit_results: Mapping[str, UnitResult],
@@ -316,6 +335,7 @@ class ConversionPairProvider(Protocol):
         target_settings: Mapping[str, Any],
         mappings: Mapping[str, Any],
         selected_keys: frozenset[str] | None,
+        resolved: Any,
     ) -> AssembledOutput:
         """Validate cross-family invariants and render final target-native output."""
         ...
@@ -333,6 +353,8 @@ __all__ = [
     "ConversionPairProvider",
     "ConversionSession",
     "ConversionStatus",
+    "RunContext",
+    "ResolvedRun",
     "UnitContext",
     "UnitHandler",
     "UnitResult",

@@ -16,6 +16,7 @@ from fwmigrate.conversion.contracts import (
     ConversionItem,
     ConversionItemStatus,
     ConversionStatus,
+    ResolvedRun,
     UnitContext,
     UnitResult,
 )
@@ -52,6 +53,7 @@ def test_all_six_pairs_have_executable_handlers():
     assert registered == ALL_SIX_PAIRS
     for reg in conversion_pairs.list():
         caps = reg.capabilities()
+        assert callable(reg.load_provider().resolve_context)
         assert len(caps) > 0
         for cap in caps:
             assert callable(cap.handler), f"{reg.pair_id}.{cap.family} lacks an executable handler"
@@ -142,7 +144,10 @@ def test_real_incremental_unit_caching_with_handler_counters():
                 ConversionCapability("policies", "policies", "pol", handler=h_pol, dependencies=("addresses", "services", "interfaces"), scopes=frozenset({"full"})),
             )
 
-        def finalize(self, unit_results, *, analysis, source_digest, scope, target_settings, mappings, selected_keys):
+        def resolve_context(self, ctx):
+            return ResolvedRun(None)
+
+        def finalize(self, unit_results, *, analysis, source_digest, scope, target_settings, mappings, selected_keys, resolved):
             nonlocal finalize_calls
             finalize_calls += 1
             items = tuple(i for r in unit_results.values() for i in r.items)

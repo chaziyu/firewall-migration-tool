@@ -23,7 +23,8 @@ from .contracts import (
     ConversionItemStatus,
     ConversionMappingField,
     ConversionStatus,
-    UnitContext,
+    ResolvedRun,
+    RunContext,
     UnitResult,
 )
 
@@ -31,7 +32,7 @@ _READY = frozenset({"CREATE", "CONFIGURE"})
 
 
 def resolve_cp_scope(
-    ctx: UnitContext,
+    ctx: RunContext,
     *,
     options_type: Any,
     finding_type: Any,
@@ -52,7 +53,13 @@ def resolve_cp_scope(
         ctx.config, parsed, ctx.derived, finding_type=finding_type,
         planning_scope=ctx.scope, domains=domains, aliases=aliases,
     )
-    return parsed, decisions, scoped, scope_finding
+    # Domain-filtered objects can be reused across scopes, but a failed full
+    # scope resolution must never reuse successful object-only units (or vice versa).
+    object_inputs = {"domain": parsed.source_domain, "blocked": scoped is None}
+    return ResolvedRun(
+        (parsed, tuple(decisions), scoped, scope_finding),
+        {"addresses": object_inputs, "services": object_inputs, "policies": parsed.to_dict()},
+    )
 
 
 def clone_cp_naming(naming_cls: Any, *sources: Any) -> Any:

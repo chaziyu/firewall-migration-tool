@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 from ..asa_provider import clone_asa_object_result, coerce_options, finalize_asa_units, merge_asa_naming
-from ..contracts import AssembledOutput, ConversionCapability, UnitContext, UnitResult
+from ..contracts import AssembledOutput, ConversionCapability, ResolvedRun, RunContext, UnitContext, UnitResult
 from .design.deterministic import finalize_deterministic_plan, sort_items_deterministically
 from .design.safety_validation import resolve_safety_fixed_point
 from .models import ASAPAMigrationPlan
@@ -38,8 +38,7 @@ FULL_SVC = frozenset({"full", "services", "objects"})
 
 
 def _handle_addresses(ctx: UnitContext) -> UnitResult:
-    opts = coerce_options(ASAPAMigrationOptions, ctx.target_settings, ctx.mappings)
-    scoped, scope, scope_decs = resolve_source_scope(ctx.config, ctx.derived, opts)
+    opts, scoped, scope, scope_decs = ctx.resolved
     if scoped is None or scope.blocked:
         return UnitResult(
             family="addresses",
@@ -64,8 +63,7 @@ def _handle_addresses(ctx: UnitContext) -> UnitResult:
 
 
 def _handle_services(ctx: UnitContext) -> UnitResult:
-    opts = coerce_options(ASAPAMigrationOptions, ctx.target_settings, ctx.mappings)
-    scoped, scope, scope_decs = resolve_source_scope(ctx.config, ctx.derived, opts)
+    opts, scoped, scope, scope_decs = ctx.resolved
     if scoped is None or scope.blocked:
         return UnitResult(
             family="services",
@@ -90,8 +88,7 @@ def _handle_services(ctx: UnitContext) -> UnitResult:
 
 
 def _handle_traffic(ctx: UnitContext) -> UnitResult:
-    opts = coerce_options(ASAPAMigrationOptions, ctx.target_settings, ctx.mappings)
-    scoped, scope, scope_decs = resolve_source_scope(ctx.config, ctx.derived, opts)
+    opts, scoped, scope, scope_decs = ctx.resolved
     if scoped is None or scope.blocked:
         return UnitResult(
             family="policies",
@@ -202,6 +199,13 @@ class CiscoASAToPaloAltoProvider:
     def capabilities(self) -> tuple[ConversionCapability, ...]:
         return CAPABILITIES
 
+    def resolve_context(self, ctx: RunContext) -> ResolvedRun:
+        opts = coerce_options(ASAPAMigrationOptions, ctx.target_settings, ctx.mappings)
+        scoped, scope, decisions = resolve_source_scope(ctx.config, ctx.derived, opts)
+        # Object units are independent of traffic options; the atomic traffic
+        # unit must account for every effective option it consumes.
+        return ResolvedRun((opts, scoped, scope, decisions), {"policies": opts.to_dict()})
+
     def finalize(
         self,
         unit_results: Mapping[str, UnitResult],
@@ -212,15 +216,14 @@ class CiscoASAToPaloAltoProvider:
         target_settings: Mapping[str, Any],
         mappings: Mapping[str, Any],
         selected_keys: frozenset[str] | None,
+        resolved: Any,
     ) -> AssembledOutput:
-        opts = coerce_options(ASAPAMigrationOptions, target_settings, mappings)
+        opts, _, scope_obj, scope_decs = resolved
         addr_p = unit_results["addresses"].payload if "addresses" in unit_results else {}
         svc_p = unit_results["services"].payload if "services" in unit_results else {}
         traf_p = unit_results["policies"].payload if "policies" in unit_results else {}
 
-        scope_obj = traf_p.get("scope") or addr_p.get("scope") or svc_p.get("scope")
         req_check = verify_offline_constraints(opts)
-        scope_decs = traf_p.get("decisions") or addr_p.get("decisions") or svc_p.get("decisions") or ()
 
         if scope_obj is None or scope_obj.blocked:
             plan = ASAPAMigrationPlan(

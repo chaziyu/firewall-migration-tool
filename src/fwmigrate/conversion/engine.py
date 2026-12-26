@@ -35,6 +35,7 @@ from .contracts import (
     ConversionOutput,
     ConversionSession,
     ConversionStatus,
+    RunContext,
     UnitContext,
     UnitResult,
 )
@@ -368,6 +369,12 @@ class ConversionEngine:
         config = getattr(getattr(entry.analysis, "extracted", None), "config", None) or getattr(entry.analysis, "config", entry.analysis)
         derived = getattr(entry.analysis, "derived", None)
         settings_fp = fingerprint(target_settings)
+        provider = reg.load_provider()
+        resolved = provider.resolve_context(RunContext(
+            analysis=entry.analysis, config=config, derived=derived,
+            source_digest=entry.source_digest, scope=scope,
+            target_settings=target_settings, mappings=mappings,
+        ))
 
         unit_results: dict[str, UnitResult] = {}
         recomputed: list[str] = []
@@ -398,6 +405,7 @@ class ConversionEngine:
                 "source_fp": src_fp,
                 "settings_fp": settings_fp,
                 "mapping_fp": mapping_fp,
+                "resolved_inputs": resolved.unit_inputs.get(cap.family),
                 "dep_fps": dep_fps,
             })
             cached_unit = self.cache.get_unit(unit_key)
@@ -416,6 +424,7 @@ class ConversionEngine:
                 mappings=rel_mappings,
                 family=cap.family,
                 selected_candidates=candidates,
+                resolved=resolved.native,
                 dependency_results={d: unit_results[d] for d in cap.dependencies if d in unit_results},
             )
             result = cap.handler(ctx)
@@ -447,7 +456,6 @@ class ConversionEngine:
         })
         assembled = self.cache.get_assembled(assembled_key)
         if assembled is None:
-            provider = reg.load_provider()
             assembled = provider.finalize(
                 unit_results,
                 analysis=entry.analysis,
@@ -456,6 +464,7 @@ class ConversionEngine:
                 target_settings=target_settings,
                 mappings=mappings,
                 selected_keys=frozenset(selected_keys) if selected_keys is not None else None,
+                resolved=resolved.native,
             )
             self.cache.put_assembled(assembled_key, assembled, session_id=session_id)
 

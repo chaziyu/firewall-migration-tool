@@ -17,6 +17,8 @@ from ..contracts import (
     ConversionItemStatus,
     ConversionMappingField,
     ConversionStatus,
+    ResolvedRun,
+    RunContext,
     UnitContext,
     UnitResult,
 )
@@ -91,33 +93,54 @@ FULL_SVC = frozenset({"full", "services", "objects"})
 _READY = frozenset({"CREATE", "CONFIGURE"})
 
 
-def _build_ctx(unit_ctx: UnitContext) -> tuple[PlanningContext, FGMigrationOptions, list[dict[str, Any]]]:
-    merged = {**dict(unit_ctx.target_settings), **dict(unit_ctx.mappings)}
+def _resolve_context(ctx: RunContext) -> ResolvedRun:
+    merged = {**dict(ctx.target_settings), **dict(ctx.mappings)}
     try:
         requested = FGMigrationOptions(**merged)
     except TypeError as exc:
         raise ValueError("Invalid PAN-OS to FortiGate conversion options") from exc
     parsed, proposals = build_target_proposals(
-        unit_ctx.config, unit_ctx.derived, requested, planning_scope=unit_ctx.scope,
+        ctx.config, ctx.derived, requested, planning_scope=ctx.scope,
     )
-    scope, findings = select_source_scope(unit_ctx.config, parsed)
+    scope, findings = select_source_scope(ctx.config, parsed)
     if requested.policy_settings:
         rules = {
             identity(rule, "policy"): rule
-            for rule in unit_ctx.config.security_rules
+            for rule in ctx.config.security_rules
             if scope and in_scope(rule, scope)
         }
         for key, fields in requested.policy_settings.items():
             if key not in rules or any(getattr(rules[key], field) is not None for field in fields):
                 raise ValueError("Policy choices cannot override explicit source values or select another scope")
+    # Object units consume only the selected source/target identity. Traffic
+    # units consume the effective proposals, which can change together.
+    identity_inputs = {"source_scope": parsed.source_scope, "vdom": parsed.vdom}
+    traffic_inputs = {
+        **identity_inputs, "interfaces": parsed.interfaces, "zones": parsed.zones,
+        "routers": parsed.routers, "profile": parsed.profile,
+    }
+    return ResolvedRun(
+        (parsed, tuple(proposals), scope, tuple(findings)),
+        {
+            "addresses": identity_inputs,
+            "services": identity_inputs,
+            "schedules": {**identity_inputs, "timezone": parsed.timezone},
+            "topology": traffic_inputs,
+            "nat": traffic_inputs,
+            "policies": parsed.to_dict(),
+        },
+    )
+
+
+def _build_ctx(unit_ctx: UnitContext) -> tuple[PlanningContext, FGMigrationOptions, list[dict[str, Any]], list[Any]]:
+    parsed, proposals, scope, findings = unit_ctx.resolved
+    # PlanningContext owns mutable generated services and overlap indexes.
+    # Each unit must retain its own instance.
     pctx = PlanningContext(
-        unit_ctx.config,
-        unit_ctx.derived,
-        parsed,
-        scope,
+        unit_ctx.config, unit_ctx.derived, parsed, scope,
         planning_scope=unit_ctx.scope,
     )
-    return pctx, parsed, proposals, list(findings)
+    return pctx, parsed, list(proposals), list(findings)
 
 
 def _handle_addresses(ctx: UnitContext) -> UnitResult:
@@ -305,6 +328,9 @@ class PaloAltoToFortiGateProvider:
     def capabilities(self) -> tuple[ConversionCapability, ...]:
         return CAPABILITIES
 
+    def resolve_context(self, ctx: RunContext) -> ResolvedRun:
+        return _resolve_context(ctx)
+
     def finalize(
         self,
         unit_results: Mapping[str, UnitResult],
@@ -315,13 +341,11 @@ class PaloAltoToFortiGateProvider:
         target_settings: Mapping[str, Any],
         mappings: Mapping[str, Any],
         selected_keys: frozenset[str] | None,
+        resolved: Any,
     ) -> AssembledOutput:
         source = getattr(analysis, "config", analysis)
         derived = getattr(analysis, "derived", None)
-        merged = {**dict(target_settings), **dict(mappings)}
-        requested = FGMigrationOptions(**merged)
-        parsed, proposals = build_target_proposals(source, derived, requested, planning_scope=scope)
-        sel_scope, _ = select_source_scope(source, parsed)
+        parsed, proposals, sel_scope, _ = resolved
 
         def _items(fam: str, key: str = "items") -> tuple:
             res = unit_results.get(fam)
@@ -502,7 +526,7 @@ class PaloAltoToFortiGateProvider:
             diagnostics=tuple(diagnostics),
             report={
                 **rendered.report,
-                "target_proposals": proposals,
+                "target_proposals": list(proposals),
                 "effective_values": effective,
             },
             is_partial=status is not ConversionStatus.READY,
