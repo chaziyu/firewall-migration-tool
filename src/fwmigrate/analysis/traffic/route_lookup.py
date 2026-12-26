@@ -328,19 +328,19 @@ def _pa_interface_networks(config: PANOSConfig):
         if (iface.link_state or "").strip().lower() == "down":
             continue
         for ip_str in iface.ipv4_addresses or []:
-            _add(_pa_scope(iface), ip_str)
+            _add(_pa_scope(iface), iface.name, ip_str)
         for ip6 in iface.ipv6_addresses or []:
             if (ip6.enable or "yes").lower() != "no":
-                _add(_pa_scope(iface), ip6.address)
+                _add(_pa_scope(iface), iface.name, ip6.address)
 
     for unit in config.interface_units:
         if (_pa_scope(unit), unit.parent) in down:
             continue
         for ip_str in unit.ipv4_addresses or []:
-            _add(_pa_scope(unit), ip_str)
+            _add(_pa_scope(unit), unit.name, ip_str)
         for ip6 in unit.ipv6_addresses or []:
             if (ip6.enable or "yes").lower() != "no":
-                _add(_pa_scope(unit), ip6.address)
+                _add(_pa_scope(unit), unit.name, ip6.address)
 
     return iface_nets
 
