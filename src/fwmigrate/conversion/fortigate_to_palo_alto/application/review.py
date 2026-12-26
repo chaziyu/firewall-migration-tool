@@ -130,7 +130,9 @@ def build_review_state(config, derived, source_digest, *, previous_document=None
         decisions, target_warnings = suggest_from_target(config, decisions, target, target_device)
     candidates = discover_target_candidates(config, decisions, target, target_device,
         evidence=review_evidence) if target is not None and target_device else {}
-    decisions = apply_review_suggestions(decisions, candidates=candidates)
+    # Presentation must not modify the authoritative source-only decisions.
+    if target is not None and target_device:
+        decisions = apply_review_suggestions(decisions, candidates=candidates)
     if not include_presentation:
         # The deterministic draft independently validates its plan and builds
         # coverage/findings. Legacy review cards and recommendation summaries
