@@ -105,23 +105,45 @@ def test_fortigate_to_panos_scope_identity_and_l4_finalize_reuse():
     entry = _entry("fortigate", raw, "palo_alto_mvp.conf")
     eng = ConversionEngine(cache=ConversionCache())
 
-    eng.convert(entry, pair_id="fortigate_to_palo_alto", scope="addresses")
-    s_obj = eng.convert(entry, pair_id="fortigate_to_palo_alto", scope="objects")
-    assert "addresses" in s_obj.last_reused_families
+    s_addr_unmapped = eng.convert(entry, pair_id="fortigate_to_palo_alto", scope="addresses")
+    assert s_addr_unmapped.status.value == "needs_input"
+    s_obj_unmapped = eng.convert(entry, pair_id="fortigate_to_palo_alto", scope="objects")
+    assert "addresses" in s_obj_unmapped.last_reused_families
 
-    s_full = eng.convert(entry, pair_id="fortigate_to_palo_alto", scope="full")
+    s_full_unmapped = eng.convert(entry, pair_id="fortigate_to_palo_alto", scope="full")
     # addresses uses with_vips in full vs no_vips in addresses/objects
-    assert "addresses" in s_full.last_recomputed_families
-    assert "services" in s_full.last_reused_families
+    assert "addresses" in s_full_unmapped.last_recomputed_families
+    assert "services" in s_full_unmapped.last_reused_families
+    assert s_full_unmapped.status.value in {"needs_input", "partial"}
+
+    # Supply explicit mappings matching palo_alto_mvp_mapping.yaml via JSON decision keys.
+    fg_mappings = {
+        json.dumps(["root", "vdom", "root", "vsys"], separators=(",", ":")): "vsys1",
+        json.dumps(["root", "vdom", "root", "virtual_router"], separators=(",", ":")): "default",
+        json.dumps(["root", "interface", "lan", "target_interface"], separators=(",", ":")): "ethernet1/1",
+        json.dumps(["root", "interface", "lan", "target_zone"], separators=(",", ":")): "trust",
+        json.dumps(["root", "interface", "wan", "target_interface"], separators=(",", ":")): "ethernet1/2",
+        json.dumps(["root", "interface", "wan", "target_zone"], separators=(",", ":")): "untrust",
+        json.dumps(["root", "zone", "trust", "target_zone"], separators=(",", ":")): "trust",
+        json.dumps(["root", "zone", "untrust", "target_zone"], separators=(",", ":")): "untrust",
+    }
+    s_addr = eng.convert(entry, pair_id="fortigate_to_palo_alto", scope="addresses", mappings=fg_mappings)
+    assert len(s_addr.output.commands) > 0, f"Expected non-empty PAN-OS address commands, got {s_addr.status}"
+    s_full = eng.convert(entry, pair_id="fortigate_to_palo_alto", scope="full", mappings=fg_mappings)
+    assert len(s_full.output.commands) > 0, f"Expected non-empty PAN-OS commands, got status={s_full.status}"
 
     provider = eng.registry.get_pair("fortigate_to_palo_alto").load_provider()
     with patch.object(provider, "finalize", side_effect=AssertionError("L4 cache should skip finalize on identical repeat")):
-        s_rep = eng.convert(entry, pair_id="fortigate_to_palo_alto", scope="full")
+        s_rep = eng.convert(entry, pair_id="fortigate_to_palo_alto", scope="full", mappings=fg_mappings)
     assert not s_rep.last_recomputed_families
     assert s_rep.output.command_sha256 == s_full.output.command_sha256
 
-    exp = eng.export(s_full.conversion_id, expected_revision=s_full.revision, export_format="report")
+    exp = eng.export(s_full.conversion_id, expected_revision=s_full.revision, export_format="commands")
     assert exp.content
+    with pytest.raises(Exception):
+        eng.export(s_full.conversion_id, expected_revision=None, export_format="commands")
+    with pytest.raises(Exception):
+        eng.export(s_full.conversion_id, expected_revision=s_full.revision + 99, export_format="commands")
 
 
 def test_palo_alto_to_fortigate_produces_native_commands_and_reuses_units():

@@ -546,7 +546,9 @@ class ConversionEngine:
     ) -> ArtifactResult:
         """Export retained output bound to the exact validated revision (zero conversion)."""
         conv = self.get_session(conversion_id, session_id=session_id)
-        if expected_revision is not None and conv.revision != expected_revision:
+        if expected_revision is None:
+            raise ValidationError("Exact current conversion revision is required for export.")
+        if conv.revision != expected_revision:
             raise ConflictError(
                 f"Stale conversion revision {expected_revision}; current revision is {conv.revision}"
             )

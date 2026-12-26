@@ -11,6 +11,10 @@ export const EMPTY_WORKSPACE: Workspace = {
 
 let current: Workspace = { ...EMPTY_WORKSPACE }
 
+export function workspace(): Workspace {
+  return current
+}
+
 export function workspaceExpired(): boolean {
   return false
 }

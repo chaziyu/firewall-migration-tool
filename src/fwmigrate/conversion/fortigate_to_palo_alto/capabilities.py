@@ -63,7 +63,7 @@ def _options_from_ctx(ctx: UnitContext) -> tuple[PANMigrationOptions, PANMigrati
     if isinstance(ctx.mappings.get("service_names"), dict):
         service_names.update(ctx.mappings["service_names"])
     # Build decision options directly from explicit mappings without running full pipeline.
-    if ctx.scope == "full" and ctx.mappings and ctx.family not in {"addresses", "services", "schedules"}:
+    if ctx.mappings:
         requirements = build_mapping_requirements(
             ctx.config, ctx.derived, include_configuration=False, planning_scope=ctx.scope,
         )
@@ -262,6 +262,10 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
         cache_boundary="family",
         scopes=FULL_ADDR,
         scope_identity_fn=_fg_addr_scope_identity,
+        mapping_key_matcher=_fg_mapping_matcher(
+            source_kinds=frozenset({"vdom"}),
+            target_fields=frozenset({"vsys", "target_vsys"}),
+        ),
     ),
     ConversionCapability(
         family="services",
@@ -273,7 +277,11 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
         dependencies=(),
         cache_boundary="family",
         scopes=FULL_SVC,
-        mapping_key_matcher=_fg_mapping_matcher(exact_keys=frozenset({"service_names"})),
+        mapping_key_matcher=_fg_mapping_matcher(
+            source_kinds=frozenset({"vdom"}),
+            target_fields=frozenset({"vsys", "target_vsys"}),
+            exact_keys=frozenset({"service_names"}),
+        ),
     ),
     ConversionCapability(
         family="schedules",
@@ -285,6 +293,10 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
         dependencies=(),
         cache_boundary="family",
         scopes=FULL_OBJ,
+        mapping_key_matcher=_fg_mapping_matcher(
+            source_kinds=frozenset({"vdom"}),
+            target_fields=frozenset({"vsys", "target_vsys"}),
+        ),
     ),
     ConversionCapability(
         family="topology",
