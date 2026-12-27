@@ -26,7 +26,6 @@ from fwmigrate.conversion.cisco_asa_to_fortigate.validation.packet_flow import (
     evaluate_packet_flow_on_source,
     evaluate_packet_flow_on_target,
 )
-from fwmigrate.conversion.cisco_asa_to_palo_alto import ASAPAMigrationOptions
 from fwmigrate.conversion.engine import ConversionEngine
 from fwmigrate.main import cli
 from fwmigrate.vendors.cisco_asa.source_report import extract_cisco_asa_source
@@ -188,9 +187,9 @@ def test_section44_regression_fixtures_both_pairs(name: str, entry: tuple[str, b
 
     fg_map = {"interface_mapping": {"inside": "port1", "outside": "port2", "dmz": "port3", "GigabitEthernet0/0": "port1", "mgmt_if": "port1"}}
     fg_settings = {"authorized_configure_interfaces": ("port1", "port2", "port3"), "allow_default_route_egress": True, "allow_same_security_override": True}
-    fg_s1 = ConversionEngine(cache=ConversionCache()).convert(ar, pair_id="cisco_asa_to_fortigate", scope="full", mappings=fg_map, target_settings=fg_settings)
-    fg_s2 = ConversionEngine(cache=ConversionCache()).convert(ar, pair_id="cisco_asa_to_fortigate", scope="full", mappings=fg_map, target_settings=fg_settings)
-    assert fg_s1.output.command_sha256 == fg_s2.output.command_sha256
+    fg_s1 = ConversionEngine(cache=ConversionCache()).convert(ar, pair_id="cisco_asa_to_fortigate", scope="full", options={**fg_settings, **fg_map})
+    fg_s2 = ConversionEngine(cache=ConversionCache()).convert(ar, pair_id="cisco_asa_to_fortigate", scope="full", options={**fg_settings, **fg_map})
+    assert fg_s1.output.command_text == fg_s2.output.command_text
     fg_ok = fg_s1.status.value == "ready" and not any(i["status"] == "blocked" for i in fg_s1.result["items"])
     assert fg_ok is expected_ready, f"{name} FG status={fg_s1.status} diags={[d['code'] for d in fg_s1.result['diagnostics']]}"
 
@@ -199,9 +198,9 @@ def test_section44_regression_fixtures_both_pairs(name: str, entry: tuple[str, b
         "zone_mapping": {"inside": "trust", "outside": "untrust", "dmz": "dmz", "mgmt_if": "mgmt"},
     }
     pan_settings = {"authorized_configure_interfaces": ("ethernet1/1", "ethernet1/2", "ethernet1/3"), "allow_default_route_egress": True, "allow_same_zone_security_collapse": True}
-    pan_s1 = ConversionEngine(cache=ConversionCache()).convert(ar, pair_id="cisco_asa_to_palo_alto", scope="full", mappings=pan_map, target_settings=pan_settings)
-    pan_s2 = ConversionEngine(cache=ConversionCache()).convert(ar, pair_id="cisco_asa_to_palo_alto", scope="full", mappings=pan_map, target_settings=pan_settings)
-    assert pan_s1.output.command_sha256 == pan_s2.output.command_sha256
+    pan_s1 = ConversionEngine(cache=ConversionCache()).convert(ar, pair_id="cisco_asa_to_palo_alto", scope="full", options={**pan_settings, **pan_map})
+    pan_s2 = ConversionEngine(cache=ConversionCache()).convert(ar, pair_id="cisco_asa_to_palo_alto", scope="full", options={**pan_settings, **pan_map})
+    assert pan_s1.output.command_text == pan_s2.output.command_text
     pan_ok = pan_s1.status.value == "ready" and not any(i["status"] == "blocked" for i in pan_s1.result["items"])
     assert pan_ok is expected_ready, f"{name} PAN status={pan_s1.status} diags={[d['code'] for d in pan_s1.result['diagnostics']]}"
 
@@ -247,8 +246,8 @@ access-group OUTSIDE_IN in interface outside
         ar,
         pair_id="cisco_asa_to_fortigate",
         scope="full",
-        mappings={"interface_mapping": {"inside": "port1", "outside": "port2"}},
-        target_settings={"authorized_configure_interfaces": ("port1", "port2"), "allow_default_route_egress": True},
+        options={"interface_mapping": {"inside": "port1", "outside": "port2"},
+                 "authorized_configure_interfaces": ("port1", "port2"), "allow_default_route_egress": True},
     )
     assert not any(i["status"] == "blocked" for i in session.result["items"])
 
@@ -309,13 +308,12 @@ access-group INSIDE_IN in interface inside
             "source": src_doc,
             "pair": "cisco_asa_to_fortigate",
             "scope": "full",
-            "mappings": {"interface_mapping": {"inside": "port1", "outside": "port2"}},
-            "target_settings": {"allow_default_route_egress": True},
+            "options": {"interface_mapping": {"inside": "port1", "outside": "port2"}, "allow_default_route_egress": True},
         },
     )
     assert r_fg.status_code == 201, r_fg.get_data(as_text=True)
     fg_data = r_fg.get_json()
-    assert fg_data["output"]["preview_lines"]
+    assert client.get(f"/api/conversion/{fg_data['conversion_id']}/cli?revision={fg_data['revision']}").get_json()["commands"]
     r_exp = client.get(f"/api/conversion/{fg_data['conversion_id']}/export?revision={fg_data['revision']}&format=commands")
     assert r_exp.status_code == 200
     assert r_exp.data
@@ -326,16 +324,17 @@ access-group INSIDE_IN in interface inside
             "source": src_doc,
             "pair": "cisco_asa_to_palo_alto",
             "scope": "full",
-            "mappings": {
+            "options": {
                 "interface_mapping": {"inside": "ethernet1/1", "outside": "ethernet1/2"},
                 "zone_mapping": {"inside": "trust", "outside": "untrust"},
+                "allow_default_route_egress": True,
             },
-            "target_settings": {"allow_default_route_egress": True},
         },
     )
     assert r_pan.status_code == 201, r_pan.get_data(as_text=True)
     pan_data = r_pan.get_json()
-    assert any("set vsys vsys1 rulebase security rules" in c for c in pan_data["output"]["preview_lines"])
+    pan_cli = client.get(f"/api/conversion/{pan_data['conversion_id']}/cli?revision={pan_data['revision']}").get_json()["commands"]
+    assert any("set vsys vsys1 rulebase security rules" in c for c in pan_cli)
 
     in_file = tmp_path / "asa.cfg"
     in_file.write_text(cfg, encoding="utf-8")
@@ -344,7 +343,7 @@ access-group INSIDE_IN in interface inside
     out_dir = tmp_path / "fg_out"
     res = CliRunner().invoke(
         cli,
-        ["migrate", "--source-vendor", "cisco_asa", "--target-vendor", "fortigate", "--input", str(in_file), "--output", str(out_dir), "--format", "conf", "--mappings", str(map_file)],
+        ["migrate", "--source-vendor", "cisco_asa", "--target-vendor", "fortigate", "--input", str(in_file), "--output", str(out_dir), "--format", "conf", "--options", str(map_file)],
     )
     assert res.exit_code == 0, res.output
     assert (out_dir / "fortigate_config.conf").exists() or (out_dir / "fortigate_config_partial.conf").exists()

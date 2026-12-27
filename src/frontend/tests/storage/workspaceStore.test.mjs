@@ -8,26 +8,6 @@ import {
   workspaceExpired,
 } from '../../src/storage/workspaceStore.ts'
 
-test('conversion session state is memory-only and clears when source context changes', async () => {
-  await clearWorkspace()
-  await saveWorkspace({
-    preview: { source_evidence: { vendor: 'palo_alto', source_name: 'a.xml', source_text: '<config />' } },
-  })
-  await saveWorkspace({
-    conversionId: 'conv-1',
-    conversionResult: { conversion_id: 'conv-1', revision: 1 },
-  })
-  assert.equal(workspace().conversionId, 'conv-1')
-  assert.deepEqual(workspace().conversionResult, { conversion_id: 'conv-1', revision: 1 })
-
-  await saveWorkspace({
-    preview: { source_evidence: { vendor: 'palo_alto', source_name: 'b.xml', source_text: '<config version="11.1" />' } },
-  })
-  assert.equal(workspace().conversionId, undefined)
-  assert.equal(workspace().conversionResult, null)
-  await clearWorkspace()
-})
-
 test('workspace keeps preview in memory only and never writes to IndexedDB', async () => {
   await clearWorkspace()
   const preview = {
@@ -41,21 +21,14 @@ test('workspace keeps preview in memory only and never writes to IndexedDB', asy
 
   await clearWorkspace()
   assert.equal(workspace().preview, null)
-  assert.equal(workspace().conversionResult, null)
 })
 
-test('changing target source or target device invalidates active conversion result', async () => {
+test('replacing and clearing a source updates the in-memory workspace', async () => {
   await clearWorkspace()
   await saveWorkspace({ preview: { vendor: 'fortigate', source_digest: 'sha-1' } })
-  await saveWorkspace({ conversionId: 'conv-2', conversionResult: { conversion_id: 'conv-2', revision: 3 } })
-
-  await saveWorkspace({ targetDevice: 'different-target' })
-  assert.equal(workspace().conversionId, undefined)
-  assert.equal(workspace().conversionResult, null)
-
-  await saveWorkspace({ conversionId: 'conv-3', conversionResult: { conversion_id: 'conv-3', revision: 1 } })
-  await saveWorkspace({ targetSource: { source_name: 'target.xml', source_text: '<config />' } })
-  assert.equal(workspace().conversionId, undefined)
-  assert.equal(workspace().conversionResult, null)
+  await saveWorkspace({ preview: { vendor: 'palo_alto', source_digest: 'sha-2' } })
+  assert.equal(workspace().preview.source_digest, 'sha-2')
+  await saveWorkspace({ preview: null })
+  assert.equal(workspace().preview, null)
   await clearWorkspace()
 })

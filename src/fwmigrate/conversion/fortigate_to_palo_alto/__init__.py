@@ -20,7 +20,6 @@ from .models import (
 from .options import InterfaceMapping, PANMigrationOptions, VDOMMapping
 from .decisions import (
     PANDecisionMode,
-    PANDecisionReviewState,
     PANMigrationDecision,
     PANMigrationDecisionSet,
     build_decision_set,
@@ -37,7 +36,6 @@ __all__ = [
     "MigrationSourceRef",
     "PANMigrationOptions",
     "PANDecisionMode",
-    "PANDecisionReviewState",
     "PANMigrationDecision",
     "PANMigrationDecisionSet",
     "PANMigrationPlan",

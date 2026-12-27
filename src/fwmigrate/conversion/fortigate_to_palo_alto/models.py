@@ -95,6 +95,68 @@ class PlannedInterface(PlannedPANItem):
 
 
 @dataclass(frozen=True, slots=True)
+class PlannedVPNItem(PlannedPANItem):
+    source_contributors: tuple[MigrationSourceRef, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class PlannedIKECryptoProfile(PlannedVPNItem):
+    encryption: tuple[str, ...] = ()
+    hash_algorithms: tuple[str, ...] = ()
+    dh_groups: tuple[str, ...] = ()
+    lifetime_seconds: int | None = None
+    ike_version: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PlannedIPsecCryptoProfile(PlannedVPNItem):
+    encryption: tuple[str, ...] = ()
+    authentication: tuple[str, ...] = ()
+    dh_group: str | None = None
+    lifetime_seconds: int | None = None
+    lifesize_kb: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PlannedIKEGateway(PlannedVPNItem):
+    ike_version: str | None = None
+    exchange_mode: str | None = None
+    interface: str | None = None
+    local_address: str | None = None
+    peer_type: str | None = None
+    peer_address: str | None = None
+    local_id_type: str | None = None
+    local_id: str | None = None
+    peer_id: str | None = None
+    authentication: str | None = None
+    crypto_profile: str | None = None
+    nat_traversal: bool | None = None
+    dead_peer_detection: bool | None = None
+    fragmentation: bool | None = None
+    completion_actions: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class PlannedVPNProxyID:
+    name: str
+    local: str
+    remote: str
+    protocol: int = 0
+    local_port: int = 0
+    remote_port: int = 0
+    source_contributors: tuple[MigrationSourceRef, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class PlannedIPsecTunnel(PlannedVPNItem):
+    ike_gateway: str | None = None
+    crypto_profile: str | None = None
+    interface: str | None = None
+    replay: bool | None = None
+    proxy_ids: tuple[PlannedVPNProxyID, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class PlannedZone(PlannedPANItem):
     interfaces: tuple[str, ...] = ()
     source_contributors: tuple[MigrationSourceRef, ...] = ()
@@ -176,63 +238,6 @@ class PlannedNATRule(PlannedPANItem):
 
 
 @dataclass(frozen=True, slots=True)
-class PlannedIKECryptoProfile(PlannedPANItem):
-    encryption: str | None = None
-    authentication: str | None = None
-    dh_group: str | None = None
-    lifetime_seconds: int | None = None
-    dh_groups: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
-class PlannedIPsecCryptoProfile(PlannedPANItem):
-    encryption: str | None = None
-    authentication: str | None = None
-    dh_group: str | None = None
-    lifetime_seconds: int | None = None
-    phase1_name: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class PlannedIKEGateway(PlannedPANItem):
-    interface: str | None = None
-    local_address: str | None = None
-    peer_address: str | None = None
-    ike_version: str | None = None
-    crypto_profile: str | None = None
-    authentication_method: str | None = None
-    peer_hostname: str | None = None
-    local_identity: str | None = None
-    local_identity_type: str | None = None
-    peer_identity: str | None = None
-    nat_traversal: str | None = None
-    dpd_mode: str | None = None
-    dpd_retry_count: int | None = None
-    dpd_retry_interval: str | None = None
-    credential_present: bool | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class PlannedVPNProxyID:
-    source_name: str
-    local: str | None = None
-    remote: str | None = None
-    protocol: str | None = None
-    local_port: str | None = None
-    remote_port: str | None = None
-    crypto_profile: str | None = None
-    local_selector_type: str | None = None
-    remote_selector_type: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class PlannedIPsecTunnel(PlannedPANItem):
-    interface: str | None = None
-    ike_gateway: str | None = None
-    proxy_ids: tuple[PlannedVPNProxyID, ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
 class PANMigrationPlan:
     addresses: tuple[PlannedAddress, ...] = ()
     address_groups: tuple[PlannedAddressGroup, ...] = ()
@@ -246,9 +251,9 @@ class PANMigrationPlan:
     security_rules: tuple[PlannedSecurityRule, ...] = ()
     nat_rules: tuple[PlannedNATRule, ...] = ()
     issues: tuple[MigrationIssue, ...] = field(default_factory=tuple)
+    management_profiles: tuple[PlannedManagementProfile, ...] = ()
+    target_zone_references: tuple[tuple[str, str], ...] = ()
     ike_crypto_profiles: tuple[PlannedIKECryptoProfile, ...] = ()
     ipsec_crypto_profiles: tuple[PlannedIPsecCryptoProfile, ...] = ()
     ike_gateways: tuple[PlannedIKEGateway, ...] = ()
     ipsec_tunnels: tuple[PlannedIPsecTunnel, ...] = ()
-    management_profiles: tuple[PlannedManagementProfile, ...] = ()
-    target_zone_references: tuple[tuple[str, str], ...] = ()

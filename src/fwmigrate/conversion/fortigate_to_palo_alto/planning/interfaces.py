@@ -12,7 +12,8 @@ import re
 from typing import Any
 
 from fwmigrate.conversion.fortigate_to_palo_alto.models import PANMigrationStatus, PlannedInterface
-from ..target.profile import MODEL_PORTS, site_to_site_phase1
+from ..target.profile import MODEL_PORTS
+from ..vpn_retirement import vpn_interfaces
 
 
 _ETHERNET = re.compile(r"^ethernet\d+/\d+$")
@@ -42,6 +43,15 @@ def _explicit_ipv4(value: str | None) -> str | None:
     return None
 
 
+MANAGEMENT_ACCESS_OMITTED = "Source administrative access omitted from data-plane candidate; complete a restricted target management profile separately"
+TELEMETRY_OMITTED = "Source interface telemetry omitted from data-plane candidate; complete target monitoring separately"
+_TELEMETRY_FIELDS = frozenset({"netflow-sampler", "sflow-sampler", "polling-interval", "sample-rate"})
+
+
+def interface_completion_required(warning):
+    return warning.startswith((MANAGEMENT_ACCESS_OMITTED, TELEMETRY_OMITTED))
+
+
 def plan_interfaces(source: Any, options: Any) -> tuple[PlannedInterface, ...]:
     """Plan mapped Layer 3 ethernet interfaces, subinterfaces and loopbacks.
 
@@ -55,11 +65,21 @@ def plan_interfaces(source: Any, options: Any) -> tuple[PlannedInterface, ...]:
     vdom_mappings = getattr(options, "vdoms", {}) or {}
     source_interfaces = {(item.vdom or "root", item.name): item for item in getattr(source, "interfaces", ())}
     member_owners = aggregate_member_owners(source)
-    vpns = site_to_site_phase1(source)
+    vpns = vpn_interfaces(source)
 
     for item in getattr(source, "interfaces", ()):
         vdom = item.vdom or "root"
         settings = getattr(options, 'conversion_settings', {})
+        if (vdom, item.name) in vpns:
+            mapping = mappings_by_vdom.get(vdom, {}).get(item.name)
+            result.append(PlannedInterface(
+                source_vdom=vdom, source_kind='interface', source_object_type='interface',
+                source_name=item.name, target_name=getattr(mapping, 'target_interface', None),
+                target_vsys=getattr(vdom_mappings.get(vdom), 'vsys', None),
+                virtual_router=getattr(vdom_mappings.get(vdom), 'virtual_router', None),
+                status=PANMigrationStatus.UNSUPPORTED,
+                warnings=('Source VPN interface requires a validated site-to-site candidate',)))
+            continue
         if f'{vdom}/{item.name}' in settings.get('excluded_interfaces', ()):
             result.append(PlannedInterface(source_vdom=vdom, source_kind='interface', source_object_type='interface',
                 source_name=item.name, status=PANMigrationStatus.UNSUPPORTED,
@@ -165,14 +185,6 @@ def plan_interfaces(source: Any, options: Any) -> tuple[PlannedInterface, ...]:
                     blockers.append(f"aggregate member {name!r} cannot have standalone zone ownership")
             if len(set(aggregate_members)) != len(aggregate_members):
                 blockers.append("aggregate members must have distinct physical target allocations")
-        elif kind == 'tunnel' and (vdom, item.name) in vpns:
-            interface_family = 'tunnel'
-            if not re.fullmatch(r'tunnel\.(?:[1-9][0-9]{0,3})', target):
-                blockers.append('Target tunnel identifier must be between 1 and 9999')
-            if item.interface != vpns[(vdom, item.name)].interface:
-                blockers.append('Tunnel parent differs from the explicit Phase 1 egress interface')
-            if f'{vdom}/{item.name}' not in settings.get('existing_vpns', ()):
-                blockers.append('VPN gateway, credentials and selectors require an explicitly reviewed existing-target prerequisite')
         elif kind == "loopback":
             interface_family = "loopback"
             if item.interface:
@@ -213,9 +225,16 @@ def plan_interfaces(source: Any, options: Any) -> tuple[PlannedInterface, ...]:
                 blockers.append('Secondary IPv4 activation must be explicitly enabled')
             for secondary in item.secondary_ips:
                 address = _explicit_ipv4(secondary.ip)
-                if address is None or secondary.raw_extra or secondary.ha_priority is not None or secondary.allowaccess:
-                    blockers.append('Secondary IPv4 contains unsupported addressing or administrative access semantics')
-                elif address not in ipv4_addresses:
+                if address is None:
+                    blockers.append(f'Secondary IPv4 {secondary.id!r} has invalid source addressing')
+                    continue
+                if secondary.raw_extra:
+                    blockers.append(f'Secondary IPv4 {secondary.id!r} has unsupported fields: ' + ', '.join(sorted(secondary.raw_extra)))
+                    continue
+                if secondary.ha_priority is not None:
+                    blockers.append(f'Secondary IPv4 {secondary.id!r} has explicit HA priority requiring target HA design')
+                    continue
+                if address not in ipv4_addresses:
                     if interface_family == 'loopback' and IPv4Interface(address).network.prefixlen != 32:
                         blockers.append('PAN-OS loopback secondary IPv4 requires an explicit /32 mask')
                     ipv4_addresses += (address,)
@@ -226,10 +245,26 @@ def plan_interfaces(source: Any, options: Any) -> tuple[PlannedInterface, ...]:
         if not management_profile and identity in settings.get('generated_management_profiles', {}):
             from .management_profiles import management_profile_name
             management_profile = management_profile_name(identity)
+        # PAN-OS interface management profiles apply to the entire interface.
+        # Never widen a primary or secondary address-specific access policy.
+        if item.secondary_ips:
+            access_sets = [set(item.allowaccess or ()), *(set(s.allowaccess or ()) for s in item.secondary_ips)]
+            if any(protocols != access_sets[0] for protocols in access_sets[1:]):
+                if management_profile:
+                    management_profile = None
+                notes.append(MANAGEMENT_ACCESS_OMITTED + ": primary and secondary IPv4 access differ")
+            if not management_profile:
+                for secondary in item.secondary_ips:
+                    if secondary.allowaccess:
+                        notes.append(MANAGEMENT_ACCESS_OMITTED + f": secondary IPv4 {secondary.id!r} / "
+                                     + ", ".join(sorted(set(secondary.allowaccess))))
         if item.allowaccess and not management_profile:
-            blockers.append("FortiGate administrative access requires a PAN-OS management-profile decision")
+            notes.append(MANAGEMENT_ACCESS_OMITTED + ": " + ", ".join(sorted(set(item.allowaccess))))
         if item.allowaccess and set(item.allowaccess) - {'ping', 'https', 'ssh', 'snmp', 'http', 'telnet'}:
-            blockers.append('Administrative access protocols have no verified target management-profile equivalent')
+            if management_profile:
+                blockers.append('Administrative access protocols have no verified target management-profile equivalent')
+            else:
+                notes.append('Unsupported administrative protocols require separate target review')
         if item.vrf not in (None, 0):
             blockers.append("non-default FortiGate VRF requires explicit target routing design")
         if (item.status or "").casefold() in {"disable", "disabled", "down"}:
@@ -239,8 +274,15 @@ def plan_interfaces(source: Any, options: Any) -> tuple[PlannedInterface, ...]:
             notes.append('Source bandwidth-monitoring display setting is retained as source-only evidence')
         if item.raw_extra.get('secondary-IP') == 'enable' and item.secondary_ips:
             known_metadata.add('secondary-IP')
-        if set(item.raw_extra) - known_metadata:
-            blockers.append("interface contains preserved unsupported source semantics")
+        telemetry = sorted(set(item.raw_extra) & _TELEMETRY_FIELDS)
+        if item.netflow_sampler is not None and "netflow-sampler" not in telemetry:
+            telemetry.append("netflow-sampler")
+        if telemetry:
+            notes.append(TELEMETRY_OMITTED + ": " + ", ".join(telemetry))
+            known_metadata.update(_TELEMETRY_FIELDS)
+        unknown_fields = sorted(set(item.raw_extra) - known_metadata)
+        if unknown_fields:
+            blockers.append("Interface has unsupported source fields: " + ", ".join(unknown_fields))
 
         for field, value in (
             ("alias", item.alias),

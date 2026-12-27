@@ -390,10 +390,11 @@ function syntheticFmcArchive() {
     });
     const conversion = page.getByRole('region', {name: 'Convert Configuration'});
     await conversion.waitFor({state: 'visible', timeout: 120000});
-    await conversion.getByLabel('Target', {exact: true}).selectOption('fortigate_to_palo_alto');
-    await conversion.getByLabel('Scope', {exact: true}).selectOption('addresses');
-    await conversion.getByRole('button', {name: 'Convert', exact: true}).click({timeout: 120000});
-    await conversion.getByText('v1', {exact: true}).waitFor({state: 'visible', timeout: 180000});
+    await conversion.getByText('PAN-OS', {exact: true}).waitFor({state: 'visible'});
+    assert.equal(await conversion.getByLabel('Target', {exact: true}).count(), 0);
+    assert.equal(await conversion.getByLabel('Scope', {exact: true}).count(), 0);
+    assert.equal(await conversion.getByRole('button', {name: 'Convert', exact: true}).count(), 0);
+    await conversion.getByRole('tab', {name: 'Configuration', exact: true}).waitFor({state: 'visible', timeout: 180000});
     const metrics = await page.evaluate(() => globalThis.fwmigrateBrowserDiagnostics());
     const startup = metrics.find(row => row.stage === 'startup');
     assert.ok(startup && startup.wasmReadyMs >= 0);
@@ -405,27 +406,38 @@ function syntheticFmcArchive() {
     assert.ok(metrics.some(row => row.stage === 'conversion' && row.status === 201 && row.responseBytes > 0));
     assert.ok(metrics.every(row => typeof row.elapsedMs === 'number'));
     console.log(JSON.stringify({engine: 'chromium', addressCount, metrics}));
-    // Resolve the required VSYS mapping via the actual React editor and PATCH.
-    await conversion.getByRole('tab', {name: /^Mappings \(/}).click();
-    const vsysRow = conversion.getByText("vdom 'root' → vsys", {exact: true}).locator('xpath=../..');
-    const vsysInput = vsysRow.locator('input[type=text], select');
+    // Automatic mappings must be usable without an approval or PATCH.
+    assert.equal(await conversion.locator('summary').filter({hasText: /^(Mapping overrides|Conversion findings)/}).count(), 0);
+    await conversion.getByRole('tab', {name: /^General/}).click();
+    const mappingFilter = conversion.getByRole('searchbox', {name: 'Filter configuration…'});
+    await mappingFilter.fill("vdom 'root' → vsys");
+    const mappingEvidence = conversion.locator('summary').filter({hasText: 'Edit mapping'}).first();
+    await mappingEvidence.click();
+    const vsysInput = conversion.getByLabel("vdom 'root' → vsys", {exact: true});
     await vsysInput.waitFor({state: 'visible'});
-    if (await vsysInput.evaluate(el => el.tagName === 'SELECT')) {
-      await vsysInput.selectOption('vsys1');
-    } else {
-      await vsysInput.fill('vsys1');
-    }
-    await conversion.getByRole('button', {name: /^Apply changes/}).click();
-    await conversion.getByText('v2', {exact: true}).waitFor({state: 'visible', timeout: 180000});
+    assert.equal(await vsysInput.inputValue(), 'vsys1');
+    await mappingEvidence.click();
+    await mappingFilter.fill('');
+    await conversion.getByRole('tab', {name: /^Addresses/}).click();
     const generatedMetrics = await page.evaluate(() => globalThis.fwmigrateBrowserDiagnostics());
-    assert.ok(generatedMetrics.some(row => row.stage === 'conversion' && row.status === 200 && row.responseBytes > 0));
+    assert.equal(generatedMetrics.filter(row => row.stage === 'conversion' && row.status === 201).length, 1);
     assert.ok(generatedMetrics.every(row => row.status !== 413));
     console.log(JSON.stringify({engine: 'chromium', conversion: generatedMetrics}));
+    // Verify the full inventory is navigable, not just the first 500 rows.
+    const inventory = conversion.getByRole('region', {name: 'Converted configuration'});
+    await inventory.waitFor({state: 'visible', timeout: 120000});
+    assert.ok(Number(await inventory.getByRole('table').getAttribute('aria-rowcount')) >= addressCount + 1);
+    const filter = conversion.getByRole('searchbox', {name: 'Filter configuration…'});
+    await filter.fill('wasm-host-' + (addressCount - 1));
+    await inventory.getByRole('row').filter({hasText: 'wasm-host-' + (addressCount - 1)}).waitFor({state: 'visible'});
+    await filter.fill('');
     // Check tab navigation and export the exact retained revision.
-    await conversion.getByRole('tab', {name: /^Preview \(/}).click();
-    await conversion.getByRole('tab', {name: /^Items \(/}).click();
+    await conversion.getByRole('tab', {name: 'CLI', exact: true}).click();
+    await conversion.getByRole('searchbox', {name: 'Find in CLI'}).waitFor({state: 'visible', timeout: 120000});
+    await conversion.getByRole('tab', {name: 'Configuration', exact: true}).click();
+    await conversion.locator('details > summary').filter({hasText: /^Export$/}).click();
     const downloaded = page.waitForEvent('download', {timeout: 120000});
-    await conversion.getByRole('button', {name: 'Export Config', exact: true}).click();
+    await conversion.getByRole('button', {name: /Export (partial config|Config)/i}).click();
     const download = await downloaded;
     assert.match(download.suggestedFilename(), /\.set$/);
     const chunks = [];
@@ -442,11 +454,17 @@ function syntheticFmcArchive() {
     const reportChunks = [];
     for await (const chunk of await report.createReadStream()) reportChunks.push(chunk);
     const reportText = Buffer.concat(reportChunks).toString('utf8');
-    assert.ok(JSON.parse(reportText));
+    assert.ok(Array.isArray(JSON.parse(reportText).evidence.items));
     assert.ok(reportText.includes('wasm-host-0') && reportText.includes('wasm-host-' + (addressCount - 1)));
     assert.equal(await report.failure(), null);
     // Return to the existing source analysis without a new upload.
-    await conversion.getByRole('button', {name: 'Open Read Config', exact: true}).click();
+    const switchStarted = performance.now();
+    await page.getByRole('tab', {name: 'Read Config', exact: true}).click();
+    await conversion.waitFor({state: 'detached'});
+    await page.getByRole('tab', {name: 'Convert Config', exact: true}).click();
+    await conversion.getByRole('tab', {name: 'Configuration', exact: true}).waitFor({state: 'visible', timeout: 120000});
+    console.log(JSON.stringify({engine: 'chromium', workspaceRoundTripMs: performance.now() - switchStarted}));
+    await page.getByRole('tab', {name: 'Read Config', exact: true}).click();
     await conversion.waitFor({state: 'detached'});
     assert.equal(page.url(), projectUrl);
     assert.equal(await page.locator('[data-browser-recovery]').count(), 0);

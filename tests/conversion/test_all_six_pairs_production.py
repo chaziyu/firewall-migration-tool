@@ -15,8 +15,8 @@ import fwmigrate.conversion.cisco_asa_to_fortigate.converter as af_conv
 import fwmigrate.conversion.cisco_asa_to_palo_alto.converter as ap_conv
 from fwmigrate.conversion.checkpoint_to_fortigate.planner import CheckPointToFortiGatePlanner
 from fwmigrate.conversion.checkpoint_to_palo_alto.planner import CheckPointToPaloAltoPlanner
-from fwmigrate.conversion.contracts import UnitResult
-from fwmigrate.conversion.engine import ConversionEngine, _apply_mapping_patch, _unit_output_fingerprint
+from fwmigrate.conversion.contracts import AssembledOutput, ConversionDiagnostic, ConversionStatus
+from fwmigrate.conversion.engine import ConversionEngine, _apply_options_patch, _project_evidence
 from fwmigrate.source_reporting.builtin import register_builtin_source_reporters
 from fwmigrate.source_reporting.registry import source_reporters
 from tests.conversion.checkpoint_to_fortigate.test_conversion import _cp_bundle
@@ -75,7 +75,7 @@ def _entry(vendor: str, raw: bytes, name: str) -> AnalysisResult:
 
 
 def _assert_parity(incremental, clean) -> None:
-    assert incremental.output.command_sha256 == clean.output.command_sha256
+    assert incremental.output.command_text == clean.output.command_text
     assert incremental.output.commands == clean.output.commands
     assert incremental.status == clean.status
     inc_items = [(i["key"], i["family"], i["status"], i["dependencies"]) for i in incremental.result["items"]]
@@ -84,17 +84,28 @@ def _assert_parity(incremental, clean) -> None:
     assert incremental.result["diagnostics"] == clean.result["diagnostics"]
 
 
-def test_same_count_different_payload_changes_output_fingerprint():
-    u1 = UnitResult(family="addresses", payload={"items": [{"name": "alpha", "ip": "10.0.0.1"}]}, report_fragment={"count": 1})
-    u2 = UnitResult(family="addresses", payload={"items": [{"name": "beta", "ip": "10.0.0.2"}]}, report_fragment={"count": 1})
-    assert _unit_output_fingerprint(u1) != _unit_output_fingerprint(u2)
+def test_rebuilt_units_receive_distinct_generations():
+    cache = ConversionCache()
+    first = cache.next_generation()
+    cache.clear_all()
+    assert cache.next_generation() > first
+
+
+def test_evidence_deduplicates_only_matching_affected_components():
+    first = ConversionDiagnostic("VPN", "warning", "Gateway requires review", "vpn", "root", "branch",
+                                 target_name="branch-ike")
+    second = ConversionDiagnostic("VPN", "warning", "Gateway requires review", "vpn", "root", "branch",
+                                  target_name="branch-tunnel")
+    assembled = AssembledOutput(ConversionStatus.PARTIAL, (), (), (), (first, first, second))
+    evidence = _project_evidence(assembled)
+    assert [finding["target_name"] for finding in evidence["diagnostics"]] == ["branch-ike", "branch-tunnel"]
 
 
 def test_nested_mapping_patch_and_none_removal_preserve_siblings():
     base = {"interface_map": {"port1": "ethernet1/1", "port2": "ethernet1/2"}, "vdom": "root"}
-    updated, changed = _apply_mapping_patch(base, {"interface_map": {"port1": "ethernet1/9"}})
+    updated, changed = _apply_options_patch(base, {"interface_map": {"port1": "ethernet1/9"}})
     assert changed and updated == {"interface_map": {"port1": "ethernet1/9", "port2": "ethernet1/2"}, "vdom": "root"}
-    removed, changed2 = _apply_mapping_patch(updated, {"interface_map": {"port2": None}})
+    removed, changed2 = _apply_options_patch(updated, {"interface_map": {"port2": None}})
     assert changed2 and removed == {"interface_map": {"port1": "ethernet1/9"}, "vdom": "root"}
     assert base["interface_map"]["port2"] == "ethernet1/2"
 
@@ -105,7 +116,11 @@ def test_fortigate_to_panos_acceptance_patch_parity_and_export():
     eng = ConversionEngine(cache=ConversionCache())
 
     s_addr_unmapped = eng.convert(entry, pair_id="fortigate_to_palo_alto", scope="addresses")
-    assert s_addr_unmapped.status.value == "needs_input"
+    assert s_addr_unmapped.status.value == "ready"
+    assert s_addr_unmapped.output.commands
+    vsys = next(m for m in s_addr_unmapped.result["mappings"] if m["key"] == next(iter(FG_VALID_MAPPINGS)))
+    assert vsys["value"] == "vsys1" and vsys["status"] == "resolved"
+    assert s_addr_unmapped.result["summary"]["pending_mappings"] == 0
     s_obj_unmapped = eng.convert(entry, pair_id="fortigate_to_palo_alto", scope="objects")
     assert "addresses" in s_obj_unmapped.last_reused_families
 
@@ -120,22 +135,22 @@ def test_fortigate_to_panos_acceptance_patch_parity_and_export():
         s_full_unmapped.conversion_id,
         expected_revision=s_full_unmapped.revision,
         entry=entry,
-        mappings=FG_VALID_MAPPINGS,
+        options=FG_VALID_MAPPINGS,
     )
     assert len(s_full.output.commands) > 0
 
     # Clean-rebuild parity check
     clean_full = ConversionEngine(cache=ConversionCache()).convert(
-        entry, pair_id="fortigate_to_palo_alto", scope="full", mappings=FG_VALID_MAPPINGS
+        entry, pair_id="fortigate_to_palo_alto", scope="full", options=FG_VALID_MAPPINGS
     )
     _assert_parity(s_full, clean_full)
 
     # Identical repeat skips finalize() via L4 output cache
     provider = eng.registry.get_pair("fortigate_to_palo_alto").load_provider()
     with patch.object(provider, "finalize", side_effect=AssertionError("L4 cache should skip finalize on identical repeat")):
-        s_rep = eng.convert(entry, pair_id="fortigate_to_palo_alto", scope="full", mappings=FG_VALID_MAPPINGS)
+        s_rep = eng.convert(entry, pair_id="fortigate_to_palo_alto", scope="full", options=FG_VALID_MAPPINGS)
     assert not s_rep.last_recomputed_families
-    assert s_rep.output.command_sha256 == s_full.output.command_sha256
+    assert s_rep.output.command_text == s_full.output.command_text
 
     # Mapping removal & restoration
     wan_zone_key = json.dumps(["root", "interface", "wan", "target_zone"], separators=(",", ":"))
@@ -143,14 +158,14 @@ def test_fortigate_to_panos_acceptance_patch_parity_and_export():
         s_full.conversion_id,
         expected_revision=s_full.revision,
         entry=entry,
-        mappings={wan_zone_key: None},
+        options={wan_zone_key: None},
     )
     assert "addresses" in s_removed.last_reused_families or "services" in s_removed.last_reused_families
     s_restored = eng.update(
         s_removed.conversion_id,
         expected_revision=s_removed.revision,
         entry=entry,
-        mappings={wan_zone_key: "untrust"},
+        options={wan_zone_key: "untrust"},
     )
     _assert_parity(s_restored, clean_full)
 
@@ -179,12 +194,14 @@ def test_palo_alto_to_fortigate_acceptance_patch_parity_and_export():
     assert "addresses" in s_full.last_reused_families
     assert len(s_full.output.commands) > 0
 
+    assert any(m["mapping_path"] == ["interfaces", "ethernet1/1"] for m in s_full.result["mappings"])
+
     # Actual mapping PATCH: change interface mapping and verify unaffected units are reused
     s_patch = eng.update(
         s_full.conversion_id,
         expected_revision=s_full.revision,
         entry=entry,
-        mappings={"interfaces": {"ethernet1/1": "port5"}},
+        options={"interfaces": {"ethernet1/1": "port5"}},
     )
     assert "addresses" in s_patch.last_reused_families
     assert "services" in s_patch.last_reused_families
@@ -195,7 +212,7 @@ def test_palo_alto_to_fortigate_acceptance_patch_parity_and_export():
         entry,
         pair_id="palo_alto_to_fortigate",
         scope="full",
-        mappings={"interfaces": {"ethernet1/1": "port5"}},
+        options={"interfaces": {"ethernet1/1": "port5"}},
     )
     _assert_parity(s_patch, clean_patched)
 
@@ -204,7 +221,7 @@ def test_palo_alto_to_fortigate_acceptance_patch_parity_and_export():
         s_patch.conversion_id,
         expected_revision=s_patch.revision,
         entry=entry,
-        mappings={"interfaces": {"ethernet1/1": None}},
+        options={"interfaces": {"ethernet1/1": None}},
     )
     s_rep = eng.convert(entry, pair_id="palo_alto_to_fortigate", scope="full")
     assert not s_rep.last_recomputed_families
@@ -228,19 +245,22 @@ def test_asa_pairs_acceptance_patch_parity_with_zero_legacy_planner_calls(pair_i
             "zone_mapping": {"inside": "trust", "outside": "untrust"},
         }
     )
+    unmapped = eng.convert(entry, pair_id=pair_id, scope="full")
+    assert any(m["mapping_path"] == ["interface_mapping", "inside"] for m in unmapped.result["mappings"])
     with (
         patch.object(af_conv, "plan_migration", side_effect=AssertionError("Legacy ASA-FG plan_migration called!")),
         patch.object(ap_conv, "plan_migration", side_effect=AssertionError("Legacy ASA-PAN plan_migration called!")),
     ):
-        eng.convert(entry, pair_id=pair_id, scope="addresses", mappings=mappings)
-        eng.convert(entry, pair_id=pair_id, scope="services", mappings=mappings)
-        s_obj = eng.convert(entry, pair_id=pair_id, scope="objects", mappings=mappings)
+        eng.convert(entry, pair_id=pair_id, scope="addresses", options=mappings)
+        eng.convert(entry, pair_id=pair_id, scope="services", options=mappings)
+        s_obj = eng.convert(entry, pair_id=pair_id, scope="objects", options=mappings)
         assert set(s_obj.last_reused_families) == {"addresses", "services"}
-        s_full = eng.convert(entry, pair_id=pair_id, scope="full", mappings=mappings)
+        s_full = eng.convert(entry, pair_id=pair_id, scope="full", options=mappings)
         assert "addresses" in s_full.last_reused_families
         assert "services" in s_full.last_reused_families
         assert s_full.status.value == "ready"
         assert len(s_full.output.commands) > 0
+        assert any(m["mapping_path"] == ["interface_mapping", "inside"] and m["value"] for m in s_full.result["mappings"])
 
         # Mapping PATCH only recomputes policies, reuses addresses & services
         updated_port = "port9" if pair_id == "cisco_asa_to_fortigate" else "ethernet1/9"
@@ -248,7 +268,7 @@ def test_asa_pairs_acceptance_patch_parity_with_zero_legacy_planner_calls(pair_i
             s_full.conversion_id,
             expected_revision=s_full.revision,
             entry=entry,
-            mappings={"interface_mapping": {"inside": updated_port}},
+            options={"interface_mapping": {"inside": updated_port}},
         )
         assert "addresses" in s_patch.last_reused_families
         assert "services" in s_patch.last_reused_families
@@ -261,14 +281,14 @@ def test_asa_pairs_acceptance_patch_parity_with_zero_legacy_planner_calls(pair_i
             s_patch.conversion_id,
             expected_revision=s_patch.revision,
             entry=entry,
-            mappings={"interface_mapping": {"inside": restored_port}},
+            options={"interface_mapping": {"inside": restored_port}},
         )
-        clean = ConversionEngine(cache=ConversionCache()).convert(entry, pair_id=pair_id, scope="full", mappings=mappings)
+        clean = ConversionEngine(cache=ConversionCache()).convert(entry, pair_id=pair_id, scope="full", options=mappings)
         _assert_parity(s_restored, clean)
 
-        s_rep = eng.convert(entry, pair_id=pair_id, scope="full", mappings=mappings)
+        s_rep = eng.convert(entry, pair_id=pair_id, scope="full", options=mappings)
         assert not s_rep.last_recomputed_families
-        assert s_rep.output.command_sha256 == s_restored.output.command_sha256
+        assert s_rep.output.command_text == s_restored.output.command_text
 
         exp = eng.export(s_restored.conversion_id, expected_revision=s_restored.revision, export_format="commands")
         assert exp.content
@@ -320,19 +340,21 @@ def test_checkpoint_pairs_non_empty_native_output_patch_and_parity(
         patch.object(CheckPointToFortiGatePlanner, "plan", side_effect=AssertionError("Legacy CP-FG planner.plan called!")),
         patch.object(CheckPointToPaloAltoPlanner, "plan", side_effect=AssertionError("Legacy CP-PAN planner.plan called!")),
     ):
-        eng.convert(entry, pair_id=pair_id, scope="addresses", mappings=mappings)
-        eng.convert(entry, pair_id=pair_id, scope="services", mappings=mappings)
-        s_obj = eng.convert(entry, pair_id=pair_id, scope="objects", mappings=mappings)
+        eng.convert(entry, pair_id=pair_id, scope="addresses", options=mappings)
+        eng.convert(entry, pair_id=pair_id, scope="services", options=mappings)
+        s_obj = eng.convert(entry, pair_id=pair_id, scope="objects", options=mappings)
         assert set(s_obj.last_reused_families) == {"addresses", "services"}
         assert len(s_obj.output.commands) > 0, f"Expected non-empty {pair_id} object commands, got {s_obj.status}"
 
-        s_full = eng.convert(entry, pair_id=pair_id, scope="full", mappings=mappings)
+        s_full = eng.convert(entry, pair_id=pair_id, scope="full", options=mappings)
         assert "addresses" in s_full.last_reused_families
         assert "services" in s_full.last_reused_families
         assert len(s_full.output.commands) > 0, f"Expected non-empty {pair_id} full commands, got {s_full.status}"
+        assert any(m["key"] == "policy_package" and m["value"] == "Standard" for m in s_full.result["mappings"])
+        assert any(m["key"] == "access_layer" and m["value"] == "Network" for m in s_full.result["mappings"])
 
         # Clean-rebuild parity check
-        clean = ConversionEngine(cache=ConversionCache()).convert(entry, pair_id=pair_id, scope="full", mappings=mappings)
+        clean = ConversionEngine(cache=ConversionCache()).convert(entry, pair_id=pair_id, scope="full", options=mappings)
         _assert_parity(s_full, clean)
 
         # Mapping PATCH reuses addresses & services
@@ -340,7 +362,7 @@ def test_checkpoint_pairs_non_empty_native_output_patch_and_parity(
             s_full.conversion_id,
             expected_revision=s_full.revision,
             entry=entry,
-            mappings={target_key: patched_val},
+            options={target_key: patched_val},
         )
         assert "addresses" in s_patch.last_reused_families
         assert "services" in s_patch.last_reused_families
@@ -350,17 +372,75 @@ def test_checkpoint_pairs_non_empty_native_output_patch_and_parity(
             s_patch.conversion_id,
             expected_revision=s_patch.revision,
             entry=entry,
-            mappings={target_key: orig_val},
+            options={target_key: orig_val},
         )
         _assert_parity(s_restored, clean)
 
         # Identical repeat hits L4 cache
-        s_rep = eng.convert(entry, pair_id=pair_id, scope="full", mappings=mappings)
+        s_rep = eng.convert(entry, pair_id=pair_id, scope="full", options=mappings)
         assert not s_rep.last_recomputed_families
-        assert s_rep.output.command_sha256 == s_restored.output.command_sha256
+        assert s_rep.output.command_text == s_restored.output.command_text
 
         # Export bound to exact current revision
         exp = eng.export(s_restored.conversion_id, expected_revision=s_restored.revision, export_format="commands")
         assert exp.content
         with pytest.raises(Exception):
             eng.export(s_restored.conversion_id, expected_revision=s_restored.revision - 1, export_format="commands")
+
+
+@pytest.mark.parametrize("pair_id,vendor,fixture", [
+    ("fortigate_to_palo_alto", "fortigate", "fortigate/palo_alto_mvp.conf"),
+    ("palo_alto_to_fortigate", "palo_alto", "palo_alto/fortigate_conversion.xml"),
+    ("cisco_asa_to_fortigate", "cisco_asa", None),
+    ("cisco_asa_to_palo_alto", "cisco_asa", None),
+    ("checkpoint_to_fortigate", "checkpoint", None),
+    ("checkpoint_to_palo_alto", "checkpoint", None),
+])
+def test_resolve_mapping_context_once_per_run(pair_id, vendor, fixture):
+    if fixture:
+        raw = (FIXTURES / fixture).read_bytes()
+    elif vendor == "cisco_asa":
+        raw = SAMPLE_ASA
+    else:
+        raw = json.dumps(complete_checkpoint_scope(_cp_bundle())).encode()
+    entry = _entry(vendor, raw, "context-test")
+    eng = ConversionEngine(cache=ConversionCache())
+    provider = eng.registry.get_pair(pair_id).load_provider()
+    with patch.object(provider, "resolve_context", wraps=provider.resolve_context) as resolver:
+        first = eng.convert(entry, pair_id=pair_id, scope="objects")
+        assert resolver.call_count == 1
+        full = eng.update(first.conversion_id, expected_revision=first.revision, entry=entry, scope="full")
+        assert resolver.call_count == 2
+        same = eng.update(full.conversion_id, expected_revision=full.revision, entry=entry)
+        assert same is full and resolver.call_count == 2
+        with patch.object(provider, "finalize", side_effect=AssertionError("Warm output must skip finalization")):
+            warm = eng.convert(entry, pair_id=pair_id, scope="full")
+        assert resolver.call_count == 2 and not warm.last_recomputed_families
+        eng.export(full.conversion_id, expected_revision=full.revision, export_format="report")
+        assert resolver.call_count == 2
+
+
+@pytest.mark.parametrize("pair_id,vendor,fixture", [
+    ("fortigate_to_palo_alto", "fortigate", "fortigate/palo_alto_mvp.conf"),
+    ("palo_alto_to_fortigate", "palo_alto", "palo_alto/fortigate_conversion.xml"),
+    ("cisco_asa_to_fortigate", "cisco_asa", None),
+    ("cisco_asa_to_palo_alto", "cisco_asa", None),
+    ("checkpoint_to_fortigate", "checkpoint", None),
+    ("checkpoint_to_palo_alto", "checkpoint", None),
+])
+def test_automatic_and_equivalent_explicit_mappings_match(pair_id, vendor, fixture):
+    raw = ((FIXTURES / fixture).read_bytes() if fixture else SAMPLE_ASA if vendor == "cisco_asa"
+           else json.dumps(complete_checkpoint_scope(_cp_bundle())).encode())
+    entry = _entry(vendor, raw, "automatic-mapping-test")
+    automatic = ConversionEngine().convert(entry, pair_id=pair_id)
+    options = {}
+    for field in automatic.result["mappings"]:
+        if field["status"] != "resolved":
+            continue
+        path = field["mapping_path"] or [field["key"]]
+        node = options
+        for key in path[:-1]:
+            node = node.setdefault(key, {})
+        node[path[-1]] = field["value"]
+    explicit = ConversionEngine().convert(entry, pair_id=pair_id, options=options)
+    assert automatic.output.command_text == explicit.output.command_text

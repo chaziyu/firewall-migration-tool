@@ -2,6 +2,8 @@
 
 from .planning.vips import vip_policy_consumers
 from .planning.interfaces import aggregate_member_owners
+from .planning.vpn import vpn_mapping_requirements
+from .vpn_retirement import vpn_dependent_names
 
 
 def build_mapping_requirements(config, derived, *, include_configuration=False, planning_scope='full'):
@@ -30,6 +32,7 @@ def build_mapping_requirements(config, derived, *, include_configuration=False, 
         raise ValueError('Unsupported early conversion scope')
     if any(interface.vdom is None for interface in getattr(config, "interfaces", ())):
         raise ValueError("FortiGate interface VDOM ownership is unresolved; resolve source ownership before migration planning.")
+    unavailable = vpn_dependent_names(config)
     required = {}
     required_vdom_fields = {}
     zones_by_identity = {}
@@ -44,7 +47,7 @@ def build_mapping_requirements(config, derived, *, include_configuration=False, 
         required_vdom_fields[vdom] = list(dict.fromkeys([*values, *fields]))
 
     def need(vdom, name, kind, reason, consumer, *fields):
-        if not name or (name == "any" and kind == "interface"):
+        if not name or (vdom or "root", name) in unavailable or (name == "any" and kind == "interface"):
             return
         if "target_interface" in fields:
             # Executable interface planning consumes explicit VSYS import and
@@ -59,6 +62,19 @@ def build_mapping_requirements(config, derived, *, include_configuration=False, 
         item["reasons"] = list(dict.fromkeys([*item["reasons"], reason]))
         item["_affected"].setdefault(reason, set()).add(consumer)
 
+    # Tunnel allocations use the existing interface decision contract. They
+    # remain held from forwarding export until the VPN is completed.
+    for vdom, name, egress in vpn_mapping_requirements(config, derived):
+        need_vdom(vdom, "vsys", "virtual_router")
+        key = (vdom, name, "interface")
+        item = required.setdefault(key, {
+            "source_vdom": vdom, "source_name": name, "kind": "interface",
+            "requires": ["target_interface"], "reasons": [], "_affected": {},
+        })
+        item["reasons"].append("vpn_tunnel")
+        item["_affected"].setdefault("vpn_tunnel", set()).add(("vpn", vdom, name))
+        need(vdom, egress, "interface", "vpn_egress", ("vpn", vdom, name), "target_interface")
+
     if include_configuration:
         for interface in getattr(config, "interfaces", ()):
             fields = ("target_interface",) if (interface.vdom or "root", interface.name) in member_owners else ("target_interface", "target_zone")
@@ -70,7 +86,7 @@ def build_mapping_requirements(config, derived, *, include_configuration=False, 
             need_vdom(zone.vdom, "vsys")
 
     # VSYS-scoped families that the planner currently produces directly.
-    for section in ("addresses", "address_groups", "recurring_schedules", "one_time_schedules", "ipsec_phase1", "ipsec_phase2"):
+    for section in ("addresses", "address_groups", "recurring_schedules", "one_time_schedules"):
         for item in getattr(config, section, ()):
             need_vdom(getattr(item, "vdom", None), "vsys")
     service_views = getattr(derived, "services", None)
@@ -181,7 +197,17 @@ def build_mapping_requirements(config, derived, *, include_configuration=False, 
         for (vdom, name, kind), item in tuple(required.items())
         if kind == "interface" and "target_zone" in item["requires"]
     ]
+    source_interfaces = {(item.vdom or "root", item.name): item
+                         for item in getattr(config, "interfaces", ()) if item.name}
     for vdom, name in zone_consuming_interfaces:
+        # A dedicated destination zone needs its interface, not just a zone name.
+        source = source_interfaces.get((vdom, name))
+        if (source is not None and (vdom, name) not in member_owners
+                and not zone_memberships.get((vdom, name))
+                and ((source.type or "").casefold() in {"", "physical", "ethernet", "vlan", "aggregate", "loopback"}
+                     or source.vlanid is not None)):
+            need(vdom, name, "interface", "standalone_zone_membership",
+                 ("interface", vdom, name), "target_interface")
         for zone in zone_memberships.get((vdom, name), ()):
             consumer = ("zone_membership", vdom, zone.name)
             need(vdom, zone.name, "zone", "zone_membership", consumer, "target_zone")
@@ -190,8 +216,6 @@ def build_mapping_requirements(config, derived, *, include_configuration=False, 
 
     # A child interface needs its explicit parent mapping only when the planned
     # target item itself consumes target_interface.
-    source_interfaces = {(item.vdom or "root", item.name): item
-                         for item in getattr(config, "interfaces", ()) if item.name}
     expanded_parents = set()
     while True:
         children = [

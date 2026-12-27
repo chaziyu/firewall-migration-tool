@@ -13,6 +13,7 @@ unit results and never falls back to a complete legacy planner.
 from __future__ import annotations
 
 from dataclasses import replace
+import re
 from typing import Any, Mapping
 
 from .checkpoint_source_scope import _domain_aliases, available_domains, propose_source_options, resolve_source_scope
@@ -21,8 +22,10 @@ from .contracts import (
     ConversionDiagnostic,
     ConversionItem,
     ConversionItemStatus,
+    ConversionMappingField,
     ConversionStatus,
-    UnitContext,
+    ResolvedRun,
+    RunContext,
     UnitResult,
 )
 
@@ -30,15 +33,14 @@ _READY = frozenset({"CREATE", "CONFIGURE"})
 
 
 def resolve_cp_scope(
-    ctx: UnitContext,
+    ctx: RunContext,
     *,
     options_type: Any,
     finding_type: Any,
     req_builder: Any,
 ):
-    merged = {**dict(ctx.target_settings), **dict(ctx.mappings)}
     try:
-        raw_opts = options_type(**merged)
+        raw_opts = options_type(**ctx.options)
     except TypeError as exc:
         raise ValueError("Invalid Check Point conversion options") from exc
     aliases = _domain_aliases(ctx.config)
@@ -46,12 +48,40 @@ def resolve_cp_scope(
     parsed = propose_source_options(
         ctx.config, raw_opts, planning_scope=ctx.scope, domains=domains, aliases=aliases,
     )
-    decisions = req_builder(ctx.config, parsed, planning_scope=ctx.scope, domains=domains, aliases=aliases)
     scoped, scope_finding = resolve_source_scope(
         ctx.config, parsed, ctx.derived, finding_type=finding_type,
         planning_scope=ctx.scope, domains=domains, aliases=aliases,
     )
-    return parsed, decisions, scoped, scope_finding
+    requested = raw_opts.to_dict()
+    if scoped is not None and ctx.scope == "full":
+        # Only corresponding physical port numbers are provisional candidates.
+        # VLANs, aliases and ambiguous collisions remain unresolved.
+        pan_target = hasattr(parsed, "target_vsys")
+        mappings = dict(parsed.interface_mapping)
+        used = set(mappings.values())
+        candidates = {}
+        for iface in scoped.gaia_interfaces:
+            name = getattr(iface, "name", None) or ""
+            match = re.fullmatch(r"eth([1-9][0-9]*)", name)
+            if (not match or getattr(iface, "vlan_id", None) is not None
+                    or getattr(iface, "parent_interface", None)
+                    or (getattr(iface, "state", None) or "on").lower() in {"off", "down", "disabled"}):
+                continue
+            target = f"ethernet1/{match[1]}" if pan_target else f"port{match[1]}"
+            if name not in mappings and len(target) <= 15:
+                candidates.setdefault(target, []).append(name)
+        for target, names in candidates.items():
+            if target not in used and len(names) == 1:
+                mappings[names[0]] = target
+        parsed = replace(parsed, interface_mapping=mappings)
+    decisions = req_builder(ctx.config, parsed, planning_scope=ctx.scope, domains=domains, aliases=aliases)
+    # Domain-filtered objects can be reused across scopes, but a failed full
+    # scope resolution must never reuse successful object-only units (or vice versa).
+    object_inputs = {"domain": parsed.source_domain, "blocked": scoped is None}
+    return ResolvedRun(
+        (parsed, tuple(decisions), scoped, scope_finding, requested),
+        {"addresses": object_inputs, "services": object_inputs, "policies": parsed.to_dict()},
+    )
 
 
 def clone_cp_naming(naming_cls: Any, *sources: Any) -> Any:
@@ -84,9 +114,9 @@ def finalize_checkpoint_units(
     plan: Any,
     options: Any,
     scope: str,
-    selected_keys: frozenset[str] | None,
     validate_plan_fn: Any,
     renderer_cls: Any,
+    requested_options: Mapping[str, Any],
 ) -> AssembledOutput:
     validated = validate_plan_fn(plan)
     renderer = renderer_cls()
@@ -117,18 +147,16 @@ def finalize_checkpoint_units(
             status=st,
             reason="; ".join(str(b) for b in blockers) or None,
             dependencies=tuple(row.get("dependencies") or ()),
-            selectable=st is ConversionItemStatus.CONVERTED,
         ))
 
     findings = tuple(getattr(validated, "findings", ()) or ())
     has_blocking_finding = any(bool(getattr(f, "blocking", False)) for f in findings)
 
-    selected = ready_keys if selected_keys is None else (ready_keys & set(selected_keys))
     if has_blocking_finding and scope == "full":
         commands = ()
         report = {"plan_status": "BLOCKED"}
     elif hasattr(renderer, "render"):
-        rendered = renderer.render(validated, approved_items=selected)
+        rendered = renderer.render(validated)
         commands = tuple(getattr(rendered, "commands", ()) or ())
         report = dict(getattr(rendered, "report", {}) or {})
     else:
@@ -144,10 +172,29 @@ def finalize_checkpoint_units(
         )
         for f in findings
     ]
+    mapping_fields = []
+    for decision in getattr(plan, "decisions", ()):
+        key = decision.key
+        family, sep, name = key.partition(":")
+        path = ({"interfaces": "interface_mapping", "zones": "zone_mapping"}[family], name) if sep and family in {"interfaces", "zones"} else ()
+        # Do not require an absent optional package/layer when there are no choices.
+        if key in {"policy_package", "access_layer", "source_gateway", "gaia_gateway"} and not decision.choices and not decision.value:
+            continue
+        mapping_fields.append(ConversionMappingField.project(
+            key=key, label=decision.label, family=family if path else "general",
+            value=decision.value, choices=tuple(decision.choices),
+            resolved=decision.value not in (None, ""),
+            provenance=("override" if (path and decision.source_name in (requested_options.get(path[0]) or {}))
+                        else "assumption" if family == "interfaces" and decision.value
+                        else "source" if key in {"source_domain", "policy_package", "access_layer"} or family == "zones"
+                        else "assumption"),
+            source_scope=decision.source_scope, source_name=decision.source_name,
+            mapping_path=path,
+        ))
     has_blocked = any(i.status is ConversionItemStatus.BLOCKED for i in items)
     if (has_blocking_finding and scope == "full") or (not commands and not ready_keys):
         status = ConversionStatus.BLOCKED
-    elif has_blocked or scope != "full" or len(selected) < len(ready_keys):
+    elif has_blocked:
         status = ConversionStatus.PARTIAL
     else:
         status = ConversionStatus.READY
@@ -156,7 +203,7 @@ def finalize_checkpoint_units(
         status=status,
         commands=commands,
         items=tuple(items),
-        mappings=(),
+        mappings=tuple(mapping_fields),
         diagnostics=tuple(diagnostics),
         report={
             **report,

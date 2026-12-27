@@ -172,7 +172,7 @@ test('conversion API client calls unified /api/conversion endpoints and binds ex
     if (String(url).includes('/export')) {
       return new Response('set address a ip-netmask 10.0.0.1/32\n', {
         status: 200,
-        headers: { 'content-type': 'text/plain' },
+        headers: { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename=pan_partial.set' },
       })
     }
     return new Response(JSON.stringify({
@@ -186,7 +186,6 @@ test('conversion API client calls unified /api/conversion endpoints and binds ex
       source_digest: 'dig-1',
       scope: 'full',
       status: 'ready',
-      selected_keys: null,
       summary: { total_items: 1, counts: { converted: 1, needs_input: 0, blocked: 0, excluded: 0 }, command_count: 1, pending_mappings: 0, diagnostic_count: 0, outside_scope_counts: {}, recomputed_families: ['addresses'], reused_families: [] },
       mappings: [],
       items: [],
@@ -195,59 +194,27 @@ test('conversion API client calls unified /api/conversion endpoints and binds ex
     }), { status: init?.method === 'PATCH' ? 200 : 201, headers: { 'content-type': 'application/json' } })
   })
 
-  const started = await startConversion({ sourceId: 'src-1', pair: 'fortigate_to_palo_alto', scope: 'full' })
+  const started = await startConversion({ source_id: 'src-1', pair: 'fortigate_to_palo_alto', scope: 'full' })
   assert.equal(started.conversion_id, 'conv-1')
   assert.equal(calls[0].url, '/api/conversion')
   assert.equal(calls[0].method, 'POST')
 
-  const patched = await patchConversion('conv-1', { revision: 1, mappings: { k: 'v' } })
+  const patched = await patchConversion('conv-1', { revision: 1, options: { k: 'v' } })
   assert.equal(patched.revision, 2)
   assert.equal(calls[1].url, '/api/conversion/conv-1')
   assert.equal(calls[1].method, 'PATCH')
+  assert.deepEqual(calls[1].body, { revision: 1, options: { k: 'v' } })
 
   const exported = await exportConversion('conv-1', 2, 'commands')
   assert.equal(await exported.blob.text(), 'set address a ip-netmask 10.0.0.1/32\n')
+  assert.equal(exported.filename, 'pan_partial.set')
   assert.equal(calls[2].url, '/api/conversion/conv-1/export?revision=2&format=commands')
 })
 
 
-test('postMigrationJson sends source and target digests, rehydrates on 410, and rejects stale reset responses', async (context) => {
-  const { postMigrationJson, rememberSourceDigest, resetSourceSessionState } = await import('../../src/api/client.ts')
+test('session reset invalidates in-flight work', async () => {
+  const { getSessionEpoch, assertCurrentSession, resetSourceSessionState } = await import('../../src/api/client.ts')
+  const epoch = getSessionEpoch()
   resetSourceSessionState()
-  const source = { vendor: 'fortigate', source_text: 'fg', source_name: 'fg.conf' }
-  const target = { vendor: 'palo_alto', source_text: 'pa', source_name: 'pa.xml' }
-  const sourceDigest = 'a'.repeat(64)
-  const targetDigest = 'b'.repeat(64)
-  rememberSourceDigest(source, sourceDigest)
-  rememberSourceDigest(target, targetDigest)
-
-  const bodies = []
-  let call = 0
-  context.mock.method(globalThis, 'fetch', async (_url, init) => {
-    call += 1
-    bodies.push(JSON.parse(init.body))
-    if (call === 1) {
-      return new Response(JSON.stringify({ success: false, error: 'expired', error_code: 'source_expired' }), { status: 410 })
-    }
-    return new Response(JSON.stringify({ success: true, source_digest: 'c'.repeat(64) }), { status: 200 })
-  })
-
-  const res = await postMigrationJson('/api/migration/design/prepare', source, { options: {} }, { targetSource: target })
-  assert.equal(res.success, true)
-  assert.equal(bodies.length, 2)
-  assert.equal(bodies[0].source_digest, sourceDigest)
-  assert.equal(bodies[0].target_source_digest, targetDigest)
-  assert.equal(bodies[0].source, undefined)
-  assert.equal(bodies[1].source.source_text, 'fg')
-  assert.equal(bodies[1].target_source.source_text, 'pa')
-
-  // Stale response after session reset must be rejected with AbortError
-  context.mock.method(globalThis, 'fetch', async () => {
-    resetSourceSessionState()
-    return new Response(JSON.stringify({ success: true }), { status: 200 })
-  })
-  await assert.rejects(
-    postMigrationJson('/api/migration/design/prepare', source, {}),
-    { name: 'AbortError' },
-  )
+  assert.throws(() => assertCurrentSession(epoch), { name: 'AbortError' })
 })

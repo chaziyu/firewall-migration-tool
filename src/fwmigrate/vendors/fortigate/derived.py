@@ -54,6 +54,7 @@ class DerivedViews:
     central_nat: tuple[NormalizedCentralSNAT, ...] = ()
     fsso_group_evidence: tuple["FSSOGroupEvidence", ...] = ()
     multicast_policy_references: dict[tuple[str, int | None], dict[str, tuple[tuple[str, str], ...]]] = dataclass_field(default_factory=dict)
+    native_backup_vdoms: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,4 +147,5 @@ def build_derived_views(
         ),
         effective_values=effective_values,
         central_nat=transform_central_nat(config, effective_values=effective_values),
+        native_backup_vdoms=getattr(source_metadata, "native_backup_vdoms", ()),
     )

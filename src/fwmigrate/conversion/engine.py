@@ -1,12 +1,12 @@
-"""Unified offline conversion engine with real unit-level L2/L3/L4 caching.
+"""Unified offline conversion engine with unit and assembled-output caching.
 
 Workflow:
     Native Source Analysis (L1 AnalysisCache)
-    -> Filter Supported Scope (L2 Scope Cache)
-    -> Resolve Cached Conversion Units (L3 Unit Cache)
+    -> Resolve Scope and Mappings
+    -> Resolve Cached Conversion Units
     -> Execute Missing or Dirty Handlers Only
     -> Cross-Family Validation & Native Rendering
-    -> Assemble and Retain Result (L4 Session/Output Cache)
+    -> Assemble and Retain Result
     -> Export (zero semantic conversion)
 """
 
@@ -26,23 +26,21 @@ from fwmigrate.application.errors import ConflictError, NotFoundError, Validatio
 from fwmigrate.collection import CollectionStatus
 from fwmigrate.collection.snapshot import FORMAT
 
-from .artifact import command_sha256
 from .cache import ConversionCache
 from .contracts import (
     AssembledOutput,
-    ConversionCapability,
     ConversionItemStatus,
     ConversionOutput,
     ConversionSession,
     ConversionStatus,
+    RunContext,
     UnitContext,
     UnitResult,
 )
 from .dependencies import (
-    build_scope_bundle,
     fingerprint,
     relevant_mappings_for_capability,
-    source_candidates_fingerprint,
+    order_capabilities,
     validate_scope,
 )
 from .registry import ConversionPairRegistry, PairRegistration, conversion_pairs
@@ -91,8 +89,19 @@ def _clone_value(value: Any) -> Any:
     return value
 
 
-def _apply_mapping_patch(old: Mapping[str, Any], patch: Mapping[str, Any]) -> tuple[dict[str, Any], bool]:
-    """Recursively merge individual mapping updates and removals (`None` deletes a key)."""
+def _same_option_value(left: Any, right: Any) -> bool:
+    """Keep JSON booleans distinct from numbers, including in nested values."""
+    if isinstance(left, Mapping) and isinstance(right, Mapping):
+        return left.keys() == right.keys() and all(_same_option_value(left[k], right[k]) for k in left)
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(_same_option_value(a, b) for a, b in zip(left, right))
+    return type(left) is type(right) and left == right
+
+
+def _apply_options_patch(old: Mapping[str, Any], patch: Mapping[str, Any]) -> tuple[dict[str, Any], bool]:
+    """Apply typed option updates recursively; null deletes an explicit override."""
+    if not isinstance(patch, Mapping) or any(not isinstance(key, str) for key in patch):
+        raise ValidationError("Conversion options must be an object with string keys")
     merged = _clone_value(old)
     changed = False
     for key, value in patch.items():
@@ -101,43 +110,24 @@ def _apply_mapping_patch(old: Mapping[str, Any], patch: Mapping[str, Any]) -> tu
                 del merged[key]
                 changed = True
         elif isinstance(value, Mapping) and isinstance(merged.get(key), Mapping):
-            nested, nested_changed = _apply_mapping_patch(merged[key], value)
+            nested, nested_changed = _apply_options_patch(merged[key], value)
             if nested_changed:
                 merged[key] = nested
                 changed = True
         elif isinstance(value, Mapping):
-            cleaned, _ = _apply_mapping_patch({}, value)
-            if key not in merged or merged[key] != cleaned:
+            cleaned, _ = _apply_options_patch({}, value)
+            if key not in merged or not _same_option_value(merged[key], cleaned):
                 merged[key] = cleaned
                 changed = True
         else:
             cloned = _clone_value(value)
-            if key not in merged or merged[key] != cloned:
+            if key not in merged or not _same_option_value(merged[key], cloned):
                 merged[key] = cloned
                 changed = True
     return merged, changed
 
 
-def _unit_output_fingerprint(result: UnitResult) -> str:
-    return fingerprint({
-        "family": result.family,
-        "items": [i.to_dict() for i in result.items],
-        "commands": list(result.commands),
-        "mappings": [m.to_dict() for m in result.mappings],
-        "diagnostics": [d.to_dict() for d in result.diagnostics],
-        "payload": result.payload,
-        "report_fragment": result.report_fragment,
-        "is_partial": result.is_partial,
-    })
-
-
-def _build_summary(
-    assembled: AssembledOutput,
-    outside_scope_counts: dict[str, int],
-    *,
-    recomputed_families: tuple[str, ...],
-    reused_families: tuple[str, ...],
-) -> dict[str, Any]:
+def _build_summary(assembled: AssembledOutput) -> dict[str, Any]:
     counts = {
         ConversionItemStatus.CONVERTED.value: 0,
         ConversionItemStatus.NEEDS_INPUT.value: 0,
@@ -149,14 +139,27 @@ def _build_summary(
     return {
         "total_items": len(assembled.items),
         "counts": counts,
-        "command_count": len(assembled.commands),
         "pending_mappings": sum(
-            1 for m in assembled.mappings if m.required and m.status == "pending"
+            1 for m in assembled.mappings if m.required and m.status != "resolved"
         ),
-        "diagnostic_count": len(assembled.diagnostics),
-        "outside_scope_counts": dict(outside_scope_counts),
-        "recomputed_families": list(recomputed_families),
-        "reused_families": list(reused_families),
+    }
+
+
+def _project_evidence(assembled: AssembledOutput) -> dict[str, Any]:
+    """Project retained evidence once for both the workspace and exports."""
+    seen: set[tuple[Any, ...]] = set()
+    diagnostics = []
+    for finding in assembled.diagnostics:
+        identity = (finding.code, finding.severity, finding.family, finding.source_scope,
+                    finding.source_name, finding.target_kind, finding.target_name,
+                    finding.dependencies, finding.message)
+        if identity not in seen:
+            seen.add(identity)
+            diagnostics.append(finding.to_dict())
+    return {
+        "mappings": [m.to_dict() for m in assembled.mappings],
+        "items": [i.to_dict() for i in assembled.items],
+        "diagnostics": diagnostics,
     }
 
 
@@ -170,10 +173,6 @@ def _assemble_result(
     scope: str,
     assembled: AssembledOutput,
     output: ConversionOutput,
-    outside_scope_counts: dict[str, int],
-    recomputed_families: tuple[str, ...],
-    reused_families: tuple[str, ...],
-    selected_keys: tuple[str, ...] | None,
 ) -> dict[str, Any]:
     return {
         "conversion_id": conversion_id,
@@ -186,34 +185,24 @@ def _assemble_result(
         "source_digest": source_digest,
         "scope": scope,
         "status": assembled.status.value,
-        "selected_keys": list(selected_keys) if selected_keys is not None else None,
-        "summary": _build_summary(
-            assembled,
-            outside_scope_counts,
-            recomputed_families=recomputed_families,
-            reused_families=reused_families,
-        ),
-        "mappings": [m.to_dict() for m in assembled.mappings],
-        "items": [i.to_dict() for i in assembled.items],
-        "diagnostics": [d.to_dict() for d in assembled.diagnostics],
+        "summary": _build_summary(assembled),
+        **output.report["evidence"],
         "output": output.to_summary(),
     }
 
 
 class ConversionEngine:
-    """Single shared conversion engine with real unit-level L2/L3/L4 caching."""
+    """Single shared conversion engine with unit and output caching."""
 
     def __init__(
         self,
         *,
         registry: ConversionPairRegistry | None = None,
         cache: ConversionCache | None = None,
-        source_reporters: Any = None,
         uuid_factory: Callable[[], uuid.UUID] = uuid.uuid4,
     ) -> None:
         self.registry = registry if registry is not None else conversion_pairs
         self.cache = cache if cache is not None else ConversionCache()
-        self.source_reporters = source_reporters
         self._uuid_factory = uuid_factory
         self._update_lock = RLock()
 
@@ -230,41 +219,13 @@ class ConversionEngine:
         except KeyError as exc:
             raise NotFoundError(f"Conversion pair '{pair_id}' is not supported") from exc
 
-    def _resolve_scope_bundle(
-        self,
-        reg: PairRegistration,
-        analysis: Any,
-        source_digest: str,
-        scope: str,
-        session_id: str | None,
-    ) -> tuple[tuple[ConversionCapability, ...], dict[str, int], dict[str, Any]]:
-        scope_key = fingerprint({
-            "session": session_id or "",
-            "source_digest": source_digest,
-            "pair": reg.pair_id,
-            "target_version": reg.target_version,
-            "scope": scope,
-            "converter_version": reg.converter_version,
-        })
-        cached = self.cache.get_scope(scope_key)
-        if cached is not None:
-            return cached
-        provider = reg.load_provider()
-        all_caps = provider.capabilities()
-        config = getattr(getattr(analysis, "extracted", None), "config", None) or getattr(analysis, "config", analysis)
-        bundle = build_scope_bundle(config, all_caps, scope)
-        self.cache.put_scope(scope_key, bundle, session_id=session_id)
-        return bundle
-
     def convert(
         self,
         entry: AnalysisResult,
         *,
         pair_id: str,
         scope: str = "full",
-        target_settings: Mapping[str, Any] | None = None,
-        mappings: Mapping[str, Any] | None = None,
-        selected_keys: list[str] | tuple[str, ...] | None = None,
+        options: Mapping[str, Any] | None = None,
         session_id: str | None = None,
     ) -> ConversionSession:
         """Start or reuse unit-cached conversion for one source, pair, and scope."""
@@ -275,9 +236,7 @@ class ConversionEngine:
                 f"Source vendor '{entry.source_vendor}' does not match pair '{reg.pair_id}'"
             )
         validated_scope = validate_scope(scope)
-        settings = dict(target_settings or {})
-        cleaned_mappings, _ = _apply_mapping_patch({}, mappings or {})
-        sel_tuple = tuple(selected_keys) if selected_keys is not None else None
+        cleaned_options, _ = _apply_options_patch({}, {} if options is None else options)
         source_id = entry.evidence_id or entry.source_digest
 
         return self._execute_run(
@@ -287,9 +246,7 @@ class ConversionEngine:
             entry=entry,
             source_id=source_id,
             scope=validated_scope,
-            target_settings=settings,
-            mappings=cleaned_mappings,
-            selected_keys=sel_tuple,
+            options=cleaned_options,
             session_id=session_id,
         )
 
@@ -300,9 +257,7 @@ class ConversionEngine:
         expected_revision: int,
         entry: AnalysisResult | None = None,
         scope: str | None = None,
-        target_settings: Mapping[str, Any] | None = None,
-        mappings: Mapping[str, Any] | None = None,
-        selected_keys: list[str] | tuple[str, ...] | None = None,
+        options: Mapping[str, Any] | None = None,
         session_id: str | None = None,
     ) -> ConversionSession:
         """Apply incremental updates atomically; reject stale revisions."""
@@ -319,19 +274,17 @@ class ConversionEngine:
             new_scope = validate_scope(scope) if scope is not None else existing.scope
             scope_changed = new_scope != existing.scope
 
-            new_settings, settings_changed = _apply_mapping_patch(
-                existing.target_settings, target_settings or {}
+            new_options, options_changed = _apply_options_patch(
+                existing.options, {} if options is None else options
             )
-            new_mappings, mappings_changed = _apply_mapping_patch(
-                existing.mappings, mappings or {}
-            )
-            new_selected = tuple(selected_keys) if selected_keys is not None else existing.selected_keys
-            selection_changed = new_selected != existing.selected_keys
-
-            if not scope_changed and not settings_changed and not mappings_changed and not selection_changed:
+            if not scope_changed and not options_changed:
                 return existing
             if entry is None:
                 raise ValidationError("Source analysis is required to apply conversion updates")
+            require_complete_collection(entry)
+            if (entry.source_digest != existing.source_digest or entry.source_vendor.casefold() != reg.source_vendor
+                    or (entry.evidence_id or entry.source_digest) != existing.source_id):
+                raise ValidationError("Conversion updates must use the original source analysis")
 
             return self._execute_run(
                 conversion_id=existing.conversion_id,
@@ -340,9 +293,7 @@ class ConversionEngine:
                 entry=entry,
                 source_id=existing.source_id,
                 scope=new_scope,
-                target_settings=new_settings,
-                mappings=new_mappings,
-                selected_keys=new_selected,
+                options=new_options,
                 session_id=session_id,
                 created_at=existing.created_at,
             )
@@ -356,110 +307,82 @@ class ConversionEngine:
         entry: AnalysisResult,
         source_id: str,
         scope: str,
-        target_settings: dict[str, Any],
-        mappings: dict[str, Any],
-        selected_keys: tuple[str, ...] | None,
+        options: dict[str, Any],
         session_id: str | None,
         created_at: float | None = None,
     ) -> ConversionSession:
-        active_caps, outside_counts, candidates_by_family = self._resolve_scope_bundle(
-            reg, entry.analysis, entry.source_digest, scope, session_id
-        )
-        config = getattr(getattr(entry.analysis, "extracted", None), "config", None) or getattr(entry.analysis, "config", entry.analysis)
-        derived = getattr(entry.analysis, "derived", None)
-        settings_fp = fingerprint(target_settings)
-
-        unit_results: dict[str, UnitResult] = {}
-        recomputed: list[str] = []
-        reused: list[str] = []
-
-        # Real L3 unit execution: only missing or dirty units invoke their handler.
-        for cap in active_caps:
-            if cap.handler is None:
-                raise ValueError(f"Capability '{cap.family}' for pair '{reg.pair_id}' has no executable handler")
-            rel_mappings = relevant_mappings_for_capability(cap, mappings)
-            mapping_fp = fingerprint(rel_mappings)
-            candidates = candidates_by_family.get(cap.family, ())
-            src_fp = source_candidates_fingerprint(cap, candidates)
-            dep_fps = {
-                dep: unit_results[dep].output_fingerprint
-                for dep in cap.dependencies
-                if dep in unit_results
-            }
-            scope_fp = cap.scope_identity_fn(scope) if cap.scope_identity_fn is not None else "independent"
-            unit_key = fingerprint({
-                "session": session_id or "",
-                "source_digest": entry.source_digest,
-                "pair": reg.pair_id,
-                "target_version": reg.target_version,
-                "converter_version": cap.converter_version,
-                "family": cap.family,
-                "scope_fp": scope_fp,
-                "source_fp": src_fp,
-                "settings_fp": settings_fp,
-                "mapping_fp": mapping_fp,
-                "dep_fps": dep_fps,
-            })
-            cached_unit = self.cache.get_unit(unit_key)
-            if cached_unit is not None:
-                unit_results[cap.family] = cached_unit
-                reused.append(cap.family)
-                continue
-
-            ctx = UnitContext(
-                analysis=entry.analysis,
-                config=config,
-                derived=derived,
-                source_digest=entry.source_digest,
-                scope=scope,
-                target_settings=target_settings,
-                mappings=rel_mappings,
-                family=cap.family,
-                selected_candidates=candidates,
-                dependency_results={d: unit_results[d] for d in cap.dependencies if d in unit_results},
-            )
-            result = cap.handler(ctx)
-            out_fp = result.output_fingerprint or _unit_output_fingerprint(result)
-            if out_fp != result.output_fingerprint:
-                result = replace(result, output_fingerprint=out_fp)
-            self.cache.put_unit(
-                unit_key,
-                result,
-                session_id=session_id,
-                pair_id=reg.pair_id,
-                source_digest=entry.source_digest,
-                family=cap.family,
-            )
-            unit_results[cap.family] = result
-            recomputed.append(cap.family)
-
-        assembled_key = fingerprint({
+        request_key = fingerprint({
             "session": session_id or "",
             "source_digest": entry.source_digest,
+            "analysis_id": source_id,
             "pair": reg.pair_id,
             "target_version": reg.target_version,
             "converter_version": reg.converter_version,
             "scope": scope,
-            "settings_fp": settings_fp,
-            "mappings_fp": fingerprint(mappings),
-            "selected_keys": list(selected_keys) if selected_keys is not None else None,
-            "unit_fps": {k: v.output_fingerprint for k, v in sorted(unit_results.items())},
+            "options": options,
         })
-        assembled = self.cache.get_assembled(assembled_key)
-        if assembled is None:
+        assembled = self.cache.get_assembled(request_key)
+        recomputed: list[str] = []
+        reused: list[str] = []
+        if assembled is not None:
+            reused.extend(cap.family for cap in order_capabilities(
+                cap for cap in reg.load_provider().capabilities() if cap.applies_to_scope(scope)
+            ))
+        else:
             provider = reg.load_provider()
+            active_caps = order_capabilities(cap for cap in provider.capabilities() if cap.applies_to_scope(scope))
+            config = getattr(getattr(entry.analysis, "extracted", None), "config", None) or getattr(entry.analysis, "config", entry.analysis)
+            derived = getattr(entry.analysis, "derived", None)
+            resolved = provider.resolve_context(RunContext(
+                analysis=entry.analysis, config=config, derived=derived,
+                source_digest=entry.source_digest, scope=scope, options=options,
+            ))
+            unit_results: dict[str, UnitResult] = {}
+            for cap in active_caps:
+                if cap.handler is None:
+                    raise ValueError(f"Capability '{cap.family}' for pair '{reg.pair_id}' has no executable handler")
+                unit_options = relevant_mappings_for_capability(cap, options)
+                dep_fps = {dep: unit_results[dep].generation
+                           for dep in cap.dependencies if dep in unit_results}
+                unit_key = fingerprint({
+                    "session": session_id or "",
+                    "source_digest": entry.source_digest,
+                    "analysis_id": source_id,
+                    "pair": reg.pair_id,
+                    "target_version": reg.target_version,
+                    "converter_version": reg.converter_version,
+                    "unit_version": cap.converter_version,
+                    "family": cap.family,
+                    "scope": cap.scope_identity_fn(scope) if cap.scope_identity_fn else "independent",
+                    "options": unit_options,
+                    "resolved_inputs": resolved.unit_inputs.get(cap.family),
+                    "dependencies": dep_fps,
+                })
+                cached_unit = self.cache.get_unit(unit_key)
+                if cached_unit is not None:
+                    unit_results[cap.family] = cached_unit
+                    reused.append(cap.family)
+                    continue
+                ctx = UnitContext(
+                    analysis=entry.analysis, config=config, derived=derived,
+                    source_digest=entry.source_digest, scope=scope, options=unit_options,
+                    family=cap.family, resolved=resolved.native,
+                    dependency_results={d: unit_results[d] for d in cap.dependencies if d in unit_results},
+                )
+                result = cap.handler(ctx)
+                # Rebuilt or evicted dependencies receive a new generation even
+                # when their output happens to be equal. Downstream reuse is conservative.
+                result = replace(result, generation=self.cache.next_generation())
+                self.cache.put_unit(unit_key, result, session_id=session_id, pair_id=reg.pair_id,
+                                    source_digest=entry.source_digest, family=cap.family)
+                unit_results[cap.family] = result
+                recomputed.append(cap.family)
             assembled = provider.finalize(
-                unit_results,
-                analysis=entry.analysis,
-                source_digest=entry.source_digest,
-                scope=scope,
-                target_settings=target_settings,
-                mappings=mappings,
-                selected_keys=frozenset(selected_keys) if selected_keys is not None else None,
+                unit_results, analysis=entry.analysis, source_digest=entry.source_digest,
+                scope=scope, resolved=resolved.native,
             )
-            self.cache.put_assembled(assembled_key, assembled, session_id=session_id)
+            self.cache.put_assembled(request_key, assembled, session_id=session_id)
 
-        cmd_sha = command_sha256(assembled.commands, trailing_newline=reg.trailing_newline)
         output = ConversionOutput(
             conversion_id=conversion_id,
             revision=revision,
@@ -467,19 +390,18 @@ class ConversionEngine:
             source_digest=entry.source_digest,
             scope=scope,
             commands=assembled.commands,
-            command_sha256=cmd_sha,
             filename=reg.output_filename,
             mimetype="text/plain",
             trailing_newline=reg.trailing_newline,
             is_partial=assembled.is_partial or scope != "full",
             report={
                 **assembled.report,
+                "evidence": _project_evidence(assembled),
                 "pair": reg.pair_id,
                 "source_digest": entry.source_digest,
                 "scope": scope,
                 "revision": revision,
                 "command_count": len(assembled.commands),
-                "command_sha256": cmd_sha,
                 "offline_candidate": True,
                 "destination_verified": False,
             },
@@ -496,10 +418,6 @@ class ConversionEngine:
             scope=scope,
             assembled=assembled,
             output=output,
-            outside_scope_counts=outside_counts,
-            recomputed_families=recomp_tuple,
-            reused_families=reused_tuple,
-            selected_keys=selected_keys,
         )
         conv = ConversionSession(
             conversion_id=conversion_id,
@@ -509,19 +427,18 @@ class ConversionEngine:
             source_vendor=reg.source_vendor,
             pair=reg.pair_id,
             scope=scope,
-            target_settings=target_settings,
-            mappings=mappings,
+            options=options,
             revision=revision,
             status=assembled.status,
             result=result_dict,
             output=output,
-            selected_keys=selected_keys,
             created_at=created_at if created_at is not None else now,
             updated_at=now,
             last_recomputed_families=recomp_tuple,
             last_reused_families=reused_tuple,
         )
-        self.cache.put_session(conv)
+        if not self.cache.put_session(conv):
+            raise ValidationError("Conversion output exceeds the retained-session memory limit.")
         return conv
 
     def get_session(self, conversion_id: str, *, session_id: str | None = None) -> ConversionSession:
@@ -534,13 +451,25 @@ class ConversionEngine:
         """Return retained conversion result without triggering semantic conversion."""
         return self.get_session(conversion_id, session_id=session_id).to_response()
 
+    def get_output(
+        self, conversion_id: str, *, expected_revision: int | None, session_id: str | None = None,
+    ) -> ConversionOutput:
+        """Read the retained output for exactly one authorized revision."""
+        conv = self.get_session(conversion_id, session_id=session_id)
+        if expected_revision is None:
+            raise ValidationError("Exact current conversion revision is required.")
+        if conv.revision != expected_revision:
+            raise ConflictError(
+                f"Stale conversion revision {expected_revision}; current revision is {conv.revision}"
+            )
+        return conv.output
+
     def export(
         self,
         conversion_id: str,
         *,
         expected_revision: int | None = None,
         export_format: str = "commands",
-        entry: AnalysisResult | None = None,
         session_id: str | None = None,
         output: BinaryIO | None = None,
     ) -> ArtifactResult:
@@ -579,13 +508,6 @@ class ConversionEngine:
                         "conversion_report.json",
                         (json.dumps(out.report, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8"),
                     )
-                    if entry is not None and self.source_reporters is not None:
-                        with archive.open("source_inventory.xlsx", "w") as workbook:
-                            self.source_reporters.get(conv.source_vendor).export_excel(
-                                entry.analysis,
-                                workbook,
-                                source_name=entry.source_name,
-                            )
                 if output is None:
                     content = buf.getvalue()
                 else:

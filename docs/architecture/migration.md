@@ -1,44 +1,113 @@
 # Unified Offline Conversion Architecture
 
-All six supported directional firewall conversion pairs execute through a single `ConversionEngine`, registry (`conversion_pairs`), REST API (`/api/conversion`), CLI (`fwmigrate migrate --scope`), browser-local transport, and frontend workspace (`src/frontend/src/features/conversion/`).
+All six directional pairs use one conversion engine, pair registry and canonical options contract. Read Config owns source reporting and Excel export. Conversion produces offline candidates only. Destination verification remains false.
 
-1. **Native Source Analysis (L1 `AnalysisCache`)**: `Vendor Source -> Parser / Adapter -> Immutable VendorConfig -> Relationships / Transforms -> DerivedViews -> Validation`. Reused directly without re-parsing.
-2. **Supported Scope Filtering (L2 `ConversionCache`)**: Resolves active `ConversionCapability` handlers for the requested scope (`full`, `addresses`, `services`, `objects`), orders them topologically, and records inexpensive outside-scope counts without generating unrelated manual inventory.
-3. **Unit-Level Execution & Caching (L3 `ConversionCache`)**: Each capability executes as an independent object, family, or atomic-group handler returning a typed pair-native `UnitResult`. Cache keys include session, source digest, pair, target version, converter version, family, capability `scope_identity_fn` (when scope-dependent, e.g. FortiGate `addresses` with/without VIPs), source candidate fingerprint, target settings, explicitly matched mapping inputs, and upstream `output_fingerprint`s (which include `UnitResult.payload`).
-4. **Cross-Family Validation & Native Rendering**: Pair providers combine actual unit results directly inside `finalize()`, run cross-family semantic/reference/ordering checks, and render target-native CLI commands (`.set` / `.conf`). No pair falls back to a legacy full planner.
-5. **Retained Session & Export (L4 `ConversionCache`)**: Outputs are retained per conversion revision. `GET /result` and `GET /export?revision=<n>&format=commands|bundle|report` perform zero semantic conversion, validation, or rendering and reject stale revisions with `409 Conflict`.
+## Pipeline and ownership
 
-## Unified API
+```text
+Existing source analysis -> canonical options -> retained output lookup
+  -> on miss: resolve scope and mappings -> execute affected semantic units
+  -> validate dependencies and render -> retain revision-bound output
+  -> configuration / CLI / export
+```
 
-- `GET /api/conversion/pairs`
-- `POST /api/conversion`
-- `PATCH /api/conversion/<conversion_id>` (supports recursive nested mapping updates and unambiguous `null` key deletion; serialized with `RLock`)
-- `GET /api/conversion/<conversion_id>/result`
-- `GET /api/conversion/<conversion_id>/export?revision=<n>&format=commands|bundle|report`
-- `DELETE /api/conversion/<conversion_id>`
+The source analysis cache owns immutable parsed evidence. The conversion cache owns bounded, session-isolated semantic units, assembled output and revision-bound sessions. Keys include source and session identity, pair and version, scope, options, resolved inputs and unit dependencies. Dependencies use cache-local generation identities. Rebuilding an evicted unit conservatively invalidates its downstream units. Cache entries expire and may be evicted. A result that cannot be retained is rejected.
 
-All pairs emit offline candidates only (`offline_only=True`, `offline_candidate=True`, `destination_verified=False`).
+Each pair owns its semantic handlers and final validation. The engine resolves once per uncached run. Browsing, CLI retrieval and export reuse retained output. The frontend keeps the controller for the active source in memory while switching workspaces. Source replacement releases the session. Returning to conversion checks the retained session.
 
-## Scoped Unit Boundaries
+Convert Config starts automatically for a single destination. For sources with multiple destinations, selection starts conversion. The workspace uses full scope and offers optional mapping overrides with explicit apply and reset. Internal API and CLI callers can still select a scope. Effective mappings carry provenance and reasons. The workspace and JSON export share the retained `evidence` projection containing items, mappings and diagnostics. Candidates remain offline and destination-unverified.
 
-- **FortiGate → PAN-OS 11.1**: 9 executable handlers (`addresses`, `services`, `schedules`, `topology`, `routing`, `nat`, `policies`, `vpn`, `dhcp`). `addresses` distinguishes `with_vips` (`full`) vs `no_vips` (`addresses`/`objects`). FortiGate JSON-array decision keys are explicitly matched per capability.
-- **PAN-OS → FortiGate 7.4.6**: 6 executable handlers (`addresses`, `services`, `schedules`, `topology`, `nat`, `policies`). Preserves `plan_vpn()`'s `(items, tunnel_to_phase1, consumed_sources)`, `link_nat_and_policies()`'s updated policy list, generated `predefined_services`/`dnat_services`, and explicit `intrazone_fallback` behavior.
-- **Cisco ASA → FortiGate / PAN-OS**: 3 executable handlers (`addresses`, `services`, `policies` atomic traffic group). Reuses cloned upstream naming and object/service bundles so newly generated inline traffic items never mutate L3 cache entries. Zero calls to legacy `plan_migration()`.
-- **Check Point → FortiGate / PAN-OS**: 3 executable handlers (`addresses`, `services`, `policies` atomic traffic group). Reuses cloned upstream naming and object/service bundles so ordered-layer flattening never mutates L3 cache entries. Zero calls to legacy `planner.plan()`.
+## API and CLI
 
-## Retired Legacy Infrastructure
+- `GET /api/conversion/pairs` lists pairs and capabilities.
+- `POST /api/conversion` accepts source evidence, pair, scope and optional `options`.
+- `PATCH /api/conversion/<id>` accepts a revision and optional scope or options patch. Null removes an explicit option.
+- `GET /api/conversion/<id>/result` returns the current workspace result.
+- `GET /api/conversion/<id>/cli?revision=<n>` returns complete retained commands.
+- `GET /api/conversion/<id>/export?revision=<n>&format=commands|report|bundle` returns native configuration, JSON report or a ZIP containing both.
+- `DELETE /api/conversion/<id>` releases the session.
 
-The following legacy orchestration layers have been removed:
+Example request body
 
-- `src/fwmigrate/application/migration/` (`design.py`, `execution.py`, `approval.py`, `artifacts.py`, `artifact_integrity.py`)
-- `src/fwmigrate/conversion/workflow_registry.py`, `asa_offline.py`, `checkpoint_offline.py`
-- `src/fwmigrate/conversion/fortigate_to_palo_alto/pipeline.py`, `coverage.py`, and `fortigate_review_coverage.py`
-- Pair-specific `application/` directories for all six pairs
-- Legacy `/api/migration/*` routes, wrapper `adapter.py` modules, and `src/frontend/src/features/migration/`
+```json
+{
+  "source_id": "existing-evidence-id",
+  "pair": "cisco_asa_to_fortigate",
+  "scope": "full",
+  "options": {"interface_mapping": {"inside": "port1"}}
+}
+```
 
----
+CLI and export reject stale revisions. All session operations require the owning source session. Scoped output retains the partial filename even when the selected scope succeeds. Reports retain findings and offline candidate metadata.
 
-## Semantic and Safety Notes (Preserved)
+The CLI accepts the same options via `fwmigrate migrate --options path/to/options.yaml`. Use `--scope full|addresses|services|objects` and a supported source and target pair. The output directory receives native commands and a JSON report.
+
+## Semantic boundaries
+
+The providers are `fortigate_to_palo_alto`, `palo_alto_to_fortigate`, `cisco_asa_to_fortigate`, `cisco_asa_to_palo_alto`, `checkpoint_to_fortigate` and `checkpoint_to_palo_alto`. Each retains its own validation and native rendering. Unsupported or ambiguous source behavior remains blocked or reviewable.
+
+### FortiGate to PAN-OS site-to-site VPN candidates
+
+The full conversion scope uses one offline planner for static IPv4 route-based
+VPNs. It requires explicit source behavior and mapped egress, tunnel interface,
+VSYS and virtual-router ownership. If a linked source tunnel interface record
+is absent, a held target placeholder can preserve the Phase 1 identity without
+inventing source addressing, zone membership or routes. Duplicate or incompatible
+interface records remain blocked. Source extraction automatically recognizes native backup structure from the
+matching config-version, conf_file_ver, buildno and global_vdom headers,
+global system/interface sections, and unique scoped firewall and VPN tables.
+The inference is limited to the detected VDOMs and uses the existing
+version-specific default resolver for FortiOS 7.2.13 and 7.4.6. A version-only
+header, CLI fragment or ambiguous VPN table leaves missing settings
+provisional. This is structural evidence, not proof that a file is unedited
+or that its settings are device-verified. The VPN mapping confirmation has
+been removed; stale saved confirmations are ignored. Reports distinguish
+native-backup-inferred defaults from provisional defaults. Unknown firmware,
+malformed fields, explicit settings and unresolved endpoint semantics are
+never overridden. See Fortinet's
+[backup header examples](https://community.fortinet.com/fortigate-3/technical-tip-upload-config-from-another-vm-backup-config-118719)
+and [configuration backup documentation](https://docs.fortinet.com/document/fortigate/7.4.1/administration-guide/87472/backing-up-and-restoring-configurations-in-multi-vdom-mode).
+Authentication, unsupported crypto, routing and deployment holds are unchanged.
+The VPN forwarding guard resolves VIP policy consumers using existing scoped
+references. A wildcard VIP external interface alone no longer implies VPN
+traffic. Export still requires explicit independent source consumers, unique
+supported target zones and interfaces, and the existing NAT validation. Actual
+VPN consumers, wildcard policies, ambiguous or unavailable target dependencies
+remain held. No unresolved NAT rule is promoted to supported. The versioned default resolver contains separately reviewed
+FortiOS 7.2.13 and 7.4.6 references.
+
+The candidate slice covers PSK authentication, IKEv1 or IKEv2, AES-CBC
+with a single hash or cipher preference list, pure ESP AES-GCM lists, ordered
+IKE DH groups, one ESP DH group, exact time lifetimes, and IPv4 subnet, single
+IP, exact range and supported static named selectors. FortiOS single-IP
+selectors use the explicit start-IP as a /32. Compatible Phase 2 records
+share one tunnel. Distinct crypto groups with disjoint remote networks and no
+explicit tunnel addressing can produce multiple held target tunnels behind one
+IKE gateway. Target unit allocation is provisional; routing and zone changes
+are not inferred. Overlapping remote domains or numbered split interfaces
+remain blocked. Mixed CBC/GCM lists and non-equivalent proposal combinations
+remain blocked. Overlapping selectors are retained only as held candidates.
+Unsupported identities, liveness modes, volume lifetimes, certificates, IPv6
+and dynamic routing require review.
+FQDN peers are retained without DNS resolution and require runtime verification.
+
+Validated crypto profiles can appear in the CLI export. Gateway, tunnel,
+interface and dependent forwarding commands remain held while secure
+authentication and target checks are outstanding. The workspace shows the
+  non-secret candidate details and completion actions. The JSON report includes
+a NOT_DEPLOYABLE review-only CLI snippet for each validated held tunnel;
+it uses disabled gateway/tunnel settings and omits credentials, routing and
+policy commands. The regular CLI, commands export and deployment state remain
+unchanged. Repeated parent-level VPN findings are consolidated in the workspace
+with exact affected source references in the report's vpn_findings.
+Existing-device VPN name
+  collisions cannot be checked offline. Check the target names before applying
+  any exported profile. Configure the credential
+securely on the destination and verify identity, routing, policy and negotiated
+transforms before enabling forwarding. Device acceptance and interoperability
+remain unverified.
+
+## Semantic and safety notes
 
 ### C3 — bounded NAT and VPN fidelity
 
@@ -112,29 +181,3 @@ The two Check Point target pairs can compile a single network-only ordered root 
 ### CP2.3a — explicit transport-service intersections
 
 Layer compilation can also prove disjointness or containment across differently named explicit TCP/UDP service leaves, including source-port restrictions. Proof uses finite protocol/source-port/destination-port rectangles; a contained existing operand is reused. Non-contained partial overlaps, dynamic or complex service definitions and unresolved service groups remain manual. Rectangle work is charged against the existing compiler limit. No generated service or address intersection objects are introduced by this increment.
-
-
-### MC1–MC10 — coverage review and simplified naming
-
-The shared Convert Config review presents Ready, Needs input, Manual and Reference only. These are display classifications, not signed approval states. The planned review defaults to Action required (Needs input and Manual); the final Review records tab defaults to non-reference excluded records. Other statuses are available through the respective filters. Coverage-only rows never enter selective approval. Explicit metadata/hardware paths are annotated as reference only; SSL VPN software checks may be reference only only when source SSL VPN has positively verified explicit disabled-state evidence. Absence of a known consumer is UNKNOWN, not proof of unused status. Positive scoped policy/group/portal references are shown as review evidence, not a complete dependency graph. WAF nested evidence and unverified wildcard/endpoint catalogs are grouped only in the review table; underlying records remain in the report and CSV. Coverage completeness, native artifacts, command rendering and signed approval gates are unchanged. The filtered CSV exports preserve original rows, technical dispositions, known reasons and dependencies without exporting raw configuration attributes or generated commands. Categories use Objects, Services, Interfaces & Zones, Policies, NAT, Routing, VPN, Schedules, Security Profiles, Authentication and System.
-
-### Engineer-facing migration exports
-
-The results Export menu contains Configuration (native output), Migration Report (.xlsx) and Migration Package (.zip). The report includes Summary, Mappings, Converted, Action Required and Reference sheets; source-derived strings are literal cells, and task progress/owner/remarks are editable. The combined package contains README.txt, Configuration/<native file> and Migration_Report.xlsx. Multi-file native vendor ZIPs are embedded byte-for-byte with their required bindings, scripts and integrity evidence. The shared menu does not generate the former technical JSON/HTML/CSV sidecar ZIP or repeated source workbook.
-
-The standalone CSV button sits next to the existing filters in Review (before generation) and Review records (after generation). It exports all matching original rows, not just the virtualized or grouped table rows, as migration_planned_review.csv or migration_final_review.csv. The planned export requires a current validated review; the final export covers excluded/review records rather than included items. Empty results disable the button. Columns contain category, family, source/scope/target, review status, technical disposition, reason, available reason details and dependencies, and suggested next action. Formula-like values are escaped for spreadsheet use. Arbitrary attributes and generated commands are omitted. CSV is not anonymization: review sensitive names and descriptions before sharing with any AI provider. The export stays local and does not require a Python API call for CSV generation.
-
-Native configuration filenames identify partial/selected scope; no-output candidates still offer the report and any available review CSV. Desktop file exports retain the shared native save/transfer path; package assembly explicitly requests bytes. Client-side packages and workbooks use the bounded stored ZIP helper without adding dependencies. Native artifact integrity verification and all offline validation gates remain unchanged.
-
-
-### Unified offline migration contract (B1–B11 / C1–C13)
-
-All six directional migration pairs operate strictly in `OFFLINE_EXPORT` mode (`destination_aware_available=False`, `deployment_available=False`, `destination_verified=False`).
-
-- **Single HMAC artifact contract** (`src/fwmigrate/conversion/artifact.py`): Every generated artifact uses envelope type `<pair_id>_artifact_v2`, a single canonical `1200s` (20-minute) expiry TTL, explicit pair binding on verification, and HMAC-SHA256 authentication over canonical JSON binding `source_digest`, `draft_digest`, `planning_scope`, `selected_groups`, `command_count`, `command_sha256`, `is_partial`, and `report`.
-- **Key lifecycle**: Signing keys are process-local ephemeral random bytes. Restarting the desktop/server process or routing across multiple worker processes invalidates in-memory client-held artifacts (fail-closed by design).
-- **Shared offline validation** (`src/fwmigrate/conversion/offline.py`): Draft identity verification, `planning_scope` validation (`full`, `addresses`, `services`, `objects`), duplicate-key rejection, and dependency-closure checks are shared while pair-specific policy-ordering and NAT-precedence validators stay inside each pair package.
-- **Bounded HTTP transport** (`src/fwmigrate/web_support/offline_migration.py`): Bundles spool ZIP and Excel output into `artifact_file_for_app(app)` with `limit_export_response` and `artifact_response` (returning `429` when busy and `413` over size limits).
-- **Session-bound cache**: `cached_migration_review()` keys derived reviews by session ID, source evidence identity, pair builder module, and normalized options only.
-- **Standardized frontend statuses**: All six adapters emit `READY`, `PARTIAL`, `NEEDS_INPUT`, `BLOCKED`, or `NO_CHANGES` (never reporting blocked/excluded configurations as `NO_CHANGES`).
-- **Retired endpoints**: `/api/migration/recommendations`, `/api/migration/selection/expand`, and `/api/migration/status` are removed; `GET /api/migration/pairs` is the sole discovery endpoint.

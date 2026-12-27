@@ -39,15 +39,11 @@ def _run_unified(cfg: str, opts: ASAPAMigrationOptions):
         analysis=analysis,
     )
     eng = ConversionEngine(cache=ConversionCache())
-    target_settings = {
-        k: v for k, v in opts.__dict__.items() if k not in {"interface_mapping", "zone_mapping"}
-    }
     session = eng.convert(
         entry,
         pair_id="cisco_asa_to_palo_alto",
         scope="full",
-        mappings={"interface_mapping": dict(opts.interface_mapping), "zone_mapping": dict(opts.zone_mapping)},
-        target_settings=target_settings,
+        options=opts.to_dict(),
     )
     text = "\n".join(session.output.commands)
     plan = plan_migration(analysis.config, analysis.derived, opts)

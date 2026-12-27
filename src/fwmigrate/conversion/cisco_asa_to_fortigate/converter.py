@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..dependencies import validate_scope as validate_planning_scope
-from .design.deterministic import finalize_deterministic_plan, sort_items_deterministically
+from .design.deterministic import sort_items_deterministically
 from .design.safety_validation import resolve_safety_fixed_point
 from .models import ASAFGMigrationPlan
 from .options import ASAFGMigrationOptions
@@ -61,7 +61,7 @@ def plan_migration(
             deployment_ready=False,
             deployment_blockers=tuple(dict.fromkeys((*scope.issues, *req_check.blockers))),
         )
-        return finalize_deterministic_plan(base)
+        return base
 
     naming = DeterministicNamingRegistry(opts.target_vdom, rename_on_conflict=opts.rename_on_conflict)
 
@@ -96,7 +96,7 @@ def plan_migration(
             deployment_ready=False,
             deployment_blockers=tuple(dict.fromkeys(req_check.blockers)),
         )
-        return finalize_deterministic_plan(plan)
+        return plan
 
     objs = plan_network_objects_and_groups(scoped, naming, opts.target_vdom)
     svcs = plan_services_and_groups(scoped, naming, opts.target_vdom)
@@ -180,7 +180,7 @@ def plan_migration(
         deployment_ready=False,
         deployment_blockers=blockers,
     )
-    return finalize_deterministic_plan(plan)
+    return plan
 
 
 class CiscoASAToFortiGatePlanner:

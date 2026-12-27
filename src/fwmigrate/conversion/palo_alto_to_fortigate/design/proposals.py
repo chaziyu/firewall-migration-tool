@@ -1,4 +1,4 @@
-"""Deterministic FortiGate target intent; proposals never grant approval."""
+"""Resolve offline FortiGate target intent from source and explicit options."""
 from collections import Counter
 from copy import deepcopy
 import re
@@ -14,8 +14,7 @@ def build_target_proposals(source, derived, options, *, planning_scope='full'):
     proposals = []
 
     def propose(key, value, reason, origin="DERIVED"):
-        proposals.append({"key": key, "value": value, "reason": reason, "evidence_source": origin,
-                          "mode": "SUGGESTED", "review_state": "PENDING"})
+        proposals.append({"key": key, "value": value, "reason": reason, "evidence_source": origin})
         return value
 
     scopes = source_scopes(source)
@@ -66,7 +65,8 @@ def build_target_proposals(source, derived, options, *, planning_scope='full'):
         is_agg_member = bool(getattr(item, "aggregate_group", None))
         if item.name in values["interfaces"] or item.interface_family != "ethernet" or getattr(item, "parent", None) or (item.mode != "layer3" and not is_agg_member):
             continue
-        port = layout.get(item.name) if assumed_layout else pool[0] if pool else None
+        match = re.fullmatch(r"ethernet1/([1-9]\d*)", item.name or "")
+        port = layout.get(item.name) if assumed_layout else "port" + match[1] if match else None
         if port not in pool:
             continue
         pool.remove(port)

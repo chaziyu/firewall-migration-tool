@@ -2,16 +2,9 @@
 
 from __future__ import annotations
 
-import io
 import json
 
 from fwmigrate.web import create_app
-
-
-TARGET = b'''<config><devices><entry name="fw" serial="012345678901">
-<network><interface><ethernet><entry name="ethernet1/1"><layer3/></entry>
-<entry name="ethernet1/2"><layer3/></entry></ethernet></interface></network>
-<vsys><entry name="vsys1"/></vsys></entry></devices></config>'''
 
 
 def make_app(**config_overrides):
@@ -23,115 +16,6 @@ def make_app(**config_overrides):
 def make_client(**config_overrides):
     """Create a Flask test client with TESTING=True and optional config overrides."""
     return make_app(**config_overrides).test_client()
-
-
-def generation_payload(client, payload, *, configuration=True):
-    """Translate explicit test mappings to the current offline generation request."""
-    payload = dict(payload)
-    mapping = payload.pop("mapping", {})
-    data, payload = prepare_offline(client, payload)
-    overrides = {}
-    for row in data["draft"]["decisions"]:
-        vdom, kind, name, field = (row[key] for key in
-            ("source_vdom", "source_kind", "source_name", "target_field"))
-        values = (mapping.get("vdoms", {}).get(vdom, {}) if kind == "vdom" else
-                  mapping.get("zones" if kind == "zone" and "zones" in mapping else "interfaces", {})
-                  .get(vdom, {}).get(name, {}))
-        if values.get(field):
-            overrides[row["decision_key"]] = values[field]
-    if overrides:
-        data, payload = prepare_offline(client, {**payload, "draft_overrides": overrides})
-    draft = data["draft"]
-    rows = {row["decision_key"]: row for row in draft["decisions"]}
-    if configuration:
-        rows.update({row["group_key"]: row for row in draft["configuration"]})
-    selected = {key for key, row in rows.items() if row["status"] == "READY"
-                and (configuration or row.get("target_field") == "vsys")
-                and (not mapping or "decision_key" not in row or key in overrides)}
-    while True:
-        eligible = {key for key in selected if set(rows[key]["dependencies"]) <= selected}
-        if eligible == selected:
-            break
-        selected = eligible
-    assert selected, draft
-    return offline_generation_request(payload, data, sorted(selected))
-
-
-def generate_migration(client, *, json):
-    return client.post("/api/migration/design/generate", json=generation_payload(client, json))
-
-
-DESIGN_TARGET = '''<config><devices><entry name="fw"><network><interface><ethernet>
-<entry name="ethernet1/1"><layer3/></entry></ethernet></interface></network>
-<vsys><entry name="vsys1"/></vsys></entry></devices></config>'''
-
-DESIGN_SOURCE = '''config system interface
-    edit "port1"
-        set type physical
-        set ip 192.0.2.1 255.255.255.0
-    next
-    edit "vlan10"
-        set interface "port1"
-        set vlanid 10
-        set ip 198.51.100.1 255.255.255.0
-    next
-end
-config firewall address
-    edit "net"
-        set subnet 192.0.2.0 255.255.255.0
-    next
-end
-config router static
-    edit 1
-        set dst 0.0.0.0 0.0.0.0
-        set gateway 192.0.2.254
-        set device "port1"
-    next
-end
-'''
-
-
-def setup(target=DESIGN_TARGET, role="DESTINATION", source=DESIGN_SOURCE):
-    """Create preview-initialized payload and local test client for migration design tests."""
-    client = make_client(WEB_MODE="local", WORKSPACE_SIGNING_KEY="d" * 32)
-
-    def upload(text, vendor, name):
-        result = client.post(
-            "/api/preview",
-            data={"source_vendor": vendor, "file": (io.BytesIO(text.encode()), name)},
-            content_type="multipart/form-data",
-        )
-        assert result.status_code == 200, result.get_json()
-        return result.get_json()["source_evidence"]
-
-    payload = {"source": upload(source, "fortigate", "source.conf")}
-    if target is not None:
-        payload.update(target_source=upload(target, "palo_alto", "target.xml"), reference_role=role)
-    return client, payload
-
-
-def prepare_offline(client, payload):
-    """Prepare using the source-only workspace contract, without a decision document."""
-    inputs = {**payload, "workflow_mode": "OFFLINE_EXPORT",
-              "workspace_review": True, "compact_review": True}
-    response = client.post("/api/migration/design/prepare", json=inputs)
-    assert response.status_code == 200, response.get_json()
-    return response.get_json(), inputs
-
-
-def offline_generation_request(payload, data, groups=None):
-    """Submit explicit current review groups rather than an intermediate approval."""
-    draft = data["draft"]
-    keys = groups if groups is not None else (
-        [row["decision_key"] for row in draft["decisions"] if row["status"] == "READY"]
-        + [row["group_key"] for row in draft["configuration"] if row["status"] == "READY"]
-    )
-    return {**payload, "draft_digest": draft["digest"], "selected_groups": keys}
-
-
-def generate_offline(client, payload, data, groups=None):
-    return client.post("/api/migration/design/generate",
-                       json=offline_generation_request(payload, data, groups))
 
 
 def cp_sample_bundle_text() -> str:

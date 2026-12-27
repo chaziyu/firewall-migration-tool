@@ -3,6 +3,7 @@
 from .models import CPPANMigrationDecision
 from ..checkpoint_source_scope import _domain_aliases, available_domains, gateway_choices, in_source_domain
 from ..checkpoint_ordered_layers import ALL_PACKAGE_LAYERS
+from .planning.objects import ref_uid_name
 
 
 def build_mapping_requirements(config, options, *, planning_scope="full", domains=None, aliases=None):
@@ -87,10 +88,11 @@ def topology_mapping_requirements(scoped, options, topology):
         if not name or (getattr(iface, "state", None) or "on").lower() in {"off", "down", "disabled"}:
             continue
         interface = topology.interfaces_by_name.get(name)
-        zone = next((row for row in topology.zones_by_name.values()
-                     if interface and interface.key in row.dependencies), None)
-        for family, value, label in (("interfaces", interface.target_name if interface else "", "Target interface"),
-                                     ("zones", zone.target_name if zone else "", "Target zone")):
+        _, source_zone = ref_uid_name(getattr(iface, "zone", None))
+        interface_value = interface.target_name if interface and "MISSING_INTERFACE_MAPPING" not in interface.blockers else None
+        zone_value = options.zone_mapping.get(name) or options.zone_mapping.get(source_zone) or source_zone
+        for family, value, label in (("interfaces", interface_value, "Target interface"),
+                                     ("zones", zone_value, "Target zone")):
             rows.append(CPPANMigrationDecision(key=f"{family}:{name}", source_scope=scoped.scope_label,
                 source_kind=family, source_name=name, target_field=family,
                 label=f"{label} for {name}", value=value))

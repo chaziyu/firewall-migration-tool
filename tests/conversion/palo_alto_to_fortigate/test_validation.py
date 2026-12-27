@@ -70,7 +70,7 @@ def _convert(analysis, opts: dict, digest: str = "pan-val"):
         entry,
         pair_id="palo_alto_to_fortigate",
         scope="full",
-        mappings=opts,
+        options=opts,
     )
 
 

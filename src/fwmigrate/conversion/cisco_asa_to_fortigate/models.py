@@ -203,7 +203,6 @@ class ASAFGMigrationPlan:
     target_requirements: dict[str, Any] = field(default_factory=dict)
     deployment_ready: bool = False
     deployment_blockers: tuple[str, ...] = ()
-    plan_digest: str = ""
 
     def item_by_id(self, item_id: str) -> PlannedItem | None:
         for item in self.items:
@@ -229,7 +228,6 @@ class ASAFGMigrationPlan:
             "target_requirements": dict(self.target_requirements),
             "deployment_ready": self.deployment_ready,
             "deployment_blockers": list(self.deployment_blockers),
-            "plan_digest": self.plan_digest,
         }
 
 

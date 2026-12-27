@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import re
 
 from ..design.dependencies import topological_order_items
@@ -80,19 +79,19 @@ def render_fortigate_cli(
     plan: ASAFGMigrationPlan,
     *,
     mode: str = "candidate",  # "candidate" | "deployable"
-) -> tuple[tuple[str, ...], str]:
-    """Render validated FortiOS 7.4.6 CLI lines and SHA-256 digest."""
+) -> tuple[str, ...]:
+    """Render validated FortiOS 7.4.6 CLI lines."""
     if mode not in {"candidate", "deployable"}:
         raise ValueError("mode must be 'candidate' or 'deployable'")
 
     if mode == "deployable" and not plan.deployment_ready:
-        return (), hashlib.sha256(b"").hexdigest()
+        return ()
 
     try:
         ordered = topological_order_items(plan.items)
     except ValueError:
         # Cyclic dependency graph -> fail closed
-        return (), hashlib.sha256(b"").hexdigest()
+        return ()
 
     # Keep section-level grouping deterministic while respecting dependencies
     section_rank = {
@@ -140,7 +139,7 @@ def render_fortigate_cli(
         lines.extend(
             (
                 "# VERIFIED FORTIOS 7.4.6 DEPLOYABLE CONFIGURATION",
-                f"# Target VDOM: {plan.target_vdom} | Plan Digest: {plan.plan_digest}",
+                f"# Target VDOM: {plan.target_vdom}",
             )
         )
 
@@ -156,5 +155,4 @@ def render_fortigate_cli(
                 continue
             lines.extend(render_item_block(item, vdom_mode=plan.vdom_mode, allow_placeholder_secret=True))
 
-    text = "\n".join(lines)
-    return tuple(lines), hashlib.sha256(text.encode("utf-8")).hexdigest()
+    return tuple(lines)

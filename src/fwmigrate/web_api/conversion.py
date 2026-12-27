@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 
-from flask import Response, jsonify, request
+from flask import jsonify, request
 
 from fwmigrate.application.errors import ConflictError, NotFoundError, ValidationError
 from fwmigrate.conversion.builtin import register_builtin_conversion_pairs
@@ -25,7 +25,6 @@ from fwmigrate.infrastructure.artifact_storage import (
     ArtifactStorageBusyError,
     artifact_file_for_app,
 )
-from fwmigrate.source_reporting import source_reporters
 from fwmigrate.web_support.downloads import artifact_response
 from fwmigrate.web_support.request_controls import limit_export_response
 from fwmigrate.web_support.request_source import (
@@ -43,16 +42,12 @@ _START_FIELDS = frozenset({
     "source",
     "pair",
     "scope",
-    "target_settings",
-    "mappings",
-    "selected_keys",
+    "options",
 })
 _PATCH_FIELDS = frozenset({
     "revision",
     "scope",
-    "target_settings",
-    "mappings",
-    "selected_keys",
+    "options",
 })
 
 
@@ -63,7 +58,6 @@ def _get_engine(app) -> ConversionEngine:
         engine = ConversionEngine(
             registry=conversion_pairs,
             cache=ConversionCache(),
-            source_reporters=source_reporters,
         )
         app.extensions["conversion_engine"] = engine
     return engine
@@ -129,9 +123,7 @@ def register_conversion_routes(app) -> None:
                 entry,
                 pair_id=reg.pair_id,
                 scope=payload.get("scope", "full"),
-                target_settings=payload.get("target_settings"),
-                mappings=payload.get("mappings"),
-                selected_keys=payload.get("selected_keys"),
+                options=payload.get("options"),
                 session_id=_source_session_id(),
             )
             return jsonify(conv.to_response()), 201
@@ -161,9 +153,7 @@ def register_conversion_routes(app) -> None:
                 expected_revision=revision,
                 entry=entry,
                 scope=payload.get("scope"),
-                target_settings=payload.get("target_settings"),
-                mappings=payload.get("mappings"),
-                selected_keys=payload.get("selected_keys"),
+                options=payload.get("options"),
                 session_id=session_id,
             )
             return jsonify(conv.to_response())
@@ -174,6 +164,18 @@ def register_conversion_routes(app) -> None:
     def conversion_result(conversion_id: str):
         try:
             return jsonify(engine.get_result(conversion_id, session_id=_source_session_id()))
+        except Exception as exc:
+            return _error_response(exc)
+
+    @app.get("/api/conversion/<conversion_id>/cli")
+    def conversion_cli(conversion_id: str):
+        try:
+            revision = int(request.args["revision"])
+        except (KeyError, ValueError):
+            return jsonify({"success": False, "error": "A valid revision is required"}), 400
+        try:
+            out = engine.get_output(conversion_id, expected_revision=revision, session_id=_source_session_id())
+            return jsonify({"conversion_id": out.conversion_id, "revision": out.revision, "commands": out.commands})
         except Exception as exc:
             return _error_response(exc)
 
@@ -191,31 +193,16 @@ def register_conversion_routes(app) -> None:
         session_id = _source_session_id()
         output = None
         try:
-            entry = None
             if export_format == "bundle":
-                conv = engine.get_session(conversion_id, session_id=session_id)
-                try:
-                    entry = _resolve_source_entry(
-                        {"evidence_id": conv.source_id, "source_digest": conv.source_digest},
-                        conv.source_vendor,
-                    )
-                except Exception:
-                    entry = None
+                engine.get_session(conversion_id, session_id=session_id)
                 output = artifact_file_for_app(app)
             artifact = engine.export(
                 conversion_id,
                 expected_revision=expected_revision,
                 export_format=export_format,
-                entry=entry,
                 session_id=session_id,
                 output=output,
             )
-            if isinstance(artifact.content, (bytes, bytearray)):
-                return Response(
-                    bytes(artifact.content),
-                    mimetype=artifact.mimetype,
-                    headers={"Content-Disposition": f'attachment; filename="{artifact.filename}"'},
-                )
             return artifact_response(artifact)
         except ArtifactStorageBusyError as exc:
             if output is not None:

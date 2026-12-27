@@ -11,7 +11,7 @@ from .plan_dependencies import (item_key, policy_order_predecessors, policy_frag
 from .planning.services import PAN_BUILTIN_SERVICES
 from .planning.schedules import WEEKDAYS, valid_time_range
 from .target.name_validation import object_description_issue, zone_name_issue
-from .planning.vpn import crypto_lifetime
+from .target.profile import VPN_CIPHERS, VPN_ESP_CIPHERS, VPN_ESP_AEAD_CIPHERS, VPN_HASHES, VPN_IKE_GROUPS, VPN_ESP_GROUPS, VPN_LEGACY_GROUPS, VPN_LEGACY_CIPHERS, vpn_lifetime_unit
 from fwmigrate.vendors.palo_alto.validation.validator import _validate_ip_wildcard, _validate_non_recurring_range, _validate_ports
 
 
@@ -57,7 +57,7 @@ class MigrationValidationResult:
 
 def validate_plan(plan: PANMigrationPlan, *, predecessors=None) -> MigrationValidationResult:
     """Return a non-mutating, transitive renderability assessment for a plan."""
-    issues = list(plan.issues)
+    issues = [*plan.issues, *_validate_vpn_candidates(plan)]
     families = {
         "addresses": _index(plan.addresses),
         "address_groups": _index(plan.address_groups),
@@ -107,14 +107,6 @@ def validate_plan(plan: PANMigrationPlan, *, predecessors=None) -> MigrationVali
                     f"source {item.source_vdom} / {item.source_name} shares target interface {name!r} with "
                     + ", ".join(f"{owner.source_vdom} / {owner.source_name}" for owner in owners if owner is not item), item)
 
-    profile_names = {}
-    for item in (*plan.ike_crypto_profiles, *plan.ipsec_crypto_profiles):
-        profile_names.setdefault((item.source_object_type, item.target_name), []).append(item)
-    for owners in profile_names.values():
-        if len(owners) > 1:
-            for item in owners:
-                add("duplicate_target_crypto_profile", "device-scoped crypto profile names must be unique across VDOMs", item)
-
     for item in _items(plan):
         key = _key(item)
         if item.source_object_type in {"address", "address_group", "service", "service_group", "schedule", "security_rule", "nat_rule", "static_route"}:
@@ -145,8 +137,35 @@ def validate_plan(plan: PANMigrationPlan, *, predecessors=None) -> MigrationVali
 
         # Scope is required independently of each family's value checks. Device
         # routes and management profiles are intentionally not VSYS-scoped.
-        if item.source_object_type not in {"static_route", "management_profile"} and not item.target_vsys:
+        if item.source_object_type not in {"static_route", "management_profile", "ike_crypto_profile",
+                                            "ipsec_crypto_profile"} and not item.target_vsys:
             add("missing_target_vsys", "missing target VSYS mapping", item)
+        if item.source_object_type in {"ike_crypto_profile", "ipsec_crypto_profile"}:
+            if not isinstance(item.target_name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,31}", item.target_name):
+                add("invalid_vpn_profile_name", "VPN crypto profile requires a valid device-scoped name", item)
+            hashes = (item.hash_algorithms if item.source_object_type == "ike_crypto_profile"
+                      else item.authentication)
+            is_esp = item.source_object_type == "ipsec_crypto_profile"
+            ciphers = VPN_ESP_CIPHERS if is_esp else VPN_CIPHERS
+            aead = bool(set(item.encryption) & VPN_ESP_AEAD_CIPHERS)
+            valid_auth = (is_esp and set(item.encryption) <= VPN_ESP_AEAD_CIPHERS and hashes == ("none",)
+                          if aead else bool(hashes) and all(value in VPN_HASHES for value in hashes))
+            if (not item.encryption or any(value not in ciphers for value in item.encryption)
+                    or not valid_auth
+                    or len(set(item.encryption)) != len(item.encryption) or len(set(hashes)) != len(hashes)
+                    or len(item.encryption) > 1 and len(hashes) > 1
+                    or vpn_lifetime_unit(item.lifetime_seconds) is None):
+                add("invalid_vpn_crypto_profile", "Invalid PAN-OS crypto algorithms or lifetime", item)
+            if item.source_object_type == "ike_crypto_profile":
+                if (not item.dh_groups or len(set(item.dh_groups)) != len(item.dh_groups)
+                        or any(value not in VPN_IKE_GROUPS for value in item.dh_groups)
+                        or item.ike_version not in {"1", "2"}):
+                    add("invalid_ike_crypto_profile", "Invalid IKE version or DH group", item)
+            elif item.dh_group not in VPN_ESP_GROUPS or item.lifesize_kb is not None:
+                add("invalid_ipsec_crypto_profile", "Unsupported IPsec DH group or volume lifetime", item)
+            groups = item.dh_groups if item.source_object_type == "ike_crypto_profile" else (item.dh_group,)
+            if (set(groups) & VPN_LEGACY_GROUPS or set(item.encryption) & VPN_LEGACY_CIPHERS) and item.status is PANMigrationStatus.SUPPORTED:
+                add("legacy_vpn_crypto_export_held", "Legacy VPN algorithms require explicit peer and security review", item)
 
         if item.source_object_type == 'management_profile':
             if (not re.fullmatch(r'[A-Za-z0-9_.-]{1,31}', item.target_name or '') or item.target_vsys is not None
@@ -159,28 +178,12 @@ def validate_plan(plan: PANMigrationPlan, *, predecessors=None) -> MigrationVali
                         raise ValueError('Invalid management network')
                 except ValueError:
                     add('invalid_management_profile', 'Management permitted network is invalid', item)
-        elif item.source_object_type in {'ike_gateway', 'ipsec_tunnel'}:
-            add('vpn_manual_completion_required', 'Gateway credentials and tunnel semantics require secure target completion; no executable VPN commands are available', item)
-        elif item.source_object_type in {"ike_crypto_profile", "ipsec_crypto_profile"}:
-            groups = getattr(item, 'dh_groups', ())
-            if groups and (not isinstance(groups, tuple) or any(not isinstance(group, str) for group in groups)
-                    or len(groups) > 6 or len(set(groups)) != len(groups)
-                    or groups[0] != item.dh_group
-                    or any(group not in {'group14', 'group15', 'group16', 'group19', 'group20', 'group21'} for group in groups)):
-                add('invalid_crypto_profile', 'IKE DH groups must be an ordered list of supported unique groups', item)
-            if not re.fullmatch(r"[A-Za-z0-9_.-]{1,31}", item.target_name or ""):
-                add("invalid_target_object_name", "crypto profile name must contain 1 to 31 letters, numbers, periods, hyphens or underscores", item)
-            if (item.encryption not in {"aes-128-cbc", "aes-192-cbc", "aes-256-cbc"} or item.authentication not in {'sha256', 'sha384', 'sha512'}
-                    or item.dh_group not in {"group14", "group15", "group16", "group19", "group20", "group21"}
-                       | ({"no-pfs"} if item.source_object_type == "ipsec_crypto_profile" else set())
-                    or crypto_lifetime(item.lifetime_seconds) is None):
-                add("invalid_crypto_profile", "crypto profile algorithms, DH group or lifetime are unsupported", item)
         elif item.source_object_type == "interface":
             if item.management_profile and not re.fullmatch(r'[A-Za-z0-9_.-]{1,31}', item.management_profile):
                 add('invalid_management_profile', 'Invalid target management profile name', item)
             if not item.target_name:
                 add("missing_target_interface", "interface has no mapped target name", item)
-            if item.interface_family not in {"ethernet", "loopback", "aggregate-ethernet", 'tunnel'}:
+            if item.interface_family not in {"ethernet", "loopback", "aggregate-ethernet"}:
                 add("unsupported_interface_family", "interface has no supported target family", item)
             if item.interface_family == "aggregate-ethernet":
                 if not re.fullmatch(r"ae(?:[1-9]|1[0-6])(?:\.[1-9][0-9]{0,3})?", item.target_name or ""):
@@ -192,8 +195,6 @@ def validate_plan(plan: PANMigrationPlan, *, predecessors=None) -> MigrationVali
                         or len(set(item.aggregate_members)) != len(item.aggregate_members)
                         or any(not re.fullmatch(r"ethernet[0-9]+/[0-9]+", name) for name in item.aggregate_members)):
                     add("invalid_aggregate_members", "aggregate physical members are invalid or duplicated", item)
-            if item.interface_family == 'tunnel' and (not re.fullmatch(r'tunnel\.[1-9][0-9]{0,3}', item.target_name or '') or item.parent or item.tag is not None):
-                add('invalid_tunnel_interface', 'Tunnel unit requires a valid identifier without a VLAN parent or tag', item)
             if item.interface_family == "loopback":
                 if not re.fullmatch(r"loopback\.[1-9][0-9]{0,3}", item.target_name or "") or item.parent or item.tag is not None:
                     add("invalid_loopback_interface", "loopback requires an identifier from 1 to 9999 and no VLAN parent or tag", item)
@@ -280,8 +281,8 @@ def validate_plan(plan: PANMigrationPlan, *, predecessors=None) -> MigrationVali
                 add("missing_virtual_router", "missing target virtual-router mapping", item)
             if not getattr(item, "destination", None):
                 add("missing_route_destination", "route has no explicit destination", item)
-            valid_tunnel_none = item.nexthop_type == 'none' and not item.nexthop and any(interface.target_name == item.interface and interface.interface_family == 'tunnel' and interface.target_vsys == item.target_vsys for interface in plan.interfaces)
-            if not valid_tunnel_none and (getattr(item, "nexthop_type", None) not in {None, "ip-address", "discard"} or (not item.nexthop and item.nexthop_type != "discard")):
+            if (getattr(item, "nexthop_type", None) not in {None, "ip-address", "discard"}
+                    or not item.nexthop and item.nexthop_type != "discard"):
                 add("unsupported_route_nexthop", "route has no supported nexthop", item)
             if getattr(item, "interface", None) is None and any("interface mapping" in warning for warning in item.warnings):
                 add("missing_route_interface", "missing target interface mapping", item)
@@ -543,6 +544,59 @@ def validate_plan(plan: PANMigrationPlan, *, predecessors=None) -> MigrationVali
     return MigrationValidationResult(tuple(issues), plan, result)
 
 
+def _validate_vpn_candidates(plan):
+    """Validate held gateway/tunnel models without making them renderable."""
+    issues = []
+    ike = {item.target_name: item for item in plan.ike_crypto_profiles}
+    esp = {item.target_name: item for item in plan.ipsec_crypto_profiles}
+    gateways = {item.target_name: item for item in plan.ike_gateways}
+    interfaces = {(item.source_vdom or "root", item.target_name): item for item in plan.interfaces}
+
+    def invalid(item, message):
+        issues.append(_issue("invalid_vpn_candidate", message, item))
+
+    for gateway in plan.ike_gateways:
+        profile = ike.get(gateway.crypto_profile)
+        interface = interfaces.get((gateway.source_vdom or "root", gateway.interface))
+        peer_ok = (_valid_ipv4(gateway.peer_address) if gateway.peer_type == "ip"
+                   else gateway.peer_type == "fqdn" and _valid_address("fqdn", gateway.peer_address))
+        local_ok = gateway.local_address is None or _valid_ipv4(gateway.local_address)
+        if (not re.fullmatch(r"[A-Za-z0-9_.-]{1,31}", gateway.target_name or "")
+                or not profile or profile.ike_version != gateway.ike_version
+                or gateway.ike_version not in {"1", "2"}
+                or gateway.ike_version == "1" and gateway.exchange_mode not in {"main", "aggressive"}
+                or gateway.ike_version == "2" and gateway.exchange_mode is not None
+                or not interface or interface.status is not PANMigrationStatus.SUPPORTED
+                or not peer_ok or not local_ok or gateway.authentication != "pre-shared-key"
+                or not gateway.completion_actions or not gateway.target_vsys
+                or not all(isinstance(value, bool) for value in
+                           (gateway.nat_traversal, gateway.dead_peer_detection, gateway.fragmentation))):
+            invalid(gateway, "VPN gateway candidate has unresolved or invalid target fields")
+
+    for tunnel in plan.ipsec_tunnels:
+        gateway = gateways.get(tunnel.ike_gateway)
+        interface = interfaces.get((tunnel.source_vdom or "root", tunnel.interface))
+        valid = (re.fullmatch(r"[A-Za-z0-9_.-]{1,31}", tunnel.target_name or "")
+                 and gateway and gateway.target_vsys == tunnel.target_vsys
+                 and tunnel.crypto_profile in esp and interface and interface.interface_family == "tunnel"
+                 and re.fullmatch(r"tunnel\.[1-9][0-9]{0,3}", tunnel.interface or "")
+                 and isinstance(tunnel.replay, bool) and 0 < len(tunnel.proxy_ids) <= 256
+                 and len({proxy.name for proxy in tunnel.proxy_ids}) == len(tunnel.proxy_ids))
+        for proxy in tunnel.proxy_ids:
+            try:
+                valid = (valid and bool(re.fullmatch(r"[A-Za-z0-9_.-]{1,31}", proxy.name))
+                         and all(ip_network(value, strict=True).version == 4 for value in (proxy.local, proxy.remote))
+                         and proxy.protocol in {0, 6, 17}
+                         and all(isinstance(port, int) and 0 <= port <= 65535
+                                 for port in (proxy.local_port, proxy.remote_port))
+                         and (proxy.protocol != 0 or not (proxy.local_port or proxy.remote_port)))
+            except (ValueError, TypeError):
+                valid = False
+        if not valid:
+            invalid(tunnel, "VPN tunnel candidate has unresolved references or invalid selectors")
+    return issues
+
+
 def _valid_address(kind, value):
     if not isinstance(value, str):
         return False
@@ -610,5 +664,5 @@ def _issue(code, message, item):
 def _items(plan):
     if plan is None:
         return
-    for name in ("addresses", "address_groups", "services", "service_groups", "schedules", "interfaces", "zones", "static_routes", "dhcp_servers", "security_rules", "nat_rules", "ike_crypto_profiles", "ipsec_crypto_profiles", 'ike_gateways', 'ipsec_tunnels', 'management_profiles'):
+    for name in ("addresses", "address_groups", "services", "service_groups", "schedules", "interfaces", "zones", "static_routes", "dhcp_servers", "security_rules", "nat_rules", 'management_profiles', 'ike_crypto_profiles', 'ipsec_crypto_profiles'):
         yield from getattr(plan, name)

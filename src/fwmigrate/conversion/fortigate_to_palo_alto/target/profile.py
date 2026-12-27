@@ -6,6 +6,36 @@ from ipaddress import ip_network
 # PA-800 Hardware Reference: data ports 1-12; MGT and HA are separate.
 MODEL_PORTS = {'PA-820': tuple(f'ethernet1/{number}' for number in range(1, 13))}
 
+# PAN-OS 11.1 standalone CLI hierarchy, network/ike/crypto-profiles.
+VPN_LEGACY_CIPHERS = frozenset({"3des"})
+VPN_CIPHERS = frozenset({"aes-128-cbc", "aes-192-cbc", "aes-256-cbc"}) | VPN_LEGACY_CIPHERS
+VPN_HASHES = frozenset({"sha1", "sha256", "sha384", "sha512"})
+# PAN-OS 11.1 ESP crypto documentation: GCM is AEAD, with authentication none.
+# https://docs.paloaltonetworks.com/ngfw/help/11-1/network/network-network-profiles/network-network-profiles-ipsec-crypto
+VPN_ESP_AEAD_CIPHERS = frozenset({"aes-128-gcm", "aes-256-gcm"})
+VPN_ESP_CIPHERS = VPN_CIPHERS | VPN_ESP_AEAD_CIPHERS
+# PAN-OS 11.1 non-FIPS compatibility matrix documents these legacy
+# groups. They are retained as held candidates only, never rendered.
+# https://docs.paloaltonetworks.com/compatibility-matrix/reference/supported-cipher-suites/cipher-suites-supported-in-pan-os-11-1/cipher-suites-supported-in-pan-os-11-1-ike-web-certs
+# https://docs.paloaltonetworks.com/compatibility-matrix/reference/supported-cipher-suites/cipher-suites-supported-in-pan-os-11-1/cipher-suites-supported-in-pan-os-11-1-ipsec
+VPN_LEGACY_GROUPS = frozenset({"group2", "group5"})
+VPN_IKE_GROUPS = frozenset(f"group{n}" for n in (14, 15, 16, 19, 20, 21)) | VPN_LEGACY_GROUPS
+VPN_ESP_GROUPS = VPN_IKE_GROUPS | {"no-pfs"}
+
+
+def vpn_lifetime_unit(seconds):
+    """Return an exact PAN-OS 11.1 lifetime unit and value."""
+    if not isinstance(seconds, int) or isinstance(seconds, bool):
+        return None
+    for unit, multiplier, low, high in (("seconds", 1, 180, 65535),
+                                        ("minutes", 60, 3, 65535),
+                                        ("hours", 3600, 1, 65535),
+                                        ("days", 86400, 1, 365)):
+        value, remainder = divmod(seconds, multiplier)
+        if not remainder and low <= value <= high:
+            return unit, value
+    return None
+
 
 def _valid_scoped_key(value, kinds=None):
     if not isinstance(value, str):
@@ -22,9 +52,16 @@ def _valid_scoped_key(value, kinds=None):
 def parse_conversion_settings(value):
     if value is None:
         return {}
-    if not isinstance(value, dict) or set(value) - {'target_model', 'panos_version', 'excluded_interfaces', 'management_profiles', 'generated_management_profiles', 'existing_vpns', 'vpn_parameters', 'security_profiles', 'identity_mappings', 'identity_prerequisites', 'vip_external_zones', 'planning_scope'}:
+    if isinstance(value, dict) and set(value) & {'existing_vpns', 'vpn_parameters'}:
+        raise ValueError('Legacy VPN settings are unavailable for FortiGate to PAN-OS conversion')
+    if not isinstance(value, dict):
         raise ValueError('Invalid conversion settings')
     result = dict(value)
+    # Discard the retired confirmation from previously saved workspace inputs.
+    # It cannot override source-derived backup evidence.
+    result.pop('vpn_source_backup_complete', None)
+    if set(result) - {'target_model', 'panos_version', 'excluded_interfaces', 'management_profiles', 'generated_management_profiles', 'security_profiles', 'identity_mappings', 'identity_prerequisites', 'vip_external_zones', 'planning_scope'}:
+        raise ValueError('Invalid conversion settings')
     if result.get('planning_scope', 'full') not in ('full', 'services', 'objects', 'addresses'):
         raise ValueError('Unsupported early conversion scope')
     if result.get('planning_scope', 'full') != 'full' and set(result) - {'planning_scope', 'panos_version'}:
@@ -79,11 +116,6 @@ def parse_conversion_settings(value):
         raise ValueError('Excluded interfaces must preserve VDOM/name identity')
     if 'excluded_interfaces' in result:
         result['excluded_interfaces'] = sorted(set(excluded))
-    existing_vpns = result.get('existing_vpns', [])
-    if not isinstance(existing_vpns, list) or any(not _valid_scoped_key(key) for key in existing_vpns):
-        raise ValueError('Existing VPN prerequisites must preserve VDOM/name identity')
-    if 'existing_vpns' in result:
-        result['existing_vpns'] = sorted(set(existing_vpns))
     profiles = result.get('management_profiles', {})
     if not isinstance(profiles, dict) or any(not isinstance(key, str) or '/' not in key
             or not isinstance(name, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,31}', name) for key, name in profiles.items()):
@@ -93,20 +125,6 @@ def parse_conversion_settings(value):
             or not isinstance(name, str) or not re.fullmatch(r'[A-Za-z0-9_. -]{1,63}', name) or not name.strip()
             for key, name in security_profiles.items()):
         raise ValueError('Invalid reviewed target security profile groups')
-    parameters = result.get('vpn_parameters', {})
-    if not isinstance(parameters, dict):
-        raise ValueError('VPN parameters must be scoped target-design decisions')
-    for key, fields in parameters.items():
-        if (not _valid_scoped_key(key, {'ipsec_phase1', 'ipsec_phase2'})
-                or not isinstance(fields, dict) or set(fields) - {'lifetime_seconds', 'dh_group', 'pfs', 'ike_version'}):
-            raise ValueError('Invalid non-secret VPN parameters')
-        lifetime = fields.get('lifetime_seconds')
-        if lifetime is not None and (type(lifetime) is not int or not 180 <= lifetime <= 65535 * 3600):
-            raise ValueError('Invalid VPN lifetime')
-        if fields.get('pfs') not in {None, 'enable', 'disable'} or fields.get('ike_version') not in {None, '1', '2'}:
-            raise ValueError('Invalid VPN PFS or IKE version')
-        if fields.get('dh_group') not in {None, 'group14', 'group15', 'group16', 'group19', 'group20', 'group21'}:
-            raise ValueError('Unsupported reviewed DH group')
     return result
 
 
@@ -125,13 +143,6 @@ def bind_vip_external_zones(plan, settings):
             raise ValueError(f'VIP {vdom}/{name}: original-packet destination zone is unavailable in target VSYS {vsys}')
             references.add((vsys, zone))
     return replace(plan, target_zone_references=tuple(sorted(references)))
-
-
-def site_to_site_phase1(source):
-    return {(item.vdom or 'root', item.name): item for item in getattr(source, 'ipsec_phase1', ())
-            if item.interface and item.remote_gw and item.type != 'dynamic'
-            and item.raw_extra.get('mode-cfg') not in {'enable', 'yes'}
-            and not item.raw_extra.get('xauthtype')}
 
 
 def valid_target_identity(value):

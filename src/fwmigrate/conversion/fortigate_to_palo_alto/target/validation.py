@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from fwmigrate.conversion.fortigate_to_palo_alto.decisions import PANDecisionMode, PANDecisionReviewState, PANMigrationDecisionSet
+from fwmigrate.conversion.fortigate_to_palo_alto.decisions import PANDecisionMode, PANMigrationDecisionSet
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,8 +34,7 @@ def interface_assignment_index(decisions):
     assignments = {}
     for item in decisions.decisions:
         if (item.source_kind == "interface" and item.target_field == "target_interface"
-                and item.mode is not PANDecisionMode.UNSUPPORTED and item.value
-                and (item.mode is PANDecisionMode.AUTO or item.review_state is PANDecisionReviewState.CONFIRMED)):
+                and item.mode is not PANDecisionMode.UNSUPPORTED and item.value):
             assignments.setdefault(item.value, []).append(item)
     return assignments
 

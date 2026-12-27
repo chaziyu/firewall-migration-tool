@@ -64,7 +64,6 @@ ENGINE_SCRIPTS = [
     "bootstrap.js",
     "python-worker.mjs",
     "wsgi_adapter.py",
-    "migration_transport.py",
 ]
 
 

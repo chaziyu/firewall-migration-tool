@@ -504,8 +504,8 @@ def _assert_packets_equivalent(
         entry,
         pair_id="cisco_asa_to_palo_alto",
         scope="full",
-        mappings={"interface_mapping": iface_map, "zone_mapping": zone_map},
-        target_settings={
+        options={
+            "interface_mapping": iface_map, "zone_mapping": zone_map,
             "authorized_configure_interfaces": ("ethernet1/1", "ethernet1/2", "ethernet1/3"),
             "allow_default_route_egress": True,
             "generate_implicit_security_level_policies": generate_implicit,

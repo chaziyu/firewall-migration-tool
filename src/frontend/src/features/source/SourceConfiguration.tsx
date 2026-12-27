@@ -87,8 +87,8 @@ export function SourceConfiguration({
   const hasFmcReport = intake.preview?.source_evidence?.format === 'fmc-backup-session-v1' && Boolean(intake.backupCatalog)
 
   const previewId = useMemo(
-    () => getEvidenceIdentity(intake.preview?.source_evidence, intake.preview?.source_digest),
-    [intake.preview?.source_digest, intake.preview?.source_evidence],
+    () => getEvidenceIdentity(intake.preview?.source_evidence, intake.preview?.source_digest, intake.preview?.evidence_id),
+    [intake.preview?.source_digest, intake.preview?.source_evidence, intake.preview?.evidence_id],
   )
 
   const exporter = useWorkbookExport({
@@ -134,7 +134,6 @@ export function SourceConfiguration({
       setChatStatus('idle')
       void resetWorkspaceChat()
       handleSidebarSlotChange?.(null)
-      lifecycle.clearPersistedDrafts()
     }
   })
 
@@ -162,7 +161,7 @@ export function SourceConfiguration({
     if (!handleActionsChange) return
     handleActionsChange({
       canSearch,
-      canExport: Boolean(intake.preview),
+      canExport: Boolean(intake.preview) && view !== 'migration',
       excelProfile,
       exporting,
       chatOpen,
@@ -176,6 +175,7 @@ export function SourceConfiguration({
   }, [
     handleActionsChange,
     intake.preview,
+    view,
     canSearch,
     excelProfile,
     exporting,
@@ -248,7 +248,7 @@ export function SourceConfiguration({
         />
       )}
 
-      <RecoveryBoundary key={view + ':' + previewId}>
+      <RecoveryBoundary key={previewId}>
       <WorkspaceRouter
         view={view}
         preview={intake.preview}

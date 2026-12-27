@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 
-from ..models import ASAPAMigrationPlan, MigrationDecision, PlannedItem, ValidationStatus, stable_id
+from ..models import MigrationDecision, PlannedItem, ValidationStatus, stable_id
 from .dependencies import propagate_dependency_blocks
 
 

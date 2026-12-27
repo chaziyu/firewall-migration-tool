@@ -23,7 +23,7 @@ register_builtin_conversion_pairs()
 
 
 def _engine() -> ConversionEngine:
-    return ConversionEngine(registry=conversion_pairs, source_reporters=source_reporters)
+    return ConversionEngine(registry=conversion_pairs)
 
 
 @click.group()
@@ -55,9 +55,9 @@ def vendors():
 @click.option('--source-vendor', type=str, default='fortigate', help='Registered source vendor identifier')
 @click.option('--target-vendor', type=str, default='palo_alto', help='Registered target vendor identifier')
 @click.option('--scope', type=click.Choice(['full', 'addresses', 'services', 'objects']), default='full', show_default=True, help='Supported conversion scope')
-@click.option('--mappings', type=click.Path(exists=True), help='YAML or JSON file with explicit pair-specific target mappings')
+@click.option('--options', type=click.Path(exists=True), help='YAML or JSON file with explicit pair-specific conversion options and mappings')
 @click.option('--format', 'output_format', type=click.Choice(['set', 'cli', 'conf', 'json']), default='set', show_default=True, help='Output format')
-def migrate(input, output, source_vendor, target_vendor, scope, mappings, output_format):
+def migrate(input, output, source_vendor, target_vendor, scope, options, output_format):
     """Convert a supported directional firewall pair using the unified offline engine."""
     try:
         reg = conversion_pairs.get(source_vendor, target_vendor)
@@ -80,12 +80,12 @@ def migrate(input, output, source_vendor, target_vendor, scope, mappings, output
         analysis=analysis,
     )
 
-    mapping_data: dict = {}
-    if mappings:
-        loaded = yaml.safe_load(Path(mappings).read_text(encoding="utf-8")) or {}
+    option_data: dict = {}
+    if options:
+        loaded = yaml.safe_load(Path(options).read_text(encoding="utf-8")) or {}
         if not isinstance(loaded, dict):
-            raise click.ClickException("Mapping file must contain a YAML/JSON object")
-        mapping_data = loaded
+            raise click.ClickException("Options file must contain a YAML/JSON object")
+        option_data = loaded
 
     engine = _engine()
     try:
@@ -93,7 +93,7 @@ def migrate(input, output, source_vendor, target_vendor, scope, mappings, output
             entry,
             pair_id=reg.pair_id,
             scope=scope,
-            mappings=mapping_data,
+            options=option_data,
         )
         out_dir = Path(output)
         out_dir.mkdir(parents=True, exist_ok=True)

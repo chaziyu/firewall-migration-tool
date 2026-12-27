@@ -65,7 +65,7 @@ def _convert(analysis, opts: dict, digest: str = "pan-wf"):
         entry,
         pair_id="palo_alto_to_fortigate",
         scope="full",
-        mappings=opts,
+        options=opts,
     )
 
 
@@ -125,7 +125,16 @@ def test_aggregate_vlan_and_loopback_proposals_and_route_nexthop_validation():
   </devices>
 </config>"""
     analysis = _analyze(xml)
-    session = _convert(analysis, {}, "digest-topo")
+    proposed = _convert(analysis, {}, "digest-topo")
+    mappings = {field["key"]: field for field in proposed.result["mappings"]}
+    assert mappings["interfaces:ethernet1/3"]["status"] == "resolved"
+    assert mappings["interfaces:ethernet1/3"]["value"] == "port3"
+    assert mappings["interfaces:ethernet1/3"]["provenance"] == "assumption"
+    session = _convert(analysis, {
+        "interfaces": {"ethernet1/1": "port1", "ethernet1/2": "port2", "ae1": "agg1", "ae1.100": "agg1.100", "ethernet1/3": "port3", "loopback.1": "loop1"},
+        "profile": {"ports": ["port1", "port2", "port3"]},
+        "routers": {"vr1": 0},
+    }, "digest-topo")
     rows = {(i["family"], i["source_name"]): i for i in session.result["items"]}
     assert rows[("interface", "ae1")]["status"] == "converted"
     assert rows[("interface", "ae1.100")]["status"] == "converted"

@@ -70,7 +70,8 @@ def test_export_binds_exact_revision_and_skips_reconversion(pair_id):
     res = eng.convert(entry, pair_id=pair_id, scope="objects")
     ready = [i for i in res.result["items"] if i["status"] == "converted"]
     assert ready
-    assert res.status.value == "partial"
+    assert res.status.value == "ready"
+    assert res.output.is_partial  # A scoped result remains a partial firewall configuration.
 
     exp = eng.export(res.conversion_id, expected_revision=res.revision, export_format="commands")
     assert exp.content
@@ -110,10 +111,10 @@ def test_full_output_is_deterministic_and_non_empty(pair_id):
         else {"eth0": "ethernet1/1", "eth1": "ethernet1/2"},
         "zone_mapping": {"eth0": "trust", "eth1": "untrust"},
     }
-    s1 = ConversionEngine(cache=ConversionCache()).convert(entry, pair_id=pair_id, scope="full", mappings=mappings)
-    s2 = ConversionEngine(cache=ConversionCache()).convert(entry, pair_id=pair_id, scope="full", mappings=mappings)
+    s1 = ConversionEngine(cache=ConversionCache()).convert(entry, pair_id=pair_id, scope="full", options=mappings)
+    s2 = ConversionEngine(cache=ConversionCache()).convert(entry, pair_id=pair_id, scope="full", options=mappings)
     assert len(s1.output.commands) > 0
-    assert s1.output.command_sha256 == s2.output.command_sha256
+    assert s1.output.command_text == s2.output.command_text
     assert s1.output.commands == s2.output.commands
 
 

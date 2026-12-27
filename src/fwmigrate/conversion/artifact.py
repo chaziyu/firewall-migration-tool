@@ -1,4 +1,4 @@
-"""Canonical SHA-256 fingerprinting and rendered command digest helpers."""
+"""Canonical SHA-256 fingerprinting for conversion cache keys."""
 
 from __future__ import annotations
 
@@ -82,21 +82,4 @@ def canonical_digest(value: Any) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
-def command_text(commands: list[str] | tuple[str, ...], *, trailing_newline: bool = True) -> str:
-    """Render command lines to deterministic UTF-8 text."""
-    text = "\n".join(commands)
-    if trailing_newline and commands:
-        return text + "\n"
-    return text
-
-
-def command_sha256(commands: list[str] | tuple[str, ...], *, trailing_newline: bool = True) -> str:
-    """Compute SHA-256 hex digest over exact rendered UTF-8 command bytes."""
-    return hashlib.sha256(command_text(commands, trailing_newline=trailing_newline).encode("utf-8")).hexdigest()
-
-
-__all__ = [
-    "canonical_digest",
-    "command_sha256",
-    "command_text",
-]
+__all__ = ["canonical_digest"]

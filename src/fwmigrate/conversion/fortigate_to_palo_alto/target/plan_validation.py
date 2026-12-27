@@ -38,7 +38,8 @@ class PANTargetPlanFinding:
 
 def _items(plan):
     for family in ("addresses", "address_groups", "services", "service_groups", "schedules", "interfaces", "zones",
-                   "static_routes", "dhcp_servers", "security_rules", "nat_rules", "ike_crypto_profiles", "ipsec_crypto_profiles", 'ike_gateways', 'ipsec_tunnels', 'management_profiles'):
+                   "static_routes", "dhcp_servers", "security_rules", "nat_rules", "management_profiles",
+                   "ike_crypto_profiles", "ipsec_crypto_profiles"):
         yield from getattr(plan, family)
 
 
@@ -114,17 +115,9 @@ def assess_target_plan(plan: PANMigrationPlan, classifications, target_findings,
             if status == "EXACT_MATCH" and family in _REUSABLE:
                 dispositions[item_key(item)] = PANRenderDisposition.REUSE
             elif status == "ADDITIVE":
-                field = "target_interface" if family == "interface" else "target_zone"
-                contributors = [(ref.source_vdom, ref.source_kind, ref.source_name)
-                    for ref in getattr(item, 'source_contributors', ())] or [(item.source_vdom or 'root', item.source_kind, item.source_name)]
-                approved = all(any(decision.source_vdom == vdom
-                    and decision.source_kind == kind and decision.source_name == name
-                    and decision.target_field == field and decision.value == item.target_name
-                    and decision.review_state.value == "CONFIRMED" and decision.approved_operation == "CONFIGURE"
-                    for decision in decisions.decisions) for vdom, kind, name in contributors)
-                dispositions[item_key(item)] = PANRenderDisposition.CONFIGURE if approved else PANRenderDisposition.BLOCK
-                if not approved:
-                    blockers[item_key(item)].append("ADDITIVE_CONFIGURATION_REQUIRES_APPROVAL")
+                # Offline candidates have no verified destination to configure additively.
+                dispositions[item_key(item)] = PANRenderDisposition.BLOCK
+                blockers[item_key(item)].append("TARGET_CONFIGURATION_UNVERIFIED")
             elif status in {"NAME_CONFLICT", "AMBIGUOUS", "EXACT_MATCH", "ORDER_UNVERIFIED"}:
                 dispositions[item_key(item)] = PANRenderDisposition.BLOCK
                 blockers[item_key(item)].append(_reuse_code(status))

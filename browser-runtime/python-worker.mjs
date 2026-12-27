@@ -59,7 +59,6 @@ const init = async () => {
     asset('application.zip').then(r => r.arrayBuffer()),
     asset(corePackagesUrl).then(r => r.arrayBuffer()),
     asset('wsgi_adapter.py').then(r => r.text()),
-    asset('migration_transport.py').then(r => r.text()),
   ]).then(values => ({values, assetsReadyMs: elapsed()}));
   archives.catch(() => {});
   const { loadPyodide } = await import(local(runtimeUrl + 'pyodide.mjs'));
@@ -73,13 +72,12 @@ const init = async () => {
   python.globals.set('browser_wasm_modules', JSON.stringify(manifest.wasmExtensions || []));
   python.globals.set('browser_export_formats', JSON.stringify(['text', 'excel', ...['word','pdf'].filter(name => manifest.packages?.[name])]));
   const packagesReadyMs = elapsed();
-  const [appArchive, coreArchive, adapter, migrationTransport] = archiveResult.values;
+  const [appArchive, coreArchive, adapter] = archiveResult.values;
   python.FS.mkdirTree('/app');
   python.FS.mkdirTree('/pure-packages');
   python.unpackArchive(appArchive, 'zip', {extractDir: '/app'});
   python.unpackArchive(coreArchive, 'zip', {extractDir: '/pure-packages'});
   python.FS.writeFile('/app/wsgi_adapter.py', adapter);
-  python.FS.writeFile('/app/migration_transport.py', migrationTransport);
   const archivesExtractedMs = elapsed();
   python.globals.set('browser_origin', self.location.origin);
   // Import-triggered loading keeps route and vendor logic independent of packaging.

@@ -11,7 +11,6 @@ from fwmigrate.conversion.fortigate_to_palo_alto import (
 )
 from fwmigrate.conversion.fortigate_to_palo_alto.models import (
     PANMigrationPlan,
-    PlannedIKECryptoProfile,
     PlannedSecurityRule,
 )
 from fwmigrate.conversion.fortigate_to_palo_alto.plan_dependencies import (
@@ -25,7 +24,6 @@ from fwmigrate.conversion.fortigate_to_palo_alto.planning.nat import _service_ma
 from fwmigrate.conversion.fortigate_to_palo_alto.planning.routing import plan_routes, resolve_route_destination
 from fwmigrate.conversion.fortigate_to_palo_alto.planning.services import verified_native_all_scopes
 from fwmigrate.conversion.fortigate_to_palo_alto.planning.vips import vip_port_translation, vip_ports_disjoint, vip_translation
-from fwmigrate.conversion.fortigate_to_palo_alto.planning.vpn import plan_vpn_structure
 from fwmigrate.conversion.fortigate_to_palo_alto.rendering.renderer import PANSetRenderer
 from fwmigrate.conversion.fortigate_to_palo_alto.target.plan_validation import PANRenderDisposition
 from fwmigrate.conversion.fortigate_to_palo_alto.validation import validate_plan
@@ -564,17 +562,11 @@ def test_explicit_all_requires_verified_protocol_zero_and_no_custom_override():
     assert not verified_native_all_scopes(source.model_copy(update={"services": [FGService(name="ALL", protocol="IP")]}))
 
 
-def test_aes192_profile_validation_and_vpn_review_never_emit_credentials():
-    profile = PlannedIKECryptoProfile(source_vdom="root", source_kind="ipsec_phase1",
-        source_object_type="ike_crypto_profile", source_name="branch", target_name="branch-ike",
-        target_vsys="vsys1", status=PANMigrationStatus.SUPPORTED, encryption="aes-192-cbc",
-        authentication="sha256", dh_group="group14", lifetime_seconds=3600)
-    assert any("aes-192-cbc" in cmd for cmd in PANSetRenderer().render(PANMigrationPlan(ike_crypto_profiles=(profile,))).commands)
+def test_vpn_retirement_never_emits_credentials():
     src = FGConfig(ipsec_phase1=[FGIPsecPhase1(name="branch", remote_gw="198.51.100.10", psk_configured=True)],
         ipsec_phase2=[FGIPsecPhase2(name="p2", phase1name="branch", src_subnet="192.0.2.7/24", dst_subnet="198.51.100.0/24")])
-    gateways, tunnels = plan_vpn_structure(src, _options())
-    assert gateways[0].credential_present is True
-    assert tunnels[0].proxy_ids[0].local == "192.0.2.0/24"
-    rendered = PANSetRenderer().render(PANMigrationPlan(ike_gateways=gateways, ipsec_tunnels=tunnels))
+    plan = FortiGateToPaloAltoPlanner().plan(src, None, _options())
+    assert {issue.source.source_name for issue in plan.issues if issue.code.startswith("VPN_")} == {"branch", "p2"}
+    rendered = PANSetRenderer().render(plan)
     assert not rendered.commands
-    assert rendered.report["items"][0]["configuration"]["credential_present"] is True
+    assert "198.51.100.10" not in str(rendered.report)

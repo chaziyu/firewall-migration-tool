@@ -17,6 +17,8 @@ from ..contracts import (
     ConversionItemStatus,
     ConversionMappingField,
     ConversionStatus,
+    ResolvedRun,
+    RunContext,
     UnitContext,
     UnitResult,
 )
@@ -91,33 +93,55 @@ FULL_SVC = frozenset({"full", "services", "objects"})
 _READY = frozenset({"CREATE", "CONFIGURE"})
 
 
-def _build_ctx(unit_ctx: UnitContext) -> tuple[PlanningContext, FGMigrationOptions, list[dict[str, Any]]]:
-    merged = {**dict(unit_ctx.target_settings), **dict(unit_ctx.mappings)}
+def _resolve_context(ctx: RunContext) -> ResolvedRun:
     try:
-        requested = FGMigrationOptions(**merged)
+        requested = FGMigrationOptions(**ctx.options)
     except TypeError as exc:
         raise ValueError("Invalid PAN-OS to FortiGate conversion options") from exc
     parsed, proposals = build_target_proposals(
-        unit_ctx.config, unit_ctx.derived, requested, planning_scope=unit_ctx.scope,
+        ctx.config, ctx.derived, requested, planning_scope=ctx.scope,
     )
-    scope, findings = select_source_scope(unit_ctx.config, parsed)
+    # The pair resolver supplies effective mappings. Source-scope and policy
+    # validation below still reject ambiguous selections and source overrides.
+    scope, findings = select_source_scope(ctx.config, parsed)
     if requested.policy_settings:
         rules = {
             identity(rule, "policy"): rule
-            for rule in unit_ctx.config.security_rules
+            for rule in ctx.config.security_rules
             if scope and in_scope(rule, scope)
         }
         for key, fields in requested.policy_settings.items():
             if key not in rules or any(getattr(rules[key], field) is not None for field in fields):
                 raise ValueError("Policy choices cannot override explicit source values or select another scope")
+    # Object units consume only the selected source/target identity. Traffic
+    # units consume the effective proposals, which can change together.
+    identity_inputs = {"source_scope": parsed.source_scope, "vdom": parsed.vdom}
+    traffic_inputs = {
+        **identity_inputs, "interfaces": parsed.interfaces, "zones": parsed.zones,
+        "routers": parsed.routers, "profile": parsed.profile,
+    }
+    return ResolvedRun(
+        (parsed, tuple(proposals), scope, tuple(findings)),
+        {
+            "addresses": identity_inputs,
+            "services": identity_inputs,
+            "schedules": {**identity_inputs, "timezone": parsed.timezone},
+            "topology": traffic_inputs,
+            "nat": traffic_inputs,
+            "policies": parsed.to_dict(),
+        },
+    )
+
+
+def _build_ctx(unit_ctx: UnitContext) -> tuple[PlanningContext, FGMigrationOptions, list[dict[str, Any]], list[Any]]:
+    parsed, proposals, scope, findings = unit_ctx.resolved
+    # PlanningContext owns mutable generated services and overlap indexes.
+    # Each unit must retain its own instance.
     pctx = PlanningContext(
-        unit_ctx.config,
-        unit_ctx.derived,
-        parsed,
-        scope,
+        unit_ctx.config, unit_ctx.derived, parsed, scope,
         planning_scope=unit_ctx.scope,
     )
-    return pctx, parsed, proposals, list(findings)
+    return pctx, parsed, list(proposals), list(findings)
 
 
 def _handle_addresses(ctx: UnitContext) -> UnitResult:
@@ -230,7 +254,6 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
     ConversionCapability(
         family="addresses",
         display_name="Addresses & Address Groups",
-        source_selector="addresses",
         eligibility="IPv4/IPv6 addresses and address groups within selected VSYS",
         handler=_handle_addresses,
         global_mapping_keys=("source_scope", "vdom", "profile"),
@@ -240,7 +263,6 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
     ConversionCapability(
         family="services",
         display_name="Services & Service Groups",
-        source_selector="services",
         eligibility="Custom TCP/UDP services and groups within selected VSYS",
         handler=_handle_services,
         global_mapping_keys=("source_scope", "vdom", "profile"),
@@ -250,7 +272,6 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
     ConversionCapability(
         family="schedules",
         display_name="Schedules",
-        source_selector="schedules",
         eligibility="PAN-OS schedules within selected VSYS",
         handler=_handle_schedules,
         global_mapping_keys=("source_scope", "vdom", "profile"),
@@ -260,7 +281,6 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
     ConversionCapability(
         family="topology",
         display_name="Interfaces, Zones, Routes & VPN",
-        source_selector="interfaces",
         eligibility="Mapped L3/subinterface/tunnel interfaces, zones, routes, and IPsec VPN",
         handler=_handle_topology,
         required_mappings=("interfaces", "zones"),
@@ -271,7 +291,6 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
     ConversionCapability(
         family="nat",
         display_name="NAT Rules",
-        source_selector="nat_rules",
         eligibility="Supported NAT rules in FortiGate Central NAT mode",
         handler=_handle_nat,
         required_mappings=("interfaces", "zones"),
@@ -283,7 +302,6 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
     ConversionCapability(
         family="policies",
         display_name="Security Rules",
-        source_selector="security_rules",
         eligibility="Ordered PAN-OS security rules within selected scope",
         handler=_handle_policies,
         required_mappings=("interfaces", "zones", "policy_settings", "security_profiles"),
@@ -305,6 +323,9 @@ class PaloAltoToFortiGateProvider:
     def capabilities(self) -> tuple[ConversionCapability, ...]:
         return CAPABILITIES
 
+    def resolve_context(self, ctx: RunContext) -> ResolvedRun:
+        return _resolve_context(ctx)
+
     def finalize(
         self,
         unit_results: Mapping[str, UnitResult],
@@ -312,16 +333,11 @@ class PaloAltoToFortiGateProvider:
         analysis: Any,
         source_digest: str,
         scope: str,
-        target_settings: Mapping[str, Any],
-        mappings: Mapping[str, Any],
-        selected_keys: frozenset[str] | None,
+        resolved: Any,
     ) -> AssembledOutput:
         source = getattr(analysis, "config", analysis)
         derived = getattr(analysis, "derived", None)
-        merged = {**dict(target_settings), **dict(mappings)}
-        requested = FGMigrationOptions(**merged)
-        parsed, proposals = build_target_proposals(source, derived, requested, planning_scope=scope)
-        sel_scope, _ = select_source_scope(source, parsed)
+        parsed, proposals, sel_scope, _ = resolved
 
         def _items(fam: str, key: str = "items") -> tuple:
             res = unit_results.get(fam)
@@ -435,11 +451,9 @@ class PaloAltoToFortiGateProvider:
                 status=st,
                 reason="; ".join(str(b) for b in blockers) or None,
                 dependencies=tuple(row.get("dependencies") or ()),
-                selectable=st is ConversionItemStatus.CONVERTED,
             ))
 
-        approved = ready_keys if selected_keys is None else (ready_keys & set(selected_keys))
-        rendered = renderer.render(plan, parsed, approved=approved)
+        rendered = renderer.render(plan, parsed)
 
         if scope == "full":
             raw_reqs = build_mapping_requirements(source, derived, parsed)
@@ -450,16 +464,23 @@ class PaloAltoToFortiGateProvider:
             ]
         prop_map = {r["key"]: r for r in proposals}
         mapping_fields = [
-            ConversionMappingField(
+            ConversionMappingField.project(
                 key=req["key"],
                 label=req.get("label", req["key"]),
                 family=req.get("family", "general"),
                 value=req.get("value"),
-                suggested_value=prop_map[req["key"]]["value"] if req["key"] in prop_map else req.get("suggested_value"),
                 required=bool(req.get("required", True)),
                 choices=tuple(req.get("choices") or ()),
-                status="confirmed" if req.get("value") not in (None, "") else "pending",
-                reason=req.get("reason") or (prop_map[req["key"]].get("evidence_source") if req["key"] in prop_map else None),
+                resolved=req.get("value") not in (None, ""),
+                provenance=("override" if req["key"] not in prop_map and req.get("value") not in (None, "")
+                            and req["key"] != "source_scope"
+                            else "source" if req["key"] == "source_scope" or prop_map.get(req["key"], {}).get("evidence_source") == "SOURCE"
+                            else "assumption" if prop_map.get(req["key"], {}).get("evidence_source") == "ASSUMED_LAYOUT"
+                            else "derived" if req["key"] in prop_map else None),
+                reason=req.get("reason") or (prop_map[req["key"]].get("reason") if req["key"] in prop_map else None),
+                input_type="number" if req["key"].startswith("routers:") else "text",
+                mapping_path=(("policy_settings", req["policy_key"], req["field"]) if "policy_key" in req
+                              else tuple(req["key"].split(":", 1)) if ":" in req["key"] else ()),
             )
             for req in raw_reqs
         ]
@@ -470,15 +491,16 @@ class PaloAltoToFortiGateProvider:
                 severity="error" if getattr(f, "scope", "") == "GLOBAL_FATAL" else "warning",
                 message=getattr(f, "message", str(f)),
                 family="general",
+                source_scope=getattr(f, "source_scope", "") or "",
+                target_name=getattr(f, "target_name", "") or "",
+                dependencies=tuple(getattr(f, "affected_item_keys", ()) or ()),
             )
             for f in plan.scoped_findings
         ]
 
         plan_status = rendered.report.get("plan_status", "PARTIAL")
-        if scope != "full":
-            plan_status = "PARTIAL"
         if not rendered.commands and not ready_keys:
-            status = ConversionStatus.NEEDS_INPUT if any(m.required and m.status == "pending" for m in mapping_fields) else ConversionStatus.BLOCKED
+            status = ConversionStatus.NEEDS_INPUT if any(m.required and m.status != "resolved" for m in mapping_fields) else ConversionStatus.BLOCKED
         elif plan_status == "READY":
             status = ConversionStatus.READY
         elif plan_status == "READY_NO_CHANGES":
@@ -499,7 +521,7 @@ class PaloAltoToFortiGateProvider:
             diagnostics=tuple(diagnostics),
             report={
                 **rendered.report,
-                "target_proposals": proposals,
+                "target_proposals": list(proposals),
                 "effective_values": effective,
             },
             is_partial=status is not ConversionStatus.READY,

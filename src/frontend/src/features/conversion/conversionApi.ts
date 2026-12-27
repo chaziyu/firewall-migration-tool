@@ -6,6 +6,13 @@ import type {
   PatchConversionRequest,
   StartConversionRequest,
 } from './types'
+import { getDesktopApi } from '../../platform/desktop/bridge.ts'
+import { readDesktopArtifact, type ExportDownload } from '../../platform/desktop/transfers.ts'
+
+export class ConversionRequestError extends Error {
+  readonly status: number
+  constructor(message: string, status: number) { super(message); this.status = status }
+}
 
 async function readError(response: Response): Promise<string> {
   try {
@@ -19,11 +26,17 @@ async function readError(response: Response): Promise<string> {
   return `Request failed (${response.status})`
 }
 
+export async function getConversionCli(conversionId: string, revision: number): Promise<{ conversion_id: string; revision: number; commands: string[] }> {
+  const response = await fetch(`/api/conversion/${encodeURIComponent(conversionId)}/cli?revision=${revision}`, { credentials: 'same-origin' })
+  if (!response.ok) throw new ConversionRequestError(await readError(response), response.status)
+  return response.json()
+}
+
 export async function listConversionPairs(sourceVendor?: string): Promise<ConversionPair[]> {
   const query = sourceVendor ? `?source_vendor=${encodeURIComponent(sourceVendor)}` : ''
   const response = await fetch(`/api/conversion/pairs${query}`, { credentials: 'same-origin' })
   if (!response.ok) {
-    throw new Error(await readError(response))
+    throw new ConversionRequestError(await readError(response), response.status)
   }
   const data = (await response.json()) as { pairs?: ConversionPair[] }
   return data.pairs ?? []
@@ -37,7 +50,7 @@ export async function startConversion(request: StartConversionRequest): Promise<
     body: JSON.stringify(request),
   })
   if (!response.ok) {
-    throw new Error(await readError(response))
+    throw new ConversionRequestError(await readError(response), response.status)
   }
   return (await response.json()) as ConversionResult
 }
@@ -53,7 +66,7 @@ export async function patchConversion(
     body: JSON.stringify(request),
   })
   if (!response.ok) {
-    throw new Error(await readError(response))
+    throw new ConversionRequestError(await readError(response), response.status)
   }
   return (await response.json()) as ConversionResult
 }
@@ -63,7 +76,7 @@ export async function getConversionResult(conversionId: string): Promise<Convers
     credentials: 'same-origin',
   })
   if (!response.ok) {
-    throw new Error(await readError(response))
+    throw new ConversionRequestError(await readError(response), response.status)
   }
   return (await response.json()) as ConversionResult
 }
@@ -72,18 +85,23 @@ export async function exportConversion(
   conversionId: string,
   revision: number,
   format: 'commands' | 'bundle' | 'report' = 'commands',
-): Promise<{ blob: Blob; filename: string }> {
+): Promise<{ blob: ExportDownload; filename: string }> {
   const url = `/api/conversion/${encodeURIComponent(conversionId)}/export?revision=${encodeURIComponent(String(revision))}&format=${encodeURIComponent(format)}`
-  const response = await fetch(url, { credentials: 'same-origin' })
+  const direct = Boolean(getDesktopApi()?.save_transfer)
+  const response = await fetch(url, { credentials: 'same-origin', headers: direct ? { 'X-Desktop-Transfer': '1' } : undefined })
   if (!response.ok) {
-    throw new Error(await readError(response))
+    throw new ConversionRequestError(await readError(response), response.status)
+  }
+  if (direct && response.headers.get('X-Desktop-Transfer') === '1') {
+    const artifact = await readDesktopArtifact(response)
+    return { blob: artifact, filename: artifact.filename }
   }
   const disposition = response.headers.get('Content-Disposition') || ''
-  const match = /filename="([^"]+)"/.exec(disposition)
+  const match = /filename=(?:"([^"]+)"|([^;]+))/i.exec(disposition)
   const fallback = format === 'bundle' ? 'conversion.zip' : format === 'report' ? 'conversion_report.json' : 'converted_config.txt'
   return {
     blob: await response.blob(),
-    filename: match?.[1] || fallback,
+    filename: (match?.[1] || match?.[2]?.trim()) || fallback,
   }
 }
 

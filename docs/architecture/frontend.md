@@ -6,16 +6,14 @@ The React/Vite frontend under `src/frontend/` is strictly presentation-only.
 - `src/features/report/`: Source report presentation, formatting, tables, validation links, and CSV exports (`presentation/`).
 - `src/features/tsf/`: Palo Alto TSF Explorer UI.
 - `src/features/sanitizer/`: Configuration anonymizer UI.
-- `src/features/migration/`:
-  - `adapters/`: Shared contracts (`contracts.ts`), field grouping and presentation normalization (`normalization.ts`), ASA review normalization (`vendorSuggestions.ts`), and pair adapter dispatch (`registry.ts`).
-  - Per-pair directional modules (`<source>To<Target>/adapter.ts`, `migrationApi.ts`, `reviewSelection.ts`) delegating prepare/approve/build/download flows to backend endpoints.
-  - Design tokens only in stylesheets (see `src/frontend/STYLE_GUIDE.md`); the retired `App.css` must not be recreated.
+- `src/features/conversion/` owns the shared conversion workspace, mapping editor and API client. The source router owns the active-source conversion controller. Configuration and CLI use shared table and viewer components.
+- Design tokens and styles follow [the style guide](../../src/frontend/STYLE_GUIDE.md).
 
 ## Browser-local transport
 
 The experimental Pages target uses the same frontend, API client and Flask application. Its early bootstrap intercepts API fetches and dispatches them to a dedicated Python WASM worker; it does not forward them to a remote API server. Vite's relative base keeps navigation within the project subdirectory. Browser-specific readiness handling permits file selection during startup; actual processing waits for the worker. The Pages footer displays the build identifier instead of the desktop updater. Ask AI opens a compact informational dialog without making a chat API request; all AI API routes remain blocked in the browser adapter.
 
-Only versioned static runtime assets are eligible for Service Worker caching. Review CSV generation uses existing filtered presentation records and the shared file-save path. Browser migration artifact references and bounded result transfers remain transport concerns; planner validation and approval stay in Python. The detailed runtime contract and restrictions are maintained in the [browser runtime guide](../../browser-runtime/README.md).
+Only versioned static runtime assets are eligible for Service Worker caching. Conversion uses the same API contracts in the local worker and desktop Flask. Semantic validation remains in Python. The detailed runtime contract and restrictions are maintained in the [browser runtime guide](../../browser-runtime/README.md).
 
 ## Shared layout and component ownership
 

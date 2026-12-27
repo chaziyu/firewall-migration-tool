@@ -11,9 +11,10 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from ..asa_provider import clone_asa_object_result, coerce_options, finalize_asa_units, merge_asa_naming
-from ..contracts import AssembledOutput, ConversionCapability, UnitContext, UnitResult
-from .design.deterministic import finalize_deterministic_plan, sort_items_deterministically
+from ..asa_provider import (clone_asa_object_result, coerce_options, finalize_asa_units, merge_asa_naming,
+                            resolve_asa_interfaces)
+from ..contracts import AssembledOutput, ConversionCapability, ResolvedRun, RunContext, UnitContext, UnitResult
+from .design.deterministic import sort_items_deterministically
 from .design.safety_validation import resolve_safety_fixed_point
 from .models import ASAFGMigrationPlan
 from .options import ASAFGMigrationOptions
@@ -40,8 +41,7 @@ FULL_SVC = frozenset({"full", "services", "objects"})
 
 
 def _handle_addresses(ctx: UnitContext) -> UnitResult:
-    opts = coerce_options(ASAFGMigrationOptions, ctx.target_settings, ctx.mappings)
-    scoped, scope, scope_decs = resolve_source_scope(ctx.config, ctx.derived, opts)
+    opts, scoped, scope, scope_decs = ctx.resolved[:4]
     if scoped is None or scope.blocked:
         return UnitResult(
             family="addresses",
@@ -66,8 +66,7 @@ def _handle_addresses(ctx: UnitContext) -> UnitResult:
 
 
 def _handle_services(ctx: UnitContext) -> UnitResult:
-    opts = coerce_options(ASAFGMigrationOptions, ctx.target_settings, ctx.mappings)
-    scoped, scope, scope_decs = resolve_source_scope(ctx.config, ctx.derived, opts)
+    opts, scoped, scope, scope_decs = ctx.resolved[:4]
     if scoped is None or scope.blocked:
         return UnitResult(
             family="services",
@@ -92,8 +91,7 @@ def _handle_services(ctx: UnitContext) -> UnitResult:
 
 
 def _handle_traffic(ctx: UnitContext) -> UnitResult:
-    opts = coerce_options(ASAFGMigrationOptions, ctx.target_settings, ctx.mappings)
-    scoped, scope, scope_decs = resolve_source_scope(ctx.config, ctx.derived, opts)
+    opts, scoped, scope, scope_decs = ctx.resolved[:4]
     if scoped is None or scope.blocked:
         return UnitResult(
             family="policies",
@@ -184,7 +182,6 @@ def _handle_traffic(ctx: UnitContext) -> UnitResult:
 CAPABILITIES: tuple[ConversionCapability, ...] = (
     ConversionCapability(
         "addresses",
-        "network_objects",
         "ASA network objects and groups",
         handler=_handle_addresses,
         cache_boundary="family",
@@ -194,7 +191,6 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
     ),
     ConversionCapability(
         "services",
-        "service_objects",
         "ASA service objects and groups",
         handler=_handle_services,
         cache_boundary="family",
@@ -204,7 +200,6 @@ CAPABILITIES: tuple[ConversionCapability, ...] = (
     ),
     ConversionCapability(
         "policies",
-        "access_lists",
         "ASA schedules, topology, routes, NAT, VPN, and ordered ACL policies",
         handler=_handle_traffic,
         required_mappings=("interface_mapping", "zone_mapping", "egress_overrides", "allow_management_allowaccess"),
@@ -227,6 +222,16 @@ class CiscoASAToFortiGateProvider:
     def capabilities(self) -> tuple[ConversionCapability, ...]:
         return CAPABILITIES
 
+    def resolve_context(self, ctx: RunContext) -> ResolvedRun:
+        opts = coerce_options(ASAFGMigrationOptions, ctx.options)
+        scoped, scope, decisions = resolve_source_scope(ctx.config, ctx.derived, opts)
+        requested = opts.to_dict()
+        if ctx.scope == "full":
+            opts = resolve_asa_interfaces(opts, scoped, pan_target=False)
+        # Object units are independent of traffic options; the atomic traffic
+        # unit must account for every effective option it consumes.
+        return ResolvedRun((opts, scoped, scope, decisions, requested), {"policies": opts.to_dict()})
+
     def finalize(
         self,
         unit_results: Mapping[str, UnitResult],
@@ -234,20 +239,16 @@ class CiscoASAToFortiGateProvider:
         analysis: Any,
         source_digest: str,
         scope: str,
-        target_settings: Mapping[str, Any],
-        mappings: Mapping[str, Any],
-        selected_keys: frozenset[str] | None,
+        resolved: Any,
     ) -> AssembledOutput:
         config = getattr(analysis, "config", analysis)
-        opts = coerce_options(ASAFGMigrationOptions, target_settings, mappings)
+        opts, _, scope_obj, scope_decs, requested = resolved
         addr_p = unit_results["addresses"].payload if "addresses" in unit_results else {}
         svc_p = unit_results["services"].payload if "services" in unit_results else {}
         traf_p = unit_results["policies"].payload if "policies" in unit_results else {}
 
-        scope_obj = traf_p.get("scope") or addr_p.get("scope") or svc_p.get("scope")
         requires_central_nat = scope == "full" and bool(traf_p.get("has_nat_rules"))
         req_check = verify_offline_constraints(opts, requires_central_nat=requires_central_nat)
-        scope_decs = traf_p.get("decisions") or addr_p.get("decisions") or svc_p.get("decisions") or ()
 
         if scope_obj is None or scope_obj.blocked:
             plan = ASAFGMigrationPlan(
@@ -310,11 +311,9 @@ class CiscoASAToFortiGateProvider:
         return finalize_asa_units(
             unit_results,
             scope=scope,
-            target_settings=target_settings,
-            mappings=mappings,
-            selected_keys=selected_keys,
+            options=opts.to_dict(),
+            requested_options=requested,
             plan=plan,
-            finalize_fn=finalize_deterministic_plan,
             validate_schema_fn=validate_schema,
             validate_refs_fn=validate_references,
             validate_order_fn=validate_ordering,

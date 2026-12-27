@@ -74,8 +74,8 @@ def _run_vpn(cfg_text: str):
         target_requirements=req.to_dict(),
         deployment_ready=False,
     )
-    cand, _ = render_fortigate_cli(plan, mode="candidate")
-    dep, _ = render_fortigate_cli(plan, mode="deployable")
+    cand = render_fortigate_cli(plan, mode="candidate")
+    dep = render_fortigate_cli(plan, mode="deployable")
     return plan, vpn, "\n".join(cand), "\n".join(dep)
 
 

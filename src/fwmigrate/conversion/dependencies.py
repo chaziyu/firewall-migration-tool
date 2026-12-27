@@ -45,27 +45,6 @@ def order_capabilities(capabilities: Iterable[ConversionCapability]) -> tuple[Co
     return tuple(ordered)
 
 
-def build_scope_bundle(
-    source: Any,
-    capabilities: Iterable[ConversionCapability],
-    scope: str,
-) -> tuple[tuple[ConversionCapability, ...], dict[str, int], dict[str, Any]]:
-    """Return ordered active capabilities, outside-scope counts, and selected candidates."""
-    validated = validate_scope(scope)
-    active: list[ConversionCapability] = []
-    outside_counts: dict[str, int] = {}
-    candidates: dict[str, Any] = {}
-    for cap in capabilities:
-        if cap.applies_to_scope(validated):
-            active.append(cap)
-            candidates[cap.family] = cap.select_candidates(source)
-        else:
-            count = cap.count_source_items(source)
-            if count > 0:
-                outside_counts[cap.family] = count
-    return order_capabilities(active), outside_counts, candidates
-
-
 def key_matches_capability(key: str, cap: ConversionCapability) -> bool:
     """Return True if a mapping key explicitly affects this capability."""
     if key in cap.required_mappings or key in cap.global_mapping_keys:
@@ -94,24 +73,10 @@ def fingerprint(value: Any) -> str:
     return canonical_digest(value)
 
 
-def source_candidates_fingerprint(cap: ConversionCapability, candidates: Any) -> str:
-    """Compute a fast, deterministic fingerprint of selected native candidates."""
-    if cap.source_fingerprint_fn is not None:
-        return cap.source_fingerprint_fn(candidates)
-    if isinstance(candidates, dict):
-        return fingerprint(sorted(str(k) for k in candidates.keys()))
-    if isinstance(candidates, (list, tuple)):
-        keys = [getattr(item, "name", None) or getattr(item, "id", None) or i for i, item in enumerate(candidates)]
-        return fingerprint({"count": len(candidates), "keys": keys})
-    return fingerprint(type(candidates).__name__)
-
-
 __all__ = [
-    "build_scope_bundle",
     "fingerprint",
     "key_matches_capability",
     "order_capabilities",
     "relevant_mappings_for_capability",
-    "source_candidates_fingerprint",
     "validate_scope",
 ]

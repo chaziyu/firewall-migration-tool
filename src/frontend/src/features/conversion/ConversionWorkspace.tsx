@@ -1,166 +1,87 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AlertBox } from '../../components/common/AlertBox'
-import { Badge } from '../../components/common/Badge'
 import { Button } from '../../components/common/Button'
 import { CliDraftViewer } from '../../components/common/CliDraftViewer'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
+import { StatusText } from '../../components/common/StatusText'
 import { LoadingState } from '../../components/common/LoadingState'
 import { TabBar } from '../../components/templates/TabBar'
-import type { SourceEvidence } from '../../storage/workspaceTypes'
-import type { SourcePreviewData } from '../source/types'
 import { ConversionResults } from './components/ConversionResults'
 import { ExportControls } from './components/ExportControls'
-import { MappingEditor } from './components/MappingEditor'
-import { PairScopeSelector } from './components/PairScopeSelector'
-import { useConversion } from './useConversion'
+import { TargetSelector } from './components/TargetSelector'
+import { getConversionCli } from './conversionApi'
+import type { ConversionController } from './useConversion'
 import styles from './ConversionWorkspace.module.css'
 
-type ResultTab = 'items' | 'mappings' | 'preview' | 'diagnostics'
+export function ConversionWorkspace({ conv }: { conv: ConversionController }) {
+  const [tab, setTab] = useState('configuration')
+  const [draftState, setDraftState] = useState<{ id: string; values: Record<string, unknown> }>({ id: '', values: {} })
+  const [cli, setCli] = useState<{ id: string; revision: number; commands: string[] } | null>(null)
+  const [cliError, setCliError] = useState<string | null>(null)
+  const id = conv.result?.conversion_id
+  const draft = draftState.id === id ? draftState.values : {}
+  const revision = conv.result?.revision
+  const onOutputError = conv.onOutputError
+  useEffect(() => {
+    if (tab !== 'cli' || !id || !revision || (cli?.id === id && cli.revision === revision)) return
+    let active = true
+    getConversionCli(id, revision).then(data => {
+      if (!active) return
+      if (data.conversion_id !== id || data.revision !== revision) {
+        setCliError('CLI output no longer matches this conversion.')
+        return
+      }
+      setCliError(null)
+      setCli({ id, revision, commands: data.commands })
+    }).catch(err => {
+      if (active) {
+        setCliError(err instanceof Error ? err.message : 'Unable to load CLI.')
+        onOutputError(err, 'Unable to load CLI.')
+      }
+    })
+    return () => { active = false }
+  }, [tab, id, revision, cli?.id, cli?.revision, onOutputError])
 
-interface Props {
-  preview: SourcePreviewData
-  sourceEvidence: SourceEvidence
-  sourceKey?: string
-  onSwitchToReadConfig?: () => void
-}
-
-export function ConversionWorkspace({ preview, sourceEvidence, onSwitchToReadConfig }: Props) {
-  const [tab, setTab] = useState<ResultTab>('items')
-  const conv = useConversion({
-    sourceVendor: preview.vendor || '',
-    sourceId: typeof sourceEvidence.evidence_id === 'string' ? sourceEvidence.evidence_id : undefined,
-    sourceDigest: preview.source_digest,
-    sourceName: sourceEvidence.source_name,
-  })
-
-  if (conv.pairsLoading) {
-    return <LoadingState label="Loading supported conversion targets…" />
-  }
-
-  const outsideCounts = Object.entries(conv.result?.summary.outside_scope_counts ?? {})
-
-  return (
-    <section className={styles.workspace} aria-label="Convert Configuration">
-      <header className={styles.header}>
-        <div>
-          <h2 className={styles.title}>Convert Configuration</h2>
-          <p className={styles.subtitle}>
-            Offline conversion from existing source analysis. Unrelated unsupported configuration remains in Read Config.
-          </p>
-        </div>
-        {onSwitchToReadConfig && (
-          <Button type="button" variant="secondary" onClick={onSwitchToReadConfig}>
-            Open Read Config
-          </Button>
-        )}
-      </header>
-
-      <PairScopeSelector
-        pairs={conv.pairs}
-        selectedPair={conv.selectedPair}
-        scope={conv.scope}
-        busy={conv.busy}
-        onSelectPair={conv.setSelectedPair}
-        onSelectScope={conv.updateScope}
-        onConvert={conv.runConvert}
-      />
-
-      {conv.error && <ErrorBanner message={conv.error} />}
-
-      {!conv.result && !conv.busy && (
-        <AlertBox tone="info" title="Ready to convert">
-          <p>Select a target firewall and scope, then choose Convert. Missing mappings can be edited directly after conversion.</p>
-        </AlertBox>
-      )}
-
-      {conv.busy && !conv.result && <LoadingState label="Running offline conversion…" />}
-
-      {conv.result && (
-        <div className={styles.resultShell}>
-          <div className={styles.summaryStrip}>
-            <div className={styles.statCard}>
-              <span className={styles.statLabel}>Status</span>
-              <Badge>{conv.result.status}</Badge>
-            </div>
-            <div className={styles.statCard}>
-              <span className={styles.statLabel}>Converted</span>
-              <strong>{conv.result.summary.counts.converted ?? 0}</strong>
-            </div>
-            <div className={styles.statCard}>
-              <span className={styles.statLabel}>Needs input</span>
-              <strong>{conv.result.summary.counts.needs_input ?? 0}</strong>
-            </div>
-            <div className={styles.statCard}>
-              <span className={styles.statLabel}>Blocked</span>
-              <strong>{conv.result.summary.counts.blocked ?? 0}</strong>
-            </div>
-            <div className={styles.statCard}>
-              <span className={styles.statLabel}>Excluded</span>
-              <strong>{conv.result.summary.counts.excluded ?? 0}</strong>
-            </div>
-            <div className={styles.statCard}>
-              <span className={styles.statLabel}>Revision</span>
-              <strong>v{conv.result.revision}</strong>
-            </div>
-          </div>
-
-          {outsideCounts.length > 0 && (
-            <p className={styles.muted}>
-              Outside selected scope (left in Read Config):{' '}
-              {outsideCounts.map(([family, count]) => `${family} (${count})`).join(', ')}.
-            </p>
-          )}
-
-          <ExportControls
-            output={conv.result.output}
-            exporting={conv.exporting}
-            onExport={conv.downloadExport}
-          />
-
-          <TabBar
-            tabs={[
-              { id: 'items', label: `Items (${conv.result.items.length})` },
-              { id: 'mappings', label: `Mappings (${conv.result.summary.pending_mappings} pending)` },
-              { id: 'preview', label: `Preview (${conv.result.output.command_count} lines)` },
-              { id: 'diagnostics', label: `Diagnostics (${conv.result.diagnostics.length})` },
-            ]}
-            activeId={tab}
-            onChange={(id) => setTab(id as ResultTab)}
-          />
-
-          <div className={styles.tabPanel}>
-            {tab === 'items' && <ConversionResults items={conv.result.items} />}
-            {tab === 'mappings' && (
-              <MappingEditor
-                mappings={conv.result.mappings}
-                busy={conv.busy}
-                onApply={conv.updateMappings}
-              />
-            )}
-            {tab === 'preview' && (
-              <CliDraftViewer
-                text={conv.result.output.preview_lines.join('\n')}
-                label={conv.result.output.filename}
-              />
-            )}
-            {tab === 'diagnostics' && (
-              <div className={styles.sectionStack}>
-                {conv.result.diagnostics.length === 0 ? (
-                  <p className={styles.muted}>No diagnostics reported.</p>
-                ) : (
-                  conv.result.diagnostics.map((d, i) => (
-                    <div key={`${d.code}-${i}`} className={styles.diagRow}>
-                      <Badge>{d.severity}</Badge>
-                      <strong>{d.code}</strong>
-                      <span>{d.message}</span>
-                    </div>
-                  ))
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-    </section>
-  )
+  if (conv.pairsLoading) return <LoadingState label="Loading conversion targets…"/>
+  const result = conv.result
+  const counts = result?.summary.counts
+  const summary = result && counts ? [
+    [counts.converted, 'converted'],
+    [counts.blocked, 'blocked'],
+    [counts.needs_input, 'need input'],
+    [counts.excluded, 'excluded'],
+    [result.summary.pending_mappings, 'unresolved mappings'],
+  ] as const : []
+  return <section className={styles.workspace} aria-label="Convert Configuration">
+    <div className={styles.toolbar}>
+      <div className={styles.target}>
+        <TargetSelector pairs={conv.pairs} selected={conv.selectedPair}
+          onSelect={pair => { setDraftState({ id: '', values: {} }); setTab('configuration'); setCliError(null); conv.setSelectedPair(pair) }}/>
+      </div>
+      {result && <div className={styles.summary} aria-label="Conversion summary">
+        <StatusText tone={result.status === 'blocked' ? 'deny' : result.output.is_partial ? 'warn' : 'neutral'}>
+          {result.status === 'blocked' ? 'Blocked' : result.status === 'needs_input' ? 'Needs input' : result.status === 'no_changes' ? 'No changes' : result.output.is_partial ? 'Partial' : 'Complete'}
+        </StatusText>
+        {summary.filter(([count]) => count > 0).map(([count, label]) =>
+          <span key={label}>{count.toLocaleString()} {label}</span>)}
+      </div>}
+      {result && <div className={styles.actions}>
+        <ExportControls output={result.output} exporting={conv.exporting} busy={conv.busy} onExport={conv.downloadExport}/>
+      </div>}
+    </div>
+    {!conv.pairs.length && !conv.error && <AlertBox compact>No supported conversion target for this configuration.</AlertBox>}
+    {conv.error && <div className={styles.toolbar}><ErrorBanner message={conv.error}/>
+      {!result && <Button type="button" size="compact" onClick={conv.retry}>Retry</Button>}</div>}
+    {conv.busy && !result && <LoadingState label="Running conversion…"/>}
+    {result && <>
+      <TabBar tabs={[{ id: 'configuration', label: 'Configuration' }, { id: 'cli', label: 'CLI' }]}
+        ariaLabel="Conversion results" activeId={tab} onChange={setTab}/>
+      {tab === 'configuration' && <ConversionResults key={result.conversion_id}
+        items={result.items} mappings={result.mappings} diagnostics={result.diagnostics}
+        busy={conv.busy} draft={draft} onDraftChange={values => setDraftState({ id: result.conversion_id, values })} onApply={conv.updateMappings}/>}
+      {tab === 'cli' && (cli && cli.id === id && cli.revision === revision
+        ? cli.commands.length ? <CliDraftViewer lines={cli.commands} label={result.output.filename}/> : <p className={styles.muted}>No target commands available.</p>
+        : cliError ? <ErrorBanner message={cliError}/> : <LoadingState label="Loading retained CLI…"/>)}
+    </>}
+  </section>
 }

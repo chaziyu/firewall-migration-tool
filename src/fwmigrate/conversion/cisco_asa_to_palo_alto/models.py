@@ -189,7 +189,6 @@ class ASAPAMigrationPlan:
     target_requirements: dict[str, Any] = field(default_factory=dict)
     deployment_ready: bool = False
     deployment_blockers: tuple[str, ...] = ()
-    plan_digest: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -210,7 +209,6 @@ class ASAPAMigrationPlan:
             "target_requirements": dict(self.target_requirements),
             "deployment_ready": self.deployment_ready,
             "deployment_blockers": list(self.deployment_blockers),
-            "plan_digest": self.plan_digest,
         }
 
 

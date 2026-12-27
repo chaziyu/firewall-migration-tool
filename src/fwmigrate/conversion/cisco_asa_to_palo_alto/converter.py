@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..dependencies import validate_scope as validate_planning_scope
-from .design.deterministic import finalize_deterministic_plan, sort_items_deterministically
+from .design.deterministic import sort_items_deterministically
 from .design.safety_validation import resolve_safety_fixed_point
 from .models import ASAPAMigrationPlan
 from .options import ASAPAMigrationOptions
@@ -56,7 +56,7 @@ def plan_migration(
             deployment_ready=False,
             deployment_blockers=tuple(dict.fromkeys((*scope.issues, *req_check.blockers))),
         )
-        return finalize_deterministic_plan(base)
+        return base
 
     naming = DeterministicNamingRegistry(opts.target_vsys, rename_on_conflict=opts.rename_on_conflict)
 
@@ -89,7 +89,7 @@ def plan_migration(
             deployment_ready=False,
             deployment_blockers=tuple(dict.fromkeys(req_check.blockers)),
         )
-        return finalize_deterministic_plan(plan)
+        return plan
 
     objs = plan_objects(scoped, naming, opts.target_vsys)
     svcs = plan_services(scoped, naming, opts.target_vsys)
@@ -144,7 +144,7 @@ def plan_migration(
         deployment_ready=False,
         deployment_blockers=tuple(dict.fromkeys(req_check.blockers)),
     )
-    return finalize_deterministic_plan(plan)
+    return plan
 
 
 class CiscoASAToPaloAltoPlanner:

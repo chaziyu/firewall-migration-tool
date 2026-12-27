@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, type ReactNode } from 'react'
 import type { ToolChatSnapshot } from '../chat/workspaceChatContext'
 import { AlertBox } from '../../components/common/AlertBox'
 import { Button } from '../../components/common/Button'
@@ -7,6 +7,7 @@ import type { WorkspaceMode } from '../../components/layout/Sidebar'
 import type { TsfSessionInfo } from '../tsf/types'
 import type { SourcePreviewData, SourceVendor } from './types'
 import { listConversionPairs } from '../conversion/conversionApi'
+import { useConversion } from '../conversion/useConversion'
 
 const SourceReport = lazy(() =>
   import('../report/SourceReport').then((m) => ({ default: m.SourceReport })),
@@ -92,9 +93,13 @@ export function WorkspaceRouter({
   onReturnToTsf,
   onSidebarSlotChange,
 }: WorkspaceRouterProps) {
-  // The migration workspace publishes sidebar content in an effect. Keep the
-  // navigation callback stable when that effect updates the parent context.
-  const switchToReadConfig = useCallback(() => onViewChange('report'), [onViewChange])
+  const conversion = useConversion({
+    sourceVendor: preview?.vendor || '',
+    sourceId: preview?.evidence_id ?? undefined,
+    sourceDigest: preview?.source_digest,
+    sourceName: preview?.source_evidence?.source_name,
+    enabled: view === 'migration' && Boolean(preview?.source_evidence),
+  })
   useEffect(() => {
     if (import.meta.env.VITE_BROWSER_RUNTIME === '1' && view === 'migration' && !preview) {
       void listConversionPairs().catch(() => {})
@@ -146,10 +151,7 @@ export function WorkspaceRouter({
             <Suspense fallback={<LoadingState label="Loading conversion workspace…" />}>
               <ConversionWorkspace
                 key={previewId}
-                preview={preview}
-                sourceEvidence={preview.source_evidence}
-                sourceKey={preview.source_digest || String(preview.source_evidence.source_name || preview.vendor)}
-                onSwitchToReadConfig={switchToReadConfig}
+                conv={conversion}
               />
             </Suspense>
           ) : (

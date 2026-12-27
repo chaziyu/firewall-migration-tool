@@ -4,6 +4,20 @@ from pydantic import BaseModel, Field
 
 
 class FGIPsecPhase1(BaseModel):
+    ip_version: str | None = None
+    ppk: str | None = None
+    auth: str | None = None
+    add_route: str | None = None
+    local_gw6: str | None = None
+    remote_gw6: str | None = None
+    passive_mode: str | None = None
+    fragmentation: str | None = None
+    auto_discovery_sender: str | None = None
+    auto_discovery_receiver: str | None = None
+    auto_discovery_forwarder: str | None = None
+    network_overlay: str | None = None
+    network_id: int | None = None
+    rekey: str | None = None
     mode_cfg: str | None = None
     eap: str | None = None
     eap_identity: str | None = None
@@ -69,6 +83,11 @@ class FGIPsecPhase1(BaseModel):
 
 
 class FGIPsecPhase2(BaseModel):
+    keylife_type: str | None = None
+    encapsulation: str | None = None
+    add_route: str | None = None
+    route_overlap: str | None = None
+    auth: str | None = None
     keepalive: str | None = None
     name: str
     vdom: str | None = "root"

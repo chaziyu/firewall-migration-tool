@@ -12,6 +12,8 @@ on:
       - '.python-version'
       - '.node-version'
       - 'scripts/build/**'
+      - 'scripts/web/**'
+      - 'Run Static Web.bat'
       - 'scripts/deployment/windows-server/web.config'
       - '.github/workflows/build-static-web.yml'
       - '.github/workflows/cloudflare.yml'
@@ -140,7 +142,7 @@ jobs:
       - name: Cross-build missing WASM extensions
         if: steps.wasm-tsf.outputs.cache-hit != 'true' || steps.wasm-excel.outputs.cache-hit != 'true' || steps.wasm-core.outputs.cache-hit != 'true'
         run: |
-          python -m pip install pyodide-build==0.39.4
+          python -m pip install "pyodide-build==$(python -c 'from scripts.build.build_wasm_exts import PYODIDE_BUILD_VERSION; print(PYODIDE_BUILD_VERSION)')"
           python -m scripts.build.build_wasm_exts --split --reuse-existing --out-dir "$RUNNER_TEMP/fmt-wasm"
 
       - name: Verify WASM wheels
@@ -215,6 +217,24 @@ jobs:
           done
           curl -fsS http://127.0.0.1:8765/version.json > /dev/null
           node browser-runtime/smoke.cjs
+
+      - name: Prepare reusable WASM wheel artifact
+        id: wasm-artifact
+        if: github.workflow == 'Build Static Web Edition'
+        run: |
+          name=$(python -m scripts.build.prepare_wasm --publish "$RUNNER_TEMP/fmt-wasm")
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: Upload verified WASM wheels
+        if: github.workflow == 'Build Static Web Edition'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ${{ steps.wasm-artifact.outputs.name }}
+          path: |
+            ${{ runner.temp }}/fmt-wasm/*.whl
+            ${{ runner.temp }}/fmt-wasm/wasm-build.json
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Upload static web release package
         if: ${{ inputs.upload_release_artifact == true }}

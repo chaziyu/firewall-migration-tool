@@ -17,8 +17,6 @@ import {
 export {
   getSessionEpoch,
   getSourceDigest,
-  postMigrationBlob,
-  postMigrationJson,
   rememberSourceDigest,
   resetSourceSessionState,
 } from '../../api/client'

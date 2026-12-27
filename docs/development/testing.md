@@ -16,9 +16,9 @@ Frontend (from src/frontend): `npm test`, `npm run lint`, `npm run build`.
 ## Test organization
 
 - Architecture boundaries: six domain suites in `tests/architecture/`, using `tests/support/architecture.py`.
-- Backend: domain-organized suites under `tests/`; use shared fixtures and prefer DI. Source API tests separate preview, Excel, identity and security; migration design tests separate approval, interface and object contracts. FortiGate Excel tests separate export profiles, source values, network evidence and cross-surface fidelity.
+- Backend: domain-organized suites under `tests/`; use shared fixtures and prefer DI. Source API tests separate preview, Excel, identity and security; conversion tests cover scoped execution, mappings and export integrity. FortiGate Excel tests separate export profiles, source values, network evidence and cross-surface fidelity.
 - Pytest markers: native, fallback, parity, integration, slow, packaging. See `pyproject.toml` for authoritative configuration.
-- Frontend: Node tests under `src/frontend/tests/`, grouped by feature. Report tests separate overview, topology, inventory, deferred loading, navigation, table workflows and specialized panels. Migration tests separate directional pair workflows, review/export contracts and approval/scope rules. Shared synthetic panel and migration fixtures stay in their feature directories. Use `npm test` to discover every `*.test.mjs` suite, or `node --test tests/features/report/reportTopology.test.mjs` for a focused check from `src/frontend`.
+- Frontend: Node tests under `src/frontend/tests/`, grouped by feature. Report tests separate overview, topology, inventory, deferred loading, navigation, table workflows and specialized panels. Conversion tests cover the shared workspace and API contracts. Shared synthetic fixtures stay in their feature directories. Use `npm test` to discover every `*.test.mjs` suite, or `node --test tests/features/report/reportTopology.test.mjs` for a focused check from `src/frontend`.
 
 ## GitHub Actions
 
@@ -33,12 +33,13 @@ Frontend (from src/frontend): `npm test`, `npm run lint`, `npm run build`.
 
 ### Browser-runtime verification
 
-Follow the [browser runtime guide](../../browser-runtime/README.md) and use synthetic data only. The Pages gate exercises FortiGate preview, Excel export, migration preparation, generation and native PAN-OS download using 12,000 synthetic address objects in Chromium. Review CSV checks exercise filtered export and the planned/final download controls; the final browser download is conditional on available review rows. Browser tests verify that chat API routes return 403 and Ask AI displays only desktop/local hosting instructions without credential controls. Validate actual results in workflow logs, not merely a queued run or successful packaging. Safari on physical iPhone/iPad is tested manually; the Chromium fixture does not establish iOS memory stability or complete vendor-pair or production-configuration coverage. Keep frontend regression and documentation checks separate from deployment success.
+Follow the [browser runtime guide](../../browser-runtime/README.md) and use synthetic data only. The static web build gate exercises FortiGate preview, Excel export, automatic conversion, optional mapping overrides and native PAN-OS download using 12,000 synthetic address objects in Chromium. Browser tests verify that chat API routes return 403 and Ask AI displays only desktop/local hosting instructions without credential controls. Validate actual results in workflow logs, not merely a queued run or successful packaging. Safari on physical iPhone/iPad is tested manually; the Chromium fixture does not establish iOS memory stability or complete vendor-pair or production-configuration coverage. Keep frontend regression and documentation checks separate from deployment success.
 
 ## Baselines and benchmarks
 
 - [Active backend baseline](../baselines/backend_refactor.md) contains advisory static checks and benchmark commands.
 - Reuse `scripts/benchmarks/` for E2E, Excel, desktop startup and HTTP measurements.
+- Run `python scripts/benchmarks/benchmark_conversion_phases.py` for six-pair synthetic conversion timings, invocation counts, retained memory estimates and traced allocation peaks. Workspace switching is measured separately in browser acceptance. Timings depend on the host and tracing overhead.
 - Compare identical workload, native mode, machine and build settings; report only executed results.
 - [Historical records](../archive/README.md) retain test removals and previous performance results.
 

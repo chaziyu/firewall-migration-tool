@@ -30,18 +30,31 @@ class ConversionStatus(str, Enum):
 
 
 @dataclass(frozen=True, slots=True)
-class UnitContext:
-    """Read-only context passed to one executable capability handler."""
+class RunContext:
+    """Source and inputs shared by every capability in one conversion run."""
 
     analysis: Any
     config: Any
     derived: Any
     source_digest: str
     scope: str
-    target_settings: Mapping[str, Any]
-    mappings: Mapping[str, Any]
+    options: Mapping[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedRun:
+    """Pair-native resolved inputs and any additional effective cache dependencies."""
+
+    native: Any
+    unit_inputs: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class UnitContext(RunContext):
+    """One semantic unit with its run's resolved inputs and isolated planner state."""
+
     family: str
-    selected_candidates: Any
+    resolved: Any
     dependency_results: Mapping[str, UnitResult] = field(default_factory=dict)
 
 
@@ -57,7 +70,7 @@ class UnitResult:
     payload: Any = None  # Pair-native typed data passed downstream (never a vendor-neutral IR)
     report_fragment: dict[str, Any] = field(default_factory=dict)
     is_partial: bool = False
-    output_fingerprint: str = ""
+    generation: int = 0
 
 
 UnitHandler = Callable[[UnitContext], UnitResult]
@@ -68,7 +81,6 @@ class ConversionCapability:
     """Authoritative, executable definition of one supported configuration family."""
 
     family: str
-    source_selector: str | Callable[[Any], Any]
     eligibility: str
     handler: UnitHandler | None = None
     required_mappings: tuple[str, ...] = ()
@@ -79,31 +91,10 @@ class ConversionCapability:
     display_name: str = ""
     converter_version: str = "1"
     mapping_key_matcher: Callable[[str], bool] | None = None
-    source_fingerprint_fn: Callable[[Any], str] | None = None
     scope_identity_fn: Callable[[str], str] | None = None
 
     def applies_to_scope(self, scope: str) -> bool:
         return scope in self.scopes
-
-    def select_candidates(self, source: Any) -> Any:
-        if source is None:
-            return ()
-        if callable(self.source_selector):
-            value = self.source_selector(source)
-        else:
-            value = getattr(source, self.source_selector, None)
-        return () if value is None else value
-
-    def count_source_items(self, source: Any) -> int:
-        if source is None:
-            return 0
-        try:
-            value = self.select_candidates(source)
-        except Exception:
-            return 0
-        if isinstance(value, (list, tuple, dict, set, frozenset)):
-            return len(value)
-        return 1 if value is not None else 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -126,14 +117,15 @@ class ConversionMappingField:
     label: str
     family: str = "general"
     value: Any = None
-    suggested_value: Any = None
     required: bool = True
     choices: tuple[Any, ...] = ()
-    status: str = "pending"  # "pending" | "confirmed" | "auto" | "blocked"
+    status: str = "required"  # "resolved" | "required"
     reason: str | None = None
     source_scope: str | None = None
     source_name: str | None = None
-    input_type: str = "text"  # "text" | "select" | "boolean"
+    input_type: str = "text"  # "text" | "select" | "boolean" | "number"
+    mapping_path: tuple[str, ...] = ()  # Nested option path; otherwise key is literal.
+    provenance: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -141,7 +133,6 @@ class ConversionMappingField:
             "label": self.label,
             "family": self.family,
             "value": self.value,
-            "suggested_value": self.suggested_value,
             "required": self.required,
             "choices": list(self.choices),
             "status": self.status,
@@ -149,7 +140,18 @@ class ConversionMappingField:
             "source_scope": self.source_scope,
             "source_name": self.source_name,
             "input_type": self.input_type,
+            "mapping_path": list(self.mapping_path),
+            "provenance": self.provenance,
         }
+
+    @classmethod
+    def project(cls, *, value: Any = None, resolved: bool = False,
+                provenance: str | None = None, **field: Any) -> ConversionMappingField:
+        """Project one effective value without losing false or zero."""
+        present = value is not None and value != ""
+        return cls(**field, value=value if resolved else None,
+                   status="resolved" if resolved and present else "required",
+                   provenance=provenance)
 
 
 @dataclass(frozen=True, slots=True)
@@ -166,7 +168,7 @@ class ConversionItem:
     target_kind: str = ""
     reason: str | None = None
     dependencies: tuple[str, ...] = ()
-    selectable: bool = True
+    details: tuple[tuple[str, str], ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -180,7 +182,7 @@ class ConversionItem:
             "status": self.status.value,
             "reason": self.reason,
             "dependencies": list(self.dependencies),
-            "selectable": self.selectable,
+            **({"details": [{"label": label, "value": value} for label, value in self.details]} if self.details else {}),
         }
 
 
@@ -194,6 +196,9 @@ class ConversionDiagnostic:
     family: str = "general"
     source_name: str = ""
     source_scope: str = ""
+    target_kind: str = ""
+    target_name: str = ""
+    dependencies: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -203,6 +208,9 @@ class ConversionDiagnostic:
             "family": self.family,
             "source_scope": self.source_scope,
             "source_name": self.source_name,
+            "target_kind": self.target_kind,
+            "target_name": self.target_name,
+            "dependencies": list(self.dependencies),
         }
 
 
@@ -216,7 +224,6 @@ class ConversionOutput:
     source_digest: str
     scope: str
     commands: tuple[str, ...]
-    command_sha256: str
     filename: str
     mimetype: str
     trailing_newline: bool
@@ -241,11 +248,8 @@ class ConversionOutput:
         return {
             "filename": self.download_filename,
             "command_count": len(self.commands),
-            "command_sha256": self.command_sha256,
             "is_partial": self.is_partial,
             "export_available": len(self.commands) > 0,
-            "preview_lines": list(self.commands[:500]),
-            "preview_truncated": len(self.commands) > 500,
             "offline_candidate": True,
             "destination_verified": False,
         }
@@ -275,13 +279,11 @@ class ConversionSession:
     source_vendor: str
     pair: str
     scope: str
-    target_settings: dict[str, Any]
-    mappings: dict[str, Any]
+    options: dict[str, Any]
     revision: int
     status: ConversionStatus
     result: dict[str, Any]
     output: ConversionOutput
-    selected_keys: tuple[str, ...] | None = None
     created_at: float = 0.0
     updated_at: float = 0.0
     last_recomputed_families: tuple[str, ...] = ()
@@ -304,6 +306,10 @@ class ConversionPairProvider(Protocol):
         """Return ordered executable capabilities for this pair."""
         ...
 
+    def resolve_context(self, ctx: RunContext) -> ResolvedRun:
+        """Resolve source scope and mapping intent once per run."""
+        ...
+
     def finalize(
         self,
         unit_results: Mapping[str, UnitResult],
@@ -311,9 +317,7 @@ class ConversionPairProvider(Protocol):
         analysis: Any,
         source_digest: str,
         scope: str,
-        target_settings: Mapping[str, Any],
-        mappings: Mapping[str, Any],
-        selected_keys: frozenset[str] | None,
+        resolved: Any,
     ) -> AssembledOutput:
         """Validate cross-family invariants and render final target-native output."""
         ...
@@ -331,6 +335,8 @@ __all__ = [
     "ConversionPairProvider",
     "ConversionSession",
     "ConversionStatus",
+    "RunContext",
+    "ResolvedRun",
     "UnitContext",
     "UnitHandler",
     "UnitResult",

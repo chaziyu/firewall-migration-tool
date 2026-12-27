@@ -11,7 +11,8 @@ from .planning.routing import plan_routes
 from .planning.schedules import plan_schedules
 from .planning.services import plan_services
 from .planning.topology import plan_topology
-from .planning.vpn import plan_vpn_crypto
+from .planning.vpn import attach_vpn_interfaces, plan_site_to_site_vpn
+from .vpn_retirement import apply_vpn_retirement
 from .requirements import build_mapping_requirements
 from .models import MigrationIssue, MigrationSourceRef, PANMigrationPlan
 from .options import PANMigrationOptions
@@ -42,8 +43,6 @@ class FortiGateToPaloAltoPlanner:
                                          if scope != 'services' else ((), (), ()))
             return PANMigrationPlan(addresses=addresses, address_groups=groups, issues=issues,
                                     services=services, service_groups=service_groups)
-        from .planning.vpn import validate_vpn_parameters
-        validate_vpn_parameters(source, options.conversion_settings, derived)
         addresses, groups, issues = plan_addresses(source, options, derived)
         managed_switch_topology = getattr(derived, "managed_switch_topology", None)
         switch_issues = tuple(
@@ -74,10 +73,8 @@ class FortiGateToPaloAltoPlanner:
         policies = plan_policies(source, options, derived, explicit_all=explicit_all)
         nat_rules = plan_nat(source, derived, options, explicit_all=explicit_all,
                              source_inventory=kwargs.get("source_inventory"))
-        ike_crypto_profiles, ipsec_crypto_profiles = plan_vpn_crypto(source, options, derived)
-        from .planning.vpn import plan_vpn_structure
-        gateways, tunnels = plan_vpn_structure(source, options) if include_configuration else ((), ())
-        return PANMigrationPlan(
+        vpn = plan_site_to_site_vpn(source, derived, options, topology_context=interfaces)
+        plan = PANMigrationPlan(
             management_profiles=management_profiles,
             addresses=addresses,
             address_groups=groups,
@@ -90,8 +87,10 @@ class FortiGateToPaloAltoPlanner:
             dhcp_servers=dhcp_servers,
             security_rules=policies,
             nat_rules=nat_rules,
-            issues=issues,
-            ike_crypto_profiles=ike_crypto_profiles,
-            ipsec_crypto_profiles=ipsec_crypto_profiles,
-            ike_gateways=gateways, ipsec_tunnels=tunnels,
+            ike_crypto_profiles=vpn.ike_crypto_profiles,
+            ipsec_crypto_profiles=vpn.ipsec_crypto_profiles,
+            ike_gateways=vpn.ike_gateways,
+            ipsec_tunnels=vpn.ipsec_tunnels,
+            issues=(*issues, *vpn.issues),
         )
+        return apply_vpn_retirement(attach_vpn_interfaces(plan, source, options), source, derived)

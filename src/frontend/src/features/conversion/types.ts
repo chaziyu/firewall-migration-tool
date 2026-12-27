@@ -35,14 +35,15 @@ export interface ConversionMappingField {
   label: string
   family: string
   value: unknown
-  suggested_value?: unknown
   required: boolean
   choices: unknown[]
-  status: 'pending' | 'confirmed' | 'auto' | 'blocked'
+  status: 'resolved' | 'required'
+  provenance?: 'source' | 'default' | 'derived' | 'assumption' | 'override' | null
   reason?: string | null
   source_scope?: string | null
   source_name?: string | null
-  input_type?: 'text' | 'select' | 'boolean'
+  input_type?: 'text' | 'select' | 'boolean' | 'number'
+  mapping_path?: string[]
 }
 
 export interface ConversionItem {
@@ -56,7 +57,7 @@ export interface ConversionItem {
   status: ConversionItemStatus
   reason?: string | null
   dependencies: string[]
-  selectable: boolean
+  details?: { label: string; value: string }[]
 }
 
 export interface ConversionDiagnostic {
@@ -66,16 +67,16 @@ export interface ConversionDiagnostic {
   family: string
   source_scope: string
   source_name: string
+  target_kind: string
+  target_name: string
+  dependencies: string[]
 }
 
 export interface ConversionOutputSummary {
   filename: string
   command_count: number
-  command_sha256: string
   is_partial: boolean
   export_available: boolean
-  preview_lines: string[]
-  preview_truncated: boolean
   offline_candidate: boolean
   destination_verified: boolean
 }
@@ -83,12 +84,7 @@ export interface ConversionOutputSummary {
 export interface ConversionSummary {
   total_items: number
   counts: Record<ConversionItemStatus, number>
-  command_count: number
   pending_mappings: number
-  diagnostic_count: number
-  outside_scope_counts: Record<string, number>
-  recomputed_families: string[]
-  reused_families: string[]
 }
 
 export interface ConversionResult {
@@ -102,7 +98,6 @@ export interface ConversionResult {
   source_digest: string
   scope: ConversionScope
   status: ConversionStatus
-  selected_keys: string[] | null
   summary: ConversionSummary
   mappings: ConversionMappingField[]
   items: ConversionItem[]
@@ -117,14 +112,11 @@ export interface StartConversionRequest {
   source?: unknown
   pair: string
   scope: ConversionScope
-  target_settings?: Record<string, unknown>
-  mappings?: Record<string, unknown>
+  options?: Record<string, unknown>
 }
 
 export interface PatchConversionRequest {
   revision: number
   scope?: ConversionScope
-  target_settings?: Record<string, unknown>
-  mappings?: Record<string, unknown>
-  selected_keys?: string[]
+  options?: Record<string, unknown>
 }

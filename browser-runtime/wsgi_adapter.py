@@ -63,8 +63,6 @@ def initialize(origin, *, wasm_enabled=True, wasm_modules='[]', export_formats='
             request.__dict__["files"] = MultiDict({"file": FileStorage(
                 stream=open(mounted, "rb"), filename=form.get("filename", "configuration"))})
 
-    from migration_transport import install
-    install(app)
     # Cookie jar is private to this Python worker, not exposed to the browser.
     _client = app.test_client(use_cookies=True)
     finished = perf_counter()
@@ -94,7 +92,7 @@ def reply(status, payload):
 
 
 def _reset_workspace_caches():
-    """Clear tab-local analysis, source, and migration caches without touching server auth."""
+    """Clear tab-local analysis, source, and conversion caches without touching server auth."""
     app = _client.application
     coordinator = app.extensions.get("source_session_coordinator")
     if coordinator is not None:
@@ -104,15 +102,15 @@ def _reset_workspace_caches():
             store = app.extensions.get(key)
             if store is not None:
                 store.clear()
+    engine = app.extensions.get("conversion_engine")
+    if engine is not None:
+        engine.clear_all()
     backup = app.extensions.get("fmc_backup_workspace")
     if backup is not None:
         backup.clear()
     tsf_cleanup = app.extensions.get("tsf_cleanup_all")
     if callable(tsf_cleanup):
         tsf_cleanup()
-    migration_store = app.extensions.get("browser_migration_store")
-    if migration_store is not None:
-        migration_store.clear()
     gc.collect()
 
 
@@ -173,9 +171,7 @@ def dispatch(metadata, body, mounted=None, progress=None):
         payload = response.get_data()
         if len(payload) > MAX_RESPONSE_BYTES:
             # Report only a fixed operation class and byte count, never config data.
-            operation = ("migration generation" if route.endswith("/design/generate") else
-                         "migration result page" if route == "/api/migration/browser-artifact-page" else
-                         "migration preparation" if route.endswith("/prepare") else "local operation")
+            operation = "local operation"
             return reply(413, {"success": False, "error":
                                f"Local response exceeds 48 MiB during {operation} "
                                f"({len(payload) / MIB:.1f} MiB). Use the desktop application for this configuration.",

@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import io
+import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -70,8 +73,25 @@ def test_conversion_rejects_missing_or_invalid_source(client):
     assert r.get_json()["success"] is False
 
 
+def test_complete_retained_cli_exceeds_old_preview_limit(client):
+    source = "config firewall address\n" + "".join(
+        f'    edit "host-{i}"\n        set subnet 10.0.{i // 256}.{i % 256} 255.255.255.255\n    next\n'
+        for i in range(700)
+    ) + "end\n"
+    response = client.post("/api/conversion", json={
+        "source": {"vendor": "fortigate", "source_text": source},
+        "pair": "fortigate_to_palo_alto", "scope": "addresses",
+        "options": {'["root","vdom","root","vsys"]': "vsys1"},
+    })
+    assert response.status_code == 201
+    result = response.get_json()
+    cli = client.get(f"/api/conversion/{result['conversion_id']}/cli?revision=1").get_json()
+    assert len(cli["commands"]) == result["output"]["command_count"] == 700
+    assert any("host-699" in line for line in cli["commands"])
+
+
 @pytest.mark.parametrize(
-    "pair,source_fn,mappings",
+    "pair,source_fn,options",
     [
         (
             "fortigate_to_palo_alto",
@@ -135,11 +155,11 @@ def test_conversion_rejects_missing_or_invalid_source(client):
         ),
     ],
 )
-def test_unified_conversion_lifecycle_across_all_six_pairs(client, pair, source_fn, mappings):
+def test_unified_conversion_lifecycle_across_all_six_pairs(client, pair, source_fn, options):
     src = source_fn()
     r_start = client.post(
         "/api/conversion",
-        json={"source": src, "pair": pair, "scope": "full", "mappings": mappings},
+        json={"source": src, "pair": pair, "scope": "full", "options": options},
     )
     assert r_start.status_code == 201, r_start.get_data(as_text=True)
     data = r_start.get_json()
@@ -149,6 +169,16 @@ def test_unified_conversion_lifecycle_across_all_six_pairs(client, pair, source_
     assert data["output"]["offline_candidate"] is True
     assert data["output"]["destination_verified"] is False
     assert data["output"]["command_count"] > 0
+    assert "preview_lines" not in data["output"]
+    assert "selected_keys" not in data
+    assert all("selectable" not in item for item in data["items"])
+
+    # Retired input fields are rejected, not silently accepted or aliased.
+    for field, value in (("target_settings", {}), ("mappings", {}), ("selected_keys", [])):
+        assert client.post("/api/conversion", json={"source": src, "pair": pair, field: value}).status_code == 400
+        assert client.patch(f"/api/conversion/{cid}", json={"revision": rev, field: value}).status_code == 400
+    for invalid in ([], "", 0, False):
+        assert client.patch(f"/api/conversion/{cid}", json={"revision": rev, "options": invalid}).status_code == 400
 
     # GET result matches current revision
     r_get = client.get(f"/api/conversion/{cid}/result")
@@ -161,6 +191,22 @@ def test_unified_conversion_lifecycle_across_all_six_pairs(client, pair, source_
     r_exp = client.get(f"/api/conversion/{cid}/export?revision={rev}&format=commands")
     assert r_exp.status_code == 200
     assert r_exp.data
+    engine = client.application.extensions["conversion_engine"]
+    with patch.object(engine, "_execute_run", side_effect=AssertionError("Unexpected conversion")):
+        assert client.get(f"/api/conversion/{cid}/cli").status_code == 400
+        assert client.get(f"/api/conversion/{cid}/cli?revision={rev + 1}").status_code == 409
+        cli = client.get(f"/api/conversion/{cid}/cli?revision={rev}").get_json()
+        assert (cli["conversion_id"], cli["revision"]) == (cid, rev)
+        assert len(cli["commands"]) == data["output"]["command_count"]
+        assert r_exp.data in ("\n".join(cli["commands"]).encode(), ("\n".join(cli["commands"]) + "\n").encode())
+        bundle = client.get(f"/api/conversion/{cid}/export?revision={rev}&format=bundle")
+        assert bundle.status_code == 200
+        with zipfile.ZipFile(io.BytesIO(bundle.data)) as archive:
+            assert archive.namelist() == [data["output"]["filename"], "conversion_report.json"]
+            assert archive.read(data["output"]["filename"]) == r_exp.data
+            assert json.loads(archive.read("conversion_report.json"))["revision"] == rev
+        other = client.application.test_client()
+        assert other.get(f"/api/conversion/{cid}/cli?revision={rev}").status_code == 404
 
     # Stale PATCH is rejected
     assert client.patch(f"/api/conversion/{cid}", json={"revision": rev + 99, "scope": "objects"}).status_code == 409

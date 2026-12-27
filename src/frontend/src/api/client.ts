@@ -3,15 +3,13 @@ import { discardTransfer, readDesktopArtifact, type ExportDownload } from '../pl
 import { markStartupMilestone } from '../utils/startupTelemetry.js'
 import {
   isApiRecord,
-  type MigrationPostOptions,
   type PostBlobOptions,
-  type SourceNamed,
 } from './contracts.ts'
-import { isSourceExpiredError, RequestError } from './errors.ts'
+import { RequestError } from './errors.ts'
 import { computeRetryDelayMs, MAX_429_RETRIES, sleepWithSignal } from './requestPolicy.ts'
 
 export { isSourceExpiredError, RequestError } from './errors.ts'
-export type { ApiSuccessEnvelope, MigrationPostOptions, PostBlobOptions, SourceNamed } from './contracts.ts'
+export type { ApiSuccessEnvelope, PostBlobOptions, SourceNamed } from './contracts.ts'
 
 const inFlightJsonRequests = new Map<string, Promise<unknown>>()
 const sourceDigestRegistry = new WeakMap<object, string>()
@@ -50,12 +48,6 @@ export function deleteSourceDigest(source: unknown): void {
 export function assertCurrentSession(expectedEpoch: number): void {
   if (sessionEpoch !== expectedEpoch) {
     throw new DOMException('Session reset', 'AbortError')
-  }
-}
-
-function rememberReturnedDigest(source: unknown, result: unknown): void {
-  if (result && typeof result === 'object' && 'source_digest' in result && typeof result.source_digest === 'string') {
-    rememberSourceDigest(source, result.source_digest)
   }
 }
 
@@ -98,58 +90,17 @@ export async function postForm<T>(path: string, formData: FormData): Promise<T> 
   return data as T
 }
 
-// Browser-local artifacts are opaque references on export. Native payloads
-// never carry this reserved field and keep their existing contract.
-function migrationWirePayload(path: string, payload: unknown): unknown {
-  if (!path.startsWith('/api/migration/') || !isApiRecord(payload)) return payload
-  const artifact = payload.artifact
-  if (isApiRecord(artifact) && typeof artifact._browser_ref === 'string') {
-    return { ...payload, artifact: { _browser_ref: artifact._browser_ref } }
-  }
-  return payload
-}
-
-async function readBrowserArtifactPages(data: unknown, signal?: AbortSignal): Promise<void> {
-  if (!isApiRecord(data) || !isApiRecord(data._browser_pages) || !isApiRecord(data.artifact)) return
-  const artifact = data.artifact
-  const ref = artifact._browser_ref
-  if (typeof ref !== 'string' || !isApiRecord(artifact.report)) throw new Error('Invalid local artifact reference')
-  const report = artifact.report
-  const epoch = sessionEpoch
-  for (const [field, total] of Object.entries(data._browser_pages)) {
-    if (!['commands', 'items', 'unplanned', 'records'].includes(field) ||
-      typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0) throw new Error('Invalid local artifact page count')
-    const rows: unknown[] = []
-    while (rows.length < total) {
-      assertCurrentSession(epoch)
-      signal?.throwIfAborted()
-      const page = await postJson<{ rows: unknown[] }>('/api/migration/browser-artifact-page', { ref, field, offset: rows.length }, signal)
-      if (!Array.isArray(page.rows) || !page.rows.length || page.rows.length > total - rows.length) throw new Error('Incomplete local artifact page')
-      for (const row of page.rows) rows.push(row)
-    }
-    assertCurrentSession(epoch)
-    if (field === 'commands') artifact.commands = rows
-    else if (field === 'items') report.items = rows
-    else {
-      if (!isApiRecord(report.coverage)) report.coverage = {}
-      ;(report.coverage as Record<string, unknown>)[field] = rows
-    }
-  }
-  delete data._browser_pages
-}
-
 export async function postJson<T>(path: string, payload: unknown, signal?: AbortSignal): Promise<T> {
   const response = await apiFetch(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(migrationWirePayload(path, payload)),
+    body: JSON.stringify(payload),
     signal,
   })
   const data = await readJsonResponse(response)
   if (!response.ok || (isApiRecord(data) && data.success === false)) {
     throw new RequestError(data, response.status)
   }
-  await readBrowserArtifactPages(data, signal)
   return data as T
 }
 
@@ -181,7 +132,7 @@ export async function postBlob(path: string, payload: unknown, options: PostBlob
   const response = await apiFetch(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(direct && { 'X-Desktop-Transfer': '1' }) },
-    body: JSON.stringify(migrationWirePayload(path, payload)),
+    body: JSON.stringify(payload),
     signal: options.signal,
   })
   if (!response.ok) {
@@ -209,88 +160,4 @@ export async function postBlob(path: string, payload: unknown, options: PostBlob
     throw new RequestError({ error: 'Server returned an empty download. Please retry.' }, response.status)
   }
   return blob
-}
-
-export async function postMigrationJson<T>(
-  path: string,
-  source: SourceNamed,
-  payload: Record<string, unknown> = {},
-  options: MigrationPostOptions = {},
-): Promise<T> {
-  const expectedEpoch = sessionEpoch
-  const targetSource = options.targetSource ?? null
-  const sourceDigest = getSourceDigest(source)
-  const targetDigest = targetSource ? getSourceDigest(targetSource) : undefined
-
-  const buildBody = (useDigests: boolean): Record<string, unknown> => {
-    const body: Record<string, unknown> = { ...payload }
-    if (useDigests && sourceDigest) {
-      body.source_digest = sourceDigest
-      if (source.source_name) body.source_name = source.source_name
-    } else {
-      body.source = source
-    }
-    if (targetSource) {
-      if (useDigests && targetDigest) {
-        body.target_source_digest = targetDigest
-        if (targetSource.source_name) body.target_source_name = targetSource.source_name
-      } else {
-        body.target_source = targetSource
-      }
-    }
-    return body
-  }
-
-  if (!sourceDigest && !targetDigest) {
-    const result = await postJson<T>(path, buildBody(false), options.signal)
-    assertCurrentSession(expectedEpoch)
-    rememberReturnedDigest(source, result)
-    return result
-  }
-
-  try {
-    const result = await postJson<T>(path, buildBody(true), options.signal)
-    assertCurrentSession(expectedEpoch)
-    return result
-  } catch (error) {
-    assertCurrentSession(expectedEpoch)
-    if (!isSourceExpiredError(error)) throw error
-    if (sourceDigest) deleteSourceDigest(source)
-    if (targetSource && targetDigest) deleteSourceDigest(targetSource)
-    const rehydrated = await postJson<T>(path, buildBody(false), options.signal)
-    assertCurrentSession(expectedEpoch)
-    rememberReturnedDigest(source, rehydrated)
-    return rehydrated
-  }
-}
-
-export async function postMigrationBlob(
-  path: string,
-  source: SourceNamed,
-  payload: Record<string, unknown> = {},
-  options: PostBlobOptions = {},
-): Promise<ExportDownload> {
-  const expectedEpoch = sessionEpoch
-  const sourceDigest = getSourceDigest(source)
-  if (!sourceDigest) {
-    const blob = await postBlob(path, { source, ...payload }, options)
-    assertCurrentSession(expectedEpoch)
-    return blob
-  }
-  try {
-    const blob = await postBlob(path, {
-      source_digest: sourceDigest,
-      ...(source.source_name ? { source_name: source.source_name } : {}),
-      ...payload,
-    }, options)
-    assertCurrentSession(expectedEpoch)
-    return blob
-  } catch (error) {
-    assertCurrentSession(expectedEpoch)
-    if (!isSourceExpiredError(error)) throw error
-    deleteSourceDigest(source)
-    const blob = await postBlob(path, { source, ...payload }, options)
-    assertCurrentSession(expectedEpoch)
-    return blob
-  }
 }

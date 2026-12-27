@@ -14,8 +14,9 @@ from fwmigrate.web import create_app
 from scripts.desktop_runtime.file_store import _DesktopTransferStore
 from scripts.desktop_runtime.middleware import _LazyFlaskWSGI
 from tests.support.analysis import SAMPLE_TSF_LOG, SAMPLE_TSF_TECHSUPPORT, make_zip_bytes
-from tests.support.web import generate_migration
-from tests.web.test_web_migration_artifacts import FIXTURE, MAPPING
+from tests.conversion.test_all_six_pairs_production import FIXTURES, FG_VALID_MAPPINGS
+
+FIXTURE = FIXTURES / "fortigate/palo_alto_mvp.conf"
 
 
 AUTH = {"X-Desktop-Token": "test"}
@@ -58,13 +59,26 @@ def test_generated_exports_use_one_time_desktop_stream(tmp_path):
     assert fallback.data.startswith(b"PK")
     fallback.close()
     assert budget.reserved_bytes == 0
-    plan = generate_migration(browser, json={"source": source, "mapping": MAPPING}).get_json()
+    conversion = client.post("/api/conversion", headers=AUTH, json={
+        "source": {"vendor": "fortigate", "source_text": FIXTURE.read_text(encoding="utf-8")},
+        "pair": "fortigate_to_palo_alto", "scope": "full", "options": FG_VALID_MAPPINGS,
+    }).get_json()
+    export_url = f"/api/conversion/{conversion['conversion_id']}/export?revision=1&format=commands"
+    fetch_headers = {**AUTH, "X-Desktop-Transfer": "1", "Sec-Fetch-Site": "same-origin"}
+    direct = client.get(export_url, headers=fetch_headers)
+    assert direct.status_code == 200
+    token = direct.json["token"]
+    direct.close()
+    assert client.delete("/_desktop_transfer/" + token, headers=AUTH).status_code == 204
+    denied = client.get(export_url, headers={**fetch_headers, "Origin": "http://other.invalid"})
+    assert denied.status_code == 403
+
     for route, payload, ext in [
         ("/api/extract/excel", {"source_vendor": "fortigate", "source": source}, ".xlsx"),
         ("/api/source/pm-lookup/export", {"source_vendor": "fortigate", "source": source}, ".xlsx"),
-        ("/api/migration/bundle", {"artifact": plan["artifact"], "source": source}, ".zip"),
+        (f"/api/conversion/{conversion['conversion_id']}/export?revision=1&format=bundle", None, ".zip"),
     ]:
-        response = client.post(route, json=payload, headers=DIRECT)
+        response = client.get(route, headers=DIRECT) if payload is None else client.post(route, json=payload, headers=DIRECT)
         assert response.status_code == 200
         meta = response.json
         response.close()
@@ -80,7 +94,9 @@ def test_generated_exports_use_one_time_desktop_stream(tmp_path):
         assert len(data) == meta["size"]
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             assert archive.testzip() is None
-            assert ("xl/workbook.xml" if ext == ".xlsx" else "source_inventory.xlsx") in archive.namelist()
+            assert ("xl/workbook.xml" if ext == ".xlsx" else "conversion_report.json") in archive.namelist()
+            if ext == ".zip":
+                assert len(archive.namelist()) == 2
         assert budget.reserved_bytes == 0
         assert client.get(url, headers=AUTH).status_code == 404
 

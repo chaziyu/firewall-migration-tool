@@ -11,7 +11,7 @@ class FGEffectiveValue:
     kind: str
     name: str
     field: str
-    value: str | int
+    value: str | int | bool | tuple[str, ...] | tuple[int, ...]
     version: str
     reference: str
     origin: str = 'FORTIOS_DEFAULT'
@@ -35,6 +35,75 @@ _NAT_SETTINGS_REFERENCES = {
     '7.2.13': 'https://docs.fortinet.com/document/fortigate/7.2.1/cli-reference/20620/config-system-settings',
     '7.4.6': 'https://docs.fortinet.com/document/fortigate/7.4.8/cli-reference/130421147/config-system-settings',
 }
+
+# Defaults from the 7.4.6 CLI reference, pages 1900–1952. A version
+# header alone does not establish that an omitted field was absent on-device.
+_VPN_REFERENCE = ("https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/"
+                  "cb8d6b09-b8b3-11ef-9411-ae1fcf29f169/FortiOS-7.4.6-CLI_Reference.pdf")
+_VPN_REFERENCES = {
+    '7.4.6': _VPN_REFERENCE,
+    '7.2.13': ("https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/"
+               "9b85aed5-fafc-11f0-8b43-d2943efe5b2f/FortiOS-7.2.13-CLI_Reference.pdf"),
+}
+_VPN_DEFAULTS = {
+    '7.2.13': {
+        'ipsec_phase1': {
+            'type': 'static', 'ip_version': '4', 'ike_version': '1', 'mode': 'main',
+            'authmethod': 'psk', 'keylife': 86400, 'dhgrp': (14,), 'mode_cfg': 'disable',
+            'eap': 'disable', 'xauthtype': 'disable', 'transport': 'udp',
+            'nattraversal': 'enable', 'dpd': 'on-demand', 'passive_mode': 'disable',
+            'fragmentation': 'enable', 'network_overlay': 'disable', 'ppk': 'disable',
+            'rekey': 'enable', 'add_route': 'disable',
+        },
+        'ipsec_phase2': {
+            'pfs': 'enable', 'dhgrp': (14,), 'keylife_type': 'seconds',
+            'keylifeseconds': 43200, 'encapsulation': 'tunnel-mode',
+            'src_addr_type': 'subnet', 'dst_addr_type': 'subnet',
+            'src_subnet': '0.0.0.0 0.0.0.0', 'dst_subnet': '0.0.0.0 0.0.0.0',
+            'protocol': 0, 'src_port': 0, 'dst_port': 0, 'replay': 'enable',
+            'auto_negotiate': 'disable', 'keepalive': 'disable', 'add_route': 'phase1',
+        },
+    },
+    '7.4.6': {
+        'ipsec_phase1': {
+            'type': 'static', 'ip_version': '4', 'ike_version': '1', 'mode': 'main', 'authmethod': 'psk',
+            'local_gw': '0.0.0.0',  # 7.4.6 CLI reference: automatic local endpoint
+            'keylife': 86400, 'dhgrp': (14,), 'mode_cfg': 'disable', 'eap': 'disable',
+            'xauthtype': 'disable', 'transport': 'udp', 'nattraversal': 'enable',
+            'dpd': 'on-demand', 'dpd_retrycount': 3, 'passive_mode': 'disable',
+            'fragmentation': 'enable', 'network_overlay': 'disable', 'ppk': 'disable',
+            'rekey': 'enable', 'add_route': 'disable',
+        },
+        'ipsec_phase2': {
+            'pfs': 'enable', 'dhgrp': (14,), 'keylife_type': 'seconds',
+            'keylifeseconds': 43200, 'encapsulation': 'tunnel-mode',
+            'src_addr_type': 'subnet', 'dst_addr_type': 'subnet',
+            'src_subnet': '0.0.0.0 0.0.0.0', 'dst_subnet': '0.0.0.0 0.0.0.0',
+            'protocol': 0, 'src_port': 0, 'dst_port': 0, 'replay': 'enable',
+            'auto_negotiate': 'disable', 'keepalive': 'disable', 'add_route': 'phase1',
+        },
+    },
+}
+
+
+def resolve_vpn_field(record, kind, field, version, *, complete_source=False):
+    """Resolve a VPN field without replacing malformed or incomplete evidence."""
+    value = getattr(record, field, None)
+    source_key = field.replace("_", "-")
+    explicit = field in record.explicit_fields or source_key in record.explicit_fields
+    if any(key in record.raw_extra for key in (f'unparsed_{source_key}', f'unsupported_append_{source_key}')):
+        return None
+    if explicit or value is not None and value != []:
+        return FGEffectiveValue(record.vdom or 'root', kind, record.name, field,
+                                tuple(value) if isinstance(value, list) else value,
+                                version or '', '', 'EXPLICIT') if value is not None else None
+    if not complete_source:
+        return None
+    default = _VPN_DEFAULTS.get(version, {}).get(kind, {}).get(field)
+    if default is None:
+        return None
+    return FGEffectiveValue(record.vdom or 'root', kind, record.name, field,
+                            default, version, _VPN_REFERENCES[version])
 
 
 def derive_effective_values(config, source_metadata=None):
@@ -78,12 +147,24 @@ def derive_effective_values(config, source_metadata=None):
                 if getattr(item, field) is None:
                     result.append(FGEffectiveValue(item.vdom or 'root', kind, str(name), field, value,
                         version, vip_reference + f'#page={page}'))
-    # FortiOS 7.2.13 CLI reference, phase2-interface table, printed page 1939.
+    vpn_reference = ("https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/"
+        "cb8d6b09-b8b3-11ef-9411-ae1fcf29f169/FortiOS-7.4.6-CLI_Reference.pdf")
+    if version == '7.4.6':
+        for item in config.ipsec_phase1:
+            for field, value, page in (('keylife', 86400, 1933), ('ike_version', '1', 1903)):
+                if getattr(item, field) is None:
+                    result.append(FGEffectiveValue(item.vdom or 'root', 'ipsec_phase1', item.name,
+                        field, value, version, vpn_reference + f'#page={page}'))
+    # Keep version-specific defaults separate from explicit source settings.
     for item in config.ipsec_phase2:
         for field, value in (('pfs', 'enable'), ('keylifeseconds', 43200)):
             if getattr(item, field) is None:
                 result.append(FGEffectiveValue(item.vdom or 'root', 'ipsec_phase2', item.name, field,
-                    value, version, vip_reference + '#page=1939'))
+                    value, version, (vpn_reference + '#page=1948' if version == '7.4.6'
+                                     else vip_reference + '#page=1939')))
+        if version == '7.4.6' and not item.dhgrp:
+            result.append(FGEffectiveValue(item.vdom or 'root', 'ipsec_phase2', item.name, 'dhgrp',
+                14, version, vpn_reference + '#page=1946'))
     # A settings block must be present and unambiguous in this VDOM. A
     # version header alone does not establish settings for a partial backup.
     settings_by_scope = {}
@@ -102,10 +183,10 @@ def derive_effective_values(config, source_metadata=None):
     return tuple(result)
 
 
-_INDEX: tuple[Any, dict[tuple[Any, str, str, str], str | int]] | None = None
+_INDEX: tuple[Any, dict[tuple[Any, str, str, str], Any]] | None = None
 
 
-def _get_index(values: Any) -> dict[tuple[Any, str, str, str], str | int]:
+def _get_index(values: Any) -> dict[tuple[Any, str, str, str], Any]:
     global _INDEX
     if _INDEX is None or _INDEX[0] is not values:
         index: dict[tuple[Any, str, str, str], str | int] = {}

@@ -30,7 +30,6 @@ from fwmigrate.conversion.fortigate_to_palo_alto.plan_dependencies import (
     item_key,
 )
 from fwmigrate.conversion.fortigate_to_palo_alto.planning.nat import _vip_external_host
-from fwmigrate.conversion.fortigate_to_palo_alto.planning.vpn import PROPOSALS, crypto_lifetime, validate_vpn_parameters
 from fwmigrate.conversion.fortigate_to_palo_alto.target.plan_validation import PANRenderDisposition
 from fwmigrate.conversion.fortigate_to_palo_alto.validation import validate_plan
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
@@ -80,9 +79,42 @@ end
     interface = next(item for item in plan.interfaces if item.source_name == "port1")
     assert not any("Secondary IPv4 activation" in warning for warning in interface.warnings)
     assert any("preserved unsupported source semantics" in warning for warning in interface.warnings)
-    vpn = next(item for item in plan.ike_crypto_profiles if item.source_name == "tunnel")
-    assert vpn.status is PANMigrationStatus.MANUAL_REVIEW
-    assert any("preserved unsupported source settings: transport" in warning for warning in vpn.warnings)
+    assert any(issue.code.startswith("VPN_") and issue.source.source_name == "tunnel"
+               for issue in plan.issues)
+    assert not any("crypto-profiles" in command for command in PANSetRenderer().render(plan).commands)
+
+
+def test_oasis_vpn_is_accounted_for_without_target_commands():
+    source = '''config vpn ipsec phase1-interface
+ edit Oasis-P1
+  set remote-gw 198.51.100.1
+  set proposal aes256-sha256
+  set dhgrp 14
+  set keylife 28800
+  set ike-version 2
+ next
+end
+config vpn ipsec phase2-interface
+ edit Oasis-P2
+  set phase1name Oasis-P1
+  set proposal aes256-sha256
+  set dhgrp 14
+  set pfs enable
+  set keylifeseconds 3600
+  set src-subnet 192.0.2.0 255.255.255.0
+  set dst-subnet 198.51.100.0 255.255.255.0
+ next
+end
+'''
+    config, derived = _analyze_fgt(source)
+    plan = FortiGateToPaloAltoPlanner().plan(config, derived, _base_options(), include_interface_zones=True,
+                                           include_configuration=True)
+    assert {(i.source.source_kind, i.source.source_name) for i in plan.issues
+            if i.code.startswith("VPN_")} == {
+                ("ipsec_phase1", "Oasis-P1"), ("ipsec_phase2", "Oasis-P2")}
+    rendered = PANSetRenderer().render(plan)
+    assert not any("crypto-profiles" in command or "ike gateway" in command or "tunnel ipsec" in command
+                   for command in rendered.commands)
 
 
 def test_wildcard_mask_inverts_bits_and_normalizes_delimiter():
@@ -282,40 +314,6 @@ end
     )
     plan = FortiGateToPaloAltoPlanner().plan(src, drv, opts, include_interface_zones=True)
     assert plan.security_rules[0].status is PANMigrationStatus.UNSUPPORTED
-
-
-def test_validate_vpn_parameters_blocks_overriding_effective_phase1_keylife():
-    conf = """
-config vpn ipsec phase1-interface
-    edit "BRANCH_VPN"
-        set interface "port2"
-        set proposal aes256-sha256
-        set dhgrp 14
-        set remote-gw 203.0.113.10
-        set psksecret ENC dummy
-    next
-end
-"""
-    src, _ = _analyze_fgt(conf)
-    derived = SimpleNamespace(
-        effective_values=(
-            FGEffectiveValue(
-                vdom="root",
-                kind="ipsec_phase1",
-                name="BRANCH_VPN",
-                field="keylife",
-                value=86400,
-                version="7.2.13",
-                reference="ref",
-            ),
-        )
-    )
-    with pytest.raises(ValueError, match="cannot replace verified effective source values"):
-        validate_vpn_parameters(
-            src,
-            {"vpn_parameters": {"root/ipsec_phase1/BRANCH_VPN": {"lifetime_seconds": 3600}}},
-            derived,
-        )
 
 
 def test_static_route_uses_derived_default_destination():
@@ -681,12 +679,6 @@ end
     assert "set vsys vsys1 rulebase security rules SILENT_DROP action drop" in rendered.commands
 
 
-def test_crypto_lifetime_exact_minutes_and_aes192_proposal():
-    assert crypto_lifetime(66000) == ("minutes", 1100)
-    assert crypto_lifetime(66001) is None
-    assert PROPOSALS["aes192-sha256"] == ("aes-192-cbc", "sha256")
-
-
 def test_vip_external_host_normalizes_literal_and_preserves_unknown():
     assert _vip_external_host(SimpleNamespace(destination_addresses=("198.51.100.1",))) == "198.51.100.1"
     for addresses in ((), ("0.0.0.0",), ("198.51.100.1-198.51.100.20",), ("unresolved-object",)):
@@ -719,9 +711,9 @@ end
 
     monkeypatch.setattr(renderer, "validate_plan", counted)
     eng = ConversionEngine(cache=ConversionCache())
-    s1 = eng.convert(entry, pair_id="fortigate_to_palo_alto", scope="addresses", mappings={'["root","vdom","root","vsys"]': "vsys1"})
+    s1 = eng.convert(entry, pair_id="fortigate_to_palo_alto", scope="addresses", options={'["root","vdom","root","vsys"]': "vsys1"})
     assert len(calls) == 1
     assert any("192.0.2.10/32" in cmd for cmd in s1.output.commands)
-    s2 = eng.convert(entry, pair_id="fortigate_to_palo_alto", scope="addresses", mappings={'["root","vdom","root","vsys"]': "vsys1"})
+    s2 = eng.convert(entry, pair_id="fortigate_to_palo_alto", scope="addresses", options={'["root","vdom","root","vsys"]': "vsys1"})
     assert len(calls) == 1
-    assert s2.output.command_sha256 == s1.output.command_sha256
+    assert s2.output.command_text == s1.output.command_text

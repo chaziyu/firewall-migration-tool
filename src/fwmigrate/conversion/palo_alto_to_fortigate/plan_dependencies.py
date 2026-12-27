@@ -31,7 +31,7 @@ def applicable_blocking_findings(plan, item):
     return tuple(dict.fromkeys(messages))
 
 
-def render_blockers(plan, approved=None):
+def render_blockers(plan):
     blockers = {}
     try:
         ordered = ordered_items(plan)
@@ -43,8 +43,6 @@ def render_blockers(plan, approved=None):
         reasons = list(item.reasons) + list(applicable_blocking_findings(plan, item))
         if item.disposition == "BLOCK" and not reasons:
             reasons.append("Unsupported configuration cannot satisfy dependencies.")
-        if approved is not None and item.key not in approved:
-            reasons.append("Not selected for engineer approval.")
         for parent in item.dependencies:
             if blockers[parent]:
                 reasons.append("Blocked dependency: " + parent)

@@ -69,12 +69,6 @@ def ordered_layer_keys(plan):
     return branches
 
 
-def require_atomic_layer_selection(plan, selected):
-    group = ordered_layer_keys(plan)
-    if selected is not None and group & selected and not group <= selected:
-        raise ValueError("Ordered Check Point policy layers require complete atomic approval")
-
-
 def dispositions(plan):
     validate_plan(plan)
     result = {}

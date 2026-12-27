@@ -23,7 +23,6 @@ class PairRegistration:
     provider_class: str
     supported_scopes: tuple[str, ...] = ("full", "addresses", "services", "objects")
     trailing_newline: bool = True
-    partial_suffix: bool = True
     converter_version: str = "2"
     _lock: Lock = field(default_factory=Lock, repr=False, compare=False)
     _provider_box: list[ConversionPairProvider] = field(default_factory=list, repr=False, compare=False)

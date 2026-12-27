@@ -1,5 +1,22 @@
 """PAN-OS CLI hierarchies for the FortiGate to PAN-OS migration pair."""
-from ..planning.vpn import crypto_lifetime
+
+from ..target.profile import vpn_lifetime_unit
+
+
+def ike_crypto_profile(item):
+    unit, value = vpn_lifetime_unit(item.lifetime_seconds)
+    base = ("device_pre", "network", "ike", "crypto-profiles", "ike-crypto-profiles", item.target_name)
+    return [(*base, "encryption", "[", *item.encryption, "]"),
+            (*base, "hash", "[", *item.hash_algorithms, "]"),
+            (*base, "dh-group", "[", *item.dh_groups, "]"), (*base, "lifetime", unit, value)]
+
+
+def ipsec_crypto_profile(item):
+    unit, value = vpn_lifetime_unit(item.lifetime_seconds)
+    base = ("device_pre", "network", "ike", "crypto-profiles", "ipsec-crypto-profiles", item.target_name)
+    return [(*base, "esp", "encryption", "[", *item.encryption, "]"),
+            (*base, "esp", "authentication", "[", *item.authentication, "]"),
+            (*base, "dh-group", item.dh_group), (*base, "lifetime", unit, value)]
 
 
 def management_profile(item):
@@ -15,20 +32,6 @@ def address(item):
     return [(*base, item.address_type, item.value)] + ([(*base, "description", item.description)]
                                                     if item.description is not None else [])
 
-
-def ike_crypto_profile(item):
-    base = ("device", "network", "ike", "crypto-profiles", "ike-crypto-profiles", item.target_name)
-    return [(*base, leaf, "[", value, "]") for leaf, value in (
-        ("encryption", item.encryption), ("hash", item.authentication))] + [
-        (*base, 'dh-group', '[', *(item.dh_groups or (item.dh_group,)), ']'),
-        (*base, "lifetime", *crypto_lifetime(item.lifetime_seconds))]
-
-
-def ipsec_crypto_profile(item):
-    base = ("device", "network", "ike", "crypto-profiles", "ipsec-crypto-profiles", item.target_name)
-    return [(*base, "esp", leaf, "[", value, "]") for leaf, value in (
-        ("encryption", item.encryption), ("authentication", item.authentication))] + [
-        (*base, "dh-group", item.dh_group), (*base, "lifetime", *crypto_lifetime(item.lifetime_seconds))]
 
 
 def address_group(item):
@@ -82,7 +85,7 @@ def interface(item):
     """Return ordered device/VSYS paths for one planned Layer 3 interface."""
     name = item.target_name or item.source_name
     commands = []
-    if item.interface_family in {"loopback", 'tunnel'}:
+    if item.interface_family == "loopback":
         base = ("network", "interface", item.interface_family, "units", name)
         commands.append(("device_pre", *base))
         commands.extend(("device_pre", *base, "ip", address) for address in item.ipv4_addresses)
@@ -137,6 +140,49 @@ def dhcp_server(item):
     if item.ip_pools:
         commands.append(("device", *base, "ip-pool", "[", *item.ip_pools, "]"))
     return commands
+
+
+def ike_gateway_candidate(item):
+    """Non-secret target paths for a validated, held gateway. Never export directly."""
+    base = ("device", "network", "ike", "gateway", item.target_name)
+    version = {"1": "ikev1", "2": "ikev2"}[item.ike_version]
+    paths = [
+        (*base, "disabled", "yes"),
+        (*base, "peer-address", item.peer_type, item.peer_address),
+        (*base, "local-address", "interface", item.interface),
+        (*base, "protocol", "version", version),
+        (*base, "protocol", version, "ike-crypto-profile", item.crypto_profile),
+        (*base, "protocol", version, "dpd", "enable", "yes" if item.dead_peer_detection else "no"),
+        (*base, "protocol-common", "nat-traversal", "enable", "yes" if item.nat_traversal else "no"),
+        (*base, "protocol-common", "fragmentation", "enable", "yes" if item.fragmentation else "no"),
+    ]
+    if item.local_address:
+        paths.append((*base, "local-address", "ip", item.local_address))
+    if version == "ikev1":
+        paths.append((*base, "protocol", version, "exchange-mode", item.exchange_mode))
+    return paths
+
+
+def ipsec_tunnel_candidate(item):
+    """Non-secret target paths for a validated, held tunnel. Never export directly."""
+    base = ("device", "network", "tunnel", "ipsec", item.target_name)
+    paths = [
+        (*base, "disabled", "yes"),
+        (*base, "ipsec-mode", "tunnel"),
+        (*base, "tunnel-interface", item.interface),
+        (*base, "anti-replay", "yes" if item.replay else "no"),
+        (*base, "auto-key", "ike-gateway", item.ike_gateway),
+        (*base, "auto-key", "ipsec-crypto-profile", item.crypto_profile),
+    ]
+    for proxy in item.proxy_ids:
+        prefix = (*base, "auto-key", "proxy-id", proxy.name)
+        paths.extend(((*prefix, "local", proxy.local), (*prefix, "remote", proxy.remote)))
+        protocol = {0: "any", 6: "tcp", 17: "udp"}[proxy.protocol]
+        paths.append((*prefix, "protocol", protocol))
+        if protocol != "any":
+            paths.extend(((*prefix, "protocol", protocol, "local-port", proxy.local_port),
+                          (*prefix, "protocol", protocol, "remote-port", proxy.remote_port)))
+    return paths
 
 
 def static_route(item):

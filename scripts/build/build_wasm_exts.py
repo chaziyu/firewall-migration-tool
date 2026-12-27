@@ -15,6 +15,7 @@ import zipfile
 
 from scripts.build.build_native_exts import ROOT, native_extension_sources
 
+PYODIDE_BUILD_VERSION = "0.39.4"
 PYODIDE_VERSION = "314.0.8"
 WASM_ABI = "pyemscripten_2026_0_wasm32"
 WHEEL_PREFIX = "fwmigrate_wasm_extensions-0.0.1-"
@@ -75,7 +76,7 @@ def build(out: Path, modules: list[str] | None = None, *, group='all', install_e
         raise ValueError("Unknown or duplicate extension selection.")
     pyodide = shutil.which("pyodide")
     if not pyodide:
-        raise RuntimeError("Install pyodide-build==0.39.4 in a Linux build environment first.")
+        raise RuntimeError(f"Install pyodide-build=={PYODIDE_BUILD_VERSION} in a Linux build environment first.")
     if install_env:
         subprocess.run([pyodide, "xbuildenv", "install", PYODIDE_VERSION], check=True)
     out = out.resolve()

@@ -8,13 +8,15 @@ Open the [Cloudflare application](https://firewall-migration-tool.23120943.worke
 
 The edge Worker checks trusted Cloudflare IP geolocation before serving every asset (`run_worker_first = true`). Only `MY` is allowed; missing and other countries receive 403. GET and HEAD are the only allowed network methods. The edge sets the existing CSP plus HTTP-only `frame-ancestors 'none'`, clickjacking, MIME, referrer, browser permission and cross-origin resource protections. The shared CSP source is `security-policy.json`; the HTML meta policy remains for local/IIS hosting. Preview URLs are disabled. No account login or remote Python backend is introduced. This is a geographic filter, not identity authentication: Malaysian VPN exits and previously downloaded/PWA-cached assets can bypass the geographic restriction on future offline use. All Worker invocations count toward the Workers plan quota.
 
-On Windows, double-click [Run Static Web.bat](../Run%20Static%20Web.bat). It reuses the project Python 3.14 environment and Node dependency preparation, runs the browser transport unit tests, builds the static artifact, and opens http://127.0.0.1:8765/. A failed step stops the launcher. Press Ctrl+C to stop the loopback static server. The launcher rebuilds the artifact each time; it does not start a Flask HTTP server.
+On Windows, double-click [Run Static Web.bat](../Run%20Static%20Web.bat). It reuses the project Python 3.14 environment and Node dependency preparation, runs the browser transport unit tests, builds the static artifact, and opens http://127.0.0.1:8765/. Before building, the launcher validates the source/ABI fingerprints and SHA-256 of the three managed WASM wheel groups in `browser-runtime/.cache/wasm-extensions/managed`. On a cache miss it tries a matching artifact from a successful same-repository Static Web workflow on the current branch or main, using authenticated GitHub CLI (`gh auth login`). If unavailable, it builds missing groups using an existing WSL Linux distro with uv or Python 3.14 (including venv support); the pinned cross-build environment is kept in the Linux user cache. Install WSL/uv or GitHub CLI explicitly if needed; the launcher does not install an OS or change Windows privileges. Alternatively, set `FWMIGRATE_WASM_WHEEL` to a trusted wheel file or directory covering all eight modules; explicit inputs are validated but their source freshness is the caller's responsibility. Python/frontend-only edits reuse the managed wheels; native source or ABI changes invalidate affected groups. No customer files are uploaded. A failed step stops the launcher. Press Ctrl+C to stop the loopback static server. The launcher rebuilds the artifact each time; it does not start a Flask HTTP server.
 
 For manual builds, use the repository's configured Python and Node versions and install the project dependencies into the selected Python environment first. From the repository root run:
 
 ```sh
 python -m pip install -e '.[dev,collection]'
 python -m unittest discover -s browser-runtime -p 'test_*.py'
+python -m scripts.build.prepare_wasm
+export FWMIGRATE_WASM_WHEEL=browser-runtime/.cache/wasm-extensions/managed  # POSIX shell
 python browser-runtime/build.py --serve
 ```
 
@@ -26,7 +28,7 @@ Open http://127.0.0.1:8765/ for a local static build. The deployment build tests
 
 - `runtime/pyodide-<version>-<hash>/`: pinned Pyodide WASM core and essential built wheels (document-export dependencies are packaged but not loaded until requested).
 - `packages/core-<hash>.zip`: core pure-Python runtime dependencies; a separate immutable Excel package contains `openpyxl` and `et-xmlfile` and loads on first import. Separate Word and PDF packages are loaded only on the corresponding TSF export request, together with the pinned built dependencies.
-- `engine/<hash>/`: `application.zip`, `bootstrap.js`, `python-worker.mjs`, `wsgi_adapter.py`, `migration_transport.py`, and `manifest.json`.
+- `engine/<hash>/`: `application.zip`, `bootstrap.js`, `python-worker.mjs`, `wsgi_adapter.py`, and `manifest.json`.
 - `version.json` and `web.config`: root release metadata and IIS static hosting configuration.
 
 The optional Service Worker caches only exact allowlisted URLs in per-tier buckets (`runtime`, `package-core`, `package-excel`, `package-word`, `package-pdf`, `engine`, `assets`). It never caches HTML, `version.json`, API responses, or customer files. Updating `engine/` preserves unchanged runtime and package buckets. Each package ZIP has its own content-derived identity.
@@ -51,16 +53,10 @@ Run `python browser-runtime/build.py --pack-zip` to emit `FirewallMigrationTool-
 | Analysis cache | 4 entries / estimated 128 MiB |
 | Sealed source cache | 32 MiB |
 | Concurrent analysis loads | 1 |
-| Migration retained graph | estimated 128 MiB per retained envelope |
-| Result page | up to 2,048 rows; normally up to 4 MiB |
 
-Mounted inputs bypass the transport body limit but not the shared source and archive limits. No OPFS or persistent customer-data storage is used. The limits in [WSGI adapter](wsgi_adapter.py) and [migration transport](migration_transport.py) are authoritative. They are not a total process memory cap. Parsing, approval, rendering, integrity checks and serialization can allocate additional memory before a guard is reached.
+Mounted inputs bypass the transport body limit but retain the shared source and archive limits. Customer data stays in the local worker. The WSGI response limit is 48 MiB. Conversion uses the shared bounded conversion cache and revision-bound export contracts. Large responses can still exceed the browser limit.
 
-Derived report caches are reclaimed before migration preparation and generation. Core analysis, session authorization and signed evidence are retained as required. Stale browser drafts are released on revalidation. The browser reuses migration catalog metadata and avoids normalizing intermediate review rows; all original planner and revalidation passes remain required.
-
-For the four source-only pairs, the browser retains the generated artifact in the tab-local worker and uses random pair-scoped references. New preparation, generation or session reset clears prior retained artifacts. Lightweight result projections and paged command/review arrays avoid transferring full signed evidence to React and back. Existing backend artifact verification remains in effect. The legacy ASA review-only paths do not use this protocol. Read Config loads the selected deferred inventory as one virtualized table. If the browser response limit is exceeded, bounded server-side chunks are collected automatically before displaying the full dataset. The existing bounded analysis cache may retain a projection; the underlying vendor model is not lazily parsed by chunk. The Excel bundle is loaded by an import-triggered, same-origin worker request and verified against the build manifest. The FortiGate-to-PAN-OS download closures retain only the opaque reference. Existing backend artifact verification remains in effect. The legacy ASA review-only paths do not use this protocol. Large individual records or files can still exceed the hard response limit.
-
-See [migration exports](../docs/architecture/migration.md) for filtered planned/final review CSV and other export contracts.
+The conversion workspace requests complete CLI only when the CLI tab opens. Native configuration, JSON report and ZIP exports use retained output. Read Config owns Excel reporting. Source switching retains the active conversion in memory and session reset clears it.
 
 ## Security and limitations
 
@@ -68,7 +64,7 @@ The site serves static build assets from the same origin and does not provide se
 
 ## Verification and troubleshooting
 
-The static deployment gate runs browser migration transport unit tests, targeted review CSV component checks, checks that AI API routes return 403 and the Ask AI dialog contains only local setup guidance, and Chromium tests of local capabilities, vendor registry, preview, Excel export, project navigation, network guards, migration review and full FortiGate-to-PAN-OS generation/download with 12,000 synthetic address objects. The gate checks the first and last generated addresses. The current planned CSV smoke check exports all filtered synthetic records before generation; the final CSV download is exercised when excluded/review rows exist. Check workflow results for actual pass/fail status. Safari on physical iPhone/iPad is tested manually; Chromium does not establish iOS memory stability, mixed production configuration performance or full pair compatibility.
+The static deployment gate runs browser migration transport unit tests, checks that AI API routes return 403 and the Ask AI dialog contains only local setup guidance, and Chromium tests of local capabilities, vendor registry, preview, Excel export, project navigation, network guards, automatic conversion and FortiGate-to-PAN-OS generation/download with 12,000 synthetic address objects. The gate checks the first and last generated addresses. Check workflow results for actual pass/fail status. Safari on physical iPhone/iPad is tested manually; Chromium does not establish iOS memory stability, mixed production configuration performance or full pair compatibility.
 
 - README or 404 instead of the app: check the Cloudflare deployment workflow and origin-root navigation.
 - Old UI or old error wording: check the last successful deployment and sidebar build identifier; reopen the page and reselect the file after a successful deployment.

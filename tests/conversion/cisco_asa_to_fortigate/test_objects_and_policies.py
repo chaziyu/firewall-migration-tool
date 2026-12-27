@@ -45,8 +45,8 @@ def _run_phase1(cfg_text: str, options: ASAFGMigrationOptions):
         target_requirements=req.to_dict(),
         deployment_ready=False,
     )
-    cand_lines, _ = render_fortigate_cli(plan, mode="candidate")
-    dep_lines, _ = render_fortigate_cli(plan, mode="deployable")
+    cand_lines = render_fortigate_cli(plan, mode="candidate")
+    dep_lines = render_fortigate_cli(plan, mode="deployable")
     return plan, "\n".join(cand_lines), "\n".join(dep_lines)
 
 

@@ -4,7 +4,6 @@ from fwmigrate.vendors.cisco_asa.source_report import extract_cisco_asa_source
 from fwmigrate.conversion.cisco_asa_to_fortigate.models import (
     PlannedItem,
     PlanningStatus,
-    TargetAction,
     ValidationStatus,
 )
 from fwmigrate.conversion.cisco_asa_to_fortigate.options import ASAFGMigrationOptions
