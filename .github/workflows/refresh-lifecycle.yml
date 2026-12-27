@@ -87,7 +87,7 @@ jobs:
         run: python -m pytest -q tests/analysis/test_lifecycle.py tests/analysis/test_refresh_lifecycle.py tests/analysis/test_catalog_snapshot.py tests/reporting/test_excel_export_lifecycle.py tests/vendors/cisco_asa/test_security_and_lifecycle.py tests/web/test_web_lifecycle.py
       - name: Upload evidence and candidate catalogs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: lifecycle-candidate
           path: |

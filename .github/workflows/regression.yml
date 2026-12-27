@@ -82,9 +82,10 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
+          prune-cache: true
           cache-dependency-glob: |
             pyproject.toml
             scripts/build/desktop-requirements.txt
@@ -102,7 +103,7 @@ jobs:
           if not exist "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" (
             choco install innosetup -y --no-progress
           )
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6.1.0
         with:
           path: .tools/webview2
           key: webview2-${{ runner.os }}-1.0.2903.40
@@ -126,7 +127,7 @@ jobs:
           if not exist "%RUNNER_TEMP%\desktop-acceptance" mkdir "%RUNNER_TEMP%\desktop-acceptance"
           uv run --python 3.14 python scripts\acceptance\run_native_manifest_acceptance.py --evidence-dir "%RUNNER_TEMP%\desktop-acceptance"
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: desktop-acceptance-${{ github.sha }}
           path: ${{ runner.temp }}/desktop-acceptance/*.json
@@ -163,7 +164,7 @@ jobs:
       - name: Run representative FortiGate scaling benchmark
         run: mkdir -p benchmark-results && python scripts/benchmarks/benchmark_fortigate_topology_scaling.py --root "$GITHUB_WORKSPACE" --compare-root "$RUNNER_TEMP/fwmigrate-benchmark-baseline" --switch-counts 0 1 10 --warmup 0 --repeat 3 --output benchmark-results/fortigate-topology.json
       - name: Upload benchmark results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: regression-performance-${{ github.sha }}
           path: benchmark-results/fortigate-topology.json
