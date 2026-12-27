@@ -81,3 +81,47 @@ def test_multi_vdom_backup_only_infers_complete_scoped_tables():
               + "config vpn ipsec phase1-interface\n edit branch\n next\nend\n"
               + " next\nend\n")
     assert metadata(source).native_backup_vdoms == ("root",)
+
+
+@pytest.mark.parametrize("compact", [False, True])
+@pytest.mark.parametrize("source", [
+    BACKUP.replace("#config-version=", "# config-version = ").replace("#conf_file_ver=", "# conf_file_ver = "),
+    BACKUP.replace("#buildno=1234", "#buildno=01234"),
+    BACKUP.replace("#buildno=1234\n", ""),
+    BACKUP.replace("#global_vdom=1\n", ""),
+    BACKUP.replace("config system global\n set hostname synthetic\nend\n", ""),
+    BACKUP.replace("config firewall policy\nend\n", ""),
+])
+def test_native_backup_layout_variants(source, compact):
+    result = metadata(source, compact=compact)
+    assert result.native_backup_vdoms == ("root",)
+    assert set(result.vpn_snapshot_records) == {
+        ("root", "ipsec_phase1", "branch"), ("root", "ipsec_phase2", "child"),
+    }
+    assert not result.native_backup_rejections
+
+
+def test_incomplete_backup_reports_reason_without_header_values():
+    result = metadata(BACKUP.replace("#buildno=1234", "#buildno=987654"))
+    assert not result.native_backup_vdoms
+    assert not result.vpn_snapshot_records
+    assert result.native_backup_rejections == (("source", "backup", "conflicting or invalid buildno header"),)
+    assert "987654" not in str(result.native_backup_rejections)
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_unrelated_patch_does_not_invalidate_other_snapshot_records(compact):
+    source = BACKUP.replace(" edit child\n", " edit patched\n  append proposal aes256-sha256\n next\n edit child\n")
+    result = metadata(source, compact=compact)
+    assert not result.native_backup_vdoms
+    assert set(result.vpn_snapshot_records) == {
+        ("root", "ipsec_phase1", "branch"), ("root", "ipsec_phase2", "child"),
+    }
+    assert any("patched" in reason for _, _, reason in result.native_backup_rejections)
+
+
+def test_explicitly_scoped_vdom_only_backup():
+    source = (HEADER.replace(":vdom=0:", ":vdom=1:").replace("#global_vdom=1", "#global_vdom=0")
+              + "config vdom\n edit branch-vdom\n" + VDOM + " next\nend\n")
+    assert metadata(source).native_backup_vdoms == ("branch-vdom",)
+    assert not metadata(source + "config vdom\n edit other\n next\nend\n").native_backup_vdoms

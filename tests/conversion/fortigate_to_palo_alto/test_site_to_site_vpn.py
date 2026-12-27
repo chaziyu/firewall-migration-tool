@@ -789,3 +789,22 @@ def test_native_backup_evidence_does_not_allow_unknown_firmware_defaults():
     derived = SimpleNamespace(topology=SimpleNamespace(fortios_version="unknown"),
                               native_backup_vdoms=("root",))
     assert not FortiGateToPaloAltoPlanner().plan(source, derived, options).ipsec_tunnels
+
+
+def test_record_scoped_native_defaults_do_not_require_whole_vdom_recognition():
+    from types import SimpleNamespace
+
+    source, options = fixture()
+    child = source.ipsec_phase2[0]
+    child.keylife_type = None
+    derived = SimpleNamespace(topology=SimpleNamespace(fortios_version="7.4.6"),
+                              native_backup_vdoms=(),
+                              vpn_snapshot_records=(("root", "ipsec_phase2", child.name),))
+    rendered = PANSetRenderer().render(FortiGateToPaloAltoPlanner().plan(source, derived, options))
+    assert rendered.report["vpn_candidates"][0]["source_defaults_backup_inferred"]
+    assert any("ipsec-crypto-profiles" in c for c in rendered.commands)
+    assert not any("ike gateway" in c or "tunnel.1" in c for c in rendered.commands)
+    derived.vpn_snapshot_records = (("other", "ipsec_phase2", child.name),)
+    rendered = PANSetRenderer().render(FortiGateToPaloAltoPlanner().plan(source, derived, options))
+    assert rendered.report["vpn_candidates"][0]["source_defaults_provisional"]
+    assert not any("ipsec-crypto-profiles" in c for c in rendered.commands)

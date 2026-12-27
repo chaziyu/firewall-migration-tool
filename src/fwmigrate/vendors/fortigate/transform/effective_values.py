@@ -91,7 +91,10 @@ def resolve_vpn_field(record, kind, field, version, *, complete_source=False):
     value = getattr(record, field, None)
     source_key = field.replace("_", "-")
     explicit = field in record.explicit_fields or source_key in record.explicit_fields
-    if any(key in record.raw_extra for key in (f'unparsed_{source_key}', f'unsupported_append_{source_key}')):
+    extra_keys = {key.replace("-", "_") for key in record.raw_extra}
+    if {f"unparsed_{field}", f"unsupported_append_{field}"} & extra_keys:
+        return None
+    if field in extra_keys and not explicit and (value is None or value == []):
         return None
     if explicit or value is not None and value != []:
         return FGEffectiveValue(record.vdom or 'root', kind, record.name, field,

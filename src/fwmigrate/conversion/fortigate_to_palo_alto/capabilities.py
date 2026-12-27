@@ -216,7 +216,11 @@ def _handle_vpn(ctx: UnitContext) -> UnitResult:
                  "issues": vpn.issues},
         report_fragment={"vpn_candidate_count": len({(t.source_vdom, t.source_name) for t in vpn.ipsec_tunnels}),
                          "vpn_target_tunnel_count": len(vpn.ipsec_tunnels),
-                         "native_backup_vdoms": list(getattr(ctx.derived, "native_backup_vdoms", ()))},
+                         "native_backup_vdoms": list(getattr(ctx.derived, "native_backup_vdoms", ())),
+                         "vpn_snapshot_record_count": len(getattr(ctx.derived, "vpn_snapshot_records", ())),
+                         "native_backup_rejections": [
+                             {"scope": scope, "section": section, "reason": reason}
+                             for scope, section, reason in getattr(ctx.derived, "native_backup_rejections", ())]},
     )
 
 
@@ -407,7 +411,7 @@ class FortiGateToPaloAltoProvider:
     source_vendor = "fortigate"
     target_vendor = "palo_alto"
     target_version = "11.1"
-    converter_version = "11"
+    converter_version = "12"
 
     def capabilities(self) -> tuple[ConversionCapability, ...]:
         return CAPABILITIES

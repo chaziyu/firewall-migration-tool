@@ -49,6 +49,7 @@ class VPNFieldEvidence:
     assumptions: dict
     native_backup: bool = False
     backup_defaults: dict = field(default_factory=dict)
+    snapshot_records: frozenset = frozenset()
 
 
 def _field(item, kind, field, evidence):
@@ -58,7 +59,9 @@ def _field(item, kind, field, evidence):
         # scoped native backup snapshots; partial input stays provisional.
         value = resolve_vpn_field(item, kind, field, evidence.version, complete_source=True)
         if value is not None:
-            destination = evidence.backup_defaults if evidence.native_backup else evidence.assumptions
+            identity = (item.vdom or "root", kind, item.name)
+            recognized = evidence.native_backup or identity in evidence.snapshot_records
+            destination = evidence.backup_defaults if recognized else evidence.assumptions
             destination[(item.vdom or "root", kind, item.name, field)] = value
     if (value is None and kind == "ipsec_phase1" and field == "local_gw"
             and evidence.version == "7.2.13" and item.local_gw is None
@@ -563,6 +566,7 @@ def plan_site_to_site_vpn(source, derived, options, *, topology_context=()):
     def issue(code, field, ref, status=PANMigrationStatus.UNSUPPORTED):
         issues.append(MigrationIssue(code, field, status, ref))
 
+    snapshot_records = frozenset(getattr(derived, "vpn_snapshot_records", ()))
     for key, rows in sorted(parents.items()):
         vdom, name = key
         kids = children.get(key, ())
@@ -580,6 +584,7 @@ def plan_site_to_site_vpn(source, derived, options, *, topology_context=()):
             parent = rows[0]
             evidence = VPNFieldEvidence(
                 version.version, {}, native_backup=vdom in getattr(derived, "native_backup_vdoms", ()),
+                snapshot_records=snapshot_records,
             )
             addresses = _tunnel_addresses(source, parent)
             g = _gateway(parent, options, evidence)

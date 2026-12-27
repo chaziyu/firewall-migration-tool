@@ -53,18 +53,19 @@ VPNs. It requires explicit source behavior and mapped egress, tunnel interface,
 VSYS and virtual-router ownership. If a linked source tunnel interface record
 is absent, a held target placeholder can preserve the Phase 1 identity without
 inventing source addressing, zone membership or routes. Duplicate or incompatible
-interface records remain blocked. Source extraction automatically recognizes native backup structure from the
-matching config-version, conf_file_ver, buildno and global_vdom headers,
-global system/interface sections, and unique scoped firewall and VPN tables.
-The inference is limited to the detected VDOMs and uses the existing
-version-specific default resolver for FortiOS 7.2.13 and 7.4.6. A version-only
-header, CLI fragment or ambiguous VPN table leaves missing settings
-provisional. This is structural evidence, not proof that a file is unedited
-or that its settings are device-verified. The VPN mapping confirmation has
-been removed; stale saved confirmations are ignored. Reports distinguish
-native-backup-inferred defaults from provisional defaults. Unknown firmware,
-malformed fields, explicit settings and unresolved endpoint semantics are
-never overridden. See Fortinet's
+interface records remain blocked. Source extraction recognizes native backup structure using a firmware header,
+numeric configuration revision, corroborating build or scope metadata, and
+closed scoped VPN tables with independent configuration context. Header
+whitespace and numeric build padding are accepted. Global backups require an
+interface inventory; explicitly wrapped single-VDOM backups may omit global
+tables. A valid individual VPN edit can use documented defaults even when
+another edit in the same VDOM requires review. Conflicting headers, ambiguous
+table ownership, duplicate edits and non-snapshot records remain provisional.
+The existing FortiOS 7.2.13 and 7.4.6 resolver remains the semantic authority.
+This is structural evidence, not proof that a backup is unedited or device
+verified. Reports expose native_backup_vdoms, vpn_snapshot_record_count and
+native_backup_rejections in the VPN unit summary. No manual confirmation
+is needed and stale saved confirmations remain ignored. See Fortinet's
 [backup header examples](https://community.fortinet.com/fortigate-3/technical-tip-upload-config-from-another-vm-backup-config-118719)
 and [configuration backup documentation](https://docs.fortinet.com/document/fortigate/7.4.1/administration-guide/87472/backing-up-and-restoring-configurations-in-multi-vdom-mode).
 Authentication, unsupported crypto, routing and deployment holds are unchanged.
