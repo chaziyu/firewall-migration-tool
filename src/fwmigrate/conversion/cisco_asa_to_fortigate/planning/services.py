@@ -7,7 +7,7 @@ from typing import Any
 
 from ..models import MigrationDecision, PlannedItem, PlanningStatus, TargetAction, ValidationStatus, stable_id
 from ..semantics.traffic_match import PortRange
-from ..target.snapshot import canonical_semantic_fingerprint
+from .objects import canonical_semantic_fingerprint
 from .naming import DeterministicNamingRegistry
 from .source_scope import ScopedASAConfig
 

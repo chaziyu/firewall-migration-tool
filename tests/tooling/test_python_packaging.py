@@ -68,7 +68,7 @@ def test_setuptools_package_discovery_excludes_frontend_and_node_modules() -> No
         "fwmigrate.application",
         "fwmigrate.collection",
         "fwmigrate.conversion",
-        "fwmigrate.conversion.fortigate_to_juniper_srx.planning",
+        "fwmigrate.conversion.palo_alto_to_fortigate.planning",
         "fwmigrate.extraction",
         "fwmigrate.infrastructure",
         "fwmigrate.native_runtime",

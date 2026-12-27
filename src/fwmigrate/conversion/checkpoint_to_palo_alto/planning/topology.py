@@ -10,7 +10,7 @@ from ..models import CPPANPlanItem
 from ..options import CPPANMigrationOptions
 from .naming import DeterministicNamingRegistry, item_key, sanitize_pan_name
 from .objects import ref_uid_name
-from .source_scope import ScopedCheckPointConfig
+from ...checkpoint_source_scope import ScopedCheckPointConfig
 
 
 @dataclass
@@ -66,6 +66,9 @@ def plan_topology(
         vlan_id = getattr(iface, "vlan_id", None)
         mapped_if = if_map.get(raw_name)
         blockers: list[str] = []
+        _, source_zone = ref_uid_name(getattr(iface, "zone", None))
+        if not (zone_map.get(raw_name) or zone_map.get(source_zone) or source_zone):
+            blockers.append("MISSING_ZONE_MAPPING")
         deps: list[str] = []
         paths: list[tuple[str, ...]] = []
 
@@ -74,6 +77,7 @@ def plan_topology(
                 parent_target = result.interfaces_by_name[parent].target_name
                 mapped_if = f"{parent_target}.{vlan_id}"
             else:
+                blockers.append("MISSING_INTERFACE_MAPPING")
                 mapped_if = f"ethernet1/{idx + 1}"
 
         cidr, ip_err = _gaia_ip_cidr(iface)

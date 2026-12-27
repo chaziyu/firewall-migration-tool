@@ -367,7 +367,7 @@ function syntheticFmcArchive() {
     assert.equal(homeResponse?.status(), 200);
     assert.equal(page.url(), projectUrl);
     assert.deepEqual(forbidden, []);
-    // Exercise the real React migration mount, not just the Python HTTP adapter.
+    // Exercise the real React conversion mount, not just the Python HTTP adapter.
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     page.on('crash', () => errors.push('Browser page crashed'));
@@ -383,14 +383,18 @@ function syntheticFmcArchive() {
     const addresses = Array.from({length: addressCount}, (_, i) =>
       ' edit "wasm-host-' + i + '"\n set subnet 10.50.' + Math.floor(i / 256) + '.' + (i % 256) + ' 255.255.255.255\n next\n').join('');
     await upload.setInputFiles({
-      name: 'synthetic-migration.conf', mimeType: 'text/plain',
+      name: 'synthetic-conversion.conf', mimeType: 'text/plain',
       buffer: Buffer.from('#config-version=FGT60F-7.2.0-FW-build1157-220331:opmode=0:vdom=0\n' +
         'config system global\n set hostname "wasm-smoke"\nend\n' +
         'config firewall address\n' + addresses + 'end\n'),
     });
-    const target = page.getByRole('radiogroup', {name: 'Target platform'});
-    await target.waitFor({state: 'visible', timeout: 120000});
-    await page.getByRole('tab', {name: 'Review', exact: true}).waitFor({state: 'visible', timeout: 180000});
+    const conversion = page.getByRole('region', {name: 'Convert Configuration'});
+    await conversion.waitFor({state: 'visible', timeout: 120000});
+    await conversion.getByText('PAN-OS', {exact: true}).waitFor({state: 'visible'});
+    assert.equal(await conversion.getByLabel('Target', {exact: true}).count(), 0);
+    assert.equal(await conversion.getByLabel('Scope', {exact: true}).count(), 0);
+    assert.equal(await conversion.getByRole('button', {name: 'Convert', exact: true}).count(), 0);
+    await conversion.getByRole('tab', {name: 'Configuration', exact: true}).waitFor({state: 'visible', timeout: 180000});
     const metrics = await page.evaluate(() => globalThis.fwmigrateBrowserDiagnostics());
     const startup = metrics.find(row => row.stage === 'startup');
     assert.ok(startup && startup.wasmReadyMs >= 0);
@@ -399,36 +403,41 @@ function syntheticFmcArchive() {
       'transportSetupMs', 'nativeConfigurationMs']) {
       assert.ok(Number.isFinite(startup[key]) && startup[key] >= 0, key);
     }
-    assert.ok(metrics.some(row => row.stage === 'migration' && row.status === 200 && row.responseBytes > 0));
+    assert.ok(metrics.some(row => row.stage === 'conversion' && row.status === 201 && row.responseBytes > 0));
     assert.ok(metrics.every(row => typeof row.elapsedMs === 'number'));
     console.log(JSON.stringify({engine: 'chromium', addressCount, metrics}));
-    // The former feedback loop repeatedly recreated the sidebar DOM. Changing
-    // review tabs and returning to Read Config must remain responsive.
-    await page.getByRole('tab', {name: 'Mappings', exact: true}).click();
-    await page.getByRole('tab', {name: 'Review', exact: true}).click();
-    // Export the full filtered plan before generation, including virtual rows.
-    await page.getByLabel('Plan status', {exact: true}).selectOption('all');
-    const plannedCsvEvent = page.waitForEvent('download', {timeout: 120000});
-    await page.getByRole('button', {name: 'Download planned review CSV'}).click();
-    const plannedCsv = await plannedCsvEvent;
-    assert.equal(plannedCsv.suggestedFilename(), 'migration_planned_review.csv');
-    const plannedChunks = [];
-    for await (const chunk of await plannedCsv.createReadStream()) plannedChunks.push(chunk);
-    const plannedText = Buffer.concat(plannedChunks).toString('utf8');
-    assert.ok(plannedText.includes('wasm-host-0') && plannedText.includes('wasm-host-' + (addressCount - 1)));
-    await page.getByLabel('Plan status', {exact: true}).selectOption('attention');
-    const generate = page.getByRole('button', {name: 'Generate config', exact: true});
-    await generate.waitFor({state: 'visible'});
-    await generate.click({timeout: 120000});
-    await page.getByText('Generated config', {exact: true}).waitFor({state: 'visible', timeout: 180000});
+    // Automatic mappings must be usable without an approval or PATCH.
+    assert.equal(await conversion.locator('summary').filter({hasText: /^(Mapping overrides|Conversion findings)/}).count(), 0);
+    await conversion.getByRole('tab', {name: /^General/}).click();
+    const mappingFilter = conversion.getByRole('searchbox', {name: 'Filter configuration…'});
+    await mappingFilter.fill("vdom 'root' → vsys");
+    const mappingEvidence = conversion.locator('summary').filter({hasText: 'Edit mapping'}).first();
+    await mappingEvidence.click();
+    const vsysInput = conversion.getByLabel("vdom 'root' → vsys", {exact: true});
+    await vsysInput.waitFor({state: 'visible'});
+    assert.equal(await vsysInput.inputValue(), 'vsys1');
+    await mappingEvidence.click();
+    await mappingFilter.fill('');
+    await conversion.getByRole('tab', {name: /^Addresses/}).click();
     const generatedMetrics = await page.evaluate(() => globalThis.fwmigrateBrowserDiagnostics());
-    assert.ok(generatedMetrics.some(row => row.stage === 'migration' && row.status === 200 && row.responseBytes > 0));
+    assert.equal(generatedMetrics.filter(row => row.stage === 'conversion' && row.status === 201).length, 1);
     assert.ok(generatedMetrics.every(row => row.status !== 413));
-    console.log(JSON.stringify({engine: 'chromium', generation: generatedMetrics}));
-    // ToolbarDisclosure uses native details/summary, not a button.
-    await page.locator('details > summary').filter({hasText: /^Export$/}).click();
+    console.log(JSON.stringify({engine: 'chromium', conversion: generatedMetrics}));
+    // Verify the full inventory is navigable, not just the first 500 rows.
+    const inventory = conversion.getByRole('region', {name: 'Converted configuration'});
+    await inventory.waitFor({state: 'visible', timeout: 120000});
+    assert.ok(Number(await inventory.getByRole('table').getAttribute('aria-rowcount')) >= addressCount + 1);
+    const filter = conversion.getByRole('searchbox', {name: 'Filter configuration…'});
+    await filter.fill('wasm-host-' + (addressCount - 1));
+    await inventory.getByRole('row').filter({hasText: 'wasm-host-' + (addressCount - 1)}).waitFor({state: 'visible'});
+    await filter.fill('');
+    // Check tab navigation and export the exact retained revision.
+    await conversion.getByRole('tab', {name: 'CLI', exact: true}).click();
+    await conversion.getByRole('searchbox', {name: 'Find in CLI'}).waitFor({state: 'visible', timeout: 120000});
+    await conversion.getByRole('tab', {name: 'Configuration', exact: true}).click();
+    await conversion.locator('details > summary').filter({hasText: /^Export$/}).click();
     const downloaded = page.waitForEvent('download', {timeout: 120000});
-    await page.getByRole('button', {name: 'Configuration (.set)', exact: true}).click();
+    await conversion.getByRole('button', {name: /Export (partial config|Config)/i}).click();
     const download = await downloaded;
     assert.match(download.suggestedFilename(), /\.set$/);
     const chunks = [];
@@ -438,20 +447,25 @@ function syntheticFmcArchive() {
     assert.ok(commands.includes('wasm-host-0'));
     assert.ok(commands.includes('wasm-host-' + (addressCount - 1)));
     assert.equal(await download.failure(), null);
-    await page.getByRole('tab', {name: /Review records/}).click();
-    const finalCsv = page.getByRole('button', {name: 'Download final review CSV'});
-    await finalCsv.waitFor({state: 'visible'});
-    await page.getByLabel('Review status', {exact: true}).selectOption('all');
-    if (await finalCsv.isEnabled()) {
-      const event = page.waitForEvent('download', {timeout: 120000});
-      await finalCsv.click();
-      const csv = await event;
-      assert.equal(csv.suggestedFilename(), 'migration_final_review.csv');
-      assert.equal(await csv.failure(), null);
-    }
-    // Inspect is exposed in the sidebar in both review and results.
-    await page.getByRole('button', {name: 'Inspect in Read Config'}).click();
-    await target.waitFor({state: 'detached'});
+    const reportEvent = page.waitForEvent('download', {timeout: 120000});
+    await conversion.getByRole('button', {name: 'Export Report (.json)', exact: true}).click();
+    const report = await reportEvent;
+    assert.match(report.suggestedFilename(), /\.json$/);
+    const reportChunks = [];
+    for await (const chunk of await report.createReadStream()) reportChunks.push(chunk);
+    const reportText = Buffer.concat(reportChunks).toString('utf8');
+    assert.ok(Array.isArray(JSON.parse(reportText).evidence.items));
+    assert.ok(reportText.includes('wasm-host-0') && reportText.includes('wasm-host-' + (addressCount - 1)));
+    assert.equal(await report.failure(), null);
+    // Return to the existing source analysis without a new upload.
+    const switchStarted = performance.now();
+    await page.getByRole('tab', {name: 'Read Config', exact: true}).click();
+    await conversion.waitFor({state: 'detached'});
+    await page.getByRole('tab', {name: 'Convert Config', exact: true}).click();
+    await conversion.getByRole('tab', {name: 'Configuration', exact: true}).waitFor({state: 'visible', timeout: 120000});
+    console.log(JSON.stringify({engine: 'chromium', workspaceRoundTripMs: performance.now() - switchStarted}));
+    await page.getByRole('tab', {name: 'Read Config', exact: true}).click();
+    await conversion.waitFor({state: 'detached'});
     assert.equal(page.url(), projectUrl);
     assert.equal(await page.locator('[data-browser-recovery]').count(), 0);
     // Verify the actual report rather than only testing CSS on the landing page.
@@ -583,6 +597,6 @@ function syntheticFmcArchive() {
       await broken.locator('#fmt-startup[role="alert"]').waitFor({state:'visible', timeout:35000});
       assert.equal(documentRequests, 2, 'Persistent entry failure triggers only one retry');
     } finally { await recoveryContext.close(); }
-    console.log('Browser-local preview, Excel, home navigation and migration workspace smoke passed.');
+    console.log('Browser-local preview, Excel, home navigation and conversion workspace smoke passed.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -1,0 +1,70 @@
+.workspace {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.toolbar, .actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.target {
+  min-width: 0;
+}
+
+.actions {
+  margin-inline-start: auto;
+}
+
+.muted {
+  color: var(--text-muted);
+  font-size: var(--font-size-small);
+}
+
+/* Ordinary inventory cells stay compact; only explicitly expanded evidence grows. */
+.resultsTable [data-limited-wrap]:has(.evidence[open]) {
+  display: block;
+  max-height: none;
+  -webkit-line-clamp: unset;
+}
+
+.evidence summary {
+  cursor: pointer;
+}
+
+.evidence p, .evidence dl, .evidence ul {
+  margin-block: var(--space-2);
+}
+
+.inlineMappings, .inlineMappings label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.inlineMappings input, .inlineMappings select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-small);
+}
+
+.summary > span + span::before {
+  content: '·';
+  margin-inline-end: var(--space-2);
+  color: var(--text-muted);
+}

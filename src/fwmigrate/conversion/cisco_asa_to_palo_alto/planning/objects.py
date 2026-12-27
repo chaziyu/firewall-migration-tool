@@ -8,9 +8,25 @@ from typing import Any
 
 from ..models import MigrationDecision, PlannedItem, PlanningStatus, TargetAction, ValidationStatus, stable_id
 from ..semantics.address_space import AddressSpace
-from ..target.snapshot import canonical_pan_fingerprint
 from .naming import DeterministicNamingRegistry
 from .source_scope import ScopedASAConfig
+
+
+def canonical_pan_fingerprint(section: str, fields: dict[str, Any]) -> tuple[Any, ...]:
+    norm: list[tuple[str, Any]] = []
+    for k in sorted(fields):
+        if k in {"description", "tag", "name", "uuid"}:
+            continue
+        v = fields[k]
+        if k == "ip-netmask" and isinstance(v, str):
+            try:
+                v = str(ip_network(v, strict=False))
+            except ValueError:
+                pass
+        elif isinstance(v, (list, tuple, set)):
+            v = tuple(sorted(str(x) for x in v)) if k in {"static-members", "members", "interfaces"} else tuple(str(x) for x in v)
+        norm.append((k, v))
+    return (section, tuple(norm))
 
 
 @dataclass

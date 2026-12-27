@@ -5,7 +5,14 @@ import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { LinearProgress } from '../../components/common/LinearProgress'
 import { LoadingState } from '../../components/common/LoadingState'
 import type { WorkspaceMode } from '../../components/layout/Sidebar'
-import { UNIFIED_PAIR_CATALOG } from '../migration/adapters/contracts'
+const SUPPORTED_PAIR_CATALOG = [
+  { id: 'fortigate_to_palo_alto', sourceVendor: 'fortigate', targetVendor: 'palo_alto', targetLabel: 'Palo Alto PAN-OS', displayName: 'FortiGate to Palo Alto PAN-OS' },
+  { id: 'palo_alto_to_fortigate', sourceVendor: 'palo_alto', targetVendor: 'fortigate', targetLabel: 'FortiGate', displayName: 'Palo Alto PAN-OS to FortiGate' },
+  { id: 'cisco_asa_to_fortigate', sourceVendor: 'cisco_asa', targetVendor: 'fortigate', targetLabel: 'FortiGate', displayName: 'Cisco ASA to FortiGate' },
+  { id: 'cisco_asa_to_palo_alto', sourceVendor: 'cisco_asa', targetVendor: 'palo_alto', targetLabel: 'Palo Alto PAN-OS', displayName: 'Cisco ASA to Palo Alto PAN-OS' },
+  { id: 'checkpoint_to_fortigate', sourceVendor: 'checkpoint', targetVendor: 'fortigate', targetLabel: 'FortiGate', displayName: 'Check Point R81 to FortiGate' },
+  { id: 'checkpoint_to_palo_alto', sourceVendor: 'checkpoint', targetVendor: 'palo_alto', targetLabel: 'Palo Alto PAN-OS', displayName: 'Check Point R81 to Palo Alto PAN-OS' },
+] as const
 import { getDesktopApi } from '../../platform/desktop/bridge'
 import { acceptsReadSourceFile, detectUploadKind, readSourceFileAccept, readSourceVendor, type ReadSourceChoice } from './autoDetect'
 import { CHECKPOINT_BACKUP_MAX_BYTES } from './checkpointBackupApi'
@@ -100,10 +107,10 @@ export function SourceIntakeView({
   const cpLimit = checkpointBackupMaxBytes ?? Math.min(CHECKPOINT_BACKUP_MAX_BYTES, maxConfigUploadBytes)
   const tsfLimit = tsfMaxZipMb * 1024 * 1024
   const fileSelectionDisabled = browserRuntime ? backendStartupState === 'failed' : backendStartupState !== 'ready'
-  const fortigatePairs = UNIFIED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'fortigate')
-  const paloAltoPairs = UNIFIED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'palo_alto')
-  const ciscoAsaPairs = UNIFIED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'cisco_asa')
-  const checkpointPairs = UNIFIED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'checkpoint')
+  const fortigatePairs = SUPPORTED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'fortigate')
+  const paloAltoPairs = SUPPORTED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'palo_alto')
+  const ciscoAsaPairs = SUPPORTED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'cisco_asa')
+  const checkpointPairs = SUPPORTED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'checkpoint')
 
   const choices: { id: ReadSourceChoice; label: string; formats: string; logo?: string }[] = [
     { id: 'auto', label: 'Auto Detect', formats: 'All supported formats' },

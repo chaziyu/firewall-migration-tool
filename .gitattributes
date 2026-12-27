@@ -1,1 +1,2 @@
 benchmarks/** linguist-generated=true
+scripts/web/build_wasm_wsl.sh text eol=lf

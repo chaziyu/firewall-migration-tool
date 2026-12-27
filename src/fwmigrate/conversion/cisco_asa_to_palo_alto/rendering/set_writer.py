@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import re
 
 from ..design.dependencies import topological_order_items
@@ -59,15 +58,15 @@ def render_pan_set(
     plan: ASAPAMigrationPlan,
     *,
     mode: str = "candidate",
-) -> tuple[tuple[str, ...], str]:
+) -> tuple[str, ...]:
     if mode not in {"candidate", "deployable"}:
         raise ValueError("mode must be 'candidate' or 'deployable'")
     if mode == "deployable" and not plan.deployment_ready:
-        return (), hashlib.sha256(b"").hexdigest()
+        return ()
     try:
         ordered = topological_order_items(plan.items)
     except ValueError:
-        return (), hashlib.sha256(b"").hexdigest()
+        return ()
 
     rank = {
         "interface": 10,
@@ -105,7 +104,7 @@ def render_pan_set(
         lines.extend(
             (
                 "# VERIFIED PAN-OS 11.1 DEPLOYABLE CONFIGURATION",
-                f"# Target VSYS: {plan.target_vsys} | Plan Digest: {plan.plan_digest}",
+                f"# Target VSYS: {plan.target_vsys}",
             )
         )
 
@@ -121,5 +120,4 @@ def render_pan_set(
                 continue
             lines.extend(render_pan_item(item, allow_placeholder_secret=True))
 
-    text = "\n".join(lines)
-    return tuple(lines), hashlib.sha256(text.encode("utf-8")).hexdigest()
+    return tuple(lines)

@@ -4,7 +4,6 @@ import json
 from openpyxl import load_workbook
 
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
-from fwmigrate.conversion.fortigate_to_palo_alto.coverage import build_migration_coverage
 
 
 def test_antivirus_settings_preserve_explicit_scope_and_report():
@@ -332,7 +331,5 @@ config waf profile
 end
 '''
     analysis = FortiGateSourceReporter().analyze_source(source)
-    coverage = build_migration_coverage(analysis.extracted.config, source_inventory=analysis.extracted.source_objects)
-    paths = {item["source_path"] for item in coverage["unplanned"] if item["family"] == "source_sections"}
+    paths = {obj.source_path for obj in analysis.extracted.source_objects}
     assert {"antivirus settings", "voip profile sip", "system ipam pools", "system ipam pools exclude", "system ipam rules", "switch-controller security-policy 802-1X", "switch-controller security-policy local-access", "firewall proxy-address", "waf profile constraint method"} <= paths
-    assert not coverage["complete"]

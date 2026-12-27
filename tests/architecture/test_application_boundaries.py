@@ -16,18 +16,10 @@ from tests.support.architecture import (
 PAIR_PACKAGES = (
     "fwmigrate.conversion.checkpoint_to_fortigate",
     "fwmigrate.conversion.checkpoint_to_palo_alto",
-    "fwmigrate.conversion.cisco_asa_to_cisco_ftd",
     "fwmigrate.conversion.cisco_asa_to_fortigate",
     "fwmigrate.conversion.cisco_asa_to_palo_alto",
     "fwmigrate.conversion.fortigate_to_palo_alto",
     "fwmigrate.conversion.palo_alto_to_fortigate",
-    "fwmigrate.conversion.fortigate_to_juniper_srx",
-    "fwmigrate.conversion.fortigate_to_cisco_asa",
-    "fwmigrate.conversion.fortigate_to_checkpoint",
-    "fwmigrate.conversion.palo_alto_to_juniper_srx",
-    "fwmigrate.conversion.palo_alto_to_cisco_asa",
-    "fwmigrate.conversion.palo_alto_to_checkpoint",
-    "fwmigrate.conversion.palo_alto_to_cisco_ftd",
 )
 
 
@@ -67,10 +59,7 @@ def test_core_processing_modules_do_not_import_web_or_cli():
     violations: list[tuple[str, list[str]]] = []
     for layer in core_layers:
         for path in sorted((SRC_ROOT / layer).rglob("*.py")):
-            layer_forbidden = forbidden
-            if layer == "conversion" and path.name == "cli.py" and path.parent.name == "application":
-                layer_forbidden = tuple(item for item in forbidden if item != "click")
-            bad = sorted(mod for mod in iter_imported_modules(path) if any(within_package(mod, p) for p in layer_forbidden))
+            bad = sorted(mod for mod in iter_imported_modules(path) if any(within_package(mod, p) for p in forbidden))
             if bad:
                 violations.append((str(path.relative_to(SRC_ROOT)), bad))
     assert not violations, violations
@@ -81,8 +70,9 @@ def test_http_routes_delegate_to_application_services_instead_of_duplicating_orc
     tsf_bad = sorted(mod for mod in iter_imported_modules(tsf_routes) if within_package(mod, "fwmigrate.tsf"))
     assert not tsf_bad, f"web_api/tsf.py must delegate to application.tsf, not import fwmigrate.tsf: {tsf_bad}"
 
-    migration_routes = SRC_ROOT / "web_api" / "migration.py"
-    tree = parse_python_ast(migration_routes)
+    assert not (SRC_ROOT / "web_api" / "migration.py").exists()
+    conversion_routes = SRC_ROOT / "web_api" / "conversion.py"
+    tree = parse_python_ast(conversion_routes)
     forbidden_attrs = {
         "run_migration_pipeline",
         "run_automation_until_stable",
@@ -98,7 +88,7 @@ def test_http_routes_delegate_to_application_services_instead_of_duplicating_orc
             if isinstance(node, ast.Attribute) and node.attr in forbidden_attrs
         }
     )
-    assert not found_attrs, f"web_api/migration.py must delegate orchestration to application.migration: {found_attrs}"
+    assert not found_attrs, f"web_api/conversion.py must delegate to ConversionEngine: {found_attrs}"
 
 
 def test_web_uses_pair_application_facade_for_migration_semantics():
@@ -113,9 +103,8 @@ def test_web_uses_pair_application_facade_for_migration_semantics():
             for name in iter_imported_modules(path, include_aliases=False)
             if any(within_package(name, package) for package in PAIR_PACKAGES)
         }
-        forbidden = pair_imports - {f"{package}.application" for package in PAIR_PACKAGES}
-        if forbidden:
-            violations[str(path.relative_to(REPO_ROOT))] = sorted(forbidden)
+        if pair_imports:
+            violations[str(path.relative_to(REPO_ROOT))] = sorted(pair_imports)
 
     assert not violations, violations
 
@@ -123,11 +112,10 @@ def test_web_uses_pair_application_facade_for_migration_semantics():
 def test_web_composition_root_delegates_migration_routes():
     source = (SRC_ROOT / "web.py").read_text(encoding="utf-8")
 
-    assert "register_migration_routes(" in source
-    assert "register_palo_alto_to_fortigate_routes(" in source
-    assert "register_fortigate_to_checkpoint_routes(" in source
-    assert "migration_planner_registry=migration_planners" in source
-    assert "object_reuse_classifier=classify_target_object_reuse" in source
+    assert "register_conversion_routes(" in source
+    assert "register_migration_routes(" not in source
+    assert "register_palo_alto_to_fortigate_routes(" not in source
+    assert "migration_planners" not in source
     assert "@app.route('/api/migration/" not in source
     assert "@app.route('/api/deploy'" not in source
     assert "@app.route('/api/validate-candidate'" not in source

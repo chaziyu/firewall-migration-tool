@@ -8,9 +8,37 @@ from typing import Any
 
 from ..models import MigrationDecision, PlannedItem, PlanningStatus, TargetAction, ValidationStatus, stable_id
 from ..semantics.address_space import AddressSpace
-from ..target.snapshot import canonical_semantic_fingerprint
 from .naming import DeterministicNamingRegistry
 from .source_scope import ScopedASAConfig
+
+
+def canonical_semantic_fingerprint(section: str, settings: dict[str, tuple[str, ...]]) -> tuple[Any, ...]:
+    """Build a canonical semantic fingerprint ignoring comments/UUIDs."""
+    normalized: list[tuple[str, tuple[str, ...]]] = []
+    for k in sorted(settings):
+        if k in {"uuid", "comment", "comments", "name", "status"}:
+            continue
+        vals = tuple(str(x) for x in settings[k])
+        if k in {"subnet", "dst"} and len(vals) == 2:
+            try:
+                net = ip_network(f"{vals[0]}/{vals[1]}", strict=False)
+                vals = (str(net.network_address), str(net.netmask))
+            except ValueError:
+                pass
+        elif k in {"ip6"} and len(vals) == 1:
+            try:
+                vals = (str(ip_network(vals[0], strict=False)),)
+            except ValueError:
+                pass
+        elif k in {"start-ip", "end-ip", "startip", "endip", "extip", "mappedip"} and len(vals) == 1:
+            try:
+                vals = (str(ip_address(vals[0])),)
+            except ValueError:
+                pass
+        elif k in {"member"}:
+            vals = tuple(sorted(vals))
+        normalized.append((k, vals))
+    return (section, tuple(normalized))
 
 
 @dataclass

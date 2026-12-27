@@ -8,7 +8,7 @@ from ..models import CPPANPlanItem
 from .naming import DeterministicNamingRegistry, item_key
 from .objects import ObjectPlanResult, ref_uid_name
 from .services import ServicePlanResult, ensure_predefined_service
-from .source_scope import ScopedCheckPointConfig
+from ...checkpoint_source_scope import ScopedCheckPointConfig
 from ...checkpoint_static_match import resolve_index, special_any
 
 

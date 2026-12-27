@@ -1,4 +1,4 @@
-"""Explicit placement requirements presented before review."""
+"""Editable source-only mapping choices for the prepared design."""
 from .planning.source_scope import identity, in_scope, select_source_scope, source_scopes
 from .planning.policies import policy_manual_reasons
 from .planning.security_profiles import collect_rule_profile_refs
@@ -7,8 +7,7 @@ from fwmigrate.vendors.palo_alto.transform.effective_values import effective_val
 
 
 def build_mapping_requirements(source, derived, options):
-    scope, findings = select_source_scope(source, options)
-    manual = []
+    scope, _ = select_source_scope(source, options)
     rows = [{"key": "source_scope", "label": "Source device / VSYS", "choices": source_scopes(source), "value": options.source_scope},
             {"key": "vdom", "label": "Target VDOM", "value": options.vdom}]
     if scope is not None:
@@ -40,7 +39,6 @@ def build_mapping_requirements(source, derived, options):
             if name in tunnel_interfaces:
                 continue
             if len(matches) == 1 and matches[0].interface_family not in {"ethernet", "aggregate-ethernet", "loopback"}:
-                manual.append({"source_name": name, "reasons": ["Only Layer 3 ethernet, aggregate-ethernet, VLAN units and loopback interfaces are supported."]})
                 continue
             rows.append({"key": f"interfaces:{name}", "label": f"Interface: {name}", "value": options.interfaces.get(name)})
         default_rules = any(in_scope(r, scope) for r in source.default_security_rules)
@@ -59,7 +57,6 @@ def build_mapping_requirements(source, derived, options):
                         "value": options.security_profiles.get(f"{kind}:{name}"),
                     })
             if reasons or profile_errors:
-                manual.append({"source_name": rule.name, "reasons": list(dict.fromkeys([*reasons, *profile_errors]))})
                 continue
             key = identity(rule, "policy")
             for field, values in POLICY_CHOICES.items():
@@ -67,10 +64,4 @@ def build_mapping_requirements(source, derived, options):
                     rows.append({"key": f"policy:{key}:{field}", "label": f"{rule.name}: omitted {field} — explicit target choice",
                                  "policy_key": key, "field": field, "choices": values,
                                  "value": options.policy_settings.get(key, {}).get(field)})
-    def visible(items):
-        return scope is not None and any(in_scope(item, scope) for item in items)
-    return {"decisions": rows, "findings": list(findings), "source_scopes": source_scopes(source),
-            "manual": manual,
-            "has_schedules": visible(source.schedules),
-            "has_dnat": visible([r for r in source.nat_rules if r.destination_translation is not None]),
-            "has_pool_snat": visible([r for r in source.nat_rules if r.source_translation is not None and getattr(r.source_translation, "translated_addresses", None)])}
+    return rows

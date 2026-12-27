@@ -369,7 +369,11 @@ class _LazyFlaskWSGI:
             return self._serve_desktop_transfer(method, path_info, start_response)
         if (
             self._require_desktop_token and self._transfer_store is not None
-            and method == "POST" and self._same_origin(environ)
+            and ((method == "POST" and self._same_origin(environ)) or (
+                method == "GET" and path_info.startswith("/api/conversion/") and path_info.endswith("/export")
+                and (self._same_origin(environ) or (not environ.get("HTTP_ORIGIN")
+                     and environ.get("HTTP_SEC_FETCH_SITE") == "same-origin"))
+            ))
             and environ.get("HTTP_X_DESKTOP_TRANSFER") == "1"
         ):
             environ["fwmigrate.register_artifact"] = self._transfer_store.register_artifact

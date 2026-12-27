@@ -120,6 +120,12 @@ class CompactFortiGateTree:
     def unknown_commands(self) -> list[UnknownCommandNode]:
         return []
 
+    @property
+    def has_top_level_unknown_commands(self) -> bool:
+        # The compact AST preserves unknown command IDs even though this
+        # adapter does not materialize their values.
+        return bool(self._top_info[2])
+
     def memory_usage_bytes(self) -> int:
         if self._released:
             return 0

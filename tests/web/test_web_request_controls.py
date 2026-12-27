@@ -14,7 +14,7 @@ def test_shared_bucket_uses_remote_addr_and_ignores_forwarded_headers():
     client = app.test_client()
     assert client.post('/api/preview').status_code == 400
     assert client.post('/api/extract/excel').status_code == 400
-    denied = client.post('/api/migrate', headers={'X-Forwarded-For': '192.0.2.99'})
+    denied = client.post('/api/migration/design/generate', headers={'X-Forwarded-For': '192.0.2.99'})
     assert denied.status_code == 429
     assert denied.json['error_code'] == 'rate_limit_exceeded'
     assert 1 <= int(denied.headers['Retry-After']) <= 60

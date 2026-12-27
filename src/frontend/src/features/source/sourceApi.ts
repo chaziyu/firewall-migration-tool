@@ -17,8 +17,6 @@ import {
 export {
   getSessionEpoch,
   getSourceDigest,
-  postMigrationBlob,
-  postMigrationJson,
   rememberSourceDigest,
   resetSourceSessionState,
 } from '../../api/client'
@@ -48,7 +46,7 @@ import type {
   SslToIpsecResponse,
   WhereUsedResponse,
 } from './types'
-export { loadMigrationPairs } from '../migration/pairApi'
+export { listConversionPairs } from '../conversion/conversionApi'
 
 const sourceEvidenceIds = new WeakMap<object, number>()
 const sourceEvidenceKeys = new WeakMap<object, string>()

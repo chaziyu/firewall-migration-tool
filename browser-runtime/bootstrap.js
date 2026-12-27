@@ -14,7 +14,7 @@
   let sequence = 0;
   let workerGeneration = 0;
   const markerKey = 'fwmigrate-browser-operation-v1';
-  const stages = new Set(['startup', 'preview', 'migration', 'export', 'analysis']);
+  const stages = new Set(['startup', 'preview', 'conversion', 'export', 'analysis']);
   const operations = new Map();
   const timings = [];
   let startupInProgress = true;
@@ -44,7 +44,7 @@
 
   // Only fixed stage names and numeric timings; no paths, filenames, configs,
   // credentials or response bodies are retained or transmitted.
-  const stageOf = path => path.startsWith('/api/migration') || path === '/api/migrate' ? 'migration' :
+  const stageOf = path => (path === '/api/conversion' || path.startsWith('/api/conversion/')) ? 'conversion' :
     path.startsWith('/api/preview') ? 'preview' : path.startsWith('/api/extract') ? 'export' : 'analysis';
   Object.defineProperty(globalThis, 'fwmigrateBrowserDiagnostics', {
     value: () => timings.map(row => ({...row})),

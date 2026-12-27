@@ -35,3 +35,73 @@ def test_split_wheel_validation_requires_every_group(tmp_path):
     next(tmp_path.glob("fwmigrate_wasm_excel-*.whl")).unlink()
     with pytest.raises(ValueError, match="Missing WASM wheel for excel"):
         verify_split(tmp_path)
+
+
+def test_managed_wheel_manifest_detects_stale_and_corrupt_groups(tmp_path):
+    from scripts.build.build_wasm_exts import GROUPS, WASM_ABI
+    from scripts.build.prepare_wasm import (
+        artifact_name, source_fingerprints, valid_groups, verify_coverage, write_manifest,
+    )
+
+    fingerprints = source_fingerprints()
+    assert fingerprints == source_fingerprints()
+    assert artifact_name(fingerprints) == artifact_name(dict(reversed(list(fingerprints.items()))))
+    for group, names in GROUPS.items():
+        path = tmp_path / f"fwmigrate_wasm_{group}-0.0.1-cp314-cp314-{WASM_ABI}.whl"
+        with zipfile.ZipFile(path, "w") as archive:
+            for module in native_extension_modules():
+                if module.rsplit(".", 1)[-1] in names:
+                    archive.writestr(module.replace(".", "/") + ".cpython-314-wasm32-emscripten.so", b"\0asm")
+    assert valid_groups(tmp_path, fingerprints) == {}
+    write_manifest(tmp_path, fingerprints)
+    assert set(valid_groups(tmp_path, fingerprints)) == set(GROUPS)
+    stale = {**fingerprints, "core": "changed"}
+    assert set(valid_groups(tmp_path, stale)) == {"tsf", "excel"}
+    assert artifact_name(stale) != artifact_name(fingerprints)
+    next(tmp_path.glob("fwmigrate_wasm_excel-*.whl")).write_bytes(b"corrupt")
+    assert set(valid_groups(tmp_path, fingerprints)) == {"tsf", "core"}
+    with pytest.raises(zipfile.BadZipFile):
+        verify_coverage(tmp_path)
+
+
+def test_prepare_reuses_valid_groups_and_recovers_missing_wheel(tmp_path, monkeypatch):
+    from scripts.build import prepare_wasm
+    from scripts.build.build_wasm_exts import GROUPS, WASM_ABI
+
+    managed = tmp_path / "managed"
+    managed.mkdir()
+    fingerprints = {group: group + "-source" for group in GROUPS}
+    monkeypatch.delenv("FWMIGRATE_WASM_WHEEL", raising=False)
+    monkeypatch.setattr(prepare_wasm, "MANAGED", managed)
+    monkeypatch.setattr(prepare_wasm, "source_fingerprints", lambda: fingerprints)
+
+    def make_group(directory, group):
+        path = directory / f"fwmigrate_wasm_{group}-0.0.1-cp314-cp314-{WASM_ABI}.whl"
+        with zipfile.ZipFile(path, "w") as archive:
+            for module in native_extension_modules():
+                if module.rsplit(".", 1)[-1] in GROUPS[group]:
+                    archive.writestr(module.replace(".", "/") + ".cpython-314-wasm32-emscripten.so", b"\0asm")
+
+    for group in GROUPS:
+        make_group(managed, group)
+    prepare_wasm.write_manifest(managed, fingerprints)
+    calls = []
+
+    def download(path, sources):
+        calls.append("download")
+        assert sources == fingerprints
+        return False
+
+    def build(path):
+        calls.append("build")
+        assert {prepare_wasm.wheel_group(wheel) for wheel in path.glob("*.whl")} == {"tsf", "core"}
+        make_group(path, "excel")
+
+    monkeypatch.setattr(prepare_wasm, "download_matching", download)
+    monkeypatch.setattr(prepare_wasm, "build_missing", build)
+    prepare_wasm.prepare()
+    assert calls == []
+    next(managed.glob("fwmigrate_wasm_excel-*.whl")).unlink()
+    prepare_wasm.prepare()
+    assert calls == ["download", "build"]
+    assert set(prepare_wasm.valid_groups(managed, fingerprints)) == set(GROUPS)

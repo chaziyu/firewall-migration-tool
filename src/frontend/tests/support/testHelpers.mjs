@@ -128,7 +128,7 @@ export function createHookHarness() {
 export function createSourceReportMocks(hooks, overrides = {}) {
   const { getEvidenceIdentity } = loadCjs('../src/features/source/sourceApi.ts', {
     '../../api/client': {},
-    '../migration/pairApi': {},
+    '../conversion/conversionApi': {},
     './checkpointBackupApi': {},
   })
   const useVirtualRows = loadCjs('../src/components/common/useVirtualRows.ts', {
@@ -288,8 +288,8 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     '../SingletonPropertyGrid': { SingletonPropertyGrid },
     './SslToIpsecPanel': { SslToIpsecPanel: 'SslToIpsecPanel' },
     '../SslToIpsecPanel': { SslToIpsecPanel: 'SslToIpsecPanel' },
-    '../migration/UnifiedMigrationWorkflow': { UnifiedMigrationWorkflow: 'UnifiedMigrationWorkflow' },
-    '../../migration/UnifiedMigrationWorkflow': { UnifiedMigrationWorkflow: 'UnifiedMigrationWorkflow' },
+    '../conversion/ConversionWorkspace': { ConversionWorkspace: 'ConversionWorkspace' },
+    '../../conversion/ConversionWorkspace': { ConversionWorkspace: 'ConversionWorkspace' },
     '../sanitizer/ConfigurationSanitizerPanel': { ConfigurationSanitizerPanel: 'ConfigurationSanitizerPanel' },
     '../../components/common/DataTable': { DataTable },
     '../../components/common/tabKeyboard': {},

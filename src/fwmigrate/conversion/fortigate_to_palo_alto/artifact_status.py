@@ -16,7 +16,7 @@ def classify_artifact_status(rendered, *, pending_mapping_issues=(), coverage=No
     counts = report.get("counts", {})
     if pending_mapping_issues:
         return PANArtifactStatus.NEEDS_MAPPING
-    if coverage is not None and not coverage.get("complete", False):
+    if coverage is not None and not coverage.get("scope_complete", coverage.get("complete", False)):
         return PANArtifactStatus.PARTIAL
     if dispositions.get("BLOCK", 0):
         return PANArtifactStatus.PARTIAL

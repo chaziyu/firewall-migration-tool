@@ -61,7 +61,6 @@ class ASAFGMigrationOptions:
     authorized_configure_interfaces: tuple[str, ...] = ()
     allow_management_allowaccess: dict[str, tuple[str, ...]] = field(default_factory=dict)
     allow_same_security_override: bool = False
-    strict_target_snapshot: bool = True
 
     def __post_init__(self) -> None:
         safe_cli_text(self.target_vdom, limit=31)
@@ -106,5 +105,4 @@ class ASAFGMigrationOptions:
             "central_nat_verified": self.central_nat_verified,
             "authorized_configure_interfaces": list(self.authorized_configure_interfaces),
             "allow_same_security_override": self.allow_same_security_override,
-            "strict_target_snapshot": self.strict_target_snapshot,
         }

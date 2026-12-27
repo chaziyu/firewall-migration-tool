@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import logging
 import secrets
+from time import perf_counter
 from typing import Any
 
 from flask import current_app, has_app_context, has_request_context, request, session
@@ -10,7 +14,8 @@ from flask import current_app, has_app_context, has_request_context, request, se
 from fwmigrate.application.contracts import AnalysisResult, SourceInput
 from fwmigrate.application.dependencies import ApplicationDependencies, build_application_dependencies
 from fwmigrate.application.errors import SourceCacheExpired, SourceDecodeError, SourceLimitError
-from fwmigrate.application.migration.design import clone_analysis, require_complete_collection
+from fwmigrate.conversion.engine import require_complete_collection
+from fwmigrate.conversion.registry import conversion_pairs
 from fwmigrate.application.source.intake import (
     SourceIntakeService,
     compute_source_digest,  # noqa: F401
@@ -18,8 +23,6 @@ from fwmigrate.application.source.intake import (
 )
 from fwmigrate.collection import source_collectors
 from fwmigrate.collection.snapshot import MAX_BYTES
-from fwmigrate.conversion import migration_planners
-from fwmigrate.conversion.workflow_registry import migration_workflows
 from fwmigrate.source_reporting import source_reporters
 from .reporting import ConfigurationDecodeError, SourceSizeError
 
@@ -92,8 +95,7 @@ def build_app_dependencies(*, collector_registry: Any = None, use_cache: bool = 
         base=base,
         source_reporters=source_reporters,
         source_collectors=active_collectors,
-        migration_planners=migration_planners,
-        migration_workflows=migration_workflows,
+        conversion_pairs=conversion_pairs,
         analysis_cache=analysis_cache,
         sealed_source_store=sealed_source_store,
         source_session_store=source_session_store,
@@ -191,7 +193,9 @@ def analyze_request_source(payload, vendor, *, target=False, metrics=None, use_c
 
 def _clone_preview(entry):
     """Give pair-specific transforms their own mutable view of cached analysis."""
-    return clone_analysis(entry)
+    from copy import deepcopy
+
+    return deepcopy(entry.analysis)
 
 
 def _require_complete_collection(entry):
@@ -216,3 +220,46 @@ def resolve_entry_source_text(entry: AnalysisResult) -> str:
         if text is not None:
             return text
     raise ValueError("Source configuration text is unavailable")
+
+
+def cached_migration_review(entry, options, builder):
+    """Retain deterministic offline review work in the existing bounded analysis cache.
+
+    Source evidence has already been resolved through request-owned evidence.
+    No plan or approval supplied by the caller enters this cache.
+    """
+    def build():
+        started = perf_counter()
+        try:
+            return builder(entry.analysis, options, entry.source_digest)
+        finally:
+            logging.getLogger(__name__).debug(
+                "migration review %s built in %.1f ms",
+                builder.__module__, (perf_counter() - started) * 1000,
+            )
+
+    cache = build_app_dependencies(use_cache=True).analysis_cache
+    session_id = _source_session_id()
+    if cache is None or not entry.cache_key or not session_id:
+        return build()
+
+    # Keep list order and mapping insertion order: any input difference can
+    # safely miss the cache, but must never reuse a different design.
+    context = {
+        "source": (
+            entry.source_vendor, entry.source_digest, entry.evidence_id,
+            str(entry.collection_status),
+        ),
+        "options": options,
+    }
+    digest = hashlib.sha256(json.dumps(context, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+    key = f"migration.review.{session_id}.{builder.__module__}.{digest}"
+    started = perf_counter()
+    review = cache.get_or_build_derived(*entry.cache_key, key, build)
+    logging.getLogger(__name__).debug(
+        "migration review %s resolved in %.1f ms",
+        builder.__module__, (perf_counter() - started) * 1000,
+    )
+    # Callers may remove internal fields before JSON projection, not mutate
+    # the retained review or its plan.
+    return dict(review)

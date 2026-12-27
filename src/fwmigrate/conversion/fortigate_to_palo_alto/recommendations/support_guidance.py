@@ -70,12 +70,10 @@ def _warning_guidance(item, warning, decision_keys):
     name = match.group(1) if match else None
     for needle, code, resolution, title, action in (
         ('could not be parsed', 'SOURCE_VALUE_INVALID', 'SOURCE_CORRECTION', 'Correct source data', 'Upload a corrected source export; explicit malformed data cannot be inferred.'),
+        ('source administrative access omitted', 'MANAGEMENT_ACCESS_OMITTED', 'MANUAL_TARGET_DESIGN', 'Complete management access', 'Review source protocols and explicitly restrict permitted management networks before assigning a target profile.'),
+        ('source interface telemetry omitted', 'TELEMETRY_OMITTED', 'MANUAL_TARGET_DESIGN', 'Complete monitoring', 'Configure equivalent target NetFlow or other monitoring; verify collector and sampling settings.'),
         ('management-profile decision', 'MANAGEMENT_PROFILE_REQUIRED', 'MANUAL_TARGET_DESIGN', 'Review management profiles', 'Generate reviewed profiles or assign existing profiles once per protocol group.'),
         ('ssl/ssh inspection', 'DECRYPTION_DESIGN_REQUIRED', 'MANUAL_TARGET_DESIGN', 'Review inspection and decryption', 'Review the source SSL/SSH profile and its target decryption/certificate prerequisites.'),
-        ('existing-target prerequisite', 'VPN_PREREQUISITE_REQUIRED', 'MANUAL_TARGET_DESIGN', 'Review VPN prerequisites', 'Confirm existing target VPNs only when their authentication and selectors are already configured.'),
-        ('ipsec pfs state', 'VPN_PARAMETERS_REQUIRED', 'MANUAL_TARGET_DESIGN', 'Review missing VPN parameters', 'Apply verified source-version values or review the grouped VPN parameter choices.'),
-        ('explicit or reviewed lifetime', 'VPN_PARAMETERS_REQUIRED', 'MANUAL_TARGET_DESIGN', 'Review missing VPN parameters', 'Review the grouped VPN lifetime choices.'),
-        ('one explicit supported dh group', 'VPN_PARAMETERS_REQUIRED', 'MANUAL_TARGET_DESIGN', 'Review missing VPN parameters', 'Review the grouped VPN DH choices.'),
         ('source-only', 'SOURCE_ONLY_EVIDENCE', 'SOURCE_ONLY', 'Preserved source evidence', 'Source-only metadata remains in the report.'),
     ):
         if needle in lower:
@@ -132,28 +130,41 @@ def build_support_guidance(plan, validation, decisions, target_findings=()):
     decision_keys = frozenset(item.key for item in decisions.decisions if item.mode.value != "UNSUPPORTED")
     known_whys = set()
     for item in items:
-        # Keep the existing first-match order when source identities overlap.
-        by_source.setdefault((item.source_vdom, item.source_name), item)
+        by_source.setdefault((item.source_vdom, item.source_kind, item.source_name, item.source_policy_id), item)
         for warning in getattr(item, "warnings", ()):
             result.append(_warning_guidance(item, warning, decision_keys))
-            known_whys.add(warning)
+            known_whys.add((item.source_vdom, item.source_kind, item.source_name, item.source_policy_id, warning))
     for issue in getattr(validation, "issues", ()) if validation else ():
         ref = issue.source
-        item = by_source.get((ref.source_vdom, ref.source_name))
+        if issue.code.startswith("VPN_") or issue.code == "invalid_vpn_candidate":
+            action = {
+                "VPN_AUTHENTICATION_REQUIRED": "Configure the pre-shared key securely on the target, then verify peer identity and routing before enabling forwarding.",
+                "VPN_SOURCE_DEFAULT_UNVERIFIED": "Provide explicit source settings or independently complete, version-matched source evidence.",
+                "VPN_ORPHAN_PHASE2": "Verify the Phase 1 parent and Phase 2 ownership in the same VDOM.",
+                "VPN_SOURCE_AMBIGUOUS": "Resolve duplicate source identities or target interface and gateway allocations.",
+                "VPN_LOCAL_ENDPOINT_UNRESOLVED": "Verify the source endpoint and its mapped target interface and routing ownership.",
+                "VPN_PEER_UNRESOLVED": "Verify the explicit peer address or FQDN in the source.",
+                "VPN_PHASE2_CRYPTO_CONFLICT": "Review the incompatible Phase 2 settings and forwarding design before splitting tunnels.",
+                "VPN_SELECTOR_OVERLAP": "Review overlapping selectors and preserve the intended security association boundaries.",
+                "VPN_SELECTOR_LIMIT_EXCEEDED": "Review selector cardinality and target limits before designing the tunnel.",
+            }.get(issue.code, "Review the affected VPN setting and design an explicitly supported target equivalent.")
+            result.append(_guidance(ref, issue.code, "MANUAL_TARGET_DESIGN", "Review site-to-site VPN",
+                                    issue.message, action, "the VPN semantics and target prerequisites are verified"))
+            continue
+        identity = (ref.source_vdom, ref.source_kind, ref.source_name, ref.source_policy_id)
+        item = by_source.get(identity)
         if item is None:
             continue
-        if issue.code in {"missing_target_vsys", "missing_virtual_router", "missing_route_interface"}:
+        evidence_key = (*identity, issue.message)
+        if evidence_key not in known_whys:
             result.append(_warning_guidance(item, issue.message, decision_keys))
-            known_whys.add(issue.message)
-        elif issue.message not in known_whys:
-            result.append(_warning_guidance(item, issue.message, decision_keys))
-            known_whys.add(issue.message)
+            known_whys.add(evidence_key)
     for finding in target_findings:
         try:
-            source_vdom, _, source_name, _ = json.loads(finding.decision_key)
+            source_vdom, source_kind, source_name, _ = json.loads(finding.decision_key)
         except (TypeError, ValueError, json.JSONDecodeError):
-            source_vdom = source_name = None
-        item = by_source.get((source_vdom, source_name))
+            continue
+        item = by_source.get((source_vdom, source_kind, source_name, None))
         if item is None:
             continue
         result.append(_guidance(item, finding.code, "TARGET_CONFLICT", "Target evidence conflict", finding.message,
@@ -162,14 +173,14 @@ def build_support_guidance(plan, validation, decisions, target_findings=()):
                                 finding.decision_key if finding.decision_key in decision_keys else None))
     unique = {}
     for entry in result:
-        unique[(entry.source_vdom, entry.source_kind, entry.source_name, entry.code, entry.decision_key)] = entry
+        unique[(entry.source_vdom, entry.source_kind, entry.source_name, entry.source_policy_id, entry.code, entry.decision_key, entry.why)] = entry
     return tuple(unique.values())
 
 
 def _items(plan):
     if plan is None:
         return
-    for name in ("addresses", "address_groups", "services", "service_groups", "schedules", "interfaces", "zones", "static_routes", "dhcp_servers", "security_rules", "nat_rules", "ike_crypto_profiles", "ipsec_crypto_profiles", 'ike_gateways', 'ipsec_tunnels', 'management_profiles'):
+    for name in ("addresses", "address_groups", "services", "service_groups", "schedules", "interfaces", "zones", "static_routes", "dhcp_servers", "security_rules", "nat_rules", 'management_profiles'):
         yield from getattr(plan, name)
 
 

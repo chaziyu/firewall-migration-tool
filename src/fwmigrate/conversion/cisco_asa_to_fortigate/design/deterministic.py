@@ -2,30 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
-
-from ..models import ASAFGMigrationPlan, PlannedItem, stable_digest
-
-
-def compute_plan_digest(plan: ASAFGMigrationPlan) -> str:
-    payload = {
-        "source_vendor": plan.source_vendor,
-        "target_vendor": plan.target_vendor,
-        "target_version": plan.target_version,
-        "target_vdom": plan.target_vdom,
-        "vdom_mode": plan.vdom_mode,
-        "scope": plan.scope.to_dict() if plan.scope else None,
-        "items": [item.to_dict() for item in plan.items],
-        "decisions": [d.to_dict() for d in plan.decisions],
-        "findings": list(plan.findings),
-        "target_requirements": plan.target_requirements,
-    }
-    return stable_digest(payload)
-
-
-def finalize_deterministic_plan(plan: ASAFGMigrationPlan) -> ASAFGMigrationPlan:
-    digest = compute_plan_digest(plan)
-    return replace(plan, plan_digest=digest)
+from ..models import PlannedItem
 
 
 def sort_items_deterministically(items: tuple[PlannedItem, ...]) -> tuple[PlannedItem, ...]:

@@ -91,10 +91,8 @@ def _extract_phase1(
         )
 
         for key in _PHASE1_SECRET_FIELDS:
-            raw_extra.pop(
-                key,
-                None,
-            )
+            for spelling in (key, f"unparsed_{key}", f"unsupported_append_{key}"):
+                raw_extra.pop(spelling, None)
 
         attributes["raw_extra"] = raw_extra
 

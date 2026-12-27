@@ -12,6 +12,8 @@ on:
       - '.python-version'
       - '.node-version'
       - 'scripts/build/**'
+      - 'scripts/web/**'
+      - 'Run Static Web.bat'
       - 'scripts/deployment/windows-server/web.config'
       - '.github/workflows/build-static-web.yml'
       - '.github/workflows/cloudflare.yml'
@@ -68,7 +70,7 @@ jobs:
         run: python -m pip install -e . pytest
 
       - name: Restore native extension binaries and fingerprints
-        uses: actions/cache@v4
+        uses: actions/cache@v6.1.0
         with:
           path: |
             src/fwmigrate/**/*_native*.so
@@ -84,7 +86,7 @@ jobs:
       - name: Test Cloudflare edge security
         run: node --test browser-runtime/cloudflare/worker.test.mjs
 
-      - name: Test browser migration transport
+      - name: Test browser conversion transport
         run: python -m unittest discover -s browser-runtime -p 'test_*.py'
 
       - name: Test FortiGate route and packet trace regressions
@@ -95,6 +97,16 @@ jobs:
         run: |
           python -m pytest -q tests/tsf/test_tsf_core.py tests/web/test_tsf_api.py tests/web/test_fmc_backup_routes.py tests/collection/cisco_ftd/test_fmc_backup_archive.py tests/tooling/test_build_wasm_exts.py tests/infrastructure/test_native_runtime.py
 
+      - name: Test unified conversion reuse and overlap proofs
+        run: >-
+          python -m pytest -q
+          tests/web/test_source_cache_api.py::test_migration_review_cache_is_session_and_evidence_bound
+          tests/web/test_unified_conversion_api.py
+          tests/conversion/test_unified_conversion_engine.py
+          tests/conversion/test_all_six_pairs_production.py
+          tests/conversion/palo_alto_to_fortigate/test_nat_match_proof.py
+          tests/conversion/palo_alto_to_fortigate/test_nat_and_vpn.py
+          tests/conversion/fortigate_to_palo_alto/test_snat_precedence_proof.py
       - name: Test workbook and report parity
         run: python -m pytest -q tests/reporting/test_engineer_excel.py tests/reporting/test_excel_pipeline_review_regressions.py tests/vendors/fortigate/test_operational_settings.py
 
@@ -108,21 +120,21 @@ jobs:
 
       - name: Restore tsf WASM wheel
         id: wasm-tsf
-        uses: actions/cache@v4
+        uses: actions/cache@v6.1.0
         with:
           path: ${{ runner.temp }}/fmt-wasm/fwmigrate_wasm_tsf-*.whl
           key: wasm-tsf-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build/build_wasm_exts.py', 'scripts/build/build_native_exts.py', '.python-version', '.github/workflows/build-static-web.yml', 'src/fwmigrate/**/*.h', 'src/fwmigrate/**/*.hpp', 'src/fwmigrate/tsf/_tsf_native.cpp') }}
 
       - name: Restore excel WASM wheel
         id: wasm-excel
-        uses: actions/cache@v4
+        uses: actions/cache@v6.1.0
         with:
           path: ${{ runner.temp }}/fmt-wasm/fwmigrate_wasm_excel-*.whl
           key: wasm-excel-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build/build_wasm_exts.py', 'scripts/build/build_native_exts.py', '.python-version', '.github/workflows/build-static-web.yml', 'src/fwmigrate/**/*.h', 'src/fwmigrate/**/*.hpp', 'src/fwmigrate/source_reporting/_fast_xlsx_native.cpp') }}
 
       - name: Restore core WASM wheel
         id: wasm-core
-        uses: actions/cache@v4
+        uses: actions/cache@v6.1.0
         with:
           path: ${{ runner.temp }}/fmt-wasm/fwmigrate_wasm_core-*.whl
           key: wasm-core-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build/build_wasm_exts.py', 'scripts/build/build_native_exts.py', '.python-version', '.github/workflows/build-static-web.yml', 'src/fwmigrate/**/*.h', 'src/fwmigrate/**/*.hpp', 'src/fwmigrate/analysis/objects/*_native.cpp', 'src/fwmigrate/sanitization/_sanitize_native.cpp', 'src/fwmigrate/vendors/fortigate/_fortigate_native.cpp', 'src/fwmigrate/vendors/juniper_srx/_juniper_native.cpp', 'src/fwmigrate/collection/checkpoint/_checkpoint_native.cpp') }}
@@ -130,7 +142,7 @@ jobs:
       - name: Cross-build missing WASM extensions
         if: steps.wasm-tsf.outputs.cache-hit != 'true' || steps.wasm-excel.outputs.cache-hit != 'true' || steps.wasm-core.outputs.cache-hit != 'true'
         run: |
-          python -m pip install pyodide-build==0.39.4
+          python -m pip install "pyodide-build==$(python -c 'from scripts.build.build_wasm_exts import PYODIDE_BUILD_VERSION; print(PYODIDE_BUILD_VERSION)')"
           python -m scripts.build.build_wasm_exts --split --reuse-existing --out-dir "$RUNNER_TEMP/fmt-wasm"
 
       - name: Verify WASM wheels
@@ -139,7 +151,7 @@ jobs:
           echo "FWMIGRATE_WASM_WHEEL=$RUNNER_TEMP/fmt-wasm" >> "$GITHUB_ENV"
 
       - name: Restore pinned Pyodide downloads
-        uses: actions/cache@v4
+        uses: actions/cache@v6.1.0
         with:
           path: browser-runtime/.cache/pyodide-*
           key: pyodide-runtime-v1-${{ runner.os }}-${{ hashFiles('browser-runtime/build.py') }}
@@ -176,7 +188,7 @@ jobs:
           echo "playwright=$version" >> "$GITHUB_OUTPUT"
 
       - name: Restore matching Chromium binaries
-        uses: actions/cache@v4
+        uses: actions/cache@v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: chromium-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.smoke-tools.outputs.playwright }}
@@ -206,9 +218,27 @@ jobs:
           curl -fsS http://127.0.0.1:8765/version.json > /dev/null
           node browser-runtime/smoke.cjs
 
+      - name: Prepare reusable WASM wheel artifact
+        id: wasm-artifact
+        if: github.workflow == 'Build Static Web Edition'
+        run: |
+          name=$(python -m scripts.build.prepare_wasm --publish "$RUNNER_TEMP/fmt-wasm")
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: Upload verified WASM wheels
+        if: github.workflow == 'Build Static Web Edition'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ${{ steps.wasm-artifact.outputs.name }}
+          path: |
+            ${{ runner.temp }}/fmt-wasm/*.whl
+            ${{ runner.temp }}/fmt-wasm/wasm-build.json
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Upload static web release package
         if: ${{ inputs.upload_release_artifact == true }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: FirewallMigrationTool-Web
           path: |
@@ -218,7 +248,7 @@ jobs:
 
       - name: Upload verified deployment artifact
         if: ${{ inputs.upload_deploy_artifact == true }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: fmt-static-web
           path: dist-web

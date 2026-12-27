@@ -145,7 +145,7 @@ def extract_fortigate_config(
         return ExtractionResult(
             config=source,
             source_objects=source_objects,
-            source_metadata=capture_source_metadata(tree),
+            source_metadata=capture_source_metadata(tree, index=index),
         )
     finally:
         release = getattr(tree, "release", None)

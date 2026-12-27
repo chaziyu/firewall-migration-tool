@@ -60,7 +60,7 @@ def vip_group_addresses(source, vdom, names):
     return tuple(dict.fromkeys(result)), tuple(warnings)
 
 
-def plan_addresses(source: Any, options: Any, derived=None) -> tuple[tuple[PlannedAddress, ...], tuple[PlannedAddressGroup, ...], tuple[MigrationIssue, ...]]:
+def plan_addresses(source: Any, options: Any, derived=None, *, include_vips=True) -> tuple[tuple[PlannedAddress, ...], tuple[PlannedAddressGroup, ...], tuple[MigrationIssue, ...]]:
     addresses = []
     groups = []
     issues = []
@@ -74,7 +74,7 @@ def plan_addresses(source: Any, options: Any, derived=None) -> tuple[tuple[Plann
         groups.append(item)
         if issue:
             issues.append(issue)
-    for vip in getattr(source, "vips", ()):
+    for vip in (getattr(source, "vips", ()) if include_vips else ()):
         ext, _, warnings = vip_translation(vip, derived)
         status, scope_warnings, issue = _scope(vip, options)
         warnings = [*scope_warnings, *warnings]

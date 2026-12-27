@@ -44,6 +44,7 @@ register_section(
         integer_fields=_fields(
             "keylife",
             "dpd-retrycount",
+            "network-id",
             "distance",
             "priority",
         ),
@@ -68,7 +69,9 @@ register_section(
             "peerid",
             "peertype", "net-device", "transport",
             "mode-cfg", "eap", "eap-identity", "xauthtype", "authusrgrp", "ipv4-start-ip", "ipv4-end-ip", "ipv4-split-include", "ipv4-split-exclude", "dns-mode", "npu-offload",
-            "comments",
+            "comments", "local-gw6", "remote-gw6", "passive-mode", "fragmentation",
+            "auto-discovery-forwarder", "auto-discovery-sender", "auto-discovery-receiver",
+            "network-overlay", "rekey", "add-route", "ppk", "auth", "ip-version",
         ),
     )
 )
@@ -77,13 +80,15 @@ register_section(
     SectionSpec(
         source_path="vpn ipsec phase1",
         list_fields=_fields("proposal", "certificate"),
-        integer_fields=_fields("keylife", "distance", "priority", "client-resume-interval"),
+        integer_fields=_fields("keylife", "distance", "priority", "client-resume-interval", "network-id"),
         integer_list_fields=_fields("dhgrp"),
         scalar_fields=_fields(
             "type", "interface", "local-gw", "remote-gw", "remotegw-ddns", "ike-version",
             "authmethod", "authmethod-remote", "mode", "nattraversal", "dpd", "dpd-retrycount",
             "dpd-retryinterval", "localid", "localid-type", "peerid", "comments", "psksecret",
             "psksecret-remote", "ppk-secret", "authpasswd", "group-authentication-secret",
+            "local-gw6", "remote-gw6", "passive-mode", "fragmentation", "auto-discovery-forwarder",
+            "auto-discovery-sender", "auto-discovery-receiver", "network-overlay", "rekey", "add-route", "ppk", "auth", "ip-version",
         ),
     )
 )
@@ -128,7 +133,7 @@ register_section(
             "replay",
             "auto-negotiate",
             "keepalive",
-            "comments",
+            "comments", "keylife-type", "encapsulation", "add-route", "route-overlap", "auth",
         ),
     )
 )
@@ -144,7 +149,7 @@ register_section(
             "diffservcode", "dst-addr-type", "dst-end-ip", "dst-end-ip6", "dst-name", "dst-name6",
             "dst-start-ip", "dst-start-ip6", "dst-subnet", "dst-subnet6", "encapsulation",
             "inbound-dscp-copy", "initiator-ts-narrow", "ipv4-df", "keepalive", "keylife-type", "l2tp",
-            "pfs", "replay", "route-overlap", "src-addr-type", "src-end-ip", "src-end-ip6", "src-name",
+            "pfs", "replay", "route-overlap", "auth", "src-addr-type", "src-end-ip", "src-end-ip6", "src-name",
             "src-name6", "src-start-ip", "src-start-ip6", "src-subnet", "src-subnet6",
         ),
     )

@@ -26,9 +26,6 @@ const PmLookupPanel = lazy(() =>
 const SecurityAuditPanel = lazy(() =>
   import('./SecurityAuditPanel').then((module) => ({ default: module.SecurityAuditPanel })),
 )
-const UnifiedMigrationWorkflow = lazy(() =>
-  import('../migration/UnifiedMigrationWorkflow').then((module) => ({ default: module.UnifiedMigrationWorkflow })),
-)
 
 const COMPACT_TAB_LABELS: Record<string, string> = {
   interface_topology: 'Topology',
@@ -417,14 +414,6 @@ export function SourceReport({
             />
           </Suspense>
         </div>
-      ) : activeSection === 'Convert / Migrate' && showConvertSection && data.source_evidence ? (
-        <Suspense fallback={<LoadingState label="Loading migration workspace…" />}>
-          <UnifiedMigrationWorkflow
-            preview={data}
-            sourceEvidence={data.source_evidence}
-            sourceKey={data.source_digest || String(data.source_evidence.source_name || data.vendor)}
-          />
-        </Suspense>
       ) : (
         <>
           <div className="report-inventory-host">

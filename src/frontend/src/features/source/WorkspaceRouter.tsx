@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, type ReactNode } from 'react'
 import type { ToolChatSnapshot } from '../chat/workspaceChatContext'
 import { AlertBox } from '../../components/common/AlertBox'
 import { Button } from '../../components/common/Button'
@@ -6,13 +6,14 @@ import { LoadingState } from '../../components/common/LoadingState'
 import type { WorkspaceMode } from '../../components/layout/Sidebar'
 import type { TsfSessionInfo } from '../tsf/types'
 import type { SourcePreviewData, SourceVendor } from './types'
-import { loadMigrationPairs } from '../migration/pairApi'
+import { listConversionPairs } from '../conversion/conversionApi'
+import { useConversion } from '../conversion/useConversion'
 
 const SourceReport = lazy(() =>
   import('../report/SourceReport').then((m) => ({ default: m.SourceReport })),
 )
-const UnifiedMigrationWorkflow = lazy(() =>
-  import('../migration/UnifiedMigrationWorkflow').then((m) => ({ default: m.UnifiedMigrationWorkflow })),
+const ConversionWorkspace = lazy(() =>
+  import('../conversion/ConversionWorkspace').then((m) => ({ default: m.ConversionWorkspace })),
 )
 const TsfExplorer = lazy(() =>
   import('../tsf/TsfExplorer').then((m) => ({ default: m.TsfExplorer })),
@@ -92,12 +93,16 @@ export function WorkspaceRouter({
   onReturnToTsf,
   onSidebarSlotChange,
 }: WorkspaceRouterProps) {
-  // The migration workspace publishes sidebar content in an effect. Keep the
-  // navigation callback stable when that effect updates the parent context.
-  const switchToReadConfig = useCallback(() => onViewChange('report'), [onViewChange])
+  const conversion = useConversion({
+    sourceVendor: preview?.vendor || '',
+    sourceId: preview?.evidence_id ?? undefined,
+    sourceDigest: preview?.source_digest,
+    sourceName: preview?.source_evidence?.source_name,
+    enabled: view === 'migration' && Boolean(preview?.source_evidence),
+  })
   useEffect(() => {
     if (import.meta.env.VITE_BROWSER_RUNTIME === '1' && view === 'migration' && !preview) {
-      void loadMigrationPairs(true).catch(() => {})
+      void listConversionPairs().catch(() => {})
     }
   }, [view, preview])
   return (
@@ -142,22 +147,18 @@ export function WorkspaceRouter({
 
       {preview && view === 'migration' && (
         <div className="workflow-panel">
-          {(vendor === 'fortigate' || vendor === 'palo_alto' || vendor === 'cisco_asa') && preview.source_evidence ? (
-            <Suspense fallback={<LoadingState label="Loading migration workflow…" />}>
-              <UnifiedMigrationWorkflow
+          {(vendor === 'fortigate' || vendor === 'palo_alto' || vendor === 'cisco_asa' || vendor === 'checkpoint') && preview.source_evidence ? (
+            <Suspense fallback={<LoadingState label="Loading conversion workspace…" />}>
+              <ConversionWorkspace
                 key={previewId}
-                preview={preview}
-                sourceEvidence={preview.source_evidence}
-                sourceKey={preview.source_digest || String(preview.source_evidence.source_name || preview.vendor)}
-                onSidebarSlotChange={onSidebarSlotChange}
-                onSwitchToReadConfig={switchToReadConfig}
+                conv={conversion}
               />
             </Suspense>
           ) : (
             <section className="source-configuration fw-landing-panel" aria-label="Convert configuration unavailable">
               <AlertBox tone="info" title={`Conversion is not available for ${vendorDisplay}`}>
                 <p>
-                  Configuration conversion currently supports FortiGate, Palo Alto PAN-OS, and Cisco ASA source configurations. You can still inspect this configuration in Read Config.
+                  Configuration conversion currently supports FortiGate, Palo Alto PAN-OS, Cisco ASA, and Check Point source configurations. You can still inspect this configuration in Read Config.
                 </p>
               </AlertBox>
               <div className="fw-landing-actions">

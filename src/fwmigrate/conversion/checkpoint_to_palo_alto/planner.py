@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from .design.proposals import propose_target_options
+from ..checkpoint_source_scope import propose_source_options as propose_target_options
 from .models import CPPANFinding, CPPANMigrationPlan, CPPANPlanItem
 from .options import CPPANMigrationOptions
 from .plan_dependencies import validate_plan
@@ -11,9 +11,9 @@ from .planning.nat import plan_nat
 from .planning.objects import plan_objects
 from .planning.policies import plan_policies
 from .planning.services import plan_services
-from .planning.source_scope import resolve_source_scope
+from ..checkpoint_source_scope import _domain_aliases, available_domains, resolve_source_scope
 from .planning.topology import plan_topology
-from .requirements import build_mapping_requirements
+from .requirements import build_mapping_requirements, topology_mapping_requirements
 from ..checkpoint_ordered_layers import flatten_ordered_layers, LayerProofError, bind_ipv4_wildcard
 
 
@@ -21,13 +21,18 @@ class CheckPointToPaloAltoPlanner:
     source_vendor = "checkpoint"
     target_vendor = "palo_alto"
 
-    def plan(self, source, derived, options=None, **kwargs):
+    def plan(self, source, derived, options=None, *, planning_scope="full"):
+        if planning_scope not in {"full", "addresses", "services", "objects"}:
+            raise ValueError("Unsupported Check Point planning scope")
+        aliases = _domain_aliases(source)
+        domains = available_domains(source, aliases=aliases)
         parsed = propose_target_options(
             source,
             options if isinstance(options, CPPANMigrationOptions) else CPPANMigrationOptions(**(options or {})),
+            planning_scope=planning_scope, domains=domains, aliases=aliases,
         )
-        decisions = build_mapping_requirements(source, parsed)
-        scoped, scope_finding = resolve_source_scope(source, parsed, derived)
+        decisions = build_mapping_requirements(source, parsed, planning_scope=planning_scope, domains=domains, aliases=aliases)
+        scoped, scope_finding = resolve_source_scope(source, parsed, derived, finding_type=CPPANFinding, planning_scope=planning_scope, domains=domains, aliases=aliases)
         if scoped is None:
             return CPPANMigrationPlan(
                 parsed.source_domain,
@@ -38,9 +43,20 @@ class CheckPointToPaloAltoPlanner:
             )
 
         naming = DeterministicNamingRegistry()
-        topology = plan_topology(scoped, naming, parsed)
-        objects = plan_objects(scoped, naming, parsed.target_vsys)
-        services = plan_services(scoped, naming, parsed.target_vsys)
+        topology = plan_topology(scoped, naming, parsed) if planning_scope == "full" else None
+        if topology:
+            decisions = (*decisions, *topology_mapping_requirements(scoped, parsed, topology))
+        objects = plan_objects(scoped, naming, parsed.target_vsys) if planning_scope != "services" else None
+        services = plan_services(scoped, naming, parsed.target_vsys) if planning_scope != "addresses" else None
+        if planning_scope != "full":
+            rows = [*(objects.items if objects else ()), *(services.items if services else ())]
+            findings = []
+            if any(not diag.complete for diag in getattr(derived, "collection_incomplete", ()) or ()):
+                rows = [replace(row, blockers=tuple(dict.fromkeys((*row.blockers, "SOURCE_COLLECTION_INCOMPLETE")))) for row in rows]
+                findings.append(CPPANFinding("SOURCE_COLLECTION_INCOMPLETE", "error",
+                    "Incomplete Check Point collection evidence must be resolved before generation.", blocking=True))
+            return validate_plan(CPPANMigrationPlan(scoped.scope_label, parsed.to_dict(), tuple(rows), decisions, tuple(findings)))
+
         policy_scope = scoped
         flattened = False
         if (len(scoped.access_layers) > 1 or scoped.inline_links) and not scoped.traffic_blockers:
@@ -130,7 +146,7 @@ class CheckPointToPaloAltoPlanner:
                 CPPANFinding(
                     code="SOURCE_COLLECTION_INCOMPLETE",
                     severity="error",
-                    message="Incomplete Check Point collection evidence must be resolved before approval.",
+                    message="Incomplete Check Point collection evidence must be resolved before generation.",
                     blocking=True,
                 )
             )

@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 from ..models import MigrationDecision, PlannedItem, PlanningStatus, TargetAction, ValidationStatus, stable_id
 from ..options import ASAPAMigrationOptions
-from ..target.snapshot import canonical_pan_fingerprint
+from .objects import canonical_pan_fingerprint
 from .naming import DeterministicNamingRegistry
 from .source_scope import ScopedASAConfig
 

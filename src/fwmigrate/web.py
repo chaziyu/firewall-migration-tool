@@ -3,7 +3,6 @@ import io
 import secrets
 import tempfile
 from typing import Any
-import uuid
 import logging
 
 from flask import Flask, Request as FlaskRequest, current_app, jsonify, request
@@ -31,25 +30,11 @@ from fwmigrate.web_support.public_errors import safe_validation_message
 
 from fwmigrate.collection.builtin import register_builtin_collectors
 from fwmigrate.collection.snapshot import MAX_BYTES
-from fwmigrate.conversion import migration_planners
-from fwmigrate.conversion.builtin import register_builtin_migration_planners, register_builtin_migration_workflows
+from fwmigrate.conversion.builtin import register_builtin_conversion_pairs
+from fwmigrate.conversion.registry import conversion_pairs
 from fwmigrate.source_reporting import source_reporters as source_reporters
 from fwmigrate.source_reporting.builtin import register_builtin_source_reporters
-from fwmigrate.web_api.migration import register_migration_routes
-from fwmigrate.web_api.migration_pairs import register_migration_pair_routes
-from fwmigrate.web_api.checkpoint_to_fortigate import register_checkpoint_to_fortigate_routes
-from fwmigrate.web_api.checkpoint_to_palo_alto import register_checkpoint_to_palo_alto_routes
-from fwmigrate.web_api.cisco_asa_to_cisco_ftd import register_cisco_asa_to_cisco_ftd_routes
-from fwmigrate.web_api.cisco_asa_to_fortigate import register_cisco_asa_to_fortigate_routes
-from fwmigrate.web_api.cisco_asa_to_palo_alto import register_cisco_asa_to_palo_alto_routes
-from fwmigrate.web_api.fortigate_to_juniper_srx import register_fortigate_to_juniper_srx_routes
-from fwmigrate.web_api.fortigate_to_cisco_asa import register_fortigate_to_cisco_asa_routes
-from fwmigrate.web_api.fortigate_to_checkpoint import register_fortigate_to_checkpoint_routes
-from fwmigrate.web_api.palo_alto_to_fortigate import register_palo_alto_to_fortigate_routes
-from fwmigrate.web_api.palo_alto_to_juniper_srx import register_palo_alto_to_juniper_srx_routes
-from fwmigrate.web_api.palo_alto_to_cisco_asa import register_palo_alto_to_cisco_asa_routes
-from fwmigrate.web_api.palo_alto_to_checkpoint import register_palo_alto_to_checkpoint_routes
-from fwmigrate.web_api.palo_alto_to_cisco_ftd import register_palo_alto_to_cisco_ftd_routes
+from fwmigrate.web_api.conversion import register_conversion_routes
 from fwmigrate.web_api.source import register_source_routes
 from fwmigrate.web_api.fmc_backup import register_fmc_backup_routes
 from fwmigrate.web_api.checkpoint_backup import register_checkpoint_backup_routes
@@ -63,19 +48,11 @@ from fwmigrate.web_support.frontend import register_frontend_routes
 
 register_builtin_collectors()
 register_builtin_source_reporters()
-register_builtin_migration_planners()
-register_builtin_migration_workflows()
+register_builtin_conversion_pairs()
 
 _LOGGER = logging.getLogger(__name__)
 
 
-def classify_target_object_reuse(*args, **kwargs):
-    """Defer importing FortiGate-to-PAN-OS reuse classification until first use."""
-    from fwmigrate.conversion.fortigate_to_palo_alto.application import (
-        classify_target_object_reuse as _classify_target_object_reuse,
-    )
-
-    return _classify_target_object_reuse(*args, **kwargs)
 
 
 class _MemoryOnlyUploadRequest(FlaskRequest):
@@ -283,19 +260,16 @@ def create_app(test_config=None):
     )
     from fwmigrate.application.dependencies import build_application_dependencies
     from fwmigrate.collection import source_collectors
-    from fwmigrate.conversion.workflow_registry import migration_workflows
 
     app.extensions['application_dependencies'] = build_application_dependencies(
         source_reporters=source_reporters,
         source_collectors=app.config.get('SOURCE_COLLECTOR_REGISTRY') or source_collectors,
-        migration_planners=migration_planners,
-        migration_workflows=migration_workflows,
+        conversion_pairs=conversion_pairs,
         analysis_cache=app.extensions['analysis_cache'],
         sealed_source_store=app.extensions['sealed_source_store'],
         source_session_store=app.extensions['source_session_store'],
         session_coordinator=app.extensions['source_session_coordinator'],
         max_source_bytes=app.config['MAX_SOURCE_BYTES'],
-        object_reuse_classifier=classify_target_object_reuse,
     )
 
     @app.after_request
@@ -353,26 +327,7 @@ def create_app(test_config=None):
     if not is_browser_runtime:
         from fwmigrate.web_api.chat import register_chat_routes
         register_chat_routes(app)
-    register_migration_pair_routes(app)
-    register_checkpoint_to_fortigate_routes(app)
-    register_checkpoint_to_palo_alto_routes(app)
-    register_cisco_asa_to_cisco_ftd_routes(app)
-    register_cisco_asa_to_fortigate_routes(app)
-    register_cisco_asa_to_palo_alto_routes(app)
-    register_fortigate_to_juniper_srx_routes(app)
-    register_fortigate_to_cisco_asa_routes(app)
-    register_fortigate_to_checkpoint_routes(app)
-    register_palo_alto_to_fortigate_routes(app)
-    register_palo_alto_to_juniper_srx_routes(app)
-    register_palo_alto_to_cisco_asa_routes(app)
-    register_palo_alto_to_checkpoint_routes(app)
-    register_palo_alto_to_cisco_ftd_routes(app)
-    register_migration_routes(
-        app,
-        migration_planner_registry=migration_planners,
-        object_reuse_classifier=classify_target_object_reuse,
-        uuid_factory=uuid.uuid4,
-    )
+    register_conversion_routes(app)
 
     @app.route('/api/session/reset', methods=['POST'])
     def reset_local_session():
@@ -394,6 +349,9 @@ def create_app(test_config=None):
         backup_workspace = app.extensions.get('fmc_backup_workspace')
         if backup_workspace is not None:
             backup_workspace.clear()
+        conversion_engine = app.extensions.get('conversion_engine')
+        if conversion_engine is not None:
+            conversion_engine.clear_all()
         tsf_cleanup = app.extensions.get('tsf_cleanup_all')
         if callable(tsf_cleanup):
             tsf_cleanup()

@@ -57,7 +57,7 @@ def validate_plan(plan):
         raise ValueError("Check Point to PAN-OS plan contains duplicate item keys")
     ordered_items(plan)
     for item in plan.items:
-        if item.target_disposition not in {None, "CREATE", "REUSE", "BLOCK"}:
+        if item.target_disposition not in {None, "CREATE", "BLOCK"}:
             raise ValueError("Invalid target disposition")
     return plan
 
@@ -67,12 +67,6 @@ def ordered_layer_keys(plan):
     if branches:
         branches.update(item.key for item in plan.items if item.source_kind == "CPAccessLayerCleanup")
     return branches
-
-
-def require_atomic_layer_selection(plan, selected):
-    group = ordered_layer_keys(plan)
-    if selected is not None and group & selected and not group <= selected:
-        raise ValueError("Ordered Check Point policy layers require complete atomic approval")
 
 
 def dispositions(plan):

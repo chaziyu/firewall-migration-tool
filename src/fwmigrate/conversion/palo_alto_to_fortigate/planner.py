@@ -17,6 +17,7 @@ from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
 
 
 INDEPENDENT_FAMILIES = frozenset({"address", "address_group", "service", "service_group", "schedule", "manual"})
+PLANNING_SCOPES = frozenset({"full", "addresses", "services", "objects"})
 
 
 def _scope_topology_blockers(items, issues, scope):
@@ -53,22 +54,34 @@ class PaloAltoToFortiGatePlanner:
     target_vendor = "fortigate"
 
     def plan(self, source, derived, options=None, **kwargs):
+        planning_scope = kwargs.pop("planning_scope", "full")
+        if kwargs or planning_scope not in PLANNING_SCOPES:
+            raise ValueError("Invalid PAN-OS planning scope")
         if not isinstance(options, FGMigrationOptions):
             options = FGMigrationOptions(**(options or {}))
         scope, scope_findings = select_source_scope(source, options)
         findings = scope_findings + profile_findings(options)
         if scope is None:
             return FGMigrationPlan(tuple(manual_inventory(source, ())), findings)
-        ctx = PlanningContext(source, derived, options, scope)
-        interfaces = plan_interfaces(ctx)
-        vpn_items, tunnel_to_phase1, consumed_vpn_sources = plan_vpn(ctx, interfaces)
-        zones = plan_zones(ctx, interfaces, tunnel_to_phase1=tunnel_to_phase1)
-        items = [*plan_addresses(ctx), *plan_services(ctx), *plan_schedules(ctx), *interfaces, *vpn_items, *zones, *plan_routes(ctx, interfaces, tunnel_to_phase1=tunnel_to_phase1)]
-        nat = plan_nat(ctx)
-        policies = link_nat_and_policies(ctx, nat, plan_policies(ctx))
-        items.extend((*nat, *policies))
-        items.extend(ctx.predefined_services.values())
-        items.extend(ctx.dnat_services.values())
+        ctx = PlanningContext(source, derived, options, scope, planning_scope=planning_scope)
+        items = []
+        if planning_scope in {"full", "addresses", "objects"}:
+            items.extend(plan_addresses(ctx))
+        if planning_scope in {"full", "services", "objects"}:
+            items.extend(plan_services(ctx))
+        consumed_vpn_sources = ()
+        if planning_scope == "full":
+            interfaces = plan_interfaces(ctx)
+            vpn_items, tunnel_to_phase1, consumed_vpn_sources = plan_vpn(ctx, interfaces)
+            zones = plan_zones(ctx, interfaces, tunnel_to_phase1=tunnel_to_phase1)
+            items.extend((*plan_schedules(ctx), *interfaces, *vpn_items, *zones,
+                          *plan_routes(ctx, interfaces, tunnel_to_phase1=tunnel_to_phase1)))
+            nat = plan_nat(ctx)
+            policies = link_nat_and_policies(ctx, nat, plan_policies(ctx))
+            items.extend((*nat, *policies))
+        else:
+            policies, zones = (), ()
+        items.extend((*ctx.predefined_services.values(), *ctx.dnat_services.values()))
         if policies:
             if options.profile.get("intrazone_fallback") == "generate":
                 items.extend(plan_default_policies(ctx, zones, policies, start_index=len(policies) + 1))
@@ -76,8 +89,11 @@ class PaloAltoToFortiGatePlanner:
                 items.append(FGPlannedItem("default-behavior:" + options.source_scope, "manual", options.source_scope,
                     "Default security and intrazone behavior", "", "default_behavior", options.vdom, "",
                     reasons=("Default security and intrazone equivalence remains manual; generated zones explicitly deny intrazone traffic.",), disposition="BLOCK"))
-        items.extend(manual_inventory(source, items, extra_represented=consumed_vpn_sources))
+        if planning_scope == "full":
+            items.extend(manual_inventory(source, items, extra_represented=consumed_vpn_sources))
         items, global_issues = _scope_topology_blockers(items, derived.relationship_issues, scope)
+        if planning_scope != "full":
+            items = [item for item in items if item.family != "manual"]
         extraction_findings = classify_extraction_findings(source.extraction_issues, items, scope)
         findings = tuple(dict.fromkeys((*findings, *(f.message for f in extraction_findings if f.scope == "GLOBAL_FATAL"))))
         if global_issues:
@@ -86,7 +102,7 @@ class PaloAltoToFortiGatePlanner:
                      if item.family not in INDEPENDENT_FAMILIES else item for item in items]
             items.append(FGPlannedItem("source-global-issues:" + options.source_scope, "manual", options.source_scope,
                 "Source topology", "", "source_topology", "", "", reasons=(reason,), disposition="BLOCK"))
-        if source.unknown_paths:
+        if planning_scope == "full" and source.unknown_paths:
             items.append(FGPlannedItem("source-unknown-paths:" + options.source_scope, "manual", options.source_scope,
                 "Unparsed PAN-OS XML paths", "", "source_unknown_paths", "", "",
                 reasons=(f"{len(source.unknown_paths)} unparsed PAN-OS XML path(s) require manual review.",), disposition="BLOCK"))

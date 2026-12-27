@@ -92,14 +92,9 @@ export function useWorkspaceLifecycle(params: {
     }
   }, [preview, tsfSession, view, vendor, file, setWorkspaceMeta])
 
-  function clearPersistedDrafts() {
-    void saveWorkspace({ deterministicDraft: null, artifact: null }).catch((cause) => onError(String(cause)))
-  }
-
   return {
     workspace,
     workspaceReady,
     vendorDisplay: VENDOR_LABELS[vendor] ?? 'Firewall',
-    clearPersistedDrafts,
   }
 }

@@ -15,12 +15,15 @@ def item_key(item):
 
 def _items(plan):
     for family in ("addresses", "address_groups", "services", "service_groups", "schedules", "interfaces", "zones",
-                   "static_routes", "dhcp_servers", "security_rules", "nat_rules", "ike_crypto_profiles", "ipsec_crypto_profiles", 'ike_gateways', 'ipsec_tunnels', 'management_profiles'):
+                   "static_routes", "dhcp_servers", "security_rules", "nat_rules", "management_profiles",
+                   "ike_crypto_profiles", "ipsec_crypto_profiles", "ike_gateways", "ipsec_tunnels"):
         yield from getattr(plan, family)
 
 
 def target_identity(item):
-    scope = item.virtual_router if item.source_object_type == 'static_route' else item.target_vsys
+    scope = (item.virtual_router if item.source_object_type == 'static_route' else
+             None if item.source_object_type in {'ike_crypto_profile', 'ipsec_crypto_profile',
+                                                 'ike_gateway', 'ipsec_tunnel'} else item.target_vsys)
     return item.source_object_type, scope, item.target_name or item.source_name
 
 
@@ -125,7 +128,7 @@ def central_nat_policy_dependencies(plan):
     return result
 
 
-def build_plan_dependency_index(plan: PANMigrationPlan, decisions) -> PANPlanDependencyIndex:
+def build_plan_dependency_index(plan: PANMigrationPlan, decisions, *, predecessors=None) -> PANPlanDependencyIndex:
     items = tuple(_items(plan))
     keys = {id(item): item_key(item) for item in items}
     identities = {}
@@ -133,10 +136,13 @@ def build_plan_dependency_index(plan: PANMigrationPlan, decisions) -> PANPlanDep
         identities.setdefault(_identity(item), []).append(item)
 
     def resolve(vsys, families, name):
-        return [entry for family in families for entry in identities.get((None if family == 'management_profile' else vsys, family, name), ())]
+        device_families = {'management_profile', 'ike_crypto_profile', 'ipsec_crypto_profile',
+                           'ike_gateway', 'ipsec_tunnel'}
+        return [entry for family in families for entry in identities.get(
+            (None if family in device_families else vsys, family, name), ())]
 
     dependents = {keys[id(item)]: [] for item in items}
-    for child, parents in policy_order_predecessors(plan).items():
+    for child, parents in (policy_order_predecessors(plan) if predecessors is None else predecessors).items():
         for parent in parents:
             dependents[item_key(parent)].append(child)
     # Mutual approval dependencies are intentional for fragments: selection
@@ -155,6 +161,10 @@ def build_plan_dependency_index(plan: PANMigrationPlan, decisions) -> PANPlanDep
     for child, parents in central_nat_policy_dependencies(plan).items():
         for parent in parents:
             dependents[item_key(parent)].append(child)
+    vip_nat_by_source = {}
+    for rule in plan.nat_rules:
+        if rule.source_kind == 'vip':
+            vip_nat_by_source.setdefault((rule.source_vdom, rule.source_name), []).append(rule)
     direct_decisions = {keys[id(item)]: [] for item in items}
     items_by_decision = {}
     for item in items:
@@ -186,17 +196,17 @@ def build_plan_dependency_index(plan: PANMigrationPlan, decisions) -> PANPlanDep
                 for name in item.destinations:
                     for address in resolve(item.target_vsys, ('address',), name):
                         if address.source_kind == 'vip':
-                            refs.extend((('nat_rule',), rule.target_name) for rule in plan.nat_rules
-                                if rule.source_kind == 'vip' and rule.source_vdom == address.source_vdom and rule.source_name == address.source_name)
+                            refs.extend((('nat_rule',), rule.target_name) for rule in
+                                vip_nat_by_source.get((address.source_vdom, address.source_name), ()))
         elif kind == "static_route" and item.interface:
-            refs = [(('interface',), item.interface)]
-        elif kind == "dhcp_server" and item.interface:
             refs = [(('interface',), item.interface)]
         elif kind == 'ike_gateway':
             refs = [(('interface',), item.interface), (('ike_crypto_profile',), item.crypto_profile)]
         elif kind == 'ipsec_tunnel':
-            refs = [(('ike_gateway',), item.ike_gateway), (('interface',), item.interface)]
-            refs += [(('ipsec_crypto_profile',), selector.crypto_profile) for selector in item.proxy_ids]
+            refs = [(('interface',), item.interface), (('ike_gateway',), item.ike_gateway),
+                    (('ipsec_crypto_profile',), item.crypto_profile)]
+        elif kind == "dhcp_server" and item.interface:
+            refs = [(('interface',), item.interface)]
         for families, name in refs:
             for dependency in resolve(item.target_vsys, families, name):
                 if dependency is not item:

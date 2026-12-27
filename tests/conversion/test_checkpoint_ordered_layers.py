@@ -63,13 +63,21 @@ def test_unsupported_intersection_logging_and_nat():
 
 
 @pytest.mark.parametrize("pair", ["checkpoint_to_fortigate", "checkpoint_to_palo_alto"])
-def test_atomic_layer_approval(pair):
+def test_atomic_layer_dispositions_block_entire_table(pair):
     from importlib import import_module
     dep = import_module(f"fwmigrate.conversion.{pair}.plan_dependencies")
-    plan = N(items=(N(key="a",source_kind="CPOrderedLayerBranch"),N(key="b",source_kind="CPOrderedLayerBranch")))
-    with pytest.raises(ValueError, match="atomic"):
-        dep.require_atomic_layer_selection(plan, {"a"})
-    dep.require_atomic_layer_selection(plan, {"a","b"})
+    def item(key, kind, blockers=(), dependencies=()):
+        return N(key=key, source_kind=kind, family="policy", section="policy", source_order=0,
+                 target_name=key, target_vdom="root", target_vsys="vsys1", blockers=blockers,
+                 dependencies=dependencies, target_disposition=None)
+    a = item("a", "CPOrderedLayerBranch")
+    b = item("b", "CPOrderedLayerBranch")
+    cleanup = item("cleanup", "CPAccessLayerCleanup")
+    child = item("child", "other", dependencies=("a",))
+    plan = N(items=(a, b, cleanup, child))
+    assert set(dep.dispositions(plan).values()) == {"CREATE"}
+    b.blockers = ("Unsupported match",)
+    assert set(dep.dispositions(plan).values()) == {"BLOCK"}
 
 
 def test_static_containment_and_cleanup_any_collision():

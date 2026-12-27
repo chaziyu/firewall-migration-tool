@@ -1,12 +1,11 @@
 """Deterministic PAN-OS 11.1 .set CLI renderer for Check Point migrations."""
 
 from dataclasses import asdict, dataclass
-import hashlib
 import json
 from pathlib import Path
 import re
 
-from ..plan_dependencies import dispositions, ordered_items, validate_plan, require_atomic_layer_selection
+from ..plan_dependencies import dispositions, ordered_items
 
 
 _VSYS_SECTIONS = frozenset(
@@ -47,7 +46,6 @@ def _format_path(tokens: tuple[str, ...], *, target_vsys: str, section: str) -> 
 class RenderedPANOS:
     commands: tuple[str, ...]
     command_text: str
-    command_sha256: str
     command_count: int
     report: dict
 
@@ -55,49 +53,27 @@ class RenderedPANOS:
 class PANSetRenderer:
     """Emit deterministic PAN-OS 11.1 .set commands; never executes live pushes."""
 
-    def render(self, plan, *, approved_items=None) -> RenderedPANOS:
-        validate_plan(plan)
+    def render(self, plan) -> RenderedPANOS:
         state = dispositions(plan)
-        selected = None if approved_items is None else set(approved_items)
-        require_atomic_layer_selection(plan, selected)
-        by_key = {item.key: item for item in plan.items}
-        if selected is not None and any(
-            k not in by_key or state[k] == "BLOCK" or not set(by_key[k].dependencies) <= selected
-            for k in selected
-        ):
-            raise ValueError("Check Point to PAN-OS selection contains blocked or missing dependencies")
-
         commands: list[str] = []
         for item in ordered_items(plan):
-            if state[item.key] != "CREATE" or (selected is not None and item.key not in selected):
+            if state[item.key] != "CREATE":
                 continue
             for path in item.set_paths:
                 commands.append(_format_path(path, target_vsys=item.target_vsys, section=item.section))
 
         command_text = "\n".join(commands) + ("\n" if commands else "")
-        command_sha256 = hashlib.sha256(command_text.encode("utf-8")).hexdigest()
 
-        records = []
-        for item in plan.items:
-            row = asdict(item)
-            row["settings"] = dict(item.settings)
-            row["dependencies"] = list(item.dependencies)
-            row["set_paths"] = [list(p) for p in item.set_paths]
-            disp = state[item.key]
-            if selected is not None and disp in {"CREATE", "REUSE"} and item.key not in selected:
-                disp = "NOT_APPROVED"
-            row["blockers"] = list(item.blockers or (() if disp != "BLOCK" else ("DEPENDENCY_BLOCKED",)))
-            row["render_disposition"] = disp
-            records.append(row)
+        records = self.describe(plan, state=state)
 
         counts = {
             name: sum(r["render_disposition"] == name for r in records)
-            for name in ("CREATE", "REUSE", "BLOCK", "NOT_APPROVED")
+            for name in ("CREATE", "BLOCK")
         }
-        satisfied = counts["CREATE"] + counts["REUSE"]
+        satisfied = counts["CREATE"]
         status = (
             "READY_WITH_MANUAL_WORK"
-            if satisfied and (counts["BLOCK"] or counts["NOT_APPROVED"] or plan.findings)
+            if satisfied and (counts["BLOCK"] or plan.findings)
             else ("READY" if satisfied else ("READY_NO_CHANGES" if not records else "BLOCKED"))
         )
 
@@ -112,17 +88,30 @@ class PANSetRenderer:
             "findings": [asdict(f) for f in plan.findings],
             "render_summary": counts,
             "command_count": len(commands),
-            "command_sha256": command_sha256,
-            "export_mode": "reviewed_offline_set",
+            "export_mode": "offline_set",
             "deployment_available": False,
         }
         return RenderedPANOS(
             commands=tuple(commands),
             command_text=command_text,
-            command_sha256=command_sha256,
             command_count=len(commands),
             report=report,
         )
+
+    def describe(self, plan, *, state=None):
+        state = dispositions(plan) if state is None else state
+        records = []
+        for item in plan.items:
+            row = asdict(item)
+            row["settings"] = dict(item.settings)
+            row["dependencies"] = list(item.dependencies)
+            row["set_paths"] = [list(p) for p in item.set_paths]
+            disp = state[item.key]
+            row["blockers"] = list(item.blockers or (() if disp != "BLOCK" else ("DEPENDENCY_BLOCKED",)))
+            row["render_disposition"] = disp
+            records.append(row)
+
+        return records
 
     def write_files(self, rendered: RenderedPANOS, output) -> None:
         folder = Path(output)

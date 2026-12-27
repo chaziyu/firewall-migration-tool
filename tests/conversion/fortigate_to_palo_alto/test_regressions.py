@@ -5,53 +5,45 @@ from __future__ import annotations
 from types import SimpleNamespace
 import pytest
 
+from fwmigrate.application.contracts import AnalysisResult
+from fwmigrate.conversion.builtin import register_builtin_conversion_pairs
+from fwmigrate.conversion.cache import ConversionCache
+from fwmigrate.conversion.engine import ConversionEngine
 from fwmigrate.conversion.fortigate_to_palo_alto import (
     FortiGateToPaloAltoPlanner,
     InterfaceMapping,
-    PANAutomationMode,
     PANMigrationOptions,
     PANMigrationStatus,
     VDOMMapping,
-    run_migration_pipeline,
 )
 from fwmigrate.conversion.fortigate_to_palo_alto.options import ZoneMapping
 from fwmigrate.conversion.fortigate_to_palo_alto.rendering.renderer import PANSetRenderer
 from fwmigrate.conversion.fortigate_to_palo_alto.models import (
     PANMigrationPlan,
     PlannedDHCPServer,
-    PlannedNATRule,
     PlannedSchedule,
     PlannedSecurityRule,
-    PlannedStaticRoute,
 )
 from fwmigrate.conversion.fortigate_to_palo_alto.plan_dependencies import (
     build_plan_dependency_index,
+    expand_plan_dependents,
     item_key,
 )
-from fwmigrate.conversion.fortigate_to_palo_alto.planning.vpn import validate_vpn_parameters
-from fwmigrate.conversion.fortigate_to_palo_alto.target.object_reuse import (
-    classify_target_object_reuse,
-)
-from fwmigrate.conversion.fortigate_to_palo_alto.target.plan_validation import (
-    PANRenderDisposition,
-    assess_target_plan,
-    validate_target_plan,
-)
+from fwmigrate.conversion.fortigate_to_palo_alto.planning.nat import _vip_external_host
+from fwmigrate.conversion.fortigate_to_palo_alto.target.plan_validation import PANRenderDisposition
 from fwmigrate.conversion.fortigate_to_palo_alto.validation import validate_plan
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 from fwmigrate.vendors.fortigate.transform.effective_values import FGEffectiveValue
-from fwmigrate.vendors.palo_alto.native import build_derived_views as build_pan_derived
-from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _register():
+    register_builtin_conversion_pairs()
 
 
 def _analyze_fgt(conf: str):
     result = FortiGateSourceReporter().analyze_source(conf)
     return result.extracted.config, result.derived
-
-
-def _analyze_pan(xml: str):
-    cfg = build_panos_config(xml)
-    return SimpleNamespace(config=cfg, derived=build_pan_derived(cfg))
 
 
 def _base_options(**kwargs):
@@ -87,14 +79,42 @@ end
     interface = next(item for item in plan.interfaces if item.source_name == "port1")
     assert not any("Secondary IPv4 activation" in warning for warning in interface.warnings)
     assert any("preserved unsupported source semantics" in warning for warning in interface.warnings)
-    vpn = next(item for item in plan.ike_crypto_profiles if item.source_name == "tunnel")
-    assert vpn.status is PANMigrationStatus.MANUAL_REVIEW
-    assert any("preserved unsupported source settings: transport" in warning for warning in vpn.warnings)
+    assert any(issue.code.startswith("VPN_") and issue.source.source_name == "tunnel"
+               for issue in plan.issues)
+    assert not any("crypto-profiles" in command for command in PANSetRenderer().render(plan).commands)
 
 
-# ---------------------------------------------------------------------------
-# 1. Wildcard mask bit polarity & delimiter conversion
-# ---------------------------------------------------------------------------
+def test_oasis_vpn_is_accounted_for_without_target_commands():
+    source = '''config vpn ipsec phase1-interface
+ edit Oasis-P1
+  set remote-gw 198.51.100.1
+  set proposal aes256-sha256
+  set dhgrp 14
+  set keylife 28800
+  set ike-version 2
+ next
+end
+config vpn ipsec phase2-interface
+ edit Oasis-P2
+  set phase1name Oasis-P1
+  set proposal aes256-sha256
+  set dhgrp 14
+  set pfs enable
+  set keylifeseconds 3600
+  set src-subnet 192.0.2.0 255.255.255.0
+  set dst-subnet 198.51.100.0 255.255.255.0
+ next
+end
+'''
+    config, derived = _analyze_fgt(source)
+    plan = FortiGateToPaloAltoPlanner().plan(config, derived, _base_options(), include_interface_zones=True,
+                                           include_configuration=True)
+    assert {(i.source.source_kind, i.source.source_name) for i in plan.issues
+            if i.code.startswith("VPN_")} == {
+                ("ipsec_phase1", "Oasis-P1"), ("ipsec_phase2", "Oasis-P2")}
+    rendered = PANSetRenderer().render(plan)
+    assert not any("crypto-profiles" in command or "ike gateway" in command or "tunnel ipsec" in command
+                   for command in rendered.commands)
 
 
 def test_wildcard_mask_inverts_bits_and_normalizes_delimiter():
@@ -131,11 +151,6 @@ end
     rendered = PANSetRenderer().render(plan)
     assert "set vsys vsys1 address WC_SPACE ip-wildcard 10.1.0.1/0.0.255.0" in rendered.commands
     assert "set vsys vsys1 address WC_SLASH ip-wildcard 10.2.0.5/0.255.0.0" in rendered.commands
-
-
-# ---------------------------------------------------------------------------
-# 2. DHCP lease timeout seconds -> minutes conversion
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -209,107 +224,6 @@ def test_validate_plan_rejects_bool_or_zero_dhcp_timeout():
         )
         validation = validate_plan(plan)
         assert any(issue.code == "invalid_dhcp_lease" for issue in validation.issues)
-
-
-# ---------------------------------------------------------------------------
-# 3. Target NAT overlap & static-route destination collision keys
-# ---------------------------------------------------------------------------
-
-
-def test_target_nat_overlap_and_route_destination_collision_block_planned_items():
-    target_xml = """
-<config>
-  <devices>
-    <entry name="localhost.localdomain" serial="00112233">
-      <network>
-        <virtual-router>
-          <entry name="vr1">
-            <routing-table>
-              <ip>
-                <static-route>
-                  <entry name="existing-default">
-                    <destination>0.0.0.0/0</destination>
-                    <nexthop><ip-address>198.51.100.1</ip-address></nexthop>
-                    <interface>ethernet1/2</interface>
-                  </entry>
-                </static-route>
-              </ip>
-            </routing-table>
-          </entry>
-        </virtual-router>
-      </network>
-      <vsys>
-        <entry name="vsys1">
-          <rulebase>
-            <nat>
-              <rules>
-                <entry name="existing-snat">
-                  <from><member>trust</member></from>
-                  <to><member>untrust</member></to>
-                  <source><member>any</member></source>
-                  <destination><member>any</member></destination>
-                  <service>any</service>
-                </entry>
-              </rules>
-            </nat>
-          </rulebase>
-        </entry>
-      </vsys>
-    </entry>
-  </devices>
-</config>
-"""
-    target = _analyze_pan(target_xml)
-    route = PlannedStaticRoute(
-        source_vdom="root",
-        source_kind="static_route",
-        source_object_type="static_route",
-        source_name="1",
-        source_policy_id=1,
-        target_vsys="vsys1",
-        target_name="1",
-        status=PANMigrationStatus.SUPPORTED,
-        destination="0.0.0.0/0",
-        nexthop_type="ip-address",
-        nexthop="198.51.100.254",
-        interface="ethernet1/2",
-        virtual_router="vr1",
-    )
-    nat = PlannedNATRule(
-        source_vdom="root",
-        source_kind="source_nat",
-        source_object_type="nat_rule",
-        source_name="outbound-nat",
-        source_policy_id=10,
-        target_vsys="vsys1",
-        target_name="outbound-nat",
-        status=PANMigrationStatus.SUPPORTED,
-        from_zones=("trust",),
-        to_zones=("untrust",),
-        source_addresses=("any",),
-        destination_addresses=("any",),
-        service="any",
-        to_interface="ethernet1/2",
-        source_translation_type="dynamic-ip-and-port",
-        source_interface_address=True,
-    )
-    plan = PANMigrationPlan(static_routes=(route,), nat_rules=(nat,))
-    decisions = SimpleNamespace(decisions=())
-    classifications = classify_target_object_reuse(plan, target, "00112233")
-    deps = build_plan_dependency_index(plan, decisions)
-    findings = validate_target_plan(plan, classifications, (), decisions, deps)
-    dispositions, blockers = assess_target_plan(plan, classifications, (), decisions, deps)
-
-    assert dispositions[item_key(route)] is PANRenderDisposition.BLOCK
-    assert dispositions[item_key(nat)] is PANRenderDisposition.BLOCK
-    assert "TARGET_NAME_CONFLICT" in blockers[item_key(route)]
-    assert "TARGET_OBJECT_AMBIGUOUS" in blockers[item_key(nat)]
-    assert all(finding.affected_item_keys for finding in findings)
-
-
-# ---------------------------------------------------------------------------
-# 4. ipv6_configured flag ordering in plan_policies
-# ---------------------------------------------------------------------------
 
 
 def test_ipv4_policy_with_vip_group_warning_is_partial_not_unsupported():
@@ -402,50 +316,6 @@ end
     assert plan.security_rules[0].status is PANMigrationStatus.UNSUPPORTED
 
 
-# ---------------------------------------------------------------------------
-# 5. validate_vpn_parameters Phase 1 keylife effective-value check
-# ---------------------------------------------------------------------------
-
-
-def test_validate_vpn_parameters_blocks_overriding_effective_phase1_keylife():
-    conf = """
-config vpn ipsec phase1-interface
-    edit "BRANCH_VPN"
-        set interface "port2"
-        set proposal aes256-sha256
-        set dhgrp 14
-        set remote-gw 203.0.113.10
-        set psksecret ENC dummy
-    next
-end
-"""
-    src, _ = _analyze_fgt(conf)
-    derived = SimpleNamespace(
-        effective_values=(
-            FGEffectiveValue(
-                vdom="root",
-                kind="ipsec_phase1",
-                name="BRANCH_VPN",
-                field="keylife",
-                value=86400,
-                version="7.2.13",
-                reference="ref",
-            ),
-        )
-    )
-    with pytest.raises(ValueError, match="cannot replace verified effective source values"):
-        validate_vpn_parameters(
-            src,
-            {"vpn_parameters": {"root/ipsec_phase1/BRANCH_VPN": {"lifetime_seconds": 3600}}},
-            derived,
-        )
-
-
-# ---------------------------------------------------------------------------
-# 6. Static route derived default destination
-# ---------------------------------------------------------------------------
-
-
 def test_static_route_uses_derived_default_destination():
     conf = """
 config system interface
@@ -480,16 +350,10 @@ end
     opts = _base_options(
         interfaces={"root": {"port2": InterfaceMapping(target_interface="ethernet1/2", target_zone="untrust")}}
     )
-    plan = FortiGateToPaloAltoPlanner().plan(src, drv := derived, opts)
-    del drv
+    plan = FortiGateToPaloAltoPlanner().plan(src, derived, opts)
     route = plan.static_routes[0]
     assert route.status is PANMigrationStatus.SUPPORTED
     assert route.destination == "0.0.0.0/0"
-
-
-# ---------------------------------------------------------------------------
-# 7. Zone deduplication, security rule descriptions, and name validation
-# ---------------------------------------------------------------------------
 
 
 def test_duplicate_zones_deduplicated_and_rule_description_name_validated():
@@ -577,11 +441,6 @@ end
     assert rendered.commands == ()
 
 
-# ---------------------------------------------------------------------------
-# 8a. Zone-targeted IP-pool SNAT
-# ---------------------------------------------------------------------------
-
-
 def test_zone_targeted_ip_pool_snat_renders_without_to_interface():
     conf = """
 config system interface
@@ -634,25 +493,14 @@ end
         },
         zones={"root": {"WAN_ZONE": ZoneMapping(target_zone="untrust")}},
     )
-    result = run_migration_pipeline(
-        src,
-        drv,
-        options=opts,
-        automation_mode=PANAutomationMode.REVIEW_ONLY,
-        workflow_mode="OFFLINE_EXPORT",
-        include_interface_zones=True,
-    )
-    nat = result.plan.nat_rules[0]
+    plan = FortiGateToPaloAltoPlanner().plan(src, drv, opts, include_interface_zones=True)
+    rendered = PANSetRenderer().render(plan)
+    nat = plan.nat_rules[0]
     assert nat.status is PANMigrationStatus.SUPPORTED
     assert nat.to_interface is None
     assert nat.to_zones == ("untrust",)
-    assert any("rulebase nat rules OUTBOUND_POOL source-translation dynamic-ip-and-port translated-address [ 198.51.100.10-198.51.100.20 ]" in cmd for cmd in result.rendered.commands)
-    assert not any("to-interface" in cmd for cmd in result.rendered.commands)
-
-
-# ---------------------------------------------------------------------------
-# 8b. Port-forwarded VIP security rule service narrowing
-# ---------------------------------------------------------------------------
+    assert any("rulebase nat rules OUTBOUND_POOL source-translation dynamic-ip-and-port translated-address [ 198.51.100.10-198.51.100.20 ]" in cmd for cmd in rendered.commands)
+    assert not any("to-interface" in cmd for cmd in rendered.commands)
 
 
 def test_port_forwarded_vip_security_rule_partitions_disjoint_mixed_destinations():
@@ -733,19 +581,16 @@ end
     assert fragments[1].destinations == ("OTHER_HOST",)
     assert fragments[1].services == ("any",)
     assert fragments[0].source_policy_id == fragments[1].source_policy_id == 2
-    from fwmigrate.conversion.fortigate_to_palo_alto.plan_dependencies import build_plan_dependency_index, item_key
-    from types import SimpleNamespace
     index = build_plan_dependency_index(plan, SimpleNamespace(decisions=()))
     assert item_key(fragments[0]) in index.dependents_by_item[item_key(fragments[1])]
     assert item_key(fragments[1]) in index.dependents_by_item[item_key(fragments[0])]
-    # An ordinary destination overlapping a VIP's public address is not a safe partition.
+
     src, drv = _analyze_fgt(conf.replace("10.0.0.50 255.255.255.255", "198.51.100.10 255.255.255.255"))
     blocked = FortiGateToPaloAltoPlanner().plan(src, drv, opts, include_interface_zones=True)
     mixed = [row for row in blocked.security_rules if row.source_name == "VIP_MIXED"]
     assert len(mixed) == 1 and mixed[0].status is PANMigrationStatus.PARTIAL
     assert any("partition is unverified" in warning for warning in mixed[0].warnings)
 
-    # Each external host keeps its own port; no address/service cross product.
     second_vip = """
     edit "VIP_API"
         set type static-nat
@@ -767,21 +612,14 @@ end
         (("VIP_WEB",), ("FG-VIP-VIP_WEB-tcp-8443",)),
         (("VIP_API",), ("FG-VIP-VIP_API-tcp-9443",)),
     ]
-    from fwmigrate.conversion.fortigate_to_palo_alto.plan_dependencies import expand_plan_dependents
     index = build_plan_dependency_index(two_vip_plan, SimpleNamespace(decisions=()))
     assert item_key(fragments[1]) in expand_plan_dependents(index, [item_key(fragments[0])])
 
-    # The low-level renderer must also reject a partially blocked group.
-    from fwmigrate.conversion.fortigate_to_palo_alto.rendering.renderer import PANSetRenderer
-    from fwmigrate.conversion.fortigate_to_palo_alto.target.plan_validation import PANRenderDisposition
     rendered = PANSetRenderer().render(two_vip_plan, dispositions={item_key(fragments[0]): PANRenderDisposition.BLOCK})
-    assert all(row["render_disposition"] == "BLOCK" for row in rendered.report["items"]
-               if row["source_object_type"] == "security_rule" and row["source_name"] == "VIP_MIXED")
-
-
-# ---------------------------------------------------------------------------
-# 8c. FortiGate action deny -> PAN-OS action drop (Option A)
-# ---------------------------------------------------------------------------
+    assert all(
+        row["render_disposition"] == "BLOCK" for row in rendered.report["items"]
+        if row["source_object_type"] == "security_rule" and row["source_name"] == "VIP_MIXED"
+    )
 
 
 def test_action_deny_maps_to_drop_and_flags_send_deny_packet_enable():
@@ -841,16 +679,41 @@ end
     assert "set vsys vsys1 rulebase security rules SILENT_DROP action drop" in rendered.commands
 
 
-def test_crypto_lifetime_exact_minutes_and_aes192_proposal():
-    from fwmigrate.conversion.fortigate_to_palo_alto.planning.vpn import PROPOSALS, crypto_lifetime
-    assert crypto_lifetime(66000) == ("minutes", 1100)
-    assert crypto_lifetime(66001) is None
-    assert PROPOSALS["aes192-sha256"] == ("aes-192-cbc", "sha256")
-
-
 def test_vip_external_host_normalizes_literal_and_preserves_unknown():
-    from types import SimpleNamespace
-    from fwmigrate.conversion.fortigate_to_palo_alto.planning.nat import _vip_external_host
     assert _vip_external_host(SimpleNamespace(destination_addresses=("198.51.100.1",))) == "198.51.100.1"
     for addresses in ((), ("0.0.0.0",), ("198.51.100.1-198.51.100.20",), ("unresolved-object",)):
         assert _vip_external_host(SimpleNamespace(destination_addresses=addresses)) is None
+
+
+def test_unified_engine_validates_once_and_reuses_l4_output(monkeypatch):
+    from fwmigrate.conversion.fortigate_to_palo_alto.rendering import renderer
+
+    raw = """config firewall address
+    edit "host"
+        set subnet 192.0.2.10 255.255.255.255
+    next
+end
+"""
+    analysis = FortiGateSourceReporter().analyze_source(raw)
+    entry = AnalysisResult(
+        evidence_id="ev-val-once",
+        source_digest="digest-val-once",
+        source_name="val_once.conf",
+        source_vendor="fortigate",
+        analysis=analysis,
+    )
+    calls = []
+    original = renderer.validate_plan
+
+    def counted(plan, **kwargs):
+        calls.append(plan)
+        return original(plan, **kwargs)
+
+    monkeypatch.setattr(renderer, "validate_plan", counted)
+    eng = ConversionEngine(cache=ConversionCache())
+    s1 = eng.convert(entry, pair_id="fortigate_to_palo_alto", scope="addresses", options={'["root","vdom","root","vsys"]': "vsys1"})
+    assert len(calls) == 1
+    assert any("192.0.2.10/32" in cmd for cmd in s1.output.commands)
+    s2 = eng.convert(entry, pair_id="fortigate_to_palo_alto", scope="addresses", options={'["root","vdom","root","vsys"]': "vsys1"})
+    assert len(calls) == 1
+    assert s2.output.command_text == s1.output.command_text

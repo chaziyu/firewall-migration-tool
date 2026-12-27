@@ -13,32 +13,27 @@
 }
 .fw-cli-draft-count { margin-inline-start: auto; }
 .fw-cli-draft-viewport {
-  display: flex;
   min-width: 0;
   border: 1px solid var(--table-outer-border);
   border-radius: var(--radius-sm);
   background: var(--surface);
-  overflow-x: auto;
+  overflow: auto;
   font-family: var(--font-mono);
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 18px;
 }
-.fw-cli-draft-viewport pre {
-  margin: 0;
-  padding: 10px;
-  font: inherit;
-  white-space: pre;
-}
-.fw-cli-draft-numbers {
-  flex: 0 0 auto;
+.fw-cli-draft-lines { width: max-content; min-width: 100%; padding-block: 10px; }
+.fw-cli-draft-line { display: flex; height: 18px; white-space: pre; }
+.fw-cli-draft-number {
+  flex: 0 0 7ch;
+  padding-inline: 10px;
   user-select: none;
   text-align: end;
   background: var(--surface-muted);
   color: var(--text-label);
   border-inline-end: 1px solid var(--table-border);
 }
-.fw-cli-draft-text { flex: 1 0 auto; color: var(--text-heading); }
-.fw-cli-draft-text code { font: inherit; }
-.fw-cli-draft-comment { color: var(--text-label); }
-.fw-cli-draft-command { font-weight: 500; }
-.fw-cli-draft-text mark { color: var(--text-heading); background: var(--fw-warn-soft); outline: 1px solid var(--fw-warn); }
+.fw-cli-draft-line code { padding-inline: 10px; font: inherit; color: var(--text-heading); }
+.fw-cli-draft-line .fw-cli-draft-comment { color: var(--text-label); }
+.fw-cli-draft-line .fw-cli-draft-command { font-weight: 500; }
+.fw-cli-draft-line mark { color: var(--text-heading); background: var(--fw-warn-soft); outline: 1px solid var(--fw-warn); }

@@ -9,7 +9,7 @@ from typing import Any
 
 from ..models import CPPANPlanItem
 from .naming import DeterministicNamingRegistry, item_key
-from .source_scope import ScopedCheckPointConfig
+from ...checkpoint_source_scope import ScopedCheckPointConfig
 from ...checkpoint_static_match import ambiguous_names, resolve_index
 from ...checkpoint_address_sets import StaticAddressSets, StaticAddressError
 

@@ -15,11 +15,6 @@ export type PostBlobOptions = {
   requireNonEmpty?: boolean
 }
 
-export type MigrationPostOptions = {
-  targetSource?: SourceNamed | null
-  signal?: AbortSignal
-}
-
 export function isApiRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }

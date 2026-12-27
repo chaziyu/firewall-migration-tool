@@ -1,7 +1,6 @@
 """Deterministic Palo Alto set-command rendering."""
 
 import json
-import hashlib
 import re
 from collections import Counter
 from dataclasses import asdict, dataclass
@@ -36,7 +35,27 @@ class PANSetRenderer:
     def render(self, plan: PANMigrationPlan, validation: MigrationValidationResult | None = None, *,
                dispositions=None, render_blockers=None, decision_keys=None,
                configure_paths=None, virtual_router_names=()) -> RenderedMigration:
-        actual_validation = validate_plan(plan)
+        rendered, _ = self._render_with_validation(
+            plan, validation, dispositions=dispositions, render_blockers=render_blockers,
+            decision_keys=decision_keys, configure_paths=configure_paths,
+            virtual_router_names=virtual_router_names,
+        )
+        return rendered
+
+    def _render_with_validation(self, plan, validation=None, *, dispositions=None,
+                                render_blockers=None, decision_keys=None,
+                                configure_paths=None, virtual_router_names=(), predecessors=None,
+                                _prepared_validation=None):
+        # Keep the renderer authoritative, including for direct callers.
+        # The internal pipeline receives this same validation result for reporting.
+        if predecessors is None:
+            predecessors = policy_order_predecessors(plan)
+        # Only the private, server-retained path can supply a prevalidated plan.
+        # Public render() still recomputes validation and rejects mismatches.
+        if _prepared_validation is not None and _prepared_validation.plan is not plan:
+            raise ValueError("prepared validation belongs to a different plan")
+        actual_validation = (_prepared_validation if _prepared_validation is not None
+                             else validate_plan(plan, predecessors=predecessors))
         if validation is not None and validation != actual_validation:
             raise ValueError("validation result does not match this migration plan")
         validation = actual_validation
@@ -47,7 +66,7 @@ class PANSetRenderer:
         # approval pipeline. Never emit half of a partition in that case.
         groups = (*policy_fragment_groups(plan), *route_fragment_groups(plan))
         if central_nat_groups(plan):
-            index = build_plan_dependency_index(plan, None)
+            index = build_plan_dependency_index(plan, None, predecessors=predecessors)
             blocked = [key for key, value in dispositions.items() if value == PANRenderDisposition.BLOCK]
             for group in central_nat_groups(plan).values():
                 blocked.extend(item_key(row) for row in group if _key(row) not in allowed or
@@ -55,7 +74,6 @@ class PANSetRenderer:
             for key in expand_plan_dependents(index, blocked):
                 dispositions[key] = PANRenderDisposition.BLOCK
                 render_blockers.setdefault(key, []).append('CENTRAL_NAT_DEPENDENCY_BLOCKED')
-        predecessors = policy_order_predecessors(plan)
         if groups:
             changed = True
             while changed:
@@ -91,6 +109,13 @@ class PANSetRenderer:
         commands = []
         management_profiles = [(item, cli_paths.management_profile(item)) for item in plan.management_profiles
             if item.status is PANMigrationStatus.SUPPORTED and _key(item) in allowed and can_create(item)]
+        vpn_profiles = [
+            (item, paths_for(item, factory))
+            for family, factory in (("ike_crypto_profiles", cli_paths.ike_crypto_profile),
+                                    ("ipsec_crypto_profiles", cli_paths.ipsec_crypto_profile))
+            for item in getattr(plan, family)
+            if item.status is PANMigrationStatus.SUPPORTED and _key(item) in allowed and can_create(item)
+        ]
         interface_items = [
             (item, paths_for(item, cli_paths.interface))
             for item in plan.interfaces
@@ -138,22 +163,20 @@ class PANSetRenderer:
         routes = [(item, cli_paths.static_route(item)) for item in plan.static_routes
                   if item.status is PANMigrationStatus.SUPPORTED and _key(item) in allowed and can_create(item)]
         item_commands.update({_key(item): [_serialize(path[1:]) for path in paths] for item, paths in management_profiles})
+        item_commands.update({_key(item): [_serialize(path[1:]) for path in paths] for item, paths in vpn_profiles})
         dhcp_servers = [(item, cli_paths.dhcp_server(item)) for item in plan.dhcp_servers
                         if item.status is PANMigrationStatus.SUPPORTED and _key(item) in allowed and can_create(item)]
-        crypto_profiles = [(item, paths_for(item, path)) for family, path in (
-            (plan.ike_crypto_profiles, cli_paths.ike_crypto_profile), (plan.ipsec_crypto_profiles, cli_paths.ipsec_crypto_profile))
-            for item in family if item.status is PANMigrationStatus.SUPPORTED and _key(item) in allowed and can_create(item)]
-        item_commands.update({_key(item): [_serialize(path[1:]) for path in paths] for item, paths in crypto_profiles})
         item_commands.update({_key(item): [_serialize(path[1:]) for path in paths] for item, paths in routes})
         item_commands.update({_key(item): [_serialize(path[1:]) for path in paths] for item, paths in dhcp_servers})
         commands.extend(self._render_device_scope(management_profiles))
+        commands.extend(self._render_device_scope(vpn_profiles))
         commands.extend(self._render_device_scope(interface_pre))
         commands[0:0] = [_serialize(("network", "virtual-router", name)) for name in dict.fromkeys(virtual_router_names)]
         commands.extend(vsys_commands)
-        device_tail = [*interface_post, *dhcp_servers, *crypto_profiles, *routes]
+        device_tail = [*interface_post, *dhcp_servers, *routes]
         commands.extend(self._render_device_scope(device_tail))
         return RenderedMigration(tuple(commands), _report(plan, commands, validation, item_commands,
-                                                          dispositions, render_blockers, decision_keys))
+                                                          dispositions, render_blockers, decision_keys)), validation
 
     def _render_vsys_scope(self, vsys, items):
         return [_serialize(("vsys", vsys, *path[1:])) for _, paths in items for path in paths]
@@ -180,7 +203,7 @@ def _key(item):
 
 
 def _exclusion_category(item, disposition, blockers, validation):
-    """Explain exclusion without changing rendering or approval eligibility."""
+    """Explain exclusion without changing rendering eligibility."""
     if disposition is not PANRenderDisposition.BLOCK:
         return 'INCLUDED'
     if item.source_object_type == 'static_route' and item.disabled:
@@ -201,20 +224,45 @@ def _exclusion_category(item, disposition, blockers, validation):
         return 'UNSUPPORTED'
     if 'DEPENDENCY_BLOCKED' in blockers or validation is not None and _key(item) not in validation.renderable_item_keys:
         return 'PREREQUISITE'
-    if 'DESIGN_GROUP_NOT_APPROVED' in blockers:
-        return 'NOT_APPROVED'
     return 'PREREQUISITE'
 
 
+def _add_review_only_vpn_cli(plan, candidates):
+    """Render disabled, non-secret review snippets; never feed the command export."""
+    gateways = {item.target_name: item for item in plan.ike_gateways}
+    ike = {item.target_name: item for item in plan.ike_crypto_profiles}
+    esp = {item.target_name: item for item in plan.ipsec_crypto_profiles}
+    tunnels = {item.target_name: item for item in plan.ipsec_tunnels}
+    interfaces = {(item.source_vdom or "root", item.target_name): item for item in plan.interfaces}
+    for candidate in candidates:
+        gateway = gateways[candidate["gateway"]["target_name"]]
+        tunnel = tunnels[candidate["tunnel"]["target_name"]]
+        interface = interfaces[(tunnel.source_vdom or "root", tunnel.interface)]
+        base = ("device", "network", "interface", "tunnel", "units", tunnel.interface)
+        paths = [
+            *cli_paths.ike_crypto_profile(ike[gateway.crypto_profile]),
+            *cli_paths.ipsec_crypto_profile(esp[tunnel.crypto_profile]),
+            base,
+            *((*base, "ip", address) for address in interface.ipv4_addresses),
+            *cli_paths.ike_gateway_candidate(gateway),
+            *cli_paths.ipsec_tunnel_candidate(tunnel),
+        ]
+        candidate["review_only_cli"] = {
+            "status": "NOT_DEPLOYABLE",
+            "warning": ("Review only. Names, default values, authentication, VSYS/router ownership, "
+                        "zone membership and forwarding must be verified. Do not apply or commit these commands."),
+            "commands": [_serialize(path[1:]) for path in paths],
+        }
+
+
 def _report(plan, commands, validation, item_commands=None, dispositions=None, render_blockers=None, decision_keys=None):
+    from ..planning.vpn import vpn_candidate_details
     items = list(_items(plan))
-    command_text = "\n".join(commands)
     issue_counts = {}
     for issue in (validation.issues if validation else plan.issues):
         entry = issue_counts.setdefault(issue.code, {"code": issue.code, "message": issue.message, "count": 0})
         entry["count"] += 1
     counts = {status.value: sum(item.status is status for item in items) for status in PANMigrationStatus}
-    digest = hashlib.sha256(command_text.encode("utf-8")).hexdigest()
     dispositions = dispositions or {}
     render_blockers = render_blockers or {}
     decision_keys = decision_keys or {}
@@ -243,13 +291,36 @@ def _report(plan, commands, validation, item_commands=None, dispositions=None, r
         identity = (ref.source_vdom, ref.source_kind, ref.source_name, ref.source_policy_id)
         validation_codes.setdefault(identity, []).append(issue.code)
         validation_messages.setdefault(identity, []).append(issue.message)
-    return {"summary": {"counts": counts, "renderable": command_renderable,
+    invalid_vpns = {(issue.source.source_vdom, issue.source.source_name)
+                    for issue in validation.issues if issue.code == "invalid_vpn_candidate"} if validation else set()
+    invalid_profile_sources = {(issue.source.source_vdom, issue.source.source_kind, issue.source.source_name)
+                               for issue in validation.issues
+                               if issue.code in {"invalid_vpn_profile_name", "invalid_vpn_crypto_profile",
+                                                 "invalid_ike_crypto_profile", "invalid_ipsec_crypto_profile",
+                                                 "legacy_vpn_crypto_export_held"}} if validation else set()
+    invalid_profiles = {item.target_name for item in (*plan.ike_crypto_profiles, *plan.ipsec_crypto_profiles)
+                        if (item.source_vdom, item.source_kind, item.source_name) in invalid_profile_sources}
+    candidates = [candidate for candidate in vpn_candidate_details(plan, profile_allowed=lambda item:
+                  disposition(item) in {PANRenderDisposition.CREATE, PANRenderDisposition.CONFIGURE,
+                                        PANRenderDisposition.REUSE})
+                  if (candidate["source_vdom"], candidate["source_name"]) not in invalid_vpns
+                  and candidate["ike_crypto_profile"]["target_name"] not in invalid_profiles
+                  and candidate["ipsec_crypto_profile"]["target_name"] not in invalid_profiles]
+    expected = Counter((tunnel.source_vdom, tunnel.source_name) for tunnel in plan.ipsec_tunnels)
+    actual = Counter((candidate["source_vdom"], candidate["source_name"]) for candidate in candidates)
+    # Never report a partial split as a complete source VPN candidate.
+    candidates = [candidate for candidate in candidates
+                  if actual[(candidate["source_vdom"], candidate["source_name"])]
+                  == expected[(candidate["source_vdom"], candidate["source_name"])]]
+    _add_review_only_vpn_cli(plan, candidates)
+    return {"vpn_candidates": candidates,
+            "summary": {"counts": counts, "renderable": command_renderable,
                         "render_dispositions": disposition_counts, "satisfied": satisfied,
                         "command_renderable": command_renderable,
-                        "commands": len(commands), "command_sha256": digest},
+                        "commands": len(commands)},
             "cli_compatibility": {"reference_version": "11.1", "verification": "DOCUMENTED_SYNTAX",
                                   "device_validation": "UNVERIFIED", "other_versions": "UNVERIFIED"},
-            "counts": counts, "command_sha256": digest,
+            "counts": counts,
             "commands": len(commands), "render_dispositions": disposition_counts,
             "satisfied": satisfied, "command_renderable": command_renderable,
             "export_counts": dict(Counter(exclusions)),
@@ -261,7 +332,6 @@ def _report(plan, commands, validation, item_commands=None, dispositions=None, r
                         **({'source_contributors': [asdict(ref) for ref in item.source_contributors]} if item.source_object_type == 'zone' else {}),
                         "status": item.status.value, "warnings": list(item.warnings),
                         "blocking_reasons": list(dict.fromkeys([*(item.warnings if item.status is not PANMigrationStatus.SUPPORTED else ()), *render_blockers.get(item_key(item), ()), *validation_messages.get((item.source_vdom, item.source_kind, item.source_name, item.source_policy_id), ())])) if disposition(item) is PANRenderDisposition.BLOCK else [],
-                        **({"configuration": asdict(item)} if item.source_object_type in {"ike_gateway", "ipsec_tunnel"} else {}),
                         "decision_keys": list(decision_keys.get(item_key(item), ())),
                         "render_disposition": disposition(item).value,
                         "export_category": category,
@@ -280,5 +350,5 @@ def _report(plan, commands, validation, item_commands=None, dispositions=None, r
 
 
 def _items(plan):
-    for name in ("addresses", "address_groups", "services", "service_groups", "schedules", "interfaces", "zones", "static_routes", "dhcp_servers", "security_rules", "nat_rules", "ike_crypto_profiles", "ipsec_crypto_profiles", 'ike_gateways', 'ipsec_tunnels', 'management_profiles'):
+    for name in ("addresses", "address_groups", "services", "service_groups", "schedules", "interfaces", "zones", "static_routes", "dhcp_servers", "security_rules", "nat_rules", "management_profiles", "ike_crypto_profiles", "ipsec_crypto_profiles"):
         yield from getattr(plan, name)

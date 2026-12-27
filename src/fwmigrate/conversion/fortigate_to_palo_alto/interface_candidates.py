@@ -163,5 +163,7 @@ def candidate_evidence(source, target, topology=None, mapped_parent=None, eviden
 
 
 def viable_candidate(source, target, topology=None, mapped_parent=None):
+    if (getattr(source, "type", None) or "").casefold() == "tunnel":
+        return False, (), (), ("Tunnel allocations require site-to-site planning",)
     strong, supporting, contradicting = candidate_evidence(source, target, topology, mapped_parent)
     return not contradicting and bool(strong), strong, supporting, contradicting

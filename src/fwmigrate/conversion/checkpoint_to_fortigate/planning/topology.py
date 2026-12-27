@@ -10,7 +10,7 @@ from ..models import CPFGPlanItem
 from ..options import CPFGMigrationOptions
 from .naming import DeterministicNamingRegistry, item_key, sanitize_fg_name
 from .objects import ref_uid_name
-from .source_scope import ScopedCheckPointConfig
+from ...checkpoint_source_scope import ScopedCheckPointConfig
 
 
 @dataclass
@@ -66,6 +66,11 @@ def plan_topology(
         vlan_id = getattr(iface, "vlan_id", None)
         mapped_if = if_map.get(raw_name)
         blockers: list[str] = []
+        if not mapped_if:
+            blockers.append("MISSING_INTERFACE_MAPPING")
+        _, source_zone = ref_uid_name(getattr(iface, "zone", None))
+        if not (zone_map.get(raw_name) or zone_map.get(source_zone) or source_zone):
+            blockers.append("MISSING_ZONE_MAPPING")
         deps: list[str] = []
         settings: list[tuple[str, tuple[str, ...]]] = [("vdom", (vdom,))]
 

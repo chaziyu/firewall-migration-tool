@@ -11,7 +11,7 @@ from ..options import ASAFGMigrationOptions
 from ..semantics.address_space import AddressSpace
 from ..semantics.nat_overlap import NATMatchDomain, detect_nat_conflicts
 from ..semantics.traffic_match import PortRange
-from ..target.snapshot import canonical_semantic_fingerprint
+from .objects import canonical_semantic_fingerprint
 from .naming import DeterministicNamingRegistry
 from .objects import ObjectPlanResult
 from .services import ASA_NAMED_PORTS, ServicePlanResult

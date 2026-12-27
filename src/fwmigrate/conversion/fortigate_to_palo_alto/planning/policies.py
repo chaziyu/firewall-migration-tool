@@ -150,10 +150,10 @@ def plan_policies(source: Any, options: Any, derived: Any = None, *, explicit_al
     if (any((vdom, key) not in eligible for vdom, values in settings.get('identity_mappings', {}).items() for key in values)
             or set(settings.get('identity_prerequisites', ())) - {vdom for vdom, _ in eligible}):
         raise ValueError('Identity mappings and prerequisites must select current source identities')
-    explicit_services = {(item.vdom, item.name) for item in (
-        *getattr(getattr(derived, "services", None), "services", ()),
-        *getattr(getattr(derived, "services", None), "groups", ()),
-    )}
+    services_by_vdom = {}
+    for item in (*getattr(getattr(derived, "services", None), "services", ()),
+                 *getattr(getattr(derived, "services", None), "groups", ())):
+        services_by_vdom.setdefault(item.vdom, set()).add(item.name)
     native_all = verified_native_all_scopes(source, derived, options)
     zone_names = {(item.vdom or "root", item.name) for item in getattr(source, "zones", ())}
     vips_by_key = {(vip.vdom or "root", vip.name): vip for vip in getattr(source, "vips", ())}
@@ -174,9 +174,9 @@ def plan_policies(source: Any, options: Any, derived: Any = None, *, explicit_al
             warnings.append("policy destination address match is not explicit in the source")
         if policy.service is None:
             warnings.append("policy service match is not explicit in the source")
-        service_names = {name for vdom, name in explicit_services if vdom == policy.vdom}
+        service_names = services_by_vdom.get(policy.vdom, frozenset())
         if policy.service == ['ALL'] and (policy.vdom or 'root') in native_all:
-            service_names.discard('ALL')
+            service_names = service_names - {'ALL'}
         services = tuple(service_target(name, service_names, getattr(options, "service_names", {}).get(policy.vdom, {})) for name in policy.service or ())
         applications = ("any",)
         if "PING" in (policy.service or ()) and "PING" not in service_names:
