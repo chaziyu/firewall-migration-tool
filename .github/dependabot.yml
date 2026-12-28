@@ -1,0 +1,54 @@
+# Dependabot is managed by GitHub, not an Actions workflow.
+version: 2
+updates:
+  # Python backend and development/desktop dependencies.
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: "Asia/Kuala_Lumpur"
+    versioning-strategy: increase
+    open-pull-requests-limit: 5
+    groups:
+      python-compatible:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+
+  # React, TypeScript, Vite and frontend tooling.
+  - package-ecosystem: npm
+    directory: "/src/frontend"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: "Asia/Kuala_Lumpur"
+    open-pull-requests-limit: 5
+    groups:
+      frontend-compatible:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+
+  # CI, regression and Cloudflare deployment action references.
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: "Asia/Kuala_Lumpur"
+    open-pull-requests-limit: 5
+    groups:
+      actions-compatible:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
