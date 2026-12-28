@@ -1,52 +1,10 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import ts from 'typescript'
+import { loadCjs } from './moduleLoader.mjs'
+export { loadCjs, transpileCjs } from './moduleLoader.mjs'
 import * as jsxRuntime from 'react/jsx-runtime'
 import * as presentation from '../../src/features/report/reportPresentation.ts'
 import * as reportFormatting from '../../src/features/report/reportFormatting.ts'
 const reportShared = { ...presentation, ...reportFormatting }
-
-const compiledCache = new Map()
-const TESTS_BASE = new URL('../', import.meta.url)
-
-export function transpileCjs(relPath, append = '') {
-  const key = `${relPath}\0${append}`
-  if (!compiledCache.has(key)) {
-    const source = readFileSync(new URL(relPath, TESTS_BASE), 'utf8')
-    const input = append ? `${source}\n${append}` : source
-    compiledCache.set(
-      key,
-      ts.transpileModule(input, {
-        compilerOptions: {
-          module: ts.ModuleKind.CommonJS,
-          jsx: ts.JsxEmit.ReactJSX,
-          target: ts.ScriptTarget.ES2022,
-        },
-      }).outputText,
-    )
-  }
-  return compiledCache.get(key)
-}
-
-export function loadCjs(relPath, resolve, { append = '' } = {}) {
-  const compiled = transpileCjs(relPath, append)
-  const exports = {}
-  const mod = { exports }
-  const req = typeof resolve === 'function'
-    ? resolve
-    : (name) => {
-        if (name.endsWith('/quickSearchNavigation') && !(name in resolve)) {
-          return loadCjs('../src/features/report/quickSearchNavigation.ts', {})
-        }
-        if (name.endsWith('.css') && !(name in resolve)) {
-          return new Proxy({}, { get: (_target, property) => String(property) })
-        }
-        assert.ok(name in resolve, `Unexpected import in ${relPath}: ${name}`)
-        return resolve[name]
-      }
-  new Function('require', 'exports', 'module', compiled)(req, exports, mod)
-  return mod.exports
-}
 
 export function nodes(node) {
   if (Array.isArray(node)) return node.flatMap(nodes)
@@ -333,7 +291,7 @@ export function createSourceReportMocks(hooks, overrides = {}) {
   resolveLazyImport = (loader) => {
     const source = loader.toString()
     const path = source.match(/(?:import|require)\(['"]([^'"]+)['"]\)/)?.[1]
-    const name = source.match(/default:\s*module\.(\w+)/)?.[1]
+    const name = source.match(/default:\s*[$\w]+\.(\w+)/)?.[1]
     assert.ok(path && name && baseMocks[path]?.[name], `Unexpected lazy import: ${source}`)
     return baseMocks[path][name]
   }

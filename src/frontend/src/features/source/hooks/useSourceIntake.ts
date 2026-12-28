@@ -412,7 +412,7 @@ export function useSourceIntake(params: {
       setError('Local runtime failed to start. Retry the connection and select the file again.')
     }
     // Re-run only when readiness or confirmed capability changes; queued file is consumed once.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [backendStartupState, offlineBackupEnabled, tsfEnabled])
 
   function handleCollected(result: CollectionResult) {

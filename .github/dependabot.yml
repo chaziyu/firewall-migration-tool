@@ -29,6 +29,16 @@ updates:
       timezone: "Asia/Kuala_Lumpur"
     open-pull-requests-limit: 5
     groups:
+      frontend-toolchain:
+        patterns:
+          - "typescript"
+          - "oxlint"
+          - "esbuild"
+          - "vite"
+          - "@vitejs/plugin-react"
+        update-types:
+          - minor
+          - patch
       frontend-compatible:
         patterns:
           - "*"

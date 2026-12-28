@@ -1,8 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as jsxRuntime from 'react/jsx-runtime'
-import { readFileSync } from 'node:fs'
-import ts from 'typescript'
+import { loadCjs as loadSharedCjs } from '../../support/moduleLoader.mjs'
 import { archivedHaGroups, recommended } from '../../../src/features/source/fmcBackupCatalog.ts'
 
 function createHookHarness() {
@@ -18,16 +17,7 @@ function createHookHarness() {
 }
 
 function loadCjs(path, imports) {
-  const source = readFileSync(new URL(path, new URL('../../../', import.meta.url)), 'utf8')
-  const code = ts.transpileModule(source, { compilerOptions: {
-    module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022,
-  } }).outputText
-  const exports = {}
-  new Function('require', 'exports', code)(name => {
-    assert.ok(name in imports, name)
-    return imports[name]
-  }, exports)
-  return exports
+  return loadSharedCjs('../' + path, imports)
 }
 
 function nodes(element) {
