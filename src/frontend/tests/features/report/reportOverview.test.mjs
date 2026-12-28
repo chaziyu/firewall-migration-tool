@@ -607,8 +607,16 @@ test('singleton property table shares inventory table border and surface tokens'
   const tableCss = readFileSync(new URL('../../../src/components/common/DataTable.module.css', import.meta.url), 'utf8')
   const rule = propertyCss.match(/\.fw-property-table\s*\{([^}]*)\}/)?.[1] ?? ''
   assert.match(rule, /border:\s*1px solid var\(--table-outer-border\)/)
-  assert.match(rule, /background:\s*var\(--table-border\)/)
-  assert.match(rule, /gap:\s*1px/)
+  assert.match(rule, /background:\s*var\(--surface\)/)
+  assert.match(rule, /gap:\s*0;/)
+  const rowRule = propertyCss.match(/\.fw-property-row\s*\{([^}]*)\}/)?.[1] ?? ''
+  assert.match(rowRule, /gap:\s*0;/)
+  assert.match(rowRule, /border-block-start:\s*1px solid var\(--table-border\)/)
+  assert.match(propertyCss, /\.fw-property-row:first-child\s*\{[^}]*border-block-start:\s*0;/)
+  assert.match(propertyCss, /\.fw-property-row > dd\s*\{[^}]*border-inline-start:\s*1px solid var\(--table-border\)/)
+  assert.match(propertyCss, /:nth-child\(even of \.fw-property-row:not\(\.fw-property-row-full\)\)\s*\{[^}]*border-inline-start:\s*1px solid var\(--table-border\)/)
+  assert.match(propertyCss, /\.fw-property-row:first-child:not\(\.fw-property-row-full\) \+ \.fw-property-row\s*\{[^}]*border-block-start:\s*0;/)
+  assert.match(propertyCss, /\.fw-property-row-wide > dd\s*\{[^}]*border-inline-start:\s*0;[^}]*border-block-start:\s*1px solid var\(--table-border\)/)
   assert.match(tableCss, /border:\s*1px solid var\(--table-outer-border\)/)
   assert.match(tableCss, /border-right:\s*1px solid var\(--table-border\)/)
   assert.match(propertyCss, /\.fw-property-row > dt\s*\{[^}]*background:\s*var\(--surface-muted\)/)
