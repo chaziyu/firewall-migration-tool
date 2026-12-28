@@ -170,7 +170,9 @@ def _pan_category(field):
         return "Translation references"
     if field in ("source", "destination"):
         return "Addresses"
-    if field in ("service", "application", "schedule", "category"):
+    if field == "application":
+        return "Applications"
+    if field in ("service", "schedule", "category"):
         return "Services & schedule"
     if field.startswith("profile_setting."):
         return "Security profiles"

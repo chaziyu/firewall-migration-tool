@@ -6,6 +6,7 @@ import { useWorkspaceOptional } from '../../../context/useWorkspace'
 import { fieldLabel } from '../presentation/columns'
 import { activeSubsection, FORTIGATE_CORE_WIFI_SWITCH_TABS, reportSectionRowCount, SYSTEM_LOG_CATEGORIES } from '../presentation/sectionGrouping'
 import { VENDOR_DISPLAY_NAMES, type Finding } from '../types'
+import { matchesReportTarget } from '../quickSearchNavigation'
 
 interface UseReportSelectionParams {
   data: SourcePreviewData
@@ -259,7 +260,7 @@ export function useWorkspaceReportSync(params: {
     if (!pendingObjectTarget || pendingObjectTarget.sourceIdentity !== sourceIdentity) return
     const targets = sections.flatMap((section) => section.subsections)
       .find((item) => item.key === pendingObjectTarget.section)?.rows
-      .filter((row) => row.object_id === pendingObjectTarget.objectId) ?? []
+      .filter((row) => matchesReportTarget(row, pendingObjectTarget.objectId, data.vendor)) ?? []
     if (targets.length > 1) { setPendingObjectTarget(null); return }
     const target = targets[0]
     if (target) {
@@ -268,7 +269,7 @@ export function useWorkspaceReportSync(params: {
       setScope(String(target.scope ?? target.vdom ?? ''))
       setPendingObjectTarget(null)
     }
-  }, [pendingObjectTarget, sections, sourceIdentity, setPendingObjectTarget, setScope, setSelectedRow])
+  }, [pendingObjectTarget, sections, sourceIdentity, setPendingObjectTarget, setScope, setSelectedRow, data.vendor])
 
   const selectedReportRequest = workspace?.selectedReportSection ?? null
   const lastHandledSeqRef = useRef(0)
@@ -295,18 +296,17 @@ export function useWorkspaceReportSync(params: {
     const filename = String(data.source_evidence?.source_name || data.acquisition || 'Loaded source')
     const sidebarSections = reportTabs.map((label) => {
       if (label === 'Overview') return { label, count: null }
+      if (label === 'Policies & NAT') return { label, count: counts.policies }
+      if (label === 'Objects') return { label, count: counts.objects }
+      if (label === 'Interfaces & Network') return { label, count: counts.interfaces }
+      if (label === 'Diagnostics & Coverage') return { label, count: null, group: 'debug' as const }
       if (data.vendor === 'cisco_ftd') {
         const group = sections.find(section => section.label === label)
         if (group) {
           const count = group.totalRows - (group.subsections.find(part => part.key === 'interface_topology')?.rows.length ?? 0)
-          return label === 'Diagnostics & Coverage'
-            ? { label, count: count + validationRowsLength, group: 'debug' as const }
-            : { label, count }
+          return { label, count }
         }
       }
-      if (label === 'Policies & NAT') return { label, count: counts.policies }
-      if (label === 'Objects') return { label, count: counts.objects }
-      if (label === 'Interfaces & Network') return { label, count: counts.interfaces }
       if (label === 'Security Audit') {
         if (!auditData) return { label, count: null }
         const actionable = auditData.quick_audit.high_count + auditData.quick_audit.med_count
@@ -328,11 +328,8 @@ export function useWorkspaceReportSync(params: {
       if (label === 'Convert / Migrate' || label === 'Portable CLI') {
         return { label, count: null, group: 'migration' as const }
       }
-      if (label === 'Diagnostics & Coverage') {
-        return { label, count: null, group: 'debug' as const }
-      }
       const grp = sections.find((s) => s.label === label)
-      const count = reportSectionRowCount(grp)
+      const count = reportSectionRowCount(grp, data.vendor)
       return { label, count }
     }).filter((sec) => {
       if (sec.label === 'Overview' || sec.label === 'Security Audit' || sec.label === 'PM Lookup' || sec.label === 'Convert / Migrate' || sec.label === 'Portable CLI' || sec.label === 'Diagnostics & Coverage') return true

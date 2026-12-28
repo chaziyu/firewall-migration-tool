@@ -42,6 +42,29 @@ def build_ftd_preview(
     detail_section: str | None = None,
 ) -> dict[str, Any]:
     config = result.config
+    inventory = getattr(result, "inventory_items", None)
+    if inventory is None:
+        from ..source_inventory import build_ftd_source_inventory
+
+        inventory = build_ftd_source_inventory(config)
+    if detail_section == "source_inventory" and config.source_plane != "fmc-backup":
+        from fwmigrate.extraction.diagnostics import inventory_diagnostic_rows
+        from ..diagnostics import _safe_evidence
+
+        return {"rows": list(inventory_diagnostic_rows(_safe_evidence(item.model_dump(mode="json")) for item in inventory))}
+    if detail_section == "extraction_coverage" and config.source_plane != "fmc-backup":
+        from fwmigrate.extraction.diagnostics import inventory_coverage_rows, inventory_diagnostic_rows
+
+        return {"rows": list(inventory_coverage_rows(inventory_diagnostic_rows(
+            item.model_dump(mode="json", exclude={"commands", "children", "source_attributes"}) for item in inventory)))}
+    if detail_section == "source_inventory" and config.source_plane == "fmc-backup":
+        from ..diagnostics import fmc_inventory_rows
+
+        return {"rows": list(fmc_inventory_rows(config, inventory, result.derived))}
+    if detail_section == "extraction_coverage" and config.source_plane == "fmc-backup":
+        from ..diagnostics import fmc_coverage_rows
+
+        return {"rows": list(fmc_coverage_rows(config))}
     if detail_section == "unresolved_references":
         return {"rows": list(reference_findings(result.derived.unresolved_references))}
     if detail_section in BACKUP_DETAIL_SECTIONS:
@@ -176,7 +199,8 @@ def build_ftd_preview(
     )
 
     nat_rows = build_nat_rows(
-        config, source_name, ref, _nat_svc, is_fmc_backup, scope_details, scope
+        config, source_name, ref, _nat_svc, is_fmc_backup, scope_details, scope,
+        getattr(getattr(result, "derived", None), "nat_evidence", None)
     )
     routes = build_route_rows(
         config, is_fmc_backup, result, scope_details, source_name, scope
@@ -191,7 +215,7 @@ def build_ftd_preview(
             "object_name": item.source_object,
             **(
                 {
-                    "category": "Reference Issues"
+                    "category": "References"
                     if item.category.endswith("-reference")
                     else "Extraction Coverage"
                     if item.category == "unsupported"
@@ -207,6 +231,8 @@ def build_ftd_preview(
             "domain_id": item.domain_id,
             "device_id": item.device_id,
             "scope": item.source_context or item.domain_id or item.device_id,
+            **({"reference_evidence": list(reference_findings((result.derived.unresolved_references[item.reference_index],)))[0]}
+               if item.reference_index is not None else {}),
         }
         for item in result.validation.issues
     ]
@@ -270,19 +296,45 @@ def build_ftd_preview(
         "vpn_tunnels": vpn_tunnels,
         "vpn_phase2": [],
         "validation": validation,
+        "_diagnostic_references_in_findings": True,
+        "source_inventory": [],
+        "extraction_coverage": [],
         "unresolved_references": unresolved,
     }
     if generated_objects and not defer_details:
         sections["generated_objects"] = generated_objects
     backup_section_counts = _section_counts(config)
+    if config.source_plane == "fmc-backup":
+        from ..diagnostics import fmc_inventory_count
+
+        backup_section_counts["source_inventory"] = fmc_inventory_count(config, inventory)
+    else:
+        backup_section_counts["source_inventory"] = len(inventory)
+        backup_section_counts["extraction_coverage"] = len({(item.source_path, item.source_context) for item in inventory})
+    if config.source_plane == "fmc-backup":
+        from ..diagnostics import fmc_coverage_rows
+
+        backup_section_counts["extraction_coverage"] = sum(1 for _ in fmc_coverage_rows(config))
     if config.source_plane in {"fmc-backup", "fmc-rest-bundle"}:
         backup_section_counts["fmc_coverage"] = sum(
             1 for _ in _coverage(config, backup_section_counts)
         )
     if not defer_details:
         for section, count in backup_section_counts.items():
-            if count:
+            if count and section not in {"source_inventory", "extraction_coverage"}:
                 sections[section] = _backup_detail_rows(config, section, result.derived)
+        if config.source_plane == "fmc-backup":
+            from ..diagnostics import fmc_coverage_rows, fmc_inventory_rows
+
+            sections["extraction_coverage"] = list(fmc_coverage_rows(config))
+            sections["source_inventory"] = list(fmc_inventory_rows(config, inventory, result.derived))
+        else:
+            from fwmigrate.extraction.diagnostics import inventory_coverage_rows, inventory_diagnostic_rows
+            from ..diagnostics import _safe_evidence
+
+            sections["source_inventory"] = list(inventory_diagnostic_rows(
+                _safe_evidence(item.model_dump(mode="json")) for item in inventory))
+            sections["extraction_coverage"] = list(inventory_coverage_rows(sections["source_inventory"]))
     resolved_views = (
         build_fmc_resolved_views(result)
         if config.source_plane == "fmc-rest-bundle"
@@ -295,6 +347,8 @@ def build_ftd_preview(
         "source_plane": config.source_plane,
         "source_version": config.version if config.source_plane == "ftd-cli" else None,
         "summary": {
+            "source_inventory_count": backup_section_counts.get("source_inventory", len(inventory)),
+            "diagnostic_coverage_count": backup_section_counts.get("extraction_coverage", 0),
             "generated_objects": generated_count,
             "backup_section_counts": backup_section_counts,
             "unresolved_references": len(result.derived.unresolved_references),

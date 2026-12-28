@@ -91,10 +91,21 @@ class SourceAnalysisService:
 
     def search_where_used(self, entry: AnalysisResult, query: str) -> dict[str, Any]:
         vendor = entry.source_vendor
-        if vendor not in {"fortigate", "palo_alto", "juniper_srx", "cisco_asa"}:
-            raise ValidationError("Where-used search supports fortigate, palo_alto, juniper_srx, and cisco_asa only")
+        if vendor not in {"fortigate", "palo_alto", "juniper_srx", "cisco_asa", "cisco_ftd"}:
+            raise ValidationError("Unsupported where-used vendor")
         if not isinstance(query, str) or not query.strip():
             raise ValidationError("Search query is required")
+
+        if vendor == "cisco_ftd":
+            from fwmigrate.vendors.cisco_ftd.where_used import FTDSearchIndex
+
+            def build():
+                return FTDSearchIndex(entry.analysis.config, entry.analysis.derived)
+
+            index = self.deps.analysis_cache.get_or_build_derived(
+                *entry.cache_key, "cisco_ftd.where_used", build
+            ) if entry.cache_key and self.deps.analysis_cache is not None else build()
+            return index.search(query)
 
         if vendor == "fortigate":
             from fwmigrate.vendors.fortigate.where_used import search_fortigate_where_used

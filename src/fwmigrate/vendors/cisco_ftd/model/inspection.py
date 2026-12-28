@@ -2,7 +2,22 @@
 
 from __future__ import annotations
 from typing import Any, Dict, List, Optional
+from pydantic import BaseModel
 from .base import CiscoFTDReference, CiscoFTDSourceRecord
+
+
+class CiscoFTDArchivedFileMalwareSettings(BaseModel):
+    file_type: Optional[str] = None
+    max_capture_size: Optional[int] = None
+    min_capture_size: Optional[int] = None
+    malware_limit: Optional[int] = None
+    max_sandbox_size: Optional[int] = None
+    min_sandbox_size: Optional[int] = None
+    cloud_timeout: Optional[int] = None
+
+
+class CiscoFTDArchivedSSLPolicySettings(BaseModel):
+    ssl_policy_id: Optional[str] = None
 
 
 class CiscoFTDIntrusionPolicy(CiscoFTDSourceRecord):

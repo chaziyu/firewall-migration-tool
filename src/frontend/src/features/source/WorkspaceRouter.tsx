@@ -3,6 +3,7 @@ import type { ToolChatSnapshot } from '../chat/workspaceChatContext'
 import { AlertBox } from '../../components/common/AlertBox'
 import { Button } from '../../components/common/Button'
 import { LoadingState } from '../../components/common/LoadingState'
+import { LinearProgress } from '../../components/common/LinearProgress'
 import type { WorkspaceMode } from '../../components/layout/Sidebar'
 import type { TsfSessionInfo } from '../tsf/types'
 import type { SourcePreviewData, SourceVendor } from './types'
@@ -202,7 +203,9 @@ export function WorkspaceRouter({
 
       {preview && view !== 'migration' && view !== 'portable_cli' && (
         <div className="workflow-panel">
-          <Suspense fallback={<LoadingState label="Loading configuration report…" />}>
+          <Suspense fallback={preview.acquisition === 'FMC backup (partial)'
+            ? <LinearProgress value={null} label="Preparing report…" />
+            : <LoadingState label="Loading configuration report…" />}>
             <SourceReport
               key={previewId}
               data={preview}

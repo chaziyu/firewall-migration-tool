@@ -177,6 +177,13 @@ def export_asa_excel(
                       ("Export Limitations", "FAST omits Source Inventory and Extraction Coverage. Use FULL for traceability."
                        if profile is ExcelExportProfile.FAST else "FULL includes Source Inventory and Extraction Coverage.")),
         )
+        if profile is ExcelExportProfile.FULL:
+            from fwmigrate.extraction.diagnostics import inventory_diagnostic_rows, section_coverage_rows
+            from fwmigrate.source_reporting.diagnostic_excel import write_diagnostic_coverage, write_diagnostic_inventory
+            from ..web_report.objects import _build_inventory_rows
+
+            write_diagnostic_coverage(workbook, section_coverage_rows(result.source_sections, "cisco-asa"))
+            write_diagnostic_inventory(workbook, inventory_diagnostic_rows(_build_inventory_rows(result=result)))
         finish_report_workbook(workbook)
         if hasattr(output, "write"):
             save_report_workbook(workbook, output)

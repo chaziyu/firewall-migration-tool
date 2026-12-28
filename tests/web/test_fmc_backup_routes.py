@@ -128,6 +128,37 @@ def test_fmc_backup_select_preview_export_and_session_isolation(tmp_path, monkey
         assert preview["deferred_sections"]["addresses"] == 1
         assert app.extensions["fmc_backup_workspace"]._directory is not None
         revision_token = preview["source_evidence"]["backup_revision_token"]
+        search_request = {"source_vendor": "cisco_ftd", "source": preview["source_evidence"], "query": "192.0.2.1"}
+        search = client.post("/api/source/where-used", json=search_request)
+        assert search.status_code == 200
+        assert {row["name"] for row in search.get_json()["categories"][0]["rows"]} == {"test-object", "test-rule"}
+        index = app.extensions["fmc_backup_workspace"]._search_index
+        assert index is not None
+        assert client.post("/api/source/where-used", json=search_request).status_code == 200
+        assert app.extensions["fmc_backup_workspace"]._search_index is index
+        assert other.post("/api/source/where-used", json=search_request).status_code == 400
+        assert client.post("/api/source/where-used", json={
+            **search_request, "source": {**preview["source_evidence"], "backup_revision_token": "stale"},
+        }).status_code == 400
+        # The browser Flask configuration uses the same local search contract.
+        browser_app = create_app({"TESTING": True, "WEB_MODE": "public", "BROWSER_RUNTIME": True})
+        browser = browser_app.test_client()
+        try:
+            browser_catalog = browser.post("/api/fmc-backup/upload", data=raw,
+                                           content_type="application/octet-stream").get_json()
+            browser_selection = browser.post("/api/fmc-backup/select", json={
+                **selection, "backup_id": browser_catalog["backup_id"],
+            })
+            assert browser_selection.status_code == 200
+            browser_search = browser.post("/api/source/where-used", json={
+                **search_request, "source": browser_selection.get_json()["source_evidence"],
+            })
+            assert browser_search.status_code == 200
+            assert browser_search.get_json() == search.get_json()
+        finally:
+            workspace = browser_app.extensions.get("fmc_backup_workspace")
+            if workspace:
+                workspace.clear()
         diagnostic_request = {"backup_id": token, "backup_revision_token": revision_token}
         overview = client.post("/api/fmc-backup/overview", json=diagnostic_request)
         audit = client.post("/api/fmc-backup/audit", json=diagnostic_request)

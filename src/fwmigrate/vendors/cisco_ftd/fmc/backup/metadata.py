@@ -47,6 +47,7 @@ class DeploymentMetadata:
         self.ha_records = []
         self.domains = []
         self.device_records = []
+        self.interface_records = []
         self.issues = Counter()
 
     def observe(self, kind, data, source_id):
@@ -57,6 +58,10 @@ class DeploymentMetadata:
                 target.add(uid)
             elif kind == "NGFWPolicy":
                 self.issues["missing_policy_device_uuid"] += 1
+            if kind == "NGFWInterface":
+                self.interface_records.append({"source_id": source_id, "device_uuid": uid,
+                    "domain_uuid": canonical_uuid(data.get("domainUuid")),
+                    "zone_uuid": canonical_uuid(data.get("securityZoneUuid"))})
             if kind == "NGFWPolicy":
                 self.device_records.append({
                     "device_uuid": uid, "policy_source_id": source_id,
@@ -109,5 +114,6 @@ class DeploymentMetadata:
             "ha_records": self.ha_records,
             "domain_records": self.domains,
             "device_records": self.device_records,
+            "interface_records": self.interface_records,
             "issues": dict(self.issues),
         }

@@ -12,6 +12,7 @@ from ..fmc.resolution.policy_inheritance import ACPInheritanceResolution
 from ..relationships.interface_topology import FTDInterfaceTopology
 from ..relationships.references import FTDReferenceIssue
 from ..transform.routes import NormalizedFTDRoute
+from .snapshot_graph import SnapshotGroupGraph
 
 
 
@@ -41,4 +42,8 @@ class FTDDerivedViews:
     policy_map_evidence: dict[int, dict[str, Any]] = dataclass_field(default_factory=dict)
     fqdn_evidence: dict[tuple[str, str], str] = dataclass_field(default_factory=dict)
     backup_reference_index: dict[tuple[str, str], tuple[int, ...]] = dataclass_field(default_factory=dict)
+    snapshot_group_graph: SnapshotGroupGraph = dataclass_field(default_factory=SnapshotGroupGraph)
+    url_group_graph: dict[int, dict] = dataclass_field(default_factory=dict)
+    route_evidence: dict[str, dict] = dataclass_field(default_factory=dict)
+    nat_evidence: dict[str, dict] = dataclass_field(default_factory=dict)
 

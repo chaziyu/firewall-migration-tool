@@ -76,6 +76,32 @@ def test_routing_statements_preserve_parent_and_exclude_authentication_values():
     assert config.source_metadata["coverage"]["routing"]["status"] == "PARTIAL"
 
 
+def test_archived_bgp_and_ospf_clauses_remain_scoped_and_secret_free():
+    config = map_deployment([], "1", "2")
+    text = (
+        "router bgp 65001\n bgp log-neighbor-changes\n distance bgp 20 200 200\n"
+        " address-family ipv4 unicast\n neighbor 192.0.2.1 weight 100\n"
+        " neighbor 192.0.2.1 transport path-mtu-discovery disable\n"
+        " distribute-list FILTER out bgp 65002\n no auto-summary\n"
+        " neighbor 192.0.2.1 password hidden-marker\n exit-address-family\n"
+        "router ospf 2\n log-adj-changes detail\n no capability opaque\n"
+        " no compatible rfc1583\n neighbor 192.0.2.1 weight 100\n"
+        " authentication hidden-marker\n\n ignore lsa mospf\n"
+        " unknown unsupported\n!\n no capability opaque\n"
+    )
+    add_system_evidence(config, text, "member")
+    values = [setting.values for setting in config.management_settings]
+    assert any(row[-1] == "neighbor 192.0.2.1 weight 100" for row in values)
+    assert any(row == ["router bgp 65001", "address-family ipv4 unicast",
+                       "neighbor 192.0.2.1 transport path-mtu-discovery disable"] for row in values)
+    assert sum(row[-1] == "neighbor 192.0.2.1 weight 100" for row in values) == 1
+    assert any(row == ["router ospf 2", "no capability opaque"] for row in values)
+    assert any(row == ["router ospf 2", "ignore lsa mospf"] for row in values)
+    assert config.source_metadata["lina_routing_accounting"]["secret_excluded"] == 2
+    assert config.source_metadata["lina_routing_accounting"]["unrecognized"] == 2
+    assert "hidden-marker" not in config.model_dump_json()
+
+
 def test_auxiliary_settings_are_separate_and_allowlisted():
     from fwmigrate.vendors.cisco_ftd.fmc.backup.mapper import add_auxiliary_settings
 

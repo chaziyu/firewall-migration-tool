@@ -201,6 +201,16 @@ def _build_workbook(context: _PANExcelContext, profile: ExcelExportProfile, work
         del records, prepared
     finish_source_links(workbook)
     _write_summary(workbook, context, counts, profile)
+    if full:
+        from fwmigrate.extraction.diagnostics import domain_coverage_rows
+        from fwmigrate.source_reporting.diagnostic_excel import write_diagnostic_coverage, write_diagnostic_inventory
+        from ..web_report.shared import _jsonable
+        from ..web_report.builder import build_panos_preview
+
+        accounting = context.analysis.accounting
+        write_diagnostic_coverage(workbook, domain_coverage_rows(
+            (_jsonable(item) for item in accounting.coverage), accounting.domain_statuses))
+        write_diagnostic_inventory(workbook, build_panos_preview(context.analysis, detail_section="source_inventory")["rows"])
     return workbook
 
 

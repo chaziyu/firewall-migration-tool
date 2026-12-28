@@ -17,6 +17,7 @@ import { getDesktopApi } from '../../platform/desktop/bridge'
 import { acceptsReadSourceFile, detectUploadKind, readSourceFileAccept, readSourceVendor, type ReadSourceChoice } from './autoDetect'
 import { CHECKPOINT_BACKUP_MAX_BYTES } from './checkpointBackupApi'
 import { FileUpload, SelectedFileCard } from './FileUpload'
+import type { ArchiveProgress } from './archiveProgress'
 import { FmcBackupSelection, type FmcSelectionState } from './FmcBackupSelection'
 import { FMC_BACKUP_MAX_BYTES, type FmcBackupCatalog } from './fmcBackupApi'
 import type { CollectionResult } from './LiveCollection'
@@ -39,7 +40,7 @@ export type SourceIntakeViewProps = {
   onOpenNativeBackup?: () => Promise<void>
   loading: boolean
   error: string | null
-  tsfProgress: { progress: number; message: string; indeterminate?: boolean; cancelling?: boolean } | null
+  tsfProgress: ArchiveProgress | null
   backupCatalog?: FmcBackupCatalog | null
   onSelectBackup?: (archiveId: string, revision: string, cliMember?: string) => Promise<void>
   backupSelection: FmcSelectionState | null
@@ -150,9 +151,9 @@ export function SourceIntakeView({
 
   if (view === 'report') {
     const archiveStatus = (fallback: string, canCancel: boolean) => <>
-      {tsfProgress && !tsfProgress.indeterminate
-        ? <LinearProgress value={tsfProgress.progress} label="Archive processing" detail={tsfProgress.message} />
-        : <LoadingState label={tsfProgress?.message ?? fallback} />}
+      {tsfProgress
+        ? <LinearProgress value={tsfProgress.indeterminate ? null : tsfProgress.progress} label={tsfProgress.message} />
+        : <LoadingState label={fallback} />}
       {canCancel && <Button type="button" variant="secondary" size="compact" disabled={tsfProgress?.cancelling} onClick={onCancelArchive}>Cancel</Button>}
     </>
     if (backupCatalog && (file || nativeArchiveName) && onSelectBackup && fmcEnabled) {
@@ -161,17 +162,17 @@ export function SourceIntakeView({
           {nativeArchiveName ? <SelectedFileCard name={nativeArchiveName}
             description={backupCatalog.archive_groups + ' archive groups · ' + backupCatalog.revisions.length + ' revisions'}
             disabled={loading} onReplace={onOpenNativeBackup ? () => void onOpenNativeBackup() : undefined}
-            onRemove={() => onSelectFile(null, false)}>{loading ? archiveStatus('Processing archive…', true) : null}</SelectedFileCard>
+            onRemove={() => onSelectFile(null, false)} />
             : <FileUpload file={file} onChange={next => onSelectFile(next, false)} browserPicker disabled={loading || fileSelectionDisabled}
               onBrowse={nativeFmcAvailable ? onOpenNativeBackup : undefined} accept=".tar"
               validateFile={selected => acceptsReadSourceFile('fmc_backup', selected.name) ? null : 'Choose an FMC .tar backup.'}
               maxBytes={fmcLimit}
               description={backupCatalog.archive_groups + ' archive groups · ' + backupCatalog.revisions.length + ' revisions'}>
-              {loading ? archiveStatus('Processing archive…', true) : null}
             </FileUpload>}
           {error && <ErrorBanner message={error} />}
           <FmcBackupSelection key={backupCatalog.backup_id} catalog={backupCatalog} selection={backupSelection}
-            onChange={onBackupSelectionChange} onSelect={onSelectBackup} loading={loading} />
+            onChange={onBackupSelectionChange} onSelect={onSelectBackup} loading={loading}
+            progress={loading ? archiveStatus('Reading selected firewall…', true) : null} />
         </section>
       )
     }

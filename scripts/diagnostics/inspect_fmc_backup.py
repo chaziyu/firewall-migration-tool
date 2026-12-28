@@ -2,19 +2,32 @@
 
 import argparse
 from collections import Counter, defaultdict
+import gzip
+from io import BytesIO
 import json
 from pathlib import Path
 import re
+import tarfile
 import tempfile
 from uuid import UUID
+import zipfile
 
 from fwmigrate.application.source.fmc_backup import analyze_backup_revision
+from fwmigrate.collection.contracts import CollectionError
 from fwmigrate.vendors.cisco_ftd.fmc.backup.field_coverage import FIELDS
 from fwmigrate.collection.cisco_ftd.fmc.backup_archive import (
     BackupLimits,
+    BackupTarInfo,
+    BoundedReader,
     RetainedArtifacts,
+    checked_members,
+    device_archive,
     index_backup,
+    member_kind,
+    outer_members,
     recommended_cli,
+    safe_path,
+    _DEVICE,
 )
 from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import (
     _MAPPED_TYPES,
@@ -27,6 +40,7 @@ from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import (
     selected_deployment_database,
 )
 from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot import _read_snapshot, _FIELDS
+from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot_config import _ACP_SELECTORS
 
 KEYS = set(
     """name type uuid domainUuid deviceUuid ip isGroup refUuids fqdnId code port protocol version
@@ -232,7 +246,110 @@ def inspect_records(db, report):
     }
 
 
-def inspect_selected(path, catalog, selected, cache):
+def _member_format(name):
+    lower = name.lower()
+    for suffix, label in ((".tar.gz", "tar_gzip"), (".tgz", "tar_gzip"), (".gz", "gzip"),
+                          (".sql", "sql"), (".xml", "xml"), (".json", "json"),
+                          (".db", "database"), (".sqlite", "database"), (".zip", "zip"),
+                          (".txt", "text"), (".cfg", "config")):
+        if lower.endswith(suffix):
+            return label
+    return "no_recognized_suffix"
+
+
+def _container_inventory(archive, member, kind):
+    """Inspect one bounded container level without extracting or returning names."""
+    limit = 8 * 1024**2
+    if member.size > limit:
+        return {"status": "SIZE_LIMIT"}
+    stream = archive.extractfile(member)
+    if stream is None:
+        return {"status": "UNAVAILABLE"}
+    counts = Counter()
+    try:
+        with stream:
+            if kind == "zip":
+                with zipfile.ZipFile(BytesIO(stream.read(limit + 1))) as nested:
+                    entries = nested.infolist()
+                    if len(entries) > 4096 or sum(e.file_size for e in entries) > limit:
+                        return {"status": "SIZE_LIMIT"}
+                    seen = set()
+                    for entry in entries:
+                        name = safe_path(entry.filename)
+                        if name in seen:
+                            return {"status": "DUPLICATE_ENTRY"}
+                        seen.add(name)
+                        counts["directory" if entry.is_dir() else _member_format(name)] += 1
+            else:
+                with gzip.GzipFile(fileobj=stream) as compressed:
+                    bounded = BoundedReader(compressed, limit)
+                    with tarfile.open(fileobj=bounded, mode="r|", tarinfo=BackupTarInfo, stream=True) as nested:
+                        for name, entry in checked_members(nested, BackupLimits(entries=4096, expanded_bytes=limit)):
+                            counts["directory" if entry.isdir() else _member_format(name)] += 1
+                    while bounded.read(65536):
+                        pass
+    except (CollectionError, OSError, EOFError, tarfile.TarError, zipfile.BadZipFile, ValueError):
+        return {"status": "UNVERIFIED_CONTAINER"}
+    return {"status": "METADATA_ONLY", "member_formats": dict(counts)}
+
+
+def archive_discovery(path, catalog, selected, *, deep_containers=False):
+    """Count all TAR members without exposing paths or opening unknown payloads."""
+    outer, formats, containers = Counter(), Counter(), []
+    skipped_containers = 0
+    with outer_members(path, BackupLimits()) as (archive, entries):
+        for name, member in entries:
+            if not member.isreg():
+                outer["non_regular"] += 1
+            elif re.fullmatch(r"var/tmp/[^/]+/db\.[A-Za-z_]{1,80}\.dump\.gz", name):
+                outer["manager_sql_dump_gzip"] += 1
+            elif name.lower().endswith((".tgz", ".tar.gz")):
+                outer["compressed_tar_candidate"] += 1
+                if deep_containers:
+                    if len(containers) < 8:
+                        containers.append({"scope": "outer", **_container_inventory(archive, member, "tar_gzip")})
+                    else:
+                        skipped_containers += 1
+            elif name.lower().endswith(".gz"):
+                outer["gzip_other"] += 1
+            else:
+                outer["unclassified"] += 1
+                formats[("outer", _member_format(name))] += 1
+    nested = Counter()
+    with device_archive(path, BackupLimits(), outer_index=catalog.outer_index) as archive:
+        for name, member in checked_members(archive, BackupLimits()):
+            match = _DEVICE.fullmatch(name)
+            if not member.isreg():
+                nested["non_regular"] += 1
+            elif match and match[3]:
+                kind = member_kind(match[3])
+                nested[kind] += 1
+                if kind == "other":
+                    formats[("revision_other", _member_format(name))] += 1
+            else:
+                nested["outside_revision"] += 1
+                kind = _member_format(name)
+                formats[("outside_revision", kind)] += 1
+                if deep_containers and kind in {"tar_gzip", "zip"}:
+                    if len(containers) < 8:
+                        containers.append({"scope": "nested", **_container_inventory(archive, member, kind)})
+                    else:
+                        skipped_containers += 1
+    members = {member.path: member for revision in catalog.revisions for member in revision.members}
+    return {
+        "outer_member_classes": dict(outer),
+        "nested_member_classes": dict(nested),
+        "unclassified_formats": {scope + "/" + kind: count for (scope, kind), count in formats.items()},
+        "indexed_revision_member_classes": dict(Counter(member.kind for member in members.values())),
+        "selected_member_classes": dict(Counter(member.kind for member in selected.members)),
+        "scope": "TAR_METADATA_ONLY",
+        "unclassified_payloads_inspected": False,
+        **({"container_metadata": containers, "containers_skipped_by_count": skipped_containers}
+           if deep_containers else {}),
+    }
+
+
+def inspect_selected(path, catalog, selected, cache, *, deep_containers=False):
     result = {
         "inventory": {
             "revisions": len(catalog.revisions),
@@ -240,6 +357,7 @@ def inspect_selected(path, catalog, selected, cache):
             "selected_members": Counter(m.kind for m in selected.members),
         }
     }
+    result["inventory"]["discovery"] = archive_discovery(path, catalog, selected, deep_containers=deep_containers)
     with selected_deployment_database(
         path,
         catalog,
@@ -260,8 +378,24 @@ def inspect_selected(path, catalog, selected, cache):
             ).fetchone()[0]
         inspect_records(db, result)
         if snapshot:
-            allowed = XML_TAGS.union(_FIELDS, *_FIELDS.values())
-            stack = [(_read_snapshot(snapshot), "snapshot")]
+            allowed = XML_TAGS.union(_FIELDS, *_FIELDS.values(),
+                                    *(path.split("/") for path in _ACP_SELECTORS),
+                                    {"actions", "ips-profile", "rule-name", "si-rules"})
+            root = _read_snapshot(snapshot)
+            known = set(_FIELDS) | set(_TYPES) | {
+                "ManualNat64Rule", "SecurityIntelligencePolicy", "PixF1InterfaceTable",
+                "PixStaticRouteTable", "UnifiedNGFWRule", "UnifiedNGFWDefaultAction",
+            }
+            result["inventory"]["snapshot_types"] = {
+                "policies": Counter(n.findtext("type") if n.findtext("type") in known else "other"
+                                    for n in root.iter("vms-policy")),
+                "objects": Counter(n.findtext("type") if n.findtext("type") in {
+                    "Network", "SecurityZone", "PortObject", "URLObject", "SecurityIntelligence",
+                    "VariableSet", "IDReferrerObject", "InterfaceRole", "Ike2", "TransformSet2",
+                    "PoolObjectIPv4", "AAAGroupServer", "CAServer",
+                } else "other" for n in root.iter("vms-object")),
+            }
+            stack = [(root, "snapshot")]
             while stack:
                 node, prefix = stack.pop()
                 if len(prefix) > 512:
@@ -307,6 +441,14 @@ def compare_mapping(path, catalog, selected, cache, report):
         path, catalog, selected.archive_id, selected.revision, retained=cache
     )
     metadata = analysis.config.source_metadata
+    report["vms_mapping"] = metadata.get("vms_configuration", {})
+    report["vms_access_bindings"] = dict(Counter(
+        entry.get("status", "UNVERIFIED")
+        for item in analysis.config.native_resources
+        if item.source_attributes.get("resource_type") == "VMSAccessControlRule"
+        for binding in item.raw_extra.get("native_bindings", {}).values()
+        for entry in binding.get("entries", [])
+    ))
     report["lina_system_mapping"] = metadata.get("lina_system_statement_counts", {})
     discovery = [item.raw_extra for item in analysis.config.native_resources
                  if item.source_attributes.get("resource_type") == "NetworkDiscovery"]
@@ -349,6 +491,8 @@ def compare_mapping(path, catalog, selected, cache, report):
         "records": metadata["record_accounting"],
         "fields": metadata["field_accounting"],
         "shapes": metadata["field_shapes"],
+        "vms_configuration": report["vms_mapping"],
+        "vms_access_bindings": report["vms_access_bindings"],
     }
     report["lina"]["ambiguous"] = sum(
         row.get("native_candidate_count", 0) > 1
@@ -376,6 +520,7 @@ def main():
     parser.add_argument("--mode", choices=["all", *FILES], default="all")
     parser.add_argument("--device", required=True)
     parser.add_argument("--revision", required=True)
+    parser.add_argument("--deep-containers", action="store_true", help="Inspect bounded nested container metadata")
     parser.add_argument(
         "--output", type=Path, default=Path(tempfile.gettempdir()) / "fmc-diagnostics"
     )
@@ -384,7 +529,7 @@ def main():
         cache = RetainedArtifacts(Path(directory))
         catalog = index_backup(args.archive, retained=cache)
         selected = catalog.select(args.device, args.revision)
-        report = inspect_selected(args.archive, catalog, selected, cache)
+        report = inspect_selected(args.archive, catalog, selected, cache, deep_containers=args.deep_containers)
         if args.mode in ("all", "coverage", "relationships", "lina"):
             compare_mapping(args.archive, catalog, selected, cache, report)
         dest = (

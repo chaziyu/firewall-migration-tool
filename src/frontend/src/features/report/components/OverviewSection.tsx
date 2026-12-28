@@ -100,13 +100,14 @@ export function OverviewSection({
   const routesGroup = sections.find((item) => item.label === 'Interfaces & Network')?.subsections.find((s) => s.key === 'routes')
   overviewMetrics.push({ label: 'Routes', value: routesGroup ? routesGroup.count : null, section: 'Interfaces & Network', objectSection: 'routes' })
   const vpnGroup = sections.find((item) => item.label === 'VPN')
-  overviewMetrics.push({ label: 'VPN', value: reportSectionRowCount(vpnGroup), section: 'VPN' })
-  const unresolved = sections.find(item => item.label === 'Diagnostics & Coverage')?.subsections.find(item => item.key === 'unresolved_references')?.count ?? null
+  overviewMetrics.push({ label: 'VPN', value: reportSectionRowCount(vpnGroup, data.vendor), section: 'VPN' })
+  const unresolved = sections.find(item => item.label === 'Diagnostics & Coverage')?.subsections.find(item => item.key === 'unresolved_references')?.count
+    ?? data.deferred_sections?.unresolved_references ?? (Array.isArray(sectionsData.unresolved_references) ? sectionsData.unresolved_references.length : null)
   const unsupportedCount = summary.unsupported_count != null || summary.source_only_count != null
     ? Number(summary.unsupported_count ?? summary.source_only_count ?? 0)
     : null
   if (sectionsData.unresolved_references) {
-    overviewMetrics.push({ label: 'Unresolved Refs', value: unresolved, section: 'Diagnostics & Coverage', objectSection: 'unresolved_references', tone: unresolved ? 'warning' : undefined })
+    overviewMetrics.push({ label: 'Unresolved Refs', value: unresolved, section: 'Diagnostics & Coverage', objectSection: sectionsData._diagnostic_references_in_findings ? 'config_warnings' : 'unresolved_references', tone: unresolved ? 'warning' : undefined })
   } else if (unsupportedCount !== null) {
     overviewMetrics.push({ label: 'Unsupported', value: unsupportedCount, section: 'Diagnostics & Coverage', objectSection: 'extraction_coverage' })
   } else {

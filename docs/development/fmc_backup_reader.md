@@ -1,5 +1,9 @@
 # FMC backup reader (experimental)
 
+See [deep extraction](fmc_backup_deep_extraction.md) for VMS evidence, the mapping crosswalk, manager schema diagnostics and measured limitations.
+
+See [Cisco Quick Search](fmc_quick_search.md) for search scope and lifecycle.
+
 The local diagnostic reader supports the observed outer TAR / filebackup.tar.gz / device archive layout. It indexes archive groups and numeric revisions, then inspects the selected revision's SQLite deployment and companion databases. Counts are database evidence, not verified configured object counts. No deployment status or physical device UUID is inferred from a numeric directory.
 
 From the repository root after installing the project:

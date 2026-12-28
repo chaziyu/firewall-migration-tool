@@ -1,10 +1,4 @@
 /* PM Lookup Panel */
-.fw-pm-panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
 .source-report .report-table.fw-pm-checklist-table {
   table-layout: fixed;
   min-width: 860px;

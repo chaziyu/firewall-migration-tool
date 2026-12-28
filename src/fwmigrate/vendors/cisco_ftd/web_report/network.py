@@ -9,6 +9,7 @@ def build_route_rows(config, is_fmc_backup, result, scope_details, source_name, 
     }
     routes = []
     static_by_name = {r.name: r for r in config.static_routes} if is_fmc_backup else {}
+    evidence = getattr(result.derived, "route_evidence", {})
     for item in result.derived.normalized_routes:
         static = static_by_name.get(item.source_name) if not item.source_id else None
         source_route = route_sources.get(
@@ -41,6 +42,10 @@ def build_route_rows(config, is_fmc_backup, result, scope_details, source_name, 
                 "gateway": item.gateway,
                 "device": item.device_id or item.virtual_router,
                 "distance": static.administrative_distance if static else None,
+                **({"native_metric": source_route.metric, "tunneled": source_route.tunneled,
+                    "native_route_bindings": source_route.source_attributes.get("native_route_bindings"),
+                    "native_track_id": source_route.source_attributes.get("native_track_id")}
+                   if source_route and source_route.source_plane == "fmc-backup-vms" else {}),
                 **(
                     {
                         "interface": static.interface,
@@ -51,6 +56,11 @@ def build_route_rows(config, is_fmc_backup, result, scope_details, source_name, 
                     else {}
                 ),
                 "status": "EXTRACTED" if item.normalized_destination else "REVIEW",
+                **({"route_source_evidence": evidence.get("vms", {}).get(source_route.source_id)}
+                   if source_route and source_route.source_plane == "fmc-backup-vms" else {}),
+                **({"route_source_evidence": evidence.get("lina", {}).get(
+                    static.source_attributes.get("source_line_number"))} if static and
+                    static.source_attributes.get("source_plane") == "fmc-backup-lina" else {}),
                 "review": [item.issue] if item.issue else [],
                 "scope": scope(source_route)
                 if source_route is not None

@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import { closeDialogWithTransition } from '../../utils/dialogTransitions'
 import { WhereUsedSearchContent } from './WhereUsedPanel'
+import { openQuickSearchTarget } from './quickSearchNavigation'
 
 export function QuickSearchModal({
   open,
@@ -94,6 +95,10 @@ export function QuickSearchModal({
             sourceEvidence={sourceEvidence}
             inputRef={inputRef}
             compact
+            onNavigate={vendor === 'cisco_ftd' ? target => {
+              openQuickSearchTarget(sourceEvidence, target)
+              onClose()
+            } : undefined}
           />
         </div>
     </dialog>

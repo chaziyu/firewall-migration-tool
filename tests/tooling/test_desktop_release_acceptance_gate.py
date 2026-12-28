@@ -36,7 +36,7 @@ def test_regression_workflow_runs_full_packaged_acceptance_on_manual_dispatch() 
         "backend", "native", "frontend", "desktop", "performance",
     }
     desktop_steps = regression["jobs"]["desktop"]["steps"]
-    upload = next(step for step in desktop_steps if step.get("uses") == "actions/upload-artifact@v4")
+    upload = next(step for step in desktop_steps if str(step.get("uses", "")).startswith("actions/upload-artifact@"))
     validate = next(step for step in desktop_steps if "validate_desktop_acceptance_evidence.py" in str(step.get("run", "")))
     assert upload["if"] == "always()"
     assert upload["with"]["if-no-files-found"] == "error"
@@ -128,7 +128,7 @@ def test_only_ci_and_pages_trigger_automatically() -> None:
         return workflow, workflow.get("on", workflow.get(True))
 
     assert {p.name for p in WORKFLOWS.glob("*.yml")} == {
-        "ci.yml", "pages.yml", "build-static-web.yml", "regression.yml", "refresh-lifecycle.yml",
+        "ci.yml", "cloudflare.yml", "build-static-web.yml", "regression.yml", "refresh-lifecycle.yml",
     }
     ci, triggers = read("ci.yml")
     assert set(triggers) == {"push", "pull_request", "workflow_dispatch"}
@@ -139,16 +139,16 @@ def test_only_ci_and_pages_trigger_automatically() -> None:
         "python -m compileall -q src tests scripts",
         "python scripts/testing/validate_repository.py",
     ]
-    pages, triggers = read("pages.yml")
+    cloudflare, triggers = read("cloudflare.yml")
     assert set(triggers) == {"push", "workflow_dispatch"}
     assert triggers["push"]["branches"] == ["main"]
-    assert pages["jobs"]["build"]["uses"] == "./.github/workflows/build-static-web.yml"
-    assert pages["jobs"]["build"]["with"]["pack_zip"] is False
-    assert pages["jobs"]["build"]["with"]["upload_pages_artifact"] is True
+    assert cloudflare["jobs"]["build"]["uses"] == "./.github/workflows/build-static-web.yml"
+    assert cloudflare["jobs"]["build"]["with"]["pack_zip"] is False
+    assert cloudflare["jobs"]["build"]["with"]["upload_deploy_artifact"] is True
     _, triggers = read("build-static-web.yml")
     assert set(triggers) == {"pull_request", "workflow_dispatch", "workflow_call"}
     _, triggers = read("refresh-lifecycle.yml")
-    assert set(triggers) == {"workflow_dispatch"}
+    assert set(triggers) == {"pull_request", "workflow_dispatch"}
     regression, triggers = read("regression.yml")
     assert set(triggers) == {"workflow_dispatch"}
     assert "scripts.audits.audit_documentation" in str(regression["jobs"]["backend"])

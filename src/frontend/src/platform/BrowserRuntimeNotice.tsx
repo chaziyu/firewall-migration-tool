@@ -46,15 +46,15 @@ export function BrowserRuntimeNotice({ onRestart }: { onRestart: () => void }) {
   }, [])
   const updateAvailable = newBuild !== null && newBuild !== dismissedBuild
   return <>
-    {discarded && <AlertBox compact tone="info" title="Previous workspace released by the browser" onDismiss={() => setDiscarded(false)}>
+    {discarded && <AlertBox compact className="ui-workspace-notice" tone="info" title="Previous workspace released by the browser" onDismiss={() => setDiscarded(false)}>
       <p>Re-select your configuration. Configuration data is kept in memory only.</p>
     </AlertBox>}
-    {(assetFailed || updateAvailable) && <AlertBox compact tone={assetFailed ? 'warn' : 'info'} title={assetFailed ? 'Application file unavailable' : 'New web edition available'}
+    {(assetFailed || updateAvailable) && <AlertBox compact className="ui-workspace-notice" tone={assetFailed ? 'warn' : 'info'} title={assetFailed ? 'Application file unavailable' : 'Update available.'}
       onDismiss={assetFailed ? undefined : () => setDismissedBuild(newBuild)}
       actions={<Button type="button" variant="secondary" size="compact" onClick={() => window.location.reload()}>Reload</Button>}>
       <p>{assetFailed ? 'Some views may not open. ' : ''}Reloading clears the current workspace.</p>
     </AlertBox>}
-    {status !== 'ready' && status !== 'starting' && <AlertBox compact tone="warn" title="Local processing engine interrupted"
+    {status !== 'ready' && status !== 'starting' && <AlertBox compact className="ui-workspace-notice" tone="warn" title="Local processing engine interrupted"
       actions={<Button type="button" variant="secondary" size="compact" onClick={onRestart}>Restart engine</Button>}>
       <p>{status === 'timeout' ? 'Operation timed out. ' : status === 'unresponsive' ? 'The engine may still be busy. ' : 'The engine is unavailable. '}Restarting preserves the loaded report; archive sessions and generated artifacts may need to be reopened or regenerated.</p>
     </AlertBox>}

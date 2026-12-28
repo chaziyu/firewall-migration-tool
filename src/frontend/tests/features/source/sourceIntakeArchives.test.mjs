@@ -94,6 +94,7 @@ test('cancelled FMC revision retains the staged archive and ignores the late res
           new Promise(resolve => reads.push({ resolve, signal })),
       },
       '../browserArchive': { browserArchiveRuntime: browser },
+      '../archiveProgress': loadCjs('../src/features/source/archiveProgress.ts', {}),
       '../sourceApi': {},
     })
     const render = () => {
@@ -129,4 +130,23 @@ test('cancelled FMC revision retains the staged archive and ignores the late res
     await retry
     assert.equal(render().preview.vendor, 'cisco_ftd')
   }
+})
+
+
+test('FMC progress rejects invalid fractions and keeps unknown stages indeterminate', () => {
+  const { normalizeFmcProgress } = loadCjs('../src/features/source/archiveProgress.ts', {})
+  assert.equal(normalizeFmcProgress('uploading', 0.5).progress, 0.5)
+  for (const fraction of [null, NaN, Infinity, -1, 2]) {
+    assert.equal(normalizeFmcProgress('indexing', fraction).progress, null)
+  }
+  assert.equal(normalizeFmcProgress('future stage', 0.5).progress, null)
+  assert.equal(normalizeFmcProgress('reading', null).message, 'Reading selected firewall…')
+})
+
+test('linear progress exposes a value only when measured', async () => {
+  const { LinearProgress } = await vite.load('/src/components/common/LinearProgress.tsx')
+  const render = value => renderToStaticMarkup(createElement(LinearProgress, { value, label: 'Opening backup…' }))
+  assert.match(render(0.5), /aria-valuenow="50"/)
+  assert.doesNotMatch(render(null), /aria-valuenow|<strong>/)
+  assert.match(render(null), /role="progressbar"/)
 })

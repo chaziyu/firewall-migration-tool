@@ -35,6 +35,9 @@ export function loadCjs(relPath, resolve, { append = '' } = {}) {
   const req = typeof resolve === 'function'
     ? resolve
     : (name) => {
+        if (name.endsWith('/quickSearchNavigation') && !(name in resolve)) {
+          return loadCjs('../src/features/report/quickSearchNavigation.ts', {})
+        }
         if (name.endsWith('.css') && !(name in resolve)) {
           return new Proxy({}, { get: (_target, property) => String(property) })
         }
@@ -164,12 +167,14 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     './reportFormatting': reportShared,
     './reportPresentation': presentation,
   }).SingletonPropertyGrid
+  const ReportTableLayout = loadCjs('../src/components/templates/ReportTableLayout.tsx', { 'react/jsx-runtime': jsxRuntime }).ReportTableLayout
   const FilterToolbar = loadCjs('../src/components/templates/FilterToolbar.tsx', { 'react/jsx-runtime': jsxRuntime }).FilterToolbar
   FilterToolbar.__reportExpandable = true
   const validationModule = loadCjs('../src/features/report/ValidationFindingsView.tsx', {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
     '../../components/common/DataTable': { DataTable },
+    '../../components/templates/ReportTableLayout': { ReportTableLayout },
     '../../components/templates/FilterToolbar': { FilterToolbar },
     '../../components/templates/ToolbarDisclosure': { ToolbarDisclosure: 'details' },
     './presentation/columns': presentation,
@@ -217,15 +222,19 @@ export function createSourceReportMocks(hooks, overrides = {}) {
   }
   const categories = loadCjs('../src/features/report/securityProfiles/categories.ts', {})
   const identity = loadCjs('../src/features/report/identity/categories.ts', {})
+  const fmcSettings = loadCjs('../src/features/report/fmcSettingsPresentation.ts', {})
   const baseMocks = {
     '../../../components/common/KeyValueGrid': { KeyValueGrid },
     '../../../components/common/PropertyTable': { PropertyTable },
     '../../../components/common/ScrollableStrip': { ScrollableStrip: 'div' },
     '../../../components/templates/TabBar': { TabBar },
     '../../../components/templates/ToolbarDisclosure': { ToolbarDisclosure: 'details' },
+    '../../../components/templates/ReportTableLayout': { ReportTableLayout },
     '../../../components/templates/FilterToolbar': { FilterToolbar },
     './identity/categories': identity,
     '../identity/categories': identity,
+    './fmcSettingsPresentation': fmcSettings,
+    '../fmcSettingsPresentation': fmcSettings,
     '../identity/CertificateLifecycle': { CertificateLifecycle: 'CertificateLifecycle' },
     './securityProfiles/categories': categories,
     '../securityProfiles/categories': categories,
@@ -286,6 +295,7 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     './PublicExposureCard': { PublicExposureCard: 'PublicExposureCard' },
     './SingletonPropertyGrid': { SingletonPropertyGrid },
     '../SingletonPropertyGrid': { SingletonPropertyGrid },
+    '../FmcSystemSettingsView': { FmcSystemSettingsView: 'FmcSystemSettingsView' },
     './SslToIpsecPanel': { SslToIpsecPanel: 'SslToIpsecPanel' },
     '../SslToIpsecPanel': { SslToIpsecPanel: 'SslToIpsecPanel' },
     '../conversion/ConversionWorkspace': { ConversionWorkspace: 'ConversionWorkspace' },

@@ -33,6 +33,11 @@ def build_checkpoint_preview(
     detail_section: str | None = None,
 ) -> dict[str, Any]:
     config, derived = result.config, result.derived
+    from ..diagnostics import checkpoint_coverage_rows, checkpoint_inventory_rows
+    if detail_section == "source_inventory":
+        return {"rows": list(checkpoint_inventory_rows(result.source_inventory))}
+    if detail_section == "extraction_coverage":
+        return {"rows": list(checkpoint_coverage_rows(result.source_inventory))}
     domain_names = build_domain_names(config)
 
     def _display_scope(domain: str | None, domain_uid: str | None) -> str | None:
@@ -530,9 +535,16 @@ def build_checkpoint_preview(
     ).items():
         if rows:
             sections[key] = rows
+    sections["extraction_coverage"] = list(checkpoint_coverage_rows(result.source_inventory))
+    sections["source_inventory"] = [] if defer_details else list(checkpoint_inventory_rows(result.source_inventory))
+    deferred_counts = dict(section_counts)
+    if defer_details:
+        deferred_counts["source_inventory"] = len(result.source_inventory)
+        deferred_counts["extraction_coverage"] = len(sections["extraction_coverage"])
+        sections["extraction_coverage"] = []
     return {
         "vendor": "checkpoint",
-        "deferred_sections": {key: count for key, count in section_counts.items() if count} if defer_details else {},
+        "deferred_sections": {key: count for key, count in deferred_counts.items() if count} if defer_details else {},
         "summary": {
             "source_objects": sum(
                 len(getattr(config, field)) for field in SOURCE_SHEETS.values()

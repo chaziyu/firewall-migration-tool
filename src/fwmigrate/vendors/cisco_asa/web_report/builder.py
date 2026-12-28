@@ -37,8 +37,15 @@ def build_asa_preview(
 
     _build_inventory_rows = partial(_section__build_inventory_rows, result=result)
 
+    if detail_section == "extraction_coverage":
+        from fwmigrate.extraction.diagnostics import section_coverage_rows
+
+        return {"rows": list(section_coverage_rows(result.source_sections, "cisco-asa"))}
+
     if detail_section == "source_inventory":
-        return {"rows": _build_inventory_rows()}
+        from fwmigrate.extraction.diagnostics import inventory_diagnostic_rows
+
+        return {"rows": list(inventory_diagnostic_rows(_build_inventory_rows()))}
 
     _build_policy_rows = partial(
         _section__build_policy_rows, config=config, derived=derived
@@ -110,7 +117,12 @@ def build_asa_preview(
     address_group_rows, service_rows, service_group_rows = build_group_service_rows(
         config, derived
     )
+    from fwmigrate.extraction.diagnostics import inventory_diagnostic_rows, section_coverage_rows
+
+    coverage = list(section_coverage_rows(result.source_sections, "cisco-asa"))
     sections = {
+        "source_inventory": [] if defer_details else list(inventory_diagnostic_rows(_build_inventory_rows())),
+        "extraction_coverage": [] if defer_details else coverage,
         "interfaces": interfaces,
         "interface_topology": interfaces,
         "addresses": address_rows,
@@ -143,6 +155,7 @@ def build_asa_preview(
         "serial_number": config.serial_number,
         "source_version": config.version,
         "summary": {
+            "diagnostic_coverage_count": len(coverage),
             "objects": {
                 "interfaces": len(config.interfaces),
                 "addresses": len(config.network_objects),

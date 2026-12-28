@@ -54,6 +54,7 @@ const referenceSections: Record<string, string> = {
   policies: 'Firewall policy', vips: 'VIP', vip_groups: 'VIP group', interfaces: 'Interface',
   interface_topology: 'Interface', addresses: 'Address', address_groups: 'Address group',
   services: 'Service', service_groups: 'Service group', routes: 'Static route', nat: 'NAT rule',
+  applications: 'Application', custom_applications: 'Application', application_groups: 'Application group', application_filters: 'Application filter',
   central_snat: 'Central SNAT rule', ip_pools: 'IP pool', zones: 'Zone',
 }
 const sharedReferenceFields = new Set(['srcaddr', 'dstaddr', 'srcintf', 'dstintf', 'extintf'])

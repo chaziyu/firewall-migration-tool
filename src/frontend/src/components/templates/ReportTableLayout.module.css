@@ -1,0 +1,17 @@
+/* Extracted from the standard Read Config controls stack. The shell owns height. */
+.layout {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: 0;
+  gap: var(--navigation-level-gap);
+}
+.controlsOnly {
+  flex: 0 0 auto;
+  margin-block-end: var(--navigation-level-gap);
+}
+.layout:empty { display: none; }
+.categories {
+  flex: 0 0 auto;
+  min-inline-size: 0;
+}

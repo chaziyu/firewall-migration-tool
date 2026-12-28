@@ -1,7 +1,8 @@
 import { interfaceTopologyRows } from './presentation/topology'
 import { shortLabels } from './securityProfiles/categories'
 import { identityNavigation, identityTabLabels } from './identity/categories'
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { isQuickSearchTarget, matchesReportTarget } from './quickSearchNavigation'
 import { fieldLabel, reportCounts, sectionLegend } from './presentation/columns'
 import { singletonTabLabel, isScopedSettingsSection } from './presentation/singleton'
 import { SYSTEM_LOG_CATEGORIES, systemTabLabels } from './presentation/sectionGrouping'
@@ -14,6 +15,7 @@ import { Toast } from '../../components/common/Toast'
 import { OverviewSection } from './components/OverviewSection'
 import { SectionNavigation } from './components/SectionNavigation'
 import { SectionContent } from './components/SectionContent'
+import { fmcSettingsTabId, settingsTabs, type SettingsTab } from './fmcSettingsPresentation'
 import { useReportFilters } from './hooks/useReportFilters'
 import { useDeferredSectionLoader, useReportSections } from './hooks/useReportSections'
 import { useActiveSubsectionState, useReportSelection, useWorkspaceReportSync } from './hooks/useReportSelection'
@@ -28,6 +30,10 @@ const SecurityAuditPanel = lazy(() =>
 )
 
 const COMPACT_TAB_LABELS: Record<string, string> = {
+  applications: 'Applications',
+  custom_applications: 'Applications',
+  application_groups: 'Application Groups',
+  application_filters: 'Application Filters',
   interface_topology: 'Topology',
   router_bgp: 'BGP',
   router_ospf: 'OSPF',
@@ -124,6 +130,8 @@ export function SourceReport({
     activeLifecycle,
     setResolvedLifecycle,
   } = reportData
+  const [fmcTabState, setFmcTabState] = useState<{ source: string; tab: SettingsTab } | null>(null)
+  const fmcSettingsTab = fmcTabState?.source === sourceIdentity ? fmcTabState.tab : 'Settings'
 
   const subsectionState = useActiveSubsectionState({
     data,
@@ -226,7 +234,7 @@ export function SourceReport({
       const network = sections.find(item => item.label === 'Interfaces & Network')
       const topology = network?.subsections.find(part => part.key === 'interface_topology')
       const inventory = network?.subsections.find(part => part.key === 'interfaces')
-      const candidates = interfaceTopologyRows(inventory?.rows ?? [], topology?.rows ?? []).filter(row => row.object_id === objectId)
+      const candidates = interfaceTopologyRows(inventory?.rows ?? [], topology?.rows ?? []).filter(row => matchesReportTarget(row, objectId, data.vendor))
       if (candidates.length > 1) return
       if (candidates.length === 1) {
         const target = candidates[0]
@@ -246,7 +254,7 @@ export function SourceReport({
     setRouteSource(null)
     const targets = owner.subsections
       .find((item) => item.key === section)?.rows
-      .filter((row) => row.object_id === objectId) ?? []
+      .filter((row) => matchesReportTarget(row, objectId, data.vendor)) ?? []
     // Do not silently select the first of duplicate record identities.
     if (targets.length > 1) { setPendingObjectTarget(null); return }
     const target = targets[0]
@@ -264,6 +272,18 @@ export function SourceReport({
     }
   }
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return
+    const browserWindow = window
+    const onTarget = (event: Event) => {
+      const detail = (event as CustomEvent<{ source: unknown; target: unknown }>).detail
+      if (data.vendor !== 'cisco_ftd' || detail?.source !== data.source_evidence || !isQuickSearchTarget(detail.target)) return
+      navigateToObject(detail.target.id, detail.target.section)
+    }
+    browserWindow.addEventListener('fwmigrate:quick-search-target', onTarget)
+    return () => browserWindow.removeEventListener('fwmigrate:quick-search-target', onTarget)
+  })
+
   const subtypeTotalCount = filters.activeSubtype === 'all'
     ? filters.subsectionRows.length
     : (filters.subtypeTabs.find((item) => item.id === filters.activeSubtype)?.count ?? filters.subsectionRows.length)
@@ -280,7 +300,7 @@ export function SourceReport({
     ...sourceSections,
     ...(supportsDiagnosticTools && activeSection === 'Policies & NAT' ? ['policy_lookup'] : []),
     ...(supportsSecurityAudit && data.vendor === 'fortigate' && activeSection === 'VPN' ? ['ssl_to_ipsec'] : []),
-    ...(activeSection === 'Diagnostics & Coverage' && validationRows.length > 0 ? ['config_warnings'] : []),
+    ...(activeSection === 'Diagnostics & Coverage' && (validationRows.length > 0 || data.sections?._diagnostic_references_in_findings) ? ['config_warnings'] : []),
   ]
   const subsectionLabel = (key: string) => (
     key === 'vpn_inspector'
@@ -305,7 +325,8 @@ export function SourceReport({
     if (item === 'interface_topology' && activeSection === 'Interfaces & Network') return filters.unifiedRows.length
     return effectiveSubsections.find((section) => section.key === item)?.count ?? 0
   }
-  const visibleObjectTabs = activeSection === 'Objects' ? groupObjectTabs(objectTabs) : objectTabs
+  const visibleObjectTabs = activeSection === 'Objects' ? groupObjectTabs(objectTabs, data.vendor) : objectTabs
+  const hasFmcSettingsTabs = data.vendor === 'cisco_ftd' && activeSection === 'System & Logs' && visibleObjectTabs.includes('fmc_system_configuration')
   const isSingletonGrid = isScopedSettingsSection(activeObjectSection, data.vendor)
   const tabLabel = (item: string) => {
     if (item === 'policy_lookup') return 'Policy Lookup'
@@ -427,9 +448,13 @@ export function SourceReport({
             activeObjectSection={activeObjectSection}
             tabRawCount={tabRawCount}
             tabLabel={tabLabel}
+            fmcSettingsTab={hasFmcSettingsTabs ? fmcSettingsTab : undefined}
+            onFmcSettingsTabChange={hasFmcSettingsTabs ? tab => setFmcTabState({ source: sourceIdentity, tab }) : undefined}
             onSelectSubsection={(item) => { setRouteSource(null); setSourceSection(item) }}
           />}
-          {!routeOpen && objectTabs.filter((item) => item !== activeObjectSection).map((item) => <div key={item} hidden role="tabpanel" id={`subsection-panel-${encodeURIComponent(item)}`} aria-labelledby={`subsection-tab-${encodeURIComponent(item)}`} />)}
+          {!routeOpen && objectTabs.flatMap(item => hasFmcSettingsTabs && item === 'fmc_system_configuration'
+            ? settingsTabs.map(fmcSettingsTabId).filter(id => activeObjectSection !== item || id !== fmcSettingsTabId(fmcSettingsTab))
+            : item !== activeObjectSection ? [item] : []).map(item => <div key={item} hidden role="tabpanel" id={`subsection-panel-${encodeURIComponent(item)}`} aria-labelledby={`subsection-tab-${encodeURIComponent(item)}`} />)}
           <div className="report-inventory-body" hidden={routeOpen}>
           <SectionContent
             interfaceLegend={interfaceLegend}
@@ -437,6 +462,7 @@ export function SourceReport({
             data={data}
             activeSection={activeSection}
             activeObjectSection={activeObjectSection}
+            fmcSettingsTab={hasFmcSettingsTabs ? fmcSettingsTab : undefined}
             sectionsData={sectionsData}
             supportsDiagnosticTools={supportsDiagnosticTools}
             supportsJuniperRouteLookup={supportsJuniperRouteLookup}

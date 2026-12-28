@@ -400,6 +400,12 @@ def export_checkpoint_excel(
                       ("Permission-Denied Collection Operations", result.source_metadata.permission_denied_count),
                       ("Export Limitations", "FAST omits Source Inventory; collection and derived coverage remain available." if profile is ExcelExportProfile.FAST else "FULL includes Source Inventory and all available collection and derived coverage.")),
         )
+        if profile is ExcelExportProfile.FULL:
+            from ..diagnostics import checkpoint_coverage_rows, checkpoint_inventory_rows
+            from fwmigrate.source_reporting.diagnostic_excel import write_diagnostic_coverage, write_diagnostic_inventory
+
+            write_diagnostic_coverage(workbook, checkpoint_coverage_rows(result.source_inventory))
+            write_diagnostic_inventory(workbook, checkpoint_inventory_rows(result.source_inventory))
         finish_report_workbook(workbook)
         if hasattr(output, "write"):
             save_report_workbook(workbook, output); return output

@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react'
+import { useMemo, useRef, type ReactNode } from 'react'
 import { Button } from '../../components/common/Button'
 import { FilterToolbar } from '../../components/templates/FilterToolbar'
 import { ToolbarDisclosure } from '../../components/templates/ToolbarDisclosure'
@@ -42,19 +42,20 @@ const evidenceColumns: DataTableColumn<FmcBackupRevision>[] = [
   { key: 'cli', label: 'CLI evidence', cellText: row => row.recommended_cli ? 'Candidate' : row.cli_candidates.length ? 'Review' : 'Unknown' },
 ]
 
-export function FmcBackupSelection({ catalog, selection, onChange, onSelect, loading }: {
+export function FmcBackupSelection({ catalog, selection, onChange, onSelect, loading, progress }: {
   catalog: FmcBackupCatalog
   selection: FmcSelectionState | null
   onChange: (state: FmcSelectionState) => void
   onSelect: (archiveId: string, revision: string, cliMember?: string) => Promise<void>
   loading: boolean
+  progress?: ReactNode
 }) {
   const state: FmcSelectionState = selection?.backupId === catalog.backup_id ? selection : {
     backupId: catalog.backup_id, device: '', revision: '', search: '', advanced: false,
     showCli: false, deploymentFilter: 'all',
   }
   const reading = useRef(false)
-  const update = (changes: Partial<FmcSelectionState>) => onChange({ ...state, ...changes })
+  const update = (changes: Partial<FmcSelectionState>) => { if (!loading) onChange({ ...state, ...changes }) }
   const rows = useMemo(() => {
     const groups = new Map<string, FmcBackupRevision[]>()
     for (const item of catalog.revisions) {
@@ -120,12 +121,12 @@ export function FmcBackupSelection({ catalog, selection, onChange, onSelect, loa
           <label><input type="checkbox" checked={state.showCli} onChange={event => update({ showCli: event.target.checked })} /> CLI evidence</label>
         </ToolbarDisclosure>} />
       {state.advanced && selected && <div className="fmc-selection-options">
-        <label>Revision <select className="ui-compact-select" value={state.revision} onChange={event => update({ revision: event.target.value, cliMember: undefined })}>
+        <label>Revision <select disabled={loading} className="ui-compact-select" value={state.revision} onChange={event => update({ revision: event.target.value, cliMember: undefined })}>
           {revisions.map(item => <option key={item.revision} value={item.revision} disabled={!item.has_deployment}>
             {snapshot(item)} · Revision {item.revision}{!item.has_deployment ? ' (no deployment)' : ''}
           </option>)}
         </select></label>
-        <label>CLI evidence <select className="ui-compact-select" value={state.cliMember === undefined ? 'automatic' : state.cliMember}
+        <label>CLI evidence <select disabled={loading} className="ui-compact-select" value={state.cliMember === undefined ? 'automatic' : state.cliMember}
           onChange={event => update({ cliMember: event.target.value === 'automatic' ? undefined : event.target.value })}>
           <option value="automatic">Automatic candidate</option><option value="">Structured deployment only</option>
           {selected.cli_candidates.map(path => <option key={path} value={path}>{path.split('/').slice(-2).join('/')}</option>)}
@@ -134,6 +135,7 @@ export function FmcBackupSelection({ catalog, selection, onChange, onSelect, loa
       <DataTable layout="fill" rows={visible} columns={columns} rowKey={row => row.archive_id} resizable
         selectedRow={selectedRow} onRowClick={select} onRowDoubleClick={row => { select(row); void read(row) }}
         wrapClassName="fmc-selection-table" ariaLabel="FMC archived firewalls" emptyMessage="No matching firewall candidates." />
+      {progress}
       <div className="fmc-selection-footer">
         <div><span className="fmc-selection-count" role="status">{selected ? label(selected) + ' · Revision ' + selected.revision : visible.length + ' of ' + catalog.archive_groups + ' archive groups'}</span>
           <Button type="button" variant="text" size="compact" aria-expanded={state.advanced} disabled={!selected || loading}

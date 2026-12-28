@@ -579,6 +579,9 @@ def reconcile_acl_evidence(config):
                   for binding in bindings.get(ordinal, ())]
         if linked:
             result[identifier]["acl_bindings"] = linked
+    from .acl_selectors import attach_acl_selector_evidence
+
+    attach_acl_selector_evidence(config, result)
     return result
 
 

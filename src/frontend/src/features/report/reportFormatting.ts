@@ -146,6 +146,7 @@ export function topologyRowIdentity(row: ReportRow, index: number): string {
 export const COVERAGE_STATUS_LABELS: Record<string, string> = {
   EXTRACTED: 'Extracted', TYPED: 'Extracted', COMPLETE: 'Extracted',
   TYPED_WITH_RAW_EXTRA: 'Extracted + Extra', PARTIAL: 'Partial',
+  EXTRACTED_WITH_EXTRA: 'Extracted + Extra', EMPTY: 'Empty', EXCLUDED: 'Excluded',
   SOURCE_ONLY: 'Source Only', MODEL_GAP: 'Extraction Gap', MIXED: 'Mixed',
   EMPTY_SECTION: 'Empty', NOT_PRESENT: 'Not Present', UNSUPPORTED: 'Unsupported', UNKNOWN: 'Unknown',
   IGNORED: 'Ignored', PARSE_ERROR: 'Parse Error', UNAVAILABLE: 'Unavailable', 'CONFIRMED EMPTY': 'Empty',
@@ -303,8 +304,8 @@ export function inventoryCellTone(key: string, value: unknown, subsection = ''):
   if (col === 'severity') return ['critical', 'high', 'error'].includes(val) ? 'deny' : ['medium', 'warning', 'warn'].includes(val) ? 'warn' : ['info', 'informational', 'low'].includes(val) ? 'muted' : null
   if (col === 'extraction_status' || isCoverageSection(subsection) && col === 'status') {
     if (['parse_error', 'model_gap', 'invalid', 'failed', 'error'].includes(val)) return 'deny'
-    if (['not_present', 'empty_section', 'ignored', 'source_only'].includes(val)) return 'muted'
-    if (['typed', 'extracted', 'complete', 'typed_with_raw_extra'].includes(val)) return 'allow'
+    if (['not_present', 'empty_section', 'empty', 'ignored', 'excluded', 'source_only'].includes(val)) return 'muted'
+    if (['typed', 'extracted', 'complete', 'typed_with_raw_extra', 'extracted_with_extra'].includes(val)) return 'allow'
     return ['partial', 'unsupported', 'unknown', 'unavailable'].includes(val) ? 'warn' : null
   }
   if (policyStatusLabel(col, value, subsection) === 'Disabled') return 'muted'

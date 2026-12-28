@@ -1,4 +1,13 @@
 export const CISCO_FTD_COLUMNS: Record<string, string[]> = {
+  access_control_logging_settings: ['policy', 'policy_id', 'severity', 'use_platform_syslog', 'syslogServer', 'syslogServer_status', 'syslogServer_host', 'file_logging', 'ips_logging', 'source_plane', 'scope'],
+  external_ca_metadata: ['name', 'valid_start_date', 'valid_end_date', 'is_cert_authority', 'signature_algorithm', 'source_id', 'source_plane'],
+  fmc_system_configuration: ['category', 'setting', 'value', 'qualifier', 'unit', 'scope', 'status', 'source_plane', 'source_refs'],
+  fmc_protocol_inspection: ['kind', 'policy', 'class_name', 'protocol', 'variant', 'match', 'match_mode', 'target', 'binding_scope', 'interface', 'acl_ordinal', 'source_line', 'status'],
+  fmc_interface_settings: ['interface', 'setting', 'value', 'status', 'source_refs'],
+  fmc_routing_settings: ['kind', 'context', 'statement', 'source_line', 'status'],
+  archived_platform_evidence: ['name', 'type', 'details', 'source_id', 'source_plane'],
+  archived_object_evidence: ['record_kind', 'name', 'type', 'definition_type', 'source_id', 'parent_id', 'target_id', 'position',
+    'value', 'member_count', 'status', 'group_status'],
   address_pools: ['name', 'source_id', 'address_family', 'details', 'source_plane'],
   intrusion_rule_overrides: ['policy_name', 'rule_id', 'action', 'state', 'details', 'source_plane'],
   inspection_settings: ['type', 'name', 'details', 'source_plane'],
@@ -23,8 +32,8 @@ export const CISCO_FTD_COLUMNS: Record<string, string[]> = {
   archived_vpn_evidence: ['kind', 'name', 'interface', 'map', 'sequence', 'field', 'value', 'action', 'source', 'destination', 'type', 'protocol', 'source_line_number', 'backup_source_verified'],
   archived_ha_evidence: ['name', 'source_id', 'primary_uuid', 'original_primary_uuid', 'secondary_uuids', 'state'],
   archived_interface_evidence: ['name', 'nameif', 'native_source_id', 'native_candidate_ids', 'address', 'vlan_id', 'shutdown',
-    'source_line_number', 'scope_verified', 'address_conflict', 'deduplicated'],
-    archived_acl_evidence: ['line', 'acl_ordinal', 'kind', 'action', 'rule_id', 'status'],
+    'enabled', 'management_only', 'mtu', 'source_line_number', 'scope_verified', 'address_conflict', 'deduplicated'],
+    archived_acl_evidence: ['line', 'acl_ordinal', 'kind', 'action', 'native_action_code', 'enabled', 'rule_id', 'status', 'group_resolution'],
     system_settings: ['name', 'setting', 'values', 'source_plane', 'policy_map_evidence', 'acl_binding_evidence', 'source_attributes'],
 }
 

@@ -6,6 +6,11 @@
   overflow-x: clip;
 }
 
+.app-content > .ui-workspace-notice {
+  margin-inline: var(--page-gutter);
+  margin-block-end: var(--space-2);
+}
+
 .app-content {
   flex: 1 1 0%;
   min-width: 0;

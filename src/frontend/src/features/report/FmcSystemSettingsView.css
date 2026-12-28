@@ -1,0 +1,36 @@
+.fmc-settings { min-inline-size: 0; color: var(--text-main); }
+.fmc-settings-screen { display: flex; flex-direction: column; gap: var(--space-4); min-inline-size: 0; }
+.fmc-settings-group { display: flex; flex-direction: column; gap: var(--space-2); min-inline-size: 0; margin-block: var(--space-4) var(--space-5, 24px); }
+.fmc-settings-group h3 { margin: 0; color: var(--text-heading); font-size: 16px; font-weight: 600; }
+.fmc-settings-detail { margin-block-start: var(--space-2); padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-muted); font-size: 12px; }
+.fmc-settings-detail-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-block-end: var(--space-2); }
+.fmc-settings-detail-meta { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-1) var(--space-3); margin: 0 0 var(--space-2); }
+.fmc-settings-detail-meta dt { color: var(--text-muted); font-weight: 500; }
+.fmc-settings-detail-meta dd { margin: 0; overflow-wrap: anywhere; }
+.fmc-settings-detail pre { margin: var(--space-1) 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.fmc-settings-print { display: none; }
+@media screen and (max-width: 600px) {
+  .fmc-settings-group { margin-block: var(--space-3); }
+}
+@media print {
+  body:has(.fmc-settings) .fw-shell > :not(.fw-main),
+  body:has(.fmc-settings) .page-header,
+  body:has(.fmc-settings) .report-navigation-stack,
+  .fmc-settings-screen { display: none !important; }
+  body:has(.fmc-settings) :is(.app-layout, .app-content, .feature-content, [data-workspace-path],
+    [data-workspace-active-viewport], [role="tabpanel"], .source-report, .fw-panel-enter,
+    .report-inventory-host, .report-inventory-body) {
+    display: block !important;
+    height: auto !important;
+    block-size: auto !important;
+    max-block-size: none !important;
+    min-block-size: 0 !important;
+    overflow: visible !important;
+  }
+  .fmc-settings-print { display: block; color: #111; }
+  .fmc-settings-print h2, .fmc-settings-print h3 { break-after: avoid; }
+  .fmc-settings-print [data-shared-table] { overflow: visible !important; contain: none !important; }
+  .fmc-settings-print thead { display: table-header-group; }
+  .fmc-settings-print tr { break-inside: avoid; }
+  .fmc-settings-print th { position: static; }
+}

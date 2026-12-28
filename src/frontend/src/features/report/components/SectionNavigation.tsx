@@ -1,5 +1,6 @@
 import { navigationGroups, categoryOf } from '../securityProfiles/categories'
 import { TabBar } from '../../../components/templates/TabBar'
+import { fmcSettingsTabId, settingsTabs, type SettingsTab } from '../fmcSettingsPresentation'
 
 interface SectionNavigationProps {
   categoryChoices?: Record<string, string>
@@ -10,6 +11,8 @@ interface SectionNavigationProps {
   tabRawCount: (item: string) => number | null
   tabLabel: (item: string) => string
   onSelectSubsection: (item: string) => void
+  fmcSettingsTab?: SettingsTab
+  onFmcSettingsTabChange?: (tab: SettingsTab) => void
 }
 
 export function SectionNavigation({
@@ -21,7 +24,26 @@ export function SectionNavigation({
   tabRawCount,
   tabLabel,
   onSelectSubsection,
+  fmcSettingsTab,
+  onFmcSettingsTabChange,
 }: SectionNavigationProps) {
+  if (fmcSettingsTab && onFmcSettingsTabChange && visibleObjectTabs.includes('fmc_system_configuration')) {
+    const tabs = visibleObjectTabs.flatMap(item => item === 'fmc_system_configuration'
+      ? settingsTabs.map(tab => ({ id: fmcSettingsTabId(tab), label: tab,
+        domId: `subsection-tab-${encodeURIComponent(fmcSettingsTabId(tab))}`,
+        ariaControls: `subsection-panel-${encodeURIComponent(fmcSettingsTabId(tab))}` }))
+      : [{ id: item, label: tabLabel(item), domId: `subsection-tab-${encodeURIComponent(item)}`,
+        ariaControls: `subsection-panel-${encodeURIComponent(item)}` }])
+    return <div className="report-navigation-stack"><TabBar ariaLabel="System and logs subsections"
+      activeId={activeObjectSection === 'fmc_system_configuration' ? fmcSettingsTabId(fmcSettingsTab) : activeObjectSection}
+      tabs={tabs} onChange={id => {
+        const tab = settingsTabs.find(item => fmcSettingsTabId(item) === id)
+        if (tab) {
+          onFmcSettingsTabChange(tab)
+          if (activeObjectSection !== 'fmc_system_configuration') onSelectSubsection('fmc_system_configuration')
+        } else onSelectSubsection(id)
+      }} /></div>
+  }
   const groups = categoryChoices && navigationGroups(visibleObjectTabs, categoryChoices, categoryMapping)
   const current = groups?.find(group => group.items.includes(activeObjectSection))
   const secondary = current && current.items.length > 1 ? current.items : []

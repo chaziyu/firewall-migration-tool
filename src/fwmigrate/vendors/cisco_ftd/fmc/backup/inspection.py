@@ -13,6 +13,7 @@ from ...model import (
 )
 from .mapper import _bool, _literal, _logging, _native_rule_id, _reference, _selector, _text, _uuid
 from .metadata import safe_backup_description
+from .url_values import archived_url_literal
 
 _LISTS = {"IPListObject", "URLListObject", "DNSListObject", "SHAListObject", "URLObject"}
 _MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
@@ -45,8 +46,13 @@ def _safe_list(kind, data):
     # File hashes and unverified list encodings are never copied into reports.
     key = {"IPListObject": "ipStr", "URLListObject": "entryStr", "DNSListObject": "entryStr",
            "URLObject": "url"}.get(kind)
+    if kind == "SHAListObject":
+        return {"entries": [], "entry_count_observed": None, "source_state": "EXCLUDED",
+                "entries_complete": False, "wildcard_matching_verified": None}
     value = data.get(key) if key else None
-    if isinstance(value, str):
+    if isinstance(value, str) and not value.strip():
+        values = []
+    elif isinstance(value, str):
         values = re.split(r"[,;\r\n]+", value)
     elif isinstance(value, list):
         values = value
@@ -56,17 +62,27 @@ def _safe_list(kind, data):
     for item in values[:4096]:
         if not isinstance(item, str) or len(item) > 2048:
             continue
+        if kind == "URLObject" and item != item.strip():
+            continue
         item = item.strip()
         if kind == "IPListObject":
             try:
                 ip_network(item, strict=False)
             except ValueError:
                 continue
+        elif kind == "URLObject" and archived_url_literal(item):
+            pass
         elif not re.fullmatch(r"(?:https?://)?(?:[A-Za-z0-9-]+\.)+[A-Za-z0-9-]+(?:/[A-Za-z0-9_./-]*)?", item):
             continue
         accepted.append(item)
+    source_state = ("ABSENT" if key not in data else "NULL" if value is None else
+                    "EMPTY" if not values and isinstance(value, (str, list)) else
+                    "UNVERIFIED_FORMAT" if not isinstance(value, (str, list)) else "PRESENT")
     return {"entries": accepted, "entry_count_observed": len(values),
-            "entries_complete": bool(key and value is not None and len(accepted) == len(values) <= 4096)}
+            "source_state": source_state,
+            "entries_complete": bool(key and isinstance(value, (str, list))
+                                     and len(accepted) == len(values) <= 4096),
+            "wildcard_matching_verified": False if any("*" in x for x in accepted) else None}
 
 
 def _discovery_rules(rules):
@@ -287,6 +303,9 @@ def project_inspection(config, kind, base, data):
             extra["is_group"] = _bool(data.get("isGroup"))
             refs = data.get("refUuids")
             extra["member_ids"] = [uid for ref in refs if (uid := _uuid(ref))] if isinstance(refs, list) else None
+            extra["member_reference_count"] = len(refs) if isinstance(refs, list) else None
+            extra["unverified_member_count"] = (len(refs) - len(extra["member_ids"])
+                                                 if isinstance(refs, list) else None)
         config.native_resources.append(CiscoFTDNativeResource(
             **{**base, "source_attributes": attrs, "raw_extra": extra}))
         return True

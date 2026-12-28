@@ -5,7 +5,7 @@ import type { PmChecklistResponse, PmChecklistRow } from '../source/types'
 import { fetchPmLookup } from '../source/sourceApi'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { LoadingState } from '../../components/common/LoadingState'
-import { FilterToolbar, TabBar } from '../../components/templates'
+import { FilterToolbar, TabBar, ReportTableLayout } from '../../components/templates'
 
 type StatusFilter = 'all' | 'fail' | 'warn' | 'info' | 'pass'
 
@@ -185,15 +185,12 @@ export function PmLookupPanel({
   ]
 
   return (
-    <div className="fw-pm-panel">
-
-
-      <TabBar compact selectionMode="filter"
+    <ReportTableLayout className="fw-pm-panel" categories={<TabBar compact selectionMode="filter"
         ariaLabel="Filter PM checks by status"
         tabs={filters}
         activeId={statusFilter}
         onChange={id => setStatusFilter(id as StatusFilter)}
-      />
+      />}>
       <FilterToolbar
         query={search}
         onQueryChange={setSearch}
@@ -206,6 +203,6 @@ export function PmLookupPanel({
         renderChecklistTable(filteredRows)
       )}
       <div className="fw-pm-count" role="status">{filteredRows.length.toLocaleString()} of {data.rows.length.toLocaleString()} checks</div>
-    </div>
+    </ReportTableLayout>
   )
 }

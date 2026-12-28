@@ -6,10 +6,12 @@ import type { DataTableColumn } from '../../components/common/DataTable'
 import { AuditRecordTable } from './AuditRecordTable'
 import { fetchSecurityAudit } from '../source/sourceApi'
 import { downloadCsvRows } from './presentation/columns'
+import { Button } from '../../components/common/Button'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { LoadingState } from '../../components/common/LoadingState'
 import { TabBar } from '../../components/templates/TabBar'
 import { ToolbarDisclosure } from '../../components/templates/ToolbarDisclosure'
+import { ReportTableLayout } from '../../components/templates/ReportTableLayout'
 import { FilterToolbar } from '../../components/templates/FilterToolbar'
 import { auditSeverityTone, certificateStatusTone, sortCertificates } from './presentation/securityAudit'
 export { PublicExposureCard } from './components/PublicExposureCard'
@@ -52,7 +54,7 @@ const NAT_COLUMNS: DataTableColumn<InboundNatRisk>[] = [
   { key: 'mapping', label: 'Mapping', widthPx: 170 },
   { key: 'services', label: 'Policy services', widthPx: 180 },
   { key: 'policies', label: 'Policies', widthPx: 100 },
-  { key: 'note', label: 'Assessment', widthPx: 380 },
+  { key: 'note', label: 'Assessment', headerTitle: 'Configured inbound NAT candidates, not confirmed listening services. One row per VIP.', widthPx: 380 },
 ]
 
 const CERTIFICATE_COLUMNS: DataTableColumn<CertificateRow>[] = [
@@ -80,6 +82,19 @@ const UNUSED_COLUMNS: DataTableColumn<UnusedObjectRow>[] = [
   { key: 'value', label: 'Value', widthPx: 360, mono: true },
 ]
 
+type CertificateView = 'flagged' | 'all' | 'Expired' | 'Expiring Soon' | 'No PEM'
+
+function severityRank(value: string): number {
+  const severity = value.toLowerCase()
+  return ['critical', 'high', 'error'].includes(severity) ? 0
+    : ['medium', 'warning', 'warn'].includes(severity) ? 1 : 2
+}
+
+function matchesAuditQuery(query: string, values: unknown[]): boolean {
+  const q = query.trim().toLowerCase()
+  return !q || values.some(value => String(value ?? '').toLowerCase().includes(q))
+}
+
 export function SecurityAuditPanel({
   vendor,
   sourceEvidence,
@@ -105,13 +120,39 @@ export function SecurityAuditPanel({
   const [activeSection, setActiveSection] = useState<'findings' | 'certificates' | 'hygiene' | 'inbound-nat'>('findings')
   const [findingsSearch, setFindingsSearch] = useState('')
   const [severityFilter, setSeverityFilter] = useState<'all' | 'High' | 'Medium' | 'Info'>('all')
-  const [certView, setCertView] = useState<'flagged' | 'all' | null>(null)
+  const [certView, setCertView] = useState<CertificateView | null>(null)
   const [certFilter, setCertFilter] = useState('')
   const [hygieneTab, setHygieneTab] = useState<'issues' | 'unused' | 'cli' | null>(null)
   const [hygieneSearch, setHygieneSearch] = useState('')
   const [unusedCategory, setUnusedCategory] = useState('all')
   const [unusedSearch, setUnusedSearch] = useState('')
   const [copiedCli, setCopiedCli] = useState(false)
+  const [natSearch, setNatSearch] = useState('')
+  const [natSeverity, setNatSeverity] = useState('all')
+  const [natScope, setNatScope] = useState('all')
+  const [hygieneSeverity, setHygieneSeverity] = useState('all')
+  const [hygieneFinding, setHygieneFinding] = useState('all')
+  const [hiddenColumns, setHiddenColumns] = useState<Record<string, string[]>>({})
+
+  function columnPicker<T extends object>(key: string, columns: DataTableColumn<T>[], identityKey: string) {
+    const hidden = hiddenColumns[key] ?? []
+    return <ToolbarDisclosure label={`Columns (${columns.length - hidden.length})`} align="end">
+      {columns.map((column, index) => <label key={column.key}>
+        <input type="checkbox" checked={!hidden.includes(column.key)}
+          disabled={index === 0 || column.key === identityKey}
+          onChange={event => {
+            const checked = event.target.checked
+            setHiddenColumns(previous => ({
+              ...previous,
+              [key]: checked ? (previous[key] ?? []).filter(value => value !== column.key)
+                : [...(previous[key] ?? []), column.key],
+            }))
+          }} />
+        {column.label}
+      </label>)}
+      <button type="button" className="filter-clear" onClick={() => setHiddenColumns(previous => ({ ...previous, [key]: [] }))}>Reset columns</button>
+    </ToolbarDisclosure>
+  }
 
   const matchingAuditState =
     auditState && auditState.vendor === vendor && auditState.sourceEvidence === sourceEvidence
@@ -151,10 +192,10 @@ export function SecurityAuditPanel({
     [sortedCerts],
   )
 
-  const effectiveCertView: 'flagged' | 'all' = certView ?? (flaggedCerts.length > 0 ? 'flagged' : 'all')
+  const effectiveCertView: CertificateView = certView ?? (flaggedCerts.length > 0 ? 'flagged' : 'all')
 
   const visibleCerts = useMemo(() => {
-    const base = effectiveCertView === 'flagged' ? flaggedCerts : sortedCerts
+    const base = effectiveCertView === 'flagged' ? flaggedCerts : effectiveCertView === 'all' ? sortedCerts : sortedCerts.filter(cert => cert.status === effectiveCertView)
     const q = certFilter.trim().toLowerCase()
     if (!q) return base
     return base.filter((row) =>
@@ -172,6 +213,12 @@ export function SecurityAuditPanel({
     )
   }, [audit?.quick_audit.findings, severityFilter, findingsSearch])
 
+  const filteredNatRisks = useMemo(() => (audit?.inbound_nat_risks ?? []).filter(row =>
+    (natSeverity === 'all' || row.severity === natSeverity) &&
+    (natScope === 'all' || row.vdom === natScope) &&
+    matchesAuditQuery(natSearch, Object.values(row))
+  ), [audit?.inbound_nat_risks, natSeverity, natScope, natSearch])
+
   const unusedCategories = useMemo(() => {
     const counts = new Map<string, number>()
     for (const obj of audit?.hygiene.unused_objects ?? []) {
@@ -181,15 +228,13 @@ export function SecurityAuditPanel({
     return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]))
   }, [audit?.hygiene.unused_objects])
 
-  const filteredHygieneIssues = useMemo(() => {
-    const rows = audit?.hygiene.hygiene_issues ?? []
-    const q = hygieneSearch.trim().toLowerCase()
-    if (!q) return rows
-    return rows.filter((issue) =>
-      [issue.severity, issue.finding, issue.target, issue.details]
-        .some((val) => String(val ?? '').toLowerCase().includes(q)),
-    )
-  }, [audit?.hygiene.hygiene_issues, hygieneSearch])
+  const filteredHygieneIssues = useMemo(() =>
+    (audit?.hygiene.hygiene_issues ?? []).filter(issue =>
+      (hygieneSeverity === 'all' || issue.severity === hygieneSeverity) &&
+      (hygieneFinding === 'all' || issue.finding === hygieneFinding) &&
+      matchesAuditQuery(hygieneSearch, [issue.severity, issue.finding, issue.target, issue.details])
+    ).toSorted((a, b) => severityRank(a.severity) - severityRank(b.severity)),
+  [audit?.hygiene.hygiene_issues, hygieneSearch, hygieneSeverity, hygieneFinding])
 
   const filteredUnusedObjects = useMemo(() => {
     const rows = audit?.hygiene.unused_objects ?? []
@@ -236,14 +281,12 @@ export function SecurityAuditPanel({
 
   const { expired, expiring_soon, no_pem } = audit.certificate_summary
 
-  const { unused, disabled, broad, extra } = audit.hygiene.counts
-
   const hygieneIssuesCount = audit.hygiene.hygiene_issues.length
   const unusedObjectsCount = audit.hygiene.unused_objects.length
   const hasCleanupCli = Boolean(audit.hygiene.cleanup_cli)
   const availableHygieneTabs: Array<{ id: 'issues' | 'unused' | 'cli'; label: string }> = [
-    ...(hygieneIssuesCount > 0 ? [{ id: 'issues' as const, label: `Hygiene Issues (${hygieneIssuesCount})` }] : []),
-    ...(unusedObjectsCount > 0 ? [{ id: 'unused' as const, label: `Unused Objects (${unusedObjectsCount})` }] : []),
+    ...(hygieneIssuesCount > 0 ? [{ id: 'issues' as const, label: `Hygiene Issues (${hygieneIssuesCount.toLocaleString()})` }] : []),
+    ...(unusedObjectsCount > 0 ? [{ id: 'unused' as const, label: `Unused Objects (${unusedObjectsCount.toLocaleString()})` }] : []),
     ...(hasCleanupCli ? [{ id: 'cli' as const, label: 'Cleanup CLI' }] : []),
   ]
   const effectiveHygieneTab =
@@ -251,6 +294,16 @@ export function SecurityAuditPanel({
       ? hygieneTab
       : (availableHygieneTabs[0]?.id ?? null)
   const cliLineCount = hasCleanupCli ? audit.hygiene.cleanup_cli.split(/\r?\n/).length : 0
+  const hygieneViews = availableHygieneTabs.length > 1 ? <TabBar compact selectionMode="filter"
+    ariaLabel="Rule hygiene views" tabs={availableHygieneTabs}
+    activeId={effectiveHygieneTab ?? ''}
+    onChange={id => setHygieneTab(id as 'issues' | 'unused' | 'cli')} /> : null
+  const natSeverities = [...new Set(natRisks.map(row => row.severity))].sort((a, b) => severityRank(a) - severityRank(b))
+  const natScopes = [...new Set(natRisks.map(row => row.vdom))].sort()
+  const hygieneSeverities = [...new Set(audit.hygiene.hygiene_issues.map(row => row.severity))].sort((a, b) => severityRank(a) - severityRank(b))
+  const hygieneFindings = [...new Set(audit.hygiene.hygiene_issues.map(row => row.finding))].sort()
+  const natHelp = 'Configured inbound NAT candidates, not confirmed listening services. One row per VIP.'
+  const unusedHelp = 'No known references found in the available configuration. Verify reference coverage and live usage before deleting any object.'
 
   return (
     <div className="security-audit-panel">
@@ -268,135 +321,154 @@ export function SecurityAuditPanel({
       {error && <ErrorBanner message={error} />}
 
       <section id="audit-quick-findings" className="audit-section" role="tabpanel" aria-labelledby="audit-tab-findings" hidden={activeSection !== 'findings'} tabIndex={0}>
-        {activeSection === 'findings' && <>
+        {activeSection === 'findings' && <ReportTableLayout>
           {findings.length > 0 && <>
-            <TabBar compact selectionMode="filter" ariaLabel="Filter findings by severity"
-              tabs={[
-                { id: 'all', label: `All (${findings.length})` },
-                { id: 'High', label: `High (${high_count})` },
-                { id: 'Medium', label: `Medium (${med_count})` },
-                { id: 'Info', label: `Info (${info_count})` },
-              ]}
-              activeId={severityFilter}
-              onChange={id => setSeverityFilter(id as 'all' | 'High' | 'Medium' | 'Info')}
-            />
             <FilterToolbar
               query={findingsSearch}
               onQueryChange={setFindingsSearch}
               placeholder="Search findings…"
-              actions={filteredFindings.length > 0 ? (
-                <button type="button" className="secondary-button button-compact"
+              filters={<ToolbarDisclosure label={severityFilter === 'all' ? 'Filters' : 'Filters (1)'}>
+                <label>Severity
+                  <select aria-label="Filter findings by severity" value={severityFilter} onChange={event => setSeverityFilter(event.target.value as typeof severityFilter)}>
+                    <option value="all">All ({findings.length})</option>
+                    <option value="High">High ({high_count})</option>
+                    <option value="Medium">Medium ({med_count})</option>
+                    <option value="Info">Info ({info_count})</option>
+                  </select>
+                </label>
+                <button type="button" className="filter-clear" onClick={() => setSeverityFilter('all')}>Clear filters</button>
+              </ToolbarDisclosure>}
+              actions={<>{columnPicker('findings', FINDING_COLUMNS, 'category')}{filteredFindings.length > 0 ? (
+                <Button type="button" variant="secondary" size="compact"
                   onClick={() => downloadCsvRows(
                     ['severity', 'category', 'count', 'details'],
                     filteredFindings.map(row => ({ ...row, details: row.affected_items?.length ? [row.summary, ...row.affected_items].filter(Boolean).join('\n') : row.details })),
                     `${vendor}_quick_security_audit.csv`,
-                  )}>CSV</button>
-              ) : undefined}
+                  )}>CSV</Button>
+              ) : null}</>}
             />
           </>}
         {!findings.length ? (
           <p className="audit-ok">{vendor === 'cisco_ftd' ? 'No findings from the available configuration evidence.' : 'No risky ANY-ANY rules, unprotected allow rules, weak VPN crypto, or unused objects detected.'}</p>
         ) : (
-          <AuditRecordTable rows={filteredFindings} columns={FINDING_COLUMNS} identityKey="category"
+          <AuditRecordTable rows={filteredFindings} columns={FINDING_COLUMNS} hiddenColumnKeys={hiddenColumns.findings} identityKey="category"
             ariaLabel="Security findings" totalCount={findings.length} renderDetails={row => <QuickFindingDetails row={row} />}
             emptyMessage="No findings match the current search or severity filter." />
         )}
-        </>}
+        </ReportTableLayout>}
       </section>
 
       {audit.inbound_nat_risks && <section id="audit-inbound-nat" className="audit-section" role="tabpanel" aria-labelledby="audit-tab-inbound-nat" hidden={activeSection !== 'inbound-nat'} tabIndex={0}>
-        {activeSection === 'inbound-nat' && <>
-          <p className="audit-card-sub">Configured inbound NAT candidates, not confirmed listening services. One row per VIP.</p>
-          {natRisks.length > 0 && <button type="button" className="secondary-button button-compact" onClick={() => downloadCsvRows(NAT_COLUMNS.map(column => column.key), natRisks as Record<string, unknown>[], `${vendor}_inbound_nat_risks.csv`)}>CSV</button>}
-          <AuditRecordTable rows={natRisks} columns={NAT_COLUMNS} identityKey="name" ariaLabel="Inbound NAT risks" totalCount={natRisks.length} emptyMessage="No matching public VIP policy candidates detected." />
-        </>}
+        {activeSection === 'inbound-nat' && <ReportTableLayout>
+          <FilterToolbar query={natSearch} onQueryChange={setNatSearch} placeholder="Filter inbound NAT risks…"
+            filters={<ToolbarDisclosure label={natSeverity === 'all' && natScope === 'all' ? 'Filters' : `Filters (${Number(natSeverity !== 'all') + Number(natScope !== 'all')})`}>
+              <label>Severity
+                <select aria-label="Inbound NAT severity" value={natSeverity} onChange={event => setNatSeverity(event.target.value)}>
+                  <option value="all">All</option>
+                  {natSeverities.map(value => <option key={value} value={value}>{value}</option>)}
+                </select>
+              </label>
+              <label>Scope
+                <select aria-label="Inbound NAT scope" value={natScope} onChange={event => setNatScope(event.target.value)}>
+                  <option value="all">All</option>
+                  {natScopes.map(value => <option key={value} value={value}>{value}</option>)}
+                </select>
+              </label>
+              <button type="button" className="filter-clear" onClick={() => { setNatSeverity('all'); setNatScope('all') }}>Clear filters</button>
+            </ToolbarDisclosure>}
+            actions={<>
+              <ToolbarDisclosure label="About" align="end"><p>{natHelp}</p></ToolbarDisclosure>
+              {columnPicker('nat', NAT_COLUMNS, 'name')}
+              <Button type="button" variant="secondary" size="compact" disabled={!filteredNatRisks.length}
+                onClick={() => downloadCsvRows(NAT_COLUMNS.map(column => column.key), filteredNatRisks as Record<string, unknown>[], `${vendor}_inbound_nat_risks.csv`)}>CSV</Button>
+            </>}
+          />
+          <AuditRecordTable rows={filteredNatRisks} columns={NAT_COLUMNS} hiddenColumnKeys={hiddenColumns.nat} identityKey="name" ariaLabel="Inbound NAT risks" totalCount={natRisks.length}
+            emptyMessage={natRisks.length ? 'No inbound NAT risks match the current filters.' : 'No matching public VIP policy candidates detected.'} />
+        </ReportTableLayout>}
       </section>}
       <section id="audit-certificates" className="audit-section" role="tabpanel" aria-labelledby="audit-tab-certificates" hidden={activeSection !== 'certificates'} tabIndex={0}>
-        {activeSection === 'certificates' && <>
-          {(expired > 0 || expiring_soon > 0 || no_pem > 0) && (
-            <p className="audit-card-sub">{expired} expired · {expiring_soon} expiring · {no_pem} without PEM</p>
-          )}
+        {activeSection === 'certificates' && <ReportTableLayout>
         {audit.certificates.length > 0 && (
-          <div className="audit-toolbar-row">
-            <TabBar compact selectionMode="filter" ariaLabel="Certificate view"
-              tabs={[
-                { id: 'flagged', label: `Flagged (${flaggedCerts.length})` },
-                { id: 'all', label: `All (${audit.certificates.length})` },
-              ]}
-              activeId={effectiveCertView}
-              onChange={id => setCertView(id as 'flagged' | 'all')}
-            />
-            <FilterToolbar
-              query={certFilter}
-              onQueryChange={setCertFilter}
-              placeholder="Filter certs by name, CN, SAN, or issuer…"
-              actions={visibleCerts.length > 0 ? (
-                <button
-                  type="button"
-                  className="secondary-button button-compact"
-                  onClick={() => downloadCsvRows(
-                    ['name', 'store', 'common_name', 'san', 'issuer', 'not_before', 'expires', 'days_left', 'status'],
-                    visibleCerts as Record<string, unknown>[],
-                    `${vendor}_certificates.csv`,
-                  )}
-                >
-                  CSV
-                </button>
-              ) : undefined}
-            />
-          </div>
-        )}
-
-        {effectiveCertView === 'flagged' && flaggedCerts.length > 0 && (
-          <p className="audit-card-sub">
-            Certificates that are expired or expiring within 30 days (may impact VPN, HTTPS mgmt, or SSL inspection).
-          </p>
+          <FilterToolbar
+            query={certFilter}
+            onQueryChange={setCertFilter}
+            placeholder="Filter certs by name, CN, SAN, or issuer…"
+            filters={<ToolbarDisclosure label={effectiveCertView === 'all' ? 'Filters' : 'Filters (1)'}>
+              <label>Status
+                <select aria-label="Certificate view" value={effectiveCertView} onChange={event => setCertView(event.target.value as CertificateView)}>
+                  <option value="all">All ({audit.certificates.length})</option>
+                  <option value="flagged">Flagged ({flaggedCerts.length})</option>
+                  <option value="Expired">Expired ({expired})</option>
+                  <option value="Expiring Soon">Expiring soon ({expiring_soon})</option>
+                  <option value="No PEM">Without PEM ({no_pem})</option>
+                </select>
+              </label>
+              <button type="button" className="filter-clear" onClick={() => setCertView('all')}>Clear filters</button>
+            </ToolbarDisclosure>}
+            actions={<>
+              <ToolbarDisclosure label="About" align="end"><p>Flagged certificates are expired or expiring within 30 days. Impact on VPN, HTTPS management or SSL inspection depends on actual certificate usage.</p></ToolbarDisclosure>
+              {columnPicker('certificates', CERTIFICATE_COLUMNS, 'name')}
+              <Button type="button" variant="secondary" size="compact" disabled={!visibleCerts.length}
+                onClick={() => downloadCsvRows(
+                  ['name', 'store', 'common_name', 'san', 'issuer', 'not_before', 'expires', 'days_left', 'status'],
+                  visibleCerts as Record<string, unknown>[],
+                  `${vendor}_certificates.csv`,
+                )}>CSV</Button>
+            </>}
+          />
         )}
 
         {!audit.certificates.length ? (
           <p className="audit-card-sub">No certificates found in this configuration.</p>
         ) : (
-          <AuditRecordTable rows={visibleCerts} columns={CERTIFICATE_COLUMNS} identityKey="name"
+          <AuditRecordTable rows={visibleCerts} columns={CERTIFICATE_COLUMNS} hiddenColumnKeys={hiddenColumns.certificates} identityKey="name"
             ariaLabel="Certificates" totalCount={audit.certificates.length}
-            emptyMessage={certFilter.trim()
-              ? 'No certificates match the current search filter.'
+            emptyMessage={certFilter.trim() || effectiveCertView !== 'flagged'
+              ? 'No certificates match the current filters.'
               : 'No expired or expiring certificates detected.'} />
         )}
-        </>}
+        </ReportTableLayout>}
       </section>
 
       <section id="audit-rule-hygiene" className="audit-section" role="tabpanel" aria-labelledby="audit-tab-hygiene" hidden={activeSection !== 'hygiene'} tabIndex={0}>
-        {activeSection === 'hygiene' && <>
-          <p className="audit-card-sub">{vendor === 'cisco_ftd' ? <>{disabled} disabled rules · {broad} broad rules · {extra} unlogged rules</> : <>{unused} potential unused objects · {disabled} disabled rules · {broad} broad rules · {extra} expired schedules / unlogged</>}</p>
+        {activeSection === 'hygiene' && <ReportTableLayout categories={hygieneViews}>
           {!availableHygieneTabs.length ? (
             <p className="audit-ok">{vendor === 'cisco_ftd' ? 'No rule hygiene findings from the available evidence.' : 'No rule hygiene issues or unused objects detected.'}</p>
           ) : (
             <>
-              <TabBar
-                compact
-                ariaLabel="Rule hygiene views"
-                tabs={availableHygieneTabs.map(tab => ({ ...tab, domId: `audit-hygiene-tab-${tab.id}`, ariaControls: `audit-hygiene-panel-${tab.id}` }))}
-                activeId={effectiveHygieneTab ?? ''}
-                onChange={id => setHygieneTab(id as 'issues' | 'unused' | 'cli')}
-              />
-
               {availableHygieneTabs.some(tab => tab.id === 'issues') && (
-                <div className="audit-subtab-panel" id="audit-hygiene-panel-issues" role="tabpanel" aria-labelledby="audit-hygiene-tab-issues" hidden={effectiveHygieneTab !== 'issues'} tabIndex={0}>
+                <div className="audit-subtab-panel" id="audit-hygiene-panel-issues" role="region" aria-label="Hygiene issues" hidden={effectiveHygieneTab !== 'issues'} tabIndex={0}>
                   {effectiveHygieneTab === 'issues' && <>
                   <FilterToolbar
                     query={hygieneSearch}
                     onQueryChange={setHygieneSearch}
                     placeholder="Filter hygiene issues…"
-                    actions={filteredHygieneIssues.length > 0 ? (
-                      <button type="button" className="secondary-button button-compact"
+                    filters={<ToolbarDisclosure label={hygieneSeverity === 'all' && hygieneFinding === 'all' ? 'Filters' : `Filters (${Number(hygieneSeverity !== 'all') + Number(hygieneFinding !== 'all')})`}>
+                      <label>Severity
+                        <select aria-label="Hygiene severity" value={hygieneSeverity} onChange={event => setHygieneSeverity(event.target.value)}>
+                          <option value="all">All</option>
+                          {hygieneSeverities.map(value => <option key={value} value={value}>{value}</option>)}
+                        </select>
+                      </label>
+                      <label>Finding
+                        <select aria-label="Hygiene finding" value={hygieneFinding} onChange={event => setHygieneFinding(event.target.value)}>
+                          <option value="all">All</option>
+                          {hygieneFindings.map(value => <option key={value} value={value}>{value} ({audit.hygiene.hygiene_issues.filter(issue => issue.finding === value).length})</option>)}
+                        </select>
+                      </label>
+                      <button type="button" className="filter-clear" onClick={() => { setHygieneSeverity('all'); setHygieneFinding('all') }}>Clear filters</button>
+                    </ToolbarDisclosure>}
+                    actions={<>{columnPicker('hygiene', HYGIENE_COLUMNS, 'finding')}{filteredHygieneIssues.length > 0 ? (
+                      <Button type="button" variant="secondary" size="compact"
                         onClick={() => downloadCsvRows(
                           ['severity', 'finding', 'target', 'details'],
                           filteredHygieneIssues as Record<string, unknown>[],
                           `${vendor}_hygiene_issues.csv`,
-                        )}>CSV</button>
-                    ) : undefined}
+                        )}>CSV</Button>
+                    ) : null}</>}
                   />
-                  <AuditRecordTable rows={filteredHygieneIssues} columns={HYGIENE_COLUMNS} identityKey="finding"
+                  <AuditRecordTable rows={filteredHygieneIssues} columns={HYGIENE_COLUMNS} hiddenColumnKeys={hiddenColumns.hygiene} identityKey="finding"
                     ariaLabel="Hygiene issues" totalCount={hygieneIssuesCount}
                     emptyMessage="No hygiene issues match the current filter." />
                   </>}
@@ -404,9 +476,8 @@ export function SecurityAuditPanel({
               )}
 
               {availableHygieneTabs.some(tab => tab.id === 'unused') && (
-                <div className="audit-subtab-panel" id="audit-hygiene-panel-unused" role="tabpanel" aria-labelledby="audit-hygiene-tab-unused" hidden={effectiveHygieneTab !== 'unused'} tabIndex={0}>
+                <div className="audit-subtab-panel" id="audit-hygiene-panel-unused" role="region" aria-label="Unused objects" hidden={effectiveHygieneTab !== 'unused'} tabIndex={0}>
                   {effectiveHygieneTab === 'unused' && <>
-                  <div className="audit-toolbar-row">
                     <FilterToolbar
                       query={unusedSearch}
                       onQueryChange={setUnusedSearch}
@@ -422,10 +493,13 @@ export function SecurityAuditPanel({
                           <button type="button" className="filter-clear" onClick={() => setUnusedCategory('all')}>Clear filters</button>
                         </ToolbarDisclosure>
                       ) : undefined}
-                      actions={filteredUnusedObjects.length > 0 ? (
-                        <button
+                      actions={<>
+                        <ToolbarDisclosure label="About" align="end"><p>{unusedHelp}</p></ToolbarDisclosure>
+                        {columnPicker('unused', UNUSED_COLUMNS, 'name')}
+                        {filteredUnusedObjects.length > 0 ? (
+                        <Button
                           type="button"
-                          className="secondary-button button-compact"
+                          variant="secondary" size="compact"
                           onClick={() => downloadCsvRows(
                             ['category', 'name', 'scope', 'value'],
                             filteredUnusedObjects as Record<string, unknown>[],
@@ -433,12 +507,10 @@ export function SecurityAuditPanel({
                           )}
                         >
                           CSV
-                        </button>
-                      ) : undefined}
+                        </Button>
+                      ) : null}</>}
                     />
-                  </div>
-                  <p className="audit-card-sub">No known references found in the available configuration. Verify reference coverage and live usage before deleting any object.</p>
-                  <AuditRecordTable rows={filteredUnusedObjects} columns={UNUSED_COLUMNS} identityKey="name"
+                  <AuditRecordTable rows={filteredUnusedObjects} columns={UNUSED_COLUMNS} hiddenColumnKeys={hiddenColumns.unused} identityKey="name"
                     ariaLabel="Unused objects" totalCount={unusedObjectsCount}
                     emptyMessage="No unused objects match the current filter." />
                   </>}
@@ -446,16 +518,16 @@ export function SecurityAuditPanel({
               )}
 
               {availableHygieneTabs.some(tab => tab.id === 'cli') && (
-                <div className="audit-subtab-panel" id="audit-hygiene-panel-cli" role="tabpanel" aria-labelledby="audit-hygiene-tab-cli" hidden={effectiveHygieneTab !== 'cli'} tabIndex={0}>
+                <div className="audit-subtab-panel" id="audit-hygiene-panel-cli" role="region" aria-label="Cleanup CLI" hidden={effectiveHygieneTab !== 'cli'} tabIndex={0}>
                   {effectiveHygieneTab === 'cli' && <>
                   <div className="audit-cli-wrap">
                     <div className="audit-cli-header">
                       <span className="audit-card-sub">
                         Draft FortiOS Cleanup CLI — review before applying ({cliLineCount} lines)
                       </span>
-                      <button type="button" className="secondary-button button-compact" onClick={() => void handleCopyCli()}>
+                      <Button type="button" variant="secondary" size="compact" onClick={() => void handleCopyCli()}>
                         {copiedCli ? 'Copied' : 'Copy CLI'}
-                      </button>
+                      </Button>
                     </div>
                     <pre className="audit-cli-pre">{audit.hygiene.cleanup_cli}</pre>
                   </div>
@@ -464,7 +536,7 @@ export function SecurityAuditPanel({
               )}
             </>
           )}
-        </>}
+        </ReportTableLayout>}
       </section>
     </div>
   )

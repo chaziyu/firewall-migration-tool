@@ -11,6 +11,10 @@ from ..relationships.interface_topology import build_ftd_interface_topology
 from ..relationships.references import FTDReferenceIssue, FTDReferenceKind
 from ..transform.routes import normalize_ftd_routes
 from .models import FTDDerivedViews
+from .snapshot_graph import build_snapshot_group_graph
+from .url_graph import build_url_group_graph
+from .route_evidence import build_route_evidence
+from .nat_evidence import build_nat_evidence
 from .reconciliation import (
     archived_vpn_rows, reconcile_acl_bindings, reconcile_acl_evidence, reconcile_fqdn_evidence,
     reconcile_policy_maps,
@@ -54,6 +58,10 @@ def build_ftd_derived_views(config: CiscoFTDConfig) -> FTDDerivedViews:
                 reverse.setdefault((edge["source_context"], edge["target_id"]), []).append(index)
 
     return FTDDerivedViews(
+        snapshot_group_graph=build_snapshot_group_graph(config.snapshot_inventory),
+        url_group_graph=build_url_group_graph(config, resolver),
+        route_evidence=build_route_evidence(config),
+        nat_evidence=build_nat_evidence(config),
         acl_evidence=reconcile_acl_evidence(config) if config.source_plane == "fmc-backup" else {},
         acl_bindings=reconcile_acl_bindings(config) if config.source_plane == "fmc-backup" else (),
         policy_map_evidence=reconcile_policy_maps(config) if config.source_plane == "fmc-backup" else {},

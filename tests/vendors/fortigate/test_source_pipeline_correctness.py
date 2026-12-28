@@ -386,7 +386,7 @@ end
         sheet = workbook["Source Inventory"]
         headers = [cell.value for cell in sheet[3]]
         rows = [dict(zip(headers, row)) for row in sheet.iter_rows(min_row=4, values_only=True)]
-        assert len(rows) == 3 and all(row["Extraction Status"] == "EMPTY_SECTION" for row in rows)
+        assert len(rows) == 3 and all(row["Extraction Status"] == "Empty" for row in rows)
         assert rows[0]["CLI Scope"] == "global" and rows[0]["Line Start"] == 2
         coverage = workbook["Extraction Coverage"]
         headers = [cell.value for cell in coverage[3]]

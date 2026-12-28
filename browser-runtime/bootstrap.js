@@ -156,7 +156,8 @@
           return;
         }
         if (data.type === 'archive-progress') {
-          if (pending.has(data.id)) dispatchEvent(new CustomEvent('fwmigrate-archive-progress', {detail: {stage: data.stage, fraction: data.fraction}}));
+          const item = pending.get(data.id);
+          if (item) dispatchEvent(new CustomEvent('fwmigrate-archive-progress', {detail: {stage: data.stage, fraction: data.fraction, token: item.progressToken}}));
           return;
         }
         const stage = operations.get(data.id);
@@ -288,6 +289,7 @@
     return new Promise((resolve, reject) => {
       const item = {
         timer: null, remaining: REQUEST_TIMEOUT, started: 0, generation: requestGeneration,
+        progressToken: ['/api/fmc-backup/upload', '/api/fmc-backup/select'].includes(url.pathname) ? request.headers.get('X-FMC-Progress-Request') : null,
         resolve: value => { cleanup(); resolve(value); },
         reject: error => { cleanup(); reject(error); },
       };

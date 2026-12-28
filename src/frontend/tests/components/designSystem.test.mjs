@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
@@ -216,4 +217,28 @@ test('inspector headers do not override shared button geometry or typography', a
   assert.doesNotMatch(source, /\.finding-inspector-header\s+button\s*\{/)
   assert.doesNotMatch(details, /\.fw-drawer-nav-group\s+button\s*\{/)
   assert.doesNotMatch(details, /\.fw-drawer-header-actions\s*>\s*:is\(\.fw-drawer-expand-btn/)
+})
+
+// Compact notices keep the title and first paragraph in one wrapping text flow.
+test('compact alert title and description share the inline layout', () => {
+  const css = readFileSync(new URL('../../src/styles/primitives.css', import.meta.url), 'utf8')
+  assert.match(css, /\.ui-alert-compact \.ui-alert-title \+ p\s*\{[^}]*display:\s*inline/)
+})
+
+test('report table layout separates categories from toolbar and result content', () => {
+  const { ReportTableLayout } = loadCjs('../src/components/templates/ReportTableLayout.tsx', { 'react/jsx-runtime': jsxRuntime })
+  const categories = { type: 'category-control' }
+  const toolbar = { type: 'toolbar' }
+  const table = { type: 'table' }
+  const layout = ReportTableLayout({ categories, children: [toolbar, table] })
+  assert.equal(layout.props['data-report-table-layout'], 'full')
+  const [categoryRow, body] = layout.props.children
+  assert.equal(categoryRow.props['data-report-categories'], 'true')
+  assert.equal(categoryRow.props.children, categories)
+  assert.deepEqual(body, [toolbar, table])
+  const controls = ReportTableLayout({ controlsOnly: true, children: toolbar })
+  assert.equal(controls.props['data-report-table-layout'], 'controls')
+  assert.equal(controls.props.children[1], toolbar)
+  const css = readFileSync(new URL('../../src/components/templates/ReportTableLayout.module.css', import.meta.url), 'utf8')
+  assert.match(css, /gap:\s*var\(--navigation-level-gap\)/)
 })

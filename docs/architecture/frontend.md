@@ -70,6 +70,8 @@ FortiGate tunnel interfaces and IPsec Phase 1 definitions remain separate source
 
 ### Task-focused configuration inspectors
 
+Application definitions appear under Objects. PAN-OS uses the `applications` report section for navigation and suppresses the duplicate `custom_applications` display. Its default columns show the configured category, identification method and protocol or port. Missing identification remains unreported. Application Control profiles remain under Security Profiles. Section grouping does not add support for source types that the vendor extractor does not expose.
+
 The shared ReportDetails drawer exposes Details and References (when supported), plus Related Addresses for supported overlap analysis. Only the active tab mounts. Findings retain their dedicated validation view. Advanced fields are a native disclosure inside Details, with searchable sanitized report fields, optional empty fields, bounded paging and report JSON, not raw device configuration. Presentation deduplication preserves source evidence. The existing desktop drawer expands in place; narrow workspaces use the shared modal behavior.
 
 The shared relationship viewer omits zero-evidence groups without inferring complete coverage. It consolidates identical descriptions and statuses within a group, keeps distinct evidence and navigates only to resolved targets. Interface topology references prioritize available topology evidence before management associations. Dedicated route paths and NAT mappings remain separate evidence presentations.

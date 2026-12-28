@@ -11,6 +11,23 @@ from .shared import _typed_rows
 
 
 def _backup_detail_rows(config, section, derived=None):
+    if config.source_plane == "fmc-backup" and section == "access_control_logging_settings":
+        from ..policy_reporting import access_logging_rows
+
+        return [{**evidence, **row} for evidence, row in zip(
+            _typed_rows(config, section), access_logging_rows(config), strict=True)]
+    if section in {"fmc_system_configuration", "fmc_protocol_inspection", "fmc_interface_settings", "fmc_routing_settings"}:
+        from ..system_reporting import (interface_setting_rows, protocol_inspection_rows, routing_setting_rows,
+                                        system_configuration_rows)
+
+        project = {"fmc_system_configuration": system_configuration_rows,
+                   "fmc_protocol_inspection": protocol_inspection_rows,
+                   "fmc_interface_settings": interface_setting_rows, "fmc_routing_settings": routing_setting_rows}[section]
+        return list(project(config))
+    if section == "archived_object_evidence":
+        from ..snapshot_reporting import snapshot_object_rows
+
+        return list(snapshot_object_rows(config, getattr(derived, "snapshot_group_graph", None)))
     if section in TYPED_SECTIONS:
         rows = list(_typed_rows(config, section))
         if config.source_plane == "fmc-backup" and derived is not None:
@@ -78,6 +95,8 @@ def _backup_detail_rows(config, section, derived=None):
                 row["acl_binding_evidence"] = bindings[line]
         return rows
     if section == "archived_acl_evidence":
+        from ..snapshot_reporting import snapshot_group_bindings
+
         acl = getattr(derived, "acl_evidence", {})
         metadata = config.source_metadata
         return [
@@ -92,6 +111,23 @@ def _backup_detail_rows(config, section, derived=None):
                 ),
                 key=lambda r: r["line"],
             )
+        ] + [
+            {
+                "kind": item.source_attributes.get("native_type"),
+                "rule_id": item.source_id,
+                "name": item.name,
+                "status": "VMS EVIDENCE",
+                "native_action_code": item.raw_extra.get("native_action_code"),
+                "enabled": item.raw_extra.get("enabled"),
+                "source_plane": item.source_plane,
+                "source_context": item.source_context,
+                "details": item.raw_extra,
+                "group_resolution": snapshot_group_bindings(
+                    item.raw_extra, getattr(derived, "snapshot_group_graph", None)),
+                "source_attributes": item.source_attributes,
+            }
+            for item in config.native_resources
+            if item.source_attributes.get("resource_type") == "VMSAccessControlRule"
         ]
     if config.source_plane != "fmc-backup":
         if section == "security_intelligence":
@@ -152,13 +188,15 @@ def _backup_detail_rows(config, section, derived=None):
                 )
         return rows
     if section in RESOURCE_SECTIONS:
-        return [
+        rows = [
             {
                 "name": item.name,
                 "source_id": item.source_id,
                 "type": item.source_attributes.get("native_type")
                 or item.source_attributes.get("resource_type"),
-                "details": item.raw_extra,
+                "details": ({**item.raw_extra, "url_group_resolution": graph}
+                            if (graph := getattr(derived, "url_group_graph", {}).get(id(item))) is not None
+                            else item.raw_extra),
                 "source_plane": item.source_plane,
                 "parent_policy_name": item.source_attributes.get("parent_policy_name")
                 or item.source_attributes.get("parent_topology_name"),
@@ -167,6 +205,21 @@ def _backup_detail_rows(config, section, derived=None):
             for item in config.native_resources
             if item.source_attributes.get("resource_type") in RESOURCE_SECTIONS[section]
         ]
+        if section == "external_ca_metadata":
+            from ..certificate_reporting import external_ca_rows
+
+            rows = [{**evidence, **row} for evidence, row in zip(rows, external_ca_rows(config), strict=True)]
+        if section == "vpn_policy_settings":
+            from ..vpn_reporting import archived_vpn_settings, vpn_setting_details
+
+            rows.extend({
+                "name": item.name, "source_id": item.source_id,
+                "type": item.source_attributes.get("native_type"), "source_plane": item.source_plane,
+                "parent_policy_name": item.source_attributes.get("parent_topology_name"),
+                "source_attributes": item.source_attributes,
+                "details": {**item.raw_extra, "typed_settings": vpn_setting_details(item)},
+            } for _, item in archived_vpn_settings(config))
+        return rows
     if section == "archived_vpn_evidence":
         return list(
             getattr(derived, "archived_vpn_rows", ())
@@ -177,5 +230,21 @@ def _backup_detail_rows(config, section, derived=None):
             "ha_records", []
         )
     if section == "archived_interface_evidence":
-        return config.source_metadata.get("lina_interface_reconciliation", [])
+        return [
+            *config.source_metadata.get("lina_interface_reconciliation", []),
+            *({"source_plane": item.source_plane, "source_id": item.source_id,
+               "source_context": item.source_context, "name": item.name,
+               "nameif": item.raw_extra.get("native_interface_fields", {}).get("PixF1InterfaceIfName")
+               or item.raw_extra.get("interface-name"),
+               "address": item.raw_extra.get("ip-address")
+               or item.raw_extra.get("native_interface_fields", {}).get("PixF1InterfaceIpAddr"),
+               "vlan_id": item.raw_extra.get("native_interface_fields", {}).get("PixF1InterfaceVLAN")
+               or item.raw_extra.get("vlan-id"),
+               "enabled": item.raw_extra.get("native_interface_fields", {}).get("PixF1InterfaceEnabled"),
+               "management_only": item.raw_extra.get("native_interface_fields", {}).get("PixF1InterfaceManagementOnly"),
+               "mtu": item.raw_extra.get("native_interface_fields", {}).get("PixF1MTU"),
+               "details": item.raw_extra, "source_attributes": item.source_attributes}
+              for item in config.native_resources
+              if item.source_attributes.get("resource_type") == "VMSInterface"),
+        ]
     return []

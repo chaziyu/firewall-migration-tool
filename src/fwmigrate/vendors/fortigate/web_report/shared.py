@@ -8,6 +8,7 @@ from typing import Any, Iterable
 
 from pydantic import BaseModel
 from fwmigrate.extraction.models import aggregate_record_status
+from fwmigrate.extraction.diagnostics import ExtractionEvidence, aggregate_diagnostics, classify_extraction
 
 from ..relationships.references import ReferenceKind, resolve_scoped_reference, resolve_dns_domain_filter_table, ReferenceIndex
 from ..model.source import FGConfig
@@ -36,6 +37,18 @@ _FIELD_RAW_EXTRA = 1
 _FIELD_EXPLICIT_FIELDS = 2
 
 
+def _diagnostic_status(status):
+    # These outcomes come from the FortiOS typed identity lookup and source capture.
+    evidence = {
+        "TYPED": ExtractionEvidence(observed=True, mapped=True),
+        "TYPED_WITH_RAW_EXTRA": ExtractionEvidence(observed=True, mapped=True, retained_extra=True),
+        "SOURCE_ONLY": ExtractionEvidence(observed=True, retained_source=True),
+        "MODEL_GAP": ExtractionEvidence(observed=True, retained_source=True),
+        "EMPTY_SECTION": ExtractionEvidence(proven_empty=True),
+    }.get(status, ExtractionEvidence(observed=True))
+    return classify_extraction(evidence).value
+
+
 def classify_source_evidence(extracted: ExtractionResult) -> tuple[tuple[str, ...], dict[str, int]]:
     typed = build_typed_source_inventory(extracted.config)
     index = build_typed_source_identity_index(typed)
@@ -44,6 +57,15 @@ def classify_source_evidence(extracted: ExtractionResult) -> tuple[tuple[str, ..
         for record in extracted.source_objects
     )
     return statuses, {path: len(items) for path, items in typed.items() if items}
+
+
+def diagnostic_inventory_rows(extracted, source_coverage=None):
+    statuses, _ = source_coverage if source_coverage is not None else classify_source_evidence(extracted)
+    for record, status in zip(extracted.source_objects, statuses, strict=True):
+        yield {"source_path": record.source_path, "name": record.object_name, "source_context": record.vdom,
+               "source_record_id": f"line:{record.start_line_number}" if record.start_line_number is not None else None,
+               "diagnostic_status": _diagnostic_status(status), "measurement_unit": "RECORD",
+               "verification": "UNVERIFIED"}
 
 def _source_evidence(
     extracted: ExtractionResult,
@@ -63,8 +85,10 @@ def _source_evidence(
             continue
         entry: dict[str, Any] = {
             "name": record.object_name, "vdom": record.vdom, "source_path": record.source_path,
+            "source_record_id": f"line:{record.start_line_number}" if record.start_line_number is not None else None,
             "cli_scope": record.cli_scope, "cli_path": list(record.cli_path),
             "parent_objects": list(record.parent_objects), "extraction_status": status,
+            "diagnostic_status": _diagnostic_status(status),
             "values": (
                 dict(record.values)
                 if record.values_sanitized
@@ -87,9 +111,15 @@ def _source_evidence(
     coverage = []
     for path in sorted(by_path.keys() | typed_counts.keys()):
         statuses = by_path[path]
+        diagnostic_counts = Counter()
+        for status, count in statuses.items():
+            diagnostic_counts[_diagnostic_status(status)] += count
         coverage.append({
             "source_path": path, "source_records": sum(statuses.values()), "typed_objects": typed_counts.get(path, 0),
             "status": aggregate_record_status(statuses),
+            "diagnostic_status": aggregate_diagnostics(diagnostic_counts).value,
+            "measurement_unit": "RECORD", "measurement_basis": "NATIVE_OCCURRENCE",
+            "status_counts": dict(diagnostic_counts),
             "source_only_records": statuses["SOURCE_ONLY"], "empty_sections": statuses["EMPTY_SECTION"],
             "model_gaps": statuses["MODEL_GAP"], "typed_with_additional_settings": statuses["TYPED_WITH_RAW_EXTRA"],
         })

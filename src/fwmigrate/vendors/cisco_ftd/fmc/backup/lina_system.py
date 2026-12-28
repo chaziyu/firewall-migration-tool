@@ -254,6 +254,17 @@ _ROUTING = re.compile(
     rf"|(?:bgp )?router-id {_IP}|area [0-9.]{{1,15}} authentication(?: message-digest)?"
     rf"|passive-interface {_NAME}"
 )
+_BGP_ROUTING = re.compile(
+    rf"bgp log-neighbor-changes|distance bgp [0-9]{{1,3}} [0-9]{{1,3}} [0-9]{{1,3}}"
+    rf"|distribute-list {_NAME} out (?:bgp [0-9]{{1,10}}|connected|static)"
+    rf"|neighbor {_IP} (?:weight [0-9]{{1,5}}|transport path-mtu-discovery(?: disable)?"
+    rf"|transport connection-mode (?:active|passive))"
+    r"|no (?:auto-summary|synchronization)"
+)
+_OSPF_ROUTING = re.compile(
+    r"(?:no )?log-adj-changes(?: detail)?|no capability opaque|no compatible rfc1583"
+    r"|ignore lsa mospf|(?:no )?nsf cisco (?:helper|enforce global)"
+)
 _ROUTE_GLOBAL = re.compile(
     rf"route-map {_NAME} (?:permit|deny) [0-9]{{1,5}}"
     rf"|(?:ipv6 )?prefix-list {_NAME}(?: seq [0-9]{{1,10}})? (?:permit|deny) {_IP}/[0-9]{{1,3}}"
@@ -261,6 +272,13 @@ _ROUTE_GLOBAL = re.compile(
     r"|track [0-9]{1,5} rtr [0-9]{1,5} reachability|sla monitor [0-9]{1,5}"
     r"|(?:no )?multicast-routing"
 )
+_ROUTING_AUTH = re.compile(
+    r"^(?:no )?(?:authentication(?:-key)?|key-string|message-digest-key)(?:\s|$)", re.I
+)
+
+
+def _routing_secret(line):
+    return bool(SECRET.search(line) or _ROUTING_AUTH.match(line))
 
 
 class _RoutingStatements:
@@ -269,9 +287,15 @@ class _RoutingStatements:
         self.family = None
 
     def observe(self, line, indented):
+        if not line:
+            return None
         if not indented:
             self.parent = None
             self.family = None
+        # Never retain a secret-bearing statement or use one as a parent.
+        if len(line) > 1024 or _routing_secret(line):
+            return None
+        if not indented:
             if _ROUTER.fullmatch(line):
                 self.parent = line
                 return "routing process", line.split()[1:]
@@ -290,7 +314,10 @@ class _RoutingStatements:
                     return "routing family", [self.parent, line]
             if line == "exit-address-family":
                 self.family = None
-            if _ROUTING.fullmatch(line):
+            protocol = self.parent.split()[1]
+            if (_ROUTING.fullmatch(line)
+                    or protocol == "bgp" and _BGP_ROUTING.fullmatch(line)
+                    or protocol == "ospf" and _OSPF_ROUTING.fullmatch(line)):
                 return "routing configuration", [self.parent, *([self.family] if self.family else []), line]
         elif self.parent.startswith("interface "):
             if re.fullmatch(r"(?:policy-route route-map |vrf forwarding )" + _NAME, line):
@@ -389,6 +416,76 @@ class _PolicyStatements:
         return record
 
 
+def _typed_system_values(name, values, line=""):
+    """Decode only fields whose positions are established by the accepted grammar."""
+    if name == "timeout":
+        result = []
+        index = 0
+        while index + 1 < len(values):
+            key, duration = values[index:index + 2]
+            if key not in _TIMEOUT_KEYS and key != "igp stale-route":
+                break
+            index += 2
+            qualifier = None
+            if key == "uauth" and index < len(values) and values[index] in {"absolute", "inactivity"}:
+                qualifier = values[index]
+                index += 1
+            result.append({"setting": key, "duration": duration, "qualifier": qualifier})
+        unknown = []
+        words = line.lower().split()[1:]
+        for index, key in enumerate(words[:-1]):
+            if (key in _TIMEOUT_KEYS or key == "stale-route" or SECRET.search(key)
+                    or not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", key)):
+                continue
+            duration = words[index + 1]
+            if _DURATION.fullmatch(duration) or duration == "0":
+                unknown.append({"setting": key, "duration": duration})
+        return {"timeouts": result, **({"unrecognized": unknown} if unknown else {})}
+    if name == "logging host" and len(values) in {2, 3}:
+        result = {"interface": values[0], "address": values[1]}
+        if len(values) == 3:
+            transport, port = values[2].split("/")
+            result.update(transport=transport, port=int(port))
+        return result
+    if name == "snmp host" and len(values) == 2:
+        result = {"interface": values[0], "address": values[1]}
+        match = _SNMP_HOST.match(line)
+        words = line[match.end():].split() if match else []
+        index = 0
+        if words and words[0].lower() in {"trap", "poll"}:
+            result["mode"] = words[0].lower()
+            index += 1
+        if index < len(words) and words[index].lower() == "community":
+            index += 1
+            if index < len(words) and words[index] in {"0", "8"}:
+                index += 1
+            index += 1  # Never retain the community value.
+        if index + 1 < len(words) and words[index].lower() == "version" and words[index + 1].lower() in {"1", "2c", "3"}:
+            result["version"] = words[index + 1].lower()
+            index += 2
+            if result["version"] == "3":
+                index += 1  # The following username is not projected.
+        if (index + 1 < len(words) and words[index].lower() == "udp-port"
+                and re.fullmatch(r"[0-9]{1,5}", words[index + 1])):
+            port = int(words[index + 1])
+            if 1 <= port <= 65535:
+                result["udp_port"] = port
+        return result
+    if name in {"logging enabled", "failover enabled"} and len(values) == 1:
+        return {"enabled": values[0] == "true"}
+    if name == "logging message" and len(values) == 2 and values[0].isdigit():
+        return {"message_id": int(values[0]), "enabled": values[1] == "enabled"}
+    if name == "http server" and values:
+        return {"enabled": values[0] == "enabled", **({"port": int(values[1])} if len(values) == 2 else {})}
+    if name == "mtu" and len(values) == 2 and values[1].isdigit():
+        return {"interface": values[0], "mtu": int(values[1])}
+    if name == "dns servers" and line.lower().startswith("name-server ") and len(values) > 1:
+        return {"group": values[0], "servers": list(values[1:])}
+    if name in {"dns servers", "ntp server"}:
+        return {"servers": list(values)}
+    return {}
+
+
 def add_system_evidence(config, text, member, *, acl_identities=None, acl_bindings=()):
     hostnames, versions = set(), set()
     vpn_records = []
@@ -399,6 +496,7 @@ def add_system_evidence(config, text, member, *, acl_identities=None, acl_bindin
     truncated = False
     routing = _RoutingStatements()
     routing_count = 0
+    routing_accounting = Counter()
     statement_counts = Counter()
     policy = _PolicyStatements(acl_identities if acl_identities is not None else {})
     policy_rows = []
@@ -427,6 +525,15 @@ def add_system_evidence(config, text, member, *, acl_identities=None, acl_bindin
             if reason:
                 statement_counts[family + "." + reason] += 1
         setting = routing.observe(line, indented)
+        if line and indented and routing.parent and routing.parent.startswith("router "):
+            if _routing_secret(line):
+                routing_accounting["secret_excluded"] += 1
+            elif setting:
+                routing_accounting["recognized"] += 1
+            elif line == "exit-address-family":
+                routing_accounting["scope_control"] += 1
+            else:
+                routing_accounting["unrecognized"] += 1
         if setting:
             routing_count += 1
         elif policy_record:
@@ -460,7 +567,7 @@ def add_system_evidence(config, text, member, *, acl_identities=None, acl_bindin
                 if binding:
                     attrs["acl_binding"] = binding
                 management.append(CiscoFTDManagementSetting(
-                    name=name, setting=name, values=values,
+                    name=name, setting=name, values=values, typed_values=_typed_system_values(name, values, line),
                     source_attributes=attrs,
                 ))
         record = clauses.read(line, indented) or _vpn(line, in_webvpn, indented)
@@ -491,6 +598,7 @@ def add_system_evidence(config, text, member, *, acl_identities=None, acl_bindin
     }
     config.source_metadata["lina_vpn_evidence"] = vpn_records
     config.source_metadata["lina_system_statement_counts"] = dict(statement_counts)
+    config.source_metadata["lina_routing_accounting"] = dict(routing_accounting)
     config.source_metadata["lina_policy_map_rows"] = policy_rows
     if policy.counts["recognized"] > len(policy_rows):
         policy.counts["truncated"] = policy.counts["recognized"] - len(policy_rows)

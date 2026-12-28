@@ -17,6 +17,12 @@ from .shared import _project
 def build_juniper_preview(
     result: Any, *, defer_details: bool = False, detail_section: str | None = None
 ) -> dict[str, Any]:
+    from fwmigrate.extraction.diagnostics import command_coverage_rows, inventory_diagnostic_rows
+
+    if detail_section == "extraction_coverage":
+        return {"rows": list(command_coverage_rows(result.inventory_items))}
+    if detail_section == "source_inventory":
+        return {"rows": list(inventory_diagnostic_rows(_project(result.inventory_items)))}
     if detail_section is not None:
         return {"rows": _deferred_rows(result, detail_section)}
     config = result.config
@@ -363,6 +369,8 @@ def build_juniper_preview(
         ],
     }
     sections.update(extra_sections)
+    sections["extraction_coverage"] = [] if defer_details else list(command_coverage_rows(result.inventory_items))
+    sections["source_inventory"] = [] if defer_details else list(inventory_diagnostic_rows(_project(result.inventory_items)))
     address_count = sum(
         len(book.addresses)
         for context in config.iter_contexts()
@@ -378,6 +386,7 @@ def build_juniper_preview(
         for context in config.iter_contexts()
     )
     full_effective_objects = () if defer_details else result.derived.effective_objects
+
     source_sections = _project(result.source_sections)
     review_required = _project(result.review_required)
     report = {
@@ -454,7 +463,6 @@ def build_juniper_preview(
         **({} if defer_details else {"inventory": _project(result.inventory_items)}),
         "unsupported": _project(result.unsupported_items),
         "review_required": review_required,
-        "extraction_coverage": source_sections,
         "relationships": _project(
             {
                 "interfaces": result.derived.interface_topology,
@@ -523,6 +531,7 @@ def build_juniper_preview(
             "address_groups": address_group_count,
             "policies": policy_count,
             "source_inventory": len(result.inventory_items),
+            "extraction_coverage": len(result.inventory_items),
             "effective_objects": result.derived.effective_object_count,
             "inheritance": sum(
                 len(result.derived.inheritance.get(key, ()))

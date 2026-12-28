@@ -10,8 +10,10 @@ SPECS = {
     "ServiceObject": "protocol port code isGroup refUuids type version",
     "FirewallRule": "id action disabled comments sourceNetworks destNetworks sourceZones destZones sourcePorts services "
     "apps logging urls timeRange users vlanTags ipsPolicy snort3IpsPolicy filePolicy varset "
-    "sourceDynamicObjects destDynamicObjects ise destIse sourceTunnelTags orig_client_networks",
-    "FirewallPolicy": "description inherit ruleSets defaultRule logging advanced securityIntelligence basePolicy",
+    "sourceDynamicObjects destDynamicObjects ise destIse sourceTunnelTags orig_client_networks safe_search "
+    "safe_search_action http_hdr_inject http_hdr_name http_hdr_val",
+    "FirewallPolicy": "description inherit ruleSets defaultRule logging advanced securityIntelligence basePolicy "
+    "geoBlocking htmlResponses certVisibilityEnabled tlsFingerprintEnabled",
     "NGFWInterface": "securityZoneUuid interfaceType deviceUuid physicalInterface mtu vlanTag subInterfaceId "
     "interfaceGroupUuidList sensorPolicyUuid",
     "SecurityZone": "interfaces",
@@ -119,6 +121,30 @@ class FieldCoverage:
                 status = "Unavailable"
             elif kind == "CloudCategory" and key in {"state", "deleted", "to_be_deleted"}:
                 status = "Validation only"
+            elif kind in {"NetworkObject", "ServiceObject"} and emitted is not None:
+                if key == "fqdnId":
+                    status = "Partial" if emitted.get(key) is not None else "Unverified"
+                elif key in emitted:
+                    projected = emitted[key]
+                    status = ("Not configured" if projected in ([], "") or
+                              key == "ip" and value == [] and str(data.get("isGroup")).lower() in ("true", "1") else
+                              "Unsupported" if projected is None else
+                              "Partial" if key in {"ip", "refUuids"} and isinstance(projected, list) else "Extracted")
+                elif key == "refUuids" and value == []:
+                    status = "Not configured"
+                else:
+                    status = "Unverified"
+            elif kind == "FirewallPolicy" and emitted is not None and key in {
+                "advanced", "geoBlocking", "htmlResponses", "certVisibilityEnabled",
+                "tlsFingerprintEnabled", "securityIntelligence",
+            }:
+                if key == "advanced":
+                    status = "Partial" if any(k not in {"geoBlocking", "htmlResponses", "certVisibilityEnabled",
+                                                        "tlsFingerprintEnabled", "si_pseudo_rules"} for k in emitted) else "Unverified"
+                elif key == "securityIntelligence":
+                    status = "Partial" if "si_pseudo_rules" in emitted else "Unverified"
+                else:
+                    status = "Partial" if key in emitted else "Unverified"
             elif (kind, key) in {("NetworkDiscovery", "hrules"), ("NetworkDiscovery", "userConfig"),
                                  ("IdentityRealm", "directory_configurations"), ("AlertConfig", "syslog")}:
                 expected = list if key in {"hrules", "directory_configurations"} else dict
@@ -174,10 +200,23 @@ class FieldCoverage:
             elif kind == "DNSPolicy" and key in {"rules", "pseudoRules"}:
                 status = "Partial" if isinstance(value, list) else "Unsupported"
             elif kind == "FileList" and key in {"files", "lists"}:
-                status = "Excluded"
+                status = "Not configured" if value == [] else "Excluded"
+            elif kind in {"IPListObject", "DNSListObject", "URLListObject", "URLObject", "SHAListObject"}:
+                if key in {"ipStr", "entryStr", "url"} and emitted is not None:
+                    state = emitted.get("source_state")
+                    status = ("Not configured" if state == "EMPTY" else "Excluded" if state == "EXCLUDED"
+                              else "Partial" if emitted.get("entries_complete") else "Unverified")
+                elif key == "refUuids" and kind == "URLObject" and emitted is not None:
+                    status = ("Not configured" if emitted.get("member_reference_count") == 0 else
+                              "Partial" if emitted.get("member_reference_count") is not None
+                              and not emitted.get("unverified_member_count") else "Unverified")
             elif rule is not None:
                 target = RULE_TARGETS.get(key, key)
-                if key in rule.raw_extra["backup_unverified_condition_fields"]:
+                if key.startswith("http_hdr_"):
+                    status = "Excluded"
+                elif key in {"safe_search", "safe_search_action"}:
+                    status = "Partial" if key in rule.raw_extra.get("native_rule_settings", {}) else "Unverified"
+                elif key in rule.raw_extra["backup_unverified_condition_fields"]:
                     status = "Unsupported"
                 elif key in SELECTORS:
                     status = "Partial" if getattr(rule, target) else "Unverified"

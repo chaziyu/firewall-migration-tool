@@ -60,7 +60,7 @@ def test_supported_fixtures_export_real_workbooks(name):
     assert "Config Findings" in workbook.sheetnames
     assert "Validation" not in workbook.sheetnames
     assert "Source Inventory" in workbook.sheetnames
-    assert workbook.sheetnames == [name for name in SHEET_ORDER if name in workbook.sheetnames]
+    assert workbook.sheetnames == [name for name in SHEET_ORDER if name in workbook.sheetnames] + ["Diagnostic Coverage", "Diagnostic Inventory"]
     assert any(row[1].value == "Source File" and row[2].value == name
                for row in workbook["Summary"] if len(row) >= 3)
 

@@ -76,7 +76,9 @@ def build_panos_preview(
     )
 
     if detail_section == "source_inventory":
-        return {"rows": build_inventory_rows()}
+        from fwmigrate.extraction.diagnostics import inventory_diagnostic_rows
+
+        return {"rows": list(inventory_diagnostic_rows(build_inventory_rows()))}
 
     review = partial(
         _section_review,
@@ -284,8 +286,13 @@ def build_panos_preview(
         "log_setting_categories": len(config.log_setting_categories),
     }
     vdoms = sorted({scope.vsys for scope in config.scopes if scope.vsys})
-    inventory_rows = [] if defer_details else build_inventory_rows()
-    coverage = [_jsonable(item) for item in analysis.accounting.coverage]
+    from fwmigrate.extraction.diagnostics import inventory_diagnostic_rows
+
+    inventory_rows = [] if defer_details else list(inventory_diagnostic_rows(build_inventory_rows()))
+    from fwmigrate.extraction.diagnostics import domain_coverage_rows
+
+    coverage = list(domain_coverage_rows(
+        (_jsonable(item) for item in analysis.accounting.coverage), analysis.accounting.domain_statuses))
     source_only_count = sum(
         status == "SOURCE_ONLY"
         for status in analysis.accounting.record_statuses.values()

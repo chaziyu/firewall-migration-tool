@@ -7,10 +7,11 @@ import zipfile
 import zlib
 
 from ...model import (
-    CiscoFTDAddressPool, CiscoFTDIPsecProposal, CiscoFTDGroupPolicy, CiscoFTDIKEPolicy, CiscoFTDNativeResource, CiscoFTDRAVPNConnectionProfile,
+    CiscoFTDAddressPool, CiscoFTDIPsecProposal, CiscoFTDGroupPolicy, CiscoFTDNativeResource, CiscoFTDRAVPNConnectionProfile,
     CiscoFTDRAVPNPolicy, CiscoFTDReference, CiscoFTDS2SVPNEndpoint, CiscoFTDS2SVPNTopology,
 )
 from .mapper import _text
+from ...model.inspection import CiscoFTDArchivedFileMalwareSettings, CiscoFTDArchivedSSLPolicySettings
 
 _MAX_XML = 24 * 1024**2
 _RA = "RA.VPNH.SUBTOPO.REMOTE_ACCESS"
@@ -107,6 +108,39 @@ def _group_settings(data):
     return settings
 
 
+def _inspection_settings(kind, values):
+    if kind == "SSLPolicySettings":
+        value = values.get("ssl-policy")
+        return CiscoFTDArchivedSSLPolicySettings(ssl_policy_id=_id(value)).model_dump(exclude_none=True)
+    numbers = {}
+    for key in ("max-capture-size", "min-capture-size", "malware-limit", "max-sandbox-size",
+                "min-sandbox-size", "cloud-timeout"):
+        value = values.get(key)
+        if isinstance(value, str) and re.fullmatch(r"[0-9]{1,12}", value):
+            numbers[key.replace("-", "_")] = int(value)
+    return CiscoFTDArchivedFileMalwareSettings(file_type=values.get("file-type"), **numbers).model_dump(exclude_none=True)
+
+
+def _inspection_group_evidence(root):
+    assignments = defaultdict(list)
+    for src in root.findall("vms-policy-assignments/vms-assignment-src"):
+        for target in src.findall("vms-assignment-target"):
+            if _id(src.get("id")) and _id(target.get("id")):
+                assignments[src.get("id"), src.get("type")].append({
+                    "id": target.get("id"), "type": target.get("type") if target.get("type") in {
+                        _RA, _S2S, "TARGET.NGFW.L3"} else None})
+    groups = defaultdict(list)
+    for group in root.findall("vms-policy-hierarchy/vms-policy-group"):
+        key = group.get("id"), group.get("type")
+        if not _id(key[0]):
+            continue
+        for node in group.findall("vms-policy-container/vms-policies/vms-policy"):
+            if node.findtext("type") in _INSPECTION:
+                groups[id(node)].append({"group_id": key[0], "targets": assignments.get(key, []),
+                                         "effective_assignment_verified": False})
+    return groups
+
+
 def _bindings(settings, objects):
     result = {}
     for field, expected in (
@@ -163,11 +197,22 @@ def _project(config, root, audit):
 
     # Settings exist independently of the VPN assignment hierarchy. Never
     # treat a platform setting or an SSL file as a deployed policy.
+    inspection_groups = _inspection_group_evidence(root)
     for node in root.iter("vms-policy"):
         kind = node.findtext("type")
         if kind in _INSPECTION and _id(node.get("id")):
             fields = base(node, kind, resource_type=kind, assignment_verified=False)
-            config.native_resources.append(CiscoFTDNativeResource(**fields, raw_extra=_settings(node, kind)))
+            values = _settings(node, kind)
+            # Native numeric values remain codes unless their meaning is established.
+            safe = {key: value for key, value in values.items()
+                    if isinstance(value, str) and re.fullmatch(r"[0-9]{1,12}", value)}
+            states = {key: ("ABSENT" if node.get(key) is None and node.find(key) is None else
+                            "NUMERIC" if key in safe else "UNVERIFIED_VALUE") for key in _INSPECTION[kind]}
+            # These are policy settings, not complete file or decryption policies.
+            typed = _inspection_settings(kind, safe)
+            config.native_resources.append(CiscoFTDNativeResource(
+                **fields, raw_extra={**safe, "typed_settings": typed, "field_states": states,
+                                     "policy_group_evidence": inspection_groups.get(id(node), [])}))
 
     for vpn in root.findall("vms-prov-vpns/vms-vpn"):
         kind = vpn.findtext("type")
@@ -234,7 +279,7 @@ def _project(config, root, audit):
             pool = _pool(data)
             if not pool:
                 audit["unverified_address_pool"] += 1
-            config.address_pools.append(CiscoFTDAddressPool(**fields, address_family="ipv4", **pool))
+            config.address_pools.append(CiscoFTDAddressPool(**fields, address_family="IPv4", **pool))
         elif kind == "TransformSet2":
             def algorithms(key):
                 values = fields["raw_extra"].get(key)
@@ -247,7 +292,9 @@ def _project(config, root, audit):
             config.group_policies.append(CiscoFTDGroupPolicy(
                 **fields, split_tunnel_policy=modes[0] if len(modes) == 1 else None, split_dns=settings.get("gpSplitDns")))
         else:
-            config.ike_policies.append(CiscoFTDIKEPolicy(**fields, ike_version="IKEv2"))
+            from .snapshot_vpn_settings import project_ike_policy
+
+            config.ike_policies.append(project_ike_policy(fields))
 
     groups = root.findall("vms-policy-hierarchy/vms-policy-group")
     identities = Counter((g.get("id"), g.get("type")) for g in groups)
@@ -282,8 +329,13 @@ def _project(config, root, audit):
                     authentication_method=_text(node.findtext("authentication-type")),
                     default_group_policy=CiscoFTDReference(source_id=default) if default else None))
             else:
-                fields["source_attributes"]["resource_type"] = "VPNPolicy"
-                config.native_resources.append(CiscoFTDNativeResource(**fields))
+                from .snapshot_vpn_settings import project_vpn_setting
+
+                if not project_vpn_setting(config, kind, fields, parent=parent,
+                                           s2s=bool(targets) and all(t[1] == _S2S for t in targets),
+                                           ra=bool(targets) and all(t[1] == _RA for t in targets)):
+                    fields["source_attributes"]["resource_type"] = "VPNPolicy"
+                    config.native_resources.append(CiscoFTDNativeResource(**fields))
 
 
 def add_snapshot_vpn(config, path):
@@ -296,6 +348,11 @@ def add_snapshot_vpn(config, path):
             audit["unreadable_snapshot"] += 1
         else:
             _project(config, root, audit)
+            from .snapshot_config import add_snapshot_configuration
+            from .snapshot_objects import add_snapshot_objects
+
+            add_snapshot_configuration(config, root)
+            add_snapshot_objects(config, root)
             status = "PARTIAL"
             config.source_metadata["coverage"]["vpn"] = {
                 "status": status, "reason": "Archived VMS snapshot. Deployment and effective assignments unverified."}

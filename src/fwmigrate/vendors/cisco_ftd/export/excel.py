@@ -54,6 +54,8 @@ def _cli_source_rows(config: Any, derived=None):
             start = item.source_attributes.get("source_line_number")
             line_count = len(getattr(item, "raw_lines", ())) or 1
             values = sanitize_source_attributes(item.model_dump(mode="json"))
+            if kind == "Route" and item.source_attributes.get("source_plane") == "fmc-backup-lina":
+                values["route_source_evidence"] = getattr(derived, "route_evidence", {}).get("lina", {}).get(start)
             if kind == "Management Setting" and item.source_attributes.get("source_plane") == "fmc-backup-lina":
                 if evidence := getattr(derived, "policy_map_evidence", {}).get(start):
                     values["policy_map_evidence"] = evidence
@@ -65,6 +67,19 @@ def _cli_source_rows(config: Any, derived=None):
                    item.source_attributes.get("source_line_end", start + line_count - 1 if start is not None else None), values)
     if config.source_plane == "fmc-backup":
         metadata = config.source_metadata
+        for row in metadata.get("device_identity_evidence", {}).get("ownership_crosswalk", ()):
+            yield ("Archived Device Ownership", None, "fmc-backup", None, row.get("device_uuid"), None, row)
+        nat = getattr(derived, "nat_evidence", {})
+        for side, entries in nat.items():
+            for identifier, evidence in entries.items():
+                yield (f"Archived {side.upper()} NAT", None, "fmc-backup-vms" if side == "vms" else "fmc-backup-lina",
+                       None, identifier, identifier if side == "lina" else None,
+                       {"nat_source_evidence": evidence})
+        for item in config.routes:
+            if item.source_plane == "fmc-backup-vms":
+                yield ("Archived VMS Route", _source_name(item), item.source_plane, item.source_context,
+                       item.source_id, None, {"route_source_evidence": getattr(derived, "route_evidence", {})
+                                             .get("vms", {}).get(item.source_id)})
         for record in metadata.get("lina_interface_reconciliation", []):
             line = record.get("source_line_number")
             yield ("Archived Interface Reconciliation", record.get("name"), "fmc-backup-lina",
@@ -348,14 +363,15 @@ def export_ftd_excel(
                  ref_text(x.gateway), ref_text(x.sla_monitor), x.route_tracking, x.tunneled, x.source_plane,
                  x.address_family or x.source_attributes.get("collection_address_family"), None,
                  ", ".join(filter(None, normalized_routes.get((x.device_id or "", x.source_id or x.name,
-                     x.virtual_router or ""), []))), None) for x in config.routes), ((route.name, None, None, route.interface, route.destination, route.gateway, None, route.source_attributes.get("track_id"), route.source_attributes.get("tunneled"),
+                     x.virtual_router or ""), []))), None, x.metric) for x in config.routes), ((route.name, None, None, route.interface, route.destination, route.gateway, None, route.source_attributes.get("track_id"), route.source_attributes.get("tunneled"),
                     route.source_attributes.get("source_plane", config.source_plane), route.address_family, route.mask,
-                    ", ".join(filter(None, normalized_routes.get(("", route.name, ""), []))), route.administrative_distance) for route in config.static_routes)),
+                    ", ".join(filter(None, normalized_routes.get(("", route.name, ""), []))), route.administrative_distance, None) for route in config.static_routes)),
             "Access Control Policies": ((_source_name(policy), policy.source_id, policy.description, policy.inherit,
                 ref_text(policy.base_policy), ref_text(policy.default_action), ref_text(policy.prefilter_policy),
                 ref_text(policy.network_analysis_policy), ref_text(policy.decryption_policy), ref_text(policy.dns_policy),
                 ref_text(policy.identity_policy), policy.logging_settings if is_backup else (json.dumps(policy.logging_settings, sort_keys=True) if policy.logging_settings is not None else None),
-                policy.source_plane, policy.source_attributes.get("default_settings")) for policy in config.access_control_policies),
+                policy.source_plane, policy.source_attributes.get("default_settings"),
+                policy.raw_extra.get("native_policy_settings")) for policy in config.access_control_policies),
             "Access Control Rules": (backup_policy_rows() if is_backup else ((rule.policy_name, _source_name(rule), rule.source_id, rule.enabled, rule.position,
                 rule.section, rule.category, rule.action, selector_refs(rule.source_zones), selector_refs(rule.destination_zones),
                 selector_refs(rule.source_networks), selector_refs(rule.destination_networks), selector_refs(rule.source_ports),
@@ -427,6 +443,26 @@ def export_ftd_excel(
                 x.use_internal_address_pool_for_ipv6, x.raw_extra)
                 for x in config.ra_vpn_address_assignment_settings),
         }
+        if is_backup:
+            from ..system_reporting import (interface_setting_rows, protocol_inspection_rows, routing_setting_rows,
+                                            system_configuration_rows)
+
+            def projection_rows(project, keys):
+                for row in project(config):
+                    yield tuple(row.get(key) for key in keys)
+
+            for sheet, project, keys in (
+                ("FMC System Settings", system_configuration_rows,
+                 ("category", "setting", "value", "qualifier", "unit", "scope", "status", "source_plane", "source_refs")),
+                ("FMC Protocol Inspection", protocol_inspection_rows,
+                 ("kind", "policy", "class_name", "protocol", "variant", "match", "match_mode", "target",
+                  "binding_scope", "interface", "acl_ordinal", "source_line", "status")),
+                ("FMC Interface Settings", interface_setting_rows,
+                 ("interface", "setting", "value", "status", "source_refs")),
+                ("FMC Routing Settings", routing_setting_rows,
+                 ("kind", "context", "statement", "source_line", "status")),
+            ):
+                rows[sheet] = projection_rows(project, keys)
         native_collections = ("network_addresses", "network_groups", "protocol_port_objects", "port_object_groups",
             "security_zones", "device_interfaces", "source_interfaces", "routes", "access_control_policies",
             "applications", "network_address_overrides", "access_control_default_actions",
@@ -477,10 +513,22 @@ def export_ftd_excel(
                     append_report_row(sheet, tuple(_text(row[i]) for i in indices))
                 del records, prepared
                 continue
+            if name == "Archived Objects" and config.snapshot_inventory is None:
+                continue
+            if name == "VPN Source Evidence":
+                from ..vpn_reporting import archived_s2s_rows
+
+                evidence = list(archived_s2s_rows(config))
+                if not evidence:
+                    continue
             sheet = workbook.create_sheet(name)
             if name == "Summary":
                 continue
-            if name == "Source Inventory":
+            if name == "VPN Source Evidence":
+                append_report_row(sheet, SHEET_HEADERS[name])
+                for row in evidence:
+                    append_report_row(sheet, tuple(_text(value) for value in row))
+            elif name == "Source Inventory":
                 append_report_row(sheet, SHEET_HEADERS[name])
                 for item in inventory_items:
                     attrs = item.source_attributes
@@ -521,6 +569,14 @@ def export_ftd_excel(
                         safe.get("domain_id"), safe.get("device_id"), safe.get("line_start"), safe.get("line_end"),
                         safe.get("raw", safe),
                     )))
+            elif name == "Archived Objects":
+                from ..snapshot_reporting import snapshot_object_rows
+
+                append_report_row(sheet, SHEET_HEADERS[name])
+                keys = ("record_kind", "name", "type", "definition_type", "source_id", "parent_id", "target_id",
+                        "position", "value", "member_count", "status", "group_status", "source_plane", "scope", "details")
+                for row in snapshot_object_rows(config, getattr(derived, "snapshot_group_graph", None)):
+                    append_report_row(sheet, tuple(_text(row.get(key)) for key in keys))
             elif name == "CLI Source Evidence":
                 append_report_row(sheet, SHEET_HEADERS[name])
                 for row in _cli_source_rows(config, derived):
@@ -544,9 +600,18 @@ def export_ftd_excel(
                                                   attrs.get("source_context"), setting.setting, _text(setting.values)))
                 for collection in native_collections:
                     for item in getattr(config, collection):
+                        details = item.raw_extra
+                        if (collection == "native_resources"
+                                and (graph := getattr(derived, "url_group_graph", {}).get(id(item))) is not None):
+                            details = {**details, "url_group_resolution": graph}
+                        if item.source_plane == "fmc-backup-vms" and hasattr(derived, "snapshot_group_graph"):
+                            from ..snapshot_reporting import snapshot_group_bindings
+
+                            if groups := snapshot_group_bindings(details, derived.snapshot_group_graph):
+                                details = {**details, "group_resolution": groups}
                         append_report_row(sheet, tuple(_text(value) for value in (
                             collection, _source_name(item), item.source_id, item.source_context,
-                            sanitize_source_attributes(item.source_attributes), sanitize_source_attributes(item.raw_extra))))
+                            sanitize_source_attributes(item.source_attributes), sanitize_source_attributes(details))))
             else:
                 headers = SHEET_HEADERS[name]
                 if config.source_plane == "fmc-backup":
@@ -568,7 +633,42 @@ def export_ftd_excel(
             append_report_row(sheet, ("Field", "Extraction", "Verification", "Count", "Source Plane", "Target"))
             for field in fields:
                 append_report_row(sheet, tuple(field[k] for k in ("name", "status", "verification", "count", "source_plane", "target")))
+        if profile is ExcelExportProfile.FULL and config.source_plane == "fmc-backup":
+            from ..diagnostics import fmc_coverage_rows, fmc_inventory_rows
+            from fwmigrate.source_reporting.diagnostic_excel import write_diagnostic_coverage
+
+            write_diagnostic_coverage(workbook, fmc_coverage_rows(config))
+            sheet = workbook.create_sheet("Diagnostic Inventory")
+            keys = ("source_path", "name", "extraction_status", "source_record_id", "source_id", "source_type",
+                    "source_context", "source_plane", "measurement_unit", "verification", "applicability", "source_attributes")
+            append_report_row(sheet, tuple(key.replace("_", " ").title() for key in keys))
+            for row in fmc_inventory_rows(config, inventory_items, derived):
+                append_report_row(sheet, tuple(_text(row.get(key)) for key in keys))
+        elif profile is ExcelExportProfile.FULL:
+            from fwmigrate.extraction.diagnostics import inventory_coverage_rows, inventory_diagnostic_rows
+            from fwmigrate.source_reporting.diagnostic_excel import write_diagnostic_coverage, write_diagnostic_inventory
+
+            def diagnostic_rows():
+                return inventory_diagnostic_rows(item.model_dump(mode="json", exclude={"commands", "children", "source_attributes"})
+                                                 for item in inventory_items)
+
+            write_diagnostic_coverage(workbook, inventory_coverage_rows(diagnostic_rows()))
+            write_diagnostic_inventory(workbook, diagnostic_rows())
         ca_rows = list(external_ca_rows(config)) if is_backup else []
+        if is_backup:
+            from ..policy_reporting import access_logging_rows
+
+            logging_rows = list(access_logging_rows(config))
+            if logging_rows:
+                keys = ("policy", "policy_id", "severity", "use_platform_syslog", "syslogServer",
+                        "syslogServer_status", "syslogServer_host", "file_logging", "ips_logging",
+                        "fileMalware.syslogServer", "fileMalware.syslogServer_status", "fileMalware.syslogServer_host",
+                        "ipsPolicy.syslogServer", "ipsPolicy.syslogServer_status", "ipsPolicy.syslogServer_host",
+                        "source_plane", "scope")
+                sheet = workbook.create_sheet("FMC Access Logging")
+                append_report_row(sheet, keys)
+                for row in logging_rows:
+                    append_report_row(sheet, tuple(_text(row.get(key)) for key in keys))
         if ca_rows:
             sheet = workbook.create_sheet("External CA Metadata")
             append_report_row(sheet, ("Name", "ID", "Validity Start", "Validity End", "Signature Algorithm", "CA Status", "Source Plane"))
@@ -576,6 +676,11 @@ def export_ftd_excel(
                 append_report_row(sheet, tuple(_text(row[key]) for key in (
                     "name", "source_id", "valid_start_date", "valid_end_date", "signature_algorithm",
                     "is_cert_authority", "source_plane")))
+        if config.source_plane == "fmc-backup":
+            from ..fmc.backup.collection_evidence import archived_collection_parts
+
+            collection_status = collection_status or "PARTIAL"
+            collection_parts = (*archived_collection_parts(config), *(collection_parts or ()))
         write_collection_evidence(workbook, collection_status, collection_parts or (), collection_warnings or ())
         collection_provided = config.collection_metadata.provided
         scopes = sorted({f"{key}: {item.source_attributes[key]}" for item in inventory_items
@@ -607,7 +712,7 @@ def export_ftd_excel(
                         ("Unresolved References", len(derived.unresolved_references) if derived is not None else None),
                         ("Validation Issues", len(result.validation.issues))),
             inventory=((name, workbook[name]._report_row_count - 1, name) for name in workbook.sheetnames
-                       if name in rows or name in {"CLI Source Evidence", "Native Sources", "Source Evidence",
+                       if name in rows or name in {"Archived Objects", "CLI Source Evidence", "Native Sources", "Source Evidence",
                                                     "Access Control Rule Evidence", "Extraction Coverage", "Resolved References", "External CA Metadata"}),
             coverage=(*collection_summary(collection_status),
                       ("Native Collection Status" if collection_status is not None else "Collection Status",

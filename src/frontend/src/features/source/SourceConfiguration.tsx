@@ -142,7 +142,7 @@ export function SourceConfiguration({
   }, [cancelExport])
 
   const canSearch = Boolean(
-    intake.preview?.source_evidence && (intake.vendor === 'fortigate' || intake.vendor === 'palo_alto'),
+    intake.preview?.source_evidence && (intake.vendor === 'fortigate' || intake.vendor === 'palo_alto' || intake.vendor === 'cisco_ftd'),
   )
 
   useEffect(() => {

@@ -1,7 +1,7 @@
 import { isDesktopApp } from '../../platform/desktop/bridge'
 import { postJson, RequestError } from '../../api/client'
 import type { SourcePreviewData } from './types'
-import { browserArchiveRuntime, mountBrowserArchive } from './browserArchive'
+import { browserArchiveRuntime, mountBrowserArchive, withBrowserArchiveProgress } from './browserArchive'
 
 export const FMC_BACKUP_MAX_BYTES = 4 * 1024 ** 3
 
@@ -83,7 +83,7 @@ export async function openNativeFmcBackup(fileToken: string, signal?: AbortSigna
 }
 
 export async function uploadFmcBackup(file: File, signal?: AbortSignal, progress?: FmcProgress): Promise<FmcBackupCatalog> {
-  if (browserArchiveRuntime) return mountBrowserArchive<FmcBackupCatalog>(file, 'fmc', signal)
+  if (browserArchiveRuntime) return withBrowserArchiveProgress(progress, headers => mountBrowserArchive<FmcBackupCatalog>(file, 'fmc', signal, headers))
   return withOperation(signal, progress, async operationHeaders => {
     // WebView2 buffers intercepted request bodies before the local server sees them.
     const chunkSize = isDesktopApp() ? 32 * 1024 * 1024 : file.size
@@ -119,13 +119,15 @@ export async function uploadFmcBackup(file: File, signal?: AbortSignal, progress
 
 export async function selectFmcBackupRevision(backupId: string, archiveId: string, revision: string, cliMember?: string, signal?: AbortSignal, progress?: FmcProgress) {
   if (browserArchiveRuntime) {
-    const response = await fetch('/api/fmc-backup/select', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
-      body: JSON.stringify({ backup_id: backupId, archive_id: archiveId, revision, cli_member: cliMember }),
+    return withBrowserArchiveProgress(progress, async headers => {
+      const response = await fetch('/api/fmc-backup/select', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, signal,
+        body: JSON.stringify({ backup_id: backupId, archive_id: archiveId, revision, cli_member: cliMember }),
+      })
+      const data = await response.json().catch(() => null)
+      if (!response.ok || !data || data.success === false) throw new RequestError(data, response.status)
+      return data as SourcePreviewData
     })
-    const data = await response.json().catch(() => null)
-    if (!response.ok || !data || data.success === false) throw new RequestError(data, response.status)
-    return data as SourcePreviewData
   }
   return withOperation(signal, progress, async headers => {
     const response = await fetch('/api/fmc-backup/select', {

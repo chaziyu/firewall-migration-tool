@@ -4,6 +4,7 @@ import { reportExportName } from '../../source/exportNames'
 import { ObjectFilterBar } from '../objects/ObjectFilterBar'
 import { downloadCsvRows, tableColumnLabel } from '../presentation/columns'
 import { TabBar } from '../../../components/templates/TabBar'
+import { ReportTableLayout } from '../../../components/templates/ReportTableLayout'
 import { FilterToolbar } from '../../../components/templates/FilterToolbar'
 import { ToolbarDisclosure } from '../../../components/templates/ToolbarDisclosure'
 import type { Finding, SectionViewUpdate } from '../types'
@@ -71,29 +72,19 @@ export function ReportFilters({
   onUpdateView,
   onClearFilters,
 }: ReportFiltersProps) {
+  const categories = isAddressSection ? <ObjectFilterBar
+    rows={subsectionRows}
+    selectedKinds={activeAddressKinds}
+    onSelectedKindsChange={onSelectedKindsChange}
+  /> : activeObjectSection === 'certificates' && subtypeTabs.length > 0 ? (
+    <CertificateLifecycle options={subtypeTabs} value={activeSubtype} onChange={onSelectSubtype} />
+  ) : subtypeTabs.length > 0 ? (
+    <TabBar compact selectionMode="filter" ariaLabel="Object type filters"
+      activeId={activeSubtype} onChange={onSelectSubtype}
+      tabs={subtypeTabs.map(sub => ({ id: sub.id, label: `${sub.label} (${sub.count.toLocaleString()})` }))} />
+  ) : null
   return (
-    <div className="report-filter-stack">
-      {isAddressSection && <ObjectFilterBar
-        rows={subsectionRows}
-        selectedKinds={activeAddressKinds}
-        onSelectedKindsChange={onSelectedKindsChange}
-      />}
-      {activeObjectSection === 'certificates' && subtypeTabs.length > 0 && (
-        <CertificateLifecycle options={subtypeTabs} value={activeSubtype} onChange={onSelectSubtype} />
-      )}
-      {!isAddressSection && activeObjectSection !== 'certificates' && subtypeTabs.length > 0 && (
-        <TabBar
-          compact
-          selectionMode="filter"
-          ariaLabel="Object type filters"
-          activeId={activeSubtype}
-          onChange={onSelectSubtype}
-          tabs={subtypeTabs.map((sub) => ({
-            id: sub.id,
-            label: `${sub.label} (${sub.count.toLocaleString()})`,
-          }))}
-        />
-      )}
+    <ReportTableLayout controlsOnly categories={categories}>
       {isSingletonGrid && scopes.length > 1 && (
         <div className="report-toolbar">
           <label>Scope <select aria-label="Filter settings scope" value={effectiveScope} onChange={event => onScopeChange(event.target.value)}>
@@ -147,7 +138,7 @@ export function ReportFilters({
           </>}
         />
       )}
-    </div>
+    </ReportTableLayout>
   )
 }
 

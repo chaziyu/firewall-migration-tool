@@ -36,9 +36,10 @@ function AuditRecordDetails<T extends object>({ row, columns, title, onClose, re
   </dialog>
 }
 
-export function AuditRecordTable<T extends object>({ rows, columns, identityKey, ariaLabel, totalCount, emptyMessage, renderDetails }: {
+export function AuditRecordTable<T extends object>({ rows, columns, hiddenColumnKeys, identityKey, ariaLabel, totalCount, emptyMessage, renderDetails }: {
   rows: T[]
   columns: DataTableColumn<T>[]
+  hiddenColumnKeys?: string[]
   identityKey: string
   ariaLabel: string
   totalCount: number
@@ -51,7 +52,7 @@ export function AuditRecordTable<T extends object>({ rows, columns, identityKey,
 
   // A visible identity link provides keyboard access to the complete record.
   // Keep the original column order, including severity/status as the first field.
-  const tableColumns = useMemo(() => columns.map((column, index) => {
+  const tableColumns = useMemo(() => columns.filter((column, index) => index === 0 || column.key === identityKey || !hiddenColumnKeys?.includes(column.key)).map((column, index) => {
     const col = index === 0 ? { ...column, customIdentityCell: true } : column
     if (column.key !== identityKey) return col
     return {
@@ -63,7 +64,7 @@ export function AuditRecordTable<T extends object>({ rows, columns, identityKey,
         onClick={event => { event.stopPropagation(); setSelected(row) }}
       >{text}</button>,
     }
-  }), [columns, identityKey])
+  }), [columns, hiddenColumnKeys, identityKey])
 
   return <>
     <DataTable layout="fill" rows={rows} columns={tableColumns}

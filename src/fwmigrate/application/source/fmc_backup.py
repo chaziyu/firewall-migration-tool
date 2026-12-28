@@ -166,6 +166,11 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
         "scope": "MANAGER_BACKUP_UNVERIFIED_FOR_REVISION",
         "references": match_manager_links(metadata_cache["manager_links"], device_ids),
     }
+    from fwmigrate.vendors.cisco_ftd.fmc.backup.device_crosswalk import device_ownership_crosswalk
+
+    config.source_metadata["device_identity_evidence"]["ownership_crosswalk"] = device_ownership_crosswalk(
+        device_evidence, metadata_cache["sensor_inventory"],
+        config.source_metadata["manager_link_evidence"]["references"])
     mark("manager_metadata")
     derived = build_ftd_derived_views(config)
     mark("derived_views")

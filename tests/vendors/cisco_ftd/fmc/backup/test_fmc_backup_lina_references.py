@@ -223,7 +223,7 @@ object service S
     output.seek(0)
     book = load_workbook(output, read_only=True, data_only=True)
     try:
-        header, first = book["Managed Objects"].iter_rows(min_row=3, max_row=4, values_only=True)
+        header, first = book["Addresses"].iter_rows(min_row=3, max_row=4, values_only=True)
         record = dict(zip(header, first))
         assert record.get("Description") is None and "Office network" in record["LINA Description Evidence"]
     finally:

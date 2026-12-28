@@ -66,17 +66,18 @@ export function numericAddressKey(value: unknown): { version: number; value: big
 const CATEGORY_KEYS: Record<string, string[]> = {
   'Network Objects': ['addresses', 'addresses_ipv6', 'address_groups', 'address6_templates', 'wildcard_fqdns', 'regions', 'firewall_regions', 'vendor_macs', 'network_objects', 'network_groups'],
   'Service Objects': ['services', 'service_groups', 'service_categories', 'protocol_port_objects'],
-  'Application Objects': ['applications', 'application_groups', 'custom_threats'],
+  'Application Objects': ['applications', 'custom_applications', 'application_groups', 'application_filters', 'custom_threats'],
   'Time & Traffic': ['schedules', 'schedule_groups', 'time_ranges', 'traffic_shapers', 'per_ip_shapers'],
   'External Resources': ['external_lists', 'external_resources'],
   'Advanced Objects': ['protocol_options', 'virtual_servers', 'ldb_monitors', 'custom_url_categories', 'data_patterns', 'tags', 'device_objects', 'hip_objects', 'hip_profiles', 'session_ttl_ports', 'session_helpers'],
 }
 
-export function objectCategory(key: string): string {
+export function objectCategory(key: string, vendor?: string): string {
+  if (vendor === 'juniper_srx' && ['services', 'service_groups'].includes(key)) return 'Application Objects'
   return Object.entries(CATEGORY_KEYS).find(([, keys]) => keys.includes(key))?.[0] ?? 'Advanced Objects'
 }
 
-export function groupObjectTabs(keys: string[]): string[] {
+export function groupObjectTabs(keys: string[], vendor?: string): string[] {
   const groups = new Map<string, string[]>()
   let hasAnalysis = false
   for (const key of keys) {
@@ -84,7 +85,7 @@ export function groupObjectTabs(keys: string[]): string[] {
       hasAnalysis = true
       continue
     }
-    const category = objectCategory(key)
+    const category = objectCategory(key, vendor)
     const group = groups.get(category)
     if (group) group.push(key)
     else groups.set(category, [key])

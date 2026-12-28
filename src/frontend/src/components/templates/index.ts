@@ -8,3 +8,4 @@ export {
   type StepWorkflowTemplateProps,
   type WorkflowStepItem,
 } from './StepWorkflowTemplate'
+export { ReportTableLayout, type ReportTableLayoutProps } from './ReportTableLayout'

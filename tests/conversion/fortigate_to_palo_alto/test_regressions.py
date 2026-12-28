@@ -78,7 +78,7 @@ end
     plan = FortiGateToPaloAltoPlanner().plan(src, derived, opts, include_interface_zones=True)
     interface = next(item for item in plan.interfaces if item.source_name == "port1")
     assert not any("Secondary IPv4 activation" in warning for warning in interface.warnings)
-    assert any("preserved unsupported source semantics" in warning for warning in interface.warnings)
+    assert any("unsupported source fields" in warning and "src-check" in warning for warning in interface.warnings)
     assert any(issue.code.startswith("VPN_") and issue.source.source_name == "tunnel"
                for issue in plan.issues)
     assert not any("crypto-profiles" in command for command in PANSetRenderer().render(plan).commands)

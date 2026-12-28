@@ -435,11 +435,26 @@ def register_source_routes(app, collector_registry=None) -> None:
             if not isinstance(payload, dict):
                 return jsonify({"success": False, "error": "Where-used request must be a JSON object"}), 400
             vendor = (forced_vendor or payload.get("source_vendor") or "").strip().lower()
-            if vendor not in {"fortigate", "palo_alto", "juniper_srx", "cisco_asa"}:
-                return jsonify({"success": False, "error": "Where-used search supports fortigate, palo_alto, juniper_srx, and cisco_asa only"}), 400
+            if vendor not in {"fortigate", "palo_alto", "juniper_srx", "cisco_asa", "cisco_ftd"}:
+                return jsonify({"success": False, "error": "Unsupported where-used vendor"}), 400
             query = payload.get("query")
             if not isinstance(query, str) or not query.strip():
                 return jsonify({"success": False, "error": "Search query is required"}), 400
+            evidence = payload.get("source")
+            if vendor == "cisco_ftd" and isinstance(evidence, dict) and evidence.get("format") == "fmc-backup-session-v1":
+                from fwmigrate.collection.contracts import CollectionError
+
+                if not offline_backup_access_allowed(current_app):
+                    return jsonify(success=False, error="Offline FMC search is unavailable."), 403
+                workspace = current_app.extensions.get("fmc_backup_workspace")
+                if workspace is None:
+                    return jsonify(success=False, error="FMC workspace expired."), 400
+                try:
+                    result = workspace.search(_source_session_id(), evidence.get("backup_id"),
+                                              evidence.get("backup_revision_token"), query)
+                except CollectionError as exc:
+                    return jsonify(success=False, error=str(exc)), 400
+                return jsonify(success=True, **result)
             entry = analyze_request_source(payload, vendor, use_cache=True)
             result = SourceAnalysisService(_deps()).search_where_used(entry, query)
             return jsonify({"success": True, **result})

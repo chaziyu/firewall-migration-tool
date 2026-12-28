@@ -134,7 +134,7 @@ def _nat_svc(field_val, *, is_fmc_backup, ref, svc_def_by_name):
 
 
 def build_nat_rows(
-    config, source_name, ref, _nat_svc, is_fmc_backup, scope_details, scope
+    config, source_name, ref, _nat_svc, is_fmc_backup, scope_details, scope, nat_evidence=None
 ):
     nat_rows = []
     for policy in config.nat_policies:
@@ -205,6 +205,10 @@ def build_nat_rows(
                     nat_seq_val = nat_seq
                 nat_rows.append(
                     {
+                        **({"nat_source_evidence": evidence} if (evidence := (nat_evidence or {}).get(
+                            "vms" if rule.source_plane == "fmc-backup-vms" else "lina", {}).get(
+                            rule.source_id if rule.source_plane == "fmc-backup-vms" else
+                            rule.source_attributes.get("source_line_number"))) else {}),
                         "policy_id": policy_id,
                         "policy_name": policy_name,
                         "rule_id": rule.source_id,

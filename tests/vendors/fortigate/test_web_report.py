@@ -800,10 +800,10 @@ end
         buf.seek(0)
         wb = load_workbook(buf, read_only=True)
         for sheet_name in (
-            "Guest Users", "Switch Port Policies", "Proxy Policies", "SSL-SSH Profiles",
+            "Guest Users", "Port Policies", "Proxy Policies", "SSL-SSH Inspection",
         ):
             self.assertIn(sheet_name, wb.sheetnames)
-        for empty_sheet in ("Managed FortiAPs", "WiFi SSIDs", "FortiAP Profiles", "WIDS Profiles", "Managed Switches", "NAC Policies"):
+        for empty_sheet in ("Managed FortiAPs", "WiFi SSIDs", "FortiAP Profiles", "WIDS Profiles", "Managed FortiSwitches", "NAC Policies"):
             self.assertNotIn(empty_sheet, wb.sheetnames)
         wb.close()
 
@@ -915,7 +915,7 @@ end
         self.assertEqual("221E", first_row_by_header(wb["FortiAP Profiles"])["Platform"])
         self.assertEqual("enable", first_row_by_header(wb["WIDS Profiles"])["Rogue AP Detection"])
         self.assertEqual("150", first_row_by_header(wb["NAC Policies"])["Assign VLAN"])
-        self.assertEqual("Edge", first_row_by_header(wb["Managed Switches"])["Switch Group"])
+        self.assertEqual("Edge", first_row_by_header(wb["Managed FortiSwitches"])["Switch Group"])
         wb.close()
 
     def test_sdwan_web_report_excel_and_chat_summary(self):

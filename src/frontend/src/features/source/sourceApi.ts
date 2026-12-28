@@ -329,6 +329,11 @@ export function searchWhereUsed(
   source: SourceEvidence,
   query: string,
 ): Promise<WhereUsedResponse> {
+  if (source.format === 'fmc-backup-session-v1') {
+    return postJson<WhereUsedResponse>('/api/source/where-used', {
+      source_vendor: vendor, source, query,
+    })
+  }
   return postSourceJson<WhereUsedResponse>('/api/source/where-used', vendor, source, { query })
 }
 

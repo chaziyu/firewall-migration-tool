@@ -359,6 +359,15 @@ def _build_workbook(
             if sheet_name not in measured_names:
                 other_sheet_total += elapsed
 
+    if not fast:
+        from ..web_report.shared import _source_evidence, classify_source_evidence, diagnostic_inventory_rows
+        from fwmigrate.source_reporting.diagnostic_excel import write_diagnostic_coverage, write_diagnostic_inventory
+
+        source_coverage = classify_source_evidence(context.extracted)
+        _, evidence = _source_evidence(context.extracted, include_inventory=False, source_coverage=source_coverage)
+        write_diagnostic_coverage(workbook, evidence["extraction_coverage"])
+        write_diagnostic_inventory(workbook, diagnostic_inventory_rows(context.extracted, source_coverage))
+
     if metrics is not None:
         for name in measured_names - measured_sheets:
             metrics.add_sheet(name, 0, 0, 0.0)

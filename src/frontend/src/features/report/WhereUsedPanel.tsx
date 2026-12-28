@@ -1,4 +1,4 @@
-import { useState, type RefObject } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import type { WhereUsedResponse } from '../source/types'
 import { searchWhereUsed } from '../source/sourceApi'
@@ -6,39 +6,48 @@ import { downloadCsvRows, estimateColumnWidthPx, fieldLabel } from './presentati
 import { cellSummary, columnWidth, isMonoColumn } from './reportFormatting'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
+import { isQuickSearchTarget, type QuickSearchTarget } from './quickSearchNavigation'
 
 export function WhereUsedSearchContent({
   vendor,
   sourceEvidence,
   inputRef,
   compact = false,
+  onNavigate,
 }: {
   vendor: string
   sourceEvidence: SourceEvidence
   inputRef?: RefObject<HTMLInputElement | null>
   compact?: boolean
+  onNavigate?: (target: QuickSearchTarget) => void
 }) {
   const [query, setQuery] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [result, setResult] = useState<WhereUsedResponse | null>(null)
+  const [loadingSource, setLoadingSource] = useState<SourceEvidence | null>(null)
+  const [errorState, setErrorState] = useState<{ source: SourceEvidence; message: string } | null>(null)
+  const [resultState, setResultState] = useState<{ source: SourceEvidence; data: WhereUsedResponse } | null>(null)
+  const loading = loadingSource === sourceEvidence
+  const error = errorState?.source === sourceEvidence ? errorState.message : null
+  const result = resultState?.source === sourceEvidence ? resultState.data : null
+  const requestId = useRef(0)
+  useEffect(() => () => { requestId.current += 1 }, [sourceEvidence])
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault()
     const trimmed = query.trim()
     if (!trimmed) {
-      setError('Enter an IPv4 address, CIDR subnet, IP range, or object name.')
+      setErrorState({ source: sourceEvidence, message: 'Enter an IP address, CIDR subnet, IP range, or object name.' })
       return
     }
-    setLoading(true)
-    setError(null)
+    setLoadingSource(sourceEvidence)
+    setErrorState(null)
+    const current = ++requestId.current
     try {
       const response = await searchWhereUsed(vendor, sourceEvidence, trimmed)
-      setResult(response)
+      if (current === requestId.current) setResultState({ source: sourceEvidence, data: response })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Where-used search failed')
+      if (current === requestId.current) setErrorState({ source: sourceEvidence, message: err instanceof Error ? err.message : 'Where-used search failed' })
     } finally {
-      setLoading(false)
+      if (current === requestId.current) setLoadingSource(null)
     }
   }
 
@@ -61,12 +70,15 @@ export function WhereUsedSearchContent({
 
   return (
     <div className={compact ? 'where-used-body where-used-body-compact' : 'where-used-body'}>
-      <form className="where-used-form" onSubmit={handleSubmit}>
+      <form className="where-used-form" aria-label="Search configuration" onSubmit={handleSubmit}>
         <label className="where-used-input-wrap">
           <span className="visually-hidden">IP, CIDR, or object name</span>
           <input
             ref={inputRef}
-            type="text"
+            type="search"
+            name="query"
+            spellCheck={false}
+            autoCapitalize="none"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="e.g. 10.10.1.5, 10.10.1.0/24, 10.10.1.1-10.10.1.10, or LAN_SUBNET"
@@ -80,9 +92,11 @@ export function WhereUsedSearchContent({
             type="button"
             className="secondary-button button-compact"
             onClick={() => {
+              requestId.current += 1
+              setLoadingSource(null)
               setQuery('')
-              setResult(null)
-              setError(null)
+              setResultState(null)
+              setErrorState(null)
             }}
           >
             Clear
@@ -97,6 +111,9 @@ export function WhereUsedSearchContent({
           Press <kbd className="fw-kbd">Ctrl+K</kbd> anywhere to search references across addresses, NAT/VIPs, policies, routes, and VPNs.
         </p>
       )}
+      {vendor === 'cisco_ftd' && <p className="fw-qs-tip">
+        Results cover indexed configuration evidence. A missing match does not establish absence from the backup.
+      </p>}
 
       {result && (
         <div className="where-used-results">
@@ -143,6 +160,10 @@ export function WhereUsedSearchContent({
                       widthKind: columnWidth(col),
                       mono: isMonoColumn(col),
                       cellText: (row) => cellSummary(row[col]),
+                      ...(col === 'name' && onNavigate ? { renderCell: (row: Record<string, unknown>, _index: number, text: string) =>
+                        isQuickSearchTarget(row.navigation)
+                          ? <button type="button" className="text-button" onClick={() => onNavigate(row.navigation as QuickSearchTarget)}>{text}</button>
+                          : text } : {}),
                     }))}
                     rowKey={(_row, idx) => `${cat.key}-${idx}`}
                     ariaLabel={cat.label}

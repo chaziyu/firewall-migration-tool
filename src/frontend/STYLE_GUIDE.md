@@ -16,10 +16,11 @@ Use two base layouts:
 
 | Layout | Use | Shared primitives |
 | --- | --- | --- |
-| Explorer | Inventory, audit, diagnostics | `ExplorerTemplate`, `TabBar`, `FilterToolbar`, `DataTable`, inspector |
+| Explorer | Inventory, audit, diagnostics | `ReportTableLayout`, `ExplorerTemplate`, `TabBar`, `FilterToolbar`, `DataTable`, inspector |
 | Flat content | Overview, forms, analysis, workflows | `ContentSection`, `PropertyTable`, `FormGrid`, `ToolRunnerTemplate`, `StepWorkflowTemplate` |
 
 - One page title, full-width header, contextual filename and right-aligned actions; wrap naturally on small screens. Keep primary subsection tabs underlined, secondary controls compact and visibly selected. Avoid duplicate titles, redundant toolbars and empty navigation.
+- The Objects inventory is the canonical table composition. Use `ReportTableLayout` for table-oriented report stacks: optional independent compact category row, shared `FilterToolbar`, result/inspector and footer. Never place a category `TabBar` inside the toolbar filters or actions slot; its scrollable strip requires a full-width row. Use the existing shell subsection navigation and DataTable fill contract. Do not add empty category rows, redundant captions, or new feature-specific stack spacing. Preserve specialized property and workflow layouts.
 - Group sections by operational purpose, not vendor CLI hierarchy. Hide confirmed empty sections, preserve deferred counts until resolved, and keep tools accessible independently of inventory counts.
 - The shell owns viewport height. Let headers, filters and footers take natural space; a visible primary result uses the shared `data-workspace-viewport="fill"` / DataTable fill contract. Use the existing split contract for adjacent panes; fall back to natural flow when space is insufficient. No hardcoded viewport offsets, independent table height caps or nested vertical scrolling.
 - Use responsive CSS grid, flexbox and container queries. Share the same UI across desktop WebView2, static web and PWA. Preserve functional layout at narrow widths, zoom and touch input.

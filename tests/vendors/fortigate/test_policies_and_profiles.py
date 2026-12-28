@@ -407,7 +407,7 @@ end
     reporter.export_excel(analysis, output)
     output.seek(0)
     workbook = load_workbook(output, data_only=True)
-    for sheet, value in (("Interfaces", "both"), ("VPN Tunnels", "tcp"), ("SD-WAN Health Checks", 1000), ("NetFlow Collectors", 2055)):
+    for sheet, value in (("Interfaces", "both"), ("VPN Phase 1", "tcp"), ("SD-WAN Health Checks", 1000), ("NetFlow Collectors", 2055)):
         assert any(cell.value == value for row in workbook[sheet].iter_rows(min_row=4) for cell in row)
 
 
