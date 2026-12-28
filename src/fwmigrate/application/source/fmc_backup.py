@@ -8,6 +8,7 @@ from fwmigrate.collection.contracts import CollectionError
 from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import (
     auxiliary_records, deployment_records, inspection_overrides, selected_deployment_database,
 )
+from fwmigrate.collection.cisco_ftd.fmc.backup_identity import read_identity_inventory
 from fwmigrate.collection.cisco_ftd.fmc.backup_sensor import read_sensor_inventory
 from fwmigrate.collection.cisco_ftd.fmc.backup_links import (
     match_manager_links, read_manager_links, read_revision_links,
@@ -16,6 +17,7 @@ from fwmigrate.extraction.models import ExtractionStatus, SourceSectionResult
 from fwmigrate.vendors.cisco_ftd.derived import build_ftd_derived_views
 from fwmigrate.vendors.cisco_ftd.fmc.backup.mapper import add_auxiliary_settings, map_deployment
 from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot import add_snapshot_vpn
+from fwmigrate.vendors.cisco_ftd.fmc.backup.identity_sql import apply_identity_inventory
 from fwmigrate.vendors.cisco_ftd.fmc.backup.lina import add_selected_lina
 from fwmigrate.vendors.cisco_ftd.fmc.backup.reference_evidence import account_revision_links
 from fwmigrate.vendors.cisco_ftd.source_analysis import FTDSourceResult
@@ -119,6 +121,9 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
     mark("lina_and_cleanup")
     if "sensor_inventory" not in metadata_cache:
         metadata_cache["sensor_inventory"] = read_sensor_inventory(path, limits, outer_index=catalog.outer_index)
+    if "identity_inventory" not in metadata_cache:
+        metadata_cache["identity_inventory"] = read_identity_inventory(path, limits, outer_index=catalog.outer_index)
+    apply_identity_inventory(config, metadata_cache["identity_inventory"])
     sensor = metadata_cache["sensor_inventory"].get(
         config.source_metadata["archived_device_evidence"].get("device_uuid_candidate"), {})
     system = config.source_metadata.get("lina_system_evidence", {})

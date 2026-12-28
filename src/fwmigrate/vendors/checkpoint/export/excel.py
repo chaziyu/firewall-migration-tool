@@ -301,7 +301,16 @@ def _derived_rows(result: Any, sheet: str):
         ])
 
         def project(row):
-            v = row["_view"]
+            v = row.get("_view")
+            if v is None:
+                return (
+                    row.get("device"), row.get("device_kind"), row.get("display_name") or row.get("name"),
+                    None, None, False, False,
+                    "; ".join(row.get("topology_issues") or ()),
+                    None, None, None, None, None, None, None, None, None, None,
+                    None, None, None, None, None, None, None, None, None, None,
+                    None, None, None, None, None, None, None, None, None, None,
+                )
             return (v.device_name, v.device_kind, v.interface_name, v.resolved_zone_name, v.zone_assignment_source,
                  v.management_source_present, v.gaia_source_present, "; ".join(i.message for i in v.issues),
                  v.explicit_ipv4, v.explicit_ipv6, getattr(v.gaia_source, "state", None),
@@ -327,7 +336,7 @@ def _derived_rows(result: Any, sheet: str):
         return topology_rows(
             records, project, identity=lambda row: row.get("topology_id"),
             parent=lambda row: row.get("topology_parent_id"), kind=lambda row: row.get("kind"),
-            issues=lambda row: row["_view"].issues,
+            issues=lambda row: row["_view"].issues if row.get("_view") is not None else row.get("topology_issues") or (),
         )
     if sheet == "VPN Community Inspector":
         return [(v.community_name, v.community_type, v.member_gateways, v.member_clusters,

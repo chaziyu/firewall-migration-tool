@@ -28,7 +28,10 @@ SPECS = {
     "PrefilterPolicy": "rules ruleSets defaultRule",
     "PrefilterRule": "id logging action disabled sourceZones destZones sourceNetworks destNetworks sourcePorts services vlanTags",
     "VariableSet": "variables description is_default sourcefire_provided",
-    "IdentityRealm": "type enabled auth_session_timeout guest_session_timeout updateInterval directory_configurations",
+    "IdentityRealm": "type enabled auth_session_timeout active_auth_session_timeout failed_auth_session_timeout "
+    "guest_session_timeout ts_agent_session_timeout updateInterval updateHours realmID use_for_rua enable_ruadownload "
+    "baseDN groupDN groupAttribute adPrimaryDomain ldapUsername adJoinUsername included_groups excluded_groups "
+    "included_users excluded_users directory_configurations",
     "FileList": "type sourcefire_provided lists files",
     "RuleClassification": "description class priority ord read_only",
     "PKI_ExternalCA": "type valid_start_date valid_end_date signature_algorithm is_cert_authority",

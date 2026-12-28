@@ -11,6 +11,11 @@ export const CORE_COLUMNS: Record<string, Record<string, string[]>> = {
   cisco_ftd: {
     access_control_logging_settings: ['policy', 'severity', 'use_platform_syslog', 'syslogServer', 'syslogServer_status', 'file_logging', 'ips_logging'],
     external_ca_metadata: ['name', 'valid_start_date', 'valid_end_date', 'is_cert_authority', 'signature_algorithm'],
+    fmc_users: ['username', 'enabled', 'authentication_type', 'password_configured', 'cli_priv', 'roles', 'last_login', 'source_plane'],
+    realm_user_groups: ['name', 'realm', 'for_policy', 'membership_filter', 'source_plane'],
+    realm_users: ['username', 'realm', 'for_policy', 'sync_status', 'email', 'dept', 'has_login'],
+    local_realm_users: ['username', 'password_configured', 'privilege', 'encrypted', 'source_plane'],
+    realms: ['name', 'realm_type', 'enabled', 'ad_primary_domain', 'base_dn', 'directory_count', 'included_group_count', 'source_plane'],
     fmc_system_configuration: ['category', 'setting', 'value', 'qualifier', 'status'],
     fmc_protocol_inspection: ['kind', 'policy', 'class_name', 'protocol', 'variant', 'match', 'match_mode', 'target', 'binding_scope', 'interface', 'acl_ordinal', 'status'],
     fmc_interface_settings: ['interface', 'setting', 'value', 'status'],

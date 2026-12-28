@@ -8,7 +8,7 @@ import tarfile
 from uuid import UUID
 
 from .backup_archive import BackupLimits, outer_members
-from .backup_sensor import _COLUMN, _values
+from .backup_sql import _COLUMN, _scan_values
 from fwmigrate.collection.contracts import CollectionError
 
 _TABLES = {"device_policy_ref": ("policy_uuid", "device_uuid", "master_policy_uuid"),
@@ -33,7 +33,7 @@ def _rows(raw, table):
         names = [s.strip().strip(chr(96)) for s in match[1].split(",")] if match[1] else columns
         if not set(_TABLES[table]) <= set(names) or len(names) != len(set(names)) or len(names) > 128:
             continue
-        rows = _values(text, match.end(), names)
+        rows = _scan_values(text, match.end(), names, max_rows=4096)
         if rows:
             result.extend({key: row.get(key) for key in _TABLES[table]} for row in rows)
         if len(result) > 4096:

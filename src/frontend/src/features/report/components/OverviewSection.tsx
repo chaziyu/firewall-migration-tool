@@ -200,12 +200,11 @@ export function OverviewSection({
           />
         </Suspense>
       ) : <div className="fw-overview-content">
-        {data.collection != null && (
+        {data.collection != null && Array.isArray(asRecord(data.collection).warnings) && (asRecord(data.collection).warnings as unknown[]).length > 0 && (
           <div className="fw-overview-top-bar">
             <div className="fw-overview-meta">
               <div className="report-count-note">
-                <p>Collection: {String(asRecord(data.collection).status ?? 'Unknown')} · Method: {String(asRecord(data.collection).method ?? 'Not reported')}</p>
-                {Array.isArray(asRecord(data.collection).warnings) && <ul>{(asRecord(data.collection).warnings as unknown[]).map((warning, index) => <li key={index}>{String(safeValue(warning))}</li>)}</ul>}
+                <ul>{(asRecord(data.collection).warnings as unknown[]).map((warning, index) => <li key={index}>{String(safeValue(warning))}</li>)}</ul>
               </div>
             </div>
           </div>

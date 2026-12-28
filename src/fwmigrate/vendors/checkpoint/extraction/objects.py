@@ -39,7 +39,7 @@ _COMMAND_DISPATCH: dict[str, Dispatch] = {
     "show-groups": (CPGroup, "groups", frozenset({"group"})),
     "show-groups-with-exclusion": (CPGroupWithExclusion, "groups_with_exclusion", frozenset({"group-with-exclusion"})),
     "show-security-zones": (CPSecurityZone, "security_zones", frozenset({"security-zone"})),
-    "show-times": (CPTime, "times", frozenset({"time"})),
+    "show-times": (CPTime, "times", frozenset({"time", "scheduled-event"})),
     "show-time-groups": (CPTimeGroup, "time_groups", frozenset({"time-group"})),
     "show-services-tcp": (CPService, "services", frozenset({"service-tcp"})),
     "show-services-udp": (CPService, "services", frozenset({"service-udp"})),

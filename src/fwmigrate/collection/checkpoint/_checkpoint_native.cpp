@@ -198,7 +198,11 @@ PyObject* compact_copy_rows(PyObject*, PyObject* args) {
                 auto section = cells[table];
                 keep_fwset = section == "network_objects" || section == "services" || section == "times" ||
                              section == "communities" || section == "globals" || section == "cluster_members" ||
-                             section == "identity_roles";
+                             section == "identity_roles" || section == "ad_users" || section == "ad_groups" ||
+                             section == "users" || section == "cp_administrators" || section == "ldap" ||
+                             section == "authentication_objects" || section == "user_check_interactions" ||
+                             section == "rulebase_tracks" || section == "tracks" || section == "ssl_inspection" ||
+                             section == "ips_signatures";
             }
             for (const auto& col : columns) {
                 auto nbytes = cells[col.index].size();

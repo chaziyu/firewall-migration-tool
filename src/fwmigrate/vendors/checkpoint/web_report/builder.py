@@ -231,6 +231,15 @@ def build_checkpoint_preview(
         for v in derived.vpn_views.views
     ]
     vpn_inspector = [] if defer_details else build_vpn_inspector_rows()
+    def _format_ipv4(view):
+        ip = view.explicit_ipv4
+        if not ip or "/" in str(ip):
+            return ip
+        mask = getattr(view.gaia_source, "mask_length", None)
+        if mask is None:
+            mask = getattr(view.management_source, "ipv4_mask_length", None)
+        return f"{ip}/{mask}" if mask is not None else ip
+
     interfaces = [
         {
             "name": v.interface_name,
@@ -238,13 +247,19 @@ def build_checkpoint_preview(
             "kind": getattr(v.management_source, "interface_type", None)
             or v.device_kind,
             "device_kind": v.device_kind,
-            "ip": [value for value in (v.explicit_ipv4, v.explicit_ipv6) if value],
+            "ip": [value for value in (_format_ipv4(v), v.explicit_ipv6) if value],
             "zone": [v.resolved_zone_name] if v.resolved_zone_name else [],
             "status": getattr(v.gaia_source, "state", None),
             "device_uid": v.device_uid,
-            "parent": getattr(v.gaia_source, "parent_interface", None),
-            "tag": getattr(v.gaia_source, "vlan_id", None),
-            "aggregate_members": getattr(v.gaia_source, "bond_members", None),
+            "parent": getattr(v.gaia_source, "parent_interface", None)
+            or getattr(v.management_source, "parent_interface", None),
+            "tag": (
+                getattr(v.gaia_source, "vlan_id", None)
+                if getattr(v.gaia_source, "vlan_id", None) is not None
+                else getattr(v.management_source, "vlan_id", None)
+            ),
+            "aggregate_members": getattr(v.gaia_source, "bond_members", None)
+            or getattr(v.management_source, "bond_members", None),
             "bond_mode": getattr(v.gaia_source, "bond_mode", None),
             "routing_instance": getattr(v.gaia_source, "routing_instance", None),
             "link_speed": getattr(v.gaia_source, "link_speed", None),

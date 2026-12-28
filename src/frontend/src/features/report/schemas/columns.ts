@@ -1,6 +1,11 @@
 export const CISCO_FTD_COLUMNS: Record<string, string[]> = {
   access_control_logging_settings: ['policy', 'policy_id', 'severity', 'use_platform_syslog', 'syslogServer', 'syslogServer_status', 'syslogServer_host', 'file_logging', 'ips_logging', 'source_plane', 'scope'],
   external_ca_metadata: ['name', 'valid_start_date', 'valid_end_date', 'is_cert_authority', 'signature_algorithm', 'source_id', 'source_plane'],
+  fmc_users: ['username', 'enabled', 'authentication_type', 'password_configured', 'cli_priv', 'roles', 'last_login', 'last_login_remote_ip', 'time_zone', 'deleted', 'source_plane'],
+  realm_user_groups: ['name', 'realm', 'for_policy', 'membership_filter', 'source_plane'],
+  realm_users: ['username', 'realm', 'for_policy', 'sync_status', 'email', 'dept', 'has_login', 'deleted', 'last_synced', 'source_plane'],
+  local_realm_users: ['username', 'password_configured', 'privilege', 'encrypted', 'source_plane'],
+  realms: ['name', 'realm_type', 'enabled', 'ad_primary_domain', 'base_dn', 'group_dn', 'directory_count', 'included_group_count', 'sql_deleted', 'source_plane'],
   fmc_system_configuration: ['category', 'setting', 'value', 'qualifier', 'unit', 'scope', 'status', 'source_plane', 'source_refs'],
   fmc_protocol_inspection: ['kind', 'policy', 'class_name', 'protocol', 'variant', 'match', 'match_mode', 'target', 'binding_scope', 'interface', 'acl_ordinal', 'source_line', 'status'],
   fmc_interface_settings: ['interface', 'setting', 'value', 'status', 'source_refs'],

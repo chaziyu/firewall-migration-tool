@@ -14,6 +14,7 @@ from fwmigrate.collection.contracts import CollectionError
 from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from ...cli.parser import CiscoFTDParser
 from .lina_acl import collect_acl_binding, collect_acl_evidence
+from .lina_identity import add_lina_identity
 from .lina_nat import add_lina_nat
 from .lina_objects import add_lina_objects
 from .lina_system import add_system_evidence
@@ -183,6 +184,7 @@ def add_selected_lina(config, path: Path, member: str, *, byte_limit: int,
     nat_count = add_lina_nat(config, text, safe_member)
     system_count = add_system_evidence(config, text, safe_member, acl_identities=identities,
                                        acl_bindings=acl.get("bindings", ()))
+    add_lina_identity(config, text)
     if not parsed.interfaces and not parsed.static_routes and not nat_count and not system_count and not object_count and not acl["rows"]:
         raise CollectionError("Selected member contains no supported LINA configuration statements.")
     for item in [*parsed.interfaces, *parsed.static_routes]:

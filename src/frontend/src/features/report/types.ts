@@ -66,7 +66,7 @@ const DEFERRED_SECTIONS_BY_VENDOR: Record<string, ReadonlySet<string>> = {
     'intrusion_policies', 'network_analysis_policies', 'variable_sets',
     'dns_policies', 'file_policies', 'decryption_policies',
     'security_intelligence_policies', 'access_control_policies', 'prefilter_policies',
-    'prefilter_rules', 'identity_policies', 'realms',
+    'prefilter_rules', 'identity_policies', 'realms', 'fmc_users', 'realm_user_groups', 'realm_users', 'local_realm_users',
     'url_categories', 'security_zones', 'ra_vpn_policies',
     'ra_vpn_connection_profiles', 'group_policies', 'ike_policies',
     'ipsec_proposals', 'access_control_logging_settings', 'intrusion_rule_overrides', 'address_pools',

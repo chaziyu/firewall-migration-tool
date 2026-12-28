@@ -46,6 +46,12 @@ _REV = frozenset(("domainid", "dlesession", "fromversion", "toversion", "deleted
 _REVISION_BUCKET_FIELDS = tuple(sorted(_REV | {"editingsession"}))
 _FWSET_TABLES = frozenset({
     b"network_objects", b"services", b"times", b"communities", b"globals", b"cluster_members", b"identity_roles",
+    b"ad_users", b"ad_groups", b"users", b"cp_administrators",
+    b"ldap", b"authentication_objects", b"user_check_interactions",
+    b"rulebase_tracks", b"tracks", b"ssl_inspection", b"ips_signatures",
+})
+_UNVERSIONED_EVIDENCE_TABLES = frozenset({
+    "domainworksession", "installstatus", "installpolicyresponse",
 })
 _NAT = {
     "ct_nat_rule_" + key + "_data": field for key, field in (
@@ -68,6 +74,19 @@ _SECURITY_INVENTORY = frozenset({
 _FIELDS = {
     "domainversion": {"domainid", "currentversion"},
     "linkschema": {"objid", "sourcefieldspath", "sourceobjectclassname", "sourcefieldcollection"},
+    "domainworksession": {
+        "objid", "domainid", "dlesession", "publishnumber", "alignedtopublishnumber",
+        "publishtime", "sessionversion", "state", "inwork", "worksessionid",
+    },
+    "installstatus": {
+        "objid", "domainid", "cluster", "target", "installdate", "worksession",
+    },
+    "installpolicyresponse": {
+        "objid", "domainid", "cluster", "gatewayid", "policyid", "statuscode",
+        "fastinstallstatus", "worksession",
+    },
+    "tag_data": {"objid", "checkpointobjid", "name", "displayname", "family", "fixed", "value_", "valuetype"},
+    "folder_data": {"objid", "checkpointobjid", "name", "displayname", "fullpath", "leaf", "level_"},
     "domainbase_data": {"objid", "name", "domaintype"},
     "policypackage_data": {
         "objid", "checkpointobjid", "name", "accesspolicycontainer",
@@ -412,7 +431,7 @@ def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | Non
         if count_only:
             buckets[selected][tuple(row.get(field) for field in _REVISION_BUCKET_FIELDS)] += 1
         else:
-            if prune_historical and selected not in {"domainversion", "linkschema"}:
+            if prune_historical and selected not in {"domainversion", "linkschema"} | _UNVERSIONED_EVIDENCE_TABLES:
                 row = prune(row)
             rows[selected].append(row)
 
@@ -450,7 +469,7 @@ def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | Non
                     versions = _domain_versions(rows)
                     # Dumps need not place domainversion before object tables.
                     for table, earlier in rows.items():
-                        if table not in {"domainversion", "linkschema"}:
+                        if table not in {"domainversion", "linkschema"} | _UNVERSIONED_EVIDENCE_TABLES:
                             for i, row in enumerate(earlier):
                                 earlier[i] = prune(row)
                 in_copy = False
@@ -540,7 +559,7 @@ def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | Non
                 if name in _FIELDS or name in _COUNT_ONLY:
                     wanted_schema = _FIELDS.get(name, set()) | {"editingsession", "opid"}
                     wanted_schema |= ({"domainid", "currentversion"} if name == "domainversion" else
-                                      {"objid"} if name == "linkschema" else _REV)
+                                      {"objid"} if name == "linkschema" or name in _UNVERSIONED_EVIDENCE_TABLES else _REV)
                 if not include_fwset:
                     wanted_schema -= {"fwset"}
                 schema_row = _schema_coverage_row(name, match[2], wanted_schema)
@@ -552,7 +571,7 @@ def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | Non
             selected = name
             columns = [col.strip().strip('"') for col in match[2].decode("ascii").split(",")]
             required = ({"domainid", "currentversion"} if name == "domainversion" else
-                        {"objid"} if name == "linkschema" else _REV)
+                        {"objid"} if name == "linkschema" or name in _UNVERSIONED_EVIDENCE_TABLES else _REV)
             if len(columns) != len(set(columns)) or not required.issubset(columns):
                 raise CollectionError("Unsupported Check Point COPY schema.")
             wanted = _FIELDS.get(name, set()) | required | {"editingsession", "opid"}
@@ -665,8 +684,8 @@ def _select_revisions(rows, totals, buckets):
     for table, total in sorted(totals.items()):
         if table == "domainversion":
             continue
-        if table == "linkschema":
-            # This metadata table has no revision columns in the supported dump.
+        if table == "linkschema" or table in _UNVERSIONED_EVIDENCE_TABLES:
+            # These metadata/state tables have no revision columns in the supported dump.
             identities = Counter(row.get("objid") for row in rows[table] if row.get("objid"))
             active[table] = [row for row in rows[table] if identities.get(row.get("objid")) == 1]
             summary.append({"type": "backup-candidate-table-count", "name": table, "total_rows": total,
@@ -826,7 +845,8 @@ def read_management_bundle(stream: BinaryIO) -> tuple[list[dict], list[dict]]:
     placements = defaultdict(list)
     owners = {(row.get("domainid"), row.get("objid")): (table, row.get("name"))
               for table in ("impliedrulebase_data", "mobileapplicationsrulebase_data", "mobileprofilerulebase_data",
-                            "tlsinspectionrulebase_data", "threatrulebase_data", "natrulebase_data", "accessctrlrulebase_data")
+                            "tlsinspectionrulebase_data", "threatrulebase_data", "natrulebase_data",
+                            "natsharedsection_data", "accessctrlrulebase_data")
               for row in active.get(table, ()) if row.get("objid")}
     for placement in active.get("rulebaseentitylocalinstance_data", ()):
         if placement.get("entity"):
@@ -853,10 +873,87 @@ def read_management_bundle(stream: BinaryIO) -> tuple[list[dict], list[dict]]:
             })
     if len(summary) > MAX_INVENTORY:
         raise CollectionError("Check Point candidate inventory exceeds the record limit.")
+    _append_state_and_metadata_evidence(active, summary)
+    if len(summary) > MAX_INVENTORY:
+        raise CollectionError("Check Point candidate inventory exceeds the record limit.")
     responses = build_management_responses(active, diagnostics=summary)
     if len(summary) > MAX_INVENTORY:
         raise CollectionError("Check Point candidate inventory exceeds the record limit.")
     return summary, responses
+
+
+def _append_state_and_metadata_evidence(active: dict[str, list[dict]], summary: list[dict]) -> None:
+    """Append safe, bounded publish/install/tag/folder evidence without secrets or PII."""
+    # Domain publish state summary from domainworksession (unversioned state table).
+    ws_by_domain: dict[str, dict] = {}
+    for row in active.get("domainworksession", ()):
+        dom = row.get("domainid") or "unknown"
+        entry = ws_by_domain.setdefault(dom, {
+            "total_sessions": 0, "published_sessions": 0, "in_work_sessions": 0,
+            "latest_publish_number": None, "latest_publish_time": None,
+        })
+        entry["total_sessions"] += 1
+        if str(row.get("state") or "").upper() == "PUBLISHED":
+            entry["published_sessions"] += 1
+        if row.get("inwork") == "t":
+            entry["in_work_sessions"] += 1
+        pub_num = row.get("publishnumber")
+        if isinstance(pub_num, str) and pub_num.isdigit():
+            val = int(pub_num)
+            if entry["latest_publish_number"] is None or val > entry["latest_publish_number"]:
+                entry["latest_publish_number"] = val
+        pub_time = row.get("publishtime")
+        if isinstance(pub_time, str) and pub_time:
+            if entry["latest_publish_time"] is None or pub_time > entry["latest_publish_time"]:
+                entry["latest_publish_time"] = pub_time
+    for dom, stats in sorted(ws_by_domain.items()):
+        if len(summary) >= MAX_INVENTORY:
+            break
+        summary.append({
+            "type": "backup-domain-publish-evidence",
+            "name": dom,
+            "domainid": dom,
+            "counts": stats,
+            "semantics": "unversioned-session-state-not-effective-policy",
+        })
+
+    # Policy installation evidence summary (no initiating user names retained).
+    install_rows = active.get("installstatus", ())
+    install_responses = active.get("installpolicyresponse", ())
+    if (install_rows or install_responses) and len(summary) < MAX_INVENTORY:
+        by_target = Counter()
+        latest_date = None
+        for row in install_rows:
+            if target := row.get("target"):
+                by_target[str(target)] += 1
+            dt = row.get("installdate")
+            if isinstance(dt, str) and dt and (latest_date is None or dt > latest_date):
+                latest_date = dt
+        by_status = Counter(str(r.get("statuscode")) for r in install_responses if r.get("statuscode") is not None)
+        summary.append({
+            "type": "backup-install-status-evidence",
+            "name": "cpm-install-evidence",
+            "counts": {
+                "installstatus_rows": len(install_rows),
+                "installpolicyresponse_rows": len(install_responses),
+                "unique_targets": len(by_target),
+                "latest_install_date": latest_date,
+                "status_codes": dict(by_status.most_common(16)),
+            },
+            "semantics": "historical-install-state-not-verified-running-policy",
+        })
+
+    # Tag and folder metadata counts per domain.
+    for table, ev_type in (("tag_data", "backup-tag-inventory-evidence"), ("folder_data", "backup-folder-inventory-evidence")):
+        rows = active.get(table, ())
+        if rows and len(summary) < MAX_INVENTORY:
+            by_dom = Counter(row.get("domainid") or "unknown" for row in rows)
+            summary.append({
+                "type": ev_type,
+                "name": table,
+                "counts": {"total_rows": len(rows), "by_domain": dict(sorted(by_dom.items()))},
+                "semantics": "candidate-metadata-only",
+            })
 
 
 def read_management_inventory(stream: BinaryIO) -> list[dict]:

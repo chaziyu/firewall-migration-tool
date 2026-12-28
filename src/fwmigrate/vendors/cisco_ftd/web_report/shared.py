@@ -109,6 +109,66 @@ def _typed_rows(config, section):
                 start_address=item.start_address,
                 end_address=item.end_address,
             )
+        elif section == "fmc_users":
+            attrs = item.source_attributes or {}
+            row.update(
+                username=item.username,
+                authentication_type=item.authentication_type,
+                password_configured=attrs.get("password_configured"),
+                cli_priv=attrs.get("cli_priv"),
+                roles=[r.name or r.source_id for r in (item.roles or ())],
+                last_login=attrs.get("last_login"),
+                last_login_remote_ip=attrs.get("last_login_remote_ip"),
+                time_zone=attrs.get("time_zone"),
+                deleted=attrs.get("deleted"),
+                source_plane=attrs.get("source_plane") or item.source_plane,
+            )
+        elif section == "realm_user_groups":
+            attrs = item.source_attributes or {}
+            row.update(
+                realm=item.realm.name if item.realm else None,
+                for_policy=item.for_policy,
+                membership_filter=attrs.get("membership_filter"),
+                source_plane=attrs.get("source_plane") or item.source_plane,
+            )
+        elif section == "realm_users":
+            attrs = item.source_attributes or {}
+            row.update(
+                username=item.username,
+                realm=item.realm.name if item.realm else attrs.get("realm_name"),
+                for_policy=item.for_policy,
+                sync_status=attrs.get("sync_status"),
+                email=attrs.get("email"),
+                dept=attrs.get("dept"),
+                has_login=attrs.get("has_login"),
+                deleted=attrs.get("deleted"),
+                last_synced=item.last_synced,
+                source_plane=attrs.get("source_plane") or item.source_plane,
+            )
+        elif section == "local_realm_users":
+            attrs = item.source_attributes or {}
+            row.update(
+                username=item.username,
+                password_configured=item.password_configured,
+                privilege=attrs.get("privilege"),
+                encrypted=attrs.get("encrypted"),
+                source_plane=attrs.get("source_plane") or item.source_plane,
+            )
+        elif section == "realms":
+            attrs = item.source_attributes or {}
+            row.update(
+                base_dn=item.base_dn,
+                group_dn=item.group_dn,
+                ad_primary_domain=item.ad_primary_domain,
+                directory_count=len(item.directory_configurations)
+                if item.directory_configurations is not None
+                else attrs.get("directory_count"),
+                included_group_count=len(item.included_groups)
+                if item.included_groups is not None
+                else attrs.get("included_group_count"),
+                sql_deleted=attrs.get("sql_deleted"),
+                source_plane=attrs.get("source_plane") or item.source_plane,
+            )
         for key in (
             "enabled",
             "snort_version",

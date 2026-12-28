@@ -779,7 +779,19 @@ def map_deployment(rows, archive_id: str, revision: str, *, deployment_accountin
                 emitted = config.native_resources[-1].raw_extra
             elif kind == "IdentityRealm":
                 realm = config.realms[-1]
-                emitted = {**realm.source_attributes, "type": realm.realm_type, "enabled": realm.enabled}
+                emitted = {
+                    **realm.source_attributes,
+                    "type": realm.realm_type,
+                    "enabled": realm.enabled,
+                    "baseDN": realm.base_dn,
+                    "groupDN": realm.group_dn,
+                    "groupAttribute": realm.group_attribute,
+                    "adPrimaryDomain": realm.ad_primary_domain,
+                    "included_groups": realm.included_groups,
+                    "excluded_groups": realm.excluded_groups,
+                    "included_users": realm.included_users,
+                    "excluded_users": realm.excluded_users,
+                }
             account(kind, "mapped", payload=data,
                     rule=config.prefilter_rules[-1] if kind == "PrefilterRule" else None,
                     emitted=emitted)

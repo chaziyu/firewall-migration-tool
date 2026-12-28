@@ -27,6 +27,10 @@ _PRIMARY_OBJECT_TABLES = frozenset({
     "globals",
     "cluster_members",
     "identity_roles",
+    "ad_users",
+    "ad_groups",
+    "users",
+    "cp_administrators",
 })
 
 _UUID = re.compile(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
@@ -58,6 +62,8 @@ _OBJECT_DISPATCH: dict[tuple[str, str], tuple[str, str]] = {
     ("group_with_exclusion", "network_objects"): ("show-groups-with-exclusion", "group-with-exclusion"),
     ("security_zone_obj", "network_objects"): ("show-security-zones", "security-zone"),
     ("dynamic_object", "network_objects"): ("show-dynamic-objects", "dynamic-object"),
+    ("dynamic_net_obj", "network_objects"): ("show-dynamic-objects", "dynamic-object"),
+    ("hostname", "network_objects"): ("show-dns-domains", "dns-domain"),
     ("gateway_ckp", "network_objects"): ("show-gateways-and-servers", "simple-gateway"),
     ("gateway", "network_objects"): ("show-gateways-and-servers", "simple-gateway"),
     ("simple_gateway", "network_objects"): ("show-gateways-and-servers", "simple-gateway"),
@@ -79,13 +85,25 @@ _OBJECT_DISPATCH: dict[tuple[str, str], tuple[str, str]] = {
     ("rpc", "services"): ("show-services-rpc", "service-rpc"),
     ("dce_rpc", "services"): ("show-services-dce-rpc", "service-dce-rpc"),
     ("dcerpc", "services"): ("show-services-dce-rpc", "service-dce-rpc"),
+    ("tcp_subservice", "services"): ("show-services-tcp", "service-tcp"),
+    ("tcp_citrix", "services"): ("show-services-citrix-tcp", "service-citrix-tcp"),
+    ("gtp_v0", "services"): ("show-services-gtp", "service-gtp"),
+    ("gtp_v1", "services"): ("show-services-gtp", "service-gtp"),
+    ("gtp_v2", "services"): ("show-services-gtp", "service-gtp"),
     ("group", "services"): ("show-service-groups", "service-group"),
     ("time", "times"): ("show-times", "time"),
+    ("scheduled_event", "times"): ("show-times", "time"),
+    ("scheduled-event", "times"): ("show-times", "time"),
     ("time_group", "times"): ("show-time-groups", "time-group"),
     ("intranet_community", "communities"): ("show-vpn-communities", "vpn-community"),
     ("sr_community", "communities"): ("show-vpn-communities", "vpn-community"),
     ("remote_access_community", "communities"): ("show-vpn-communities", "vpn-community"),
     ("identity_role", "identity_roles"): ("show-access-roles", "access-role"),
+    ("ad_user", "ad_users"): ("show-users", "user"),
+    ("ad_group", "ad_groups"): ("show-user-groups", "user-group"),
+    ("user", "users"): ("show-users", "user"),
+    ("usrgroup", "users"): ("show-user-groups", "user-group"),
+    ("administrator_profile", "cp_administrators"): ("show-permission-profiles", "permission-profile"),
 }
 
 
@@ -356,7 +374,7 @@ def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, di
     # Explicit flags only: the presence of gateway/NAT structures is not activation.
     if tbl == "network_objects":
         nat_flag = _fwset_flag(fw.get("add_adtr_rule"))
-        nat = fw.get("nat")
+        nat = fw.get("nat") if isinstance(fw.get("nat"), dict) else fw.get("NAT")
         if nat_flag is not None:
             obj["backup-object-nat-enabled"] = nat_flag
         if nat_flag is True and isinstance(nat, dict):
@@ -439,6 +457,52 @@ def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, di
         elif isinstance(fqdn, str) and fqdn:
             obj["domain-name"] = fqdn
             obj["fqdn"] = fqdn
+        if ct == "hostname":
+            obj["backup-source-class"] = "hostname"
+            host_val = _fwset_scalar(fw.get("host"))
+            if host_val:
+                obj["domain-name"] = host_val
+                obj["fqdn"] = host_val
+    elif api_type == "dynamic-object" and ct == "dynamic_net_obj":
+        obj["backup-source-class"] = "dynamic_net_obj"
+    elif api_type == "user":
+        obj["backup-source-class"] = ct
+        if tbl == "ad_users":
+            obj["backup-identity-source"] = "active-directory"
+        for field, target in (
+            ("display_name", "display-name"),
+            ("sam_account_name", "username"),
+            ("email", "email"),
+            ("department", "department"),
+            ("company", "company"),
+            ("division", "division"),
+            ("branch", "branch"),
+            ("dn", "distinguished-name"),
+        ):
+            val = fw.get(field)
+            if isinstance(val, str) and val.strip():
+                obj[target] = sanitize_raw_text(val.strip()[:256])
+        if isinstance(fw.get("ldap_groupname"), str) and fw["ldap_groupname"].strip():
+            obj["backup-ldap-group"] = sanitize_raw_text(fw["ldap_groupname"].strip()[:256])
+    elif api_type == "user-group":
+        obj["backup-source-class"] = ct
+        if tbl == "ad_groups":
+            obj["backup-identity-source"] = "active-directory"
+        for field, target in (
+            ("display_name", "display-name"),
+            ("group_name", "group-name"),
+            ("email", "email"),
+            ("branch", "branch"),
+            ("dn", "distinguished-name"),
+        ):
+            val = fw.get(field)
+            if isinstance(val, str) and val.strip():
+                obj[target] = sanitize_raw_text(val.strip()[:256])
+        if isinstance(fw.get("ldap_groupname"), str) and fw["ldap_groupname"].strip():
+            obj["backup-ldap-group"] = sanitize_raw_text(fw["ldap_groupname"].strip()[:256])
+    elif api_type == "permission-profile":
+        obj["backup-source-class"] = ct
+        obj["backup-profile-semantics"] = "candidate-identity-only"
     elif api_type in ("group", "service-group", "time-group"):
         raw_refs = _extract_fwset_refs(fw.get("_items") or fw.get("members") or fw)
         obj["members"] = [
@@ -491,6 +555,25 @@ def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, di
         for field in ("start_time", "end_time"):
             if (value := _number(fw.get(field))) is not None:
                 obj["backup-" + field.replace("_", "-")] = value
+        # Extract explicit daily active hour/minute windows (time1..time3).
+        daily_windows: list[dict[str, str]] = []
+        for idx in (1, 2, 3):
+            if _fwset_flag(fw.get(f"time{idx}_active")) is not True:
+                continue
+            fh = _number(fw.get(f"from_hour{idx}"))
+            fm = _number(fw.get(f"from_minute{idx}"))
+            th = _number(fw.get(f"to_hour{idx}"))
+            tm = _number(fw.get(f"to_minute{idx}"))
+            if None not in (fh, fm, th, tm) and 0 <= fh <= 23 and 0 <= fm <= 59 and 0 <= th <= 23 and 0 <= tm <= 59:
+                daily_windows.append({"from": f"{fh:02d}:{fm:02d}", "to": f"{th:02d}:{tm:02d}"})
+        if daily_windows:
+            obj["hours-ranges"] = [
+                {"index": i + 1, "from": w["from"], "to": w["to"], "enabled": True}
+                for i, w in enumerate(daily_windows)
+            ]
+        # Preserve original source class for scheduled-event variants.
+        if ct in ("scheduled_event", "scheduled-event"):
+            obj["backup-source-class"] = ct
         # The native time period may contain zero/default or epoch-like values.
         # Keep the stored integers without assuming units, timezone or activation.
         periods = fw.get("time_period")
@@ -544,6 +627,19 @@ def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, di
                     if (value := _fwset_scalar(fw["os_info"].get(field))) is not None}
             if info:
                 obj["backup-os-info"] = info
+        blade_flags = {}
+        for field in (
+            "IPSec_cluster_nat", "cluster_anti_spoofing", "appfw_session_suppression",
+            "appfw_referrer_inspect_on", "hit_count_appi_enable", "misp_apply_to_vpn",
+            "support_ike_v2", "zero_phishing_blade", "firewall", "floodgate",
+            "vs_enable_ipv6", "perform_cluster_fold", "VPN_allow_relay",
+            "hide_internal_interfaces",
+        ):
+            flag = _fwset_flag(fw.get(field))
+            if flag is not None:
+                blade_flags[field.lower().replace("_", "-")] = flag
+        if blade_flags:
+            obj["backup-blade-flags"] = blade_flags
         interfaces = fw.get("interfaces")
         if isinstance(interfaces, (dict, list)):
             mapped_interfaces = []
@@ -634,16 +730,41 @@ def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, di
             topology = fw["topology"].strip().lower()
             if topology in {"meshed", "star"}:
                 obj["community-type"] = topology
-        for field, target in (("gateways", "participating-gateways"), ("center_gateways", "center"),
-                              ("satellite_gateways", "satellites")):
-            refs = _extract_fwset_refs(fw.get(field))
+        for fields, target in (
+            (("gateways", "participant_gateways"), "participating-gateways"),
+            (("center_gateways",), "center"),
+            (("satellite_gateways",), "satellites"),
+        ):
+            raw_members = next((fw.get(f) for f in fields if fw.get(f) is not None), None)
+            refs = _extract_fwset_refs(raw_members)
             if refs:
                 obj[target] = [index.resolve_ref(ref["uid"], dom_id, name_hint=ref["name"])
                                for ref in refs if ref["uid"]]
+        crypto = fw.get("cryptography")
+        if isinstance(crypto, dict):
+            method = _fwset_scalar(crypto.get("cryptography_type_support"))
+            if method:
+                obj["encryption-method"] = method
+            profile = _fwset_scalar(crypto.get("cryptography_profile"))
+            if profile:
+                obj["backup-cryptography-profile"] = profile
         for field in ("meshed_in_center", "routing_mode", "route_through_center", "topology"):
             value = fw.get(field)
             if isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", value):
                 obj["backup-" + field.replace("_", "-")] = value
+        for field in (
+            "disable_NAT", "enable_MEP", "support_wire_mode", "support_wire_mode_routing",
+            "allow_all_encrypted_traffic", "route_ret_packets", "automatic_RIM", "cgnat_enabled",
+        ):
+            flag = _fwset_flag(fw.get(field))
+            if flag is not None:
+                obj["backup-" + field.lower().replace("_", "-")] = flag
+        domain_refs = _extract_fwset_refs(fw.get("participants_domains"))
+        if domain_refs:
+            obj["backup-participant-domains"] = [
+                index.resolve_ref(ref["uid"], dom_id, name_hint=ref["name"])
+                for ref in domain_refs if ref["uid"]
+            ]
         for key, target, fields in (
             ("ike_p1", "ike_properties", ("ike_p1_rekey_time", "ike_p1_enc_alg", "ike_p1_hash_alg",
                                          "ike_p1_dh_grp", "ike_p1_use_standard_proposal")),
@@ -1884,5 +2005,209 @@ def build_management_responses(
         })
     if diagnostics is not None:
         _policy_placement_coverage(active, responses, elis_by_owner, package_scopes, nat_relations, diagnostics)
+        _append_security_and_identity_evidence(active, diagnostics)
 
     return responses
+
+
+_SECRET_KEY_SUBSTRINGS = ("password", "passwd", "secret", "private_key", "passphrase", "token", "community", "cert_key")
+_MAX_SECURITY_EVIDENCE_ITEMS = 500
+
+
+def _safe_meta_fields(fw: dict[str, Any], allowed: tuple[str, ...]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key in allowed:
+        if any(s in key.lower() for s in _SECRET_KEY_SUBSTRINGS):
+            continue
+        val = fw.get(key)
+        if isinstance(val, bool):
+            out[key] = val
+        elif isinstance(val, int):
+            out[key] = val
+        elif isinstance(val, str) and val.strip():
+            flag = _fwset_flag(val)
+            out[key] = flag if flag is not None else sanitize_raw_text(val.strip()[:256])
+    return out
+
+
+_FAST_INSPECT_HANDLER = re.compile(r':inspect_handler\s*\(\s*"?([^"\s)]+)"?\s*\)')
+_FAST_ADDED_BY = re.compile(r':added_by\s*\(\s*(?:"([^"]*)"|([^\s)]+))\s*\)')
+_FAST_STATUS = re.compile(r':status\s*\(\s*(?:"([^"]*)"|([^\s)]+))\s*\)')
+
+
+def _append_security_and_identity_evidence(active: dict[str, list[dict[str, Any]]], diagnostics: list[dict[str, Any]]) -> None:
+    """Append safe, bounded LDAP, auth realm, UserCheck, tracking, SSL CA, and IPS catalog evidence."""
+    ca_added_by: Counter[str] = Counter()
+    ca_statuses: Counter[str] = Counter()
+    ca_total = 0
+    ips_handlers: Counter[str] = Counter()
+    ips_total = 0
+    added = 0
+
+    for row in active.get("dleobjectderef_data", ()):
+        tbl = (row.get("cpmitable") or "").strip().lower()
+        ct = (row.get("cpmitype") or "").strip().lower()
+        if tbl not in {
+            "ldap", "authentication_objects", "user_check_interactions",
+            "rulebase_tracks", "tracks", "ssl_inspection", "ips_signatures",
+        }:
+            continue
+        raw_fw = row.get("fwset")
+        if tbl == "ips_signatures":
+            ips_total += 1
+            if isinstance(raw_fw, str) and (match := _FAST_INSPECT_HANDLER.search(raw_fw)):
+                ips_handlers[match.group(1)[:80]] += 1
+            continue
+
+        if tbl == "ssl_inspection" and ct == "trusted_ca_cert":
+            ca_total += 1
+            if isinstance(raw_fw, str):
+                if m_added := _FAST_ADDED_BY.search(raw_fw):
+                    val = m_added.group(1) if m_added.group(1) is not None else m_added.group(2)
+                    ca_added_by[val.strip()[:64] if val else "unknown"] += 1
+                else:
+                    ca_added_by["unknown"] += 1
+                if m_status := _FAST_STATUS.search(raw_fw):
+                    val = m_status.group(1) if m_status.group(1) is not None else m_status.group(2)
+                    ca_statuses[val.strip()[:64] if val else "unknown"] += 1
+                else:
+                    ca_statuses["unknown"] += 1
+            else:
+                ca_added_by["unknown"] += 1
+                ca_statuses["unknown"] += 1
+            continue
+
+        if added >= _MAX_SECURITY_EVIDENCE_ITEMS:
+            continue
+
+        uid = _source_uid(row) or row.get("objid")
+        name = row.get("name") or uid or tbl
+        domain = row.get("domainid")
+        fw = _safe_fwset(raw_fw) or {}
+
+        if tbl == "ldap":
+            # Only safe presence metadata for Read/Write/Common branches — never credentials.
+            meta = {
+                "has_common_branch": isinstance(fw.get("Common"), dict),
+                "has_read_branch": isinstance(fw.get("Read"), dict),
+                "has_write_branch": isinstance(fw.get("Write"), dict),
+            }
+            diagnostics.append({
+                "type": "backup-auth-ldap-evidence",
+                "name": name,
+                "uid": uid,
+                "domainid": domain,
+                "source_table": tbl,
+                "source_class": ct or "ldap_policy",
+                "source_fields": meta,
+                "semantics": "candidate-metadata-no-secrets",
+            })
+            added += 1
+        elif tbl == "authentication_objects":
+            meta = _safe_meta_fields(fw, (
+                "display_string", "disabled", "display_in_client",
+                "require_password_in_first_challenge", "allow_re_authenticating_with_one_factor",
+            ))
+            diagnostics.append({
+                "type": "backup-auth-realm-evidence",
+                "name": name,
+                "uid": uid,
+                "domainid": domain,
+                "source_table": tbl,
+                "source_class": ct or "realm_authentication_object",
+                "source_fields": meta,
+                "semantics": "candidate-metadata-no-secrets",
+            })
+            added += 1
+        elif tbl == "user_check_interactions":
+            meta = _safe_meta_fields(fw, (
+                "display_name", "blade_name", "action_type", "fallback_action",
+                "interaction_type", "default_language", "is_simplified_mode",
+            ))
+            diagnostics.append({
+                "type": "backup-usercheck-evidence",
+                "name": name,
+                "uid": uid,
+                "domainid": domain,
+                "source_table": tbl,
+                "source_class": ct or "user_check_interaction_scheme",
+                "source_fields": meta,
+                "semantics": "candidate-metadata-only",
+            })
+            added += 1
+        elif tbl in ("rulebase_tracks", "tracks"):
+            meta = _safe_meta_fields(fw, (
+                "display_name", "tracking_type", "sort_order", "relevance",
+                "alert", "format", "macro", "icon-name",
+            ))
+            diagnostics.append({
+                "type": "backup-tracking-profile-evidence",
+                "name": name,
+                "uid": uid,
+                "domainid": domain,
+                "source_table": tbl,
+                "source_class": ct or tbl,
+                "source_fields": meta,
+                "semantics": "candidate-metadata-only",
+            })
+            added += 1
+        elif tbl == "ssl_inspection":
+            if ct == "cert_black_listed":
+                meta = _safe_meta_fields(fw, ("ca_dn", "serial_number"))
+                kind = "backup-ssl-blacklisted-cert-evidence"
+            elif ct == "group_of_trusted_ca_certs":
+                members = fw.get("trusted_ca_member")
+                member_count = len(members) if isinstance(members, list) else (1 if members else 0)
+                meta = _safe_meta_fields(fw, ("group_display_name",))
+                meta["member_count"] = member_count
+                kind = "backup-ssl-ca-group-evidence"
+            elif ct == "https_cert_ref_holder":
+                meta = _safe_meta_fields(fw, ("display_name",))
+                meta["cert_key_configured"] = bool(fw.get("cert_key"))
+                kind = "backup-ssl-cert-ref-evidence"
+            else:
+                meta = _safe_meta_fields(fw, (
+                    "ssl_min_ver", "ssl_max_ver", "log_empty_ssl_connections", "log_sessions",
+                    "track_dropped_traffic", "track_validation_errors", "drop_from_expired_cert",
+                    "drop_from_revoked_cert", "drop_if_crl_cannot_be_reached",
+                    "client_failure_bypass", "ssl_inspection_failure_bypass",
+                    "certificate_pinned_apps_action", "fetch_crl_timeout",
+                ))
+                if "ssl_cert_key" in fw:
+                    meta["ssl_cert_key_configured"] = bool(fw.get("ssl_cert_key"))
+                if not meta:
+                    continue
+                kind = "backup-ssl-inspection-settings-evidence"
+            diagnostics.append({
+                "type": kind,
+                "name": name,
+                "uid": uid,
+                "domainid": domain,
+                "source_table": tbl,
+                "source_class": ct or "global-settings",
+                "source_fields": meta,
+                "semantics": "candidate-metadata-no-private-keys",
+            })
+            added += 1
+
+    if ca_total:
+        diagnostics.append({
+            "type": "backup-ssl-trusted-ca-summary",
+            "name": "trusted_ca_cert",
+            "counts": {
+                "total": ca_total,
+                "by_added_by": dict(ca_added_by.most_common(12)),
+                "by_status": dict(ca_statuses.most_common(12)),
+            },
+            "semantics": "catalog-and-custom-ca-summary-no-cert-buffers",
+        })
+    if ips_total:
+        diagnostics.append({
+            "type": "backup-ips-catalog-summary",
+            "name": "ips_signature",
+            "counts": {
+                "total": ips_total,
+                "by_inspect_handler": dict(ips_handlers.most_common(16)),
+            },
+            "semantics": "built-in-catalog-summary-not-customer-rules",
+        })

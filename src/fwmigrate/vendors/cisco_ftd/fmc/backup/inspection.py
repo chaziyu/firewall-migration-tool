@@ -9,7 +9,8 @@ import re
 from ...model import (
     CiscoFTDDNSPolicy, CiscoFTDDNSRule, CiscoFTDIdentityPolicy, CiscoFTDIntrusionPolicy,
     CiscoFTDNativeResource, CiscoFTDNetworkAnalysisPolicy, CiscoFTDPrefilterPolicy,
-    CiscoFTDPrefilterRule, CiscoFTDRealm, CiscoFTDVariableSet,
+    CiscoFTDPrefilterRule, CiscoFTDRealm, CiscoFTDRealmUserGroup, CiscoFTDReference,
+    CiscoFTDVariableSet,
 )
 from .mapper import _bool, _literal, _logging, _native_rule_id, _reference, _selector, _text, _uuid
 from .metadata import safe_backup_description
@@ -21,6 +22,117 @@ _MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
 def _list(value):
     return value if isinstance(value, list) else []
+
+
+def _string_list(value, *, max_items=2048):
+    if not isinstance(value, list):
+        return None
+    out = []
+    for item in value[:max_items]:
+        text = _text(item)
+        if text:
+            out.append(text)
+    return out
+
+
+def _safe_directory_configurations(value):
+    """Allowlist safe AD/LDAP directory fields; redact passwords to presence flags."""
+    if not isinstance(value, list):
+        return None
+    safe_entries = []
+    for entry in value[:128]:
+        if not isinstance(entry, dict):
+            continue
+        item = {}
+        for key in ("hostname", "interface", "description"):
+            if (val := _text(entry.get(key))) is not None:
+                item[key] = val
+        for key in ("port", "realmID", "auth_session_timeout", "active_auth_session_timeout",
+                    "failed_auth_session_timeout", "guest_session_timeout", "ts_agent_session_timeout"):
+            raw = entry.get(key)
+            if type(raw) is int or isinstance(raw, str) and raw.isdecimal() and len(raw) <= 12:
+                item[key] = int(raw) if isinstance(raw, str) else raw
+        for key in ("enabled", "useRoutingToSelectInterface"):
+            if (flag := _bool(entry.get(key))) is not None:
+                item[key] = flag
+        if "ldapPassword" in entry:
+            item["ldap_password_configured"] = bool(entry.get("ldapPassword"))
+        if "adJoinPassword" in entry:
+            item["ad_join_password_configured"] = bool(entry.get("adJoinPassword"))
+        if item:
+            safe_entries.append(item)
+    return safe_entries
+
+
+def _project_identity_realm(config, base, data):
+    attrs = {**base["source_attributes"], "source_plane": "ftd_deployment_db"}
+    for key in ("auth_session_timeout", "active_auth_session_timeout", "failed_auth_session_timeout",
+                "guest_session_timeout", "ts_agent_session_timeout", "updateInterval", "updateHours", "realmID"):
+        value = data.get(key)
+        if type(value) is int or isinstance(value, str) and value.isdecimal() and len(value) <= 12:
+            attrs[key] = value
+    for key in ("use_for_rua", "enable_ruadownload"):
+        if (flag := _bool(data.get(key))) is not None:
+            attrs[key] = flag
+    if (bind_user := _text(data.get("ldapUsername"))) is not None:
+        attrs["ldapUsername"] = bind_user
+    if (ad_user := _text(data.get("adJoinUsername"))) is not None and ad_user.lower() != "none":
+        attrs["adJoinUsername"] = ad_user
+    if "ldapPassword" in data:
+        attrs["ldap_password_configured"] = bool(data.get("ldapPassword"))
+    if "adJoinPassword" in data:
+        attrs["ad_join_password_configured"] = bool(data.get("adJoinPassword"))
+    directories = _safe_directory_configurations(data.get("directory_configurations"))
+    if isinstance(data.get("directory_configurations"), list):
+        attrs["directory_count"] = len(data["directory_configurations"])
+    included_groups = _string_list(data.get("included_groups"))
+    excluded_groups = _string_list(data.get("excluded_groups"))
+    included_users = _string_list(data.get("included_users"))
+    excluded_users = _string_list(data.get("excluded_users"))
+    if included_groups is not None:
+        attrs["included_group_count"] = len(included_groups)
+    realm = CiscoFTDRealm(
+        **{**base, "source_attributes": attrs},
+        realm_type=_text(data.get("type")),
+        enabled=_bool(data.get("enabled")),
+        description=safe_backup_description(data.get("description")),
+        base_dn=_text(data.get("baseDN")),
+        group_dn=_text(data.get("groupDN")),
+        group_attribute=_text(data.get("groupAttribute")),
+        ad_primary_domain=_text(data.get("adPrimaryDomain")),
+        directory_configurations=directories,
+        included_groups=included_groups,
+        excluded_groups=excluded_groups,
+        included_users=included_users,
+        excluded_users=excluded_users,
+    )
+    config.realms.append(realm)
+    if included_groups:
+        realm_ref = CiscoFTDReference(
+            source_id=base.get("source_id"),
+            name=base.get("name"),
+            source_type="IdentityRealm",
+        )
+        seen = set()
+        for group_name in included_groups:
+            if group_name in seen:
+                continue
+            seen.add(group_name)
+            config.realm_user_groups.append(CiscoFTDRealmUserGroup(
+                name=group_name,
+                source_id=f"{base.get('source_id') or base.get('name') or 'realm'}:group:{group_name}",
+                source_plane=base.get("source_plane") or "fmc-backup",
+                domain_id=base.get("domain_id"),
+                realm=realm_ref,
+                for_policy=True,
+                source_attributes={
+                    "source_plane": "ftd_deployment_db",
+                    "realm_name": base.get("name"),
+                    "realm_type": realm.realm_type,
+                    "membership_filter": "included",
+                },
+            ))
+    return True
 
 
 def _rule_fields(data, *, include_ports=False, unsupported=None):
@@ -283,16 +395,7 @@ def project_inspection(config, kind, base, data):
         config.variable_sets.append(CiscoFTDVariableSet(**{**base, "source_attributes": attrs, "raw_extra": {"variables": _variables(data.get("variables"))}}))
         return True
     if kind == "IdentityRealm":
-        attrs = {**base["source_attributes"]}
-        for key in ("auth_session_timeout", "guest_session_timeout", "updateInterval"):
-            value = data.get(key)
-            if type(value) is int or isinstance(value, str) and value.isdecimal() and len(value) <= 12:
-                attrs[key] = value
-        if isinstance(data.get("directory_configurations"), list):
-            attrs["directory_count"] = len(data["directory_configurations"])
-        config.realms.append(CiscoFTDRealm(**{**base, "source_attributes": attrs}, realm_type=_text(data.get("type")),
-                                          enabled=_bool(data.get("enabled"))))
-        return True
+        return _project_identity_realm(config, base, data)
     if kind in _LISTS:
         attrs = dict(base["source_attributes"], resource_type=kind)
         for key in ("entryCount", "needUpdate", "numOfIPv4", "numOfIPv6", "listType"):
