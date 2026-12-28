@@ -11,6 +11,7 @@ from fwmigrate.sanitization.secret_redaction import sanitize_source_attributes
 
 from fwmigrate.source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
 from fwmigrate.source_reporting.options import ExcelExportProfile
+from fwmigrate.source_reporting.excel_topology import topology_rows
 from fwmigrate.source_reporting.excel_style import append_report_row, excel_safe_value, finish_report_workbook, write_report_summary
 from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
 from fwmigrate.source_reporting.engineer_excel import write_findings_summary
@@ -18,6 +19,7 @@ from ..derived.reconciliation import (
     address_reconcile_key,
     fqdn_evidence,
     build_reconciled_interfaces,
+    build_ftd_topology_rows,
     group_evidence,
     group_reconcile_key,
     reconcile_named_records,
@@ -319,32 +321,47 @@ def export_ftd_excel(
             config.network_groups,
             key_fn=group_reconcile_key,
         )
-        iface_rows = (
-            (
-                (r.get("name"), r.get("device_id"), r.get("mode") or r.get("kind"), ", ".join(r.get("ip") or ()),
-                 ", ".join(r.get("zone") or ()),
-                 ", ".join(r["source_planes"]) if r.get("reconciled") else r.get("source_plane"),
-                 r.get("kind"), r.get("parent"), r.get("vlan_id"), r.get("nameif"), r.get("mtu"), r.get("management"))
-                for r in build_reconciled_interfaces(
-                    config,
-                    scope_fn=lambda item: getattr(item, "source_context", None) or getattr(item, "domain_id", None) or getattr(item, "device_id", None),
-                    scope_details_fn=lambda item: {"device_id": getattr(item, "device_id", None)},
-                    ref_fn=ref_text,
-                    source_name_fn=_source_name,
-                )
+        if is_backup:
+            reconciled_interfaces = build_reconciled_interfaces(
+                config, scope_fn=scope,
+                scope_details_fn=lambda item: {**scope_details(item), "_excel_device_id": getattr(item, "device_id", None)},
+                ref_fn=ref_text, source_name_fn=_source_name,
             )
-            if config.source_plane == "fmc-backup"
-            else chain(chain(((_source_name(x), x.device_id, x.interface_type, x.address, x.zone.name if x.zone else None, x.source_plane,
-                             (topologies.get((x.device_id or "", x.name)).kind if topologies.get((x.device_id or "", x.name)) else None),
-                             (topologies.get((x.device_id or "", x.name)).parent if topologies.get((x.device_id or "", x.name)) else None), None)
-                            for x in config.device_interfaces), ((_source_name(x), x.device_id, x.interface_type, x.address, x.zone, x.source_plane,
-                              (topologies.get((x.device_id or "", x.name)).kind if topologies.get((x.device_id or "", x.name)) else None),
-                              (topologies.get((x.device_id or "", x.name)).parent if topologies.get((x.device_id or "", x.name)) else None), None)
-                             for x in config.source_interfaces)), ((item.name, None, None, item.ip, None, config.source_plane,
-                              topology.kind if topology else None, topology.parent if topology else None, item.vlan_id)
-                             for item in config.interfaces
-                             for topology in (topologies.get((item.source_attributes.get("device_id") or "", item.name)),)))
-        )
+            interface_records = [row for row in build_ftd_topology_rows(reconciled_interfaces)
+                                 if row.get("object_family") != "interface-reference"]
+            iface_rows = topology_rows(
+                interface_records,
+                lambda r: (r.get("name"), r.get("_excel_device_id"), r.get("mode") or r.get("kind"), ", ".join(r.get("ip") or ()),
+                           ", ".join(r.get("zone") or ()),
+                           ", ".join(r["source_planes"]) if r.get("reconciled") else r.get("source_plane"),
+                           r.get("kind"), r.get("parent"), r.get("vlan_id"), r.get("nameif"), r.get("mtu"), r.get("management")),
+                identity=lambda row: row.get("topology_id"), parent=lambda row: row.get("topology_parent_id"),
+                kind=lambda row: row.get("kind"), issues=lambda row: row.get("topology_issues"),
+            )
+        else:
+            def legacy_interface_records():
+                for collection, native in ((config.device_interfaces, True), (config.source_interfaces, False)):
+                    for item in collection:
+                        view = topologies.get((item.device_id or "", item.name))
+                        parent = view.parent if view else None
+                        zone = item.zone.name if native and item.zone else item.zone
+                        values = (_source_name(item), item.device_id, item.interface_type, item.address, zone,
+                                  item.source_plane, view.kind if view else None, parent, None)
+                        yield {**scope_details(item), "name": values[0], "source_plane": item.source_plane,
+                               "kind": values[6], "parent": parent, "_excel_values": values}
+                for item in config.interfaces:
+                    view = topologies.get((item.source_attributes.get("device_id") or "", item.name))
+                    values = (item.name, None, None, item.ip, None, config.source_plane,
+                              view.kind if view else None, view.parent if view else None, item.vlan_id)
+                    yield {**scope_details(item), "name": item.name, "source_plane": config.source_plane,
+                           "kind": values[6], "parent": values[7], "_excel_values": values}
+
+            interface_records = build_ftd_topology_rows(list(legacy_interface_records()))
+            iface_rows = topology_rows(
+                (row for row in interface_records if "_excel_values" in row), lambda row: row["_excel_values"],
+                identity=lambda row: row.get("topology_id"), parent=lambda row: row.get("topology_parent_id"),
+                kind=lambda row: row.get("kind"), issues=lambda row: row.get("topology_issues"),
+            )
 
         rows = {
             "Addresses": ((_source_name(x), x.source_id, address_type(x), x.value, x.description, x.address_family or (classify_address(x).literal_ip_family if is_backup else None),
@@ -510,7 +527,8 @@ def export_ftd_excel(
                 indices = tuple(sorted(indices, key=lambda i: order.index(headers[i]) if headers[i] in order else len(order) + i))
                 append_report_row(sheet, tuple(headers[i] for i in indices))
                 for row in records:
-                    append_report_row(sheet, tuple(_text(row[i]) for i in indices))
+                    append_report_row(sheet, tuple(_text(row[i]) for i in indices),
+                                      topology=getattr(row, "topology", None))
                 del records, prepared
                 continue
             if name == "Archived Objects" and config.snapshot_inventory is None:
@@ -618,9 +636,10 @@ def export_ftd_excel(
                     headers += BACKUP_COLUMNS.get(name, ())
                 append_report_row(sheet, headers)
                 for row in rows[name]:
+                    topology = getattr(row, "topology", None)
                     if config.source_plane != "fmc-backup" and name in BACKUP_COLUMNS:
                         row = row[:len(headers)]
-                    append_report_row(sheet, tuple(_text(value) for value in row))
+                    append_report_row(sheet, tuple(_text(value) for value in row), topology=topology)
         if config.source_plane == "fmc-backup" and derived and derived.resolved_references:
             sheet = workbook.create_sheet("Resolved References")
             columns = ("target_name", "target_id", "kind", "owner", "owner_id", "field", "source_plane",

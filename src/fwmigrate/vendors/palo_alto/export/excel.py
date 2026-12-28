@@ -16,6 +16,7 @@ from fwmigrate.source_reporting.options import ExcelExportProfile
 from fwmigrate.source_reporting.cell_values import prepare_report_columns
 from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
 from fwmigrate.source_reporting.excel_style import extraction_report_value, check_report_dimensions, REPORT_BODY_NOTE, excel_safe_value, report_cell_value, append_readable_report_row, prepare_report_values, report_column_width, style_report_header, write_report_summary
+from fwmigrate.source_reporting.excel_topology import TopologyStyle, configure_topology_sheet, ordered_topology_records, style_topology_row
 from fwmigrate.source_reporting.fast_xlsx import FastCell, FastWorksheet
 from fwmigrate.source_reporting.engineer_excel import ENGINEER_HEADERS, configure_engineer_sheet, finish_source_links, remember_source_link, style_severity
 from fwmigrate.source_reporting.lifecycle import build_paloalto_lifecycle_excel_rows
@@ -86,6 +87,8 @@ def _write_table(
     headers = SHEET_HEADERS[name] if headers is None else headers
     sheet = workbook.create_sheet(name)
     configure_engineer_sheet(sheet)
+    if name == "Interfaces":
+        configure_topology_sheet(sheet)
     streaming = isinstance(sheet, FastWorksheet)
     sheet.sheet_view.showGridLines = True
     sheet.sheet_view.zoomScale = 90
@@ -143,7 +146,10 @@ def _write_table(
     safe_short_text = lru_cache(maxsize=256)(excel_safe_value)
     readable = name not in {"Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"}
     row_count = 0
-    for row_count, row in enumerate(rows, 1):
+    ordered = (ordered_topology_records(rows, lambda row: row.get("Topology ID"),
+                                        lambda row: row.get("Topology Parent ID"))
+               if name == "Interfaces" else ((row, 0) for row in rows))
+    for row_count, (row, depth) in enumerate(ordered, 1):
         if name == "Config Findings":
             row = {**row, "Source Evidence": "Source Inventory" if full else "Not included in FAST"}
         row_number = row_count + 3
@@ -170,6 +176,10 @@ def _write_table(
             values[headers.index("First Detail")] = cell
         style_severity(sheet, values, headers)
         remember_source_link(sheet, row_number, headers, row)
+        if name == "Interfaces":
+            values = style_topology_row(sheet, row_number, headers, values, TopologyStyle(
+                depth, row.get("Kind"), bool(row.get("Topology Issues")),
+            ))
         if readable:
             append_readable_report_row(sheet, row_number, values, sanitize=native)
         else:

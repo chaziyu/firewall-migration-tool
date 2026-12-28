@@ -9,6 +9,7 @@ from fwmigrate.extraction.models import ExtractionStatus
 from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from fwmigrate.source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
 from fwmigrate.source_reporting.options import ExcelExportProfile
+from fwmigrate.source_reporting.excel_topology import topology_rows
 from fwmigrate.source_reporting.excel_style import append_report_row, finish_report_workbook, write_report_summary, write_compact_report_sheet
 from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
 from fwmigrate.source_reporting.engineer_excel import write_findings_summary
@@ -122,6 +123,14 @@ def export_juniper_excel(
                 continue
             headers = SHEET_HEADERS[name]
             def projected():
+                if name == "Interfaces":
+                    yield from topology_rows(
+                        rows[name], lambda item: tuple(item.get(header.lower().replace(" ", "_")) for header in headers),
+                        identity=lambda item: item.get("topology_id"),
+                        parent=lambda item: item.get("topology_parent_id"),
+                        kind=lambda item: "logical-unit" if item.get("unit") is not None else item.get("interface_type"),
+                    )
+                    return
                 for item in rows[name]:
                     if isinstance(item, tuple):
                         yield item

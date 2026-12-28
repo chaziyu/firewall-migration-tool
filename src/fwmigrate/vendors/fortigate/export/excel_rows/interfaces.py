@@ -57,7 +57,7 @@ def _interface_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[
     visited: set[tuple[str, str]] = set()
     emitted_vpns: set[tuple[str, str]] = set()
 
-    def emit_vpn(vpn_top: Any, prefix: str = "") -> Iterator[dict[str, Any]]:
+    def emit_vpn(vpn_top: Any, prefix: str = "", depth: int = 0) -> Iterator[dict[str, Any]]:
         vpn_key = (vpn_top.vdom, vpn_top.name)
         if vpn_key in emitted_vpns:
             return
@@ -66,6 +66,8 @@ def _interface_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[
         if vpn is None:
             return
         row = {
+            "__outline_level__": depth,
+            "__topology_kind__": "vpn",
             "Name": vpn.name,
             "Display Name": f"{prefix}{_topology_symbol('vpn')} {vpn.name}",
             "Type": vpn.type,
@@ -90,7 +92,7 @@ def _interface_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[
         yield row
 
     def emit_interface(
-        key: tuple[str, str], prefix: str = "", child_indent: str = ""
+        key: tuple[str, str], prefix: str = "", child_indent: str = "", depth: int = 0
     ) -> Iterator[dict[str, Any]]:
         if key in visited:
             return
@@ -99,6 +101,8 @@ def _interface_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[
         key = (interface.vdom, interface.name)
         top = topology.get(key)
         row = {
+            "__outline_level__": depth,
+            "__topology_kind__": top.kind if top else interface.type,
             "Name": interface.name,
             "Display Name": f"{prefix}{_topology_symbol(top.kind if top else None)} {interface.name}",
             "Alias": interface.alias,
@@ -170,11 +174,12 @@ def _interface_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[
                 child_key,
                 child_indent + ("└─ " if last else "├─ "),
                 child_indent + ("   " if last else "│  "),
+                depth + 1,
             )
         for vpn_top in vpn_children:
             child_number += 1
             last = child_number == children_count
-            yield from emit_vpn(vpn_top, child_indent + ("└─ " if last else "├─ "))
+            yield from emit_vpn(vpn_top, child_indent + ("└─ " if last else "├─ "), depth + 1)
 
     for key in roots:
         yield from emit_interface(key)

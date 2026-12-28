@@ -5,6 +5,7 @@ from typing import Any
 
 from fwmigrate.source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
 from fwmigrate.source_reporting.options import ExcelExportProfile
+from fwmigrate.source_reporting.excel_topology import topology_rows
 from fwmigrate.source_reporting.excel_style import append_report_row, finish_report_workbook, write_report_summary, write_compact_report_sheet
 from ..presentation_schema import DERIVED_SECTIONS, SHEET_HEADERS, SHEET_ORDER, SOURCE_SECTIONS, REQUIRED_COLUMNS_BY_SHEET
 from ..presentation import excel_value, has_source_evidence, management_records, source_explicit_fields, source_value
@@ -232,7 +233,7 @@ def _configuration_rows(result, name):
         topology = {(item.source_context, item.name.casefold()): item
                     for item in result.derived.interface_topology.interfaces}
         fields = SOURCE_SECTIONS[name][1].split()
-        for item in config.interfaces:
+        def interface_projection(item):
             view = topology.get((item.source_context, item.name.casefold()))
             source_values = []
             for field in fields:
@@ -243,7 +244,21 @@ def _configuration_rows(result, name):
                       _name(getattr(view, "parent", None)), _name(getattr(view, "aggregate", None)),
                       tuple(_name(value) for value in getattr(view, "physical_interfaces", ())),
                       getattr(view, "issues", ()))
-            yield values
+            return values
+
+        def identity(item):
+            return item.source_context, item.name.casefold()
+
+        def parent(item):
+            view = topology.get(identity(item))
+            name = _name(getattr(view, "parent", None))
+            return (item.source_context, name.casefold()) if isinstance(name, str) and name else None
+
+        yield from topology_rows(
+            config.interfaces, interface_projection, identity=identity, parent=parent,
+            kind=lambda item: getattr(topology.get(identity(item)), "kind", None),
+            issues=lambda item: getattr(topology.get(identity(item)), "issues", ()),
+        )
         return
     if name == "Zones":
         resolved = {}
