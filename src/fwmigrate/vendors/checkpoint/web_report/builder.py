@@ -6,7 +6,7 @@ from fwmigrate.analysis.traffic.checkpoint_route_lookup import configured_route_
 
 from ..export.excel_schema import SOURCE_SHEETS
 from ..extraction.source_inventory import is_unsupported_inventory_item, inventory_extraction_status
-from ..relationships.interface_topology import build_checkpoint_topology_rows
+from ..relationships.interface_topology_projection import build_checkpoint_topology_rows
 from ..relationships.references import CPResolvedReference, iter_rule_references
 
 if TYPE_CHECKING:

@@ -280,7 +280,7 @@ def _derived_rows(result: Any, sheet: str):
                  "source sequence" if e.ordering_verified else "unverified backup row sequence",
                  e.source_rule.raw_extra.get("backup-position")) for e in result.derived.policy_traversal.entries]
     if sheet == "Interfaces":
-        from ..relationships.interface_topology import build_checkpoint_topology_rows
+        from ..relationships.interface_topology_projection import build_checkpoint_topology_rows
         from ..web_report.shared import build_domain_names, display_scope
 
         domain_names = build_domain_names(result.config)
