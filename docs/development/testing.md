@@ -11,7 +11,9 @@ python -m pytest -q
 python -m scripts.audits.audit_documentation
 ```
 
-Frontend (from src/frontend): `npm test`, `npm run lint`, `npm run build`.
+Frontend (from src/frontend): `npm ci`, `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`.
+
+TypeScript 7 provides project type checking, Oxlint provides native TypeScript and React lint checks, and esbuild transforms test modules through the shared module loader. Preserve the former recommended ESLint checks when changing `.oxlintrc.json`. Legacy octal syntax is rejected by strict module parsing; React Compiler `config` and `gating` rules are not applicable because automatic React compilation is not enabled. Do not install the legacy TypeScript API or bypass npm peer resolution.
 
 ## Test organization
 
@@ -26,7 +28,7 @@ Frontend (from src/frontend): `npm test`, `npm run lint`, `npm run build`.
 | --- | --- |
 | [CI](../../.github/workflows/ci.yml) | Lightweight Python compilation and TOML/JSON/YAML validation on main pushes and PRs. |
 | [Regression](../../.github/workflows/regression.yml) | Manual scoped backend (including documentation audit and release tests), native parity, fallback (including FMC), frontend, desktop and performance verification. |
-| [Build Static Web](../../.github/workflows/build-static-web.yml) | Reusable Pages build and browser checks; no independent trigger. |
+| [Build Static Web](../../.github/workflows/build-static-web.yml) | Static web build and browser acceptance on relevant pull requests; includes frontend lint and regression tests. |
 | [Cloudflare](../../.github/workflows/cloudflare.yml) | Main-branch browser packaging, transport unit tests, review CSV component checks, Chromium smoke tests and gated static deployment. |
 
 [Lifecycle catalog refresh](../../.github/workflows/refresh-lifecycle.yml) is dispatched daily by the Cloudflare scheduler or manually; validated catalog changes are committed directly to main and explicitly dispatch the Cloudflare deployment. Relevant pull requests retain lifecycle regression validation. Desktop publication is local via the [desktop release procedure](../deployment/desktop_release.md). Workflow YAML is authoritative; historical CI descriptions are not current policy.

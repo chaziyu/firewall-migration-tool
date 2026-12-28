@@ -1,33 +1,10 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import ts from 'typescript'
-
-import path from 'node:path'
+import { loadLocalCjs } from '../support/moduleLoader.mjs'
 
 function loadDesktopUtils() {
-  const rootDir = path.resolve(new URL('../../src', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'))
-  const cache = new Map()
-  const load = (absPath) => {
-    const norm = path.normalize(absPath)
-    if (cache.has(norm)) return cache.get(norm).exports
-    const compiled = ts.transpileModule(readFileSync(norm, 'utf8'), {
-      compilerOptions: { module: ts.ModuleKind.CommonJS },
-    }).outputText
-    const mod = { exports: {} }
-    cache.set(norm, mod)
-    const req = (spec) => {
-      const base = path.resolve(path.dirname(norm), spec)
-      const target = [base, `${base}.ts`, `${base}.tsx`].find((p) => {
-        try { readFileSync(p, 'utf8'); return true } catch { return false }
-      })
-      if (!target) throw new Error(`Cannot resolve ${spec} from ${norm}`)
-      return load(target)
-    }
-    new Function('require', 'exports', 'module', compiled)(req, mod.exports, mod)
-    return mod.exports
-  }
-  return load(path.join(rootDir, 'utils/desktop.ts'))
+  return loadLocalCjs(new URL('../../src/utils/desktop.ts', import.meta.url))
 }
 
 test('saveBlobWithFallback uses pywebview.api.save_file when available', async () => {

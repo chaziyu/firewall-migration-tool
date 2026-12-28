@@ -114,6 +114,10 @@ jobs:
         working-directory: src/frontend
         run: npm ci
 
+      - name: Lint frontend
+        working-directory: src/frontend
+        run: npm run lint
+
       - name: Test frontend regressions
         working-directory: src/frontend
         run: npm test
