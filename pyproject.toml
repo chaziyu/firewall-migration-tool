@@ -9,7 +9,7 @@ description = "Vendor-native firewall reporting and pair-specific migration plan
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
-    "pydantic>=2.0,<3.0",
+    "pydantic>=2.14.4,<3.0",
     "click>=8.0",
     "pyyaml>=6.0",
     "flask>=3.0.0",
