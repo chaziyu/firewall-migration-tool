@@ -119,3 +119,22 @@ def test_native_updater_embeds_and_draws_shared_application_icon() -> None:
     assert 'ScaleDpi(32, dpi)' in window
     assert 'RebuildIcons(hwnd, g_state.window_dpi);' in window
     assert 'ReleaseIcon(g_state.brand_icon);' in window
+
+
+def test_manual_installer_checks_verified_processes_before_file_replacement() -> None:
+    source = INSTALLER_SCRIPT.read_text(encoding="utf-8")
+    window = _read_native_launcher_sources("window/window_manager.cpp")
+    assert "function PrepareToInstall(var NeedsRestart: Boolean): String;" in source
+    assert "QueryFullProcessImageNameW@kernel32.dll" in source
+    assert "CompareText(InstallerProcessImage(Handle), ExpectedPath) <> 0" in source
+    assert "OwnerPid <> Pid" in source
+    assert "WaitInstallerProcess(Handle, 25000)" in source
+    assert "TerminateInstallerProcess(Handle, 1067)" in source
+    assert "CloseInstalledProcesses(LauncherPath, True, Approved, True)" in source
+    assert "CloseInstalledProcesses(BackendPath, False, Approved, True)" in source
+    assert "CloseApplicationsFilter=*.exe,*.dll,*.pyd" in source
+    assert "case WM_QUERYENDSESSION:" in window
+    assert "lparam & ENDSESSION_CLOSEAPP" in window
+    assert 'RecordDiagnosticEvent("installer_shutdown_requested")' in window
+    assert "app->installation_shutdown && app->job_object" in window
+    assert "!app->force_quit" in window

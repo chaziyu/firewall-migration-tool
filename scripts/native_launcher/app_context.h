@@ -99,6 +99,7 @@ struct AppState {
     bool theme_preference_explicit = false;
     bool tray_icon_added = false;
     bool force_quit = false;
+    bool installation_shutdown = false;
     bool shutdown_started = false;
     bool backend_recovery_pending = false;
     bool backend_recovery_notice = false;

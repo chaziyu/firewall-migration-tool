@@ -311,6 +311,7 @@ def build_installer(root: Path, version: str, run_id: str, output: Path,
     shutil.copy2(root / "FirewallMigrationToolUpdater.exe", stage / "FirewallMigrationToolUpdater.exe")
     script = (ROOT / "scripts/installer/FirewallMigrationTool.iss").read_text(encoding="utf-8")
     script = script.replace("2D73103D-8AB9-4D7A-95E4-2FE3C069A8F1", run_id)
+    script = script.replace("FirewallMigrationToolAcceptanceMainWindow", "NativeTest" + run_id + "MainWindow")
     script = script.replace(
         "Firewall Migration Tool Acceptance",
         f"Firewall Migration Tool Native Acceptance {run_id[:8]}",
@@ -345,13 +346,70 @@ def build_installer(root: Path, version: str, run_id: str, output: Path,
     return installer
 
 
-def install_disposable(installer: Path, install_dir: Path, timeout: int = 120) -> None:
-    result = subprocess.run([
+def install_disposable(installer: Path, install_dir: Path, timeout: int = 120,
+                       log_path: Path | None = None) -> None:
+    command = [
         str(installer), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
         "/CURRENTUSER", f"/DIR={install_dir}",
-    ], timeout=timeout, capture_output=True, text=True)
+    ]
+    if log_path is not None:
+        command.append(f"/LOG={log_path}")
+    result = subprocess.run(command, timeout=timeout, capture_output=True, text=True)
     if result.returncode:
         raise RuntimeError(f"Disposable installer failed ({result.returncode}): {result.stdout}\n{result.stderr}")
+
+
+
+def verify_manual_installer_shutdown(installer: Path, install_dir: Path, state_suffix: str, log: Path) -> None:
+    """Exercise actual Setup over visible, tray-hidden and unresponsive launchers."""
+    import ctypes
+    from ctypes import wintypes
+    import psutil
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+    user32.FindWindowW.restype = wintypes.HWND
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.IsWindowVisible.argtypes = [wintypes.HWND]
+    user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    env = os.environ.copy()
+    env.pop("FWMIGRATE_TEST_AUTO_UPDATE", None)
+    for mode in ("visible", "tray", "unresponsive"):
+        log.unlink(missing_ok=True)
+        process = subprocess.Popen([str(install_dir / "FirewallMigrationTool.exe")], cwd=install_dir, env=env)
+        try:
+            wait_for_log_event(log, "frontend_shell_interactive", timeout=60)
+            hwnd = user32.FindWindowW(state_suffix + "MainWindow", None)
+            pid = wintypes.DWORD()
+            if not hwnd or not user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid)) or pid.value != process.pid:
+                raise RuntimeError("Could not identify the isolated running launcher.")
+            if mode == "tray":
+                if not user32.PostMessageW(hwnd, 0x0010, 0, 0):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                deadline = time.monotonic() + 10
+                while user32.IsWindowVisible(hwnd) and time.monotonic() < deadline:
+                    time.sleep(0.1)
+                if user32.IsWindowVisible(hwnd) or process.poll() is not None:
+                    raise RuntimeError("Normal close did not preserve close-to-tray behavior.")
+            if mode == "unresponsive":
+                psutil.Process(process.pid).suspend()
+            setup_log = log.parent / f"manual-setup-{mode}.log"
+            setup_log.unlink(missing_ok=True)
+            install_disposable(installer, install_dir, log_path=setup_log)
+            process.wait(timeout=10)
+            assert_no_disposable_processes(install_dir, state_suffix)
+            if mode == "unresponsive":
+                content = setup_log.read_bytes()
+                # Inno Setup logs can be UTF-8 or UTF-16.
+                text = content.decode("utf-16" if content.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8", errors="replace")
+                if "graceful timeout; terminating verified process" not in text:
+                    raise RuntimeError("Setup did not record the verified termination fallback.")
+            else:
+                wait_for_log_event(log, "installer_shutdown_requested", timeout=5)
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                process.wait(timeout=10)
 
 
 def write_fixture(root: Path, version: str, installer: Path, key: rsa.RSAPrivateKey,
@@ -1156,10 +1214,14 @@ def _run_main() -> int:
             raise RuntimeError("Disposable update state unexpectedly overlaps an installed application.")
 
         os.environ["FWMIGRATE_TEST_UPDATE_FIXTURE_DIR"] = str(temp / "fixtures")
-        os.environ["FWMIGRATE_TEST_AUTO_UPDATE"] = "1"
         write_fixture(temp, "0.0.19", installer_b, key)
         launcher = install_dir / "FirewallMigrationTool.exe"
         log = Path(os.environ["LOCALAPPDATA"]) / state_suffix / "logs/desktop-events.jsonl"
+        acceptance_phase("manual_installer_shutdown")
+        verify_manual_installer_shutdown(installer_a, install_dir, state_suffix, log)
+        acceptance_passed("manual_installer_visible_and_tray_shutdown")
+        acceptance_passed("manual_installer_verified_timeout_fallback")
+        os.environ["FWMIGRATE_TEST_AUTO_UPDATE"] = "1"
         if log.exists():
             log.unlink()
         subprocess.Popen([str(launcher)], cwd=install_dir, env=os.environ.copy())
