@@ -19,7 +19,7 @@ dependencies = [
     "reportlab>=4.4.4",
     "lxml>=5.0",
     "tzdata>=2024.1",
-    "cryptography>=42.0",
+    "cryptography>=51.0.1",
 ]
 
 [project.optional-dependencies]
