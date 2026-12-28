@@ -80,7 +80,12 @@ From `src/frontend`:
 ```bash
 npm test
 npm run lint
+npm run typecheck
 npm run build
 ```
 
 Report actual checks and unverified hosts. Keep this guide strategic: update a rule only when a durable shared design decision changes; do not append feature-by-feature change logs or duplicate source constants.
+
+### Frontend tooling
+
+Use TypeScript 7 for project type checking, Oxlint for JavaScript/TypeScript and React correctness, and Vite for production bundling. Tests use the built-in Node runner and the shared `tests/support/moduleLoader.mjs` transformer; do not import the legacy TypeScript compiler API or introduce compiler-output text rewriting. Keep lint rules and test assertions intact when updating tooling.

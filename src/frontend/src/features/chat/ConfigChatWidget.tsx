@@ -145,6 +145,8 @@ export function ConfigChatWidget({
 
   useEffect(() => {
     openRef.current = isOpen
+    // Opening is also controlled externally; acknowledge the unread flag on that transition.
+    // oxlint-disable-next-line react/set-state-in-effect
     if (isOpen) setUnread(false)
   }, [isOpen])
 
@@ -224,6 +226,8 @@ export function ConfigChatWidget({
 
   useEffect(() => {
     activeSource.current = { vendor, filename, sourceIdentity }
+    // Source changes must invalidate chat state without remounting the request controller.
+    // oxlint-disable-next-line react/set-state-in-effect
     setMessages([])
     setQuestion('')
     setTiming(null)
@@ -233,7 +237,6 @@ export function ConfigChatWidget({
   useEffect(() => {
     if (!sending) return
     const start = performance.now()
-    setElapsed(0)
     const timer = setInterval(() => setElapsed(Math.floor((performance.now() - start) / 1000)), 1000)
     return () => clearInterval(timer)
   }, [sending])
