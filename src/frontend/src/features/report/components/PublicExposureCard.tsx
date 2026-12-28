@@ -3,6 +3,8 @@ import type { SourceEvidence } from '../../../storage/workspaceTypes'
 import type { ExposureFinding, ExposureProbeResponse, SecurityAuditResponse } from '../../source/types'
 import { probePublicExposure } from '../../source/sourceApi'
 import { ErrorBanner } from '../../../components/common/ErrorBanner'
+import { Button } from '../../../components/common/Button'
+import { SectionHeader } from '../../../components/common/SectionHeader'
 
 export function PublicExposureCard({
   vendor,
@@ -115,24 +117,24 @@ export function PublicExposureCard({
 
   return (
     <section id="overview-public-exposure" className="fw-card fw-overview-exposure" aria-label="Public management exposure">
-      <div className="audit-section-header">
-        <h3 className="fw-overview-panel-title">
-          Public Management Exposure ({exposure.length})
-        </h3>
-        {hasProbeTargets && liveDeviceAccess && sourceEvidence && (
-          <button
+      <SectionHeader
+        title={`Public Management Exposure (${exposure.length})`}
+        actions={hasProbeTargets && liveDeviceAccess && sourceEvidence ? (
+          <Button
             type="button"
-            className="secondary-button button-compact"
+            variant="secondary"
+            size="compact"
+            title="Test management-port reachability from this host"
             disabled={probeLoading}
             onClick={() => void handleProbe()}
           >
-            {probeLoading ? 'Probing Targets…' : 'Verify Live Reachability (Local)'}
-          </button>
-        )}
-        {hasProbeTargets && !liveDeviceAccess && (
-          <span className="audit-card-sub">Live management-port reachability probe is available in local/desktop mode only.</span>
-        )}
-      </div>
+            {probeLoading ? 'Testing…' : 'Test Reachability'}
+          </Button>
+        ) : undefined}
+      />
+      {hasProbeTargets && !liveDeviceAccess && (
+        <p className="fw-overview-detail">Live management-port reachability probe is available in local/desktop mode only.</p>
+      )}
       {exposure.length > 0 && (
         <p className="fw-overview-detail">Configuration findings alone do not confirm Internet reachability.</p>
       )}
@@ -141,7 +143,7 @@ export function PublicExposureCard({
         <p className="audit-ok">{exposureCoverage === 'limited' ? 'No potential public management exposure identified in the available interface and access settings.' : 'No potential public GUI or CLI management exposure detected in the modeled configuration. Internet reachability is not verified.'}</p>
       ) : (
         <div className="report-table-wrap">
-          <table className="report-table">
+          <table className="report-table report-static-table">
             <thead>
               <tr><th scope="col">Severity</th><th scope="col">Interface</th><th scope="col">IP</th><th scope="col">Management Services</th><th scope="col">Restrictions &amp; Notes</th></tr>
             </thead>
@@ -170,7 +172,7 @@ export function PublicExposureCard({
           </p>
           {probeResult.results.length > 0 && (
             <div className="report-table-wrap">
-              <table className="report-table">
+              <table className="report-table report-static-table">
                 <thead>
                   <tr><th scope="col">Interface</th><th scope="col">Public IP</th><th scope="col">Protocol / Port</th><th scope="col">Config Severity</th><th scope="col">Live Reachability</th></tr>
                 </thead>

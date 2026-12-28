@@ -112,12 +112,16 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
 
   const publicExposureHtml = renderExposure(false)
   assert.ok(publicExposureHtml.includes('Public Management Exposure (1)'))
-  assert.match(publicExposureHtml, /class="report-table-wrap"><table class="report-table">/)
+  assert.match(publicExposureHtml, /class="report-table-wrap"><table class="report-table report-static-table">/)
   assert.match(publicExposureHtml, /<th scope="col">Interface/)
   assert.ok(publicExposureHtml.includes('do not confirm Internet reachability'))
-  assert.ok(!publicExposureHtml.includes('Verify Live Reachability'))
+  assert.ok(!publicExposureHtml.includes('Test Reachability'))
   assert.ok(publicExposureHtml.includes('local/desktop mode only'))
-  assert.ok(renderExposure(true).includes('Verify Live Reachability'))
+  const localExposureHtml = renderExposure(true)
+  assert.match(localExposureHtml, /class="ui-section-header"/)
+  assert.match(localExposureHtml, /class="ui-section-title">Public Management Exposure \(1\)/)
+  assert.match(localExposureHtml, /class="ui-section-actions"><button[^>]*class="secondary-button button-compact"[^>]*>Test Reachability<\/button>/)
+  assert.ok(!localExposureHtml.includes('local/desktop mode only'))
 
   const clearExposureHtml = renderToStaticMarkup(createElement(PublicExposureCard, {
     vendor: 'fortigate',

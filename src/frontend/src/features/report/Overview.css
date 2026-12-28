@@ -60,12 +60,24 @@
   overflow-wrap: anywhere;
 }
 
-.fw-overview-exposure .audit-section-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+.fw-overview-exposure .ui-section-header {
+  margin: 0;
+}
+
+.fw-overview-exposure .ui-section-title {
+  font-size: max(15px, var(--section-heading-size));
+}
+
+.fw-overview-exposure .report-table.report-static-table {
+  table-layout: auto;
+}
+
+.fw-overview-exposure .report-table th:first-child,
+.fw-overview-exposure .report-table th:nth-child(3),
+.fw-overview-exposure .report-table td.fw-cell-nowrap {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
 }
 
 .fw-overview-exposure {
