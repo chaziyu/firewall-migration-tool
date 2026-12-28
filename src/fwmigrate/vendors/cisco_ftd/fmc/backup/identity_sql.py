@@ -43,6 +43,7 @@ def apply_identity_inventory(config, inventory: dict[str, Any]) -> None:
         for realm in config.realms
         if realm.source_attributes.get("realmID") is not None
     }
+    resolved_realm_by_sql_id: dict[int, CiscoFTDRealm] = {}
     for entry in inventory.get("realms") or ():
         rid = entry.get("realm_id")
         name = entry.get("name")
@@ -63,8 +64,10 @@ def apply_identity_inventory(config, inventory: dict[str, Any]) -> None:
                 ]
             if deleted:
                 target.enabled = False
+            if type(rid) is int:
+                resolved_realm_by_sql_id[rid] = target
             continue
-        config.realms.append(CiscoFTDRealm(
+        created_realm = CiscoFTDRealm(
             name=name,
             source_id=f"fmc-sql:realm:{rid}",
             source_plane="fmc-backup",
@@ -82,7 +85,14 @@ def apply_identity_inventory(config, inventory: dict[str, Any]) -> None:
                 "active_auth_timeout_user_sessions_seconds": entry.get("active_auth_timeout_user_sessions_seconds"),
                 "last_mod": entry.get("last_mod"),
             },
-        ))
+        )
+        config.realms.append(created_realm)
+        if type(rid) is int:
+            resolved_realm_by_sql_id[rid] = created_realm
+
+    known_role_ids = {
+        role.source_id for role in config.fmc_user_roles if role.source_id
+    }
 
     existing_fmc_users = {
         (user.username or "").strip().lower() for user in config.fmc_users if user.username
@@ -102,9 +112,11 @@ def apply_identity_inventory(config, inventory: dict[str, Any]) -> None:
             else None
         )
         ldap_sources = entry.get("ldap_auth_source_uuids") or []
+        external_role_uuids = entry.get("external_role_uuids") or []
         role_refs = [
             CiscoFTDReference(source_id=role_uuid, name=role_uuid, source_type="FMCExternalRole")
-            for role_uuid in (entry.get("external_role_uuids") or [])
+            for role_uuid in external_role_uuids
+            if role_uuid in known_role_ids
         ]
         # In FMC's users table, active=0 is normal/enabled and active=1 is inactive/disabled;
         # deleted=1 also indicates inactive. Preserve raw active_raw for transparency.
@@ -133,6 +145,7 @@ def apply_identity_inventory(config, inventory: dict[str, Any]) -> None:
                 "deleted": deleted,
                 "cli_priv": entry.get("cli_priv"),
                 "primary_group_uuid": entry.get("primary_group_uuid"),
+                "external_role_uuids": external_role_uuids,
                 "external_updated": bool(entry.get("external_updated")),
                 "domain_uuids": entry.get("domain_uuids") or [],
                 "permission_domain_uuids": entry.get("permission_domain_uuids") or [],
@@ -157,15 +170,30 @@ def apply_identity_inventory(config, inventory: dict[str, Any]) -> None:
             continue
         rid = entry.get("realm_id")
         realm_meta = realm_by_id.get(rid) if type(rid) is int else None
-        realm_name = realm_meta.get("name") if realm_meta else f"realm-{rid}"
+        target_realm = resolved_realm_by_sql_id.get(rid) if type(rid) is int else None
+        realm_name = (
+            target_realm.name
+            if target_realm is not None and target_realm.name
+            else realm_meta.get("name")
+            if realm_meta
+            else f"realm-{rid}"
+        )
+        realm_source_id = (
+            target_realm.source_id
+            if target_realm is not None and target_realm.source_id
+            else f"fmc-sql:realm:{rid}"
+        )
         sync_status = entry.get("sync_status")
         config.realm_users.append(CiscoFTDRealmUser(
             name=username,
             username=username,
             source_id=f"fmc-sql:identity:{rid}:{entry.get('id') if entry.get('id') is not None else username}",
             source_plane="fmc-backup",
+            source_context=target_realm.source_context if target_realm is not None else None,
+            domain_id=target_realm.domain_id if target_realm is not None else None,
+            device_id=target_realm.device_id if target_realm is not None else None,
             realm=CiscoFTDReference(
-                source_id=f"fmc-sql:realm:{rid}",
+                source_id=realm_source_id,
                 name=realm_name,
                 source_type="IdentityRealm",
             ),

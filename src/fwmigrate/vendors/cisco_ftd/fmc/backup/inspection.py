@@ -122,7 +122,9 @@ def _project_identity_realm(config, base, data):
                 name=group_name,
                 source_id=f"{base.get('source_id') or base.get('name') or 'realm'}:group:{group_name}",
                 source_plane=base.get("source_plane") or "fmc-backup",
+                source_context=base.get("source_context"),
                 domain_id=base.get("domain_id"),
+                device_id=base.get("device_id"),
                 realm=realm_ref,
                 for_policy=True,
                 source_attributes={
