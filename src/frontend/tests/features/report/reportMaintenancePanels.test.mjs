@@ -112,8 +112,11 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
 
   const publicExposureHtml = renderExposure(false)
   assert.ok(publicExposureHtml.includes('Public Management Exposure (1)'))
-  assert.match(publicExposureHtml, /class="report-table-wrap"><table class="report-table report-static-table">/)
-  assert.match(publicExposureHtml, /<th scope="col">Interface/)
+  assert.match(publicExposureHtml, /data-shared-table="true" data-table-layout="flow"/)
+  assert.ok(publicExposureHtml.includes('aria-label="Public management exposure findings"'))
+  for (const label of ['Severity', 'Interface', 'IP', 'Management Services', 'Restrictions &amp; Notes']) {
+    assert.ok(publicExposureHtml.includes(`Resize ${label} column`), label)
+  }
   assert.ok(publicExposureHtml.includes('do not confirm Internet reachability'))
   assert.ok(!publicExposureHtml.includes('Test Reachability'))
   assert.ok(publicExposureHtml.includes('local/desktop mode only'))
@@ -493,6 +496,49 @@ test('AuditRecordTable opens an inspector with full untruncated evidence', async
   assert.match(html, /<dialog/)
   assert.ok(html.includes('Close details'))
   assert.ok(html.includes(evidence))
+})
+
+test('public exposure renders probe results using the same resizable flow DataTable', async () => {
+  const { hooks, resetCursor } = createHookHarness()
+  const { DataTable } = await vite.load('/src/components/common/DataTable.tsx')
+  const { PublicExposureCard } = loadCjs('../src/features/report/components/PublicExposureCard.tsx', {
+    react: hooks,
+    'react/jsx-runtime': jsxRuntime,
+    '../../source/sourceApi': {
+      probePublicExposure: async () => ({
+        vendor: 'fortigate', open_count: 1, total: 1,
+        results: [{ interface: 'wan1', ip: '192.0.2.1', port: 8443, protocol: 'HTTPS', config_severity: 'Critical', status: 'open', detail: 'TCP Open' }],
+      }),
+    },
+    '../../../components/common/ErrorBanner': { ErrorBanner: 'ErrorBanner' },
+    '../../../components/common/Button': { Button: 'Button' },
+    '../../../components/common/SectionHeader': { SectionHeader: 'SectionHeader' },
+    '../../../components/common/DataTable': { DataTable },
+  })
+  const props = { vendor: 'fortigate', sourceEvidence: { vendor: 'fortigate', source_text: '' }, audit: SAMPLE_AUDIT, liveDeviceAccess: true }
+  const render = () => {
+    resetCursor()
+    return nodes(PublicExposureCard(props))
+  }
+  const initial = render()
+  const header = initial.find(node => node.type === 'SectionHeader')
+  assert.ok(header?.props.actions)
+  header.props.actions.props.onClick()
+  await new Promise(resolve => setImmediate(resolve))
+  const tables = render().filter(node => node.type === DataTable)
+  assert.equal(tables.length, 2)
+  for (const table of tables) {
+    assert.equal(table.props.layout, 'flow')
+    assert.equal(table.props.resizable, true)
+  }
+  const html = renderToStaticMarkup(createElement(DataTable, tables[1].props))
+  assert.ok(html.includes('aria-label="Live reachability results"'))
+  for (const label of ['Interface', 'Public IP', 'Protocol / Port', 'Config Severity', 'Live Reachability']) {
+    assert.ok(html.includes(`Resize ${label} column`), label)
+  }
+  assert.ok(html.includes('HTTPS (8443)'))
+  assert.ok(html.includes('TCP Open'))
+  assert.ok(html.includes('inventory-tone-deny'))
 })
 
 test('public exposure independently distinguishes pending, failure, and completed zero findings', async () => {
