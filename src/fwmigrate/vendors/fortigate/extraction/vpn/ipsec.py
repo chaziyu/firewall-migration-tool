@@ -7,6 +7,7 @@ from fwmigrate.vendors.fortigate.extraction.common import (
 from fwmigrate.vendors.fortigate.extraction.evaluation import (
     evaluate_edit_sequence,
 )
+from fwmigrate.vendors.fortigate.extraction.primitives import secret_presence
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.vpn.config import FGVPNConfig
 from fwmigrate.vendors.fortigate.model.vpn.ipsec import (
@@ -15,7 +16,6 @@ from fwmigrate.vendors.fortigate.model.vpn.ipsec import (
     FGIPsecPolicyPhase1,
     FGIPsecPolicyPhase2,
 )
-from fwmigrate.vendors.fortigate.nodes import CommandNode
 
 _PHASE1_SECRET_FIELDS = {
     "psksecret",
@@ -70,8 +70,8 @@ def _extract_phase1(
             vdom=source.vdom,
             source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
 
-        secret_state = _evaluate_secret_state(
-            (command for edit in edits for command in edit.commands),
+        secret_state = secret_presence(
+            (command for edit in edits for command in edit.commands), _PHASE1_SECRET_FIELDS,
         )
 
         # Secret values must never be retained in raw_extra.
@@ -129,51 +129,3 @@ def _extract_phase2(
             source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
 
         getattr(config, destination).append(model_type(**attributes))
-
-
-def _evaluate_secret_state(
-    commands,
-) -> dict[str, bool | None]:
-    """
-    Track only whether sensitive Phase-1 fields are configured.
-
-    Secret values themselves are never returned or stored.
-    None means absent; False means explicitly unset.
-
-    State follows FortiGate source order:
-
-        set secret ...
-        unset secret
-
-    results in False.
-    """
-
-    state = {
-        key: None
-        for key in _PHASE1_SECRET_FIELDS
-    }
-
-    for command in commands:
-        if not isinstance(
-            command,
-            CommandNode,
-        ):
-            continue
-
-        key = command.key
-
-        if key not in state:
-            continue
-
-        operation = command.operation.lower()
-
-        if operation in {
-            "set",
-            "append",
-        }:
-            state[key] = True
-
-        elif operation == "unset":
-            state[key] = False
-
-    return state

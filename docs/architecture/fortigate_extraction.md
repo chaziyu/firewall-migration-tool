@@ -123,3 +123,12 @@ both the catalogue and the actual extraction calls with that baseline.
 SD-WAN health-check SLA projections use an anonymous settings parent. The
 previous selector named a field absent from that settings model and produced no
 parent identity. The catalogue now records that selector as absent.
+
+## E6 domain handlers
+
+Domain handlers reuse the shared numeric identity and ordered child extraction
+primitives where their source contracts match. Grouped edits and individual
+child occurrences retain their existing ordering. Handlers retain specialised
+mapping for family shape, parent context, nested settings and ordered actions.
+Secret presence can retain absent, set and unset states without storing values.
+The per-path and public E1 fingerprints remain the parity checks.

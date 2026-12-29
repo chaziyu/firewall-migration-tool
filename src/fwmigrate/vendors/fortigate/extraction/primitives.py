@@ -131,13 +131,18 @@ def extract_settings(
         setattr(config, destination, tuple(items))
 
 
-def secret_present(node: EditNode | ConfigNode, key: str) -> bool:
-    """Track explicit secret presence without retaining the secret value."""
-    present = False
-    for command in node.commands:
-        if isinstance(command, CommandNode) and command.key == key:
+def secret_presence(commands: Iterable[CommandNode], keys: Iterable[str]) -> dict[str, bool | None]:
+    """Track ordered secret presence without retaining secret values."""
+    state: dict[str, bool | None] = dict.fromkeys(keys)
+    for command in commands:
+        if isinstance(command, CommandNode) and command.key in state:
             if command.operation.lower() in {"set", "append"}:
-                present = True
+                state[command.key] = True
             elif command.operation.lower() == "unset":
-                present = False
-    return present
+                state[command.key] = False
+    return state
+
+
+def secret_present(node: EditNode | ConfigNode, key: str) -> bool:
+    """Return whether the last explicit operation configured a secret."""
+    return bool(secret_presence(node.commands, (key,))[key])

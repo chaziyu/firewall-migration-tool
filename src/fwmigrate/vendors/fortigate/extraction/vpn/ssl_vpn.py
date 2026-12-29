@@ -12,7 +12,10 @@ from fwmigrate.vendors.fortigate.extraction.evaluation import (
     evaluate_edit,
     evaluate_edit_sequence,
 )
-from fwmigrate.vendors.fortigate.extraction.primitives import assign_numeric_id
+from fwmigrate.vendors.fortigate.extraction.primitives import (
+    assign_numeric_id,
+    secret_presence,
+)
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.vpn.config import FGVPNConfig
 from fwmigrate.vendors.fortigate.model.vpn.ssl_vpn import (
@@ -28,7 +31,7 @@ from fwmigrate.vendors.fortigate.model.vpn.ssl_vpn import (
     FGSSLVPNUserBookmark,
     FGSSLVPNUserGroupBookmark,
 )
-from fwmigrate.vendors.fortigate.nodes import CommandNode, ConfigNode, EditNode
+from fwmigrate.vendors.fortigate.nodes import ConfigNode, EditNode
 
 
 def extract_ssl_vpn_configuration(
@@ -61,15 +64,9 @@ def _extract_bookmark_owners(index: SectionIndex, config: FGVPNConfig, section_p
 def _extract_ssl_bookmark(edit: EditNode, section_path: str) -> FGSSLVPNBookmark:
     evaluation = evaluate_edit(section_path, edit)
     values = source_model_kwargs(evaluation, model_type=FGSSLVPNBookmark, name=edit.name)
-    secret_state = {"logon-password": False, "sso-password": False}
-    for command in edit.commands:
-        if isinstance(command, CommandNode) and command.key in secret_state:
-            if command.operation.lower() in {"set", "append"}:
-                secret_state[command.key] = True
-            elif command.operation.lower() == "unset":
-                secret_state[command.key] = False
-    values["logon_password_configured"] = secret_state["logon-password"]
-    values["sso_password_configured"] = secret_state["sso-password"]
+    secret_state = secret_presence(edit.commands, ("logon-password", "sso-password"))
+    values["logon_password_configured"] = bool(secret_state["logon-password"])
+    values["sso_password_configured"] = bool(secret_state["sso-password"])
     values["raw_extra"].pop("logon-password", None)
     values["raw_extra"].pop("sso-password", None)
     form_data_config = get_child_config(edit, "form-data")
@@ -101,14 +98,10 @@ def _extract_clients(index: SectionIndex, config: FGVPNConfig) -> None:
             evaluation, model_type=FGSSLVPNClient,
             name=source.edit.name, vdom=source.vdom,
             source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
-        psk_configured = None
-        for command in (command for edit in edits for command in edit.commands):
-            if isinstance(command, CommandNode) and command.key == "psk":
-                if command.operation.lower() in {"set", "append"}:
-                    psk_configured = True
-                elif command.operation.lower() == "unset":
-                    psk_configured = False
-        attributes["psk_configured"] = psk_configured
+        secret_state = secret_presence(
+            (command for edit in edits for command in edit.commands), ("psk",),
+        )
+        attributes["psk_configured"] = secret_state["psk"]
         attributes["raw_extra"].pop("psk", None)
         config.ssl_vpn_clients.append(FGSSLVPNClient(**attributes))
 
