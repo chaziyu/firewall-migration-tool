@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 from fwmigrate.vendors.fortigate.extraction.common import (
-    evaluate_edit,
-    evaluate_edit_sequence,
     iter_grouped_section_edits,
     iter_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
-from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
-    _simple_edits,
+from fwmigrate.vendors.fortigate.extraction.evaluation import (
+    evaluate_edit,
+    evaluate_edit_sequence,
 )
+from fwmigrate.vendors.fortigate.extraction.primitives import (
+    extract_named_or_numbered_edits,
+)
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.network.config import FGNetworkConfig
 from fwmigrate.vendors.fortigate.model.network.traffic_shaping import (
     FGPerIPShaper,
@@ -90,4 +92,4 @@ def extract_traffic_classes(index: SectionIndex, config: FGNetworkConfig) -> Non
 
 
 def extract_traffic_shapers(index: SectionIndex, config: FGNetworkConfig) -> None:
-    _simple_edits(index, config, 'firewall shaper traffic-shaper', 'traffic_shapers', FGTrafficShaper)
+    extract_named_or_numbered_edits(index, config, 'firewall shaper traffic-shaper', 'traffic_shapers', FGTrafficShaper)

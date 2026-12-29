@@ -1,17 +1,19 @@
 from __future__ import annotations
 
 from fwmigrate.vendors.fortigate.extraction.common import (
-    evaluate_config,
-    evaluate_edit,
     get_child_config,
     iter_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
-from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
-    _assign_numeric_id,
-    _simple_edits,
+from fwmigrate.vendors.fortigate.extraction.evaluation import (
+    evaluate_config,
+    evaluate_edit,
 )
+from fwmigrate.vendors.fortigate.extraction.primitives import (
+    assign_numeric_id,
+    extract_named_or_numbered_edits,
+)
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.security.config import FGSecurityConfig
 from fwmigrate.vendors.fortigate.model.security.web_filter import (
     FGURLFilterEntry,
@@ -72,7 +74,7 @@ def extract_web_filter_profiles(index: SectionIndex, config: FGSecurityConfig) -
                 for edit in filters_child.edits:
                     child_eval = evaluate_edit(f"{path} ftgd-wf filters", edit)
                     child_values = source_model_kwargs(child_eval, model_type=FGWebFilterFTGDFilter)
-                    _assign_numeric_id(child_values, edit.name)
+                    assign_numeric_id(child_values, edit.name)
                     values["ftgd_filters"].append(FGWebFilterFTGDFilter(**child_values))
         config.web_filter_profiles.append(FGWebFilterProfile(**values))
 
@@ -82,29 +84,29 @@ def extract_url_filter_tables(index: SectionIndex, config: FGSecurityConfig) -> 
     for source in iter_section_edits(index, path):
         evaluation = evaluate_edit(path, source.edit)
         values = source_model_kwargs(evaluation, model_type=FGURLFilterTable, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
-        _assign_numeric_id(values, source.edit.name)
+        assign_numeric_id(values, source.edit.name)
         entries_cfg = get_child_config(source.edit, "entries")
         if entries_cfg is not None:
             values["entries"] = []
             for edit in entries_cfg.edits:
                 child_eval = evaluate_edit(f"{path} entries", edit)
                 child_values = source_model_kwargs(child_eval, model_type=FGURLFilterEntry)
-                _assign_numeric_id(child_values, edit.name)
+                assign_numeric_id(child_values, edit.name)
                 values["entries"].append(FGURLFilterEntry(**child_values))
         config.url_filter_tables.append(FGURLFilterTable(**values))
 
 
 def extract_web_filter_search_engines(index: SectionIndex, config: FGSecurityConfig) -> None:
-    _simple_edits(index, config, 'webfilter search-engine', 'web_filter_search_engines', FGWebFilterSearchEngine)
+    extract_named_or_numbered_edits(index, config, 'webfilter search-engine', 'web_filter_search_engines', FGWebFilterSearchEngine)
 
 
 def extract_web_filter_local_categories(index: SectionIndex, config: FGSecurityConfig) -> None:
-    _simple_edits(index, config, 'webfilter ftgd-local-cat', 'web_filter_local_categories', FGWebFilterLocalCategory)
+    extract_named_or_numbered_edits(index, config, 'webfilter ftgd-local-cat', 'web_filter_local_categories', FGWebFilterLocalCategory)
 
 
 def extract_web_filter_local_ratings(index: SectionIndex, config: FGSecurityConfig) -> None:
-    _simple_edits(index, config, 'webfilter ftgd-local-rating', 'web_filter_local_ratings', FGWebFilterLocalRating, id_field='url')
+    extract_named_or_numbered_edits(index, config, 'webfilter ftgd-local-rating', 'web_filter_local_ratings', FGWebFilterLocalRating, id_field='url')
 
 
 def extract_web_filter_overrides(index: SectionIndex, config: FGSecurityConfig) -> None:
-    _simple_edits(index, config, 'webfilter override', 'web_filter_overrides', FGWebFilterOverride, numeric_id=True)
+    extract_named_or_numbered_edits(index, config, 'webfilter override', 'web_filter_overrides', FGWebFilterOverride, numeric_id=True)

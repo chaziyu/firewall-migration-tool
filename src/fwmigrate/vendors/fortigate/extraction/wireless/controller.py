@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 from fwmigrate.vendors.fortigate.extraction.common import (
-    evaluate_config,
-    evaluate_edit,
     get_child_config,
     iter_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
-from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
-    _secret_present,
+from fwmigrate.vendors.fortigate.extraction.evaluation import (
+    evaluate_config,
+    evaluate_edit,
 )
+from fwmigrate.vendors.fortigate.extraction.primitives import (
+    secret_present,
+)
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.wireless.config import FGWirelessConfig
 from fwmigrate.vendors.fortigate.model.wireless.controller import (
     FGWirelessVAP,
@@ -27,7 +29,7 @@ def extract_wireless_vaps(index: SectionIndex, config: FGWirelessConfig) -> None
     for source in iter_section_edits(index, path):
         evaluation = evaluate_edit(path, source.edit)
         values = source_model_kwargs(evaluation, model_type=FGWirelessVAP, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
-        values["passphrase_configured"] = _secret_present(source.edit, "passphrase") or _secret_present(source.edit, "key")
+        values["passphrase_configured"] = secret_present(source.edit, "passphrase") or secret_present(source.edit, "key")
         values["raw_extra"].pop("passphrase", None)
         values["raw_extra"].pop("key", None)
         config.wireless_vaps.append(FGWirelessVAP(**values))
@@ -39,7 +41,7 @@ def extract_wireless_wtps(index: SectionIndex, config: FGWirelessConfig) -> None
         evaluation = evaluate_edit(path, source.edit)
         values = source_model_kwargs(evaluation, model_type=FGWirelessWTP, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["wtp_id"] = source.edit.name
-        values["login_passwd_configured"] = _secret_present(source.edit, "login-passwd")
+        values["login_passwd_configured"] = secret_present(source.edit, "login-passwd")
         values["raw_extra"].pop("login-passwd", None)
         config.wireless_wtps.append(FGWirelessWTP(**values))
 
@@ -49,7 +51,7 @@ def extract_wtp_profiles(index: SectionIndex, config: FGWirelessConfig) -> None:
     for source in iter_section_edits(index, path):
         evaluation = evaluate_edit(path, source.edit)
         values = source_model_kwargs(evaluation, model_type=FGWirelessWTPProfile, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
-        values["login_passwd_configured"] = _secret_present(source.edit, "login-passwd")
+        values["login_passwd_configured"] = secret_present(source.edit, "login-passwd")
         values["raw_extra"].pop("login-passwd", None)
         platform_cfg = get_child_config(source.edit, "platform")
         if platform_cfg is not None:

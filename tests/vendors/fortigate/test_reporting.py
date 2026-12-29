@@ -209,16 +209,16 @@ def test_fortigate_metrics_are_detailed_without_source_values():
 
 
 def test_fortigate_typed_and_source_extraction_share_edit_evaluation(monkeypatch):
-    import fwmigrate.vendors.fortigate.extraction.common as common
+    import fwmigrate.vendors.fortigate.extraction.evaluation as evaluation
 
     calls = []
-    original = common._evaluate_section_commands
+    original = evaluation._evaluate_section_commands
 
     def counted(section_path, commands):
         calls.append(section_path)
         return original(section_path, commands)
 
-    monkeypatch.setattr(common, "_evaluate_section_commands", counted)
+    monkeypatch.setattr(evaluation, "_evaluate_section_commands", counted)
     source_reporters.get("fortigate").analyze_source(SOURCE)
 
     assert calls.count("firewall address") == 1

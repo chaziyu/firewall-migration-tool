@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 from fwmigrate.vendors.fortigate.extraction.common import (
-    evaluate_config,
-    evaluate_edit,
     get_child_config,
     iter_section_configs,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
-from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
+from fwmigrate.vendors.fortigate.extraction.evaluation import (
+    evaluate_config,
+    evaluate_edit,
+)
+from fwmigrate.vendors.fortigate.extraction.primitives import (
     _has_config_evidence,
 )
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.routing.config import FGRoutingConfig
 from fwmigrate.vendors.fortigate.model.routing.multicast import (
     FGMulticastInterface,

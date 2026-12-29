@@ -1,0 +1,120 @@
+"""Shared construction patterns for explicit FortiGate source objects."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any, Literal
+
+from pydantic import BaseModel
+
+from ..nodes import CommandNode, ConfigNode, EditNode
+from .common import (
+    iter_grouped_section_edits,
+    iter_section_configs,
+    source_model_kwargs,
+)
+from .evaluation import evaluate_config, evaluate_edit_sequence
+from .section_index import SectionIndex
+
+
+def assign_numeric_id(
+    values: dict[str, Any],
+    raw_name: str,
+    field_name: str = "id",
+    *,
+    set_source_key: bool = True,
+) -> None:
+    """Preserve the original identifier and report malformed numeric identities."""
+    if set_source_key:
+        values["source_key"] = raw_name
+    try:
+        values[field_name] = int(raw_name)
+    except ValueError:
+        values[field_name] = None
+        values["raw_extra"][f"unparsed_{field_name}"] = raw_name
+
+
+def extract_named_or_numbered_edits(
+    index: SectionIndex,
+    config: BaseModel,
+    path: str,
+    destination: str,
+    model_type: type[BaseModel],
+    *,
+    numeric_id: bool = False,
+    id_field: str = "name",
+    field_map: Mapping[str, str] | None = None,
+) -> None:
+    """Construct grouped source objects in first-occurrence order."""
+    for source, edits in iter_grouped_section_edits(index, path):
+        evaluation = evaluate_edit_sequence(path, edits)
+        values = source_model_kwargs(
+            evaluation,
+            model_type=model_type,
+            vdom=source.vdom if "vdom" in model_type.model_fields else None,
+            source_scope=source.source_scope,
+            source_parents=source.parent_objects,
+            source_key=source.edit.name,
+            field_map=field_map,
+        )
+        if numeric_id:
+            assign_numeric_id(
+                values, source.edit.name, id_field if id_field != "name" else "id"
+            )
+        elif id_field in model_type.model_fields:
+            values[id_field] = source.edit.name
+        getattr(config, destination).append(model_type(**values))
+
+
+def _has_config_evidence(node: ConfigNode) -> bool:
+    """Include explicit commands, edits and nested evidence in empty-section checks."""
+    return bool(
+        node.commands
+        or node.edits
+        or any(_has_config_evidence(child) for child in node.children)
+    )
+
+
+def extract_settings(
+    index: SectionIndex,
+    config: BaseModel,
+    path: str,
+    destination: str,
+    model_type: type[BaseModel],
+    *,
+    field_map: Mapping[str, str] | None = None,
+    skip_empty: bool = False,
+    destination_policy: Literal["list", "tuple"] = "list",
+) -> None:
+    """Extract scoped settings with the destination's explicit collection policy."""
+    items = (
+        list(getattr(config, destination)) if destination_policy == "tuple" else None
+    )
+    for source in iter_section_configs(index, path):
+        if skip_empty and not _has_config_evidence(source.config):
+            continue
+        evaluation = evaluate_config(path, source.config)
+        values = source_model_kwargs(
+            evaluation,
+            model_type=model_type,
+            vdom=source.vdom if "vdom" in model_type.model_fields else None,
+            source_scope=source.source_scope,
+            source_parents=source.parent_objects,
+            field_map=field_map,
+        )
+        target = items if items is not None else getattr(config, destination)
+        target.append(model_type(**values))
+    if items is not None:
+        setattr(config, destination, tuple(items))
+
+
+def secret_present(node: EditNode | ConfigNode, key: str) -> bool:
+    """Track explicit secret presence without retaining the secret value."""
+    present = False
+    for command in node.commands:
+        if isinstance(command, CommandNode) and command.key == key:
+            if command.operation.lower() in {"set", "append"}:
+                present = True
+            elif command.operation.lower() == "unset":
+                present = False
+    return present

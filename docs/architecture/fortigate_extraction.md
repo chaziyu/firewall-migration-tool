@@ -93,3 +93,15 @@ Domain entry points use `extract_<objects>(index, config)` or
 owning domain. Nested helpers remain private. The static route and router
 access-list handlers run in their original order. The public extraction entry
 point still accepts the parsed tree.
+
+## E4 shared primitives
+
+`evaluation.py` adapts the authoritative command evaluator and owns the
+run-scoped cache. Individual edits, edit sequences and config blocks have
+separate cache keys. Nested runs restore the previous context on failure.
+
+`primitives.py` owns grouped named or numbered edits, scoped settings with an
+explicit list or tuple destination policy, numeric identity fallback and
+secret-presence checks. `common.py` retains source context and model mapping.
+Specialized IPsec, DLP and automation handlers retain their own semantics.
+DLP and automation value maps use the shared source sanitization policy.

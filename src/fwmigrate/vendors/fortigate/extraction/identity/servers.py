@@ -1,17 +1,19 @@
 from __future__ import annotations
 
 from fwmigrate.vendors.fortigate.extraction.common import (
-    evaluate_edit,
-    evaluate_edit_sequence,
     iter_grouped_section_edits,
     iter_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
-from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
-    _assign_numeric_id,
-    _secret_present,
+from fwmigrate.vendors.fortigate.extraction.evaluation import (
+    evaluate_edit,
+    evaluate_edit_sequence,
 )
+from fwmigrate.vendors.fortigate.extraction.primitives import (
+    assign_numeric_id,
+    secret_present,
+)
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.identity.config import FGIdentityConfig
 from fwmigrate.vendors.fortigate.model.identity.fsso import (
     FGFSSOPollingEntry,
@@ -50,9 +52,9 @@ def extract_tacacs_servers(index: SectionIndex, config: FGIdentityConfig) -> Non
     for source in iter_section_edits(index, path):
         evaluation = evaluate_edit(path, source.edit)
         values = source_model_kwargs(evaluation, model_type=FGTACACSServer, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
-        values["secret_configured"] = _secret_present(source.edit, "key")
-        values["secondary_secret_configured"] = _secret_present(source.edit, "secondary-key")
-        values["tertiary_secret_configured"] = _secret_present(source.edit, "tertiary-key")
+        values["secret_configured"] = secret_present(source.edit, "key")
+        values["secondary_secret_configured"] = secret_present(source.edit, "secondary-key")
+        values["tertiary_secret_configured"] = secret_present(source.edit, "tertiary-key")
         for secret_key in ("key", "secondary-key", "tertiary-key"):
             values["raw_extra"].pop(secret_key, None)
         config.tacacs_servers.append(FGTACACSServer(**values))
@@ -64,7 +66,7 @@ def extract_fsso_servers(index: SectionIndex, config: FGIdentityConfig) -> None:
         evaluation = evaluate_edit(path, source.edit)
         values = source_model_kwargs(evaluation, model_type=FGFSSOServer, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["password_configured"] = any(
-            _secret_present(source.edit, key)
+            secret_present(source.edit, key)
             for key in ("password", "password2", "password3", "password4", "password5")
         )
         for secret_key in ("password", "password2", "password3", "password4", "password5"):
@@ -77,7 +79,7 @@ def extract_fsso_pollings(index: SectionIndex, config: FGIdentityConfig) -> None
     for source in iter_section_edits(index, path):
         evaluation = evaluate_edit(path, source.edit)
         values = source_model_kwargs(evaluation, model_type=FGFSSOPollingEntry, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
-        _assign_numeric_id(values, source.edit.name)
-        values["password_configured"] = _secret_present(source.edit, "password")
+        assign_numeric_id(values, source.edit.name)
+        values["password_configured"] = secret_present(source.edit, "password")
         values["raw_extra"].pop("password", None)
         config.fsso_polling_entries.append(FGFSSOPollingEntry(**values))

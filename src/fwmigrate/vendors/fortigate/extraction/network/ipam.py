@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 from fwmigrate.vendors.fortigate.extraction.common import (
-    evaluate_config,
-    evaluate_edit_sequence,
     iter_section_configs,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
-from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
-    _assign_numeric_id,
+from fwmigrate.vendors.fortigate.extraction.evaluation import (
+    evaluate_config,
+    evaluate_edit_sequence,
 )
+from fwmigrate.vendors.fortigate.extraction.primitives import (
+    assign_numeric_id,
+)
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.common.scope import source_scope
 from fwmigrate.vendors.fortigate.model.network.config import FGNetworkConfig
 from fwmigrate.vendors.fortigate.model.network.ipam import (
@@ -49,7 +51,7 @@ def extract_ipam_settings(index: SectionIndex, config: FGNetworkConfig) -> None:
                                     exclusions.setdefault(subedit.name, []).append(subedit)
                     for subname, subedits in exclusions.items():
                         sub = source_model_kwargs(evaluate_edit_sequence(f"{path} pools exclude", subedits), model_type=FGIPAMExclusion)
-                        _assign_numeric_id(sub, subname)
+                        assign_numeric_id(sub, subname)
                         attrs.setdefault("exclusions", []).append(FGIPAMExclusion(**sub))
                 values.setdefault(field, []).append(model(**attrs))
         config.ipam_settings.append(FGSystemIPAM(**values))

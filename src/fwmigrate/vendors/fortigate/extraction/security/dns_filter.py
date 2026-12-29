@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 from fwmigrate.vendors.fortigate.extraction.common import (
-    evaluate_config,
-    evaluate_edit,
     get_child_config,
     iter_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
-from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
-    _assign_numeric_id,
+from fwmigrate.vendors.fortigate.extraction.evaluation import (
+    evaluate_config,
+    evaluate_edit,
 )
+from fwmigrate.vendors.fortigate.extraction.primitives import (
+    assign_numeric_id,
+)
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.security.config import FGSecurityConfig
 from fwmigrate.vendors.fortigate.model.security.dns_filter import (
     FGDNSDomainFilterEntry,
@@ -27,14 +29,14 @@ def extract_dns_domain_filter_tables(index: SectionIndex, config: FGSecurityConf
     for source in iter_section_edits(index, path):
         evaluation = evaluate_edit(path, source.edit)
         values = source_model_kwargs(evaluation, model_type=FGDNSDomainFilterTable, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
-        _assign_numeric_id(values, source.edit.name)
+        assign_numeric_id(values, source.edit.name)
         entries_cfg = get_child_config(source.edit, "entries")
         if entries_cfg is not None:
             values["entries"] = []
             for edit in entries_cfg.edits:
                 child_eval = evaluate_edit(f"{path} entries", edit)
                 child_values = source_model_kwargs(child_eval, model_type=FGDNSDomainFilterEntry)
-                _assign_numeric_id(child_values, edit.name)
+                assign_numeric_id(child_values, edit.name)
                 values["entries"].append(FGDNSDomainFilterEntry(**child_values))
         config.dns_domain_filter_tables.append(FGDNSDomainFilterTable(**values))
 
@@ -68,6 +70,6 @@ def extract_dns_filter_profiles(index: SectionIndex, config: FGSecurityConfig) -
                 for edit in filters_child.edits:
                     child_eval = evaluate_edit(f"{path} ftgd-dns filters", edit)
                     child_values = source_model_kwargs(child_eval, model_type=FGDNSFilterFTGDFilter)
-                    _assign_numeric_id(child_values, edit.name)
+                    assign_numeric_id(child_values, edit.name)
                     values["ftgd_filters"].append(FGDNSFilterFTGDFilter(**child_values))
         config.dns_filter_profiles.append(FGDNSFilterProfile(**values))

@@ -3,21 +3,23 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from fwmigrate.vendors.fortigate.extraction.common import (
-    evaluate_edit,
-    evaluate_edit_sequence,
     get_child_config,
     iter_grouped_section_edits,
     iter_section_edits,
     source_model_kwargs,
 )
+from fwmigrate.vendors.fortigate.extraction.evaluation import (
+    evaluate_edit,
+    evaluate_edit_sequence,
+)
 from fwmigrate.vendors.fortigate.model.routing.config import FGRoutingConfig
 
 if TYPE_CHECKING:
     from fwmigrate.vendors.fortigate.model.routing.config import FGRoutingConfig
-from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
-from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
-    _assign_numeric_id,
+from fwmigrate.vendors.fortigate.extraction.primitives import (
+    assign_numeric_id,
 )
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.routing.filters import (
     FGASPathList,
     FGASPathListRule,
@@ -71,7 +73,7 @@ def extract_prefix_lists(index: SectionIndex, config: FGRoutingConfig, path: str
             for edit in rule_cfg.edits:
                 child_eval = evaluate_edit(f"{path} rule", edit)
                 child_values = source_model_kwargs(child_eval, model_type=FGPrefixListRule)
-                _assign_numeric_id(child_values, edit.name)
+                assign_numeric_id(child_values, edit.name)
                 values["rules"].append(FGPrefixListRule(**child_values))
         config.prefix_lists.append(FGPrefixList(**values))
 
@@ -87,7 +89,7 @@ def extract_route_maps(index: SectionIndex, config: FGRoutingConfig) -> None:
             for edit in rule_cfg.edits:
                 child_eval = evaluate_edit(f"{path} rule", edit)
                 child_values = source_model_kwargs(child_eval, model_type=FGRouteMapRule)
-                _assign_numeric_id(child_values, edit.name)
+                assign_numeric_id(child_values, edit.name)
                 values["rules"].append(FGRouteMapRule(**child_values))
         config.route_maps.append(FGRouteMap(**values))
 
@@ -103,7 +105,7 @@ def extract_as_path_lists(index: SectionIndex, config: FGRoutingConfig) -> None:
             for edit in rule_cfg.edits:
                 child_eval = evaluate_edit(f"{path} rule", edit)
                 child_values = source_model_kwargs(child_eval, model_type=FGASPathListRule)
-                _assign_numeric_id(child_values, edit.name)
+                assign_numeric_id(child_values, edit.name)
                 values["rules"].append(FGASPathListRule(**child_values))
         config.as_path_lists.append(FGASPathList(**values))
 
@@ -119,6 +121,6 @@ def extract_community_lists(index: SectionIndex, config: FGRoutingConfig) -> Non
             for edit in rule_cfg.edits:
                 child_eval = evaluate_edit(f"{path} rule", edit)
                 child_values = source_model_kwargs(child_eval, model_type=FGCommunityListRule)
-                _assign_numeric_id(child_values, edit.name)
+                assign_numeric_id(child_values, edit.name)
                 values["rules"].append(FGCommunityListRule(**child_values))
         config.community_lists.append(FGCommunityList(**values))

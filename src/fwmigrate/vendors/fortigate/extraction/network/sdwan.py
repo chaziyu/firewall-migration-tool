@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 from fwmigrate.vendors.fortigate.extraction.common import (
+    iter_section_configs,
+    source_model_kwargs,
+)
+from fwmigrate.vendors.fortigate.extraction.evaluation import (
     evaluate_config,
     evaluate_edit,
     evaluate_edit_sequence,
-    iter_section_configs,
-    source_model_kwargs,
 )
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.network.config import FGNetworkConfig

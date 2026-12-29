@@ -2,14 +2,17 @@ from __future__ import annotations
 
 from fwmigrate.vendors.fortigate.extraction.common import (
     combine_source_edits,
-    evaluate_edit_sequence,
     get_child_config,
     iter_grouped_section_edits,
     source_model_kwargs,
 )
+from fwmigrate.vendors.fortigate.extraction.evaluation import (
+    evaluate_edit_sequence,
+)
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.security.config import FGSecurityConfig
 from fwmigrate.vendors.fortigate.model.security.dlp import FGDLPRecord
+from fwmigrate.vendors.fortigate.security.extraction import sanitize_source_attributes
 
 
 def _record_fields(evaluation, name, vdom, *, scope=None, parents=()):
@@ -30,7 +33,7 @@ def extract_dlp_configuration(index: SectionIndex, config: FGSecurityConfig) -> 
         for source, edits in iter_grouped_section_edits(index, path):
             combined = combine_source_edits(edits)
             evaluation = evaluate_edit_sequence(path, edits)
-            values = dict(evaluation.values)
+            values = sanitize_source_attributes(evaluation.values, preserve_keys=True)
             children = []
             child_names = {
                 "dlp profile": ("rule",),
@@ -49,7 +52,9 @@ def extract_dlp_configuration(index: SectionIndex, config: FGSecurityConfig) -> 
                             child_values["file_type"] = [int(value) if value.isdecimal() else value for value in child_values["file_type"]]
                         child_values["id"] = int(edit.name) if edit.name.isdigit() else None
                         child_values["source_path"] = child_path
-                        child_values["values"] = dict(child_eval.values)
+                        child_values["values"] = sanitize_source_attributes(
+                            child_eval.values, preserve_keys=True
+                        )
                         child_values["explicit_fields"] = set(child_eval.explicit_fields)
                         children.append(FGDLPRecord(**child_values))
             record_values = _record_fields(evaluation, source.edit.name, source.vdom, scope=source.source_scope, parents=source.parent_objects)

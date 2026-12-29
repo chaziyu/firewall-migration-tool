@@ -4,18 +4,21 @@ from collections.abc import Iterable
 
 from fwmigrate.vendors.fortigate.extraction.common import (
     combine_source_edits,
-    evaluate_edit,
-    evaluate_edit_sequence,
     get_child_config,
     iter_grouped_section_edits,
     iter_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
-from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
-    _extract_config_settings,
-    _secret_present,
+from fwmigrate.vendors.fortigate.extraction.evaluation import (
+    evaluate_edit,
+    evaluate_edit_sequence,
 )
+from fwmigrate.vendors.fortigate.extraction.primitives import (
+    assign_numeric_id,
+    extract_settings,
+    secret_present,
+)
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.identity.config import FGIdentityConfig
 from fwmigrate.vendors.fortigate.model.identity.fsso import FGFSSOGroup
 from fwmigrate.vendors.fortigate.model.identity.user import (
@@ -172,10 +175,7 @@ def _extract_group_matches(
             model_type=FGUserGroupMatch,
         )
 
-        _set_structural_id(
-            attributes,
-            edit.name,
-        )
+        assign_numeric_id(attributes, edit.name, set_source_key=False)
 
         result.append(
             FGUserGroupMatch(**attributes)
@@ -202,10 +202,7 @@ def _extract_group_guests(
             model_type=FGUserGroupGuest,
         )
 
-        _set_structural_id(
-            attributes,
-            edit.name,
-        )
+        assign_numeric_id(attributes, edit.name, set_source_key=False)
 
         secret_state = _secret_presence(
             edit.commands,
@@ -291,17 +288,6 @@ def _remove_secret_values(
         )
 
 
-def _set_structural_id(
-    attributes: dict,
-    raw_id: str,
-) -> None:
-    try:
-        attributes["id"] = int(raw_id)
-    except ValueError:
-        attributes["id"] = None
-        attributes["raw_extra"][
-            "unparsed_id"
-        ] = raw_id
 
 
 def extract_guest_users(index: SectionIndex, config: FGIdentityConfig) -> None:
@@ -310,10 +296,10 @@ def extract_guest_users(index: SectionIndex, config: FGIdentityConfig) -> None:
         evaluation = evaluate_edit(path, source.edit)
         values = source_model_kwargs(evaluation, model_type=FGGuestUser, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["id"] = source.edit.name
-        values["password_configured"] = _secret_present(source.edit, "password")
+        values["password_configured"] = secret_present(source.edit, "password")
         values["raw_extra"].pop("password", None)
         config.guest_users.append(FGGuestUser(**values))
 
 
 def extract_user_settings(index: SectionIndex, config: FGIdentityConfig) -> None:
-    _extract_config_settings(index, config, 'user setting', 'user_settings', FGUserSettings)
+    extract_settings(index, config, 'user setting', 'user_settings', FGUserSettings)

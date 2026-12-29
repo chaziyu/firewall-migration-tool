@@ -1,15 +1,18 @@
 from __future__ import annotations
 
 from fwmigrate.vendors.fortigate.extraction.common import (
-    evaluate_config,
-    evaluate_edit,
-    evaluate_edit_sequence,
     get_child_config,
     iter_grouped_section_edits,
     iter_section_configs,
     iter_section_edits,
     source_model_kwargs,
 )
+from fwmigrate.vendors.fortigate.extraction.evaluation import (
+    evaluate_config,
+    evaluate_edit,
+    evaluate_edit_sequence,
+)
+from fwmigrate.vendors.fortigate.extraction.primitives import assign_numeric_id
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.vpn.config import FGVPNConfig
 from fwmigrate.vendors.fortigate.model.vpn.ssl_vpn import (
@@ -169,10 +172,7 @@ def _extract_authentication_rules(
             model_type=FGSSLVPNAuthenticationRule,
         )
 
-        _set_structural_id(
-            attributes,
-            edit.name,
-        )
+        assign_numeric_id(attributes, edit.name, set_source_key=False)
 
         result.append(
             FGSSLVPNAuthenticationRule(
@@ -274,10 +274,7 @@ def _extract_host_check_items(
             model_type=FGSSLVPNHostCheckItem,
         )
 
-        _set_structural_id(
-            attributes,
-            edit.name,
-        )
+        assign_numeric_id(attributes, edit.name, set_source_key=False)
 
         result.append(
             FGSSLVPNHostCheckItem(
@@ -286,16 +283,3 @@ def _extract_host_check_items(
         )
 
     return result
-
-
-def _set_structural_id(
-    attributes: dict,
-    raw_id: str,
-) -> None:
-    try:
-        attributes["id"] = int(raw_id)
-    except ValueError:
-        attributes["id"] = None
-        attributes["raw_extra"][
-            "unparsed_id"
-        ] = raw_id

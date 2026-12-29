@@ -3,10 +3,10 @@ from __future__ import annotations
 from fwmigrate.vendors.fortigate.extraction.firewall.policy_helpers import (
     _extract_numbered_policies,
 )
-from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
-from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
-    _simple_edits,
+from fwmigrate.vendors.fortigate.extraction.primitives import (
+    extract_named_or_numbered_edits,
 )
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.identity.authentication import (
     FGAuthenticationRule,
     FGAuthenticationScheme,
@@ -16,11 +16,11 @@ from fwmigrate.vendors.fortigate.model.identity.config import FGIdentityConfig
 
 
 def extract_authentication_rules(index: SectionIndex, config: FGIdentityConfig) -> None:
-    _simple_edits(index, config, 'authentication rule', 'authentication_rules', FGAuthenticationRule)
+    extract_named_or_numbered_edits(index, config, 'authentication rule', 'authentication_rules', FGAuthenticationRule)
 
 
 def extract_authentication_schemes(index: SectionIndex, config: FGIdentityConfig) -> None:
-    _simple_edits(index, config, 'authentication scheme', 'authentication_schemes', FGAuthenticationScheme)
+    extract_named_or_numbered_edits(index, config, 'authentication scheme', 'authentication_schemes', FGAuthenticationScheme)
 
 
 def extract_auth_policies(index: SectionIndex, config: FGIdentityConfig) -> None:

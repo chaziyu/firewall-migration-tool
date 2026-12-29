@@ -2,11 +2,13 @@ from __future__ import annotations
 
 from fwmigrate.vendors.fortigate.extraction.common import (
     combine_source_edits,
-    evaluate_edit,
-    evaluate_edit_sequence,
     get_child_config,
     iter_grouped_section_edits,
     source_model_kwargs,
+)
+from fwmigrate.vendors.fortigate.extraction.evaluation import (
+    evaluate_edit,
+    evaluate_edit_sequence,
 )
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.automation.config import FGAutomationConfig
@@ -16,6 +18,7 @@ from fwmigrate.vendors.fortigate.model.automation.stitch import (
     FGAutomationStitchAction,
     FGAutomationTrigger,
 )
+from fwmigrate.vendors.fortigate.security.extraction import sanitize_source_attributes
 
 _SENSITIVE_ACTION_FIELDS = ("script", "http_url", "http_headers", "http_body", "email_body", "email_to", "email_from", "email_subject", "uri", "message", "aws_api_key", "alicloud_access_key_secret")
 
@@ -40,11 +43,18 @@ def extract_automation_configuration(index: SectionIndex, config: FGAutomationCo
         field_cfg = get_child_config(edit, "fields")
         fields = []
         if field_cfg is not None:
-            fields = [dict(evaluate_edit("system automation-trigger fields", edit).values, id=edit.name) for edit in field_cfg.edits]
+            fields = [
+                dict(sanitize_source_attributes(
+                    evaluate_edit("system automation-trigger fields", edit).values,
+                    preserve_keys=True,
+                ), id=edit.name)
+                for edit in field_cfg.edits
+            ]
         config.automation_triggers.append(FGAutomationTrigger(
             **_context(evaluation, source, FGAutomationTrigger),
             name=source.edit.name, vdom=source.vdom, trigger_type=_value(values, "trigger_type"),
-            event_type=_value(values, "event_type"), fields=fields, values=values,
+            event_type=_value(values, "event_type"), fields=fields,
+            values=sanitize_source_attributes(values, preserve_keys=True),
             explicit_fields=set(evaluation.explicit_fields), cli_scope=source.cli_scope,
         ))
 
@@ -70,7 +80,8 @@ def extract_automation_configuration(index: SectionIndex, config: FGAutomationCo
             email_from_configured=presence["email_from"], uri_configured=presence["uri"],
             aws_api_key_configured=presence["aws_api_key"],
             alicloud_access_key_secret_configured=presence["alicloud_access_key_secret"],
-            values=values, explicit_fields=set(evaluation.explicit_fields), cli_scope=source.cli_scope,
+            values=sanitize_source_attributes(values, preserve_keys=True),
+            explicit_fields=set(evaluation.explicit_fields), cli_scope=source.cli_scope,
         ))
 
     for source, edits in iter_grouped_section_edits(index, "system automation-stitch"):
@@ -91,6 +102,7 @@ def extract_automation_configuration(index: SectionIndex, config: FGAutomationCo
         config.automation_stitches.append(FGAutomationStitch(
             **_context(evaluation, source, FGAutomationStitch),
             name=source.edit.name, vdom=source.vdom, status=_value(values, "status"),
-            trigger=_value(values, "trigger"), actions=actions, values=values,
+            trigger=_value(values, "trigger"), actions=actions,
+            values=sanitize_source_attributes(values, preserve_keys=True),
             explicit_fields=set(evaluation.explicit_fields), cli_scope=source.cli_scope,
         ))

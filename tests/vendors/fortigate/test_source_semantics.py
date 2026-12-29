@@ -5,6 +5,7 @@ import pytest
 from fwmigrate.vendors.fortigate.command_evaluator import CommandEvaluation
 from fwmigrate.vendors.fortigate import command_evaluator
 from fwmigrate.vendors.fortigate.extraction import common
+from fwmigrate.vendors.fortigate.extraction import evaluation
 from fwmigrate.vendors.fortigate.extraction.source_metadata import capture_source_metadata
 from fwmigrate.vendors.fortigate.model.network.zone import FGZone
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
@@ -226,22 +227,22 @@ def test_multi_edit_sequence_uses_list_input_and_extraction_cache(monkeypatch):
     from fwmigrate.vendors.fortigate.nodes import CommandNode, EditNode
 
     calls = []
-    original = common.evaluate_commands
+    original = evaluation.evaluate_commands
 
     def capture(commands, **kwargs):
         calls.append(commands)
         return original(commands, **kwargs)
 
-    monkeypatch.setattr(common, "evaluate_commands", capture)
+    monkeypatch.setattr(evaluation, "evaluate_commands", capture)
     edits = (
         EditNode("ldap", commands=[CommandNode("set", "server", ["first"])]),
         EditNode("ldap", commands=[CommandNode("set", "port", ["389"])]),
     )
-    cache = common.CommandEvaluationCache()
+    cache = evaluation.CommandEvaluationCache()
 
-    with common.use_evaluation_cache(cache):
-        first = common.evaluate_edit_sequence("user ldap", edits)
-        second = common.evaluate_edit_sequence("user ldap", edits)
+    with evaluation.use_evaluation_cache(cache):
+        first = evaluation.evaluate_edit_sequence("user ldap", edits)
+        second = evaluation.evaluate_edit_sequence("user ldap", edits)
 
     assert first is second
     assert len(calls) == 1

@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 from fwmigrate.vendors.fortigate.extraction.common import (
-    evaluate_config,
-    evaluate_edit,
     iter_section_configs,
     iter_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
-from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
-    _secret_present,
+from fwmigrate.vendors.fortigate.extraction.evaluation import (
+    evaluate_config,
+    evaluate_edit,
 )
+from fwmigrate.vendors.fortigate.extraction.primitives import (
+    secret_present,
+)
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.certificates.config import FGCertificateConfig
 from fwmigrate.vendors.fortigate.model.certificates.ssh import (
     FGSSHLocalCredential,
@@ -35,6 +37,6 @@ def extract_ssh_configuration(index: SectionIndex, config: FGCertificateConfig) 
                 name=source.edit.name,
                 secret_flags={"private-key": "private_key_configured", "password": "password_configured"},
                 source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
-            values["public_key_configured"] = _secret_present(source.edit, "public-key")
+            values["public_key_configured"] = secret_present(source.edit, "public-key")
             values["raw_extra"].pop("public-key", None)
             destination.append(FGSSHLocalCredential(**values))

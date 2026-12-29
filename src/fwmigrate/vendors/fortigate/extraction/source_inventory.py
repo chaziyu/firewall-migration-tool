@@ -4,6 +4,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
+from fwmigrate.vendors.fortigate.extraction.evaluation import (
+    evaluate_config,
+    evaluate_edit,
+)
 
 from ..model.common.scope import source_scope
 from ..model.common.source_identity import FGSourceIdentity
@@ -16,7 +20,6 @@ from ..security.extraction import (
     classify_source_key,
     sanitize_source_value,
 )
-from .common import evaluate_config, evaluate_edit
 from .section_index import SectionIndex
 
 

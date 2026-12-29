@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 from fwmigrate.vendors.fortigate.extraction.common import (
-    evaluate_edit,
     get_child_config,
     iter_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
-from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
-    _assign_numeric_id,
+from fwmigrate.vendors.fortigate.extraction.evaluation import (
+    evaluate_edit,
 )
+from fwmigrate.vendors.fortigate.extraction.primitives import (
+    assign_numeric_id,
+)
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.objects.address_templates import (
     FGAddress6Template,
     FGAddress6TemplateSegment,
@@ -30,7 +32,7 @@ def extract_address6_templates(index: SectionIndex, config: FGObjectConfig) -> N
                 segment_path = f"{path} subnet-segment"
                 segment_eval = evaluate_edit(segment_path, edit)
                 segment_values = source_model_kwargs(segment_eval, model_type=FGAddress6TemplateSegment)
-                _assign_numeric_id(segment_values, edit.name)
+                assign_numeric_id(segment_values, edit.name)
                 child = get_child_config(edit, "values")
                 if child is not None:
                     segment_values["values"] = []

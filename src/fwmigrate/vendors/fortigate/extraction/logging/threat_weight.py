@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 from fwmigrate.vendors.fortigate.extraction.common import (
-    evaluate_config,
-    evaluate_edit,
     get_child_config,
     iter_section_configs,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
-from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
-    _assign_numeric_id,
+from fwmigrate.vendors.fortigate.extraction.evaluation import (
+    evaluate_config,
+    evaluate_edit,
 )
+from fwmigrate.vendors.fortigate.extraction.primitives import (
+    assign_numeric_id,
+)
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.logging.config import FGLoggingConfig
 from fwmigrate.vendors.fortigate.model.logging.threat_weight import (
     FGLogThreatWeight,
@@ -42,7 +44,7 @@ def extract_log_threat_weight(index: SectionIndex, config: FGLoggingConfig) -> N
                 for edit in cat_cfg.edits:
                     edit_eval = evaluate_edit(f"{path} {cat_name}", edit)
                     edit_vals = source_model_kwargs(edit_eval, model_type=FGThreatWeightCategoryEntry)
-                    _assign_numeric_id(edit_vals, edit.name)
+                    assign_numeric_id(edit_vals, edit.name)
                     entries.append(FGThreatWeightCategoryEntry(**edit_vals))
                 values[cat_name] = entries
         config.log_threat_weights.append(FGLogThreatWeight(**values))

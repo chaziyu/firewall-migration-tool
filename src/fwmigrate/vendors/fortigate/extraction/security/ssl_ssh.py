@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 from fwmigrate.vendors.fortigate.extraction.common import (
-    evaluate_config,
-    evaluate_edit,
     get_child_config,
     iter_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
-from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
-    _assign_numeric_id,
+from fwmigrate.vendors.fortigate.extraction.evaluation import (
+    evaluate_config,
+    evaluate_edit,
 )
+from fwmigrate.vendors.fortigate.extraction.primitives import (
+    assign_numeric_id,
+)
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.security.config import FGSecurityConfig
 from fwmigrate.vendors.fortigate.model.security.ssl_ssh import (
     FGSSLSSHExemption,
@@ -39,6 +41,6 @@ def extract_ssl_ssh_profiles(index: SectionIndex, config: FGSecurityConfig) -> N
             for edit in exemptions_cfg.edits:
                 child_eval = evaluate_edit(f"{path} ssl-exempt", edit)
                 child_values = source_model_kwargs(child_eval, model_type=FGSSLSSHExemption)
-                _assign_numeric_id(child_values, edit.name)
+                assign_numeric_id(child_values, edit.name)
                 values["exemptions"].append(FGSSLSSHExemption(**child_values))
         config.ssl_ssh_profiles.append(FGSSLSSHProfile(**values))

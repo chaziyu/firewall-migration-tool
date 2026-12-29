@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 from fwmigrate.vendors.fortigate.extraction.common import (
-    evaluate_edit,
     get_child_config,
     iter_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
-from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
-    _assign_numeric_id,
+from fwmigrate.vendors.fortigate.extraction.evaluation import (
+    evaluate_edit,
 )
+from fwmigrate.vendors.fortigate.extraction.primitives import (
+    assign_numeric_id,
+)
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.network.config import FGNetworkConfig
 from fwmigrate.vendors.fortigate.model.network.dhcp import (
     FGDHCPExcludeRange,
@@ -116,10 +118,7 @@ def _extract_ip_ranges(
             model_type=FGDHCPIPRange,
         )
 
-        _set_structural_id(
-            attributes,
-            edit.name,
-        )
+        assign_numeric_id(attributes, edit.name)
 
         result.append(
             FGDHCPIPRange(**attributes)
@@ -148,10 +147,7 @@ def _extract_exclude_ranges(
             model_type=FGDHCPExcludeRange,
         )
 
-        _set_structural_id(
-            attributes,
-            edit.name,
-        )
+        assign_numeric_id(attributes, edit.name)
 
         result.append(
             FGDHCPExcludeRange(**attributes)
@@ -180,10 +176,7 @@ def _extract_reserved_addresses(
             model_type=FGDHCPReservedAddress,
         )
 
-        _set_structural_id(
-            attributes,
-            edit.name,
-        )
+        assign_numeric_id(attributes, edit.name)
 
         result.append(
             FGDHCPReservedAddress(**attributes)
@@ -192,23 +185,6 @@ def _extract_reserved_addresses(
     return result
 
 
-def _set_structural_id(
-    attributes: dict,
-    raw_id: str,
-) -> None:
-    """
-    Preserve FortiGate `edit <id>` identity without
-    discarding malformed source entries.
-    """
-
-    attributes["source_key"] = raw_id
-    try:
-        attributes["id"] = int(raw_id)
-    except ValueError:
-        attributes["id"] = None
-        attributes["raw_extra"][
-            "unparsed_id"
-        ] = raw_id
 
 
 def extract_dhcp6_servers(index: SectionIndex, config: FGNetworkConfig) -> None:
@@ -217,7 +193,7 @@ def extract_dhcp6_servers(index: SectionIndex, config: FGNetworkConfig) -> None:
         values = source_model_kwargs(
             evaluate_edit(path, source.edit), model_type=FGDHCPv6Server, vdom=source.vdom,
             source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
-        _assign_numeric_id(values, source.edit.name)
+        assign_numeric_id(values, source.edit.name)
         for child_name, field, model_type in (
             ("ip-range", "ip_ranges", FGDHCPv6Range),
             ("prefix-range", "prefix_ranges", FGDHCPv6PrefixRange),
@@ -231,7 +207,7 @@ def extract_dhcp6_servers(index: SectionIndex, config: FGNetworkConfig) -> None:
                 item = source_model_kwargs(
                     evaluate_edit(f"{path} {child_name}", edit), model_type=model_type,
                 )
-                _assign_numeric_id(item, edit.name)
+                assign_numeric_id(item, edit.name)
                 rows.append(model_type(**item))
             values[field] = rows
         config.dhcp_servers.append(FGDHCPv6Server(**values))

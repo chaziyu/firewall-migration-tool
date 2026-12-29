@@ -24,7 +24,8 @@ from scripts.build.build_native_exts import native_extension_modules
 # Single-file pure-computation modules (never use --include-package on PEP 420 namespaces).
 TARGET_MODULES: tuple[str, ...] = (
     "fwmigrate.vendors.fortigate.extraction.source_inventory",
-    "fwmigrate.vendors.fortigate.extraction.selected_sections.shared",
+    "fwmigrate.vendors.fortigate.extraction.primitives",
+    "fwmigrate.vendors.fortigate.extraction.evaluation",
     "fwmigrate.vendors.fortigate.extraction.certificates.certificate",
     "fwmigrate.vendors.fortigate.extraction.certificates.keytab",
     "fwmigrate.vendors.fortigate.extraction.certificates.kmip",

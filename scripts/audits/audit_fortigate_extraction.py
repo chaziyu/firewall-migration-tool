@@ -24,8 +24,8 @@ from fwmigrate.vendors.fortigate.extraction.coverage import (
     find_typed_source_object,
 )
 from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
-from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
+from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.vendors.fortigate.section_registry import SECTION_REGISTRY
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -64,7 +64,7 @@ def _handler_paths(specs):
     def profile(frame, event, arg):
         if event != "call" or frame.f_code.co_name not in (
             "evaluate_edit", "evaluate_edit_sequence", "evaluate_config",
-        ) or not frame.f_globals.get("__name__", "").endswith("extraction.common"):
+        ) or not frame.f_globals.get("__name__", "").endswith("extraction.evaluation"):
             return
         path = frame.f_locals["section_path"]
         caller = frame.f_back
@@ -74,7 +74,7 @@ def _handler_paths(specs):
             if module.endswith(".extraction.extractor"):
                 break
             if ".extraction." in module and not module.endswith((
-                ".common", ".section_index", ".source_inventory",
+                ".common", ".evaluation", ".section_index", ".source_inventory",
             )):
                 stack.append(module.split(".extraction.", 1)[1] + ":" + caller.f_code.co_name)
             caller = caller.f_back
@@ -132,7 +132,7 @@ def _edit_mode(spec, handlers):
             if function is not None:
                 sources.append(inspect.getsource(function))
     text = "\n".join(sources)
-    if "iter_grouped_section_edits" in text or "_simple_edits" in text:
+    if "iter_grouped_section_edits" in text or "extract_named_or_numbered_edits" in text:
         return "grouped edits in source order"
     if "iter_section_edits" in text:
         return "individual edits in source order"

@@ -1,18 +1,20 @@
 from __future__ import annotations
 
 from fwmigrate.vendors.fortigate.extraction.common import (
-    evaluate_config,
-    evaluate_edit,
     get_child_config,
     iter_section_configs,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
-from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
-    _assign_numeric_id,
-    _has_config_evidence,
-    _secret_present,
+from fwmigrate.vendors.fortigate.extraction.evaluation import (
+    evaluate_config,
+    evaluate_edit,
 )
+from fwmigrate.vendors.fortigate.extraction.primitives import (
+    _has_config_evidence,
+    assign_numeric_id,
+    secret_present,
+)
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.routing.bgp import (
     FGBGPNeighbor,
     FGBGPNetwork,
@@ -50,7 +52,7 @@ def extract_bgp_settings(index: SectionIndex, config: FGRoutingConfig) -> None:
                     child_eval = evaluate_edit(sub_path, edit)
                     child_values = source_model_kwargs(child_eval, model_type=FGBGPNeighbor)
                     child_values["ip"] = edit.name
-                    child_values["password_configured"] = _secret_present(edit, "password")
+                    child_values["password_configured"] = secret_present(edit, "password")
                     child_values["raw_extra"].pop("password", None)
                     values[field_name].append(FGBGPNeighbor(**child_values))
         for child_name, field_name, sub_path in (
@@ -63,7 +65,7 @@ def extract_bgp_settings(index: SectionIndex, config: FGRoutingConfig) -> None:
                 for edit in child.edits:
                     child_eval = evaluate_edit(sub_path, edit)
                     child_values = source_model_kwargs(child_eval, model_type=FGBGPNetwork)
-                    _assign_numeric_id(child_values, edit.name)
+                    assign_numeric_id(child_values, edit.name)
                     values[field_name].append(FGBGPNetwork(**child_values))
         for child_name, field_name, sub_path in (
             ("redistribute", "redistribute", f"{path} redistribute"),
@@ -100,7 +102,7 @@ def extract_ospf_settings(index: SectionIndex, config: FGRoutingConfig) -> None:
             for edit in intf_cfg.edits:
                 child_eval = evaluate_edit(f"{path} ospf-interface", edit)
                 child_values = source_model_kwargs(child_eval, model_type=FGOSPFInterface, name=edit.name)
-                child_values["auth_key_configured"] = _secret_present(edit, "authentication-key")
+                child_values["auth_key_configured"] = secret_present(edit, "authentication-key")
                 child_values["raw_extra"].pop("authentication-key", None)
                 values["ospf_interfaces"].append(FGOSPFInterface(**child_values))
         net_cfg = get_child_config(source.config, "network")
@@ -109,7 +111,7 @@ def extract_ospf_settings(index: SectionIndex, config: FGRoutingConfig) -> None:
             for edit in net_cfg.edits:
                 child_eval = evaluate_edit(f"{path} network", edit)
                 child_values = source_model_kwargs(child_eval, model_type=FGOSPFNetwork)
-                _assign_numeric_id(child_values, edit.name)
+                assign_numeric_id(child_values, edit.name)
                 values["networks"].append(FGOSPFNetwork(**child_values))
         redist_cfg = get_child_config(source.config, "redistribute")
         if redist_cfg is not None:

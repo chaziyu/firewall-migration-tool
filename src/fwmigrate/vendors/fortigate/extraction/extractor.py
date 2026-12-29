@@ -6,6 +6,10 @@ from fwmigrate.source_reporting.metrics import SourceReportMetrics
 from fwmigrate.vendors.fortigate.extraction.automation.stitch import (
     extract_automation_configuration,
 )
+from fwmigrate.vendors.fortigate.extraction.evaluation import (
+    CommandEvaluationCache,
+    use_evaluation_cache,
+)
 from fwmigrate.vendors.fortigate.extraction.firewall.dos_policy import (
     extract_dos_policies,
 )
@@ -82,7 +86,6 @@ from fwmigrate.vendors.fortigate.extraction.vpn.ssl_vpn import (
 from ..model._collections import iter_source_collections
 from ..model.config import FortiGateConfig
 from ..nodes import FortiGateConfigTree
-from .common import CommandEvaluationCache, use_evaluation_cache
 from .result import ExtractionResult
 from .section_index import SectionIndex
 from .selected_sections.registry import extract_selected_sections

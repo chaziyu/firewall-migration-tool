@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 from fwmigrate.vendors.fortigate.extraction.common import (
-    evaluate_config,
-    evaluate_edit_sequence,
     iter_section_configs,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
-from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
-    _assign_numeric_id,
+from fwmigrate.vendors.fortigate.extraction.evaluation import (
+    evaluate_config,
+    evaluate_edit_sequence,
 )
+from fwmigrate.vendors.fortigate.extraction.primitives import (
+    assign_numeric_id,
+)
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.common.scope import source_scope
 from fwmigrate.vendors.fortigate.model.logging.config import FGLoggingConfig
 from fwmigrate.vendors.fortigate.model.logging.netflow import (
@@ -38,6 +40,6 @@ def extract_netflow_settings(index: SectionIndex, config: FGLoggingConfig) -> No
         for name, edits in collector_edits.items():
             evaluation = evaluate_edit_sequence(f"{path} collectors", edits)
             attrs = source_model_kwargs(evaluation, model_type=FGNetflowCollector)
-            _assign_numeric_id(attrs, name)
+            assign_numeric_id(attrs, name)
             values.setdefault("collectors", []).append(FGNetflowCollector(**attrs))
         config.netflow_settings.append(FGSystemNetflow(**values))

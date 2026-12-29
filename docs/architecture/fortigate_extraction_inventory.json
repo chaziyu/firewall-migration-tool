@@ -49,7 +49,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "system.email:extract_email_settings",
-        "selected_sections.shared:_extract_config_settings"
+        "primitives:extract_settings"
       ]
     ],
     "destination": "system.email_alert_settings",
@@ -607,7 +607,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "identity.authentication:extract_authentication_rules",
-        "selected_sections.shared:_simple_edits"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "identity.authentication_rules",
@@ -636,7 +636,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "identity.authentication:extract_authentication_schemes",
-        "selected_sections.shared:_simple_edits"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "identity.authentication_schemes",
@@ -1547,7 +1547,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "security.email_filter:extract_email_filter_profiles",
-        "selected_sections.shared:_simple_edits"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "security.email_filter_profiles",
@@ -2420,7 +2420,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "nat.vip:extract_ldb_monitors",
-        "selected_sections.shared:_simple_edits"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "nat.ldb_monitors",
@@ -2629,7 +2629,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "system.diagnostics:extract_on_demand_sniffers",
-        "selected_sections.shared:_simple_edits"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "system.on_demand_sniffers",
@@ -3444,7 +3444,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "objects.proxy_address:extract_proxy_addresses",
-        "selected_sections.shared:_simple_edits"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "objects.proxy_addresses",
@@ -3552,7 +3552,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "objects.vendor_metadata:extract_firewall_regions",
-        "selected_sections.shared:_simple_edits"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "objects.firewall_regions",
@@ -3843,7 +3843,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "network.traffic_shaping:extract_traffic_shapers",
-        "selected_sections.shared:_simple_edits"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "network.traffic_shapers",
@@ -4496,7 +4496,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "objects.vendor_metadata:extract_vendor_macs",
-        "selected_sections.shared:_simple_edits"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "objects.vendor_macs",
@@ -5030,7 +5030,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "security.ips:extract_ips_settings",
-        "selected_sections.shared:_extract_config_settings"
+        "primitives:extract_settings"
       ]
     ],
     "destination": "security.ips_settings",
@@ -5228,7 +5228,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "logging.fortiguard:extract_log_fortiguard_settings",
-        "selected_sections.shared:_extract_config_settings"
+        "primitives:extract_settings"
       ]
     ],
     "destination": "logging.log_fortiguard_settings",
@@ -5256,7 +5256,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "logging.settings:extract_log_memory_settings",
-        "selected_sections.shared:_extract_config_settings"
+        "primitives:extract_settings"
       ]
     ],
     "destination": "logging.log_memory_settings",
@@ -5305,7 +5305,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "logging.settings:extract_log_settings",
-        "selected_sections.shared:_extract_config_settings"
+        "primitives:extract_settings"
       ]
     ],
     "destination": "logging.log_settings",
@@ -6435,7 +6435,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "routing.ospf:extract_ospf_ipv6_settings",
-        "selected_sections.shared:_extract_config_settings"
+        "primitives:extract_settings"
       ]
     ],
     "destination": "routing.ospf_ipv6_settings",
@@ -6706,7 +6706,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "routing.rip:extract_rip_settings",
-        "selected_sections.shared:_extract_config_settings"
+        "primitives:extract_settings"
       ]
     ],
     "destination": "routing.rip_settings",
@@ -6826,7 +6826,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "routing.settings:extract_router_settings",
-        "selected_sections.shared:_extract_config_settings"
+        "primitives:extract_settings"
       ]
     ],
     "destination": "routing.router_settings",
@@ -7014,7 +7014,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "switching.policies:extract_switch_lldp_profiles",
-        "selected_sections.shared:_simple_edits"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "switching.switch_lldp_profiles",
@@ -7226,7 +7226,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "switching.policies:extract_switch_port_policies",
-        "selected_sections.shared:_simple_edits"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "switching.switch_port_policies",
@@ -7255,7 +7255,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "switching.policies:extract_switch_qos_policies",
-        "selected_sections.shared:_simple_edits"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "switching.switch_qos_policies",
@@ -7289,7 +7289,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "switching.policies:extract_switch_8021x_policies",
-        "selected_sections.shared:_simple_edits"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "switching.switch_8021x_policies",
@@ -7317,7 +7317,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "switching.policies:extract_switch_local_access_policies",
-        "selected_sections.shared:_simple_edits"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "switching.switch_local_access_policies",
@@ -7351,7 +7351,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "switching.policies:extract_switch_vlan_policies",
-        "selected_sections.shared:_simple_edits"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "switching.switch_vlan_policies",
@@ -7647,7 +7647,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "system.diagnostics:extract_affinity_interrupts",
-        "selected_sections.shared:_simple_edits"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "system.affinity_interrupts",
@@ -8182,7 +8182,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "system.dns:extract_dns_settings",
-        "selected_sections.shared:_extract_tuple_config_settings"
+        "primitives:extract_settings"
       ]
     ],
     "destination": "system.dns_settings",
@@ -8370,7 +8370,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "system.fortiguard:extract_fortiguard_settings",
-        "selected_sections.shared:_extract_config_settings"
+        "primitives:extract_settings"
       ]
     ],
     "destination": "system.fortiguard",
@@ -8436,7 +8436,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "system.settings:extract_global_settings",
-        "selected_sections.shared:_extract_tuple_config_settings"
+        "primitives:extract_settings"
       ]
     ],
     "destination": "system.global_settings",
@@ -9931,7 +9931,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "identity.password_policy:extract_system_password_policies",
-        "selected_sections.shared:_extract_config_settings"
+        "primitives:extract_settings"
       ]
     ],
     "destination": "identity.system_password_policies",
@@ -9960,7 +9960,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "switching.local_switch:extract_physical_switches",
-        "selected_sections.shared:_simple_edits"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "switching.physical_switches",
@@ -10280,7 +10280,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "system.diagnostics:extract_serial_ports",
-        "selected_sections.shared:_simple_edits"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "system.serial_ports",
@@ -10378,7 +10378,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "system.settings:extract_system_settings",
-        "selected_sections.shared:_extract_config_settings"
+        "primitives:extract_settings"
       ]
     ],
     "destination": "system.system_settings",
@@ -10488,7 +10488,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "system.snmp:extract_snmp_sysinfo_settings",
-        "selected_sections.shared:_extract_config_settings"
+        "primitives:extract_settings"
       ]
     ],
     "destination": "system.snmp_sysinfo",
@@ -10565,7 +10565,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "system.storage:extract_system_storage_entries",
-        "selected_sections.shared:_simple_edits"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "system.system_storage_entries",
@@ -11415,7 +11415,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "identity.nac:extract_nac_policies",
-        "selected_sections.shared:_simple_edits"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "identity.nac_policies",
@@ -11456,7 +11456,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "identity.password_policy:extract_password_policies",
-        "selected_sections.shared:_simple_edits"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "identity.password_policies",
@@ -11554,7 +11554,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "identity.saml:extract_saml_servers",
-        "selected_sections.shared:_simple_edits"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "identity.saml_servers",
@@ -11600,7 +11600,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "identity.user:extract_user_settings",
-        "selected_sections.shared:_extract_config_settings"
+        "primitives:extract_settings"
       ]
     ],
     "destination": "identity.user_settings",
@@ -11666,7 +11666,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "security.virtual_patch:extract_virtual_patch_profiles",
-        "selected_sections.shared:_simple_edits"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "security.virtual_patch_profiles",
@@ -13753,7 +13753,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "security.web_filter:extract_web_filter_local_categories",
-        "selected_sections.shared:_simple_edits"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "security.web_filter_local_categories",
@@ -13783,7 +13783,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "security.web_filter:extract_web_filter_local_ratings",
-        "selected_sections.shared:_simple_edits"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "security.web_filter_local_ratings",
@@ -13821,7 +13821,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "security.web_filter:extract_web_filter_overrides",
-        "selected_sections.shared:_simple_edits"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "security.web_filter_overrides",
@@ -14049,7 +14049,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "security.web_filter:extract_web_filter_search_engines",
-        "selected_sections.shared:_simple_edits"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "security.web_filter_search_engines",
@@ -14251,7 +14251,7 @@
       [
         "selected_sections.registry:extract_selected_sections",
         "wireless.profiles:extract_wids_profiles",
-        "selected_sections.shared:_simple_edits"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "wireless.wids_profiles",

@@ -4,11 +4,13 @@ from collections.abc import Iterable
 
 from fwmigrate.vendors.fortigate.extraction.common import (
     combine_source_edits,
-    evaluate_config,
-    evaluate_edit_sequence,
     get_child_config,
     iter_grouped_section_edits,
     source_model_kwargs,
+)
+from fwmigrate.vendors.fortigate.extraction.evaluation import (
+    evaluate_config,
+    evaluate_edit_sequence,
 )
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.system.administration import (

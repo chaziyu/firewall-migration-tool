@@ -25,7 +25,7 @@ from pydantic import BaseModel
 
 from fwmigrate.source_reporting.metrics import SourceReportMetrics
 from fwmigrate.vendors.fortigate import command_evaluator
-from fwmigrate.vendors.fortigate.extraction import common, source_inventory, source_metadata
+from fwmigrate.vendors.fortigate.extraction import common, evaluation, source_inventory, source_metadata
 from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
@@ -72,7 +72,7 @@ def _instrument(source: str) -> dict:
     active = {}
     methods = {
         SectionIndex.build.__func__.__code__: "index_build",
-        common._evaluate_section_commands.__code__: "section_evaluation",
+        evaluation._evaluate_section_commands.__code__: "section_evaluation",
         command_evaluator.evaluate_commands.__code__: "command_evaluation",
         common.source_model_kwargs.__code__: "field_mapping",
         source_inventory.capture_source_objects.__code__: "source_inventory",
@@ -80,7 +80,7 @@ def _instrument(source: str) -> dict:
         BaseModel.__init__.__code__: "model_constructor",
     }
     cache_codes = {
-        common.CommandEvaluationCache.get.__code__, common.CommandEvaluationCache.get_sequence.__code__,
+        evaluation.CommandEvaluationCache.get.__code__, evaluation.CommandEvaluationCache.get_sequence.__code__,
     }
 
     def profile(frame, event, value):

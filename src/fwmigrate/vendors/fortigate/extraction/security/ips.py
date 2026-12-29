@@ -1,20 +1,22 @@
 from __future__ import annotations
 
 from fwmigrate.vendors.fortigate.extraction.common import (
-    evaluate_edit,
-    evaluate_edit_sequence,
     get_child_config,
     iter_grouped_section_edits,
     iter_section_edits,
     source_model_kwargs,
 )
+from fwmigrate.vendors.fortigate.extraction.evaluation import (
+    evaluate_edit,
+    evaluate_edit_sequence,
+)
 from fwmigrate.vendors.fortigate.extraction.firewall.dos_policy import (
     _extract_anomalies,
 )
-from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
-from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
-    _extract_config_settings,
+from fwmigrate.vendors.fortigate.extraction.primitives import (
+    extract_settings,
 )
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.security.config import FGSecurityConfig
 from fwmigrate.vendors.fortigate.model.security.ips import (
     FGIPSDoSProfile,
@@ -171,4 +173,4 @@ def _extract_exempt_ips(
 
 
 def extract_ips_settings(index: SectionIndex, config: FGSecurityConfig) -> None:
-    _extract_config_settings(index, config, 'ips settings', 'ips_settings', FGIPSSettings)
+    extract_settings(index, config, 'ips settings', 'ips_settings', FGIPSSettings)
