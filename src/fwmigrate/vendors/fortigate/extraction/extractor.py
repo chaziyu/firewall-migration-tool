@@ -138,7 +138,7 @@ def extract_fortigate_config(
                 sum(
                     len(getattr(source, field_name))
                     for field_name in type(source).model_fields
-                    if isinstance(getattr(source, field_name), list)
+                    if isinstance(getattr(source, field_name), (list, tuple))
                 ),
             )
 

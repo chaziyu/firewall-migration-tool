@@ -48,7 +48,7 @@ def _extract_vip6_objects(tree: SectionIndex, config: VIPConfig) -> None:
         evaluation = evaluate_edit(section_path, source.edit)
         attributes = source_model_kwargs(
             evaluation, model_type=FGVIP6, name=source.edit.name, vdom=source.vdom
-        )
+        , source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         config.vips6.append(FGVIP6(**attributes))
 
 
@@ -59,7 +59,7 @@ def _extract_vip6_groups(tree: SectionIndex, config: VIPConfig) -> None:
         attributes = source_model_kwargs(
             evaluation, model_type=FGVIPGroup6, name=source.edit.name, vdom=source.vdom,
             field_map={"member": "members"},
-        )
+         source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         config.vip_groups6.append(FGVIPGroup6(**attributes))
 
 
@@ -84,7 +84,7 @@ def _extract_vip_objects(
             review_keys=("portmapping-type",),
             name=source.edit.name,
             vdom=source.vdom,
-        )
+         source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
 
         realservers = get_child_config(
             source.edit,
@@ -158,7 +158,7 @@ def _extract_vip_groups(
             field_map={
                 "member": "members",
             },
-        )
+         source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
 
         config.vip_groups.append(
             FGVIPGroup(**attributes)

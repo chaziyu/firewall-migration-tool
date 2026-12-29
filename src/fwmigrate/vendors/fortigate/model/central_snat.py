@@ -2,10 +2,11 @@
 
 from typing import Any
 
+from .base import FGScopedSourceModel
 from pydantic import BaseModel, Field
 
 
-class FGCentralSNAT(BaseModel):
+class FGCentralSNAT(FGScopedSourceModel):
     policy_id: int | None = None
     vdom: str | None = None
     srcintf: list[str] | None = None
@@ -28,5 +29,3 @@ class FGCentralSNAT(BaseModel):
     type: str | None = None
     uuid: str | None = None
     comments: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)

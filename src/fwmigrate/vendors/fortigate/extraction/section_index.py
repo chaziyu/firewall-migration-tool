@@ -5,6 +5,7 @@ from types import MappingProxyType
 from typing import Iterator, Mapping
 
 from ..nodes import ConfigNode, FortiGateConfigTree
+from ..model.scope import FGSourceScope, source_scope
 
 
 @dataclass(frozen=True, slots=True)
@@ -15,6 +16,10 @@ class IndexedConfig:
     parent_objects: tuple[str, ...]
     cli_scope: str = "vdom"
     cli_path: tuple[str, ...] = ()
+
+    @property
+    def source_scope(self) -> FGSourceScope:
+        return source_scope(self.cli_scope, self.vdom)
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,12 +103,14 @@ class SectionIndex:
                     )
             source_entries.extend(child_source_slice)
 
+        has_explicit_vdom = any(root.name == "vdom" for root in tree.configs)
         for root in tree.configs:
             walk(
                 root,
-                vdom="root",
+                vdom=None if has_explicit_vdom else "root",
                 parent_path=None,
                 parent_objects=(),
+                cli_scope="unknown" if has_explicit_vdom and root.name not in {"global", "vdom"} else "vdom",
             )
         return cls(
             entries=tuple(ordered_entries),
@@ -124,6 +131,7 @@ class SectionIndex:
                     vdom=entry.vdom,
                     cli_scope=entry.cli_scope,
                     cli_path=entry.cli_path,
+                    parent_objects=entry.parent_objects,
                 )
 
     def iter_configs(self, section_path: str) -> Iterator[object]:

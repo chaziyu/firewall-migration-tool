@@ -1,8 +1,9 @@
 from typing import Any, Literal
 
+from .base import FGScopedSourceModel
 from pydantic import BaseModel, Field
 
-class FGVIPRealServer(BaseModel):
+class FGVIPRealServer(FGScopedSourceModel):
     """Real server used by load-balancing/server-load-balance VIPs."""
 
     id: int | None = None
@@ -16,10 +17,8 @@ class FGVIPRealServer(BaseModel):
 
     monitor: list[str] = Field(default_factory=list)
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGVIP(BaseModel):
+class FGVIP(FGScopedSourceModel):
     portmapping_type: str | None = None
     name: str
     vdom: str | None = "root"
@@ -64,11 +63,9 @@ class FGVIP(BaseModel):
     comment: str | None = None
 
     # Preserve unsupported explicit FortiOS settings
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGVIPGroup(BaseModel):
+class FGVIPGroup(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     address_family: Literal["ipv4"] = "ipv4"
@@ -79,6 +76,3 @@ class FGVIPGroup(BaseModel):
     members: list[str] = Field(default_factory=list)
 
     comments: str | None = None
-
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)

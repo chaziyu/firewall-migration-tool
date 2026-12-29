@@ -15,7 +15,7 @@ def extract_central_snat(index, config):
             evaluate_edit_sequence(section, edits),
             model_type=FGCentralSNAT,
             vdom=source.vdom,
-        )
+         source_scope=source.source_scope, source_parents=source.parent_objects)
         try:
             attributes["policy_id"] = int(source.edit.name)
         except ValueError:

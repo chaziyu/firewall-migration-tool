@@ -2,20 +2,19 @@ from __future__ import annotations
 
 from typing import Any
 
+from .base import FGScopedSourceModel
 from pydantic import BaseModel, Field
 
 
-class FGIPSExemptIP(BaseModel):
+class FGIPSExemptIP(FGScopedSourceModel):
     id: int | None = None
 
     src_ip: str | None = None
     dst_ip: str | None = None
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGIPSSensorEntry(BaseModel):
+class FGIPSSensorEntry(FGScopedSourceModel):
     id: int | None = None
 
     # Signature selection / filtering
@@ -59,11 +58,9 @@ class FGIPSSensorEntry(BaseModel):
     # Nested exemptions
     exempt_ips: list[FGIPSExemptIP] = Field(default_factory=list)
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGIPSSensor(BaseModel):
+class FGIPSSensor(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
 
@@ -78,6 +75,3 @@ class FGIPSSensor(BaseModel):
 
     # Nested IPS filters / signatures
     entries: list[FGIPSSensorEntry] = Field(default_factory=list)
-
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)

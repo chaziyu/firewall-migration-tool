@@ -11,6 +11,9 @@ from ..security.extraction import (
     sanitize_source_value,
 )
 
+from ..model.scope import source_scope
+from ..model.source_identity import FGSourceIdentity
+
 from ..nodes import (
     CommandNode,
     UnknownCommandNode,
@@ -55,6 +58,10 @@ class SourceObjectRecord:
     cli_scope: str = "vdom"
     cli_path: tuple[str, ...] = ()
     values_sanitized: bool = False
+
+    @property
+    def identity(self) -> FGSourceIdentity:
+        return FGSourceIdentity(source_scope(self.cli_scope, self.vdom), self.source_path, self.object_name, self.parent_objects)
 
 
 def capture_source_objects(

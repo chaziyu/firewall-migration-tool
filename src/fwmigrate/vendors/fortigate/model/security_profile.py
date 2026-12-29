@@ -1,9 +1,10 @@
 from typing import Any
 
+from .base import FGScopedSourceModel
 from pydantic import BaseModel, Field
 
 
-class FGProfileGroup(BaseModel):
+class FGProfileGroup(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
 
@@ -38,5 +39,4 @@ class FGProfileGroup(BaseModel):
     voip_profile: str | None = None
     waf_profile: str | None = None
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)

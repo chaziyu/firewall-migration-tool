@@ -15,7 +15,7 @@ def extract_security_policies(tree: SectionIndex, config: SecurityPolicyConfig) 
     section_path = "firewall security-policy"
     for source in iter_section_edits(tree, section_path):
         evaluation = evaluate_edit(section_path, source.edit)
-        attributes = source_model_kwargs(evaluation, model_type=FGSecurityPolicy, vdom=source.vdom)
+        attributes = source_model_kwargs(evaluation, model_type=FGSecurityPolicy, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         try:
             attributes["policy_id"] = int(source.edit.name)
         except ValueError:

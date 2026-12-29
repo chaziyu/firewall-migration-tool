@@ -63,7 +63,7 @@ def _extract_administrators(
             field_map={
                 "vdom": "vdoms",
             },
-        )
+         source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
 
         attributes["cli_vdom"] = source.vdom
         attributes["trusthosts"] = _numbered_values(
@@ -137,7 +137,7 @@ def _extract_admin_profiles(
             evaluation,
             model_type=FGAdminProfile,
             name=source.edit.name,
-        )
+         source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
 
         attributes["cli_vdom"] = source.vdom
         _add_permission_block(

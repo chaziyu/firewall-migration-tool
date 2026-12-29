@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from .base import FGScopedSourceModel
 from pydantic import BaseModel, Field
 
 
-class FGSystemSettings(BaseModel):
+class FGSystemSettings(FGScopedSourceModel):
     default_voip_alg_mode: str | None = None
     sip_nat_trace: str | None = None
     h323_direct_model: str | None = None
@@ -21,39 +22,30 @@ class FGSystemSettings(BaseModel):
     device: str | None = None
     gateway: str | None = None
     gateway6: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
-    unset_fields: set[str] = Field(default_factory=set)
 
 
-class FGDHCPv6Range(BaseModel):
+class FGDHCPv6Range(FGScopedSourceModel):
     id: int | None = None
     start_ip: str | None = None
     end_ip: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGDHCPv6PrefixRange(BaseModel):
+class FGDHCPv6PrefixRange(FGScopedSourceModel):
     id: int | None = None
     start_prefix: str | None = None
     end_prefix: str | None = None
     prefix_length: int | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGDHCPv6Option(BaseModel):
+class FGDHCPv6Option(FGScopedSourceModel):
     id: int | None = None
     code: int | None = None
     type: str | None = None
     ip6: str | None = None
     value: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGDHCPv6Server(BaseModel):
+class FGDHCPv6Server(FGScopedSourceModel):
     id: int | None = None
     vdom: str | None = "root"
     interface: str | None = None
@@ -73,18 +65,14 @@ class FGDHCPv6Server(BaseModel):
     ip_ranges: list[FGDHCPv6Range] = Field(default_factory=list)
     prefix_ranges: list[FGDHCPv6PrefixRange] = Field(default_factory=list)
     options: list[FGDHCPv6Option] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGVirtualSwitchPort(BaseModel):
+class FGVirtualSwitchPort(FGScopedSourceModel):
     name: str
     alias: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGVirtualSwitch(BaseModel):
+class FGVirtualSwitch(FGScopedSourceModel):
     name: str
     vdom: str | None = None
     physical_switch: str | None = None
@@ -94,20 +82,16 @@ class FGVirtualSwitch(BaseModel):
     span_direction: str | None = None
     span_source_port: str | None = None
     ports: list[FGVirtualSwitchPort] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGPhysicalSwitch(BaseModel):
+class FGPhysicalSwitch(FGScopedSourceModel):
     name: str
     vdom: str | None = None
     age_enable: str | None = None
     age_val: int | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGSystemIKE(BaseModel):
+class FGSystemIKE(FGScopedSourceModel):
     dh_keypair_cache: str | None = None
     dh_keypair_count: int | None = None
     dh_keypair_throttle: str | None = None
@@ -116,21 +100,16 @@ class FGSystemIKE(BaseModel):
     dh_worker_count: int | None = None
     embryonic_limit: int | None = None
     dh_groups: list["FGSystemIKEDHGroup"] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
-    unset_fields: set[str] = Field(default_factory=set)
 
 
-class FGSystemIKEDHGroup(BaseModel):
+class FGSystemIKEDHGroup(FGScopedSourceModel):
     group: str
     keypair_cache: str | None = None
     keypair_count: int | None = None
     mode: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGWebFilterWebSettings(BaseModel):
+class FGWebFilterWebSettings(FGScopedSourceModel):
     vdom: str | None = "root"
     allowlist: list[str] = Field(default_factory=list)
     blocklist: str | None = None
@@ -143,11 +122,9 @@ class FGWebFilterWebSettings(BaseModel):
     urlfilter_table: int | None = None
     vimeo_restrict: str | None = None
     youtube_restrict: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGWebFilterSearchEngine(BaseModel):
+class FGWebFilterSearchEngine(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     charset: str | None = None
@@ -156,20 +133,16 @@ class FGWebFilterSearchEngine(BaseModel):
     safesearch: str | None = None
     safesearch_str: str | None = None
     url: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGICAPHeader(BaseModel):
+class FGICAPHeader(FGScopedSourceModel):
     id: int | None = None
     name: str | None = None
     content: str | None = None
     base64_encoding: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGICAPProfile(BaseModel):
+class FGICAPProfile(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     request: str | None = None
@@ -190,22 +163,18 @@ class FGICAPProfile(BaseModel):
     preview: str | None = None
     preview_data_length: int | None = None
     headers: list[FGICAPHeader] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGVirtualPatchProfile(BaseModel):
+class FGVirtualPatchProfile(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     comment: str | None = None
     severity: list[str] = Field(default_factory=list)
     action: str | None = None
     log: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGFCTEMSEntry(BaseModel):
+class FGFCTEMSEntry(FGScopedSourceModel):
     id: int | None = None
     name: str | None = None
     status: str | None = None
@@ -225,11 +194,9 @@ class FGFCTEMSEntry(BaseModel):
     access_key_configured: bool = False
     # Structural evidence: distinguish truly empty slots from explicit commands or child blocks.
     source_has_content: bool = False
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGSSHSetting(BaseModel):
+class FGSSHSetting(FGScopedSourceModel):
     vdom: str = "root"
     caname: str | None = None
     untrusted_caname: str | None = None
@@ -240,16 +207,11 @@ class FGSSHSetting(BaseModel):
     hostkey_ecdsa521: str | None = None
     hostkey_ed25519: str | None = None
     hostkey_rsa2048: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
-    unset_fields: set[str] = Field(default_factory=set)
 
 
-class FGSSHLocalCredential(BaseModel):
+class FGSSHLocalCredential(FGScopedSourceModel):
     name: str
     source: str | None = None
     private_key_configured: bool = False
     password_configured: bool = False
     public_key_configured: bool = False
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)

@@ -1,18 +1,17 @@
 from typing import Any
 
+from .base import FGScopedSourceModel
 from pydantic import BaseModel, Field
 
 
-class FGSecurityPolicy(BaseModel):
+class FGSecurityPolicy(FGScopedSourceModel):
     policy_id: int | None = None
     vdom: str | None = "root"
     action: str | None = None
     app_category: list[int] | None = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGProtocolOptionsProtocol(BaseModel):
+class FGProtocolOptionsProtocol(FGScopedSourceModel):
     protocol: str
     ports: list[int] = Field(default_factory=list)
     status: str | None = None
@@ -22,21 +21,16 @@ class FGProtocolOptionsProtocol(BaseModel):
     uncompressed_oversize_limit: int | None = None
     uncompressed_nest_limit: int | None = None
     scan_bzip2: str | None = None
-    unset_fields: set[str] = Field(default_factory=set)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGProtocolOptionsProfile(BaseModel):
+class FGProtocolOptionsProfile(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     comment: str | None = None
     protocols: list[FGProtocolOptionsProtocol] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGPerIPShaper(BaseModel):
+class FGPerIPShaper(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     max_bandwidth: int | None = None
@@ -48,11 +42,9 @@ class FGPerIPShaper(BaseModel):
     diffserv_reverse: str | None = None
     diffservcode_forward: str | None = None
     diffservcode_rev: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGShapingPolicy(BaseModel):
+class FGShapingPolicy(FGScopedSourceModel):
     policy_id: int | None = None
     order: int = 0
     vdom: str | None = "root"
@@ -66,34 +58,26 @@ class FGShapingPolicy(BaseModel):
     traffic_shaper: str | None = None
     traffic_shaper_reverse: str | None = None
     per_ip_shaper: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGShapingProfileEntry(BaseModel):
+class FGShapingProfileEntry(FGScopedSourceModel):
     id: int | None = None
     class_id: int | None = None
     priority: str | None = None
     guaranteed_bandwidth_percentage: int | None = None
     maximum_bandwidth_percentage: int | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGShapingProfile(BaseModel):
+class FGShapingProfile(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     comment: str | None = None
     type: str | None = None
     default_class_id: int | None = None
     shaping_entries: list[FGShapingProfileEntry] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGTrafficClass(BaseModel):
+class FGTrafficClass(FGScopedSourceModel):
     class_id: int | None = None
     class_name: str | None = None
     vdom: str | None = "root"
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)

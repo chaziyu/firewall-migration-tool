@@ -1,41 +1,34 @@
 from typing import Any
 
+from .base import FGScopedSourceModel
 from pydantic import BaseModel, Field
 
 
-class FGInternetServiceName(BaseModel):
+class FGInternetServiceName(FGScopedSourceModel):
     name: str
     internet_service_id: int | None = None
     vdom: str | None = "root"
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGInternetServiceCustomPortRange(BaseModel):
+class FGInternetServiceCustomPortRange(FGScopedSourceModel):
     id: int | None = None
     start_port: int | None = None
     end_port: int | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGInternetServiceCustomEntry(BaseModel):
+class FGInternetServiceCustomEntry(FGScopedSourceModel):
     id: int | None = None
     addr_mode: str | None = None
     protocol: int | None = None
     dst: list[str] = Field(default_factory=list)
     dst6: list[str] = Field(default_factory=list)
     port_ranges: list[FGInternetServiceCustomPortRange] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGInternetServiceCustom(BaseModel):
+class FGInternetServiceCustom(FGScopedSourceModel):
     name: str
     id: int | None = None
     comment: str | None = None
     reputation: int | None = None
     vdom: str | None = "root"
     entries: list[FGInternetServiceCustomEntry] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)

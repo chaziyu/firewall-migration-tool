@@ -6,6 +6,8 @@ from typing import Any, Mapping
 from pydantic import BaseModel
 
 from ..model.source import FGConfig
+from ..model.scope import source_scope
+from ..model.source_identity import FGSourceIdentity
 from ..section_registry import WAF_CHILD_PATHS
 from .source_inventory import SourceObjectRecord
 
@@ -25,13 +27,13 @@ class TypedSourceSpec:
 
 @dataclass(frozen=True, slots=True)
 class TypedSourceObject:
-    identity: tuple[str | None, str, str | None, tuple[str, ...]]
+    identity: FGSourceIdentity
     model: BaseModel | Mapping[str, Any]
 
 
-TypedSourceIdentity = tuple[str | None, str, str | None, tuple[str, ...]]
+TypedSourceIdentity = FGSourceIdentity
 TypedSourceInventory = dict[str, tuple[TypedSourceObject, ...]]
-TypedSourceIdentityIndex = dict[TypedSourceIdentity, TypedSourceObject]
+TypedSourceIdentityIndex = dict[TypedSourceIdentity, tuple[TypedSourceObject, ...]]
 
 
 _SPECS = (
@@ -389,7 +391,8 @@ def build_typed_source_inventory(config: FGConfig, *, source_paths: set[str] | N
         for root in roots:
             if spec.filter_field and getattr(root, spec.filter_field) != spec.filter_value:
                 continue
-            root_vdom = getattr(root, "cli_vdom", getattr(root, "vdom", "root"))
+            root_vdom = getattr(root, "cli_vdom", getattr(root, "vdom", None))
+            scope = getattr(root, "source_scope", None) or source_scope(getattr(root, "cli_scope", "vdom"), root_vdom)
             models = [(root, ())]
             for index, field in enumerate(spec.nested_fields):
                 children = []
@@ -407,7 +410,9 @@ def build_typed_source_inventory(config: FGConfig, *, source_paths: set[str] | N
                 if spec.child_filter_field and getattr(model, spec.child_filter_field, None) != spec.child_filter_value:
                     continue
                 object_name = _source_id(model, spec.object_field) if spec.object_field else None
-                identity = (getattr(model, "cli_vdom", getattr(model, "vdom", root_vdom)), spec.source_path, object_name, parents)
+                if not spec.nested_fields:
+                    object_name = getattr(root, "source_key", None) or object_name
+                identity = FGSourceIdentity(scope, spec.source_path, object_name, parents)
                 found.append(TypedSourceObject(identity, model))
         inventory[spec.source_path] = tuple(found)
     return inventory
@@ -426,27 +431,21 @@ def _source_id(model: BaseModel | Mapping[str, Any], field: str) -> str | None:
 
 
 def find_typed_source_object(
-    identity_index: Mapping[TypedSourceIdentity, TypedSourceObject],
+    identity_index: Mapping[TypedSourceIdentity, tuple[TypedSourceObject, ...]],
     record: SourceObjectRecord,
 ) -> TypedSourceObject | None:
-    identity = (record.vdom, record.source_path, record.object_name, record.parent_objects)
-    found = identity_index.get(identity)
-    if found is None and record.cli_scope == "global":
-        global_object = identity_index.get(("root", *identity[1:]))
-        if global_object is not None and not hasattr(global_object.model, "vdom") and not hasattr(global_object.model, "cli_vdom"):
-            return global_object
-    return found
+    candidates = identity_index.get(record.identity, ())
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def build_typed_source_identity_index(
     inventory: Mapping[str, tuple[TypedSourceObject, ...]],
 ) -> TypedSourceIdentityIndex:
-    identity_index: TypedSourceIdentityIndex = {}
+    candidates: dict[TypedSourceIdentity, list[TypedSourceObject]] = {}
     for typed_objects in inventory.values():
         for typed_object in typed_objects:
-            # Preserve the previous linear lookup's first-match behavior.
-            identity_index.setdefault(typed_object.identity, typed_object)
-    return identity_index
+            candidates.setdefault(typed_object.identity, []).append(typed_object)
+    return {identity: tuple(items) for identity, items in candidates.items()}
 
 
 def extraction_status(

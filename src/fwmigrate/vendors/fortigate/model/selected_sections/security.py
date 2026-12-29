@@ -4,19 +4,17 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
+from ..base import FGScopedSourceModel
 from pydantic import BaseModel, Field
 from ..priority_sections import FGWebFilterWebSettings
 
 
-class FGAntivirusSettings(BaseModel):
+class FGAntivirusSettings(FGScopedSourceModel):
     vdom: str | None = "root"
     machine_learning_detection: str | None = None
     grayware: str | None = None
-    unset_fields: set[str] = Field(default_factory=set)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGIPSSettings(BaseModel):
+class FGIPSSettings(FGScopedSourceModel):
     vdom: str | None = "root"
     ips_packet_quota: int | None = None
     packet_log_history: int | None = None
@@ -24,10 +22,8 @@ class FGIPSSettings(BaseModel):
     packet_log_post_attack: int | None = None
     ha_session_pickup: str | None = None
     proxy_inline_ips: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGProxyPolicy(BaseModel):
+class FGProxyPolicy(FGScopedSourceModel):
     policy_id: int | None = None
     vdom: str | None = "root"
     uuid: str | None = None
@@ -82,10 +78,8 @@ class FGProxyPolicy(BaseModel):
     disclaimer: str | None = None
     redirect_url: str | None = None
     decryption_traffic_mirror: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGAuthPolicy(BaseModel):
+class FGAuthPolicy(FGScopedSourceModel):
     policy_id: int | None = None
     vdom: str | None = "root"
     name: str | None = None
@@ -105,10 +99,8 @@ class FGAuthPolicy(BaseModel):
     srcaddr_negate: str | None = None
     dstaddr_negate: str | None = None
     comments: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGAVProtocolConfig(BaseModel):
+class FGAVProtocolConfig(FGScopedSourceModel):
     protocol: str
     av_scan: str | None = None
     options: str | None = None
@@ -120,10 +112,8 @@ class FGAVProtocolConfig(BaseModel):
     executables: str | None = None
     external_blocklist: str | None = None
     content_disarm: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGAntivirusProfile(BaseModel):
+class FGAntivirusProfile(FGScopedSourceModel):
     external_blocklist_enable_all: str | None = None
     name: str
     vdom: str | None = "root"
@@ -143,10 +133,8 @@ class FGAntivirusProfile(BaseModel):
     outbreak_prevention_archive_scan: str | None = None
     scan_botnet_connections: str | None = None
     protocols: list[FGAVProtocolConfig] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGWebFilterFTGDFilter(BaseModel):
+class FGWebFilterFTGDFilter(FGScopedSourceModel):
     id: int | None = None
     category: int | None = None
     action: str | None = None
@@ -155,10 +143,8 @@ class FGWebFilterFTGDFilter(BaseModel):
     warn_duration: str | None = None
     auth_usr_grp: list[str] = Field(default_factory=list)
     override_replacemsg: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGWebFilterFTGDSettings(BaseModel):
+class FGWebFilterFTGDSettings(FGScopedSourceModel):
     options: list[str] = Field(default_factory=list)
     overrides: list[str] = Field(default_factory=list)
     exempt_quota: str | None = None
@@ -167,15 +153,11 @@ class FGWebFilterFTGDSettings(BaseModel):
     rate_css_urls: int | None = None
     rate_image_urls: int | None = None
     rate_javascript_urls: int | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGWebFilterOverrideSettings(BaseModel):
+class FGWebFilterOverrideSettings(FGScopedSourceModel):
     ovrd_scope: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGWebFilterProfile(BaseModel):
+class FGWebFilterProfile(FGScopedSourceModel):
     override_settings: FGWebFilterOverrideSettings | None = None
     name: str
     vdom: str | None = "root"
@@ -205,10 +187,8 @@ class FGWebFilterProfile(BaseModel):
     ftgd_wf: FGWebFilterFTGDSettings | None = None
     ftgd_filters: list[FGWebFilterFTGDFilter] = Field(default_factory=list)
     web_settings: "FGWebFilterWebSettings | None" = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGURLFilterEntry(BaseModel):
+class FGURLFilterEntry(FGScopedSourceModel):
     id: int | None = None
     url: str | None = None
     type: str | None = None
@@ -219,10 +199,8 @@ class FGURLFilterEntry(BaseModel):
     referrer_host: str | None = None
     dns_address_family: str | None = None
     antiphish_action: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGURLFilterTable(BaseModel):
+class FGURLFilterTable(FGScopedSourceModel):
     id: int | None = None
     vdom: str | None = "root"
     name: str | None = None
@@ -231,28 +209,22 @@ class FGURLFilterTable(BaseModel):
     ip_addr_block: str | None = None
     ip4_mapped_ip6: str | None = None
     entries: list[FGURLFilterEntry] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGWebFilterLocalCategory(BaseModel):
+class FGWebFilterLocalCategory(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     id: int | None = None
     status: str | None = None
     desc: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGWebFilterLocalRating(BaseModel):
+class FGWebFilterLocalRating(FGScopedSourceModel):
     url: str
     vdom: str | None = "root"
     rating: list[int] = Field(default_factory=list)
     status: str | None = None
     comment: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGWebFilterOverride(BaseModel):
+class FGWebFilterOverride(FGScopedSourceModel):
     id: int | None = None
     vdom: str | None = "root"
     status: str | None = None
@@ -265,28 +237,20 @@ class FGWebFilterOverride(BaseModel):
     scope: str | None = None
     expires: str | None = None
     initiator: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGDNSFilterFTGDFilter(BaseModel):
+class FGDNSFilterFTGDFilter(FGScopedSourceModel):
     id: int | None = None
     category: int | None = None
     action: str | None = None
     log: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGDNSDomainSettings(BaseModel):
+class FGDNSDomainSettings(FGScopedSourceModel):
     domain_filter_table: int | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGDNSFortiGuardSettings(BaseModel):
+class FGDNSFortiGuardSettings(FGScopedSourceModel):
     options: list[str] | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGDNSFilterProfile(BaseModel):
+class FGDNSFilterProfile(FGScopedSourceModel):
     ftgd_dns: FGDNSFortiGuardSettings | None = None
     domain_filter: FGDNSDomainSettings | None = None
     name: str
@@ -307,28 +271,22 @@ class FGDNSFilterProfile(BaseModel):
     domain_filter_table: int | None = None
     ftgd_options: list[str] = Field(default_factory=list)
     ftgd_filters: list[FGDNSFilterFTGDFilter] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGDNSDomainFilterEntry(BaseModel):
+class FGDNSDomainFilterEntry(FGScopedSourceModel):
     id: int | None = None
     domain: str | None = None
     type: str | None = None
     action: str | None = None
     status: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGDNSDomainFilterTable(BaseModel):
+class FGDNSDomainFilterTable(FGScopedSourceModel):
     id: int | None = None
     vdom: str | None = "root"
     name: str | None = None
     comment: str | None = None
     entries: list[FGDNSDomainFilterEntry] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGApplicationListEntry(BaseModel):
+class FGApplicationListEntry(FGScopedSourceModel):
     id: int | None = None
     category: list[int] = Field(default_factory=list)
     application: list[int] = Field(default_factory=list)
@@ -349,10 +307,8 @@ class FGApplicationListEntry(BaseModel):
     quarantine_expiry: str | None = None
     quarantine_log: str | None = None
     sub_category: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGApplicationList(BaseModel):
+class FGApplicationList(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     comment: str | None = None
@@ -368,10 +324,8 @@ class FGApplicationList(BaseModel):
     replacemsg_group: str | None = None
     control_default_network_services: str | None = None
     entries: list[FGApplicationListEntry] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGFileFilterRule(BaseModel):
+class FGFileFilterRule(FGScopedSourceModel):
     name: str
     comment: str | None = None
     protocol: list[str] = Field(default_factory=list)
@@ -379,10 +333,8 @@ class FGFileFilterRule(BaseModel):
     action: str | None = None
     direction: str | None = None
     password_protected: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGFileFilterProfile(BaseModel):
+class FGFileFilterProfile(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     comment: str | None = None
@@ -392,10 +344,8 @@ class FGFileFilterProfile(BaseModel):
     extended_log: str | None = None
     scan_archive_contents: str | None = None
     rules: list[FGFileFilterRule] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGEmailFilterProfile(BaseModel):
+class FGEmailFilterProfile(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     comment: str | None = None
@@ -412,16 +362,11 @@ class FGEmailFilterProfile(BaseModel):
     spam_mheader_table: int | None = None
     spam_ipbwl_table: int | None = None
     spam_iptrust_table: int | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGSIPSettings(BaseModel):
+class FGSIPSettings(FGScopedSourceModel):
     values: dict[str, Any] = Field(default_factory=dict)
-    unset_fields: set[str] = Field(default_factory=set)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGVoIPProfile(BaseModel):
+class FGVoIPProfile(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     comment: str | None = None
@@ -433,17 +378,12 @@ class FGVoIPProfile(BaseModel):
     sip_register_rate: int | None = None
     sip_log_violations: str | None = None
     sip: FGSIPSettings | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGWAFChild(BaseModel):
+class FGWAFChild(FGScopedSourceModel):
     source_path: str
     values: dict[str, Any] = Field(default_factory=dict)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
-    unset_fields: set[str] = Field(default_factory=set)
 
-class FGWAFProfile(BaseModel):
+class FGWAFProfile(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     comment: str | None = None
@@ -451,10 +391,8 @@ class FGWAFProfile(BaseModel):
     external: str | None = None
     replacemsg_group: str | None = None
     children: list[FGWAFChild] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGSSLSSHProtocolConfig(BaseModel):
+class FGSSLSSHProtocolConfig(FGScopedSourceModel):
     protocol: str
     ports: list[int] = Field(default_factory=list)
     status: str | None = None
@@ -471,10 +409,8 @@ class FGSSLSSHProtocolConfig(BaseModel):
     min_allowed_ssl_version: str | None = None
     quic: str | None = None
     proxy_after_tcp_handshake: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGSSLSSHProfile(BaseModel):
+class FGSSLSSHProfile(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     comment: str | None = None
@@ -495,10 +431,8 @@ class FGSSLSSHProfile(BaseModel):
     ech_outer_sni: str | None = None
     protocols: list[FGSSLSSHProtocolConfig] = Field(default_factory=list)
     exemptions: list["FGSSLSSHExemption"] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGSSLSSHExemption(BaseModel):
+class FGSSLSSHExemption(FGScopedSourceModel):
     id: int | None = None
     type: str | None = None
     address: str | None = None
@@ -507,27 +441,21 @@ class FGSSLSSHExemption(BaseModel):
     regex: str | None = None
     fortiguard_category: int | None = None
     status: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGThreatWeightLevel(BaseModel):
+class FGThreatWeightLevel(FGScopedSourceModel):
     low: int | None = None
     medium: int | None = None
     high: int | None = None
     critical: int | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGThreatWeightIPS(BaseModel):
+class FGThreatWeightIPS(FGScopedSourceModel):
     info_severity: str | None = None
     low_severity: str | None = None
     medium_severity: str | None = None
     high_severity: str | None = None
     critical_severity: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGThreatWeightMalware(BaseModel):
+class FGThreatWeightMalware(FGScopedSourceModel):
     virus_infected: str | None = None
     virus_file_type_executable: str | None = None
     virus_outbreak_prevention: str | None = None
@@ -547,17 +475,13 @@ class FGThreatWeightMalware(BaseModel):
     fsa_high_risk: str | None = None
     fsa_medium_risk: str | None = None
     inline_block: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGThreatWeightCategoryEntry(BaseModel):
+class FGThreatWeightCategoryEntry(FGScopedSourceModel):
     id: int | None = None
     category: int | None = None
     level: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGLogThreatWeight(BaseModel):
+class FGLogThreatWeight(FGScopedSourceModel):
     vdom: str | None = "root"
     status: str | None = None
     blocked_connection: str | None = None
@@ -570,10 +494,8 @@ class FGLogThreatWeight(BaseModel):
     malware: FGThreatWeightMalware | None = None
     web: list[FGThreatWeightCategoryEntry] = Field(default_factory=list)
     application: list[FGThreatWeightCategoryEntry] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGLocalInPolicy(BaseModel):
+class FGLocalInPolicy(FGScopedSourceModel):
     policy_id: int | None = None
     vdom: str | None = "root"
     address_family: Literal["ipv4", "ipv6"] = "ipv4"
@@ -590,5 +512,3 @@ class FGLocalInPolicy(BaseModel):
     status: str | None = None
     comments: str | None = None
     virtual_patch: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)

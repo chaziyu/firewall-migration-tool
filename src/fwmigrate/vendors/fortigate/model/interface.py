@@ -2,21 +2,20 @@ from __future__ import annotations
 
 from typing import Any
 
+from .base import FGScopedSourceModel
 from pydantic import BaseModel, Field
 
 
-class FGInterfaceSecondaryIP(BaseModel):
+class FGInterfaceSecondaryIP(FGScopedSourceModel):
     id: int | None = None
 
     ip: str | None = None
     allowaccess: list[str] = Field(default_factory=list)
     ha_priority: int | None = None
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGInterfaceIPv6(BaseModel):
+class FGInterfaceIPv6(FGScopedSourceModel):
     ip6_mode: str | None = None
     ip6_address: str | None = None
     ip6_allowaccess: list[str] = Field(default_factory=list)
@@ -27,11 +26,9 @@ class FGInterfaceIPv6(BaseModel):
     ip6_dns_server_override: str | None = None
     dhcp6_prefix_delegation: str | None = None
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGInterface(BaseModel):
+class FGInterface(FGScopedSourceModel):
     remote_ip: str | None = None
     ike_saml_server: str | None = None
     """
@@ -45,7 +42,6 @@ class FGInterface(BaseModel):
     vdom: str | None = "root"
     cli_vdom: str | None = "root"
     cli_scope: str = "vdom"
-    unset_fields: set[str] = Field(default_factory=set)
 
     # Source identity / presentation
     alias: str | None = None
@@ -115,16 +111,12 @@ class FGInterface(BaseModel):
     # Network context
     vrf: int | None = None
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGSoftwareSwitch(BaseModel):
+class FGSoftwareSwitch(FGScopedSourceModel):
     """Explicit membership and policy for `config system switch-interface`."""
 
     name: str
     vdom: str | None = None
     members: list[str] = Field(default_factory=list)
     intra_switch_policy: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)

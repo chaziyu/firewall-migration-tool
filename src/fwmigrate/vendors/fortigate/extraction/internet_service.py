@@ -30,7 +30,7 @@ def extract_internet_service_names(tree: SectionIndex, config: InternetServiceCo
         evaluation = evaluate_edit_sequence(section_path, edits)
         attributes = source_model_kwargs(
             evaluation, model_type=FGInternetServiceName, name=source.edit.name, vdom=source.vdom
-        )
+        , source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         try:
             attributes["internet_service_id"] = int(attributes["internet_service_id"])
         except (KeyError, TypeError, ValueError):
@@ -49,7 +49,7 @@ def extract_internet_service_custom(tree: SectionIndex, config: InternetServiceC
         evaluation = evaluate_edit_sequence(section_path, edits)
         attributes = source_model_kwargs(
             evaluation, model_type=FGInternetServiceCustom, name=source.edit.name, vdom=source.vdom
-        )
+        , source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         entries: list[FGInternetServiceCustomEntry] = []
         for edit in edits:
             for child in edit.children:

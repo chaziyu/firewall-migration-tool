@@ -4,26 +4,23 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..base import FGScopedSourceModel
 from pydantic import BaseModel, Field
 
 
-class FGNetflowCollector(BaseModel):
+class FGNetflowCollector(FGScopedSourceModel):
     id: int | None = None
     collector_ip: str | None = None
     collector_port: int | None = None
     source_ip: str | None = None
     interface_select_method: str | None = None
     interface: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGSystemNetflow(BaseModel):
+class FGSystemNetflow(FGScopedSourceModel):
     vdom: str | None = "root"
     collectors: list[FGNetflowCollector] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGAuthenticationRule(BaseModel):
+class FGAuthenticationRule(FGScopedSourceModel):
     name: str
     status: str | None = None
     srcintf: list[str] | None = None
@@ -33,38 +30,30 @@ class FGAuthenticationRule(BaseModel):
     active_auth_method: str | None = None
     sso_auth_method: str | None = None
     vdom: str | None = "root"
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGAuthenticationScheme(BaseModel):
+class FGAuthenticationScheme(FGScopedSourceModel):
     name: str
     method: str | None = None
     user_database: list[str] | None = None
     vdom: str | None = "root"
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGSessionTTLPort(BaseModel):
+class FGSessionTTLPort(FGScopedSourceModel):
     id: int | None = None
     protocol: int | None = None
     start_port: int | None = None
     end_port: int | None = None
     timeout: int | None = None
     vdom: str | None = "root"
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGKerberosKeytab(BaseModel):
+class FGKerberosKeytab(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     keytab_configured: bool = False
     ldap_server: list[str] = Field(default_factory=list)
     pac_data: str | None = None
     principal: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGOnDemandSniffer(BaseModel):
+class FGOnDemandSniffer(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     advanced_filter: str | None = None
@@ -74,23 +63,17 @@ class FGOnDemandSniffer(BaseModel):
     non_ip_packet: str | None = None
     ports: list[int] = Field(default_factory=list)
     protocols: list[int] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGAffinityInterrupt(BaseModel):
+class FGAffinityInterrupt(FGScopedSourceModel):
     id: int | None = None
     affinity_cpumask: str | None = None
     default_affinity_cpumask: str | None = None
     interrupt: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGSerialPort(BaseModel):
+class FGSerialPort(FGScopedSourceModel):
     name: str
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGSystemGlobal(BaseModel):
+class FGSystemGlobal(FGScopedSourceModel):
     snat_route_change: str | None = None
     auth_ike_saml_port: int | None = None
     sslvpn_web_mode: str | None = None
@@ -130,10 +113,8 @@ class FGSystemGlobal(BaseModel):
     dh_params: int | None = None
     ldapconntimeout: int | None = None
     remoteauthtimeout: int | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGEmailAlertSettings(BaseModel):
+class FGEmailAlertSettings(FGScopedSourceModel):
     vdom: str | None = "root"
     username: str | None = None
     mailto1: str | None = None
@@ -171,11 +152,9 @@ class FGEmailAlertSettings(BaseModel):
     notification_interval: int | None = None
     information_interval: int | None = None
     debug_interval: int | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGEmailServer(BaseModel):
+class FGEmailServer(FGScopedSourceModel):
     vdom: str | None = "root"
     type: str | None = None
     server: str | None = None
@@ -191,11 +170,9 @@ class FGEmailServer(BaseModel):
     validate_server: str | None = None
     port: int | None = None
     password_configured: bool | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGSystemDNS(BaseModel):
+class FGSystemDNS(FGScopedSourceModel):
     vdom: str | None = "root"
     primary: str | None = None
     secondary: str | None = None
@@ -213,10 +190,8 @@ class FGSystemDNS(BaseModel):
     interface_select_method: str | None = None
     interface: list[str] = Field(default_factory=list)
     dns_over_tls: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGNTPServerEntry(BaseModel):
+class FGNTPServerEntry(FGScopedSourceModel):
     id: int | None = None
     server: str | None = None
     ntpv3: str | None = None
@@ -226,10 +201,8 @@ class FGNTPServerEntry(BaseModel):
     interface: str | None = None
     interface_select_method: str | None = None
     ip_type: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGSystemNTP(BaseModel):
+class FGSystemNTP(FGScopedSourceModel):
     vdom: str | None = "root"
     ntpsync: str | None = None
     type: str | None = None
@@ -241,19 +214,15 @@ class FGSystemNTP(BaseModel):
     key_configured: bool = False
     interface: list[str] = Field(default_factory=list)
     ntpservers: list[FGNTPServerEntry] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGHAMgmtInterface(BaseModel):
+class FGHAMgmtInterface(FGScopedSourceModel):
     id: int | None = None
     interface: str | None = None
     gateway: str | None = None
     gateway6: str | None = None
     dst: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGSystemHA(BaseModel):
+class FGSystemHA(FGScopedSourceModel):
     vdom: str | None = "root"
     mode: str | None = None
     group_id: int | None = None
@@ -297,10 +266,8 @@ class FGSystemHA(BaseModel):
     link_failed_signal: str | None = None
     standalone_mgmt_vdom: str | None = None
     standalone_config_sync: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGSNMPSysinfo(BaseModel):
+class FGSNMPSysinfo(FGScopedSourceModel):
     vdom: str | None = "root"
     status: str | None = None
     description: str | None = None
@@ -310,10 +277,8 @@ class FGSNMPSysinfo(BaseModel):
     trap_high_cpu_threshold: int | None = None
     trap_low_memory_threshold: int | None = None
     trap_log_full_threshold: int | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGSNMPCommunityHost(BaseModel):
+class FGSNMPCommunityHost(FGScopedSourceModel):
     id: int | None = None
     ip: str | None = None
     source_ip: str | None = None
@@ -321,10 +286,8 @@ class FGSNMPCommunityHost(BaseModel):
     host_type: str | None = None
     interface: str | None = None
     interface_select_method: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGSNMPCommunity(BaseModel):
+class FGSNMPCommunity(FGScopedSourceModel):
     id: int | None = None
     vdom: str | None = "root"
     name: str | None = None
@@ -344,10 +307,8 @@ class FGSNMPCommunity(BaseModel):
     mib_view: str | None = None
     vdoms: str | None = None
     hosts: list[FGSNMPCommunityHost] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGSNMPUser(BaseModel):
+class FGSNMPUser(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     status: str | None = None
@@ -367,10 +328,8 @@ class FGSNMPUser(BaseModel):
     events: list[str] = Field(default_factory=list)
     mib_view: str | None = None
     vdoms: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGFortiGuard(BaseModel):
+class FGFortiGuard(FGScopedSourceModel):
     vdom: str | None = "root"
     fortiguard_anycast: str | None = None
     fortiguard_anycast_source: str | None = None
@@ -396,10 +355,8 @@ class FGFortiGuard(BaseModel):
     interface_select_method: str | None = None
     ddns_server_ip: str | None = None
     ddns_server_port: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGLDAPServer(BaseModel):
+class FGLDAPServer(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     server: str | None = None
@@ -434,10 +391,8 @@ class FGLDAPServer(BaseModel):
     two_factor_filter: str | None = None
     password_expiry_warning: str | None = None
     password_renewal: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGRADIUSServer(BaseModel):
+class FGRADIUSServer(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     server: str | None = None
@@ -477,10 +432,8 @@ class FGRADIUSServer(BaseModel):
     tls_min_proto_version: str | None = None
     server_identity_check: str | None = None
     radius_class: list[str] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGTACACSServer(BaseModel):
+class FGTACACSServer(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     server: str | None = None
@@ -495,10 +448,8 @@ class FGTACACSServer(BaseModel):
     source_ip: str | None = None
     interface: str | None = None
     interface_select_method: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGFSSOServer(BaseModel):
+class FGFSSOServer(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     server: str | None = None
@@ -527,10 +478,8 @@ class FGFSSOServer(BaseModel):
     interface_select_method: str | None = None
     type: str | None = None
     logon_timeout: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGFSSOPolling(BaseModel):
+class FGFSSOPolling(FGScopedSourceModel):
     id: int | None = None
     vdom: str | None = "root"
     status: str | None = None
@@ -544,10 +493,8 @@ class FGFSSOPolling(BaseModel):
     logon_history: str | None = None
     smb_ntlmv1_auth: str | None = None
     smbv1: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGFortiToken(BaseModel):
+class FGFortiToken(FGScopedSourceModel):
     serial_number: str
     vdom: str | None = "root"
     status: str | None = None
@@ -558,10 +505,8 @@ class FGFortiToken(BaseModel):
     activation_expire: int | None = None
     seed_configured: bool = False
     activation_code_configured: bool = False
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGUserSetting(BaseModel):
+class FGUserSetting(FGScopedSourceModel):
     vdom: str | None = "root"
     auth_type: str | None = None
     auth_cert: str | None = None
@@ -581,10 +526,8 @@ class FGUserSetting(BaseModel):
     auth_on_demand: str | None = None
     auth_ssl_min_proto_version: str | None = None
     auth_ssl_max_proto_version: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGPasswordPolicy(BaseModel):
+class FGPasswordPolicy(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     expire_status: str | None = None
@@ -598,10 +541,8 @@ class FGPasswordPolicy(BaseModel):
     min_change_characters: int | None = None
     change_4_characters: str | None = None
     reuse_password: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGSystemPasswordPolicy(BaseModel):
+class FGSystemPasswordPolicy(FGScopedSourceModel):
     vdom: str | None = "root"
     status: str | None = None
     apply_to: list[str] = Field(default_factory=list)
@@ -614,10 +555,8 @@ class FGSystemPasswordPolicy(BaseModel):
     expire_status: str | None = None
     expire_day: int | None = None
     reuse_password: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGSyslogSetting(BaseModel):
+class FGSyslogSetting(FGScopedSourceModel):
     syslog_name: str = "syslogd"
     vdom: str | None = "root"
     status: str | None = None
@@ -634,17 +573,13 @@ class FGSyslogSetting(BaseModel):
     certificate: str | None = None
     interface: str | None = None
     interface_select_method: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGLogMemorySetting(BaseModel):
+class FGLogMemorySetting(FGScopedSourceModel):
     vdom: str | None = "root"
     status: str | None = None
     diskfull: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGLogDiskSetting(BaseModel):
+class FGLogDiskSetting(FGScopedSourceModel):
     vdom: str | None = "root"
     status: str | None = None
     ips_archive: str | None = None
@@ -671,10 +606,8 @@ class FGLogDiskSetting(BaseModel):
     full_final_warning_threshold: int | None = None
     interface: str | None = None
     interface_select_method: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGLogSetting(BaseModel):
+class FGLogSetting(FGScopedSourceModel):
     vdom: str | None = "root"
     resolve_ip: str | None = None
     resolve_port: str | None = None
@@ -697,10 +630,8 @@ class FGLogSetting(BaseModel):
     custom_log_fields: list[str] = Field(default_factory=list)
     brief_traffic_format: str | None = None
     user_anonymize: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGUserGuest(BaseModel):
+class FGUserGuest(FGScopedSourceModel):
     id: str
     vdom: str | None = "root"
     user_id: str | None = None
@@ -712,10 +643,8 @@ class FGUserGuest(BaseModel):
     expiration: int | None = None
     password_configured: bool = False
     comment: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGFortiAnalyzerSetting(BaseModel):
+class FGFortiAnalyzerSetting(FGScopedSourceModel):
     target_name: str = "fortianalyzer"
     vdom: str | None = "root"
     status: str | None = None
@@ -728,10 +657,8 @@ class FGFortiAnalyzerSetting(BaseModel):
     certificate: str | None = None
     interface: str | None = None
     interface_select_method: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGLogFortiGuardSetting(BaseModel):
+class FGLogFortiGuardSetting(FGScopedSourceModel):
     vdom: str | None = "root"
     status: str | None = None
     upload_option: str | None = None
@@ -741,10 +668,8 @@ class FGLogFortiGuardSetting(BaseModel):
     enc_algorithm: str | None = None
     interface: str | None = None
     interface_select_method: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGSystemStorage(BaseModel):
+class FGSystemStorage(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     status: str | None = None
@@ -755,5 +680,3 @@ class FGSystemStorage(BaseModel):
     size: int | None = None
     usage: str | None = None
     wanopt_mode: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)

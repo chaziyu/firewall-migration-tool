@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..base import FGScopedSourceModel
 from pydantic import BaseModel, Field
 
 
-class FGNACPolicy(BaseModel):
+class FGNACPolicy(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     source_path: str = "user nac-policy"
@@ -43,17 +44,13 @@ class FGNACPolicy(BaseModel):
     bounce_nac_port: str | None = None
     inactive_timer: int | None = None
     link_down_flush: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGRouterSettings(BaseModel):
+class FGRouterSettings(FGScopedSourceModel):
     vdom: str | None = "root"
     hostname: str | None = None
     show_filter: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGSDNProxy(BaseModel):
+class FGSDNProxy(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     password_configured: bool = False
@@ -61,10 +58,8 @@ class FGSDNProxy(BaseModel):
     server_port: int | None = None
     type: str | None = None
     username: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGBGPNeighbor(BaseModel):
+class FGBGPNeighbor(FGScopedSourceModel):
     ip: str
     remote_as: int | None = None
     local_as: int | None = None
@@ -118,27 +113,21 @@ class FGBGPNeighbor(BaseModel):
     additional_path: str | None = None
     additional_path6: str | None = None
     password_configured: bool = False
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGBGPNetwork(BaseModel):
+class FGBGPNetwork(FGScopedSourceModel):
     id: int | None = None
     prefix: str | None = None
     prefix6: str | None = None
     route_map: str | None = None
     backdoor: str | None = None
     network_import_check: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGBGPRedistribute(BaseModel):
+class FGBGPRedistribute(FGScopedSourceModel):
     name: str
     status: str | None = None
     route_map: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGRouterBGP(BaseModel):
+class FGRouterBGP(FGScopedSourceModel):
     vdom: str | None = "root"
     bgp_as: int | None = None
     router_id: str | None = None
@@ -176,10 +165,8 @@ class FGRouterBGP(BaseModel):
     networks6: list[FGBGPNetwork] = Field(default_factory=list)
     redistribute: list[FGBGPRedistribute] = Field(default_factory=list)
     redistribute6: list[FGBGPRedistribute] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGOSPFArea(BaseModel):
+class FGOSPFArea(FGScopedSourceModel):
     id: str
     type: str | None = None
     default_cost: int | None = None
@@ -187,10 +174,8 @@ class FGOSPFArea(BaseModel):
     shortcut: str | None = None
     nssa_translator_role: str | None = None
     nssa_default_information_originate: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGOSPFInterface(BaseModel):
+class FGOSPFInterface(FGScopedSourceModel):
     name: str
     interface: str | None = None
     ip: str | None = None
@@ -207,28 +192,22 @@ class FGOSPFInterface(BaseModel):
     bfd: str | None = None
     status: str | None = None
     auth_key_configured: bool = False
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGOSPFNetwork(BaseModel):
+class FGOSPFNetwork(FGScopedSourceModel):
     id: int | None = None
     prefix: str | None = None
     area: str | None = None
     comments: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGOSPFRedistribute(BaseModel):
+class FGOSPFRedistribute(FGScopedSourceModel):
     name: str
     status: str | None = None
     metric: int | None = None
     metric_type: str | None = None
     tag: int | None = None
     routemap: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGRouterOSPF(BaseModel):
+class FGRouterOSPF(FGScopedSourceModel):
     vdom: str | None = "root"
     router_id: str | None = None
     default_information_originate: str | None = None
@@ -249,10 +228,8 @@ class FGRouterOSPF(BaseModel):
     ospf_interfaces: list[FGOSPFInterface] = Field(default_factory=list)
     networks: list[FGOSPFNetwork] = Field(default_factory=list)
     redistribute: list[FGOSPFRedistribute] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGRouterOSPF6(BaseModel):
+class FGRouterOSPF6(FGScopedSourceModel):
     vdom: str | None = "root"
     router_id: str | None = None
     default_information_originate: str | None = None
@@ -263,10 +240,8 @@ class FGRouterOSPF6(BaseModel):
     abr_type: str | None = None
     log_neighbour_changes: str | None = None
     bfd: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGRouterRIP(BaseModel):
+class FGRouterRIP(FGScopedSourceModel):
     vdom: str | None = "root"
     version: str | None = None
     default_information_originate: str | None = None
@@ -276,10 +251,8 @@ class FGRouterRIP(BaseModel):
     garbage_timer: int | None = None
     max_out_metric: int | None = None
     recv_buffer_size: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGPolicyRoute(BaseModel):
+class FGPolicyRoute(FGScopedSourceModel):
     seq_num: int | None = None
     vdom: str | None = "root"
     address_family: str = "ipv4"
@@ -305,10 +278,8 @@ class FGPolicyRoute(BaseModel):
     comments: str | None = None
     internet_service_id: list[str] = Field(default_factory=list)
     internet_service_custom: list[str] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGPrefixListRule(BaseModel):
+class FGPrefixListRule(FGScopedSourceModel):
     id: int | None = None
     action: str | None = None
     prefix: str | None = None
@@ -316,19 +287,15 @@ class FGPrefixListRule(BaseModel):
     ge: int | None = None
     le: int | None = None
     flags: int | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGPrefixList(BaseModel):
+class FGPrefixList(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     address_family: str = "ipv4"
     comments: str | None = None
     rules: list[FGPrefixListRule] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGRouteMapRule(BaseModel):
+class FGRouteMapRule(FGScopedSourceModel):
     id: int | None = None
     action: str | None = None
     match_as_path: str | None = None
@@ -367,48 +334,36 @@ class FGRouteMapRule(BaseModel):
     set_route_tag: str | None = None
     set_tag: int | None = None
     set_weight: int | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGRouteMap(BaseModel):
+class FGRouteMap(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     comments: str | None = None
     rules: list[FGRouteMapRule] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGASPathListRule(BaseModel):
+class FGASPathListRule(FGScopedSourceModel):
     id: int | None = None
     action: str | None = None
     regexp: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGASPathList(BaseModel):
+class FGASPathList(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     rules: list[FGASPathListRule] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGCommunityListRule(BaseModel):
+class FGCommunityListRule(FGScopedSourceModel):
     id: int | None = None
     action: str | None = None
     match: str | None = None
     regexp: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGCommunityList(BaseModel):
+class FGCommunityList(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     type: str | None = None
     rules: list[FGCommunityListRule] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGMulticastInterface(BaseModel):
+class FGMulticastInterface(FGScopedSourceModel):
     name: str
     pim_mode: str | None = None
     dr_priority: int | None = None
@@ -420,33 +375,25 @@ class FGMulticastInterface(BaseModel):
     multicast_flow: str | None = None
     static_group: str | None = None
     rpf_nbr_fail_back: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGRouterMulticast(BaseModel):
+class FGRouterMulticast(FGScopedSourceModel):
     vdom: str | None = "root"
     multicast_routing: str | None = None
     route_limit: int | None = None
     route_threshold: int | None = None
     interfaces: list[FGMulticastInterface] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGIPAMExclusion(BaseModel):
+class FGIPAMExclusion(FGScopedSourceModel):
     id: int | None = None
     exclude_subnet: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGIPAMPool(BaseModel):
+class FGIPAMPool(FGScopedSourceModel):
     name: str
     subnet: str | None = None
     description: str | None = None
     exclusions: list[FGIPAMExclusion] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGIPAMRule(BaseModel):
+class FGIPAMRule(FGScopedSourceModel):
     name: str
     device: list[str] = Field(default_factory=list)
     interface: list[str] = Field(default_factory=list)
@@ -454,10 +401,8 @@ class FGIPAMRule(BaseModel):
     dhcp: str | None = None
     pool: str | None = None
     description: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGSystemIPAM(BaseModel):
+class FGSystemIPAM(FGScopedSourceModel):
     vdom: str | None = "root"
     status: str | None = None
     server_type: str | None = None
@@ -467,10 +412,8 @@ class FGSystemIPAM(BaseModel):
     manage_ssid_addresses: str | None = None
     pools: list[FGIPAMPool] = Field(default_factory=list)
     rules: list[FGIPAMRule] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGFortiExtender(BaseModel):
+class FGFortiExtender(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     id: int | None = None
@@ -491,10 +434,8 @@ class FGFortiExtender(BaseModel):
     override_allowaccess: str | None = None
     login_password_change: str | None = None
     login_password_configured: bool = False
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGTrafficShaper(BaseModel):
+class FGTrafficShaper(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     guaranteed_bandwidth: int | None = None
@@ -513,10 +454,8 @@ class FGTrafficShaper(BaseModel):
     cos: str | None = None
     exceed_cos: str | None = None
     maximum_cos: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGLDBMonitor(BaseModel):
+class FGLDBMonitor(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     type: str | None = None
@@ -531,10 +470,8 @@ class FGLDBMonitor(BaseModel):
     dns_protocol: str | None = None
     dns_request_domain: str | None = None
     dns_match_ip: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGWirelessVAP(BaseModel):
+class FGWirelessVAP(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     ssid: str | None = None
@@ -577,10 +514,8 @@ class FGWirelessVAP(BaseModel):
     mpsk: str | None = None
     mpsk_profile: str | None = None
     quarantine: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGWirelessWTP(BaseModel):
+class FGWirelessWTP(FGScopedSourceModel):
     wtp_id: str
     vdom: str | None = "root"
     name: str | None = None
@@ -602,17 +537,13 @@ class FGWirelessWTP(BaseModel):
     allowaccess: str | None = None
     image_download: str | None = None
     mesh_bridge_enable: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGWirelessWTPProfilePlatform(BaseModel):
+class FGWirelessWTPProfilePlatform(FGScopedSourceModel):
     type: str | None = None
     ddscan: str | None = None
     mode: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGWirelessWTPProfile(BaseModel):
+class FGWirelessWTPProfile(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     platform: str | None = None
@@ -637,10 +568,8 @@ class FGWirelessWTPProfile(BaseModel):
     poe_mode: str | None = None
     wan_port_mode: str | None = None
     lldp: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGWirelessWIDSProfile(BaseModel):
+class FGWirelessWIDSProfile(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     comment: str | None = None
@@ -670,10 +599,8 @@ class FGWirelessWIDSProfile(BaseModel):
     wellenreiter: str | None = None
     netstumbler: str | None = None
     rogue_scan: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGManagedSwitchPort(BaseModel):
+class FGManagedSwitchPort(FGScopedSourceModel):
     port_name: str
     switch_id: str | None = None
     port_owner: str | None = None
@@ -723,10 +650,8 @@ class FGManagedSwitchPort(BaseModel):
     media_type: str | None = None
     aggregator_mode: str | None = None
     export_tags: list[str] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGManagedSwitch(BaseModel):
+class FGManagedSwitch(FGScopedSourceModel):
     switch_id: str
     vdom: str | None = "root"
     name: str | None = None
@@ -754,30 +679,24 @@ class FGManagedSwitch(BaseModel):
     owner_vdom: str | None = None
     mclag_igmp_snooping_aware: str | None = None
     ports: list[FGManagedSwitchPort] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGFortiLinkNACPorts(BaseModel):
+class FGFortiLinkNACPorts(FGScopedSourceModel):
     onboarding_vlan: str | None = None
     lan_segment: str | None = None
     nac_lan_interface: str | None = None
     nac_segment_vlans: list[str] = Field(default_factory=list)
     parent_key: str | None = None
     member_change: int | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGFortiLinkSettings(BaseModel):
+class FGFortiLinkSettings(FGScopedSourceModel):
     name: str
     vdom: str | None = None
     fortilink: str | None = None
     inactive_timer: int | None = None
     link_down_flush: str | None = None
     nac_ports: FGFortiLinkNACPorts | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGSwitch8021XPolicy(BaseModel):
+class FGSwitch8021XPolicy(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     user_group: list[str] = Field(default_factory=list)
@@ -787,18 +706,14 @@ class FGSwitch8021XPolicy(BaseModel):
     guest_vlan: str | None = None
     auth_fail_vlan: str | None = None
     authserver_timeout_vlan: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGSwitchLocalAccessPolicy(BaseModel):
+class FGSwitchLocalAccessPolicy(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     mgmt_allowaccess: list[str] = Field(default_factory=list)
     internal_allowaccess: list[str] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGSwitchPortPolicy(BaseModel):
+class FGSwitchPortPolicy(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     description: str | None = None
@@ -812,10 +727,8 @@ class FGSwitchPortPolicy(BaseModel):
     mac_auth_bypass: str | None = None
     eap_passthru: str | None = None
     radius_timeout_overwrite: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGSwitchLLDPProfile(BaseModel):
+class FGSwitchLLDPProfile(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     med_tlvs: list[str] = Field(default_factory=list)
@@ -823,18 +736,14 @@ class FGSwitchLLDPProfile(BaseModel):
     auto_isl_hello_timer: int | None = None
     auto_isl_receive_timeout: int | None = None
     auto_isl_port_group: int | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGSwitchQoSPolicy(BaseModel):
+class FGSwitchQoSPolicy(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     default_cos: int | None = None
     queue_policy: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGSwitchVLANPolicy(BaseModel):
+class FGSwitchVLANPolicy(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     description: str | None = None
@@ -844,5 +753,3 @@ class FGSwitchVLANPolicy(BaseModel):
     untagged_vlans: list[str] = Field(default_factory=list)
     allowed_vlans_all: str | None = None
     discard_mode: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)

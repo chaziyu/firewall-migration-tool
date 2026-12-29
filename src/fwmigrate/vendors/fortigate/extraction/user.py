@@ -53,7 +53,7 @@ def _extract_fsso_groups(tree: SectionIndex, config: UserConfig) -> None:
             model_type=FGFSSOGroup,
             name=source.edit.name,
             vdom=source.vdom,
-        )
+         source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         config.fsso_groups.append(FGFSSOGroup(**attributes))
 
 
@@ -78,7 +78,7 @@ def _extract_local_users(
             field_map={
                 "tacacs+-server": "tacacs_server",
             },
-        )
+         source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
 
         secret_state = _secret_presence(
             edit.commands,
@@ -129,7 +129,7 @@ def _extract_user_groups(
             field_map={
                 "member": "members",
             },
-        )
+         source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
 
         match = get_child_config(
             edit,

@@ -22,6 +22,7 @@ from ..nodes import (
 )
 from .section_index import SectionIndex
 from ..section_registry import get_section_spec
+from ..model.scope import FGSourceScope, source_scope as make_source_scope
 
 
 _EMPTY_FIELD_MAP = MappingProxyType({})
@@ -50,6 +51,11 @@ class SectionEdit:
     vdom: str | None = "root"
     cli_scope: str = "vdom"
     cli_path: tuple[str, ...] = ()
+    parent_objects: tuple[str, ...] = ()
+
+    @property
+    def source_scope(self) -> FGSourceScope:
+        return make_source_scope(self.cli_scope, self.vdom)
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +67,11 @@ class SectionConfig:
     vdom: str | None = "root"
     cli_scope: str = "vdom"
     cli_path: tuple[str, ...] = ()
+    parent_objects: tuple[str, ...] = ()
+
+    @property
+    def source_scope(self) -> FGSourceScope:
+        return make_source_scope(self.cli_scope, self.vdom)
 
 
 @dataclass(slots=True)
@@ -360,6 +371,9 @@ def source_model_kwargs(
     model_type: type[BaseModel],
     name: str | None = None,
     vdom: str | None | object = _UNSPECIFIED_VDOM,
+    source_scope: FGSourceScope | None = None,
+    source_key: str | None = None,
+    source_parents: tuple[str, ...] = (),
     field_map: Mapping[str, str] | None = None,
     secret_flags: Mapping[str, str] | None = None,
     review_keys: tuple[str, ...] = (),
@@ -389,8 +403,10 @@ def source_model_kwargs(
     `explicit_fields`.
     """
 
+    original_source_key = source_key
     field_map = field_map or _EMPTY_FIELD_MAP
     model_fields = _model_fields(model_type)
+    internal_fields = {"raw_extra", "explicit_fields", "unset_fields", "source_scope", "source_key", "source_parents", "cli_scope", "cli_vdom"}
 
     values: dict[str, Any] = {}
 
@@ -426,7 +442,7 @@ def source_model_kwargs(
     ) in evaluation.values.items():
         target_key = resolved_fields[source_key] = _model_field_name(source_key, field_map)
 
-        if target_key in model_fields:
+        if target_key in model_fields and target_key not in internal_fields:
             values[target_key] = value
             # Existing conversion planners use the source keys to require manual review.
             if source_key in review_keys:
@@ -454,7 +470,7 @@ def source_model_kwargs(
         else:
             target_key = resolved_fields[source_key] = _model_field_name(source_key, field_map)
 
-        if target_key in model_fields:
+        if target_key in model_fields and target_key not in internal_fields:
             explicit_fields.add(
                 target_key
             )
@@ -484,6 +500,14 @@ def source_model_kwargs(
     # --------------------------------------------------------------
     # Source-preservation metadata
     # --------------------------------------------------------------
+
+    if source_scope is not None and "source_scope" in model_fields:
+        values["source_scope"] = source_scope
+    if "source_key" in model_fields:
+        values["source_key"] = original_source_key
+        values["source_parents"] = source_parents
+    if "unset_fields" in model_fields:
+        values["unset_fields"] = set(evaluation.unset_fields)
 
     if raw_extra:
         if "raw_extra" not in model_fields:

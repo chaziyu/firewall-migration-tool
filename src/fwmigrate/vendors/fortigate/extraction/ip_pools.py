@@ -42,7 +42,7 @@ def extract_ip_pools(
             model_type=FGIPPool,
             name=source.edit.name,
             vdom=source.vdom,
-        )
+         source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
 
         config.ip_pools.append(
             FGIPPool(**attributes)
@@ -53,5 +53,5 @@ def extract_ip_pools(
         evaluation = evaluate_edit(section_path, source.edit)
         attributes = source_model_kwargs(
             evaluation, model_type=FGIPPool6, name=source.edit.name, vdom=source.vdom
-        )
+        , source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         config.ip_pools6.append(FGIPPool6(**attributes))

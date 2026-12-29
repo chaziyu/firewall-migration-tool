@@ -2,19 +2,18 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
+from .base import FGScopedSourceModel
 from pydantic import BaseModel, Field
 
 
-class FGAddressTaggingEntry(BaseModel):
+class FGAddressTaggingEntry(FGScopedSourceModel):
     name: str
     category: str | None = None
     tags: list[str] = Field(default_factory=list)
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGAddress(BaseModel):
+class FGAddress(FGScopedSourceModel):
     interface: str | None = None
     country: str | None = None
     macaddr: list[str] | None = None
@@ -45,31 +44,25 @@ class FGAddress(BaseModel):
         default_factory=list
     )
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGWildcardFQDN(BaseModel):
+class FGWildcardFQDN(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
 
     wildcard_fqdn: str | None = None
     comment: str | None = None
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGAddressGroupTaggingEntry(BaseModel):
+class FGAddressGroupTaggingEntry(FGScopedSourceModel):
     name: str
     category: str | None = None
     tags: list[str] = Field(default_factory=list)
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGAddressGroup(BaseModel):
+class FGAddressGroup(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
 
@@ -89,6 +82,3 @@ class FGAddressGroup(BaseModel):
     tagging: list[FGAddressGroupTaggingEntry] = Field(
         default_factory=list
     )
-
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)

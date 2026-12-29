@@ -61,7 +61,7 @@ def _extract_numbered_policies(tree, config, path: str, destination: str, model_
         values = source_model_kwargs(
             evaluation, model_type=model_type, vdom=source.vdom,
             field_map={"policyid": "policy_id"},
-        )
+         source_scope=source.source_scope, source_parents=source.parent_objects)
         if values.get("policy_id") is None:
             _assign_numeric_id(values, source.edit.name, "policy_id")
         getattr(config, destination).append(model_type(**values))
@@ -70,7 +70,7 @@ def _extract_antivirus_profiles(tree, config):
     path = "antivirus profile"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGAntivirusProfile, name=source.edit.name, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGAntivirusProfile, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         protocols = []
         for proto in ("http", "ftp", "imap", "pop3", "smtp", "mapi", "nntp", "cifs", "ssh"):
             child = get_child_config(source.edit, proto)
@@ -86,13 +86,13 @@ def _extract_webfilter_profiles(tree, config):
     path = "webfilter profile"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGWebFilterProfile, name=source.edit.name, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGWebFilterProfile, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         web_child = get_child_config(source.edit, "web")
         if web_child is not None:
             web_eval = evaluate_config(f"{path} web", web_child)
             values["web_settings"] = FGWebFilterWebSettings(**source_model_kwargs(
                 web_eval, model_type=FGWebFilterWebSettings, vdom=source.vdom,
-            ))
+             source_scope=source.source_scope, source_parents=source.parent_objects))
             for key, target in (
                 ("urlfilter-table", "urlfilter_table"),
                 ("block-invalid-url", "block_invalid_url"),
@@ -136,7 +136,7 @@ def _extract_icap_profiles(tree, config):
         values = source_model_kwargs(
             evaluate_edit(path, source.edit), model_type=FGICAPProfile,
             name=source.edit.name, vdom=source.vdom,
-        )
+         source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         headers = get_child_config(source.edit, "icap-headers")
         if headers is not None:
             values["headers"] = []
@@ -174,7 +174,7 @@ def _extract_ssh_proxy(tree, config):
                 evaluate_edit(path, source.edit), model_type=FGSSHLocalCredential,
                 name=source.edit.name,
                 secret_flags={"private-key": "private_key_configured", "password": "password_configured"},
-            )
+             source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
             values["public_key_configured"] = _secret_present(source.edit, "public-key")
             values["raw_extra"].pop("public-key", None)
             destination.append(FGSSHLocalCredential(**values))
@@ -183,7 +183,7 @@ def _extract_urlfilter_tables(tree, config):
     path = "webfilter urlfilter"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGURLFilterTable, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGURLFilterTable, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         _assign_numeric_id(values, source.edit.name)
         entries_cfg = get_child_config(source.edit, "entries")
         if entries_cfg is not None:
@@ -199,7 +199,7 @@ def _extract_dns_domain_filter_tables(tree, config):
     path = "dnsfilter domain-filter"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGDNSDomainFilterTable, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGDNSDomainFilterTable, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         _assign_numeric_id(values, source.edit.name)
         entries_cfg = get_child_config(source.edit, "entries")
         if entries_cfg is not None:
@@ -215,7 +215,7 @@ def _extract_dnsfilter_profiles(tree, config):
     path = "dnsfilter profile"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGDNSFilterProfile, name=source.edit.name, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGDNSFilterProfile, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         dom_child = get_child_config(source.edit, "domain-filter")
         if dom_child is not None:
             dom_eval = evaluate_config(f"{path} domain-filter", dom_child)
@@ -248,7 +248,7 @@ def _extract_application_lists(tree, config):
     path = "application list"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGApplicationList, name=source.edit.name, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGApplicationList, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         entries_cfg = get_child_config(source.edit, "entries")
         if entries_cfg is not None:
             values["entries"] = []
@@ -263,7 +263,7 @@ def _extract_file_filter_profiles(tree, config):
     path = "file-filter profile"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGFileFilterProfile, name=source.edit.name, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGFileFilterProfile, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         rules_cfg = get_child_config(source.edit, "rules")
         if rules_cfg is not None:
             values["rules"] = []
@@ -278,7 +278,7 @@ def _extract_voip_profiles(tree, config):
     combined_edits = []
     for source, edits in iter_grouped_section_edits(tree, path):
         evaluation = evaluate_edit_sequence(path, edits)
-        values = source_model_kwargs(evaluation, model_type=FGVoIPProfile, name=source.edit.name, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGVoIPProfile, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         combined = combine_source_edits(edits)
         combined_edits.append(combined)
         sip_child = get_child_config(combined, "sip")
@@ -306,7 +306,7 @@ def _extract_waf_profiles(tree, config):
     path = "waf profile"
     combined_configs = []
     for source, edits in iter_grouped_section_edits(tree, path):
-        values = source_model_kwargs(evaluate_edit_sequence(path, edits), model_type=FGWAFProfile, name=source.edit.name, vdom=source.vdom)
+        values = source_model_kwargs(evaluate_edit_sequence(path, edits), model_type=FGWAFProfile, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         children = []
         blocks = {}
         def walk(node, parent_path):
@@ -333,7 +333,7 @@ def _extract_ssl_ssh_profiles(tree, config):
     path = "firewall ssl-ssh-profile"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGSSLSSHProfile, name=source.edit.name, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGSSLSSHProfile, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         protocols = []
         for proto in ("ssl", "https", "ftps", "imaps", "pop3s", "smtps", "ssh", "dot"):
             child = get_child_config(source.edit, proto)
@@ -357,7 +357,7 @@ def _extract_log_threat_weight(tree, config):
     path = "log threat-weight"
     for source in iter_section_configs(tree, path):
         evaluation = evaluate_config(path, source.config)
-        values = source_model_kwargs(evaluation, model_type=FGLogThreatWeight, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGLogThreatWeight, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         for child_name, model_cls in (
             ("level", FGThreatWeightLevel),
             ("ips", FGThreatWeightIPS),
@@ -382,7 +382,7 @@ def _extract_log_threat_weight(tree, config):
 def _extract_local_in_policies(tree, config, path: str, address_family: str):
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGLocalInPolicy, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGLocalInPolicy, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         values["address_family"] = address_family
         _assign_numeric_id(values, source.edit.name, "policy_id")
         config.local_in_policies.append(FGLocalInPolicy(**values))

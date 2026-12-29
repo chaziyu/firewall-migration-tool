@@ -1,5 +1,6 @@
 from typing import Any
 
+from .base import FGScopedSourceModel
 from pydantic import BaseModel, Field
 
 
@@ -103,11 +104,9 @@ class FGSDWANHealthCheck(BaseModel):
     )
 
 
-class FGSDWANServiceSLA(BaseModel):
+class FGSDWANServiceSLA(FGScopedSourceModel):
     health_check: str
     id: int | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
 class FGSDWANService(BaseModel):

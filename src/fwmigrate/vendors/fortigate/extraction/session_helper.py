@@ -17,7 +17,7 @@ def extract_session_helpers(tree: SectionIndex, config: SessionHelperConfig) -> 
         evaluation = evaluate_edit(section_path, source.edit)
         attributes = source_model_kwargs(
             evaluation, model_type=FGSessionHelper, vdom=source.vdom
-        )
+        , source_scope=source.source_scope, source_parents=source.parent_objects)
         try:
             attributes["id"] = int(source.edit.name)
         except ValueError:

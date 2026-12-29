@@ -1,10 +1,11 @@
 from ipaddress import ip_network
 from typing import Any, Literal
 
+from .base import FGScopedSourceModel
 from pydantic import BaseModel, Field
 
 
-class FGStaticRoute(BaseModel):
+class FGStaticRoute(FGScopedSourceModel):
     # Identity / context
     seq_num: int | None = None
     vdom: str | None = "root"
@@ -38,8 +39,6 @@ class FGStaticRoute(BaseModel):
     status: str | None = None
     comment: str | None = None
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
 def static_route_network(route: FGStaticRoute):
@@ -117,26 +116,22 @@ def static_route_report_values(route: FGStaticRoute, config) -> dict[str, Any]:
     }
 
 
-class FGRouterAccessListRule(BaseModel):
+class FGRouterAccessListRule(FGScopedSourceModel):
     id: int | None = None
     action: str | None = None
     prefix: str | None = None
     wildcard: str | None = None
     exact_match: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGRouterAccessList(BaseModel):
+class FGRouterAccessList(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     comments: str | None = None
     rules: list[FGRouterAccessListRule] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGDNSDatabaseEntry(BaseModel):
+class FGDNSDatabaseEntry(FGScopedSourceModel):
     id: int | None = None
     status: str | None = None
     type: str | None = None
@@ -146,11 +141,9 @@ class FGDNSDatabaseEntry(BaseModel):
     ipv6: str | None = None
     hostname: str | None = None
     canonical_name: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGDNSDatabase(BaseModel):
+class FGDNSDatabase(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     status: str | None = None
@@ -160,5 +153,4 @@ class FGDNSDatabase(BaseModel):
     authoritative: str | None = None
     forwarder: list[str] = Field(default_factory=list)
     dns_entries: list[FGDNSDatabaseEntry] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)

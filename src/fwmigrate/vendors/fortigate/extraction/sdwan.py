@@ -18,6 +18,7 @@ from ..nodes import (
 from .common import (
     evaluate_config,
     evaluate_edit,
+    evaluate_edit_sequence,
     iter_section_configs,
     source_model_kwargs,
 )
@@ -63,7 +64,7 @@ def _extract_sdwan_section(
             evaluation,
             model_type=FGSDWAN,
             vdom=source.vdom,
-        )
+         source_scope=source.source_scope, source_parents=source.parent_objects)
 
         sdwan = FGSDWAN(**attributes)
 
@@ -234,22 +235,21 @@ def _extract_services(
                 "unparsed_id"
             ] = edit.name
 
+        sla_groups = {}
         for child in edit.children:
-            if child.name != "sla":
-                continue
-            for sla_edit in child.edits:
-                sla_path = f"{section_path} sla"
-                sla_eval = evaluate_edit(sla_path, sla_edit)
-                sla_attrs = source_model_kwargs(
-                    sla_eval, model_type=FGSDWANServiceSLA
-                )
-                sla_attrs["health_check"] = sla_edit.name
-                try:
-                    sla_attrs["id"] = int(sla_attrs["id"])
-                except (KeyError, TypeError, ValueError):
-                    sla_attrs["id"] = None
-                    sla_attrs["raw_extra"]["unparsed_id"] = sla_eval.values.get("id", [None])[0]
-                attributes.setdefault("sla", []).append(FGSDWANServiceSLA(**sla_attrs))
+            if child.name == "sla":
+                for sla_edit in child.edits:
+                    sla_groups.setdefault(sla_edit.name, []).append(sla_edit)
+        for sla_name, sla_edits in sla_groups.items():
+            sla_eval = evaluate_edit_sequence(f"{section_path} sla", sla_edits)
+            sla_attrs = source_model_kwargs(sla_eval, model_type=FGSDWANServiceSLA)
+            sla_attrs["health_check"] = sla_name
+            try:
+                sla_attrs["id"] = int(sla_attrs["id"])
+            except (KeyError, TypeError, ValueError):
+                sla_attrs["id"] = None
+                sla_attrs["raw_extra"]["unparsed_id"] = sla_name
+            attributes.setdefault("sla", []).append(FGSDWANServiceSLA(**sla_attrs))
 
         result.append(
             FGSDWANService(**attributes)

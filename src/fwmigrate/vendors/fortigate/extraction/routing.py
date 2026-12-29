@@ -58,7 +58,7 @@ def _extract_static_routes(
             evaluation,
             model_type=FGStaticRoute,
             vdom=source.vdom,
-        )
+         source_scope=source.source_scope, source_parents=source.parent_objects)
 
         # Route identity comes from:
         #
@@ -94,7 +94,7 @@ def _extract_router_access_lists(
         evaluation = evaluate_edit_sequence(section_path, edits)
         attributes = source_model_kwargs(
             evaluation, model_type=FGRouterAccessList, name=source.edit.name, vdom=source.vdom
-        )
+        , source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         rules: list[FGRouterAccessListRule] = []
         for edit in edits:
             for child in edit.children:

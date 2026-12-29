@@ -2,32 +2,29 @@ from __future__ import annotations
 
 from typing import Any
 
+from .base import FGScopedSourceModel
 from pydantic import BaseModel, Field
 
 
-class FGDHCPIPRange(BaseModel):
+class FGDHCPIPRange(FGScopedSourceModel):
     id: int | None = None
 
     start_ip: str | None = None
     end_ip: str | None = None
     lease_time: int | None = None
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGDHCPExcludeRange(BaseModel):
+class FGDHCPExcludeRange(FGScopedSourceModel):
     id: int | None = None
 
     start_ip: str | None = None
     end_ip: str | None = None
     lease_time: int | None = None
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGDHCPReservedAddress(BaseModel):
+class FGDHCPReservedAddress(FGScopedSourceModel):
     id: int | None = None
 
     ip: str | None = None
@@ -37,11 +34,9 @@ class FGDHCPReservedAddress(BaseModel):
     action: str | None = None
     type: str | None = None
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGDHCPServer(BaseModel):
+class FGDHCPServer(FGScopedSourceModel):
     ntp_service: str | None = None
     ntp_server1: str | None = None
     ntp_server2: str | None = None
@@ -84,5 +79,4 @@ class FGDHCPServer(BaseModel):
         default_factory=list
     )
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)

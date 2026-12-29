@@ -170,6 +170,8 @@ class ReferenceIndex:
         vdom: str,
         name: str,
     ) -> Any | None:
+        if vdom is None or (kind, vdom, name) in self.duplicate_keys:
+            return None
         return self.objects.get(
             kind,
             {},
@@ -188,6 +190,8 @@ class ReferenceIndex:
         kinds: Iterable[ReferenceKind],
     ) -> ResolvedReference | None:
         kinds = tuple(kinds)
+        if vdom is None or any((kind, vdom, name) in self.duplicate_keys for kind in kinds):
+            return None
 
         implicit = _implicit_reference(
             name,

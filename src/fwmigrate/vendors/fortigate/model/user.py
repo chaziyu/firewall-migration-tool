@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from .base import FGScopedSourceModel
 from pydantic import BaseModel, Field
 
 
-class FGLocalUser(BaseModel):
+class FGLocalUser(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
 
@@ -51,22 +52,18 @@ class FGLocalUser(BaseModel):
     password_configured: bool = False
     ppk_secret_configured: bool = False
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGUserGroupMatch(BaseModel):
+class FGUserGroupMatch(FGScopedSourceModel):
     # Structural `edit <id>`.
     id: int | None = None
 
     server_name: str | None = None
     group_name: str | None = None
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGUserGroupGuest(BaseModel):
+class FGUserGroupGuest(FGScopedSourceModel):
     # Structural `edit <id>`.
     id: int | None = None
 
@@ -82,11 +79,9 @@ class FGUserGroupGuest(BaseModel):
 
     password_configured: bool = False
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGUserGroup(BaseModel):
+class FGUserGroup(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
 
@@ -108,15 +103,11 @@ class FGUserGroup(BaseModel):
     auth_concurrent_override: str | None = None
     auth_concurrent_value: int | None = None
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGFSSOGroup(BaseModel):
+class FGFSSOGroup(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     server_name: str | None = None
     id: int | None = None
     connector_source: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)

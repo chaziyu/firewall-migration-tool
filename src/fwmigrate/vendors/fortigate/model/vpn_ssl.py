@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from .base import FGScopedSourceModel
 from pydantic import BaseModel, Field
 
 
-class FGSSLVPNAuthenticationRule(BaseModel):
+class FGSSLVPNAuthenticationRule(FGScopedSourceModel):
     id: int | None = None
 
     auth: str | None = None
@@ -27,11 +28,9 @@ class FGSSLVPNAuthenticationRule(BaseModel):
 
     user_peer: str | None = None
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGSSLVPNSettings(BaseModel):
+class FGSSLVPNSettings(FGScopedSourceModel):
     login_attempt_limit: int | None = None
     login_timeout: int | None = None
     login_block_time: int | None = None
@@ -73,11 +72,9 @@ class FGSSLVPNSettings(BaseModel):
         default_factory=list
     )
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGSSLVPNPortal(BaseModel):
+class FGSSLVPNPortal(FGScopedSourceModel):
     dns_server1: str | None = None
     dns_server2: str | None = None
     name: str
@@ -107,11 +104,9 @@ class FGSSLVPNPortal(BaseModel):
     host_check: str | None = None
     host_check_policy: list[str] = Field(default_factory=list)
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGSSLVPNHostCheckItem(BaseModel):
+class FGSSLVPNHostCheckItem(FGScopedSourceModel):
     id: int | None = None
 
     action: str | None = None
@@ -122,11 +117,9 @@ class FGSSLVPNHostCheckItem(BaseModel):
 
     version: str | None = None
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGSSLVPNHostCheckSoftware(BaseModel):
+class FGSSLVPNHostCheckSoftware(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
 
@@ -139,11 +132,9 @@ class FGSSLVPNHostCheckSoftware(BaseModel):
         default_factory=list
     )
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGSSLVPNRealm(BaseModel):
+class FGSSLVPNRealm(FGScopedSourceModel):
     url_path: str
     vdom: str | None = "root"
     login_page: str | None = None
@@ -154,11 +145,9 @@ class FGSSLVPNRealm(BaseModel):
     virtual_host: str | None = None
     virtual_host_only: str | None = None
     virtual_host_server_cert: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGSSLVPNClient(BaseModel):
+class FGSSLVPNClient(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     certificate: str | None = None
@@ -177,18 +166,14 @@ class FGSSLVPNClient(BaseModel):
     source_ip: str | None = None
     status: str | None = None
     user: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGSSLVPNBookmarkFormData(BaseModel):
+class FGSSLVPNBookmarkFormData(FGScopedSourceModel):
     name: str
     value: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGSSLVPNBookmark(BaseModel):
+class FGSSLVPNBookmark(FGScopedSourceModel):
     name: str
     additional_params: str | None = None
     apptype: str | None = None
@@ -217,23 +202,17 @@ class FGSSLVPNBookmark(BaseModel):
     url: str | None = None
     vnc_keyboard_layout: str | None = None
     width: int | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGSSLVPNUserBookmark(BaseModel):
+class FGSSLVPNUserBookmark(FGScopedSourceModel):
     owner_name: str
     vdom: str | None = "root"
     custom_lang: str | None = None
     bookmarks: list[FGSSLVPNBookmark] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGSSLVPNUserGroupBookmark(BaseModel):
+class FGSSLVPNUserGroupBookmark(FGScopedSourceModel):
     owner_name: str
     vdom: str | None = "root"
     custom_lang: str | None = None
     bookmarks: list[FGSSLVPNBookmark] = Field(default_factory=list)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)

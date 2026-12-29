@@ -2,20 +2,19 @@ from __future__ import annotations
 
 from typing import Any
 
+from .base import FGScopedSourceModel
 from pydantic import BaseModel, Field
 
 
-class FGZoneTaggingEntry(BaseModel):
+class FGZoneTaggingEntry(FGScopedSourceModel):
     name: str
 
     category: str | None = None
     tags: list[str] = Field(default_factory=list)
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGZone(BaseModel):
+class FGZone(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
 
@@ -31,5 +30,4 @@ class FGZone(BaseModel):
         default_factory=list
     )
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)

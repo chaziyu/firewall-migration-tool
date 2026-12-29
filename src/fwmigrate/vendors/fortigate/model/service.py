@@ -1,19 +1,18 @@
 from typing import Any
 
+from .base import FGScopedSourceModel
 from pydantic import BaseModel, Field
 
 # config firewall service category
-class FGServiceCategory(BaseModel):
+class FGServiceCategory(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
 
     comment: str | None = None
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 # config firewall service custom
-class FGService(BaseModel):
+class FGService(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
 
@@ -42,11 +41,9 @@ class FGService(BaseModel):
     # Keep only if you actually want these in reports later
     session_ttl: int | str | None = None
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 # config firewall service group
-class FGServiceGroup(BaseModel):
+class FGServiceGroup(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
 
@@ -54,6 +51,3 @@ class FGServiceGroup(BaseModel):
 
     proxy: str | None = None
     comment: str | None = None
-
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)

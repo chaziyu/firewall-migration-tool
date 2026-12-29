@@ -106,7 +106,7 @@ class ReferenceSemanticsTest(unittest.TestCase):
         self.assertEqual("error", duplicates[0].severity.value)
         self.assertIn("source identity is ambiguous", duplicates[0].message)
         self.assertEqual(2, len(config.interfaces))
-        self.assertIs(first, derived.references.get(ReferenceKind.INTERFACE, vdom="root", name=first.name))
+        self.assertIsNone(derived.references.get(ReferenceKind.INTERFACE, vdom="root", name=first.name))
 
     def test_same_name_different_object_types_is_not_duplicate(self):
         config = FGConfig(

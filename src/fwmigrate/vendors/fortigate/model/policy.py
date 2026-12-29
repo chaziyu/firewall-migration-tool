@@ -1,9 +1,10 @@
 from typing import Any
 
+from .base import FGScopedSourceModel
 from pydantic import BaseModel, Field
 
 
-class FGPolicy(BaseModel):
+class FGPolicy(FGScopedSourceModel):
     dlp_profile: str | None = None
     match_vip: str | None = None
     match_vip_only: str | None = None
@@ -110,6 +111,3 @@ class FGPolicy(BaseModel):
     comments: str | None = None
     label: str | None = None
     global_label: str | None = None
-
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)

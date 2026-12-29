@@ -29,7 +29,7 @@ def _extract_kmip(tree, config):
     path = "vpn kmip-server"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGKMIPServer, name=source.edit.name, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGKMIPServer, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["password_configured"] = _secret_present(source.edit, "password")
         values["raw_extra"].pop("password", None)
         server_list = get_child_config(source.edit, "server-list")
@@ -63,7 +63,7 @@ def _extract_certificates(tree, config, store: str):
         path = f"{prefix} {store}"
         for source in iter_section_edits(tree, path):
             evaluation = evaluate_edit(path, source.edit)
-            values = source_model_kwargs(evaluation, model_type=FGCertificate, name=source.edit.name, vdom=source.vdom)
+            values = source_model_kwargs(evaluation, model_type=FGCertificate, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
             values["store"] = store
             values["private_key_configured"] = _secret_present(source.edit, "private-key")
             values["password_configured"] = _secret_present(source.edit, "password") or _secret_present(source.edit, "passphrase")

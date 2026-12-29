@@ -18,6 +18,8 @@ from fwmigrate.vendors.fortigate.extraction.coverage import (
     supports_path,
 )
 from fwmigrate.vendors.fortigate.extraction.source_inventory import SourceObjectRecord
+from fwmigrate.vendors.fortigate.model.scope import FGSourceScope
+from fwmigrate.vendors.fortigate.model.source_identity import FGSourceIdentity
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.source_reporting import ExcelExportProfile
 from fwmigrate.vendors.fortigate.validation.validator import validate_config
@@ -67,14 +69,14 @@ class CoverageAccountingTest(unittest.TestCase):
         second_model = SimpleNamespace(name="second")
         inventory = {
             "nested": (
-                TypedSourceObject(("root", "nested", "child", ("parent-a",)), first_model),
-                TypedSourceObject(("root", "nested", "child", ("parent-b",)), second_model),
-                TypedSourceObject(("root", "nested", "child", ("parent-a",)), second_model),
+                TypedSourceObject(FGSourceIdentity(FGSourceScope(kind="vdom", vdom="root"), "nested", "child", ("parent-a",)), first_model),
+                TypedSourceObject(FGSourceIdentity(FGSourceScope(kind="vdom", vdom="root"), "nested", "child", ("parent-b",)), second_model),
+                TypedSourceObject(FGSourceIdentity(FGSourceScope(kind="vdom", vdom="root"), "nested", "child", ("parent-a",)), second_model),
             )
         }
         identity_index = build_typed_source_identity_index(inventory)
 
-        self.assertIs(first_model, find_typed_source_object(identity_index, self._record(("parent-a",))).model)
+        self.assertIsNone(find_typed_source_object(identity_index, self._record(("parent-a",))))
         self.assertIs(second_model, find_typed_source_object(identity_index, self._record(("parent-b",))).model)
 
     def test_static_route_coverage_is_scoped_by_address_family(self):
@@ -266,7 +268,7 @@ end
         config = extracted.config
         root, branch = config.sdwans
         self.assertEqual("probe-a", root.health_checks[0].sla[1].health_check)
-        self.assertEqual(["Resolved", "Missing target ID", "Missing health check"], [
+        self.assertEqual(["Resolved", "Missing health check"], [
             resolve_sdwan_service_sla(root, item)[0] for item in root.services[0].sla
         ])
         self.assertEqual(140, resolve_sdwan_service_sla(root, root.services[0].sla[0])[1].latency_threshold)
@@ -289,7 +291,7 @@ end
         self.assertEqual("Invalid ID", resolve_internet_service_name(references, vdom="root", name="Invalid-ID")[0])
         self.assertEqual("Unavailable", resolve_internet_service_name(references, vdom="root", name="Missing-Catalog-Entry")[0])
         unresolved_slas = [item for item in build_derived_views(config).broken_references if item.source_kind == "sdwan_rule"]
-        self.assertEqual(2, len(unresolved_slas))
+        self.assertEqual(1, len(unresolved_slas))
         self.assertTrue(all(item.source_field == "sla" for item in unresolved_slas))
 
         identity_index = build_typed_source_identity_index(build_typed_source_inventory(config))

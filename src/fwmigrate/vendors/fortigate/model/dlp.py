@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from .base import FGScopedSourceModel
 from pydantic import BaseModel, Field
 
 
-class FGDLPRecord(BaseModel):
+class FGDLPRecord(FGScopedSourceModel):
     summary_proto: list[str] | None = None
     file_size: int | None = None
     filter_by: str | None = None
@@ -35,6 +36,4 @@ class FGDLPRecord(BaseModel):
     eval: str | None = None
     source_path: str
     values: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
     children: list[FGDLPRecord] = Field(default_factory=list)

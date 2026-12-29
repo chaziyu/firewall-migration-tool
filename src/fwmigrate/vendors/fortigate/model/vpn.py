@@ -1,9 +1,10 @@
 from typing import Any
 
+from .base import FGScopedSourceModel
 from pydantic import BaseModel, Field
 
 
-class FGIPsecPhase1(BaseModel):
+class FGIPsecPhase1(FGScopedSourceModel):
     ip_version: str | None = None
     ppk: str | None = None
     auth: str | None = None
@@ -78,11 +79,9 @@ class FGIPsecPhase1(BaseModel):
     # Metadata
     comments: str | None = None
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGIPsecPhase2(BaseModel):
+class FGIPsecPhase2(FGScopedSourceModel):
     keylife_type: str | None = None
     encapsulation: str | None = None
     add_route: str | None = None
@@ -136,8 +135,6 @@ class FGIPsecPhase2(BaseModel):
     # Metadata
     comments: str | None = None
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
 class FGIPsecPolicyPhase2(FGIPsecPhase2):

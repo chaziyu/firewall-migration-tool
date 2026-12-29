@@ -2,50 +2,43 @@ from __future__ import annotations
 
 from typing import Any
 
+from .base import FGScopedSourceModel
 from pydantic import BaseModel, Field
 
 
-class FGAdminFirewallPermission(BaseModel):
+class FGAdminFirewallPermission(FGScopedSourceModel):
     address: str | None = None
     others: str | None = None
     policy: str | None = None
     schedule: str | None = None
     service: str | None = None
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGAdminLogPermission(BaseModel):
+class FGAdminLogPermission(FGScopedSourceModel):
     config: str | None = None
     data_access: str | None = None
     report_access: str | None = None
     threat_weight: str | None = None
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGAdminNetworkPermission(BaseModel):
+class FGAdminNetworkPermission(FGScopedSourceModel):
     cfg: str | None = None
     packet_capture: str | None = None
     route_cfg: str | None = None
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGAdminSystemPermission(BaseModel):
+class FGAdminSystemPermission(FGScopedSourceModel):
     admin: str | None = None
     cfg: str | None = None
     mnt: str | None = None
     upd: str | None = None
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGAdminUTMPermission(BaseModel):
+class FGAdminUTMPermission(FGScopedSourceModel):
     antivirus: str | None = None
     application_control: str | None = None
     casb: str | None = None
@@ -62,11 +55,9 @@ class FGAdminUTMPermission(BaseModel):
     waf: str | None = None
     webfilter: str | None = None
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGAdministrator(BaseModel):
+class FGAdministrator(FGScopedSourceModel):
     name: str
     cli_vdom: str | None = "root"
 
@@ -116,11 +107,9 @@ class FGAdministrator(BaseModel):
 
     comments: str | None = None
 
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGAdminProfile(BaseModel):
+class FGAdminProfile(FGScopedSourceModel):
     name: str
     cli_vdom: str | None = "root"
 
@@ -161,6 +150,3 @@ class FGAdminProfile(BaseModel):
     network_permission: FGAdminNetworkPermission | None = None
     system_permission: FGAdminSystemPermission | None = None
     utm_permission: FGAdminUTMPermission | None = None
-
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)

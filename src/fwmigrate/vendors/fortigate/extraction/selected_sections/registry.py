@@ -140,7 +140,7 @@ def extract_selected_sections(tree: SectionIndex, config: FGConfig) -> None:
                 continue
             for edit in child.edits:
                 evaluation = evaluate_edit("system session-ttl port", edit)
-                values = source_model_kwargs(evaluation, model_type=FGSessionTTLPort, vdom=source.vdom)
+                values = source_model_kwargs(evaluation, model_type=FGSessionTTLPort, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
                 _assign_numeric_id(values, edit.name)
                 config.session_ttl_ports.append(FGSessionTTLPort(**values))
     _simple_edits(tree, config, "user nac-policy", "nac_policies", FGNACPolicy)

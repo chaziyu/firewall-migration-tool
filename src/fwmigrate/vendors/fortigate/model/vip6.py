@@ -1,9 +1,10 @@
 from typing import Any, Literal
 
+from .base import FGScopedSourceModel
 from pydantic import BaseModel, Field
 
 
-class FGVIP6(BaseModel):
+class FGVIP6(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     address_family: Literal["ipv6"] = "ipv6"
@@ -22,11 +23,9 @@ class FGVIP6(BaseModel):
     add_nat64_route: str | None = None
     nat_source_vip: str | None = None
     comment: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGVIPGroup6(BaseModel):
+class FGVIPGroup6(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     address_family: Literal["ipv6"] = "ipv6"
@@ -34,5 +33,3 @@ class FGVIPGroup6(BaseModel):
     color: int | None = None
     members: list[str] = Field(default_factory=list)
     comments: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)

@@ -26,7 +26,7 @@ def extract_per_ip_shapers(tree: SectionIndex, config: ShaperConfig) -> None:
         evaluation = evaluate_edit(section_path, source.edit)
         attributes = source_model_kwargs(
             evaluation, model_type=FGPerIPShaper, name=source.edit.name, vdom=source.vdom
-        )
+        , source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         config.per_ip_shapers.append(FGPerIPShaper(**attributes))
 
 
@@ -39,7 +39,7 @@ def extract_shaping_policies(tree: SectionIndex, config: ShaperConfig) -> None:
         evaluation = evaluate_edit_sequence(section_path, edits)
         attributes = source_model_kwargs(
             evaluation, model_type=FGShapingPolicy, vdom=source.vdom
-        )
+        , source_scope=source.source_scope, source_parents=source.parent_objects)
         attributes["order"] = order
         try:
             attributes["policy_id"] = int(source.edit.name)
@@ -55,7 +55,7 @@ def extract_shaping_profiles(tree: SectionIndex, config: ShaperConfig) -> None:
         evaluation = evaluate_edit_sequence(section_path, edits)
         attributes = source_model_kwargs(
             evaluation, model_type=FGShapingProfile, name=source.edit.name, vdom=source.vdom
-        )
+        , source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         entries: list[FGShapingProfileEntry] = []
         for edit in edits:
             for child in edit.children:
@@ -78,7 +78,7 @@ def extract_traffic_classes(tree: SectionIndex, config: ShaperConfig) -> None:
     section_path = "firewall traffic-class"
     for source in iter_section_edits(tree, section_path):
         evaluation = evaluate_edit(section_path, source.edit)
-        attributes = source_model_kwargs(evaluation, model_type=FGTrafficClass, vdom=source.vdom)
+        attributes = source_model_kwargs(evaluation, model_type=FGTrafficClass, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         try:
             attributes["class_id"] = int(source.edit.name)
         except ValueError:

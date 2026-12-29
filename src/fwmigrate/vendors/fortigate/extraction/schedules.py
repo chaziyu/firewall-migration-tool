@@ -29,4 +29,4 @@ def _extract(tree: SectionIndex, section_path: str, model_type: type[Any], desti
             name=source.edit.name,
             vdom=source.vdom,
             field_map=field_map,
-        )))
+         source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)))

@@ -50,7 +50,7 @@ def extract_zones(
             field_map={
                 "interface": "members",
             },
-        )
+         source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
 
         tagging = get_child_config(
             source.edit,

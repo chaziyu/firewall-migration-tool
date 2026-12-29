@@ -2,20 +2,19 @@ from __future__ import annotations
 
 from typing import Any
 
+from .base import FGScopedSourceModel
 from pydantic import BaseModel, Field
 
 
-class FGScheduleGroup(BaseModel):
+class FGScheduleGroup(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     members: list[str] = Field(default_factory=list)
     color: int | None = None
     fabric_object: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGOneTimeSchedule(BaseModel):
+class FGOneTimeSchedule(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     start: str | None = None
@@ -25,11 +24,9 @@ class FGOneTimeSchedule(BaseModel):
     expiration_days: int | None = None
     color: int | None = None
     fabric_object: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
 
-class FGRecurringSchedule(BaseModel):
+class FGRecurringSchedule(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     days: list[str] = Field(default_factory=list)
@@ -37,5 +34,3 @@ class FGRecurringSchedule(BaseModel):
     end: str | None = None
     color: int | None = None
     fabric_object: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)

@@ -1,9 +1,10 @@
 from typing import Any, Literal
 
+from .base import FGScopedSourceModel
 from pydantic import BaseModel, Field
 
 
-class FGIPPool6(BaseModel):
+class FGIPPool6(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     address_family: Literal["ipv6"] = "ipv6"
@@ -12,5 +13,3 @@ class FGIPPool6(BaseModel):
     endip: str | None = None
     nat46: str | None = None
     startip: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)

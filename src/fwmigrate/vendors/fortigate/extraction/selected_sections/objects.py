@@ -25,7 +25,7 @@ def _extract_address6_templates(tree, config):
     path = "firewall address6-template"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGAddress6Template, name=source.edit.name, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGAddress6Template, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         segments = get_child_config(source.edit, "subnet-segment")
         if segments is not None:
             values["segments"] = []

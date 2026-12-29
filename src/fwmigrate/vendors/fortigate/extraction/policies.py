@@ -50,7 +50,7 @@ def extract_policies(
                 "np-acceleration", "session-ttl", "ztna-ems-tag",
             ),
             vdom=source.vdom,
-        )
+         source_scope=source.source_scope, source_parents=source.parent_objects)
 
         # FortiGate source identity:
         #

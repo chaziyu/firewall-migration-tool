@@ -36,7 +36,7 @@ def extract_external_resources(
             model_type=FGExternalResource,
             name=source.edit.name,
             vdom=source.vdom,
-        )
+         source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
 
         # Never retain credential material.
         attributes["raw_extra"].pop(

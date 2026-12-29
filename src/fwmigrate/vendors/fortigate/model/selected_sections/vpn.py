@@ -4,19 +4,18 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
+from ..base import FGScopedSourceModel
 from pydantic import BaseModel, Field
 
 
-class FGKMIPServerEntry(BaseModel):
+class FGKMIPServerEntry(FGScopedSourceModel):
     id: int | None = None
     cert: str | None = None
     port: int | None = None
     server: str | None = None
     status: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGKMIPServer(BaseModel):
+class FGKMIPServer(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     interface: str | None = None
@@ -27,10 +26,8 @@ class FGKMIPServer(BaseModel):
     source_ip: str | None = None
     ssl_min_proto_version: str | None = None
     username: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGCertificate(BaseModel):
+class FGCertificate(FGScopedSourceModel):
     """Public X.509 certificate metadata from vpn certificate {local,ca,remote}; private keys are never stored."""
 
     name: str
@@ -45,10 +42,8 @@ class FGCertificate(BaseModel):
     source_ip: str | None = None
     range: str | None = None
     scep_url: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
 
-class FGSAMLServer(BaseModel):
+class FGSAMLServer(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     cert: str | None = None
@@ -62,5 +57,3 @@ class FGSAMLServer(BaseModel):
     user_name: str | None = None
     group_name: str | None = None
     digest_method: str | None = None
-    raw_extra: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)

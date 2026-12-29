@@ -32,7 +32,7 @@ def _extract_keytabs(tree, config):
     path = "user krb-keytab"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGKerberosKeytab, name=source.edit.name, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGKerberosKeytab, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["keytab_configured"] = _secret_present(source.edit, "keytab")
         values["raw_extra"].pop("keytab", None)
         config.kerberos_keytabs.append(FGKerberosKeytab(**values))
@@ -65,7 +65,7 @@ def _extract_system_ntp(tree, config):
     items = list(getattr(config, "system_ntp", ()))
     for source in iter_section_configs(tree, path):
         evaluation = evaluate_config(path, source.config)
-        values = source_model_kwargs(evaluation, model_type=FGSystemNTP, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGSystemNTP, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         values["key_configured"] = _secret_present(source.config, "key")
         values["raw_extra"].pop("key", None)
         ntpserver = get_child_config(source.config, "ntpserver")
@@ -85,7 +85,7 @@ def _extract_system_ha(tree, config):
     path = "system ha"
     for source in iter_section_configs(tree, path):
         evaluation = evaluate_config(path, source.config)
-        values = source_model_kwargs(evaluation, model_type=FGSystemHA, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGSystemHA, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         values["password_configured"] = _secret_present(source.config, "password")
         values["raw_extra"].pop("password", None)
         mgmt_interfaces = get_child_config(source.config, "ha-mgmt-interfaces")
@@ -102,7 +102,7 @@ def _extract_snmp_communities(tree, config):
     path = "system snmp community"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGSNMPCommunity, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGSNMPCommunity, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         _assign_numeric_id(values, source.edit.name)
         values["community_configured"] = _secret_present(source.edit, "name")
         # Community name in SNMP v1/v2c acts as a shared secret, so redact raw name value
@@ -122,7 +122,7 @@ def _extract_snmp_users(tree, config):
     path = "system snmp user"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGSNMPUser, name=source.edit.name, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGSNMPUser, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["auth_pwd_configured"] = _secret_present(source.edit, "auth-pwd")
         values["priv_pwd_configured"] = _secret_present(source.edit, "priv-pwd")
         values["raw_extra"].pop("auth-pwd", None)
@@ -134,7 +134,7 @@ def _extract_ldap_servers(tree, config):
     for source, edits in iter_grouped_section_edits(tree, path):
         evaluation = evaluate_edit_sequence(path, edits)
         values = source_model_kwargs(evaluation, model_type=FGLDAPServer, name=source.edit.name, vdom=source.vdom,
-                                     secret_flags={"password": "password_configured"})
+                                     secret_flags={"password": "password_configured"}, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         config.ldap_servers.append(FGLDAPServer(**values))
 
 def _extract_radius_servers(tree, config):
@@ -146,7 +146,7 @@ def _extract_radius_servers(tree, config):
             field_map={"class": "radius_class"},
             secret_flags={"secret": "secret_configured", "secondary-secret": "secondary_secret_configured",
                           "tertiary-secret": "tertiary_secret_configured"},
-        )
+         source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["raw_extra"].pop("rsso-secret", None)
         config.radius_servers.append(FGRADIUSServer(**values))
 
@@ -154,7 +154,7 @@ def _extract_tacacs_servers(tree, config):
     path = "user tacacs+"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGTACACSServer, name=source.edit.name, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGTACACSServer, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["secret_configured"] = _secret_present(source.edit, "key")
         values["secondary_secret_configured"] = _secret_present(source.edit, "secondary-key")
         values["tertiary_secret_configured"] = _secret_present(source.edit, "tertiary-key")
@@ -166,7 +166,7 @@ def _extract_fsso_servers(tree, config):
     path = "user fsso"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGFSSOServer, name=source.edit.name, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGFSSOServer, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["password_configured"] = any(
             _secret_present(source.edit, key)
             for key in ("password", "password2", "password3", "password4", "password5")
@@ -179,7 +179,7 @@ def _extract_fsso_pollings(tree, config):
     path = "user fsso-polling"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGFSSOPolling, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGFSSOPolling, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         _assign_numeric_id(values, source.edit.name)
         values["password_configured"] = _secret_present(source.edit, "password")
         values["raw_extra"].pop("password", None)
@@ -189,7 +189,7 @@ def _extract_fortitokens(tree, config):
     path = "user fortitoken"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGFortiToken, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGFortiToken, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         values["serial_number"] = source.edit.name
         values["seed_configured"] = _secret_present(source.edit, "seed")
         values["activation_code_configured"] = _secret_present(source.edit, "activation-code")
@@ -200,7 +200,7 @@ def _extract_fortitokens(tree, config):
 def _extract_syslog_setting(tree, config, path: str, syslog_name: str):
     for source in iter_section_configs(tree, path):
         evaluation = evaluate_config(path, source.config)
-        values = source_model_kwargs(evaluation, model_type=FGSyslogSetting, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGSyslogSetting, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         values["syslog_name"] = syslog_name
         config.syslog_settings.append(FGSyslogSetting(**values))
 
@@ -208,7 +208,7 @@ def _extract_log_disk_settings(tree, config):
     path = "log disk setting"
     for source in iter_section_configs(tree, path):
         evaluation = evaluate_config(path, source.config)
-        values = source_model_kwargs(evaluation, model_type=FGLogDiskSetting, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGLogDiskSetting, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         values["upload_password_configured"] = _secret_present(source.config, "uploadpass")
         values["raw_extra"].pop("uploadpass", None)
         config.log_disk_settings.append(FGLogDiskSetting(**values))
@@ -217,7 +217,7 @@ def _extract_guest_users(tree, config):
     path = "user guest"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGUserGuest, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGUserGuest, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         values["id"] = source.edit.name
         values["password_configured"] = _secret_present(source.edit, "password")
         values["raw_extra"].pop("password", None)
@@ -226,7 +226,7 @@ def _extract_guest_users(tree, config):
 def _extract_fortianalyzer_setting(tree, config, path: str, target_name: str):
     for source in iter_section_configs(tree, path):
         evaluation = evaluate_config(path, source.config)
-        values = source_model_kwargs(evaluation, model_type=FGFortiAnalyzerSetting, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGFortiAnalyzerSetting, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         values["target_name"] = target_name
         config.fortianalyzer_settings.append(FGFortiAnalyzerSetting(**values))
 
@@ -242,7 +242,7 @@ def _extract_email_settings(tree, config):
         if not source.config.commands:
             continue
         evaluation = evaluate_config(path, source.config)
-        values = source_model_kwargs(evaluation, model_type=FGEmailServer, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGEmailServer, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         # Only report the presence of SMTP credentials, never the credential.
         if "password" in evaluation.explicit_fields or "password" in evaluation.unset_fields:
             values["password_configured"] = _secret_present(source.config, "password")

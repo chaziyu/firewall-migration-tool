@@ -48,7 +48,7 @@ def extract_dhcp(
             evaluation,
             model_type=FGDHCPServer,
             vdom=source.vdom,
-        )
+         source_scope=source.source_scope, source_parents=source.parent_objects)
 
         try:
             attributes["id"] = int(

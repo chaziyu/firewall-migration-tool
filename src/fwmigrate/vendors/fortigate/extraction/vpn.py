@@ -78,7 +78,7 @@ def _extract_phase1(
             ),
             name=source.edit.name,
             vdom=source.vdom,
-        )
+         source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
 
         secret_state = _evaluate_secret_state(
             (command for edit in edits for command in edit.commands),
@@ -136,7 +136,7 @@ def _extract_phase2(
             review_keys=("keepalive",),
             name=source.edit.name,
             vdom=source.vdom,
-        )
+         source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
 
         getattr(config, destination).append(model_type(**attributes))
 
