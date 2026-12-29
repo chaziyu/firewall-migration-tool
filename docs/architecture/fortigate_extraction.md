@@ -152,3 +152,11 @@ comparisons. Run `python -m scripts.benchmarks.benchmark_fortigate_scaling
 The measurements cover host native and Python fallback execution. Browser
 runtime verification is separate. Deep paths and evidence volume still affect
 cost. The measurements do not establish strict linearity for every input.
+
+## E8 execution
+
+The extractor executes the validated `BINDINGS` tuple in order. Each binding
+owns its invocations and projections. The extractor builds one index and one
+evaluation context, then captures independent source evidence and metadata.
+The tree is released in the outer `finally` block on success or failure.
+No handler is skipped based on an inferred absence of source paths.
