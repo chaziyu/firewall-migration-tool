@@ -73,7 +73,7 @@ def test_fortigate_full_anonymize_preserves_subnets_and_references():
 
     reporter = source_reporters.get("fortigate")
     analysis = reporter.analyze_source(res.sanitized_text)
-    fg_addrs = {addr.name: addr for addr in analysis.extracted.config.addresses}
+    fg_addrs = {addr.name: addr for addr in analysis.extracted.config.objects.addresses}
     assert fg_addrs["ORG-01-App"].fqdn == "host-01.corp.example.invalid"
 
 

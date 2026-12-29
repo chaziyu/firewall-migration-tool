@@ -59,7 +59,7 @@ def resolve_administrator_remote_groups(
     """Resolve configured administrator groups using explicit CLI scope only."""
     result: dict[tuple[str, str], AdministratorRemoteGroupResolution] = {}
     group_objects = index.objects.get(ReferenceKind.USER_GROUP, {})
-    for administrator in config.administrators:
+    for administrator in config.system.administrators:
         scope = administrator.cli_vdom if administrator.cli_vdom is not None else "global"
         key = (scope, administrator.name)
         if not administrator.remote_group:
@@ -92,7 +92,7 @@ def resolve_administrator_remote_groups(
             if (vdom, administrator.remote_group) in duplicates:
                 candidates.extend(
                     (vdom, group)
-                    for group in config.user_groups
+                    for group in config.identity.user_groups
                     if group.vdom == vdom and group.name == administrator.remote_group
                     and all(candidate is not group for _, candidate in candidates)
                 )
@@ -137,16 +137,16 @@ def build_reference_index(
     _add_named(
         index,
         ReferenceKind.INTERFACE,
-        (interface for interface in config.interfaces if interface.vdom is not None),
+        (interface for interface in config.network.interfaces if interface.vdom is not None),
     )
 
     _add_named(
         index,
         ReferenceKind.ZONE,
-        config.zones,
+        config.network.zones,
     )
 
-    for address in config.addresses:
+    for address in config.objects.addresses:
         index.add(
             ReferenceKind.ADDRESS6
             if address.address_family == "ipv6"
@@ -156,7 +156,7 @@ def build_reference_index(
             target=address,
         )
 
-    for group in config.address_groups:
+    for group in config.objects.address_groups:
         index.add(
             ReferenceKind.ADDRESS_GROUP6
             if group.address_family == "ipv6"
@@ -169,10 +169,10 @@ def build_reference_index(
     _add_named(
         index,
         ReferenceKind.WILDCARD_FQDN,
-        config.wildcard_fqdns,
+        config.objects.wildcard_fqdns,
     )
 
-    for resource in config.external_resources:
+    for resource in config.objects.external_resources:
         if (resource.type or "").lower() == "address":
             index.add(
                 ReferenceKind.EXTERNAL_ADDRESS,
@@ -184,18 +184,18 @@ def build_reference_index(
     _add_named(
         index,
         ReferenceKind.SERVICE,
-        config.services,
+        config.objects.services,
     )
 
     _add_named(
         index,
         ReferenceKind.SERVICE_GROUP,
-        config.service_groups,
+        config.objects.service_groups,
     )
 
-    _add_named(index, ReferenceKind.SCHEDULE, config.one_time_schedules)
-    _add_named(index, ReferenceKind.SCHEDULE, config.recurring_schedules)
-    _add_named(index, ReferenceKind.SCHEDULE_GROUP, config.schedule_groups)
+    _add_named(index, ReferenceKind.SCHEDULE, config.objects.one_time_schedules)
+    _add_named(index, ReferenceKind.SCHEDULE, config.objects.recurring_schedules)
+    _add_named(index, ReferenceKind.SCHEDULE_GROUP, config.objects.schedule_groups)
 
     _add_named(
         index,
@@ -218,59 +218,59 @@ def build_reference_index(
     )
     _add_named(index, ReferenceKind.IP_POOL6, ipv6_ip_pools(config))
 
-    _add_named(index, ReferenceKind.LOCAL_USER, config.local_users)
-    _add_named(index, ReferenceKind.PROXY_ADDRESS, config.proxy_addresses)
+    _add_named(index, ReferenceKind.LOCAL_USER, config.identity.local_users)
+    _add_named(index, ReferenceKind.PROXY_ADDRESS, config.objects.proxy_addresses)
     _add_named(
         index,
         ReferenceKind.USER_GROUP,
-        config.user_groups,
+        config.identity.user_groups,
     )
-    _add_named(index, ReferenceKind.FSSO_GROUP, config.fsso_groups)
-    _add_named(index, ReferenceKind.FSSO_SERVER, config.fsso_servers)
+    _add_named(index, ReferenceKind.FSSO_GROUP, config.identity.fsso_groups)
+    _add_named(index, ReferenceKind.FSSO_SERVER, config.identity.fsso_servers)
     _add_named(
         index,
         ReferenceKind.MULTICAST_ADDRESS,
-        (item for item in config.multicast_addresses if item.family == "ipv4"),
+        (item for item in config.objects.multicast_addresses if item.family == "ipv4"),
     )
 
     _add_named(
         index,
         ReferenceKind.SSL_VPN_PORTAL,
-        config.ssl_vpn_portals,
+        config.vpn.ssl_vpn_portals,
     )
 
     _add_named(
         index,
         ReferenceKind.PROFILE_GROUP,
-        config.profile_groups,
+        config.security.profile_groups,
     )
-    _add_named(index, ReferenceKind.PROTOCOL_OPTIONS, config.protocol_options_profiles)
-    _add_named(index, ReferenceKind.PER_IP_SHAPER, config.per_ip_shapers)
-    _add_named(index, ReferenceKind.INTERNET_SERVICE_NAME, config.internet_service_names)
-    _add_named(index, ReferenceKind.INTERNET_SERVICE_NAME, config.custom_internet_services)
+    _add_named(index, ReferenceKind.PROTOCOL_OPTIONS, config.security.protocol_options_profiles)
+    _add_named(index, ReferenceKind.PER_IP_SHAPER, config.network.per_ip_shapers)
+    _add_named(index, ReferenceKind.INTERNET_SERVICE_NAME, config.objects.internet_service_names)
+    _add_named(index, ReferenceKind.INTERNET_SERVICE_NAME, config.objects.custom_internet_services)
 
     _add_named(
         index,
         ReferenceKind.IPS_SENSOR,
-        config.ips_sensors,
+        config.security.ips_sensors,
     )
 
-    _add_named(index, ReferenceKind.AV_PROFILE, config.antivirus_profiles)
-    _add_named(index, ReferenceKind.WEBFILTER_PROFILE, config.web_filter_profiles)
-    _add_named(index, ReferenceKind.DNSFILTER_PROFILE, config.dns_filter_profiles)
-    _add_named(index, ReferenceKind.APPLICATION_LIST, config.application_lists)
-    _add_named(index, ReferenceKind.SSL_SSH_PROFILE, config.ssl_ssh_profiles)
-    _add_named(index, ReferenceKind.FILE_FILTER_PROFILE, config.file_filter_profiles)
-    _add_named(index, ReferenceKind.EMAILFILTER_PROFILE, config.email_filter_profiles)
-    _add_named(index, ReferenceKind.VOIP_PROFILE, config.voip_profiles)
-    _add_named(index, ReferenceKind.WAF_PROFILE, config.waf_profiles)
-    _add_named(index, ReferenceKind.DLP_PROFILE, config.dlp_profiles)
-    for kind, objects in ((ReferenceKind.AUTOMATION_TRIGGER, config.automation_triggers),
-                          (ReferenceKind.AUTOMATION_ACTION, config.automation_actions)):
+    _add_named(index, ReferenceKind.AV_PROFILE, config.security.antivirus_profiles)
+    _add_named(index, ReferenceKind.WEBFILTER_PROFILE, config.security.web_filter_profiles)
+    _add_named(index, ReferenceKind.DNSFILTER_PROFILE, config.security.dns_filter_profiles)
+    _add_named(index, ReferenceKind.APPLICATION_LIST, config.security.application_lists)
+    _add_named(index, ReferenceKind.SSL_SSH_PROFILE, config.security.ssl_ssh_profiles)
+    _add_named(index, ReferenceKind.FILE_FILTER_PROFILE, config.security.file_filter_profiles)
+    _add_named(index, ReferenceKind.EMAILFILTER_PROFILE, config.security.email_filter_profiles)
+    _add_named(index, ReferenceKind.VOIP_PROFILE, config.security.voip_profiles)
+    _add_named(index, ReferenceKind.WAF_PROFILE, config.security.waf_profiles)
+    _add_named(index, ReferenceKind.DLP_PROFILE, config.security.dlp_profiles)
+    for kind, objects in ((ReferenceKind.AUTOMATION_TRIGGER, config.automation.automation_triggers),
+                          (ReferenceKind.AUTOMATION_ACTION, config.automation.automation_actions)):
         for item in objects:
             index.add(kind, vdom=item.vdom, scope=reference_scope_for(item),
                       name=item.name, target=item)
-    for item in config.dlp_dependencies:
+    for item in config.security.dlp_dependencies:
         kind = {
             "dlp sensor": ReferenceKind.DLP_SENSOR,
             "dlp dictionary": ReferenceKind.DLP_DICTIONARY,
@@ -279,29 +279,29 @@ def build_reference_index(
         }.get(item.source_path)
         if kind is not None:
             index.add(kind, vdom=item.vdom, scope=reference_scope_for(item), name=item.name or "", target=item)
-    _add_named(index, ReferenceKind.AUTH_SCHEME, config.authentication_schemes)
-    _add_named(index, ReferenceKind.TRAFFIC_SHAPER, config.traffic_shapers)
-    _add_named(index, ReferenceKind.LDB_MONITOR, config.ldb_monitors)
-    _add_named(index, ReferenceKind.LDAP_SERVER, config.ldap_servers)
-    _add_named(index, ReferenceKind.RADIUS_SERVER, config.radius_servers)
-    _add_named(index, ReferenceKind.TACACS_SERVER, config.tacacs_servers)
-    _add_named(index, ReferenceKind.SAML_SERVER, config.saml_servers)
-    _add_named(index, ReferenceKind.WTP_PROFILE, config.wtp_profiles)
-    _add_named(index, ReferenceKind.SWITCH_PORT_POLICY, config.switch_port_policies)
-    _add_named(index, ReferenceKind.SWITCH_LLDP_PROFILE, config.switch_lldp_profiles)
-    _add_named(index, ReferenceKind.SWITCH_QOS_POLICY, config.switch_qos_policies)
-    _add_named(index, ReferenceKind.SWITCH_VLAN_POLICY, config.switch_vlan_policies)
+    _add_named(index, ReferenceKind.AUTH_SCHEME, config.identity.authentication_schemes)
+    _add_named(index, ReferenceKind.TRAFFIC_SHAPER, config.network.traffic_shapers)
+    _add_named(index, ReferenceKind.LDB_MONITOR, config.nat.ldb_monitors)
+    _add_named(index, ReferenceKind.LDAP_SERVER, config.identity.ldap_servers)
+    _add_named(index, ReferenceKind.RADIUS_SERVER, config.identity.radius_servers)
+    _add_named(index, ReferenceKind.TACACS_SERVER, config.identity.tacacs_servers)
+    _add_named(index, ReferenceKind.SAML_SERVER, config.identity.saml_servers)
+    _add_named(index, ReferenceKind.WTP_PROFILE, config.wireless.wtp_profiles)
+    _add_named(index, ReferenceKind.SWITCH_PORT_POLICY, config.switching.switch_port_policies)
+    _add_named(index, ReferenceKind.SWITCH_LLDP_PROFILE, config.switching.switch_lldp_profiles)
+    _add_named(index, ReferenceKind.SWITCH_QOS_POLICY, config.switching.switch_qos_policies)
+    _add_named(index, ReferenceKind.SWITCH_VLAN_POLICY, config.switching.switch_vlan_policies)
 
-    _add_named(index, ReferenceKind.ADMIN_PROFILE, config.admin_profiles)
+    _add_named(index, ReferenceKind.ADMIN_PROFILE, config.system.admin_profiles)
 
     _add_named(
         index,
         ReferenceKind.IPSEC_PHASE1,
-        config.ipsec_phase1,
+        config.vpn.ipsec_phase1,
     )
-    _add_named(index, ReferenceKind.IPSEC_POLICY_PHASE1, config.ipsec_policy_phase1)
+    _add_named(index, ReferenceKind.IPSEC_POLICY_PHASE1, config.vpn.ipsec_policy_phase1)
 
-    for sdwan in (*config.sdwan_settings, *config.virtual_wan_links):
+    for sdwan in (*config.network.sdwan_settings, *config.network.virtual_wan_links):
         for member in sdwan.members:
             if member.seq_num is not None:
                 index.add(ReferenceKind.SDWAN_MEMBER, vdom=sdwan.vdom, name=str(member.seq_num), target=member)
@@ -314,7 +314,7 @@ def build_reference_index(
                 name=zone.name,
                 target=zone,
             )
-    for vwl in config.virtual_wan_links:
+    for vwl in config.network.virtual_wan_links:
         if vwl.status == "enable":
             index.add(
                 ReferenceKind.SDWAN_ZONE,
@@ -323,7 +323,7 @@ def build_reference_index(
                 target=vwl,
             )
 
-    for switch in config.managed_switches:
+    for switch in config.switching.managed_switches:
         vdom = switch.owner_vdom or switch.vdom
         if vdom is None:
             continue
@@ -403,7 +403,7 @@ def resolve_proxy_address_refs(index: ReferenceIndex, policy) -> dict[str, Any]:
 
 def index_dns_domain_filter_tables(config: FortiGateConfig) -> dict[tuple[str, int | None], list[Any]]:
     tables: dict[tuple[str, int | None], list[Any]] = {}
-    for item in config.dns_domain_filter_tables:
+    for item in config.security.dns_domain_filter_tables:
         scope = reference_scope_for(item)
         if scope.kind == "vdom":
             tables.setdefault((scope.vdom, item.id), []).append(item)

@@ -97,7 +97,7 @@ def sdwan_health_values(sdwan: FGSDWANSettings, health: FGSDWANHealthCheck) -> d
 def sdwan_member_values(config, topology, sdwan: FGSDWANSettings, member: FGSDWANMember) -> dict:
     """Resolve exact same-VDOM interface and VPN ancestry without guessing by name."""
     scope = sdwan.vdom
-    interfaces = [item for item in config.interfaces
+    interfaces = [item for item in config.network.interfaces
                   if scope is not None and item.vdom == scope and item.name == member.interface]
     tops = [item for item in topology.interfaces
             if scope is not None and item.vdom == scope and item.name == member.interface]
@@ -167,7 +167,7 @@ def _resolve_scoped_interface(config, topology, scope: str | None, name: str | N
     """Resolve an exact same-VDOM interface and its topology entry without guessing."""
     if not scope or not name:
         return None, None, False
-    interfaces = [item for item in config.interfaces if item.vdom == scope and item.name == name]
+    interfaces = [item for item in config.network.interfaces if item.vdom == scope and item.name == name]
     tops = [item for item in topology.interfaces if item.vdom == scope and item.name == name]
     ambiguous = len(interfaces) > 1 or len(tops) > 1
     if ambiguous:

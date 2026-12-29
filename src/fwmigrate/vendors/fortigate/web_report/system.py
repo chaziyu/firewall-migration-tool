@@ -31,7 +31,7 @@ DEFERRED_SYSTEM_SECTIONS = frozenset({
 def build_deferred_system_section(config: FortiGateConfig, derived: DerivedViews, section: str) -> list[dict[str, Any]]:
     if section == "profile_groups":
         return _source_rows(
-            config.profile_groups,
+            config.security.profile_groups,
             (
                 "name", "vdom", "application_list", "av_profile", "ips_sensor", "webfilter_profile",
                 "dnsfilter_profile", "ssl_ssh_profile", "casb_profile", "cifs_profile",
@@ -42,11 +42,11 @@ def build_deferred_system_section(config: FortiGateConfig, derived: DerivedViews
         )
     if section == "ips_sensors":
         return _source_rows(
-            config.ips_sensors,
+            config.security.ips_sensors,
             ("name", "vdom", "comment", "block_malicious_url", "scan_botnet_connections", "extended_log", "replacemsg_group", "entries"),
         )
     if section == "antivirus_profiles":
-        return [_source_details(item) for item in config.antivirus_profiles]
+        return [_source_details(item) for item in config.security.antivirus_profiles]
     if section == "webfilter_profiles":
         return [
             {
@@ -56,25 +56,25 @@ def build_deferred_system_section(config: FortiGateConfig, derived: DerivedViews
                 "ftgd_wf_exempt_quota": item.ftgd_wf.exempt_quota if item.ftgd_wf else None,
                 "ftgd_wf_rate_image_urls": item.ftgd_wf.rate_image_urls if item.ftgd_wf else None,
             }
-            for item in config.web_filter_profiles
+            for item in config.security.web_filter_profiles
         ]
     if section == "dnsfilter_profiles":
-        dns_tables = index_dns_domain_filter_tables(config) if config.dns_filter_profiles else {}
-        return [_dnsfilter_profile_details(config, item, dns_tables) for item in config.dns_filter_profiles]
+        dns_tables = index_dns_domain_filter_tables(config) if config.security.dns_filter_profiles else {}
+        return [_dnsfilter_profile_details(config, item, dns_tables) for item in config.security.dns_filter_profiles]
     if section == "application_lists":
-        return [_source_details(item) for item in config.application_lists]
+        return [_source_details(item) for item in config.security.application_lists]
     if section == "ssl_ssh_profiles":
-        return [_ssl_ssh_profile_details(derived.references, item) for item in config.ssl_ssh_profiles]
+        return [_ssl_ssh_profile_details(derived.references, item) for item in config.security.ssl_ssh_profiles]
     if section == "file_filter_profiles":
-        return [_source_details(item) for item in config.file_filter_profiles]
+        return [_source_details(item) for item in config.security.file_filter_profiles]
     if section == "emailfilter_profiles":
-        return [_source_details(item) for item in config.email_filter_profiles]
+        return [_source_details(item) for item in config.security.email_filter_profiles]
     if section == "voip_profiles":
-        return [_source_details(item) for item in config.voip_profiles]
+        return [_source_details(item) for item in config.security.voip_profiles]
     if section == "waf_profiles":
-        return [_source_details(item) for item in config.waf_profiles]
+        return [_source_details(item) for item in config.security.waf_profiles]
     if section == "dlp_profiles":
-        return [_source_details(item) for item in config.dlp_profiles]
+        return [_source_details(item) for item in config.security.dlp_profiles]
     if section == "certificates":
         return _source_rows(
             config.certificates.certificates,
@@ -88,7 +88,7 @@ def build_deferred_system_section(config: FortiGateConfig, derived: DerivedViews
 
 def _fctems_report_rows(config: FortiGateConfig) -> list[dict[str, Any]]:
     rows = []
-    for item in config.forticlient_ems_entries:
+    for item in config.identity.forticlient_ems_entries:
         state = fctems_configuration_state(item)
         if state == "Empty slot":
             continue
@@ -108,7 +108,7 @@ def build_system_sections(
 ) -> dict[str, Any]:
     """Build system, user/auth, UTM profile, automation, wireless, and logging sections."""
     administrators = []
-    for item in config.administrators:
+    for item in config.system.administrators:
         resolution = derived.administrator_remote_groups.get((item.cli_vdom or "global", item.name))
         administrators.append(
             {
@@ -140,7 +140,7 @@ def build_system_sections(
 
     return {
         "user_groups": _source_rows(
-            config.user_groups,
+            config.identity.user_groups,
             (
                 "name", "vdom", "id", "group_type", "members", "matches", "guests",
                 "authtimeout", "auth_concurrent_override", "auth_concurrent_value",
@@ -155,7 +155,7 @@ def build_system_sections(
                 "user_groups": list(evidence.user_groups),
                 "policy_ids": list(evidence.policy_ids),
             }
-            for item, evidence in zip(config.fsso_groups, derived.fsso_group_evidence, strict=True)
+            for item, evidence in zip(config.identity.fsso_groups, derived.fsso_group_evidence, strict=True)
         ],
         "admin_profiles": [
             {
@@ -163,81 +163,81 @@ def build_system_sections(
                 "profile_scope": item.scope,
                 "vdom": item.cli_vdom,
             }
-            for item in config.admin_profiles
+            for item in config.system.admin_profiles
         ],
         "ips_sensors": [] if defer_details else build_deferred_system_section(config, derived, "ips_sensors"),
-        "external_resources": _source_rows(config.external_resources, ("name", "vdom", "type", "resource", "comments", "refresh_rate")),
-        "service_categories": _source_rows(config.service_categories, ("name", "vdom", "comment")),
-        "local_users": [_source_details(item) for item in config.local_users],
+        "external_resources": _source_rows(config.objects.external_resources, ("name", "vdom", "type", "resource", "comments", "refresh_rate")),
+        "service_categories": _source_rows(config.objects.service_categories, ("name", "vdom", "comment")),
+        "local_users": [_source_details(item) for item in config.identity.local_users],
         "administrators": administrators,
         "fortigate_auth_rules": [
             {**_source_details(rule), "scheme_resolution": resolve_auth_schemes(derived.references, rule)}
-            for rule in config.authentication_rules
+            for rule in config.identity.authentication_rules
         ],
-        "auth_schemes": _source_rows(config.authentication_schemes, ("name", "method", "user_database", "vdom")),
-        "session_ttl_ports": _source_rows(config.session_ttl_ports, ("id", "protocol", "start_port", "end_port", "timeout", "vdom")),
-        "session_helpers": _source_rows(config.session_helpers, ("id", "name", "vdom", "protocol", "port")),
+        "auth_schemes": _source_rows(config.identity.authentication_schemes, ("name", "method", "user_database", "vdom")),
+        "session_ttl_ports": _source_rows(config.system.session_ttl_ports, ("id", "protocol", "start_port", "end_port", "timeout", "vdom")),
+        "session_helpers": _source_rows(config.firewall.session_helpers, ("id", "name", "vdom", "protocol", "port")),
         "profile_groups": [] if defer_details else build_deferred_system_section(config, derived, "profile_groups"),
-        "ips_settings": _source_rows(config.ips_settings, (
+        "ips_settings": _source_rows(config.security.ips_settings, (
             "vdom", "proxy_inline_ips", "ha_session_pickup", "ips_packet_quota",
             "packet_log_history", "packet_log_memory", "packet_log_post_attack",
         )),
         "kmip_servers": _source_rows(
-            config.kmip_servers,
+            config.certificates.kmip_servers,
             ("name", "vdom", "interface", "interface_select_method", "source_ip", "source_port", "username", "password_configured", "ssl_min_proto_version", "server_identity_check", "server_list"),
         ),
         "kerberos_keytabs": _source_rows(
-            config.kerberos_keytabs,
+            config.certificates.kerberos_keytabs,
             ("name", "vdom", "principal", "ldap_server", "pac_data", "keytab_configured"),
         ),
-        "router_settings": _source_rows(config.router_settings, ("vdom", "hostname", "show_filter")),
+        "router_settings": _source_rows(config.routing.router_settings, ("vdom", "hostname", "show_filter")),
         "sdn_proxies": _source_rows(
-            config.sdn_proxies,
+            config.network.sdn_proxies,
             ("name", "vdom", "type", "server", "server_port", "username", "password_configured"),
         ),
         "on_demand_sniffers": _source_rows(
-            config.on_demand_sniffers,
+            config.system.on_demand_sniffers,
             ("name", "vdom", "interface", "hosts", "ports", "protocols", "max_packet_count", "non_ip_packet", "advanced_filter"),
         ),
-        "affinity_interrupts": _source_rows(config.affinity_interrupts, ("id", "interrupt", "affinity_cpumask", "default_affinity_cpumask")),
-        "serial_ports": _source_rows(config.serial_ports, ("name",)),
-        "firewall_regions": _source_rows(config.firewall_regions, ("id", "name", "city")),
-        "vendor_macs": _source_rows(config.vendor_macs, ("id", "name", "mac_number", "obsolete")),
-        "system_global": [_source_details(item) for item in config.global_settings],
-        "system_settings": [_source_details(item) for item in config.system_settings],
-        "system_dns": [_source_details(item) for item in config.dns_settings],
+        "affinity_interrupts": _source_rows(config.system.affinity_interrupts, ("id", "interrupt", "affinity_cpumask", "default_affinity_cpumask")),
+        "serial_ports": _source_rows(config.system.serial_ports, ("name",)),
+        "firewall_regions": _source_rows(config.objects.firewall_regions, ("id", "name", "city")),
+        "vendor_macs": _source_rows(config.objects.vendor_macs, ("id", "name", "mac_number", "obsolete")),
+        "system_global": [_source_details(item) for item in config.system.global_settings],
+        "system_settings": [_source_details(item) for item in config.system.system_settings],
+        "system_dns": [_source_details(item) for item in config.system.dns_settings],
         "email_alerts": [
             {"name": name, "source_path": path, **_source_details(item)}
             for path, name, item in email_alert_records(config)
         ],
-        "system_ntp": [_source_details(item) for item in config.ntp_settings],
-        "ha_config": [{**_source_details(item), "object_id": fortigate_owner_id("ha_config", item, i)} for i, item in enumerate(config.ha_settings)],
-        "snmp_sysinfo": [_source_details(item) for item in config.snmp_sysinfo],
-        "snmp_communities": [_source_details(item) for item in config.snmp_communities],
-        "snmp_users": [_source_details(item) for item in config.snmp_users],
-        "fortiguard": [_source_details(item) for item in config.fortiguard],
-        "fortiextenders": [_source_details(item) for item in config.fortiextenders],
-        "traffic_shapers": [_source_details(item) for item in config.traffic_shapers],
-        "ldb_monitors": [_source_details(item) for item in config.ldb_monitors],
+        "system_ntp": [_source_details(item) for item in config.system.ntp_settings],
+        "ha_config": [{**_source_details(item), "object_id": fortigate_owner_id("ha_config", item, i)} for i, item in enumerate(config.system.ha_settings)],
+        "snmp_sysinfo": [_source_details(item) for item in config.system.snmp_sysinfo],
+        "snmp_communities": [_source_details(item) for item in config.system.snmp_communities],
+        "snmp_users": [_source_details(item) for item in config.system.snmp_users],
+        "fortiguard": [_source_details(item) for item in config.system.fortiguard],
+        "fortiextenders": [_source_details(item) for item in config.network.fortiextenders],
+        "traffic_shapers": [_source_details(item) for item in config.network.traffic_shapers],
+        "ldb_monitors": [_source_details(item) for item in config.nat.ldb_monitors],
         "virtual_servers": _source_rows(
             (item for item in ipv4_vips(config) if item.type == "server-load-balance" or item.realservers),
             ("name", "vdom", "type", "status", "extip", "extintf", "extport", "server_type", "ldb_method", "monitor", "realservers", "comment"),
         ),
         "antivirus_profiles": [] if defer_details else build_deferred_system_section(config, derived, "antivirus_profiles"),
-        "antivirus_settings": [_source_details(item) for item in config.antivirus_settings],
+        "antivirus_settings": [_source_details(item) for item in config.security.antivirus_settings],
         "webfilter_profiles": [] if defer_details else build_deferred_system_section(config, derived, "webfilter_profiles"),
-        "webfilter_search_engines": [_source_details(item) for item in config.web_filter_search_engines],
-        "icap_profiles": [_source_details(item) for item in config.icap_profiles],
-        "virtual_patch_profiles": [_source_details(item) for item in config.virtual_patch_profiles],
+        "webfilter_search_engines": [_source_details(item) for item in config.security.web_filter_search_engines],
+        "icap_profiles": [_source_details(item) for item in config.security.icap_profiles],
+        "virtual_patch_profiles": [_source_details(item) for item in config.security.virtual_patch_profiles],
         "fctems": _fctems_report_rows(config),
-        "ssh_settings": [_source_details(item) for item in config.ssh_settings],
-        "ssh_local_cas": [_source_details(item) for item in config.ssh_local_cas],
-        "ssh_local_keys": [_source_details(item) for item in config.ssh_local_keys],
-        "urlfilter_tables": [_source_details(item) for item in config.url_filter_tables],
-        "dns_domain_filter_tables": [_source_details(item) for item in config.dns_domain_filter_tables],
-        "webfilter_local_categories": [_source_details(item) for item in config.web_filter_local_categories],
-        "webfilter_local_ratings": [_source_details(item) for item in config.web_filter_local_ratings],
-        "webfilter_overrides": [_source_details(item) for item in config.web_filter_overrides],
+        "ssh_settings": [_source_details(item) for item in config.certificates.ssh_settings],
+        "ssh_local_cas": [_source_details(item) for item in config.certificates.ssh_local_cas],
+        "ssh_local_keys": [_source_details(item) for item in config.certificates.ssh_local_keys],
+        "urlfilter_tables": [_source_details(item) for item in config.security.url_filter_tables],
+        "dns_domain_filter_tables": [_source_details(item) for item in config.security.dns_domain_filter_tables],
+        "webfilter_local_categories": [_source_details(item) for item in config.security.web_filter_local_categories],
+        "webfilter_local_ratings": [_source_details(item) for item in config.security.web_filter_local_ratings],
+        "webfilter_overrides": [_source_details(item) for item in config.security.web_filter_overrides],
         "dnsfilter_profiles": [] if defer_details else build_deferred_system_section(config, derived, "dnsfilter_profiles"),
         "application_lists": [] if defer_details else build_deferred_system_section(config, derived, "application_lists"),
         "file_filter_profiles": [] if defer_details else build_deferred_system_section(config, derived, "file_filter_profiles"),
@@ -246,32 +246,32 @@ def build_system_sections(
         "waf_profiles": [] if defer_details else build_deferred_system_section(config, derived, "waf_profiles"),
         "ssl_ssh_profiles": [] if defer_details else build_deferred_system_section(config, derived, "ssl_ssh_profiles"),
         "dlp_profiles": [] if defer_details else build_deferred_system_section(config, derived, "dlp_profiles"),
-        "dlp_dependencies": [_source_details(item) for item in config.dlp_dependencies],
-        "automation_stitches": [_source_details(item) for item in config.automation_stitches],
-        "automation_triggers": [_source_details(item) for item in config.automation_triggers],
-        "automation_actions": [_source_details(item) for item in config.automation_actions],
-        "ldap_servers": [_source_details(item) for item in config.ldap_servers],
-        "radius_servers": [_source_details(item) for item in config.radius_servers],
-        "tacacs_servers": [_source_details(item) for item in config.tacacs_servers],
-        "fsso_servers": [_source_details(item) for item in config.fsso_servers],
-        "fsso_pollings": [_source_details(item) for item in config.fsso_polling_entries],
-        "fortitokens": [_source_details(item) for item in config.fortitokens],
-        "user_settings": [_source_details(item) for item in config.user_settings],
-        "password_policies": [_source_details(item) for item in config.password_policies],
-        "system_password_policies": [_source_details(item) for item in config.system_password_policies],
-        "wireless_vaps": [_source_details(item) for item in config.wireless_vaps],
-        "wireless_wtps": [_source_details(item) for item in config.wireless_wtps],
-        "wtp_profiles": [_source_details(item) for item in config.wtp_profiles],
-        "wids_profiles": [_source_details(item) for item in config.wids_profiles],
-        "syslog_settings": [_source_details(item) for item in config.syslog_settings],
-        "fortianalyzer_settings": [_source_details(item) for item in config.fortianalyzer_settings],
-        "log_fortiguard_settings": [_source_details(item) for item in config.log_fortiguard_settings],
-        "log_memory_settings": [_source_details(item) for item in config.log_memory_settings],
-        "log_disk_settings": [_source_details(item) for item in config.log_disk_settings],
-        "log_settings": [_source_details(item) for item in config.log_settings],
-        "log_threat_weights": [_source_details(item) for item in config.log_threat_weights],
-        "system_storages": [_source_details(item) for item in config.system_storage_entries],
+        "dlp_dependencies": [_source_details(item) for item in config.security.dlp_dependencies],
+        "automation_stitches": [_source_details(item) for item in config.automation.automation_stitches],
+        "automation_triggers": [_source_details(item) for item in config.automation.automation_triggers],
+        "automation_actions": [_source_details(item) for item in config.automation.automation_actions],
+        "ldap_servers": [_source_details(item) for item in config.identity.ldap_servers],
+        "radius_servers": [_source_details(item) for item in config.identity.radius_servers],
+        "tacacs_servers": [_source_details(item) for item in config.identity.tacacs_servers],
+        "fsso_servers": [_source_details(item) for item in config.identity.fsso_servers],
+        "fsso_pollings": [_source_details(item) for item in config.identity.fsso_polling_entries],
+        "fortitokens": [_source_details(item) for item in config.identity.fortitokens],
+        "user_settings": [_source_details(item) for item in config.identity.user_settings],
+        "password_policies": [_source_details(item) for item in config.identity.password_policies],
+        "system_password_policies": [_source_details(item) for item in config.identity.system_password_policies],
+        "wireless_vaps": [_source_details(item) for item in config.wireless.wireless_vaps],
+        "wireless_wtps": [_source_details(item) for item in config.wireless.wireless_wtps],
+        "wtp_profiles": [_source_details(item) for item in config.wireless.wtp_profiles],
+        "wids_profiles": [_source_details(item) for item in config.wireless.wids_profiles],
+        "syslog_settings": [_source_details(item) for item in config.logging.syslog_settings],
+        "fortianalyzer_settings": [_source_details(item) for item in config.logging.fortianalyzer_settings],
+        "log_fortiguard_settings": [_source_details(item) for item in config.logging.log_fortiguard_settings],
+        "log_memory_settings": [_source_details(item) for item in config.logging.log_memory_settings],
+        "log_disk_settings": [_source_details(item) for item in config.logging.log_disk_settings],
+        "log_settings": [_source_details(item) for item in config.logging.log_settings],
+        "log_threat_weights": [_source_details(item) for item in config.logging.log_threat_weights],
+        "system_storages": [_source_details(item) for item in config.system.system_storage_entries],
         "certificates": [] if defer_details else build_deferred_system_section(config, derived, "certificates"),
-        "saml_servers": [_source_details(item) for item in config.saml_servers],
-        "guest_users": [_source_details(item) for item in config.guest_users],
+        "saml_servers": [_source_details(item) for item in config.identity.saml_servers],
+        "guest_users": [_source_details(item) for item in config.identity.guest_users],
     }

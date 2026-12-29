@@ -299,20 +299,20 @@ end
     ]
     assert "BEGIN CERTIFICATE" in (config.certificates.certificates[0].certificate or "")
 
-    assert len(config.local_in_policies) == 2
-    assert config.local_in_policies[0].address_family == "ipv4"
-    assert config.local_in_policies[0].intf == ["wan1"]
-    assert config.local_in_policies[0].service == ["HTTPS", "SSH"]
-    assert config.local_in_policies[1].address_family == "ipv6"
-    assert config.local_in_policies[1].action == "deny"
+    assert len(config.firewall.local_in_policies) == 2
+    assert config.firewall.local_in_policies[0].address_family == "ipv4"
+    assert config.firewall.local_in_policies[0].intf == ["wan1"]
+    assert config.firewall.local_in_policies[0].service == ["HTTPS", "SSH"]
+    assert config.firewall.local_in_policies[1].address_family == "ipv6"
+    assert config.firewall.local_in_policies[1].action == "deny"
 
-    assert config.fortianalyzer_settings[0].status == "enable"
-    assert config.fortianalyzer_settings[0].server == "10.0.0.50"
-    assert config.log_fortiguard_settings[0].status == "disable"
-    assert config.system_storage_entries[0].size == 102400
-    assert config.saml_servers[0].entity_id == "https://fw.example.test/saml/metadata"
+    assert config.logging.fortianalyzer_settings[0].status == "enable"
+    assert config.logging.fortianalyzer_settings[0].server == "10.0.0.50"
+    assert config.logging.log_fortiguard_settings[0].status == "disable"
+    assert config.system.system_storage_entries[0].size == 102400
+    assert config.identity.saml_servers[0].entity_id == "https://fw.example.test/saml/metadata"
 
-    pol = config.firewall_policies[0]
+    pol = config.firewall.firewall_policies[0]
     assert pol.file_filter_profile == "ff-1"
     assert pol.emailfilter_profile == "ef-1"
     assert pol.waf_profile == "waf-1"
@@ -427,8 +427,8 @@ def test_fortigate_phase2_parity_extraction_coverage_and_preview():
     cfg = extracted.config
 
     # Interface parity: dedicated-to, mtu-override, dhcp-relay-service, nested ipv6
-    assert len(cfg.interfaces) == 1
-    mgmt = cfg.interfaces[0]
+    assert len(cfg.network.interfaces) == 1
+    mgmt = cfg.network.interfaces[0]
     assert mgmt.dedicated_to == "management"
     assert mgmt.mtu_override == "enable"
     assert mgmt.dhcp_relay_service == "enable"
@@ -438,8 +438,8 @@ def test_fortigate_phase2_parity_extraction_coverage_and_preview():
     assert mgmt.ipv6.ip6_allowaccess == ["ping", "https"]
 
     # System password-policy
-    assert len(cfg.system_password_policies) == 1
-    pp = cfg.system_password_policies[0]
+    assert len(cfg.identity.system_password_policies) == 1
+    pp = cfg.identity.system_password_policies[0]
     assert pp.status == "enable"
     assert pp.apply_to == ["admin-password", "ipsec-preshared-key"]
     assert pp.minimum_length == 12
@@ -447,13 +447,13 @@ def test_fortigate_phase2_parity_extraction_coverage_and_preview():
     assert pp.reuse_password == "disable"
 
     # Log setting brief-traffic-format scalar (not int)
-    assert len(cfg.log_settings) == 1
-    assert cfg.log_settings[0].brief_traffic_format == "enable"
-    assert cfg.log_settings[0].local_out_ioc_detection == "enable"
+    assert len(cfg.logging.log_settings) == 1
+    assert cfg.logging.log_settings[0].brief_traffic_format == "enable"
+    assert cfg.logging.log_settings[0].local_out_ioc_detection == "enable"
 
     # Log threat-weight nested blocks
-    assert len(cfg.log_threat_weights) == 1
-    tw = cfg.log_threat_weights[0]
+    assert len(cfg.logging.log_threat_weights) == 1
+    tw = cfg.logging.log_threat_weights[0]
     assert tw.status == "enable"
     assert tw.level is not None and tw.level.critical == 50
     assert tw.ips is not None and tw.ips.critical_severity == "critical"
@@ -462,9 +462,9 @@ def test_fortigate_phase2_parity_extraction_coverage_and_preview():
     assert len(tw.application) == 1 and tw.application[0].category == 15
 
     # Multi-FortiAnalyzer setting
-    assert len(cfg.fortianalyzer_settings) == 1
-    assert cfg.fortianalyzer_settings[0].target_name == "fortianalyzer2"
-    assert cfg.fortianalyzer_settings[0].server == "10.20.30.40"
+    assert len(cfg.logging.fortianalyzer_settings) == 1
+    assert cfg.logging.fortianalyzer_settings[0].target_name == "fortianalyzer2"
+    assert cfg.logging.fortianalyzer_settings[0].server == "10.20.30.40"
 
     # Zero MODEL_GAP / SOURCE_ONLY across all new sections
     typed = build_typed_source_inventory(cfg)

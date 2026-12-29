@@ -286,22 +286,22 @@ def _inspect_tunnel(
 
 def build_fortigate_vpn_inspector(config: FortiGateConfig, derived: DerivedViews) -> list[dict[str, Any]]:
     """Build stitched 4-layer VPN inspector rows for all FortiGate IPsec tunnels."""
-    if not config.ipsec_phase1 and not config.ipsec_policy_phase1:
+    if not config.vpn.ipsec_phase1 and not config.vpn.ipsec_policy_phase1:
         return []
 
-    interfaces_by_key = {(_vdom_of(iface), iface.name): iface for iface in config.interfaces}
+    interfaces_by_key = {(_vdom_of(iface), iface.name): iface for iface in config.network.interfaces}
     zones_by_member: dict[tuple[str, str], set[str]] = {}
-    for zone in config.zones:
+    for zone in config.network.zones:
         for member in zone.members or ():
             zones_by_member.setdefault((_vdom_of(zone), member), set()).add(zone.name)
 
     routes_by_interface: dict[tuple[str, str], dict[int, Any]] = {}
-    for position, route in enumerate(config.static_routes):
+    for position, route in enumerate(config.routing.static_routes):
         routes_by_interface.setdefault((_vdom_of(route), route.device), {})[position] = route
 
     policies_by_interface: dict[tuple[str, str], dict[int, Any]] = {}
     policies_by_tunnel: dict[tuple[str, str], dict[int, Any]] = {}
-    for position, policy in enumerate(config.firewall_policies):
+    for position, policy in enumerate(config.firewall.firewall_policies):
         vdom = _vdom_of(policy)
         for name in (*(policy.srcintf or ()), *(policy.dstintf or ())):
             policies_by_interface.setdefault((vdom, name), {})[position] = policy
@@ -309,24 +309,24 @@ def build_fortigate_vpn_inspector(config: FortiGateConfig, derived: DerivedViews
             policies_by_tunnel.setdefault((vdom, policy.vpntunnel), {})[position] = policy
 
     csnat_by_interface: dict[tuple[str, str], dict[int, Any]] = {}
-    for position, item in enumerate(config.central_snat_rules):
+    for position, item in enumerate(config.nat.central_snat_rules):
         for name in item.dstintf or ():
             csnat_by_interface.setdefault((_vdom_of(item), name), {})[position] = item
 
     p2_route_map: dict[tuple[str, str], list[Any]] = {}
-    for p2 in config.ipsec_phase2:
+    for p2 in config.vpn.ipsec_phase2:
         if p2.phase1name:
             p2_route_map.setdefault((_vdom_of(p2), p2.phase1name), []).append(p2)
 
     p2_policy_map: dict[tuple[str, str], list[Any]] = {}
-    for p2 in config.ipsec_policy_phase2:
+    for p2 in config.vpn.ipsec_policy_phase2:
         if p2.phase1name:
             p2_policy_map.setdefault((_vdom_of(p2), p2.phase1name), []).append(p2)
 
     normalized_p2 = {(item.vpn_type, item.vdom, item.name): item for item in derived.vpn.phase2}
 
     rows: list[dict[str, Any]] = []
-    for p1 in config.ipsec_phase1:
+    for p1 in config.vpn.ipsec_phase1:
         rows.append(_inspect_tunnel(
             p1,
             vpn_mode="route-based",
@@ -339,7 +339,7 @@ def build_fortigate_vpn_inspector(config: FortiGateConfig, derived: DerivedViews
             policies_by_interface=policies_by_interface,
             csnat_by_interface=csnat_by_interface,
         ))
-    for p1 in config.ipsec_policy_phase1:
+    for p1 in config.vpn.ipsec_policy_phase1:
         rows.append(_inspect_tunnel(
             p1,
             vpn_mode="policy-based",

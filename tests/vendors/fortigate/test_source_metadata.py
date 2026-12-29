@@ -55,7 +55,7 @@ def test_recognizes_scoped_native_backup_structure(compact):
     assert result.native_backup_vdoms == ("root",)
     analysis = FortiGateSourceReporter().analyze_source(BACKUP)
     assert analysis.derived.native_backup_vdoms == ("root",)
-    assert analysis.extracted.config.ipsec_phase2[0].keylifeseconds is None
+    assert analysis.extracted.config.vpn.ipsec_phase2[0].keylifeseconds is None
 
 
 @pytest.mark.parametrize("source", [

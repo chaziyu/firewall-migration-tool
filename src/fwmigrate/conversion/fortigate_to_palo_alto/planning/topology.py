@@ -12,7 +12,7 @@ def plan_topology(source: Any, derived: Any, options: Any, required_zone_keys=No
     entries = {(item.vdom, item.name): item for item in getattr(topology, "interfaces", ())}
     result = []
     required_zone_keys = set(required_zone_keys) if required_zone_keys is not None else None
-    for zone in getattr(source, "zones", ()):
+    for zone in source.network.zones:
         vdom = zone.vdom or "root"
         mappings = getattr(options, "interfaces", {}).get(vdom, {})
         zone_mappings = getattr(options, "zones", None)
@@ -46,10 +46,10 @@ def plan_topology(source: Any, derived: Any, options: Any, required_zone_keys=No
             interfaces=tuple(target_interfaces),
         ))
     if include_configuration:
-        memberships = {(zone.vdom or "root", member) for zone in source.zones for member in zone.members or ()}
+        memberships = {(zone.vdom or "root", member) for zone in source.network.zones for member in zone.members or ()}
         proposed = {}
         aggregate_members = aggregate_member_owners(source)
-        for interface in source.interfaces:
+        for interface in source.network.interfaces:
             vdom = interface.vdom or "root"
             if (vdom, interface.name) in aggregate_members:
                 continue

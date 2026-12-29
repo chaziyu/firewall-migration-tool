@@ -15,7 +15,7 @@ from .section_index import SectionIndex
 class PolicyConfig(Protocol):
     """Minimal destination required by firewall-policy extraction."""
 
-    policies: list[FGFirewallPolicy]
+    firewall_policies: list[FGFirewallPolicy]
 
 
 def extract_policies(

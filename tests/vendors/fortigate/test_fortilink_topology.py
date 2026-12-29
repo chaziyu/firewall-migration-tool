@@ -198,7 +198,7 @@ def _analysis(source=SOURCE):
 
 def test_fortilink_and_lacp_fields_are_typed_and_membership_is_scoped():
     analysis = _analysis()
-    by_name = {item.name: item for item in analysis.extracted.config.interfaces}
+    by_name = {item.name: item for item in analysis.extracted.config.network.interfaces}
     fortilink = by_name["core-mgmt"]
     assert fortilink.fortilink == "enable"
     assert fortilink.fortilink_split_interface == "enable"
@@ -221,7 +221,7 @@ def test_fortilink_and_lacp_fields_are_typed_and_membership_is_scoped():
     assert topology[("root", "core-mgmt")].fortilink == "enabled"
     assert topology[("root", "custom-disabled")].fortilink == "disabled"
 
-    managed = analysis.extracted.config.managed_switches[0]
+    managed = analysis.extracted.config.switching.managed_switches[0]
     port = managed.ports[0]
     assert managed.owner_vdom == "root"
     assert port.port_name == "port1"
@@ -268,9 +268,9 @@ def test_fortilink_and_lacp_fields_are_typed_and_membership_is_scoped():
                     if edge.relationship_type == "mclag_icl_peer")
     assert icl_edge.target_id is None
     assert icl_edge.resolution == "Peer evidence insufficient"
-    assert analysis.extracted.config.fortilink_settings[0].fortilink == "core-mgmt"
-    assert analysis.extracted.config.fortilink_settings[0].inactive_timer == 30
-    nac_ports = analysis.extracted.config.fortilink_settings[0].nac_ports
+    assert analysis.extracted.config.switching.fortilink_settings[0].fortilink == "core-mgmt"
+    assert analysis.extracted.config.switching.fortilink_settings[0].inactive_timer == 30
+    nac_ports = analysis.extracted.config.switching.fortilink_settings[0].nac_ports
     assert nac_ports is not None
     assert nac_ports.nac_segment_vlans == ["segment-a", "segment-b"]
     assert nac_ports.member_change == 4
@@ -501,7 +501,7 @@ def test_vlan_resolution_reports_missing_ambiguous_and_vdom_isolated_references(
     assert missing_finding.switch_id == "SYNTHETIC-SWITCH-ID"
 
     config = _analysis().extracted.config.model_copy(deep=True)
-    config.interfaces.append(FGInterface(
+    config.network.interfaces.append(FGInterface(
         name="users-vlan", vdom="root", type="vlan", interface="core-mgmt", vlanid=100,
     ))
     ambiguous = build_managed_switch_topology(config, build_reference_index(config))
@@ -513,7 +513,7 @@ def test_vlan_resolution_reports_missing_ambiguous_and_vdom_isolated_references(
     assert ambiguous_edge.target_id is None
 
     scoped = _analysis().extracted.config.model_copy(deep=True)
-    scoped.managed_switches.append(FGManagedSwitch(
+    scoped.switching.managed_switches.append(FGManagedSwitch(
         switch_id="GUEST-SWITCH", owner_vdom="guest", vdom="guest", name="guest-switch",
         ports=[FGManagedSwitchPort(port_name="port1", vlan="users-vlan")],
     ))
@@ -527,7 +527,7 @@ def test_vlan_resolution_reports_missing_ambiguous_and_vdom_isolated_references(
     assert guest_vlan.target_id is None
 
     conflicting_scope = _analysis().extracted.config.model_copy(deep=True)
-    vlan = next(item for item in conflicting_scope.interfaces if item.name == "users-vlan")
+    vlan = next(item for item in conflicting_scope.network.interfaces if item.name == "users-vlan")
     vlan.interface = "p1"
     conflict_topology = build_managed_switch_topology(conflicting_scope, build_reference_index(conflicting_scope))
     fortilink_conflict = next(
@@ -551,19 +551,19 @@ def test_trunk_membership_conflicts_and_incomplete_mclag_are_review_findings():
                for item in nested_trunk.derived.managed_switch_topology.findings)
 
     config = _analysis().extracted.config.model_copy(deep=True)
-    config.managed_switches[0].ports.append(FGManagedSwitchPort(
+    config.switching.managed_switches[0].ports.append(FGManagedSwitchPort(
         port_name="second-trunk", type="trunk", members=["port2"],
     ))
     conflict = build_managed_switch_topology(config, build_reference_index(config))
     assert any(item.code == "FG-SWITCH-TRUNK-MEMBER-CONFLICT" for item in conflict.findings)
 
     incomplete = _analysis().extracted.config.model_copy(deep=True)
-    incomplete.managed_switches = incomplete.managed_switches[:1]
+    incomplete.switching.managed_switches = incomplete.switching.managed_switches[:1]
     incomplete_topology = build_managed_switch_topology(incomplete, build_reference_index(incomplete))
     assert any(item.code == "FG-MCLAG-PEER-UNVERIFIED" for item in incomplete_topology.findings)
 
     duplicate_trunk = _analysis().extracted.config.model_copy(deep=True)
-    duplicate_trunk.managed_switches[0].ports.append(FGManagedSwitchPort(
+    duplicate_trunk.switching.managed_switches[0].ports.append(FGManagedSwitchPort(
         port_name="mclag-uplink", type="trunk", mclag="enable",
     ))
     duplicate_topology = build_managed_switch_topology(
@@ -574,9 +574,9 @@ def test_trunk_membership_conflicts_and_incomplete_mclag_are_review_findings():
                    if edge.relationship_type == "mclag_peer")
 
     oversized_mclag = _analysis().extracted.config.model_copy(deep=True)
-    third_switch = oversized_mclag.managed_switches[1].model_copy(deep=True)
+    third_switch = oversized_mclag.switching.managed_switches[1].model_copy(deep=True)
     third_switch.switch_id = "SYNTHETIC-SWITCH-C-ID"
-    oversized_mclag.managed_switches.append(third_switch)
+    oversized_mclag.switching.managed_switches.append(third_switch)
     oversized_topology = build_managed_switch_topology(
         oversized_mclag, build_reference_index(oversized_mclag),
     )
@@ -594,7 +594,7 @@ def test_trunk_membership_conflicts_and_incomplete_mclag_are_review_findings():
 
 def test_managed_switch_topology_is_empty_when_switch_inventory_is_absent():
     config = _analysis().extracted.config.model_copy(deep=True)
-    config.managed_switches = []
+    config.switching.managed_switches = []
     topology = build_managed_switch_topology(config, build_reference_index(config))
     assert topology.ports == ()
     assert topology.edges == ()

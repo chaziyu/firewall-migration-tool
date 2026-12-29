@@ -21,7 +21,7 @@ def test_interface_ip_is_the_explicit_source_value():
 end
 '''
     analysis = FortiGateSourceReporter().analyze_source(source)
-    interface = next(item for item in analysis.extracted.config.interfaces if item.name == "wan1")
+    interface = next(item for item in analysis.extracted.config.network.interfaces if item.name == "wan1")
     assert interface.ip == "192.0.2.10 255.255.255.0"
 
 
@@ -89,9 +89,9 @@ end
     for version, expected in [('7.2.13', 'static-nat'), ('7.4.6', 'static-nat'), ('6.0.0', None), (None, None)]:
         header = f'#config-version=FG100E-{version}-FW-build1762-260128\n' if version else ''
         analysis = reporter.analyze_source(header + config)
-        assert analysis.extracted.config.vips[0].type is None
-        assert analysis.extracted.config.firewall_policies[0].action is None
-        assert analysis.extracted.config.firewall_policies[1].action == 'accept'
+        assert analysis.extracted.config.nat.vips[0].type is None
+        assert analysis.extracted.config.firewall.firewall_policies[0].action is None
+        assert analysis.extracted.config.firewall.firewall_policies[1].action == 'accept'
         assert effective_value(analysis.derived, 'root', 'vip', 'web', 'type') == expected
         assert effective_value(analysis.derived, 'root', 'policy', 1, 'action') == ('deny' if version in {'7.2.13', '7.4.6'} else None)
         assert effective_value(analysis.derived, 'root', 'policy', 2, 'action') is None
@@ -106,7 +106,7 @@ def test_missing_vpn_source_fields_remain_unconfigured():
     next
 end
 ''')
-    phase1 = analysis.extracted.config.ipsec_phase1[0]
+    phase1 = analysis.extracted.config.vpn.ipsec_phase1[0]
 
     assert phase1.ike_version is None
     assert phase1.remote_gw is None
@@ -122,7 +122,7 @@ def test_explicit_fields_and_unknown_safe_settings_follow_source():
     next
 end
 ''')
-    interface = analysis.extracted.config.interfaces[0]
+    interface = analysis.extracted.config.network.interfaces[0]
 
     assert interface.explicit_fields == {"ip"}
     assert interface.raw_extra == {"vendor-option": "preserve-me"}
@@ -136,7 +136,7 @@ def test_policy_absent_selectors_remain_unconfigured():
     next
 end
 ''')
-    policy = analysis.extracted.config.firewall_policies[0]
+    policy = analysis.extracted.config.firewall.firewall_policies[0]
 
     assert policy.srcintf is None
     assert policy.dstintf is None
@@ -154,7 +154,7 @@ def test_policy_unset_removes_the_source_value():
     next
 end
 ''')
-    policy = analysis.extracted.config.firewall_policies[0]
+    policy = analysis.extracted.config.firewall.firewall_policies[0]
 
     assert policy.srcaddr is None
     assert "srcaddr" not in policy.explicit_fields
@@ -171,8 +171,8 @@ config firewall service group
 end
 ''')
 
-    assert analysis.extracted.config.address_groups[0].members is None
-    assert analysis.extracted.config.service_groups[0].members is None
+    assert analysis.extracted.config.objects.address_groups[0].members is None
+    assert analysis.extracted.config.objects.service_groups[0].members is None
     assert analysis.derived.services.groups[0].members is None
 
 
@@ -183,7 +183,7 @@ def test_unknown_secret_command_is_redacted_at_extraction_boundary():
     next
 end
 ''')
-    interface = analysis.extracted.config.interfaces[0]
+    interface = analysis.extracted.config.network.interfaces[0]
 
     assert interface.raw_extra == {"vendor-secret": "[REDACTED]"}
     assert "do-not-retain-this" not in repr(analysis.extracted.config)
@@ -198,7 +198,7 @@ def test_unknown_secret_set_then_unset_leaves_no_source_value():
 end
 ''')
 
-    assert analysis.extracted.config.interfaces[0].raw_extra == {}
+    assert analysis.extracted.config.network.interfaces[0].raw_extra == {}
     assert "do-not-retain-this" not in repr(analysis)
 def test_source_model_kwargs_resolves_each_source_key_once(monkeypatch):
     original = common._model_field_name
@@ -257,7 +257,7 @@ def test_user_group_membership_preserves_missing_empty_and_command_state():
     ):
         analysis = FortiGateSourceReporter().analyze_source(
             f'config user group\nedit users\n{commands}\nnext\nend\n')
-        group = analysis.extracted.config.user_groups[0]
+        group = analysis.extracted.config.identity.user_groups[0]
         assert group.members == expected
         assert ('members' in group.explicit_fields) == (expected is not None)
 

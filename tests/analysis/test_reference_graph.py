@@ -112,19 +112,23 @@ def test_analysis_cache_accounts_for_native_reference_graph_bytes() -> None:
 
 def test_fortigate_where_used_with_nested_and_cyclic_groups() -> None:
     cfg = FortiGateConfig(
-        addresses=[
-            FGAddress(name="web-1", vdom="v1", subnet="10.1.1.10/32"),
-            FGAddress(name="web-1", vdom="v2", subnet="10.2.2.10/32"),
-        ],
-        address_groups=[
-            FGAddressGroup(name="grp-inner", vdom="v1", members=["web-1", "grp-outer"]),
-            FGAddressGroup(name="grp-outer", vdom="v1", members=["grp-inner"]),
-            FGAddressGroup(name="grp-v2", vdom="v2", members=["web-1"]),
-        ],
-        firewall_policies=[
-            FGFirewallPolicy(policy_id=10, name="allow-web", vdom="v1", srcaddr=["grp-outer"], dstaddr=["all"]),
-            FGFirewallPolicy(policy_id=20, name="allow-v2", vdom="v2", srcaddr=["grp-v2"], dstaddr=["all"]),
-        ],
+        objects={
+            "addresses": [
+                FGAddress(name="web-1", vdom="v1", subnet="10.1.1.10/32"),
+                FGAddress(name="web-1", vdom="v2", subnet="10.2.2.10/32"),
+            ],
+            "address_groups": [
+                FGAddressGroup(name="grp-inner", vdom="v1", members=["web-1", "grp-outer"]),
+                FGAddressGroup(name="grp-outer", vdom="v1", members=["grp-inner"]),
+                FGAddressGroup(name="grp-v2", vdom="v2", members=["web-1"]),
+            ],
+        },
+        firewall={
+            "firewall_policies": [
+                FGFirewallPolicy(policy_id=10, name="allow-web", vdom="v1", srcaddr=["grp-outer"], dstaddr=["all"]),
+                FGFirewallPolicy(policy_id=20, name="allow-v2", vdom="v2", srcaddr=["grp-v2"], dstaddr=["all"]),
+            ],
+        },
     )
 
     res = search_fortigate_where_used(cfg, "10.1.1.10")

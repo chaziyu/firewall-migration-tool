@@ -44,7 +44,7 @@ def _extract_keytabs(tree, config):
         values = source_model_kwargs(evaluation, model_type=FGKerberosKeytab, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["keytab_configured"] = _secret_present(source.edit, "keytab")
         values["raw_extra"].pop("keytab", None)
-        config.kerberos_keytabs.append(FGKerberosKeytab(**values))
+        config.certificates.kerberos_keytabs.append(FGKerberosKeytab(**values))
 
 def _extract_system_netflow(tree, config):
     path = "system netflow"
@@ -67,11 +67,11 @@ def _extract_system_netflow(tree, config):
             attrs = source_model_kwargs(evaluation, model_type=FGNetflowCollector)
             _assign_numeric_id(attrs, name)
             values.setdefault("collectors", []).append(FGNetflowCollector(**attrs))
-        config.netflow_settings.append(FGSystemNetflow(**values))
+        config.logging.netflow_settings.append(FGSystemNetflow(**values))
 
 def _extract_system_ntp(tree, config):
     path = "system ntp"
-    items = list(getattr(config, 'ntp_settings', ()))
+    items = list(config.system.ntp_settings)
     for source in iter_section_configs(tree, path):
         evaluation = evaluate_config(path, source.config)
         values = source_model_kwargs(evaluation, model_type=FGNTPSettings, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
@@ -88,7 +88,7 @@ def _extract_system_ntp(tree, config):
                 child_values["raw_extra"].pop("key", None)
                 values["ntpservers"].append(FGNTPServerEntry(**child_values))
         items.append(FGNTPSettings(**values))
-    config.ntp_settings = tuple(items)
+    config.system.ntp_settings = tuple(items)
 
 def _extract_system_ha(tree, config):
     path = "system ha"
@@ -105,7 +105,7 @@ def _extract_system_ha(tree, config):
                 child_values = source_model_kwargs(child_eval, model_type=FGHAMgmtInterface)
                 _assign_numeric_id(child_values, edit.name)
                 values["ha_mgmt_interfaces"].append(FGHAMgmtInterface(**child_values))
-        config.ha_settings.append(FGHASettings(**values))
+        config.system.ha_settings.append(FGHASettings(**values))
 
 def _extract_snmp_communities(tree, config):
     path = "system snmp community"
@@ -125,7 +125,7 @@ def _extract_snmp_communities(tree, config):
                 child_values = source_model_kwargs(child_eval, model_type=FGSNMPCommunityHost)
                 _assign_numeric_id(child_values, edit.name)
                 values["hosts"].append(FGSNMPCommunityHost(**child_values))
-        config.snmp_communities.append(FGSNMPCommunity(**values))
+        config.system.snmp_communities.append(FGSNMPCommunity(**values))
 
 def _extract_snmp_users(tree, config):
     path = "system snmp user"
@@ -136,7 +136,7 @@ def _extract_snmp_users(tree, config):
         values["priv_pwd_configured"] = _secret_present(source.edit, "priv-pwd")
         values["raw_extra"].pop("auth-pwd", None)
         values["raw_extra"].pop("priv-pwd", None)
-        config.snmp_users.append(FGSNMPUser(**values))
+        config.system.snmp_users.append(FGSNMPUser(**values))
 
 def _extract_ldap_servers(tree, config):
     path = "user ldap"
@@ -144,7 +144,7 @@ def _extract_ldap_servers(tree, config):
         evaluation = evaluate_edit_sequence(path, edits)
         values = source_model_kwargs(evaluation, model_type=FGLDAPServer, name=source.edit.name, vdom=source.vdom,
                                      secret_flags={"password": "password_configured"}, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
-        config.ldap_servers.append(FGLDAPServer(**values))
+        config.identity.ldap_servers.append(FGLDAPServer(**values))
 
 def _extract_radius_servers(tree, config):
     path = "user radius"
@@ -157,7 +157,7 @@ def _extract_radius_servers(tree, config):
                           "tertiary-secret": "tertiary_secret_configured"},
             source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["raw_extra"].pop("rsso-secret", None)
-        config.radius_servers.append(FGRADIUSServer(**values))
+        config.identity.radius_servers.append(FGRADIUSServer(**values))
 
 def _extract_tacacs_servers(tree, config):
     path = "user tacacs+"
@@ -169,7 +169,7 @@ def _extract_tacacs_servers(tree, config):
         values["tertiary_secret_configured"] = _secret_present(source.edit, "tertiary-key")
         for secret_key in ("key", "secondary-key", "tertiary-key"):
             values["raw_extra"].pop(secret_key, None)
-        config.tacacs_servers.append(FGTACACSServer(**values))
+        config.identity.tacacs_servers.append(FGTACACSServer(**values))
 
 def _extract_fsso_servers(tree, config):
     path = "user fsso"
@@ -182,7 +182,7 @@ def _extract_fsso_servers(tree, config):
         )
         for secret_key in ("password", "password2", "password3", "password4", "password5"):
             values["raw_extra"].pop(secret_key, None)
-        config.fsso_servers.append(FGFSSOServer(**values))
+        config.identity.fsso_servers.append(FGFSSOServer(**values))
 
 def _extract_fsso_pollings(tree, config):
     path = "user fsso-polling"
@@ -192,7 +192,7 @@ def _extract_fsso_pollings(tree, config):
         _assign_numeric_id(values, source.edit.name)
         values["password_configured"] = _secret_present(source.edit, "password")
         values["raw_extra"].pop("password", None)
-        config.fsso_polling_entries.append(FGFSSOPollingEntry(**values))
+        config.identity.fsso_polling_entries.append(FGFSSOPollingEntry(**values))
 
 def _extract_fortitokens(tree, config):
     path = "user fortitoken"
@@ -204,14 +204,14 @@ def _extract_fortitokens(tree, config):
         values["activation_code_configured"] = _secret_present(source.edit, "activation-code")
         values["raw_extra"].pop("seed", None)
         values["raw_extra"].pop("activation-code", None)
-        config.fortitokens.append(FGFortiToken(**values))
+        config.identity.fortitokens.append(FGFortiToken(**values))
 
 def _extract_syslog_setting(tree, config, path: str, syslog_name: str):
     for source in iter_section_configs(tree, path):
         evaluation = evaluate_config(path, source.config)
         values = source_model_kwargs(evaluation, model_type=FGSyslogSettings, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         values["syslog_name"] = syslog_name
-        config.syslog_settings.append(FGSyslogSettings(**values))
+        config.logging.syslog_settings.append(FGSyslogSettings(**values))
 
 def _extract_log_disk_settings(tree, config):
     path = "log disk setting"
@@ -220,7 +220,7 @@ def _extract_log_disk_settings(tree, config):
         values = source_model_kwargs(evaluation, model_type=FGLogDiskSettings, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         values["upload_password_configured"] = _secret_present(source.config, "uploadpass")
         values["raw_extra"].pop("uploadpass", None)
-        config.log_disk_settings.append(FGLogDiskSettings(**values))
+        config.logging.log_disk_settings.append(FGLogDiskSettings(**values))
 
 def _extract_guest_users(tree, config):
     path = "user guest"
@@ -230,14 +230,14 @@ def _extract_guest_users(tree, config):
         values["id"] = source.edit.name
         values["password_configured"] = _secret_present(source.edit, "password")
         values["raw_extra"].pop("password", None)
-        config.guest_users.append(FGGuestUser(**values))
+        config.identity.guest_users.append(FGGuestUser(**values))
 
 def _extract_fortianalyzer_setting(tree, config, path: str, target_name: str):
     for source in iter_section_configs(tree, path):
         evaluation = evaluate_config(path, source.config)
         values = source_model_kwargs(evaluation, model_type=FGFortiAnalyzerSettings, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         values["target_name"] = target_name
-        config.fortianalyzer_settings.append(FGFortiAnalyzerSettings(**values))
+        config.logging.fortianalyzer_settings.append(FGFortiAnalyzerSettings(**values))
 
 
 def _extract_email_settings(tree, config):
@@ -257,4 +257,4 @@ def _extract_email_settings(tree, config):
             values["password_configured"] = _secret_present(source.config, "password")
         for key in ("password", "unparsed_password", "unsupported_append_password"):
             values["raw_extra"].pop(key, None)
-        config.email_servers.append(FGEmailServer(**values))
+        config.system.email_servers.append(FGEmailServer(**values))

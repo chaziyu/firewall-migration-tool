@@ -23,9 +23,9 @@ def fortigate_edges(config, index):
     fortigate_address_references(config, index, evidence=edges)
     duplicates = index.duplicate_keys
     for section, items, fields in (
-        ("central_snat", config.central_snat_rules, ("orig_addr", "dst_addr", "orig_addr6", "dst_addr6")),
-        ("proxy_policies", config.proxy_policies, ("srcaddr", "dstaddr", "srcaddr6", "dstaddr6")),
-        ("routes", config.static_routes, ("dstaddr",)),
+        ("central_snat", config.nat.central_snat_rules, ("orig_addr", "dst_addr", "orig_addr6", "dst_addr6")),
+        ("proxy_policies", config.firewall.proxy_policies, ("srcaddr", "dstaddr", "srcaddr6", "dstaddr6")),
+        ("routes", config.routing.static_routes, ("dstaddr",)),
         ("vips", ipv4_vips(config), ("mapped_addr", "extaddr")),
     ):
         for i, rule in enumerate(items):
@@ -64,9 +64,9 @@ def fortigate_edges(config, index):
                     )
     # resolve_any follows vendor lookup order. Do not treat an inferred
     # winner as confirmed when both an address and group have the same name.
-    conflicts = {(owned_vdom(item), item.name, item.address_family) for item in config.addresses}
+    conflicts = {(owned_vdom(item), item.name, item.address_family) for item in config.objects.addresses}
     conflicts.intersection_update(
-        (owned_vdom(item), item.name, item.address_family) for item in config.address_groups
+        (owned_vdom(item), item.name, item.address_family) for item in config.objects.address_groups
     )
     if conflicts:
         for edge in edges:
@@ -129,7 +129,7 @@ def address_rows(entry):
 
         extracted = entry.analysis.extracted
         occurrences = defaultdict(int)
-        for item in extracted.config.addresses:
+        for item in extracted.config.objects.addresses:
             section = "firewall address6" if item.address_family == "ipv6" else "firewall address"
             key = (item.vdom, section, item.name)
             semantics = classify_address(item, fortios_version=extracted.source_metadata.fortios_version)
@@ -176,7 +176,7 @@ def build_usage(entry):
     elif entry.source_vendor == "fortigate":
         config = analysis.extracted.config
         edges = fortigate_edges(config, analysis.derived.references)
-        complete = bool(config.firewall_policies or config.central_snat_rules)
+        complete = bool(config.firewall.firewall_policies or config.nat.central_snat_rules)
     else:
         config = analysis.config
         edges = pan_edges(config, analysis.derived.reference_resolutions)

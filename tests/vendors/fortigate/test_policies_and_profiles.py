@@ -35,11 +35,11 @@ end
 """
     reporter = FortiGateSourceReporter()
     analysis = reporter.analyze_source(source)
-    assert analysis.extracted.config.security_policies[0].policy_id == 41
-    assert analysis.extracted.config.security_policies[0].app_category == [2, 3]
-    assert analysis.extracted.config.security_policies[0].raw_extra["future-policy-option"] == "preserve-me-too"
-    assert analysis.extracted.config.protocol_options_profiles[0].comment == "explicit-profile"
-    assert analysis.extracted.config.per_ip_shapers[0].max_bandwidth == 2000
+    assert analysis.extracted.config.firewall.security_policies[0].policy_id == 41
+    assert analysis.extracted.config.firewall.security_policies[0].app_category == [2, 3]
+    assert analysis.extracted.config.firewall.security_policies[0].raw_extra["future-policy-option"] == "preserve-me-too"
+    assert analysis.extracted.config.security.protocol_options_profiles[0].comment == "explicit-profile"
+    assert analysis.extracted.config.network.per_ip_shapers[0].max_bandwidth == 2000
     assert not analysis.derived.broken_references
 
 from io import BytesIO
@@ -165,26 +165,26 @@ end
     extracted = extract_fortigate_config(parse_fortigate_config(source))
     config = extracted.config
 
-    assert config.system_settings[0].opmode == "nat"
-    assert "opmode" in config.system_settings[0].explicit_fields
-    assert config.ike_settings[0].dh_mode == "dh-multiprocess"
+    assert config.system.system_settings[0].opmode == "nat"
+    assert "opmode" in config.system.system_settings[0].explicit_fields
+    assert config.vpn.ike_settings[0].dh_mode == "dh-multiprocess"
     assert ipv6_dhcp_servers(config)[0].ip_ranges[0].start_ip == "2001:db8::10"
-    assert config.web_filter_profiles[0].web_settings.youtube_restrict == "strict"
-    assert config.virtual_switches[0].ports[0].name == "port1"
-    assert config.physical_switches[0].age_val == 300
-    assert config.web_filter_search_engines[0].hostname == "search.example.com"
-    assert config.icap_profiles[0].request_failure == "bypass"
-    assert config.icap_profiles[0].headers[0].name == "X-Device"
-    assert config.virtual_patch_profiles[0].severity == ["high", "critical"]
-    assert config.firewall_policies[0].icap_profile == "icap-scan"
-    assert config.firewall_policies[0].virtual_patch_profile == "patch"
-    assert config.firewall_policies[0].casb_profile == "casb-inline"
-    assert config.forticlient_ems_entries[0].https_port == 443
-    assert config.forticlient_ems_entries[0].access_key_configured
-    assert config.ssh_settings[0].caname == "ssh-ca"
-    assert config.ssh_local_keys[0].private_key_configured
-    assert config.ssh_local_keys[0].password_configured
-    assert config.ssh_local_keys[0].public_key_configured
+    assert config.security.web_filter_profiles[0].web_settings.youtube_restrict == "strict"
+    assert config.switching.virtual_switches[0].ports[0].name == "port1"
+    assert config.switching.physical_switches[0].age_val == 300
+    assert config.security.web_filter_search_engines[0].hostname == "search.example.com"
+    assert config.security.icap_profiles[0].request_failure == "bypass"
+    assert config.security.icap_profiles[0].headers[0].name == "X-Device"
+    assert config.security.virtual_patch_profiles[0].severity == ["high", "critical"]
+    assert config.firewall.firewall_policies[0].icap_profile == "icap-scan"
+    assert config.firewall.firewall_policies[0].virtual_patch_profile == "patch"
+    assert config.firewall.firewall_policies[0].casb_profile == "casb-inline"
+    assert config.identity.forticlient_ems_entries[0].https_port == 443
+    assert config.identity.forticlient_ems_entries[0].access_key_configured
+    assert config.certificates.ssh_settings[0].caname == "ssh-ca"
+    assert config.certificates.ssh_local_keys[0].private_key_configured
+    assert config.certificates.ssh_local_keys[0].password_configured
+    assert config.certificates.ssh_local_keys[0].public_key_configured
     serialized = config.model_dump_json()
     assert "secret-ems-token" not in serialized
     assert "private-material" not in serialized
@@ -288,7 +288,7 @@ end
 '''
     reporter = FortiGateSourceReporter()
     analysis = reporter.analyze_source(source)
-    first, second = analysis.extracted.config.protocol_options_profiles
+    first, second = analysis.extracted.config.security.protocol_options_profiles
     http = first.protocols[0]
     assert (first.vdom, second.vdom) == ("branch", "other")
     assert http.protocol == "http" and http.ports == [80, 8080]
@@ -329,8 +329,8 @@ end
 '''
     reporter = FortiGateSourceReporter()
     analysis = reporter.analyze_source(source)
-    assert len(analysis.extracted.config.protocol_options_profiles) == 1
-    http = analysis.extracted.config.protocol_options_profiles[0].protocols[0]
+    assert len(analysis.extracted.config.security.protocol_options_profiles) == 1
+    http = analysis.extracted.config.security.protocol_options_profiles[0].protocols[0]
     assert http.status == "disable" and http.ports == [] and "ports" in http.unset_fields
     assert len([r for r in analysis.extracted.source_objects if r.source_path.endswith("options http")]) == 2
 
@@ -348,7 +348,7 @@ end
 '''
     reporter = FortiGateSourceReporter()
     analysis = reporter.analyze_source(source)
-    entry = analysis.extracted.config.dlp_dependencies[0].children[0]
+    entry = analysis.extracted.config.security.dlp_dependencies[0].children[0]
     assert entry.file_type == ["bat", 7]
     assert "unparsed_file-type" not in entry.raw_extra
     output = io.BytesIO()
@@ -394,14 +394,14 @@ end
     reporter = FortiGateSourceReporter()
     analysis = reporter.analyze_source(source)
     config = analysis.extracted.config
-    assert config.interfaces[0].netflow_sampler == "both"
-    assert config.interfaces[0].secondary_ip == "enable"
-    assert config.interfaces[0].raw_extra["secondary-IP"] == "enable"
-    assert config.interfaces[0].raw_extra["src-check"] == "disable"
-    assert config.netflow_settings[0].collectors[0].collector_port == 2055
-    assert config.ipsec_phase1[0].transport == "tcp"
-    assert config.ipsec_phase1[0].raw_extra["transport"] == "tcp"
-    assert config.sdwan_settings[0].health_checks[0].probe_timeout == 1000
+    assert config.network.interfaces[0].netflow_sampler == "both"
+    assert config.network.interfaces[0].secondary_ip == "enable"
+    assert config.network.interfaces[0].raw_extra["secondary-IP"] == "enable"
+    assert config.network.interfaces[0].raw_extra["src-check"] == "disable"
+    assert config.logging.netflow_settings[0].collectors[0].collector_port == 2055
+    assert config.vpn.ipsec_phase1[0].transport == "tcp"
+    assert config.vpn.ipsec_phase1[0].raw_extra["transport"] == "tcp"
+    assert config.network.sdwan_settings[0].health_checks[0].probe_timeout == 1000
     report = reporter.build_preview(analysis)
     assert report["sections"]["vpn_tunnels"][0]["transport"] == "tcp"
     assert report["sections"]["system_netflow"][0]["collectors"][0]["collector_port"] == 2055
@@ -440,7 +440,7 @@ def test_netflow_repeated_collector_edits_merge_and_stay_scoped():
 end
 '''
     analysis = FortiGateSourceReporter().analyze_source(source)
-    branch, other = analysis.extracted.config.netflow_settings
+    branch, other = analysis.extracted.config.logging.netflow_settings
     assert branch.vdom == "branch" and other.vdom == "other"
     assert len(branch.collectors) == 1
     assert (branch.collectors[0].collector_ip, branch.collectors[0].collector_port) == ("192.0.2.1", 9995)

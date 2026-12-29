@@ -124,7 +124,7 @@ def collect_broken_references(
     # Interfaces / zones
     # --------------------------------------------------------------
 
-    for interface in config.interfaces:
+    for interface in config.network.interfaces:
         if interface.interface:
             check(
                 source_kind="interface",
@@ -148,7 +148,7 @@ def collect_broken_references(
             ),
         )
 
-    for zone in config.zones:
+    for zone in config.network.zones:
         check(
             source_kind="zone",
             vdom=zone.vdom,
@@ -164,12 +164,12 @@ def collect_broken_references(
     # Object groups
     # --------------------------------------------------------------
 
-    for address in config.addresses:
+    for address in config.objects.addresses:
         if address.type == "interface-subnet" and address.interface:
             check(source_kind="address", vdom=address.vdom, source_name=address.name,
                   source_field="interface", names=(address.interface,), kinds=(ReferenceKind.INTERFACE,))
 
-    for group in config.address_groups:
+    for group in config.objects.address_groups:
         check(
             source_kind="address_group",
             vdom=group.vdom,
@@ -194,7 +194,7 @@ def collect_broken_references(
             ) if group.address_family == "ipv6" else ipv4_address_like,
         )
 
-    for group in config.service_groups:
+    for group in config.objects.service_groups:
         check(
             source_kind="service_group",
             vdom=group.vdom,
@@ -204,7 +204,7 @@ def collect_broken_references(
             kinds=service_like,
         )
 
-    for group in config.schedule_groups:
+    for group in config.objects.schedule_groups:
         check(
             source_kind="schedule_group",
             vdom=group.vdom,
@@ -230,7 +230,7 @@ def collect_broken_references(
     # Policies
     # --------------------------------------------------------------
 
-    for rule in config.central_snat_rules:
+    for rule in config.nat.central_snat_rules:
         for field, kinds in (("orig_addr", ipv4_address_like), ("dst_addr", ipv4_address_like),
                              ("orig_addr6", (ReferenceKind.ADDRESS6, ReferenceKind.ADDRESS_GROUP6)),
                              ("dst_addr6", (ReferenceKind.ADDRESS6, ReferenceKind.ADDRESS_GROUP6)),
@@ -240,7 +240,7 @@ def collect_broken_references(
             check(source_kind="central_snat", vdom=rule.vdom, source_name=str(rule.policy_id),
                   source_field=field, names=getattr(rule, field) or (), kinds=kinds)
 
-    for policy in config.firewall_policies:
+    for policy in config.firewall.firewall_policies:
         source_name = (
             policy.name
             or (
@@ -435,7 +435,7 @@ def collect_broken_references(
                   source_field=isdb_field, names=unresolved_isdb,
                   kinds=(ReferenceKind.INTERNET_SERVICE_NAME,))
 
-    for policy in config.shaping_policies:
+    for policy in config.network.shaping_policies:
         source_name = str(policy.policy_id) if policy.policy_id is not None else "<unnamed>"
         for field, names, kinds in (
             ("srcintf", policy.srcintf, policy_interface_like),
@@ -451,7 +451,7 @@ def collect_broken_references(
             check(source_kind="shaping_policy", vdom=policy.vdom, source_name=source_name,
                   source_field=field, names=names, kinds=kinds)
 
-    for policy in config.dos_policies:
+    for policy in config.firewall.dos_policies:
         source_name = str(policy.policy_id) if policy.policy_id is not None else "<unnamed>"
         for field, names, kinds in (
             ("interface", policy.interface, policy_interface_like),
@@ -462,7 +462,7 @@ def collect_broken_references(
             check(source_kind="dos_policy", vdom=policy.vdom, source_name=source_name,
                   source_field=field, names=names, kinds=kinds)
 
-    for group in config.profile_groups:
+    for group in config.security.profile_groups:
         if group.ips_sensor:
             check(source_kind="profile_group", vdom=group.vdom, source_name=group.name,
                   source_field="ips_sensor", names=(group.ips_sensor,), kinds=(ReferenceKind.IPS_SENSOR,))
@@ -486,7 +486,7 @@ def collect_broken_references(
                 check(source_kind="profile_group", vdom=group.vdom, source_name=group.name,
                       source_field=field, names=(val,), kinds=(kind,))
 
-    for proxy in config.proxy_policies:
+    for proxy in config.firewall.proxy_policies:
         pname = proxy.name or (str(proxy.policy_id) if proxy.policy_id is not None else "<unnamed>")
         for field, names, kinds in (
             ("srcintf", proxy.srcintf, policy_interface_like),
@@ -523,7 +523,7 @@ def collect_broken_references(
                 check(source_kind="proxy_policy", vdom=proxy.vdom, source_name=pname,
                       source_field=field, names=(val,), kinds=(kind,))
 
-    for auth in config.auth_policies:
+    for auth in config.identity.auth_policies:
         aname = auth.name or (str(auth.policy_id) if auth.policy_id is not None else "<unnamed>")
         for field, names, kinds in (
             ("srcintf", auth.srcintf, policy_interface_like),
@@ -538,7 +538,7 @@ def collect_broken_references(
             check(source_kind="auth_policy", vdom=auth.vdom, source_name=aname,
                   source_field=field, names=names or (), kinds=kinds)
 
-    for profile in config.dlp_profiles:
+    for profile in config.security.dlp_profiles:
         for rule in profile.children:
             for field, kind in (("sensor", ReferenceKind.DLP_SENSOR), ("dictionary", ReferenceKind.DLP_DICTIONARY),
                                 ("data_type", ReferenceKind.DLP_DATA_TYPE), ("filepattern", ReferenceKind.DLP_FILEPATTERN)):
@@ -547,7 +547,7 @@ def collect_broken_references(
                     check(source_kind="dlp_rule", vdom=owned_vdom(profile), source_name=f"{profile.name}:{rule.name}",
                           source_field=field, names=value if isinstance(value, (list, tuple)) else (value,), kinds=(kind,))
     builtin_data_types = {"keyword", "regex", "hex", "credit-card", "ssn-us"}
-    for dependency in config.dlp_dependencies:
+    for dependency in config.security.dlp_dependencies:
         references = {
             "dlp sensor": (("dictionary", ReferenceKind.DLP_DICTIONARY), ("filepattern", ReferenceKind.DLP_FILEPATTERN), ("data_type", ReferenceKind.DLP_DATA_TYPE)),
             "dlp dictionary": (("data_type", ReferenceKind.DLP_DATA_TYPE),),
@@ -564,7 +564,7 @@ def collect_broken_references(
                     check(source_kind="dlp_dictionary_entry", vdom=owned_vdom(dependency), source_name=f"{dependency.name}:{entry.name}",
                           source_field="type", names=(data_type,), kinds=(ReferenceKind.DLP_DATA_TYPE,))
 
-    for stitch in config.automation_stitches:
+    for stitch in config.automation.automation_stitches:
         scope = reference_scope_for(stitch)
         vdom = scope.vdom if scope.kind == "vdom" else "global" if scope.kind == "global" else None
         if stitch.trigger:
@@ -575,7 +575,7 @@ def collect_broken_references(
                 check(source_kind="automation_stitch", vdom=vdom, source_name=stitch.name,
                       source_field="action", names=(action.action,), kinds=(ReferenceKind.AUTOMATION_ACTION,), scope=scope)
 
-    for proute in config.policy_routes:
+    for proute in config.routing.policy_routes:
         rname = str(proute.seq_num) if proute.seq_num is not None else "<unnamed>"
         rkind = "policy_route6" if proute.address_family == "ipv6" else "policy_route"
         addr_kinds = ipv6_address_like if proute.address_family == "ipv6" else ipv4_address_like
@@ -589,7 +589,7 @@ def collect_broken_references(
         check(source_kind=rkind, vdom=proute.vdom, source_name=rname,
               source_field="dstaddr", names=proute.dstaddr, kinds=addr_kinds)
 
-    for luser in config.local_users:
+    for luser in config.identity.local_users:
         for field, kind in (
             ("ldap_server", ReferenceKind.LDAP_SERVER),
             ("radius_server", ReferenceKind.RADIUS_SERVER),
@@ -610,18 +610,18 @@ def collect_broken_references(
         if index.objects.get(k)
     )
     if auth_server_kinds:
-        for ugroup in config.user_groups:
+        for ugroup in config.identity.user_groups:
             for match in ugroup.matches:
                 if match.server_name:
                     check(source_kind="user_group", vdom=ugroup.vdom, source_name=ugroup.name,
                           source_field="matches.server_name", names=(match.server_name,), kinds=auth_server_kinds)
 
-    for keytab in config.kerberos_keytabs:
+    for keytab in config.certificates.kerberos_keytabs:
         if keytab.ldap_server and index.objects.get(ReferenceKind.LDAP_SERVER):
             check(source_kind="kerberos_keytab", vdom=keytab.vdom, source_name=keytab.name,
                   source_field="ldap_server", names=(keytab.ldap_server,), kinds=(ReferenceKind.LDAP_SERVER,))
 
-    for vap in config.wireless_vaps:
+    for vap in config.wireless.wireless_vaps:
         if index.objects.get(ReferenceKind.RADIUS_SERVER):
             for field in ("radius_server", "radius_mac_auth_server"):
                 val = getattr(vap, field, None)
@@ -635,7 +635,7 @@ def collect_broken_references(
         check(source_kind="wireless_vap", vdom=vap.vdom, source_name=vap.name,
               source_field="address_group", names=vap.address_group, kinds=(ReferenceKind.ADDRESS, ReferenceKind.ADDRESS_GROUP))
 
-    for policy in config.nac_policies:
+    for policy in config.identity.nac_policies:
         if policy.firewall_address:
             check(source_kind="nac_policy", vdom=policy.vdom, source_name=policy.name,
                   source_field="firewall_address", names=(policy.firewall_address,),
@@ -646,13 +646,13 @@ def collect_broken_references(
                   kinds=(ReferenceKind.USER_GROUP,))
 
     if index.objects.get(ReferenceKind.WTP_PROFILE):
-        for wtp in config.wireless_wtps:
+        for wtp in config.wireless.wireless_wtps:
             if wtp.wtp_profile:
                 check(source_kind="wireless_wtp", vdom=wtp.vdom, source_name=wtp.wtp_id,
                       source_field="wtp_profile", names=(wtp.wtp_profile,),
                       kinds=(ReferenceKind.WTP_PROFILE,))
 
-    for port_policy in config.switch_port_policies:
+    for port_policy in config.switching.switch_port_policies:
         if port_policy.qos_policy and index.objects.get(ReferenceKind.SWITCH_QOS_POLICY):
             check(source_kind="switch_port_policy", vdom=port_policy.vdom, source_name=port_policy.name,
                   source_field="qos_policy", names=(port_policy.qos_policy,),
@@ -666,7 +666,7 @@ def collect_broken_references(
                   source_field="user_group", names=port_policy.user_group,
                   kinds=(ReferenceKind.USER_GROUP,))
 
-    for sw in config.managed_switches:
+    for sw in config.switching.managed_switches:
         for port in sw.ports:
             if port.lldp_profile and index.objects.get(ReferenceKind.SWITCH_LLDP_PROFILE):
                 check(source_kind="managed_switch_port", vdom=sw.vdom, source_name=f"{sw.switch_id}:{port.port_name}",
@@ -681,7 +681,7 @@ def collect_broken_references(
                       source_field="port_security_policy", names=(port.port_security_policy,),
                       kinds=(ReferenceKind.SWITCH_PORT_POLICY,))
 
-    for sniffer in config.on_demand_sniffers:
+    for sniffer in config.system.on_demand_sniffers:
         if sniffer.interface:
             check(source_kind="on_demand_sniffer", vdom=sniffer.vdom, source_name=sniffer.name,
                   source_field="interface", names=(sniffer.interface,), kinds=(ReferenceKind.INTERFACE,))
@@ -690,14 +690,14 @@ def collect_broken_references(
     # VPN
     # --------------------------------------------------------------
 
-    for rule in config.authentication_rules:
+    for rule in config.identity.authentication_rules:
         for field in ("active_auth_method", "sso_auth_method"):
             scheme = getattr(rule, field)
             if scheme:
                 check(source_kind="fortigate_auth_rules", vdom=rule.vdom, source_name=rule.name,
                       source_field=field, names=(scheme,), kinds=(ReferenceKind.AUTH_SCHEME,))
 
-    for phase1 in config.ipsec_phase1:
+    for phase1 in config.vpn.ipsec_phase1:
         for field, kinds in (
             ("authusrgrp", (ReferenceKind.USER_GROUP,)),
             ("ipv4_split_include", (ReferenceKind.ADDRESS, ReferenceKind.ADDRESS_GROUP)),
@@ -721,7 +721,7 @@ def collect_broken_references(
             ),
         )
 
-    for phase2 in config.ipsec_phase2:
+    for phase2 in config.vpn.ipsec_phase2:
         if not phase2.phase1name:
             continue
 
@@ -740,7 +740,7 @@ def collect_broken_references(
     # SD-WAN
     # --------------------------------------------------------------
 
-    for sdwan in (*config.sdwan_settings, *config.virtual_wan_links):
+    for sdwan in (*config.network.sdwan_settings, *config.network.virtual_wan_links):
         for member in sdwan.members:
             source_name = (
                 str(member.seq_num)
@@ -796,7 +796,7 @@ def collect_broken_references(
                         expected_kinds=(ReferenceKind.SDWAN_HEALTH_CHECK_SLA,),
                     ))
 
-    for administrator in config.administrators:
+    for administrator in config.system.administrators:
         if administrator.accprofile:
             check(
                 source_kind="administrator",
@@ -816,7 +816,7 @@ def collect_broken_references(
                 kinds=schedule_like,
             )
 
-    for route in config.static_routes:
+    for route in config.routing.static_routes:
         source_name = str(route.seq_num) if route.seq_num is not None else "<unknown>"
         if route.dstaddr:
             check(
@@ -849,7 +849,7 @@ def collect_broken_references(
             kinds=(ReferenceKind.SDWAN_ZONE,),
         )
 
-    for phase2 in config.ipsec_policy_phase2:
+    for phase2 in config.vpn.ipsec_policy_phase2:
         if phase2.phase1name:
             check(
                 source_kind="ipsec_policy_phase2", vdom=phase2.vdom, source_name=phase2.name,

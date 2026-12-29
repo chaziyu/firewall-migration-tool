@@ -37,7 +37,7 @@ def _extract_kmip(tree, config):
                 child_values = source_model_kwargs(child_eval, model_type=FGKMIPServerEntry)
                 _assign_numeric_id(child_values, edit.name)
                 values["server_list"].append(FGKMIPServerEntry(**child_values))
-        config.kmip_servers.append(FGKMIPServer(**values))
+        config.certificates.kmip_servers.append(FGKMIPServer(**values))
 
 def _extract_system_ike(tree, config):
     path = "system ike"
@@ -53,7 +53,7 @@ def _extract_system_ike(tree, config):
             )
             child_values["group"] = child.name.removeprefix("dh-group-")
             values.setdefault("dh_groups", []).append(FGSystemIKEDHGroup(**child_values))
-        config.ike_settings.append(FGIKESettings(**values))
+        config.vpn.ike_settings.append(FGIKESettings(**values))
 
 def _extract_certificates(tree, config, store: str):
     for prefix in ("vpn certificate", "certificate"):

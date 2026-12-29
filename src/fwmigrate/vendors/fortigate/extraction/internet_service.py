@@ -9,7 +9,7 @@ from .section_index import SectionIndex
 
 class InternetServiceConfig(Protocol):
     internet_service_names: list[FGInternetServiceName]
-    internet_service_custom: list[FGInternetServiceCustom]
+    custom_internet_services: list[FGInternetServiceCustom]
 
 
 def _parse_optional_int(raw_value: str) -> int | None:

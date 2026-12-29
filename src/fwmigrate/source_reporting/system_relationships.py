@@ -45,13 +45,13 @@ def _one(items, identity, object_id):
 def fortigate_system_relationships(config, index, section, object_id):
     from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind as K
 
-    interface_ids = {id(item): fortigate_owner_id("interfaces", item, i) for i, item in enumerate(config.interfaces)}
+    interface_ids = {id(item): fortigate_owner_id("interfaces", item, i) for i, item in enumerate(config.network.interfaces)}
     interface_names = defaultdict(list)
-    for iface in config.interfaces:
+    for iface in config.network.interfaces:
         interface_names[iface.name].append(iface)
     edges = []
     if section == "ha_config":
-        owner = _one(config.ha_settings, lambda item, i: fortigate_owner_id(section, item, i), object_id)
+        owner = _one(config.system.ha_settings, lambda item, i: fortigate_owner_id(section, item, i), object_id)
         assignments = [
             *[("Heartbeat interfaces", "hbdev", name, "Configured priority: " + priority if priority is not None else "Priority not reported")
               for name, priority in heartbeat_pairs(owner.hbdev)],
@@ -71,10 +71,10 @@ def fortigate_system_relationships(config, index, section, object_id):
                                hits[0].vdom if len(hits) == 1 else owner.vdom))
         return edges
 
-    owner = _one(config.interfaces, lambda item, i: fortigate_owner_id("interfaces", item, i), object_id)
+    owner = _one(config.network.interfaces, lambda item, i: fortigate_owner_id("interfaces", item, i), object_id)
     if not owner.vdom:
         return edges
-    for i, rule in enumerate(config.local_in_policies):
+    for i, rule in enumerate(config.firewall.local_in_policies):
         if rule.vdom != owner.vdom:
             continue
         for name in rule.intf:
@@ -92,7 +92,7 @@ def fortigate_system_relationships(config, index, section, object_id):
                                dict(id=identity, section="local_in_policies") if status == "resolved" else None,
                                detail, owner.vdom, incoming_to=object_id))
     # Administrator scope is an association, not a direct interface binding.
-    for i, admin in enumerate(config.administrators):
+    for i, admin in enumerate(config.system.administrators):
         if owner.vdom not in admin.vdoms:
             continue
         identity = "identity-" + sha256(f"administrators:{i}".encode()).hexdigest()[:32]

@@ -10,6 +10,7 @@ from fwmigrate.vendors.fortigate.extraction.coverage import (
     find_typed_source_object,
 )
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
+from fwmigrate.vendors.fortigate.model._collections import COLLECTION_DOMAINS, collection_at
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
@@ -114,7 +115,7 @@ def test_global_interface_ownership_is_explicit(ownership, expected, explicit, u
     end
 end
 ''')
-    interface = analysis.extracted.config.interfaces[0]
+    interface = analysis.extracted.config.network.interfaces[0]
     assert interface.vdom == expected
     assert ("vdom" in interface.explicit_fields) == explicit
     assert ("vdom" in interface.unset_fields) == unset
@@ -249,19 +250,19 @@ end
 '''
     analysis = FortiGateSourceReporter().analyze_source(source)
     config = analysis.extracted.config
-    assert [(item.vdom, item.name) for item in config.addresses] == [("root", "a"), ("root", "b"), ("tenant", "a")]
-    address = config.addresses[0]
+    assert [(item.vdom, item.name) for item in config.objects.addresses] == [("root", "a"), ("root", "b"), ("tenant", "a")]
+    address = config.objects.addresses[0]
     assert address.subnet == "198.51.100.0 255.255.255.0" and address.comment is None
     assert address.raw_extra == {"future-option": "preserved"}
     assert address.tagging[0].tags == ["one", "two"]
     assert [item.name for item in address.tagging] == ["tag", "second"]
-    assert config.address_groups[0].members == ["a", "b"]
-    assert config.address_groups[0].tagging[0].tags == ["one", "two"]
-    assert config.address_groups[0].tagging[0].category is None
-    assert len(config.services) == 1 and config.services[0].tcp_portrange == "443"
-    assert len(config.service_groups) == 1 and "members" not in config.service_groups[0].explicit_fields
-    assert [item.policy_id for item in config.firewall_policies] == [1, 2]
-    assert config.firewall_policies[0].srcaddr == ["a", "b"]
+    assert config.objects.address_groups[0].members == ["a", "b"]
+    assert config.objects.address_groups[0].tagging[0].tags == ["one", "two"]
+    assert config.objects.address_groups[0].tagging[0].category is None
+    assert len(config.objects.services) == 1 and config.objects.services[0].tcp_portrange == "443"
+    assert len(config.objects.service_groups) == 1 and "members" not in config.objects.service_groups[0].explicit_fields
+    assert [item.policy_id for item in config.firewall.firewall_policies] == [1, 2]
+    assert config.firewall.firewall_policies[0].srcaddr == ["a", "b"]
     assert not analysis.derived.references.duplicates
     assert len([record for record in analysis.extracted.source_objects if record.source_path == "firewall address" and record.object_name == "a"]) == 3
 
@@ -281,7 +282,7 @@ def test_integer_lists_fail_closed_and_recover_in_source_order(tail, expected, m
     next
 end
 ''')
-    item = analysis.extracted.config.ipsec_phase2[0]
+    item = analysis.extracted.config.vpn.ipsec_phase2[0]
     assert item.dhgrp == expected
     assert ("unparsed_dhgrp" in item.raw_extra) == malformed
     assert bool([issue for issue in analysis.validation.issues if issue.field == "dhgrp"]) == malformed
@@ -307,8 +308,8 @@ def test_repeated_vpn_edit_keeps_malformed_append_and_secret_state():
     next
 end
 ''')
-    item = analysis.extracted.config.ipsec_phase1[0]
-    assert len(analysis.extracted.config.ipsec_phase1) == 1
+    item = analysis.extracted.config.vpn.ipsec_phase1[0]
+    assert len(analysis.extracted.config.vpn.ipsec_phase1) == 1
     assert item.dhgrp is None
     assert item.raw_extra["unparsed_dhgrp"] == [14, "bad", "19"]
     assert not item.psk_configured
@@ -325,7 +326,7 @@ def test_policy_auto_allocation_is_not_a_repeated_object_identity():
     next
 end
 ''')
-    assert [item.name for item in analysis.extracted.config.firewall_policies] == ["first", "second"]
+    assert [item.name for item in analysis.extracted.config.firewall.firewall_policies] == ["first", "second"]
 
 
 def test_repeated_ipv6_objects_do_not_merge_with_ipv4():
@@ -351,9 +352,9 @@ config firewall addrgrp6
     next
 end
 ''')
-    assert [(item.address_family, item.name) for item in analysis.extracted.config.addresses] == [("ipv4", "a"), ("ipv6", "a")]
-    assert analysis.extracted.config.addresses[1].ip6 == "2001:db8:2::/64"
-    assert analysis.extracted.config.address_groups[0].members == ["a", "b"]
+    assert [(item.address_family, item.name) for item in analysis.extracted.config.objects.addresses] == [("ipv4", "a"), ("ipv6", "a")]
+    assert analysis.extracted.config.objects.addresses[1].ip6 == "2001:db8:2::/64"
+    assert analysis.extracted.config.objects.address_groups[0].members == ["a", "b"]
 
 
 def test_empty_sections_are_evidence_without_model_gaps_in_full_and_fast():
@@ -371,7 +372,7 @@ config vdom
     next
 end
 ''')
-    assert not analysis.extracted.config.interfaces and not analysis.extracted.config.addresses
+    assert not analysis.extracted.config.network.interfaces and not analysis.extracted.config.objects.addresses
     assert [(record.cli_scope, record.vdom, record.source_path) for record in analysis.extracted.source_objects] == [
         ("global", None, "system interface"), ("global", None, "unknown empty"),
         ("vdom", "tenant", "firewall address"),
@@ -490,22 +491,22 @@ end
 '''
     analysis = FortiGateSourceReporter().analyze_source(source)
     config = analysis.extracted.config
-    assert len(config.static_routes) == 1
-    assert config.static_routes[0].gateway == '192.0.2.1'
-    assert config.static_routes[0].dst == '192.0.2.0 255.255.255.0'
-    assert len(config.administrators) == 1
-    assert not config.administrators[0].password_configured
-    assert config.administrators[0].trusthosts == []
-    assert len(config.admin_profiles) == 1
-    permission = config.admin_profiles[0].firewall_permission
+    assert len(config.routing.static_routes) == 1
+    assert config.routing.static_routes[0].gateway == '192.0.2.1'
+    assert config.routing.static_routes[0].dst == '192.0.2.0 255.255.255.0'
+    assert len(config.system.administrators) == 1
+    assert not config.system.administrators[0].password_configured
+    assert config.system.administrators[0].trusthosts == []
+    assert len(config.system.admin_profiles) == 1
+    permission = config.system.admin_profiles[0].firewall_permission
     assert permission.policy is None
     assert permission.address == 'read-write'
-    assert len(config.local_users) == 1
-    assert not config.local_users[0].password_configured
-    assert len(config.user_groups) == 1
-    assert config.user_groups[0].members == ['alice']
-    assert len(config.user_groups[0].matches) == 1
-    assert config.user_groups[0].matches[0].server_name == 'new'
+    assert len(config.identity.local_users) == 1
+    assert not config.identity.local_users[0].password_configured
+    assert len(config.identity.user_groups) == 1
+    assert config.identity.user_groups[0].members == ['alice']
+    assert len(config.identity.user_groups[0].matches) == 1
+    assert config.identity.user_groups[0].matches[0].server_name == 'new'
     assert len([r for r in analysis.extracted.source_objects if r.source_path == 'user group']) == 2
     assert 'secret-sentinel' not in repr(analysis.extracted.source_objects)
 
@@ -524,7 +525,7 @@ def test_repeated_native_edits_are_isolated_by_vdom(section, collection, field):
         blocks.append(f'edit {vdom}\nconfig {section}\nedit 1\nset {field} old\nnext\n'
                       f'edit 1\nunset {field}\nset {field} {value}\nnext\nend\nnext\n')
     analysis = FortiGateSourceReporter().analyze_source('config vdom\n' + ''.join(blocks) + 'end\n')
-    objects = getattr(analysis.extracted.config, collection)
+    objects = collection_at(analysis.extracted.config, (COLLECTION_DOMAINS[collection], collection))
     assert len(objects) == 2
     scope_field = 'cli_vdom' if collection in ('administrators', 'admin_profiles') else 'vdom'
     assert [getattr(item, scope_field) for item in objects] == ['tenant-a', 'tenant-b']

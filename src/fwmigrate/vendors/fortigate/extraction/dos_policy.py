@@ -1,16 +1,11 @@
 from __future__ import annotations
 
-from typing import Protocol
-
+from ..model.config import FortiGateConfig
 from ..model.firewall.dos import FGDoSAnomaly, FGDoSPolicy
 from ..model.security.ips import FGIPSDoSProfile
 from .common import evaluate_edit_sequence, iter_grouped_section_edits, source_model_kwargs
 from .section_index import SectionIndex
 
-
-class DoSPolicyConfig(Protocol):
-    dos_policies: list[FGDoSPolicy]
-    ips_dos_profiles: list[FGIPSDoSProfile]
 
 
 def _extract_anomalies(edits, section_path: str) -> list[FGDoSAnomaly]:
@@ -29,7 +24,7 @@ def _extract_anomalies(edits, section_path: str) -> list[FGDoSAnomaly]:
     return anomalies
 
 
-def extract_dos_policies(tree: SectionIndex, config: DoSPolicyConfig) -> None:
+def extract_dos_policies(tree: SectionIndex, config: FortiGateConfig) -> None:
     section_path = "firewall DoS-policy"
     for source, edits in iter_grouped_section_edits(tree, section_path):
         evaluation = evaluate_edit_sequence(section_path, edits)
@@ -42,7 +37,7 @@ def extract_dos_policies(tree: SectionIndex, config: DoSPolicyConfig) -> None:
         anomalies = _extract_anomalies(edits, section_path)
         if anomalies:
             attributes["anomalies"] = anomalies
-        config.dos_policies.append(FGDoSPolicy(**attributes))
+        config.firewall.dos_policies.append(FGDoSPolicy(**attributes))
 
     ips_path = "ips DoS"
     for source, edits in iter_grouped_section_edits(tree, ips_path):
@@ -53,4 +48,4 @@ def extract_dos_policies(tree: SectionIndex, config: DoSPolicyConfig) -> None:
         anomalies = _extract_anomalies(edits, ips_path)
         if anomalies:
             attributes["anomalies"] = anomalies
-        config.ips_dos_profiles.append(FGIPSDoSProfile(**attributes))
+        config.security.ips_dos_profiles.append(FGIPSDoSProfile(**attributes))

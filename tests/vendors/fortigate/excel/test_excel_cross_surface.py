@@ -278,8 +278,8 @@ def test_empty_routing_containers_do_not_export_phantom_configuration_rows(profi
     try:
         for sheet_name in ("BGP", "OSPF"):
             assert sheet_name not in workbook.sheetnames
-        assert not analysis.extracted.config.bgp_settings
-        assert not analysis.extracted.config.ospf_settings
+        assert not analysis.extracted.config.routing.bgp_settings
+        assert not analysis.extracted.config.routing.ospf_settings
     finally:
         workbook.close()
 

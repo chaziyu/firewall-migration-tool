@@ -27,22 +27,22 @@ if TYPE_CHECKING:
 
 def _interface_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
     topology = {(item.vdom, item.name): item for item in context.derived.topology.interfaces}
-    interfaces = {(item.vdom, item.name): item for item in context.config.interfaces}
+    interfaces = {(item.vdom, item.name): item for item in context.config.network.interfaces}
     children: dict[tuple[str, str], list[tuple[str, str]]] = defaultdict(list)
     owned: set[tuple[str, str]] = set()
-    for index, interface in enumerate(context.config.interfaces):
+    for index, interface in enumerate(context.config.network.interfaces):
         key = (interface.vdom, interface.name)
         top = context.derived.topology.interfaces[index] if index < len(context.derived.topology.interfaces) else None
         parent_index = top.hierarchy_parent_index if top else None
-        if isinstance(parent_index, int) and 0 <= parent_index < len(context.config.interfaces):
-            parent = context.config.interfaces[parent_index]
+        if isinstance(parent_index, int) and 0 <= parent_index < len(context.config.network.interfaces):
+            parent = context.config.network.interfaces[parent_index]
             parent_key = (parent.vdom, parent.name)
             if parent_key in interfaces:
                 children[parent_key].append(key)
                 owned.add(key)
 
     vpns_by_interface: dict[tuple[str, str], list[Any]] = defaultdict(list)
-    vpns = {(item.vdom, item.name): item for item in context.config.ipsec_phase1}
+    vpns = {(item.vdom, item.name): item for item in context.config.vpn.ipsec_phase1}
     for vpn in context.derived.topology.vpns:
         if vpn.attached_interface:
             vpns_by_interface[(vpn.vdom, vpn.attached_interface)].append(vpn)
@@ -55,7 +55,7 @@ def _interface_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[
         key=rank,
     )
     zones_by_interface: dict[tuple[str, str], list[str]] = defaultdict(list)
-    for zone in context.config.zones:
+    for zone in context.config.network.zones:
         for member in zone.members:
             zones_by_interface[(zone.vdom, member)].append(zone.name)
     visited: set[tuple[str, str]] = set()
@@ -209,7 +209,7 @@ def _topology_symbol(kind: str | None) -> str:
 
 
 def _interface_secondary_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    for interface in context.config.interfaces:
+    for interface in context.config.network.interfaces:
         for item in interface.secondary_ips:
             row = {
                 "Interface": interface.name,
@@ -231,7 +231,7 @@ def _interface_secondary_rows(context: _ExcelContext, headers: Sequence[str]) ->
 
 
 def _zone_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    for item in context.config.zones:
+    for item in context.config.network.zones:
         row = {
             "Name": item.name,
             "Members": item.members,
@@ -246,7 +246,7 @@ def _zone_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[
 
 
 def _hardware_switch_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    for item in context.config.virtual_switches:
+    for item in context.config.switching.virtual_switches:
         yield {
             "Type": "virtual", "Name": item.name, "VDOM": item.vdom,
             "Physical Switch": item.physical_switch, "VLAN": item.vlan,
@@ -255,7 +255,7 @@ def _hardware_switch_rows(context: _ExcelContext, headers: Sequence[str]) -> Ite
             "SPAN Destination Port": item.span_dest_port,
             "Additional Settings": _additional_settings(item),
         }
-    for item in context.config.physical_switches:
+    for item in context.config.switching.physical_switches:
         yield {
             "Type": "physical", "Name": item.name, "VDOM": item.vdom,
             "Age Enabled": item.age_enable, "Age Value": item.age_val,
@@ -373,7 +373,7 @@ def _dhcp6_server_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterat
 
 
 def _ipam_pool_rows(context: _ExcelContext, headers: Sequence[str]):
-    for ipam in context.config.ipam_settings:
+    for ipam in context.config.network.ipam_settings:
         for pool in ipam.pools:
             yield {"Name": pool.name, "Subnet": pool.subnet, "Description": pool.description,
                    "Exclusions": [item.model_dump(mode="json") for item in pool.exclusions],
@@ -381,7 +381,7 @@ def _ipam_pool_rows(context: _ExcelContext, headers: Sequence[str]):
 
 
 def _ipam_rule_rows(context: _ExcelContext, headers: Sequence[str]):
-    for ipam in context.config.ipam_settings:
+    for ipam in context.config.network.ipam_settings:
         for rule in ipam.rules:
             yield {"Name": rule.name, "Device": rule.device, "Interface": rule.interface, "Role": rule.role,
                    "DHCP": rule.dhcp, "Pool": rule.pool, "Pool Resolution": resolve_ipam_pool(ipam, rule.pool),

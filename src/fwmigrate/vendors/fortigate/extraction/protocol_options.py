@@ -8,7 +8,7 @@ from .section_index import SectionIndex
 
 
 class ProtocolOptionsConfig(Protocol):
-    protocol_options: list[FGProtocolOptionsProfile]
+    protocol_options_profiles: list[FGProtocolOptionsProfile]
 
 
 def extract_protocol_options(tree: SectionIndex, config: ProtocolOptionsConfig) -> None:

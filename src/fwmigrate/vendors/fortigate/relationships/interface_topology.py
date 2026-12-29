@@ -100,23 +100,23 @@ def build_interface_topology(
     }
 
     scoped_interfaces: dict[tuple[str, str], list[int]] = {}
-    for index, item in enumerate(config.interfaces):
+    for index, item in enumerate(config.network.interfaces):
         if item.vdom is not None:
             scoped_interfaces.setdefault((item.vdom, item.name), []).append(index)
     aggregate_members: dict[tuple[str, str], list[str]] = {}
-    for item in config.interfaces:
+    for item in config.network.interfaces:
         if item.vdom is None or not _is_aggregate(item):
             continue
         for member in _deduplicate(item.members):
             aggregate_members.setdefault((item.vdom, member), []).append(item.name)
     switch_members: dict[tuple[str, str], list[str]] = {}
-    for switch in config.virtual_switches:
+    for switch in config.switching.virtual_switches:
         if switch.vdom is None:
             continue
         for port in switch.ports:
             switch_members.setdefault((switch.vdom, port.name), []).append(switch.name)
     software_members: dict[tuple[str, str], list[str]] = {}
-    for switch in config.software_switches:
+    for switch in config.switching.software_switches:
         if switch.vdom is None:
             continue
         for member in _deduplicate(switch.members):
@@ -124,19 +124,19 @@ def build_interface_topology(
 
     members_by_owner: dict[tuple[str, str], tuple[str, ...]] = {}
     relationship_by_owner: dict[tuple[str, str], str] = {}
-    for interface in config.interfaces:
+    for interface in config.network.interfaces:
         owner = (interface.vdom, interface.name)
         if interface.members:
             members_by_owner[owner] = tuple(_deduplicate(interface.members))
             relationship_by_owner[owner] = "aggregate" if _is_aggregate(interface) else "member"
-    for switch in config.software_switches:
+    for switch in config.switching.software_switches:
         if switch.vdom is None:
             continue
         owner = (switch.vdom, switch.name)
         if owner not in members_by_owner:
             members_by_owner[owner] = tuple(_deduplicate(switch.members))
             relationship_by_owner[owner] = "software_switch"
-    for switch in config.virtual_switches:
+    for switch in config.switching.virtual_switches:
         if switch.vdom is None:
             continue
         owner = (switch.vdom, switch.name)
@@ -144,13 +144,13 @@ def build_interface_topology(
             members_by_owner[owner] = tuple(_deduplicate([port.name for port in switch.ports]))
             relationship_by_owner[owner] = "hardware_switch"
     security_zones: dict[tuple[str, str], list[str]] = {}
-    for zone in config.zones:
+    for zone in config.network.zones:
         if zone.vdom is None:
             continue
         for member in zone.members:
             security_zones.setdefault((zone.vdom, member), []).append(zone.name)
     sdwan_zones: dict[tuple[str, str], list[str]] = {}
-    for sdwan in config.sdwan_settings:
+    for sdwan in config.network.sdwan_settings:
         if sdwan.vdom is None:
             continue
         for member in sdwan.members:
@@ -162,7 +162,7 @@ def build_interface_topology(
 
     hierarchy_parent_indexes: dict[int, int] = {}
     hierarchy_issues: dict[int, list[str]] = {}
-    for index, item in enumerate(config.interfaces):
+    for index, item in enumerate(config.network.interfaces):
         if item.vdom is None:
             continue
         parent_names = [item.interface] if item.interface else []
@@ -207,7 +207,7 @@ def build_interface_topology(
         tuple[str, str],
         tuple[tuple[str, ...], tuple[str, ...]],
     ] = {}
-    for aggregate in config.interfaces:
+    for aggregate in config.network.interfaces:
         if aggregate.vdom is None or not _is_aggregate(aggregate):
             continue
         for member_name in _deduplicate(aggregate.members):
@@ -223,7 +223,7 @@ def build_interface_topology(
             interface,
             references,
             hierarchy_parent=(
-                config.interfaces[hierarchy_parent_indexes[index]].name
+                config.network.interfaces[hierarchy_parent_indexes[index]].name
                 if index in hierarchy_parent_indexes else None
             ),
             hierarchy_parent_index=hierarchy_parent_indexes.get(index),
@@ -240,7 +240,7 @@ def build_interface_topology(
             relationship_type=relationship_by_owner.get((interface.vdom, interface.name)),
             members_by_owner=members_by_owner,
         )
-        for index, interface in enumerate(config.interfaces)
+        for index, interface in enumerate(config.network.interfaces)
     )
 
     by_key = {
@@ -253,7 +253,7 @@ def build_interface_topology(
 
     vpns: list[VPNTopologyEntry] = []
 
-    for vpn in config.ipsec_phase1:
+    for vpn in config.vpn.ipsec_phase1:
         issues: list[str] = []
 
         if not vpn.interface:

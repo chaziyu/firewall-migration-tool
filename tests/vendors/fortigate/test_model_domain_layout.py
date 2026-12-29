@@ -102,8 +102,8 @@ def test_root_round_trip_preserves_nested_source_evidence():
         explicit_fields={"subnet"},
         subnet="192.0.2.1 255.255.255.255",
     )
-    config = FortiGateConfig(addresses=[address])
+    config = FortiGateConfig(objects={"addresses": [address]})
     restored = FortiGateConfig.model_validate(config.model_dump())
-    assert type(restored.addresses[0]) is FGAddress
+    assert type(restored.objects.addresses[0]) is FGAddress
     assert restored.model_dump() == config.model_dump()
-    assert config.addresses[0].source_scope == source_scope("vdom", "tenant")
+    assert config.objects.addresses[0].source_scope == source_scope("vdom", "tenant")

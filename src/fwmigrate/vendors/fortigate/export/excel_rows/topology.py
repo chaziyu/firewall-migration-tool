@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
 
 def _switch_8021x_rows(context: _ExcelContext, headers: Sequence[str]):
-    for item in context.config.switch_8021x_policies:
+    for item in context.config.switching.switch_8021x_policies:
         yield {"Name": item.name, "VDOM": item.vdom, "User Groups": item.user_group,
                "Guest VLAN": item.guest_vlan, "Auth Fail VLAN": item.auth_fail_vlan,
                "Timeout VLAN": item.authserver_timeout_vlan, "MAC Auth Bypass": item.mac_auth_bypass,
@@ -28,13 +28,13 @@ def _switch_8021x_rows(context: _ExcelContext, headers: Sequence[str]):
 
 
 def _switch_local_access_rows(context: _ExcelContext, headers: Sequence[str]):
-    for item in context.config.switch_local_access_policies:
+    for item in context.config.switching.switch_local_access_policies:
         yield {"Name": item.name, "VDOM": item.vdom, "Management Access": item.mgmt_allowaccess,
                "Internal Access": item.internal_allowaccess, "Additional Settings": _additional_settings(item)}
 
 
 def _switch_lldp_rows(context: _ExcelContext, headers: Sequence[str]):
-    for item in context.config.switch_lldp_profiles:
+    for item in context.config.switching.switch_lldp_profiles:
         yield {
             "Name": item.name, "VDOM": item.vdom, "MED TLVs": item.med_tlvs,
             "Auto ISL": item.auto_isl, "Auto ISL Hello Timer": item.auto_isl_hello_timer,
@@ -45,7 +45,7 @@ def _switch_lldp_rows(context: _ExcelContext, headers: Sequence[str]):
 
 
 def _switch_qos_rows(context: _ExcelContext, headers: Sequence[str]):
-    for item in context.config.switch_qos_policies:
+    for item in context.config.switching.switch_qos_policies:
         yield {
             "Name": item.name, "VDOM": item.vdom, "Default CoS": item.default_cos,
             "Queue Policy": item.queue_policy, "Additional Settings": _additional_settings(item),
@@ -53,7 +53,7 @@ def _switch_qos_rows(context: _ExcelContext, headers: Sequence[str]):
 
 
 def _switch_vlan_rows(context: _ExcelContext, headers: Sequence[str]):
-    for item in context.config.switch_vlan_policies:
+    for item in context.config.switching.switch_vlan_policies:
         yield {
             "Name": item.name, "VDOM": item.vdom, "Description": item.description,
             "FortiLink": item.fortilink, "VLAN": item.vlan,
@@ -65,7 +65,7 @@ def _switch_vlan_rows(context: _ExcelContext, headers: Sequence[str]):
 
 def _wifi_ssid_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
-        context, context.config.wireless_vaps, headers,
+        context, context.config.wireless.wireless_vaps, headers,
         {"Name": "name", "SSID": "ssid", "Status": "status", "Local Bridging": "local_bridging", "Security": "security", "Encrypt": "encrypt", "Auth": "auth", "Passphrase Configured": "passphrase_configured", "RADIUS Server": "radius_server", "User Groups": "usergroup", "Schedule": "schedule", "VLAN ID": "vlanid", "VDOM": "vdom"},
         domains=("wireless_vap",),
     )
@@ -73,7 +73,7 @@ def _wifi_ssid_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict
 
 def _managed_fortiap_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
-        context, context.config.wireless_wtps, headers,
+        context, context.config.wireless.wireless_wtps, headers,
         {"WTP ID": "wtp_id", "Name": "name", "WTP Profile": "wtp_profile", "Admin": "admin", "Location": "location", "WAN Port Mode": "wan_port_mode", "Override Allowaccess": "override_allowaccess", "Comments": "comment", "VDOM": "vdom"},
         domains=("wireless_wtp",),
     )
@@ -81,7 +81,7 @@ def _managed_fortiap_rows(context: _ExcelContext, headers: Sequence[str]) -> lis
 
 def _fortiap_profile_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
-        context, context.config.wtp_profiles, headers,
+        context, context.config.wireless.wtp_profiles, headers,
         {"Name": "name", "Platform": "platform", "AP Country": "ap_country", "DTLS Policy": "dtls_policy", "LED State": "led_state", "Comments": "comment", "VDOM": "vdom"},
         domains=("wtp_profile",),
     )
@@ -89,7 +89,7 @@ def _fortiap_profile_rows(context: _ExcelContext, headers: Sequence[str]) -> lis
 
 def _wids_profile_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
-        context, context.config.wids_profiles, headers,
+        context, context.config.wireless.wids_profiles, headers,
         {"Name": "name", "Rogue AP Detection": "ap_scan", "Sensor Mode": "sensor_mode", "Passive Scan": "ap_scan_passive", "Comments": "comment", "VDOM": "vdom"},
         domains=("wids_profile",),
     )
@@ -97,7 +97,7 @@ def _wids_profile_rows(context: _ExcelContext, headers: Sequence[str]) -> list[d
 
 def _managed_switch_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
-        context, context.config.managed_switches, headers,
+        context, context.config.switching.managed_switches, headers,
         {"Switch ID": "switch_id", "Name": "name", "Switch Group": "switch_group", "Status": "status", "Platform": "platform", "Serial": "sn", "Firmware Version": "firmware_provision_version", "Version": "version", "Directly Connected": "directly_connected", "Switch Profile": "switch_profile", "Port Count": lambda item: len(item.ports), "Description": "description", "VDOM": "vdom"},
         domains=("managed_switch",),
     )
@@ -105,7 +105,7 @@ def _managed_switch_rows(context: _ExcelContext, headers: Sequence[str]) -> list
 
 def _managed_switch_port_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
     topology_by_identity = {item.identity: item for item in context.derived.managed_switch_topology.ports}
-    for switch in context.config.managed_switches:
+    for switch in context.config.switching.managed_switches:
         for port in switch.ports:
             topology = topology_by_identity.get(port_identity(switch, port))
             vlan_relationships = topology.vlan_relationships if topology else ()
@@ -171,7 +171,7 @@ def _managed_switch_relationship_rows(context: _ExcelContext, headers: Sequence[
 
 
 def _fortilink_settings_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    for item in context.config.fortilink_settings:
+    for item in context.config.switching.fortilink_settings:
         row = {
             "Name": item.name, "FortiLink Interface": item.fortilink,
             "Interface Resolution": (
@@ -195,7 +195,7 @@ def _fortilink_settings_rows(context: _ExcelContext, headers: Sequence[str]) -> 
 
 def _switch_port_policy_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
-        context, context.config.switch_port_policies, headers,
+        context, context.config.switching.switch_port_policies, headers,
         {"Name": "name", "User Groups": "user_group", "Guest VLAN": "guest_vlan", "Guest Auth Delay": "guest_auth_delay", "MAC Auth Bypass": "mac_auth_bypass", "EAP Pass Through": "eap_passthru", "Override RADIUS": "radius_timeout_overwrite", "FortiLink": "fortilink", "QoS Policy": "qos_policy", "VLAN Policy": "vlan_policy", "Bounce Port Link": "bounce_port_link", "Description": "description", "VDOM": "vdom"},
         domains=("switch_port_policy",),
     )
@@ -203,7 +203,7 @@ def _switch_port_policy_rows(context: _ExcelContext, headers: Sequence[str]) -> 
 
 def _nac_policy_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
-        context, context.config.nac_policies, headers,
+        context, context.config.identity.nac_policies, headers,
         {"Name": "name", "Category": "category", "HW Vendor": "hw_vendor", "MAC": "mac", "OS": "os", "Assign VLAN": "assign_vlan", "Matched Devices": "matched_devices", "Switch Group": "switch_group", "User Group": "user_group", "Status": "status", "Description": "description", "VDOM": "vdom"},
         domains=("nac_policy",),
     )

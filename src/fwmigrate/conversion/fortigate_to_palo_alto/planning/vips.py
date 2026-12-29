@@ -1,5 +1,6 @@
 """Verified static IPv4 VIP translation shared by address and NAT planning."""
 
+from fwmigrate.vendors.fortigate.model._collections import COLLECTION_DOMAINS, collection_at
 from ipaddress import IPv4Address
 
 from fwmigrate.vendors.fortigate.relationships.references import ReferenceIndex, ReferenceKind
@@ -60,13 +61,13 @@ def vip_policy_consumers(source, derived):
         index = ReferenceIndex()
         for family, kind in (("vips", ReferenceKind.VIP), ("vip_groups", ReferenceKind.VIP_GROUP),
                              ("addresses", ReferenceKind.ADDRESS), ("address_groups", ReferenceKind.ADDRESS_GROUP)):
-            for item in getattr(source, family, ()):
+            for item in collection_at(source, (COLLECTION_DOMAINS[family], family)):
                 if getattr(item, "address_family", "ipv4") == "ipv4":
                     index.add(kind, vdom=item.vdom or "root", name=item.name, target=item)
     consumers = {}
     kinds = (ReferenceKind.VIP, ReferenceKind.VIP_GROUP)
     duplicates = {(item.vdom, item.name) for item in index.duplicates if item.kind in kinds}
-    for policy in getattr(source, 'firewall_policies', ()):
+    for policy in source.firewall.firewall_policies:
         vdom = policy.vdom or "root"
         found, warnings, groups = {}, [], {}
         pending = [(name, ()) for name in policy.dstaddr or ()]

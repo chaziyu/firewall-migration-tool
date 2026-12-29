@@ -50,7 +50,7 @@ def _get_config_index(config):
         return _CONFIG_CACHE[1], _CONFIG_CACHE[2], _CONFIG_CACHE[3]
 
     iface_counts: dict[str, dict[str, int]] = {}
-    for item in config.interfaces:
+    for item in config.network.interfaces:
         vdom = owned_vdom(item)
         if vdom is None:
             continue
@@ -58,13 +58,13 @@ def _get_config_index(config):
         vdom_counts[item.name] = vdom_counts.get(item.name, 0) + 1
 
     groups_by_vdom: dict[str, dict[str, list]] = {}
-    for item in config.address_groups:
+    for item in config.objects.address_groups:
         if item.address_family == "ipv4" and (vdom := owned_vdom(item)) is not None:
             groups_by_vdom.setdefault(vdom, {}).setdefault(item.name, []).append(item)
     group_info = {vdom: (groups, _build_group_graph_info(groups)) for vdom, groups in groups_by_vdom.items()}
 
     policies_by_vdom: dict[str, list] = {}
-    for policy in config.firewall_policies:
+    for policy in config.firewall.firewall_policies:
         if (vdom := owned_vdom(policy)) is not None:
             policies_by_vdom.setdefault(vdom, []).append(policy)
 

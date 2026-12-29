@@ -93,10 +93,10 @@ def build_firewall_policy_rows(
     """Build presentation rows for FortiGate firewall policies."""
     nat_counts, nat = nat_data if nat_data is not None else policy_nat_entries(config, derived)
     policies: list[dict[str, Any]] = []
-    policy_details = _source_rows(config.firewall_policies, _POLICY_DETAIL_FIELDS)
+    policy_details = _source_rows(config.firewall.firewall_policies, _POLICY_DETAIL_FIELDS)
     references = derived.references
     modes = nat_modes(config, derived.effective_values)
-    for (item, position), row in zip(policy_positions(config.firewall_policies), policy_details):
+    for (item, position), row in zip(policy_positions(config.firewall.firewall_policies), policy_details):
         scope = item.vdom or "root"
         row["rule_order"] = position
         key = (item.vdom, item.policy_id)
@@ -159,7 +159,7 @@ def build_proxy_policy_rows(config: FortiGateConfig, derived: DerivedViews) -> l
     return [
         {**_source_details(item), "object_id": fortigate_owner_id("proxy_policies", item, i),
          "address_resolution": resolve_proxy_address_refs(derived.references, item)}
-        for i, item in enumerate(config.proxy_policies)
+        for i, item in enumerate(config.firewall.proxy_policies)
     ]
 
 
@@ -183,7 +183,7 @@ def build_policy_sections(
             "app_category": list(item.app_category),
             "review": _review(_messages(issue_index, vdom=item.vdom, names=(item.policy_id,), domains=("security_policy",))),
         }
-        for item in config.security_policies
+        for item in config.firewall.security_policies
     ]
     protocol_options = [
         {
@@ -193,7 +193,7 @@ def build_policy_sections(
             "protocols": _source_details(item.protocols),
             "review": _review(_messages(issue_index, vdom=item.vdom, names=(item.name,), domains=("protocol_options",))),
         }
-        for item in config.protocol_options_profiles
+        for item in config.security.protocol_options_profiles
     ]
     per_ip_shapers = [
         {
@@ -203,11 +203,11 @@ def build_policy_sections(
             "bandwidth_unit": item.bandwidth_unit,
             "review": _review(_messages(issue_index, vdom=item.vdom, names=(item.name,), domains=("per_ip_shaper",))),
         }
-        for item in config.per_ip_shapers
+        for item in config.network.per_ip_shapers
     ]
     nat_policy_status = {
         (policy.vdom, policy.policy_id): policy.status
-        for policy in config.firewall_policies
+        for policy in config.firewall.firewall_policies
         if policy.policy_id is not None and nat_counts[(policy.vdom, policy.policy_id)] == 1
     }
     nat_rows = [
@@ -247,12 +247,12 @@ def build_policy_sections(
             **_source_details(item),
             "review": _review(_messages(issue_index, vdom=item.vdom, names=(item.name,), domains=("nac_policy",))),
         }
-        for item in config.nac_policies
+        for item in config.identity.nac_policies
     ]
 
     internet_service_rows = []
     seen_services = set()
-    for policy in config.firewall_policies:
+    for policy in config.firewall.firewall_policies:
         for _direction, names in (
             ("Destination", policy.internet_service_name or ()),
             ("Source", policy.internet_service_src_name or ()),
@@ -273,13 +273,13 @@ def build_policy_sections(
                 )
 
     shaping_rows = _source_rows(
-        config.shaping_policies,
+        config.network.shaping_policies,
         (
             "policy_id", "order", "vdom", "status", "srcintf", "dstintf", "srcaddr", "dstaddr",
             "service", "schedule", "traffic_shaper", "traffic_shaper_reverse", "per_ip_shaper",
         ),
     )
-    for row, policy in zip(shaping_rows, config.shaping_policies):
+    for row, policy in zip(shaping_rows, config.network.shaping_policies):
         related = (
             ("forward", ReferenceKind.TRAFFIC_SHAPER, policy.traffic_shaper),
             ("reverse", ReferenceKind.TRAFFIC_SHAPER, policy.traffic_shaper_reverse),
@@ -308,7 +308,7 @@ def build_policy_sections(
              "nat_applicability": derived.central_nat[i].applicability,
              "translation_type": derived.central_nat[i].translation_type,
              "review": _review(derived.central_nat[i].issues)}
-            for i, item in enumerate(config.central_snat_rules)
+            for i, item in enumerate(config.nat.central_snat_rules)
         ],
         "security_policies": security_policies,
         "protocol_options": protocol_options,
@@ -316,7 +316,7 @@ def build_policy_sections(
         "nat": nat_rows,
         "nac_policies": nac_policies,
         "dos_policies": _source_rows(
-            config.dos_policies,
+            config.firewall.dos_policies,
             ("policy_id", "vdom", "status", "interface", "srcaddr", "dstaddr", "service", "anomalies"),
         ),
         "shaping_policies": shaping_rows,
@@ -338,11 +338,11 @@ def build_policy_sections(
                 "log_packet": anomaly.log_packet if anomaly else None,
                 "vdom": policy.vdom,
             }
-            for policy in config.dos_policies
+            for policy in config.firewall.dos_policies
             for anomaly in (policy.anomalies or (None,))
         ],
         "proxy_policies": [] if defer_details else build_proxy_policy_rows(config, derived),
-        "auth_policies": [_source_details(item) for item in config.auth_policies],
+        "auth_policies": [_source_details(item) for item in config.identity.auth_policies],
         "multicast_policies": [
             {
                 **_source_details(item),
@@ -353,7 +353,7 @@ def build_policy_sections(
                     derived.multicast_policy_references.get((item.vdom or "root", item.policy_id), {}).get("dstaddr", ())
                 ),
             }
-            for item in config.multicast_policies
+            for item in config.firewall.multicast_policies
         ],
-        "local_in_policies": [{**_source_details(item), "object_id": fortigate_owner_id("local_in_policies", item, i)} for i, item in enumerate(config.local_in_policies)],
+        "local_in_policies": [{**_source_details(item), "object_id": fortigate_owner_id("local_in_policies", item, i)} for i, item in enumerate(config.firewall.local_in_policies)],
     }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ...model._collections import COLLECTION_DOMAINS, collection_at
 from ...model.security.antivirus import FGAntivirusProfile, FGAntivirusSettings, FGAVProtocolConfig
 from ...model.security.web_filter import FGWebFilterOverrideSettings, FGWebFilterProfile, FGWebFilterFTGDFilter, FGWebFilterFTGDSettings, FGURLFilterTable, FGURLFilterEntry
 from ...model.security.dns_filter import FGDNSDomainSettings, FGDNSFortiGuardSettings, FGDNSDomainFilterTable, FGDNSDomainFilterEntry, FGDNSFilterProfile, FGDNSFilterFTGDFilter
@@ -48,7 +49,7 @@ def _extract_antivirus_settings(tree, config):
         evaluation = evaluate_config(path, combined)
         values = source_model_kwargs(evaluation, model_type=FGAntivirusSettings, vdom=vdom, source_scope=source_scope(cli_scope, vdom))
         values["unset_fields"] = set(evaluation.unset_fields)
-        config.antivirus_settings.append(FGAntivirusSettings(**values))
+        config.security.antivirus_settings.append(FGAntivirusSettings(**values))
 
 def _extract_numbered_policies(tree, config, path: str, destination: str, model_type):
     for source in iter_section_edits(tree, path):
@@ -59,7 +60,7 @@ def _extract_numbered_policies(tree, config, path: str, destination: str, model_
             source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         if values.get("policy_id") is None:
             _assign_numeric_id(values, source.edit.name, "policy_id")
-        getattr(config, destination).append(model_type(**values))
+        collection_at(config, (COLLECTION_DOMAINS[destination], destination)).append(model_type(**values))
 
 def _extract_antivirus_profiles(tree, config):
     path = "antivirus profile"
@@ -75,7 +76,7 @@ def _extract_antivirus_profiles(tree, config):
                 child_values["protocol"] = proto
                 protocols.append(FGAVProtocolConfig(**child_values))
         values["protocols"] = protocols
-        config.antivirus_profiles.append(FGAntivirusProfile(**values))
+        config.security.antivirus_profiles.append(FGAntivirusProfile(**values))
 
 def _extract_webfilter_profiles(tree, config):
     path = "webfilter profile"
@@ -123,7 +124,7 @@ def _extract_webfilter_profiles(tree, config):
                     child_values = source_model_kwargs(child_eval, model_type=FGWebFilterFTGDFilter)
                     _assign_numeric_id(child_values, edit.name)
                     values["ftgd_filters"].append(FGWebFilterFTGDFilter(**child_values))
-        config.web_filter_profiles.append(FGWebFilterProfile(**values))
+        config.security.web_filter_profiles.append(FGWebFilterProfile(**values))
 
 def _extract_icap_profiles(tree, config):
     path = "icap profile"
@@ -141,7 +142,7 @@ def _extract_icap_profiles(tree, config):
                 )
                 _assign_numeric_id(child, edit.name)
                 values["headers"].append(FGICAPHeader(**child))
-        config.icap_profiles.append(FGICAPProfile(**values))
+        config.security.icap_profiles.append(FGICAPProfile(**values))
 
 def _extract_fctems(tree, config):
     path = "endpoint-control fctems"
@@ -153,7 +154,7 @@ def _extract_fctems(tree, config):
         )
         _assign_numeric_id(values, source.edit.name)
         values["source_has_content"] = bool(source.edit.commands or source.edit.children)
-        config.forticlient_ems_entries.append(FGFCTEMSEntry(**values))
+        config.identity.forticlient_ems_entries.append(FGFCTEMSEntry(**values))
 
 def _extract_ssh_proxy(tree, config):
     for source in iter_section_configs(tree, "firewall ssh setting"):
@@ -161,10 +162,10 @@ def _extract_ssh_proxy(tree, config):
             evaluate_config("firewall ssh setting", source.config), model_type=FGSSHSetting,
             source_scope=source.source_scope, source_parents=source.parent_objects,
         )
-        config.ssh_settings.append(FGSSHSetting(vdom=source.vdom, **values))
+        config.certificates.ssh_settings.append(FGSSHSetting(vdom=source.vdom, **values))
     for path, destination in (
-        ("firewall ssh local-ca", config.ssh_local_cas),
-        ("firewall ssh local-key", config.ssh_local_keys),
+        ("firewall ssh local-ca", config.certificates.ssh_local_cas),
+        ("firewall ssh local-key", config.certificates.ssh_local_keys),
     ):
         for source in iter_section_edits(tree, path):
             values = source_model_kwargs(
@@ -190,7 +191,7 @@ def _extract_urlfilter_tables(tree, config):
                 child_values = source_model_kwargs(child_eval, model_type=FGURLFilterEntry)
                 _assign_numeric_id(child_values, edit.name)
                 values["entries"].append(FGURLFilterEntry(**child_values))
-        config.url_filter_tables.append(FGURLFilterTable(**values))
+        config.security.url_filter_tables.append(FGURLFilterTable(**values))
 
 def _extract_dns_domain_filter_tables(tree, config):
     path = "dnsfilter domain-filter"
@@ -206,7 +207,7 @@ def _extract_dns_domain_filter_tables(tree, config):
                 child_values = source_model_kwargs(child_eval, model_type=FGDNSDomainFilterEntry)
                 _assign_numeric_id(child_values, edit.name)
                 values["entries"].append(FGDNSDomainFilterEntry(**child_values))
-        config.dns_domain_filter_tables.append(FGDNSDomainFilterTable(**values))
+        config.security.dns_domain_filter_tables.append(FGDNSDomainFilterTable(**values))
 
 def _extract_dnsfilter_profiles(tree, config):
     path = "dnsfilter profile"
@@ -239,7 +240,7 @@ def _extract_dnsfilter_profiles(tree, config):
                     child_values = source_model_kwargs(child_eval, model_type=FGDNSFilterFTGDFilter)
                     _assign_numeric_id(child_values, edit.name)
                     values["ftgd_filters"].append(FGDNSFilterFTGDFilter(**child_values))
-        config.dns_filter_profiles.append(FGDNSFilterProfile(**values))
+        config.security.dns_filter_profiles.append(FGDNSFilterProfile(**values))
 
 def _extract_application_lists(tree, config):
     path = "application list"
@@ -254,7 +255,7 @@ def _extract_application_lists(tree, config):
                 child_values = source_model_kwargs(child_eval, model_type=FGApplicationListEntry)
                 _assign_numeric_id(child_values, edit.name)
                 values["entries"].append(FGApplicationListEntry(**child_values))
-        config.application_lists.append(FGApplicationList(**values))
+        config.security.application_lists.append(FGApplicationList(**values))
 
 def _extract_file_filter_profiles(tree, config):
     path = "file-filter profile"
@@ -268,7 +269,7 @@ def _extract_file_filter_profiles(tree, config):
                 child_eval = evaluate_edit(f"{path} rules", edit)
                 child_values = source_model_kwargs(child_eval, model_type=FGFileFilterRule, name=edit.name)
                 values["rules"].append(FGFileFilterRule(**child_values))
-        config.file_filter_profiles.append(FGFileFilterProfile(**values))
+        config.security.file_filter_profiles.append(FGFileFilterProfile(**values))
 
 def _extract_voip_profiles(tree, config):
     path = "voip profile"
@@ -297,7 +298,7 @@ def _extract_voip_profiles(tree, config):
                 if key in sip_eval.values:
                     values[target] = sip_eval.values[key]
                     values["explicit_fields"].add(target)
-        config.voip_profiles.append(FGVoIPProfile(**values))
+        config.security.voip_profiles.append(FGVoIPProfile(**values))
 
 def _extract_waf_profiles(tree, config):
     path = "waf profile"
@@ -324,7 +325,7 @@ def _extract_waf_profiles(tree, config):
                 raw_extra=sanitize_source_attributes(result.untyped_values, preserve_keys=True),
                 explicit_fields=set(result.explicit_fields), unset_fields=set(result.unset_fields)))
         values["children"] = children
-        config.waf_profiles.append(FGWAFProfile(**values))
+        config.security.waf_profiles.append(FGWAFProfile(**values))
 
 def _extract_ssl_ssh_profiles(tree, config):
     path = "firewall ssl-ssh-profile"
@@ -348,7 +349,7 @@ def _extract_ssl_ssh_profiles(tree, config):
                 child_values = source_model_kwargs(child_eval, model_type=FGSSLSSHExemption)
                 _assign_numeric_id(child_values, edit.name)
                 values["exemptions"].append(FGSSLSSHExemption(**child_values))
-        config.ssl_ssh_profiles.append(FGSSLSSHProfile(**values))
+        config.security.ssl_ssh_profiles.append(FGSSLSSHProfile(**values))
 
 def _extract_log_threat_weight(tree, config):
     path = "log threat-weight"
@@ -374,7 +375,7 @@ def _extract_log_threat_weight(tree, config):
                     _assign_numeric_id(edit_vals, edit.name)
                     entries.append(FGThreatWeightCategoryEntry(**edit_vals))
                 values[cat_name] = entries
-        config.log_threat_weights.append(FGLogThreatWeight(**values))
+        config.logging.log_threat_weights.append(FGLogThreatWeight(**values))
 
 def _extract_local_in_policies(tree, config, path: str, address_family: str):
     for source in iter_section_edits(tree, path):
@@ -382,4 +383,4 @@ def _extract_local_in_policies(tree, config, path: str, address_family: str):
         values = source_model_kwargs(evaluation, model_type=FGLocalInPolicy, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["address_family"] = address_family
         _assign_numeric_id(values, source.edit.name, "policy_id")
-        config.local_in_policies.append(FGLocalInPolicy(**values))
+        config.firewall.local_in_policies.append(FGLocalInPolicy(**values))

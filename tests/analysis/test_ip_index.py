@@ -48,19 +48,23 @@ def test_ip_index_v4_v6_wildcard_and_boundaries() -> None:
 
 def test_fortigate_policy_lookup_matches_expected_rules() -> None:
     cfg = FortiGateConfig(
-        addresses=[
-            FGAddress(name="net-a", vdom="root", subnet="10.10.0.0/16"),
-            FGAddress(name="host-ex", vdom="root", subnet="10.10.1.50/32"),
-            FGAddress(name="fqdn-app", vdom="root", fqdn="app.example.com"),
-        ],
-        address_groups=[
-            FGAddressGroup(name="grp-a", vdom="root", members=["net-a"], exclude="enable", exclude_members=["host-ex"]),
-        ],
-        firewall_policies=[
-            FGFirewallPolicy(policy_id=1, name="deny-ex", vdom="root", srcaddr=["grp-a"], dstaddr=["all"], action="deny"),
-            FGFirewallPolicy(policy_id=2, name="allow-neg", vdom="root", srcaddr=["host-ex"], srcaddr_negate="enable", dstaddr=["all"], action="accept"),
-            FGFirewallPolicy(policy_id=3, name="allow-inline", vdom="root", srcaddr=["10.10.1.50/32"], dstaddr=["all"], action="accept"),
-        ],
+        objects={
+            "addresses": [
+                FGAddress(name="net-a", vdom="root", subnet="10.10.0.0/16"),
+                FGAddress(name="host-ex", vdom="root", subnet="10.10.1.50/32"),
+                FGAddress(name="fqdn-app", vdom="root", fqdn="app.example.com"),
+            ],
+            "address_groups": [
+                FGAddressGroup(name="grp-a", vdom="root", members=["net-a"], exclude="enable", exclude_members=["host-ex"]),
+            ],
+        },
+        firewall={
+            "firewall_policies": [
+                FGFirewallPolicy(policy_id=1, name="deny-ex", vdom="root", srcaddr=["grp-a"], dstaddr=["all"], action="deny"),
+                FGFirewallPolicy(policy_id=2, name="allow-neg", vdom="root", srcaddr=["host-ex"], srcaddr_negate="enable", dstaddr=["all"], action="accept"),
+                FGFirewallPolicy(policy_id=3, name="allow-inline", vdom="root", srcaddr=["10.10.1.50/32"], dstaddr=["all"], action="accept"),
+            ],
+        },
     )
 
     expected_fg = {

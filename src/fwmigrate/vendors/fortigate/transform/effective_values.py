@@ -135,10 +135,10 @@ def derive_effective_values(config, source_metadata=None):
     policy_reference, vip_reference = refs
     result = [FGEffectiveValue(owned_vdom(item), 'policy', str(item.policy_id), 'action',
         effective_policy_action(item.action), version, policy_reference)
-        for item in config.firewall_policies if _can_infer(item, "action")]
+        for item in config.firewall.firewall_policies if _can_infer(item, "action")]
     result.extend(FGEffectiveValue(owned_vdom(item), 'vip', item.name, 'type', 'static-nat',
         version, vip_reference) for item in ipv4_vips(config) if _can_infer(item, "type"))
-    for item in config.addresses:
+    for item in config.objects.addresses:
         if item.address_family != 'ipv4':
             continue
         if _can_infer(item, "type"):
@@ -150,14 +150,14 @@ def derive_effective_values(config, source_metadata=None):
     for kind, items, defaults in (
         ('ip_pool', ipv4_ip_pools(config), (('type', 'overload', 403),)),
         ('vip', ipv4_vips(config), (('protocol', 'tcp', 572),)),
-        ('policy', config.firewall_policies, (('nat', 'disable', 435), ('status', 'enable', 441),
+        ('policy', config.firewall.firewall_policies, (('nat', 'disable', 435), ('status', 'enable', 441),
             ('srcaddr_negate', 'disable', 440), ('dstaddr_negate', 'disable', 428),
             ('service_negate', 'disable', 440), ('utm_status', 'disable', 442),
             ('logtraffic', 'utm', 434))),
-        ('interface', config.interfaces, (('mode', 'static', 1405), ('status', 'up', 1414))),
-        ('static_route', config.static_routes, (('status', 'enable', 1013), ('distance', 10, 1012),
+        ('interface', config.network.interfaces, (('mode', 'static', 1405), ('status', 'up', 1414))),
+        ('static_route', config.routing.static_routes, (('status', 'enable', 1013), ('distance', 10, 1012),
             ('dst', '0.0.0.0 0.0.0.0', 1012), ('priority', 1, 1013))),
-        ('service', tuple(item for item in config.services if item.protocol == 'IP'), (('protocol_number', 0, 504),)),
+        ('service', tuple(item for item in config.objects.services if item.protocol == 'IP'), (('protocol_number', 0, 504),)),
         ('dhcp_server', ipv4_dhcp_servers(config), (('status', 'enable', 1238), ('server_type', 'regular', 1238),
             ('ip_mode', 'range', 1237), ('dns_service', 'specify', 1236), ('lease_time', 604800, 1237))),
     ):
@@ -171,13 +171,13 @@ def derive_effective_values(config, source_metadata=None):
     vpn_reference = ("https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/"
         "cb8d6b09-b8b3-11ef-9411-ae1fcf29f169/FortiOS-7.4.6-CLI_Reference.pdf")
     if version == '7.4.6':
-        for item in config.ipsec_phase1:
+        for item in config.vpn.ipsec_phase1:
             for field, value, page in (('keylife', 86400, 1933), ('ike_version', '1', 1903)):
                 if _can_infer(item, field):
                     result.append(FGEffectiveValue(owned_vdom(item), 'ipsec_phase1', item.name,
                         field, value, version, vpn_reference + f'#page={page}'))
     # Keep version-specific defaults separate from explicit source settings.
-    for item in config.ipsec_phase2:
+    for item in config.vpn.ipsec_phase2:
         for field, value in (('pfs', 'enable'), ('keylifeseconds', 43200)):
             if _can_infer(item, field):
                 result.append(FGEffectiveValue(owned_vdom(item), 'ipsec_phase2', item.name, field,
@@ -189,7 +189,7 @@ def derive_effective_values(config, source_metadata=None):
     # A settings block must be present and unambiguous in this VDOM. A
     # version header alone does not establish settings for a partial backup.
     settings_by_scope = {}
-    for item in config.system_settings:
+    for item in config.system.system_settings:
         if (owner := owned_vdom(item)) is not None:
             settings_by_scope.setdefault(owner, []).append(item)
     reference = _NAT_SETTINGS_REFERENCES.get(version)

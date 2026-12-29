@@ -73,7 +73,7 @@ def normalize_vpn_phase2(
 
     result = VPNTransformResult()
 
-    for phase2 in [*config.ipsec_phase2, *config.ipsec_policy_phase2]:
+    for phase2 in [*config.vpn.ipsec_phase2, *config.vpn.ipsec_policy_phase2]:
         local_issues: list[VPNSelectorIssue] = []
         source_groups: list[str] = []
         destination_groups: list[str] = []

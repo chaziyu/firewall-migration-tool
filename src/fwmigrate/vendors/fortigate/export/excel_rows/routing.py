@@ -157,7 +157,7 @@ def _nat_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[s
     order_by_identity = _policy_orders(context)
     policies = {
         (policy.vdom, policy.policy_id): policy
-        for policy in context.config.firewall_policies
+        for policy in context.config.firewall.firewall_policies
         if policy.policy_id is not None and isinstance(order_by_identity.get((policy.vdom, policy.policy_id)), int)
     }
 
@@ -201,11 +201,11 @@ def _policy_orders(context: _ExcelContext) -> dict[tuple[str, int], int | str]:
     cached = getattr(context, "_policy_orders_cache", None)
     if cached is not None:
         return cached
-    counts = Counter((policy.vdom, policy.policy_id) for policy in context.config.firewall_policies)
+    counts = Counter((policy.vdom, policy.policy_id) for policy in context.config.firewall.firewall_policies)
     result = {
         (policy.vdom, policy.policy_id): position
         if policy.policy_id is not None and counts[(policy.vdom, policy.policy_id)] == 1 else "Ambiguous identity"
-        for policy, position in policy_positions(context.config.firewall_policies)
+        for policy, position in policy_positions(context.config.firewall.firewall_policies)
     }
     context._policy_orders_cache = result
     return result
@@ -214,7 +214,7 @@ def _policy_orders(context: _ExcelContext) -> dict[tuple[str, int], int | str]:
 def _route_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
     rows = _model_rows(
         context,
-        context.config.static_routes,
+        context.config.routing.static_routes,
         headers,
         {
             "Route ID": "seq_num",
@@ -238,7 +238,7 @@ def _route_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict
     )
     effective_headers = {"Destination": "destination", "Interface": "device", "Gateway": "gateway",
                          "Distance": "distance", "Priority": "priority", "Status": "status"}
-    for item, row in zip(context.config.static_routes, rows, strict=True):
+    for item, row in zip(context.config.routing.static_routes, rows, strict=True):
         values = static_route_report_values(item, context.config)
         for header, key in effective_headers.items():
             if header in headers:
@@ -248,7 +248,7 @@ def _route_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict
 
 def _bgp_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
-        context, context.config.bgp_settings, headers,
+        context, context.config.routing.bgp_settings, headers,
         {"BGP AS": "bgp_as", "Router ID": "router_id", "Keepalive Timer": "keepalive_timer", "Holdtime Timer": "holdtime_timer", "eBGP Multipath": "ebgp_multipath", "iBGP Multipath": "ibgp_multipath", "Graceful Restart": "graceful_restart", "Neighbor Count": lambda item: len(item.neighbors), "Network Count": lambda item: len(item.networks) + len(item.networks6), "VDOM": "vdom"},
         domains=("router_bgp",),
     )
@@ -256,7 +256,7 @@ def _bgp_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, 
 
 def _ospf_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
-        context, context.config.ospf_settings, headers,
+        context, context.config.routing.ospf_settings, headers,
         {"Router ID": "router_id", "Default Information Originate": "default_information_originate", "ABR Type": "abr_type", "RFC1583 Compatible": "rfc1583_compatible", "Distance": "distance", "BFD": "bfd", "Area Count": lambda item: len(item.areas), "Interface Count": lambda item: len(item.ospf_interfaces), "Network Count": lambda item: len(item.networks), "VDOM": "vdom"},
         domains=("router_ospf",),
     )
@@ -264,7 +264,7 @@ def _ospf_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str,
 
 def _prefix_list_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
-        context, context.config.prefix_lists, headers,
+        context, context.config.routing.prefix_lists, headers,
         {"Name": "name", "Address Family": "address_family", "Rule Count": lambda item: len(item.rules), "Comments": "comments", "VDOM": "vdom"},
         domains=("prefix_list",),
     )
@@ -272,14 +272,14 @@ def _prefix_list_rows(context: _ExcelContext, headers: Sequence[str]) -> list[di
 
 def _route_map_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
-        context, context.config.route_maps, headers,
+        context, context.config.routing.route_maps, headers,
         {"Name": "name", "Rule Count": lambda item: len(item.rules), "Comments": "comments", "VDOM": "vdom"},
         domains=("route_map",),
     )
 
 
 def _sdwan_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    for item in context.config.sdwan_settings:
+    for item in context.config.network.sdwan_settings:
         row = {
             "Status": item.status if "status" in item.explicit_fields and item.status is not None else "Not explicitly configured",
             "Load Balance Mode": item.load_balance_mode,
@@ -294,7 +294,7 @@ def _sdwan_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict
 
 
 def _sdwan_zone_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    for sdwan in context.config.sdwan_settings:
+    for sdwan in context.config.network.sdwan_settings:
         for item in sdwan.zones:
             row = {
                 "Zone Name": item.name,
@@ -311,7 +311,7 @@ def _sdwan_zone_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator
 
 
 def _sdwan_member_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    for sdwan in context.config.sdwan_settings:
+    for sdwan in context.config.network.sdwan_settings:
         for item in sdwan.members:
             evidence = sdwan_member_values(context.config, context.derived.topology, sdwan, item)
             row = {
@@ -353,7 +353,7 @@ def _sdwan_member_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterat
 
 
 def _sdwan_health_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    for sdwan in context.config.sdwan_settings:
+    for sdwan in context.config.network.sdwan_settings:
         for item in sdwan.health_checks:
             evidence = sdwan_health_values(sdwan, item)
             row = {
@@ -384,7 +384,7 @@ def _sdwan_health_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterat
 
 
 def _sdwan_rule_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    for sdwan in context.config.sdwan_settings:
+    for sdwan in context.config.network.sdwan_settings:
         for order, item in enumerate(sdwan.services, 1):
             evidence = sdwan_rule_values(sdwan, item, order, context.derived.topology.fortios_version)
             row = {
@@ -441,7 +441,7 @@ def _sdwan_rule_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator
 
 
 def _sdwan_sla_target_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    for sdwan in context.config.sdwan_settings:
+    for sdwan in context.config.network.sdwan_settings:
         for health_check in sdwan.health_checks:
             for item in health_check.sla:
                 row = {
@@ -457,7 +457,7 @@ def _sdwan_sla_target_rows(context: _ExcelContext, headers: Sequence[str]) -> It
 
 def _traffic_shaper_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
-        context, context.config.traffic_shapers, headers,
+        context, context.config.network.traffic_shapers, headers,
         {"Name": "name", "Guaranteed Bandwidth": "guaranteed_bandwidth", "Maximum Bandwidth": "maximum_bandwidth", "Bandwidth Unit": "bandwidth_unit", "Priority": "priority", "Per-Policy": "per_policy", "DiffServ": "diffserv", "DSCP Marking Method": "dscp_marking_method", "VDOM": "vdom"},
         domains=("traffic_shaper",),
     )
@@ -465,7 +465,7 @@ def _traffic_shaper_rows(context: _ExcelContext, headers: Sequence[str]) -> list
 
 def _ldb_monitor_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
-        context, context.config.ldb_monitors, headers,
+        context, context.config.nat.ldb_monitors, headers,
         {"Name": "name", "Type": "type", "Interval": "interval", "Timeout": "timeout", "Retry": "retry", "Port": "port", "Source IP": "src_ip", "HTTP Get": "http_get", "HTTP Match": "http_match", "VDOM": "vdom"},
         domains=("ldb_monitor",),
     )
@@ -473,7 +473,7 @@ def _ldb_monitor_rows(context: _ExcelContext, headers: Sequence[str]) -> list[di
 def _central_snat_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
     # Central SNAT is independent of firewall-policy SNAT. Source and derived
     # sequences are generated from the same immutable config.
-    for order, rule in enumerate(context.config.central_snat_rules):
+    for order, rule in enumerate(context.config.nat.central_snat_rules):
         derived = context.derived.central_nat[order] if order < len(context.derived.central_nat) else None
         row = {"Rule #": rule.policy_id, "Source Order": order + 1, "VDOM": rule.vdom,
                "Address Family": rule.type, "Source Interface": rule.srcintf, "Destination Interface": rule.dstintf,
@@ -494,7 +494,7 @@ def _sdwan_reference_rows(context: _ExcelContext, headers: Sequence[str]) -> Ite
     from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
     from fwmigrate.source_reporting.policy_relationships import fortigate_sdwan_consumers
 
-    for index, sdwan in enumerate(context.config.sdwan_settings):
+    for index, sdwan in enumerate(context.config.network.sdwan_settings):
         for edge in fortigate_sdwan_consumers(
             context.config, context.derived.references, fortigate_owner_id("sdwan", sdwan, index),
         ):
@@ -509,7 +509,7 @@ def _sdwan_reference_rows(context: _ExcelContext, headers: Sequence[str]) -> Ite
 def _sdwan_topology_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
     from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
 
-    for index, sdwan in enumerate(context.config.sdwan_settings):
+    for index, sdwan in enumerate(context.config.network.sdwan_settings):
         owner_id = fortigate_owner_id("sdwan", sdwan, index)
         for row in sdwan_topology_rows(context.config, context.derived, sdwan, owner_id):
             yield {

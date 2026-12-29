@@ -256,8 +256,8 @@ def test_ingress_eligibility_reasons_and_reverse_candidates():
     from fwmigrate.vendors.fortigate.exposure_context import ExposureContext
 
     cfg = extract_fortigate_config(parse_fortigate_config(_FG_TRACE_CONF)).config
-    wan = next(i for i in cfg.interfaces if i.name == "wan1")
-    lan = next(i for i in cfg.interfaces if i.name == "internal")
+    wan = next(i for i in cfg.network.interfaces if i.name == "wan1")
+    lan = next(i for i in cfg.network.interfaces if i.name == "internal")
     ctx = ExposureContext(cfg)
     assert ctx.ingress_selection("wan1", "root")[1] is None
     assert "outside" in ctx.ingress_selection("wan1", "tenant")[1]
@@ -279,8 +279,8 @@ def test_ingress_eligibility_aggregate_and_duplicate_scope():
     from fwmigrate.vendors.fortigate.exposure_context import ExposureContext
 
     cfg = extract_fortigate_config(parse_fortigate_config(_FG_TRACE_CONF)).config
-    wan = next(i for i in cfg.interfaces if i.name == "wan1")
-    lan = next(i for i in cfg.interfaces if i.name == "internal")
+    wan = next(i for i in cfg.network.interfaces if i.name == "wan1")
+    lan = next(i for i in cfg.network.interfaces if i.name == "internal")
     lan.members = ["wan1"]
     wan.status = "down"
     ctx = ExposureContext(cfg)
@@ -288,7 +288,7 @@ def test_ingress_eligibility_aggregate_and_duplicate_scope():
     wan.status = "up"
     assert ctx.ingress_reason(lan) is None
     duplicate = wan.model_copy(update={"vdom": "tenant"})
-    cfg.interfaces.append(duplicate)
+    cfg.network.interfaces.append(duplicate)
     ctx = ExposureContext(cfg)
     assert "Ambiguous" in ctx.ingress_selection("wan1")[1]
     assert ctx.ingress_selection("wan1", "root")[1] is None
@@ -388,7 +388,7 @@ def test_packet_trace_rejects_invalid_transport():
 
 def test_fortigate_trace_schedule_is_not_unconditional():
     cfg = extract_fortigate_config(parse_fortigate_config(_FG_TRACE_CONF)).config
-    cfg.firewall_policies[0].schedule = "business-hours"
+    cfg.firewall.firewall_policies[0].schedule = "business-hours"
     result = trace_fortigate_packet(cfg, src_ip="10.10.10.25", dst_ip="8.8.8.8")
     assert result["verdict"] == "INDETERMINATE"
 
@@ -409,7 +409,7 @@ config firewall address
     next
 end
 """)).config
-    cfg.firewall_policies[0].dstaddr = ["runtime-fqdn"]
+    cfg.firewall.firewall_policies[0].dstaddr = ["runtime-fqdn"]
     result = trace_fortigate_packet(cfg, src_ip="10.10.10.25", dst_ip="8.8.8.8")
     assert result["verdict"] == "INDETERMINATE"
 

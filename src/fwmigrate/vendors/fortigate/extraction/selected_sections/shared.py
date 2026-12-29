@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ...model._collections import COLLECTION_DOMAINS, collection_at
 from ...nodes import CommandNode, ConfigNode
 from ..common import (
     evaluate_config, evaluate_edit_sequence, iter_grouped_section_edits, iter_section_configs, source_model_kwargs,
@@ -35,7 +36,7 @@ def _simple_edits(tree, config, path, destination, model_type, *, numeric_id=Fal
             _assign_numeric_id(values, source.edit.name, id_field if id_field != "name" else "id")
         elif id_field in model_type.model_fields:
             values[id_field] = source.edit.name
-        getattr(config, destination).append(model_type(**values))
+        collection_at(config, (COLLECTION_DOMAINS[destination], destination)).append(model_type(**values))
 
 def _has_config_evidence(node: ConfigNode) -> bool:
     """Distinguish an empty CLI container from explicit configuration evidence.
@@ -57,10 +58,10 @@ def _extract_config_settings(tree, config, path, destination, model_type, *, fie
             source_scope=source.source_scope, source_parents=source.parent_objects,
             field_map=field_map,
         )
-        getattr(config, destination).append(model_type(**values))
+        collection_at(config, (COLLECTION_DOMAINS[destination], destination)).append(model_type(**values))
 
 def _extract_tuple_config_settings(tree, config, path, destination, model_type, *, field_map=None):
-    items = list(getattr(config, destination, ()))
+    items = list(collection_at(config, (COLLECTION_DOMAINS[destination], destination)))
     for source in iter_section_configs(tree, path):
         evaluation = evaluate_config(path, source.config)
         values = source_model_kwargs(
@@ -70,7 +71,7 @@ def _extract_tuple_config_settings(tree, config, path, destination, model_type, 
             field_map=field_map,
         )
         items.append(model_type(**values))
-    setattr(config, destination, tuple(items))
+    setattr(getattr(config, COLLECTION_DOMAINS[destination]), destination, tuple(items))
 
 def _secret_present(node, key: str) -> bool:
     present = False

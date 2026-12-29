@@ -30,7 +30,7 @@ def _get_fg_ip_index(config: FortiGateConfig, derived_cache=None, cache_key=None
     def _build() -> tuple[IPIntervalIndex, list[tuple[int, str, str]]]:
         records: list[tuple[int, str]] = []
         meta: list[tuple[int, str, str]] = []
-        for idx, addr in enumerate(config.addresses):
+        for idx, addr in enumerate(config.objects.addresses):
             if addr.subnet:
                 records.append((idx, addr.subnet))
             if addr.start_ip and addr.end_ip:
@@ -60,7 +60,7 @@ def _get_group_graph(config: FortiGateConfig, derived_cache=None, cache_key=None
     def _build() -> ReferenceGraphIndex:
         nodes: list[tuple[str, str, str, str, bool]] = []
         edges: list[tuple[str, str, str, str, str]] = []
-        for grp in config.address_groups:
+        for grp in config.objects.address_groups:
             vdom = _vdom_of(grp)
             src_id = _node_key(vdom, grp.name)
             nodes.append((src_id, vdom, "address_group", grp.name, True))
@@ -117,9 +117,9 @@ def search_fortigate_where_used(config: FortiGateConfig, query_text: str, *, der
             idx for idx, name_low, fqdn_low in addr_meta
             if idx in ip_hits or (needle and (needle in name_low or needle in fqdn_low))
         )
-        candidate_addrs = [config.addresses[idx] for idx in candidate_indices]
+        candidate_addrs = [config.objects.addresses[idx] for idx in candidate_indices]
     else:
-        candidate_addrs = config.addresses
+        candidate_addrs = config.objects.addresses
 
     for addr in candidate_addrs:
         vdom = _vdom_of(addr)
@@ -202,7 +202,7 @@ def search_fortigate_where_used(config: FortiGateConfig, query_text: str, *, der
     # 2. Recursive upward expansion through address groups and VIP groups (cycle-safe)
     group_graph = _get_group_graph(config, derived_cache, cache_key)
     group_reasons: dict[tuple[str, str], list[str]] = defaultdict(list)
-    for grp in config.address_groups:
+    for grp in config.objects.address_groups:
         vdom = _vdom_of(grp)
         if r := query_matches_name(query, grp.name):
             group_reasons[(vdom, grp.name)].append(r)
@@ -225,7 +225,7 @@ def search_fortigate_where_used(config: FortiGateConfig, query_text: str, *, der
                 reachable_addr_groups.add(_parse_node_key(dep_id))
         if reachable_addr_groups:
             candidate_groups = [
-                grp for grp in config.address_groups
+                grp for grp in config.objects.address_groups
                 if (_vdom_of(grp), grp.name) in reachable_addr_groups
             ]
             changed = True
@@ -300,7 +300,7 @@ def search_fortigate_where_used(config: FortiGateConfig, query_text: str, *, der
             vip_direct_matches[(vdom, vip.name)] = combined
             _add_match(matched_by_vdom, vdom, vip.name, combined)
 
-    for grp in config.address_groups:
+    for grp in config.objects.address_groups:
         vdom = _vdom_of(grp)
         if (vdom, grp.name) in group_reasons:
             addr_rows.append({
@@ -347,7 +347,7 @@ def search_fortigate_where_used(config: FortiGateConfig, query_text: str, *, der
                 "mapped": f"{pool.source_startip}-{pool.source_endip}" if pool.source_startip else None,
                 "match_reason": pool_direct_matches[(vdom, pool.name)],
             })
-    for csnat in config.central_snat_rules:
+    for csnat in config.nat.central_snat_rules:
         vdom = _vdom_of(csnat)
         vdom_matches = matched_by_vdom[vdom]
         reasons = []
@@ -366,7 +366,7 @@ def search_fortigate_where_used(config: FortiGateConfig, query_text: str, *, der
 
     # 4. Firewall / Security & Proxy Policies
     policy_rows: list[dict[str, Any]] = []
-    for pol in config.firewall_policies:
+    for pol in config.firewall.firewall_policies:
         vdom = _vdom_of(pol)
         vdom_matches = matched_by_vdom[vdom]
         reasons = []
@@ -395,7 +395,7 @@ def search_fortigate_where_used(config: FortiGateConfig, query_text: str, *, der
                 "match_reason": "; ".join(dict.fromkeys(reasons)),
             })
 
-    for ppol in config.proxy_policies:
+    for ppol in config.firewall.proxy_policies:
         vdom = _vdom_of(ppol)
         vdom_matches = matched_by_vdom[vdom]
         reasons = []
@@ -420,7 +420,7 @@ def search_fortigate_where_used(config: FortiGateConfig, query_text: str, *, der
 
     # 5. Static Routes
     route_rows: list[dict[str, Any]] = []
-    for route in config.static_routes:
+    for route in config.routing.static_routes:
         vdom = _vdom_of(route)
         vdom_matches = matched_by_vdom[vdom]
         reasons = []
@@ -448,7 +448,7 @@ def search_fortigate_where_used(config: FortiGateConfig, query_text: str, *, der
 
     # 6. VPN & Interfaces
     vpn_iface_rows: list[dict[str, Any]] = []
-    for iface in config.interfaces:
+    for iface in config.network.interfaces:
         vdom = _vdom_of(iface)
         reasons = []
         if r := query_matches_name(query, iface.name):
@@ -468,7 +468,7 @@ def search_fortigate_where_used(config: FortiGateConfig, query_text: str, *, der
                 "match_reason": "; ".join(dict.fromkeys(reasons)),
             })
 
-    for p1 in (*config.ipsec_phase1, *config.ipsec_policy_phase1):
+    for p1 in (*config.vpn.ipsec_phase1, *config.vpn.ipsec_policy_phase1):
         vdom = _vdom_of(p1)
         reasons = []
         if r := query_matches_name(query, p1.name):
@@ -489,7 +489,7 @@ def search_fortigate_where_used(config: FortiGateConfig, query_text: str, *, der
                 "match_reason": "; ".join(dict.fromkeys(reasons)),
             })
 
-    for p2 in (*config.ipsec_phase2, *config.ipsec_policy_phase2):
+    for p2 in (*config.vpn.ipsec_phase2, *config.vpn.ipsec_policy_phase2):
         vdom = _vdom_of(p2)
         vdom_matches = matched_by_vdom[vdom]
         reasons = []

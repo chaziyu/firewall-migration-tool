@@ -122,10 +122,10 @@ def lookup_fortigate_route(
     unresolved = []
     addresses = {}
     groups = {}
-    for addr in config.addresses:
+    for addr in config.objects.addresses:
         if (owner := owned_vdom(addr)) is not None:
             addresses.setdefault((owner, addr.name), []).append(addr)
-    for group in config.address_groups:
+    for group in config.objects.address_groups:
         if (owner := owned_vdom(group)) is not None:
             groups.setdefault((owner, group.name), []).append(group)
 
@@ -157,7 +157,7 @@ def lookup_fortigate_route(
 
     candidates: list[dict[str, Any]] = []
 
-    for iface in config.interfaces:
+    for iface in config.network.interfaces:
         iface_vdom = owned_vdom(iface)
         if iface_vdom is None:
             continue
@@ -205,7 +205,7 @@ def lookup_fortigate_route(
                     }
                 )
 
-    for sr in config.static_routes:
+    for sr in config.routing.static_routes:
         sr_vdom = owned_vdom(sr)
         if sr_vdom is None:
             continue
@@ -238,7 +238,7 @@ def lookup_fortigate_route(
         if is_blackhole:
             paths = [("blackhole", "Blackhole", sr.vrf or 0, None)]
         elif zones:
-            for sdwan in config.sdwan_settings:
+            for sdwan in config.network.sdwan_settings:
                 if owned_vdom(sdwan) != sr_vdom or sdwan.status == "disable":
                     continue
                 for member in sdwan.members:
@@ -287,7 +287,7 @@ def lookup_fortigate_route(
     paths = sorted({c["interface"] for c in best if c["interface"] not in {"-", "blackhole"}})
     dynamic = any(
         (not vdom_filter or vdom_filter.lower() == "all" or (owned_vdom(row) or "").lower() == vdom_filter.lower())
-        for row in (*config.bgp_settings, *config.ospf_settings, *config.ospf_ipv6_settings, *config.rip_settings)
+        for row in (*config.routing.bgp_settings, *config.routing.ospf_settings, *config.routing.ospf_ipv6_settings, *config.routing.rip_settings)
     )
     ambiguous = ambiguous or bool(best and (best[0]["type"] == "SD-WAN" or best[0]["interface"] == "-"))
     if _resolve_dependencies:
@@ -295,7 +295,7 @@ def lookup_fortigate_route(
 
     active_pr = sum(
         1
-        for pr in config.policy_routes
+        for pr in config.routing.policy_routes
         if (not vdom_filter or vdom_filter.lower() == "all" or (owned_vdom(pr) or "").lower() == vdom_filter.lower())
         and (pr.status or "enable").strip().lower() not in ("disable", "disabled")
     )

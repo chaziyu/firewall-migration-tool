@@ -29,7 +29,7 @@ def _fg_allowaccess_ifaces(config: FortiGateConfig, proto: str) -> list[str]:
     """Return active non-zone interfaces whose allowaccess includes `proto`."""
     target = proto.lower()
     out: list[str] = []
-    for iface in config.interfaces:
+    for iface in config.network.interfaces:
         if str(iface.type or "").strip().lower() == "zone":
             continue
         if is_disabled(iface.status):
@@ -50,7 +50,7 @@ def _fg_extract_log_managers(config: FortiGateConfig) -> list[str]:
         "fortianalyzer2": "FortiAnalyzer 2",
         "fortianalyzer3": "FortiAnalyzer 3",
     }
-    for faz in config.fortianalyzer_settings:
+    for faz in config.logging.fortianalyzer_settings:
         if is_disabled(faz.status):
             continue
         enabled = str(faz.status or "").strip().lower() == "enable"
@@ -59,7 +59,7 @@ def _fg_extract_log_managers(config: FortiGateConfig) -> list[str]:
             label = faz_labels.get(faz.target_name, "FortiAnalyzer")
             targets.append(f"{label} ({server})" if server else label)
 
-    for fg_log in config.log_fortiguard_settings:
+    for fg_log in config.logging.log_fortiguard_settings:
         if is_disabled(fg_log.status):
             continue
         if str(fg_log.status or "").strip().lower() == "enable":
@@ -71,7 +71,7 @@ def _fg_extract_log_managers(config: FortiGateConfig) -> list[str]:
         "syslogd3": "Syslog 3",
         "syslogd4": "Syslog 4",
     }
-    for sys_log in config.syslog_settings:
+    for sys_log in config.logging.syslog_settings:
         if is_disabled(sys_log.status):
             continue
         enabled = str(sys_log.status or "").strip().lower() == "enable"
@@ -103,7 +103,7 @@ def evaluate_fortigate_pm_checklist(
     today: date | None = None,
 ) -> dict[str, Any]:
     """Evaluate the 15 config-verifiable Preventive Maintenance checks for FortiGate."""
-    global_cfg = config.global_settings[0] if config.global_settings else None
+    global_cfg = config.system.global_settings[0] if config.system.global_settings else None
     hostname = str((global_cfg.hostname if global_cfg else None) or "Unknown")
     serial = str((metadata.serial_number if metadata else None) or "Unknown")
     model = str((metadata.hardware_model if metadata else None) or "Unknown")
@@ -141,7 +141,7 @@ def evaluate_fortigate_pm_checklist(
 
     # 1.4 Interface Monitoring
     non_zones = [
-        iface for iface in config.interfaces
+        iface for iface in config.network.interfaces
         if str(iface.type or "").strip().lower() != "zone"
     ]
     enabled_if = [iface for iface in non_zones if not is_disabled(iface.status)]
@@ -254,24 +254,24 @@ def evaluate_fortigate_pm_checklist(
     rows.append(make_pm_row("4.1", "VPN", "VPN Tunnels", vpn_status, vpn_finding, vpn_guide))
 
     # 5.1 Firewall Routing Table
-    active_routes = [r for r in config.static_routes if not is_disabled(r.status)]
+    active_routes = [r for r in config.routing.static_routes if not is_disabled(r.status)]
     has_default = any(
         str(r.dst or "").strip() in {"0.0.0.0/0", "0.0.0.0 0.0.0.0", "::/0"}
         or (not r.dst and not r.dstaddr and bool(r.sdwan_zone))
         for r in active_routes
     )
-    sdwan_members = sum(len(s.members or ()) for s in config.sdwan_settings)
+    sdwan_members = sum(len(s.members or ()) for s in config.network.sdwan_settings)
     extras: list[str] = []
     if sdwan_members:
         extras.append(f"SD-WAN ({sdwan_members} members)")
-    if config.policy_routes:
-        extras.append(f"{len(config.policy_routes)} policy route(s)")
-    if any(b.bgp_as or b.neighbors for b in config.bgp_settings):
+    if config.routing.policy_routes:
+        extras.append(f"{len(config.routing.policy_routes)} policy route(s)")
+    if any(b.bgp_as or b.neighbors for b in config.routing.bgp_settings):
         extras.append("BGP")
-    if any(o.router_id or o.areas for o in config.ospf_settings):
+    if any(o.router_id or o.areas for o in config.routing.ospf_settings):
         extras.append("OSPF")
     rt_finding = (
-        f"{len(active_routes)} active static route(s) ({len(config.static_routes) - len(active_routes)} disabled), "
+        f"{len(active_routes)} active static route(s) ({len(config.routing.static_routes) - len(active_routes)} disabled), "
         f"default route: {'Yes' if has_default else 'No'}."
     )
     if extras:
@@ -339,7 +339,7 @@ def evaluate_fortigate_pm_checklist(
 
     # 6.5 Firewall Date & Time (GMT+8 + NTP)
     tz_code = str((global_cfg.timezone if global_cfg and global_cfg.timezone else None) or "-").strip()
-    ntp_cfg = config.ntp_settings[0] if config.ntp_settings else None
+    ntp_cfg = config.system.ntp_settings[0] if config.system.ntp_settings else None
     ntp_enabled = bool(ntp_cfg) and str(ntp_cfg.ntpsync or "enable").strip().lower() != "disable"
     ntp_server_list = [s.server for s in (ntp_cfg.ntpservers if ntp_cfg else ()) if s.server]
     if ntp_cfg and str(ntp_cfg.type or "").strip().lower() == "fortiguard" and not ntp_server_list:
@@ -388,7 +388,7 @@ def evaluate_fortigate_pm_checklist(
     )
 
     # 6.7 High Availability
-    ha = config.ha_settings[0] if config.ha_settings else None
+    ha = config.system.ha_settings[0] if config.system.ha_settings else None
     ha_enabled = bool(ha and ha.mode and str(ha.mode).strip().lower() != "standalone")
     if ha_enabled and ha is not None:
         hb = ha.hbdev or ", ".join(ha.monitor or ()) or "—"
@@ -405,9 +405,9 @@ def evaluate_fortigate_pm_checklist(
     rows.append(make_pm_row("6.7", "Configuration", "High Availability", ha_status, ha_finding, ha_guide))
 
     # 6.8 Logging (Event Log)
-    mem_enabled = any(str(m.status or "").strip().lower() == "enable" for m in config.log_memory_settings)
+    mem_enabled = any(str(m.status or "").strip().lower() == "enable" for m in config.logging.log_memory_settings)
     local_log_on = disk_val.startswith("Yes") or mem_enabled
-    implicit_log = (config.log_settings[0].fwpolicy_implicit_log if config.log_settings else None) or "-"
+    implicit_log = (config.logging.log_settings[0].fwpolicy_implicit_log if config.logging.log_settings else None) or "-"
     rows.append(
         make_pm_row(
             "6.8",

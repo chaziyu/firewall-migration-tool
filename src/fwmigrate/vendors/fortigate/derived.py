@@ -72,16 +72,16 @@ class FSSOGroupEvidence:
 
 def _fsso_group_evidence(config: FortiGateConfig, references: ReferenceIndex) -> tuple[FSSOGroupEvidence, ...]:
     result = []
-    for group in config.fsso_groups:
+    for group in config.identity.fsso_groups:
         vdom = owned_vdom(group)
         if vdom is None:
             continue
         linked_groups = tuple(
-            user_group for user_group in config.user_groups
+            user_group for user_group in config.identity.user_groups
             if owned_vdom(user_group) == vdom and group.name in (user_group.members or ())
         )
         policies = tuple(sorted({
-            policy.policy_id for policy in config.firewall_policies
+            policy.policy_id for policy in config.firewall.firewall_policies
             if owned_vdom(policy) == vdom
             and any(user_group.name in (policy.groups or ()) for user_group in linked_groups)
             and policy.policy_id is not None
@@ -98,7 +98,7 @@ def _fsso_group_evidence(config: FortiGateConfig, references: ReferenceIndex) ->
 def _multicast_policy_references(config: FortiGateConfig, references: ReferenceIndex):
     result = {}
     source_kinds = (ReferenceKind.ADDRESS, ReferenceKind.ADDRESS_GROUP, ReferenceKind.WILDCARD_FQDN, ReferenceKind.EXTERNAL_ADDRESS)
-    for policy in config.multicast_policies:
+    for policy in config.firewall.multicast_policies:
         vdom = owned_vdom(policy)
         if vdom is None:
             continue

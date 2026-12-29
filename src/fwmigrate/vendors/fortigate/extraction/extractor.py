@@ -75,54 +75,54 @@ def extract_fortigate_config(
         with use_evaluation_cache(CommandEvaluationCache()):
             started = perf_counter() if metrics is not None else None
             # Network/source topology.
-            extract_interfaces(index, source)
-            extract_software_switches(index, source)
-            extract_zones(index, source)
+            extract_interfaces(index, source.network)
+            extract_software_switches(index, source.switching)
+            extract_zones(index, source.network)
 
             # Reusable firewall objects.
-            extract_addresses(index, source)
-            extract_services(index, source)
-            extract_schedules(index, source)
+            extract_addresses(index, source.objects)
+            extract_services(index, source.objects)
+            extract_schedules(index, source.objects)
 
             # NAT source objects.
-            extract_ip_pools(index, source)
-            extract_central_snat(index, source)
-            extract_vips(index, source)
+            extract_ip_pools(index, source.nat)
+            extract_central_snat(index, source.nat)
+            extract_vips(index, source.nat)
 
             # Policies.
-            extract_policies(index, source)
-            extract_internet_service_names(index, source)
+            extract_policies(index, source.firewall)
+            extract_internet_service_names(index, source.objects)
             extract_dos_policies(index, source)
-            extract_security_policies(index, source)
+            extract_security_policies(index, source.firewall)
             extract_multicast(index, source)
-            extract_protocol_options(index, source)
-            extract_per_ip_shapers(index, source)
-            extract_shaping_policies(index, source)
-            extract_shaping_profiles(index, source)
-            extract_traffic_classes(index, source)
-            extract_session_helpers(index, source)
-            extract_dhcp(index, source)
+            extract_protocol_options(index, source.security)
+            extract_per_ip_shapers(index, source.network)
+            extract_shaping_policies(index, source.network)
+            extract_shaping_profiles(index, source.network)
+            extract_traffic_classes(index, source.network)
+            extract_session_helpers(index, source.firewall)
+            extract_dhcp(index, source.network)
             extract_selected_sections(index, source)
-            extract_dlp(index, source)
-            extract_automation(index, source)
+            extract_dlp(index, source.security)
+            extract_automation(index, source.automation)
 
             # Routing / VPN / SD-WAN.
-            extract_routes(index, source)
-            extract_vpn(index, source)
-            extract_sdwan(index, source)
+            extract_routes(index, source.routing)
+            extract_vpn(index, source.vpn)
+            extract_sdwan(index, source.network)
 
             # SSL VPN.
-            extract_ssl_vpn(index, source)
+            extract_ssl_vpn(index, source.vpn)
 
             # Identity / administration.
-            extract_users(index, source)
-            extract_admin(index, source)
+            extract_users(index, source.identity)
+            extract_admin(index, source.system)
 
             # Security profiles.
-            extract_ips(index, source)
-            extract_profile_groups(index, source)
+            extract_ips(index, source.security)
+            extract_profile_groups(index, source.security)
 
-            extract_external_resources(index, source)
+            extract_external_resources(index, source.objects)
             if metrics is not None:
                 metrics.add("fortigate_typed_extraction", (perf_counter() - started) * 1000)
 

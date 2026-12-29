@@ -58,7 +58,7 @@ def address_report_records(addresses, version=None):
 
 
 def policy_nat_entries(config, derived):
-    counts = Counter((item.vdom, item.policy_id) for item in config.firewall_policies)
+    counts = Counter((item.vdom, item.policy_id) for item in config.firewall.firewall_policies)
     grouped = defaultdict(list)
     for item in derived.nat:
         grouped[(item.vdom, item.policy_id)].append(item)
@@ -151,8 +151,8 @@ def fctems_inventory_counts(items) -> dict[str, int]:
 def email_alert_records(config):
     """Keep SMTP transport and alert settings separately scoped in one report section."""
     for path, name, items in (
-        ("alertemail setting", "Alert Settings", config.email_alert_settings),
-        ("system email-server", "SMTP Server", config.email_servers),
+        ("alertemail setting", "Alert Settings", config.system.email_alert_settings),
+        ("system email-server", "SMTP Server", config.system.email_servers),
     ):
         for item in items:
             yield path, name, item

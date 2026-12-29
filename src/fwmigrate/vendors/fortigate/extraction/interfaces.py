@@ -5,6 +5,7 @@ from typing import Protocol
 
 from ..model.network.interface import FGInterface, FGInterfaceIPv6, FGInterfaceSecondaryIP
 from ..model.switching.local_switch import FGSoftwareSwitch
+from ..model.switching.config import FGSwitchingConfig
 from ..model.common.scope import source_scope
 from ..nodes import (
     EditNode,
@@ -25,7 +26,6 @@ class InterfaceConfig(Protocol):
     """Minimal destination required by interface extraction."""
 
     interfaces: list[FGInterface]
-    software_switches: list[FGSoftwareSwitch]
 
 
 def extract_interfaces(
@@ -89,7 +89,7 @@ def extract_interfaces(
         )
 
 
-def extract_software_switches(tree: SectionIndex, config: InterfaceConfig) -> None:
+def extract_software_switches(tree: SectionIndex, config: FGSwitchingConfig) -> None:
     """Extract explicit software-switch members with their source VDOM."""
     grouped: dict[tuple[str | None, str, str], list[EditNode]] = {}
     for source in iter_section_edits(tree, "system switch-interface"):

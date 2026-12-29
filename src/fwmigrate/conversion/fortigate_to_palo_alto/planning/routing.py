@@ -1,5 +1,6 @@
 """FortiGate static-route planning for Palo Alto."""
 
+from fwmigrate.vendors.fortigate.model._collections import COLLECTION_DOMAINS, collection_at
 import ipaddress
 from collections import Counter
 from dataclasses import replace
@@ -13,7 +14,7 @@ from fwmigrate.vendors.fortigate.transform.effective_values import effective_val
 
 def plan_routes(source: Any, options: Any, derived: Any = None):
     result = []
-    routes = tuple(getattr(source, 'static_routes', ()))
+    routes = tuple(source.routing.static_routes)
     source_counts = Counter((route.vdom or 'root', route.seq_num) for route in routes)
     address_index = _route_address_index(source)
     for route in routes:
@@ -92,7 +93,7 @@ def plan_routes(source: Any, options: Any, derived: Any = None):
 def _route_address_index(source):
     index = {}
     for family in ('addresses', 'address_groups', 'vips', 'vip_groups'):
-        for item in getattr(source, family, ()):
+        for item in collection_at(source, (COLLECTION_DOMAINS[family], family)):
             index.setdefault((item.vdom or 'root', item.name), []).append((family, item))
     return index
 

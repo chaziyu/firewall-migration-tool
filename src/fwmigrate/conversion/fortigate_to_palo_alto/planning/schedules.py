@@ -28,7 +28,7 @@ def _one_time_range(start, end):
 
 def plan_schedules(source: Any, options: Any = None):
     result = []
-    for item in getattr(source, "recurring_schedules", ()):
+    for item in source.objects.recurring_schedules:
         days = tuple(item.days or ())
         warnings = []
         if not days or not set(days) <= WEEKDAYS or not valid_time_range(item.start, item.end):
@@ -42,7 +42,7 @@ def plan_schedules(source: Any, options: Any = None):
             warnings=tuple(warnings),
             schedule_type="recurring", weekly=tuple((day, item.start, item.end) for day in days),
         ))
-    for item in getattr(source, "one_time_schedules", ()):
+    for item in source.objects.one_time_schedules:
         ranges = _one_time_range(item.start, item.end)
         warnings = []
         if not ranges:
@@ -58,7 +58,7 @@ def plan_schedules(source: Any, options: Any = None):
             warnings=tuple(warnings),
             schedule_type="one-time", non_recurring=ranges,
         ))
-    for item in getattr(source, "schedule_groups", ()):
+    for item in source.objects.schedule_groups:
         result.append(PlannedSchedule(
             source_vdom=item.vdom, source_kind="schedule_group", source_object_type="schedule",
             source_name=item.name, target_vsys=getattr(getattr(options, "vdoms", {}).get(item.vdom), "vsys", None) if options else None, target_name=item.name, status=PANMigrationStatus.MANUAL_REVIEW,

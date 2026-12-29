@@ -21,7 +21,7 @@ def test_canonical_root_collections_and_public_export():
 
 
 def test_named_root_round_trip_preserves_single_collection():
-    config = FortiGateConfig(firewall_policies=[FGFirewallPolicy(policy_id=7, name="example")])
+    config = FortiGateConfig(firewall={"firewall_policies": [FGFirewallPolicy(policy_id=7, name="example")]})
     restored = FortiGateConfig.model_validate(config.model_dump())
-    assert restored.firewall_policies == config.firewall_policies
+    assert restored.firewall.firewall_policies == config.firewall.firewall_policies
     assert "policies" not in restored.model_dump()

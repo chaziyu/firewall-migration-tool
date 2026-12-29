@@ -1,5 +1,6 @@
 """Conservative, offline FortiGate site-to-site candidate planning."""
 
+from fwmigrate.vendors.fortigate.model._collections import COLLECTION_DOMAINS, collection_at
 from collections import defaultdict
 from dataclasses import asdict, dataclass, field, replace
 from hashlib import sha256
@@ -152,7 +153,7 @@ def _network(value):
 
 def _selector_index(source):
     index = defaultdict(list)
-    for kind, records in (("address", getattr(source, "addresses", ())), ("group", getattr(source, "address_groups", ()))):
+    for kind, records in (("address", source.objects.addresses), ("group", source.objects.address_groups)):
         for item in records:
             index[(item.vdom or "root", item.name)].append((kind, item))
     return index
@@ -370,9 +371,9 @@ def vpn_mapping_requirements(source, derived):
     """Return mapping identities only for source candidates passing shared checks."""
     version = VPNFieldEvidence(getattr(getattr(derived, "topology", None), "fortios_version", None), {})
     parents, children = defaultdict(list), defaultdict(list)
-    for item in getattr(source, "ipsec_phase1", ()):
+    for item in source.vpn.ipsec_phase1:
         parents[(item.vdom or "root", item.name)].append(item)
-    for item in getattr(source, "ipsec_phase2", ()):
+    for item in source.vpn.ipsec_phase2:
         children[(item.vdom or "root", item.phase1name)].append(item)
     selector_index = _selector_index(source)
     result = []
@@ -458,7 +459,7 @@ def _selector_conflicts(children, parents, version, index, *, cross_tunnel=True)
 
 def _tunnel_addresses(source, parent):
     """Validate the linked tunnel and preserve unresolved addressing in held candidates."""
-    rows = [i for i in source.interfaces if (i.vdom or "root", i.name) == (parent.vdom or "root", parent.name)]
+    rows = [i for i in source.network.interfaces if (i.vdom or "root", i.name) == (parent.vdom or "root", parent.name)]
     if not rows and parent.interface and parent.interface != parent.name:
         # Phase 1 defines the route-based tunnel identity. No interface IP or
         # source attributes may be inferred from its absence.
@@ -515,7 +516,7 @@ def _tunnel_addresses(source, parent):
 
 
 def _tunnel_completion_actions(source, parent):
-    item = next((i for i in source.interfaces
+    item = next((i for i in source.network.interfaces
                  if (i.vdom or "root", i.name) == (parent.vdom or "root", parent.name)), None)
     if item is None:
         return ("Source tunnel interface record missing; verify its addressing, zone and routing before enabling forwarding",)
@@ -533,9 +534,9 @@ def plan_site_to_site_vpn(source, derived, options, *, topology_context=()):
     """Produce non-secret candidates. Credential-dependent forwarding stays held."""
     version = VPNFieldEvidence(getattr(getattr(derived, "topology", None), "fortios_version", None), {})
     parents, children = defaultdict(list), defaultdict(list)
-    for item in getattr(source, "ipsec_phase1", ()):
+    for item in source.vpn.ipsec_phase1:
         parents[(item.vdom or "root", item.name)].append(item)
-    for item in getattr(source, "ipsec_phase2", ()):
+    for item in source.vpn.ipsec_phase2:
         children[(item.vdom or "root", item.phase1name)].append(item)
     child_counts = defaultdict(int)
     for rows in children.values():
@@ -594,7 +595,7 @@ def plan_site_to_site_vpn(source, derived, options, *, topology_context=()):
             if len(egress) != 1 or not egress[0].ipv4_addresses:
                 raise VPNBlocked("VPN_LOCAL_ENDPOINT_UNRESOLVED", "mapped egress interface")
             endpoint_actions = ()
-            source_if = [i for i in source.interfaces if (i.vdom or "root", i.name) == (vdom, parent.interface)]
+            source_if = [i for i in source.network.interfaces if (i.vdom or "root", i.name) == (vdom, parent.interface)]
             if len(source_if) != 1:
                 raise VPNBlocked("VPN_LOCAL_ENDPOINT_UNRESOLVED", "source egress interface ownership")
             try:
@@ -735,7 +736,7 @@ def plan_site_to_site_vpn(source, derived, options, *, topology_context=()):
             for child in rows:
                 issue("VPN_ORPHAN_PHASE2", "Phase 2 has no route-based parent in its VDOM", _ref("ipsec_phase2", child))
     for kind in ("ipsec_policy_phase1", "ipsec_policy_phase2"):
-        for item in getattr(source, kind, ()):
+        for item in collection_at(source, (COLLECTION_DOMAINS[kind], kind)):
             issue("VPN_TYPE_OUT_OF_SCOPE", "Policy-based VPN is outside the site-to-site conversion scope", _ref(kind, item))
     return VPNPlanningResult(tuple(ike_profiles.values()), tuple(esp_profiles.values()),
                              tuple(gateways), tuple(tunnels), tuple(issues))
@@ -788,7 +789,7 @@ def attach_vpn_interfaces(plan, source, options):
     tunnels = defaultdict(list)
     for tunnel in plan.ipsec_tunnels:
         tunnels[(tunnel.source_vdom, tunnel.source_name)].append(tunnel)
-    parents = {(p.vdom or "root", p.name): p for p in getattr(source, "ipsec_phase1", ())}
+    parents = {(p.vdom or "root", p.name): p for p in source.vpn.ipsec_phase1}
     interfaces = []
     for item in plan.interfaces:
         key = (item.source_vdom or "root", item.source_name)

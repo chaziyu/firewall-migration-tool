@@ -373,7 +373,7 @@ end
         rows = list(
             _model_rows(
                 context,
-                extracted.config.interfaces[:2],
+                extracted.config.network.interfaces[:2],
                 headers,
                 mapping,
                 domains=("interface",),

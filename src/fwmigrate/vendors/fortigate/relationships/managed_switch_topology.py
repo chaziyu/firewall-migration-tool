@@ -155,30 +155,30 @@ def build_managed_switch_topology(
     references: ReferenceIndex,
 ) -> ManagedSwitchTopology:
     """Resolve configured managed-switch relationships without inferring live links."""
-    if not config.managed_switches:
+    if not config.switching.managed_switches:
         return ManagedSwitchTopology(ports=(), edges=(), findings=())
 
     findings: list[ManagedSwitchTopologyFinding] = []
     edges: list[ManagedSwitchTopologyEdge] = []
     switch_ports: list[tuple[FGManagedSwitch, FGManagedSwitchPort]] = [
-        (switch, port) for switch in config.managed_switches for port in switch.ports
+        (switch, port) for switch in config.switching.managed_switches for port in switch.ports
     ]
-    switch_identities = {id(switch): switch_identity(switch) for switch in config.managed_switches}
+    switch_identities = {id(switch): switch_identity(switch) for switch in config.switching.managed_switches}
     port_identities = {id(port): port_identity(switch, port) for switch, port in switch_ports}
     interface_identities = {
         (interface.vdom, interface.name): f"interface:{_identity(interface.vdom, interface.name)}"
-        for interface in config.interfaces
+        for interface in config.network.interfaces
     }
     interfaces_by_scope_name: dict[tuple[str | None, str], list[FGInterface]] = defaultdict(list)
-    for interface in config.interfaces:
+    for interface in config.network.interfaces:
         interfaces_by_scope_name[(interface.vdom, interface.name)].append(interface)
-    fortilink_settings = {(item.vdom, item.fortilink) for item in config.fortilink_settings}
+    fortilink_settings = {(item.vdom, item.fortilink) for item in config.switching.fortilink_settings}
     port_candidates: dict[tuple[str | None, str, str], list[tuple[FGManagedSwitch, FGManagedSwitchPort]]] = defaultdict(list)
     switches_by_scope_name: dict[tuple[str | None, str], list[FGManagedSwitch]] = defaultdict(list)
     switches_by_scope_serial: dict[tuple[str | None, str], list[FGManagedSwitch]] = defaultdict(list)
     ports_by_switch_name: dict[tuple[int, str], list[tuple[FGManagedSwitch, FGManagedSwitchPort]]] = defaultdict(list)
     ports_by_identity: dict[str, list[tuple[FGManagedSwitch, FGManagedSwitchPort]]] = defaultdict(list)
-    for switch in config.managed_switches:
+    for switch in config.switching.managed_switches:
         scope = _vdom(switch)
         for name in (switch.name, switch.switch_id):
             if name:

@@ -40,4 +40,4 @@ def _extract_address6_templates(tree, config):
                         value_attributes = source_model_kwargs(value_eval, model_type=FGAddress6TemplateValue, name=value_edit.name)
                         segment_values["values"].append(FGAddress6TemplateValue(**value_attributes))
                 values["segments"].append(FGAddress6TemplateSegment(**segment_values))
-        config.address_templates_ipv6.append(FGAddress6Template(**values))
+        config.objects.address_templates_ipv6.append(FGAddress6Template(**values))

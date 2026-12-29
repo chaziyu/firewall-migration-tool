@@ -26,20 +26,24 @@ def test_gateway_subnet_evidence_is_not_reachability():
 
 def test_fortigate_route_uses_scoped_interface_identity_and_vrf():
     config = FortiGateConfig(
-        interfaces=[
-            FGInterface(name="wan1", vdom="a", vrf=2, ip="192.0.2.2/24"),
-            FGInterface(name="wan1", vdom="b", vrf=2, ip="198.51.100.2/24"),
-        ],
-        static_routes=[
-            FGStaticRoute(seq_num=1, vdom="a", vrf=2, device="wan1", gateway="192.0.2.1"),
-            FGStaticRoute(seq_num=2, vdom="a", vrf=3, device="wan1", gateway="192.0.2.1"),
-            FGStaticRoute(seq_num=3, vdom="a", vrf=2, device="wan1", gateway="192.0.2.1", blackhole="enable"),
-        ],
+        network={
+            "interfaces": [
+                FGInterface(name="wan1", vdom="a", vrf=2, ip="192.0.2.2/24"),
+                FGInterface(name="wan1", vdom="b", vrf=2, ip="198.51.100.2/24"),
+            ],
+        },
+        routing={
+            "static_routes": [
+                FGStaticRoute(seq_num=1, vdom="a", vrf=2, device="wan1", gateway="192.0.2.1"),
+                FGStaticRoute(seq_num=2, vdom="a", vrf=3, device="wan1", gateway="192.0.2.1"),
+                FGStaticRoute(seq_num=3, vdom="a", vrf=2, device="wan1", gateway="192.0.2.1", blackhole="enable"),
+            ],
+        },
     )
     index = build_reference_index(config)
     def edges(i):
-        return fortigate_route_relationships(config, index, fortigate_owner_id("routes", config.static_routes[i], i))
-    assert edges(0)[0]["target"] == {"id": fortigate_owner_id("interfaces", config.interfaces[0], 0), "section": "interfaces"}
+        return fortigate_route_relationships(config, index, fortigate_owner_id("routes", config.routing.static_routes[i], i))
+    assert edges(0)[0]["target"] == {"id": fortigate_owner_id("interfaces", config.network.interfaces[0], 0), "section": "interfaces"}
     assert any(edge["status"] == "derived" for edge in edges(0))
     assert any(edge["category"] == "Routing context evidence" and edge["status"] == "review" for edge in edges(1))
     assert not any(edge["category"] == "Gateway subnet evidence" for edge in edges(1))

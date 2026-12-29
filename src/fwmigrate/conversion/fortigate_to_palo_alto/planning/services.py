@@ -37,10 +37,10 @@ def verified_native_all_scopes(source, derived=None, options=None):
     contain the native any matcher. Never classify solely from the name.
     """
     by_scope = {}
-    for original in getattr(source, 'services', ()):
+    for original in source.objects.services:
         if original.name == 'ALL':
             by_scope.setdefault(original.vdom or 'root', []).append(original)
-    group_scopes = {group.vdom or 'root' for group in getattr(source, 'service_groups', ()) if group.name == 'ALL'}
+    group_scopes = {group.vdom or 'root' for group in source.objects.service_groups if group.name == 'ALL'}
     scopes = set()
     for scope, originals in by_scope.items():
         if len(originals) != 1 or scope in group_scopes or _source_service_warnings(originals):
@@ -78,10 +78,10 @@ def plan_services(derived: Any, options: Any = None, source: Any = None):
     services = []
     native_all = verified_native_all_scopes(source, derived, options)
     source_services = {}
-    for original in getattr(source, "services", ()):
+    for original in source.objects.services:
         source_services.setdefault((original.vdom or "root", original.name), []).append(original)
     source_groups = {}
-    for original in getattr(source, "service_groups", ()):
+    for original in source.objects.service_groups:
         source_groups.setdefault((original.vdom or "root", original.name), []).append(original)
     for item in result.services:
         supported = item.protocol in {"tcp", "udp"} and item.port is not None
@@ -102,7 +102,7 @@ def plan_services(derived: Any, options: Any = None, source: Any = None):
             description=item.comment,
         ))
     explicit_names = {(item.vdom, item.name) for item in (*result.services, *result.groups)}
-    references = {(policy.vdom, name) for policy in getattr(source, 'firewall_policies', ()) for name in policy.service or ()}
+    references = {(policy.vdom, name) for policy in source.firewall.firewall_policies for name in policy.service or ()}
     references.update((group.vdom, name) for group in result.groups for name in group.members or ())
     for vdom, name in sorted(references):
         if (vdom, name) in explicit_names or name not in FORTIOS_PREDEFINED_TCP_UDP_SPECS:

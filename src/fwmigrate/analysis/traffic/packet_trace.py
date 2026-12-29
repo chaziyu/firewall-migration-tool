@@ -60,7 +60,7 @@ def _bare_ip(val: str | None) -> str:
 
 def _fg_interface_aliases(config: FortiGateConfig, vdom: str | None) -> dict[str, list[str]]:
     aliases: dict[str, list[str]] = {}
-    for zone in config.zones:
+    for zone in config.network.zones:
         if owned_vdom(zone) is None or (vdom and vdom.lower() != "all" and owned_vdom(zone).lower() != vdom.lower()):
             continue
         for member in zone.members:
@@ -68,7 +68,7 @@ def _fg_interface_aliases(config: FortiGateConfig, vdom: str | None) -> dict[str
             if zone.name and zone.name not in bucket:
                 bucket.append(zone.name)
 
-    for sdwan in config.sdwan_settings:
+    for sdwan in config.network.sdwan_settings:
         if owned_vdom(sdwan) is None or (vdom and vdom.lower() != "all" and owned_vdom(sdwan).lower() != vdom.lower()):
             continue
         if sdwan.status == "disable":
@@ -275,7 +275,7 @@ def trace_fortigate_packet(
         warnings.append(f"Selected ingress {src_iface} differs from reverse LPM {', '.join(reverse_paths) or reverse_iface}; verify live RPF/SD-WAN routing.")
     # Feasible-path accepts another installed route through ingress; strict
     # checks the best route. A backup cannot prove either route is installed.
-    settings = [x for x in config.system_settings if not vdom or owned_vdom(x) == vdom]
+    settings = [x for x in config.system.system_settings if not vdom or owned_vdom(x) == vdom]
     raw_modes = {str(getattr(x, "strict_src_check", None) or x.raw_extra.get("strict-src-check") or "").lower()
                  for x in settings}
     rpf_mode = "strict" if raw_modes == {"enable"} else "feasible-path" if raw_modes == {"disable"} else "default/unspecified"
@@ -374,7 +374,7 @@ def trace_fortigate_packet(
     # Local-In: destination ownership is independent of the ingress decision.
     if not vip_name:
         own = []
-        for iface in config.interfaces:
+        for iface in config.network.interfaces:
             if (vdom and vdom.lower() != "all" and (owned_vdom(iface) or "").lower() != vdom.lower()) or iface.type == "zone" or not context.active(iface):
                 continue
             for raw, access in context.endpoints(iface):
@@ -382,7 +382,7 @@ def trace_fortigate_packet(
                     own.append((iface, access))
         if own:
             own_iface, access = own[0]
-            global_cfg = config.global_settings[0] if config.global_settings else None
+            global_cfg = config.system.global_settings[0] if config.system.global_settings else None
             ports = {"http": getattr(global_cfg, "admin_port", None) or 80,
                      "https": getattr(global_cfg, "admin_sport", None) or 443,
                      "ssh": getattr(global_cfg, "admin_ssh_port", None) or 22}

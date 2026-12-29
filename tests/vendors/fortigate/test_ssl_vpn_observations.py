@@ -6,12 +6,16 @@ from fwmigrate.vendors.fortigate.transform.ssl_vpn import build_ssl_vpn_observat
 
 def test_minimal_settings_do_not_imply_active_ssl_vpn():
     config = FortiGateConfig(
-        ssl_vpn_settings=[FGSSLVPNSettings(port=443, servercert="Fortinet_Factory")],
-        ssl_vpn_portals=[FGSSLVPNPortal(name="full-access", tunnel_mode="enable", ip_pools=["pool"])],
-        addresses=[
-            FGAddress(name="pool", vdom="root", type="iprange", start_ip="192.0.2.200", end_ip="192.0.2.210"),
-            FGAddress(name="pool", vdom="other", type="iprange", start_ip="198.51.100.1", end_ip="198.51.100.2"),
-        ],
+        vpn={
+            "ssl_vpn_settings": [FGSSLVPNSettings(port=443, servercert="Fortinet_Factory")],
+            "ssl_vpn_portals": [FGSSLVPNPortal(name="full-access", tunnel_mode="enable", ip_pools=["pool"])],
+        },
+        objects={
+            "addresses": [
+                FGAddress(name="pool", vdom="root", type="iprange", start_ip="192.0.2.200", end_ip="192.0.2.210"),
+                FGAddress(name="pool", vdom="other", type="iprange", start_ip="198.51.100.1", end_ip="198.51.100.2"),
+            ],
+        },
     )
     before = config.model_dump()
     settings, portals = build_ssl_vpn_observations(config, "7.2.11")
@@ -27,9 +31,11 @@ def test_minimal_settings_do_not_imply_active_ssl_vpn():
 
 def test_unknown_defaults_and_ambiguous_pool_are_not_guessed():
     config = FortiGateConfig(
-        ssl_vpn_settings=[FGSSLVPNSettings(status="disable")],
-        ssl_vpn_portals=[FGSSLVPNPortal(name="p", tunnel_mode="enable", ip_pools=["pool"])],
-        addresses=[FGAddress(name="pool"), FGAddress(name="pool")],
+        vpn={
+            "ssl_vpn_settings": [FGSSLVPNSettings(status="disable")],
+            "ssl_vpn_portals": [FGSSLVPNPortal(name="p", tunnel_mode="enable", ip_pools=["pool"])],
+        },
+        objects={"addresses": [FGAddress(name="pool"), FGAddress(name="pool")]},
     )
     settings, portals = build_ssl_vpn_observations(config, "7.4.13")
     assert settings[0]["configuration_readiness"] == "Explicitly disabled"

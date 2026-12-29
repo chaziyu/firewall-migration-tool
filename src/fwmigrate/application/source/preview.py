@@ -213,6 +213,7 @@ class SourcePreviewService:
                         count = (
                             summary["objects"].get("address_groups")
                             if "address_groups" in summary.get("objects", {})
+                            else len(entry.analysis.extracted.config.objects.address_groups) if vendor == "fortigate"
                             else len(entry.analysis.extracted.config.address_groups)
                         )
                         if count:

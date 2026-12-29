@@ -33,7 +33,7 @@ def fortigate_group_references(config, index) -> dict[tuple[str | None, str, str
 
     duplicate_keys = index.duplicate_keys
     output: dict[tuple[str | None, str, str], list[dict]] = {}
-    for group in config.address_groups:
+    for group in config.objects.address_groups:
         source_section = "firewall addrgrp6" if group.address_family == "ipv6" else "firewall addrgrp"
         source_id = fortigate_identity(group, source_section)
         output[(group.vdom, group.name, group.address_family)] = []
@@ -88,7 +88,7 @@ def fortigate_address_references(config, index, *, evidence=None) -> dict[str, l
 
     occurrences: dict[tuple[str | None, str, str], int] = {}
     target_ids: dict[int, str] = {}
-    for item in config.addresses:
+    for item in config.objects.addresses:
         section = "firewall address6" if item.address_family == "ipv6" else "firewall address"
         key = (item.vdom, section, item.name)
         occurrence = occurrences.get(key, 0)
@@ -98,10 +98,10 @@ def fortigate_address_references(config, index, *, evidence=None) -> dict[str, l
     duplicate_keys = index.duplicate_keys
     output: dict[str, list[dict]] = {}
     if evidence is not None:
-        for group in config.address_groups:
+        for group in config.objects.address_groups:
             section = "firewall addrgrp6" if group.address_family == "ipv6" else "firewall addrgrp"
             target_ids[id(group)] = fortigate_identity(group, section)
-    for policy in config.firewall_policies:
+    for policy in config.firewall.firewall_policies:
         owner_id = address_object_id(("fortigate", policy.vdom, "firewall policy", policy.policy_id, 0))
         for field, names, family in (
             ("srcaddr", policy.srcaddr or (), "ipv4"),

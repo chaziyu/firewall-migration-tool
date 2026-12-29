@@ -20,7 +20,13 @@ Temporary flat accessors return the authoritative collections. The root
 accepts legacy flat constructor input during consumer migration and rejects
 conflicting flat and nested input. The root `certificates` attribute is an
 aggregate, so certificate records live in `config.certificates.certificates`.
-The accessors do not appear in model schemas or serialization.
+The accessors do not appear in model schemas or serialization. Extraction,
+relationships, transforms, validation, reporting and conversion now use domain
+paths. The temporary accessors remain only for the final compatibility audit.
+The consumer tests run representative pipelines with those accessors removed.
+
+Public report keys remain stable. The Web report maps section IDs to source
+collections explicitly, and Excel retains its existing sheet and column schema.
 
 ## Address families
 

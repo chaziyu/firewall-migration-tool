@@ -123,7 +123,7 @@ def extract_selected_sections(tree: SectionIndex, config: FortiGateConfig) -> No
                 evaluation = evaluate_edit("system session-ttl port", edit)
                 values = source_model_kwargs(evaluation, model_type=FGSessionTTLPort, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
                 _assign_numeric_id(values, edit.name)
-                config.session_ttl_ports.append(FGSessionTTLPort(**values))
+                config.system.session_ttl_ports.append(FGSessionTTLPort(**values))
     _simple_edits(tree, config, "user nac-policy", "nac_policies", FGNACPolicy)
     _extract_nac_settings(tree, config)
     _extract_address6_templates(tree, config)

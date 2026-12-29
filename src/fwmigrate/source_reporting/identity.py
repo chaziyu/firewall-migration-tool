@@ -1,5 +1,7 @@
 """Evidence-backed Users & Auth projections for the source inspector."""
 
+from fwmigrate.vendors.fortigate.model._collections import COLLECTION_DOMAINS, collection_at
+
 from collections import defaultdict
 from datetime import datetime
 from hashlib import sha256
@@ -136,12 +138,12 @@ class _IdentityProjection:
 
 
 def _fortigate(config, derived, version):
-    collections = {section: (config.certificates.certificates if section == "certificates" else
-                             getattr(config, "fsso_polling_entries" if section == "fsso_pollings" else section)) for section in (
+    collections = {section: collection_at(config, (COLLECTION_DOMAINS[field], field))
+                   for section in (
         "local_users", "guest_users", "user_groups", "fortitokens", "administrators", "admin_profiles",
         "certificates", *tuple(_FG_SERVERS), "fsso_servers", "fsso_groups", "fsso_pollings",
         "user_settings", "password_policies",
-    )}
+    ) for field in ("fsso_polling_entries" if section == "fsso_pollings" else section,)}
     projection = _IdentityProjection(collections)
     index = derived.references
 
@@ -173,7 +175,7 @@ def _fortigate(config, derived, version):
         status = "Resolved" if len(matches) == 1 else "Ambiguous" if matches else "Missing from source"
         projection.reference(owner, section, name, field, status, matches[0] if len(matches) == 1 else None, scope=scope)
 
-    for account in config.local_users:
+    for account in config.identity.local_users:
         patch = projection.items[id(account)]
         method = account.type
         summary = _METHODS.get(method, "Unverified")
@@ -189,24 +191,24 @@ def _fortigate(config, derived, version):
             status = "Enabled"
             patch["account_status_evidence"] = "FortiOS 7.4.6 default · config user local"
         patch.update(authentication_summary=summary, account_status=status, mfa_summary=_fg_mfa(account))
-    for group in config.user_groups:
+    for group in config.identity.user_groups:
         for name in group.members or ():
             resolve(group, "user_groups", name, "members", (ReferenceKind.LOCAL_USER, *_FG_SERVERS.values()))
         for match in group.matches:
             resolve(group, "user_groups", match.server_name, "remote group match", tuple(_FG_SERVERS.values()))
     policy_ids = defaultdict(list)
-    for policy in config.firewall_policies:
+    for policy in config.firewall.firewall_policies:
         identity = address_object_id(("fortigate", policy.vdom, "firewall policy", policy.policy_id, 0))
         policy_ids[identity].append(policy)
     for identity, policies in policy_ids.items():
         if len(policies) == 1:
             projection.consumer_targets[id(policies[0])] = ("policies", identity)
-    for policy in config.firewall_policies:
+    for policy in config.firewall.firewall_policies:
         for name in policy.groups or ():
             resolve(policy, "policies", name, "groups", (ReferenceKind.USER_GROUP,), label=policy.name or f"Policy {policy.policy_id}")
         for name in policy.users or ():
             resolve(policy, "policies", name, "users", (ReferenceKind.LOCAL_USER,), label=policy.name or f"Policy {policy.policy_id}")
-    for settings in config.ssl_vpn_settings:
+    for settings in config.vpn.ssl_vpn_settings:
         scope = settings.vdom or "global"
         scoped_edge(settings, "ssl_vpn_settings", scope, settings.servercert, "servercert", certificates, "local")
         for rule in settings.authentication_rules:
@@ -216,21 +218,21 @@ def _fortigate(config, derived, version):
             for name in rule.users:
                 resolve(rule, "ssl_vpn_settings", name, "users", (ReferenceKind.LOCAL_USER,), scope, label)
     for section, items, fields in (
-        ("system_global", config.global_settings, (("admin_server_cert", "local"),)),
-        ("ssl_ssh_profiles", config.ssl_ssh_profiles, (("caname", "ca"), ("server_cert", "local"))),
-        ("saml_servers", config.saml_servers, (("cert", "local"), ("idp_cert", "remote"))),
-        ("vpn_tunnels", config.ipsec_phase1, (("certificate", "local"),)),
-        ("user_settings", config.user_settings, (("auth_cert", "local"), ("auth_ca_cert", "ca"))),
+        ("system_global", config.system.global_settings, (("admin_server_cert", "local"),)),
+        ("ssl_ssh_profiles", config.security.ssl_ssh_profiles, (("caname", "ca"), ("server_cert", "local"))),
+        ("saml_servers", config.identity.saml_servers, (("cert", "local"), ("idp_cert", "remote"))),
+        ("vpn_tunnels", config.vpn.ipsec_phase1, (("certificate", "local"),)),
+        ("user_settings", config.identity.user_settings, (("auth_cert", "local"), ("auth_ca_cert", "ca"))),
     ):
         for item in items:
             for field, store in fields:
                 value = getattr(item, field)
                 for name in value if isinstance(value, list) else (value,):
                     scoped_edge(item, section, getattr(item, "vdom", None) or "global", name, field, certificates, store)
-    for profile in config.admin_profiles:
+    for profile in config.system.admin_profiles:
         permissions = _fg_permissions(profile)
         projection.items[id(profile)].update(configured_permissions=permissions, access_summary=_permission_summary(permissions))
-    for admin in config.administrators:
+    for admin in config.system.administrators:
         scope = admin.cli_vdom or "global"
         patch = projection.items[id(admin)]
         profile_status, profile = resolve(admin, "administrators", admin.accprofile, "accprofile", (ReferenceKind.ADMIN_PROFILE,), scope) if admin.accprofile not in {"super_admin", "super_admin_readonly"} else ("Built-in", None)
@@ -259,7 +261,7 @@ def _fortigate(config, derived, version):
                      access_profile=admin.accprofile, access_profile_status=profile_status,
                      configured_permissions=_fg_permissions(profile) if profile else [],
                      trusted_hosts_summary=host_summary, configured_trusted_hosts=hosts)
-    for token in config.fortitokens:
+    for token in config.identity.fortitokens:
         patch = projection.items[id(token)]
         patch["assigned_users"] = sorted({edge["configured_name"] for edge in patch.get("identity_consumers", ())})
     return projection.finish()

@@ -22,8 +22,8 @@ end
 """
     config = extract_fortigate_config(parse_fortigate_config(source)).config
     projection = identity_projection("fortigate", config, build_derived_views(config))
-    group = config.user_groups[0]
-    policy = config.firewall_policies[0]
+    group = config.identity.user_groups[0]
+    policy = config.firewall.firewall_policies[0]
     row = projection["user_groups"][0]
     edge, = row["identity_consumers"]
     assert edge["section"] == "policies"

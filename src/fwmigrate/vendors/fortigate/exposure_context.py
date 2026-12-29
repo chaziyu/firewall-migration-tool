@@ -46,7 +46,7 @@ def port_bounds(value):
 class ExposureContext:
     def __init__(self, config):
         self.config = config
-        self.interfaces = {(scope(i), i.name): i for i in config.interfaces if scope(i) is not None}
+        self.interfaces = {(scope(i), i.name): i for i in config.network.interfaces if scope(i) is not None}
         self.sdwan = defaultdict(set)
         self.zones = defaultdict(set)
         self.default_devices = set()
@@ -54,18 +54,18 @@ class ExposureContext:
         self.services = defaultdict(list)
         self.groups = defaultdict(list)
         self.vip_groups = defaultdict(list)
-        for sdwan in config.sdwan_settings:
+        for sdwan in config.network.sdwan_settings:
             if scope(sdwan) is None or disabled(sdwan.status):
                 continue
             for member in sdwan.members:
                 if member.interface and not disabled(member.status):
                     self.sdwan[scope(sdwan), member.interface].add(member.zone or "virtual-wan-link")
-        for zone in config.zones:
+        for zone in config.network.zones:
             if scope(zone) is None:
                 continue
             for member in zone.members:
                 self.zones[scope(zone), member].add(zone.name)
-        for route in config.static_routes:
+        for route in config.routing.static_routes:
             if scope(route) is None or disabled(route.status) or enabled(route.blackhole):
                 continue
             if route.dst in ("0.0.0.0 0.0.0.0", "0.0.0.0/0", "::/0") or (not route.dst and not route.dstaddr):
@@ -73,13 +73,13 @@ class ExposureContext:
                     self.default_devices.add((scope(route), route.device))
                 for zone in route.sdwan_zone:
                     self.default_devices.add((scope(route), zone))
-        for row in config.local_in_policies:
+        for row in config.firewall.local_in_policies:
             if scope(row) is not None and not disabled(row.status):
                 self.local_in[scope(row), row.address_family].append(row)
-        for row in config.services:
+        for row in config.objects.services:
             if scope(row) is not None:
                 self.services[scope(row), row.name].append(row)
-        for row in config.service_groups:
+        for row in config.objects.service_groups:
             if scope(row) is not None:
                 self.groups[scope(row), row.name].append(row)
         for row in ipv4_vip_groups(config):
@@ -115,7 +115,7 @@ class ExposureContext:
 
     def ingress_selection(self, name, vdom=None):
         """Return eligible records and the rejection reason for a named input."""
-        named = [i for i in self.config.interfaces if i.name == name]
+        named = [i for i in self.config.network.interfaces if i.name == name]
         if not named:
             return [], f"Unknown ingress interface: {name}."
         scoped = [i for i in named if scope(i) is not None and (not vdom or vdom.lower() == "all" or scope(i) == vdom)]
@@ -214,9 +214,9 @@ class ExposureContext:
 
     def trusthost_restricted(self, ip):
         family = 6 if ":" in ip else 4
-        if not self.config.administrators:
+        if not self.config.system.administrators:
             return False
-        for admin in self.config.administrators:
+        for admin in self.config.system.administrators:
             if any(enabled(x) for x in (admin.remote_auth, admin.wildcard, admin.guest_auth, admin.peer_auth)):
                 return False
             values = admin.ip6_trusthosts if family == 6 else admin.trusthosts
@@ -242,7 +242,7 @@ class ExposureContext:
             yield iface.ipv6.ip6_address, iface.ipv6.ip6_allowaccess
 
     def inbound_names(self, vdom):
-        return {name for iface in self.config.interfaces if scope(iface) == vdom and self.active(iface)
+        return {name for iface in self.config.network.interfaces if scope(iface) == vdom and self.active(iface)
                 and self.role(iface) == "wan" for name in self.names(iface)}
 
     def vip_matches(self, vdom, name, dst, visited=frozenset()):

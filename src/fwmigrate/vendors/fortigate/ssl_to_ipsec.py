@@ -65,15 +65,15 @@ def _append_unique(target: list[str], items: list[str] | tuple[str, ...] | None)
 
 def _ordered_vdoms(config: FortiGateConfig) -> list[str]:
     seen: list[str] = []
-    for item in config.ssl_vpn_settings:
+    for item in config.vpn.ssl_vpn_settings:
         v = _norm_vdom(item.vdom)
         if v not in seen:
             seen.append(v)
-    for portal in config.ssl_vpn_portals:
+    for portal in config.vpn.ssl_vpn_portals:
         v = _norm_vdom(portal.vdom)
         if v not in seen:
             seen.append(v)
-    for pol in config.firewall_policies:
+    for pol in config.firewall.firewall_policies:
         if _policy_has_ssl_src(pol):
             v = _norm_vdom(pol.vdom)
             if v not in seen:
@@ -153,17 +153,17 @@ def analyze_fortigate_ssl_to_ipsec(
         raise ValueError("Selected VDOM is not available")
     active_vdom = requested_vdom if (requested_vdom and requested_vdom in vdoms) else vdoms[0]
 
-    vdom_settings = [s for s in config.ssl_vpn_settings if _norm_vdom(s.vdom) == active_vdom]
-    vdom_portals = [p for p in config.ssl_vpn_portals if _norm_vdom(p.vdom) == active_vdom]
+    vdom_settings = [s for s in config.vpn.ssl_vpn_settings if _norm_vdom(s.vdom) == active_vdom]
+    vdom_portals = [p for p in config.vpn.ssl_vpn_portals if _norm_vdom(p.vdom) == active_vdom]
     ssl_policies = [
-        p for p in config.firewall_policies
+        p for p in config.firewall.firewall_policies
         if _norm_vdom(p.vdom) == active_vdom and _policy_has_ssl_src(p)
     ]
     vdom_user_bookmarks = [
-        b for b in config.ssl_vpn_user_bookmarks if _norm_vdom(b.vdom) == active_vdom
+        b for b in config.vpn.ssl_vpn_user_bookmarks if _norm_vdom(b.vdom) == active_vdom
     ]
     vdom_group_bookmarks = [
-        b for b in config.ssl_vpn_user_group_bookmarks if _norm_vdom(b.vdom) == active_vdom
+        b for b in config.vpn.ssl_vpn_user_group_bookmarks if _norm_vdom(b.vdom) == active_vdom
     ]
 
     local_certs = {
@@ -172,11 +172,11 @@ def analyze_fortigate_ssl_to_ipsec(
         if c.store == "local" and (c.vdom is None or _norm_vdom(c.vdom) == active_vdom)
     }
     saml_servers = {
-        s.name for s in config.saml_servers if _norm_vdom(s.vdom) == active_vdom
+        s.name for s in config.identity.saml_servers if _norm_vdom(s.vdom) == active_vdom
     }
-    user_groups = [ug for ug in config.user_groups if _norm_vdom(ug.vdom) == active_vdom]
-    ldap_servers = [ls for ls in config.ldap_servers if _norm_vdom(ls.vdom) == active_vdom]
-    radius_servers = [rs for rs in config.radius_servers if _norm_vdom(rs.vdom) == active_vdom]
+    user_groups = [ug for ug in config.identity.user_groups if _norm_vdom(ug.vdom) == active_vdom]
+    ldap_servers = [ls for ls in config.identity.ldap_servers if _norm_vdom(ls.vdom) == active_vdom]
+    radius_servers = [rs for rs in config.identity.radius_servers if _norm_vdom(rs.vdom) == active_vdom]
 
     settings = vdom_settings[0] if vdom_settings else None
 
@@ -245,8 +245,8 @@ def analyze_fortigate_ssl_to_ipsec(
 
     # Only source-scoped objects are offered for explicit overrides. Unresolved
     # source references and guessed defaults remain visible but unconfirmed.
-    interfaces = sorted({i.name for i in config.interfaces if _norm_vdom(i.vdom) == active_vdom and not _is_ssl_interface(i.name)})
-    pools = sorted({a.name for a in config.addresses if _norm_vdom(a.vdom) == active_vdom and a.address_family == "ipv4" and a.type == "iprange" and a.start_ip and a.end_ip})
+    interfaces = sorted({i.name for i in config.network.interfaces if _norm_vdom(i.vdom) == active_vdom and not _is_ssl_interface(i.name)})
+    pools = sorted({a.name for a in config.objects.addresses if _norm_vdom(a.vdom) == active_vdom and a.address_family == "ipv4" and a.type == "iprange" and a.start_ip and a.end_ip})
     groups = sorted({g.name for g in user_groups})
     if auth_mode == "saml":
         groups = [g for g in groups if any(m in detected_saml for m in group_members_map.get(g, []))]
@@ -276,7 +276,7 @@ def analyze_fortigate_ssl_to_ipsec(
     warnings: list[str] = []
     infos: list[str] = []
     readiness_rows, _ = build_ssl_vpn_observations(config, firmware)
-    for source, observation in zip(config.ssl_vpn_settings, readiness_rows, strict=True):
+    for source, observation in zip(config.vpn.ssl_vpn_settings, readiness_rows, strict=True):
         if _norm_vdom(source.vdom) == active_vdom:
             warnings.extend(observation["configuration_observations"])
     if not listen_interfaces:
@@ -353,7 +353,7 @@ def analyze_fortigate_ssl_to_ipsec(
     p2_name = "RA-IPSec-P2" if tunnel_name == "RA-IPSec-IKEv2" else tunnel_name + "-P2"
     primary_group = selected("primary_group", referenced_groups[0] if referenced_groups else "SSL_VPN_USERS")
     if overrides is not None:
-        if any(t.name == tunnel_name and _norm_vdom(t.vdom) == active_vdom for t in config.ipsec_phase1) or any(t.name == p2_name and _norm_vdom(t.vdom) == active_vdom for t in config.ipsec_phase2):
+        if any(t.name == tunnel_name and _norm_vdom(t.vdom) == active_vdom for t in config.vpn.ipsec_phase1) or any(t.name == p2_name and _norm_vdom(t.vdom) == active_vdom for t in config.vpn.ipsec_phase2):
             raise ValueError("The selected tunnel or Phase 2 name already exists")
         if tunnel_name in interfaces:
             raise ValueError("The selected tunnel name is already an interface")

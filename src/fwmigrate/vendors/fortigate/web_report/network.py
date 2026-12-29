@@ -63,7 +63,7 @@ def build_network_sections(
     """Build interface, routing, SD-WAN, VIP/IP pool, DHCP, and switch sections."""
     interfaces = []
     exposure_context = ExposureContext(config)
-    for interface_index, item in enumerate(config.interfaces):
+    for interface_index, item in enumerate(config.network.interfaces):
         top = derived.topology.interfaces[interface_index] if interface_index < len(derived.topology.interfaces) else None
         source = _source_details(item, allowed_fields=_INTERFACE_DETAIL_FIELDS)
         ingress_reason = exposure_context.ingress_reason(item)
@@ -149,14 +149,14 @@ def build_network_sections(
                 )
             ),
         }
-        for i, item in enumerate(config.static_routes)
+        for i, item in enumerate(config.routing.static_routes)
     ]
 
     sdwan_rows = _source_rows(
-        config.sdwan_settings,
+        config.network.sdwan_settings,
         ("vdom", "status", "load_balance_mode", "zones", "members", "health_checks", "services"),
     )
-    for i, (source, sdwan) in enumerate(zip(sdwan_rows, config.sdwan_settings)):
+    for i, (source, sdwan) in enumerate(zip(sdwan_rows, config.network.sdwan_settings)):
         source["object_id"] = fortigate_owner_id("sdwan", sdwan, i)
         source["topology_rows"] = sdwan_topology_rows(config, derived, sdwan, source["object_id"])
         for member_row, member in zip(source.get("members") or (), sdwan.members):
@@ -218,7 +218,7 @@ def build_network_sections(
         "zones": [
             {**row, "object_id": fortigate_owner_id("zones", item, i)}
             for i, (item, row) in enumerate(zip(
-                config.zones, _source_rows(config.zones, ("name", "vdom", "members", "description", "intrazone"))
+                config.network.zones, _source_rows(config.network.zones, ("name", "vdom", "members", "description", "intrazone"))
             ))
         ],
         "sdwan": sdwan_rows,
@@ -237,18 +237,18 @@ def build_network_sections(
         ),
         "dhcp6_servers": [{key: value for key, value in _source_details(item).items() if key != "address_family"}
                           for item in ipv6_dhcp_servers(config)],
-        "virtual_switches": [_source_details(item) for item in config.virtual_switches],
-        "physical_switches": [_source_details(item) for item in config.physical_switches],
-        "router_bgp": [_source_details(item) for item in config.bgp_settings],
-        "router_ospf": [_source_details(item) for item in config.ospf_settings],
-        "router_ospf6": [_source_details(item) for item in config.ospf_ipv6_settings],
-        "router_rip": [_source_details(item) for item in config.rip_settings],
-        "policy_routes": [_source_details(item) for item in config.policy_routes],
-        "prefix_lists": [_source_details(item) for item in config.prefix_lists],
-        "route_maps": [_source_details(item) for item in config.route_maps],
-        "aspath_lists": [_source_details(item) for item in config.as_path_lists],
-        "community_lists": [_source_details(item) for item in config.community_lists],
-        "router_multicast": [_source_details(item) for item in config.router_multicast],
+        "virtual_switches": [_source_details(item) for item in config.switching.virtual_switches],
+        "physical_switches": [_source_details(item) for item in config.switching.physical_switches],
+        "router_bgp": [_source_details(item) for item in config.routing.bgp_settings],
+        "router_ospf": [_source_details(item) for item in config.routing.ospf_settings],
+        "router_ospf6": [_source_details(item) for item in config.routing.ospf_ipv6_settings],
+        "router_rip": [_source_details(item) for item in config.routing.rip_settings],
+        "policy_routes": [_source_details(item) for item in config.routing.policy_routes],
+        "prefix_lists": [_source_details(item) for item in config.routing.prefix_lists],
+        "route_maps": [_source_details(item) for item in config.routing.route_maps],
+        "aspath_lists": [_source_details(item) for item in config.routing.as_path_lists],
+        "community_lists": [_source_details(item) for item in config.routing.community_lists],
+        "router_multicast": [_source_details(item) for item in config.routing.router_multicast],
         "system_ipam": [
             {
                 **_source_details(item),
@@ -257,10 +257,10 @@ def build_network_sections(
                     for rule in item.rules
                 ],
             }
-            for item in config.ipam_settings
+            for item in config.network.ipam_settings
         ],
-        "system_netflow": [_source_details(item) for item in config.netflow_settings],
-        "managed_switches": [_source_details(item) for item in config.managed_switches],
+        "system_netflow": [_source_details(item) for item in config.logging.netflow_settings],
+        "managed_switches": [_source_details(item) for item in config.switching.managed_switches],
         "managed_switch_ports": _managed_switch_port_rows(config, derived),
         "managed_switch_relationships": [
             {
@@ -292,15 +292,15 @@ def build_network_sections(
                 ),
                 "relationship_evidence": "explicit switch-controller fortilink-settings binding",
             }
-            for item in config.fortilink_settings
+            for item in config.switching.fortilink_settings
         ],
-        "switch_port_policies": [_source_details(item) for item in config.switch_port_policies],
+        "switch_port_policies": [_source_details(item) for item in config.switching.switch_port_policies],
         "switch_8021x_policies": [
             {**_source_details(item), "reference_resolution": resolve_switch_8021x_refs(derived.references, item)}
-            for item in config.switch_8021x_policies
+            for item in config.switching.switch_8021x_policies
         ],
-        "switch_local_access_policies": [_source_details(item) for item in config.switch_local_access_policies],
-        "switch_lldp_profiles": [_source_details(item) for item in config.switch_lldp_profiles],
-        "switch_qos_policies": [_source_details(item) for item in config.switch_qos_policies],
-        "switch_vlan_policies": [_source_details(item) for item in config.switch_vlan_policies],
+        "switch_local_access_policies": [_source_details(item) for item in config.switching.switch_local_access_policies],
+        "switch_lldp_profiles": [_source_details(item) for item in config.switching.switch_lldp_profiles],
+        "switch_qos_policies": [_source_details(item) for item in config.switching.switch_qos_policies],
+        "switch_vlan_policies": [_source_details(item) for item in config.switching.switch_vlan_policies],
     }

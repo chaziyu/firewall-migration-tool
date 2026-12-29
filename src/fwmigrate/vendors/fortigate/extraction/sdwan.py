@@ -20,7 +20,7 @@ from .section_index import SectionIndex
 class SDWANConfig(Protocol):
     """Minimal destination required by SD-WAN extraction."""
 
-    sdwans: list[FGSDWANSettings]
+    sdwan_settings: list[FGSDWANSettings]
     virtual_wan_links: list[FGSDWANSettings]
 
 
