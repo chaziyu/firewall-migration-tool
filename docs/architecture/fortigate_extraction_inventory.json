@@ -5727,7 +5727,8 @@
     },
     "handler_paths": [
       [
-        "routing.filters:extract_router_access_lists"
+        "routing.filters:extract_router_access_lists",
+        "primitives:extract_numbered_children"
       ]
     ],
     "destination": "routing.router_access_lists.rules",
@@ -5782,7 +5783,8 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.filters:extract_as_path_lists"
+        "routing.filters:extract_as_path_lists",
+        "primitives:extract_numbered_children"
       ]
     ],
     "destination": "routing.as_path_lists.rules",
@@ -6167,7 +6169,8 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.filters:extract_community_lists"
+        "routing.filters:extract_community_lists",
+        "primitives:extract_numbered_children"
       ]
     ],
     "destination": "routing.community_lists.rules",
@@ -6607,7 +6610,8 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.filters:extract_prefix_lists"
+        "routing.filters:extract_prefix_lists",
+        "primitives:extract_numbered_children"
       ]
     ],
     "destination": "routing.prefix_lists.rules",
@@ -6673,7 +6677,8 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.filters:extract_prefix_lists"
+        "routing.filters:extract_prefix_lists",
+        "primitives:extract_numbered_children"
       ]
     ],
     "destination": "routing.prefix_lists.rules",
@@ -6803,7 +6808,8 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.filters:extract_route_maps"
+        "routing.filters:extract_route_maps",
+        "primitives:extract_numbered_children"
       ]
     ],
     "destination": "routing.route_maps.rules",
@@ -7927,7 +7933,7 @@
     "handler_paths": [
       [
         "network.dhcp:extract_dhcp_servers",
-        "network.dhcp:_extract_exclude_ranges"
+        "primitives:extract_numbered_children"
       ]
     ],
     "destination": "network.dhcp_servers.exclude_ranges",
@@ -7961,7 +7967,7 @@
     "handler_paths": [
       [
         "network.dhcp:extract_dhcp_servers",
-        "network.dhcp:_extract_ip_ranges"
+        "primitives:extract_numbered_children"
       ]
     ],
     "destination": "network.dhcp_servers.ip_ranges",
@@ -7996,7 +8002,7 @@
     "handler_paths": [
       [
         "network.dhcp:extract_dhcp_servers",
-        "network.dhcp:_extract_reserved_addresses"
+        "primitives:extract_numbered_children"
       ]
     ],
     "destination": "network.dhcp_servers.reserved_addresses",
@@ -8071,7 +8077,8 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "network.dhcp:extract_dhcp6_servers"
+        "network.dhcp:extract_dhcp6_servers",
+        "primitives:extract_numbered_children"
       ]
     ],
     "destination": "network.dhcp_servers.ip_ranges",
@@ -8106,7 +8113,8 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "network.dhcp:extract_dhcp6_servers"
+        "network.dhcp:extract_dhcp6_servers",
+        "primitives:extract_numbered_children"
       ]
     ],
     "destination": "network.dhcp_servers.options",
@@ -8140,7 +8148,8 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "network.dhcp:extract_dhcp6_servers"
+        "network.dhcp:extract_dhcp6_servers",
+        "primitives:extract_numbered_children"
       ]
     ],
     "destination": "network.dhcp_servers.prefix_ranges",

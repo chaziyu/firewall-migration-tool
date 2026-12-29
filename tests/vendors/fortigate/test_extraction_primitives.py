@@ -48,6 +48,44 @@ def test_numeric_identity_preserves_native_spelling_and_bad_values():
         assert values["raw_extra"] == ({"unparsed_id": raw} if expected is None else {})
 
 
+def test_numbered_children_keep_order_and_malformed_identity():
+    source = """config router route-map
+ edit map
+  config rule
+   edit 01
+    set action permit
+   next
+   edit bad
+    set action deny
+   next
+   edit 1
+    set action permit
+   next
+  end
+ next
+end
+config system dhcp server
+ edit 1
+  config ip-range
+   edit bad
+    set start-ip 192.0.2.1
+   next
+  end
+ next
+end
+"""
+    config = extract_fortigate_config(parse_fortigate_config(source)).config
+    rules = config.routing.route_maps[0].rules
+    assert [(rule.source_key, rule.id) for rule in rules] == [
+        ("01", 1), ("bad", None), ("1", 1),
+    ]
+    assert rules[1].raw_extra["unparsed_id"] == "bad"
+    address_range = config.network.dhcp_servers[0].ip_ranges[0]
+    assert address_range.source_key == "bad"
+    assert address_range.id is None
+    assert address_range.raw_extra["unparsed_id"] == "bad"
+
+
 def test_cache_restores_nested_and_failed_runs():
     edit = EditNode("a", commands=[CommandNode("set", "comment", ["one"])])
     config = ConfigNode("firewall address", commands=edit.commands)

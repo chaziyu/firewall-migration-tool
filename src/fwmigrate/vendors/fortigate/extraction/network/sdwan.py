@@ -9,6 +9,7 @@ from fwmigrate.vendors.fortigate.extraction.evaluation import (
     evaluate_edit,
     evaluate_edit_sequence,
 )
+from fwmigrate.vendors.fortigate.extraction.primitives import assign_numeric_id
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.network.config import FGNetworkConfig
 from fwmigrate.vendors.fortigate.model.network.sdwan import (
@@ -127,20 +128,7 @@ def _extract_members(
             model_type=FGSDWANMember,
         )
 
-        # FortiGate source identity:
-        #
-        # config members
-        #     edit <seq-num>
-        #
-        try:
-            attributes["seq_num"] = int(
-                edit.name
-            )
-        except ValueError:
-            attributes["seq_num"] = None
-            attributes["raw_extra"][
-                "unparsed_seq_num"
-            ] = edit.name
+        assign_numeric_id(attributes, edit.name, "seq_num", set_source_key=False)
 
         result.append(
             FGSDWANMember(**attributes)
@@ -177,11 +165,7 @@ def _extract_health_checks(
                 sla_eval = evaluate_edit(f"{section_path} sla", sla_edit)
                 sla_attrs = source_model_kwargs(sla_eval, model_type=FGSDWANHealthCheckSLA, source_key=sla_edit.name)
                 sla_attrs["health_check"] = edit.name
-                try:
-                    sla_attrs["id"] = int(sla_edit.name)
-                except ValueError:
-                    sla_attrs["id"] = None
-                    sla_attrs["raw_extra"]["unparsed_id"] = sla_edit.name
+                assign_numeric_id(sla_attrs, sla_edit.name)
                 sla_entries.append(FGSDWANHealthCheckSLA(**sla_attrs))
         if sla_entries:
             attributes["sla"] = sla_entries
@@ -211,20 +195,7 @@ def _extract_services(
             model_type=FGSDWANService,
         )
 
-        # FortiGate source identity:
-        #
-        # config service
-        #     edit <id>
-        #
-        try:
-            attributes["id"] = int(
-                edit.name
-            )
-        except ValueError:
-            attributes["id"] = None
-            attributes["raw_extra"][
-                "unparsed_id"
-            ] = edit.name
+        assign_numeric_id(attributes, edit.name, set_source_key=False)
 
         sla_groups = {}
         for child in edit.children:

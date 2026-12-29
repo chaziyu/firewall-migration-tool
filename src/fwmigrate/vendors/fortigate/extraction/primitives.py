@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Any, Literal
+from collections.abc import Iterable, Mapping
+from typing import Any, Literal, TypeVar
 
 from pydantic import BaseModel
 
@@ -15,6 +15,22 @@ from .common import (
 )
 from .evaluation import evaluate_config, evaluate_edit_sequence
 from .section_index import SectionIndex
+
+_Model = TypeVar("_Model", bound=BaseModel)
+
+
+def extract_numbered_children(
+    edits: Iterable[EditNode], path: str, model_type: type[_Model],
+) -> list[_Model]:
+    """Extract ordered child edits without grouping or changing parent ownership."""
+    result = []
+    for edit in edits:
+        values = source_model_kwargs(
+            evaluate_edit_sequence(path, (edit,)), model_type=model_type,
+        )
+        assign_numeric_id(values, edit.name)
+        result.append(model_type(**values))
+    return result
 
 
 def assign_numeric_id(
