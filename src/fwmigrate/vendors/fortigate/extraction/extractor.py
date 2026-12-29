@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from time import perf_counter
 
-from ..model.source import FGConfig
+from ..model.config import FortiGateConfig
 from ..nodes import FortiGateConfigTree
 from fwmigrate.source_reporting.metrics import SourceReportMetrics
 
@@ -60,7 +60,7 @@ def extract_fortigate_config(
     FortiOS defaults, or target-vendor conversion occurs here.
     """
 
-    source = FGConfig()
+    source = FortiGateConfig()
     try:
         if metrics is None:
             index = SectionIndex.build(tree)
@@ -100,6 +100,7 @@ def extract_fortigate_config(
             extract_shaping_profiles(index, source)
             extract_traffic_classes(index, source)
             extract_session_helpers(index, source)
+            extract_dhcp(index, source)
             extract_selected_sections(index, source)
             extract_dlp(index, source)
             extract_automation(index, source)
@@ -108,9 +109,6 @@ def extract_fortigate_config(
             extract_routes(index, source)
             extract_vpn(index, source)
             extract_sdwan(index, source)
-
-            # DHCP.
-            extract_dhcp(index, source)
 
             # SSL VPN.
             extract_ssl_vpn(index, source)
@@ -138,7 +136,7 @@ def extract_fortigate_config(
                 sum(
                     len(getattr(source, field_name))
                     for field_name in type(source).model_fields
-                    if isinstance(getattr(source, field_name), list)
+                    if isinstance(getattr(source, field_name), (list, tuple))
                 ),
             )
 

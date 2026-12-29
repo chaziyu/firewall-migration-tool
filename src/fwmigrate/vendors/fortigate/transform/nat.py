@@ -4,10 +4,11 @@ from dataclasses import dataclass
 from dataclasses import replace
 from ipaddress import ip_address, ip_interface
 
-from ..model.interface import FGInterface
-from ..model.ippool import FGIPPool
-from ..model.source import FGConfig
-from ..model.zone import FGZone
+from ..model.network.interface import FGInterface
+from ..model.nat.ip_pool import FGIPPool
+from ..model.config import FortiGateConfig
+from ..relationships.references.models import owned_vdom
+from ..model.network.zone import FGZone
 
 from ..relationships.sdwan import resolve_sdwan_member_zone
 from ..relationships.references import (
@@ -79,8 +80,8 @@ def nat_modes(config, effective_values=()):
                 if item.kind == "system_settings"}
     grouped = {}
     for row in config.system_settings:
-        if row.vdom is not None:
-            grouped.setdefault(row.vdom, []).append(row)
+        if (scope := owned_vdom(row)) is not None:
+            grouped.setdefault(scope, []).append(row)
     modes = {}
     for scope, rows in grouped.items():
         if len(rows) != 1:
@@ -100,7 +101,7 @@ def nat_modes(config, effective_values=()):
 def transform_central_nat(config, *, effective_values=()):
     result = []
     modes = nat_modes(config, effective_values)
-    for order, rule in enumerate(config.central_snat):
+    for order, rule in enumerate(config.central_snat_rules):
         issues = []
         if rule.raw_extra:
             issues.append("Central SNAT has unsupported source settings.")
@@ -113,7 +114,7 @@ def transform_central_nat(config, *, effective_values=()):
             translation = "ip_pool" if rule.nat_ippool else "interface_address"
         if translation is None:
             issues.append("Central SNAT translation mode is not explicit or supported.")
-        mode = modes.get(rule.vdom or "root")
+        mode = modes.get(owned_vdom(rule))
         applicability = ("Inactive: policy NAT mode" if mode == "Policy NAT" else
                          "Disabled" if rule.status == "disable" else
                          "Applicable" if mode == "Central NAT" else "Mode unverified")
@@ -130,7 +131,7 @@ class _InterfaceAddressResult:
 
 
 def transform_nat(
-    config: FGConfig,
+    config: FortiGateConfig,
     *,
     references: ReferenceIndex | None = None,
     effective_values=(),
@@ -141,7 +142,7 @@ def transform_nat(
     )
     sdwan_zone_interfaces = _sdwan_zone_interface_index(config)
     modes = nat_modes(config, effective_values)
-    central_scopes = {row.vdom or "root" for row in config.central_snat}
+    central_scopes = {owned_vdom(row) for row in config.central_snat_rules if owned_vdom(row) is not None}
     pool_type_defaults = {}
     for entry in effective_values:
         if entry.kind == "ip_pool" and entry.field == "type":
@@ -151,7 +152,7 @@ def transform_nat(
         NormalizedSourceNAT
     ] = []
 
-    for policy in config.policies:
+    for policy in config.firewall_policies:
         nat64 = _enabled(policy.nat64)
         ordinary_nat = _enabled(policy.nat)
         nat46 = _enabled(policy.nat46)
@@ -196,7 +197,7 @@ def transform_nat(
                     nat = replace(nat, issues=(*nat.issues, "IP pool activation is not explicitly verified."))
             else:
                 nat = _interface_nat(policy, references, sdwan_zone_interfaces)
-            scope = policy.vdom or "root"
+            scope = owned_vdom(policy)
             mode = modes.get(scope)
             if mode == "Central NAT":
                 nat = replace(nat, applicability="Inactive: central NAT mode", issues=(*nat.issues, "Policy-based IPv4 SNAT is ignored in central NAT mode."))
@@ -268,7 +269,7 @@ def _pool_nat(
         pool = resolution.target
         pool_type = pool.type
         verified_type = (
-            pool_type_defaults.get((pool.vdom or "root", pool.name))
+            pool_type_defaults.get((owned_vdom(pool), pool.name))
             if pool_type_defaults is not None else None
         )
         if pool_type is None:
@@ -589,11 +590,11 @@ def _pool_address(
 
 
 def _sdwan_zone_interface_index(
-    config: FGConfig,
+    config: FortiGateConfig,
 ) -> dict[tuple[str, str], tuple[str, ...]]:
     grouped: dict[tuple[str, str], list[str]] = {}
 
-    for sdwan in config.sdwans:
+    for sdwan in config.sdwan_settings:
         for member in sdwan.members:
             zone, resolution = resolve_sdwan_member_zone(sdwan, member)
             name = member.zone or (zone if resolution == "Default" else None)

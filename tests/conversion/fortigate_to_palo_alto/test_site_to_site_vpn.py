@@ -1,4 +1,4 @@
-"""Offline site-to-site candidates and fail-closed boundaries."""
+﻿"""Offline site-to-site candidates and fail-closed boundaries."""
 
 from fwmigrate.conversion.fortigate_to_palo_alto import FortiGateToPaloAltoPlanner, PANMigrationOptions
 from fwmigrate.conversion.fortigate_to_palo_alto.planning.vpn import vpn_mapping_requirements
@@ -11,9 +11,9 @@ from dataclasses import replace
 import json
 
 import pytest
-from fwmigrate.vendors.fortigate.model.source import FGConfig
-from fwmigrate.vendors.fortigate.model.interface import FGInterface
-from fwmigrate.vendors.fortigate.model.vpn import FGIPsecPhase1, FGIPsecPhase2
+from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
+from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
+from fwmigrate.vendors.fortigate.model.vpn.ipsec import FGIPsecPhase1, FGIPsecPhase2
 from fwmigrate.vendors.fortigate.transform.effective_values import resolve_vpn_field
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 
@@ -36,7 +36,7 @@ def fixture():
         src_addr_type="subnet", dst_addr_type="subnet",
         src_subnet="192.0.2.0 255.255.255.0", dst_subnet="203.0.113.0 255.255.255.0",
     )
-    source = FGConfig(interfaces=[FGInterface(name="wan", vdom="root", type="physical",
+    source = FortiGateConfig(interfaces=[FGInterface(name="wan", vdom="root", type="physical",
                                               ip="198.51.100.2 255.255.255.0"),
                                   FGInterface(name="branch", vdom="root", type="tunnel",
                                               interface="wan", ip="0.0.0.0 0.0.0.0")],
@@ -476,7 +476,7 @@ def test_static_net_device_and_disabled_save_password_stay_held():
 
 
 def test_explicit_secondary_local_endpoint_and_auto_primary_candidate():
-    from fwmigrate.vendors.fortigate.model.interface import FGInterfaceSecondaryIP
+    from fwmigrate.vendors.fortigate.model.network.interface import FGInterfaceSecondaryIP
     source, options = fixture()
     source.interfaces[0].raw_extra["secondary-IP"] = "enable"
     source.interfaces[0].secondary_ips = [FGInterfaceSecondaryIP(id=1, ip="198.51.100.3 255.255.255.0")]
@@ -586,7 +586,7 @@ def test_esp_aead_candidate_preserves_gcm_authentication(proposal, expected):
 
 
 def test_named_group_and_range_expand_without_widening_or_enabling_forwarding():
-    from fwmigrate.vendors.fortigate.model.address import FGAddress, FGAddressGroup
+    from fwmigrate.vendors.fortigate.model.objects.address import FGAddress, FGAddressGroup
     source, options = fixture()
     source.addresses.extend([
         FGAddress(name="local-a", type="ipmask", subnet="192.0.2.0/25"),

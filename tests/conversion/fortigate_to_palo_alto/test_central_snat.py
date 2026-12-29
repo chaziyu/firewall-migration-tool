@@ -11,7 +11,7 @@ from fwmigrate.conversion.fortigate_to_palo_alto.plan_dependencies import (
     build_plan_dependency_index, expand_plan_dependents, item_key,
 )
 from fwmigrate.conversion.fortigate_to_palo_alto.rendering.cli_paths import nat_rule
-from fwmigrate.vendors.fortigate.model.central_snat import FGCentralSNAT
+from fwmigrate.vendors.fortigate.model.nat.central_snat import FGCentralSNAT
 
 
 def command(key, value, operation="set"):
@@ -31,7 +31,7 @@ def scenario(monkeypatch):
             type="ipv4", protocol=0, port_preserve="disable", srcintf=["lan"],
             dstintf=["wan"], orig_addr=["all"], dst_addr=["all"])
     rows = [row(90, "disable"), row(10, "enable")]
-    source = SimpleNamespace(central_snat=rows, interfaces=[], policies=[], zones=[], vips=[])
+    source = SimpleNamespace(central_snat_rules=rows, interfaces=[], firewall_policies=[], zones=[], vips=[])
     opts = PANMigrationOptions(vdoms={"root": {"vsys":"vsys1", "virtual_router":"vr1"}},
         interfaces={"root":{"lan":{"target_zone":"trust","target_interface":"ethernet1/1"},
                             "wan":{"target_zone":"untrust","target_interface":"ethernet1/2"}}})
@@ -65,7 +65,7 @@ def test_missing_order_or_unsupported_active_rule_blocks_all(scenario):
     for bad in (evidence[:2], [evidence[0], evidence[2], evidence[1]], []):
         rows = central_snat.plan_central_snat(source, opts, bad, {"root"}, set())
         assert all(row.status is PANMigrationStatus.MANUAL_REVIEW for row in rows)
-    source.central_snat[1].orig_port = "443"
+    source.central_snat_rules[1].orig_port = "443"
     rows = central_snat.plan_central_snat(source, opts, evidence, {"root"}, set())
     assert all(row.status is PANMigrationStatus.MANUAL_REVIEW for row in rows)
 
@@ -89,6 +89,6 @@ def test_conflicting_mode_and_vip_inventory_do_not_allow_partial_translation(sce
     assert all(r.status is PANMigrationStatus.MANUAL_REVIEW
                for r in central_snat.plan_central_snat(source, opts, evidence, {"root"}, set()))
     evidence[0].commands = evidence[0].commands[:-1]
-    source.vips6 = [SimpleNamespace(vdom="root")]
+    source.vips = [SimpleNamespace(vdom="root", address_family="ipv6")]
     assert all(r.status is PANMigrationStatus.MANUAL_REVIEW
                for r in central_snat.plan_central_snat(source, opts, evidence, {"root"}, set()))

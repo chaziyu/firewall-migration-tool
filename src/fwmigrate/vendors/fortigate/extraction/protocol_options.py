@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..model.firewall_policy_extra import FGProtocolOptionsProfile, FGProtocolOptionsProtocol
+from ..model.security.protocol_options import FGProtocolOptionsProfile, FGProtocolOptionsProtocol
 from .common import combine_source_edits, evaluate_config, evaluate_edit_sequence, iter_grouped_section_edits, source_model_kwargs
 from .section_index import SectionIndex
 
@@ -19,7 +19,7 @@ def extract_protocol_options(tree: SectionIndex, config: ProtocolOptionsConfig) 
         attributes = source_model_kwargs(
             evaluation, model_type=FGProtocolOptionsProfile,
             name=source.edit.name, vdom=source.vdom,
-        )
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         protocols = []
         combined = combine_source_edits(edits)
         combined_edits.append(combined)
@@ -35,4 +35,4 @@ def extract_protocol_options(tree: SectionIndex, config: ProtocolOptionsConfig) 
             child_values.update(protocol=protocol, unset_fields=set(child_eval.unset_fields))
             protocols.append(FGProtocolOptionsProtocol(**child_values))
         attributes["protocols"] = protocols
-        config.protocol_options.append(FGProtocolOptionsProfile(**attributes))
+        config.protocol_options_profiles.append(FGProtocolOptionsProfile(**attributes))

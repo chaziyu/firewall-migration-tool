@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from ..model.service import FGService
-from ..model.source import FGConfig
+from ..model.objects.service import FGService
+from ..model.config import FortiGateConfig
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,7 +66,7 @@ class ServiceTransformResult:
 
 
 def transform_services(
-    config: FGConfig,
+    config: FortiGateConfig,
 ) -> ServiceTransformResult:
     result = ServiceTransformResult()
 

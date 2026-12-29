@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..model.route_static import FGRouterAccessList, FGRouterAccessListRule, FGStaticRoute
+from ..model.routing.filters import FGRouterAccessList, FGRouterAccessListRule
+from ..model.routing.static_route import FGStaticRoute
 
 from .common import (
     evaluate_edit,
@@ -58,7 +59,7 @@ def _extract_static_routes(
             evaluation,
             model_type=FGStaticRoute,
             vdom=source.vdom,
-        )
+            source_key=source.edit.name, source_scope=source.source_scope, source_parents=source.parent_objects)
 
         # Route identity comes from:
         #
@@ -93,8 +94,8 @@ def _extract_router_access_lists(
     for source, edits in iter_grouped_section_edits(tree, section_path):
         evaluation = evaluate_edit_sequence(section_path, edits)
         attributes = source_model_kwargs(
-            evaluation, model_type=FGRouterAccessList, name=source.edit.name, vdom=source.vdom
-        )
+            evaluation, model_type=FGRouterAccessList, name=source.edit.name, vdom=source.vdom,
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         rules: list[FGRouterAccessListRule] = []
         for edit in edits:
             for child in edit.children:
@@ -102,7 +103,7 @@ def _extract_router_access_lists(
                     continue
                 for rule_edit in child.edits:
                     rule_eval = evaluate_edit(f"{section_path} rule", rule_edit)
-                    rule_attrs = source_model_kwargs(rule_eval, model_type=FGRouterAccessListRule)
+                    rule_attrs = source_model_kwargs(rule_eval, model_type=FGRouterAccessListRule, source_key=rule_edit.name)
                     try:
                         rule_attrs["id"] = int(rule_edit.name)
                     except ValueError:

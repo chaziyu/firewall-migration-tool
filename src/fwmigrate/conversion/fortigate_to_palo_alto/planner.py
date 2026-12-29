@@ -14,7 +14,8 @@ from .planning.topology import plan_topology
 from .planning.vpn import attach_vpn_interfaces, plan_site_to_site_vpn
 from .vpn_retirement import apply_vpn_retirement
 from .requirements import build_mapping_requirements
-from .models import MigrationIssue, MigrationSourceRef, PANMigrationPlan
+from .models import MigrationIssue, MigrationSourceRef, PANMigrationPlan, PANMigrationStatus
+from fwmigrate.vendors.fortigate.relationships.references.models import owned_vdom
 from .options import PANMigrationOptions
 
 
@@ -36,6 +37,33 @@ class FortiGateToPaloAltoPlanner:
         elif isinstance(options, dict):
             options = PANMigrationOptions(**options)
         scope = options.conversion_settings.get('planning_scope', 'full')
+        # Pair planning requires an established VDOM for each source object.
+        # Legacy planners use VDOM/name keys, so unknown ownership must stop
+        # planning before those keys can be mistaken for root objects.
+        collections = ("addresses", "address_groups")
+        if scope != "addresses":
+            collections += ("services", "service_groups")
+        if scope == "services":
+            collections = ("services", "service_groups")
+        if scope not in {"services", "objects", "addresses"}:
+            collections += ("interfaces", "zones", "policies", "central_snat", "vips",
+                            "vip_groups", "ip_pools", "static_routes", "dhcp_servers",
+                            "schedule_groups", "one_time_schedules", "recurring_schedules",
+                            "ipsec_phase1", "ipsec_phase2")
+        scope_issues = tuple(
+            MigrationIssue(
+                "source_scope_unverified", "Source VDOM ownership is unverified; conversion is blocked.",
+                PANMigrationStatus.UNSUPPORTED,
+                MigrationSourceRef(source_kind=collection, source_name=str(
+                    getattr(item, "name", None) or getattr(item, "policy_id", None)
+                    or getattr(item, "seq_num", None) or getattr(item, "id", None) or "<unnamed>"
+                )),
+            )
+            for collection in collections for item in getattr(source, collection, ())
+            if owned_vdom(item) is None
+        )
+        if scope_issues:
+            return PANMigrationPlan(issues=scope_issues)
         if scope in {'services', 'objects', 'addresses'}:
             services, service_groups = (plan_services(derived, options, source)
                                         if scope != 'addresses' else ((), ()))

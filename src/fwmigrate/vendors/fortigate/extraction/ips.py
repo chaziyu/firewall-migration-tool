@@ -2,11 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..model.ips import (
-    FGIPSExemptIP,
-    FGIPSSensor,
-    FGIPSSensorEntry,
-)
+from ..model.security.ips import FGIPSExemptIP, FGIPSSensor, FGIPSSensorEntry
 from ..nodes import (
     ConfigNode,
 )
@@ -48,7 +44,7 @@ def extract_ips(
             model_type=FGIPSSensor,
             name=source.edit.name,
             vdom=source.vdom,
-        )
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
 
         entries = get_child_config(
             source.edit,
@@ -80,7 +76,7 @@ def _extract_entries(
 
         attributes = source_model_kwargs(
             evaluation,
-            model_type=FGIPSSensorEntry,
+            model_type=FGIPSSensorEntry, source_key=edit.name,
         )
 
         # FortiGate source identity:

@@ -35,8 +35,8 @@ def test_explicit_source_fixture_covers_planning_inputs_without_defaults_or_muta
     assert next(item for item in config.service_groups if item.name == "application-services").members == [
         "tcp-app", "udp-dns"
     ]
-    assert [item.policy_id for item in config.policies] == [10, 20]
-    assert [(item.action, item.status, item.logtraffic) for item in config.policies] == [
+    assert [item.policy_id for item in config.firewall_policies] == [10, 20]
+    assert [(item.action, item.status, item.logtraffic) for item in config.firewall_policies] == [
         ("accept", "enable", "all"), ("deny", "enable", "all")
     ]
     assert [item.name for item in config.recurring_schedules] == ["weekday-hours"]
@@ -72,10 +72,10 @@ def test_blocker_fixture_preserves_unmodeled_and_ambiguous_source_evidence():
     assert groups["cycle-b"] == ["cycle-a"]
     assert groups["missing-member"] == ["not-present"]
 
-    policy = next(item for item in config.policies if item.policy_id == 50)
+    policy = next(item for item in config.firewall_policies if item.policy_id == 50)
     assert policy.action is None and policy.status is None
     assert "action" not in policy.explicit_fields and "status" not in policy.explicit_fields
-    inspection = next(item for item in config.policies if item.policy_id == 40)
+    inspection = next(item for item in config.firewall_policies if item.policy_id == 40)
     assert (inspection.utm_status, inspection.inspection_mode) == ("enable", "proxy")
     assert next(item for item in config.vips if item.name == "web-port-forward").portforward == "enable"
     assert next(item for item in config.ip_pools if item.name == "overload-pool").type == "overload"
@@ -88,7 +88,7 @@ def test_blocker_fixture_preserves_unmodeled_and_ambiguous_source_evidence():
         for command in record.commands
         if command.operation == "unknown"
     ]
-    assert next(item for item in config.policies if item.policy_id == 30).raw_extra[
+    assert next(item for item in config.firewall_policies if item.policy_id == 30).raw_extra[
         "unrecognized-match"
     ] == "preserve-source"
     assert any(command.key == "future-command" for command in unknown)

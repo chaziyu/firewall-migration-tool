@@ -2,9 +2,17 @@
 
 from collections import Counter, defaultdict
 
+from fwmigrate.vendors.fortigate.transform.address_families import (
+    ipv4_ip_pools,
+    ipv4_vip_groups,
+    ipv4_vips,
+    ipv6_ip_pools,
+    ipv6_vip_groups,
+    ipv6_vips,
+)
 from .address_presentation import address_object_id
 from .object_relationships import fortigate_identity, fortigate_owner_id, pan_scope_key, source_identity_key
-from .security_profiles import FG_FIELDS, PAN_FAMILIES
+from .security_profiles import FG_FIELDS, PAN_FAMILIES, fortigate_profile_collection
 
 SECTIONS = {
     "fortigate": ("policies", "central_snat", "vips", "vip_groups", "ip_pools", "sdwan", "routes", "ha_config", "interfaces", "interface_topology"),
@@ -22,11 +30,11 @@ def _names(value):
 
 def _fg_inventory(config):
     return {
-        "policies": config.policies,
-        "central_snat": config.central_snat,
-        "vips": (*config.vips, *config.vips6),
-        "vip_groups": (*config.vip_groups, *config.vip_groups6),
-        "ip_pools": (*config.ip_pools, *config.ip_pools6),
+        "policies": config.firewall_policies,
+        "central_snat": config.central_snat_rules,
+        "vips": (*ipv4_vips(config), *ipv6_vips(config)),
+        "vip_groups": (*ipv4_vip_groups(config), *ipv6_vip_groups(config)),
+        "ip_pools": (*ipv4_ip_pools(config), *ipv6_ip_pools(config)),
     }
 
 
@@ -134,7 +142,7 @@ def fortigate_relationships(config, index, section, object_id, *, services=None)
                 if len(matches) == 1:
                     targets[id(item)] = matches[0]
     for name in FG_FIELDS.values():
-        for i, item in enumerate(getattr(config, name, ())):
+        for i, item in enumerate(fortigate_profile_collection(config, name)):
             targets[id(item)] = dict(id=address_object_id(("fortigate", item.vdom, name, item.name, i)), section=name)
     edges = []
     for category, field, kinds in _fg_fields(section, owner):
@@ -143,7 +151,7 @@ def fortigate_relationships(config, index, section, object_id, *, services=None)
             edges.append(_edge(object_id, category, field, name, status, targets.get(id(target)), reason, owner.vdom))
     if section in ("vips", "vip_groups", "ip_pools"):
         policy_ids = defaultdict(int)
-        for policy in config.policies:
+        for policy in config.firewall_policies:
             policy_ids[_fg_id("policies", policy, 0)] += 1
         for consumer_section in ("policies", "central_snat", "vip_groups"):
             for i, consumer in enumerate(inventory[consumer_section]):
@@ -225,7 +233,7 @@ def fortigate_sdwan_consumers(config, index, object_id):
     """Scoped explicit zone/member consumers, never effective forwarding matches."""
     from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind as K
 
-    owners = [item for i, item in enumerate(config.sdwans)
+    owners = [item for i, item in enumerate(config.sdwan_settings)
               if fortigate_owner_id("sdwan", item, i) == object_id]
     if len(owners) != 1:
         raise ValueError("SD-WAN owner is unavailable or ambiguous")
@@ -234,13 +242,13 @@ def fortigate_sdwan_consumers(config, index, object_id):
         return []
     zone_counts = Counter(zone.name for zone in owner.zones)
     zones = {zone.name: zone for zone in owner.zones if zone_counts[zone.name] == 1}
-    policy_counts = Counter(_fg_id("policies", item, i) for i, item in enumerate(config.policies))
+    policy_counts = Counter(_fg_id("policies", item, i) for i, item in enumerate(config.firewall_policies))
     kinds = (K.INTERFACE, K.ZONE, K.SDWAN_ZONE, K.IPSEC_PHASE1)
     edges = []
     for section, items, fields in (
-        ("policies", config.policies, ("srcintf", "dstintf")),
+        ("policies", config.firewall_policies, ("srcintf", "dstintf")),
         ("routes", config.static_routes, ("device", "sdwan_zone")),
-        ("central_snat", config.central_snat, ("srcintf", "dstintf")),
+        ("central_snat", config.central_snat_rules, ("srcintf", "dstintf")),
         ("shaping_policies", config.shaping_policies, ("srcintf", "dstintf")),
         ("policy_routes", config.policy_routes, ("input_device", "output_device")),
     ):
@@ -306,7 +314,7 @@ def fortigate_sdwan_consumers(config, index, object_id):
                                  reason or "Explicit member interface reference", owner.vdom, incoming_to=object_id)
                     edge["member"] = member.seq_num
                     edges.append(edge)
-    for i, bgp in enumerate(config.router_bgp):
+    for i, bgp in enumerate(config.bgp_settings):
         if bgp.vdom != owner.vdom:
             continue
         for j, neighbor in enumerate(bgp.neighbors):

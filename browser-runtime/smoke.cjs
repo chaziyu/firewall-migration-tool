@@ -73,7 +73,7 @@ function syntheticFmcArchive() {
     const cacheScriptResponse = await page.request.get(new URL('static-cache.js', projectUrl).href);
     assert.ok(cacheScriptResponse.ok());
     const cacheScript = await cacheScriptResponse.text();
-    const cacheBuckets = JSON.parse(cacheScript.split('\n', 1)[0].replace(/^const CACHE_BUCKETS = /, '').replace(/;$/, ''));
+    const cacheBuckets = JSON.parse(cacheScript.split('\n', 1)[0].trimEnd().replace(/^const CACHE_BUCKETS = /, '').replace(/;$/, ''));
     for (const [name, entry] of Object.entries(runtimeManifest.packages)) {
       const bucket = cacheBuckets.find(item => item.name === 'package-' + name);
       assert.ok(bucket, 'Independent package cache: ' + name);

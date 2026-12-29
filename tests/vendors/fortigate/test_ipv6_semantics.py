@@ -1,7 +1,9 @@
-from fwmigrate.vendors.fortigate.extraction.coverage import typed_source_paths
+﻿from fwmigrate.vendors.fortigate.extraction.coverage import typed_source_paths
 from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
+
+from fwmigrate.vendors.fortigate.transform.address_families import ipv6_ip_pools, ipv6_vip_groups, ipv6_vips
 
 
 def test_static6_keeps_its_native_source_fields():
@@ -30,24 +32,23 @@ end
 
 
 def test_ippool6_has_independent_namespace_and_policy_reference():
-    from fwmigrate.vendors.fortigate.model.ippool import FGIPPool
-    from fwmigrate.vendors.fortigate.model.ippool6 import FGIPPool6
-    from fwmigrate.vendors.fortigate.model.policy import FGPolicy
-    from fwmigrate.vendors.fortigate.model.source import FGConfig
+    from fwmigrate.vendors.fortigate.model.nat.ip_pool import FGIPPool
+    from fwmigrate.vendors.fortigate.model.nat.ip_pool_ipv6 import FGIPv6Pool
+    from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
+    from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
     from fwmigrate.vendors.fortigate.relationships.references import (
         ReferenceKind,
         build_reference_index,
         collect_broken_references,
     )
 
-    config = FGConfig(
-        ip_pools=[FGIPPool(name="shared")],
-        ip_pools6=[FGIPPool6(name="shared", startip="2001:db8::1", nat46="enable")],
-        policies=[FGPolicy(policy_id=1, poolname6=["shared", "missing-v6"])],
+    config = FortiGateConfig(
+        ip_pools=[FGIPPool(name="shared"), FGIPv6Pool(name="shared", startip="2001:db8::1", nat46="enable")],
+        firewall_policies=[FGFirewallPolicy(policy_id=1, poolname6=["shared", "missing-v6"])],
     )
     index = build_reference_index(config)
     assert index.get(ReferenceKind.IP_POOL, vdom="root", name="shared") is config.ip_pools[0]
-    assert index.get(ReferenceKind.IP_POOL6, vdom="root", name="shared") is config.ip_pools6[0]
+    assert index.get(ReferenceKind.IP_POOL6, vdom="root", name="shared") is ipv6_ip_pools(config)[0]
     assert [(item.source_field, item.reference, item.expected_kinds) for item in collect_broken_references(config)] == [
         ("poolname6", "missing-v6", (ReferenceKind.IP_POOL6,))
     ]
@@ -64,7 +65,7 @@ end
 """
     reporter = FortiGateSourceReporter()
     analysis = reporter.analyze_source(source)
-    pool = analysis.extracted.config.ip_pools6[0]
+    pool = ipv6_ip_pools(analysis.extracted.config)[0]
     assert pool.startip == "2001:db8::10"
     assert pool.nat46 == "enable"
     assert pool.raw_extra["future-pool-setting"] == "keep-me"
@@ -72,23 +73,22 @@ end
 
 
 def test_vip6_and_vipgrp6_keep_separate_namespaces():
-    from fwmigrate.vendors.fortigate.model.vip import FGVIP, FGVIPGroup
-    from fwmigrate.vendors.fortigate.model.vip6 import FGVIP6, FGVIPGroup6
-    from fwmigrate.vendors.fortigate.model.source import FGConfig
+    from fwmigrate.vendors.fortigate.model.nat.vip import FGVIP, FGVIPGroup
+    from fwmigrate.vendors.fortigate.model.nat.vip_ipv6 import FGIPv6VIP, FGIPv6VIPGroup
+    from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
     from fwmigrate.vendors.fortigate.relationships.references import (
         ReferenceKind,
         build_reference_index,
         collect_broken_references,
     )
 
-    config = FGConfig(
-        vips=[FGVIP(name="same")], vips6=[FGVIP6(name="same")],
-        vip_groups=[FGVIPGroup(name="group")],
-        vip_groups6=[FGVIPGroup6(name="group", members=["same", "missing-v6"])],
+    config = FortiGateConfig(
+        vips=[FGVIP(name="same"), FGIPv6VIP(name="same")],
+        vip_groups=[FGVIPGroup(name="group"), FGIPv6VIPGroup(name="group", members=["same", "missing-v6"])],
     )
     index = build_reference_index(config)
     assert index.get(ReferenceKind.VIP, vdom="root", name="same") is config.vips[0]
-    assert index.get(ReferenceKind.VIP6, vdom="root", name="same") is config.vips6[0]
+    assert index.get(ReferenceKind.VIP6, vdom="root", name="same") is ipv6_vips(config)[0]
     assert not index.duplicates
     assert [(item.source_field, item.reference) for item in collect_broken_references(config)] == [
         ("members", "missing-v6")
@@ -110,7 +110,7 @@ end
 """
     reporter = FortiGateSourceReporter()
     analysis = reporter.analyze_source(source)
-    assert analysis.extracted.config.vips6[0].extip == "2001:db8::1"
-    assert analysis.extracted.config.vips6[0].raw_extra["vendor-option"] == "preserve-me"
-    assert analysis.extracted.config.vip_groups6[0].members == ["same"]
+    assert ipv6_vips(analysis.extracted.config)[0].extip == "2001:db8::1"
+    assert ipv6_vips(analysis.extracted.config)[0].raw_extra["vendor-option"] == "preserve-me"
+    assert ipv6_vip_groups(analysis.extracted.config)[0].members == ["same"]
 

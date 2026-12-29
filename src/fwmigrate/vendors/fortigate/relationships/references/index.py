@@ -4,13 +4,23 @@ from __future__ import annotations
 
 from typing import Any, Iterable
 
-from ...model.source import FGConfig
+from fwmigrate.vendors.fortigate.transform.address_families import (
+    ipv4_ip_pools,
+    ipv4_vip_groups,
+    ipv4_vips,
+    ipv6_ip_pools,
+    ipv6_vip_groups,
+    ipv6_vips,
+)
+from ...model.config import FortiGateConfig
+from ...model.common.scope import source_scope
 
 from .models import (
     AdministratorRemoteGroupResolution,
     ReferenceIndex,
     ReferenceKind,
     RemoteGroupMatch,
+    reference_scope_for,
 )
 
 
@@ -43,7 +53,7 @@ def resolve_sdwan_service_sla(sdwan: Any, sla: Any) -> tuple[str, Any | None]:
     return "Resolved", targets[0]
 
 def resolve_administrator_remote_groups(
-    config: FGConfig,
+    config: FortiGateConfig,
     index: ReferenceIndex,
 ) -> dict[tuple[str, str], AdministratorRemoteGroupResolution]:
     """Resolve configured administrator groups using explicit CLI scope only."""
@@ -120,7 +130,7 @@ def resolve_administrator_remote_groups(
     return result
 
 def build_reference_index(
-    config: FGConfig,
+    config: FortiGateConfig,
 ) -> ReferenceIndex:
     index = ReferenceIndex()
 
@@ -141,7 +151,7 @@ def build_reference_index(
             ReferenceKind.ADDRESS6
             if address.address_family == "ipv6"
             else ReferenceKind.ADDRESS,
-            vdom=address.vdom,
+            vdom=address.vdom, scope=reference_scope_for(address),
             name=address.name,
             target=address,
         )
@@ -151,7 +161,7 @@ def build_reference_index(
             ReferenceKind.ADDRESS_GROUP6
             if group.address_family == "ipv6"
             else ReferenceKind.ADDRESS_GROUP,
-            vdom=group.vdom,
+            vdom=group.vdom, scope=reference_scope_for(group),
             name=group.name,
             target=group,
         )
@@ -166,7 +176,7 @@ def build_reference_index(
         if (resource.type or "").lower() == "address":
             index.add(
                 ReferenceKind.EXTERNAL_ADDRESS,
-                vdom=resource.vdom,
+                vdom=resource.vdom, scope=reference_scope_for(resource),
                 name=resource.name,
                 target=resource,
             )
@@ -190,23 +200,23 @@ def build_reference_index(
     _add_named(
         index,
         ReferenceKind.VIP,
-        config.vips,
+        ipv4_vips(config),
     )
-    _add_named(index, ReferenceKind.VIP6, config.vips6)
+    _add_named(index, ReferenceKind.VIP6, ipv6_vips(config))
 
     _add_named(
         index,
         ReferenceKind.VIP_GROUP,
-        config.vip_groups,
+        ipv4_vip_groups(config),
     )
-    _add_named(index, ReferenceKind.VIP_GROUP6, config.vip_groups6)
+    _add_named(index, ReferenceKind.VIP_GROUP6, ipv6_vip_groups(config))
 
     _add_named(
         index,
         ReferenceKind.IP_POOL,
-        config.ip_pools,
+        ipv4_ip_pools(config),
     )
-    _add_named(index, ReferenceKind.IP_POOL6, config.ip_pools6)
+    _add_named(index, ReferenceKind.IP_POOL6, ipv6_ip_pools(config))
 
     _add_named(index, ReferenceKind.LOCAL_USER, config.local_users)
     _add_named(index, ReferenceKind.PROXY_ADDRESS, config.proxy_addresses)
@@ -234,10 +244,10 @@ def build_reference_index(
         ReferenceKind.PROFILE_GROUP,
         config.profile_groups,
     )
-    _add_named(index, ReferenceKind.PROTOCOL_OPTIONS, config.protocol_options)
+    _add_named(index, ReferenceKind.PROTOCOL_OPTIONS, config.protocol_options_profiles)
     _add_named(index, ReferenceKind.PER_IP_SHAPER, config.per_ip_shapers)
     _add_named(index, ReferenceKind.INTERNET_SERVICE_NAME, config.internet_service_names)
-    _add_named(index, ReferenceKind.INTERNET_SERVICE_NAME, config.internet_service_custom)
+    _add_named(index, ReferenceKind.INTERNET_SERVICE_NAME, config.custom_internet_services)
 
     _add_named(
         index,
@@ -246,19 +256,19 @@ def build_reference_index(
     )
 
     _add_named(index, ReferenceKind.AV_PROFILE, config.antivirus_profiles)
-    _add_named(index, ReferenceKind.WEBFILTER_PROFILE, config.webfilter_profiles)
-    _add_named(index, ReferenceKind.DNSFILTER_PROFILE, config.dnsfilter_profiles)
+    _add_named(index, ReferenceKind.WEBFILTER_PROFILE, config.web_filter_profiles)
+    _add_named(index, ReferenceKind.DNSFILTER_PROFILE, config.dns_filter_profiles)
     _add_named(index, ReferenceKind.APPLICATION_LIST, config.application_lists)
     _add_named(index, ReferenceKind.SSL_SSH_PROFILE, config.ssl_ssh_profiles)
     _add_named(index, ReferenceKind.FILE_FILTER_PROFILE, config.file_filter_profiles)
-    _add_named(index, ReferenceKind.EMAILFILTER_PROFILE, config.emailfilter_profiles)
+    _add_named(index, ReferenceKind.EMAILFILTER_PROFILE, config.email_filter_profiles)
     _add_named(index, ReferenceKind.VOIP_PROFILE, config.voip_profiles)
     _add_named(index, ReferenceKind.WAF_PROFILE, config.waf_profiles)
     _add_named(index, ReferenceKind.DLP_PROFILE, config.dlp_profiles)
     for kind, objects in ((ReferenceKind.AUTOMATION_TRIGGER, config.automation_triggers),
                           (ReferenceKind.AUTOMATION_ACTION, config.automation_actions)):
         for item in objects:
-            index.add(kind, vdom="global" if item.cli_scope == "global" else (item.vdom or "root"),
+            index.add(kind, vdom=item.vdom, scope=reference_scope_for(item),
                       name=item.name, target=item)
     for item in config.dlp_dependencies:
         kind = {
@@ -268,8 +278,8 @@ def build_reference_index(
             "dlp filepattern": ReferenceKind.DLP_FILEPATTERN,
         }.get(item.source_path)
         if kind is not None:
-            index.add(kind, vdom=item.vdom or "root", name=item.name or "", target=item)
-    _add_named(index, ReferenceKind.AUTH_SCHEME, config.auth_schemes)
+            index.add(kind, vdom=item.vdom, scope=reference_scope_for(item), name=item.name or "", target=item)
+    _add_named(index, ReferenceKind.AUTH_SCHEME, config.authentication_schemes)
     _add_named(index, ReferenceKind.TRAFFIC_SHAPER, config.traffic_shapers)
     _add_named(index, ReferenceKind.LDB_MONITOR, config.ldb_monitors)
     _add_named(index, ReferenceKind.LDAP_SERVER, config.ldap_servers)
@@ -291,7 +301,7 @@ def build_reference_index(
     )
     _add_named(index, ReferenceKind.IPSEC_POLICY_PHASE1, config.ipsec_policy_phase1)
 
-    for sdwan in (*config.sdwans, *config.virtual_wan_links):
+    for sdwan in (*config.sdwan_settings, *config.virtual_wan_links):
         for member in sdwan.members:
             if member.seq_num is not None:
                 index.add(ReferenceKind.SDWAN_MEMBER, vdom=sdwan.vdom, name=str(member.seq_num), target=member)
@@ -332,24 +342,23 @@ def build_reference_index(
     return index
 
 def resolve_internet_service_name(index: ReferenceIndex, *, vdom: str, name: str) -> tuple[str, Any | None]:
-    if (ReferenceKind.INTERNET_SERVICE_NAME, vdom, name) in index.duplicate_keys:
-        return "Ambiguous", None
-    target = index.get(ReferenceKind.INTERNET_SERVICE_NAME, vdom=vdom, name=name)
-    if target is None and vdom is not None:
-        target = index.get(ReferenceKind.INTERNET_SERVICE_NAME, vdom=None, name=name)
-    if target is None and vdom != "root":
-        target = index.get(ReferenceKind.INTERNET_SERVICE_NAME, vdom="root", name=name)
+    status, target = index.lookup(ReferenceKind.INTERNET_SERVICE_NAME, scope=source_scope("vdom", vdom), name=name)
+    if status == "Ambiguous":
+        return status, None
     if target is None:
         return "Unavailable", None
     if target.internet_service_id is None:
         return "Invalid ID", target
     return "Resolved", target
 
+
 def resolve_scoped_reference(
     index: ReferenceIndex, *, kind: ReferenceKind, vdom: str, name: str | None
 ) -> tuple[str, Any | None]:
     if not name:
         return "Not configured", None
+    if vdom is None:
+        return "Scope unverified", None
     if (kind, vdom, name) in index.duplicate_keys:
         return "Ambiguous", None
     target = index.get(kind, vdom=vdom, name=name)
@@ -392,21 +401,25 @@ def resolve_proxy_address_refs(index: ReferenceIndex, policy) -> dict[str, Any]:
     return {"srcaddr": {name: resolve(name, src_kinds) for name in policy.srcaddr},
             "dstaddr": {name: resolve(name, dst_kinds) for name in policy.dstaddr}}
 
-def index_dns_domain_filter_tables(config: FGConfig) -> dict[tuple[str, int | None], list[Any]]:
+def index_dns_domain_filter_tables(config: FortiGateConfig) -> dict[tuple[str, int | None], list[Any]]:
     tables: dict[tuple[str, int | None], list[Any]] = {}
     for item in config.dns_domain_filter_tables:
-        tables.setdefault((item.vdom or "root", item.id), []).append(item)
+        scope = reference_scope_for(item)
+        if scope.kind == "vdom":
+            tables.setdefault((scope.vdom, item.id), []).append(item)
     return tables
 
 def resolve_dns_domain_filter_table(
-    config: FGConfig, *, vdom: str, table_id: int | None,
+    config: FortiGateConfig, *, vdom: str, table_id: int | None,
     tables: dict[tuple[str, int | None], list[Any]] | None = None,
 ) -> tuple[str, Any | None]:
     if table_id is None:
         return "Not configured", None
     if tables is None:
         tables = index_dns_domain_filter_tables(config)
-    matches = tables.get((vdom or "root", table_id), ())
+    if vdom is None:
+        return "Scope unverified", None
+    matches = tables.get((vdom, table_id), ())
     if not matches:
         return "Missing", None
     if len(matches) > 1:
@@ -419,13 +432,5 @@ def _add_named(
     objects: Iterable[Any],
 ) -> None:
     for obj in objects:
-        index.add(
-            kind,
-            vdom=getattr(
-                obj,
-                "vdom",
-                "root",
-            ),
-            name=obj.name,
-            target=obj,
-        )
+        scope = reference_scope_for(obj, interface=kind == ReferenceKind.INTERFACE)
+        index.add(kind, vdom=scope.vdom, scope=scope, name=obj.name, target=obj)

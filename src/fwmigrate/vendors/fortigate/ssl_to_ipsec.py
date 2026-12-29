@@ -1,6 +1,6 @@
 """FortiGate SSL-VPN -> Dial-up IPSec (IKEv2) Migration Assistant.
 
-Read-only analyzer built over typed ``FGConfig`` and ``FortiGateSourceMetadata``.
+Read-only analyzer built over typed ``FortiGateConfig`` and ``FortiGateSourceMetadata``.
 Audits existing SSL-VPN settings, portals, certificates, user groups, and
 ``ssl.*`` policies to produce readiness checks, GUI/Wizard quick-reference
 parameters, draft Phase 1 / Phase 2 / Policy CLI, and cutover checklists.
@@ -11,8 +11,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .model.policy import FGPolicy
-from .model.source import FGConfig
+from .model.firewall.policy import FGFirewallPolicy
+from .model.config import FortiGateConfig
 
 _UTM_PROFILE_ATTRS: tuple[tuple[str, str, bool], ...] = (
     ("utm_status", "utm-status", False),
@@ -39,7 +39,7 @@ def _is_ssl_interface(name: str) -> bool:
     return name.strip().lower().startswith("ssl.")
 
 
-def _policy_has_ssl_src(policy: FGPolicy) -> bool:
+def _policy_has_ssl_src(policy: FGFirewallPolicy) -> bool:
     return any(_is_ssl_interface(intf) for intf in (policy.srcintf or ()))
 
 
@@ -63,7 +63,7 @@ def _append_unique(target: list[str], items: list[str] | tuple[str, ...] | None)
             target.append(val)
 
 
-def _ordered_vdoms(config: FGConfig) -> list[str]:
+def _ordered_vdoms(config: FortiGateConfig) -> list[str]:
     seen: list[str] = []
     for item in config.ssl_vpn_settings:
         v = _norm_vdom(item.vdom)
@@ -73,7 +73,7 @@ def _ordered_vdoms(config: FGConfig) -> list[str]:
         v = _norm_vdom(portal.vdom)
         if v not in seen:
             seen.append(v)
-    for pol in config.policies:
+    for pol in config.firewall_policies:
         if _policy_has_ssl_src(pol):
             v = _norm_vdom(pol.vdom)
             if v not in seen:
@@ -84,7 +84,7 @@ def _ordered_vdoms(config: FGConfig) -> list[str]:
     return sorted(seen)
 
 
-def _policy_profile_lines(pol: FGPolicy) -> tuple[list[str], list[str]]:
+def _policy_profile_lines(pol: FGFirewallPolicy) -> tuple[list[str], list[str]]:
     cli_lines: list[str] = []
     labels: list[str] = []
     for attr, cli_key, quoted in _UTM_PROFILE_ATTRS:
@@ -101,7 +101,7 @@ def _policy_profile_lines(pol: FGPolicy) -> tuple[list[str], list[str]]:
     return cli_lines, labels
 
 
-def _format_policy_row(pol: FGPolicy, profile_labels: list[str]) -> dict[str, Any]:
+def _format_policy_row(pol: FGFirewallPolicy, profile_labels: list[str]) -> dict[str, Any]:
     pid = str(pol.policy_id) if pol.policy_id is not None else "-"
     name = (pol.name or "").strip() or (f"Policy {pid}" if pid != "-" else "-")
     status = (pol.status or "enable").strip().capitalize()
@@ -126,7 +126,7 @@ def _format_policy_row(pol: FGPolicy, profile_labels: list[str]) -> dict[str, An
 
 
 def analyze_fortigate_ssl_to_ipsec(
-    config: FGConfig,
+    config: FortiGateConfig,
     *,
     metadata: Any | None = None,
     vdom: str | None = None,
@@ -156,7 +156,7 @@ def analyze_fortigate_ssl_to_ipsec(
     vdom_settings = [s for s in config.ssl_vpn_settings if _norm_vdom(s.vdom) == active_vdom]
     vdom_portals = [p for p in config.ssl_vpn_portals if _norm_vdom(p.vdom) == active_vdom]
     ssl_policies = [
-        p for p in config.policies
+        p for p in config.firewall_policies
         if _norm_vdom(p.vdom) == active_vdom and _policy_has_ssl_src(p)
     ]
     vdom_user_bookmarks = [

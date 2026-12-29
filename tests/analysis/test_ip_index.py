@@ -1,9 +1,11 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import sys
 
 from fwmigrate.analysis.objects.ip_index import build_ip_index
-from fwmigrate.vendors.fortigate.model.source import FGAddress, FGAddressGroup, FGConfig, FGPolicy
+from fwmigrate.vendors.fortigate.model.objects.address import FGAddress, FGAddressGroup
+from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
+from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
 from fwmigrate.vendors.fortigate.policy_lookup import evaluate_fortigate_policy_lookup
 from fwmigrate.vendors.palo_alto.model.source import (
     PANAddress,
@@ -45,7 +47,7 @@ def test_ip_index_v4_v6_wildcard_and_boundaries() -> None:
 
 
 def test_fortigate_policy_lookup_matches_expected_rules() -> None:
-    cfg = FGConfig(
+    cfg = FortiGateConfig(
         addresses=[
             FGAddress(name="net-a", vdom="root", subnet="10.10.0.0/16"),
             FGAddress(name="host-ex", vdom="root", subnet="10.10.1.50/32"),
@@ -54,10 +56,10 @@ def test_fortigate_policy_lookup_matches_expected_rules() -> None:
         address_groups=[
             FGAddressGroup(name="grp-a", vdom="root", members=["net-a"], exclude="enable", exclude_members=["host-ex"]),
         ],
-        policies=[
-            FGPolicy(policy_id=1, name="deny-ex", vdom="root", srcaddr=["grp-a"], dstaddr=["all"], action="deny"),
-            FGPolicy(policy_id=2, name="allow-neg", vdom="root", srcaddr=["host-ex"], srcaddr_negate="enable", dstaddr=["all"], action="accept"),
-            FGPolicy(policy_id=3, name="allow-inline", vdom="root", srcaddr=["10.10.1.50/32"], dstaddr=["all"], action="accept"),
+        firewall_policies=[
+            FGFirewallPolicy(policy_id=1, name="deny-ex", vdom="root", srcaddr=["grp-a"], dstaddr=["all"], action="deny"),
+            FGFirewallPolicy(policy_id=2, name="allow-neg", vdom="root", srcaddr=["host-ex"], srcaddr_negate="enable", dstaddr=["all"], action="accept"),
+            FGFirewallPolicy(policy_id=3, name="allow-inline", vdom="root", srcaddr=["10.10.1.50/32"], dstaddr=["all"], action="accept"),
         ],
     )
 

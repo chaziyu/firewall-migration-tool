@@ -1,5 +1,7 @@
 """Source-only proof that address interface restrictions hold for policy consumers."""
 
+from .references.models import owned_vdom
+
 _MISSING = object()
 _CONFIG_CACHE: tuple[object, dict[str, dict[str, int]], dict[str, tuple[dict[str, list], bool]], dict[str, list]] | None = None
 
@@ -49,18 +51,22 @@ def _get_config_index(config):
 
     iface_counts: dict[str, dict[str, int]] = {}
     for item in config.interfaces:
-        vdom_counts = iface_counts.setdefault(item.vdom or "root", {})
+        vdom = owned_vdom(item)
+        if vdom is None:
+            continue
+        vdom_counts = iface_counts.setdefault(vdom, {})
         vdom_counts[item.name] = vdom_counts.get(item.name, 0) + 1
 
     groups_by_vdom: dict[str, dict[str, list]] = {}
     for item in config.address_groups:
-        if item.address_family == "ipv4":
-            groups_by_vdom.setdefault(item.vdom or "root", {}).setdefault(item.name, []).append(item)
+        if item.address_family == "ipv4" and (vdom := owned_vdom(item)) is not None:
+            groups_by_vdom.setdefault(vdom, {}).setdefault(item.name, []).append(item)
     group_info = {vdom: (groups, _build_group_graph_info(groups)) for vdom, groups in groups_by_vdom.items()}
 
     policies_by_vdom: dict[str, list] = {}
-    for policy in config.policies:
-        policies_by_vdom.setdefault(policy.vdom or "root", []).append(policy)
+    for policy in config.firewall_policies:
+        if (vdom := owned_vdom(policy)) is not None:
+            policies_by_vdom.setdefault(vdom, []).append(policy)
 
     _CONFIG_CACHE = (config, iface_counts, group_info, policies_by_vdom)
     return iface_counts, group_info, policies_by_vdom
@@ -70,7 +76,9 @@ def association_verified(address, config):
     if config is None:
         return False
     binding = address.associated_interface
-    vdom = address.vdom or "root"
+    vdom = owned_vdom(address)
+    if vdom is None:
+        return False
     iface_counts, group_info, policies_by_vdom = _get_config_index(config)
     if iface_counts.get(vdom, {}).get(binding, 0) != 1:
         return False

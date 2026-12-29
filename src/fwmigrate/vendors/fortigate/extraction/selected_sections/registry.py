@@ -1,55 +1,36 @@
 """FortiGate selected section extractors grouped by configuration domain."""
 
 from typing import TYPE_CHECKING
-from ...model.selected_sections import (
-    FGAuthenticationRule,
-    FGAuthenticationScheme,
-    FGSessionTTLPort,
-    FGNACPolicy,
-    FGIPSSettings,
-    FGRouterSettings,
-    FGOnDemandSniffer,
-    FGAffinityInterrupt,
-    FGSerialPort,
-    FGFirewallRegion,
-    FGVendorMAC,
-    FGSystemGlobal,
-    FGSystemDNS,
-    FGSNMPSysinfo,
-    FGFortiGuard,
-    FGRouterOSPF6,
-    FGRouterRIP,
-    FGProxyPolicy,
-    FGProxyAddress,
-    FGAuthPolicy,
-    FGTrafficShaper,
-    FGLDBMonitor,
-    FGWebFilterLocalCategory,
-    FGWebFilterLocalRating,
-    FGWebFilterOverride,
-    FGEmailFilterProfile,
-    FGUserSetting,
-    FGPasswordPolicy,
-    FGSystemPasswordPolicy,
-    FGWirelessWIDSProfile,
-    FGLogMemorySetting,
-    FGLogSetting,
-    FGSwitchPortPolicy,
-    FGSwitch8021XPolicy,
-    FGSwitchLocalAccessPolicy,
-    FGSwitchLLDPProfile,
-    FGSwitchQoSPolicy,
-    FGSwitchVLANPolicy,
-    FGLogFortiGuardSetting,
-    FGSystemStorage,
-    FGSAMLServer,
-)
-from ...model.priority_sections import (
-    FGSystemSettings,
-    FGPhysicalSwitch,
-    FGWebFilterSearchEngine,
-    FGVirtualPatchProfile,
-)
+from ...model.identity.authentication import FGAuthenticationRule, FGAuthenticationScheme, FGAuthPolicy
+from ...model.system.settings import FGSessionTTLPort, FGGlobalSettings
+from ...model.identity.nac import FGNACPolicy
+from ...model.security.ips import FGIPSSettings
+from ...model.routing.settings import FGRouterSettings
+from ...model.system.diagnostics import FGOnDemandSniffer, FGAffinityInterrupt, FGSerialPort
+from ...model.objects.vendor_metadata import FGFirewallRegion, FGVendorMAC
+from ...model.system.dns import FGDNSSettings
+from ...model.system.snmp import FGSNMPSysinfo
+from ...model.system.fortiguard import FGFortiGuard
+from ...model.routing.ospf import FGOSPFv3Settings
+from ...model.routing.rip import FGRIPSettings
+from ...model.firewall.proxy import FGProxyPolicy
+from ...model.objects.proxy_address import FGProxyAddress
+from ...model.network.traffic_shaping import FGTrafficShaper
+from ...model.nat.vip import FGLDBMonitor
+from ...model.security.web_filter import FGWebFilterLocalCategory, FGWebFilterLocalRating, FGWebFilterOverride
+from ...model.security.email_filter import FGEmailFilterProfile
+from ...model.identity.user import FGUserSettings
+from ...model.identity.password_policy import FGPasswordPolicy, FGSystemPasswordPolicy
+from ...model.wireless.profiles import FGWirelessWIDSProfile
+from ...model.logging.settings import FGLogMemorySettings, FGLogSettings
+from ...model.switching.policies import FGSwitchPortPolicy, FGSwitch8021XPolicy, FGSwitchLocalAccessPolicy, FGSwitchLLDPProfile, FGSwitchQoSPolicy, FGSwitchVLANPolicy
+from ...model.logging.fortiguard import FGLogFortiGuardSettings
+from ...model.system.storage import FGSystemStorage
+from ...model.identity.saml import FGSAMLServer
+from ...model.system.settings import FGSystemSettings
+from ...model.switching.local_switch import FGPhysicalSwitch
+from ...model.security.web_filter import FGWebFilterSearchEngine
+from ...model.security.virtual_patch import FGVirtualPatchProfile
 from ..common import (
     evaluate_edit,
     iter_section_configs,
@@ -57,7 +38,7 @@ from ..common import (
 )
 from ..section_index import SectionIndex
 if TYPE_CHECKING:
-    from ..model.source import FGConfig
+    from ..model.source import FortiGateConfig
 
 from .shared import (
     _assign_numeric_id,
@@ -131,16 +112,16 @@ from .system import (
     _extract_system_ntp,
     _extract_tacacs_servers,
 )
-def extract_selected_sections(tree: SectionIndex, config: FGConfig) -> None:
-    _simple_edits(tree, config, "authentication rule", "fortigate_auth_rules", FGAuthenticationRule)
-    _simple_edits(tree, config, "authentication scheme", "auth_schemes", FGAuthenticationScheme)
+def extract_selected_sections(tree: SectionIndex, config: FortiGateConfig) -> None:
+    _simple_edits(tree, config, "authentication rule", 'authentication_rules', FGAuthenticationRule)
+    _simple_edits(tree, config, "authentication scheme", 'authentication_schemes', FGAuthenticationScheme)
     for source in iter_section_configs(tree, "system session-ttl"):
         for child in source.config.children:
             if child.name != "port":
                 continue
             for edit in child.edits:
                 evaluation = evaluate_edit("system session-ttl port", edit)
-                values = source_model_kwargs(evaluation, model_type=FGSessionTTLPort, vdom=source.vdom)
+                values = source_model_kwargs(evaluation, model_type=FGSessionTTLPort, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
                 _assign_numeric_id(values, edit.name)
                 config.session_ttl_ports.append(FGSessionTTLPort(**values))
     _simple_edits(tree, config, "user nac-policy", "nac_policies", FGNACPolicy)
@@ -158,8 +139,8 @@ def extract_selected_sections(tree: SectionIndex, config: FGConfig) -> None:
     _simple_edits(tree, config, "firewall vendor-mac", "vendor_macs", FGVendorMAC, numeric_id=True)
 
     # System / HA / SNMP / DNS / NTP / FortiGuard
-    _extract_tuple_config_settings(tree, config, "system global", "system_global", FGSystemGlobal)
-    _extract_tuple_config_settings(tree, config, "system dns", "system_dns", FGSystemDNS)
+    _extract_tuple_config_settings(tree, config, "system global", 'global_settings', FGGlobalSettings)
+    _extract_tuple_config_settings(tree, config, "system dns", 'dns_settings', FGDNSSettings)
     _extract_dns_databases(tree, config)
     _extract_system_ntp(tree, config)
     _extract_email_settings(tree, config)
@@ -182,8 +163,8 @@ def extract_selected_sections(tree: SectionIndex, config: FGConfig) -> None:
     # Dynamic Routing & Multicast
     _extract_router_bgp(tree, config)
     _extract_router_ospf(tree, config)
-    _extract_config_settings(tree, config, "router ospf6", "router_ospf6", FGRouterOSPF6, skip_empty=True)
-    _extract_config_settings(tree, config, "router rip", "router_rip", FGRouterRIP, skip_empty=True)
+    _extract_config_settings(tree, config, "router ospf6", 'ospf_ipv6_settings', FGOSPFv3Settings, skip_empty=True)
+    _extract_config_settings(tree, config, "router rip", 'rip_settings', FGRIPSettings, skip_empty=True)
     _extract_policy_routes(tree, config, "router policy", "ipv4")
     _extract_policy_routes(tree, config, "router policy6", "ipv6")
     _extract_prefix_lists(tree, config, "router prefix-list", "ipv4")
@@ -206,16 +187,16 @@ def extract_selected_sections(tree: SectionIndex, config: FGConfig) -> None:
     _extract_antivirus_settings(tree, config)
     _extract_antivirus_profiles(tree, config)
     _extract_webfilter_profiles(tree, config)
-    _simple_edits(tree, config, "webfilter search-engine", "webfilter_search_engines", FGWebFilterSearchEngine)
+    _simple_edits(tree, config, "webfilter search-engine", 'web_filter_search_engines', FGWebFilterSearchEngine)
     _extract_urlfilter_tables(tree, config)
     _extract_dns_domain_filter_tables(tree, config)
-    _simple_edits(tree, config, "webfilter ftgd-local-cat", "webfilter_local_categories", FGWebFilterLocalCategory)
-    _simple_edits(tree, config, "webfilter ftgd-local-rating", "webfilter_local_ratings", FGWebFilterLocalRating, id_field="url")
-    _simple_edits(tree, config, "webfilter override", "webfilter_overrides", FGWebFilterOverride, numeric_id=True)
+    _simple_edits(tree, config, "webfilter ftgd-local-cat", 'web_filter_local_categories', FGWebFilterLocalCategory)
+    _simple_edits(tree, config, "webfilter ftgd-local-rating", 'web_filter_local_ratings', FGWebFilterLocalRating, id_field="url")
+    _simple_edits(tree, config, "webfilter override", 'web_filter_overrides', FGWebFilterOverride, numeric_id=True)
     _extract_dnsfilter_profiles(tree, config)
     _extract_application_lists(tree, config)
     _extract_file_filter_profiles(tree, config)
-    _simple_edits(tree, config, "emailfilter profile", "emailfilter_profiles", FGEmailFilterProfile)
+    _simple_edits(tree, config, "emailfilter profile", 'email_filter_profiles', FGEmailFilterProfile)
     _extract_voip_profiles(tree, config)
     _extract_waf_profiles(tree, config)
     _extract_ssl_ssh_profiles(tree, config)
@@ -227,7 +208,7 @@ def extract_selected_sections(tree: SectionIndex, config: FGConfig) -> None:
     _extract_fsso_servers(tree, config)
     _extract_fsso_pollings(tree, config)
     _extract_fortitokens(tree, config)
-    _extract_config_settings(tree, config, "user setting", "user_settings", FGUserSetting)
+    _extract_config_settings(tree, config, "user setting", "user_settings", FGUserSettings)
     _simple_edits(tree, config, "user password-policy", "password_policies", FGPasswordPolicy)
     _extract_config_settings(tree, config, "system password-policy", "system_password_policies", FGSystemPasswordPolicy)
 
@@ -245,9 +226,9 @@ def extract_selected_sections(tree: SectionIndex, config: FGConfig) -> None:
         ("syslogd4", "log syslogd4 setting"),
     ):
         _extract_syslog_setting(tree, config, path, syslog_name)
-    _extract_config_settings(tree, config, "log memory setting", "log_memory_settings", FGLogMemorySetting)
+    _extract_config_settings(tree, config, "log memory setting", "log_memory_settings", FGLogMemorySettings)
     _extract_log_disk_settings(tree, config)
-    _extract_config_settings(tree, config, "log setting", "log_settings", FGLogSetting)
+    _extract_config_settings(tree, config, "log setting", "log_settings", FGLogSettings)
     _extract_log_threat_weight(tree, config)
     _extract_guest_users(tree, config)
     _simple_edits(tree, config, "switch-controller port-policy", "switch_port_policies", FGSwitchPortPolicy)
@@ -267,7 +248,7 @@ def extract_selected_sections(tree: SectionIndex, config: FGConfig) -> None:
         ("fortianalyzer3", "log fortianalyzer3 setting"),
     ):
         _extract_fortianalyzer_setting(tree, config, path, target_name)
-    _extract_config_settings(tree, config, "log fortiguard setting", "log_fortiguard_settings", FGLogFortiGuardSetting)
-    _simple_edits(tree, config, "system storage", "system_storages", FGSystemStorage)
+    _extract_config_settings(tree, config, "log fortiguard setting", "log_fortiguard_settings", FGLogFortiGuardSettings)
+    _simple_edits(tree, config, "system storage", 'system_storage_entries', FGSystemStorage)
     _simple_edits(tree, config, "user saml", "saml_servers", FGSAMLServer)
 

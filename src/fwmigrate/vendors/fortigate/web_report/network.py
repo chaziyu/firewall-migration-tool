@@ -4,11 +4,21 @@ from __future__ import annotations
 
 from typing import Any
 
+from fwmigrate.vendors.fortigate.transform.address_families import (
+    ipv4_dhcp_servers,
+    ipv4_ip_pools,
+    ipv4_vip_groups,
+    ipv4_vips,
+    ipv6_dhcp_servers,
+    ipv6_ip_pools,
+    ipv6_vip_groups,
+    ipv6_vips,
+)
 from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
 from ..derived import DerivedViews
 from ..exposure_context import ExposureContext
-from ..model.source import FGConfig
-from ..model.route_static import static_route_report_values
+from ..model.config import FortiGateConfig
+from ..model.routing.static_route import static_route_report_values
 from ..relationships.references import (
     ReferenceKind,
     resolve_internet_service_name,
@@ -46,7 +56,7 @@ _INTERFACE_DETAIL_FIELDS = frozenset({
 
 
 def build_network_sections(
-    config: FGConfig,
+    config: FortiGateConfig,
     derived: DerivedViews,
     issue_index: ValidationIssueIndex,
 ) -> dict[str, Any]:
@@ -143,10 +153,10 @@ def build_network_sections(
     ]
 
     sdwan_rows = _source_rows(
-        config.sdwans,
+        config.sdwan_settings,
         ("vdom", "status", "load_balance_mode", "zones", "members", "health_checks", "services"),
     )
-    for i, (source, sdwan) in enumerate(zip(sdwan_rows, config.sdwans)):
+    for i, (source, sdwan) in enumerate(zip(sdwan_rows, config.sdwan_settings)):
         source["object_id"] = fortigate_owner_id("sdwan", sdwan, i)
         source["topology_rows"] = sdwan_topology_rows(config, derived, sdwan, source["object_id"])
         for member_row, member in zip(source.get("members") or (), sdwan.members):
@@ -170,7 +180,7 @@ def build_network_sections(
                 sla_row["resolution_status"] = status
                 sla_row["target"] = _source_details(target) if target is not None else None
 
-    vip_items = (*config.vips, *config.vips6)
+    vip_items = (*ipv4_vips(config), *ipv6_vips(config))
     vip_rows = _source_rows(
         vip_items,
         (
@@ -190,8 +200,8 @@ def build_network_sections(
         row["vip_reference_status"] = ("Central NAT: policy reference not required" if modes.get(scope) == "Central NAT" and item.address_family == "ipv4" else
                                        "Referenced" if ids else "No resolved policy reference")
 
-    pool_items = (*config.ip_pools, *config.ip_pools6)
-    group_items = (*config.vip_groups, *config.vip_groups6)
+    pool_items = (*ipv4_ip_pools(config), *ipv6_ip_pools(config))
+    group_items = (*ipv4_vip_groups(config), *ipv6_vip_groups(config))
     pool_rows = _source_rows(pool_items, (
         "name", "vdom", "address_family", "type", "startip", "endip", "source_startip", "source_endip",
         "startport", "endport", "associated_interface", "arp_reply", "arp_intf", "permit_any_host",
@@ -216,7 +226,7 @@ def build_network_sections(
         "ip_pools": pool_rows,
         "vip_groups": group_rows,
         "dhcp_servers": _source_rows(
-            config.dhcp_servers,
+            ipv4_dhcp_servers(config),
             (
                 "id", "vdom", "interface", "status", "server_type", "ip_mode", "default_gateway",
                 "ntp_service", "ntp_server1", "ntp_server2", "ntp_server3", "vci_match", "vci_string",
@@ -225,17 +235,18 @@ def build_network_sections(
                 "reserved_addresses",
             ),
         ),
-        "dhcp6_servers": [_source_details(item) for item in config.dhcp6_servers],
+        "dhcp6_servers": [{key: value for key, value in _source_details(item).items() if key != "address_family"}
+                          for item in ipv6_dhcp_servers(config)],
         "virtual_switches": [_source_details(item) for item in config.virtual_switches],
         "physical_switches": [_source_details(item) for item in config.physical_switches],
-        "router_bgp": [_source_details(item) for item in config.router_bgp],
-        "router_ospf": [_source_details(item) for item in config.router_ospf],
-        "router_ospf6": [_source_details(item) for item in config.router_ospf6],
-        "router_rip": [_source_details(item) for item in config.router_rip],
+        "router_bgp": [_source_details(item) for item in config.bgp_settings],
+        "router_ospf": [_source_details(item) for item in config.ospf_settings],
+        "router_ospf6": [_source_details(item) for item in config.ospf_ipv6_settings],
+        "router_rip": [_source_details(item) for item in config.rip_settings],
         "policy_routes": [_source_details(item) for item in config.policy_routes],
         "prefix_lists": [_source_details(item) for item in config.prefix_lists],
         "route_maps": [_source_details(item) for item in config.route_maps],
-        "aspath_lists": [_source_details(item) for item in config.aspath_lists],
+        "aspath_lists": [_source_details(item) for item in config.as_path_lists],
         "community_lists": [_source_details(item) for item in config.community_lists],
         "router_multicast": [_source_details(item) for item in config.router_multicast],
         "system_ipam": [
@@ -246,9 +257,9 @@ def build_network_sections(
                     for rule in item.rules
                 ],
             }
-            for item in config.system_ipam
+            for item in config.ipam_settings
         ],
-        "system_netflow": [_source_details(item) for item in config.system_netflow],
+        "system_netflow": [_source_details(item) for item in config.netflow_settings],
         "managed_switches": [_source_details(item) for item in config.managed_switches],
         "managed_switch_ports": _managed_switch_port_rows(config, derived),
         "managed_switch_relationships": [

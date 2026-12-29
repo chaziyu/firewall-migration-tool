@@ -69,7 +69,7 @@ def fortigate_route_relationships(config, index, object_id):
     for section, items in (("interfaces", config.interfaces), ("zones", config.zones)):
         for i, item in enumerate(items):
             targets[id(item)] = dict(id=fortigate_owner_id(section, item, i), section=section)
-    for i, sdwan in enumerate(config.sdwans):
+    for i, sdwan in enumerate(config.sdwan_settings):
         for zone in sdwan.zones:
             targets[id(zone)] = dict(id=fortigate_owner_id("sdwan", sdwan, i), section="sdwan")
     if route.dstaddr:

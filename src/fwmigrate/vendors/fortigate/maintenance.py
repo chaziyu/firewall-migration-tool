@@ -11,7 +11,7 @@ from fwmigrate.analysis.maintenance.shared import is_disabled, make_pm_row, summ
 from fwmigrate.analysis.security.exposure import clean_interface_name
 from .derived import DerivedViews
 from .extraction.source_metadata import FortiGateSourceMetadata
-from .model.source import FGConfig
+from .model.config import FortiGateConfig
 from .security_audit import evaluate_fortigate_posture, find_fortigate_exposure
 from .vpn_inspector import build_fortigate_vpn_inspector
 
@@ -25,7 +25,7 @@ _FG_GMT8_CODES: dict[str, str] = {
 }
 
 
-def _fg_allowaccess_ifaces(config: FGConfig, proto: str) -> list[str]:
+def _fg_allowaccess_ifaces(config: FortiGateConfig, proto: str) -> list[str]:
     """Return active non-zone interfaces whose allowaccess includes `proto`."""
     target = proto.lower()
     out: list[str] = []
@@ -42,7 +42,7 @@ def _fg_allowaccess_ifaces(config: FGConfig, proto: str) -> list[str]:
     return out
 
 
-def _fg_extract_log_managers(config: FGConfig) -> list[str]:
+def _fg_extract_log_managers(config: FortiGateConfig) -> list[str]:
     """Return enabled remote log targets from typed FortiAnalyzer, FortiCloud, and Syslog models."""
     targets: list[str] = []
     faz_labels = {
@@ -93,7 +93,7 @@ def _fg_mgmt_exposures(exposure: list[dict[str, Any]], proto: str) -> list[dict[
 
 
 def evaluate_fortigate_pm_checklist(
-    config: FGConfig,
+    config: FortiGateConfig,
     derived: DerivedViews,
     *,
     metadata: FortiGateSourceMetadata | None = None,
@@ -103,7 +103,7 @@ def evaluate_fortigate_pm_checklist(
     today: date | None = None,
 ) -> dict[str, Any]:
     """Evaluate the 15 config-verifiable Preventive Maintenance checks for FortiGate."""
-    global_cfg = config.system_global[0] if config.system_global else None
+    global_cfg = config.global_settings[0] if config.global_settings else None
     hostname = str((global_cfg.hostname if global_cfg else None) or "Unknown")
     serial = str((metadata.serial_number if metadata else None) or "Unknown")
     model = str((metadata.hardware_model if metadata else None) or "Unknown")
@@ -260,15 +260,15 @@ def evaluate_fortigate_pm_checklist(
         or (not r.dst and not r.dstaddr and bool(r.sdwan_zone))
         for r in active_routes
     )
-    sdwan_members = sum(len(s.members or ()) for s in config.sdwans)
+    sdwan_members = sum(len(s.members or ()) for s in config.sdwan_settings)
     extras: list[str] = []
     if sdwan_members:
         extras.append(f"SD-WAN ({sdwan_members} members)")
     if config.policy_routes:
         extras.append(f"{len(config.policy_routes)} policy route(s)")
-    if any(b.bgp_as or b.neighbors for b in config.router_bgp):
+    if any(b.bgp_as or b.neighbors for b in config.bgp_settings):
         extras.append("BGP")
-    if any(o.router_id or o.areas for o in config.router_ospf):
+    if any(o.router_id or o.areas for o in config.ospf_settings):
         extras.append("OSPF")
     rt_finding = (
         f"{len(active_routes)} active static route(s) ({len(config.static_routes) - len(active_routes)} disabled), "
@@ -339,7 +339,7 @@ def evaluate_fortigate_pm_checklist(
 
     # 6.5 Firewall Date & Time (GMT+8 + NTP)
     tz_code = str((global_cfg.timezone if global_cfg and global_cfg.timezone else None) or "-").strip()
-    ntp_cfg = config.system_ntp[0] if config.system_ntp else None
+    ntp_cfg = config.ntp_settings[0] if config.ntp_settings else None
     ntp_enabled = bool(ntp_cfg) and str(ntp_cfg.ntpsync or "enable").strip().lower() != "disable"
     ntp_server_list = [s.server for s in (ntp_cfg.ntpservers if ntp_cfg else ()) if s.server]
     if ntp_cfg and str(ntp_cfg.type or "").strip().lower() == "fortiguard" and not ntp_server_list:
@@ -388,7 +388,7 @@ def evaluate_fortigate_pm_checklist(
     )
 
     # 6.7 High Availability
-    ha = config.ha_config[0] if config.ha_config else None
+    ha = config.ha_settings[0] if config.ha_settings else None
     ha_enabled = bool(ha and ha.mode and str(ha.mode).strip().lower() != "standalone")
     if ha_enabled and ha is not None:
         hb = ha.hbdev or ", ".join(ha.monitor or ()) or "—"

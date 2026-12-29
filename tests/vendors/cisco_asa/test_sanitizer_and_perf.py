@@ -213,3 +213,13 @@ def test_asa_sanitizer_prefilter_redacts_all_patterns(raw: str, secret: str):
     sanitized = sanitize_cisco_asa_source(raw)
     assert secret not in sanitized
     assert "[REDACTED]" in sanitized
+
+
+def test_wccp_password_is_redacted_in_source_evidence():
+    for password in ("synthetic-test-value", "*" * 8, '"synthetic test value"'):
+        raw = f"wccp web-cache redirect-list ACL group-list GROUP password {password}"
+        sanitized = sanitize_cisco_asa_source(raw)
+        assert password not in sanitized
+        assert "[REDACTED]" in sanitized
+        assert "redirect-list ACL group-list GROUP" in sanitized
+        assert sanitize_cisco_asa_source(sanitized) == sanitized

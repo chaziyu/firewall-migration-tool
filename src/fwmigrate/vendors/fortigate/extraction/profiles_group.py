@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..model.security_profile import FGProfileGroup
+from ..model.security.profile_group import FGProfileGroup
 
 from .common import (
     evaluate_edit,
@@ -40,7 +40,7 @@ def extract_profile_groups(
             model_type=FGProfileGroup,
             name=source.edit.name,
             vdom=source.vdom,
-        )
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
 
         config.profile_groups.append(
             FGProfileGroup(**attributes)

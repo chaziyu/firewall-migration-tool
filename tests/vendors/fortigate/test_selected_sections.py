@@ -24,7 +24,7 @@ def test_address6_template_preserves_nested_segments():
 end
 ''').extracted.config
 
-    assert config.address6_templates[0].segments[0].values[0].value == "10"
+    assert config.address_templates_ipv6[0].segments[0].values[0].value == "10"
 
 
 def test_dns_domain_filter_and_ssl_inspection_details_preserve_source_order_and_scope():
@@ -120,7 +120,7 @@ end
     assert root_tables[0].entries[0].action is None
     assert root_tables[1].entries == []
     assert tenant_tables[0].id == root_tables[0].id
-    profile = config.dnsfilter_profiles[0]
+    profile = config.dns_filter_profiles[0]
     assert profile.domain_filter_table == 12
     from fwmigrate.vendors.fortigate.relationships.references import resolve_dns_domain_filter_table
     assert resolve_dns_domain_filter_table(config, vdom="root", table_id=12) == ("Resolved", root_tables[0])
@@ -270,7 +270,7 @@ config vdom
 end
 ''')
     config = analysis.extracted.config
-    assert config.policies[0].raw_extra.get("dlp-profile") == "missing-profile"
+    assert config.firewall_policies[0].raw_extra.get("dlp-profile") == "missing-profile"
     assert any(item.source_field == "dlp_profile" and item.reference == "missing-profile" for item in analysis.derived.broken_references)
     assert any(item.source_field == "sensor" and item.reference == "missing-sensor" for item in analysis.derived.broken_references)
     assert any(item.source_kind == "dlp_rule" and item.source_vdom == "tenant" and item.reference == "scope-test" for item in analysis.derived.broken_references)
@@ -644,7 +644,7 @@ def test_sdwan_extracts_nested_sla_thresholds_and_rule_ports_without_defaults():
     end
 end
 ''')
-    sdwan = analysis.extracted.config.sdwans[0]
+    sdwan = analysis.extracted.config.sdwan_settings[0]
     assert sdwan.status == "enable"
     hc = sdwan.health_checks[0]
     assert hc.sla[0].latency_threshold == 300
@@ -665,7 +665,7 @@ def test_fctems_empty_slots_are_preserved_but_excluded_from_reports():
         f"    edit {i}\n    next\n" for i in range(1, 8)
     ) + "end\n"
     analysis = reporter.analyze_source(source)
-    assert [item.id for item in analysis.extracted.config.fctems] == list(range(1, 8))
+    assert [item.id for item in analysis.extracted.config.forticlient_ems_entries] == list(range(1, 8))
     for defer in (False, True):
         report = reporter.build_preview(analysis, defer_details=defer)
         assert report["sections"]["fctems"] == []

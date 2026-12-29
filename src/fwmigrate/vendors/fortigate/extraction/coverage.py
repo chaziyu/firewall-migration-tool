@@ -5,7 +5,9 @@ from typing import Any, Mapping
 
 from pydantic import BaseModel
 
-from ..model.source import FGConfig
+from ..model.config import FortiGateConfig
+from ..model.common.scope import source_scope
+from ..model.common.source_identity import FGSourceIdentity
 from ..section_registry import WAF_CHILD_PATHS
 from .source_inventory import SourceObjectRecord
 
@@ -25,41 +27,41 @@ class TypedSourceSpec:
 
 @dataclass(frozen=True, slots=True)
 class TypedSourceObject:
-    identity: tuple[str | None, str, str | None, tuple[str, ...]]
+    identity: FGSourceIdentity
     model: BaseModel | Mapping[str, Any]
 
 
-TypedSourceIdentity = tuple[str | None, str, str | None, tuple[str, ...]]
+TypedSourceIdentity = FGSourceIdentity
 TypedSourceInventory = dict[str, tuple[TypedSourceObject, ...]]
-TypedSourceIdentityIndex = dict[TypedSourceIdentity, TypedSourceObject]
+TypedSourceIdentityIndex = dict[TypedSourceIdentity, tuple[TypedSourceObject, ...]]
 
 
 _SPECS = (
-    TypedSourceSpec("dnsfilter profile ftgd-dns", "dnsfilter_profiles", ("ftgd_dns",), ("name",), None),
-    TypedSourceSpec("dnsfilter profile domain-filter", "dnsfilter_profiles", ("domain_filter",), ("name",), None),
-    TypedSourceSpec("webfilter profile override", "webfilter_profiles", ("override_settings",), ("name",), None),
+    TypedSourceSpec("dnsfilter profile ftgd-dns", 'dns_filter_profiles', ("ftgd_dns",), ("name",), None),
+    TypedSourceSpec("dnsfilter profile domain-filter", 'dns_filter_profiles', ("domain_filter",), ("name",), None),
+    TypedSourceSpec("webfilter profile override", 'web_filter_profiles', ("override_settings",), ("name",), None),
     TypedSourceSpec("system session-ttl port", "session_ttl_ports", object_field="id"),
-    TypedSourceSpec("authentication scheme", "auth_schemes", object_field="name"),
-    TypedSourceSpec("authentication rule", "fortigate_auth_rules", object_field="name"),
-    TypedSourceSpec("firewall central-snat-map", "central_snat", object_field="policy_id"),
+    TypedSourceSpec("authentication scheme", 'authentication_schemes', object_field="name"),
+    TypedSourceSpec("authentication rule", 'authentication_rules', object_field="name"),
+    TypedSourceSpec("firewall central-snat-map", 'central_snat_rules', object_field="policy_id"),
     TypedSourceSpec("system interface", "interfaces"),
     TypedSourceSpec("system switch-interface", "software_switches"),
     TypedSourceSpec("system settings", "system_settings", object_field=None),
-    TypedSourceSpec("system ike", "system_ike", object_field=None),
-    *(TypedSourceSpec(f"system ike dh-group-{group}", "system_ike", ("dh_groups",), (), None) for group in range(1, 33)),
-    TypedSourceSpec("system dhcp6 server", "dhcp6_servers", object_field="id"),
-    TypedSourceSpec("system dhcp6 server ip-range", "dhcp6_servers", ("ip_ranges",), ("id",), "id"),
-    TypedSourceSpec("system dhcp6 server prefix-range", "dhcp6_servers", ("prefix_ranges",), ("id",), "id"),
-    TypedSourceSpec("system dhcp6 server options", "dhcp6_servers", ("options",), ("id",), "id"),
+    TypedSourceSpec("system ike", 'ike_settings', object_field=None),
+    *(TypedSourceSpec(f"system ike dh-group-{group}", 'ike_settings', ("dh_groups",), (), None) for group in range(1, 33)),
+    TypedSourceSpec("system dhcp6 server", 'dhcp_servers', object_field="id", filter_field="address_family", filter_value="ipv6"),
+    TypedSourceSpec("system dhcp6 server ip-range", 'dhcp_servers', ("ip_ranges",), ("id",), "id", filter_field="address_family", filter_value="ipv6"),
+    TypedSourceSpec("system dhcp6 server prefix-range", 'dhcp_servers', ("prefix_ranges",), ("id",), "id", filter_field="address_family", filter_value="ipv6"),
+    TypedSourceSpec("system dhcp6 server options", 'dhcp_servers', ("options",), ("id",), "id", filter_field="address_family", filter_value="ipv6"),
     TypedSourceSpec("system virtual-switch", "virtual_switches"),
     TypedSourceSpec("system virtual-switch port", "virtual_switches", ("ports",), ("name",)),
     TypedSourceSpec("system physical-switch", "physical_switches"),
     TypedSourceSpec("system session-helper", "session_helpers", object_field="id"),
     TypedSourceSpec("user nac-policy", "nac_policies", filter_field="source_path", filter_value="user nac-policy"),
     TypedSourceSpec("switch-controller nac-settings", "nac_policies", object_field=None, filter_field="source_path", filter_value="switch-controller nac-settings"),
-    TypedSourceSpec("firewall address6-template", "address6_templates"),
-    TypedSourceSpec("firewall address6-template subnet-segment", "address6_templates", ("segments",), ("name",), "id"),
-    TypedSourceSpec("firewall address6-template subnet-segment values", "address6_templates", ("segments", "values"), ("name", "id"), "name"),
+    TypedSourceSpec("firewall address6-template", 'address_templates_ipv6'),
+    TypedSourceSpec("firewall address6-template subnet-segment", 'address_templates_ipv6', ("segments",), ("name",), "id"),
+    TypedSourceSpec("firewall address6-template subnet-segment values", 'address_templates_ipv6', ("segments", "values"), ("name", "id"), "name"),
     TypedSourceSpec("ips settings", "ips_settings", object_field=None),
     TypedSourceSpec("vpn kmip-server", "kmip_servers"),
     TypedSourceSpec("vpn kmip-server server-list", "kmip_servers", ("server_list",), ("name",), "id"),
@@ -88,20 +90,20 @@ _SPECS = (
     TypedSourceSpec("firewall schedule group", "schedule_groups"),
     TypedSourceSpec("firewall schedule onetime", "one_time_schedules"),
     TypedSourceSpec("firewall schedule recurring", "recurring_schedules"),
-    TypedSourceSpec("firewall ippool", "ip_pools"),
-    TypedSourceSpec("firewall ippool6", "ip_pools6"),
-    TypedSourceSpec("firewall vip", "vips"),
-    TypedSourceSpec("firewall vip6", "vips6"),
-    TypedSourceSpec("firewall vip realservers", "vips", ("realservers",), ("name",), "id"),
-    TypedSourceSpec("firewall vipgrp", "vip_groups"),
-    TypedSourceSpec("firewall vipgrp6", "vip_groups6"),
-    TypedSourceSpec("firewall policy", "policies", object_field="policy_id"),
+    TypedSourceSpec("firewall ippool", "ip_pools", filter_field="address_family", filter_value="ipv4"),
+    TypedSourceSpec("firewall ippool6", 'ip_pools', filter_field="address_family", filter_value="ipv6"),
+    TypedSourceSpec("firewall vip", "vips", filter_field="address_family", filter_value="ipv4"),
+    TypedSourceSpec("firewall vip6", 'vips', filter_field="address_family", filter_value="ipv6"),
+    TypedSourceSpec("firewall vip realservers", "vips", ("realservers",), ("name",), "id", filter_field="address_family", filter_value="ipv4"),
+    TypedSourceSpec("firewall vipgrp", "vip_groups", filter_field="address_family", filter_value="ipv4"),
+    TypedSourceSpec("firewall vipgrp6", 'vip_groups', filter_field="address_family", filter_value="ipv6"),
+    TypedSourceSpec("firewall policy", 'firewall_policies', object_field="policy_id"),
     TypedSourceSpec("firewall internet-service-name", "internet_service_names"),
-    TypedSourceSpec("firewall internet-service-custom", "internet_service_custom"),
-    TypedSourceSpec("firewall internet-service-custom entry", "internet_service_custom", ("entries",), ("name",), "id"),
+    TypedSourceSpec("firewall internet-service-custom", 'custom_internet_services'),
+    TypedSourceSpec("firewall internet-service-custom entry", 'custom_internet_services', ("entries",), ("name",), "id"),
     TypedSourceSpec(
         "firewall internet-service-custom entry port-range",
-        "internet_service_custom",
+        'custom_internet_services',
         ("entries", "port_ranges"),
         ("name", "id"),
         "id",
@@ -116,8 +118,8 @@ _SPECS = (
     TypedSourceSpec("system dns-database dns-entry", "dns_databases", ("dns_entries",), ("name",), "id"),
     TypedSourceSpec("firewall shaping-policy", "shaping_policies", object_field="policy_id"),
     TypedSourceSpec("firewall security-policy", "security_policies", object_field="policy_id"),
-    TypedSourceSpec("firewall profile-protocol-options", "protocol_options"),
-    *(TypedSourceSpec(f"firewall profile-protocol-options {proto}", "protocol_options", ("protocols",), ("name",), None, child_filter_field="protocol", child_filter_value=proto)
+    TypedSourceSpec("firewall profile-protocol-options", 'protocol_options_profiles'),
+    *(TypedSourceSpec(f"firewall profile-protocol-options {proto}", 'protocol_options_profiles', ("protocols",), ("name",), None, child_filter_field="protocol", child_filter_value=proto)
       for proto in (
           "cifs", "dns", "ftp", "ftps", "http", "https", "imap", "imaps",
           "mapi", "nntp", "pop3", "pop3s", "smtp", "smtps", "ssh",
@@ -138,17 +140,17 @@ _SPECS = (
     TypedSourceSpec("vpn ipsec phase1", "ipsec_policy_phase1"),
     TypedSourceSpec("vpn ipsec phase2-interface", "ipsec_phase2"),
     TypedSourceSpec("vpn ipsec phase2", "ipsec_policy_phase2"),
-    TypedSourceSpec("system dhcp server", "dhcp_servers", object_field="id"),
-    TypedSourceSpec("system dhcp server ip-range", "dhcp_servers", ("ip_ranges",), ("id",), "id"),
-    TypedSourceSpec("system dhcp server exclude-range", "dhcp_servers", ("exclude_ranges",), ("id",), "id"),
-    TypedSourceSpec("system dhcp server reserved-address", "dhcp_servers", ("reserved_addresses",), ("id",), "id"),
-    TypedSourceSpec("system sdwan", "sdwans", object_field=None),
-    TypedSourceSpec("system sdwan zone", "sdwans", ("zones",), object_field="name"),
-    TypedSourceSpec("system sdwan members", "sdwans", ("members",), object_field="seq_num"),
-    TypedSourceSpec("system sdwan health-check", "sdwans", ("health_checks",)),
-    TypedSourceSpec("system sdwan health-check sla", "sdwans", ("health_checks", "sla"), ("name", "name"), "id"),
-    TypedSourceSpec("system sdwan service sla", "sdwans", ("services", "sla"), ("", "id"), "health_check"),
-    TypedSourceSpec("system sdwan service", "sdwans", ("services",), object_field="id"),
+    TypedSourceSpec("system dhcp server", "dhcp_servers", object_field="id", filter_field="address_family", filter_value="ipv4"),
+    TypedSourceSpec("system dhcp server ip-range", "dhcp_servers", ("ip_ranges",), ("id",), "id", filter_field="address_family", filter_value="ipv4"),
+    TypedSourceSpec("system dhcp server exclude-range", "dhcp_servers", ("exclude_ranges",), ("id",), "id", filter_field="address_family", filter_value="ipv4"),
+    TypedSourceSpec("system dhcp server reserved-address", "dhcp_servers", ("reserved_addresses",), ("id",), "id", filter_field="address_family", filter_value="ipv4"),
+    TypedSourceSpec("system sdwan", 'sdwan_settings', object_field=None),
+    TypedSourceSpec("system sdwan zone", 'sdwan_settings', ("zones",), object_field="name"),
+    TypedSourceSpec("system sdwan members", 'sdwan_settings', ("members",), object_field="seq_num"),
+    TypedSourceSpec("system sdwan health-check", 'sdwan_settings', ("health_checks",)),
+    TypedSourceSpec("system sdwan health-check sla", 'sdwan_settings', ("health_checks", "sla"), ("name", "name"), "id"),
+    TypedSourceSpec("system sdwan service sla", 'sdwan_settings', ("services", "sla"), ("", "id"), "health_check"),
+    TypedSourceSpec("system sdwan service", 'sdwan_settings', ("services",), object_field="id"),
     TypedSourceSpec("system virtual-wan-link", "virtual_wan_links", object_field=None),
     TypedSourceSpec("system virtual-wan-link members", "virtual_wan_links", ("members",), object_field="seq_num"),
     TypedSourceSpec("system virtual-wan-link health-check", "virtual_wan_links", ("health_checks",)),
@@ -185,35 +187,35 @@ _SPECS = (
     TypedSourceSpec("ips sensor entries exempt-ip", "ips_sensors", ("entries", "exempt_ips"), ("name", "id"), "id"),
     TypedSourceSpec("firewall profile-group", "profile_groups"),
     TypedSourceSpec("system external-resource", "external_resources"),
-    TypedSourceSpec("system ha", "ha_config", object_field=None),
-    TypedSourceSpec("system global", "system_global", object_field=None),
-    TypedSourceSpec("system dns", "system_dns", object_field=None),
+    TypedSourceSpec("system ha", 'ha_settings', object_field=None),
+    TypedSourceSpec("system global", 'global_settings', object_field=None),
+    TypedSourceSpec("system dns", 'dns_settings', object_field=None),
     TypedSourceSpec("alertemail setting", "email_alert_settings", object_field=None),
     TypedSourceSpec("system email-server", "email_servers", object_field=None),
-    TypedSourceSpec("system ntp", "system_ntp", object_field=None),
-    TypedSourceSpec("system ntp ntpserver", "system_ntp", ("ntpservers",), (), "id"),
-    TypedSourceSpec("system netflow", "system_netflow", object_field=None),
-    TypedSourceSpec("system netflow collectors", "system_netflow", ("collectors",), (), "id"),
-    TypedSourceSpec("system ha ha-mgmt-interfaces", "ha_config", ("ha_mgmt_interfaces",), (), "id"),
+    TypedSourceSpec("system ntp", 'ntp_settings', object_field=None),
+    TypedSourceSpec("system ntp ntpserver", 'ntp_settings', ("ntpservers",), (), "id"),
+    TypedSourceSpec("system netflow", 'netflow_settings', object_field=None),
+    TypedSourceSpec("system netflow collectors", 'netflow_settings', ("collectors",), (), "id"),
+    TypedSourceSpec("system ha ha-mgmt-interfaces", 'ha_settings', ("ha_mgmt_interfaces",), (), "id"),
     TypedSourceSpec("system snmp sysinfo", "snmp_sysinfo", object_field=None),
     TypedSourceSpec("system snmp community", "snmp_communities", object_field="id"),
     TypedSourceSpec("system snmp community hosts", "snmp_communities", ("hosts",), ("id",), "id"),
     TypedSourceSpec("system snmp user", "snmp_users"),
     TypedSourceSpec("system fortiguard", "fortiguard", object_field=None),
-    TypedSourceSpec("router bgp", "router_bgp", object_field=None),
-    TypedSourceSpec("router bgp neighbor", "router_bgp", ("neighbors",), (), "ip"),
-    TypedSourceSpec("router bgp neighbor-group", "router_bgp", ("neighbor_groups",), (), "ip"),
-    TypedSourceSpec("router bgp network", "router_bgp", ("networks",), (), "id"),
-    TypedSourceSpec("router bgp network6", "router_bgp", ("networks6",), (), "id"),
-    TypedSourceSpec("router bgp redistribute", "router_bgp", ("redistribute",), (), "name"),
-    TypedSourceSpec("router bgp redistribute6", "router_bgp", ("redistribute6",), (), "name"),
-    TypedSourceSpec("router ospf", "router_ospf", object_field=None),
-    TypedSourceSpec("router ospf area", "router_ospf", ("areas",), (), "id"),
-    TypedSourceSpec("router ospf ospf-interface", "router_ospf", ("ospf_interfaces",), (), "name"),
-    TypedSourceSpec("router ospf network", "router_ospf", ("networks",), (), "id"),
-    TypedSourceSpec("router ospf redistribute", "router_ospf", ("redistribute",), (), "name"),
-    TypedSourceSpec("router ospf6", "router_ospf6", object_field=None),
-    TypedSourceSpec("router rip", "router_rip", object_field=None),
+    TypedSourceSpec("router bgp", 'bgp_settings', object_field=None),
+    TypedSourceSpec("router bgp neighbor", 'bgp_settings', ("neighbors",), (), "ip"),
+    TypedSourceSpec("router bgp neighbor-group", 'bgp_settings', ("neighbor_groups",), (), "ip"),
+    TypedSourceSpec("router bgp network", 'bgp_settings', ("networks",), (), "id"),
+    TypedSourceSpec("router bgp network6", 'bgp_settings', ("networks6",), (), "id"),
+    TypedSourceSpec("router bgp redistribute", 'bgp_settings', ("redistribute",), (), "name"),
+    TypedSourceSpec("router bgp redistribute6", 'bgp_settings', ("redistribute6",), (), "name"),
+    TypedSourceSpec("router ospf", 'ospf_settings', object_field=None),
+    TypedSourceSpec("router ospf area", 'ospf_settings', ("areas",), (), "id"),
+    TypedSourceSpec("router ospf ospf-interface", 'ospf_settings', ("ospf_interfaces",), (), "name"),
+    TypedSourceSpec("router ospf network", 'ospf_settings', ("networks",), (), "id"),
+    TypedSourceSpec("router ospf redistribute", 'ospf_settings', ("redistribute",), (), "name"),
+    TypedSourceSpec("router ospf6", 'ospf_ipv6_settings', object_field=None),
+    TypedSourceSpec("router rip", 'rip_settings', object_field=None),
     TypedSourceSpec("router policy", "policy_routes", object_field="seq_num", filter_field="address_family", filter_value="ipv4"),
     TypedSourceSpec("router policy6", "policy_routes", object_field="seq_num", filter_field="address_family", filter_value="ipv6"),
     TypedSourceSpec("router prefix-list", "prefix_lists", filter_field="address_family", filter_value="ipv4"),
@@ -222,8 +224,8 @@ _SPECS = (
     TypedSourceSpec("router prefix-list6 rule", "prefix_lists", ("rules",), ("name",), "id", filter_field="address_family", filter_value="ipv6"),
     TypedSourceSpec("router route-map", "route_maps"),
     TypedSourceSpec("router route-map rule", "route_maps", ("rules",), ("name",), "id"),
-    TypedSourceSpec("router aspath-list", "aspath_lists"),
-    TypedSourceSpec("router aspath-list rule", "aspath_lists", ("rules",), ("name",), "id"),
+    TypedSourceSpec("router aspath-list", 'as_path_lists'),
+    TypedSourceSpec("router aspath-list rule", 'as_path_lists', ("rules",), ("name",), "id"),
     TypedSourceSpec("router community-list", "community_lists"),
     TypedSourceSpec("router community-list rule", "community_lists", ("rules",), ("name",), "id"),
     TypedSourceSpec("router multicast", "router_multicast", object_field=None),
@@ -231,10 +233,10 @@ _SPECS = (
     TypedSourceSpec("firewall multicast-address6", "multicast_addresses", filter_field="family", filter_value="ipv6"),
     TypedSourceSpec("firewall multicast-policy", "multicast_policies", object_field="policy_id"),
     TypedSourceSpec("router multicast interface", "router_multicast", ("interfaces",), (), "name"),
-    TypedSourceSpec("system ipam", "system_ipam", object_field=None),
-    TypedSourceSpec("system ipam pools", "system_ipam", ("pools",)),
-    TypedSourceSpec("system ipam pools exclude", "system_ipam", ("pools", "exclusions"), ("", "name"), "id"),
-    TypedSourceSpec("system ipam rules", "system_ipam", ("rules",)),
+    TypedSourceSpec("system ipam", 'ipam_settings', object_field=None),
+    TypedSourceSpec("system ipam pools", 'ipam_settings', ("pools",)),
+    TypedSourceSpec("system ipam pools exclude", 'ipam_settings', ("pools", "exclusions"), ("", "name"), "id"),
+    TypedSourceSpec("system ipam rules", 'ipam_settings', ("rules",)),
     TypedSourceSpec("extender-controller extender", "fortiextenders"),
     TypedSourceSpec("firewall proxy-policy", "proxy_policies", object_field="policy_id"),
     TypedSourceSpec("firewall proxy-address", "proxy_addresses"),
@@ -245,11 +247,11 @@ _SPECS = (
     TypedSourceSpec("antivirus settings", "antivirus_settings", object_field=None),
     *(TypedSourceSpec(f"antivirus profile {proto}", "antivirus_profiles", ("protocols",), ("name",), None, child_filter_field="protocol", child_filter_value=proto)
       for proto in ("http", "ftp", "imap", "pop3", "smtp", "mapi", "nntp", "cifs", "ssh")),
-    TypedSourceSpec("webfilter profile", "webfilter_profiles"),
-    TypedSourceSpec("webfilter profile ftgd-wf", "webfilter_profiles", ("ftgd_wf",), ("name",), None),
-    TypedSourceSpec("webfilter profile ftgd-wf filters", "webfilter_profiles", ("ftgd_filters",), ("name",), "id"),
-    TypedSourceSpec("webfilter urlfilter", "urlfilter_tables", object_field="id"),
-    TypedSourceSpec("webfilter urlfilter entries", "urlfilter_tables", ("entries",), ("id",), "id"),
+    TypedSourceSpec("webfilter profile", 'web_filter_profiles'),
+    TypedSourceSpec("webfilter profile ftgd-wf", 'web_filter_profiles', ("ftgd_wf",), ("name",), None),
+    TypedSourceSpec("webfilter profile ftgd-wf filters", 'web_filter_profiles', ("ftgd_filters",), ("name",), "id"),
+    TypedSourceSpec("webfilter urlfilter", 'url_filter_tables', object_field="id"),
+    TypedSourceSpec("webfilter urlfilter entries", 'url_filter_tables', ("entries",), ("id",), "id"),
     TypedSourceSpec("dnsfilter domain-filter", "dns_domain_filter_tables", object_field="id"),
     TypedSourceSpec("dnsfilter domain-filter entries", "dns_domain_filter_tables", ("entries",), ("id",), "id"),
     TypedSourceSpec("dlp sensitivity", "dlp_dependencies", filter_field="source_path", filter_value="dlp sensitivity"),
@@ -281,25 +283,25 @@ _SPECS = (
     TypedSourceSpec("system automation-action http-headers", "automation_actions", ("http_headers",), ("name",), "id"),
     TypedSourceSpec("system automation-stitch", "automation_stitches"),
     TypedSourceSpec("system automation-stitch actions", "automation_stitches", ("actions",), ("name",), "id"),
-    TypedSourceSpec("webfilter ftgd-local-cat", "webfilter_local_categories"),
-    TypedSourceSpec("webfilter profile web", "webfilter_profiles", ("web_settings",), ("name",), None),
-    TypedSourceSpec("webfilter search-engine", "webfilter_search_engines"),
+    TypedSourceSpec("webfilter ftgd-local-cat", 'web_filter_local_categories'),
+    TypedSourceSpec("webfilter profile web", 'web_filter_profiles', ("web_settings",), ("name",), None),
+    TypedSourceSpec("webfilter search-engine", 'web_filter_search_engines'),
     TypedSourceSpec("icap profile", "icap_profiles"),
     TypedSourceSpec("icap profile icap-headers", "icap_profiles", ("headers",), ("name",), "id"),
     TypedSourceSpec("virtual-patch profile", "virtual_patch_profiles"),
-    TypedSourceSpec("endpoint-control fctems", "fctems", object_field="id"),
+    TypedSourceSpec("endpoint-control fctems", 'forticlient_ems_entries', object_field="id"),
     TypedSourceSpec("firewall ssh setting", "ssh_settings", object_field=None),
     TypedSourceSpec("firewall ssh local-ca", "ssh_local_cas"),
     TypedSourceSpec("firewall ssh local-key", "ssh_local_keys"),
-    TypedSourceSpec("webfilter ftgd-local-rating", "webfilter_local_ratings", object_field="url"),
-    TypedSourceSpec("webfilter override", "webfilter_overrides", object_field="id"),
-    TypedSourceSpec("dnsfilter profile", "dnsfilter_profiles"),
-    TypedSourceSpec("dnsfilter profile ftgd-dns filters", "dnsfilter_profiles", ("ftgd_filters",), ("name",), "id"),
+    TypedSourceSpec("webfilter ftgd-local-rating", 'web_filter_local_ratings', object_field="url"),
+    TypedSourceSpec("webfilter override", 'web_filter_overrides', object_field="id"),
+    TypedSourceSpec("dnsfilter profile", 'dns_filter_profiles'),
+    TypedSourceSpec("dnsfilter profile ftgd-dns filters", 'dns_filter_profiles', ("ftgd_filters",), ("name",), "id"),
     TypedSourceSpec("application list", "application_lists"),
     TypedSourceSpec("application list entries", "application_lists", ("entries",), ("name",), "id"),
     TypedSourceSpec("file-filter profile", "file_filter_profiles"),
     TypedSourceSpec("file-filter profile rules", "file_filter_profiles", ("rules",), ("name",), "name"),
-    TypedSourceSpec("emailfilter profile", "emailfilter_profiles"),
+    TypedSourceSpec("emailfilter profile", 'email_filter_profiles'),
     TypedSourceSpec("voip profile", "voip_profiles"),
     TypedSourceSpec("voip profile sip", "voip_profiles", ("sip",), ("name",), None),
     TypedSourceSpec("waf profile", "waf_profiles"),
@@ -318,7 +320,7 @@ _SPECS = (
     TypedSourceSpec("user radius", "radius_servers"),
     TypedSourceSpec("user tacacs+", "tacacs_servers"),
     TypedSourceSpec("user fsso", "fsso_servers"),
-    TypedSourceSpec("user fsso-polling", "fsso_pollings", object_field="id"),
+    TypedSourceSpec("user fsso-polling", 'fsso_polling_entries', object_field="id"),
     TypedSourceSpec("user fortitoken", "fortitokens", object_field="serial_number"),
     TypedSourceSpec("user setting", "user_settings", object_field=None),
     TypedSourceSpec("user password-policy", "password_policies"),
@@ -364,7 +366,7 @@ _SPECS = (
     TypedSourceSpec("log fortianalyzer2 setting", "fortianalyzer_settings", object_field=None, filter_field="target_name", filter_value="fortianalyzer2"),
     TypedSourceSpec("log fortianalyzer3 setting", "fortianalyzer_settings", object_field=None, filter_field="target_name", filter_value="fortianalyzer3"),
     TypedSourceSpec("log fortiguard setting", "log_fortiguard_settings", object_field=None),
-    TypedSourceSpec("system storage", "system_storages"),
+    TypedSourceSpec("system storage", 'system_storage_entries'),
     TypedSourceSpec("user saml", "saml_servers"),
 )
 
@@ -379,7 +381,7 @@ def supports_path(source_path: str) -> bool:
     return source_path in _SPEC_BY_PATH
 
 
-def build_typed_source_inventory(config: FGConfig, *, source_paths: set[str] | None = None) -> TypedSourceInventory:
+def build_typed_source_inventory(config: FortiGateConfig, *, source_paths: set[str] | None = None) -> TypedSourceInventory:
     inventory: TypedSourceInventory = {}
     for spec in _SPECS:
         if source_paths is not None and spec.source_path not in source_paths:
@@ -389,7 +391,8 @@ def build_typed_source_inventory(config: FGConfig, *, source_paths: set[str] | N
         for root in roots:
             if spec.filter_field and getattr(root, spec.filter_field) != spec.filter_value:
                 continue
-            root_vdom = getattr(root, "cli_vdom", getattr(root, "vdom", "root"))
+            root_vdom = getattr(root, "cli_vdom", getattr(root, "vdom", None))
+            scope = getattr(root, "source_scope", None) or source_scope(getattr(root, "cli_scope", "vdom"), root_vdom)
             models = [(root, ())]
             for index, field in enumerate(spec.nested_fields):
                 children = []
@@ -401,13 +404,17 @@ def build_typed_source_inventory(config: FGConfig, *, source_paths: set[str] | N
                         if parent_name is not None:
                             parents = (*parents, parent_name)
                     value = getattr(parent, field)
-                    children.extend((item, parents) for item in (value if isinstance(value, list) else [value]) if item is not None)
+                    children.extend((item, parents) for item in (value if isinstance(value, (list, tuple)) else [value]) if item is not None)
                 models = children
             for model, parents in models:
                 if spec.child_filter_field and getattr(model, spec.child_filter_field, None) != spec.child_filter_value:
                     continue
                 object_name = _source_id(model, spec.object_field) if spec.object_field else None
-                identity = (getattr(model, "cli_vdom", getattr(model, "vdom", root_vdom)), spec.source_path, object_name, parents)
+                if not spec.nested_fields:
+                    object_name = getattr(root, "source_key", None) or object_name
+                if spec.object_field is not None and object_name is None:
+                    continue
+                identity = FGSourceIdentity(scope, spec.source_path, object_name, parents)
                 found.append(TypedSourceObject(identity, model))
         inventory[spec.source_path] = tuple(found)
     return inventory
@@ -418,6 +425,9 @@ def _source_id(model: BaseModel | Mapping[str, Any], field: str) -> str | None:
         value = model.get(field)
         return None if value is None else str(value)
 
+    source_key = getattr(model, "source_key", None)
+    if source_key is not None:
+        return source_key
     value = getattr(model, field, None)
     if value is None:
         extra = getattr(model, "raw_extra", {})
@@ -426,27 +436,21 @@ def _source_id(model: BaseModel | Mapping[str, Any], field: str) -> str | None:
 
 
 def find_typed_source_object(
-    identity_index: Mapping[TypedSourceIdentity, TypedSourceObject],
+    identity_index: Mapping[TypedSourceIdentity, tuple[TypedSourceObject, ...]],
     record: SourceObjectRecord,
 ) -> TypedSourceObject | None:
-    identity = (record.vdom, record.source_path, record.object_name, record.parent_objects)
-    found = identity_index.get(identity)
-    if found is None and record.cli_scope == "global":
-        global_object = identity_index.get(("root", *identity[1:]))
-        if global_object is not None and not hasattr(global_object.model, "vdom") and not hasattr(global_object.model, "cli_vdom"):
-            return global_object
-    return found
+    candidates = identity_index.get(record.identity, ())
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def build_typed_source_identity_index(
     inventory: Mapping[str, tuple[TypedSourceObject, ...]],
 ) -> TypedSourceIdentityIndex:
-    identity_index: TypedSourceIdentityIndex = {}
+    candidates: dict[TypedSourceIdentity, list[TypedSourceObject]] = {}
     for typed_objects in inventory.values():
         for typed_object in typed_objects:
-            # Preserve the previous linear lookup's first-match behavior.
-            identity_index.setdefault(typed_object.identity, typed_object)
-    return identity_index
+            candidates.setdefault(typed_object.identity, []).append(typed_object)
+    return {identity: tuple(items) for identity, items in candidates.items()}
 
 
 def extraction_status(

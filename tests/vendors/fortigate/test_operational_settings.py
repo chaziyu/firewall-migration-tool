@@ -58,10 +58,10 @@ config system sdwan
 end
 """)
     config = result.extracted.config
-    assert config.policies[0].raw_extra["match-vip"] == "enable"
-    assert config.policies[0].ztna_ems_tag == ["tag1", "tag2"]
+    assert config.firewall_policies[0].raw_extra["match-vip"] == "enable"
+    assert config.firewall_policies[0].ztna_ems_tag == ["tag1", "tag2"]
     assert config.ipsec_phase1[0].raw_extra["mode-cfg"] == "enable"
-    assert config.sdwans[0].services[0].internet_service_app_ctrl == [100, 200]
+    assert config.sdwan_settings[0].services[0].internet_service_app_ctrl == [100, 200]
     assert {"traffic_shaper", "authusrgrp", "ipv4_split_include"} <= {
         i.field for i in result.validation.issues
     }

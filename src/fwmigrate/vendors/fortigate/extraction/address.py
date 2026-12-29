@@ -3,13 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Protocol
 
-from ..model.address import (
-    FGAddress,
-    FGAddressGroup,
-    FGAddressGroupTaggingEntry,
-    FGAddressTaggingEntry,
-    FGWildcardFQDN,
-)
+from ..model.objects.address import FGAddress, FGAddressGroup, FGAddressGroupTaggingEntry, FGAddressTaggingEntry, FGWildcardFQDN
 from ..nodes import (
     EditNode,
 )
@@ -91,7 +85,7 @@ def _extract_address_family(
             review_keys=("interface", "country", "sub-type", "obj-tag", "obj-type", "tag-type", "macaddr"),
             name=source.edit.name,
             vdom=source.vdom,
-        )
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
 
         attributes["address_family"] = address_family
 
@@ -161,7 +155,7 @@ def _extract_address_groups(
                 "member": "members",
                 "exclude_member": "exclude_members",
             },
-        )
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         attributes["address_family"] = address_family
 
         # Tagging is currently explicitly declared for firewall addrgrp.
@@ -218,7 +212,7 @@ def _extract_wildcard_fqdns(
             model_type=FGWildcardFQDN,
             name=source.edit.name,
             vdom=source.vdom,
-        )
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
 
         config.wildcard_fqdns.append(
             FGWildcardFQDN(**attributes)

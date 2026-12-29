@@ -11,7 +11,7 @@ from fwmigrate.extraction.models import aggregate_record_status
 from fwmigrate.extraction.diagnostics import ExtractionEvidence, aggregate_diagnostics, classify_extraction
 
 from ..relationships.references import ReferenceKind, resolve_scoped_reference, resolve_dns_domain_filter_table, ReferenceIndex
-from ..model.source import FGConfig
+from ..model.config import FortiGateConfig
 from ..validation.index import ValidationIssueIndex
 from ..security.extraction import (
     _FORTIOS_ENC_TOKEN_RE,
@@ -173,6 +173,8 @@ def _all_model_field_specs(
 ) -> tuple[tuple[str, str, int, int], ...]:
     specs: list[tuple[str, str, int, int]] = []
     for name in model_type.model_fields:
+        if name in {"source_scope", "source_key", "source_parents", "unset_fields"}:
+            continue
         if name == "raw_extra":
             specs.append(("raw_extra", "additional_settings", _FIELD_RAW_EXTRA, 0))
         elif name == "explicit_fields":
@@ -321,7 +323,7 @@ def _source_details(
         return sorted(value)
     return value
 
-def _dnsfilter_profile_details(config: FGConfig, profile: Any, tables) -> dict[str, Any]:
+def _dnsfilter_profile_details(config: FortiGateConfig, profile: Any, tables) -> dict[str, Any]:
     details = _source_details(profile)
     status, table = resolve_dns_domain_filter_table(
         config, vdom=profile.vdom or "root", table_id=profile.domain_filter_table, tables=tables

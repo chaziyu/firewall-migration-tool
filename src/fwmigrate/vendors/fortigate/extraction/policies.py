@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..model.policy import FGPolicy
+from ..model.firewall.policy import FGFirewallPolicy
 
 from .common import (
     evaluate_edit_sequence,
@@ -15,7 +15,7 @@ from .section_index import SectionIndex
 class PolicyConfig(Protocol):
     """Minimal destination required by firewall-policy extraction."""
 
-    policies: list[FGPolicy]
+    policies: list[FGFirewallPolicy]
 
 
 def extract_policies(
@@ -43,14 +43,14 @@ def extract_policies(
 
         attributes = source_model_kwargs(
             evaluation,
-            model_type=FGPolicy,
+            model_type=FGFirewallPolicy,
             review_keys=(
                 "dlp-profile", "match-vip", "match-vip-only", "traffic-shaper",
                 "traffic-shaper-reverse", "ztna-status", "timeout-send-rst", "auto-asic-offload",
                 "np-acceleration", "session-ttl", "ztna-ems-tag",
             ),
             vdom=source.vdom,
-        )
+            source_key=source.edit.name, source_scope=source.source_scope, source_parents=source.parent_objects)
 
         # FortiGate source identity:
         #
@@ -68,6 +68,6 @@ def extract_policies(
                 "unparsed_policy_id"
             ] = source.edit.name
 
-        config.policies.append(
-            FGPolicy(**attributes)
+        config.firewall_policies.append(
+            FGFirewallPolicy(**attributes)
         )

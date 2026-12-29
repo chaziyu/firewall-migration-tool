@@ -62,7 +62,7 @@ def build_ssl_vpn_observations(config, version=None):
     groups = _index(config.user_groups)
     zones = _index(config.zones)
     policies = defaultdict(list)
-    for policy in config.policies:
+    for policy in config.firewall_policies:
         scope = _scope(policy)
         native = f"ssl.{scope}"
         # Only direct native interface or unambiguous configured zone binding.

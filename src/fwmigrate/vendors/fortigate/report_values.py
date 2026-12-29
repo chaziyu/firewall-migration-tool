@@ -3,7 +3,7 @@ from collections import Counter, defaultdict
 
 from fwmigrate.source_reporting.address_presentation import project_address
 from .address_semantics import classify_address
-from .model.priority_sections import FGFCTEMSEntry
+from .model.identity.endpoint import FGFCTEMSEntry
 from .transform.policies import effective_policy_action
 from .security.extraction import sanitize_source_attributes
 
@@ -58,7 +58,7 @@ def address_report_records(addresses, version=None):
 
 
 def policy_nat_entries(config, derived):
-    counts = Counter((item.vdom, item.policy_id) for item in config.policies)
+    counts = Counter((item.vdom, item.policy_id) for item in config.firewall_policies)
     grouped = defaultdict(list)
     for item in derived.nat:
         grouped[(item.vdom, item.policy_id)].append(item)
@@ -131,7 +131,7 @@ def fctems_configuration_state(item: FGFCTEMSEntry) -> str:
     # Preserve directly constructed models with non-default values as well.
     if any(getattr(item, field) not in (None, "", [], {}, False)
            for field in type(item).model_fields
-           if field not in {"id", "raw_extra", "explicit_fields", "source_has_content"}):
+           if field not in {"id", "raw_extra", "explicit_fields", "unset_fields", "source_scope", "source_key", "source_parents", "source_has_content"}):
         return "Partial configuration"
     return "Empty slot"
 

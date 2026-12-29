@@ -1,11 +1,13 @@
 """FortiGate security-policy planning for Palo Alto."""
 
+
 from typing import Any
 from dataclasses import replace
 from ipaddress import IPv4Address
 import hashlib
 import json
 
+from fwmigrate.vendors.fortigate.transform.address_families import ipv4_vips
 from fwmigrate.conversion.fortigate_to_palo_alto.models import PANMigrationStatus, PlannedSecurityRule
 from fwmigrate.conversion.fortigate_to_palo_alto.planning.services import service_target, verified_native_all_scopes
 from fwmigrate.vendors.fortigate.fortios.predefined_services import (
@@ -30,7 +32,7 @@ def _requires_profile_group(policy):
 
 def inspection_design_groups(source):
     groups = {}
-    for policy in source.policies:
+    for policy in source.firewall_policies:
         if not _requires_profile_group(policy):
             continue
         facts = {field: getattr(policy, field, None) for field in INSPECTION_FIELDS if getattr(policy, field, None) is not None}
@@ -59,7 +61,7 @@ def snat_precedence_warnings(source, options, derived=None):
     result = {}
     source_proof = SourceAddressProof(source)
     zone_names = {(item.vdom or 'root', item.name) for item in getattr(source, 'zones', ())}
-    for policy in getattr(source, 'policies', ()):
+    for policy in getattr(source, 'firewall_policies', ()):
         action = getattr(policy, 'action', None)
         if action is None:
             action = effective_value(derived, policy.vdom, 'policy', policy.policy_id, 'action')
@@ -105,7 +107,7 @@ def _vip_policy_fragments(source, policy, destinations, derived, proof):
             or policy.service_negate not in {None, "disable"}
             or not 2 <= len(destinations) <= 32):
         return None
-    scoped_vips = [vip for vip in source.vips if (vip.vdom or "root") == vdom]
+    scoped_vips = [vip for vip in ipv4_vips(source) if (vip.vdom or "root") == vdom]
     if len(scoped_vips) > 512:
         return None
     by_name, owned = {}, set()
@@ -156,10 +158,10 @@ def plan_policies(source: Any, options: Any, derived: Any = None, *, explicit_al
         services_by_vdom.setdefault(item.vdom, set()).add(item.name)
     native_all = verified_native_all_scopes(source, derived, options)
     zone_names = {(item.vdom or "root", item.name) for item in getattr(source, "zones", ())}
-    vips_by_key = {(vip.vdom or "root", vip.name): vip for vip in getattr(source, "vips", ())}
+    vips_by_key = {(vip.vdom or "root", vip.name): vip for vip in ipv4_vips(source)}
     precedence = snat_precedence_warnings(source, options, derived)
     split_proof = SourceAddressProof(source)
-    for policy in getattr(source, "policies", ()):
+    for policy in getattr(source, 'firewall_policies', ()):
         ipv6_warnings = ipv6_match_warnings(policy)
         ipv6_configured = bool(ipv6_warnings)
         warnings = list(ipv6_warnings)

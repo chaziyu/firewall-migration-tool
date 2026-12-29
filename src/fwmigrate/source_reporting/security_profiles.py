@@ -13,6 +13,17 @@ FG_FIELDS = {
     "emailfilter_profile": "emailfilter_profiles", "voip_profile": "voip_profiles",
     "waf_profile": "waf_profiles", "dlp_profile": "dlp_profiles",
 }
+
+
+def fortigate_profile_collection(config, section):
+    """Resolve stable report section IDs to source model collections."""
+    field = {
+        "policies": "firewall_policies",
+        "webfilter_profiles": "web_filter_profiles",
+        "dnsfilter_profiles": "dns_filter_profiles",
+        "emailfilter_profiles": "email_filter_profiles",
+    }.get(section, section)
+    return getattr(config, field)
 PAN_FAMILIES = {
     "security-profile-group": "security_profile_groups", "vulnerability-profile": "vulnerability_profiles",
     "antivirus-profile": "antivirus_profiles", "anti-spyware-profile": "anti_spyware_profiles",
@@ -121,7 +132,8 @@ def profile_projection(vendor, config, derived, *, complete=True):
     nodes = {}
     owners = []
     for section in (*PROFILE_KEYS[vendor], *policies):
-        items = getattr(config, "security_rules" if section == "policies" and not fg else section)
+        items = (fortigate_profile_collection(config, section) if fg else
+                 getattr(config, "security_rules" if section == "policies" else section))
         for i, item in enumerate(items):
             scope = item.vdom if fg else pan_scope_key(item.scope)
             if section == "policies":

@@ -2,13 +2,14 @@ from __future__ import annotations
 
 from ipaddress import IPv4Interface, IPv4Network
 
+from fwmigrate.vendors.fortigate.transform.address_families import ipv4_vips
 from ..derived import (
     DerivedViews,
     build_derived_views,
 )
-from ..model.interface import FGInterface
-from ..model.source import FGConfig
-from ..extraction.coverage import build_typed_source_inventory
+from ..model.network.interface import FGInterface
+from ..model.config import FortiGateConfig
+from ..extraction.coverage import build_typed_source_inventory, build_typed_source_identity_index
 from ..relationships.references import (
     BrokenReference,
     DuplicateObject,
@@ -41,7 +42,7 @@ def _is_public_ipv4(ip_value: str | None) -> bool:
 
 
 def validate_config(
-    config: FGConfig,
+    config: FortiGateConfig,
     *,
     derived: DerivedViews | None = None,
 ) -> ValidationResult:
@@ -58,7 +59,7 @@ def validate_config(
         - VPN selector normalization issues
 
     Validation does not:
-        - mutate FGConfig
+        - mutate FortiGateConfig
         - mutate DerivedViews
         - mutate source values when evaluating documented FortiOS defaults
         - silently repair configuration
@@ -116,7 +117,7 @@ def validate_config(
                 ),
             ))
 
-    for policy in config.policies:
+    for policy in config.firewall_policies:
         selectors = [key for key in ("match_vip", "match_vip_only", "ztna_status")
                      if getattr(policy, key) == "enable"]
         if selectors:
@@ -135,14 +136,23 @@ def validate_config(
                 message="Migration review required for remote access. Verify authentication, client addressing and split routes on the target.",
             ))
 
-    for source_path, objects in build_typed_source_inventory(config).items():
+    typed_inventory = build_typed_source_inventory(config)
+    for identity, candidates in build_typed_source_identity_index(typed_inventory).items():
+        if len(candidates) > 1:
+            issues.append(ValidationIssue(
+                severity=ValidationSeverity.WARNING, domain="source_identity",
+                vdom=identity.scope.vdom, object_name=identity.object_name,
+                field=identity.source_path,
+                message="Multiple typed objects share this source identity; coverage is unverified.",
+            ))
+    for source_path, objects in typed_inventory.items():
         for item in objects:
             for key in getattr(item.model, "raw_extra", {}):
                 if key.startswith("unparsed_"):
                     issues.append(ValidationIssue(
                         severity=ValidationSeverity.WARNING, domain="source_value",
-                        vdom=getattr(item.model, "vdom", item.identity[0]),
-                        object_name=item.identity[2], field=key.removeprefix("unparsed_"),
+                        vdom=item.identity.scope.vdom,
+                        object_name=item.identity.object_name, field=key.removeprefix("unparsed_"),
                         message=f"Malformed primitive source value in {source_path}; complete evidence is retained in Source Inventory and raw_extra.",
                     ))
 
@@ -379,7 +389,7 @@ def validate_config(
     # Load-balancing VIP backends
     # --------------------------------------------------------------
 
-    for vip in config.vips:
+    for vip in ipv4_vips(config):
         if (vip.type or "").lower() not in {
             "load-balance",
             "server-load-balance",
@@ -455,6 +465,16 @@ def _broken_reference_issue(
         kind.value
         for kind in broken.expected_kinds
     )
+
+    if broken.resolution_status != "Missing":
+        return ValidationIssue(
+            severity=ValidationSeverity.WARNING,
+            domain=broken.source_kind,
+            vdom=broken.source_vdom,
+            object_name=broken.source_name,
+            field=broken.source_field,
+            message=f"Reference {broken.reference!r}: {broken.resolution_status}. Expected: {expected}.",
+        )
 
     return ValidationIssue(
         severity=ValidationSeverity.ERROR,

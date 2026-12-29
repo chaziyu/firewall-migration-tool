@@ -1,6 +1,6 @@
-import unittest
-from fwmigrate.vendors.fortigate.model.service import FGService
-from fwmigrate.vendors.fortigate.model.source import FGConfig
+﻿import unittest
+from fwmigrate.vendors.fortigate.model.objects.service import FGService
+from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.transform.services import transform_services
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 
@@ -14,7 +14,7 @@ class Phase2SemanticTest(unittest.TestCase):
 
     def test_service_generated_state_is_explicit(self):
         result = transform_services(
-            FGConfig(
+            FortiGateConfig(
                 services=[
                     FGService(
                         name="multi",
@@ -35,7 +35,7 @@ class Phase2SemanticTest(unittest.TestCase):
             [True, True, False],
         )
     def test_explicit_service_protocol_controls_active_fields(self):
-        result = transform_services(FGConfig(services=[
+        result = transform_services(FortiGateConfig(services=[
             FGService(name="ip50", protocol="IP", protocol_number=50, tcp_portrange="443"),
             FGService(name="icmp", protocol="ICMP", icmptype=8, udp_portrange="53"),
             FGService(name="tcp", protocol="TCP", tcp_portrange="443", udp_portrange="53", protocol_number=6),
@@ -48,7 +48,7 @@ class Phase2SemanticTest(unittest.TestCase):
         self.assertEqual(len(result.issues), 4)
 
     def test_web_proxy_selector_does_not_mark_ports_inactive(self):
-        result = transform_services(FGConfig(services=[
+        result = transform_services(FortiGateConfig(services=[
             FGService(
                 name="webproxy",
                 protocol="ALL",

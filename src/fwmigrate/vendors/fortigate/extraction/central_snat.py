@@ -1,6 +1,6 @@
 """Extract ordered central SNAT source structure without applying defaults."""
 
-from ..model.central_snat import FGCentralSNAT
+from ..model.nat.central_snat import FGCentralSNAT
 from .common import (
     evaluate_edit_sequence,
     iter_grouped_section_edits,
@@ -15,9 +15,9 @@ def extract_central_snat(index, config):
             evaluate_edit_sequence(section, edits),
             model_type=FGCentralSNAT,
             vdom=source.vdom,
-        )
+            source_key=source.edit.name, source_scope=source.source_scope, source_parents=source.parent_objects)
         try:
             attributes["policy_id"] = int(source.edit.name)
         except ValueError:
             attributes["raw_extra"]["unparsed_policy_id"] = source.edit.name
-        config.central_snat.append(FGCentralSNAT(**attributes))
+        config.central_snat_rules.append(FGCentralSNAT(**attributes))

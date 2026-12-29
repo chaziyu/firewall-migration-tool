@@ -11,6 +11,9 @@ from ..security.extraction import (
     sanitize_source_value,
 )
 
+from ..model.common.scope import source_scope
+from ..model.common.source_identity import FGSourceIdentity
+
 from ..nodes import (
     CommandNode,
     UnknownCommandNode,
@@ -56,6 +59,10 @@ class SourceObjectRecord:
     cli_path: tuple[str, ...] = ()
     values_sanitized: bool = False
 
+    @property
+    def identity(self) -> FGSourceIdentity:
+        return FGSourceIdentity(source_scope(self.cli_scope, self.vdom), self.source_path, self.object_name, self.parent_objects)
+
 
 def capture_source_objects(
     index: SectionIndex,
@@ -64,7 +71,7 @@ def capture_source_objects(
     Capture all explicit config/edit blocks, including sections without a
     dedicated typed model.
 
-    The typed FGConfig remains the source of truth for supported domains.
+    The typed FortiGateConfig remains the source of truth for supported domains.
     These records exist so the report can retain complete FortiGate source
     evidence without reintroducing a vendor-neutral IR.
     """

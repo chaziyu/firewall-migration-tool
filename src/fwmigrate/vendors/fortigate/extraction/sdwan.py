@@ -2,15 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..model.sdwan import (
-    FGSDWAN,
-    FGSDWANHealthCheck,
-    FGSDWANHealthCheckSLA,
-    FGSDWANMember,
-    FGSDWANService,
-    FGSDWANServiceSLA,
-    FGSDWANZone,
-)
+from ..model.network.sdwan import FGSDWANSettings, FGSDWANHealthCheck, FGSDWANHealthCheckSLA, FGSDWANMember, FGSDWANService, FGSDWANServiceSLA, FGSDWANZone
 from ..nodes import (
     ConfigNode,
 )
@@ -18,6 +10,7 @@ from ..nodes import (
 from .common import (
     evaluate_config,
     evaluate_edit,
+    evaluate_edit_sequence,
     iter_section_configs,
     source_model_kwargs,
 )
@@ -27,8 +20,8 @@ from .section_index import SectionIndex
 class SDWANConfig(Protocol):
     """Minimal destination required by SD-WAN extraction."""
 
-    sdwans: list[FGSDWAN]
-    virtual_wan_links: list[FGSDWAN]
+    sdwans: list[FGSDWANSettings]
+    virtual_wan_links: list[FGSDWANSettings]
 
 
 def extract_sdwan(
@@ -38,16 +31,16 @@ def extract_sdwan(
     """
     Extract FortiGate SD-WAN and legacy virtual-wan-link source configurations.
 
-    One FGSDWAN object is created for each VDOM containing
+    One FGSDWANSettings object is created for each VDOM containing
     `config system sdwan` or `config system virtual-wan-link`.
     """
-    _extract_sdwan_section(tree, config.sdwans, "system sdwan")
+    _extract_sdwan_section(tree, config.sdwan_settings, "system sdwan")
     _extract_sdwan_section(tree, config.virtual_wan_links, "system virtual-wan-link")
 
 
 def _extract_sdwan_section(
     tree: SectionIndex,
-    destination: list[FGSDWAN],
+    destination: list[FGSDWANSettings],
     section_path: str,
 ) -> None:
     for source in iter_section_configs(
@@ -61,11 +54,11 @@ def _extract_sdwan_section(
 
         attributes = source_model_kwargs(
             evaluation,
-            model_type=FGSDWAN,
+            model_type=FGSDWANSettings,
             vdom=source.vdom,
-        )
+            source_scope=source.source_scope, source_parents=source.parent_objects)
 
-        sdwan = FGSDWAN(**attributes)
+        sdwan = FGSDWANSettings(**attributes)
 
         for child in source.config.children:
             if child.name == "zone":
@@ -183,7 +176,7 @@ def _extract_health_checks(
                 continue
             for sla_edit in child.edits:
                 sla_eval = evaluate_edit(f"{section_path} sla", sla_edit)
-                sla_attrs = source_model_kwargs(sla_eval, model_type=FGSDWANHealthCheckSLA)
+                sla_attrs = source_model_kwargs(sla_eval, model_type=FGSDWANHealthCheckSLA, source_key=sla_edit.name)
                 sla_attrs["health_check"] = edit.name
                 try:
                     sla_attrs["id"] = int(sla_edit.name)
@@ -234,22 +227,21 @@ def _extract_services(
                 "unparsed_id"
             ] = edit.name
 
+        sla_groups = {}
         for child in edit.children:
-            if child.name != "sla":
-                continue
-            for sla_edit in child.edits:
-                sla_path = f"{section_path} sla"
-                sla_eval = evaluate_edit(sla_path, sla_edit)
-                sla_attrs = source_model_kwargs(
-                    sla_eval, model_type=FGSDWANServiceSLA
-                )
-                sla_attrs["health_check"] = sla_edit.name
-                try:
-                    sla_attrs["id"] = int(sla_attrs["id"])
-                except (KeyError, TypeError, ValueError):
-                    sla_attrs["id"] = None
-                    sla_attrs["raw_extra"]["unparsed_id"] = sla_eval.values.get("id", [None])[0]
-                attributes.setdefault("sla", []).append(FGSDWANServiceSLA(**sla_attrs))
+            if child.name == "sla":
+                for sla_edit in child.edits:
+                    sla_groups.setdefault(sla_edit.name, []).append(sla_edit)
+        for sla_name, sla_edits in sla_groups.items():
+            sla_eval = evaluate_edit_sequence(f"{section_path} sla", sla_edits)
+            sla_attrs = source_model_kwargs(sla_eval, model_type=FGSDWANServiceSLA, source_key=sla_name)
+            sla_attrs["health_check"] = sla_name
+            try:
+                sla_attrs["id"] = int(sla_attrs["id"])
+            except (KeyError, TypeError, ValueError):
+                sla_attrs["id"] = None
+                sla_attrs["raw_extra"]["unparsed_id"] = sla_name
+            attributes.setdefault("sla", []).append(FGSDWANServiceSLA(**sla_attrs))
 
         result.append(
             FGSDWANService(**attributes)

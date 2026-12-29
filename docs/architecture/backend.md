@@ -124,3 +124,13 @@ See [backend refactor baseline](../baselines/backend_refactor.md) for evidence a
 - Preserve existing layer rules and absolute cross-domain imports. No new circular dependencies or forbidden imports. Existing architecture tests remain authoritative; review static cycle candidates manually.
 - Run advisory Ruff I, N, C90, PLR0912, PLR0915 and B checks and the standard-library-only audit. Do not enable new repository-wide blocking checks before measuring debt.
 - Preserve public contracts, source immutability, ordering/provenance, secret handling, native/Python parity, lazy imports, deferred paths and cache/index ownership. Benchmark comparable workloads before and after behavior-sensitive changes.
+
+
+### FortiGate source scope
+
+See [FortiGate source model domains](fortigate_model_domains.md) for model ownership
+and dependency direction.
+
+FortiGate extraction retains lexical scope, native edit keys and parent context alongside the existing compatibility fields. A globally defined interface has VDOM ownership only when its configuration explicitly assigns a VDOM. Unknown and global scope are distinct from the root VDOM.
+
+Reference lookup uses the object kind and established VDOM. Duplicate candidates and unknown ownership remain unresolved. Typed inventory matches use the native section path, scope, object name and parent identities. Internal collection snapshots retain sanitized source evidence and reconstruct the model by parsing it again.

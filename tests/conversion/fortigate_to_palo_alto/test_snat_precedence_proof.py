@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 from fwmigrate.conversion.fortigate_to_palo_alto.planning.snat_precedence import SourceAddressProof
 from fwmigrate.conversion.fortigate_to_palo_alto.planning.policies import snat_precedence_warnings
-from fwmigrate.vendors.fortigate.model.address import FGAddress, FGAddressGroup
+from fwmigrate.vendors.fortigate.model.objects.address import FGAddress, FGAddressGroup
 
 
 def policy(number, names, nat, **extra):

@@ -11,7 +11,7 @@ from fwmigrate.source_reporting.object_relationships import fortigate_address_re
 from ..address_semantics import classify_address
 from ..derived import DerivedViews
 from ..extraction.result import ExtractionResult
-from ..model.source import FGConfig
+from ..model.config import FortiGateConfig
 from ..report_values import fctems_inventory_counts, replacement_message_rows
 from ..validation.index import ValidationIssueIndex
 from ..validation.models import ValidationResult
@@ -26,7 +26,7 @@ from .vpn import build_vpn_sections
 
 
 def build_web_report(
-    config: FGConfig,
+    config: FortiGateConfig,
     derived: DerivedViews,
     validation: ValidationResult,
     *,
@@ -129,11 +129,15 @@ def build_web_report(
             if isinstance(row, dict) and row.get("vdom")
         }
         | {item.vdom for item in config.addresses if item.vdom}
-        | {item.vdom for item in config.policies if item.vdom}
+        | {item.vdom for item in config.firewall_policies if item.vdom}
         | {item.vdom for item in config.address_groups if item.vdom}
         | {item.vdom for item in derived.services.services if item.vdom}
         | {item.vdom for key in (*DEFERRED_SYSTEM_SECTIONS, "proxy_policies")
-           for item in getattr(config, key) if getattr(item, "vdom", None)}
+           for item in getattr(config, {
+               "webfilter_profiles": "web_filter_profiles",
+               "dnsfilter_profiles": "dns_filter_profiles",
+               "emailfilter_profiles": "email_filter_profiles",
+           }.get(key, key)) if getattr(item, "vdom", None)}
     )
 
     evidence_summary, evidence_sections = (
@@ -176,7 +180,7 @@ def build_web_report(
             "lifecycle": build_fortigate_lifecycle_card(lifecycle_result),
             "top_level_sections": top_level_sections,
             "objects": _object_counts(config),
-            "fctems_inventory": fctems_inventory_counts(config.fctems),
+            "fctems_inventory": fctems_inventory_counts(config.forticlient_ems_entries),
             "address_inventory": {
                 "total": len(config.addresses),
                 "loaded": len(config.addresses),

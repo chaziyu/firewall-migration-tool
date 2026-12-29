@@ -1,15 +1,15 @@
-"""HA and management relationships preserve source evidence boundaries."""
+﻿"""HA and management relationships preserve source evidence boundaries."""
 
 from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
 from fwmigrate.source_reporting.route_relationships import pan_interface_id
 from fwmigrate.source_reporting.system_relationships import (
     fortigate_system_relationships, heartbeat_pairs, pan_management_id, palo_alto_management_relationships,
 )
-from fwmigrate.vendors.fortigate.model.admin import FGAdministrator
-from fwmigrate.vendors.fortigate.model.interface import FGInterface
-from fwmigrate.vendors.fortigate.model.selected_sections.security import FGLocalInPolicy
-from fwmigrate.vendors.fortigate.model.selected_sections.system import FGSystemHA
-from fwmigrate.vendors.fortigate.model.source import FGConfig
+from fwmigrate.vendors.fortigate.model.system.administration import FGAdministrator
+from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
+from fwmigrate.vendors.fortigate.model.firewall.local_in import FGLocalInPolicy
+from fwmigrate.vendors.fortigate.model.system.ha import FGHASettings
+from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.relationships.references import build_reference_index
 from fwmigrate.vendors.palo_alto.relationships.references import build_reference_index as pan_index
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
@@ -22,11 +22,11 @@ def test_heartbeat_pairs_preserve_priorities_and_missing_values():
 
 
 def test_fortigate_ha_does_not_link_ambiguous_interface_names():
-    config = FGConfig(
+    config = FortiGateConfig(
         interfaces=[FGInterface(name="port1", vdom="a"), FGInterface(name="port1", vdom="b"), FGInterface(name="port2", vdom="b")],
-        ha_config=[FGSystemHA(hbdev="port1 100 port2 50", monitor=["missing"])],
+        ha_settings=[FGHASettings(hbdev="port1 100 port2 50", monitor=["missing"])],
     )
-    identity = fortigate_owner_id("ha_config", config.ha_config[0], 0)
+    identity = fortigate_owner_id("ha_config", config.ha_settings[0], 0)
     edges = fortigate_system_relationships(config, build_reference_index(config), "ha_config", identity)
     assert [e["status"] for e in edges] == ["ambiguous", "resolved", "unresolved"]
     assert edges[0]["target"] is None
@@ -34,7 +34,7 @@ def test_fortigate_ha_does_not_link_ambiguous_interface_names():
 
 
 def test_local_in_and_administrator_scope_associations_are_not_access_grants():
-    config = FGConfig(
+    config = FortiGateConfig(
         interfaces=[FGInterface(name="wan1", vdom="a"), FGInterface(name="wan1", vdom="b")],
         local_in_policies=[
             FGLocalInPolicy(policy_id=1, vdom="a", intf=["wan1"]),

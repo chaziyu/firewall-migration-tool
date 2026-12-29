@@ -3,6 +3,7 @@
 from pydantic import BaseModel
 
 from .address_presentation import address_object_id
+from fwmigrate.vendors.fortigate.relationships.references.models import owned_vdom
 
 
 class ObjectReference(BaseModel):
@@ -19,11 +20,11 @@ class ObjectReference(BaseModel):
 
 
 def fortigate_identity(item, section: str, occurrence: int = 0) -> str:
-    return address_object_id(("fortigate", item.vdom, section, item.address_family, item.name, occurrence))
+    return address_object_id(("fortigate", owned_vdom(item), section, item.address_family, item.name, occurrence))
 
 
 def fortigate_owner_id(section, item, index):
-    return address_object_id(("fortigate", item.vdom, section, index))
+    return address_object_id(("fortigate", owned_vdom(item), section, index))
 
 
 def fortigate_group_references(config, index) -> dict[tuple[str | None, str, str], list[dict]]:
@@ -46,7 +47,7 @@ def fortigate_group_references(config, index) -> dict[tuple[str | None, str, str
             ("exclude_members", group.exclude_members or (), True),
         ):
             for name in members:
-                resolved = index.resolve_any(vdom=group.vdom or "root", name=name, kinds=kinds)
+                resolved = index.resolve_any(vdom=owned_vdom(group), name=name, kinds=kinds)
                 status = "resolved" if resolved is not None else "unresolved"
                 target_id = None
                 target_section = None
@@ -60,7 +61,7 @@ def fortigate_group_references(config, index) -> dict[tuple[str | None, str, str
                         target_id = fortigate_identity(target, source_path)
                     else:
                         reason = "reference resolved to a source object outside the address inventory"
-                    duplicates = (resolved.kind, group.vdom or "root", name) in duplicate_keys
+                    duplicates = (resolved.kind, owned_vdom(group), name) in duplicate_keys
                     if duplicates:
                         status = "ambiguous"
                         target_id = None
@@ -100,7 +101,7 @@ def fortigate_address_references(config, index, *, evidence=None) -> dict[str, l
         for group in config.address_groups:
             section = "firewall addrgrp6" if group.address_family == "ipv6" else "firewall addrgrp"
             target_ids[id(group)] = fortigate_identity(group, section)
-    for policy in config.policies:
+    for policy in config.firewall_policies:
         owner_id = address_object_id(("fortigate", policy.vdom, "firewall policy", policy.policy_id, 0))
         for field, names, family in (
             ("srcaddr", policy.srcaddr or (), "ipv4"),
@@ -114,10 +115,10 @@ def fortigate_address_references(config, index, *, evidence=None) -> dict[str, l
                 address_kind, group_kind, ReferenceKind.WILDCARD_FQDN, ReferenceKind.EXTERNAL_ADDRESS,
             )
             for name in names:
-                resolved = index.resolve_any(vdom=policy.vdom or "root", name=name, kinds=kinds)
+                resolved = index.resolve_any(vdom=owned_vdom(policy), name=name, kinds=kinds)
                 target = resolved.target if resolved is not None else None
                 is_address = target is not None and id(target) in target_ids
-                duplicates = bool(resolved and (resolved.kind, policy.vdom or "root", name) in duplicate_keys)
+                duplicates = bool(resolved and (resolved.kind, owned_vdom(policy), name) in duplicate_keys)
                 target_id = target_ids.get(id(target)) if is_address and not duplicates else None
                 status = "ambiguous" if duplicates else "resolved" if resolved else "unresolved"
                 edge = ObjectReference(
@@ -132,7 +133,7 @@ def fortigate_address_references(config, index, *, evidence=None) -> dict[str, l
                     resolution_reason="duplicate definitions in the same VDOM" if duplicates else None,
                 ).model_dump(mode="json")
                 if evidence is not None:
-                    evidence.append(dict(edge, source_name=policy.name or str(policy.policy_id), scope_id=policy.vdom))
+                    evidence.append(dict(edge, source_name=policy.name or str(policy.policy_id), scope_id=owned_vdom(policy)))
                 if target_id:
                     output.setdefault(target_id, []).append(edge)
     group_edges = fortigate_group_references(config, index)

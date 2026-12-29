@@ -1,12 +1,12 @@
-from io import BytesIO
+﻿from io import BytesIO
 from pathlib import Path
 
 from openpyxl import load_workbook
 
-from fwmigrate.vendors.fortigate.model.policy import FGPolicy
-from fwmigrate.vendors.fortigate.model.admin import FGAdministrator
-from fwmigrate.vendors.fortigate.model.schedule import FGScheduleGroup, FGOneTimeSchedule, FGRecurringSchedule
-from fwmigrate.vendors.fortigate.model.source import FGConfig
+from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
+from fwmigrate.vendors.fortigate.model.system.administration import FGAdministrator
+from fwmigrate.vendors.fortigate.model.objects.schedule import FGScheduleGroup, FGOneTimeSchedule, FGRecurringSchedule
+from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.relationships.references import collect_broken_references
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 from fwmigrate.source_reporting import ExcelExportProfile
@@ -31,7 +31,7 @@ def test_all_schedule_forms_are_extracted_from_source():
 
 
 def test_schedule_references_are_vdom_scoped_and_groups_resolve():
-    config = FGConfig(
+    config = FortiGateConfig(
         one_time_schedules=[
             FGOneTimeSchedule(name="maintenance", vdom="vdom-a"),
             FGOneTimeSchedule(name="maintenance", vdom="root"),
@@ -39,11 +39,11 @@ def test_schedule_references_are_vdom_scoped_and_groups_resolve():
         recurring_schedules=[FGRecurringSchedule(name="business", vdom="vdom-b")],
         schedule_groups=[FGScheduleGroup(name="group", vdom="vdom-a", members=["maintenance"])],
         administrators=[FGAdministrator(name="admin", schedule="maintenance")],
-        policies=[
-            FGPolicy(policy_id=1, vdom="vdom-a", schedule="group"),
-            FGPolicy(policy_id=2, vdom="vdom-a", schedule="business"),
-            FGPolicy(policy_id=3, vdom="vdom-a", schedule="missing"),
-            FGPolicy(policy_id=4, vdom="vdom-a", schedule="always"),
+        firewall_policies=[
+            FGFirewallPolicy(policy_id=1, vdom="vdom-a", schedule="group"),
+            FGFirewallPolicy(policy_id=2, vdom="vdom-a", schedule="business"),
+            FGFirewallPolicy(policy_id=3, vdom="vdom-a", schedule="missing"),
+            FGFirewallPolicy(policy_id=4, vdom="vdom-a", schedule="always"),
         ],
     )
 

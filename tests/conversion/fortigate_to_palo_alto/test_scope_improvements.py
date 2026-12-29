@@ -1,4 +1,4 @@
-"""Regression tests for FortiGate -> PAN-OS scope & usability improvements."""
+﻿"""Regression tests for FortiGate -> PAN-OS scope & usability improvements."""
 
 from __future__ import annotations
 
@@ -27,12 +27,12 @@ from fwmigrate.conversion.fortigate_to_palo_alto.planning.vips import vip_port_t
 from fwmigrate.conversion.fortigate_to_palo_alto.rendering.renderer import PANSetRenderer
 from fwmigrate.conversion.fortigate_to_palo_alto.target.plan_validation import PANRenderDisposition
 from fwmigrate.conversion.fortigate_to_palo_alto.validation import validate_plan
-from fwmigrate.vendors.fortigate.model.address import FGAddress, FGAddressGroup
-from fwmigrate.vendors.fortigate.model.route_static import FGStaticRoute
-from fwmigrate.vendors.fortigate.model.service import FGService, FGServiceGroup
-from fwmigrate.vendors.fortigate.model.source import FGConfig
-from fwmigrate.vendors.fortigate.model.vip import FGVIP
-from fwmigrate.vendors.fortigate.model.vpn import FGIPsecPhase1, FGIPsecPhase2
+from fwmigrate.vendors.fortigate.model.objects.address import FGAddress, FGAddressGroup
+from fwmigrate.vendors.fortigate.model.routing.static_route import FGStaticRoute
+from fwmigrate.vendors.fortigate.model.objects.service import FGService, FGServiceGroup
+from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
+from fwmigrate.vendors.fortigate.model.nat.vip import FGVIP
+from fwmigrate.vendors.fortigate.model.vpn.ipsec import FGIPsecPhase1, FGIPsecPhase2
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 from fwmigrate.vendors.fortigate.transform.effective_values import effective_value
 from fwmigrate.vendors.fortigate.transform.services import transform_services
@@ -499,7 +499,7 @@ def test_address_netmask_normalization_and_group_metadata():
     assert normalize_address_subnet("192.0.2.10/32") == "192.0.2.10/32"
     assert normalize_address_subnet("192.0.2.10 255.0.255.0") is None
     assert normalize_address_subnet("192.0.2.10 0.0.0.255") is None
-    src = FGConfig(addresses=[
+    src = FortiGateConfig(addresses=[
         FGAddress(name="net", type="ipmask", subnet="10.240.15.0 255.255.0.0"),
         FGAddress(name="host", type="fqdn", fqdn="host.example.invalid"),
         FGAddress(name="wild", type="fqdn", fqdn="*.example.invalid"),
@@ -517,7 +517,7 @@ def test_address_netmask_normalization_and_group_metadata():
 
 
 def test_named_static_route_expansion_is_complete_and_atomic():
-    src = FGConfig(addresses=[
+    src = FortiGateConfig(addresses=[
         FGAddress(name="A", type="ipmask", subnet="192.0.2.0/25"),
         FGAddress(name="B", type="ipmask", subnet="192.0.2.128/25"),
     ], address_groups=[
@@ -552,7 +552,7 @@ def test_vip_identical_port_ranges_do_not_translate_or_prove_overlap_independent
 
 
 def test_explicit_all_requires_verified_protocol_zero_and_no_custom_override():
-    source = FGConfig(services=[FGService(name="ALL", protocol="IP", protocol_number=0)],
+    source = FortiGateConfig(services=[FGService(name="ALL", protocol="IP", protocol_number=0)],
                       service_groups=[FGServiceGroup(name="G", members=["ALL"])])
     assert verified_native_all_scopes(source) == {"root"}
     views = transform_services(source)
@@ -563,7 +563,7 @@ def test_explicit_all_requires_verified_protocol_zero_and_no_custom_override():
 
 
 def test_vpn_retirement_never_emits_credentials():
-    src = FGConfig(ipsec_phase1=[FGIPsecPhase1(name="branch", remote_gw="198.51.100.10", psk_configured=True)],
+    src = FortiGateConfig(ipsec_phase1=[FGIPsecPhase1(name="branch", remote_gw="198.51.100.10", psk_configured=True)],
         ipsec_phase2=[FGIPsecPhase2(name="p2", phase1name="branch", src_subnet="192.0.2.7/24", dst_subnet="198.51.100.0/24")])
     plan = FortiGateToPaloAltoPlanner().plan(src, None, _options())
     assert {issue.source.source_name for issue in plan.issues if issue.code.startswith("VPN_")} == {"branch", "p2"}

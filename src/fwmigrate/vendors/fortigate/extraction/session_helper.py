@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..model.session_helper import FGSessionHelper
+from ..model.firewall.session_helper import FGSessionHelper
 from .common import evaluate_edit, iter_section_edits, source_model_kwargs
 from .section_index import SectionIndex
 
@@ -16,8 +16,8 @@ def extract_session_helpers(tree: SectionIndex, config: SessionHelperConfig) -> 
     for source in iter_section_edits(tree, section_path):
         evaluation = evaluate_edit(section_path, source.edit)
         attributes = source_model_kwargs(
-            evaluation, model_type=FGSessionHelper, vdom=source.vdom
-        )
+            evaluation, model_type=FGSessionHelper, vdom=source.vdom,
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         try:
             attributes["id"] = int(source.edit.name)
         except ValueError:

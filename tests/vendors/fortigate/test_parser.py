@@ -309,10 +309,10 @@ end
     assert config.fortianalyzer_settings[0].status == "enable"
     assert config.fortianalyzer_settings[0].server == "10.0.0.50"
     assert config.log_fortiguard_settings[0].status == "disable"
-    assert config.system_storages[0].size == 102400
+    assert config.system_storage_entries[0].size == 102400
     assert config.saml_servers[0].entity_id == "https://fw.example.test/saml/metadata"
 
-    pol = config.policies[0]
+    pol = config.firewall_policies[0]
     assert pol.file_filter_profile == "ff-1"
     assert pol.emailfilter_profile == "ef-1"
     assert pol.waf_profile == "waf-1"

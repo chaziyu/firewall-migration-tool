@@ -59,7 +59,7 @@ def plan_central_snat(source, options, inventory, scopes, explicit_all):
     planned_interfaces = plan_interfaces(source, options)
     vdoms_by_target = Counter(m.vsys for m in options.vdoms.values() if m.vsys)
     for vdom in sorted(scopes):
-        rows = [r for r in getattr(source, "central_snat", ()) if (r.vdom or "root") == vdom]
+        rows = [r for r in getattr(source, 'central_snat_rules', ()) if (r.vdom or "root") == vdom]
         mode = explicit_central_mode(inventory, vdom)
         vsys = getattr(options.vdoms.get(vdom), "vsys", None)
         context = []
@@ -69,7 +69,7 @@ def plan_central_snat(source, options, inventory, scopes, explicit_all):
             context.append("Central SNAT source inventory order or completeness is unverified.")
         if not vsys or vdoms_by_target[vsys] != 1:
             context.append("Central SNAT requires distinct mapped target VSYS ownership.")
-        if any((r.vdom or "root") == vdom for family in ("vips", "vip_groups", "vips6", "vip_groups6")
+        if any((r.vdom or "root") == vdom for family in ("vips", "vip_groups")
                for r in getattr(source, family, ())):
             context.append("Central DNAT/VIP and combined translation require joint lookup verification.")
         # For this first subset, direct L3 interfaces must each map to their own

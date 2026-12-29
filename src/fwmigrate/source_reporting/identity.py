@@ -136,7 +136,7 @@ class _IdentityProjection:
 
 
 def _fortigate(config, derived, version):
-    collections = {section: getattr(config, section) for section in (
+    collections = {section: getattr(config, "fsso_polling_entries" if section == "fsso_pollings" else section) for section in (
         "local_users", "guest_users", "user_groups", "fortitokens", "administrators", "admin_profiles",
         "certificates", *tuple(_FG_SERVERS), "fsso_servers", "fsso_groups", "fsso_pollings",
         "user_settings", "password_policies",
@@ -194,13 +194,13 @@ def _fortigate(config, derived, version):
         for match in group.matches:
             resolve(group, "user_groups", match.server_name, "remote group match", tuple(_FG_SERVERS.values()))
     policy_ids = defaultdict(list)
-    for policy in config.policies:
+    for policy in config.firewall_policies:
         identity = address_object_id(("fortigate", policy.vdom, "firewall policy", policy.policy_id, 0))
         policy_ids[identity].append(policy)
     for identity, policies in policy_ids.items():
         if len(policies) == 1:
             projection.consumer_targets[id(policies[0])] = ("policies", identity)
-    for policy in config.policies:
+    for policy in config.firewall_policies:
         for name in policy.groups or ():
             resolve(policy, "policies", name, "groups", (ReferenceKind.USER_GROUP,), label=policy.name or f"Policy {policy.policy_id}")
         for name in policy.users or ():
@@ -215,7 +215,7 @@ def _fortigate(config, derived, version):
             for name in rule.users:
                 resolve(rule, "ssl_vpn_settings", name, "users", (ReferenceKind.LOCAL_USER,), scope, label)
     for section, items, fields in (
-        ("system_global", config.system_global, (("admin_server_cert", "local"),)),
+        ("system_global", config.global_settings, (("admin_server_cert", "local"),)),
         ("ssl_ssh_profiles", config.ssl_ssh_profiles, (("caname", "ca"), ("server_cert", "local"))),
         ("saml_servers", config.saml_servers, (("cert", "local"), ("idp_cert", "remote"))),
         ("vpn_tunnels", config.ipsec_phase1, (("certificate", "local"),)),

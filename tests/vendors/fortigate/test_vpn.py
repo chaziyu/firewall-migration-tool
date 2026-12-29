@@ -1,16 +1,16 @@
-from fwmigrate.vendors.fortigate.extraction.coverage import typed_source_paths
+﻿from fwmigrate.vendors.fortigate.extraction.coverage import typed_source_paths
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 import unittest
-from fwmigrate.vendors.fortigate.model.address import FGAddress, FGAddressGroup
-from fwmigrate.vendors.fortigate.model.source import FGConfig
-from fwmigrate.vendors.fortigate.model.vpn import FGIPsecPhase2
+from fwmigrate.vendors.fortigate.model.objects.address import FGAddress, FGAddressGroup
+from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
+from fwmigrate.vendors.fortigate.model.vpn.ipsec import FGIPsecPhase2
 from fwmigrate.vendors.fortigate.transform.vpn import normalize_vpn_phase2
 
 
 class Phase2SemanticTest(unittest.TestCase):
     def test_ip_selector_is_a_single_host(self):
         result = normalize_vpn_phase2(
-            FGConfig(
+            FortiGateConfig(
                 ipsec_phase2=[
                     FGIPsecPhase2(
                         name="single-host",
@@ -28,7 +28,7 @@ class Phase2SemanticTest(unittest.TestCase):
         self.assertEqual(result.phase2[0].destination_range, "192.168.99.35-192.168.99.35")
     def test_range_selector_still_requires_two_endpoints(self):
         result = normalize_vpn_phase2(
-            FGConfig(
+            FortiGateConfig(
                 ipsec_phase2=[
                     FGIPsecPhase2(
                         name="incomplete-range",
@@ -42,7 +42,7 @@ class Phase2SemanticTest(unittest.TestCase):
         self.assertEqual(result.phase2[0].source_range, None)
         self.assertEqual(result.issues[0].message, "Selector has only one range endpoint.")
     def test_named_selector_wins_over_stale_subnet(self):
-        config = FGConfig(
+        config = FortiGateConfig(
             addresses=[
                 FGAddress(name="peer", subnet="192.0.2.0 255.255.255.0"),
                 FGAddress(name="peer2", subnet="203.0.113.0 255.255.255.0"),
@@ -66,7 +66,7 @@ class Phase2SemanticTest(unittest.TestCase):
         self.assertTrue(any("ignored because 'name' is selected" in issue.message for issue in result.issues))
         self.assertTrue(any("ignored because 'subnet' is selected" in issue.message for issue in result.issues))
     def test_named_address_group_is_recognized_but_not_flattened(self):
-        result = normalize_vpn_phase2(FGConfig(
+        result = normalize_vpn_phase2(FortiGateConfig(
             address_groups=[FGAddressGroup(name="peers", members=["peer1", "peer2"])],
             ipsec_phase2=[FGIPsecPhase2(name="group", src_addr_type="name", src_name="peers")],
         ))
@@ -74,7 +74,7 @@ class Phase2SemanticTest(unittest.TestCase):
         self.assertIsNone(result.phase2[0].source_range)
         self.assertTrue(any("could not be fully resolved" in issue.message for issue in result.issues))
     def test_ipv6_named_selector_does_not_leak_into_ipv4(self):
-        result = normalize_vpn_phase2(FGConfig(
+        result = normalize_vpn_phase2(FortiGateConfig(
             addresses=[FGAddress(name="peer6", address_family="ipv6", ip6="2001:db8::1/128")],
             ipsec_phase2=[FGIPsecPhase2(name="v6", src_addr_type="name6", src_name6="peer6")],
         ))
@@ -83,7 +83,7 @@ class Phase2SemanticTest(unittest.TestCase):
         self.assertEqual(result.phase2[0].source_range6, "2001:db8::1-2001:db8::1")
     def test_missing_selector_type_keeps_conservative_range_behavior(self):
         result = normalize_vpn_phase2(
-            FGConfig(
+            FortiGateConfig(
                 ipsec_phase2=[
                     FGIPsecPhase2(
                         name="unknown-selector",
@@ -239,7 +239,7 @@ end
 
 
 def test_named_group_resolves_disjoint_and_nested_ranges():
-    result = normalize_vpn_phase2(FGConfig(
+    result = normalize_vpn_phase2(FortiGateConfig(
         addresses=[
             FGAddress(name="a", subnet="10.11.0.0 255.255.0.0"),
             FGAddress(name="b", subnet="10.64.0.0 255.255.0.0"),
@@ -266,7 +266,7 @@ def test_named_group_does_not_hide_cycles_missing_members_or_exclusions():
         FGAddressGroup(name="group", members=["a", "group"]),
         FGAddressGroup(name="group", members=["a"], exclude="enable", exclude_members=["a"]),
     ]:
-        result = normalize_vpn_phase2(FGConfig(
+        result = normalize_vpn_phase2(FortiGateConfig(
             addresses=[FGAddress(name="a", subnet="10.11.0.0 255.255.0.0")],
             address_groups=[group],
             ipsec_phase2=[FGIPsecPhase2(name="selector", src_addr_type="name", src_name="group")],

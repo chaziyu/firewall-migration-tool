@@ -1,12 +1,12 @@
 """Derived FortiOS SD-WAN membership; never mutate source records."""
 
-from ..model.sdwan import FGSDWAN, FGSDWANHealthCheck, FGSDWANMember, FGSDWANService
+from ..model.network.sdwan import FGSDWANSettings, FGSDWANHealthCheck, FGSDWANMember, FGSDWANService
 
 DEFAULT_SDWAN_ZONE = "virtual-wan-link"
 
 
 def resolve_sdwan_member_zone(
-    sdwan: FGSDWAN, member: FGSDWANMember,
+    sdwan: FGSDWANSettings, member: FGSDWANMember,
 ) -> tuple[str | None, str]:
     """Return the effective zone candidate and its resolution provenance.
 
@@ -40,7 +40,7 @@ def resolve_sdwan_member_zone(
     return name, "Unresolved"
 
 
-def sdwan_rule_values(sdwan: FGSDWAN, rule: FGSDWANService, order: int, version: str | None) -> dict:
+def sdwan_rule_values(sdwan: FGSDWANSettings, rule: FGSDWANService, order: int, version: str | None) -> dict:
     """Shared configured intent; never infer live selection or load balance."""
     mode = rule.mode
     origin = "Explicit" if mode is not None else "Not reported"
@@ -66,7 +66,7 @@ def sdwan_rule_values(sdwan: FGSDWAN, rule: FGSDWANService, order: int, version:
     }
 
 
-def sdwan_member_labels(sdwan: FGSDWAN, member_ids: list[int] | None) -> list[str]:
+def sdwan_member_labels(sdwan: FGSDWANSettings, member_ids: list[int] | None) -> list[str]:
     result = []
     for seq in member_ids or ():
         matches = [member for member in sdwan.members if member.seq_num == seq]
@@ -78,7 +78,7 @@ def sdwan_member_labels(sdwan: FGSDWAN, member_ids: list[int] | None) -> list[st
     return result
 
 
-def sdwan_health_values(sdwan: FGSDWAN, health: FGSDWANHealthCheck) -> dict:
+def sdwan_health_values(sdwan: FGSDWANSettings, health: FGSDWANHealthCheck) -> dict:
     # A health check with multiple targets cannot be represented by target #1.
     target = health.sla[0] if len(health.sla) == 1 else None
     return {
@@ -94,7 +94,7 @@ def sdwan_health_values(sdwan: FGSDWAN, health: FGSDWANHealthCheck) -> dict:
     }
 
 
-def sdwan_member_values(config, topology, sdwan: FGSDWAN, member: FGSDWANMember) -> dict:
+def sdwan_member_values(config, topology, sdwan: FGSDWANSettings, member: FGSDWANMember) -> dict:
     """Resolve exact same-VDOM interface and VPN ancestry without guessing by name."""
     scope = sdwan.vdom
     interfaces = [item for item in config.interfaces
@@ -202,7 +202,7 @@ def _format_zone_relationship(member_count: int) -> str:
     return "1 member" if member_count == 1 else f"{member_count} members"
 
 
-def sdwan_topology_rows(config, derived, sdwan: FGSDWAN, owner_id: str) -> list[dict]:
+def sdwan_topology_rows(config, derived, sdwan: FGSDWANSettings, owner_id: str) -> list[dict]:
     """Project configured SD-WAN network connectivity into a recursive tree.
 
     Includes zones, members, VPN underlays, physical parents, and aggregate

@@ -1,9 +1,11 @@
 """FortiGate source NAT and deterministic VIP/DNAT planning."""
 
+
 from typing import Any
 from dataclasses import replace
 from ipaddress import IPv4Address, IPv4Network
 
+from fwmigrate.vendors.fortigate.transform.address_families import ipv4_vips
 from fwmigrate.conversion.fortigate_to_palo_alto.models import PANMigrationStatus, PlannedNATRule
 from fwmigrate.vendors.fortigate.fortios.predefined_services import FORTIOS_PREDEFINED_TCP_UDP_SPECS
 from .policies import ipv6_match_warnings, snat_precedence_warnings
@@ -181,7 +183,7 @@ def _central_nat_review_scopes(source, source_inventory):
     Do not interpret enable, disable, unset or defaults as a migration approval.
     An unscoped/global control cannot safely be assigned to just one VDOM.
     """
-    scopes = {item.vdom or 'root' for item in getattr(source, 'central_snat', ())}
+    scopes = {item.vdom or 'root' for item in getattr(source, 'central_snat_rules', ())}
     for record in source_inventory or ():
         if record.source_path == 'system settings' and any(
                 command.key in {'central-nat', 'ngfw-mode'} for command in record.commands):
@@ -205,15 +207,15 @@ def plan_nat(source: Any, derived: Any, options: Any, *, explicit_all=None, sour
         explicit_all = explicit_all_vdoms(source)
     central_review = _central_nat_review_scopes(source, source_inventory)
     if None in central_review:
-        central_review.update((row.vdom or 'root') for row in (*source.policies, *getattr(source, 'central_snat', ()), *source.vips))
+        central_review.update((row.vdom or 'root') for row in (*source.firewall_policies, *getattr(source, 'central_snat_rules', ()), *ipv4_vips(source)))
         central_review.discard(None)
     central_review = {scope for scope in central_review if not (explicit_central_mode(source_inventory, scope) == 'disable'
-                      and not any((row.vdom or 'root') == scope for row in getattr(source, 'central_snat', ())))}
+                      and not any((row.vdom or 'root') == scope for row in getattr(source, 'central_snat_rules', ())))}
     central_enabled = {scope for scope in central_review if explicit_central_mode(source_inventory, scope) == 'enable'}
     central_warning = ('Central NAT configuration requires manual verification of source mode and ordered '
                        'translation semantics before policy NAT or VIP conversion')
     external_zones = getattr(options, 'conversion_settings', {}).get('vip_external_zones', {})
-    identities = {(vip.vdom or 'root', vip.name) for vip in getattr(source, 'vips', ())}
+    identities = {(vip.vdom or 'root', vip.name) for vip in ipv4_vips(source)}
     if any((vdom, name) not in identities for vdom, mappings in external_zones.items() for name in mappings):
         raise ValueError('VIP external zones must select current source VIP identities')
     service_names = {}
@@ -222,7 +224,7 @@ def plan_nat(source: Any, derived: Any, options: Any, *, explicit_all=None, sour
     for service in (*getattr(service_views, "services", ()), *getattr(service_views, "groups", ())):
         service_names.setdefault(service.vdom, set()).add(service.name)
     native_all = verified_native_all_scopes(source, derived, options)
-    policies = {(item.vdom or "root", item.policy_id): item for item in getattr(source, "policies", ())}
+    policies = {(item.vdom or "root", item.policy_id): item for item in getattr(source, 'firewall_policies', ())}
     zone_names = {(item.vdom or "root", item.name) for item in getattr(source, "zones", ())}
     precedence = snat_precedence_warnings(source, options, derived)
     result = plan_central_snat(source, options, source_inventory, central_review, explicit_all)
@@ -313,7 +315,7 @@ def plan_nat(source: Any, derived: Any, options: Any, *, explicit_all=None, sour
     vip_consumers = vip_policy_consumers(source, derived)
     vip_server_zones = {}
     vip_ext_zones = {}
-    for vip in getattr(source, "vips", ()):
+    for vip in ipv4_vips(source):
         vdom = vip.vdom or "root"
         consumers = vip_consumers.get((vdom, vip.name), ())
         referencing = [policy for policy, _ in consumers]
@@ -444,11 +446,11 @@ def _combine_policy_nat(source, rules):
     snats = [rule for rule in rules if rule.source_kind == 'source_nat']
     dnats = [rule for rule in rules if rule.source_kind == 'vip']
     if (not snats or len(snats) != len(dnats) or len(rules) != 2 * len(snats)
-            or len(source.policies) != len(snats) or len(snats) > 256):
+            or len(source.firewall_policies) != len(snats) or len(snats) > 256):
         return rules
     combined = []
     used = set()
-    for policy in source.policies:
+    for policy in source.firewall_policies:
         matches = [rule for rule in snats if (rule.source_vdom or 'root', rule.source_policy_id)
                    == (policy.vdom or 'root', policy.policy_id)]
         destinations = [rule for rule in dnats if (rule.source_vdom or 'root') == (policy.vdom or 'root')

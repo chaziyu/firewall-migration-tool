@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..model.interface import FGInterface
-from ..model.source import FGConfig
+from ..model.network.interface import FGInterface
+from ..model.config import FortiGateConfig
 
 from .sdwan import resolve_sdwan_member_zone
 from .references import (
@@ -84,7 +84,7 @@ class InterfaceTopology:
 
 
 def build_interface_topology(
-    config: FGConfig,
+    config: FortiGateConfig,
     *,
     references: ReferenceIndex | None = None,
     source_metadata=None,
@@ -150,7 +150,7 @@ def build_interface_topology(
         for member in zone.members:
             security_zones.setdefault((zone.vdom, member), []).append(zone.name)
     sdwan_zones: dict[tuple[str, str], list[str]] = {}
-    for sdwan in config.sdwans:
+    for sdwan in config.sdwan_settings:
         if sdwan.vdom is None:
             continue
         for member in sdwan.members:

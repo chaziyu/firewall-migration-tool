@@ -360,7 +360,7 @@ def _ssl_auth_rule_rows(context: _ExcelContext, headers: Sequence[str]) -> Itera
             yield row
 
 def _ike_settings_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    for item in context.config.system_ike:
+    for item in context.config.ike_settings:
         yield {
             "DH Keypair Cache": item.dh_keypair_cache, "DH Keypair Count": item.dh_keypair_count,
             "DH Keypair Throttle": item.dh_keypair_throttle, "DH Mode": item.dh_mode,

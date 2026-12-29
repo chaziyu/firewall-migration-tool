@@ -7,10 +7,9 @@ from typing import Any
 
 from fwmigrate.vendors.cisco_asa.derived import ASADerivedViews
 from fwmigrate.vendors.cisco_asa.model.source import CiscoASAConfig
-from fwmigrate.vendors.fortigate.model.source import FGConfig
-from fwmigrate.vendors.fortigate.model.route_static import (
-    route_has_internet_service, static_route_network, static_route_preference, static_route_zones,
-)
+from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
+from fwmigrate.vendors.fortigate.relationships.references.models import owned_vdom
+from fwmigrate.vendors.fortigate.model.routing.static_route import route_has_internet_service, static_route_network, static_route_preference, static_route_zones
 from fwmigrate.vendors.fortigate.exposure_context import ExposureContext
 from fwmigrate.vendors.palo_alto.model.source import PANOSConfig
 from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
@@ -102,7 +101,7 @@ def _pa_scope(row):
 
 
 def lookup_fortigate_route(
-    config: FGConfig,
+    config: FortiGateConfig,
     dest_ip: str,
     *,
     vdom: str | None = None,
@@ -124,9 +123,11 @@ def lookup_fortigate_route(
     addresses = {}
     groups = {}
     for addr in config.addresses:
-        addresses.setdefault((addr.vdom or "root", addr.name), []).append(addr)
+        if (owner := owned_vdom(addr)) is not None:
+            addresses.setdefault((owner, addr.name), []).append(addr)
     for group in config.address_groups:
-        groups.setdefault((group.vdom or "root", group.name), []).append(group)
+        if (owner := owned_vdom(group)) is not None:
+            groups.setdefault((owner, group.name), []).append(group)
 
     def networks(vdom_name, name, family, visited=frozenset()):
         key = (vdom_name, name)
@@ -157,7 +158,9 @@ def lookup_fortigate_route(
     candidates: list[dict[str, Any]] = []
 
     for iface in config.interfaces:
-        iface_vdom = iface.vdom or "root"
+        iface_vdom = owned_vdom(iface)
+        if iface_vdom is None:
+            continue
         vdom_set.add(iface_vdom)
         if vdom_filter and vdom_filter.lower() != "all" and iface_vdom.lower() != vdom_filter.lower():
             continue
@@ -203,7 +206,9 @@ def lookup_fortigate_route(
                 )
 
     for sr in config.static_routes:
-        sr_vdom = sr.vdom or "root"
+        sr_vdom = owned_vdom(sr)
+        if sr_vdom is None:
+            continue
         vdom_set.add(sr_vdom)
         if vdom_filter and vdom_filter.lower() != "all" and sr_vdom.lower() != vdom_filter.lower():
             continue
@@ -233,8 +238,8 @@ def lookup_fortigate_route(
         if is_blackhole:
             paths = [("blackhole", "Blackhole", sr.vrf or 0, None)]
         elif zones:
-            for sdwan in config.sdwans:
-                if (sdwan.vdom or "root") != sr_vdom or sdwan.status == "disable":
+            for sdwan in config.sdwan_settings:
+                if owned_vdom(sdwan) != sr_vdom or sdwan.status == "disable":
                     continue
                 for member in sdwan.members:
                     iface = context.interfaces.get((sr_vdom, member.interface))
@@ -281,8 +286,8 @@ def lookup_fortigate_route(
     best, ambiguous, multiple = _rank_configured(candidates, routing_contexts, lambda row: (row["vdom"], row["vrf"]))
     paths = sorted({c["interface"] for c in best if c["interface"] not in {"-", "blackhole"}})
     dynamic = any(
-        (not vdom_filter or vdom_filter.lower() == "all" or (row.vdom or "root").lower() == vdom_filter.lower())
-        for row in (*config.router_bgp, *config.router_ospf, *config.router_ospf6, *config.router_rip)
+        (not vdom_filter or vdom_filter.lower() == "all" or (owned_vdom(row) or "").lower() == vdom_filter.lower())
+        for row in (*config.bgp_settings, *config.ospf_settings, *config.ospf_ipv6_settings, *config.rip_settings)
     )
     ambiguous = ambiguous or bool(best and (best[0]["type"] == "SD-WAN" or best[0]["interface"] == "-"))
     if _resolve_dependencies:
@@ -291,7 +296,7 @@ def lookup_fortigate_route(
     active_pr = sum(
         1
         for pr in config.policy_routes
-        if (not vdom_filter or vdom_filter.lower() == "all" or (pr.vdom or "root").lower() == vdom_filter.lower())
+        if (not vdom_filter or vdom_filter.lower() == "all" or (owned_vdom(pr) or "").lower() == vdom_filter.lower())
         and (pr.status or "enable").strip().lower() not in ("disable", "disabled")
     )
 

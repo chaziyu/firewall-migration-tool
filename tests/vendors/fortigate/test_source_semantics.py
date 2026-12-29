@@ -6,7 +6,7 @@ from fwmigrate.vendors.fortigate.command_evaluator import CommandEvaluation
 from fwmigrate.vendors.fortigate import command_evaluator
 from fwmigrate.vendors.fortigate.extraction import common
 from fwmigrate.vendors.fortigate.extraction.source_metadata import capture_source_metadata
-from fwmigrate.vendors.fortigate.model.zone import FGZone
+from fwmigrate.vendors.fortigate.model.network.zone import FGZone
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.vendors.fortigate import parser as fortigate_parser
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
@@ -90,8 +90,8 @@ end
         header = f'#config-version=FG100E-{version}-FW-build1762-260128\n' if version else ''
         analysis = reporter.analyze_source(header + config)
         assert analysis.extracted.config.vips[0].type is None
-        assert analysis.extracted.config.policies[0].action is None
-        assert analysis.extracted.config.policies[1].action == 'accept'
+        assert analysis.extracted.config.firewall_policies[0].action is None
+        assert analysis.extracted.config.firewall_policies[1].action == 'accept'
         assert effective_value(analysis.derived, 'root', 'vip', 'web', 'type') == expected
         assert effective_value(analysis.derived, 'root', 'policy', 1, 'action') == ('deny' if version in {'7.2.13', '7.4.6'} else None)
         assert effective_value(analysis.derived, 'root', 'policy', 2, 'action') is None
@@ -136,7 +136,7 @@ def test_policy_absent_selectors_remain_unconfigured():
     next
 end
 ''')
-    policy = analysis.extracted.config.policies[0]
+    policy = analysis.extracted.config.firewall_policies[0]
 
     assert policy.srcintf is None
     assert policy.dstintf is None
@@ -154,7 +154,7 @@ def test_policy_unset_removes_the_source_value():
     next
 end
 ''')
-    policy = analysis.extracted.config.policies[0]
+    policy = analysis.extracted.config.firewall_policies[0]
 
     assert policy.srcaddr is None
     assert "srcaddr" not in policy.explicit_fields

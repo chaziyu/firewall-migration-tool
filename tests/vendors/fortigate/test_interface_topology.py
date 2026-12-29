@@ -1,12 +1,12 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 import unittest
 from fwmigrate.vendors.fortigate.derived import build_derived_views
 from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
-from fwmigrate.vendors.fortigate.model.interface import FGInterface
-from fwmigrate.vendors.fortigate.model.priority_sections import FGVirtualSwitch, FGVirtualSwitchPort
-from fwmigrate.vendors.fortigate.model.sdwan import FGSDWAN, FGSDWANMember
-from fwmigrate.vendors.fortigate.model.source import FGConfig
-from fwmigrate.vendors.fortigate.model.zone import FGZone
+from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
+from fwmigrate.vendors.fortigate.model.switching.local_switch import FGVirtualSwitch, FGVirtualSwitchPort
+from fwmigrate.vendors.fortigate.model.network.sdwan import FGSDWANSettings, FGSDWANMember
+from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
+from fwmigrate.vendors.fortigate.model.network.zone import FGZone
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.vendors.fortigate.relationships.interface_topology import build_interface_topology
 from fwmigrate.vendors.fortigate.relationships.references import build_reference_index
@@ -31,7 +31,7 @@ end
 
 class InterfaceTopologyTest(unittest.TestCase):
     def test_duplicate_interface_members_are_not_resolved_by_first_index_entry(self):
-        config = FGConfig(interfaces=[
+        config = FortiGateConfig(interfaces=[
             FGInterface(name="port1", vdom="root", type="physical"),
             FGInterface(name="port1", vdom="root", type="physical"),
             FGInterface(name="agg1", vdom="root", type="aggregate", members=["port1"]),
@@ -47,7 +47,7 @@ class InterfaceTopologyTest(unittest.TestCase):
         self.assertTrue(any("Parent interface 'port1' was ambiguous" in issue for issue in vlan.issues))
 
     def test_duplicate_fortilink_interface_identity_does_not_select_split_definition(self):
-        config = FGConfig(interfaces=[
+        config = FortiGateConfig(interfaces=[
             FGInterface(name="port1", vdom="root", type="physical"),
             FGInterface(name="port2", vdom="root", type="physical"),
             FGInterface(name="fortilink-a", vdom="root", type="aggregate", members=["port1", "port2"],
@@ -62,7 +62,7 @@ class InterfaceTopologyTest(unittest.TestCase):
         self.assertFalse(any("FG-FORTILINK-SPLIT-MEMBER-COUNT" in item for item in messages))
 
     def test_hierarchy_memberships_resolve_in_scope_and_preserve_uncertain_edges(self):
-        config = FGConfig(
+        config = FortiGateConfig(
             interfaces=[
                 FGInterface(name="agg1", type="aggregate", members=["port1", "conflicted"]),
                 FGInterface(name="port1"),
@@ -79,7 +79,7 @@ class InterfaceTopologyTest(unittest.TestCase):
             ],
             virtual_switches=[FGVirtualSwitch(name="switch1", vdom="root", ports=[FGVirtualSwitchPort(name="port3")])],
             zones=[FGZone(name="inside", vdom="root", members=["port1"])],
-            sdwans=[FGSDWAN(vdom="root", members=[FGSDWANMember(interface="port1", zone="wan-zone")])],
+            sdwan_settings=[FGSDWANSettings(vdom="root", members=[FGSDWANMember(interface="port1", zone="wan-zone")])],
         )
         topology = build_interface_topology(config)
         by_key = {(entry.vdom, entry.name): entry for entry in topology.interfaces if entry.name not in {"duplicate"}}
@@ -142,7 +142,7 @@ end
         ))
 
     def test_standalone_logical_interfaces_do_not_report_missing_parents(self):
-        config = FGConfig(
+        config = FortiGateConfig(
             interfaces=[
                 FGInterface(name="l2t.root", type="tunnel"),
                 FGInterface(name="naf.root", type="tunnel"),
@@ -186,7 +186,7 @@ end
         self.assertEqual(by_name["agg1"].physical_interfaces, ("port1", "port2"))
 
     def test_physical_resolution_reuses_completed_acyclic_interfaces(self):
-        config = FGConfig(
+        config = FortiGateConfig(
             interfaces=[
                 FGInterface(name="port1"),
                 FGInterface(name="agg1", type="aggregate", members=["port1"]),
@@ -216,7 +216,7 @@ end
         self.assertEqual(references.get_calls, 5)
 
     def test_physical_resolution_cache_does_not_hide_cycles(self):
-        config = FGConfig(
+        config = FortiGateConfig(
             interfaces=[
                 FGInterface(name="cycle-a", type="vlan", interface="cycle-b"),
                 FGInterface(name="cycle-b", type="vlan", interface="cycle-a"),
@@ -230,7 +230,7 @@ end
         self.assertTrue(any("cycle" in issue.lower() for issue in by_name["cycle-b"].issues))
 
     def test_invalid_membership_is_scoped_and_reviewable(self):
-        config = FGConfig(
+        config = FortiGateConfig(
             interfaces=[
                 FGInterface(name="port1", vdom="a"),
                 FGInterface(name="agg1", vdom="a", type="aggregate", members=[]),

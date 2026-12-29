@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import io
 
@@ -197,7 +197,7 @@ def test_fortigate_metrics_are_detailed_without_source_values():
     assert metrics.metadata["source_byte_count"] == len(SOURCE.encode())
     assert metrics.metadata["section_index_entries"] >= 1
     assert metrics.metadata["source_object_count"] == len(analysis.extracted.source_objects)
-    assert metrics.metadata["typed_object_count"] == 1
+    assert metrics.metadata["typed_object_count"] == 2
     assert metrics.metadata["validation_issue_count"] == len(analysis.validation.issues)
     assert {stage.stage for stage in metrics.stages} >= {
         "fortigate_parse",
@@ -415,10 +415,12 @@ def test_fortigate_unsupported_source_is_preserved_without_failing_preview():
 
 from fwmigrate.vendors.fortigate.derived import build_derived_views
 from fwmigrate.vendors.fortigate.extraction.coverage import build_typed_source_inventory
-from fwmigrate.vendors.fortigate.model.multicast import FGMulticastAddress, FGMulticastPolicy
-from fwmigrate.vendors.fortigate.model.selected_sections import FGFSSOServer
-from fwmigrate.vendors.fortigate.model.source import FGConfig
-from fwmigrate.vendors.fortigate.model.user import FGFSSOGroup, FGUserGroup
+from fwmigrate.vendors.fortigate.model.objects.address import FGMulticastAddress
+from fwmigrate.vendors.fortigate.model.firewall.multicast import FGMulticastPolicy
+from fwmigrate.vendors.fortigate.model.identity.fsso import FGFSSOServer
+from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
+from fwmigrate.vendors.fortigate.model.identity.fsso import FGFSSOGroup
+from fwmigrate.vendors.fortigate.model.identity.user import FGUserGroup
 
 
 def test_fsso_groups_extract_and_link_within_vdom_and_report_to_excel():
@@ -483,7 +485,7 @@ end
 
 
 def test_fsso_resolution_and_multicast_references_are_vdom_and_family_scoped():
-    config = FGConfig(
+    config = FortiGateConfig(
         fsso_servers=[FGFSSOServer(name="dc", vdom="root"), FGFSSOServer(name="dc", vdom="blue")],
         fsso_groups=[
             FGFSSOGroup(name="team", vdom="root", server_name="dc"),
@@ -538,7 +540,7 @@ def test_webfilter_parent_settings_preserve_known_unknown_and_unset_fields():
 end
 '''
     analysis = FortiGateSourceReporter().analyze_source(source)
-    profiles = {item.name: item for item in analysis.extracted.config.webfilter_profiles}
+    profiles = {item.name: item for item in analysis.extracted.config.web_filter_profiles}
     settings = profiles["populated"].ftgd_wf
     assert settings is not None
     assert settings.options == ["error-allow"]

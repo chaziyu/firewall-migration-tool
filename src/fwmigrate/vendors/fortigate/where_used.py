@@ -5,6 +5,11 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
+from fwmigrate.vendors.fortigate.transform.address_families import (
+    ipv4_ip_pools,
+    ipv4_vip_groups,
+    ipv4_vips,
+)
 from fwmigrate.analysis.objects.ip_index import IPIntervalIndex
 from fwmigrate.analysis.objects.reference_graph import ReferenceGraphIndex
 from fwmigrate.analysis.objects.ip_match import (
@@ -14,14 +19,14 @@ from fwmigrate.analysis.objects.ip_match import (
     query_matches_ip_text,
     query_matches_name,
 )
-from .model.source import FGConfig
+from .model.config import FortiGateConfig
 
 
 def _vdom_of(item: Any) -> str:
     return getattr(item, "vdom", None) or "root"
 
 
-def _get_fg_ip_index(config: FGConfig, derived_cache=None, cache_key=None) -> tuple[IPIntervalIndex, list[tuple[int, str, str]]]:
+def _get_fg_ip_index(config: FortiGateConfig, derived_cache=None, cache_key=None) -> tuple[IPIntervalIndex, list[tuple[int, str, str]]]:
     def _build() -> tuple[IPIntervalIndex, list[tuple[int, str, str]]]:
         records: list[tuple[int, str]] = []
         meta: list[tuple[int, str, str]] = []
@@ -51,7 +56,7 @@ def _parse_node_key(node_id: str) -> tuple[str, str]:
     return vdom, name
 
 
-def _get_group_graph(config: FGConfig, derived_cache=None, cache_key=None) -> ReferenceGraphIndex:
+def _get_group_graph(config: FortiGateConfig, derived_cache=None, cache_key=None) -> ReferenceGraphIndex:
     def _build() -> ReferenceGraphIndex:
         nodes: list[tuple[str, str, str, str, bool]] = []
         edges: list[tuple[str, str, str, str, str]] = []
@@ -61,7 +66,7 @@ def _get_group_graph(config: FGConfig, derived_cache=None, cache_key=None) -> Re
             nodes.append((src_id, vdom, "address_group", grp.name, True))
             for member in grp.members or ():
                 edges.append((src_id, _node_key(vdom, member), "addrgrp_member", "members", "resolved"))
-        for vgrp in config.vip_groups:
+        for vgrp in ipv4_vip_groups(config):
             vdom = _vdom_of(vgrp)
             src_id = _node_key(vdom, vgrp.name)
             nodes.append((src_id, vdom, "vip_group", vgrp.name, True))
@@ -97,7 +102,7 @@ def _match_ref_list(
     return reasons
 
 
-def search_fortigate_where_used(config: FGConfig, query_text: str, *, derived_cache=None, cache_key=None) -> dict[str, Any]:
+def search_fortigate_where_used(config: FortiGateConfig, query_text: str, *, derived_cache=None, cache_key=None) -> dict[str, Any]:
     """Resolve IP/CIDR/range/object references across FortiGate configuration layers."""
     query = parse_where_used_query(query_text)
     matched_by_vdom: dict[str, dict[str, str]] = defaultdict(dict)
@@ -152,7 +157,7 @@ def search_fortigate_where_used(config: FGConfig, query_text: str, *, derived_ca
             })
 
     vip_direct_matches: dict[tuple[str, str], str] = {}
-    for vip in config.vips:
+    for vip in ipv4_vips(config):
         vdom = _vdom_of(vip)
         reasons = []
         if r := query_matches_name(query, vip.name):
@@ -178,7 +183,7 @@ def search_fortigate_where_used(config: FGConfig, query_text: str, *, derived_ca
             _add_match(matched_by_vdom, vdom, vip.name, reason_text)
 
     pool_direct_matches: dict[tuple[str, str], str] = {}
-    for pool in config.ip_pools:
+    for pool in ipv4_ip_pools(config):
         vdom = _vdom_of(pool)
         reasons = []
         if r := query_matches_name(query, pool.name):
@@ -239,7 +244,7 @@ def search_fortigate_where_used(config: FGConfig, query_text: str, *, derived_ca
                                 changed = True
 
     vip_group_reasons: dict[tuple[str, str], list[str]] = defaultdict(list)
-    for vgrp in config.vip_groups:
+    for vgrp in ipv4_vip_groups(config):
         vdom = _vdom_of(vgrp)
         if r := query_matches_name(query, vgrp.name):
             vip_group_reasons[(vdom, vgrp.name)].append(r)
@@ -262,7 +267,7 @@ def search_fortigate_where_used(config: FGConfig, query_text: str, *, derived_ca
                 reachable_vip_groups.add(_parse_node_key(dep_id))
         if reachable_vip_groups:
             candidate_vgrps = [
-                vgrp for vgrp in config.vip_groups
+                vgrp for vgrp in ipv4_vip_groups(config)
                 if (_vdom_of(vgrp), vgrp.name) in reachable_vip_groups
             ]
             changed = True
@@ -281,7 +286,7 @@ def search_fortigate_where_used(config: FGConfig, query_text: str, *, derived_ca
                                 changed = True
 
     # Also match VIPs referencing matched address objects via extaddr / mapped_addr
-    for vip in config.vips:
+    for vip in ipv4_vips(config):
         vdom = _vdom_of(vip)
         vdom_matches = matched_by_vdom[vdom]
         extra_reasons: list[str] = []
@@ -309,7 +314,7 @@ def search_fortigate_where_used(config: FGConfig, query_text: str, *, derived_ca
 
     # 3. NAT / VIP / IP Pools
     nat_rows: list[dict[str, Any]] = []
-    for vip in config.vips:
+    for vip in ipv4_vips(config):
         vdom = _vdom_of(vip)
         if (vdom, vip.name) in vip_direct_matches:
             nat_rows.append({
@@ -320,7 +325,7 @@ def search_fortigate_where_used(config: FGConfig, query_text: str, *, derived_ca
                 "mapped": ", ".join(vip.mappedip) or vip.mapped_addr or None,
                 "match_reason": vip_direct_matches[(vdom, vip.name)],
             })
-    for vgrp in config.vip_groups:
+    for vgrp in ipv4_vip_groups(config):
         vdom = _vdom_of(vgrp)
         if (vdom, vgrp.name) in vip_group_reasons:
             nat_rows.append({
@@ -331,7 +336,7 @@ def search_fortigate_where_used(config: FGConfig, query_text: str, *, derived_ca
                 "mapped": ", ".join(vgrp.members),
                 "match_reason": "; ".join(dict.fromkeys(vip_group_reasons[(vdom, vgrp.name)])),
             })
-    for pool in config.ip_pools:
+    for pool in ipv4_ip_pools(config):
         vdom = _vdom_of(pool)
         if (vdom, pool.name) in pool_direct_matches:
             nat_rows.append({
@@ -342,7 +347,7 @@ def search_fortigate_where_used(config: FGConfig, query_text: str, *, derived_ca
                 "mapped": f"{pool.source_startip}-{pool.source_endip}" if pool.source_startip else None,
                 "match_reason": pool_direct_matches[(vdom, pool.name)],
             })
-    for csnat in config.central_snat:
+    for csnat in config.central_snat_rules:
         vdom = _vdom_of(csnat)
         vdom_matches = matched_by_vdom[vdom]
         reasons = []
@@ -361,7 +366,7 @@ def search_fortigate_where_used(config: FGConfig, query_text: str, *, derived_ca
 
     # 4. Firewall / Security & Proxy Policies
     policy_rows: list[dict[str, Any]] = []
-    for pol in config.policies:
+    for pol in config.firewall_policies:
         vdom = _vdom_of(pol)
         vdom_matches = matched_by_vdom[vdom]
         reasons = []

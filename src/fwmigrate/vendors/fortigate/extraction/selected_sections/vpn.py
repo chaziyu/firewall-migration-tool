@@ -4,12 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ...model.selected_sections import (
-    FGKMIPServer, FGKMIPServerEntry, FGCertificate,
-)
-from ...model.priority_sections import (
-    FGSystemIKE, FGSystemIKEDHGroup,
-)
+from ...model.certificates.kmip import FGKMIPServer, FGKMIPServerEntry
+from ...model.certificates.certificate import FGCertificate
+from ...model.vpn.ike import FGIKESettings, FGSystemIKEDHGroup
 from ..common import (
     evaluate_config, evaluate_edit, get_child_config,
     iter_section_configs, iter_section_edits, source_model_kwargs,
@@ -29,7 +26,7 @@ def _extract_kmip(tree, config):
     path = "vpn kmip-server"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGKMIPServer, name=source.edit.name, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGKMIPServer, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["password_configured"] = _secret_present(source.edit, "password")
         values["raw_extra"].pop("password", None)
         server_list = get_child_config(source.edit, "server-list")
@@ -46,7 +43,7 @@ def _extract_system_ike(tree, config):
     path = "system ike"
     for source in iter_section_configs(tree, path):
         evaluation = evaluate_config(path, source.config)
-        values = source_model_kwargs(evaluation, model_type=FGSystemIKE)
+        values = source_model_kwargs(evaluation, model_type=FGIKESettings, source_scope=source.source_scope, source_parents=source.parent_objects)
         for child in source.config.children:
             if not child.name.startswith("dh-group-"):
                 continue
@@ -56,14 +53,14 @@ def _extract_system_ike(tree, config):
             )
             child_values["group"] = child.name.removeprefix("dh-group-")
             values.setdefault("dh_groups", []).append(FGSystemIKEDHGroup(**child_values))
-        config.system_ike.append(FGSystemIKE(**values))
+        config.ike_settings.append(FGIKESettings(**values))
 
 def _extract_certificates(tree, config, store: str):
     for prefix in ("vpn certificate", "certificate"):
         path = f"{prefix} {store}"
         for source in iter_section_edits(tree, path):
             evaluation = evaluate_edit(path, source.edit)
-            values = source_model_kwargs(evaluation, model_type=FGCertificate, name=source.edit.name, vdom=source.vdom)
+            values = source_model_kwargs(evaluation, model_type=FGCertificate, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
             values["store"] = store
             values["private_key_configured"] = _secret_present(source.edit, "private-key")
             values["password_configured"] = _secret_present(source.edit, "password") or _secret_present(source.edit, "passphrase")

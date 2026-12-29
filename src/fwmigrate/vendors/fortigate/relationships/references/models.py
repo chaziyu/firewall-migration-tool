@@ -10,6 +10,8 @@ from ...fortios.predefined_services import is_predefined_service_reference
 
 
 
+from ...model.common.scope import FGSourceScope, source_scope
+
 class ReferenceKind(str, Enum):
     INTERFACE = "interface"
     ZONE = "zone"
@@ -94,7 +96,7 @@ class ReferenceKind(str, Enum):
 @dataclass(frozen=True, slots=True)
 class ResolvedReference:
     kind: ReferenceKind
-    vdom: str
+    vdom: str | None
     name: str
     target: Any | None
 
@@ -103,19 +105,50 @@ class ResolvedReference:
 @dataclass(frozen=True, slots=True)
 class BrokenReference:
     source_kind: str
-    source_vdom: str
+    source_vdom: str | None
     source_name: str
     source_field: str
 
     reference: str
 
     expected_kinds: tuple[ReferenceKind, ...]
+    resolution_status: str = "Missing"
 
 @dataclass(frozen=True, slots=True)
 class DuplicateObject:
     kind: ReferenceKind
     vdom: str
     name: str
+
+@dataclass(frozen=True, slots=True)
+class ScopedReferenceKey:
+    scope: FGSourceScope
+    kind: ReferenceKind
+    name: str
+
+
+def reference_scope_for(obj, *, interface: bool = False) -> FGSourceScope:
+    """Return visibility scope, keeping interface ownership separate from CLI location."""
+    lexical = getattr(obj, "source_scope", None)
+    if lexical is None:
+        lexical = source_scope(getattr(obj, "cli_scope", "vdom"),
+                               getattr(obj, "cli_vdom", getattr(obj, "vdom", None))
+                               if getattr(obj, "cli_scope", "vdom") != "global" else None)
+    if interface:
+        if lexical.kind == "unknown":
+            return lexical
+        owner = getattr(obj, "vdom", None)
+        if lexical.kind == "global" and "vdom" not in getattr(obj, "explicit_fields", set()):
+            return FGSourceScope(kind="unknown")
+        return source_scope("vdom", owner) if owner else FGSourceScope(kind="unknown")
+    return lexical
+
+
+def owned_vdom(obj) -> str | None:
+    """Return an established VDOM owner, including explicit interface ownership."""
+    from ...model.network.interface import FGInterface
+    return reference_scope_for(obj, interface=isinstance(obj, FGInterface)).vdom
+
 
 @dataclass(slots=True)
 class ReferenceIndex:
@@ -137,14 +170,33 @@ class ReferenceIndex:
         default_factory=set
     )
 
+    scoped_objects: dict[ScopedReferenceKey, Any] = dataclass_field(default_factory=dict)
+    scoped_duplicates: set[ScopedReferenceKey] = dataclass_field(default_factory=set)
+
     def add(
         self,
         kind: ReferenceKind,
         *,
-        vdom: str,
+        vdom: str | None,
         name: str,
         target: Any,
+        scope: FGSourceScope | None = None,
     ) -> None:
+        scope = scope or source_scope("vdom", vdom)
+        if scope.kind == "unknown" or not name:
+            return
+        scoped_key = ScopedReferenceKey(scope, kind, name)
+        if scoped_key in self.scoped_objects:
+            self.scoped_duplicates.add(scoped_key)
+            label = scope.vdom if scope.kind == "vdom" else "global"
+            self.duplicates.append(DuplicateObject(kind=kind, vdom=label, name=name))
+            if scope.kind == "vdom":
+                self.duplicate_keys.add((kind, scope.vdom, name))
+            return
+        self.scoped_objects[scoped_key] = target
+        if scope.kind != "vdom":
+            return
+        vdom = scope.vdom
         bucket = self.objects.setdefault(
             kind,
             {},
@@ -163,62 +215,43 @@ class ReferenceIndex:
 
         bucket[key] = target
 
-    def get(
-        self,
-        kind: ReferenceKind,
-        *,
-        vdom: str,
-        name: str,
-    ) -> Any | None:
-        return self.objects.get(
-            kind,
-            {},
-        ).get(
-            (
-                vdom,
-                name,
-            )
-        )
+    def lookup(self, kind: ReferenceKind, *, scope: FGSourceScope, name: str):
+        """Return a status and target for an exact visibility scope."""
+        if scope.kind == "unknown":
+            return "Scope unverified", None
+        key = ScopedReferenceKey(scope, kind, name)
+        if key in self.scoped_duplicates:
+            return "Ambiguous", None
+        target = self.scoped_objects.get(key)
+        return ("Resolved", target) if target is not None else ("Missing", None)
 
-    def resolve_any(
-        self,
-        *,
-        vdom: str,
-        name: str,
-        kinds: Iterable[ReferenceKind],
-    ) -> ResolvedReference | None:
+    def get(self, kind: ReferenceKind, *, vdom: str | None, name: str) -> Any | None:
+        return self.lookup(kind, scope=source_scope("vdom", vdom), name=name)[1]
+
+    def resolve_any(self, *, vdom: str | None, name: str,
+                    kinds: Iterable[ReferenceKind]) -> ResolvedReference | None:
+        return self.resolve_any_in_scope(scope=source_scope("vdom", vdom), name=name, kinds=kinds)
+
+    def resolve_any_in_scope(self, *, scope: FGSourceScope, name: str,
+                             kinds: Iterable[ReferenceKind]) -> ResolvedReference | None:
+        if scope.kind == "unknown":
+            return None
         kinds = tuple(kinds)
-
-        implicit = _implicit_reference(
-            name,
-            kinds,
-        )
-
-        if implicit is not None:
-            return ResolvedReference(
-                kind=implicit,
-                vdom=vdom,
-                name=name,
-                target=None,
-                predefined=True,
-            )
-
+        matches = []
         for kind in kinds:
-            target = self.get(
-                kind,
-                vdom=vdom,
-                name=name,
-            )
+            status, target = self.lookup(kind, scope=scope, name=name)
+            if status == "Ambiguous":
+                return None
+            if status == "Resolved":
+                matches.append(ResolvedReference(kind, scope.vdom, name, target))
+        if len(matches) == 1:
+            return matches[0]
+        if matches:
+            return None
+        # Built-ins are VDOM policy selectors, never global object visibility.
+        implicit = _implicit_reference(name, kinds) if scope.kind == "vdom" else None
+        return ResolvedReference(implicit, scope.vdom, name, None, True) if implicit else None
 
-            if target is not None:
-                return ResolvedReference(
-                    kind=kind,
-                    vdom=vdom,
-                    name=name,
-                    target=target,
-                )
-
-        return None
 
 @dataclass(frozen=True, slots=True)
 class RemoteGroupMatch:

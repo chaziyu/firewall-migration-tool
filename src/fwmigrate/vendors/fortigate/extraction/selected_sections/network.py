@@ -4,22 +4,24 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ...model.route_static import FGDNSDatabase, FGDNSDatabaseEntry
-from ...model.selected_sections import (
-    FGNACPolicy, FGSDNProxy, FGRouterBGP, FGBGPNeighbor, FGBGPNetwork, FGBGPRedistribute,
-    FGRouterOSPF, FGOSPFArea, FGOSPFInterface, FGOSPFNetwork, FGOSPFRedistribute,
-    FGPolicyRoute, FGPrefixList, FGPrefixListRule,
-    FGRouteMap, FGRouteMapRule, FGASPathList, FGASPathListRule,
-    FGCommunityList, FGCommunityListRule,
-    FGRouterMulticast, FGMulticastInterface, FGSystemIPAM, FGIPAMPool, FGIPAMRule, FGIPAMExclusion, FGFortiExtender,
-    FGWirelessVAP, FGWirelessWTP, FGWirelessWTPProfile, FGWirelessWTPProfilePlatform, FGManagedSwitch, FGManagedSwitchPort, FGFortiLinkSettings, FGFortiLinkNACPorts,
-)
-from ...model.priority_sections import (
-    FGDHCPv6Server,
-    FGDHCPv6Range, FGDHCPv6PrefixRange, FGDHCPv6Option,
-    FGVirtualSwitch, FGVirtualSwitchPort,
-)
+from ...model.system.dns import FGDNSDatabase, FGDNSDatabaseEntry
+from ...model.identity.nac import FGNACPolicy
+from ...model.network.sdn import FGSDNProxy
+from ...model.routing.bgp import FGBGPSettings, FGBGPNeighbor, FGBGPNetwork, FGBGPRedistribute
+from ...model.routing.ospf import FGOSPFSettings, FGOSPFArea, FGOSPFInterface, FGOSPFNetwork, FGOSPFRedistribute
+from ...model.routing.policy_route import FGPolicyRoute
+from ...model.routing.filters import FGPrefixList, FGPrefixListRule, FGRouteMap, FGRouteMapRule, FGASPathList, FGASPathListRule, FGCommunityList, FGCommunityListRule
+from ...model.routing.multicast import FGRouterMulticast, FGMulticastInterface
+from ...model.network.ipam import FGSystemIPAM, FGIPAMPool, FGIPAMRule, FGIPAMExclusion
+from ...model.network.fortiextender import FGFortiExtender
+from ...model.wireless.controller import FGWirelessVAP, FGWirelessWTP
+from ...model.wireless.profiles import FGWirelessWTPProfile, FGWirelessWTPProfilePlatform
+from ...model.switching.managed_switch import FGManagedSwitch, FGManagedSwitchPort
+from ...model.switching.fortilink import FGFortiLinkSettings, FGFortiLinkNACPorts
+from ...model.network.dhcp_ipv6 import FGDHCPv6Server, FGDHCPv6Range, FGDHCPv6PrefixRange, FGDHCPv6Option
+from ...model.switching.local_switch import FGVirtualSwitch, FGVirtualSwitchPort
 from ...nodes import ConfigNode
+from ...model.common.scope import source_scope
 from ..common import (
     evaluate_config, evaluate_edit, evaluate_edit_sequence, get_child_config,
     iter_grouped_section_edits, iter_section_configs, iter_section_edits, source_model_kwargs,
@@ -40,7 +42,7 @@ def _extract_sdn_proxy(tree, config):
     path = "system sdn-proxy"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGSDNProxy, name=source.edit.name, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGSDNProxy, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["password_configured"] = _secret_present(source.edit, "password")
         values["raw_extra"].pop("password", None)
         config.sdn_proxies.append(FGSDNProxy(**values))
@@ -51,10 +53,10 @@ def _extract_system_ipam(tree, config):
     for source in iter_section_configs(tree, path):
         groups.setdefault((source.cli_scope, source.vdom), []).append(source.config)
     combined_configs = []
-    for (_, vdom), blocks in groups.items():
+    for (cli_scope, vdom), blocks in groups.items():
         combined = ConfigNode(name=path, commands=[command for block in blocks for command in block.commands])
         combined_configs.append(combined)
-        values = source_model_kwargs(evaluate_config(path, combined), model_type=FGSystemIPAM, vdom=vdom)
+        values = source_model_kwargs(evaluate_config(path, combined), model_type=FGSystemIPAM, vdom=vdom, source_scope=source_scope(cli_scope, vdom))
         for section, model, field in (("pools", FGIPAMPool, "pools"), ("rules", FGIPAMRule, "rules")):
             grouped = {}
             for block in blocks:
@@ -76,7 +78,7 @@ def _extract_system_ipam(tree, config):
                         _assign_numeric_id(sub, subname)
                         attrs.setdefault("exclusions", []).append(FGIPAMExclusion(**sub))
                 values.setdefault(field, []).append(model(**attrs))
-        config.system_ipam.append(FGSystemIPAM(**values))
+        config.ipam_settings.append(FGSystemIPAM(**values))
 
 def _extract_router_bgp(tree, config):
     path = "router bgp"
@@ -85,9 +87,9 @@ def _extract_router_bgp(tree, config):
             continue
         evaluation = evaluate_config(path, source.config)
         values = source_model_kwargs(
-            evaluation, model_type=FGRouterBGP, vdom=source.vdom,
+            evaluation, model_type=FGBGPSettings, vdom=source.vdom,
             field_map={"as": "bgp_as"},
-        )
+            source_scope=source.source_scope, source_parents=source.parent_objects)
         for child_name, field_name, sub_path in (
             ("neighbor", "neighbors", f"{path} neighbor"),
             ("neighbor-group", "neighbor_groups", f"{path} neighbor-group"),
@@ -125,7 +127,7 @@ def _extract_router_bgp(tree, config):
                     child_eval = evaluate_edit(sub_path, edit)
                     child_values = source_model_kwargs(child_eval, model_type=FGBGPRedistribute, name=edit.name)
                     values[field_name].append(FGBGPRedistribute(**child_values))
-        config.router_bgp.append(FGRouterBGP(**values))
+        config.bgp_settings.append(FGBGPSettings(**values))
 
 def _extract_router_ospf(tree, config):
     path = "router ospf"
@@ -133,7 +135,7 @@ def _extract_router_ospf(tree, config):
         if not _has_config_evidence(source.config):
             continue
         evaluation = evaluate_config(path, source.config)
-        values = source_model_kwargs(evaluation, model_type=FGRouterOSPF, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGOSPFSettings, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         area_cfg = get_child_config(source.config, "area")
         if area_cfg is not None:
             values["areas"] = []
@@ -166,12 +168,12 @@ def _extract_router_ospf(tree, config):
                 child_eval = evaluate_edit(f"{path} redistribute", edit)
                 child_values = source_model_kwargs(child_eval, model_type=FGOSPFRedistribute, name=edit.name)
                 values["redistribute"].append(FGOSPFRedistribute(**child_values))
-        config.router_ospf.append(FGRouterOSPF(**values))
+        config.ospf_settings.append(FGOSPFSettings(**values))
 
 def _extract_policy_routes(tree, config, path: str, address_family: str):
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGPolicyRoute, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGPolicyRoute, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["address_family"] = address_family
         _assign_numeric_id(values, source.edit.name, "seq_num")
         config.policy_routes.append(FGPolicyRoute(**values))
@@ -179,7 +181,7 @@ def _extract_policy_routes(tree, config, path: str, address_family: str):
 def _extract_prefix_lists(tree, config, path: str, address_family: str):
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGPrefixList, name=source.edit.name, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGPrefixList, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["address_family"] = address_family
         rule_cfg = get_child_config(source.edit, "rule")
         if rule_cfg is not None:
@@ -195,7 +197,7 @@ def _extract_route_maps(tree, config):
     path = "router route-map"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGRouteMap, name=source.edit.name, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGRouteMap, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         rule_cfg = get_child_config(source.edit, "rule")
         if rule_cfg is not None:
             values["rules"] = []
@@ -210,7 +212,7 @@ def _extract_aspath_lists(tree, config):
     path = "router aspath-list"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGASPathList, name=source.edit.name, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGASPathList, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         rule_cfg = get_child_config(source.edit, "rule")
         if rule_cfg is not None:
             values["rules"] = []
@@ -219,13 +221,13 @@ def _extract_aspath_lists(tree, config):
                 child_values = source_model_kwargs(child_eval, model_type=FGASPathListRule)
                 _assign_numeric_id(child_values, edit.name)
                 values["rules"].append(FGASPathListRule(**child_values))
-        config.aspath_lists.append(FGASPathList(**values))
+        config.as_path_lists.append(FGASPathList(**values))
 
 def _extract_community_lists(tree, config):
     path = "router community-list"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGCommunityList, name=source.edit.name, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGCommunityList, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         rule_cfg = get_child_config(source.edit, "rule")
         if rule_cfg is not None:
             values["rules"] = []
@@ -242,7 +244,7 @@ def _extract_router_multicast(tree, config):
         if not _has_config_evidence(source.config):
             continue
         evaluation = evaluate_config(path, source.config)
-        values = source_model_kwargs(evaluation, model_type=FGRouterMulticast, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGRouterMulticast, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         intf_cfg = get_child_config(source.config, "interface")
         if intf_cfg is not None:
             values["interfaces"] = []
@@ -256,7 +258,7 @@ def _extract_fortiextenders(tree, config):
     path = "extender-controller extender"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGFortiExtender, name=source.edit.name, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGFortiExtender, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["login_password_configured"] = _secret_present(source.edit, "login-password")
         values["raw_extra"].pop("login-password", None)
         config.fortiextenders.append(FGFortiExtender(**values))
@@ -266,7 +268,7 @@ def _extract_dhcp6_servers(tree, config):
     for source in iter_section_edits(tree, path):
         values = source_model_kwargs(
             evaluate_edit(path, source.edit), model_type=FGDHCPv6Server, vdom=source.vdom,
-        )
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         _assign_numeric_id(values, source.edit.name)
         for child_name, field, model_type in (
             ("ip-range", "ip_ranges", FGDHCPv6Range),
@@ -284,7 +286,7 @@ def _extract_dhcp6_servers(tree, config):
                 _assign_numeric_id(item, edit.name)
                 rows.append(model_type(**item))
             values[field] = rows
-        config.dhcp6_servers.append(FGDHCPv6Server(**values))
+        config.dhcp_servers.append(FGDHCPv6Server(**values))
 
 def _extract_virtual_switches(tree, config):
     path = "system virtual-switch"
@@ -292,7 +294,7 @@ def _extract_virtual_switches(tree, config):
         values = source_model_kwargs(
             evaluate_edit(path, source.edit), model_type=FGVirtualSwitch,
             name=source.edit.name, vdom=source.vdom,
-        )
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         ports = get_child_config(source.edit, "port")
         if ports is not None:
             values["ports"] = []
@@ -308,7 +310,7 @@ def _extract_wireless_vaps(tree, config):
     path = "wireless-controller vap"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGWirelessVAP, name=source.edit.name, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGWirelessVAP, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["passphrase_configured"] = _secret_present(source.edit, "passphrase") or _secret_present(source.edit, "key")
         values["raw_extra"].pop("passphrase", None)
         values["raw_extra"].pop("key", None)
@@ -318,7 +320,7 @@ def _extract_wireless_wtps(tree, config):
     path = "wireless-controller wtp"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGWirelessWTP, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGWirelessWTP, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["wtp_id"] = source.edit.name
         values["login_passwd_configured"] = _secret_present(source.edit, "login-passwd")
         values["raw_extra"].pop("login-passwd", None)
@@ -330,12 +332,12 @@ def _extract_nac_settings(tree, config):
         if source.config.edits:
             for edit in source.config.edits:
                 evaluation = evaluate_edit(path, edit)
-                values = source_model_kwargs(evaluation, model_type=FGNACPolicy, name=edit.name, vdom=source.vdom)
+                values = source_model_kwargs(evaluation, model_type=FGNACPolicy, name=edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=edit.name)
                 values["source_path"] = path
                 config.nac_policies.append(FGNACPolicy(**values))
         elif source.config.commands:
             evaluation = evaluate_config(path, source.config)
-            values = source_model_kwargs(evaluation, model_type=FGNACPolicy, vdom=source.vdom)
+            values = source_model_kwargs(evaluation, model_type=FGNACPolicy, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
             values["name"] = values.get("name") or "nac-settings"
             values["source_path"] = path
             config.nac_policies.append(FGNACPolicy(**values))
@@ -344,7 +346,7 @@ def _extract_wtp_profiles(tree, config):
     path = "wireless-controller wtp-profile"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGWirelessWTPProfile, name=source.edit.name, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGWirelessWTPProfile, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["login_passwd_configured"] = _secret_present(source.edit, "login-passwd")
         values["raw_extra"].pop("login-passwd", None)
         platform_cfg = get_child_config(source.edit, "platform")
@@ -360,7 +362,7 @@ def _extract_managed_switches(tree, config):
     path = "switch-controller managed-switch"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGManagedSwitch, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGManagedSwitch, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["switch_id"] = source.edit.name
         ports_cfg = get_child_config(source.edit, "ports")
         if ports_cfg is not None:
@@ -381,7 +383,7 @@ def _extract_fortilink_settings(tree, config):
             model_type=FGFortiLinkSettings,
             name=source.edit.name,
             vdom=source.vdom,
-        )
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         nac_ports_cfg = get_child_config(source.edit, "nac-ports")
         if nac_ports_cfg is not None:
             nac_evaluation = evaluate_config(f"{path} nac-ports", nac_ports_cfg)
@@ -394,7 +396,7 @@ def _extract_dns_databases(tree, config):
     path = "system dns-database"
     for source, edits in iter_grouped_section_edits(tree, path):
         evaluation = evaluate_edit_sequence(path, edits)
-        values = source_model_kwargs(evaluation, model_type=FGDNSDatabase, name=source.edit.name, vdom=source.vdom)
+        values = source_model_kwargs(evaluation, model_type=FGDNSDatabase, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         entries: list[FGDNSDatabaseEntry] = []
         for edit in edits:
             for child in edit.children:

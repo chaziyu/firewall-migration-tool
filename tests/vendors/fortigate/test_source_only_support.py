@@ -109,7 +109,7 @@ end
 '''
     reporter = FortiGateSourceReporter()
     result = reporter.analyze_source(source)
-    ipam = result.extracted.config.system_ipam[0]
+    ipam = result.extracted.config.ipam_settings[0]
     assert len(ipam.pools[0].exclusions) == 1 and ipam.rules[0].interface == ["port*"]
     rows = reporter.build_preview(result)["sections"]["system_ipam"][0]["rules"]
     assert rows[0]["pool_resolution"] == "MATCHED"

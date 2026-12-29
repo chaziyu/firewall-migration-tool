@@ -1,12 +1,12 @@
-"""Regression coverage for omitted FortiOS SD-WAN zones."""
+﻿"""Regression coverage for omitted FortiOS SD-WAN zones."""
 
-from fwmigrate.vendors.fortigate.model.sdwan import FGSDWAN, FGSDWANMember, FGSDWANZone
+from fwmigrate.vendors.fortigate.model.network.sdwan import FGSDWANSettings, FGSDWANMember, FGSDWANZone
 from fwmigrate.vendors.fortigate.relationships.sdwan import resolve_sdwan_member_zone
 
 
 def test_default_membership_preserves_raw_source():
     member = FGSDWANMember(seq_num=1, interface="wan2")
-    sdwan = FGSDWAN(
+    sdwan = FGSDWANSettings(
         zones=[FGSDWANZone(name="virtual-wan-link"), FGSDWANZone(name="overlay")],
         members=[member],
     )
@@ -16,7 +16,7 @@ def test_default_membership_preserves_raw_source():
 
 
 def test_explicit_and_invalid_zone_membership():
-    sdwan = FGSDWAN(zones=[FGSDWANZone(name="overlay")])
+    sdwan = FGSDWANSettings(zones=[FGSDWANZone(name="overlay")])
     explicit = FGSDWANMember(seq_num=1, interface="tunnel", zone="overlay")
     missing = FGSDWANMember(seq_num=2, interface="wan2", zone="missing")
     omitted = FGSDWANMember(seq_num=3, interface="wan3")
@@ -25,19 +25,17 @@ def test_explicit_and_invalid_zone_membership():
     assert resolve_sdwan_member_zone(sdwan, missing) == ("missing", "Unresolved")
     assert resolve_sdwan_member_zone(sdwan, omitted) == ("virtual-wan-link", "Unresolved")
     assert resolve_sdwan_member_zone(sdwan, malformed) == (None, "Not reported")
-    duplicate = FGSDWAN(zones=[FGSDWANZone(name="virtual-wan-link")] * 2)
+    duplicate = FGSDWANSettings(zones=[FGSDWANZone(name="virtual-wan-link")] * 2)
     assert resolve_sdwan_member_zone(duplicate, omitted) == ("virtual-wan-link", "Ambiguous")
 
 
 def test_sdwan_shared_semantics_preserve_order_and_multiple_targets():
-    from fwmigrate.vendors.fortigate.model.sdwan import (
-        FGSDWANHealthCheck, FGSDWANHealthCheckSLA, FGSDWANService,
-    )
+    from fwmigrate.vendors.fortigate.model.network.sdwan import FGSDWANHealthCheck, FGSDWANHealthCheckSLA, FGSDWANService
     from fwmigrate.vendors.fortigate.relationships.sdwan import (
         sdwan_health_values, sdwan_rule_values,
     )
 
-    sdwan = FGSDWAN(members=[FGSDWANMember(seq_num=1, interface="wan1")])
+    sdwan = FGSDWANSettings(members=[FGSDWANMember(seq_num=1, interface="wan1")])
     rule = FGSDWANService(id=90, priority_members=[1, 99], load_balance="enable")
     assert sdwan_rule_values(sdwan, rule, 2, None)["steering_strategy"] is None
     result = sdwan_rule_values(sdwan, rule, 2, "7.4.6")
@@ -57,17 +55,17 @@ def test_sdwan_shared_semantics_preserve_order_and_multiple_targets():
 def test_sdwan_topology_restricts_to_network_connectivity():
     from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
     from fwmigrate.vendors.fortigate.derived import build_derived_views
-    from fwmigrate.vendors.fortigate.model.sdwan import FGSDWANHealthCheck, FGSDWANService
-    from fwmigrate.vendors.fortigate.model.source import FGConfig
+    from fwmigrate.vendors.fortigate.model.network.sdwan import FGSDWANHealthCheck, FGSDWANService
+    from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
     from fwmigrate.vendors.fortigate.relationships.sdwan import sdwan_topology_rows
 
-    sdwan = FGSDWAN(
+    sdwan = FGSDWANSettings(
         zones=[FGSDWANZone(name="internet"), FGSDWANZone(name="empty")],
         members=[FGSDWANMember(seq_num=1, interface="wan1", zone="internet", gateway="192.0.2.1")],
         services=[FGSDWANService(id=3, priority_members=[1, 99])],
         health_checks=[FGSDWANHealthCheck(name="probe", members=[1])],
     )
-    config = FGConfig(sdwans=[sdwan])
+    config = FortiGateConfig(sdwan_settings=[sdwan])
     rows = sdwan_topology_rows(config, build_derived_views(config), sdwan,
                                fortigate_owner_id("sdwan", sdwan, 0))
     zone = next(row for row in rows if row["name"] == "internet")
@@ -85,12 +83,12 @@ def test_sdwan_topology_restricts_to_network_connectivity():
 def test_sdwan_topology_nested_vlan_pppoe_ipsec_aggregate_and_multivdom():
     from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
     from fwmigrate.vendors.fortigate.derived import build_derived_views
-    from fwmigrate.vendors.fortigate.model.interface import FGInterface
-    from fwmigrate.vendors.fortigate.model.source import FGConfig
-    from fwmigrate.vendors.fortigate.model.vpn import FGIPsecPhase1
+    from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
+    from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
+    from fwmigrate.vendors.fortigate.model.vpn.ipsec import FGIPsecPhase1
     from fwmigrate.vendors.fortigate.relationships.sdwan import sdwan_topology_rows
 
-    config = FGConfig(
+    config = FortiGateConfig(
         interfaces=[
             FGInterface(name="wan1", vdom="root", type="physical", ip="10.0.0.1 255.255.255.0"),
             FGInterface(name="wan1", vdom="other", type="physical", ip="10.99.99.1 255.255.255.0"),
@@ -106,8 +104,8 @@ def test_sdwan_topology_nested_vlan_pppoe_ipsec_aggregate_and_multivdom():
             FGIPsecPhase1(name="HamWAN1-ALI", vdom="root", interface="PPPoE_V500"),
             FGIPsecPhase1(name="HamWAN2-ALI", vdom="root", interface="wan2"),
         ],
-        sdwans=[
-            FGSDWAN(
+        sdwan_settings=[
+            FGSDWANSettings(
                 vdom="root",
                 zones=[
                     FGSDWANZone(name="virtual-wan-link"),
@@ -124,7 +122,7 @@ def test_sdwan_topology_nested_vlan_pppoe_ipsec_aggregate_and_multivdom():
             )
         ],
     )
-    sdwan = config.sdwans[0]
+    sdwan = config.sdwan_settings[0]
     rows = sdwan_topology_rows(config, build_derived_views(config), sdwan,
                                fortigate_owner_id("sdwan", sdwan, 0))
     by_id = {row["id"]: row for row in rows}

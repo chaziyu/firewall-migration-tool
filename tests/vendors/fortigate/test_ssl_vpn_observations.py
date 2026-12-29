@@ -1,11 +1,11 @@
-from fwmigrate.vendors.fortigate.model.address import FGAddress
-from fwmigrate.vendors.fortigate.model.source import FGConfig
-from fwmigrate.vendors.fortigate.model.vpn_ssl import FGSSLVPNPortal, FGSSLVPNSettings
+﻿from fwmigrate.vendors.fortigate.model.objects.address import FGAddress
+from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
+from fwmigrate.vendors.fortigate.model.vpn.ssl_vpn import FGSSLVPNPortal, FGSSLVPNSettings
 from fwmigrate.vendors.fortigate.transform.ssl_vpn import build_ssl_vpn_observations
 
 
 def test_minimal_settings_do_not_imply_active_ssl_vpn():
-    config = FGConfig(
+    config = FortiGateConfig(
         ssl_vpn_settings=[FGSSLVPNSettings(port=443, servercert="Fortinet_Factory")],
         ssl_vpn_portals=[FGSSLVPNPortal(name="full-access", tunnel_mode="enable", ip_pools=["pool"])],
         addresses=[
@@ -26,7 +26,7 @@ def test_minimal_settings_do_not_imply_active_ssl_vpn():
 
 
 def test_unknown_defaults_and_ambiguous_pool_are_not_guessed():
-    config = FGConfig(
+    config = FortiGateConfig(
         ssl_vpn_settings=[FGSSLVPNSettings(status="disable")],
         ssl_vpn_portals=[FGSSLVPNPortal(name="p", tunnel_mode="enable", ip_pools=["pool"])],
         addresses=[FGAddress(name="pool"), FGAddress(name="pool")],
