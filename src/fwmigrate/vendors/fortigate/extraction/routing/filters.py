@@ -10,6 +10,7 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_edits,
     source_model_kwargs,
 )
+from fwmigrate.vendors.fortigate.model.routing.config import FGRoutingConfig
 
 if TYPE_CHECKING:
     from fwmigrate.vendors.fortigate.model.routing.config import FGRoutingConfig
@@ -31,12 +32,12 @@ from fwmigrate.vendors.fortigate.model.routing.filters import (
 )
 
 
-def _extract_router_access_lists(
-    tree: SectionIndex,
+def extract_router_access_lists(
+    index: SectionIndex,
     config: FGRoutingConfig,
 ) -> None:
     section_path = "router access-list"
-    for source, edits in iter_grouped_section_edits(tree, section_path):
+    for source, edits in iter_grouped_section_edits(index, section_path):
         evaluation = evaluate_edit_sequence(section_path, edits)
         attributes = source_model_kwargs(
             evaluation, model_type=FGRouterAccessList, name=source.edit.name, vdom=source.vdom,
@@ -59,8 +60,8 @@ def _extract_router_access_lists(
         config.router_access_lists.append(FGRouterAccessList(**attributes))
 
 
-def _extract_prefix_lists(tree, config, path: str, address_family: str):
-    for source in iter_section_edits(tree, path):
+def extract_prefix_lists(index: SectionIndex, config: FGRoutingConfig, path: str, address_family: str) -> None:
+    for source in iter_section_edits(index, path):
         evaluation = evaluate_edit(path, source.edit)
         values = source_model_kwargs(evaluation, model_type=FGPrefixList, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["address_family"] = address_family
@@ -72,12 +73,12 @@ def _extract_prefix_lists(tree, config, path: str, address_family: str):
                 child_values = source_model_kwargs(child_eval, model_type=FGPrefixListRule)
                 _assign_numeric_id(child_values, edit.name)
                 values["rules"].append(FGPrefixListRule(**child_values))
-        config.routing.prefix_lists.append(FGPrefixList(**values))
+        config.prefix_lists.append(FGPrefixList(**values))
 
 
-def _extract_route_maps(tree, config):
+def extract_route_maps(index: SectionIndex, config: FGRoutingConfig) -> None:
     path = "router route-map"
-    for source in iter_section_edits(tree, path):
+    for source in iter_section_edits(index, path):
         evaluation = evaluate_edit(path, source.edit)
         values = source_model_kwargs(evaluation, model_type=FGRouteMap, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         rule_cfg = get_child_config(source.edit, "rule")
@@ -88,12 +89,12 @@ def _extract_route_maps(tree, config):
                 child_values = source_model_kwargs(child_eval, model_type=FGRouteMapRule)
                 _assign_numeric_id(child_values, edit.name)
                 values["rules"].append(FGRouteMapRule(**child_values))
-        config.routing.route_maps.append(FGRouteMap(**values))
+        config.route_maps.append(FGRouteMap(**values))
 
 
-def _extract_aspath_lists(tree, config):
+def extract_as_path_lists(index: SectionIndex, config: FGRoutingConfig) -> None:
     path = "router aspath-list"
-    for source in iter_section_edits(tree, path):
+    for source in iter_section_edits(index, path):
         evaluation = evaluate_edit(path, source.edit)
         values = source_model_kwargs(evaluation, model_type=FGASPathList, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         rule_cfg = get_child_config(source.edit, "rule")
@@ -104,12 +105,12 @@ def _extract_aspath_lists(tree, config):
                 child_values = source_model_kwargs(child_eval, model_type=FGASPathListRule)
                 _assign_numeric_id(child_values, edit.name)
                 values["rules"].append(FGASPathListRule(**child_values))
-        config.routing.as_path_lists.append(FGASPathList(**values))
+        config.as_path_lists.append(FGASPathList(**values))
 
 
-def _extract_community_lists(tree, config):
+def extract_community_lists(index: SectionIndex, config: FGRoutingConfig) -> None:
     path = "router community-list"
-    for source in iter_section_edits(tree, path):
+    for source in iter_section_edits(index, path):
         evaluation = evaluate_edit(path, source.edit)
         values = source_model_kwargs(evaluation, model_type=FGCommunityList, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         rule_cfg = get_child_config(source.edit, "rule")
@@ -120,4 +121,4 @@ def _extract_community_lists(tree, config):
                 child_values = source_model_kwargs(child_eval, model_type=FGCommunityListRule)
                 _assign_numeric_id(child_values, edit.name)
                 values["rules"].append(FGCommunityListRule(**child_values))
-        config.routing.community_lists.append(FGCommunityList(**values))
+        config.community_lists.append(FGCommunityList(**values))

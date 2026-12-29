@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Protocol
 
 from fwmigrate.vendors.fortigate.extraction.common import (
     evaluate_edit_sequence,
@@ -16,70 +15,58 @@ from fwmigrate.vendors.fortigate.model.objects.address import (
     FGAddressTaggingEntry,
     FGWildcardFQDN,
 )
+from fwmigrate.vendors.fortigate.model.objects.config import FGObjectConfig
 from fwmigrate.vendors.fortigate.nodes import EditNode
 
 
-class AddressConfig(Protocol):
-    """
-    Minimal destination required by address extraction.
-
-    This avoids coupling the address extractor to a large aggregate
-    configuration model.
-    """
-
-    addresses: list[FGAddress]
-    address_groups: list[FGAddressGroup]
-    wildcard_fqdns: list[FGWildcardFQDN]
-
-
 def extract_addresses(
-    tree: SectionIndex,
-    config: AddressConfig,
+    index: SectionIndex,
+    config: FGObjectConfig,
 ) -> None:
     """Extract FortiGate address-domain source objects."""
 
     _extract_address_family(
-        tree,
+        index,
         config,
         section_path="firewall address",
         address_family="ipv4",
     )
 
     _extract_address_family(
-        tree,
+        index,
         config,
         section_path="firewall address6",
         address_family="ipv6",
     )
 
     _extract_address_groups(
-        tree,
+        index,
         config,
         section_path="firewall addrgrp",
         address_family="ipv4",
     )
 
     _extract_address_groups(
-        tree,
+        index,
         config,
         section_path="firewall addrgrp6",
         address_family="ipv6",
     )
 
     _extract_wildcard_fqdns(
-        tree,
+        index,
         config,
     )
 
 
 def _extract_address_family(
-    tree: SectionIndex,
-    config: AddressConfig,
+    index: SectionIndex,
+    config: FGObjectConfig,
     *,
     section_path: str,
     address_family: str,
 ) -> None:
-    for source, edits in iter_grouped_section_edits(tree, section_path):
+    for source, edits in iter_grouped_section_edits(index, section_path):
         evaluation = evaluate_edit_sequence(section_path, edits)
 
         attributes = source_model_kwargs(
@@ -140,13 +127,13 @@ def _extract_address_tagging(
 
 
 def _extract_address_groups(
-    tree: SectionIndex,
-    config: AddressConfig,
+    index: SectionIndex,
+    config: FGObjectConfig,
     *,
     section_path: str,
     address_family: str,
 ) -> None:
-    for source, edits in iter_grouped_section_edits(tree, section_path):
+    for source, edits in iter_grouped_section_edits(index, section_path):
         evaluation = evaluate_edit_sequence(section_path, edits)
 
         attributes = source_model_kwargs(
@@ -202,12 +189,12 @@ def _extract_group_tagging(
 
 
 def _extract_wildcard_fqdns(
-    tree: SectionIndex,
-    config: AddressConfig,
+    index: SectionIndex,
+    config: FGObjectConfig,
 ) -> None:
     section_path = "firewall wildcard-fqdn custom"
 
-    for source, edits in iter_grouped_section_edits(tree, section_path):
+    for source, edits in iter_grouped_section_edits(index, section_path):
         evaluation = evaluate_edit_sequence(section_path, edits)
 
         attributes = source_model_kwargs(

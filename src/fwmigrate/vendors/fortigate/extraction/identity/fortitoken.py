@@ -5,15 +5,17 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_edits,
     source_model_kwargs,
 )
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
     _secret_present,
 )
+from fwmigrate.vendors.fortigate.model.identity.config import FGIdentityConfig
 from fwmigrate.vendors.fortigate.model.identity.fortitoken import FGFortiToken
 
 
-def _extract_fortitokens(tree, config):
+def extract_fortitokens(index: SectionIndex, config: FGIdentityConfig) -> None:
     path = "user fortitoken"
-    for source in iter_section_edits(tree, path):
+    for source in iter_section_edits(index, path):
         evaluation = evaluate_edit(path, source.edit)
         values = source_model_kwargs(evaluation, model_type=FGFortiToken, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["serial_number"] = source.edit.name
@@ -21,4 +23,4 @@ def _extract_fortitokens(tree, config):
         values["activation_code_configured"] = _secret_present(source.edit, "activation-code")
         values["raw_extra"].pop("seed", None)
         values["raw_extra"].pop("activation-code", None)
-        config.identity.fortitokens.append(FGFortiToken(**values))
+        config.fortitokens.append(FGFortiToken(**values))

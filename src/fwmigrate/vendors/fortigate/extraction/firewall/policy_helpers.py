@@ -8,14 +8,10 @@ from fwmigrate.vendors.fortigate.extraction.common import (
 from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
     _assign_numeric_id,
 )
-from fwmigrate.vendors.fortigate.model._collections import (
-    COLLECTION_DOMAINS,
-    collection_at,
-)
 
 
-def _extract_numbered_policies(tree, config, path: str, destination: str, model_type):
-    for source in iter_section_edits(tree, path):
+def _extract_numbered_policies(index, config, path: str, destination: str, model_type):
+    for source in iter_section_edits(index, path):
         evaluation = evaluate_edit(path, source.edit)
         values = source_model_kwargs(
             evaluation, model_type=model_type, vdom=source.vdom,
@@ -23,4 +19,4 @@ def _extract_numbered_policies(tree, config, path: str, destination: str, model_
             source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         if values.get("policy_id") is None:
             _assign_numeric_id(values, source.edit.name, "policy_id")
-        collection_at(config, (COLLECTION_DOMAINS[destination], destination)).append(model_type(**values))
+        getattr(config, destination).append(model_type(**values))

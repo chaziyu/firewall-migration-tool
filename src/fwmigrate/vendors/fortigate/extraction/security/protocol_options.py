@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import Protocol
-
 from fwmigrate.vendors.fortigate.extraction.common import (
     combine_source_edits,
     evaluate_config,
@@ -10,20 +8,17 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     source_model_kwargs,
 )
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
+from fwmigrate.vendors.fortigate.model.security.config import FGSecurityConfig
 from fwmigrate.vendors.fortigate.model.security.protocol_options import (
     FGProtocolOptionsProfile,
     FGProtocolOptionsProtocol,
 )
 
 
-class ProtocolOptionsConfig(Protocol):
-    protocol_options_profiles: list[FGProtocolOptionsProfile]
-
-
-def extract_protocol_options(tree: SectionIndex, config: ProtocolOptionsConfig) -> None:
+def extract_protocol_options(index: SectionIndex, config: FGSecurityConfig) -> None:
     section_path = "firewall profile-protocol-options"
     combined_edits = []
-    for source, edits in iter_grouped_section_edits(tree, section_path):
+    for source, edits in iter_grouped_section_edits(index, section_path):
         evaluation = evaluate_edit_sequence(section_path, edits)
         attributes = source_model_kwargs(
             evaluation, model_type=FGProtocolOptionsProfile,

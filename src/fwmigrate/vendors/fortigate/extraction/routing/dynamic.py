@@ -7,6 +7,7 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_configs,
     source_model_kwargs,
 )
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
     _assign_numeric_id,
     _has_config_evidence,
@@ -18,6 +19,7 @@ from fwmigrate.vendors.fortigate.model.routing.bgp import (
     FGBGPRedistribute,
     FGBGPSettings,
 )
+from fwmigrate.vendors.fortigate.model.routing.config import FGRoutingConfig
 from fwmigrate.vendors.fortigate.model.routing.ospf import (
     FGOSPFArea,
     FGOSPFInterface,
@@ -27,9 +29,9 @@ from fwmigrate.vendors.fortigate.model.routing.ospf import (
 )
 
 
-def _extract_router_bgp(tree, config):
+def extract_bgp_settings(index: SectionIndex, config: FGRoutingConfig) -> None:
     path = "router bgp"
-    for source in iter_section_configs(tree, path):
+    for source in iter_section_configs(index, path):
         if not _has_config_evidence(source.config):
             continue
         evaluation = evaluate_config(path, source.config)
@@ -74,12 +76,12 @@ def _extract_router_bgp(tree, config):
                     child_eval = evaluate_edit(sub_path, edit)
                     child_values = source_model_kwargs(child_eval, model_type=FGBGPRedistribute, name=edit.name)
                     values[field_name].append(FGBGPRedistribute(**child_values))
-        config.routing.bgp_settings.append(FGBGPSettings(**values))
+        config.bgp_settings.append(FGBGPSettings(**values))
 
 
-def _extract_router_ospf(tree, config):
+def extract_ospf_settings(index: SectionIndex, config: FGRoutingConfig) -> None:
     path = "router ospf"
-    for source in iter_section_configs(tree, path):
+    for source in iter_section_configs(index, path):
         if not _has_config_evidence(source.config):
             continue
         evaluation = evaluate_config(path, source.config)
@@ -116,4 +118,4 @@ def _extract_router_ospf(tree, config):
                 child_eval = evaluate_edit(f"{path} redistribute", edit)
                 child_values = source_model_kwargs(child_eval, model_type=FGOSPFRedistribute, name=edit.name)
                 values["redistribute"].append(FGOSPFRedistribute(**child_values))
-        config.routing.ospf_settings.append(FGOSPFSettings(**values))
+        config.ospf_settings.append(FGOSPFSettings(**values))

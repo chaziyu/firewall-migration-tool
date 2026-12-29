@@ -1,335 +1,341 @@
 from __future__ import annotations
 
 from fwmigrate.vendors.fortigate.extraction.certificates.certificate import (
-    _extract_certificates,
+    extract_certificates,
 )
-from fwmigrate.vendors.fortigate.extraction.certificates.keytab import _extract_keytabs
-from fwmigrate.vendors.fortigate.extraction.certificates.kmip import _extract_kmip
-from fwmigrate.vendors.fortigate.extraction.certificates.ssh import _extract_ssh_proxy
+from fwmigrate.vendors.fortigate.extraction.certificates.keytab import extract_keytabs
+from fwmigrate.vendors.fortigate.extraction.certificates.kmip import (
+    extract_kmip_servers,
+)
+from fwmigrate.vendors.fortigate.extraction.certificates.ssh import (
+    extract_ssh_configuration,
+)
 from fwmigrate.vendors.fortigate.extraction.firewall.local_in import (
-    _extract_local_in_policies,
+    extract_local_in_policies,
 )
 from fwmigrate.vendors.fortigate.extraction.firewall.proxy import (
-    _extract_selected_proxy_policies,
+    extract_proxy_policies,
 )
 from fwmigrate.vendors.fortigate.extraction.identity.authentication import (
-    _extract_selected_auth_policies,
-    _extract_selected_authentication_rules,
-    _extract_selected_authentication_schemes,
+    extract_auth_policies,
+    extract_authentication_rules,
+    extract_authentication_schemes,
 )
-from fwmigrate.vendors.fortigate.extraction.identity.forticlient import _extract_fctems
+from fwmigrate.vendors.fortigate.extraction.identity.forticlient import (
+    extract_forticlient_ems_servers,
+)
 from fwmigrate.vendors.fortigate.extraction.identity.fortitoken import (
-    _extract_fortitokens,
+    extract_fortitokens,
 )
 from fwmigrate.vendors.fortigate.extraction.identity.nac import (
-    _extract_nac_settings,
-    _extract_selected_nac_policies,
+    extract_nac_policies,
+    extract_nac_settings,
 )
 from fwmigrate.vendors.fortigate.extraction.identity.password_policy import (
-    _extract_selected_password_policies,
-    _extract_selected_system_password_policies,
+    extract_password_policies,
+    extract_system_password_policies,
 )
 from fwmigrate.vendors.fortigate.extraction.identity.saml import (
-    _extract_selected_saml_servers,
+    extract_saml_servers,
 )
 from fwmigrate.vendors.fortigate.extraction.identity.servers import (
-    _extract_fsso_pollings,
-    _extract_fsso_servers,
-    _extract_ldap_servers,
-    _extract_radius_servers,
-    _extract_tacacs_servers,
+    extract_fsso_pollings,
+    extract_fsso_servers,
+    extract_ldap_servers,
+    extract_radius_servers,
+    extract_tacacs_servers,
 )
 from fwmigrate.vendors.fortigate.extraction.identity.user import (
-    _extract_guest_users,
-    _extract_selected_user_settings,
+    extract_guest_users,
+    extract_user_settings,
 )
 from fwmigrate.vendors.fortigate.extraction.logging.fortiguard import (
-    _extract_selected_log_fortiguard_settings,
+    extract_log_fortiguard_settings,
 )
 from fwmigrate.vendors.fortigate.extraction.logging.netflow import (
-    _extract_system_netflow,
+    extract_netflow_settings,
 )
 from fwmigrate.vendors.fortigate.extraction.logging.settings import (
-    _extract_fortianalyzer_setting,
-    _extract_log_disk_settings,
-    _extract_selected_log_memory_settings,
-    _extract_selected_log_settings,
-    _extract_syslog_setting,
+    extract_fortianalyzer_settings,
+    extract_log_disk_settings,
+    extract_log_memory_settings,
+    extract_log_settings,
+    extract_syslog_settings,
 )
 from fwmigrate.vendors.fortigate.extraction.logging.threat_weight import (
-    _extract_log_threat_weight,
+    extract_log_threat_weight,
 )
 from fwmigrate.vendors.fortigate.extraction.nat.vip import (
-    _extract_selected_ldb_monitors,
+    extract_ldb_monitors,
 )
-from fwmigrate.vendors.fortigate.extraction.network.dhcp import _extract_dhcp6_servers
+from fwmigrate.vendors.fortigate.extraction.network.dhcp import extract_dhcp6_servers
 from fwmigrate.vendors.fortigate.extraction.network.fortiextender import (
-    _extract_fortiextenders,
+    extract_fortiextenders,
 )
-from fwmigrate.vendors.fortigate.extraction.network.ipam import _extract_system_ipam
-from fwmigrate.vendors.fortigate.extraction.network.sdn import _extract_sdn_proxy
+from fwmigrate.vendors.fortigate.extraction.network.ipam import extract_ipam_settings
+from fwmigrate.vendors.fortigate.extraction.network.sdn import extract_sdn_proxies
 from fwmigrate.vendors.fortigate.extraction.network.traffic_shaping import (
-    _extract_selected_traffic_shapers,
+    extract_traffic_shapers,
 )
 from fwmigrate.vendors.fortigate.extraction.objects.address_template import (
-    _extract_address6_templates,
+    extract_address6_templates,
 )
 from fwmigrate.vendors.fortigate.extraction.objects.proxy_address import (
-    _extract_selected_proxy_addresses,
+    extract_proxy_addresses,
 )
 from fwmigrate.vendors.fortigate.extraction.objects.vendor_metadata import (
-    _extract_selected_firewall_regions,
-    _extract_selected_vendor_macs,
+    extract_firewall_regions,
+    extract_vendor_macs,
 )
 from fwmigrate.vendors.fortigate.extraction.routing.dynamic import (
-    _extract_router_bgp,
-    _extract_router_ospf,
+    extract_bgp_settings,
+    extract_ospf_settings,
 )
 from fwmigrate.vendors.fortigate.extraction.routing.filters import (
-    _extract_aspath_lists,
-    _extract_community_lists,
-    _extract_prefix_lists,
-    _extract_route_maps,
+    extract_as_path_lists,
+    extract_community_lists,
+    extract_prefix_lists,
+    extract_route_maps,
 )
 from fwmigrate.vendors.fortigate.extraction.routing.multicast import (
-    _extract_router_multicast,
+    extract_router_multicast_settings,
 )
 from fwmigrate.vendors.fortigate.extraction.routing.ospf import (
-    _extract_selected_ospf_ipv6_settings,
+    extract_ospf_ipv6_settings,
 )
 from fwmigrate.vendors.fortigate.extraction.routing.policy_route import (
-    _extract_policy_routes,
+    extract_policy_routes,
 )
 from fwmigrate.vendors.fortigate.extraction.routing.rip import (
-    _extract_selected_rip_settings,
+    extract_rip_settings,
 )
 from fwmigrate.vendors.fortigate.extraction.routing.settings import (
-    _extract_selected_router_settings,
+    extract_router_settings,
 )
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.extraction.security.antivirus import (
-    _extract_antivirus_profiles,
-    _extract_antivirus_settings,
+    extract_antivirus_profiles,
+    extract_antivirus_settings,
 )
 from fwmigrate.vendors.fortigate.extraction.security.application import (
-    _extract_application_lists,
+    extract_application_lists,
 )
 from fwmigrate.vendors.fortigate.extraction.security.dns_filter import (
-    _extract_dns_domain_filter_tables,
-    _extract_dnsfilter_profiles,
+    extract_dns_domain_filter_tables,
+    extract_dns_filter_profiles,
 )
 from fwmigrate.vendors.fortigate.extraction.security.email_filter import (
-    _extract_selected_email_filter_profiles,
+    extract_email_filter_profiles,
 )
 from fwmigrate.vendors.fortigate.extraction.security.file_filter import (
-    _extract_file_filter_profiles,
+    extract_file_filter_profiles,
 )
-from fwmigrate.vendors.fortigate.extraction.security.icap import _extract_icap_profiles
+from fwmigrate.vendors.fortigate.extraction.security.icap import extract_icap_profiles
 from fwmigrate.vendors.fortigate.extraction.security.ips import (
-    _extract_selected_ips_settings,
+    extract_ips_settings,
 )
 from fwmigrate.vendors.fortigate.extraction.security.ssl_ssh import (
-    _extract_ssl_ssh_profiles,
+    extract_ssl_ssh_profiles,
 )
 from fwmigrate.vendors.fortigate.extraction.security.virtual_patch import (
-    _extract_selected_virtual_patch_profiles,
+    extract_virtual_patch_profiles,
 )
-from fwmigrate.vendors.fortigate.extraction.security.voip import _extract_voip_profiles
-from fwmigrate.vendors.fortigate.extraction.security.waf import _extract_waf_profiles
+from fwmigrate.vendors.fortigate.extraction.security.voip import extract_voip_profiles
+from fwmigrate.vendors.fortigate.extraction.security.waf import extract_waf_profiles
 from fwmigrate.vendors.fortigate.extraction.security.web_filter import (
-    _extract_selected_web_filter_local_categories,
-    _extract_selected_web_filter_local_ratings,
-    _extract_selected_web_filter_overrides,
-    _extract_selected_web_filter_search_engines,
-    _extract_urlfilter_tables,
-    _extract_webfilter_profiles,
+    extract_url_filter_tables,
+    extract_web_filter_local_categories,
+    extract_web_filter_local_ratings,
+    extract_web_filter_overrides,
+    extract_web_filter_profiles,
+    extract_web_filter_search_engines,
 )
 from fwmigrate.vendors.fortigate.extraction.switching.fortilink import (
-    _extract_fortilink_settings,
+    extract_fortilink_settings,
 )
 from fwmigrate.vendors.fortigate.extraction.switching.local_switch import (
-    _extract_selected_physical_switches,
+    extract_physical_switches,
 )
 from fwmigrate.vendors.fortigate.extraction.switching.policies import (
-    _extract_selected_switch_8021x_policies,
-    _extract_selected_switch_lldp_profiles,
-    _extract_selected_switch_local_access_policies,
-    _extract_selected_switch_port_policies,
-    _extract_selected_switch_qos_policies,
-    _extract_selected_switch_vlan_policies,
+    extract_switch_8021x_policies,
+    extract_switch_lldp_profiles,
+    extract_switch_local_access_policies,
+    extract_switch_port_policies,
+    extract_switch_qos_policies,
+    extract_switch_vlan_policies,
 )
 from fwmigrate.vendors.fortigate.extraction.switching.switch import (
-    _extract_managed_switches,
-    _extract_virtual_switches,
+    extract_managed_switches,
+    extract_virtual_switches,
 )
 from fwmigrate.vendors.fortigate.extraction.system.diagnostics import (
-    _extract_selected_affinity_interrupts,
-    _extract_selected_on_demand_sniffers,
-    _extract_selected_serial_ports,
+    extract_affinity_interrupts,
+    extract_on_demand_sniffers,
+    extract_serial_ports,
 )
 from fwmigrate.vendors.fortigate.extraction.system.dns import (
-    _extract_dns_databases,
-    _extract_selected_dns_settings,
+    extract_dns_databases,
+    extract_dns_settings,
 )
-from fwmigrate.vendors.fortigate.extraction.system.email import _extract_email_settings
+from fwmigrate.vendors.fortigate.extraction.system.email import extract_email_settings
 from fwmigrate.vendors.fortigate.extraction.system.fortiguard import (
-    _extract_selected_fortiguard,
+    extract_fortiguard_settings,
 )
-from fwmigrate.vendors.fortigate.extraction.system.ha import _extract_system_ha
-from fwmigrate.vendors.fortigate.extraction.system.ntp import _extract_system_ntp
+from fwmigrate.vendors.fortigate.extraction.system.ha import extract_ha_settings
+from fwmigrate.vendors.fortigate.extraction.system.ntp import extract_ntp_settings
 from fwmigrate.vendors.fortigate.extraction.system.settings import (
-    _extract_selected_global_settings,
-    _extract_selected_system_settings,
-    _extract_session_ttl_ports,
+    extract_global_settings,
+    extract_session_ttl_ports,
+    extract_system_settings,
 )
 from fwmigrate.vendors.fortigate.extraction.system.snmp import (
-    _extract_selected_snmp_sysinfo,
-    _extract_snmp_communities,
-    _extract_snmp_users,
+    extract_snmp_communities,
+    extract_snmp_sysinfo_settings,
+    extract_snmp_users,
 )
 from fwmigrate.vendors.fortigate.extraction.system.storage import (
-    _extract_selected_system_storage_entries,
+    extract_system_storage_entries,
 )
-from fwmigrate.vendors.fortigate.extraction.vpn.ike import _extract_system_ike
+from fwmigrate.vendors.fortigate.extraction.vpn.ike import extract_ike_settings
 from fwmigrate.vendors.fortigate.extraction.wireless.controller import (
-    _extract_wireless_vaps,
-    _extract_wireless_wtps,
-    _extract_wtp_profiles,
+    extract_wireless_vaps,
+    extract_wireless_wtps,
+    extract_wtp_profiles,
 )
 from fwmigrate.vendors.fortigate.extraction.wireless.profiles import (
-    _extract_selected_wids_profiles,
+    extract_wids_profiles,
 )
 from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 
 
-def extract_selected_sections(tree: SectionIndex, config: FortiGateConfig) -> None:
-    _extract_selected_authentication_rules(tree, config)
-    _extract_selected_authentication_schemes(tree, config)
-    _extract_session_ttl_ports(tree, config)
-    _extract_selected_nac_policies(tree, config)
-    _extract_nac_settings(tree, config)
-    _extract_address6_templates(tree, config)
-    _extract_selected_ips_settings(tree, config)
-    _extract_kmip(tree, config)
-    _extract_keytabs(tree, config)
-    _extract_selected_router_settings(tree, config)
-    _extract_sdn_proxy(tree, config)
-    _extract_selected_on_demand_sniffers(tree, config)
-    _extract_selected_affinity_interrupts(tree, config)
-    _extract_selected_serial_ports(tree, config)
-    _extract_selected_firewall_regions(tree, config)
-    _extract_selected_vendor_macs(tree, config)
+def extract_selected_sections(index: SectionIndex, config: FortiGateConfig) -> None:
+    extract_authentication_rules(index, config.identity)
+    extract_authentication_schemes(index, config.identity)
+    extract_session_ttl_ports(index, config.system)
+    extract_nac_policies(index, config.identity)
+    extract_nac_settings(index, config.identity)
+    extract_address6_templates(index, config.objects)
+    extract_ips_settings(index, config.security)
+    extract_kmip_servers(index, config.certificates)
+    extract_keytabs(index, config.certificates)
+    extract_router_settings(index, config.routing)
+    extract_sdn_proxies(index, config.network)
+    extract_on_demand_sniffers(index, config.system)
+    extract_affinity_interrupts(index, config.system)
+    extract_serial_ports(index, config.system)
+    extract_firewall_regions(index, config.objects)
+    extract_vendor_macs(index, config.objects)
 
     # System / HA / SNMP / DNS / NTP / FortiGuard
-    _extract_selected_global_settings(tree, config)
-    _extract_selected_dns_settings(tree, config)
-    _extract_dns_databases(tree, config)
-    _extract_system_ntp(tree, config)
-    _extract_email_settings(tree, config)
-    _extract_system_netflow(tree, config)
-    _extract_selected_system_settings(tree, config)
-    _extract_system_ike(tree, config)
-    _extract_selected_virtual_patch_profiles(tree, config)
-    _extract_icap_profiles(tree, config)
-    _extract_fctems(tree, config)
-    _extract_ssh_proxy(tree, config)
-    _extract_dhcp6_servers(tree, config)
-    _extract_virtual_switches(tree, config)
-    _extract_selected_physical_switches(tree, config)
-    _extract_system_ha(tree, config)
-    _extract_selected_snmp_sysinfo(tree, config)
-    _extract_snmp_communities(tree, config)
-    _extract_snmp_users(tree, config)
-    _extract_selected_fortiguard(tree, config)
+    extract_global_settings(index, config.system)
+    extract_dns_settings(index, config.system)
+    extract_dns_databases(index, config.system)
+    extract_ntp_settings(index, config.system)
+    extract_email_settings(index, config.system)
+    extract_netflow_settings(index, config.logging)
+    extract_system_settings(index, config.system)
+    extract_ike_settings(index, config.vpn)
+    extract_virtual_patch_profiles(index, config.security)
+    extract_icap_profiles(index, config.security)
+    extract_forticlient_ems_servers(index, config.identity)
+    extract_ssh_configuration(index, config.certificates)
+    extract_dhcp6_servers(index, config.network)
+    extract_virtual_switches(index, config.switching)
+    extract_physical_switches(index, config.switching)
+    extract_ha_settings(index, config.system)
+    extract_snmp_sysinfo_settings(index, config.system)
+    extract_snmp_communities(index, config.system)
+    extract_snmp_users(index, config.system)
+    extract_fortiguard_settings(index, config.system)
 
     # Dynamic Routing & Multicast
-    _extract_router_bgp(tree, config)
-    _extract_router_ospf(tree, config)
-    _extract_selected_ospf_ipv6_settings(tree, config)
-    _extract_selected_rip_settings(tree, config)
-    _extract_policy_routes(tree, config, "router policy", "ipv4")
-    _extract_policy_routes(tree, config, "router policy6", "ipv6")
-    _extract_prefix_lists(tree, config, "router prefix-list", "ipv4")
-    _extract_prefix_lists(tree, config, "router prefix-list6", "ipv6")
-    _extract_route_maps(tree, config)
-    _extract_aspath_lists(tree, config)
-    _extract_community_lists(tree, config)
-    _extract_router_multicast(tree, config)
-    _extract_system_ipam(tree, config)
-    _extract_fortiextenders(tree, config)
+    extract_bgp_settings(index, config.routing)
+    extract_ospf_settings(index, config.routing)
+    extract_ospf_ipv6_settings(index, config.routing)
+    extract_rip_settings(index, config.routing)
+    extract_policy_routes(index, config.routing, "router policy", "ipv4")
+    extract_policy_routes(index, config.routing, "router policy6", "ipv6")
+    extract_prefix_lists(index, config.routing, "router prefix-list", "ipv4")
+    extract_prefix_lists(index, config.routing, "router prefix-list6", "ipv6")
+    extract_route_maps(index, config.routing)
+    extract_as_path_lists(index, config.routing)
+    extract_community_lists(index, config.routing)
+    extract_router_multicast_settings(index, config.routing)
+    extract_ipam_settings(index, config.network)
+    extract_fortiextenders(index, config.network)
 
     # Extended Policies & Shapers
-    _extract_selected_proxy_policies(tree, config)
-    _extract_selected_proxy_addresses(tree, config)
-    _extract_selected_auth_policies(tree, config)
-    _extract_selected_traffic_shapers(tree, config)
-    _extract_selected_ldb_monitors(tree, config)
+    extract_proxy_policies(index, config.firewall)
+    extract_proxy_addresses(index, config.objects)
+    extract_auth_policies(index, config.identity)
+    extract_traffic_shapers(index, config.network)
+    extract_ldb_monitors(index, config.nat)
 
     # Security Profiles
-    _extract_antivirus_settings(tree, config)
-    _extract_antivirus_profiles(tree, config)
-    _extract_webfilter_profiles(tree, config)
-    _extract_selected_web_filter_search_engines(tree, config)
-    _extract_urlfilter_tables(tree, config)
-    _extract_dns_domain_filter_tables(tree, config)
-    _extract_selected_web_filter_local_categories(tree, config)
-    _extract_selected_web_filter_local_ratings(tree, config)
-    _extract_selected_web_filter_overrides(tree, config)
-    _extract_dnsfilter_profiles(tree, config)
-    _extract_application_lists(tree, config)
-    _extract_file_filter_profiles(tree, config)
-    _extract_selected_email_filter_profiles(tree, config)
-    _extract_voip_profiles(tree, config)
-    _extract_waf_profiles(tree, config)
-    _extract_ssl_ssh_profiles(tree, config)
+    extract_antivirus_settings(index, config.security)
+    extract_antivirus_profiles(index, config.security)
+    extract_web_filter_profiles(index, config.security)
+    extract_web_filter_search_engines(index, config.security)
+    extract_url_filter_tables(index, config.security)
+    extract_dns_domain_filter_tables(index, config.security)
+    extract_web_filter_local_categories(index, config.security)
+    extract_web_filter_local_ratings(index, config.security)
+    extract_web_filter_overrides(index, config.security)
+    extract_dns_filter_profiles(index, config.security)
+    extract_application_lists(index, config.security)
+    extract_file_filter_profiles(index, config.security)
+    extract_email_filter_profiles(index, config.security)
+    extract_voip_profiles(index, config.security)
+    extract_waf_profiles(index, config.security)
+    extract_ssl_ssh_profiles(index, config.security)
 
     # User & Auth Extensions
-    _extract_ldap_servers(tree, config)
-    _extract_radius_servers(tree, config)
-    _extract_tacacs_servers(tree, config)
-    _extract_fsso_servers(tree, config)
-    _extract_fsso_pollings(tree, config)
-    _extract_fortitokens(tree, config)
-    _extract_selected_user_settings(tree, config)
-    _extract_selected_password_policies(tree, config)
-    _extract_selected_system_password_policies(tree, config)
+    extract_ldap_servers(index, config.identity)
+    extract_radius_servers(index, config.identity)
+    extract_tacacs_servers(index, config.identity)
+    extract_fsso_servers(index, config.identity)
+    extract_fsso_pollings(index, config.identity)
+    extract_fortitokens(index, config.identity)
+    extract_user_settings(index, config.identity)
+    extract_password_policies(index, config.identity)
+    extract_system_password_policies(index, config.identity)
 
     # WiFi, Switch & Logging
-    _extract_wireless_vaps(tree, config)
-    _extract_wireless_wtps(tree, config)
-    _extract_wtp_profiles(tree, config)
-    _extract_selected_wids_profiles(tree, config)
-    _extract_managed_switches(tree, config)
-    _extract_fortilink_settings(tree, config)
+    extract_wireless_vaps(index, config.wireless)
+    extract_wireless_wtps(index, config.wireless)
+    extract_wtp_profiles(index, config.wireless)
+    extract_wids_profiles(index, config.wireless)
+    extract_managed_switches(index, config.switching)
+    extract_fortilink_settings(index, config.switching)
     for syslog_name, path in (
         ("syslogd", "log syslogd setting"),
         ("syslogd2", "log syslogd2 setting"),
         ("syslogd3", "log syslogd3 setting"),
         ("syslogd4", "log syslogd4 setting"),
     ):
-        _extract_syslog_setting(tree, config, path, syslog_name)
-    _extract_selected_log_memory_settings(tree, config)
-    _extract_log_disk_settings(tree, config)
-    _extract_selected_log_settings(tree, config)
-    _extract_log_threat_weight(tree, config)
-    _extract_guest_users(tree, config)
-    _extract_selected_switch_port_policies(tree, config)
-    _extract_selected_switch_8021x_policies(tree, config)
-    _extract_selected_switch_local_access_policies(tree, config)
-    _extract_selected_switch_lldp_profiles(tree, config)
-    _extract_selected_switch_qos_policies(tree, config)
-    _extract_selected_switch_vlan_policies(tree, config)
+        extract_syslog_settings(index, config.logging, path, syslog_name)
+    extract_log_memory_settings(index, config.logging)
+    extract_log_disk_settings(index, config.logging)
+    extract_log_settings(index, config.logging)
+    extract_log_threat_weight(index, config.logging)
+    extract_guest_users(index, config.identity)
+    extract_switch_port_policies(index, config.switching)
+    extract_switch_8021x_policies(index, config.switching)
+    extract_switch_local_access_policies(index, config.switching)
+    extract_switch_lldp_profiles(index, config.switching)
+    extract_switch_qos_policies(index, config.switching)
+    extract_switch_vlan_policies(index, config.switching)
 
     for store in ("local", "ca", "remote"):
-        _extract_certificates(tree, config, store)
-    _extract_local_in_policies(tree, config, "firewall local-in-policy", "ipv4")
-    _extract_local_in_policies(tree, config, "firewall local-in-policy6", "ipv6")
+        extract_certificates(index, config.certificates, store)
+    extract_local_in_policies(index, config.firewall, "firewall local-in-policy", "ipv4")
+    extract_local_in_policies(index, config.firewall, "firewall local-in-policy6", "ipv6")
     for target_name, path in (
         ("fortianalyzer", "log fortianalyzer setting"),
         ("fortianalyzer2", "log fortianalyzer2 setting"),
         ("fortianalyzer3", "log fortianalyzer3 setting"),
     ):
-        _extract_fortianalyzer_setting(tree, config, path, target_name)
-    _extract_selected_log_fortiguard_settings(tree, config)
-    _extract_selected_system_storage_entries(tree, config)
-    _extract_selected_saml_servers(tree, config)
+        extract_fortianalyzer_settings(index, config.logging, path, target_name)
+    extract_log_fortiguard_settings(index, config.logging)
+    extract_system_storage_entries(index, config.system)
+    extract_saml_servers(index, config.identity)

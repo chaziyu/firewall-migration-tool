@@ -5,10 +5,12 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_configs,
     source_model_kwargs,
 )
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
     _extract_config_settings,
     _secret_present,
 )
+from fwmigrate.vendors.fortigate.model.logging.config import FGLoggingConfig
 from fwmigrate.vendors.fortigate.model.logging.fortianalyzer import (
     FGFortiAnalyzerSettings,
 )
@@ -20,35 +22,35 @@ from fwmigrate.vendors.fortigate.model.logging.settings import (
 from fwmigrate.vendors.fortigate.model.logging.syslog import FGSyslogSettings
 
 
-def _extract_syslog_setting(tree, config, path: str, syslog_name: str):
-    for source in iter_section_configs(tree, path):
+def extract_syslog_settings(index: SectionIndex, config: FGLoggingConfig, path: str, syslog_name: str) -> None:
+    for source in iter_section_configs(index, path):
         evaluation = evaluate_config(path, source.config)
         values = source_model_kwargs(evaluation, model_type=FGSyslogSettings, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         values["syslog_name"] = syslog_name
-        config.logging.syslog_settings.append(FGSyslogSettings(**values))
+        config.syslog_settings.append(FGSyslogSettings(**values))
 
 
-def _extract_log_disk_settings(tree, config):
+def extract_log_disk_settings(index: SectionIndex, config: FGLoggingConfig) -> None:
     path = "log disk setting"
-    for source in iter_section_configs(tree, path):
+    for source in iter_section_configs(index, path):
         evaluation = evaluate_config(path, source.config)
         values = source_model_kwargs(evaluation, model_type=FGLogDiskSettings, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         values["upload_password_configured"] = _secret_present(source.config, "uploadpass")
         values["raw_extra"].pop("uploadpass", None)
-        config.logging.log_disk_settings.append(FGLogDiskSettings(**values))
+        config.log_disk_settings.append(FGLogDiskSettings(**values))
 
 
-def _extract_fortianalyzer_setting(tree, config, path: str, target_name: str):
-    for source in iter_section_configs(tree, path):
+def extract_fortianalyzer_settings(index: SectionIndex, config: FGLoggingConfig, path: str, target_name: str) -> None:
+    for source in iter_section_configs(index, path):
         evaluation = evaluate_config(path, source.config)
         values = source_model_kwargs(evaluation, model_type=FGFortiAnalyzerSettings, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         values["target_name"] = target_name
-        config.logging.fortianalyzer_settings.append(FGFortiAnalyzerSettings(**values))
+        config.fortianalyzer_settings.append(FGFortiAnalyzerSettings(**values))
 
 
-def _extract_selected_log_memory_settings(tree, config):
-    _extract_config_settings(tree, config, 'log memory setting', 'log_memory_settings', FGLogMemorySettings)
+def extract_log_memory_settings(index: SectionIndex, config: FGLoggingConfig) -> None:
+    _extract_config_settings(index, config, 'log memory setting', 'log_memory_settings', FGLogMemorySettings)
 
 
-def _extract_selected_log_settings(tree, config):
-    _extract_config_settings(tree, config, 'log setting', 'log_settings', FGLogSettings)
+def extract_log_settings(index: SectionIndex, config: FGLoggingConfig) -> None:
+    _extract_config_settings(index, config, 'log setting', 'log_settings', FGLogSettings)

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ...model._collections import COLLECTION_DOMAINS, collection_at
 from ...nodes import CommandNode, ConfigNode
 from ..common import (
     evaluate_config,
@@ -27,8 +26,8 @@ def _assign_numeric_id(values, raw_name: str, field_name: str = "id") -> None:
         values[field_name] = None
         values["raw_extra"][f"unparsed_{field_name}"] = raw_name
 
-def _simple_edits(tree, config, path, destination, model_type, *, numeric_id=False, id_field: str = "name", field_map=None):
-    for source, edits in iter_grouped_section_edits(tree, path):
+def _simple_edits(index, config, path, destination, model_type, *, numeric_id=False, id_field: str = "name", field_map=None):
+    for source, edits in iter_grouped_section_edits(index, path):
         evaluation = evaluate_edit_sequence(path, edits)
         values = source_model_kwargs(
             evaluation, model_type=model_type,
@@ -40,7 +39,7 @@ def _simple_edits(tree, config, path, destination, model_type, *, numeric_id=Fal
             _assign_numeric_id(values, source.edit.name, id_field if id_field != "name" else "id")
         elif id_field in model_type.model_fields:
             values[id_field] = source.edit.name
-        collection_at(config, (COLLECTION_DOMAINS[destination], destination)).append(model_type(**values))
+        getattr(config, destination).append(model_type(**values))
 
 def _has_config_evidence(node: ConfigNode) -> bool:
     """Distinguish an empty CLI container from explicit configuration evidence.
@@ -51,8 +50,8 @@ def _has_config_evidence(node: ConfigNode) -> bool:
     return bool(node.commands or node.edits or any(_has_config_evidence(child) for child in node.children))
 
 
-def _extract_config_settings(tree, config, path, destination, model_type, *, field_map=None, skip_empty=False):
-    for source in iter_section_configs(tree, path):
+def _extract_config_settings(index, config, path, destination, model_type, *, field_map=None, skip_empty=False):
+    for source in iter_section_configs(index, path):
         if skip_empty and not _has_config_evidence(source.config):
             continue
         evaluation = evaluate_config(path, source.config)
@@ -62,11 +61,11 @@ def _extract_config_settings(tree, config, path, destination, model_type, *, fie
             source_scope=source.source_scope, source_parents=source.parent_objects,
             field_map=field_map,
         )
-        collection_at(config, (COLLECTION_DOMAINS[destination], destination)).append(model_type(**values))
+        getattr(config, destination).append(model_type(**values))
 
-def _extract_tuple_config_settings(tree, config, path, destination, model_type, *, field_map=None):
-    items = list(collection_at(config, (COLLECTION_DOMAINS[destination], destination)))
-    for source in iter_section_configs(tree, path):
+def _extract_tuple_config_settings(index, config, path, destination, model_type, *, field_map=None):
+    items = list(getattr(config, destination))
+    for source in iter_section_configs(index, path):
         evaluation = evaluate_config(path, source.config)
         values = source_model_kwargs(
             evaluation, model_type=model_type,
@@ -75,7 +74,7 @@ def _extract_tuple_config_settings(tree, config, path, destination, model_type, 
             field_map=field_map,
         )
         items.append(model_type(**values))
-    setattr(getattr(config, COLLECTION_DOMAINS[destination]), destination, tuple(items))
+    setattr(config, destination, tuple(items))
 
 def _secret_present(node, key: str) -> bool:
     present = False

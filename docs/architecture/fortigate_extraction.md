@@ -85,3 +85,11 @@ The E1 source-path fingerprints matched for all 379 paths after the moves.
 A combined synthetic corpus also matched typed values, source order, coverage
 and metadata. Public output snapshots matched. Desktop compilation targets
 were updated to resolve the relocated modules.
+
+## E3 callable contracts
+
+Domain entry points use `extract_<objects>(index, config)` or
+`extract_<feature>_settings` for settings. The configuration argument is the
+owning domain. Nested helpers remain private. The static route and router
+access-list handlers run in their original order. The public extraction entry
+point still accepts the parsed tree.

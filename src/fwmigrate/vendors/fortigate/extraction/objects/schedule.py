@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Protocol
+from typing import Any
 
 from fwmigrate.vendors.fortigate.extraction.common import (
     evaluate_edit_sequence,
@@ -8,6 +8,7 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     source_model_kwargs,
 )
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
+from fwmigrate.vendors.fortigate.model.objects.config import FGObjectConfig
 from fwmigrate.vendors.fortigate.model.objects.schedule import (
     FGOneTimeSchedule,
     FGRecurringSchedule,
@@ -15,20 +16,14 @@ from fwmigrate.vendors.fortigate.model.objects.schedule import (
 )
 
 
-class ScheduleConfig(Protocol):
-    schedule_groups: list[FGScheduleGroup]
-    one_time_schedules: list[FGOneTimeSchedule]
-    recurring_schedules: list[FGRecurringSchedule]
+def extract_schedules(index: SectionIndex, config: FGObjectConfig) -> None:
+    _extract(index, "firewall schedule group", FGScheduleGroup, config.schedule_groups, {"member": "members"})
+    _extract(index, "firewall schedule onetime", FGOneTimeSchedule, config.one_time_schedules)
+    _extract(index, "firewall schedule recurring", FGRecurringSchedule, config.recurring_schedules, {"day": "days"})
 
 
-def extract_schedules(tree: SectionIndex, config: ScheduleConfig) -> None:
-    _extract(tree, "firewall schedule group", FGScheduleGroup, config.schedule_groups, {"member": "members"})
-    _extract(tree, "firewall schedule onetime", FGOneTimeSchedule, config.one_time_schedules)
-    _extract(tree, "firewall schedule recurring", FGRecurringSchedule, config.recurring_schedules, {"day": "days"})
-
-
-def _extract(tree: SectionIndex, section_path: str, model_type: type[Any], destination: list[Any], field_map: dict[str, str] | None = None) -> None:
-    for source, edits in iter_grouped_section_edits(tree, section_path):
+def _extract(index: SectionIndex, section_path: str, model_type: type[Any], destination: list[Any], field_map: dict[str, str] | None = None) -> None:
+    for source, edits in iter_grouped_section_edits(index, section_path):
         evaluation = evaluate_edit_sequence(section_path, edits)
         destination.append(model_type(**source_model_kwargs(
             evaluation,

@@ -7,6 +7,8 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_grouped_section_edits,
     source_model_kwargs,
 )
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
+from fwmigrate.vendors.fortigate.model.security.config import FGSecurityConfig
 from fwmigrate.vendors.fortigate.model.security.dlp import FGDLPRecord
 
 
@@ -22,10 +24,10 @@ def _record_fields(evaluation, name, vdom, *, scope=None, parents=()):
     return fields
 
 
-def extract_dlp(tree, config) -> None:
+def extract_dlp_configuration(index: SectionIndex, config: FGSecurityConfig) -> None:
     for path in ("dlp profile", "dlp sensor", "dlp dictionary", "dlp data-type", "dlp filepattern", "dlp sensitivity"):
         destination = config.dlp_profiles if path == "dlp profile" else config.dlp_dependencies
-        for source, edits in iter_grouped_section_edits(tree, path):
+        for source, edits in iter_grouped_section_edits(index, path):
             combined = combine_source_edits(edits)
             evaluation = evaluate_edit_sequence(path, edits)
             values = dict(evaluation.values)

@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import Protocol
-
 from fwmigrate.vendors.fortigate.extraction.common import (
     evaluate_edit,
     get_child_config,
@@ -12,6 +10,7 @@ from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
     _assign_numeric_id,
 )
+from fwmigrate.vendors.fortigate.model.network.config import FGNetworkConfig
 from fwmigrate.vendors.fortigate.model.network.dhcp import (
     FGDHCPExcludeRange,
     FGDHCPIPRange,
@@ -27,22 +26,16 @@ from fwmigrate.vendors.fortigate.model.network.dhcp_ipv6 import (
 from fwmigrate.vendors.fortigate.nodes import ConfigNode
 
 
-class DHCPConfig(Protocol):
-    """Minimal destination required by DHCP extraction."""
-
-    dhcp_servers: list[FGDHCPServer | FGDHCPv6Server]
-
-
-def extract_dhcp(
-    tree: SectionIndex,
-    config: DHCPConfig,
+def extract_dhcp_servers(
+    index: SectionIndex,
+    config: FGNetworkConfig,
 ) -> None:
     """Extract FortiGate DHCP server source objects."""
 
     section_path = "system dhcp server"
 
     for source in iter_section_edits(
-        tree,
+        index,
         section_path,
     ):
         evaluation = evaluate_edit(
@@ -218,9 +211,9 @@ def _set_structural_id(
         ] = raw_id
 
 
-def _extract_dhcp6_servers(tree, config):
+def extract_dhcp6_servers(index: SectionIndex, config: FGNetworkConfig) -> None:
     path = "system dhcp6 server"
-    for source in iter_section_edits(tree, path):
+    for source in iter_section_edits(index, path):
         values = source_model_kwargs(
             evaluate_edit(path, source.edit), model_type=FGDHCPv6Server, vdom=source.vdom,
             source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
@@ -241,4 +234,4 @@ def _extract_dhcp6_servers(tree, config):
                 _assign_numeric_id(item, edit.name)
                 rows.append(model_type(**item))
             values[field] = rows
-        config.network.dhcp_servers.append(FGDHCPv6Server(**values))
+        config.dhcp_servers.append(FGDHCPv6Server(**values))

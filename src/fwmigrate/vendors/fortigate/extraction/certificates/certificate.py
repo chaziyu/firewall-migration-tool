@@ -5,16 +5,18 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_edits,
     source_model_kwargs,
 )
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
     _secret_present,
 )
 from fwmigrate.vendors.fortigate.model.certificates.certificate import FGCertificate
+from fwmigrate.vendors.fortigate.model.certificates.config import FGCertificateConfig
 
 
-def _extract_certificates(tree, config, store: str):
+def extract_certificates(index: SectionIndex, config: FGCertificateConfig, store: str) -> None:
     for prefix in ("vpn certificate", "certificate"):
         path = f"{prefix} {store}"
-        for source in iter_section_edits(tree, path):
+        for source in iter_section_edits(index, path):
             evaluation = evaluate_edit(path, source.edit)
             values = source_model_kwargs(evaluation, model_type=FGCertificate, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
             values["store"] = store
@@ -22,4 +24,4 @@ def _extract_certificates(tree, config, store: str):
             values["password_configured"] = _secret_present(source.edit, "password") or _secret_present(source.edit, "passphrase")
             for secret_key in ("private-key", "password", "passphrase"):
                 values["raw_extra"].pop(secret_key, None)
-            config.certificates.certificates.append(FGCertificate(**values))
+            config.certificates.append(FGCertificate(**values))

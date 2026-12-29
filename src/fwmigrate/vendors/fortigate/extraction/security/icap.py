@@ -6,15 +6,17 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_edits,
     source_model_kwargs,
 )
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
     _assign_numeric_id,
 )
+from fwmigrate.vendors.fortigate.model.security.config import FGSecurityConfig
 from fwmigrate.vendors.fortigate.model.security.icap import FGICAPHeader, FGICAPProfile
 
 
-def _extract_icap_profiles(tree, config):
+def extract_icap_profiles(index: SectionIndex, config: FGSecurityConfig) -> None:
     path = "icap profile"
-    for source in iter_section_edits(tree, path):
+    for source in iter_section_edits(index, path):
         values = source_model_kwargs(
             evaluate_edit(path, source.edit), model_type=FGICAPProfile,
             name=source.edit.name, vdom=source.vdom,
@@ -28,4 +30,4 @@ def _extract_icap_profiles(tree, config):
                 )
                 _assign_numeric_id(child, edit.name)
                 values["headers"].append(FGICAPHeader(**child))
-        config.security.icap_profiles.append(FGICAPProfile(**values))
+        config.icap_profiles.append(FGICAPProfile(**values))

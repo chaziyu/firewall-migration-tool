@@ -6,10 +6,12 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_configs,
     source_model_kwargs,
 )
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
     _assign_numeric_id,
 )
 from fwmigrate.vendors.fortigate.model.common.scope import source_scope
+from fwmigrate.vendors.fortigate.model.logging.config import FGLoggingConfig
 from fwmigrate.vendors.fortigate.model.logging.netflow import (
     FGNetflowCollector,
     FGSystemNetflow,
@@ -17,10 +19,10 @@ from fwmigrate.vendors.fortigate.model.logging.netflow import (
 from fwmigrate.vendors.fortigate.nodes import ConfigNode
 
 
-def _extract_system_netflow(tree, config):
+def extract_netflow_settings(index: SectionIndex, config: FGLoggingConfig) -> None:
     path = "system netflow"
     groups = {}
-    for source in iter_section_configs(tree, path):
+    for source in iter_section_configs(index, path):
         groups.setdefault((source.cli_scope, source.vdom), []).append(source.config)
     combined_configs = []
     for (cli_scope, vdom), blocks in groups.items():
@@ -38,4 +40,4 @@ def _extract_system_netflow(tree, config):
             attrs = source_model_kwargs(evaluation, model_type=FGNetflowCollector)
             _assign_numeric_id(attrs, name)
             values.setdefault("collectors", []).append(FGNetflowCollector(**attrs))
-        config.logging.netflow_settings.append(FGSystemNetflow(**values))
+        config.netflow_settings.append(FGSystemNetflow(**values))

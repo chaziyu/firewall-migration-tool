@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-from typing import Protocol
-
 from fwmigrate.vendors.fortigate.extraction.common import (
     evaluate_edit_sequence,
     iter_grouped_section_edits,
     source_model_kwargs,
 )
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
+from fwmigrate.vendors.fortigate.model.vpn.config import FGVPNConfig
 from fwmigrate.vendors.fortigate.model.vpn.ipsec import (
     FGIPsecPhase1,
     FGIPsecPhase2,
@@ -25,42 +24,35 @@ _PHASE1_SECRET_FIELDS = {
 }
 
 
-class VPNConfig(Protocol):
-    """Minimal destination required by IPsec extraction."""
-
-    ipsec_phase1: list[FGIPsecPhase1]
-    ipsec_policy_phase1: list[FGIPsecPolicyPhase1]
-    ipsec_phase2: list[FGIPsecPhase2]
-    ipsec_policy_phase2: list[FGIPsecPolicyPhase2]
 
 
-def extract_vpn(
-    tree: SectionIndex,
-    config: VPNConfig,
+def extract_ipsec(
+    index: SectionIndex,
+    config: FGVPNConfig,
 ) -> None:
     """Extract FortiGate route-based IPsec source objects."""
 
-    _extract_phase1(tree, config)
+    _extract_phase1(index, config)
     _extract_phase1(
-        tree, config, section_path="vpn ipsec phase1",
+        index, config, section_path="vpn ipsec phase1",
         model_type=FGIPsecPolicyPhase1, destination="ipsec_policy_phase1",
     )
-    _extract_phase2(tree, config)
+    _extract_phase2(index, config)
     _extract_phase2(
-        tree, config, section_path="vpn ipsec phase2",
+        index, config, section_path="vpn ipsec phase2",
         model_type=FGIPsecPolicyPhase2, destination="ipsec_policy_phase2",
     )
 
 
 def _extract_phase1(
-    tree: SectionIndex,
-    config: VPNConfig,
+    index: SectionIndex,
+    config: FGVPNConfig,
     *,
     section_path: str = "vpn ipsec phase1-interface",
     model_type=FGIPsecPhase1,
     destination: str = "ipsec_phase1",
 ) -> None:
-    for source, edits in iter_grouped_section_edits(tree, section_path):
+    for source, edits in iter_grouped_section_edits(index, section_path):
         evaluation = evaluate_edit_sequence(section_path, edits)
 
         attributes = source_model_kwargs(
@@ -116,14 +108,14 @@ def _extract_phase1(
 
 
 def _extract_phase2(
-    tree: SectionIndex,
-    config: VPNConfig,
+    index: SectionIndex,
+    config: FGVPNConfig,
     *,
     section_path: str = "vpn ipsec phase2-interface",
     model_type=FGIPsecPhase2,
     destination: str = "ipsec_phase2",
 ) -> None:
-    for source, edits in iter_grouped_section_edits(tree, section_path):
+    for source, edits in iter_grouped_section_edits(index, section_path):
         evaluation = evaluate_edit_sequence(section_path, edits)
 
         attributes = source_model_kwargs(

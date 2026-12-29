@@ -7,45 +7,41 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_grouped_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.routing.filters import (
-    _extract_router_access_lists,
-)
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.routing.static_route import FGStaticRoute
 
 if TYPE_CHECKING:
     from fwmigrate.vendors.fortigate.model.routing.config import FGRoutingConfig
 
-def extract_routes(
-    tree: SectionIndex,
+def extract_static_routes(
+    index: SectionIndex,
     config: FGRoutingConfig,
 ) -> None:
     """Extract FortiGate static-route source objects."""
 
     _extract_static_routes(
-        tree,
+        index,
         config,
         section_path="router static",
         address_family="ipv4",
     )
     _extract_static_routes(
-        tree,
+        index,
         config,
         section_path="router static6",
         address_family="ipv6",
     )
-    _extract_router_access_lists(tree, config)
 
 
 def _extract_static_routes(
-    tree: SectionIndex,
+    index: SectionIndex,
     config: FGRoutingConfig,
     *,
     section_path: str,
     address_family: str,
 ) -> None:
     for source, edits in iter_grouped_section_edits(
-        tree,
+        index,
         section_path,
     ):
         evaluation = evaluate_edit_sequence(section_path, edits)

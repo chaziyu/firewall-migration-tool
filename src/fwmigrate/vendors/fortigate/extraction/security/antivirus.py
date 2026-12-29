@@ -8,19 +8,21 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_edits,
     source_model_kwargs,
 )
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.common.scope import source_scope
 from fwmigrate.vendors.fortigate.model.security.antivirus import (
     FGAntivirusProfile,
     FGAntivirusSettings,
     FGAVProtocolConfig,
 )
+from fwmigrate.vendors.fortigate.model.security.config import FGSecurityConfig
 from fwmigrate.vendors.fortigate.nodes import ConfigNode
 
 
-def _extract_antivirus_settings(tree, config):
+def extract_antivirus_settings(index: SectionIndex, config: FGSecurityConfig) -> None:
     path = "antivirus settings"
     groups = {}
-    for source in iter_section_configs(tree, path):
+    for source in iter_section_configs(index, path):
         groups.setdefault((source.cli_scope, source.vdom), []).append(source.config)
     combined_configs = []
     for (cli_scope, vdom), blocks in groups.items():
@@ -29,12 +31,12 @@ def _extract_antivirus_settings(tree, config):
         evaluation = evaluate_config(path, combined)
         values = source_model_kwargs(evaluation, model_type=FGAntivirusSettings, vdom=vdom, source_scope=source_scope(cli_scope, vdom))
         values["unset_fields"] = set(evaluation.unset_fields)
-        config.security.antivirus_settings.append(FGAntivirusSettings(**values))
+        config.antivirus_settings.append(FGAntivirusSettings(**values))
 
 
-def _extract_antivirus_profiles(tree, config):
+def extract_antivirus_profiles(index: SectionIndex, config: FGSecurityConfig) -> None:
     path = "antivirus profile"
-    for source in iter_section_edits(tree, path):
+    for source in iter_section_edits(index, path):
         evaluation = evaluate_edit(path, source.edit)
         values = source_model_kwargs(evaluation, model_type=FGAntivirusProfile, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         protocols = []
@@ -46,4 +48,4 @@ def _extract_antivirus_profiles(tree, config):
                 child_values["protocol"] = proto
                 protocols.append(FGAVProtocolConfig(**child_values))
         values["protocols"] = protocols
-        config.security.antivirus_profiles.append(FGAntivirusProfile(**values))
+        config.antivirus_profiles.append(FGAntivirusProfile(**values))

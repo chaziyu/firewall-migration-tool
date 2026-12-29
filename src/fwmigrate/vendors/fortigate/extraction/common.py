@@ -293,12 +293,12 @@ def evaluate_edit_sequence(
 
 
 def iter_grouped_section_edits(
-    tree: SectionIndex,
+    index: SectionIndex,
     section_path: str,
 ) -> Iterator[tuple[SectionEdit, list[EditNode]]]:
     """Keep first occurrence order while collecting updates to native identities."""
     grouped: dict[tuple[str, str | None, str, int | None], tuple[SectionEdit, list[EditNode]]] = {}
-    for source in tree.iter_edits(section_path):
+    for source in index.iter_edits(section_path):
         # Policy edit 0 allocates. Keep route edit 0 separate until its
         # allocation semantics are verified.
         allocation = id(source.edit) if section_path in {"firewall policy", "firewall central-snat-map", "router static", "router static6"} and source.edit.name == "0" else None
@@ -569,7 +569,7 @@ def get_child_config(
 
 
 def iter_section_edits(
-    tree: FortiGateConfigTree | SectionIndex,
+    source: FortiGateConfigTree | SectionIndex,
     section_path: str,
 ) -> Iterator[SectionEdit]:
     """
@@ -588,15 +588,15 @@ def iter_section_edits(
     """
 
     index = (
-        tree
-        if isinstance(tree, SectionIndex)
-        else SectionIndex.build(tree)
+        source
+        if isinstance(source, SectionIndex)
+        else SectionIndex.build(source)
     )
     yield from index.iter_edits(section_path)
 
 
 def iter_section_configs(
-    tree: FortiGateConfigTree | SectionIndex,
+    source: FortiGateConfigTree | SectionIndex,
     section_path: str,
 ) -> Iterator[SectionConfig]:
     """
@@ -607,9 +607,9 @@ def iter_section_configs(
     """
 
     index = (
-        tree
-        if isinstance(tree, SectionIndex)
-        else SectionIndex.build(tree)
+        source
+        if isinstance(source, SectionIndex)
+        else SectionIndex.build(source)
     )
     yield from index.iter_configs(section_path)
 

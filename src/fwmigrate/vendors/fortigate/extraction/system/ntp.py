@@ -7,17 +7,19 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_configs,
     source_model_kwargs,
 )
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
     _assign_numeric_id,
     _secret_present,
 )
+from fwmigrate.vendors.fortigate.model.system.config import FGSystemConfig
 from fwmigrate.vendors.fortigate.model.system.ntp import FGNTPServerEntry, FGNTPSettings
 
 
-def _extract_system_ntp(tree, config):
+def extract_ntp_settings(index: SectionIndex, config: FGSystemConfig) -> None:
     path = "system ntp"
-    items = list(config.system.ntp_settings)
-    for source in iter_section_configs(tree, path):
+    items = list(config.ntp_settings)
+    for source in iter_section_configs(index, path):
         evaluation = evaluate_config(path, source.config)
         values = source_model_kwargs(evaluation, model_type=FGNTPSettings, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         values["key_configured"] = _secret_present(source.config, "key")
@@ -33,4 +35,4 @@ def _extract_system_ntp(tree, config):
                 child_values["raw_extra"].pop("key", None)
                 values["ntpservers"].append(FGNTPServerEntry(**child_values))
         items.append(FGNTPSettings(**values))
-    config.system.ntp_settings = tuple(items)
+    config.ntp_settings = tuple(items)

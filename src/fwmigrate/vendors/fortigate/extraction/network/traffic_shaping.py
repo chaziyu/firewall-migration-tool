@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import Protocol
-
 from fwmigrate.vendors.fortigate.extraction.common import (
     evaluate_edit,
     evaluate_edit_sequence,
@@ -13,6 +11,7 @@ from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
     _simple_edits,
 )
+from fwmigrate.vendors.fortigate.model.network.config import FGNetworkConfig
 from fwmigrate.vendors.fortigate.model.network.traffic_shaping import (
     FGPerIPShaper,
     FGShapingPolicy,
@@ -23,16 +22,9 @@ from fwmigrate.vendors.fortigate.model.network.traffic_shaping import (
 )
 
 
-class ShaperConfig(Protocol):
-    per_ip_shapers: list[FGPerIPShaper]
-    shaping_policies: list[FGShapingPolicy]
-    shaping_profiles: list[FGShapingProfile]
-    traffic_classes: list[FGTrafficClass]
-
-
-def extract_per_ip_shapers(tree: SectionIndex, config: ShaperConfig) -> None:
+def extract_per_ip_shapers(index: SectionIndex, config: FGNetworkConfig) -> None:
     section_path = "firewall shaper per-ip-shaper"
-    for source in iter_section_edits(tree, section_path):
+    for source in iter_section_edits(index, section_path):
         evaluation = evaluate_edit(section_path, source.edit)
         attributes = source_model_kwargs(
             evaluation, model_type=FGPerIPShaper, name=source.edit.name, vdom=source.vdom,
@@ -40,10 +32,10 @@ def extract_per_ip_shapers(tree: SectionIndex, config: ShaperConfig) -> None:
         config.per_ip_shapers.append(FGPerIPShaper(**attributes))
 
 
-def extract_shaping_policies(tree: SectionIndex, config: ShaperConfig) -> None:
+def extract_shaping_policies(index: SectionIndex, config: FGNetworkConfig) -> None:
     section_path = "firewall shaping-policy"
     order_by_vdom: dict[str | None, int] = {}
-    for source, edits in iter_grouped_section_edits(tree, section_path):
+    for source, edits in iter_grouped_section_edits(index, section_path):
         order = order_by_vdom.get(source.vdom, 0) + 1
         order_by_vdom[source.vdom] = order
         evaluation = evaluate_edit_sequence(section_path, edits)
@@ -59,9 +51,9 @@ def extract_shaping_policies(tree: SectionIndex, config: ShaperConfig) -> None:
         config.shaping_policies.append(FGShapingPolicy(**attributes))
 
 
-def extract_shaping_profiles(tree: SectionIndex, config: ShaperConfig) -> None:
+def extract_shaping_profiles(index: SectionIndex, config: FGNetworkConfig) -> None:
     section_path = "firewall shaping-profile"
-    for source, edits in iter_grouped_section_edits(tree, section_path):
+    for source, edits in iter_grouped_section_edits(index, section_path):
         evaluation = evaluate_edit_sequence(section_path, edits)
         attributes = source_model_kwargs(
             evaluation, model_type=FGShapingProfile, name=source.edit.name, vdom=source.vdom,
@@ -84,9 +76,9 @@ def extract_shaping_profiles(tree: SectionIndex, config: ShaperConfig) -> None:
         config.shaping_profiles.append(FGShapingProfile(**attributes))
 
 
-def extract_traffic_classes(tree: SectionIndex, config: ShaperConfig) -> None:
+def extract_traffic_classes(index: SectionIndex, config: FGNetworkConfig) -> None:
     section_path = "firewall traffic-class"
-    for source in iter_section_edits(tree, section_path):
+    for source in iter_section_edits(index, section_path):
         evaluation = evaluate_edit(section_path, source.edit)
         attributes = source_model_kwargs(evaluation, model_type=FGTrafficClass, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         try:
@@ -97,5 +89,5 @@ def extract_traffic_classes(tree: SectionIndex, config: ShaperConfig) -> None:
         config.traffic_classes.append(FGTrafficClass(**attributes))
 
 
-def _extract_selected_traffic_shapers(tree, config):
-    _simple_edits(tree, config, 'firewall shaper traffic-shaper', 'traffic_shapers', FGTrafficShaper)
+def extract_traffic_shapers(index: SectionIndex, config: FGNetworkConfig) -> None:
+    _simple_edits(index, config, 'firewall shaper traffic-shaper', 'traffic_shapers', FGTrafficShaper)

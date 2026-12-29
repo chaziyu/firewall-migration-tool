@@ -7,9 +7,11 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_configs,
     source_model_kwargs,
 )
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
     _assign_numeric_id,
 )
+from fwmigrate.vendors.fortigate.model.logging.config import FGLoggingConfig
 from fwmigrate.vendors.fortigate.model.logging.threat_weight import (
     FGLogThreatWeight,
     FGThreatWeightCategoryEntry,
@@ -19,9 +21,9 @@ from fwmigrate.vendors.fortigate.model.logging.threat_weight import (
 )
 
 
-def _extract_log_threat_weight(tree, config):
+def extract_log_threat_weight(index: SectionIndex, config: FGLoggingConfig) -> None:
     path = "log threat-weight"
-    for source in iter_section_configs(tree, path):
+    for source in iter_section_configs(index, path):
         evaluation = evaluate_config(path, source.config)
         values = source_model_kwargs(evaluation, model_type=FGLogThreatWeight, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         for child_name, model_cls in (
@@ -43,4 +45,4 @@ def _extract_log_threat_weight(tree, config):
                     _assign_numeric_id(edit_vals, edit.name)
                     entries.append(FGThreatWeightCategoryEntry(**edit_vals))
                 values[cat_name] = entries
-        config.logging.log_threat_weights.append(FGLogThreatWeight(**values))
+        config.log_threat_weights.append(FGLogThreatWeight(**values))

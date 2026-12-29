@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import Protocol
-
 from fwmigrate.vendors.fortigate.extraction.common import (
     evaluate_edit,
     get_child_config,
@@ -12,6 +10,7 @@ from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
     _simple_edits,
 )
+from fwmigrate.vendors.fortigate.model.nat.config import FGNATConfig
 from fwmigrate.vendors.fortigate.model.nat.vip import (
     FGVIP,
     FGLDBMonitor,
@@ -22,28 +21,21 @@ from fwmigrate.vendors.fortigate.model.nat.vip_ipv6 import FGIPv6VIP, FGIPv6VIPG
 from fwmigrate.vendors.fortigate.nodes import ConfigNode
 
 
-class VIPConfig(Protocol):
-    """Minimal destination required by VIP extraction."""
-
-    vips: list[FGVIP | FGIPv6VIP]
-    vip_groups: list[FGVIPGroup | FGIPv6VIPGroup]
-
-
 def extract_vips(
-    tree: SectionIndex,
-    config: VIPConfig,
+    index: SectionIndex,
+    config: FGNATConfig,
 ) -> None:
     """Extract FortiGate VIP and VIP-group source objects."""
 
-    _extract_vip_objects(tree, config)
-    _extract_vip_groups(tree, config)
-    _extract_vip6_objects(tree, config)
-    _extract_vip6_groups(tree, config)
+    _extract_vip_objects(index, config)
+    _extract_vip_groups(index, config)
+    _extract_vip6_objects(index, config)
+    _extract_vip6_groups(index, config)
 
 
-def _extract_vip6_objects(tree: SectionIndex, config: VIPConfig) -> None:
+def _extract_vip6_objects(index: SectionIndex, config: FGNATConfig) -> None:
     section_path = "firewall vip6"
-    for source in iter_section_edits(tree, section_path):
+    for source in iter_section_edits(index, section_path):
         evaluation = evaluate_edit(section_path, source.edit)
         attributes = source_model_kwargs(
             evaluation, model_type=FGIPv6VIP, name=source.edit.name, vdom=source.vdom,
@@ -51,9 +43,9 @@ def _extract_vip6_objects(tree: SectionIndex, config: VIPConfig) -> None:
         config.vips.append(FGIPv6VIP(**attributes))
 
 
-def _extract_vip6_groups(tree: SectionIndex, config: VIPConfig) -> None:
+def _extract_vip6_groups(index: SectionIndex, config: FGNATConfig) -> None:
     section_path = "firewall vipgrp6"
-    for source in iter_section_edits(tree, section_path):
+    for source in iter_section_edits(index, section_path):
         evaluation = evaluate_edit(section_path, source.edit)
         attributes = source_model_kwargs(
             evaluation, model_type=FGIPv6VIPGroup, name=source.edit.name, vdom=source.vdom,
@@ -63,13 +55,13 @@ def _extract_vip6_groups(tree: SectionIndex, config: VIPConfig) -> None:
 
 
 def _extract_vip_objects(
-    tree: SectionIndex,
-    config: VIPConfig,
+    index: SectionIndex,
+    config: FGNATConfig,
 ) -> None:
     section_path = "firewall vip"
 
     for source in iter_section_edits(
-        tree,
+        index,
         section_path,
     ):
         evaluation = evaluate_edit(
@@ -135,13 +127,13 @@ def _extract_realservers(
 
 
 def _extract_vip_groups(
-    tree: SectionIndex,
-    config: VIPConfig,
+    index: SectionIndex,
+    config: FGNATConfig,
 ) -> None:
     section_path = "firewall vipgrp"
 
     for source in iter_section_edits(
-        tree,
+        index,
         section_path,
     ):
         evaluation = evaluate_edit(
@@ -164,5 +156,5 @@ def _extract_vip_groups(
         )
 
 
-def _extract_selected_ldb_monitors(tree, config):
-    _simple_edits(tree, config, 'firewall ldb-monitor', 'ldb_monitors', FGLDBMonitor)
+def extract_ldb_monitors(index: SectionIndex, config: FGNATConfig) -> None:
+    _simple_edits(index, config, 'firewall ldb-monitor', 'ldb_monitors', FGLDBMonitor)

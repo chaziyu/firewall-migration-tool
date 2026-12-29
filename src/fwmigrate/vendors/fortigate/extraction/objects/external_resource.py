@@ -1,30 +1,25 @@
 from __future__ import annotations
 
-from typing import Protocol
-
 from fwmigrate.vendors.fortigate.extraction.common import (
     evaluate_edit,
     iter_section_edits,
     source_model_kwargs,
 )
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
+from fwmigrate.vendors.fortigate.model.objects.config import FGObjectConfig
 from fwmigrate.vendors.fortigate.model.objects.external_resource import (
     FGExternalResource,
 )
 
 
-class ExternalResourceConfig(Protocol):
-    external_resources: list[FGExternalResource]
-
-
 def extract_external_resources(
-    tree: SectionIndex,
-    config: ExternalResourceConfig,
+    index: SectionIndex,
+    config: FGObjectConfig,
 ) -> None:
     section_path = "system external-resource"
 
     for source in iter_section_edits(
-        tree,
+        index,
         section_path,
     ):
         evaluation = evaluate_edit(

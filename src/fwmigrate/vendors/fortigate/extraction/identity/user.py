@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Protocol
 
 from fwmigrate.vendors.fortigate.extraction.common import (
     combine_source_edits,
@@ -17,6 +16,7 @@ from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
     _extract_config_settings,
     _secret_present,
 )
+from fwmigrate.vendors.fortigate.model.identity.config import FGIdentityConfig
 from fwmigrate.vendors.fortigate.model.identity.fsso import FGFSSOGroup
 from fwmigrate.vendors.fortigate.model.identity.user import (
     FGGuestUser,
@@ -33,26 +33,18 @@ from fwmigrate.vendors.fortigate.nodes import (
 )
 
 
-class UserConfig(Protocol):
-    """Minimal destination required by user extraction."""
-
-    local_users: list[FGLocalUser]
-    user_groups: list[FGUserGroup]
-    fsso_groups: list[FGFSSOGroup]
-
-
-def extract_users(
-    tree: SectionIndex,
-    config: UserConfig,
+def extract_user_configuration(
+    index: SectionIndex,
+    config: FGIdentityConfig,
 ) -> None:
-    _extract_local_users(tree, config)
-    _extract_user_groups(tree, config)
-    _extract_fsso_groups(tree, config)
+    _extract_local_users(index, config)
+    _extract_user_groups(index, config)
+    _extract_fsso_groups(index, config)
 
 
-def _extract_fsso_groups(tree: SectionIndex, config: UserConfig) -> None:
+def _extract_fsso_groups(index: SectionIndex, config: FGIdentityConfig) -> None:
     section_path = "user adgrp"
-    for source, edits in iter_grouped_section_edits(tree, section_path):
+    for source, edits in iter_grouped_section_edits(index, section_path):
         evaluation = evaluate_edit_sequence(section_path, edits)
         attributes = source_model_kwargs(
             evaluation,
@@ -64,13 +56,13 @@ def _extract_fsso_groups(tree: SectionIndex, config: UserConfig) -> None:
 
 
 def _extract_local_users(
-    tree: SectionIndex,
-    config: UserConfig,
+    index: SectionIndex,
+    config: FGIdentityConfig,
 ) -> None:
     section_path = "user local"
 
     for source, edits in iter_grouped_section_edits(
-        tree,
+        index,
         section_path,
     ):
         edit = combine_source_edits(edits)
@@ -115,13 +107,13 @@ def _extract_local_users(
 
 
 def _extract_user_groups(
-    tree: SectionIndex,
-    config: UserConfig,
+    index: SectionIndex,
+    config: FGIdentityConfig,
 ) -> None:
     section_path = "user group"
 
     for source, edits in iter_grouped_section_edits(
-        tree,
+        index,
         section_path,
     ):
         edit = combine_source_edits(edits)
@@ -312,16 +304,16 @@ def _set_structural_id(
         ] = raw_id
 
 
-def _extract_guest_users(tree, config):
+def extract_guest_users(index: SectionIndex, config: FGIdentityConfig) -> None:
     path = "user guest"
-    for source in iter_section_edits(tree, path):
+    for source in iter_section_edits(index, path):
         evaluation = evaluate_edit(path, source.edit)
         values = source_model_kwargs(evaluation, model_type=FGGuestUser, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["id"] = source.edit.name
         values["password_configured"] = _secret_present(source.edit, "password")
         values["raw_extra"].pop("password", None)
-        config.identity.guest_users.append(FGGuestUser(**values))
+        config.guest_users.append(FGGuestUser(**values))
 
 
-def _extract_selected_user_settings(tree, config):
-    _extract_config_settings(tree, config, 'user setting', 'user_settings', FGUserSettings)
+def extract_user_settings(index: SectionIndex, config: FGIdentityConfig) -> None:
+    _extract_config_settings(index, config, 'user setting', 'user_settings', FGUserSettings)

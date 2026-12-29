@@ -8,6 +8,8 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_grouped_section_edits,
     source_model_kwargs,
 )
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
+from fwmigrate.vendors.fortigate.model.automation.config import FGAutomationConfig
 from fwmigrate.vendors.fortigate.model.automation.stitch import (
     FGAutomationAction,
     FGAutomationStitch,
@@ -30,8 +32,8 @@ def _context(evaluation, source, model_type):
     return {key: fields[key] for key in ("source_scope", "source_key", "source_parents", "unset_fields") if key in fields}
 
 
-def extract_automation(tree, config) -> None:
-    for source, edits in iter_grouped_section_edits(tree, "system automation-trigger"):
+def extract_automation_configuration(index: SectionIndex, config: FGAutomationConfig) -> None:
+    for source, edits in iter_grouped_section_edits(index, "system automation-trigger"):
         edit = combine_source_edits(edits)
         evaluation = evaluate_edit_sequence("system automation-trigger", edits)
         values = dict(evaluation.values)
@@ -46,7 +48,7 @@ def extract_automation(tree, config) -> None:
             explicit_fields=set(evaluation.explicit_fields), cli_scope=source.cli_scope,
         ))
 
-    for source, edits in iter_grouped_section_edits(tree, "system automation-action"):
+    for source, edits in iter_grouped_section_edits(index, "system automation-action"):
         edit = combine_source_edits(edits)
         evaluation = evaluate_edit_sequence("system automation-action", edits)
         values = dict(evaluation.values)
@@ -71,7 +73,7 @@ def extract_automation(tree, config) -> None:
             values=values, explicit_fields=set(evaluation.explicit_fields), cli_scope=source.cli_scope,
         ))
 
-    for source, edits in iter_grouped_section_edits(tree, "system automation-stitch"):
+    for source, edits in iter_grouped_section_edits(index, "system automation-stitch"):
         edit = combine_source_edits(edits)
         evaluation = evaluate_edit_sequence("system automation-stitch", edits)
         values = dict(evaluation.values)

@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import Protocol
-
 from fwmigrate.vendors.fortigate.extraction.common import (
     evaluate_edit,
     get_child_config,
@@ -9,26 +7,21 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     source_model_kwargs,
 )
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
+from fwmigrate.vendors.fortigate.model.network.config import FGNetworkConfig
 from fwmigrate.vendors.fortigate.model.network.zone import FGZone, FGZoneTaggingEntry
 from fwmigrate.vendors.fortigate.nodes import ConfigNode
 
 
-class ZoneConfig(Protocol):
-    """Minimal destination required by zone extraction."""
-
-    zones: list[FGZone]
-
-
 def extract_zones(
-    tree: SectionIndex,
-    config: ZoneConfig,
+    index: SectionIndex,
+    config: FGNetworkConfig,
 ) -> None:
     """Extract FortiGate system-zone source objects."""
 
     section_path = "system zone"
 
     for source in iter_section_edits(
-        tree,
+        index,
         section_path,
     ):
         evaluation = evaluate_edit(

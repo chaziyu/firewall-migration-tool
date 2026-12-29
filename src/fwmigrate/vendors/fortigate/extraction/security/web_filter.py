@@ -7,10 +7,12 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_edits,
     source_model_kwargs,
 )
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
     _assign_numeric_id,
     _simple_edits,
 )
+from fwmigrate.vendors.fortigate.model.security.config import FGSecurityConfig
 from fwmigrate.vendors.fortigate.model.security.web_filter import (
     FGURLFilterEntry,
     FGURLFilterTable,
@@ -26,9 +28,9 @@ from fwmigrate.vendors.fortigate.model.security.web_filter import (
 )
 
 
-def _extract_webfilter_profiles(tree, config):
+def extract_web_filter_profiles(index: SectionIndex, config: FGSecurityConfig) -> None:
     path = "webfilter profile"
-    for source in iter_section_edits(tree, path):
+    for source in iter_section_edits(index, path):
         evaluation = evaluate_edit(path, source.edit)
         values = source_model_kwargs(evaluation, model_type=FGWebFilterProfile, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         web_child = get_child_config(source.edit, "web")
@@ -72,12 +74,12 @@ def _extract_webfilter_profiles(tree, config):
                     child_values = source_model_kwargs(child_eval, model_type=FGWebFilterFTGDFilter)
                     _assign_numeric_id(child_values, edit.name)
                     values["ftgd_filters"].append(FGWebFilterFTGDFilter(**child_values))
-        config.security.web_filter_profiles.append(FGWebFilterProfile(**values))
+        config.web_filter_profiles.append(FGWebFilterProfile(**values))
 
 
-def _extract_urlfilter_tables(tree, config):
+def extract_url_filter_tables(index: SectionIndex, config: FGSecurityConfig) -> None:
     path = "webfilter urlfilter"
-    for source in iter_section_edits(tree, path):
+    for source in iter_section_edits(index, path):
         evaluation = evaluate_edit(path, source.edit)
         values = source_model_kwargs(evaluation, model_type=FGURLFilterTable, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         _assign_numeric_id(values, source.edit.name)
@@ -89,20 +91,20 @@ def _extract_urlfilter_tables(tree, config):
                 child_values = source_model_kwargs(child_eval, model_type=FGURLFilterEntry)
                 _assign_numeric_id(child_values, edit.name)
                 values["entries"].append(FGURLFilterEntry(**child_values))
-        config.security.url_filter_tables.append(FGURLFilterTable(**values))
+        config.url_filter_tables.append(FGURLFilterTable(**values))
 
 
-def _extract_selected_web_filter_search_engines(tree, config):
-    _simple_edits(tree, config, 'webfilter search-engine', 'web_filter_search_engines', FGWebFilterSearchEngine)
+def extract_web_filter_search_engines(index: SectionIndex, config: FGSecurityConfig) -> None:
+    _simple_edits(index, config, 'webfilter search-engine', 'web_filter_search_engines', FGWebFilterSearchEngine)
 
 
-def _extract_selected_web_filter_local_categories(tree, config):
-    _simple_edits(tree, config, 'webfilter ftgd-local-cat', 'web_filter_local_categories', FGWebFilterLocalCategory)
+def extract_web_filter_local_categories(index: SectionIndex, config: FGSecurityConfig) -> None:
+    _simple_edits(index, config, 'webfilter ftgd-local-cat', 'web_filter_local_categories', FGWebFilterLocalCategory)
 
 
-def _extract_selected_web_filter_local_ratings(tree, config):
-    _simple_edits(tree, config, 'webfilter ftgd-local-rating', 'web_filter_local_ratings', FGWebFilterLocalRating, id_field='url')
+def extract_web_filter_local_ratings(index: SectionIndex, config: FGSecurityConfig) -> None:
+    _simple_edits(index, config, 'webfilter ftgd-local-rating', 'web_filter_local_ratings', FGWebFilterLocalRating, id_field='url')
 
 
-def _extract_selected_web_filter_overrides(tree, config):
-    _simple_edits(tree, config, 'webfilter override', 'web_filter_overrides', FGWebFilterOverride, numeric_id=True)
+def extract_web_filter_overrides(index: SectionIndex, config: FGSecurityConfig) -> None:
+    _simple_edits(index, config, 'webfilter override', 'web_filter_overrides', FGWebFilterOverride, numeric_id=True)

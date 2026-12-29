@@ -1,25 +1,18 @@
 from __future__ import annotations
 
-from typing import Protocol
-
 from fwmigrate.vendors.fortigate.extraction.common import (
     evaluate_edit_sequence,
     iter_grouped_section_edits,
     source_model_kwargs,
 )
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
+from fwmigrate.vendors.fortigate.model.firewall.config import FGFirewallConfig
 from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
 
 
-class PolicyConfig(Protocol):
-    """Minimal destination required by firewall-policy extraction."""
-
-    firewall_policies: list[FGFirewallPolicy]
-
-
-def extract_policies(
-    tree: SectionIndex,
-    config: PolicyConfig,
+def extract_firewall_policies(
+    index: SectionIndex,
+    config: FGFirewallConfig,
 ) -> None:
     """
     Extract FortiGate firewall-policy source objects.
@@ -37,7 +30,7 @@ def extract_policies(
 
     section_path = "firewall policy"
 
-    for source, edits in iter_grouped_section_edits(tree, section_path):
+    for source, edits in iter_grouped_section_edits(index, section_path):
         evaluation = evaluate_edit_sequence(section_path, edits)
 
         attributes = source_model_kwargs(

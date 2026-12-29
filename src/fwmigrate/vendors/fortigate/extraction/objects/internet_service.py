@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import Protocol
-
 from fwmigrate.vendors.fortigate.extraction.common import (
     evaluate_edit,
     evaluate_edit_sequence,
@@ -9,17 +7,13 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     source_model_kwargs,
 )
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
+from fwmigrate.vendors.fortigate.model.objects.config import FGObjectConfig
 from fwmigrate.vendors.fortigate.model.objects.internet_service import (
     FGInternetServiceCustom,
     FGInternetServiceCustomEntry,
     FGInternetServiceCustomPortRange,
     FGInternetServiceName,
 )
-
-
-class InternetServiceConfig(Protocol):
-    internet_service_names: list[FGInternetServiceName]
-    custom_internet_services: list[FGInternetServiceCustom]
 
 
 def _parse_optional_int(raw_value: str) -> int | None:
@@ -29,9 +23,9 @@ def _parse_optional_int(raw_value: str) -> int | None:
         return None
 
 
-def extract_internet_service_names(tree: SectionIndex, config: InternetServiceConfig) -> None:
+def extract_internet_service_names(index: SectionIndex, config: FGObjectConfig) -> None:
     section_path = "firewall internet-service-name"
-    for source, edits in iter_grouped_section_edits(tree, section_path):
+    for source, edits in iter_grouped_section_edits(index, section_path):
         evaluation = evaluate_edit_sequence(section_path, edits)
         attributes = source_model_kwargs(
             evaluation, model_type=FGInternetServiceName, name=source.edit.name, vdom=source.vdom,
@@ -45,12 +39,12 @@ def extract_internet_service_names(tree: SectionIndex, config: InternetServiceCo
                 attributes["raw_extra"]["unparsed_internet_service_id"] = value
         config.internet_service_names.append(FGInternetServiceName(**attributes))
 
-    extract_internet_service_custom(tree, config)
+    _extract_internet_service_custom(index, config)
 
 
-def extract_internet_service_custom(tree: SectionIndex, config: InternetServiceConfig) -> None:
+def _extract_internet_service_custom(index: SectionIndex, config: FGObjectConfig) -> None:
     section_path = "firewall internet-service-custom"
-    for source, edits in iter_grouped_section_edits(tree, section_path):
+    for source, edits in iter_grouped_section_edits(index, section_path):
         evaluation = evaluate_edit_sequence(section_path, edits)
         attributes = source_model_kwargs(
             evaluation, model_type=FGInternetServiceCustom, name=source.edit.name, vdom=source.vdom,

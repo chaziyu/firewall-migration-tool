@@ -7,15 +7,17 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_edits,
     source_model_kwargs,
 )
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
+from fwmigrate.vendors.fortigate.model.switching.config import FGSwitchingConfig
 from fwmigrate.vendors.fortigate.model.switching.fortilink import (
     FGFortiLinkNACPorts,
     FGFortiLinkSettings,
 )
 
 
-def _extract_fortilink_settings(tree, config):
+def extract_fortilink_settings(index: SectionIndex, config: FGSwitchingConfig) -> None:
     path = "switch-controller fortilink-settings"
-    for source in iter_section_edits(tree, path):
+    for source in iter_section_edits(index, path):
         values = source_model_kwargs(
             evaluate_edit(path, source.edit),
             model_type=FGFortiLinkSettings,
@@ -28,4 +30,4 @@ def _extract_fortilink_settings(tree, config):
             values["nac_ports"] = FGFortiLinkNACPorts(**source_model_kwargs(
                 nac_evaluation, model_type=FGFortiLinkNACPorts,
             ))
-        config.switching.fortilink_settings.append(FGFortiLinkSettings(**values))
+        config.fortilink_settings.append(FGFortiLinkSettings(**values))

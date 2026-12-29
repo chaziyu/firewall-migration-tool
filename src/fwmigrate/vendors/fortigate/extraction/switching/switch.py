@@ -22,10 +22,10 @@ from fwmigrate.vendors.fortigate.model.switching.managed_switch import (
 from fwmigrate.vendors.fortigate.nodes import EditNode
 
 
-def extract_software_switches(tree: SectionIndex, config: FGSwitchingConfig) -> None:
+def extract_software_switches(index: SectionIndex, config: FGSwitchingConfig) -> None:
     """Extract explicit software-switch members with their source VDOM."""
     grouped: dict[tuple[str | None, str, str], list[EditNode]] = {}
-    for source in iter_section_edits(tree, "system switch-interface"):
+    for source in iter_section_edits(index, "system switch-interface"):
         grouped.setdefault((source.vdom, source.cli_scope, source.edit.name), []).append(source.edit)
     for (vdom, _cli_scope, name), edits in grouped.items():
         evaluation = evaluate_edit_sequence("system switch-interface", edits)
@@ -40,9 +40,9 @@ def extract_software_switches(tree: SectionIndex, config: FGSwitchingConfig) -> 
         config.software_switches.append(FGSoftwareSwitch(**values))
 
 
-def _extract_virtual_switches(tree, config):
+def extract_virtual_switches(index: SectionIndex, config: FGSwitchingConfig) -> None:
     path = "system virtual-switch"
-    for source in iter_section_edits(tree, path):
+    for source in iter_section_edits(index, path):
         values = source_model_kwargs(
             evaluate_edit(path, source.edit), model_type=FGVirtualSwitch,
             name=source.edit.name, vdom=source.vdom,
@@ -56,12 +56,12 @@ def _extract_virtual_switches(tree, config):
                     name=edit.name,
                 )
                 values["ports"].append(FGVirtualSwitchPort(**port_values))
-        config.switching.virtual_switches.append(FGVirtualSwitch(**values))
+        config.virtual_switches.append(FGVirtualSwitch(**values))
 
 
-def _extract_managed_switches(tree, config):
+def extract_managed_switches(index: SectionIndex, config: FGSwitchingConfig) -> None:
     path = "switch-controller managed-switch"
-    for source in iter_section_edits(tree, path):
+    for source in iter_section_edits(index, path):
         evaluation = evaluate_edit(path, source.edit)
         values = source_model_kwargs(evaluation, model_type=FGManagedSwitch, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["switch_id"] = source.edit.name
@@ -74,4 +74,4 @@ def _extract_managed_switches(tree, config):
                 child_values["port_name"] = edit.name
                 child_values["switch_id"] = source.edit.name
                 values["ports"].append(FGManagedSwitchPort(**child_values))
-        config.switching.managed_switches.append(FGManagedSwitch(**values))
+        config.managed_switches.append(FGManagedSwitch(**values))

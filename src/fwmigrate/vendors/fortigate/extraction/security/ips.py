@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import Protocol
-
 from fwmigrate.vendors.fortigate.extraction.common import (
     evaluate_edit,
     evaluate_edit_sequence,
@@ -17,7 +15,7 @@ from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
     _extract_config_settings,
 )
-from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
+from fwmigrate.vendors.fortigate.model.security.config import FGSecurityConfig
 from fwmigrate.vendors.fortigate.model.security.ips import (
     FGIPSDoSProfile,
     FGIPSExemptIP,
@@ -28,9 +26,9 @@ from fwmigrate.vendors.fortigate.model.security.ips import (
 from fwmigrate.vendors.fortigate.nodes import ConfigNode
 
 
-def extract_ips_dos_profiles(tree: SectionIndex, config: FortiGateConfig) -> None:
+def extract_ips_dos_profiles(index: SectionIndex, config: FGSecurityConfig) -> None:
     ips_path = "ips DoS"
-    for source, edits in iter_grouped_section_edits(tree, ips_path):
+    for source, edits in iter_grouped_section_edits(index, ips_path):
         evaluation = evaluate_edit_sequence(ips_path, edits)
         attributes = source_model_kwargs(
             evaluation, model_type=FGIPSDoSProfile, name=source.edit.name, vdom=source.vdom,
@@ -38,25 +36,21 @@ def extract_ips_dos_profiles(tree: SectionIndex, config: FortiGateConfig) -> Non
         anomalies = _extract_anomalies(edits, ips_path)
         if anomalies:
             attributes["anomalies"] = anomalies
-        config.security.ips_dos_profiles.append(FGIPSDoSProfile(**attributes))
+        config.ips_dos_profiles.append(FGIPSDoSProfile(**attributes))
 
 
-class IPSConfig(Protocol):
-    """Minimal destination required by IPS extraction."""
-
-    ips_sensors: list[FGIPSSensor]
 
 
-def extract_ips(
-    tree: SectionIndex,
-    config: IPSConfig,
+def extract_ips_sensors(
+    index: SectionIndex,
+    config: FGSecurityConfig,
 ) -> None:
     """Extract FortiGate IPS sensor source objects."""
 
     section_path = "ips sensor"
 
     for source in iter_section_edits(
-        tree,
+        index,
         section_path,
     ):
         evaluation = evaluate_edit(
@@ -176,5 +170,5 @@ def _extract_exempt_ips(
     return result
 
 
-def _extract_selected_ips_settings(tree, config):
-    _extract_config_settings(tree, config, 'ips settings', 'ips_settings', FGIPSSettings)
+def extract_ips_settings(index: SectionIndex, config: FGSecurityConfig) -> None:
+    _extract_config_settings(index, config, 'ips settings', 'ips_settings', FGIPSSettings)

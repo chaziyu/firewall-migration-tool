@@ -7,18 +7,20 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_configs,
     source_model_kwargs,
 )
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
     _has_config_evidence,
 )
+from fwmigrate.vendors.fortigate.model.routing.config import FGRoutingConfig
 from fwmigrate.vendors.fortigate.model.routing.multicast import (
     FGMulticastInterface,
     FGRouterMulticast,
 )
 
 
-def _extract_router_multicast(tree, config):
+def extract_router_multicast_settings(index: SectionIndex, config: FGRoutingConfig) -> None:
     path = "router multicast"
-    for source in iter_section_configs(tree, path):
+    for source in iter_section_configs(index, path):
         if not _has_config_evidence(source.config):
             continue
         evaluation = evaluate_config(path, source.config)
@@ -30,4 +32,4 @@ def _extract_router_multicast(tree, config):
                 child_eval = evaluate_edit(f"{path} interface", edit)
                 child_values = source_model_kwargs(child_eval, model_type=FGMulticastInterface, name=edit.name)
                 values["interfaces"].append(FGMulticastInterface(**child_values))
-        config.routing.router_multicast.append(FGRouterMulticast(**values))
+        config.router_multicast.append(FGRouterMulticast(**values))

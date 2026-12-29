@@ -5,10 +5,12 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_grouped_section_edits,
     source_model_kwargs,
 )
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.nat.central_snat import FGCentralSNAT
+from fwmigrate.vendors.fortigate.model.nat.config import FGNATConfig
 
 
-def extract_central_snat(index, config):
+def extract_central_snat(index: SectionIndex, config: FGNATConfig) -> None:
     section = "firewall central-snat-map"
     for source, edits in iter_grouped_section_edits(index, section):
         attributes = source_model_kwargs(

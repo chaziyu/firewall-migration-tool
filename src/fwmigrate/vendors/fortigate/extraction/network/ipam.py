@@ -6,10 +6,12 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_configs,
     source_model_kwargs,
 )
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
     _assign_numeric_id,
 )
 from fwmigrate.vendors.fortigate.model.common.scope import source_scope
+from fwmigrate.vendors.fortigate.model.network.config import FGNetworkConfig
 from fwmigrate.vendors.fortigate.model.network.ipam import (
     FGIPAMExclusion,
     FGIPAMPool,
@@ -19,10 +21,10 @@ from fwmigrate.vendors.fortigate.model.network.ipam import (
 from fwmigrate.vendors.fortigate.nodes import ConfigNode
 
 
-def _extract_system_ipam(tree, config):
+def extract_ipam_settings(index: SectionIndex, config: FGNetworkConfig) -> None:
     path = "system ipam"
     groups = {}
-    for source in iter_section_configs(tree, path):
+    for source in iter_section_configs(index, path):
         groups.setdefault((source.cli_scope, source.vdom), []).append(source.config)
     combined_configs = []
     for (cli_scope, vdom), blocks in groups.items():
@@ -50,4 +52,4 @@ def _extract_system_ipam(tree, config):
                         _assign_numeric_id(sub, subname)
                         attrs.setdefault("exclusions", []).append(FGIPAMExclusion(**sub))
                 values.setdefault(field, []).append(model(**attrs))
-        config.network.ipam_settings.append(FGSystemIPAM(**values))
+        config.ipam_settings.append(FGSystemIPAM(**values))

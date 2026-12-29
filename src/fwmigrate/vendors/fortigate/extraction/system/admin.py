@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Protocol
 
 from fwmigrate.vendors.fortigate.extraction.common import (
     combine_source_edits,
@@ -21,32 +20,26 @@ from fwmigrate.vendors.fortigate.model.system.administration import (
     FGAdminSystemPermission,
     FGAdminUTMPermission,
 )
+from fwmigrate.vendors.fortigate.model.system.config import FGSystemConfig
 from fwmigrate.vendors.fortigate.nodes import CommandNode, UnknownCommandNode
 
 
-class AdminConfig(Protocol):
-    """Minimal destination required by administrator extraction."""
-
-    administrators: list[FGAdministrator]
-    admin_profiles: list[FGAdminProfile]
-
-
-def extract_admin(
-    tree: SectionIndex,
-    config: AdminConfig,
+def extract_admin_configuration(
+    index: SectionIndex,
+    config: FGSystemConfig,
 ) -> None:
-    _extract_administrators(tree, config)
-    _extract_admin_profiles(tree, config)
+    _extract_administrators(index, config)
+    _extract_admin_profiles(index, config)
 
 
 def _extract_administrators(
-    tree: SectionIndex,
-    config: AdminConfig,
+    index: SectionIndex,
+    config: FGSystemConfig,
 ) -> None:
     section_path = "system admin"
 
     for source, edits in iter_grouped_section_edits(
-        tree,
+        index,
         section_path,
     ):
         edit = combine_source_edits(edits)
@@ -117,13 +110,13 @@ def _extract_administrators(
 
 
 def _extract_admin_profiles(
-    tree: SectionIndex,
-    config: AdminConfig,
+    index: SectionIndex,
+    config: FGSystemConfig,
 ) -> None:
     section_path = "system accprofile"
 
     for source, edits in iter_grouped_section_edits(
-        tree,
+        index,
         section_path,
     ):
         edit = combine_source_edits(edits)

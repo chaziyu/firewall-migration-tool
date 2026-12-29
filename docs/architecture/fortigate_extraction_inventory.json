@@ -48,7 +48,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "system.email:_extract_email_settings",
+        "system.email:extract_email_settings",
         "selected_sections.shared:_extract_config_settings"
       ]
     ],
@@ -90,7 +90,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.antivirus:_extract_antivirus_profiles"
+        "security.antivirus:extract_antivirus_profiles"
       ]
     ],
     "destination": "security.antivirus_profiles",
@@ -126,7 +126,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.antivirus:_extract_antivirus_profiles"
+        "security.antivirus:extract_antivirus_profiles"
       ]
     ],
     "destination": "security.antivirus_profiles.protocols",
@@ -167,7 +167,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.antivirus:_extract_antivirus_profiles"
+        "security.antivirus:extract_antivirus_profiles"
       ]
     ],
     "destination": "security.antivirus_profiles.protocols",
@@ -208,7 +208,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.antivirus:_extract_antivirus_profiles"
+        "security.antivirus:extract_antivirus_profiles"
       ]
     ],
     "destination": "security.antivirus_profiles.protocols",
@@ -249,7 +249,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.antivirus:_extract_antivirus_profiles"
+        "security.antivirus:extract_antivirus_profiles"
       ]
     ],
     "destination": "security.antivirus_profiles.protocols",
@@ -290,7 +290,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.antivirus:_extract_antivirus_profiles"
+        "security.antivirus:extract_antivirus_profiles"
       ]
     ],
     "destination": "security.antivirus_profiles.protocols",
@@ -331,7 +331,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.antivirus:_extract_antivirus_profiles"
+        "security.antivirus:extract_antivirus_profiles"
       ]
     ],
     "destination": "security.antivirus_profiles.protocols",
@@ -372,7 +372,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.antivirus:_extract_antivirus_profiles"
+        "security.antivirus:extract_antivirus_profiles"
       ]
     ],
     "destination": "security.antivirus_profiles.protocols",
@@ -413,7 +413,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.antivirus:_extract_antivirus_profiles"
+        "security.antivirus:extract_antivirus_profiles"
       ]
     ],
     "destination": "security.antivirus_profiles.protocols",
@@ -454,7 +454,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.antivirus:_extract_antivirus_profiles"
+        "security.antivirus:extract_antivirus_profiles"
       ]
     ],
     "destination": "security.antivirus_profiles.protocols",
@@ -486,7 +486,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.antivirus:_extract_antivirus_settings"
+        "security.antivirus:extract_antivirus_settings"
       ]
     ],
     "destination": "security.antivirus_settings",
@@ -524,7 +524,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.application:_extract_application_lists"
+        "security.application:extract_application_lists"
       ]
     ],
     "destination": "security.application_lists",
@@ -571,7 +571,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.application:_extract_application_lists"
+        "security.application:extract_application_lists"
       ]
     ],
     "destination": "security.application_lists.entries",
@@ -606,7 +606,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "identity.authentication:_extract_selected_authentication_rules",
+        "identity.authentication:extract_authentication_rules",
         "selected_sections.shared:_simple_edits"
       ]
     ],
@@ -635,7 +635,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "identity.authentication:_extract_selected_authentication_schemes",
+        "identity.authentication:extract_authentication_schemes",
         "selected_sections.shared:_simple_edits"
       ]
     ],
@@ -672,7 +672,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "certificates.certificate:_extract_certificates"
+        "certificates.certificate:extract_certificates"
       ]
     ],
     "destination": "certificates.certificates",
@@ -711,7 +711,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "certificates.certificate:_extract_certificates"
+        "certificates.certificate:extract_certificates"
       ]
     ],
     "destination": "certificates.certificates",
@@ -750,7 +750,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "certificates.certificate:_extract_certificates"
+        "certificates.certificate:extract_certificates"
       ]
     ],
     "destination": "certificates.certificates",
@@ -800,7 +800,7 @@
     },
     "handler_paths": [
       [
-        "security.dlp:extract_dlp"
+        "security.dlp:extract_dlp_configuration"
       ]
     ],
     "destination": "security.dlp_dependencies",
@@ -850,7 +850,7 @@
     },
     "handler_paths": [
       [
-        "security.dlp:extract_dlp"
+        "security.dlp:extract_dlp_configuration"
       ]
     ],
     "destination": "security.dlp_dependencies",
@@ -903,7 +903,7 @@
     },
     "handler_paths": [
       [
-        "security.dlp:extract_dlp"
+        "security.dlp:extract_dlp_configuration"
       ]
     ],
     "destination": "security.dlp_dependencies.children",
@@ -955,7 +955,7 @@
     },
     "handler_paths": [
       [
-        "security.dlp:extract_dlp"
+        "security.dlp:extract_dlp_configuration"
       ]
     ],
     "destination": "security.dlp_dependencies",
@@ -1007,7 +1007,7 @@
     },
     "handler_paths": [
       [
-        "security.dlp:extract_dlp"
+        "security.dlp:extract_dlp_configuration"
       ]
     ],
     "destination": "security.dlp_dependencies.children",
@@ -1059,7 +1059,7 @@
     },
     "handler_paths": [
       [
-        "security.dlp:extract_dlp"
+        "security.dlp:extract_dlp_configuration"
       ]
     ],
     "destination": "security.dlp_profiles",
@@ -1109,7 +1109,7 @@
     },
     "handler_paths": [
       [
-        "security.dlp:extract_dlp"
+        "security.dlp:extract_dlp_configuration"
       ]
     ],
     "destination": "security.dlp_profiles.children",
@@ -1158,7 +1158,7 @@
     },
     "handler_paths": [
       [
-        "security.dlp:extract_dlp"
+        "security.dlp:extract_dlp_configuration"
       ]
     ],
     "destination": "security.dlp_dependencies",
@@ -1208,7 +1208,7 @@
     },
     "handler_paths": [
       [
-        "security.dlp:extract_dlp"
+        "security.dlp:extract_dlp_configuration"
       ]
     ],
     "destination": "security.dlp_dependencies",
@@ -1261,7 +1261,7 @@
     },
     "handler_paths": [
       [
-        "security.dlp:extract_dlp"
+        "security.dlp:extract_dlp_configuration"
       ]
     ],
     "destination": "security.dlp_dependencies.children",
@@ -1316,7 +1316,7 @@
     },
     "handler_paths": [
       [
-        "security.dlp:extract_dlp"
+        "security.dlp:extract_dlp_configuration"
       ]
     ],
     "destination": "security.dlp_dependencies.children",
@@ -1348,7 +1348,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.dns_filter:_extract_dns_domain_filter_tables"
+        "security.dns_filter:extract_dns_domain_filter_tables"
       ]
     ],
     "destination": "security.dns_domain_filter_tables",
@@ -1377,7 +1377,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.dns_filter:_extract_dns_domain_filter_tables"
+        "security.dns_filter:extract_dns_domain_filter_tables"
       ]
     ],
     "destination": "security.dns_domain_filter_tables.entries",
@@ -1418,7 +1418,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.dns_filter:_extract_dnsfilter_profiles"
+        "security.dns_filter:extract_dns_filter_profiles"
       ]
     ],
     "destination": "security.dns_filter_profiles",
@@ -1444,7 +1444,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.dns_filter:_extract_dnsfilter_profiles"
+        "security.dns_filter:extract_dns_filter_profiles"
       ]
     ],
     "destination": "security.dns_filter_profiles.domain_filter",
@@ -1472,7 +1472,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.dns_filter:_extract_dnsfilter_profiles"
+        "security.dns_filter:extract_dns_filter_profiles"
       ]
     ],
     "destination": "security.dns_filter_profiles.ftgd_dns",
@@ -1503,7 +1503,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.dns_filter:_extract_dnsfilter_profiles"
+        "security.dns_filter:extract_dns_filter_profiles"
       ]
     ],
     "destination": "security.dns_filter_profiles.ftgd_filters",
@@ -1546,7 +1546,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.email_filter:_extract_selected_email_filter_profiles",
+        "security.email_filter:extract_email_filter_profiles",
         "selected_sections.shared:_simple_edits"
       ]
     ],
@@ -1598,7 +1598,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "identity.forticlient:_extract_fctems"
+        "identity.forticlient:extract_forticlient_ems_servers"
       ]
     ],
     "destination": "identity.forticlient_ems_entries",
@@ -1642,7 +1642,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "network.fortiextender:_extract_fortiextenders"
+        "network.fortiextender:extract_fortiextenders"
       ]
     ],
     "destination": "network.fortiextenders",
@@ -1673,7 +1673,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.file_filter:_extract_file_filter_profiles"
+        "security.file_filter:extract_file_filter_profiles"
       ]
     ],
     "destination": "security.file_filter_profiles",
@@ -1706,7 +1706,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.file_filter:_extract_file_filter_profiles"
+        "security.file_filter:extract_file_filter_profiles"
       ]
     ],
     "destination": "security.file_filter_profiles.rules",
@@ -1926,7 +1926,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "objects.address_template:_extract_address6_templates"
+        "objects.address_template:extract_address6_templates"
       ]
     ],
     "destination": "objects.address_templates_ipv6",
@@ -1955,7 +1955,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "objects.address_template:_extract_address6_templates"
+        "objects.address_template:extract_address6_templates"
       ]
     ],
     "destination": "objects.address_templates_ipv6.segments",
@@ -1983,7 +1983,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "objects.address_template:_extract_address6_templates"
+        "objects.address_template:extract_address6_templates"
       ]
     ],
     "destination": "objects.address_templates_ipv6.segments.values",
@@ -2139,7 +2139,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "identity.authentication:_extract_selected_auth_policies",
+        "identity.authentication:extract_auth_policies",
         "firewall.policy_helpers:_extract_numbered_policies"
       ]
     ],
@@ -2215,7 +2215,7 @@
     "handler_paths": [
       [
         "objects.internet_service:extract_internet_service_names",
-        "objects.internet_service:extract_internet_service_custom"
+        "objects.internet_service:_extract_internet_service_custom"
       ]
     ],
     "destination": "objects.custom_internet_services",
@@ -2246,7 +2246,7 @@
     "handler_paths": [
       [
         "objects.internet_service:extract_internet_service_names",
-        "objects.internet_service:extract_internet_service_custom"
+        "objects.internet_service:_extract_internet_service_custom"
       ]
     ],
     "destination": "objects.custom_internet_services.entries",
@@ -2275,7 +2275,7 @@
     "handler_paths": [
       [
         "objects.internet_service:extract_internet_service_names",
-        "objects.internet_service:extract_internet_service_custom"
+        "objects.internet_service:_extract_internet_service_custom"
       ]
     ],
     "destination": "objects.custom_internet_services.entries.port_ranges",
@@ -2419,7 +2419,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "nat.vip:_extract_selected_ldb_monitors",
+        "nat.vip:extract_ldb_monitors",
         "selected_sections.shared:_simple_edits"
       ]
     ],
@@ -2459,7 +2459,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "firewall.local_in:_extract_local_in_policies"
+        "firewall.local_in:extract_local_in_policies"
       ]
     ],
     "destination": "firewall.local_in_policies",
@@ -2501,7 +2501,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "firewall.local_in:_extract_local_in_policies"
+        "firewall.local_in:extract_local_in_policies"
       ]
     ],
     "destination": "firewall.local_in_policies",
@@ -2628,7 +2628,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "system.diagnostics:_extract_selected_on_demand_sniffers",
+        "system.diagnostics:extract_on_demand_sniffers",
         "selected_sections.shared:_simple_edits"
       ]
     ],
@@ -2740,7 +2740,7 @@
     },
     "handler_paths": [
       [
-        "firewall.policy:extract_policies"
+        "firewall.policy:extract_firewall_policies"
       ]
     ],
     "destination": "firewall.firewall_policies",
@@ -3443,7 +3443,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "objects.proxy_address:_extract_selected_proxy_addresses",
+        "objects.proxy_address:extract_proxy_addresses",
         "selected_sections.shared:_simple_edits"
       ]
     ],
@@ -3522,7 +3522,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "firewall.proxy:_extract_selected_proxy_policies",
+        "firewall.proxy:extract_proxy_policies",
         "firewall.policy_helpers:_extract_numbered_policies"
       ]
     ],
@@ -3551,7 +3551,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "objects.vendor_metadata:_extract_selected_firewall_regions",
+        "objects.vendor_metadata:extract_firewall_regions",
         "selected_sections.shared:_simple_edits"
       ]
     ],
@@ -3842,7 +3842,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "network.traffic_shaping:_extract_selected_traffic_shapers",
+        "network.traffic_shaping:extract_traffic_shapers",
         "selected_sections.shared:_simple_edits"
       ]
     ],
@@ -3965,7 +3965,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "certificates.ssh:_extract_ssh_proxy"
+        "certificates.ssh:extract_ssh_configuration"
       ]
     ],
     "destination": "certificates.ssh_local_cas",
@@ -3991,7 +3991,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "certificates.ssh:_extract_ssh_proxy"
+        "certificates.ssh:extract_ssh_configuration"
       ]
     ],
     "destination": "certificates.ssh_local_keys",
@@ -4025,7 +4025,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "certificates.ssh:_extract_ssh_proxy"
+        "certificates.ssh:extract_ssh_configuration"
       ]
     ],
     "destination": "certificates.ssh_settings",
@@ -4067,7 +4067,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.ssl_ssh:_extract_ssl_ssh_profiles"
+        "security.ssl_ssh:extract_ssl_ssh_profiles"
       ]
     ],
     "destination": "security.ssl_ssh_profiles",
@@ -4108,7 +4108,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.ssl_ssh:_extract_ssl_ssh_profiles"
+        "security.ssl_ssh:extract_ssl_ssh_profiles"
       ]
     ],
     "destination": "security.ssl_ssh_profiles.protocols",
@@ -4151,7 +4151,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.ssl_ssh:_extract_ssl_ssh_profiles"
+        "security.ssl_ssh:extract_ssl_ssh_profiles"
       ]
     ],
     "destination": "security.ssl_ssh_profiles.protocols",
@@ -4194,7 +4194,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.ssl_ssh:_extract_ssl_ssh_profiles"
+        "security.ssl_ssh:extract_ssl_ssh_profiles"
       ]
     ],
     "destination": "security.ssl_ssh_profiles.protocols",
@@ -4237,7 +4237,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.ssl_ssh:_extract_ssl_ssh_profiles"
+        "security.ssl_ssh:extract_ssl_ssh_profiles"
       ]
     ],
     "destination": "security.ssl_ssh_profiles.protocols",
@@ -4280,7 +4280,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.ssl_ssh:_extract_ssl_ssh_profiles"
+        "security.ssl_ssh:extract_ssl_ssh_profiles"
       ]
     ],
     "destination": "security.ssl_ssh_profiles.protocols",
@@ -4323,7 +4323,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.ssl_ssh:_extract_ssl_ssh_profiles"
+        "security.ssl_ssh:extract_ssl_ssh_profiles"
       ]
     ],
     "destination": "security.ssl_ssh_profiles.protocols",
@@ -4361,7 +4361,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.ssl_ssh:_extract_ssl_ssh_profiles"
+        "security.ssl_ssh:extract_ssl_ssh_profiles"
       ]
     ],
     "destination": "security.ssl_ssh_profiles.protocols",
@@ -4404,7 +4404,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.ssl_ssh:_extract_ssl_ssh_profiles"
+        "security.ssl_ssh:extract_ssl_ssh_profiles"
       ]
     ],
     "destination": "security.ssl_ssh_profiles.protocols",
@@ -4439,7 +4439,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.ssl_ssh:_extract_ssl_ssh_profiles"
+        "security.ssl_ssh:extract_ssl_ssh_profiles"
       ]
     ],
     "destination": "security.ssl_ssh_profiles.exemptions",
@@ -4495,7 +4495,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "objects.vendor_metadata:_extract_selected_vendor_macs",
+        "objects.vendor_metadata:extract_vendor_macs",
         "selected_sections.shared:_simple_edits"
       ]
     ],
@@ -4796,7 +4796,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.icap:_extract_icap_profiles"
+        "security.icap:extract_icap_profiles"
       ]
     ],
     "destination": "security.icap_profiles",
@@ -4824,7 +4824,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.icap:_extract_icap_profiles"
+        "security.icap:extract_icap_profiles"
       ]
     ],
     "destination": "security.icap_profiles.headers",
@@ -4913,7 +4913,7 @@
     },
     "handler_paths": [
       [
-        "security.ips:extract_ips"
+        "security.ips:extract_ips_sensors"
       ]
     ],
     "destination": "security.ips_sensors",
@@ -4963,7 +4963,7 @@
     },
     "handler_paths": [
       [
-        "security.ips:extract_ips",
+        "security.ips:extract_ips_sensors",
         "security.ips:_extract_entries"
       ]
     ],
@@ -4992,7 +4992,7 @@
     },
     "handler_paths": [
       [
-        "security.ips:extract_ips",
+        "security.ips:extract_ips_sensors",
         "security.ips:_extract_entries",
         "security.ips:_extract_exempt_ips"
       ]
@@ -5029,7 +5029,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.ips:_extract_selected_ips_settings",
+        "security.ips:extract_ips_settings",
         "selected_sections.shared:_extract_config_settings"
       ]
     ],
@@ -5080,7 +5080,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "logging.settings:_extract_log_disk_settings"
+        "logging.settings:extract_log_disk_settings"
       ]
     ],
     "destination": "logging.log_disk_settings",
@@ -5115,7 +5115,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "logging.settings:_extract_fortianalyzer_setting"
+        "logging.settings:extract_fortianalyzer_settings"
       ]
     ],
     "destination": "logging.fortianalyzer_settings",
@@ -5153,7 +5153,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "logging.settings:_extract_fortianalyzer_setting"
+        "logging.settings:extract_fortianalyzer_settings"
       ]
     ],
     "destination": "logging.fortianalyzer_settings",
@@ -5191,7 +5191,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "logging.settings:_extract_fortianalyzer_setting"
+        "logging.settings:extract_fortianalyzer_settings"
       ]
     ],
     "destination": "logging.fortianalyzer_settings",
@@ -5227,7 +5227,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "logging.fortiguard:_extract_selected_log_fortiguard_settings",
+        "logging.fortiguard:extract_log_fortiguard_settings",
         "selected_sections.shared:_extract_config_settings"
       ]
     ],
@@ -5255,7 +5255,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "logging.settings:_extract_selected_log_memory_settings",
+        "logging.settings:extract_log_memory_settings",
         "selected_sections.shared:_extract_config_settings"
       ]
     ],
@@ -5304,7 +5304,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "logging.settings:_extract_selected_log_settings",
+        "logging.settings:extract_log_settings",
         "selected_sections.shared:_extract_config_settings"
       ]
     ],
@@ -5345,7 +5345,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "logging.settings:_extract_syslog_setting"
+        "logging.settings:extract_syslog_settings"
       ]
     ],
     "destination": "logging.syslog_settings",
@@ -5388,7 +5388,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "logging.settings:_extract_syslog_setting"
+        "logging.settings:extract_syslog_settings"
       ]
     ],
     "destination": "logging.syslog_settings",
@@ -5431,7 +5431,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "logging.settings:_extract_syslog_setting"
+        "logging.settings:extract_syslog_settings"
       ]
     ],
     "destination": "logging.syslog_settings",
@@ -5474,7 +5474,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "logging.settings:_extract_syslog_setting"
+        "logging.settings:extract_syslog_settings"
       ]
     ],
     "destination": "logging.syslog_settings",
@@ -5508,7 +5508,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "logging.threat_weight:_extract_log_threat_weight"
+        "logging.threat_weight:extract_log_threat_weight"
       ]
     ],
     "destination": "logging.log_threat_weights",
@@ -5536,7 +5536,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "logging.threat_weight:_extract_log_threat_weight"
+        "logging.threat_weight:extract_log_threat_weight"
       ]
     ],
     "destination": "logging.log_threat_weights.application",
@@ -5566,7 +5566,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "logging.threat_weight:_extract_log_threat_weight"
+        "logging.threat_weight:extract_log_threat_weight"
       ]
     ],
     "destination": "logging.log_threat_weights.ips",
@@ -5595,7 +5595,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "logging.threat_weight:_extract_log_threat_weight"
+        "logging.threat_weight:extract_log_threat_weight"
       ]
     ],
     "destination": "logging.log_threat_weights.level",
@@ -5639,7 +5639,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "logging.threat_weight:_extract_log_threat_weight"
+        "logging.threat_weight:extract_log_threat_weight"
       ]
     ],
     "destination": "logging.log_threat_weights.malware",
@@ -5667,7 +5667,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "logging.threat_weight:_extract_log_threat_weight"
+        "logging.threat_weight:extract_log_threat_weight"
       ]
     ],
     "destination": "logging.log_threat_weights.web",
@@ -5692,8 +5692,7 @@
     },
     "handler_paths": [
       [
-        "routing.static_route:extract_routes",
-        "routing.filters:_extract_router_access_lists"
+        "routing.filters:extract_router_access_lists"
       ]
     ],
     "destination": "routing.router_access_lists",
@@ -5721,8 +5720,7 @@
     },
     "handler_paths": [
       [
-        "routing.static_route:extract_routes",
-        "routing.filters:_extract_router_access_lists"
+        "routing.filters:extract_router_access_lists"
       ]
     ],
     "destination": "routing.router_access_lists.rules",
@@ -5750,7 +5748,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.filters:_extract_aspath_lists"
+        "routing.filters:extract_as_path_lists"
       ]
     ],
     "destination": "routing.as_path_lists",
@@ -5777,7 +5775,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.filters:_extract_aspath_lists"
+        "routing.filters:extract_as_path_lists"
       ]
     ],
     "destination": "routing.as_path_lists.rules",
@@ -5837,7 +5835,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.dynamic:_extract_router_bgp"
+        "routing.dynamic:extract_bgp_settings"
       ]
     ],
     "destination": "routing.bgp_settings",
@@ -5915,7 +5913,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.dynamic:_extract_router_bgp"
+        "routing.dynamic:extract_bgp_settings"
       ]
     ],
     "destination": "routing.bgp_settings.neighbors",
@@ -5993,7 +5991,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.dynamic:_extract_router_bgp"
+        "routing.dynamic:extract_bgp_settings"
       ]
     ],
     "destination": "routing.bgp_settings.neighbor_groups",
@@ -6023,7 +6021,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.dynamic:_extract_router_bgp"
+        "routing.dynamic:extract_bgp_settings"
       ]
     ],
     "destination": "routing.bgp_settings.networks",
@@ -6053,7 +6051,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.dynamic:_extract_router_bgp"
+        "routing.dynamic:extract_bgp_settings"
       ]
     ],
     "destination": "routing.bgp_settings.networks6",
@@ -6080,7 +6078,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.dynamic:_extract_router_bgp"
+        "routing.dynamic:extract_bgp_settings"
       ]
     ],
     "destination": "routing.bgp_settings.redistribute",
@@ -6107,7 +6105,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.dynamic:_extract_router_bgp"
+        "routing.dynamic:extract_bgp_settings"
       ]
     ],
     "destination": "routing.bgp_settings.redistribute6",
@@ -6134,7 +6132,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.filters:_extract_community_lists"
+        "routing.filters:extract_community_lists"
       ]
     ],
     "destination": "routing.community_lists",
@@ -6162,7 +6160,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.filters:_extract_community_lists"
+        "routing.filters:extract_community_lists"
       ]
     ],
     "destination": "routing.community_lists.rules",
@@ -6193,7 +6191,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.multicast:_extract_router_multicast"
+        "routing.multicast:extract_router_multicast_settings"
       ]
     ],
     "destination": "routing.router_multicast",
@@ -6229,7 +6227,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.multicast:_extract_router_multicast"
+        "routing.multicast:extract_router_multicast_settings"
       ]
     ],
     "destination": "routing.router_multicast.interfaces",
@@ -6270,7 +6268,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.dynamic:_extract_router_ospf"
+        "routing.dynamic:extract_ospf_settings"
       ]
     ],
     "destination": "routing.ospf_settings",
@@ -6302,7 +6300,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.dynamic:_extract_router_ospf"
+        "routing.dynamic:extract_ospf_settings"
       ]
     ],
     "destination": "routing.ospf_settings.areas",
@@ -6330,7 +6328,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.dynamic:_extract_router_ospf"
+        "routing.dynamic:extract_ospf_settings"
       ]
     ],
     "destination": "routing.ospf_settings.networks",
@@ -6370,7 +6368,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.dynamic:_extract_router_ospf"
+        "routing.dynamic:extract_ospf_settings"
       ]
     ],
     "destination": "routing.ospf_settings.ospf_interfaces",
@@ -6401,7 +6399,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.dynamic:_extract_router_ospf"
+        "routing.dynamic:extract_ospf_settings"
       ]
     ],
     "destination": "routing.ospf_settings.redistribute",
@@ -6436,7 +6434,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.ospf:_extract_selected_ospf_ipv6_settings",
+        "routing.ospf:extract_ospf_ipv6_settings",
         "selected_sections.shared:_extract_config_settings"
       ]
     ],
@@ -6486,7 +6484,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.policy_route:_extract_policy_routes"
+        "routing.policy_route:extract_policy_routes"
       ]
     ],
     "destination": "routing.policy_routes",
@@ -6538,7 +6536,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.policy_route:_extract_policy_routes"
+        "routing.policy_route:extract_policy_routes"
       ]
     ],
     "destination": "routing.policy_routes",
@@ -6567,7 +6565,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.filters:_extract_prefix_lists"
+        "routing.filters:extract_prefix_lists"
       ]
     ],
     "destination": "routing.prefix_lists",
@@ -6602,7 +6600,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.filters:_extract_prefix_lists"
+        "routing.filters:extract_prefix_lists"
       ]
     ],
     "destination": "routing.prefix_lists.rules",
@@ -6633,7 +6631,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.filters:_extract_prefix_lists"
+        "routing.filters:extract_prefix_lists"
       ]
     ],
     "destination": "routing.prefix_lists",
@@ -6668,7 +6666,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.filters:_extract_prefix_lists"
+        "routing.filters:extract_prefix_lists"
       ]
     ],
     "destination": "routing.prefix_lists.rules",
@@ -6707,7 +6705,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.rip:_extract_selected_rip_settings",
+        "routing.rip:extract_rip_settings",
         "selected_sections.shared:_extract_config_settings"
       ]
     ],
@@ -6734,7 +6732,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.filters:_extract_route_maps"
+        "routing.filters:extract_route_maps"
       ]
     ],
     "destination": "routing.route_maps",
@@ -6798,7 +6796,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.filters:_extract_route_maps"
+        "routing.filters:extract_route_maps"
       ]
     ],
     "destination": "routing.route_maps.rules",
@@ -6827,7 +6825,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "routing.settings:_extract_selected_router_settings",
+        "routing.settings:extract_router_settings",
         "selected_sections.shared:_extract_config_settings"
       ]
     ],
@@ -6869,7 +6867,7 @@
     },
     "handler_paths": [
       [
-        "routing.static_route:extract_routes",
+        "routing.static_route:extract_static_routes",
         "routing.static_route:_extract_static_routes"
       ]
     ],
@@ -6915,7 +6913,7 @@
     },
     "handler_paths": [
       [
-        "routing.static_route:extract_routes",
+        "routing.static_route:extract_static_routes",
         "routing.static_route:_extract_static_routes"
       ]
     ],
@@ -6948,7 +6946,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "switching.fortilink:_extract_fortilink_settings"
+        "switching.fortilink:extract_fortilink_settings"
       ]
     ],
     "destination": "switching.fortilink_settings",
@@ -6981,7 +6979,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "switching.fortilink:_extract_fortilink_settings"
+        "switching.fortilink:extract_fortilink_settings"
       ]
     ],
     "destination": "switching.fortilink_settings.nac_ports",
@@ -7015,7 +7013,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "switching.policies:_extract_selected_switch_lldp_profiles",
+        "switching.policies:extract_switch_lldp_profiles",
         "selected_sections.shared:_simple_edits"
       ]
     ],
@@ -7066,7 +7064,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "switching.switch:_extract_managed_switches"
+        "switching.switch:extract_managed_switches"
       ]
     ],
     "destination": "switching.managed_switches",
@@ -7146,7 +7144,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "switching.switch:_extract_managed_switches"
+        "switching.switch:extract_managed_switches"
       ]
     ],
     "destination": "switching.managed_switches.ports",
@@ -7186,7 +7184,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "identity.nac:_extract_nac_settings"
+        "identity.nac:extract_nac_settings"
       ]
     ],
     "destination": "identity.nac_policies",
@@ -7227,7 +7225,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "switching.policies:_extract_selected_switch_port_policies",
+        "switching.policies:extract_switch_port_policies",
         "selected_sections.shared:_simple_edits"
       ]
     ],
@@ -7256,7 +7254,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "switching.policies:_extract_selected_switch_qos_policies",
+        "switching.policies:extract_switch_qos_policies",
         "selected_sections.shared:_simple_edits"
       ]
     ],
@@ -7290,7 +7288,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "switching.policies:_extract_selected_switch_8021x_policies",
+        "switching.policies:extract_switch_8021x_policies",
         "selected_sections.shared:_simple_edits"
       ]
     ],
@@ -7318,7 +7316,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "switching.policies:_extract_selected_switch_local_access_policies",
+        "switching.policies:extract_switch_local_access_policies",
         "selected_sections.shared:_simple_edits"
       ]
     ],
@@ -7352,7 +7350,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "switching.policies:_extract_selected_switch_vlan_policies",
+        "switching.policies:extract_switch_vlan_policies",
         "selected_sections.shared:_simple_edits"
       ]
     ],
@@ -7400,7 +7398,7 @@
     },
     "handler_paths": [
       [
-        "system.admin:extract_admin",
+        "system.admin:extract_admin_configuration",
         "system.admin:_extract_admin_profiles"
       ]
     ],
@@ -7430,7 +7428,7 @@
     },
     "handler_paths": [
       [
-        "system.admin:extract_admin",
+        "system.admin:extract_admin_configuration",
         "system.admin:_extract_admin_profiles",
         "system.admin:_add_permission_block"
       ]
@@ -7462,7 +7460,7 @@
     },
     "handler_paths": [
       [
-        "system.admin:extract_admin",
+        "system.admin:extract_admin_configuration",
         "system.admin:_extract_admin_profiles",
         "system.admin:_add_permission_block"
       ]
@@ -7493,7 +7491,7 @@
     },
     "handler_paths": [
       [
-        "system.admin:extract_admin",
+        "system.admin:extract_admin_configuration",
         "system.admin:_extract_admin_profiles",
         "system.admin:_add_permission_block"
       ]
@@ -7525,7 +7523,7 @@
     },
     "handler_paths": [
       [
-        "system.admin:extract_admin",
+        "system.admin:extract_admin_configuration",
         "system.admin:_extract_admin_profiles",
         "system.admin:_add_permission_block"
       ]
@@ -7568,7 +7566,7 @@
     },
     "handler_paths": [
       [
-        "system.admin:extract_admin",
+        "system.admin:extract_admin_configuration",
         "system.admin:_extract_admin_profiles",
         "system.admin:_add_permission_block"
       ]
@@ -7619,7 +7617,7 @@
     },
     "handler_paths": [
       [
-        "system.admin:extract_admin",
+        "system.admin:extract_admin_configuration",
         "system.admin:_extract_administrators"
       ]
     ],
@@ -7648,7 +7646,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "system.diagnostics:_extract_selected_affinity_interrupts",
+        "system.diagnostics:extract_affinity_interrupts",
         "selected_sections.shared:_simple_edits"
       ]
     ],
@@ -7690,7 +7688,7 @@
     },
     "handler_paths": [
       [
-        "automation.stitch:extract_automation"
+        "automation.stitch:extract_automation_configuration"
       ]
     ],
     "destination": "automation.automation_actions",
@@ -7745,7 +7743,7 @@
     },
     "handler_paths": [
       [
-        "automation.stitch:extract_automation"
+        "automation.stitch:extract_automation_configuration"
       ]
     ],
     "destination": "automation.automation_stitches",
@@ -7773,7 +7771,7 @@
     },
     "handler_paths": [
       [
-        "automation.stitch:extract_automation"
+        "automation.stitch:extract_automation_configuration"
       ]
     ],
     "destination": "automation.automation_stitches.actions",
@@ -7814,7 +7812,7 @@
     },
     "handler_paths": [
       [
-        "automation.stitch:extract_automation"
+        "automation.stitch:extract_automation_configuration"
       ]
     ],
     "destination": "automation.automation_triggers",
@@ -7841,7 +7839,7 @@
     },
     "handler_paths": [
       [
-        "automation.stitch:extract_automation"
+        "automation.stitch:extract_automation_configuration"
       ]
     ],
     "destination": "automation.automation_triggers.fields",
@@ -7890,7 +7888,7 @@
     },
     "handler_paths": [
       [
-        "network.dhcp:extract_dhcp"
+        "network.dhcp:extract_dhcp_servers"
       ]
     ],
     "destination": "network.dhcp_servers",
@@ -7921,7 +7919,7 @@
     },
     "handler_paths": [
       [
-        "network.dhcp:extract_dhcp",
+        "network.dhcp:extract_dhcp_servers",
         "network.dhcp:_extract_exclude_ranges"
       ]
     ],
@@ -7955,7 +7953,7 @@
     },
     "handler_paths": [
       [
-        "network.dhcp:extract_dhcp",
+        "network.dhcp:extract_dhcp_servers",
         "network.dhcp:_extract_ip_ranges"
       ]
     ],
@@ -7990,7 +7988,7 @@
     },
     "handler_paths": [
       [
-        "network.dhcp:extract_dhcp",
+        "network.dhcp:extract_dhcp_servers",
         "network.dhcp:_extract_reserved_addresses"
       ]
     ],
@@ -8036,7 +8034,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "network.dhcp:_extract_dhcp6_servers"
+        "network.dhcp:extract_dhcp6_servers"
       ]
     ],
     "destination": "network.dhcp_servers",
@@ -8066,7 +8064,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "network.dhcp:_extract_dhcp6_servers"
+        "network.dhcp:extract_dhcp6_servers"
       ]
     ],
     "destination": "network.dhcp_servers.ip_ranges",
@@ -8101,7 +8099,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "network.dhcp:_extract_dhcp6_servers"
+        "network.dhcp:extract_dhcp6_servers"
       ]
     ],
     "destination": "network.dhcp_servers.options",
@@ -8135,7 +8133,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "network.dhcp:_extract_dhcp6_servers"
+        "network.dhcp:extract_dhcp6_servers"
       ]
     ],
     "destination": "network.dhcp_servers.prefix_ranges",
@@ -8183,7 +8181,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "system.dns:_extract_selected_dns_settings",
+        "system.dns:extract_dns_settings",
         "selected_sections.shared:_extract_tuple_config_settings"
       ]
     ],
@@ -8216,7 +8214,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "system.dns:_extract_dns_databases"
+        "system.dns:extract_dns_databases"
       ]
     ],
     "destination": "system.dns_databases",
@@ -8250,7 +8248,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "system.dns:_extract_dns_databases"
+        "system.dns:extract_dns_databases"
       ]
     ],
     "destination": "system.dns_databases.dns_entries",
@@ -8292,7 +8290,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "system.email:_extract_email_settings"
+        "system.email:extract_email_settings"
       ]
     ],
     "destination": "system.email_servers",
@@ -8371,7 +8369,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "system.fortiguard:_extract_selected_fortiguard",
+        "system.fortiguard:extract_fortiguard_settings",
         "selected_sections.shared:_extract_config_settings"
       ]
     ],
@@ -8437,7 +8435,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "system.settings:_extract_selected_global_settings",
+        "system.settings:extract_global_settings",
         "selected_sections.shared:_extract_tuple_config_settings"
       ]
     ],
@@ -8506,7 +8504,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "system.ha:_extract_system_ha"
+        "system.ha:extract_ha_settings"
       ]
     ],
     "destination": "system.ha_settings",
@@ -8535,7 +8533,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "system.ha:_extract_system_ha"
+        "system.ha:extract_ha_settings"
       ]
     ],
     "destination": "system.ha_settings.ha_mgmt_interfaces",
@@ -8568,7 +8566,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings",
@@ -8597,7 +8595,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -8626,7 +8624,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -8655,7 +8653,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -8684,7 +8682,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -8713,7 +8711,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -8742,7 +8740,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -8771,7 +8769,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -8800,7 +8798,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -8829,7 +8827,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -8858,7 +8856,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -8887,7 +8885,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -8916,7 +8914,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -8945,7 +8943,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -8974,7 +8972,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -9003,7 +9001,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -9032,7 +9030,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -9061,7 +9059,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -9090,7 +9088,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -9119,7 +9117,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -9148,7 +9146,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -9177,7 +9175,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -9206,7 +9204,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -9235,7 +9233,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -9264,7 +9262,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -9293,7 +9291,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -9322,7 +9320,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -9351,7 +9349,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -9380,7 +9378,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -9409,7 +9407,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -9438,7 +9436,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -9467,7 +9465,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -9496,7 +9494,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "vpn.ike:_extract_system_ike"
+        "vpn.ike:extract_ike_settings"
       ]
     ],
     "destination": "vpn.ike_settings.dh_groups",
@@ -9678,7 +9676,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "network.ipam:_extract_system_ipam"
+        "network.ipam:extract_ipam_settings"
       ]
     ],
     "destination": "network.ipam_settings",
@@ -9705,7 +9703,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "network.ipam:_extract_system_ipam"
+        "network.ipam:extract_ipam_settings"
       ]
     ],
     "destination": "network.ipam_settings.pools",
@@ -9731,7 +9729,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "network.ipam:_extract_system_ipam"
+        "network.ipam:extract_ipam_settings"
       ]
     ],
     "destination": "network.ipam_settings.pools.exclusions",
@@ -9766,7 +9764,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "network.ipam:_extract_system_ipam"
+        "network.ipam:extract_ipam_settings"
       ]
     ],
     "destination": "network.ipam_settings.rules",
@@ -9795,7 +9793,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "logging.netflow:_extract_system_netflow"
+        "logging.netflow:extract_netflow_settings"
       ]
     ],
     "destination": "logging.netflow_settings",
@@ -9826,7 +9824,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "logging.netflow:_extract_system_netflow"
+        "logging.netflow:extract_netflow_settings"
       ]
     ],
     "destination": "logging.netflow_settings.collectors",
@@ -9861,7 +9859,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "system.ntp:_extract_system_ntp"
+        "system.ntp:extract_ntp_settings"
       ]
     ],
     "destination": "system.ntp_settings",
@@ -9894,7 +9892,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "system.ntp:_extract_system_ntp"
+        "system.ntp:extract_ntp_settings"
       ]
     ],
     "destination": "system.ntp_settings.ntpservers",
@@ -9932,7 +9930,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "identity.password_policy:_extract_selected_system_password_policies",
+        "identity.password_policy:extract_system_password_policies",
         "selected_sections.shared:_extract_config_settings"
       ]
     ],
@@ -9961,7 +9959,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "switching.local_switch:_extract_selected_physical_switches",
+        "switching.local_switch:extract_physical_switches",
         "selected_sections.shared:_simple_edits"
       ]
     ],
@@ -9992,7 +9990,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "network.sdn:_extract_sdn_proxy"
+        "network.sdn:extract_sdn_proxies"
       ]
     ],
     "destination": "network.sdn_proxies",
@@ -10018,7 +10016,7 @@
     },
     "handler_paths": [
       [
-        "network.sdwan:extract_sdwan",
+        "network.sdwan:extract_sdwan_settings",
         "network.sdwan:_extract_sdwan_section"
       ]
     ],
@@ -10060,7 +10058,7 @@
     },
     "handler_paths": [
       [
-        "network.sdwan:extract_sdwan",
+        "network.sdwan:extract_sdwan_settings",
         "network.sdwan:_extract_sdwan_section",
         "network.sdwan:_extract_health_checks"
       ]
@@ -10089,7 +10087,7 @@
     },
     "handler_paths": [
       [
-        "network.sdwan:extract_sdwan",
+        "network.sdwan:extract_sdwan_settings",
         "network.sdwan:_extract_sdwan_section",
         "network.sdwan:_extract_health_checks"
       ]
@@ -10135,7 +10133,7 @@
     },
     "handler_paths": [
       [
-        "network.sdwan:extract_sdwan",
+        "network.sdwan:extract_sdwan_settings",
         "network.sdwan:_extract_sdwan_section",
         "network.sdwan:_extract_members"
       ]
@@ -10194,7 +10192,7 @@
     },
     "handler_paths": [
       [
-        "network.sdwan:extract_sdwan",
+        "network.sdwan:extract_sdwan_settings",
         "network.sdwan:_extract_sdwan_section",
         "network.sdwan:_extract_services"
       ]
@@ -10221,7 +10219,7 @@
     },
     "handler_paths": [
       [
-        "network.sdwan:extract_sdwan",
+        "network.sdwan:extract_sdwan_settings",
         "network.sdwan:_extract_sdwan_section",
         "network.sdwan:_extract_services"
       ]
@@ -10255,7 +10253,7 @@
     },
     "handler_paths": [
       [
-        "network.sdwan:extract_sdwan",
+        "network.sdwan:extract_sdwan_settings",
         "network.sdwan:_extract_sdwan_section",
         "network.sdwan:_extract_zones"
       ]
@@ -10281,7 +10279,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "system.diagnostics:_extract_selected_serial_ports",
+        "system.diagnostics:extract_serial_ports",
         "selected_sections.shared:_simple_edits"
       ]
     ],
@@ -10340,7 +10338,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "system.settings:_extract_session_ttl_ports"
+        "system.settings:extract_session_ttl_ports"
       ]
     ],
     "destination": "system.session_ttl_ports",
@@ -10379,7 +10377,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "system.settings:_extract_selected_system_settings",
+        "system.settings:extract_system_settings",
         "selected_sections.shared:_extract_config_settings"
       ]
     ],
@@ -10422,7 +10420,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "system.snmp:_extract_snmp_communities"
+        "system.snmp:extract_snmp_communities"
       ]
     ],
     "destination": "system.snmp_communities",
@@ -10453,7 +10451,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "system.snmp:_extract_snmp_communities"
+        "system.snmp:extract_snmp_communities"
       ]
     ],
     "destination": "system.snmp_communities.hosts",
@@ -10489,7 +10487,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "system.snmp:_extract_selected_snmp_sysinfo",
+        "system.snmp:extract_snmp_sysinfo_settings",
         "selected_sections.shared:_extract_config_settings"
       ]
     ],
@@ -10532,7 +10530,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "system.snmp:_extract_snmp_users"
+        "system.snmp:extract_snmp_users"
       ]
     ],
     "destination": "system.snmp_users",
@@ -10566,7 +10564,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "system.storage:_extract_selected_system_storage_entries",
+        "system.storage:extract_system_storage_entries",
         "selected_sections.shared:_simple_edits"
       ]
     ],
@@ -10627,7 +10625,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "switching.switch:_extract_virtual_switches"
+        "switching.switch:extract_virtual_switches"
       ]
     ],
     "destination": "switching.virtual_switches",
@@ -10653,7 +10651,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "switching.switch:_extract_virtual_switches"
+        "switching.switch:extract_virtual_switches"
       ]
     ],
     "destination": "switching.virtual_switches.ports",
@@ -10681,7 +10679,7 @@
     },
     "handler_paths": [
       [
-        "network.sdwan:extract_sdwan",
+        "network.sdwan:extract_sdwan_settings",
         "network.sdwan:_extract_sdwan_section"
       ]
     ],
@@ -10723,7 +10721,7 @@
     },
     "handler_paths": [
       [
-        "network.sdwan:extract_sdwan",
+        "network.sdwan:extract_sdwan_settings",
         "network.sdwan:_extract_sdwan_section",
         "network.sdwan:_extract_health_checks"
       ]
@@ -10752,7 +10750,7 @@
     },
     "handler_paths": [
       [
-        "network.sdwan:extract_sdwan",
+        "network.sdwan:extract_sdwan_settings",
         "network.sdwan:_extract_sdwan_section",
         "network.sdwan:_extract_health_checks"
       ]
@@ -10798,7 +10796,7 @@
     },
     "handler_paths": [
       [
-        "network.sdwan:extract_sdwan",
+        "network.sdwan:extract_sdwan_settings",
         "network.sdwan:_extract_sdwan_section",
         "network.sdwan:_extract_members"
       ]
@@ -10857,7 +10855,7 @@
     },
     "handler_paths": [
       [
-        "network.sdwan:extract_sdwan",
+        "network.sdwan:extract_sdwan_settings",
         "network.sdwan:_extract_sdwan_section",
         "network.sdwan:_extract_services"
       ]
@@ -10884,7 +10882,7 @@
     },
     "handler_paths": [
       [
-        "network.sdwan:extract_sdwan",
+        "network.sdwan:extract_sdwan_settings",
         "network.sdwan:_extract_sdwan_section",
         "network.sdwan:_extract_services"
       ]
@@ -10975,7 +10973,7 @@
     },
     "handler_paths": [
       [
-        "identity.user:extract_users",
+        "identity.user:extract_user_configuration",
         "identity.user:_extract_fsso_groups"
       ]
     ],
@@ -11008,7 +11006,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "identity.fortitoken:_extract_fortitokens"
+        "identity.fortitoken:extract_fortitokens"
       ]
     ],
     "destination": "identity.fortitokens",
@@ -11059,7 +11057,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "identity.servers:_extract_fsso_servers"
+        "identity.servers:extract_fsso_servers"
       ]
     ],
     "destination": "identity.fsso_servers",
@@ -11095,7 +11093,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "identity.servers:_extract_fsso_pollings"
+        "identity.servers:extract_fsso_pollings"
       ]
     ],
     "destination": "identity.fsso_polling_entries",
@@ -11127,7 +11125,7 @@
     },
     "handler_paths": [
       [
-        "identity.user:extract_users",
+        "identity.user:extract_user_configuration",
         "identity.user:_extract_user_groups"
       ]
     ],
@@ -11159,7 +11157,7 @@
     },
     "handler_paths": [
       [
-        "identity.user:extract_users",
+        "identity.user:extract_user_configuration",
         "identity.user:_extract_user_groups",
         "identity.user:_extract_group_guests"
       ]
@@ -11189,7 +11187,7 @@
     },
     "handler_paths": [
       [
-        "identity.user:extract_users",
+        "identity.user:extract_user_configuration",
         "identity.user:_extract_user_groups",
         "identity.user:_extract_group_matches"
       ]
@@ -11228,7 +11226,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "identity.user:_extract_guest_users"
+        "identity.user:extract_guest_users"
       ]
     ],
     "destination": "identity.guest_users",
@@ -11257,7 +11255,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "certificates.keytab:_extract_keytabs"
+        "certificates.keytab:extract_keytabs"
       ]
     ],
     "destination": "certificates.kerberos_keytabs",
@@ -11314,7 +11312,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "identity.servers:_extract_ldap_servers"
+        "identity.servers:extract_ldap_servers"
       ]
     ],
     "destination": "identity.ldap_servers",
@@ -11362,7 +11360,7 @@
     },
     "handler_paths": [
       [
-        "identity.user:extract_users",
+        "identity.user:extract_user_configuration",
         "identity.user:_extract_local_users"
       ]
     ],
@@ -11416,7 +11414,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "identity.nac:_extract_selected_nac_policies",
+        "identity.nac:extract_nac_policies",
         "selected_sections.shared:_simple_edits"
       ]
     ],
@@ -11457,7 +11455,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "identity.password_policy:_extract_selected_password_policies",
+        "identity.password_policy:extract_password_policies",
         "selected_sections.shared:_simple_edits"
       ]
     ],
@@ -11519,7 +11517,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "identity.servers:_extract_radius_servers"
+        "identity.servers:extract_radius_servers"
       ]
     ],
     "destination": "identity.radius_servers",
@@ -11555,7 +11553,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "identity.saml:_extract_selected_saml_servers",
+        "identity.saml:extract_saml_servers",
         "selected_sections.shared:_simple_edits"
       ]
     ],
@@ -11601,7 +11599,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "identity.user:_extract_selected_user_settings",
+        "identity.user:extract_user_settings",
         "selected_sections.shared:_extract_config_settings"
       ]
     ],
@@ -11637,7 +11635,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "identity.servers:_extract_tacacs_servers"
+        "identity.servers:extract_tacacs_servers"
       ]
     ],
     "destination": "identity.tacacs_servers",
@@ -11667,7 +11665,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.virtual_patch:_extract_selected_virtual_patch_profiles",
+        "security.virtual_patch:extract_virtual_patch_profiles",
         "selected_sections.shared:_simple_edits"
       ]
     ],
@@ -11695,7 +11693,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.voip:_extract_voip_profiles"
+        "security.voip:extract_voip_profiles"
       ]
     ],
     "destination": "security.voip_profiles",
@@ -11767,7 +11765,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.voip:_extract_voip_profiles"
+        "security.voip:extract_voip_profiles"
       ]
     ],
     "destination": "security.voip_profiles.sip",
@@ -11805,7 +11803,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "certificates.certificate:_extract_certificates"
+        "certificates.certificate:extract_certificates"
       ]
     ],
     "destination": "certificates.certificates",
@@ -11844,7 +11842,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "certificates.certificate:_extract_certificates"
+        "certificates.certificate:extract_certificates"
       ]
     ],
     "destination": "certificates.certificates",
@@ -11883,7 +11881,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "certificates.certificate:_extract_certificates"
+        "certificates.certificate:extract_certificates"
       ]
     ],
     "destination": "certificates.certificates",
@@ -11956,7 +11954,7 @@
     },
     "handler_paths": [
       [
-        "vpn.ipsec:extract_vpn",
+        "vpn.ipsec:extract_ipsec",
         "vpn.ipsec:_extract_phase1"
       ]
     ],
@@ -12035,7 +12033,7 @@
     },
     "handler_paths": [
       [
-        "vpn.ipsec:extract_vpn",
+        "vpn.ipsec:extract_ipsec",
         "vpn.ipsec:_extract_phase1"
       ]
     ],
@@ -12106,7 +12104,7 @@
     },
     "handler_paths": [
       [
-        "vpn.ipsec:extract_vpn",
+        "vpn.ipsec:extract_ipsec",
         "vpn.ipsec:_extract_phase2"
       ]
     ],
@@ -12170,7 +12168,7 @@
     },
     "handler_paths": [
       [
-        "vpn.ipsec:extract_vpn",
+        "vpn.ipsec:extract_ipsec",
         "vpn.ipsec:_extract_phase2"
       ]
     ],
@@ -12204,7 +12202,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "certificates.kmip:_extract_kmip"
+        "certificates.kmip:extract_kmip_servers"
       ]
     ],
     "destination": "certificates.kmip_servers",
@@ -12234,7 +12232,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "certificates.kmip:_extract_kmip"
+        "certificates.kmip:extract_kmip_servers"
       ]
     ],
     "destination": "certificates.kmip_servers.server_list",
@@ -12276,7 +12274,7 @@
     },
     "handler_paths": [
       [
-        "vpn.ssl_vpn:extract_ssl_vpn",
+        "vpn.ssl_vpn:extract_ssl_vpn_configuration",
         "vpn.ssl_vpn:_extract_clients"
       ]
     ],
@@ -12323,7 +12321,7 @@
     },
     "handler_paths": [
       [
-        "vpn.ssl_vpn:extract_ssl_vpn",
+        "vpn.ssl_vpn:extract_ssl_vpn_configuration",
         "vpn.ssl_vpn:_extract_settings"
       ]
     ],
@@ -12362,7 +12360,7 @@
     },
     "handler_paths": [
       [
-        "vpn.ssl_vpn:extract_ssl_vpn",
+        "vpn.ssl_vpn:extract_ssl_vpn_configuration",
         "vpn.ssl_vpn:_extract_settings",
         "vpn.ssl_vpn:_extract_authentication_rules"
       ]
@@ -12392,7 +12390,7 @@
     },
     "handler_paths": [
       [
-        "vpn.ssl_vpn:extract_ssl_vpn",
+        "vpn.ssl_vpn:extract_ssl_vpn_configuration",
         "vpn.ssl_vpn:_extract_host_check_software"
       ]
     ],
@@ -12423,7 +12421,7 @@
     },
     "handler_paths": [
       [
-        "vpn.ssl_vpn:extract_ssl_vpn",
+        "vpn.ssl_vpn:extract_ssl_vpn_configuration",
         "vpn.ssl_vpn:_extract_host_check_software",
         "vpn.ssl_vpn:_extract_host_check_items"
       ]
@@ -12467,7 +12465,7 @@
     },
     "handler_paths": [
       [
-        "vpn.ssl_vpn:extract_ssl_vpn",
+        "vpn.ssl_vpn:extract_ssl_vpn_configuration",
         "vpn.ssl_vpn:_extract_portals"
       ]
     ],
@@ -12502,7 +12500,7 @@
     },
     "handler_paths": [
       [
-        "vpn.ssl_vpn:extract_ssl_vpn",
+        "vpn.ssl_vpn:extract_ssl_vpn_configuration",
         "vpn.ssl_vpn:_extract_realms"
       ]
     ],
@@ -12528,7 +12526,7 @@
     },
     "handler_paths": [
       [
-        "vpn.ssl_vpn:extract_ssl_vpn",
+        "vpn.ssl_vpn:extract_ssl_vpn_configuration",
         "vpn.ssl_vpn:_extract_bookmark_owners"
       ]
     ],
@@ -12578,7 +12576,7 @@
     },
     "handler_paths": [
       [
-        "vpn.ssl_vpn:extract_ssl_vpn",
+        "vpn.ssl_vpn:extract_ssl_vpn_configuration",
         "vpn.ssl_vpn:_extract_bookmark_owners",
         "vpn.ssl_vpn:_extract_ssl_bookmark"
       ]
@@ -12607,7 +12605,7 @@
     },
     "handler_paths": [
       [
-        "vpn.ssl_vpn:extract_ssl_vpn",
+        "vpn.ssl_vpn:extract_ssl_vpn_configuration",
         "vpn.ssl_vpn:_extract_bookmark_owners",
         "vpn.ssl_vpn:_extract_ssl_bookmark"
       ]
@@ -12637,7 +12635,7 @@
     },
     "handler_paths": [
       [
-        "vpn.ssl_vpn:extract_ssl_vpn",
+        "vpn.ssl_vpn:extract_ssl_vpn_configuration",
         "vpn.ssl_vpn:_extract_bookmark_owners"
       ]
     ],
@@ -12687,7 +12685,7 @@
     },
     "handler_paths": [
       [
-        "vpn.ssl_vpn:extract_ssl_vpn",
+        "vpn.ssl_vpn:extract_ssl_vpn_configuration",
         "vpn.ssl_vpn:_extract_bookmark_owners",
         "vpn.ssl_vpn:_extract_ssl_bookmark"
       ]
@@ -12716,7 +12714,7 @@
     },
     "handler_paths": [
       [
-        "vpn.ssl_vpn:extract_ssl_vpn",
+        "vpn.ssl_vpn:extract_ssl_vpn_configuration",
         "vpn.ssl_vpn:_extract_bookmark_owners",
         "vpn.ssl_vpn:_extract_ssl_bookmark"
       ]
@@ -12750,7 +12748,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.waf:_extract_waf_profiles"
+        "security.waf:extract_waf_profiles"
       ]
     ],
     "destination": "security.waf_profiles",
@@ -12784,7 +12782,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.waf:_extract_waf_profiles"
+        "security.waf:extract_waf_profiles"
       ]
     ],
     "destination": "security.waf_profiles.children",
@@ -12823,7 +12821,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.waf:_extract_waf_profiles"
+        "security.waf:extract_waf_profiles"
       ]
     ],
     "destination": "security.waf_profiles.children",
@@ -12862,7 +12860,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.waf:_extract_waf_profiles"
+        "security.waf:extract_waf_profiles"
       ]
     ],
     "destination": "security.waf_profiles.children",
@@ -12901,7 +12899,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.waf:_extract_waf_profiles"
+        "security.waf:extract_waf_profiles"
       ]
     ],
     "destination": "security.waf_profiles.children",
@@ -12940,7 +12938,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.waf:_extract_waf_profiles"
+        "security.waf:extract_waf_profiles"
       ]
     ],
     "destination": "security.waf_profiles.children",
@@ -12979,7 +12977,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.waf:_extract_waf_profiles"
+        "security.waf:extract_waf_profiles"
       ]
     ],
     "destination": "security.waf_profiles.children",
@@ -13018,7 +13016,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.waf:_extract_waf_profiles"
+        "security.waf:extract_waf_profiles"
       ]
     ],
     "destination": "security.waf_profiles.children",
@@ -13057,7 +13055,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.waf:_extract_waf_profiles"
+        "security.waf:extract_waf_profiles"
       ]
     ],
     "destination": "security.waf_profiles.children",
@@ -13096,7 +13094,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.waf:_extract_waf_profiles"
+        "security.waf:extract_waf_profiles"
       ]
     ],
     "destination": "security.waf_profiles.children",
@@ -13135,7 +13133,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.waf:_extract_waf_profiles"
+        "security.waf:extract_waf_profiles"
       ]
     ],
     "destination": "security.waf_profiles.children",
@@ -13174,7 +13172,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.waf:_extract_waf_profiles"
+        "security.waf:extract_waf_profiles"
       ]
     ],
     "destination": "security.waf_profiles.children",
@@ -13213,7 +13211,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.waf:_extract_waf_profiles"
+        "security.waf:extract_waf_profiles"
       ]
     ],
     "destination": "security.waf_profiles.children",
@@ -13252,7 +13250,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.waf:_extract_waf_profiles"
+        "security.waf:extract_waf_profiles"
       ]
     ],
     "destination": "security.waf_profiles.children",
@@ -13291,7 +13289,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.waf:_extract_waf_profiles"
+        "security.waf:extract_waf_profiles"
       ]
     ],
     "destination": "security.waf_profiles.children",
@@ -13330,7 +13328,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.waf:_extract_waf_profiles"
+        "security.waf:extract_waf_profiles"
       ]
     ],
     "destination": "security.waf_profiles.children",
@@ -13369,7 +13367,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.waf:_extract_waf_profiles"
+        "security.waf:extract_waf_profiles"
       ]
     ],
     "destination": "security.waf_profiles.children",
@@ -13408,7 +13406,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.waf:_extract_waf_profiles"
+        "security.waf:extract_waf_profiles"
       ]
     ],
     "destination": "security.waf_profiles.children",
@@ -13447,7 +13445,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.waf:_extract_waf_profiles"
+        "security.waf:extract_waf_profiles"
       ]
     ],
     "destination": "security.waf_profiles.children",
@@ -13486,7 +13484,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.waf:_extract_waf_profiles"
+        "security.waf:extract_waf_profiles"
       ]
     ],
     "destination": "security.waf_profiles.children",
@@ -13525,7 +13523,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.waf:_extract_waf_profiles"
+        "security.waf:extract_waf_profiles"
       ]
     ],
     "destination": "security.waf_profiles.children",
@@ -13564,7 +13562,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.waf:_extract_waf_profiles"
+        "security.waf:extract_waf_profiles"
       ]
     ],
     "destination": "security.waf_profiles.children",
@@ -13603,7 +13601,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.waf:_extract_waf_profiles"
+        "security.waf:extract_waf_profiles"
       ]
     ],
     "destination": "security.waf_profiles.children",
@@ -13642,7 +13640,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.waf:_extract_waf_profiles"
+        "security.waf:extract_waf_profiles"
       ]
     ],
     "destination": "security.waf_profiles.children",
@@ -13681,7 +13679,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.waf:_extract_waf_profiles"
+        "security.waf:extract_waf_profiles"
       ]
     ],
     "destination": "security.waf_profiles.children",
@@ -13720,7 +13718,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.waf:_extract_waf_profiles"
+        "security.waf:extract_waf_profiles"
       ]
     ],
     "destination": "security.waf_profiles.children",
@@ -13754,7 +13752,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.web_filter:_extract_selected_web_filter_local_categories",
+        "security.web_filter:extract_web_filter_local_categories",
         "selected_sections.shared:_simple_edits"
       ]
     ],
@@ -13784,7 +13782,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.web_filter:_extract_selected_web_filter_local_ratings",
+        "security.web_filter:extract_web_filter_local_ratings",
         "selected_sections.shared:_simple_edits"
       ]
     ],
@@ -13822,7 +13820,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.web_filter:_extract_selected_web_filter_overrides",
+        "security.web_filter:extract_web_filter_overrides",
         "selected_sections.shared:_simple_edits"
       ]
     ],
@@ -13876,7 +13874,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.web_filter:_extract_webfilter_profiles"
+        "security.web_filter:extract_web_filter_profiles"
       ]
     ],
     "destination": "security.web_filter_profiles",
@@ -13911,7 +13909,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.web_filter:_extract_webfilter_profiles"
+        "security.web_filter:extract_web_filter_profiles"
       ]
     ],
     "destination": "security.web_filter_profiles.ftgd_wf",
@@ -13947,7 +13945,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.web_filter:_extract_webfilter_profiles"
+        "security.web_filter:extract_web_filter_profiles"
       ]
     ],
     "destination": "security.web_filter_profiles.ftgd_filters",
@@ -13975,7 +13973,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.web_filter:_extract_webfilter_profiles"
+        "security.web_filter:extract_web_filter_profiles"
       ]
     ],
     "destination": "security.web_filter_profiles.override_settings",
@@ -14017,7 +14015,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.web_filter:_extract_webfilter_profiles"
+        "security.web_filter:extract_web_filter_profiles"
       ]
     ],
     "destination": "security.web_filter_profiles.web_settings",
@@ -14050,7 +14048,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.web_filter:_extract_selected_web_filter_search_engines",
+        "security.web_filter:extract_web_filter_search_engines",
         "selected_sections.shared:_simple_edits"
       ]
     ],
@@ -14081,7 +14079,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.web_filter:_extract_urlfilter_tables"
+        "security.web_filter:extract_url_filter_tables"
       ]
     ],
     "destination": "security.url_filter_tables",
@@ -14115,7 +14113,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "security.web_filter:_extract_urlfilter_tables"
+        "security.web_filter:extract_url_filter_tables"
       ]
     ],
     "destination": "security.url_filter_tables.entries",
@@ -14198,7 +14196,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "wireless.controller:_extract_wireless_vaps"
+        "wireless.controller:extract_wireless_vaps"
       ]
     ],
     "destination": "wireless.wireless_vaps",
@@ -14252,7 +14250,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "wireless.profiles:_extract_selected_wids_profiles",
+        "wireless.profiles:extract_wids_profiles",
         "selected_sections.shared:_simple_edits"
       ]
     ],
@@ -14298,7 +14296,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "wireless.controller:_extract_wireless_wtps"
+        "wireless.controller:extract_wireless_wtps"
       ]
     ],
     "destination": "wireless.wireless_wtps",
@@ -14344,7 +14342,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "wireless.controller:_extract_wtp_profiles"
+        "wireless.controller:extract_wtp_profiles"
       ]
     ],
     "destination": "wireless.wtp_profiles",
@@ -14372,7 +14370,7 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "wireless.controller:_extract_wtp_profiles"
+        "wireless.controller:extract_wtp_profiles"
       ]
     ],
     "destination": "wireless.wtp_profiles.platform_config",

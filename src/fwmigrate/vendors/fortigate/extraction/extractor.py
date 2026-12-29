@@ -3,27 +3,33 @@ from __future__ import annotations
 from time import perf_counter
 
 from fwmigrate.source_reporting.metrics import SourceReportMetrics
-from fwmigrate.vendors.fortigate.extraction.automation.stitch import extract_automation
+from fwmigrate.vendors.fortigate.extraction.automation.stitch import (
+    extract_automation_configuration,
+)
 from fwmigrate.vendors.fortigate.extraction.firewall.dos_policy import (
     extract_dos_policies,
 )
 from fwmigrate.vendors.fortigate.extraction.firewall.multicast import (
     extract_multicast_policies,
 )
-from fwmigrate.vendors.fortigate.extraction.firewall.policy import extract_policies
+from fwmigrate.vendors.fortigate.extraction.firewall.policy import (
+    extract_firewall_policies,
+)
 from fwmigrate.vendors.fortigate.extraction.firewall.security_policy import (
     extract_security_policies,
 )
 from fwmigrate.vendors.fortigate.extraction.firewall.session_helper import (
     extract_session_helpers,
 )
-from fwmigrate.vendors.fortigate.extraction.identity.user import extract_users
+from fwmigrate.vendors.fortigate.extraction.identity.user import (
+    extract_user_configuration,
+)
 from fwmigrate.vendors.fortigate.extraction.nat.central_snat import extract_central_snat
 from fwmigrate.vendors.fortigate.extraction.nat.ip_pool import extract_ip_pools
 from fwmigrate.vendors.fortigate.extraction.nat.vip import extract_vips
-from fwmigrate.vendors.fortigate.extraction.network.dhcp import extract_dhcp
+from fwmigrate.vendors.fortigate.extraction.network.dhcp import extract_dhcp_servers
 from fwmigrate.vendors.fortigate.extraction.network.interface import extract_interfaces
-from fwmigrate.vendors.fortigate.extraction.network.sdwan import extract_sdwan
+from fwmigrate.vendors.fortigate.extraction.network.sdwan import extract_sdwan_settings
 from fwmigrate.vendors.fortigate.extraction.network.traffic_shaping import (
     extract_per_ip_shapers,
     extract_shaping_policies,
@@ -43,11 +49,18 @@ from fwmigrate.vendors.fortigate.extraction.objects.multicast import (
 )
 from fwmigrate.vendors.fortigate.extraction.objects.schedule import extract_schedules
 from fwmigrate.vendors.fortigate.extraction.objects.service import extract_services
-from fwmigrate.vendors.fortigate.extraction.routing.static_route import extract_routes
-from fwmigrate.vendors.fortigate.extraction.security.dlp import extract_dlp
+from fwmigrate.vendors.fortigate.extraction.routing.filters import (
+    extract_router_access_lists,
+)
+from fwmigrate.vendors.fortigate.extraction.routing.static_route import (
+    extract_static_routes,
+)
+from fwmigrate.vendors.fortigate.extraction.security.dlp import (
+    extract_dlp_configuration,
+)
 from fwmigrate.vendors.fortigate.extraction.security.ips import (
-    extract_ips,
     extract_ips_dos_profiles,
+    extract_ips_sensors,
 )
 from fwmigrate.vendors.fortigate.extraction.security.profile_group import (
     extract_profile_groups,
@@ -58,9 +71,13 @@ from fwmigrate.vendors.fortigate.extraction.security.protocol_options import (
 from fwmigrate.vendors.fortigate.extraction.switching.switch import (
     extract_software_switches,
 )
-from fwmigrate.vendors.fortigate.extraction.system.admin import extract_admin
-from fwmigrate.vendors.fortigate.extraction.vpn.ipsec import extract_vpn
-from fwmigrate.vendors.fortigate.extraction.vpn.ssl_vpn import extract_ssl_vpn
+from fwmigrate.vendors.fortigate.extraction.system.admin import (
+    extract_admin_configuration,
+)
+from fwmigrate.vendors.fortigate.extraction.vpn.ipsec import extract_ipsec
+from fwmigrate.vendors.fortigate.extraction.vpn.ssl_vpn import (
+    extract_ssl_vpn_configuration,
+)
 
 from ..model._collections import iter_source_collections
 from ..model.config import FortiGateConfig
@@ -115,38 +132,39 @@ def extract_fortigate_config(
             extract_vips(index, source.nat)
 
             # Policies.
-            extract_policies(index, source.firewall)
+            extract_firewall_policies(index, source.firewall)
             extract_internet_service_names(index, source.objects)
-            extract_dos_policies(index, source)
-            extract_ips_dos_profiles(index, source)
+            extract_dos_policies(index, source.firewall)
+            extract_ips_dos_profiles(index, source.security)
             extract_security_policies(index, source.firewall)
-            extract_multicast_addresses(index, source)
-            extract_multicast_policies(index, source)
+            extract_multicast_addresses(index, source.objects)
+            extract_multicast_policies(index, source.firewall)
             extract_protocol_options(index, source.security)
             extract_per_ip_shapers(index, source.network)
             extract_shaping_policies(index, source.network)
             extract_shaping_profiles(index, source.network)
             extract_traffic_classes(index, source.network)
             extract_session_helpers(index, source.firewall)
-            extract_dhcp(index, source.network)
+            extract_dhcp_servers(index, source.network)
             extract_selected_sections(index, source)
-            extract_dlp(index, source.security)
-            extract_automation(index, source.automation)
+            extract_dlp_configuration(index, source.security)
+            extract_automation_configuration(index, source.automation)
 
             # Routing / VPN / SD-WAN.
-            extract_routes(index, source.routing)
-            extract_vpn(index, source.vpn)
-            extract_sdwan(index, source.network)
+            extract_static_routes(index, source.routing)
+            extract_router_access_lists(index, source.routing)
+            extract_ipsec(index, source.vpn)
+            extract_sdwan_settings(index, source.network)
 
             # SSL VPN.
-            extract_ssl_vpn(index, source.vpn)
+            extract_ssl_vpn_configuration(index, source.vpn)
 
             # Identity / administration.
-            extract_users(index, source.identity)
-            extract_admin(index, source.system)
+            extract_user_configuration(index, source.identity)
+            extract_admin_configuration(index, source.system)
 
             # Security profiles.
-            extract_ips(index, source.security)
+            extract_ips_sensors(index, source.security)
             extract_profile_groups(index, source.security)
 
             extract_external_resources(index, source.objects)

@@ -5,12 +5,14 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_configs,
     source_model_kwargs,
 )
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
+from fwmigrate.vendors.fortigate.model.vpn.config import FGVPNConfig
 from fwmigrate.vendors.fortigate.model.vpn.ike import FGIKESettings, FGSystemIKEDHGroup
 
 
-def _extract_system_ike(tree, config):
+def extract_ike_settings(index: SectionIndex, config: FGVPNConfig) -> None:
     path = "system ike"
-    for source in iter_section_configs(tree, path):
+    for source in iter_section_configs(index, path):
         evaluation = evaluate_config(path, source.config)
         values = source_model_kwargs(evaluation, model_type=FGIKESettings, source_scope=source.source_scope, source_parents=source.parent_objects)
         for child in source.config.children:
@@ -22,4 +24,4 @@ def _extract_system_ike(tree, config):
             )
             child_values["group"] = child.name.removeprefix("dh-group-")
             values.setdefault("dh_groups", []).append(FGSystemIKEDHGroup(**child_values))
-        config.vpn.ike_settings.append(FGIKESettings(**values))
+        config.ike_settings.append(FGIKESettings(**values))

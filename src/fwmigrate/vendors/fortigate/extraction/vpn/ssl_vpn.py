@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import Protocol
-
 from fwmigrate.vendors.fortigate.extraction.common import (
     evaluate_config,
     evaluate_edit,
@@ -13,6 +11,7 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     source_model_kwargs,
 )
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
+from fwmigrate.vendors.fortigate.model.vpn.config import FGVPNConfig
 from fwmigrate.vendors.fortigate.model.vpn.ssl_vpn import (
     FGSSLVPNAuthenticationRule,
     FGSSLVPNBookmark,
@@ -29,33 +28,21 @@ from fwmigrate.vendors.fortigate.model.vpn.ssl_vpn import (
 from fwmigrate.vendors.fortigate.nodes import CommandNode, ConfigNode, EditNode
 
 
-class SSLVPNConfig(Protocol):
-    """Minimal destination required by SSL-VPN extraction."""
-
-    ssl_vpn_settings: list[FGSSLVPNSettings]
-    ssl_vpn_portals: list[FGSSLVPNPortal]
-    ssl_vpn_host_check_software: list[FGSSLVPNHostCheckSoftware]
-    ssl_vpn_realms: list[FGSSLVPNRealm]
-    ssl_vpn_clients: list[FGSSLVPNClient]
-    ssl_vpn_user_bookmarks: list[FGSSLVPNUserBookmark]
-    ssl_vpn_user_group_bookmarks: list[FGSSLVPNUserGroupBookmark]
-
-
-def extract_ssl_vpn(
-    tree: SectionIndex,
-    config: SSLVPNConfig,
+def extract_ssl_vpn_configuration(
+    index: SectionIndex,
+    config: FGVPNConfig,
 ) -> None:
-    _extract_settings(tree, config)
-    _extract_portals(tree, config)
-    _extract_host_check_software(tree, config)
-    _extract_realms(tree, config)
-    _extract_clients(tree, config)
-    _extract_bookmark_owners(tree, config, "vpn ssl web user-bookmark", "ssl_vpn_user_bookmarks", FGSSLVPNUserBookmark)
-    _extract_bookmark_owners(tree, config, "vpn ssl web user-group-bookmark", "ssl_vpn_user_group_bookmarks", FGSSLVPNUserGroupBookmark)
+    _extract_settings(index, config)
+    _extract_portals(index, config)
+    _extract_host_check_software(index, config)
+    _extract_realms(index, config)
+    _extract_clients(index, config)
+    _extract_bookmark_owners(index, config, "vpn ssl web user-bookmark", "ssl_vpn_user_bookmarks", FGSSLVPNUserBookmark)
+    _extract_bookmark_owners(index, config, "vpn ssl web user-group-bookmark", "ssl_vpn_user_group_bookmarks", FGSSLVPNUserGroupBookmark)
 
 
-def _extract_bookmark_owners(tree: SectionIndex, config: SSLVPNConfig, section_path: str, destination: str, model_type) -> None:
-    for source in iter_section_edits(tree, section_path):
+def _extract_bookmark_owners(index: SectionIndex, config: FGVPNConfig, section_path: str, destination: str, model_type) -> None:
+    for source in iter_section_edits(index, section_path):
         evaluation = evaluate_edit(section_path, source.edit)
         owner_values = source_model_kwargs(evaluation, model_type=model_type, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         owner_values["owner_name"] = source.edit.name
@@ -92,9 +79,9 @@ def _extract_ssl_bookmark(edit: EditNode, section_path: str) -> FGSSLVPNBookmark
     return FGSSLVPNBookmark(**values)
 
 
-def _extract_realms(tree: SectionIndex, config: SSLVPNConfig) -> None:
+def _extract_realms(index: SectionIndex, config: FGVPNConfig) -> None:
     section_path = "vpn ssl web realm"
-    for source in iter_section_edits(tree, section_path):
+    for source in iter_section_edits(index, section_path):
         evaluation = evaluate_edit(section_path, source.edit)
         attributes = source_model_kwargs(
             evaluation, model_type=FGSSLVPNRealm, vdom=source.vdom,
@@ -103,9 +90,9 @@ def _extract_realms(tree: SectionIndex, config: SSLVPNConfig) -> None:
         config.ssl_vpn_realms.append(FGSSLVPNRealm(**attributes))
 
 
-def _extract_clients(tree: SectionIndex, config: SSLVPNConfig) -> None:
+def _extract_clients(index: SectionIndex, config: FGVPNConfig) -> None:
     section_path = "vpn ssl client"
-    for source, edits in iter_grouped_section_edits(tree, section_path):
+    for source, edits in iter_grouped_section_edits(index, section_path):
         evaluation = evaluate_edit_sequence(section_path, edits)
         attributes = source_model_kwargs(
             evaluation, model_type=FGSSLVPNClient,
@@ -124,13 +111,13 @@ def _extract_clients(tree: SectionIndex, config: SSLVPNConfig) -> None:
 
 
 def _extract_settings(
-    tree: SectionIndex,
-    config: SSLVPNConfig,
+    index: SectionIndex,
+    config: FGVPNConfig,
 ) -> None:
     section_path = "vpn ssl settings"
 
     for source in iter_section_configs(
-        tree,
+        index,
         section_path,
     ):
         evaluation = evaluate_config(
@@ -197,13 +184,13 @@ def _extract_authentication_rules(
 
 
 def _extract_portals(
-    tree: SectionIndex,
-    config: SSLVPNConfig,
+    index: SectionIndex,
+    config: FGVPNConfig,
 ) -> None:
     section_path = "vpn ssl web portal"
 
     for source in iter_section_edits(
-        tree,
+        index,
         section_path,
     ):
         evaluation = evaluate_edit(
@@ -224,15 +211,15 @@ def _extract_portals(
 
 
 def _extract_host_check_software(
-    tree: SectionIndex,
-    config: SSLVPNConfig,
+    index: SectionIndex,
+    config: FGVPNConfig,
 ) -> None:
     section_path = (
         "vpn ssl web host-check-software"
     )
 
     for source in iter_section_edits(
-        tree,
+        index,
         section_path,
     ):
         evaluation = evaluate_edit(

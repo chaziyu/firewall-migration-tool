@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Protocol
 
 from fwmigrate.vendors.fortigate.extraction.common import (
     combine_source_edits,
@@ -13,6 +12,7 @@ from fwmigrate.vendors.fortigate.extraction.common import (
 )
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.common.scope import source_scope
+from fwmigrate.vendors.fortigate.model.network.config import FGNetworkConfig
 from fwmigrate.vendors.fortigate.model.network.interface import (
     FGInterface,
     FGInterfaceIPv6,
@@ -21,22 +21,16 @@ from fwmigrate.vendors.fortigate.model.network.interface import (
 from fwmigrate.vendors.fortigate.nodes import EditNode
 
 
-class InterfaceConfig(Protocol):
-    """Minimal destination required by interface extraction."""
-
-    interfaces: list[FGInterface]
-
-
 def extract_interfaces(
-    tree: SectionIndex,
-    config: InterfaceConfig,
+    index: SectionIndex,
+    config: FGNetworkConfig,
 ) -> None:
     """Extract FortiGate system-interface source objects."""
 
     section_path = "system interface"
 
     grouped: dict[tuple[str | None, str, str], list[EditNode]] = {}
-    for source in iter_section_edits(tree, section_path):
+    for source in iter_section_edits(index, section_path):
         grouped.setdefault((source.vdom, source.cli_scope, source.edit.name), []).append(source.edit)
 
     for (vdom, cli_scope, name), edits in grouped.items():
