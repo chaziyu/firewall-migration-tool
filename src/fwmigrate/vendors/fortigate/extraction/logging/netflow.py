@@ -26,10 +26,8 @@ def extract_netflow_settings(index: SectionIndex, config: FGLoggingConfig) -> No
     groups = {}
     for source in iter_section_configs(index, path):
         groups.setdefault((source.cli_scope, source.vdom), []).append(source.config)
-    combined_configs = []
     for (cli_scope, vdom), blocks in groups.items():
         combined = ConfigNode(name=path, commands=[command for block in blocks for command in block.commands])
-        combined_configs.append(combined)
         values = source_model_kwargs(evaluate_config(path, combined), model_type=FGSystemNetflow, vdom=vdom, source_scope=source_scope(cli_scope, vdom))
         collector_edits = {}
         for block in blocks:

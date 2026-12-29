@@ -11,6 +11,7 @@ from fwmigrate.vendors.fortigate.extraction.evaluation import (
 )
 from fwmigrate.vendors.fortigate.extraction.primitives import (
     assign_numeric_id,
+    extract_named_or_numbered_edits,
     secret_present,
 )
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
@@ -25,12 +26,10 @@ from fwmigrate.vendors.fortigate.model.identity.tacacs import FGTACACSServer
 
 
 def extract_ldap_servers(index: SectionIndex, config: FGIdentityConfig) -> None:
-    path = "user ldap"
-    for source, edits in iter_grouped_section_edits(index, path):
-        evaluation = evaluate_edit_sequence(path, edits)
-        values = source_model_kwargs(evaluation, model_type=FGLDAPServer, name=source.edit.name, vdom=source.vdom,
-                                     secret_flags={"password": "password_configured"}, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
-        config.ldap_servers.append(FGLDAPServer(**values))
+    extract_named_or_numbered_edits(
+        index, config, "user ldap", "ldap_servers", FGLDAPServer,
+        secret_flags={"password": "password_configured"},
+    )
 
 
 def extract_radius_servers(index: SectionIndex, config: FGIdentityConfig) -> None:

@@ -44,6 +44,7 @@ def extract_named_or_numbered_edits(
     numeric_id: bool = False,
     id_field: str = "name",
     field_map: Mapping[str, str] | None = None,
+    secret_flags: Mapping[str, str] | None = None,
 ) -> None:
     """Construct grouped source objects in first-occurrence order."""
     for source, edits in iter_grouped_section_edits(index, path):
@@ -56,6 +57,7 @@ def extract_named_or_numbered_edits(
             source_parents=source.parent_objects,
             source_key=source.edit.name,
             field_map=field_map,
+            secret_flags=secret_flags,
         )
         if numeric_id:
             assign_numeric_id(
@@ -83,10 +85,13 @@ def extract_settings(
     model_type: type[BaseModel],
     *,
     field_map: Mapping[str, str] | None = None,
+    fixed_fields: Mapping[str, Any] | None = None,
     skip_empty: bool = False,
     destination_policy: Literal["list", "tuple"] = "list",
 ) -> None:
     """Extract scoped settings with the destination's explicit collection policy."""
+    if fixed_fields and not fixed_fields.keys() <= model_type.model_fields.keys():
+        raise ValueError("Fixed settings fields must belong to the destination model")
     items = (
         list(getattr(config, destination)) if destination_policy == "tuple" else None
     )
@@ -102,6 +107,8 @@ def extract_settings(
             source_parents=source.parent_objects,
             field_map=field_map,
         )
+        if fixed_fields:
+            values.update(fixed_fields)
         target = items if items is not None else getattr(config, destination)
         target.append(model_type(**values))
     if items is not None:

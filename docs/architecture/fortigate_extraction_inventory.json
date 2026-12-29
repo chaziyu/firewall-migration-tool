@@ -5115,7 +5115,8 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "logging.settings:extract_fortianalyzer_settings"
+        "logging.settings:extract_fortianalyzer_settings",
+        "primitives:extract_settings"
       ]
     ],
     "destination": "logging.fortianalyzer_settings",
@@ -5153,7 +5154,8 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "logging.settings:extract_fortianalyzer_settings"
+        "logging.settings:extract_fortianalyzer_settings",
+        "primitives:extract_settings"
       ]
     ],
     "destination": "logging.fortianalyzer_settings",
@@ -5191,7 +5193,8 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "logging.settings:extract_fortianalyzer_settings"
+        "logging.settings:extract_fortianalyzer_settings",
+        "primitives:extract_settings"
       ]
     ],
     "destination": "logging.fortianalyzer_settings",
@@ -5345,7 +5348,8 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "logging.settings:extract_syslog_settings"
+        "logging.settings:extract_syslog_settings",
+        "primitives:extract_settings"
       ]
     ],
     "destination": "logging.syslog_settings",
@@ -5388,7 +5392,8 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "logging.settings:extract_syslog_settings"
+        "logging.settings:extract_syslog_settings",
+        "primitives:extract_settings"
       ]
     ],
     "destination": "logging.syslog_settings",
@@ -5431,7 +5436,8 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "logging.settings:extract_syslog_settings"
+        "logging.settings:extract_syslog_settings",
+        "primitives:extract_settings"
       ]
     ],
     "destination": "logging.syslog_settings",
@@ -5474,7 +5480,8 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "logging.settings:extract_syslog_settings"
+        "logging.settings:extract_syslog_settings",
+        "primitives:extract_settings"
       ]
     ],
     "destination": "logging.syslog_settings",
@@ -11312,7 +11319,8 @@
     "handler_paths": [
       [
         "selected_sections.registry:extract_selected_sections",
-        "identity.servers:extract_ldap_servers"
+        "identity.servers:extract_ldap_servers",
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "identity.ldap_servers",

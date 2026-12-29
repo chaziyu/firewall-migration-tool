@@ -25,11 +25,10 @@ from fwmigrate.vendors.fortigate.model.logging.syslog import FGSyslogSettings
 
 
 def extract_syslog_settings(index: SectionIndex, config: FGLoggingConfig, path: str, syslog_name: str) -> None:
-    for source in iter_section_configs(index, path):
-        evaluation = evaluate_config(path, source.config)
-        values = source_model_kwargs(evaluation, model_type=FGSyslogSettings, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
-        values["syslog_name"] = syslog_name
-        config.syslog_settings.append(FGSyslogSettings(**values))
+    extract_settings(
+        index, config, path, "syslog_settings", FGSyslogSettings,
+        fixed_fields={"syslog_name": syslog_name},
+    )
 
 
 def extract_log_disk_settings(index: SectionIndex, config: FGLoggingConfig) -> None:
@@ -43,11 +42,10 @@ def extract_log_disk_settings(index: SectionIndex, config: FGLoggingConfig) -> N
 
 
 def extract_fortianalyzer_settings(index: SectionIndex, config: FGLoggingConfig, path: str, target_name: str) -> None:
-    for source in iter_section_configs(index, path):
-        evaluation = evaluate_config(path, source.config)
-        values = source_model_kwargs(evaluation, model_type=FGFortiAnalyzerSettings, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
-        values["target_name"] = target_name
-        config.fortianalyzer_settings.append(FGFortiAnalyzerSettings(**values))
+    extract_settings(
+        index, config, path, "fortianalyzer_settings", FGFortiAnalyzerSettings,
+        fixed_fields={"target_name": target_name},
+    )
 
 
 def extract_log_memory_settings(index: SectionIndex, config: FGLoggingConfig) -> None:
