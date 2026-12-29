@@ -1,49 +1,42 @@
-"""Temporary flat access stays attached to the domain-owned collections."""
+"""The root owns domain aggregates and does not accept flat runtime collections."""
+
+import importlib
 
 import pytest
-from pydantic import ValidationError
 
 from fwmigrate.vendors.fortigate.model.certificates.certificate import FGCertificate
 from fwmigrate.vendors.fortigate.model.common.scope import source_scope
 from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.model.objects.address import FGAddress
-from fwmigrate.vendors.fortigate.model.system.settings import FGGlobalSettings
 
 
-def test_flat_constructor_and_accessors_share_the_domain_collection():
+def test_nested_input_round_trip_preserves_source_identity():
     address = FGAddress(name="host", source_scope=source_scope("vdom", "branch"), source_key="host")
     cert = FGCertificate(name="certificate", store="local")
-    config = FortiGateConfig(addresses=[address], certificates=[cert])
-    assert config.addresses is config.objects.addresses
-    assert config.addresses[0] is address
+    config = FortiGateConfig(objects={"addresses": [address]}, certificates={"certificates": [cert]})
+    assert config.objects.addresses[0] is address
     assert config.certificates.certificates[0] is cert
-    config.addresses.append(FGAddress(name="second"))
-    assert config.objects.addresses[-1].name == "second"
-    config.objects.addresses.pop()
-    assert len(config.addresses) == 1
     restored = FortiGateConfig.model_validate(config.model_dump())
     assert restored.model_dump() == config.model_dump()
+    assert config.objects.addresses[0].source_scope == source_scope("vdom", "branch")
+    assert restored.objects.addresses[0].source_scope is None  # Internal context is excluded from dumps.
+
+
+def test_flat_runtime_input_is_ignored_and_assignment_is_rejected():
+    address = FGAddress(name="obsolete")
+    config = FortiGateConfig(addresses=[address])
+    assert config.objects.addresses == []
+    assert not hasattr(config, "addresses")
+    with pytest.raises(ValueError, match="has no field"):
+        config.addresses = [address]
     assert "addresses" not in config.model_dump()
-    assert "addresses" not in FortiGateConfig.model_fields
-    assert config.addresses[0].source_scope == source_scope("vdom", "branch")
+    assert "addresses" not in FortiGateConfig.model_json_schema()["properties"]
 
 
-def test_replacement_setters_and_domain_name_collision():
-    config = FortiGateConfig()
-    settings = (FGGlobalSettings(),)
-    config.global_settings = settings
-    assert config.system.global_settings is settings
-    config.managed_switches = []
-    assert config.managed_switches is config.switching.managed_switches
-    assert "certificates" in FortiGateConfig.model_fields
-    assert config.certificates.certificates == []
-
-
-@pytest.mark.parametrize("payload", [
-    {"objects": {}, "addresses": []},
-    {"system": {}, "global_settings": ()},
-    {"certificates": {}, "kmip_servers": []},
-])
-def test_conflicting_flat_and_nested_inputs_are_rejected(payload):
-    with pytest.raises(ValidationError, match="Cannot combine flat"):
-        FortiGateConfig.model_validate(payload)
+def test_canonical_package_exports_import():
+    package = importlib.import_module("fwmigrate.vendors.fortigate")
+    assert package.FortiGateConfig is FortiGateConfig
+    # FGConfig was a public package export before the model reorganisation.
+    assert package.FGConfig is FortiGateConfig
+    for name in package.__all__:
+        assert getattr(package, name) is not None

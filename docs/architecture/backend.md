@@ -128,8 +128,8 @@ See [backend refactor baseline](../baselines/backend_refactor.md) for evidence a
 
 ### FortiGate source scope
 
-See [FortiGate source model domains](fortigate_model_domains.md) for model ownership
-and dependency direction.
+See [FortiGate source model domains](fortigate_model_domains.md) for dependency
+direction and [model architecture](fortigate_model_architecture.md) for collection ownership.
 
 FortiGate extraction retains lexical scope, native edit keys and parent context alongside the existing compatibility fields. A globally defined interface has VDOM ownership only when its configuration explicitly assigns a VDOM. Unknown and global scope are distinct from the root VDOM.
 

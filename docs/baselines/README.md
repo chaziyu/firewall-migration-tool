@@ -6,6 +6,7 @@
 - [FortiGate address families](fortigate_model_phase_4.md) — Phase 4 comparison.
 - [FortiGate domain aggregates](fortigate_model_phase_5.md) — Phase 5 comparison.
 - [FortiGate domain consumers](fortigate_model_phase_6.md) — Phase 6 comparison.
+- [FortiGate model acceptance](fortigate_model_phase_7.md) — Phase 7 comparison.
 
 Record commit SHA, date, environment, workload, method, results, limitations and status. Do not treat unmeasured results as passing. Archive superseded baselines without rewriting their original measurements.
 

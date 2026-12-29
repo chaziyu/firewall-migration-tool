@@ -24,8 +24,8 @@ from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 
 MODEL_NAME = model_package.__name__
 MODEL_ROOT = Path(model_package.__file__).parent
-# Captured after the Phase 5 domain move. Module paths are excluded.
-PHASE_5_CONTRACT = "b3ed3d3b4c6725c3cd3ec728068019825bbb48dc640728d2a8a0749026ad8520"
+# Phase 7 removes only the root's temporary base and input validator.
+PHASE_7_CONTRACT = "744fc29dfe6851e8db447e662092ef6f1ee84d9e2be37cf8c454f11984d46adc"
 
 
 def _modules() -> list[str]:
@@ -62,7 +62,7 @@ def test_source_model_contract_matches_baseline():
                 "serializers": sorted(cls.__pydantic_decorators__.field_serializers),
             }
     digest = hashlib.sha256(json.dumps(inventory, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    assert digest == PHASE_5_CONTRACT
+    assert digest == PHASE_7_CONTRACT
     assert len(inventory) == 268
 
 

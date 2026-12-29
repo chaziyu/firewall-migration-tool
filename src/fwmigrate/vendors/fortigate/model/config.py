@@ -1,10 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
-
-from pydantic import BaseModel, Field, model_validator
-
-from ._compat import FlatConfigAccessors, adapt_flat_collections
+from pydantic import BaseModel, Field
 from .system.config import FGSystemConfig
 from .network.config import FGNetworkConfig
 from .routing.config import FGRoutingConfig
@@ -21,17 +17,8 @@ from .certificates.config import FGCertificateConfig
 from .automation.config import FGAutomationConfig
 
 
-class FortiGateConfig(FlatConfigAccessors, BaseModel):
+class FortiGateConfig(BaseModel):
     """Aggregate of extracted FortiGate source objects by owning domain."""
-
-    @model_validator(mode="before")
-    @classmethod
-    def adapt_legacy_input(cls, value):
-        if isinstance(value, Mapping):
-            retired = {"vips_ipv6", "vip_groups_ipv6", "ip_pools_ipv6", "dhcp_servers_ipv6"} & value.keys()
-            if retired:
-                raise ValueError(f"Use canonical family collections instead of {', '.join(sorted(retired))}")
-        return adapt_flat_collections(value)
 
     system: FGSystemConfig = Field(default_factory=FGSystemConfig)
     network: FGNetworkConfig = Field(default_factory=FGNetworkConfig)

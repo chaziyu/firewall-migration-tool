@@ -114,9 +114,12 @@ def test_mapping_requires_family_discriminator(field):
 
 
 @pytest.mark.parametrize("field", ["vips_ipv6", "vip_groups_ipv6", "ip_pools_ipv6", "dhcp_servers_ipv6"])
-def test_unversioned_split_model_payload_is_rejected(field):
-    with pytest.raises(ValidationError, match="canonical family collections"):
-        FortiGateConfig.model_validate({field: []})
+def test_unversioned_split_model_payload_is_not_a_runtime_input(field):
+    config = FortiGateConfig.model_validate({field: [{"name": "obsolete"}]})
+    assert field not in config.model_dump()
+    assert not any(getattr(getattr(config, domain), field_name) for domain, field_name in (
+        ("nat", "vips"), ("nat", "vip_groups"), ("nat", "ip_pools"), ("network", "dhcp_servers"),
+    ))
 
 
 def test_reference_visibility_keeps_family_and_scope_separate():
