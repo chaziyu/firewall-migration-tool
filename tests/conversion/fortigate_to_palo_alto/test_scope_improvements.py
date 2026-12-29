@@ -558,8 +558,12 @@ def test_explicit_all_requires_verified_protocol_zero_and_no_custom_override():
     views = transform_services(source)
     assert _service_matches(["ALL"], "root", views, native_all=True) == ("ALL",)
     assert _service_matches(["G"], "root", views, native_all=True) is None
-    assert not verified_native_all_scopes(source.model_copy(update={"services": [FGService(name="ALL", protocol="IP", protocol_number=47)]}))
-    assert not verified_native_all_scopes(source.model_copy(update={"services": [FGService(name="ALL", protocol="IP")]}))
+    for service in (FGService(name="ALL", protocol="IP", protocol_number=47),
+                    FGService(name="ALL", protocol="IP")):
+        changed = source.model_copy(update={
+            "objects": source.objects.model_copy(update={"services": [service]})
+        })
+        assert not verified_native_all_scopes(changed)
 
 
 def test_vpn_retirement_never_emits_credentials():

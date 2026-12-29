@@ -94,7 +94,7 @@ class SourcePreviewService:
             analysis = entry.analysis
             config = analysis.extracted.config if vendor == "fortigate" else analysis.config
             if certificates:
-                return certificate_metadata(vendor, config.certificates)
+                return certificate_metadata(vendor, config.certificates.certificates if vendor == "fortigate" else config.certificates)
             version = analysis.extracted.source_metadata.fortios_version if vendor == "fortigate" else None
             return identity_projection(vendor, config, analysis.derived, version)
 

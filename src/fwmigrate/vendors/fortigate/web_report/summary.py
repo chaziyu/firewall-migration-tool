@@ -153,7 +153,7 @@ def _object_counts(config: FortiGateConfig) -> dict[str, int]:
         "log_threat_weights": len(config.log_threat_weights),
         "system_storages": len(config.system_storage_entries),
         "local_in_policies": len(config.local_in_policies),
-        "certificates": len(config.certificates),
+        "certificates": len(config.certificates.certificates),
         "saml_servers": len(config.saml_servers),
         "guest_users": len(config.guest_users),
         "switch_port_policies": len(config.switch_port_policies),

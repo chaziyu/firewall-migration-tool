@@ -136,7 +136,8 @@ class _IdentityProjection:
 
 
 def _fortigate(config, derived, version):
-    collections = {section: getattr(config, "fsso_polling_entries" if section == "fsso_pollings" else section) for section in (
+    collections = {section: (config.certificates.certificates if section == "certificates" else
+                             getattr(config, "fsso_polling_entries" if section == "fsso_pollings" else section)) for section in (
         "local_users", "guest_users", "user_groups", "fortitokens", "administrators", "admin_profiles",
         "certificates", *tuple(_FG_SERVERS), "fsso_servers", "fsso_groups", "fsso_pollings",
         "user_settings", "password_policies",

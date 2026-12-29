@@ -649,8 +649,8 @@ end
 """
         analysis = FortiGateSourceReporter().analyze_source(source)
         cfg = analysis.extracted.config
-        self.assertEqual(len(cfg.certificates), 2)
-        local_cert = next(c for c in cfg.certificates if c.name == "Fortinet_SSL")
+        self.assertEqual(len(cfg.certificates.certificates), 2)
+        local_cert = next(c for c in cfg.certificates.certificates if c.name == "Fortinet_SSL")
         self.assertEqual(local_cert.store, "local")
         self.assertTrue(local_cert.private_key_configured)
         self.assertNotIn("private_key", local_cert.raw_extra)

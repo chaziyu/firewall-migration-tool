@@ -166,7 +166,7 @@ def inspect_fortigate_certificates(
     now_dt = now or datetime.now(timezone.utc)
     store_labels = {"local": "Local", "ca": "CA", "remote": "Remote"}
     rows: list[dict[str, Any]] = []
-    for cert in config.certificates:
+    for cert in config.certificates.certificates:
         store_label = store_labels.get(cert.store, cert.store)
         parsed = parse_pem_certificate(cert.certificate, now=now_dt) if cert.certificate else None
         if parsed is not None:

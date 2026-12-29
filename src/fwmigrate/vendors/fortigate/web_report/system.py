@@ -77,7 +77,7 @@ def build_deferred_system_section(config: FortiGateConfig, derived: DerivedViews
         return [_source_details(item) for item in config.dlp_profiles]
     if section == "certificates":
         return _source_rows(
-            config.certificates,
+            config.certificates.certificates,
             (
                 "name", "store", "vdom", "ca_identifier", "comments", "source", "source_ip",
                 "range", "scep_url", "private_key_configured", "password_configured",

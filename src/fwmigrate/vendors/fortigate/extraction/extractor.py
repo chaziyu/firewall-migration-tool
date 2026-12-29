@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from time import perf_counter
 
+from ..model._collections import iter_source_collections
 from ..model.config import FortiGateConfig
 from ..nodes import FortiGateConfigTree
 from fwmigrate.source_reporting.metrics import SourceReportMetrics
@@ -134,9 +135,8 @@ def extract_fortigate_config(
             metrics.set_metadata(
                 "typed_object_count",
                 sum(
-                    len(getattr(source, field_name))
-                    for field_name in type(source).model_fields
-                    if isinstance(getattr(source, field_name), (list, tuple))
+                    len(items) for _, _, items in iter_source_collections(source)
+                    if isinstance(items, (list, tuple))
                 ),
             )
 

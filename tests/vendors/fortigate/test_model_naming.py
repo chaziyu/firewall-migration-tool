@@ -10,13 +10,14 @@ def test_canonical_root_collections_and_public_export():
     fields = FortiGateConfig.model_fields
     assert fortigate.FortiGateConfig is FortiGateConfig
     assert fortigate.FGConfig is FortiGateConfig
-    assert "policies" not in fields
-    assert "sdwans" not in fields
-    assert "vips6" not in fields
-    assert get_origin(fields["firewall_policies"].annotation) is list
-    assert fields["firewall_policies"].annotation == list[FGFirewallPolicy]
-    assert fields["sdwan_settings"].annotation == list[FGSDWANSettings]
-    assert get_origin(fields["global_settings"].annotation) is tuple
+    assert "policies" not in fields and "sdwans" not in fields and "vips6" not in fields
+    firewall = fields["firewall"].annotation.model_fields
+    network = fields["network"].annotation.model_fields
+    system = fields["system"].annotation.model_fields
+    assert get_origin(firewall["firewall_policies"].annotation) is list
+    assert firewall["firewall_policies"].annotation == list[FGFirewallPolicy]
+    assert network["sdwan_settings"].annotation == list[FGSDWANSettings]
+    assert get_origin(system["global_settings"].annotation) is tuple
 
 
 def test_named_root_round_trip_preserves_single_collection():

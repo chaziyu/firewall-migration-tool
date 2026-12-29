@@ -292,12 +292,12 @@ end
     assert "SUPER-SECRET-PRIVATE-KEY-BODY" not in dumped
     assert "CERT-SECRET-PASS" not in dumped
 
-    assert [(c.name, c.store, c.private_key_configured, c.password_configured) for c in config.certificates] == [
+    assert [(c.name, c.store, c.private_key_configured, c.password_configured) for c in config.certificates.certificates] == [
         ("gw-cert", "local", True, True),
         ("corp-ca", "ca", False, False),
         ("peer-cert", "remote", False, False),
     ]
-    assert "BEGIN CERTIFICATE" in (config.certificates[0].certificate or "")
+    assert "BEGIN CERTIFICATE" in (config.certificates.certificates[0].certificate or "")
 
     assert len(config.local_in_policies) == 2
     assert config.local_in_policies[0].address_family == "ipv4"

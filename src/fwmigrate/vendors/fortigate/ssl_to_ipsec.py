@@ -168,7 +168,7 @@ def analyze_fortigate_ssl_to_ipsec(
 
     local_certs = {
         c.name
-        for c in config.certificates
+        for c in config.certificates.certificates
         if c.store == "local" and (c.vdom is None or _norm_vdom(c.vdom) == active_vdom)
     }
     saml_servers = {

@@ -1,9 +1,26 @@
 # FortiGate source model architecture
 
-`FortiGateConfig` owns the extracted source collections. Leaf models preserve
+`FortiGateConfig` owns domain aggregates. Each aggregate owns its extracted source collections. Leaf models preserve
 FortiOS values, scope, source identity, explicit and unset fields, and raw
 evidence. Extraction writes the source model before relationships, transforms,
 validation and presentation consume it.
+
+## Domain ownership
+
+The root contains `system`, `network`, `routing`, `firewall`, `objects`,
+`nat`, `vpn`, `security`, `identity`, `switching`, `wireless`, `logging`,
+`certificates` and `automation`. For example, addresses live in
+`config.objects.addresses` and policies in `config.firewall.firewall_policies`.
+The checked ownership mapping is in
+[model/_collections.py](../../src/fwmigrate/vendors/fortigate/model/_collections.py).
+Domain aggregates retain the original list and tuple types. Source inventory
+and extraction metadata remain on the extraction result.
+
+Temporary flat accessors return the authoritative collections. The root
+accepts legacy flat constructor input during consumer migration and rejects
+conflicting flat and nested input. The root `certificates` attribute is an
+aggregate, so certificate records live in `config.certificates.certificates`.
+The accessors do not appear in model schemas or serialization.
 
 ## Address families
 

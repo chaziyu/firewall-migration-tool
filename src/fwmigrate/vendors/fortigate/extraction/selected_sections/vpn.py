@@ -66,4 +66,4 @@ def _extract_certificates(tree, config, store: str):
             values["password_configured"] = _secret_present(source.edit, "password") or _secret_present(source.edit, "passphrase")
             for secret_key in ("private-key", "password", "passphrase"):
                 values["raw_extra"].pop(secret_key, None)
-            config.certificates.append(FGCertificate(**values))
+            config.certificates.certificates.append(FGCertificate(**values))
