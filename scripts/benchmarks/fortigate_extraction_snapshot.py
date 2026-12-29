@@ -53,11 +53,12 @@ def snapshot() -> dict:
 def path_snapshot() -> dict:
     """Fingerprint every registered path using the inventory's synthetic probe."""
     from scripts.audits.audit_fortigate_extraction import _probe_source
-    from fwmigrate.vendors.fortigate.extraction.coverage import _SPECS, build_typed_source_inventory
+    from fwmigrate.vendors.fortigate.extraction.coverage import build_typed_source_inventory
+    from fwmigrate.vendors.fortigate.extraction.registry import TYPED_SOURCE_SPECS
     from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
     from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 
-    specs = {spec.source_path: spec for spec in _SPECS}
+    specs = {spec.source_path: spec for spec in TYPED_SOURCE_SPECS}
     result = {}
     for path in specs:
         extracted = extract_fortigate_config(parse_fortigate_config(_probe_source(path, specs)))

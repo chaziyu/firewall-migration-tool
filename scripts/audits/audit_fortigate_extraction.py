@@ -18,11 +18,11 @@ from typing import get_args
 from pydantic import BaseModel
 
 from fwmigrate.vendors.fortigate.extraction.coverage import (
-    _SPECS,
     build_typed_source_identity_index,
     build_typed_source_inventory,
     find_typed_source_object,
 )
+from fwmigrate.vendors.fortigate.extraction.registry import BINDINGS, SOURCE_ONLY_PATHS, TYPED_SOURCE_SPECS
 from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
 from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
@@ -58,7 +58,7 @@ def _probe_source(path, specs):
     return "\n".join(lines)
 
 
-def _handler_paths(specs):
+def _handler_paths(specs, multi_paths):
     observed = defaultdict(set)
 
     def profile(frame, event, arg):
@@ -74,7 +74,7 @@ def _handler_paths(specs):
             if module.endswith(".extraction.extractor"):
                 break
             if ".extraction." in module and not module.endswith((
-                ".common", ".evaluation", ".section_index", ".source_inventory",
+                ".binding", ".common", ".evaluation", ".section_index", ".source_inventory",
             )):
                 stack.append(module.split(".extraction.", 1)[1] + ":" + caller.f_code.co_name)
             caller = caller.f_back
@@ -89,7 +89,11 @@ def _handler_paths(specs):
             inventory = build_typed_source_inventory(result.config, source_paths={path})
             identities = build_typed_source_identity_index(inventory)
             records = [record for record in result.source_objects if record.source_path == path]
-            if not records or any(find_typed_source_object(identities, record) is None for record in records):
+            if not records or any(
+                find_typed_source_object(identities, record) is None
+                and not (path in multi_paths and record.identity in identities)
+                for record in records
+            ):
                 raise ValueError(f"Synthetic source identity did not match typed coverage: {path}")
     finally:
         sys.setprofile(previous)
@@ -140,12 +144,16 @@ def _edit_mode(spec, handlers):
 
 
 def build_inventory():
-    specs = {spec.source_path: spec for spec in _SPECS}
-    if len(specs) != len(_SPECS) or set(specs) != set(SECTION_REGISTRY):
+    specs = {}
+    for spec in TYPED_SOURCE_SPECS:
+        specs.setdefault(spec.source_path, spec)
+    if set(specs) | SOURCE_ONLY_PATHS != set(SECTION_REGISTRY):
         raise ValueError("Primitive schemas and typed coverage paths differ")
-    handlers = _handler_paths(specs)
+    multi_paths = {path for binding in BINDINGS for path, _ in binding.multi_projection_paths}
+    handlers = _handler_paths(specs, multi_paths)
     rows = []
-    for path, spec in sorted(specs.items()):
+    for spec in sorted(TYPED_SOURCE_SPECS, key=lambda item: (item.source_path, item.inventory_order)):
+        path = spec.source_path
         schema = SECTION_REGISTRY[path]
         observed = sorted(handlers.get(path, ()))
         if not observed and path not in EXCEPTIONS:

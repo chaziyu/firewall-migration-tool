@@ -1,7 +1,7 @@
 """Check domain ownership and top-level source accounting."""
 
 from fwmigrate.source_reporting.metrics import SourceReportMetrics
-from fwmigrate.vendors.fortigate.extraction.coverage import _SPECS
+from fwmigrate.vendors.fortigate.extraction.registry import TYPED_SOURCE_SPECS
 from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
 from fwmigrate.vendors.fortigate.model._collections import (
     COLLECTION_DOMAINS,
@@ -21,7 +21,7 @@ def test_every_collection_has_exactly_one_domain_owner():
         aggregate = getattr(root, domain)
         assert set(type(aggregate).model_fields) == set(fields)
         assert all(COLLECTION_DOMAINS[field] == domain for field in fields)
-    assert all(spec.config_path in COLLECTION_PATHS for spec in _SPECS)
+    assert all(spec.config_path in COLLECTION_PATHS for spec in TYPED_SOURCE_SPECS)
 
 
 def test_instances_have_independent_collections():

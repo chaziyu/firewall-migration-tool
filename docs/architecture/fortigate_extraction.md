@@ -105,3 +105,21 @@ explicit list or tuple destination policy, numeric identity fallback and
 secret-presence checks. `common.py` retains source context and model mapping.
 Specialized IPsec, DLP and automation handlers retain their own semantics.
 DLP and automation value maps use the shared source sanitization policy.
+
+## E5 binding catalogue
+
+The domain modules in `extraction/bindings/` own executable handlers and typed
+coverage projections. `extraction/registry.py` validates and orders them once.
+Primitive CLI shapes remain in `section_registry`. Coverage uses the same
+projections, including family filters and parent selectors. Nested projections
+never run a second handler. Multiple projections for one path require a
+documented reason on its single owner.
+
+The extended coordinator executes the corresponding catalogue entries in their
+historical order. The [dispatch baseline](../baselines/fortigate_extraction_e4_dispatch.json)
+records all 147 invocations and their arguments. The registry tests compare
+both the catalogue and the actual extraction calls with that baseline.
+
+SD-WAN health-check SLA projections use an anonymous settings parent. The
+previous selector named a field absent from that settings model and produced no
+parent identity. The catalogue now records that selector as absent.
