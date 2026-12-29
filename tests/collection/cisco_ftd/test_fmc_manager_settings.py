@@ -3,7 +3,7 @@ from io import BytesIO
 import tarfile
 from uuid import UUID
 
-from fwmigrate.collection.cisco_ftd.fmc.backup_manager_settings import _FIELDS, _project, read_manager_settings
+from fwmigrate.collection.cisco_ftd.fmc.backup.manager_settings import _FIELDS, _project, read_manager_settings
 
 
 def test_manager_settings_are_allowlisted_and_keep_native_codes(tmp_path):

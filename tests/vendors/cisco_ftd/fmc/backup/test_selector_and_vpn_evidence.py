@@ -8,8 +8,8 @@ from fwmigrate.vendors.cisco_ftd.derived.nat_evidence import build_nat_evidence
 from fwmigrate.vendors.cisco_ftd.fmc.backup.collection_evidence import archived_collection_parts
 from fwmigrate.vendors.cisco_ftd.fmc.backup.device_crosswalk import device_ownership_crosswalk
 from fwmigrate.vendors.cisco_ftd.fmc.backup.selector_literals import decode_selector_literal, selector_literal_shapes
-from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot import _inspection_group_evidence
-from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot_vpn_settings import project_ike_policy, project_vpn_setting
+from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot.adapter import _inspection_group_evidence
+from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot.vpn_settings import project_ike_policy, project_vpn_setting
 from fwmigrate.vendors.cisco_ftd.model import (
     CiscoFTDAutoNATRule, CiscoFTDConfig, CiscoFTDManualNATRule, CiscoFTDNetworkAddress, CiscoFTDNATPolicy,
     CiscoFTDReference,

@@ -1,4 +1,4 @@
-from fwmigrate.application.source.fmc_backup_profile import _archived_ha_membership
+from fwmigrate.application.source.cisco_ftd.fmc.backup.profile import _archived_ha_membership
 
 
 def test_archived_ha_membership_requires_unambiguous_explicit_evidence():
@@ -16,9 +16,9 @@ def test_metadata_profile_preserves_source_counts_and_identity_without_full_mapp
     import json
     import sqlite3
 
-    from fwmigrate.application.source.fmc_backup_profile import _profile_database
-    from fwmigrate.collection.cisco_ftd.fmc.backup_archive import BackupLimits
-    from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import deployment_records, open_database
+    from fwmigrate.application.source.cisco_ftd.fmc.backup.profile import _profile_database
+    from fwmigrate.collection.cisco_ftd.fmc.backup.archive import BackupLimits
+    from fwmigrate.collection.cisco_ftd.fmc.backup.deployment import deployment_records, open_database
     from fwmigrate.vendors.cisco_ftd.fmc.backup.mapper import map_deployment
 
     path = tmp_path / "deployment.db"

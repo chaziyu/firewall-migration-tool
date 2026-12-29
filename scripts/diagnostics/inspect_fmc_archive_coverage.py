@@ -7,8 +7,8 @@ import json
 from pathlib import Path
 import tempfile
 
-from fwmigrate.collection.cisco_ftd.fmc.backup_archive import RetainedArtifacts, index_backup
-from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import (
+from fwmigrate.collection.cisco_ftd.fmc.backup.archive import RetainedArtifacts, index_backup
+from fwmigrate.collection.cisco_ftd.fmc.backup.deployment import (
     application_catalog_records,
     auxiliary_records,
     deployment_records,

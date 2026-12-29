@@ -7,7 +7,7 @@ from fwmigrate.sanitization.secret_redaction import sanitize_raw_text, sanitize_
 from fwmigrate.collection.cisco_ftd.fdm.transport import FDM_NATIVE_EXPORT_FORMAT
 from fwmigrate.collection.snapshot import FORMAT as SNAPSHOT_FORMAT
 
-from .fmc.fmc_adapter import FMC_BUNDLE_FORMAT
+from .fmc.rest.adapter import FMC_BUNDLE_FORMAT
 from .fdm.fdm_adapter import FDM_BUNDLE_FORMAT
 from .cli.section_scanner import scan_cisco_ftd_sections
 from .ingestion.detector import is_fmc_bundle_payload, is_fmc_snapshot_payload

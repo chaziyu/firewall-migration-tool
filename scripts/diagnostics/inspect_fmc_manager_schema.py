@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 
 from fwmigrate.collection.contracts import CollectionError
-from fwmigrate.collection.cisco_ftd.fmc.backup_archive import BackupLimits, BoundedReader, outer_members
+from fwmigrate.collection.cisco_ftd.fmc.backup.archive import BackupLimits, BoundedReader, outer_members
 
 _TABLES = frozenset("""
 sensor device_policy_ref active_device_policies clustered_devices ng_policy_ref

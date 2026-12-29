@@ -63,7 +63,7 @@ def _decode_top_level_json(text: str) -> dict[str, Any] | None:
 
 def extract_cisco_ftd_source(text: str) -> FTDSourceResult:
     from .fdm.fdm_adapter import CiscoFDMBundleParser, is_fdm_bundle_payload
-    from .fmc.fmc_adapter import CiscoFMCBundleParser
+    from .fmc.rest.adapter import CiscoFMCBundleParser
     from .ingestion import detect_fmc_payload_format, is_fmc_bundle_payload, read_fmc_snapshot
 
     fmc_payload: dict[str, Any] | None = None
@@ -97,16 +97,41 @@ def extract_cisco_ftd_source(text: str) -> FTDSourceResult:
         config = _text_source(text)
         sections = account_cli_sections(text, config)
     config = _sanitize(config)
+    return analyze_ftd_config(config, sections, fmc_payload=fmc_payload)
+
+
+def analyze_ftd_config(
+    config: CiscoFTDConfig,
+    sections: list[Any] | None = None,
+    *,
+    fmc_payload: dict[str, Any] | None = None,
+    backup_context: str | None = None,
+    mark=None,
+) -> FTDSourceResult:
+    """Build the common post-extraction result without merging source planes."""
     derived = build_ftd_derived_views(config)
+    if mark is not None:
+        mark("derived_views")
     inventory_items = build_ftd_source_inventory(config)
-    if config.source_plane == "fmc-rest-bundle":
-        sections, fmc_summary = account_fmc_snapshot(
-            fmc_payload, config, derived, inventory_count=len(inventory_items)
-        )
-        config.source_metadata["completeness_dimensions"] = fmc_summary["dimensions"]
-        config.source_metadata["extraction_accounting"] = fmc_summary["accounting"]
-    project_collection_completeness(config, sections)
+    if backup_context is not None:
+        sections = [SourceSectionResult(
+            path="fmc-backup/source", status=ExtractionStatus.PARTIAL,
+            source_context=backup_context,
+            object_count_extracted=len(inventory_items),
+            review_reasons=["Archived deployment subset; completeness and configuration state unverified"],
+        )]
+    else:
+        if sections is None:
+            raise ValueError("Source sections are required for non-backup analysis")
+        if config.source_plane == "fmc-rest-bundle":
+            sections, fmc_summary = account_fmc_snapshot(
+                fmc_payload, config, derived, inventory_count=len(inventory_items)
+            )
+            config.source_metadata["completeness_dimensions"] = fmc_summary["dimensions"]
+            config.source_metadata["extraction_accounting"] = fmc_summary["accounting"]
+        project_collection_completeness(config, sections)
     validation = validate_ftd_config(config, derived)
-    return FTDSourceResult(config, sections, inventory_items, config.unsupported_evidence, derived, validation)
-
-
+    result = FTDSourceResult(config, sections, inventory_items, config.unsupported_evidence, derived, validation)
+    if mark is not None:
+        mark("inventory_and_validation")
+    return result

@@ -103,10 +103,10 @@ TARGET_MODULES: tuple[str, ...] = (
     "fwmigrate.vendors.juniper_srx.transform.effective_lookup",
     "fwmigrate.vendors.juniper_srx.transform.effective_state",
     # Cisco FMC / FTD: offline SQL scanning, mapping and derived projections.
-    "fwmigrate.collection.cisco_ftd.fmc.backup_sql",
+    "fwmigrate.collection.cisco_ftd.fmc.backup.sql",
     "fwmigrate.vendors.cisco_ftd.fmc.backup.mapper",
     "fwmigrate.vendors.cisco_ftd.fmc.backup.field_coverage",
-    "fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot_objects",
+    "fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot.objects",
     "fwmigrate.vendors.cisco_ftd.fmc.backup.reference_evidence",
     "fwmigrate.vendors.cisco_ftd.source_accounting",
     "fwmigrate.vendors.cisco_ftd.source_inventory",

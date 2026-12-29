@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
-from ..model.policy import CiscoFTDAccessControlRule
+from ..model.policies.access_control import CiscoFTDAccessControlRule
 
 
 class FTDReferenceKind(str, Enum):

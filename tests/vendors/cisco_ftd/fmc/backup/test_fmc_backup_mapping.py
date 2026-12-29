@@ -235,7 +235,7 @@ def test_native_ip_with_fqdn_id_is_partial_literal_evidence():
 
 def test_database_local_uuid_encoding_requires_multiple_matching_anchors():
     from uuid import UUID
-    from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import infer_uuid_encoding
+    from fwmigrate.collection.cisco_ftd.fmc.backup.deployment import infer_uuid_encoding
 
     one = UUID("12345678-1234-4123-8123-123456789abc")
     two = UUID("87654321-4321-4432-8432-abcdef123456")
@@ -249,7 +249,7 @@ def test_binary_rule_identity_can_be_recovered_from_verified_database_encoding(t
     import json
     import sqlite3
     from uuid import UUID
-    from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import deployment_records
+    from fwmigrate.collection.cisco_ftd.fmc.backup.deployment import deployment_records
 
     first = "12345678-1234-4123-8123-123456789abc"
     second = "87654321-4321-4432-8432-abcdef123456"
@@ -278,7 +278,7 @@ def test_binary_rule_identity_can_be_recovered_from_verified_database_encoding(t
 def test_intrusion_layer_has_separate_bounded_json_limit():
     import json
     import sqlite3
-    from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import (
+    from fwmigrate.collection.cisco_ftd.fmc.backup.deployment import (
         _MAX_INTRUSION_LAYER_BYTES, _MAX_JSON_BYTES, _count_rows, deployment_records,
     )
 

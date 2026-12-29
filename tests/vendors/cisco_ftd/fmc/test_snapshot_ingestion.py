@@ -5,7 +5,8 @@ import pytest
 from fwmigrate.collection.contracts import CollectedSource, CollectionPart, CollectionStatus
 from fwmigrate.collection.snapshot import FORMAT as SNAPSHOT_FORMAT, make_snapshot, sanitize_source
 from fwmigrate.vendors.cisco_ftd.ingestion import detect_fmc_source_format, read_fmc_snapshot
-from fwmigrate.vendors.cisco_ftd.source_analysis import extract_cisco_ftd_source
+from fwmigrate.vendors.cisco_ftd.model import CiscoFTDConfig
+from fwmigrate.vendors.cisco_ftd.source_analysis import analyze_ftd_config, extract_cisco_ftd_source
 from fwmigrate.web import create_app
 
 
@@ -215,3 +216,29 @@ def test_downloaded_fmc_snapshot_uploads_and_analyzes_offline_via_web_api():
     assert body["source_evidence"]["format"] == SNAPSHOT_FORMAT
     assert body["source_evidence"]["status"] == "SUCCESS"
     assert body["summary"]
+
+
+def test_shared_analysis_preserves_archive_scope_and_partial_coverage():
+    config = CiscoFTDConfig(source_plane="fmc-backup", input_source_type="cisco-fmc-backup-v1")
+    stages = []
+    result = analyze_ftd_config(
+        config, backup_context="archive:1/revision:2", mark=stages.append,
+    )
+
+    assert result.config is config
+    assert len(result.source_sections) == 1
+    section = result.source_sections[0]
+    assert section.path == "fmc-backup/source"
+    assert section.source_context == "archive:1/revision:2"
+    assert section.status.value == "PARTIAL"
+    assert section.object_count_extracted == len(result.inventory_items)
+    assert stages == ["derived_views", "inventory_and_validation"]
+
+
+def test_rest_analysis_keeps_collection_accounting():
+    result = extract_cisco_ftd_source(json.dumps(_sample_fmc_bundle()))
+
+    assert result.config.source_plane == "fmc-rest-bundle"
+    assert "completeness_dimensions" in result.config.source_metadata
+    assert "extraction_accounting" in result.config.source_metadata
+    assert all(section.path != "fmc-backup/source" for section in result.source_sections)
