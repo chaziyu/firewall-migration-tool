@@ -19,32 +19,11 @@ def extract_ip_pools(
 ) -> None:
     """Extract FortiGate firewall IP-pool source objects."""
 
-    section_path = "firewall ippool"
-
-    for source in iter_section_edits(
-        index,
-        section_path,
-    ):
-        evaluation = evaluate_edit(
-            section_path,
-            source.edit,
-        )
-
-        attributes = source_model_kwargs(
-            evaluation,
-            model_type=FGIPPool,
-            name=source.edit.name,
-            vdom=source.vdom,
-            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
-
-        config.ip_pools.append(
-            FGIPPool(**attributes)
-        )
-
-    section_path = "firewall ippool6"
-    for source in iter_section_edits(index, section_path):
-        evaluation = evaluate_edit(section_path, source.edit)
-        attributes = source_model_kwargs(
-            evaluation, model_type=FGIPv6Pool, name=source.edit.name, vdom=source.vdom,
-            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
-        config.ip_pools.append(FGIPv6Pool(**attributes))
+    for path, model_type in (("firewall ippool", FGIPPool), ("firewall ippool6", FGIPv6Pool)):
+        for source in iter_section_edits(index, path):
+            attributes = source_model_kwargs(
+                evaluate_edit(path, source.edit), model_type=model_type,
+                name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope,
+                source_parents=source.parent_objects, source_key=source.edit.name,
+            )
+            config.ip_pools.append(model_type(**attributes))

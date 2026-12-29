@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from typing import TypeVar
+
+from pydantic import BaseModel
 
 from fwmigrate.vendors.fortigate.extraction.common import (
     iter_grouped_section_edits,
@@ -19,6 +22,8 @@ from fwmigrate.vendors.fortigate.model.objects.address import (
 )
 from fwmigrate.vendors.fortigate.model.objects.config import FGObjectConfig
 from fwmigrate.vendors.fortigate.nodes import EditNode
+
+_Tag = TypeVar("_Tag", bound=BaseModel)
 
 
 def extract_addresses(
@@ -90,9 +95,10 @@ def _extract_address_family(
         # Do not invent equivalent address6 behavior unless it is
         # explicitly supported by the source registry/reference.
         if section_path == "firewall address":
-            attributes["tagging"] = _extract_address_tagging(
-                child_edit for edit in edits for child in edit.children
-                if child.name == "tagging" for child_edit in child.edits
+            attributes["tagging"] = _extract_tagging(
+                (child_edit for edit in edits for child in edit.children
+                 if child.name == "tagging" for child_edit in child.edits),
+                section_path="firewall address tagging", model_type=FGAddressTaggingEntry,
             )
 
         config.addresses.append(
@@ -100,32 +106,19 @@ def _extract_address_family(
         )
 
 
-def _extract_address_tagging(
-    edits: Iterable[EditNode],
-) -> list[FGAddressTaggingEntry]:
-    result: list[FGAddressTaggingEntry] = []
-
-    section_path = "firewall address tagging"
-
+def _extract_tagging(
+    edits: Iterable[EditNode], *, section_path: str, model_type: type[_Tag],
+) -> list[_Tag]:
     grouped: dict[str, list[EditNode]] = {}
     for edit in edits:
         grouped.setdefault(edit.name, []).append(edit)
-    for name, matching_edits in grouped.items():
-        evaluation = evaluate_edit_sequence(section_path, matching_edits)
-
-        attributes = source_model_kwargs(
-            evaluation,
-            model_type=FGAddressTaggingEntry,
-            name=name,
-        )
-
-        result.append(
-            FGAddressTaggingEntry(
-                **attributes
-            )
-        )
-
-    return result
+    return [
+        model_type(**source_model_kwargs(
+            evaluate_edit_sequence(section_path, matching_edits),
+            model_type=model_type, name=name,
+        ))
+        for name, matching_edits in grouped.items()
+    ]
 
 
 def _extract_address_groups(
@@ -152,42 +145,15 @@ def _extract_address_groups(
 
         # Tagging is currently explicitly declared for firewall addrgrp.
         if section_path == "firewall addrgrp":
-            attributes["tagging"] = _extract_group_tagging(
-                child_edit for edit in edits for child in edit.children
-                if child.name == "tagging" for child_edit in child.edits
+            attributes["tagging"] = _extract_tagging(
+                (child_edit for edit in edits for child in edit.children
+                 if child.name == "tagging" for child_edit in child.edits),
+                section_path="firewall addrgrp tagging", model_type=FGAddressGroupTaggingEntry,
             )
 
         config.address_groups.append(
             FGAddressGroup(**attributes)
         )
-
-
-def _extract_group_tagging(
-    edits: Iterable[EditNode],
-) -> list[FGAddressGroupTaggingEntry]:
-    result: list[FGAddressGroupTaggingEntry] = []
-
-    section_path = "firewall addrgrp tagging"
-
-    grouped: dict[str, list[EditNode]] = {}
-    for edit in edits:
-        grouped.setdefault(edit.name, []).append(edit)
-    for name, matching_edits in grouped.items():
-        evaluation = evaluate_edit_sequence(section_path, matching_edits)
-
-        attributes = source_model_kwargs(
-            evaluation,
-            model_type=FGAddressGroupTaggingEntry,
-            name=name,
-        )
-
-        result.append(
-            FGAddressGroupTaggingEntry(
-                **attributes
-            )
-        )
-
-    return result
 
 
 def _extract_wildcard_fqdns(

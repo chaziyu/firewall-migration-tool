@@ -9,6 +9,7 @@ from fwmigrate.vendors.fortigate.extraction.evaluation import (
     evaluate_edit,
 )
 from fwmigrate.vendors.fortigate.extraction.primitives import (
+    assign_numeric_id,
     extract_named_or_numbered_edits,
 )
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
@@ -30,9 +31,9 @@ def extract_vips(
     """Extract FortiGate VIP and VIP-group source objects."""
 
     _extract_vip_objects(index, config)
-    _extract_vip_groups(index, config)
+    _extract_vip_groups(index, config, "firewall vipgrp", FGVIPGroup)
     _extract_vip6_objects(index, config)
-    _extract_vip6_groups(index, config)
+    _extract_vip_groups(index, config, "firewall vipgrp6", FGIPv6VIPGroup)
 
 
 def _extract_vip6_objects(index: SectionIndex, config: FGNATConfig) -> None:
@@ -45,15 +46,6 @@ def _extract_vip6_objects(index: SectionIndex, config: FGNATConfig) -> None:
         config.vips.append(FGIPv6VIP(**attributes))
 
 
-def _extract_vip6_groups(index: SectionIndex, config: FGNATConfig) -> None:
-    section_path = "firewall vipgrp6"
-    for source in iter_section_edits(index, section_path):
-        evaluation = evaluate_edit(section_path, source.edit)
-        attributes = source_model_kwargs(
-            evaluation, model_type=FGIPv6VIPGroup, name=source.edit.name, vdom=source.vdom,
-            field_map={"member": "members"},
-            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
-        config.vip_groups.append(FGIPv6VIPGroup(**attributes))
 
 
 def _extract_vip_objects(
@@ -113,13 +105,7 @@ def _extract_realservers(
             model_type=FGVIPRealServer, source_key=edit.name,
         )
 
-        try:
-            attributes["id"] = int(edit.name)
-        except ValueError:
-            attributes["id"] = None
-            attributes["raw_extra"]["unparsed_id"] = (
-                edit.name
-            )
+        assign_numeric_id(attributes, edit.name, set_source_key=False)
 
         result.append(
             FGVIPRealServer(**attributes)
@@ -128,34 +114,17 @@ def _extract_realservers(
     return result
 
 
-def _extract_vip_groups(
-    index: SectionIndex,
-    config: FGNATConfig,
-) -> None:
-    section_path = "firewall vipgrp"
-
-    for source in iter_section_edits(
-        index,
-        section_path,
-    ):
-        evaluation = evaluate_edit(
-            section_path,
-            source.edit,
-        )
-
+def _extract_vip_groups(index, config, path, model_type) -> None:
+    for source in iter_section_edits(index, path):
         attributes = source_model_kwargs(
-            evaluation,
-            model_type=FGVIPGroup,
-            name=source.edit.name,
-            vdom=source.vdom,
-            field_map={
-                "member": "members",
-            },
-            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
-
-        config.vip_groups.append(
-            FGVIPGroup(**attributes)
+            evaluate_edit(path, source.edit), model_type=model_type,
+            name=source.edit.name, vdom=source.vdom, field_map={"member": "members"},
+            source_scope=source.source_scope, source_parents=source.parent_objects,
+            source_key=source.edit.name,
         )
+        config.vip_groups.append(model_type(**attributes))
+
+
 
 
 def extract_ldb_monitors(index: SectionIndex, config: FGNATConfig) -> None:

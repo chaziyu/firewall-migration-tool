@@ -1852,7 +1852,7 @@
       [
         "objects.address:extract_addresses",
         "objects.address:_extract_address_family",
-        "objects.address:_extract_address_tagging"
+        "objects.address:_extract_tagging"
       ]
     ],
     "destination": "objects.addresses.tagging",
@@ -2053,7 +2053,7 @@
       [
         "objects.address:extract_addresses",
         "objects.address:_extract_address_groups",
-        "objects.address:_extract_group_tagging"
+        "objects.address:_extract_tagging"
       ]
     ],
     "destination": "objects.address_groups.tagging",
@@ -3700,7 +3700,7 @@
     "handler_paths": [
       [
         "objects.service:extract_services",
-        "objects.service:_extract_categories"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "objects.service_categories",
@@ -3737,7 +3737,7 @@
     "handler_paths": [
       [
         "objects.service:extract_services",
-        "objects.service:_extract_custom_services"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "objects.services",
@@ -3766,7 +3766,7 @@
     "handler_paths": [
       [
         "objects.service:extract_services",
-        "objects.service:_extract_service_groups"
+        "primitives:extract_named_or_numbered_edits"
       ]
     ],
     "destination": "objects.service_groups",
@@ -4711,7 +4711,7 @@
     "handler_paths": [
       [
         "nat.vip:extract_vips",
-        "nat.vip:_extract_vip6_groups"
+        "nat.vip:_extract_vip_groups"
       ]
     ],
     "destination": "nat.vip_groups",
