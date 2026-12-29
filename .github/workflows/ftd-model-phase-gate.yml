@@ -62,6 +62,15 @@ jobs:
             python -m scripts.benchmarks.cisco_ftd_model_baseline --plane "$plane" --output "phase-a-evidence/$plane.json" || result=1
           done
           exit "$result"
+      - name: Compare historical cross-vendor reporting baseline (diagnostic)
+        if: (success() || failure()) && steps.setup.outcome == 'success'
+        run: |
+          set +e
+          python -m scripts.benchmarks.reporting_parity --output phase-a-evidence/reporting-parity.json --compare scripts/benchmarks/baselines/c7_reporting.json > phase-a-evidence/reporting-parity.log 2>&1
+          status=$?
+          cat phase-a-evidence/reporting-parity.log
+          echo "$status" > phase-a-evidence/reporting-parity-exit.txt
+          exit 0
       - name: Preserve synthetic evidence
         if: always()
         uses: actions/upload-artifact@v7.0.2

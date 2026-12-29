@@ -19,6 +19,7 @@ import tarfile
 import tempfile
 import time
 import tracemalloc
+import zipfile
 from pathlib import Path
 
 from scripts.benchmarks.reporting_parity import _digest, _sources, _value, _workbook
@@ -78,8 +79,20 @@ def _archive(directory):
                                    (row_id, name, kind, json.dumps(payload)))
         prefix = f"var/opt/CSCOpx/files/vms/archive/devfiles/1/PRIMARY/RUNNING/{revision}/"
         package = gzip.compress(_tar([("deployment.db", database.read_bytes())]), mtime=0)
+        epoch = 1735689600000 + int(revision) * 1000
+        snapshot = io.BytesIO()
+        with zipfile.ZipFile(snapshot, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("snapshot.xml", """<vms-policy-data version="3.0">
+                <vms-reusable-objects>
+                  <vms-object id="22"><type>Network</type><name>Protected</name><data><networks>
+                    <address>198.51.100.0</address><mask>255.255.255.0</mask>
+                  </networks></data></vms-object>
+                </vms-reusable-objects>
+              </vms-policy-data>""")
         entries.extend([(prefix + "assoc/policy_deployment.tgz", package),
-                        (prefix + "config", CLI.encode())])
+                        (prefix + "config", CLI.encode()),
+                        (prefix + f"1__SNAPSHOT_INFO__{epoch}.xml", b"<snapshot/>"),
+                        (prefix + f"assoc/1_{epoch}_SNAPSHOT", snapshot.getvalue())])
     path = directory / "synthetic.tar"
     path.write_bytes(_tar([("var/tmp/backupSynthetic/0/vms/filebackup.tar.gz",
                             gzip.compress(_tar(entries), mtime=0))]))
@@ -117,6 +130,7 @@ def _rss_bytes():
 
 
 def _capture(reporter, analysis, plane):
+    from fwmigrate.application.source.preview import DEFERRED_PREVIEW_SECTIONS_BY_VENDOR
     from fwmigrate.vendors.cisco_ftd.where_used import FTDSearchIndex
 
     # Keep all native fields, including explicit nulls and unsupported evidence.
@@ -126,8 +140,11 @@ def _capture(reporter, analysis, plane):
     before = _digest(analysis.config)
     full, preview_ms = _timed(lambda: reporter.build_preview(analysis))
     initial = reporter.build_preview(analysis, defer_details=True)
-    details = {name: reporter.build_preview(analysis, detail_section=name)
-               for name in initial.get("deferred_sections", {})}
+    deferred = initial.get("deferred_sections")
+    if deferred is None:
+        deferred = [name for name in DEFERRED_PREVIEW_SECTIONS_BY_VENDOR["cisco_ftd"]
+                    if full.get("sections", {}).get(name)]
+    details = {name: reporter.build_preview(analysis, detail_section=name) for name in deferred}
     index = FTDSearchIndex(analysis.config, analysis.derived)
     search = index.search(QUERY)
     workbooks = {}
@@ -185,13 +202,15 @@ def capture(plane, repeat):
                         cli_member="var/opt/CSCOpx/files/vms/archive/devfiles/1/PRIMARY/RUNNING/2/config"))
                     assert analysis.config.source_metadata["revision"] == "2"
                     assert any(record.value == QUERY for record in analysis.config.network_addresses)
+                    assert all(record.value != "192.0.2.99" for record in analysis.config.network_addresses)
+                    assert analysis.config.snapshot_inventory is not None
                 else:
                     analysis, analysis_ms = _timed(lambda: reporter.analyze_source(source))
                 assert analysis.config.source_plane == expected
                 if plane != "cli":
                     assert analysis.config.network_addresses
                 else:
-                    assert analysis.config.source_interfaces
+                    assert analysis.config.interfaces and analysis.config.static_routes
                 semantic, metrics = _capture(reporter, analysis, plane)
                 _, peak = tracemalloc.get_traced_memory()
             finally:
@@ -235,8 +254,10 @@ def main():
         baseline = json.loads(args.compare.read_text(encoding="utf-8"))
         if baseline["plane"] != args.plane or not baseline["repeat_stable"]:
             raise ValueError("Comparison requires a stable baseline for the same plane")
-        changed = [key for key in result["semantic"] if
-                   _digest(result["semantic"][key]) != _digest(baseline["semantic"].get(key))]
+        current, previous = result["semantic"], baseline["semantic"]
+        changed = [key for key in sorted(current.keys() | previous.keys())
+                   if key not in current or key not in previous or
+                   _digest(current[key]) != _digest(previous[key])]
     print(json.dumps({"plane": args.plane, "revision": result["revision"],
                       "repeat_stable": result["repeat_stable"], "changed": changed,
                       "runs": result["runs"], "archive_bytes": result["archive_bytes"]}, indent=2))

@@ -12,7 +12,7 @@
 | Plane | Fixture |
 | --- | --- |
 | REST | Existing synthetic FMC reporting fixture, explicit resolved and missing network reference |
-| TAR | Nested archive, two device revisions, SQLite deployment, selected CLI member, unresolved selector, unknown record and 1,200 URL values per revision |
+| TAR | Nested archive, two device revisions, SQLite deployment, manifest-matched VMS snapshot, selected CLI member, unresolved selector, unknown record and 1,200 URL values per revision |
 | FDM | Synthetic REST bundle with explicit domain and network object |
 | CLI | Synthetic interfaces, address and route, explicit shutdown state and ACL evidence |
 
@@ -26,7 +26,7 @@ Run on a clean checkout using the repository-configured dependencies and native 
 python -m scripts.benchmarks.cisco_ftd_model_baseline --plane rest --output /tmp/ftd-baseline/rest.json
 ```
 
-Save the complete four-plane baseline artifact outside source directories. Subsequent phases must use the exact same workload, environment and native mode; pass `--compare /tmp/ftd-baseline/rest.json` with the corresponding plane to compare exact semantic values. Review timings separately. On GitHub use the FTD model phase gate workflow. Its JUnit artifacts distinguish vendor/collection, application/web and FortiGate/reporting failures. Do not replace the original evidence with a post-refactor run.
+Save the complete four-plane baseline artifact outside source directories. Subsequent phases must use the exact same workload, environment and native mode; pass `--compare /tmp/ftd-baseline/rest.json` with the corresponding plane to compare exact semantic values. Review timings separately. On GitHub use the FTD model phase gate workflow. Its JUnit artifacts distinguish vendor/collection, application/web and FortiGate/reporting failures. Do not replace the original evidence with a post-refactor run. The historical C7 cross-vendor comparison is also captured as a diagnostic, including its exit code and log; its older FortiGate results require independent review and are not the FTD phase acceptance baseline.
 
 ## Gate
 
