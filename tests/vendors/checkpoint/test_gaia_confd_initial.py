@@ -188,7 +188,7 @@ routed:instance:blue:static:network:198.51.100.0:masklen:24:interface:eth2 unkno
     out = io.BytesIO()
     reporter.export_excel(result, out, source_name="initial")
     out.seek(0)
-    sheet = load_workbook(out, read_only=True)["Gaia Routes"]
+    sheet = load_workbook(out, read_only=True)["Static Routes"]
     rows = list(sheet.values)
     header_index = next(i for i, row in enumerate(rows) if "Routing Instance" in row)
     instance_col = rows[header_index].index("Routing Instance")
@@ -255,7 +255,7 @@ bonding:group:1:port:eth2 f
     reporter.export_excel(result, out, source_name="initial")
     out.seek(0)
     wb = load_workbook(out, read_only=True)
-    assert any("Bond LACP Rate" in row for row in wb["Interface Views"].values)
+    assert any("Bond LACP Rate" in row for row in wb["Interfaces"].values)
     assert any("Original Macaddr" in row for row in wb["Gaia Interfaces"].values)
 
 
@@ -390,7 +390,7 @@ def test_gaia_confd_initial_end_to_end_pipeline_and_excel():
     out.seek(0)
     wb = load_workbook(out)
     assert "Gaia Interfaces" in wb.sheetnames
-    assert "Gaia Routes" in wb.sheetnames
+    assert "Static Routes" in wb.sheetnames
     for sheet_name in wb.sheetnames:
         ws = wb[sheet_name]
         for row in ws.iter_rows(values_only=True):

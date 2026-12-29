@@ -89,6 +89,9 @@ def build_acp_policy_rows(
                     "logging": rule.logging,
                     "log_begin": rule.log_begin,
                     "log_end": rule.log_end,
+                    **({"safe_search": rule.safe_search, "safe_search_action": rule.safe_search_action,
+                        "use_global_logging": (rule.logging or {}).get("useGlobalLogging")}
+                       if is_fmc_backup else {}),
                     "realm": ref(rule.realm),
                     "realm_users": [ref(item) for item in rule.realm_users or ()],
                     "user_groups": [ref(item) for item in rule.user_groups or ()],
@@ -118,7 +121,21 @@ def build_acp_policy_rows(
                 continue
             if isinstance(value, list):
                 value = [item for item in value if not isinstance(item, str) or item.strip().lower() not in universal]
-            # Unknown source port is evidence, not a configured Any selector.
+            if is_fmc_backup and key == "urls" and isinstance(value, dict):
+                # The complete native selectors remain in the row's URL details.
+                value = ", ".join(
+                    f"{name.replace('_', ' ').capitalize()} ({len(entries)})"
+                    if isinstance(entries, (list, dict, tuple)) else f"{name.replace('_', ' ').capitalize()} (reported)"
+                    for name, entries in value.items() if entries
+                )
+            if is_fmc_backup and key == "source_ports" and (
+                isinstance(value, str) and value.strip().lower() == "unknown"
+                or isinstance(value, list) and len(value) == 1
+                and isinstance(value[0], str) and value[0].strip().lower() == "unknown"
+            ):
+                # Keep the original selector in the row; summarize its coverage separately.
+                row["selector_coverage"] = "Source ports unverified"
+                continue
             conditions.append((label, sanitize_source_value(key, value)))
         row["match_conditions"] = match_conditions_text(conditions)
     return rows
@@ -134,7 +151,7 @@ def _nat_svc(field_val, *, is_fmc_backup, ref, svc_def_by_name):
 
 
 def build_nat_rows(
-    config, source_name, ref, _nat_svc, is_fmc_backup, scope_details, scope
+    config, source_name, ref, _nat_svc, is_fmc_backup, scope_details, scope, nat_evidence=None
 ):
     nat_rows = []
     for policy in config.nat_policies:
@@ -205,6 +222,10 @@ def build_nat_rows(
                     nat_seq_val = nat_seq
                 nat_rows.append(
                     {
+                        **({"nat_source_evidence": evidence} if (evidence := (nat_evidence or {}).get(
+                            "vms" if rule.source_plane == "fmc-backup-vms" else "lina", {}).get(
+                            rule.source_id if rule.source_plane == "fmc-backup-vms" else
+                            rule.source_attributes.get("source_line_number"))) else {}),
                         "policy_id": policy_id,
                         "policy_name": policy_name,
                         "rule_id": rule.source_id,

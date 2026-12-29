@@ -542,7 +542,7 @@ export function haOverviewInfo(data: ReportRow): HaOverviewInfo | null {
     const identity = asRecord(asRecord(data.source_metadata).device_identity_evidence)
     if (identity.ha_role || identity.ha_configured === true) return configured('Archived HA evidence', [
       { label: 'Mode', value: 'Archived HA evidence', detail: 'Does not establish deployed HA state' },
-      { label: 'Configured Role', value: firstText(identity.ha_role) },
+        { label: 'Archived Role Candidate', value: firstText(identity.ha_role) },
       { label: 'Identity Evidence', value: firstText(identity.status) },
     ])
   }

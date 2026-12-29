@@ -8,6 +8,106 @@ const vite = createSharedVite()
 before(() => vite.beforeHook())
 after(() => vite.afterHook())
 
+test('FMC settings use FortiGate system categories and retain other subsections', async () => {
+  const { SectionNavigation } = await vite.load('/src/features/report/components/SectionNavigation.tsx')
+  const { fmcSettingsTabId } = await vite.load('/src/features/report/fmcSettingsPresentation.ts')
+  const changes = []
+  const props = {
+    visibleObjectTabs: ['fmc_system_configuration', 'access_control_logging_settings'],
+    activeObjectSection: 'fmc_system_configuration',
+    tabRawCount: () => 1, tabLabel: () => 'Access Control Logging',
+    categoryChoices: { General: 'fmc_system_configuration' },
+    categoryMapping: { General: ['fmc_system_configuration'] },
+    fmcSettingsTab: 'SNMP',
+    onFmcSettingsTabChange: tab => changes.push(tab),
+    onSelectSubsection: item => changes.push(item),
+  }
+  const html = renderToStaticMarkup(createElement(SectionNavigation, props))
+  assert.equal((html.match(/role="tablist"/g) ?? []).length, 1)
+  assert.equal((html.match(/role="tab"/g) ?? []).length, 4)
+  assert.match(html, /aria-selected="true"[^>]*>Monitoring<\/button>/)
+  for (const label of ['General', 'HA Configuration', 'Logging', 'Monitoring']) {
+    assert.ok(html.includes(label))
+  }
+  const navigation = SectionNavigation(props)
+  const tabBar = navigation.props.children.find(Boolean)
+  tabBar.props.onChange(fmcSettingsTabId('Logging'))
+  tabBar.props.onChange('access_control_logging_settings')
+  assert.deepEqual(changes, ['Logging', 'access_control_logging_settings'])
+  changes.length = 0
+  const inactive = SectionNavigation({ ...props, activeObjectSection: 'access_control_logging_settings' })
+  inactive.props.children.find(Boolean).props.onChange(fmcSettingsTabId('Session Timeouts'))
+  assert.deepEqual(changes, ['Session Timeouts', 'fmc_system_configuration'])
+  const general = renderToStaticMarkup(createElement(SectionNavigation, { ...props, fmcSettingsTab: 'Settings' }))
+  for (const label of ['Settings', 'Session Timeouts']) assert.ok(general.includes(label))
+  const logging = renderToStaticMarkup(createElement(SectionNavigation, { ...props, fmcSettingsTab: 'Logging' }))
+  assert.ok(logging.includes('Access Control Logging'))
+})
+
+test('FMC scalar settings use shared property cards and retain evidence in print', async () => {
+  const { FmcSystemSettingsView } = await vite.load('/src/features/report/FmcSystemSettingsView.tsx')
+  const rows = [
+    { category: 'General', value: false, status: 'Unverified', source_plane: 'fmc-backup-lina',
+      presentation: { label: 'Feature', kind: 'enabled' } },
+    { category: 'General', value: 0, presentation: { label: 'Counter', kind: 'text' } },
+    { category: 'General', value: true, source_plane: 'fmc-backup-lina', presentation: { label: 'Shared setting', kind: 'enabled' } },
+    { category: 'General', value: true, source_plane: 'fmc-backup-vms', presentation: { label: 'Shared setting', kind: 'enabled' } },
+    { category: 'Session Timeouts', value: 0, presentation: { label: 'Connection', kind: 'duration', key: 'conn' } },
+  ]
+  const html = renderToStaticMarkup(createElement(FmcSystemSettingsView, { rows }))
+  const screen = html.split('class="fmc-settings-print"')[0]
+  assert.match(screen, /title="Export this settings tab to CSV"/)
+  const emptyTab = renderToStaticMarkup(createElement(FmcSystemSettingsView, { rows, tab: 'Logging' }))
+  assert.match(emptyTab, /disabled="" title="Export this settings tab to CSV"/)
+  assert.match(screen, /fw-singleton-card/)
+  assert.match(screen, /fw-property-table/)
+  assert.match(screen, /View source details for Feature/)
+  assert.match(screen, /Disabled/)
+  assert.match(screen, />0<\/button>/)
+  assert.match(screen, /fmc-property-qualifier">LINA</)
+  assert.match(screen, /fmc-property-qualifier">VMS</)
+  assert.doesNotMatch(screen, /View source details for Connection/)
+  assert.match(html, /fmc-settings-print/)
+  assert.match(html, /Session Timeouts/)
+})
+
+test('FMC archived metadata uses one disclosure heading and preserves source actions', async () => {
+  const { FmcSystemSettingsView } = await vite.load('/src/features/report/FmcSystemSettingsView.tsx')
+  const id = '01234567-89ab-cdef-0123-456789abcdef'
+  const rows = [
+    { category: 'General', value: { status: 'resolved', name: id }, source_plane: 'fmc-backup-lina', status: 'Archived',
+      presentation: { label: 'Device identifier', kind: 'reference', visibility: 'evidence' } },
+    { category: 'General', value: { status: 'resolved', name: 'revision-2' },
+      presentation: { label: 'Revision identifier', kind: 'reference', visibility: 'evidence' } },
+  ]
+  const screen = renderToStaticMarkup(createElement(FmcSystemSettingsView, { rows })).split('class="fmc-settings-print"')[0]
+  assert.match(screen, /<details class="ui-collapsible fmc-settings-metadata">/)
+  assert.match(screen, /<summary class="ui-collapsible-summary">/)
+  assert.match(screen, /2 fields/)
+  assert.equal((screen.match(/Archived identifiers and metadata/g) ?? []).length, 1)
+  assert.doesNotMatch(screen, /<h4[^>]*>Archived identifiers and metadata/)
+  assert.match(screen, /fw-property-table/)
+  assert.ok(screen.includes(id))
+  assert.match(screen, /View source details for Device identifier/)
+  assert.match(screen, /View source details for Revision identifier/)
+  const single = renderToStaticMarkup(createElement(FmcSystemSettingsView, { rows: rows.slice(0, 1) }))
+  assert.match(single, /1 field<\/span>/)
+  const empty = renderToStaticMarkup(createElement(FmcSystemSettingsView, { rows: [] }))
+  assert.doesNotMatch(empty, /fmc-settings-metadata/)
+  assert.match(empty, /No displayable archived settings reported/)
+})
+
+test('unified diagnostics keep only coverage and inventory beside findings', async () => {
+  const { reportSections } = await vite.load('/src/features/report/presentation/sectionGrouping.ts')
+  const sections = { _diagnostic_references_in_findings: true, extraction_coverage: [{ source_path: 'objects' }],
+    source_inventory: [{ source_path: 'objects', extraction_status: 'EXTRACTED' }],
+    unresolved_references: [{ reference: 'missing' }], validation: [{ severity: 'info' }] }
+  for (const vendor of ['fortigate', 'palo_alto', 'juniper_srx', 'cisco_asa', 'cisco_ftd', 'checkpoint']) {
+    const diagnostics = reportSections(sections, {}, vendor).find(group => group.label === 'Diagnostics & Coverage')
+    assert.deepEqual(diagnostics.subsections.map(item => item.key), ['extraction_coverage', 'source_inventory'])
+  }
+})
+
 test('FMC findings retain status, scope and CSV evidence in the shared report', async () => {
   const { reportSections, rowSubtypeId, subtypeFilterTabs } = await vite.load('/src/features/report/presentation/sectionGrouping.ts')
   const { defaultColumns } = await vite.load('/src/features/report/presentation/columns.ts')
@@ -110,7 +210,8 @@ test('FMC policy evidence stays in details rather than the column chooser', asyn
   const fields = { native_rule_id: 0, acl_status: 'ID_CANDIDATE', acl_evidence: { lines: [3] } }
   const rows = [{ name: 'example', position: 1, ...fields }]
   const selected = defaultColumns(rows, 'policies', 'cisco_ftd')
-  assert.ok(selected.includes('acl_status'))
+  assert.ok(!selected.includes('acl_status'))
+  assert.ok(rowColumns(rows, 'policies', 'cisco_ftd').includes('acl_status'))
   for (const key of ['native_rule_id', 'acl_evidence']) {
     assert.ok(!selected.includes(key))
     assert.ok(!rowColumns(rows, 'policies', 'cisco_ftd').includes(key))
@@ -118,6 +219,16 @@ test('FMC policy evidence stays in details rather than the column chooser', asyn
   const addresses = [{ name: 'example', fqdn_evidence: 'NATIVE_ONLY' }]
   assert.deepEqual(defaultColumns(addresses, 'addresses', 'cisco_ftd'), ['name'])
   assert.ok(rowColumns(addresses, 'addresses', 'cisco_ftd').includes('fqdn_evidence'))
+})
+
+test('FMC categories retain unknown sections and are limited to backup reports', async () => {
+  const { fmcCategoryMapping, navigationGroups } = await vite.load('/src/features/report/securityProfiles/categories.ts')
+  const mapping = fmcCategoryMapping('Security Profiles', 'cisco_ftd', 'fmc-backup-session-v1')
+  assert.equal(fmcCategoryMapping('Security Profiles', 'cisco_ftd', 'fmc-rest-bundle'), undefined)
+  assert.equal(fmcCategoryMapping('Security Profiles', 'fortigate', 'fmc-backup-session-v1'), undefined)
+  const groups = navigationGroups(['security_intelligence', 'intrusion_policies', 'unmapped'], {}, mapping)
+  assert.deepEqual(groups.map(g => g.label), ['Inspection', 'Security Intelligence', 'Other'])
+  assert.equal(groups[0].target, 'intrusion_policies')
 })
 
 
@@ -193,7 +304,54 @@ test('FMC topology uses shared expandable rows for reference-only parents', asyn
     rows: view, columns: ['name', 'kind', 'parent', 'status'], selected: null, hasSource: true,
     topology: true, subsection: 'interface_topology', vendor: 'cisco_ftd', onSelect() {},
   }))
-  assert.match(html, /Collapse Ethernet1\/1; 2 resolved direct children/)
+  assert.match(html, /Collapse Ethernet1\/1; 2 direct children/)
   assert.match(html, /Referenced only/)
   assert.match(html, /topology-connector/)
+})
+
+test('FMC canonical sidebar counts exclude derived views, generated objects, and evidence rows', async () => {
+  const { reportSections, reportSectionRowCount } = await vite.load('/src/features/report/presentation/sectionGrouping.ts')
+  const groups = reportSections({
+    policies: [{ name: 'r1' }, { name: 'r2' }],
+    nat: [{ name: 'n1' }],
+    access_control_policies: [{ name: 'acp1' }],
+    addresses: [{ name: 'a1' }, { name: 'a2' }, { name: 'a3' }],
+    generated_objects: [{ name: 'g1' }, { name: 'g2' }],
+    interfaces: [{ name: 'i1' }],
+    interface_topology: [{ name: 't1' }, { name: 't2' }],
+    routes: [{ destination: '0.0.0.0/0' }, { destination: '10.0.0.0/8' }, { destination: '10.1.0.0/16' }, { destination: '10.2.0.0/16' }],
+  }, {}, 'cisco_ftd')
+  const countOf = label => reportSectionRowCount(groups.find(g => g.label === label), 'cisco_ftd')
+  assert.equal(countOf('Policies & NAT'), 3)
+  assert.equal(countOf('Objects'), 3)
+  assert.equal(countOf('Interfaces & Network'), 5)
+  // Non-FMC vendors keep their existing Interfaces & Network count behavior.
+  const fgGroups = reportSections({ interfaces: [{ name: 'port1' }], routes: [{ destination: '0.0.0.0/0' }, { destination: '10.0.0.0/8' }] }, {}, 'fortigate')
+  assert.equal(reportSectionRowCount(fgGroups.find(g => g.label === 'Interfaces & Network'), 'fortigate'), 1)
+})
+
+test('FMC VPN and native policy tabs expose dedicated columns instead of raw details dumps', async () => {
+  const { CISCO_FTD_COLUMNS } = await vite.load('/src/features/report/schemas/columns.ts')
+  for (const key of [
+    'ra_vpn_connection_profiles',
+    'ra_vpn_policies',
+    'group_policies',
+    'address_pools',
+    'ike_policies',
+    'ipsec_proposals',
+    'vpn_policy_settings',
+    'security_zones',
+    'rule_classifications',
+    'url_objects',
+    'security_intelligence',
+  ]) {
+    assert.ok(Array.isArray(CISCO_FTD_COLUMNS[key]), `Missing CISCO_FTD_COLUMNS for ${key}`)
+    assert.ok(!CISCO_FTD_COLUMNS[key].includes('details'), `${key} should not default to raw details column`)
+  }
+  assert.ok(CISCO_FTD_COLUMNS.ra_vpn_connection_profiles.includes('default_group_policy'))
+  assert.ok(CISCO_FTD_COLUMNS.ra_vpn_connection_profiles.includes('address_pools'))
+  assert.ok(CISCO_FTD_COLUMNS.address_pools.includes('start_address'))
+  assert.ok(CISCO_FTD_COLUMNS.address_pools.includes('end_address'))
+  assert.ok(CISCO_FTD_COLUMNS.group_policies.includes('protocols'))
+  assert.ok(CISCO_FTD_COLUMNS.group_policies.includes('dns_servers'))
 })

@@ -29,6 +29,38 @@ export const shortLabels: Record<string, string> = {
   webfilter_search_engines: 'Search Engines', icap_profiles: 'ICAP Profiles', virtual_patch_profiles: 'Virtual Patch Profiles',
 }
 
+// FMC categories organize archived sections without changing their source keys.
+const fmcCategories: Record<string, Record<string, string[]>> = {
+  'Security Profiles': {
+    Inspection: ['intrusion_policies', 'intrusion_rule_overrides', 'variable_sets', 'network_analysis_policies', 'fmc_protocol_inspection', 'inspection_settings'],
+    'Content Policies': ['file_policies', 'dns_policies', 'decryption_policies'],
+    'Security Intelligence': ['security_intelligence', 'security_intelligence_policies', 'url_reputation'],
+    'Inspection Metadata': ['network_discovery', 'rule_classifications'],
+  },
+  Objects: {
+    'Network Objects': ['addresses', 'address_groups', 'security_zones', 'network_objects', 'network_groups'],
+    'Service Objects': ['services', 'service_groups', 'protocol_port_objects'],
+    'Application Objects': ['applications', 'application_groups', 'application_filters'],
+    'URL & File Objects': ['url_objects', 'url_categories', 'file_lists'],
+    'Other Objects': ['generated_objects', 'geolocation_configuration', 'regions'],
+  },
+  'Users & Auth': {
+    'Identity Policies': ['identity_policies'],
+    'Realms & Users': ['realms', 'fmc_users', 'realm_users', 'realm_user_groups', 'local_realm_users'],
+    Certificates: ['certificates', 'external_ca_metadata'],
+  },
+  VPN: {
+    'Tunnels': ['vpn_tunnels', 'vpn_phase2'],
+    'Remote Access': ['ra_vpn_policies', 'ra_vpn_connection_profiles', 'group_policies', 'address_pools'],
+    'Cryptography': ['ike_policies', 'ipsec_proposals'],
+    'VPN Settings': ['vpn_policy_settings'],
+  },
+}
+
+export function fmcCategoryMapping(section: string, vendor?: string, format?: unknown) {
+  return vendor === 'cisco_ftd' && format === 'fmc-backup-session-v1' ? fmcCategories[section] : undefined
+}
+
 export function categoryOf(key: string, mapping?: Record<string, string[]>) {
   const groups = mapping ?? categories
   return Object.keys(groups).find(label => groups[label].includes(key)) ?? (mapping ? 'Other' : undefined)

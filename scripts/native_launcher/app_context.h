@@ -61,6 +61,7 @@ inline constexpr UINT WM_APP_NATIVE_TASK = WM_APP + 11;
 inline constexpr UINT WM_APP_BACKEND_ACTIVITY = WM_APP + 13;
 inline constexpr UINT_PTR kBackendPolicyTimerId = 41005;
 inline constexpr UINT WM_APP_WEBVIEW_PROFILE_EXIT = WM_APP + 12;
+inline constexpr UINT WM_APP_DEFERRED_INIT = WM_APP + 14;
 
 inline constexpr DWORD kWebViewShutdownWaitMs = 10'000;
 inline constexpr UINT_PTR kBackendRecoveryTimerId = 41001;
@@ -99,6 +100,7 @@ struct AppState {
     bool theme_preference_explicit = false;
     bool tray_icon_added = false;
     bool force_quit = false;
+    bool installation_shutdown = false;
     bool shutdown_started = false;
     bool backend_recovery_pending = false;
     bool backend_recovery_notice = false;

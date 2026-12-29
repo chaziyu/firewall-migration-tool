@@ -13,7 +13,10 @@ from scripts.build import build_native_exts, build_nuitka_modules
 
 def test_target_modules_all_exist_as_single_files():
     src_root = build_nuitka_modules.ROOT / "src"
-    for mod in build_nuitka_modules.TARGET_MODULES:
+    targets = build_nuitka_modules.TARGET_MODULES
+    assert len(targets) == len(set(targets))
+    assert not set(targets) & set(build_nuitka_modules.NATIVE_EXTENSIONS)
+    for mod in targets:
         target = src_root.joinpath(*mod.split(".")).with_suffix(".py")
         assert target.is_file(), f"Missing target module source: {target}"
 
@@ -187,3 +190,68 @@ def test_frozen_backend_staging_and_verification_cover_all_seven_extensions(tmp_
             expected_modules=build_nuitka_modules.NATIVE_EXTENSIONS,
             nuitka_modules=(),
         )
+
+
+@pytest.mark.parametrize("prefix", [
+    "fwmigrate.vendors.fortigate.",
+    "fwmigrate.vendors.palo_alto.",
+    "fwmigrate.vendors.juniper_srx.",
+    "fwmigrate.vendors.cisco_ftd.",
+    "fwmigrate.vendors.cisco_asa.",
+    "fwmigrate.vendors.checkpoint.",
+    "fwmigrate.source_reporting.",
+    "fwmigrate.analysis.objects.",
+    "fwmigrate.conversion.",
+])
+def test_nuitka_targets_cover_vendor_and_shared_computation(prefix):
+    assert any(module.startswith(prefix) for module in build_nuitka_modules.TARGET_MODULES)
+
+
+def test_nuitka_fingerprint_supports_external_source_and_lto(tmp_path, monkeypatch):
+    monkeypatch.setattr(build_nuitka_modules, "_compiler_identity", lambda: "test-compiler")
+    source = tmp_path / "external_module.py"
+    source.write_text("value = 1\n", encoding="utf-8")
+    fingerprint = build_nuitka_modules.module_fingerprint
+    baseline = fingerprint("example.external_module", source)
+    assert baseline == fingerprint("example.external_module", source, lto="no")
+    assert baseline != fingerprint("example.external_module", source, lto="yes")
+    source.write_text("value = 2\n", encoding="utf-8")
+    assert baseline != fingerprint("example.external_module", source)
+
+
+def test_third_party_targets_reject_standalone_modules():
+    with pytest.raises(ValueError, match="package submodule"):
+        build_nuitka_modules._third_party_package_dir("standalone")
+
+
+def test_stage_workspace_replaces_selected_third_party_submodule(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    src_pkg = tmp_path / "src/fwmigrate"
+    src_pkg.mkdir(parents=True)
+    (src_pkg / "__init__.py").write_text("", encoding="utf-8")
+    pkg_dir = tmp_path / "external/demo_package"
+    pkg_dir.mkdir(parents=True)
+    (pkg_dir / "__init__.py").write_text("", encoding="utf-8")
+    source = pkg_dir / "hot.py"
+    source.write_text("value = 1\n", encoding="utf-8")
+    (pkg_dir / "other.py").write_text("value = 2\n", encoding="utf-8")
+    compiled = tmp_path / "hot.cp314-win_amd64.pyd"
+    compiled.write_bytes(b"test-pyd")
+    monkeypatch.setattr(
+        build_nuitka_modules.importlib.util, "find_spec",
+        lambda name: SimpleNamespace(submodule_search_locations=[str(pkg_dir)]),
+    )
+    staged_deps = tmp_path / "build/staged_deps"
+    build_nuitka_modules.stage_workspace(
+        src_package_dir=src_pkg,
+        staged_src=tmp_path / "build/staged_src",
+        staged_deps=staged_deps,
+        hidden_imports_file=tmp_path / "build/hidden.txt",
+        compiled_first_party={},
+        compiled_third_party={"demo_package.hot": (source, compiled)},
+    )
+    assert source.is_file()
+    assert not (staged_deps / "demo_package/hot.py").exists()
+    assert (staged_deps / "demo_package" / compiled.name).is_file()
+    assert (staged_deps / "demo_package/other.py").is_file()

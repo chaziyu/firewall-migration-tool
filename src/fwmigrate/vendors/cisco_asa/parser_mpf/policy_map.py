@@ -6,7 +6,7 @@ import re
 from typing import Any, List, Optional, Tuple
 
 from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
-from ..model.mpf import CiscoInspectAction, CiscoInspectionPolicySection, CiscoIPSAction, CiscoMPFConnectionAction, CiscoMPFPoliceAction, CiscoPolicyMap, CiscoPolicyMapClass, CiscoTCPMap, CiscoTCPMapSetting
+from ..model.mpf import CiscoFlowExportAction, CiscoInspectAction, CiscoInspectionPolicySection, CiscoIPSAction, CiscoMPFConnectionAction, CiscoMPFPoliceAction, CiscoPolicyMap, CiscoPolicyMapClass, CiscoTCPMap, CiscoTCPMapSetting
 
 
 # Current ASA inspection engines plus long-standing engines that still appear in
@@ -161,6 +161,24 @@ def _parse_mpf_action(self: Any, section: CiscoPolicyMapClass, line: str, line_n
     effective = stripped[3:].strip() if negated else stripped
     parts = effective.split()
     lower = effective.lower()
+
+    if lower == "priority":
+        section.priority = not negated
+        section.explicit_fields.add("priority")
+        return
+    if lower.startswith("flow-export "):
+        if (len(parts) == 5 and [part.lower() for part in parts[:2]] == ["flow-export", "event-type"]
+                and parts[2].lower() in {"all", "flow-create", "flow-denied", "flow-update", "flow-teardown"}
+                and parts[3].lower() == "destination"):
+            section.flow_export_actions.append(CiscoFlowExportAction(
+                event_type=parts[2].lower(), destination=parts[4], negated=negated,
+                source_order=line_number, raw=safe,
+            ))
+            section.explicit_fields.add("flow_export_actions")
+        else:
+            self._mpf_partial(section, "Unsupported flow-export action syntax retained")
+            section.raw_extra.setdefault("unmodeled_lines", []).append(safe)
+        return
 
     if lower.startswith("ips "):
         if len(parts) < 3 or parts[1].lower() not in {"inline", "promiscuous"} or parts[2].lower() not in {"fail-open", "fail-close"}:

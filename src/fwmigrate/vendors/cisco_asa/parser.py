@@ -41,17 +41,30 @@ from .parser_handlers.services import (
     parse_service_group_block,
     parse_service_object_block,
 )
+from .parser_handlers.security_settings import parse_security_setting
+from .parser_handlers.telemetry import parse_flow_export_destination
+from .parser_handlers.inspection import parse_regex_definition
+from .parser_handlers.pppoe import parse_vpdn_setting
+from .parser_handlers.call_home import parse_call_home_block
 
 
 class CiscoASAParser(InterfaceEvaluator, ManagementEvaluator, RoutingEvaluator, NATEvaluator, IdentityEvaluator, VPNEvaluator, ContextsEvaluator):
     """Deterministic offline parser for Cisco ASA running configuration."""
 
-    def __init__(self, content: str, zone_mapping: Optional[Dict[str, str]] = None):
-        self.raw_lines = content.splitlines()
+    def __init__(
+        self,
+        content: str,
+        zone_mapping: Optional[Dict[str, str]] = None,
+        *,
+        lines: Optional[List[str]] = None,
+        line_contexts: Optional[Dict[int, Optional[str]]] = None,
+    ):
+        self.raw_lines = list(lines) if lines is not None else content.splitlines()
         self.zone_mapping = zone_mapping or {}
         self.config = CiscoASAConfig()
         self._nat_section_counts: Dict[str, int] = {}
-        self._line_contexts: Dict[int, Optional[str]] = {}
+        self._line_contexts: Dict[int, Optional[str]] = dict(line_contexts) if line_contexts is not None else {}
+        self._has_precomputed_contexts = line_contexts is not None
 
     def _management_owner(self, line_number: int) -> Any:
         context = self._line_contexts.get(line_number)
@@ -212,7 +225,8 @@ class CiscoASAParser(InterfaceEvaluator, ManagementEvaluator, RoutingEvaluator, 
         self.config = CiscoASAConfig()
         self._nat_section_counts = {}
         lines = [line.rstrip() for line in self.raw_lines]
-        self._line_contexts = self._build_context_ownership(lines)
+        if not self._has_precomputed_contexts:
+            self._line_contexts = self._build_context_ownership(lines)
         remarks: Dict[str, List[str]] = {}
         pending_global_mtu: List[Dict[str, Any]] = []
         i = 0
@@ -263,6 +277,17 @@ class CiscoASAParser(InterfaceEvaluator, ManagementEvaluator, RoutingEvaluator, 
                 i += 1
                 continue
 
+            if not raw[:1].isspace():
+                if line.lower() == "call-home":
+                    i = parse_call_home_block(self, lines, i)
+                    continue
+                if (parse_security_setting(self, line, line_number)
+                        or parse_flow_export_destination(self, line, line_number)
+                        or parse_regex_definition(self, line, line_number)
+                        or parse_vpdn_setting(self, line, line_number)):
+                    i += 1
+                    continue
+
             if self._parse_additional_source_setting(line, line_number):
                 i += 1
                 continue
@@ -270,6 +295,18 @@ class CiscoASAParser(InterfaceEvaluator, ManagementEvaluator, RoutingEvaluator, 
             # no is stateful Cisco syntax, not a textual inverse. Only forms
             # with an unambiguous final-state meaning are applied here.
             if line.lower().startswith("no "):
+                if re.match(r"^no\s+(?:logging|snmp-server)(?:\s|$)", line, re.I):
+                    self._parse_management_command(line, line_number)
+                    i += 1
+                    continue
+                if re.match(r"^no\s+(?:ssh|http|telnet)\s+\S+\s+\S+", line, re.I):
+                    self._parse_management_command(line, line_number)
+                    i += 1
+                    continue
+                if re.match(r"^no\s+dhcpd\s+(?:enable|address|dns|domain|lease|wins|ping_timeout|auto_config|update)(?:\s|$)", line, re.I):
+                    self._parse_dhcpd_command(line, line_number)
+                    i += 1
+                    continue
                 if line.lower().startswith("no vpn-addr-assign "):
                     # Parsed in the source-only VPN pass below. Do not also
                     # classify a supported explicit negation as unsupported.
@@ -539,7 +576,7 @@ class CiscoASAParser(InterfaceEvaluator, ManagementEvaluator, RoutingEvaluator, 
         reconcile_acl_object_service_operands(self.config)
         handled_line_numbers = self._parse_source_only_records(lines)
         self.config.unsupported_commands = [item for item in self.config.unsupported_commands
-            if not (item.get("reason") == "No Cisco ASA extraction handler"
+            if not (item.get("reason") in {"No Cisco ASA extraction handler", "Negated Cisco ASA command is preserved as source-only state"}
                     and item.get("line_number") in handled_line_numbers)]
         self.config.unsupported_commands = [item for item in self.config.unsupported_commands
             if not (item.get("reason") == "crypto-map ACL consumer is preserved as extract-only"

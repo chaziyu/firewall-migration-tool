@@ -57,9 +57,54 @@ TARGET_MODULES: tuple[str, ...] = (
     "fwmigrate.vendors.palo_alto.export.excel_rows.policies",
     "fwmigrate.vendors.palo_alto.export.excel_rows.network",
     "fwmigrate.vendors.palo_alto.export.excel_rows.vpn",
+    # Juniper SRX: command evaluation, group expansion, source accounting.
+    "fwmigrate.vendors.juniper_srx.command_evaluator",
+    "fwmigrate.vendors.juniper_srx.group_resolver",
+    "fwmigrate.vendors.juniper_srx.provenance",
+    "fwmigrate.vendors.juniper_srx.handlers.policies",
+    "fwmigrate.vendors.juniper_srx.source_accounting",
+    "fwmigrate.vendors.juniper_srx.transform.effective_lookup",
+    "fwmigrate.vendors.juniper_srx.transform.effective_state",
+    # Cisco FMC / FTD: offline SQL scanning, mapping and derived projections.
+    "fwmigrate.collection.cisco_ftd.fmc.backup_sql",
+    "fwmigrate.vendors.cisco_ftd.fmc.backup.mapper",
+    "fwmigrate.vendors.cisco_ftd.fmc.backup.field_coverage",
+    "fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot_objects",
+    "fwmigrate.vendors.cisco_ftd.fmc.backup.reference_evidence",
+    "fwmigrate.vendors.cisco_ftd.source_accounting",
+    "fwmigrate.vendors.cisco_ftd.source_inventory",
+    "fwmigrate.vendors.cisco_ftd.derived.objects",
+    "fwmigrate.vendors.cisco_ftd.derived.policies",
+    # Cross-vendor reporting: Python-side preparation and workbook orchestration.
+    "fwmigrate.source_reporting.cell_values",
+    "fwmigrate.source_reporting.fast_xlsx",
+    "fwmigrate.source_reporting.object_relationships",
+    "fwmigrate.source_reporting.policy_relationships",
+    "fwmigrate.source_reporting.address_presentation",
+    "fwmigrate.source_reporting.route_relationships",
+    # Check Point: archive SQL orchestration and typed source reconciliation.
+    "fwmigrate.collection.checkpoint.backup_sql",
+    "fwmigrate.collection.checkpoint.backup_mgmt",
+    "fwmigrate.vendors.checkpoint.extraction.objects",
+    "fwmigrate.vendors.checkpoint.extraction.policy",
+    "fwmigrate.vendors.checkpoint.extraction.reconcile",
+    "fwmigrate.vendors.checkpoint.extraction.source_inventory",
+    # Shared object analysis and bounded conversion computations.
+    "fwmigrate.analysis.objects.duplicates",
+    "fwmigrate.analysis.objects.overlaps",
+    "fwmigrate.analysis.objects.usage_index",
+    "fwmigrate.analysis.objects.semantics",
+    "fwmigrate.conversion.interval_partition",
+    "fwmigrate.conversion.checkpoint_static_match",
+    "fwmigrate.conversion.dependencies",
+    # Cisco ASA: source parsing and accounting.
+    "fwmigrate.vendors.cisco_asa.parser",
+    "fwmigrate.vendors.cisco_asa.acl_parser",
+    "fwmigrate.vendors.cisco_asa.accounting",
 )
 
-# Optional single-file third-party module whitelist (empty by default).
+# Experimental single-file third-party package submodules (empty by default).
+# Do not compile existing native dependencies or entire package trees.
 THIRD_PARTY_MODULES: tuple[str, ...] = ()
 
 NATIVE_EXTENSIONS: tuple[str, ...] = native_extension_modules()
@@ -156,7 +201,7 @@ def _compiler_identity() -> str:
     return "compiler-unknown"
 
 
-def module_fingerprint(module_name: str, source_path: Path) -> str:
+def module_fingerprint(module_name: str, source_path: Path, *, lto: str = "no") -> str:
     """Fingerprint every input that can change a compiled module's ABI or code."""
     digest = hashlib.sha256()
     for label, value in (
@@ -166,7 +211,7 @@ def module_fingerprint(module_name: str, source_path: Path) -> str:
         ("platform", sysconfig.get_platform()),
         ("extension_suffix", _ext_suffix()),
         ("compiler", _compiler_identity()),
-        ("nuitka_options", "--module --msvc=latest --lto=no"),
+        ("nuitka_options", f"--module --msvc=latest --lto={lto}"),
     ):
         digest.update(label.encode("utf-8"))
         digest.update(b"\0")
@@ -180,7 +225,10 @@ def module_fingerprint(module_name: str, source_path: Path) -> str:
     digest.update(version.encode("utf-8"))
     digest.update(b"\0")
     for path in (source_path, ROOT / "pyproject.toml", ROOT / "scripts/build/build_nuitka_modules.py"):
-        digest.update(path.relative_to(ROOT).as_posix().encode("utf-8"))
+        resolved = path.resolve()
+        root = ROOT.resolve()
+        identity = resolved.relative_to(root) if resolved.is_relative_to(root) else resolved
+        digest.update(identity.as_posix().encode("utf-8"))
         digest.update(b"\0")
         digest.update(path.read_bytes())
         digest.update(b"\0")
@@ -224,12 +272,13 @@ def compile_nuitka_module(
     *,
     jobs: int,
     force: bool = False,
+    lto: str = "no",
 ) -> Path:
     """Compile one Python module to a .pyd using Nuitka --module with mtime caching."""
     stem = module_name.rsplit(".", 1)[-1]
     mod_cache = cache_dir / module_name
     expected_pyd = mod_cache / f"{stem}{_ext_suffix()}"
-    fingerprint = module_fingerprint(module_name, source_path)
+    fingerprint = module_fingerprint(module_name, source_path, lto=lto)
     if not needs_rebuild(source_path, expected_pyd, fingerprint=fingerprint, force=force):
         print(f"[cache] {module_name} -> {expected_pyd.name}")
         return expected_pyd
@@ -247,7 +296,7 @@ def compile_nuitka_module(
         "--module",
         f"--output-dir={mod_cache}",
         "--msvc=latest",
-        "--lto=no",
+        f"--lto={lto}",
         f"--jobs={jobs}",
         "--assume-yes-for-downloads",
         str(source_path),
@@ -263,6 +312,18 @@ def compile_nuitka_module(
         raise FileNotFoundError(f"Nuitka did not produce a .pyd for {module_name} in {mod_cache}")
     matches[0].with_suffix(matches[0].suffix + ".fingerprint").write_text(fingerprint, encoding="ascii")
     return matches[0]
+
+
+def _third_party_package_dir(module_name: str) -> Path:
+    """Support Python package submodules only; reject ambiguous package roots."""
+    top_pkg, separator, _ = module_name.partition(".")
+    if not separator:
+        raise ValueError(f"Third-party target must be a package submodule: {module_name}")
+    spec = importlib.util.find_spec(top_pkg)
+    locations = list(spec.submodule_search_locations or ()) if spec else []
+    if len(locations) != 1:
+        raise ValueError(f"Third-party target requires one package directory: {module_name}")
+    return Path(locations[0])
 
 
 def stage_workspace(
@@ -304,10 +365,7 @@ def stage_workspace(
         for module_name, (source_path, pyd_path) in compiled_third_party.items():
             top_pkg = module_name.split(".", 1)[0]
             if top_pkg not in copied_roots:
-                spec = importlib.util.find_spec(top_pkg)
-                if spec is None or not spec.submodule_search_locations:
-                    raise FileNotFoundError(f"Cannot locate package directory for '{top_pkg}'")
-                pkg_dir = Path(next(iter(spec.submodule_search_locations)))
+                pkg_dir = _third_party_package_dir(module_name)
                 shutil.copytree(
                     pkg_dir,
                     staged_deps / top_pkg,
@@ -418,6 +476,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--jobs", type=int, default=_physical_cpu_count(), help="Parallel C compiler jobs.")
     parser.add_argument("--clean", action="store_true", help="Clean cached Nuitka builds before compiling.")
     parser.add_argument("--force", action="store_true", help="Recompile all target modules regardless of mtime.")
+    parser.add_argument("--lto", choices=("no", "yes"), default="no",
+                        help="Experimental link-time optimization (default: no).")
     parser.add_argument(
         "--verify-dist",
         type=Path,
@@ -461,16 +521,19 @@ def main(argv: list[str] | None = None) -> int:
     if args.clean and cache_dir.exists():
         shutil.rmtree(cache_dir)
 
+    for mod in THIRD_PARTY_MODULES:
+        _third_party_package_dir(mod)
+
     compiled_first_party: dict[str, tuple[Path, Path]] = {}
     for mod in TARGET_MODULES:
         src_path = _module_source_path(mod)
-        pyd_path = compile_nuitka_module(mod, src_path, cache_dir, jobs=args.jobs, force=args.force)
+        pyd_path = compile_nuitka_module(mod, src_path, cache_dir, jobs=args.jobs, force=args.force, lto=args.lto)
         compiled_first_party[mod] = (src_path, pyd_path)
 
     compiled_third_party: dict[str, tuple[Path, Path]] = {}
     for mod in THIRD_PARTY_MODULES:
         src_path = _module_source_path(mod)
-        pyd_path = compile_nuitka_module(mod, src_path, cache_dir, jobs=args.jobs, force=args.force)
+        pyd_path = compile_nuitka_module(mod, src_path, cache_dir, jobs=args.jobs, force=args.force, lto=args.lto)
         compiled_third_party[mod] = (src_path, pyd_path)
 
     stage_workspace(

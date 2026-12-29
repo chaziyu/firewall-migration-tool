@@ -24,6 +24,14 @@ def _sanitize_text_values(value):
 class CiscoFTDCollectedSourceSanitizer:
     vendor_id = "cisco_ftd"
 
+    def sanitize_data(self, data: dict) -> dict:
+        """Validate and sanitize an already-decoded FMC/FDM bundle dictionary."""
+        if not isinstance(data, dict):
+            raise ValueError("The vendor source must be a JSON object.")
+        if data.get("format") not in {FMC_BUNDLE_FORMAT, FDM_BUNDLE_FORMAT, FDM_NATIVE_EXPORT_FORMAT} and not is_fmc_bundle_payload(data):
+            raise ValueError("Unsupported vendor source format.")
+        return _sanitize_text_values(sanitize_source_attributes(data))
+
     def sanitize(self, source_text: str) -> str:
         text = source_text.lstrip("\ufeff \t\r\n")
         try:
@@ -44,6 +52,4 @@ class CiscoFTDCollectedSourceSanitizer:
 
             collected = parse_snapshot(text.encode("utf-8"))
             return json.dumps({**data, "source_text": collected.source_text})
-        if data.get("format") not in {FMC_BUNDLE_FORMAT, FDM_BUNDLE_FORMAT, FDM_NATIVE_EXPORT_FORMAT} and not is_fmc_bundle_payload(data):
-            raise ValueError("Unsupported vendor source format.")
-        return json.dumps(_sanitize_text_values(sanitize_source_attributes(data)))
+        return json.dumps(self.sanitize_data(data))

@@ -36,3 +36,33 @@ See [desktop release procedure](../deployment/desktop_release.md) for build and 
   frontend desktop bridge and its tests.
 - Architecture and tooling tests guard the server entry point and desktop boundaries.
   Historical performance records remain under `docs/archive/`.
+
+
+## Selective Nuitka compilation
+
+The desktop module whitelist covers all six vendor families plus shared reporting,
+object analysis and conversion computations. Existing C++ extensions remain
+authoritative for their native kernels; third-party compilation remains disabled
+by default. LTO remains off by default and can be evaluated with
+`python scripts/build/build_nuitka_modules.py --build-root installer/lto-experiment --lto yes`
+from the Windows build environment after native extension preparation. Keep
+experimental outputs separate from production staging.
+
+For performance acceptance, compare the previous and candidate packaged desktop
+builds on the same machine, configuration fixtures and native extension settings.
+Measure cold and warm startup, extraction, preview, Excel export, conversion,
+peak working set and installer size. Use multiple sequential runs, report medians
+and verify semantic/output parity. Existing source-mode benchmarks help identify
+hotspots but do not by themselves measure the Nuitka-compiled desktop runtime.
+Retain new target groups only if the affected workload improves meaningfully
+(target at least 5% median improvement) without material regression elsewhere.
+Run the desktop regression workflow for packaged acceptance; successful source
+compilation alone is not evidence of binary compatibility or speedup.
+
+## PA TSF direct reading
+
+Desktop Read Config and configuration comparison pass local ZIP, TGZ and TAR.GZ selections to the launcher through WebView2. Auto Detect classifies the archive before registration. The native-only `/_desktop_open/register-tsf` route returns a short-lived, single-use TSF token. Only the authenticated same-origin `/api/tsf/open-local` endpoint can consume it. The background worker checks the selected file identity, reads a single read-only handle, and verifies the file again before indexing. Session cleanup owns extracted files only. Existing extraction limits, session ownership and comparison behavior apply.
+
+Desktop ZIP sessions retain the original read-only handle. Opening scans paths, sizes and signature prefixes. Browsing the directory tree and searching names do not extract files. Preview, download, configuration comparison and diagnostics extract requested members and verify their full contents before use. A content search can read many members. Keep the source ZIP available and unchanged until closing the session. Cached files are trimmed toward 32 MiB when the last active request finishes. The extraction budget applies throughout. TGZ and TAR.GZ still extract sequentially.
+
+Files without a native backing path and clients without the bridge use the existing multipart upload. A rejected registration or changed selection stops the read. Static Web keeps its browser mount.

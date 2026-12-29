@@ -1,5 +1,9 @@
 # FMC backup reader (experimental)
 
+See [deep extraction](fmc_backup_deep_extraction.md) for VMS evidence, the mapping crosswalk, manager schema diagnostics and measured limitations.
+
+See [Cisco Quick Search](fmc_quick_search.md) for search scope and lifecycle.
+
 The local diagnostic reader supports the observed outer TAR / filebackup.tar.gz / device archive layout. It indexes archive groups and numeric revisions, then inspects the selected revision's SQLite deployment and companion databases. Counts are database evidence, not verified configured object counts. No deployment status or physical device UUID is inferred from a numeric directory.
 
 From the repository root after installing the project:
@@ -202,7 +206,7 @@ HTTP-staged workspaces check temporary disk capacity before staging; direct-moun
 
 ## Native desktop direct intake
 
-In Read Config, choose **Cisco FMC** and browse files. Desktop mode uses the native picker when the bridge supports it, while Local Web uses the browser picker. Auto Detect remains the default; selecting Check Point reveals configuration export and native backup choices in supported local runtimes. The native picker registers a purpose-bound, short-lived one-time token using a native-only authentication header. The same-origin renderer submits the opaque token, never a filesystem path. The backend checks file identity and reads the original archive without staging another full TAR; the original file is never deleted. Changing or removing the archive invalidates the selection. Drag-and-drop and ordinary browser picking retain the existing binary upload fallback. Actual packaged Windows acceptance is required before claiming the direct path is production-ready.
+In Read Config, choose **Cisco FMC** and browse files. Desktop mode uses the native picker when the bridge supports it, while Local Web uses the browser picker. Auto Detect remains the default; selecting Check Point reveals configuration export and native backup choices in supported local runtimes. The native picker registers a purpose-bound, short-lived one-time token using a native-only authentication header. The same-origin renderer submits the opaque token, never a filesystem path. The backend checks file identity and reads the original archive without staging another full TAR; the original file is never deleted. Changing or removing the archive invalidates the selection. In Desktop Read Config, Auto Detect and drag-and-drop pass the selected file to the launcher through WebView2 additional objects. The launcher checks the selected archive metadata and registers the original TAR through the same native-only route. Check Point backup selections use the separate local-file token route after format selection. Older bridges and files without a local backing path retain binary upload. Registration and identity errors stop the read. Actual packaged Windows acceptance is required before claiming the direct path is production-ready.
 
 ## Selected-revision diagnostics and coverage
 
@@ -253,6 +257,8 @@ CLI Source Evidence includes selected ACL statement metadata. The collector reta
 ## Archived descriptions and system settings
 
 Managed Objects and Object Groups retain safe LINA descriptions with separate line provenance. Native descriptions remain unchanged. Conflicting, sensitive, excess and unbound descriptions are counted. System Settings retains recognized logging, timeout and ARP statements with their source lines. Explicit negation and zero values remain visible. Unsupported fragments are counted without retaining credentials or raw commands.
+
+Read Config groups FMC backup sections by function. The overview counts ACP rules, core address and service objects, and reported interfaces. The interface tree can also show parent references that have no extracted interface record. Policy summaries retain native URL selectors in Details and report missing source-port evidence above the table. System Settings places archived identifiers and metadata in a disclosure. References show resolved archive evidence where available and do not establish live use or safe deletion.
 
 Archived ACL bindings use member-local identifiers. Policy map evidence retains explicit class ownership and attachment scope. A global binding does not establish an ACP assignment. ACL statements without rule IDs remain in Archived ACL Evidence.
 

@@ -318,7 +318,7 @@ def test_cpm_schema_coverage_counts_skipped_evidence_without_retaining_values():
         "COPY accessctrlrule_data (objid, domainid, dlesession, fromversion, toversion, deleted, unused_flag) FROM stdin;\n"
         f"{uid(1)}\t{revision}\tsecret-value\n\\.\n"
         "COPY dleobjectderef_data (objid, domainid, dlesession, fromversion, toversion, deleted) FROM stdin;\n\\.\n"
-        "COPY dbindexport_data (objid, password, interface_name) FROM stdin;\n"
+        "COPY dbindexunknown_data (objid, password, interface_name) FROM stdin;\n"
         "secret-value\tsecret-value\tsecret-value\n\\.\n"
         "COPY networkinterface_data (objid, domainid, dlesession, fromversion, toversion, deleted, password, interface_name) FROM stdin;\n"
         f"{uid(2)}\t{revision}\tsecret-value\tsecret-value\n\\.\n"
@@ -334,7 +334,7 @@ def test_cpm_schema_coverage_counts_skipped_evidence_without_retaining_values():
     assert coverage["counts"]["unparsed_copy_blocks"] == 1
     assert coverage["counts"]["unparsed_copy_rows"] == 2
     rows = [r for r in summary if r["type"] == "backup-cpm-skipped-schema"]
-    skipped = next(r for r in rows if r["name"] == "dbindexport_data")
+    skipped = next(r for r in rows if r["name"] == "dbindexunknown_data")
     assert skipped["classification"] == "internal-index" and skipped["table_skipped"]
     assert skipped["sensitive_column_count"] == 1 and "password" not in skipped["skipped_columns"]
     network = next(r for r in rows if r["name"] == "networkinterface_data")
@@ -376,6 +376,85 @@ def test_source_policy_fields_are_retained_without_inferred_order_or_links():
     assert "private-value" not in str(responses)
     assert rule["backup-ordering"] == "unverified" and rule["backup-placement-package-uid"] == uid(1)
     assert rule["backup-placement-override-enabled"] is True
+
+
+def test_captive_portal_and_frequency_survive_copy_and_rule_projection():
+    rev = f"{DOMAIN}\t0\t-1\t1\t10\tf"
+    columns = "domainid, dlesession, editingsession, fromversion, toversion, deleted"
+    dump = (
+        "COPY domainversion (domainid, currentversion) FROM stdin;\n"
+        f"{DOMAIN}\t5\n\\.\n"
+        f"COPY accessctrlrule_data (objid, enablecaptiveportal, frequencyunit, frequencyunittype, matchcriteria, {columns}) FROM stdin;\n"
+        f"{uid(5)}\tt\t60\tminutes\tall\t{rev}\n\\.\n"
+        f"COPY dleobjectderef_data (objid, {columns}) FROM stdin;\n\\.\n"
+        f"COPY accessctrlrulebase_data (objid, {columns}) FROM stdin;\n{uid(4)}\t{rev}\n\\.\n"
+        f"COPY rulebaseentitylocalinstance_data (objid, owner, entity, entitytype, enabled, {columns}) FROM stdin;\n"
+        f"{uid(6)}\t{uid(4)}\t{uid(5)}\tRULE\tt\t{rev}\n\\.\n"
+    ).encode()
+    _, responses = read_management_bundle(io.BytesIO(dump))
+    rule = next(r for r in responses if r["command"] == "show-access-rulebase")["data"]["rulebase"][0]
+    assert rule["backup-captive-portal-enabled"] is True
+    assert rule["backup-source-fields"] == {"frequencyunit": "60", "frequencyunittype": "minutes", "matchcriteria": "all"}
+
+
+def test_session_description_settings_remain_scoped_candidates():
+    rev = f"{DOMAIN}\t0\t1\t10\tf"
+    columns = "domainid, dlesession, fromversion, toversion, deleted"
+    dump = (
+        "COPY domainversion (domainid, currentversion) FROM stdin;\n"
+        f"{DOMAIN}\t5\n\\.\n"
+        f"COPY accessctrlrule_data (objid, {columns}) FROM stdin;\n\\.\n"
+        f"COPY dleobjectderef_data (objid, {columns}) FROM stdin;\n\\.\n"
+        f"COPY enforcesessiondescriptionsettings_data (objid, enforcesessiondescription, performenforcementonlogon, performenforcementonpublish, workingsessionmode, sessionnameanddesctemplate, {columns}) FROM stdin;\n"
+        f"{uid(7)}\tt\tf\tt\tmandatory\tprivate text\t{rev}\n\\.\n"
+    ).encode()
+    summary, _ = read_management_bundle(io.BytesIO(dump))
+    record = next(r for r in summary if r.get("source_table") == "enforcesessiondescriptionsettings_data")
+    assert record["domainid"] == DOMAIN
+    assert record["source_fields"] == {"enforcesessiondescription": "t", "performenforcementonlogon": "f",
+                                       "performenforcementonpublish": "t", "workingsessionmode": "mandatory"}
+    assert "private text" not in str(summary)
+
+
+def test_idle_logout_settings_retain_explicit_threshold_and_flag():
+    revision = f"{DOMAIN}\t0\t1\t10\tf"
+    columns = "domainid, dlesession, fromversion, toversion, deleted"
+    dump = (
+        "COPY domainversion (domainid, currentversion) FROM stdin;\n"
+        f"{DOMAIN}\t5\n\\.\n"
+        f"COPY accessctrlrule_data (objid, {columns}) FROM stdin;\n\\.\n"
+        f"COPY dleobjectderef_data (objid, {columns}) FROM stdin;\n\\.\n"
+        f"COPY idlelogoutsettings_data (objid, idletimeoutthreshold, restartonidletimeout, {columns}) FROM stdin;\n"
+        f"{uid(8)}\t30\tt\t{revision}\n\\.\n"
+    ).encode()
+    summary, _ = read_management_bundle(io.BytesIO(dump))
+    record = next(r for r in summary if r.get("source_table") == "idlelogoutsettings_data")
+    assert record["domainid"] == DOMAIN
+    assert record["source_fields"] == {"idletimeoutthreshold": "30", "restartonidletimeout": "t"}
+
+
+def test_unplaced_access_and_nat_rules_retain_scoped_selectors_without_invented_placement():
+    active = {
+        "dleobjectderef_data": [row(1, name="Host", cpmitype="host", cpmitable="network_objects")],
+        "accessctrlrule_data": [row(2, name="Unplaced access", srcs=[uid(1)], dsts=[uid(99)],
+                                    src_negated="t", comments="private text")],
+        "natrule_data": [row(3, name="Unplaced NAT", natmethod="static")],
+        "ct_nat_rule_original_src_data": [{"domainid": DOMAIN, "owner_id": uid(3), "originalsrc": uid(1)}],
+        "rulebaseentitylocalinstance_data": [
+            row(4, owner=uid(5), entity=uid(3), entitytype="RULE", position_=".A", enabled="f"),
+        ],
+    }
+    diagnostics = []
+    responses = build_management_responses(active, diagnostics=diagnostics)
+    candidates = {r["uid"]: r for r in diagnostics if r["type"] == "backup-unemitted-policy-rule"}
+    assert candidates[uid(2)]["reason"] == "no-identified-rule-placement"
+    assert candidates[uid(2)]["reference_candidates"]["srcs"][0]["name"] == "Host"
+    assert candidates[uid(2)]["reference_candidates"]["dsts"][0]["type"] == "unknown"
+    assert candidates[uid(3)]["reason"] == "placement-not-emitted"
+    assert candidates[uid(3)]["reference_candidates"]["original-source"][0]["uid"] == uid(1)
+    assert candidates[uid(3)]["placement_candidates"][0]["enabled"] is False
+    assert not any(r["command"] in ("show-access-rulebase", "show-nat-rulebase") for r in responses)
+    assert "private text" not in str(candidates)
 
 
 def test_cpm_schema_limits_do_not_spend_budget_on_empty_blocks():

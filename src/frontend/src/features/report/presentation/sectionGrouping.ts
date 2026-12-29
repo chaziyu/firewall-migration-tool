@@ -2,6 +2,7 @@ import { COVERAGE_STATUS_LABELS, coverageStatusId, coverageStatusLabel, isCovera
 import { asRecord, hasInventoryContent, hasReportedValue, safeValue, type ReportRow } from '../reportFormatting.ts'
 import { JUNIPER_SECTION_GROUPS } from '../schemas/juniper.ts'
 import { ADDRESS_KIND_LABELS, addressKind } from '../objects/objectTypes.ts'
+import { applicationIdentification } from './applicationPresentation.ts'
 
 export const FORTIGATE_CORE_WIFI_SWITCH_TABS = [
   'wireless_wtps',
@@ -29,9 +30,9 @@ const SECTION_KEYS: Record<string, string[]> = {
     'addresses', 'addresses_ipv6', 'address_groups', 'proxy_addresses', 'address6_templates', 'wildcard_fqdns',
     'services', 'service_groups', 'service_categories', 'internet_service_names',
     'schedules', 'schedule_groups', 'time_ranges',
-    'network_objects', 'network_groups', 'protocol_port_objects', 'generated_objects', 'url_objects',
+    'network_objects', 'network_groups', 'protocol_port_objects', 'generated_objects', 'url_objects', 'archived_object_evidence',
     'protocol_options', 'per_ip_shapers', 'traffic_shapers', 'virtual_servers', 'ldb_monitors',
-    'applications', 'application_groups', 'regions', 'external_lists', 'custom_url_categories',
+    'applications', 'custom_applications', 'application_groups', 'application_filters', 'regions', 'external_lists', 'custom_url_categories',
     'data_patterns', 'custom_threats', 'tags', 'device_objects', 'hip_objects', 'hip_profiles',
     'session_ttl_ports', 'session_helpers', 'external_resources', 'firewall_regions', 'vendor_macs', 'sdn_proxies',
   ],
@@ -122,6 +123,12 @@ export function normalizeSectionRows(key: string, value: unknown): ReportRow[] {
         : item === null || typeof item !== 'object' || Array.isArray(item)
           ? { value: safe, 'Source section': key }
           : { ...asRecord(safe), 'Source section': key }
+      if (key === 'source_inventory') return { ...row,
+        source_path: row.source_path ?? row.path ?? row.domain,
+        name: row.name ?? row.source_name,
+        extraction_status: row.diagnostic_status ?? row.extraction_status ?? row.status ?? 'UNAVAILABLE' }
+      if (key === 'extraction_coverage') return { ...row, source_path: row.source_path ?? row.path ?? row.domain,
+        status: row.diagnostic_status ?? row.status }
       if (key === 'addresses' || key === 'addresses_ipv6') {
         const kind = addressKind(row)
         return row.address_kind === kind ? row : { ...row, address_kind: kind }
@@ -254,7 +261,7 @@ export function subtypeFilterTabs(subsectionKey: string, rows: ReportRow[], vend
       const id = coverageStatusId(row)
       counts.set(id, (counts.get(id) ?? 0) + 1)
     }
-    const order = ['EXTRACTED', 'TYPED_WITH_RAW_EXTRA', 'PARTIAL', 'SOURCE_ONLY', 'MODEL_GAP', ...Object.keys(COVERAGE_STATUS_LABELS), ...counts.keys()]
+    const order = ['EXTRACTED', 'EXTRACTED_WITH_EXTRA', 'PARTIAL', 'SOURCE_ONLY', 'UNSUPPORTED', 'EMPTY', 'EXCLUDED', 'UNAVAILABLE', ...Object.keys(COVERAGE_STATUS_LABELS), ...counts.keys()]
     return [{ id: 'all', label: 'All', count: rows.length }, ...[...new Set(order)].filter(id => counts.has(id)).map(id => ({ id, label: coverageStatusLabel(id), count: counts.get(id) ?? 0 }))]
   }
   if (subsectionKey === 'certificates' && rows.some(row => typeof row.certificate_status === 'string')) {
@@ -312,8 +319,18 @@ const FTD_GROUPS: Record<string, string> = {
   prefilter_policies: 'Policies & NAT',
   prefilter_rules: 'Policies & NAT',
   archived_acl_evidence: 'Policies & NAT',
+  archived_object_evidence: 'Objects',
+  archived_platform_evidence: 'System & Logs',
+  fmc_system_configuration: 'System & Logs',
+  fmc_protocol_inspection: 'Security Profiles',
+  fmc_interface_settings: 'Interfaces & Network',
+  fmc_routing_settings: 'Interfaces & Network',
   identity_policies: 'Users & Auth',
   realms: 'Users & Auth',
+  fmc_users: 'Users & Auth',
+  realm_user_groups: 'Users & Auth',
+  realm_users: 'Users & Auth',
+  local_realm_users: 'Users & Auth',
   url_categories: 'Objects',
   security_zones: 'Objects',
   ra_vpn_policies: 'VPN',
@@ -336,6 +353,11 @@ export function reportSections(sections: ReportRow, canonical: Record<string, Re
   for (const [key, result] of Object.entries(canonical)) {
     if (Array.isArray(result)) entries[key] = result
   }
+  // PAN-OS publishes the same objects under both keys. The applications
+  // projection carries the IDs used by policy references and search.
+  if (vendor === 'palo_alto' && Array.isArray(entries.applications) && entries.applications.length) {
+    delete entries.custom_applications
+  }
   // The legacy combined inspection view remains available to older reports.
   if (vendor === 'cisco_ftd' && Object.keys(entries).some(key =>
     ['intrusion_policies', 'network_analysis_policies', 'dns_policies', 'identity_policies', 'prefilter_policies', 'variable_sets'].includes(key)
@@ -345,9 +367,16 @@ export function reportSections(sections: ReportRow, canonical: Record<string, Re
   const juniper = vendor === 'juniper_srx' ? JUNIPER_SECTION_GROUPS : undefined
   const groups: Array<{ label: string; subsections: Array<{ key: string; rows: ReportRow[]; count: number }>; totalRows: number; rows: ReportRow[] }> = []
   for (const [key, value] of Object.entries(entries)) {
-    if (key === 'validation') continue
+    if (key === 'validation' || key.startsWith('_')) continue
     const normalized = key.toLowerCase().replace(/[ -]/g, '_')
-    const label = (vendor === 'cisco_ftd' ? FTD_GROUPS[normalized] : undefined) ?? (juniper && Object.keys(juniper).find(group => juniper[group].includes(normalized))) ?? (vendor === 'checkpoint' ? CHECKPOINT_SECTION_GROUPS[normalized] : undefined) ?? SECTION_KEY_TO_GROUP.get(normalized) ?? 'Other Configurations'
+    const archivedSettings = vendor === 'cisco_ftd' && Boolean(deferred.fmc_system_configuration || entries.fmc_system_configuration)
+    if (archivedSettings && ['system_settings', 'archived_platform_evidence', 'archived_ha_evidence',
+      'archived_object_evidence', 'archived_acl_evidence', 'archived_interface_evidence', 'archived_vpn_evidence',
+      'access_control_logging_settings', 'fmc_coverage', 'unresolved_references'].includes(normalized)) continue
+    if ((entries._diagnostic_references_in_findings && ['unresolved_references', 'fmc_coverage', 'juniper_reference_compatibility'].includes(normalized)) || (vendor === 'checkpoint' && normalized === 'collection_coverage')) continue
+    const derivedJunosGroup = vendor === 'juniper_srx' && entries._diagnostic_references_in_findings &&
+      ['effective_objects', 'inheritance', 'group_inheritance', 'detailed_provenance'].includes(normalized) ? 'Objects' : undefined
+    const label = derivedJunosGroup ?? (normalized === 'on_demand_sniffers' && entries._diagnostic_references_in_findings ? 'Interfaces & Network' : undefined) ?? (vendor === 'cisco_ftd' ? FTD_GROUPS[normalized] : undefined) ?? (juniper && Object.keys(juniper).find(group => juniper[group].includes(normalized))) ?? (vendor === 'checkpoint' ? CHECKPOINT_SECTION_GROUPS[normalized] : undefined) ?? SECTION_KEY_TO_GROUP.get(normalized) ?? 'Other Configurations'
     let group = groups.find((item) => item.label === label)
     if (!group) {
       let flattenedRows: ReportRow[] | undefined
@@ -360,7 +389,9 @@ export function reportSections(sections: ReportRow, canonical: Record<string, Re
       groups.push(group)
     }
     const loaded = Array.isArray(canonical[key])
-    const normalizedRows = normalizeSectionRows(key, value)
+    const sourceRows = normalizeSectionRows(key, value)
+    const normalizedRows = vendor === 'palo_alto' && ['applications', 'custom_applications'].includes(normalized)
+      ? sourceRows.map(row => ({ ...row, ...applicationIdentification(row) })) : sourceRows
     const rows = vendor === 'fortigate' ? confirmedEmptyRoutingRows(key, normalizedRows, entries) : normalizedRows
     // A completed deferred fetch is authoritative, including an empty result.
     const count = loaded ? rows.length : rows.length || deferred[key] || 0
@@ -377,8 +408,30 @@ export function reportSections(sections: ReportRow, canonical: Record<string, Re
   return groups
 }
 
-export function reportSectionRowCount(section: ReturnType<typeof reportSections>[number] | undefined) {
+const CANONICAL_EXCLUDED_SUBSECTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
+  Objects: new Set(['generated_objects', 'archived_object_evidence']),
+  'Interfaces & Network': new Set(['interface_topology', 'archived_interface_evidence']),
+  'Policies & NAT': new Set(['archived_acl_evidence']),
+  VPN: new Set(['archived_vpn_evidence']),
+  'System & Logs': new Set(['archived_ha_evidence', 'archived_platform_evidence']),
+}
+
+export function reportSectionRowCount(
+  section: ReturnType<typeof reportSections>[number] | undefined,
+  vendor?: string,
+) {
   if (!section) return null
+  if (vendor === 'cisco_ftd') {
+    const excluded = CANONICAL_EXCLUDED_SUBSECTIONS[section.label]
+    const hasRules = section.label === 'Policies & NAT' && section.subsections.some(item => item.key === 'policies' && item.count > 0)
+    const canonical = section.subsections.filter(item => {
+      const key = item.key.toLowerCase().replace(/[ -]/g, '_')
+      if (excluded?.has(key)) return false
+      if (hasRules && key === 'access_control_policies') return false
+      return true
+    })
+    return canonical.reduce((sum, item) => sum + item.count, 0)
+  }
   if (section.label === 'Interfaces & Network') {
     const iface = section.subsections.find((item) => item.key.toLowerCase().replace(/[ -]/g, '_') === 'interfaces')
     if (iface) return iface.count
@@ -394,7 +447,7 @@ export function activeSubsection(subsections: Array<{ key: string; rows: ReportR
 
 /** UI-only functional groups. Keep raw section identifiers and ownership unchanged. */
 export const SYSTEM_LOG_CATEGORIES: Record<string, string[]> = {
-  General: ['system_global', 'system_dns', 'system_ntp', 'replacement_messages', 'system_settings', 'fortiguard', 'device_setup_settings', 'system_storages', 'panorama_scopes', 'fctems', 'affinity_interrupts', 'serial_ports'],
+  General: ['fmc_system_configuration', 'system_global', 'system_dns', 'system_ntp', 'replacement_messages', 'system_settings', 'fortiguard', 'device_setup_settings', 'system_storages', 'panorama_scopes', 'fctems', 'affinity_interrupts', 'serial_ports'],
   'Admin Access': ['ssh_settings', 'system_password_policies'],
   HA: ['ha_config', 'ha_configs', 'juniper_chassis_cluster', 'juniper_redundancy_groups', 'archived_ha_evidence'],
   Monitoring: ['email_alerts', 'snmp_sysinfo', 'snmp_communities', 'snmp_users', 'snmptrap_server_profiles', 'netflow_server_profiles'],
@@ -416,6 +469,8 @@ export function isSystemInventorySection(section: string): boolean {
 }
 
 export const systemTabLabels: Record<string, string> = {
+  fmc_system_configuration: 'Settings', fmc_protocol_inspection: 'Protocol Inspection',
+  fmc_interface_settings: 'Interface Settings', fmc_routing_settings: 'Routing Settings',
   system_global: 'Global', system_dns: 'DNS', system_ntp: 'NTP', system_settings: 'Settings',
   email_alerts: 'Email Alerts', replacement_messages: 'Replacement Messages',
   device_setup_settings: 'Device Setup', system_storages: 'Storage', panorama_scopes: 'Panorama Scopes',

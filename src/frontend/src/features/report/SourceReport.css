@@ -893,7 +893,6 @@ body:has(.finding-inspector[open]) {
 
 .source-report .validation-table .finding-inline-link {
   display: block;
-  white-space: nowrap;
   margin-bottom: 6px;
 }
 
@@ -1037,9 +1036,6 @@ body:has(.finding-inspector[open]) {
   position: relative;
   z-index: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   color: inherit;
 }
 
@@ -1047,7 +1043,9 @@ button.topology-secondary-cell {
   border: 0;
   padding: 0;
   background: transparent;
-  font: inherit;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
   text-align: left;
   cursor: pointer;
   user-select: text;
@@ -1057,14 +1055,6 @@ button.topology-secondary-cell:hover {
   color: var(--color-primary);
   text-decoration: underline;
   text-underline-offset: 2px;
-}
-
-.source-report .topology-child-count {
-  position: relative;
-  z-index: 1;
-  margin-left: 2px;
-  color: inherit;
-  font-size: var(--font-size-small);
 }
 
 .fw-table-toolbar-right {
@@ -1101,8 +1091,7 @@ button.topology-secondary-cell:hover {
 
 /* Separate navigation levels, filters and results without changing control density.
    Stack owners provide spacing, rather than accumulating per-control margins. */
-.source-report .report-navigation-stack,
-.source-report .report-filter-stack {
+.source-report .report-navigation-stack {
   display: flex;
   flex-direction: column;
   flex: 0 0 auto;
@@ -1110,8 +1099,7 @@ button.topology-secondary-cell:hover {
   gap: var(--navigation-level-gap);
   margin-block-end: var(--navigation-level-gap);
 }
-.source-report .report-navigation-stack:empty,
-.source-report .report-filter-stack:empty {
+.source-report .report-navigation-stack:empty {
   display: none;
 }
 .source-report .report-navigation-stack [role="tablist"] {

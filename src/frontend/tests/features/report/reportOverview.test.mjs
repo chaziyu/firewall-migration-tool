@@ -607,8 +607,16 @@ test('singleton property table shares inventory table border and surface tokens'
   const tableCss = readFileSync(new URL('../../../src/components/common/DataTable.module.css', import.meta.url), 'utf8')
   const rule = propertyCss.match(/\.fw-property-table\s*\{([^}]*)\}/)?.[1] ?? ''
   assert.match(rule, /border:\s*1px solid var\(--table-outer-border\)/)
-  assert.match(rule, /background:\s*var\(--table-border\)/)
-  assert.match(rule, /gap:\s*1px/)
+  assert.match(rule, /background:\s*var\(--surface\)/)
+  assert.match(rule, /gap:\s*0;/)
+  const rowRule = propertyCss.match(/\.fw-property-row\s*\{([^}]*)\}/)?.[1] ?? ''
+  assert.match(rowRule, /gap:\s*0;/)
+  assert.match(rowRule, /border-block-start:\s*1px solid var\(--table-border\)/)
+  assert.match(propertyCss, /\.fw-property-row:first-child\s*\{[^}]*border-block-start:\s*0;/)
+  assert.match(propertyCss, /\.fw-property-row > dd\s*\{[^}]*border-inline-start:\s*1px solid var\(--table-border\)/)
+  assert.match(propertyCss, /:nth-child\(even of \.fw-property-row:not\(\.fw-property-row-full\)\)\s*\{[^}]*border-inline-start:\s*1px solid var\(--table-border\)/)
+  assert.match(propertyCss, /\.fw-property-row:first-child:not\(\.fw-property-row-full\) \+ \.fw-property-row\s*\{[^}]*border-block-start:\s*0;/)
+  assert.match(propertyCss, /\.fw-property-row-wide > dd\s*\{[^}]*border-inline-start:\s*0;[^}]*border-block-start:\s*1px solid var\(--table-border\)/)
   assert.match(tableCss, /border:\s*1px solid var\(--table-outer-border\)/)
   assert.match(tableCss, /border-right:\s*1px solid var\(--table-border\)/)
   assert.match(propertyCss, /\.fw-property-row > dt\s*\{[^}]*background:\s*var\(--surface-muted\)/)
@@ -657,7 +665,7 @@ test('cross-vendor system overview preserves scoped configuration evidence', () 
   const ftd = { vendor: 'cisco_ftd', source_plane: 'fmc-backup', source_version: 'FMC 7.6', source_metadata: { device_identity_evidence: { ha_role: 'PRIMARY', management_ip: '192.0.2.7' } } }
   assert.equal(item(ftd, 'Firmware Version').value, null)
   assert.match(item(ftd, 'Management IP').detail, /candidate/)
-  assert.equal(haOverviewInfo(ftd).items.find(row => row.label === 'Configured Role').value, 'PRIMARY')
+  assert.equal(haOverviewInfo(ftd).items.find(row => row.label === 'Archived Role Candidate').value, 'PRIMARY')
   const multiple = { vendor: 'fortigate', sections: { ha_config: [{ mode: 'a-p' }, { mode: 'standalone' }] } }
   assert.equal(haOverviewInfo(multiple).enabled, false)
   assert.equal(haOverviewInfo(multiple).title, 'Multiple HA records')

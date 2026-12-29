@@ -4,11 +4,13 @@ import { reportExportName } from '../../source/exportNames'
 import { ObjectFilterBar } from '../objects/ObjectFilterBar'
 import { downloadCsvRows, tableColumnLabel } from '../presentation/columns'
 import { TabBar } from '../../../components/templates/TabBar'
+import { ReportTableLayout } from '../../../components/templates/ReportTableLayout'
 import { FilterToolbar } from '../../../components/templates/FilterToolbar'
 import { ToolbarDisclosure } from '../../../components/templates/ToolbarDisclosure'
 import type { Finding, SectionViewUpdate } from '../types'
 import { CertificateLifecycle } from '../identity/CertificateLifecycle'
 import { isPolicyDefaultSection } from '../schemas/policyColumns'
+import { safeValue, asRecord } from '../reportFormatting'
 
 interface ReportFiltersProps {
   interfaceLegend?: ReactNode
@@ -71,29 +73,19 @@ export function ReportFilters({
   onUpdateView,
   onClearFilters,
 }: ReportFiltersProps) {
+  const categories = isAddressSection ? <ObjectFilterBar
+    rows={subsectionRows}
+    selectedKinds={activeAddressKinds}
+    onSelectedKindsChange={onSelectedKindsChange}
+  /> : activeObjectSection === 'certificates' && subtypeTabs.length > 0 ? (
+    <CertificateLifecycle options={subtypeTabs} value={activeSubtype} onChange={onSelectSubtype} />
+  ) : subtypeTabs.length > 0 ? (
+    <TabBar compact selectionMode="filter" ariaLabel="Object type filters"
+      activeId={activeSubtype} onChange={onSelectSubtype}
+      tabs={subtypeTabs.map(sub => ({ id: sub.id, label: `${sub.label} (${sub.count.toLocaleString()})` }))} />
+  ) : null
   return (
-    <div className="report-filter-stack">
-      {isAddressSection && <ObjectFilterBar
-        rows={subsectionRows}
-        selectedKinds={activeAddressKinds}
-        onSelectedKindsChange={onSelectedKindsChange}
-      />}
-      {activeObjectSection === 'certificates' && subtypeTabs.length > 0 && (
-        <CertificateLifecycle options={subtypeTabs} value={activeSubtype} onChange={onSelectSubtype} />
-      )}
-      {!isAddressSection && activeObjectSection !== 'certificates' && subtypeTabs.length > 0 && (
-        <TabBar
-          compact
-          selectionMode="filter"
-          ariaLabel="Object type filters"
-          activeId={activeSubtype}
-          onChange={onSelectSubtype}
-          tabs={subtypeTabs.map((sub) => ({
-            id: sub.id,
-            label: `${sub.label} (${sub.count.toLocaleString()})`,
-          }))}
-        />
-      )}
+    <ReportTableLayout controlsOnly categories={categories}>
       {isSingletonGrid && scopes.length > 1 && (
         <div className="report-toolbar">
           <label>Scope <select aria-label="Filter settings scope" value={effectiveScope} onChange={event => onScopeChange(event.target.value)}>
@@ -102,11 +94,20 @@ export function ReportFilters({
           </select></label>
         </div>
       )}
+      {isSingletonGrid && <div className="report-toolbar">
+        <button type="button" className="secondary-button button-compact fw-csv-btn" disabled={!filteredRows.length}
+          title="Export settings for the selected scope to CSV" onClick={() => {
+            const rows = filteredRows.map(row => asRecord(safeValue(row)))
+            const keys = [...new Set(rows.flatMap(row => Object.keys(row)))].filter(key => key !== 'Source section')
+            downloadCsvRows(keys, rows, reportExportName(data.source_evidence?.source_name, data.vendor, activeObjectSection, 'csv'),
+              key => tableColumnLabel(key, activeObjectSection, data.vendor), activeObjectSection)
+          }}>CSV</button>
+      </div>}
       {!isSingletonGrid && (
         <FilterToolbar
           query={search}
           onQueryChange={onSearchChange}
-          placeholder={unifiedInterfaces ? 'Filter topology rows...' : 'Filter rows...'}
+          placeholder={unifiedInterfaces ? 'Filter interfaces...' : 'Filter rows...'}
           filters={<><ToolbarDisclosure label={`Filters${effectiveScope || effectiveContext || searchCol !== '__all__' ? ` (${Number(Boolean(effectiveScope)) + Number(Boolean(effectiveContext)) + Number(searchCol !== '__all__')})` : ''}`}>
             <label>Search column
             <select aria-label="Search column scope" className="fw-table-col-select" value={searchCol} onChange={(event) => onUpdateView({ searchCol: event.target.value })}>
@@ -147,7 +148,7 @@ export function ReportFilters({
           </>}
         />
       )}
-    </div>
+    </ReportTableLayout>
   )
 }
 

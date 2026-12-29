@@ -302,6 +302,14 @@ Rules:
 - Network object NAT is Section 2.
 - A network object supports one NAT rule for that object. If the same address needs multiple object-NAT rules, ASA configuration uses separate objects.
 
+### NAT reference and service interpretation
+
+- With explicit ASA version 8.3 or later, NAT address operands use network objects or groups. A same-named legacy `name` alias is retained in source state but is not a competing NAT operand. Unknown or older versions retain the conservative lookup. Alias-only modern NAT references remain unresolved.
+- Manual NAT service operands are interpreted by their port fields. Source-only uses real source then mapped source. Destination-only uses mapped destination then real destination. Mixed operands contain both directions. Protocol mismatches, groups and incomplete operands remain unverified.
+- The derived `service_mapping` records operand direction without proving FortiGate equivalence. Destination-only VIP views retain their existing behavior. Mixed and source-port mappings are not treated as destination-only VIPs.
+- Identical object-NAT port tokens are reported as `unchanged_token`. Different tokens remain unverified until their values are resolved. Incoming destination fields use mapped-to-real direction while existing source fields retain their original meanings.
+- Identity, inactive, route-lookup, no-proxy-arp, unidirectional and net-to-net remain explicit source properties. FortiGate migration requires separate checks for policy order, routing, ARP and NAT mode.
+
 ### Address/reference rules
 
 - Preserve real and mapped interface names.
@@ -2054,3 +2062,51 @@ correctness
 -> traceability
 -> maintainability
 ```
+
+## Additional source settings
+
+The ASA source report also exposes explicit device security settings, NetFlow
+collector destinations, SNMP host options, VPDN/PPPoE definitions, inspection
+regular expressions and legacy IPsec settings. These remain ASA-shaped source
+records. Their presence does not establish FortiGate migration equivalence.
+
+- Device settings retain the command, scope and negation. Numeric values are
+  parsed only when present. Passwords are represented by presence and encryption
+  metadata only.
+- SNMP host records retain the configured mode, version, username and UDP port.
+  Community values are redacted.
+- VPDN records retain group settings and credential presence. Inspection
+  expressions are preserved as source text without evaluating their dialect.
+- Legacy IPsec settings retain explicit NAT traversal and interface DF settings.
+  Trustpool auto-import URLs have credentials and query strings redacted.
+- Call Home profiles retain destinations, transport and alert subscriptions.
+  HTTP destination credentials and query strings are redacted. Banner lines
+  retain their original order. Interface MTU, speed and duplex are reported
+  when explicitly configured.
+- AAA rules distinguish a local method from local fallback. SLA echo monitors
+  retain the configured target, interface and timers.
+
+Unrecognized options remain available for review. Invalid addresses and masks
+are reported as parse errors without repairing the source. Verify command
+syntax against the applicable ASA release using the
+[Cisco ASA CLI reference](https://www.cisco.com/c/en/us/td/docs/security/asa/asa-cli-reference.html).
+
+## VPN, logging and policy detail
+
+- Crypto maps retain explicit PFS enablement separately from the optional DH
+  group, per-entry NAT traversal disablement and reverse-route settings.
+- Tunnel groups distinguish IKEv1 key presence from IKEv2 local and remote
+  authentication. Only key presence is reported. Portal aliases and URLs retain
+  their explicit state and source order.
+- Group policies retain split-DNS and WebVPN customization settings. WebVPN
+  cache and error-recovery settings retain explicit state within their scope.
+- Logging records preserve list criteria, message overrides, destination list
+  references and syslog host options. SNMPv3 groups retain their security level.
+- Interfaces retain tunnel mode and OSPF cost. MPF classes retain priority and
+  ordered flow-export actions.
+- Twice-NAT destination-only service mappings are derived only when both
+  referenced service objects establish matching TCP or UDP destination ports.
+  Source-port or ambiguous mappings remain for review.
+
+These fields describe ASA source configuration. FortiGate settings may have
+different scope and behavior. No target equivalence is implied.

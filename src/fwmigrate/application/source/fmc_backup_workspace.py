@@ -40,6 +40,7 @@ class BackupWorkspace:
         self._digest = None
         self._entry = None
         self._selection = None
+        self._search_index = None
         self._archive_metadata = {}
         self._upload = None
 
@@ -54,6 +55,7 @@ class BackupWorkspace:
             self._directory = None
         self._owner = self._token = self._catalog = self._digest = self._entry = self._path = None
         self._selection = None
+        self._search_index = None
         self._archive_metadata = {}
         self._upload = None
 
@@ -224,6 +226,7 @@ class BackupWorkspace:
                 # Do not retain the previous model while mapping a new revision.
                 self._entry = None
                 self._selection = None
+                self._search_index = None
                 timings = {}
                 analysis = analyze_backup_revision(
                     path, self._catalog, archive_id, revision, cli_member=cli_member,
@@ -262,6 +265,7 @@ class BackupWorkspace:
                 # A failed revision must not invalidate the staged archive.
                 self._entry = None
                 self._selection = None
+                self._search_index = None
                 self._refresh()
                 raise
 
@@ -273,6 +277,16 @@ class BackupWorkspace:
                 raise CollectionError("Select the current FMC backup revision first.")
             self._refresh()
             return self._entry
+
+    def search(self, owner, token, revision_token, query):
+        """Search only the authorized current selection, under the workspace lock."""
+        from fwmigrate.vendors.cisco_ftd.where_used import FTDSearchIndex
+
+        with self._lock:
+            entry = self.analysis(owner, token, revision_token)
+            if self._search_index is None:
+                self._search_index = FTDSearchIndex(entry.analysis.config, entry.analysis.derived)
+            return self._search_index.search(query)
 
     def delete(self, owner, token):
         with self._lock:

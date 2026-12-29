@@ -131,7 +131,7 @@ def test_fqdn_id_needs_unique_scoped_compatible_literal():
 
     def result(value, cli, selection="HEURISTIC_FULL_CANDIDATE"):
         config = map_deployment([("objects", None, "NetworkObject", {
-            "name": "test", "isGroup": False, "fqdnId": 17, "ip": [value]})], "1", "2")
+            "name": "a", "isGroup": False, "fqdnId": 17, "ip": [value]})], "1", "2")
         add_lina_objects(config, cli, "member")
         config.source_metadata["lina_evidence"] = {"selection": selection}
         return reconcile_fqdn_evidence(config)[("archive:1/revision:2", "17")]
@@ -142,6 +142,8 @@ def test_fqdn_id_needs_unique_scoped_compatible_literal():
     assert result("example.org", "") == "NATIVE_ONLY"
     assert result("different.org", cli) == "CONFLICT"
     assert result("192.0.2.1", cli) == "UNVERIFIED_OPERAND"
+    assert result("192.0.2.1", cli.replace("example.org", "192.0.2.1")) == "ID_NUMERIC_LITERAL_MATCH"
+    assert result("example.org", cli.replace("network a", "network b")) == "NAME_OR_SCOPE_CONFLICT"
     assert result("example.org", cli + cli.replace("network a", "network b")) == "AMBIGUOUS"
 
 
@@ -149,13 +151,39 @@ def test_fqdn_cross_revision_and_family_conflicts_do_not_match():
     from fwmigrate.vendors.cisco_ftd.derived.reconciliation import reconcile_fqdn_evidence
 
     config = map_deployment([("objects", None, "NetworkObject", {
-        "name": "test", "isGroup": False, "fqdnId": 7, "ip": ["example.org"]})], "1", "2")
+        "name": "a", "isGroup": False, "fqdnId": 7, "ip": ["example.org"]})], "1", "2")
     add_lina_objects(config, "object network a\n fqdn v4 example.org id 7\n", "member")
     left, right = config.network_addresses
     left.address_family, right.address_family = "v6", "v4"
     assert list(reconcile_fqdn_evidence(config).values()) == ["CONFLICT"]
     right.source_context = "archive:1/revision:3"
     assert list(reconcile_fqdn_evidence(config).values()) == ["NATIVE_ONLY"]
+
+
+def test_fqdn_cli_candidate_is_visible_without_mutating_native_source():
+    from io import BytesIO
+    from types import SimpleNamespace
+    from openpyxl import load_workbook
+    from fwmigrate.vendors.cisco_ftd.export.excel import export_ftd_excel
+    from fwmigrate.vendors.cisco_ftd.web_report.builder import build_ftd_preview
+
+    config = map_deployment([("objects", None, "NetworkObject", {
+        "name": "a", "isGroup": False, "fqdnId": 7, "ip": ["example.org"]})], "1", "2")
+    add_lina_objects(config, "object network a\n fqdn v4 example.org id 7\n", "member")
+    assert config.network_addresses[0].address_family is None
+    result = SimpleNamespace(config=config, derived=build_ftd_derived_views(config), validation=SimpleNamespace(issues=[]))
+    row = build_ftd_preview(result, detail_section="addresses")["rows"][0]
+    assert row["fqdn_evidence"] == "ID_LITERAL_MATCH"
+    assert row["fqdn_cli_candidate"] == "ipv4 · line 2 · member"
+    output = BytesIO()
+    export_ftd_excel(result, output)
+    output.seek(0)
+    book = load_workbook(output, read_only=True, data_only=True)
+    try:
+        header, first = book["Addresses"].iter_rows(min_row=3, max_row=4, values_only=True)
+        assert dict(zip(header, first))["FQDN CLI Candidate"] == "ipv4 · line 2 · member"
+    finally:
+        book.close()
 
 
 def test_fqdn_marker_preserves_ip_network_and_range_precedence():
@@ -223,7 +251,7 @@ object service S
     output.seek(0)
     book = load_workbook(output, read_only=True, data_only=True)
     try:
-        header, first = book["Managed Objects"].iter_rows(min_row=3, max_row=4, values_only=True)
+        header, first = book["Addresses"].iter_rows(min_row=3, max_row=4, values_only=True)
         record = dict(zip(header, first))
         assert record.get("Description") is None and "Office network" in record["LINA Description Evidence"]
     finally:

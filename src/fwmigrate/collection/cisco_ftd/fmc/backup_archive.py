@@ -199,7 +199,15 @@ def checked_members(archive: tarfile.TarFile, limits: BackupLimits) -> Iterator[
 
 
 _OUTER_DEVICE = re.compile(r"var/tmp/[^/]+/0/vms/filebackup\.tar\.gz")
-_OUTER_METADATA = re.compile(r"var/tmp/[^/]+/db\.(?:sensor|device_policy_ref|active_device_policies|clustered_devices)\.dump\.gz")
+_OUTER_METADATA = re.compile(
+    r"var/tmp/[^/]+/db\.(?:"
+    r"sensor|device_policy_ref|active_device_policies|clustered_devices|"
+    r"ng_policy_ref|de_policy_ref|domain_control_info|netmap_info|classification_new|"
+    r"users|EOStore|auth_ldap_users|user_last_login|EOPermissions|"
+    r"realm_info|user_identities|authentication_type_mapping|security_group|"
+    r"EOGroup|EOGroupMap|sso|AD_Collectors|secondary_login|dbx_rua_user"
+    r")\.dump\.gz"
+)
 
 
 def index_outer_backup(path: Path, limits: BackupLimits, *, checkpoint=None) -> OuterBackupIndex:

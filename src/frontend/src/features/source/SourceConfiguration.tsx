@@ -111,7 +111,7 @@ export function SourceConfiguration({
 
   const handleLifecycleError = useCallback((message: string) => {
     intake.setError(message)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // oxlint-disable-next-line react/exhaustive-deps
   }, [intake.setError])
 
   const lifecycle = useWorkspaceLifecycle({
@@ -142,7 +142,7 @@ export function SourceConfiguration({
   }, [cancelExport])
 
   const canSearch = Boolean(
-    intake.preview?.source_evidence && (intake.vendor === 'fortigate' || intake.vendor === 'palo_alto'),
+    intake.preview?.source_evidence && (intake.vendor === 'fortigate' || intake.vendor === 'palo_alto' || intake.vendor === 'cisco_ftd'),
   )
 
   useEffect(() => {

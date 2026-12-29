@@ -330,10 +330,13 @@ test('topology disclosure and identity selection are sibling controls', () => {
   const tree = nodes(typeof wrapper.type === 'function' ? wrapper.type(wrapper.props) : wrapper)
   const buttons = tree.filter((node) => node.type === 'button')
   assert.equal(buttons.filter((node) => node.props.className === 'topology-expand-toggle').length, 1)
-  assert.equal(buttons.filter((node) => node.props.className === 'topology-secondary-cell').length, 2)
+  assert.equal(buttons.filter((node) => String(node.props.className).split(' ').includes('topology-secondary-cell')).length, 2)
+  assert.ok(buttons.filter((node) => String(node.props.className).split(' ').includes('topology-secondary-cell')).every(node => String(node.props.className).split(' ').includes('wrapCell')))
+  const css = readFileSync(new URL('../../../src/features/report/SourceReport.css', import.meta.url), 'utf8')
+  assert.doesNotMatch(css.match(/\.source-report \.topology-secondary-cell\s*\{[^}]*\}/)?.[0] ?? '', /white-space:\s*nowrap|line-clamp/)
   for (const button of buttons) assert.equal(nodes(button.props.children).some((node) => node.type === 'button'), false)
   buttons.find((node) => node.props.className === 'topology-expand-toggle').props.onClick({ stopPropagation() {} })
-  buttons.find((node) => node.props.className === 'topology-secondary-cell').props.onClick({ stopPropagation() {} })
+  buttons.find((node) => String(node.props.className).split(' ').includes('topology-secondary-cell')).props.onClick({ stopPropagation() {} })
   assert.deepEqual(toggled, ['ae1'])
   assert.equal(selected.length, 1)
   assert.equal(selected[0].name, 'ae1')
@@ -536,15 +539,27 @@ test('policy tables show ID and configured order and restore execution sequence 
 })
 
 
-test('SD-WAN opens member inventory without a diagram, while retaining other table tabs', async () => {
+test('SD-WAN opens compact topology with shared connectors and retains other table tabs', async () => {
   const { SdwanView } = await vite.load('/src/features/report/SdwanView.tsx')
   const html = renderToStaticMarkup(createElement(SdwanView, { rows: [{
     vdom: 'root', zones: [{name:'internet'}], members: [
       {seq_num:1, interface:'wan1', zone:'internet'}, {seq_num:2, interface:'wan2', zone:'missing'}
     ], services:[{id:1, name:'Internet', priority_members:[1]}],
     health_checks:[{name:'DNS', members:[1], server:['192.0.2.53']}],
+    topology_rows: [
+      {id:'z', name:'internet', kind:'Zone', depth:0},
+      {id:'m1', parent_id:'z', name:'wan1', kind:'Member', depth:1},
+      {id:'m2', parent_id:'z', name:'wan2', kind:'Member', depth:1},
+      {id:'p', parent_id:'z', name:'policy-a', kind:'Reference', relationship:'Policy consumers', depth:1},
+    ],
   }], scope: '' }))
-  assert.ok(html.includes('SD-WAN Zones / Members'))
+  assert.ok(html.includes('SD-WAN Topology'))
+  assert.ok(html.includes('topology-connector'))
+  assert.ok(!html.includes('topology-child-count'))
+  assert.ok(html.includes('direct children'))
+  assert.ok(!html.includes('Policy consumers'))
+  assert.ok(!html.includes('policy-a'))
+  assert.ok(!html.includes('Configured status'))
   assert.ok(html.includes('wan1'))
   assert.ok(html.includes('wan2'))
   assert.ok(html.includes('Performance SLA'))
@@ -563,4 +578,64 @@ test('report export names are source and profile specific; structured CSV values
   const value = Array.from({ length: 12 }, (_, index) => 'member-' + index)
   assert.equal(csvCell({ members: value }, 'members'), csvEscape(JSON.stringify(value)))
   assert.equal(csvEscape('  =SUM(A1)'), "'  =SUM(A1)")
+})
+
+
+test('SD-WAN presents source order and separate load balancing without invented steering defaults', async () => {
+  const { buildRuleRows, buildSlaRows, buildSlaTargetRows } = await vite.load('/src/features/report/presentation/sdwan.ts')
+  const entry = { services: [{ id: 90, load_balance: 'enable' }, { id: 3, mode: 'priority' }],
+    health_checks: [{ name: 'probe', sla: [{ id: 1, latency_threshold: 10 }, { id: 2, latency_threshold: 100 }] }] }
+  const rules = buildRuleRows(entry)
+  assert.deepEqual(rules.map(r => [r.source_order, r.id, r.criteria]), [[1, 90, '—'], [2, 3, 'Best Quality']])
+  assert.equal(rules[0].load_balance, 'Enable')
+  assert.equal(buildSlaRows(entry)[0].latency, '—')
+  assert.deepEqual(buildSlaTargetRows(entry).map(r => r.latency), ['10', '100'])
+})
+
+
+test('SD-WAN topology keeps network connectivity rows only without mutating source rows', async () => {
+  const { groupSdwanTopologyRows } = await vite.load('/src/features/report/presentation/sdwan.ts')
+  const source = [
+    { id:'zone', kind:'Zone', name:'internet', relationship:'1 member', depth:0 },
+    { id:'member', parent_id:'zone', kind:'VLAN / PPPoE', name:'PPPoE_V500 (#1)', relationship:'Member', depth:1 },
+    { id:'parent', parent_id:'member', kind:'Physical', name:'wan1', relationship:'Physical parent', depth:2 },
+    { id:'policy', parent_id:'zone', kind:'Reference', relationship:'Policy consumers', depth:1 },
+    { id:'rule', kind:'Rule', depth:0 },
+    { id:'sla', kind:'Health check', depth:0 },
+  ]
+  const before = JSON.stringify(source)
+  const rows = groupSdwanTopologyRows(source)
+  assert.equal(JSON.stringify(source), before)
+  assert.deepEqual(rows.map(row => [row.id, row.depth, row.child_count]), [
+    ['zone', 0, 1],
+    ['member', 1, 1],
+    ['parent', 2, 0],
+  ])
+})
+
+test('SD-WAN references use one compact toolbar and default to all relationships for the selected object', async () => {
+  const { SdwanReferences } = await vite.load('/src/features/report/relationships/SdwanReferences.tsx')
+  const html = renderToStaticMarkup(createElement(SdwanReferences, {
+    initialFocus: 'wan2 (#1)',
+    entry: {
+      vdom: 'root',
+      zones: [{ name: 'internet' }],
+      members: [{ seq_num: 1, interface: 'wan2', effective_zone: 'internet', zone_resolution: 'Default' }],
+      services: [{ id: 7, name: 'outbound', priority_members: [1] }],
+      health_checks: [{ name: 'probe', members: [1] }],
+    },
+  }))
+  assert.match(html, /sdwan-reference-toolbar/)
+  assert.match(html, /data-toolbar-layout="inline"/)
+  assert.match(html, /aria-label="Search references"/)
+  assert.match(html, /<summary>wan2 #1<\/summary>/)
+  assert.match(html, /aria-label="Find SD-WAN object"/)
+  assert.match(html, /aria-label="Relationship category"/)
+  assert.match(html, /All relationships/)
+  assert.match(html, /Member of/)
+  assert.match(html, /Used by rule/)
+  assert.match(html, /Monitored by/)
+  assert.match(html, /3 of 3 rows/)
+  assert.doesNotMatch(html, /sdwan-ref-summary|sdwan-object-search|SD-WAN object type|>Open configuration<|>Configured associations only\.<|>Evidence<\/th>/)
+  assert.match(html, /Export filtered references, including source evidence/)
 })

@@ -4,6 +4,11 @@ from ..object_evidence import address_definition, object_id
 from .shared import _project, build_domain_names, display_scope
 
 
+def _normalized_evidence(item):
+    key = "backup-normalized-object-evidence"
+    return {"normalized_object_evidence": item.raw_extra[key]} if key in item.raw_extra else {}
+
+
 def build_addresses_rows(*, config, reference_fields):
     domain_names = build_domain_names(config)
     addresses = []
@@ -103,6 +108,7 @@ def build_addresses_rows(*, config, reference_fields):
                     "tags": item.tags,
                     "nat_settings": _project(item.nat_settings),
                     "is_sub_domain": getattr(item, "is_sub_domain", None),
+                    **_normalized_evidence(item),
                     **reference_fields(item),
                     "review": [],
                 }
@@ -121,6 +127,7 @@ def build_address_groups_rows(*, config, ref_names, reference_fields):
             "uid": item.uid,
             "domain": item.domain,
             "object_id": object_id("groups", item, position),
+            **_normalized_evidence(item),
             **reference_fields(item),
         }
         for position, item in enumerate(config.groups)
@@ -149,6 +156,9 @@ def build_services_rows(*, config, reference_fields):
             "protocol": item.protocol or item.ip_protocol,
             "port": item.port,
             "source_port": item.source_port,
+            **({"port_index_evidence": item.raw_extra["backup-service-port-index-evidence"]}
+               if "backup-service-port-index-evidence" in item.raw_extra else {}),
+            **_normalized_evidence(item),
             "scope": display_scope(item.domain, item.domain_uid, domain_names),
             "uid": item.uid,
             "domain": item.domain,

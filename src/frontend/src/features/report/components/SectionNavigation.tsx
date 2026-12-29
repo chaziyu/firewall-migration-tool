@@ -1,5 +1,14 @@
 import { navigationGroups, categoryOf } from '../securityProfiles/categories'
 import { TabBar } from '../../../components/templates/TabBar'
+import { fmcSettingsCategory, fmcSettingsTabId, settingsTabs, type SettingsTab } from '../fmcSettingsPresentation'
+import { SYSTEM_LOG_CATEGORIES } from '../presentation/sectionGrouping'
+
+// Use the same system categories as FortiGate. These IDs select views of the
+// archived FMC settings section and never become source section keys.
+const fmcSystemCategories = Object.fromEntries(Object.entries(SYSTEM_LOG_CATEGORIES).map(([category, keys]) => [
+  category, [...settingsTabs.filter(tab => fmcSettingsCategory[tab] === category).map(fmcSettingsTabId),
+    ...keys.filter(key => key !== 'fmc_system_configuration')],
+])) as Record<string, string[]>
 
 interface SectionNavigationProps {
   categoryChoices?: Record<string, string>
@@ -10,6 +19,8 @@ interface SectionNavigationProps {
   tabRawCount: (item: string) => number | null
   tabLabel: (item: string) => string
   onSelectSubsection: (item: string) => void
+  fmcSettingsTab?: SettingsTab
+  onFmcSettingsTabChange?: (tab: SettingsTab) => void
 }
 
 export function SectionNavigation({
@@ -21,21 +32,45 @@ export function SectionNavigation({
   tabRawCount,
   tabLabel,
   onSelectSubsection,
+  fmcSettingsTab,
+  onFmcSettingsTabChange,
 }: SectionNavigationProps) {
-  const groups = categoryChoices && navigationGroups(visibleObjectTabs, categoryChoices, categoryMapping)
-  const current = groups?.find(group => group.items.includes(activeObjectSection))
+  const useFmcSystemLayout = Boolean(fmcSettingsTab && onFmcSettingsTabChange && visibleObjectTabs.includes('fmc_system_configuration'))
+  const mapping = useFmcSystemLayout ? fmcSystemCategories : categoryMapping
+  const visible = useFmcSystemLayout ? visibleObjectTabs.flatMap(key => key === 'fmc_system_configuration'
+    ? settingsTabs.map(fmcSettingsTabId) : [key]) : visibleObjectTabs
+  const active = useFmcSystemLayout && activeObjectSection === 'fmc_system_configuration'
+    ? fmcSettingsTabId(fmcSettingsTab!) : activeObjectSection
+  const choices = { ...categoryChoices }
+  if (useFmcSystemLayout && fmcSettingsTab) {
+    if (activeObjectSection === 'fmc_system_configuration') {
+      const category = categoryOf(active, mapping)
+      if (category) choices[category] = active
+    }
+  }
+  const select = (id: string) => {
+    const tab = useFmcSystemLayout && settingsTabs.find(item => fmcSettingsTabId(item) === id)
+    if (tab && onFmcSettingsTabChange) {
+      onFmcSettingsTabChange(tab)
+      if (activeObjectSection !== 'fmc_system_configuration') onSelectSubsection('fmc_system_configuration')
+    } else onSelectSubsection(id)
+  }
+  const label = (id: string) => useFmcSystemLayout
+    ? settingsTabs.find(tab => fmcSettingsTabId(tab) === id) ?? tabLabel(id) : tabLabel(id)
+  const groups = (categoryChoices || useFmcSystemLayout) && navigationGroups(visible, choices, mapping)
+  const current = groups && groups.find(group => group.items.includes(active))
   const secondary = current && current.items.length > 1 ? current.items : []
-  const tabs = groups ? secondary : visibleObjectTabs
+  const tabs = groups ? secondary : visible
   return (
     <div className="report-navigation-stack">
       {groups && groups.length > 0 && (
         <TabBar
           ariaLabel="Categories"
-          activeId={activeObjectSection}
-          onChange={onSelectSubsection}
+          activeId={active}
+          onChange={select}
           tabs={groups.map((group) => {
             const selected = group === current
-            const key = selected ? activeObjectSection : group.target
+            const key = selected ? active : group.target
             const multi = group.items.length > 1
             const counts = group.items.map(tabRawCount)
             const count = counts.reduce<number>((sum, value) => sum + (value ?? 0), 0)
@@ -44,7 +79,7 @@ export function SectionNavigation({
               id: key,
               domId: multi ? 'category-' + encodeURIComponent(group.label) : 'subsection-tab-' + encodeURIComponent(key),
               ariaControls: 'subsection-panel-' + encodeURIComponent(key),
-              label: hideCategoryCounts ? (multi ? group.label : tabLabel(key)) : categoryOf(key, categoryMapping) ? (hasUnknown ? group.label : `${group.label} (${count})`) : tabLabel(key),
+              label: useFmcSystemLayout ? (group.label === 'HA' ? 'HA Configuration' : group.label) : hideCategoryCounts ? (multi ? group.label : label(key)) : categoryOf(key, mapping) ? (hasUnknown ? group.label : `${group.label} (${count})`) : label(key),
             }
           })}
         />
@@ -52,13 +87,13 @@ export function SectionNavigation({
       {tabs.length > 0 && <TabBar
         ariaLabel="Source subsections"
         compact={Boolean(groups)}
-        activeId={activeObjectSection}
-        onChange={onSelectSubsection}
+        activeId={active}
+        onChange={select}
         tabs={tabs.map(item => ({
           id: item,
           domId: `subsection-tab-${encodeURIComponent(item)}`,
           ariaControls: `subsection-panel-${encodeURIComponent(item)}`,
-          label: tabLabel(item),
+          label: label(item),
         }))}
       />}
 

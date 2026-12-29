@@ -157,7 +157,7 @@ end
         full = self._workbook(profile=ExcelExportProfile.FULL)
         fast = self._workbook(profile=ExcelExportProfile.FAST)
 
-        assert set(full.sheetnames) - {"Source Inventory", "Extraction Coverage"} == set(fast.sheetnames)
+        assert set(full.sheetnames) - {"Source Inventory", "Extraction Coverage", "Diagnostic Coverage", "Diagnostic Inventory"} == set(fast.sheetnames)
         common_sheets = set(fast.sheetnames) - {"Summary", "Unsupported Source"}
         styled_sheets = {"Addresses", "Interfaces", "Policies", "Source NAT", "Static Routes", "VPN Phase 1"}
         for sheet_name in common_sheets:

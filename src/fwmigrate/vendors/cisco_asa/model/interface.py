@@ -23,6 +23,8 @@ class CiscoInterface(CiscoSourceModel):
     bridge_group: Optional[int] = None
     bvi_id: Optional[int] = None
     mtu: Optional[int] = None
+    speed: Optional[str] = None
+    duplex: Optional[str] = None
     routing_context: Optional[str] = None
     vrf: Optional[str] = None
     administrative_state: Optional[str] = None
@@ -52,6 +54,10 @@ class CiscoInterface(CiscoSourceModel):
     policy_route_path_monitors: List["CiscoPolicyRoutePathMonitor"] = Field(default_factory=list)
     tunnel_source: Optional[str] = None
     tunnel_destination: Optional[str] = None
+    tunnel_mode: Optional[str] = None
+    tunnel_address_family: Optional[str] = None
+    ospf_cost: Optional[int] = None
+    delay: Optional[int] = None
     ipsec_profile: Optional[str] = None
     ipsec_policy_acl: Optional[str] = None
     traffic_zone_members: List[str] = Field(default_factory=list)

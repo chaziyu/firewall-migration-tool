@@ -124,7 +124,8 @@ def _inspect_asa_tunnel(
     remote_gw = ", ".join(str(p) for p in entry.peers) if entry.peers else entry.tunnel_destination
 
     settings = crypto_settings_by_ctx.get(ctx, ())
-    natt_enabled = any("nat-t" in (getattr(s, "setting_type", "") or "").lower() for s in settings)
+    natt_setting = next((s for s in reversed(settings) if getattr(s, "setting_type", "") == "nat-traversal"), None)
+    natt_enabled = getattr(natt_setting, "enabled", None)
 
     phase1 = {
         "name": name,
@@ -135,7 +136,8 @@ def _inspect_asa_tunnel(
         "proposal": p1_proposals,
         "dh_groups": p1_dh_groups,
         "dpd": None,
-        "nattraversal": "enable" if natt_enabled else None,
+        "nattraversal": "disable" if getattr(src, "nat_traversal_disabled", None) is True or natt_enabled is False
+        else "enable" if natt_enabled is True else None,
     }
 
     # Phase 2 / Crypto ACL & Transform Sets
@@ -149,9 +151,11 @@ def _inspect_asa_tunnel(
     ))
 
     pfs_group = getattr(src, "pfs_group", None)
-    if not pfs_group and entry.ipsec_profile:
+    pfs_enabled = getattr(src, "pfs_enabled", None)
+    if pfs_enabled is None and not pfs_group and entry.ipsec_profile:
         prof = profiles_by_key.get((ctx, entry.ipsec_profile))
         pfs_group = getattr(prof, "pfs", None) if prof else None
+    pfs_display = pfs_group or ("enable" if pfs_enabled is True else "disable" if pfs_enabled is False else None)
 
     phase2_rows: list[dict[str, Any]] = []
     tset_items = list(entry.transform_sets) + list(entry.ikev2_proposals)
@@ -164,7 +168,7 @@ def _inspect_asa_tunnel(
             "local_selector": ", ".join(local_sels) or crypto_acl_name,
             "remote_selector": ", ".join(remote_sels) or remote_gw,
             "proposal": tokens,
-            "pfs": pfs_group,
+            "pfs": pfs_display,
             "dh_groups": [pfs_group] if pfs_group else [],
         })
     if not phase2_rows and crypto_acl_name:
@@ -173,7 +177,7 @@ def _inspect_asa_tunnel(
             "local_selector": ", ".join(local_sels) or None,
             "remote_selector": ", ".join(remote_sels) or None,
             "proposal": [],
-            "pfs": pfs_group,
+            "pfs": pfs_display,
             "dh_groups": [pfs_group] if pfs_group else [],
         })
 

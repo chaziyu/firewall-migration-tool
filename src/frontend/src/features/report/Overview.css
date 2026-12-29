@@ -52,20 +52,12 @@
   margin-bottom: 0;
 }
 
-.fw-overview-exposure .report-table {
-  width: 100%;
+.fw-overview-exposure .ui-section-header {
+  margin: 0;
 }
 
-.fw-overview-exposure .report-table td {
-  overflow-wrap: anywhere;
-}
-
-.fw-overview-exposure .audit-section-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+.fw-overview-exposure .ui-section-title {
+  font-size: max(15px, var(--section-heading-size));
 }
 
 .fw-overview-exposure {

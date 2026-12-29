@@ -162,9 +162,10 @@ def _alignment_key(alignment: Any) -> tuple[Any, ...] | None:
     horiz = getattr(alignment, "horizontal", None)
     vert = getattr(alignment, "vertical", None)
     wrap = bool(getattr(alignment, "wrap_text", False))
-    if not (horiz or vert or wrap):
+    indent = int(getattr(alignment, "indent", 0) or 0)
+    if not (horiz or vert or wrap or indent):
         return None
-    return (horiz, vert, wrap)
+    return (horiz, vert, wrap, indent)
 
 
 class FastCell:
@@ -227,7 +228,7 @@ class _StyleRegistry:
         ]
         # Pre-register body wrap style at index 1 for O(1) readable_report_row usage.
         self.body_wrap_style_id = self.register_raw(
-            alignment_key=(None, "top", True),
+            alignment_key=(None, "top", True, 0),
         )
 
     def register_raw(
@@ -381,7 +382,7 @@ class _StyleRegistry:
                 attrs.append('applyBorder="1"')
             if align is not None:
                 attrs.append('applyAlignment="1"')
-                horiz, vert, wrap = align
+                horiz, vert, wrap, indent = align
                 a_attrs = []
                 if horiz:
                     a_attrs.append(f'horizontal="{_xml_attr(str(horiz))}"')
@@ -389,6 +390,8 @@ class _StyleRegistry:
                     a_attrs.append(f'vertical="{_xml_attr(str(vert))}"')
                 if wrap:
                     a_attrs.append('wrapText="1"')
+                if indent:
+                    a_attrs.append(f'indent="{indent}"')
                 parts.append(f'<xf {" ".join(attrs)}><alignment {" ".join(a_attrs)}/></xf>')
             else:
                 parts.append(f'<xf {" ".join(attrs)}/>')
@@ -424,11 +427,12 @@ class _SheetView:
 
 
 class _SheetFormat:
-    __slots__ = ("defaultRowHeight", "defaultColWidth")
+    __slots__ = ("defaultRowHeight", "defaultColWidth", "outlineLevelRow")
 
     def __init__(self) -> None:
         self.defaultRowHeight: float | None = None
         self.defaultColWidth: float | None = None
+        self.outlineLevelRow: int | None = None
 
 
 class _PageSetUpPr:
@@ -438,11 +442,19 @@ class _PageSetUpPr:
         self.fitToPage: bool = False
 
 
+class _OutlinePr:
+    __slots__ = ("summaryBelow",)
+
+    def __init__(self) -> None:
+        self.summaryBelow = True
+
+
 class _SheetProperties:
-    __slots__ = ("pageSetUpPr", "tabColor")
+    __slots__ = ("pageSetUpPr", "tabColor", "outlinePr")
 
     def __init__(self) -> None:
         self.pageSetUpPr = _PageSetUpPr()
+        self.outlinePr = _OutlinePr()
         self.tabColor: str | None = None
 
 
@@ -710,7 +722,8 @@ class FastExcelWriter:
         parts = ['<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">']
         fit_to_page = ' fitToPage="1"' if sheet.sheet_properties.pageSetUpPr.fitToPage else ""
         tab_color = f'<tabColor rgb="FF{_xml_attr(sheet.sheet_properties.tabColor)}"/>' if sheet.sheet_properties.tabColor else ""
-        parts.append(f'<sheetPr>{tab_color}<outlinePr summaryBelow="1" summaryRight="1"/><pageSetUpPr{fit_to_page}/></sheetPr>')
+        summary_below = int(sheet.sheet_properties.outlinePr.summaryBelow)
+        parts.append(f'<sheetPr>{tab_color}<outlinePr summaryBelow="{summary_below}" summaryRight="1"/><pageSetUpPr{fit_to_page}/></sheetPr>')
 
         sv_attrs = ['workbookViewId="0"']
         if sheet.sheet_view.showGridLines is not None:
@@ -757,6 +770,8 @@ class FastExcelWriter:
             sf_attrs.append(f'defaultRowHeight="{int(drh) if drh == int(drh) else drh}" customHeight="1"')
         else:
             sf_attrs.append('defaultRowHeight="15"')
+        if sheet.sheet_format.outlineLevelRow:
+            sf_attrs.append(f'outlineLevelRow="{sheet.sheet_format.outlineLevelRow}"')
         parts.append(f'<sheetFormatPr {" ".join(sf_attrs)}/>')
 
         if sheet.column_dimensions:

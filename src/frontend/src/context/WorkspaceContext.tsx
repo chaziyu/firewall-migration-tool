@@ -57,7 +57,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [])
   const userPreferences = useUserPreferences()
   const [selectedReportSection, setSelectedReportSection] = useState<{ section: string; seq: number } | null>(null)
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => preferences().theme ?? 'light')
+  const themeOverriddenRef = useRef(false)
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => preferences().theme ?? (
+    typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
+  ))
+
+  useEffect(() => {
+    if (!themeOverriddenRef.current && userPreferences.theme) {
+      setTheme(userPreferences.theme)
+    }
+  }, [userPreferences.theme])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -156,6 +165,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     root.dataset.theme = theme
     const colorScheme = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]')
     if (colorScheme) colorScheme.content = theme
+    const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+    if (themeColor) themeColor.content = theme === 'dark' ? '#0f172a' : '#ffffff'
     const savedHex = normalizeHex(userPreferences.theme_color)
     const properties = savedHex ? buildColorTheme(savedHex, theme) : null
     for (const property of CUSTOM_COLOR_PROPERTIES) {
@@ -211,6 +222,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const toggleTheme = useCallback(() => {
+    themeOverriddenRef.current = true
     setTheme((current) => {
       const next = current === 'light' ? 'dark' : 'light'
       void updatePreferences({ theme: next })

@@ -5,6 +5,7 @@ from typing import Any
 
 from fwmigrate.source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
 from fwmigrate.source_reporting.options import ExcelExportProfile
+from fwmigrate.source_reporting.excel_topology import topology_rows
 from fwmigrate.source_reporting.excel_style import append_report_row, finish_report_workbook, write_report_summary, write_compact_report_sheet
 from ..presentation_schema import DERIVED_SECTIONS, SHEET_HEADERS, SHEET_ORDER, SOURCE_SECTIONS, REQUIRED_COLUMNS_BY_SHEET
 from ..presentation import excel_value, has_source_evidence, management_records, source_explicit_fields, source_value
@@ -177,6 +178,13 @@ def export_asa_excel(
                       ("Export Limitations", "FAST omits Source Inventory and Extraction Coverage. Use FULL for traceability."
                        if profile is ExcelExportProfile.FAST else "FULL includes Source Inventory and Extraction Coverage.")),
         )
+        if profile is ExcelExportProfile.FULL:
+            from fwmigrate.extraction.diagnostics import inventory_diagnostic_rows, section_coverage_rows
+            from fwmigrate.source_reporting.diagnostic_excel import write_diagnostic_coverage, write_diagnostic_inventory
+            from ..web_report.objects import _build_inventory_rows
+
+            write_diagnostic_coverage(workbook, section_coverage_rows(result.source_sections, "cisco-asa"))
+            write_diagnostic_inventory(workbook, inventory_diagnostic_rows(_build_inventory_rows(result=result)))
         finish_report_workbook(workbook)
         if hasattr(output, "write"):
             save_report_workbook(workbook, output)
@@ -214,7 +222,14 @@ def _configuration_rows(result, name):
                       source_value(rule, "nat_exemption"), source_value(rule, "dns"),
                       source_value(rule, "no_proxy_arp"), source_value(rule, "route_lookup"),
                       source_value(rule, "unidirectional"), source_value(rule, "inactive"),
-                      rule.options, item.issues, rule.raw_line)
+                      rule.options, item.issues, rule.raw_line,
+                      getattr(item.service_mapping, "direction", None),
+                      getattr(item.service_mapping, "protocol", None),
+                      getattr(item.service_mapping, "original_source", None),
+                      getattr(item.service_mapping, "translated_source", None),
+                      getattr(item.service_mapping, "original_destination", None),
+                      getattr(item.service_mapping, "translated_destination", None),
+                      item.object_service_port_action, source_value(rule, "net_to_net"))
             yield values
         return
     if name == "Static Routes":
@@ -225,7 +240,7 @@ def _configuration_rows(result, name):
         topology = {(item.source_context, item.name.casefold()): item
                     for item in result.derived.interface_topology.interfaces}
         fields = SOURCE_SECTIONS[name][1].split()
-        for item in config.interfaces:
+        def interface_projection(item):
             view = topology.get((item.source_context, item.name.casefold()))
             source_values = []
             for field in fields:
@@ -236,7 +251,21 @@ def _configuration_rows(result, name):
                       _name(getattr(view, "parent", None)), _name(getattr(view, "aggregate", None)),
                       tuple(_name(value) for value in getattr(view, "physical_interfaces", ())),
                       getattr(view, "issues", ()))
-            yield values
+            return values
+
+        def identity(item):
+            return item.source_context, item.name.casefold()
+
+        def parent(item):
+            view = topology.get(identity(item))
+            name = _name(getattr(view, "parent", None))
+            return (item.source_context, name.casefold()) if isinstance(name, str) and name else None
+
+        yield from topology_rows(
+            config.interfaces, interface_projection, identity=identity, parent=parent,
+            kind=lambda item: getattr(topology.get(identity(item)), "kind", None),
+            issues=lambda item: getattr(topology.get(identity(item)), "issues", ()),
+        )
         return
     if name == "Zones":
         resolved = {}

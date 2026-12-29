@@ -136,13 +136,13 @@ def test_partial_extraction_status_and_source_appendix_evidence():
     inventory = list(workbook["Source Inventory"].iter_rows(min_row=4, values_only=True))
     dhcp = next(row for row in inventory if row[7] == "ethernet1/1")
     inventory_headers = next(workbook["Source Inventory"].iter_rows(min_row=3, max_row=3, values_only=True))
-    assert dhcp[inventory_headers.index("Extraction Status")] == "PARTIAL"
+    assert dhcp[inventory_headers.index("Extraction Status")] == "Partial"
     dhcp_sheet = workbook["DHCP Servers"]
     headers = next(dhcp_sheet.iter_rows(min_row=3, max_row=3, values_only=True))
     dhcp_rows = [dict(zip(headers, row)) for row in dhcp_sheet.iter_rows(min_row=4, values_only=True)]
     assert dhcp_rows[0]["Analysis Status"] == "NO_VALIDATION_ISSUES"
     coverage = list(workbook["Extraction Coverage"].iter_rows(min_row=4, values_only=True))
-    assert next(row for row in coverage if row[0] == "dhcp_interface")[4] == "PARTIAL"
+    assert next(row for row in coverage if row[0] == "dhcp_interface")[4] == "Partial"
     appendix = list(workbook["PAN-OS Source Appendix"].iter_rows(min_row=4, values_only=True))
     assert any(row[7].endswith("server/future-setting") and row[9] == "retain-me" for row in appendix)
     assert any(row[7].endswith("protocol/tcp/future-tcp-setting") and row[9] == "retain-protocol-source" for row in appendix)
@@ -232,7 +232,7 @@ def test_full_streaming_export_preserves_all_rows_layout_and_collection_evidence
     from openpyxl.utils import get_column_letter
     from fwmigrate.vendors.palo_alto.export.excel_rows import ROW_BUILDERS, _PANExcelContext
     from fwmigrate.vendors.palo_alto.export.excel_schema import SHEET_HEADERS, SHEET_ORDER, HIDDEN_COLUMNS_BY_DEFAULT
-    from fwmigrate.source_reporting.excel_style import excel_safe_value
+    from fwmigrate.source_reporting.excel_style import excel_safe_value, extraction_report_value
 
     source = "<config><shared><address>" + "".join(
         f'<entry name="host-{index}"><ip-netmask>192.0.2.1</ip-netmask><description>  =host-{index}</description></entry>'
@@ -246,7 +246,7 @@ def test_full_streaming_export_preserves_all_rows_layout_and_collection_evidence
                           collection_parts=[{"name": "config", "status": "PARTIAL", "complete": False, "count": 96}],
                           collection_warnings=["Incomplete source"])
     workbook = load_workbook(output)
-    assert workbook.sheetnames == [*[name for name in SHEET_ORDER if name in workbook.sheetnames], "Collection Evidence"]
+    assert workbook.sheetnames == [*[name for name in SHEET_ORDER if name in workbook.sheetnames], "Diagnostic Coverage", "Diagnostic Inventory", "Collection Evidence"]
     assert "NAT Rules" not in workbook.sheetnames
     summary_values = [cell.value for row in workbook["Summary"] for cell in row]
     assert "FULL" in summary_values and "FAST" not in summary_values
@@ -261,7 +261,7 @@ def test_full_streaming_export_preserves_all_rows_layout_and_collection_evidence
         sheet = workbook[name]
         headers = tuple(cell.value for cell in sheet[3])
         assert headers == tuple(header for header in SHEET_HEADERS[name] if header in headers)
-        expected = [tuple(None if (value := excel_safe_value(row.get(header))) == "" else value for header in headers)
+        expected = [tuple(None if (value := excel_safe_value(extraction_report_value(name, header, row.get(header)))) == "" else value for header in headers)
                     for row in records]
         assert list(sheet.iter_rows(min_row=4, max_col=len(headers), values_only=True)) == expected
         assert sheet["B2"].value.startswith("FULL report. Row counts are listed in Summary.")

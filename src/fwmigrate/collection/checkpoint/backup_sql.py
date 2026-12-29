@@ -7,6 +7,7 @@ The exclusive revision window remains an unverified hypothesis.
 from __future__ import annotations
 
 import json
+import ipaddress
 import re
 from collections import Counter, defaultdict
 from typing import BinaryIO
@@ -15,7 +16,11 @@ from fwmigrate.collection.contracts import CollectionError
 from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 
 from .backup_kernels import NATIVE
-from .backup_mgmt import build_management_responses
+from .backup_mgmt import _BUILTIN_DOMAIN_PRIORITY, build_management_responses
+from .backup_policy_evidence import (
+    compact_geo_settings, parser_topic_candidate, parser_topic_data_domain_evidence,
+    parser_topic_index, validate_policy_fields,
+)
 
 MAX_SQL_BYTES = 2 * 1024**3
 MAX_LINE_BYTES = 16 * 1024**2
@@ -46,6 +51,12 @@ _REV = frozenset(("domainid", "dlesession", "fromversion", "toversion", "deleted
 _REVISION_BUCKET_FIELDS = tuple(sorted(_REV | {"editingsession"}))
 _FWSET_TABLES = frozenset({
     b"network_objects", b"services", b"times", b"communities", b"globals", b"cluster_members", b"identity_roles",
+    b"ad_users", b"ad_groups", b"users", b"cp_administrators",
+    b"ldap", b"authentication_objects", b"user_check_interactions",
+    b"rulebase_tracks", b"tracks", b"ssl_inspection", b"ips_signatures",
+})
+_UNVERSIONED_EVIDENCE_TABLES = frozenset({
+    "domainworksession", "installstatus", "installpolicyresponse",
 })
 _NAT = {
     "ct_nat_rule_" + key + "_data": field for key, field in (
@@ -55,7 +66,15 @@ _NAT = {
         ("install_on_targets", "installontargets"),
     )
 }
-_SECURITY_INVENTORY = frozenset({
+_GLOBAL_SECURITY_SETTINGS = frozenset({
+    "activedirectorysettings_data", "adminsettings_data", "appctrlgeneralsettings_data",
+    "authenticationfaillocksettings_data", "basemgmtapiprofilesettings_data", "dataawarenesssettings_data",
+    "ipsupdateusersettings_data", "enforcesessiondescriptionsettings_data", "idlelogoutsettings_data",
+})
+_SECURITY_INVENTORY = _GLOBAL_SECURITY_SETTINGS | frozenset({
+    "fwparseractivationbase_data", "fwparseractivationpertopic_data", "protectionaggregatorbase_data",
+    "iprangenatsetting_data", "vpncloudconnection_data", "vpncloudgateway_data", "externallymanagedvpngateway_data",
+    "gatewaystaticprofilesconfiguration_data", "threatpolicy_data", "traditionalvpninternal_data",
     "impliedpolicy_data", "impliedrulebase_data", "impliedsection_data", "impliedrule_data",
     "simplifiedthreatpolicy_data", "threatpreventionprofile_data", "threatbladeexception_data",
     "threatrulebase_data", "threatrulebasesection_data", "threatrule_data",
@@ -64,10 +83,24 @@ _SECURITY_INVENTORY = frozenset({
     "mobileapplicationsrule_data", "mobileapplicationsrulebase_data", "mobileapplicationsrulebasesection_data",
     "mobileprofilepolicy_data", "mobileprofilerule_data", "mobileprofilerulebase_data", "mobileprofilerulebasesections_data",
     "policylayersrelation_data",
+    "multiplekeyexchanges_data", "geoprotectionprofile_data", "cpnetworkobject_data", "fwparsertopic_data",
 })
 _FIELDS = {
     "domainversion": {"domainid", "currentversion"},
     "linkschema": {"objid", "sourcefieldspath", "sourceobjectclassname", "sourcefieldcollection"},
+    "domainworksession": {
+        "objid", "domainid", "dlesession", "publishnumber", "alignedtopublishnumber",
+        "publishtime", "sessionversion", "state", "inwork", "worksessionid",
+    },
+    "installstatus": {
+        "objid", "domainid", "cluster", "target", "installdate", "worksession",
+    },
+    "installpolicyresponse": {
+        "objid", "domainid", "cluster", "gatewayid", "policyid", "statuscode",
+        "fastinstallstatus", "worksession",
+    },
+    "tag_data": {"objid", "checkpointobjid", "name", "displayname", "family", "fixed", "value_", "valuetype"},
+    "folder_data": {"objid", "checkpointobjid", "name", "displayname", "fullpath", "leaf", "level_"},
     "domainbase_data": {"objid", "name", "domaintype"},
     "policypackage_data": {
         "objid", "checkpointobjid", "name", "accesspolicycontainer",
@@ -80,7 +113,7 @@ _FIELDS = {
     "accessctrlrulebase_data": {
         "objid", "checkpointobjid", "name", "firewallon", "applicationssiteson",
         "sharedlayer", "implicitcleanupdrop", "comments", "dataawarenesson", "mobileaccesson", "simplifiedvpnmode",
-        "xffdetectionon",
+        "xffdetectionon", "defaultaction", "dynamiclayer",
     },
     "accessctrlsection_data": {"objid", "name"},
     "accessctrlrule_data": {
@@ -89,6 +122,7 @@ _FIELDS = {
         "src_negated", "dst_negated", "svc_negated", "app_negated", "datatypes_negated", "inlinelayer", "track",
         "comments", "useaccounting", "uselogperconnection", "uselogpersession", "enablefirewallsession",
         "alerttype", "vpnmode", "datatypedirection", "numhierarchical",
+        "enablecaptiveportal", "frequency", "frequencyunit", "frequencyunittype", "matchcriteria",
     },
     "natrule_data": {"objid", "checkpointobjid", "name", "num", "natmethod", "autogenerated", "comments", "ruleblocknumber"},
     "natrulebase_data": {"objid", "name"},
@@ -122,23 +156,59 @@ _FIELDS = {
     "dbindexnetworkobject_data": {"objid", "cpmitype", "ipaddr", "ipaddr6", "netmask", "netmask6"},
     "gatewayview_data": {"objid", "originalobjid", "versionname", "osname"},
     "port_data": {"objid", "ownerid", "startport", "endport"},
+    "dbindexport_data": {"objid", "checkpointobjid", "cpmitype"},
+    "jt_db_index_port_port_set_data": {"dbindexport_objid", "portset_objid"},
     "link_data": {"objid", "sourceobjectid", "destinationobjectid", "fieldpath", "linkschemaid", "broken"},
     **{table: {"objid", "checkpointobjid", "name"} for table in _SECURITY_INVENTORY},
     "threatrule_data": {
         "objid", "checkpointobjid", "name", "action", "track", "num",
         "src_negated", "dst_negated", "svc_negated", "scope_negated",
         "exceptions", "enableeventapp", "enableforensics", "ipsrule",
-        "packetcapture", "performanceoptimized", "ruletype",
+        "packetcapture", "performanceoptimized", "ruletype", "parentrulefordomainpolicy", "numhierarchical",
     },
+    "threatrulebase_data": {"objid", "checkpointobjid", "name", "defaultlayer", "ipslayer", "numformat", "sharedlayer"},
     "networkinterface_data": {"objid", "checkpointobjid", "name", "gatewayowner", "gatewaynetwork",
                               "ipv4address", "ipv4masklength", "ipv6address", "ipv6masklength", "mtu",
                               "parentinterfacename", "linkduplex", "linkspeed", "state",
-                              "antispoof", "clusterinterface", "monitoredbycluster", "primaryvip", "vpntrusted"},
+                              "antispoof", "clusterinterface", "monitoredbycluster", "primaryvip", "vpntrusted",
+                              "type", "dualwan", "dynamicip", "enableoverlappingnat", "forcepolicy", "shared", "numbered",
+                              "remoteaddress", "overlapnatdstipaddr", "overlapnatnetmask", "overlapnatsrcipaddr",
+                              "vlantag", "vlanparentname", "vpnvirtualtunnelitf"},
     "gatewaynetwork_data": {"objid", "checkpointobjid", "name", "gatewayowner",
                             "clusternetworksyncorder", "clusternetworktype", "hasvip", "monitored", "syncnetwork"},
     "networktopologysettings_data": {"objid", "checkpointobjid", "topologycalculationtype"},
     "networkantispoofingsettings_data": {"objid", "checkpointobjid", "performantispoofing",
-                                         "antispoofingaction", "antispoofingtrackingaction", "excludepackets"},
+                                         "antispoofingaction", "antispoofingtrackingaction", "excludepackets",
+                                         "excludednetwork"},
+    "topologysettings_data": {"objid", "checkpointobjid", "type"},
+    "internaltopologysettings_data": {"objid", "checkpointobjid", "dmz", "networkbehind", "specificnetwork"},
+    "jt_network_topology_settings_automatic_topology_data": {
+        "networktopologysettings_objid", "automatictopology_objid",
+    },
+    "jt_network_topology_settings_manual_topology_data": {
+        "networktopologysettings_objid", "manualtopology_objid",
+    },
+    "jt_topology_settings_internal_topology_settings_data": {
+        "topologysettings_objid", "internaltopologysettings_objid",
+    },
+    "securityzonesettings_data": {"objid", "checkpointobjid", "calculatedsecurityzone",
+                                   "securitydefined", "securityzonename", "specificsecurityzone", "type"},
+    "networkqossettings_data": {"objid", "checkpointobjid", "diffserv", "inboundactive",
+                                "inboundcustomrate", "inboundrate", "outboundactive",
+                                "outboundcustomrate", "outboundrate"},
+    "networkmulticastsettings_data": {"objid", "checkpointobjid", "action", "enabled", "mcastaddrrestrict",
+                                      "multicastaddress", "multicastaddresstype", "trackingaction"},
+    **{table: {"networkinterface_objid", field} for table, field in (
+        ("jt_network_interface_anti_spoofing_settings_data", "antispoofingsettings_objid"),
+        ("jt_network_interface_topology_settings_data", "topologysettings_objid"),
+    )},
+    **{table: {"gatewaynetwork_objid", field} for table, field in (
+        ("jt_gateway_network_anti_spoofing_settings_data", "antispoofingsettings_objid"),
+        ("jt_gateway_network_topology_settings_data", "topologysettings_objid"),
+        ("jt_gateway_network_security_zone_settings_data", "securityzonesettings_objid"),
+        ("jt_gateway_network_qos_settings_data", "qossettings_objid"),
+        ("jt_gateway_network_multicast_settings_data", "multicastsettings_objid"),
+    )},
     "threatrulebasesection_data": {"objid", "checkpointobjid", "name"},
     "ct_threat_rule_src_field_srcs_data": {"owner_id", "srcs"},
     "ct_threat_rule_dst_field_dsts_data": {"owner_id", "dsts"},
@@ -148,9 +218,110 @@ _FIELDS = {
     **{table: {"owner_id", field} for table, field in _NAT.items()},
 }
 _FIELDS.update({
+    "iprangenatsetting_data": {"objid", "checkpointobjid", "gateway", "hidebehindgateway", "ip",
+                              "natsettingsenabled", "type_"},
+    "vpncloudconnection_data": {"objid", "checkpointobjid", "community", "gateway", "supportedencryptionsettings"},
+    "ct_vpn_cloud_connection_vpn_cloud_gateway_endpoints_data": {"owner_id", "vpncloudgatewayendpoints"},
+    "checkpointgateway_data": {"objid", "checkpointobjid", "ipaddress", "version", "connectionstate"},
+    "checkpointgateway_blades_data": {"checkpointgateway_objid", "blades"},
+    "gatewayinterface_data": {"objid", "checkpointobjid", "ipaddress", "itfname", "netmask", "networkclass"},
+    "jt_check_point_gateway_gateway_interface_data": {"checkpointgateway_objid", "interfaces_objid"},
+    "networkservices_data": {"objid", "checkpointobjid", "gatewayowner", "dnsprimary", "dnssecondary",
+                             "dnstertiary", "dnssuffix", "ntpserver", "ntpserversecondary", "ntpserveron",
+                             "ntpversion", "ntpversionsecondary", "proxyserveraddress", "proxyserverport"},
+    "host_data": {"objid", "checkpointobjid", "ipaddress"},
+    "network_data": {"objid", "checkpointobjid", "networkaddress", "netmask", "broadcastaddress"},
+    "networkgroup_data": {"objid", "checkpointobjid"},
+    "networkgroup_members_data": {"networkgroup_objid", "members"},
+    **{table: {"objid", "checkpointobjid", "protocol", "ports_first", "ports_last",
+               "sourceports_first", "sourceports_last", "includeinany", "timeout", "enableaggressiveaging",
+               "aggressiveaging_aggressiveag", "aggressiveaging_usedefaultag", *extra}
+       for table, extra in (
+           ("tcpservice_data", {"delayedsyncvalue", "enabletcpresource", "etmenabled", "inspectstreaming",
+                                "synconcluster", "unifiedstreaming", "usedelayedsync"}),
+           ("udpservice_data", {"deleteonreply", "enablereplies", "enablerepliesfromanyport",
+                                "etmenabled", "synconcluster"}),
+       )},
+    **{table: {"objid", "checkpointobjid", "name", "destinationmasklength", "destinationsubnet",
+               "gatewayowner", "nexthopaddress", "nexthoptype", *extra}
+       for table, extra in (("ipv4staticroute_data", {"ping", "rank", "type"}),
+                            ("ipv6staticroute_data", {"nexthopinterface"}))},
+    "fwparseractivationbase_data": {
+        "objid", "checkpointobjid", "dtype", "additionalsettings", "enablepacketcapture",
+        "packetcapture", "showaction", "showimportantmsg", "showlimitedtrack", "showtrack",
+        "track", "action", "defaultaction", "override",
+    },
+    "fwparseractivationpertopic_data": {
+        "objid", "checkpointobjid", "name", "dtype", "activeparser", "additionalsettingstypeselect",
+        "featurespreset", "parsertopic", "parsersconfigcontainer",
+    },
+    "fwparsertopic_data": {"objid", "checkpointobjid", "name", "additionalsettingsclassname",
+                           "aggrtcptimeout", "aggrtcptimeoutenable"},
+    "geoprotectionprofile_data": {"objid", "checkpointobjid", "name", "fixedipsprofile", "blockbycountriessettings"},
+    "simplifiedthreatpolicy_data": {"objid", "checkpointobjid", "name", "threatpreventionmainprofile"},
+    "multiplekeyexchanges_data": {"objid", "checkpointobjid", "name", "cryptographyhash"},
+    "ct_multiple_key_exchanges_ake1_methods_data": {"owner_id", "ake1methods"},
+    "ct_multiple_key_exchanges_ke_methods_data": {"owner_id", "kemethods"},
+    "cpnetworkobject_data": {"objid", "checkpointobjid", "name", "ipaddress4", "ipaddress6", "objecttype",
+                             "acceptsyslogmessages", "forwardevent", "forwardlogs", "logforwardtarget",
+                             "logkeepdaysvalue", "logmaintenanceprofile", "stoploggingonlowspace",
+                             "alertonlowspace", "alertthreshold", "alertunits"},
+    "accessinlinerulebaseentity_data": {"objid", "checkpointobjid", "grandrulebaseowner", "inlinelayerrulebase"},
+    "jt_fw_parser_activation_per_topic_parser_activation_data": {
+        "fwparseractivationpertopic_objid", "parseractivation_objid",
+    },
+    "protectionaggregatorbase_data": {
+        "objid", "checkpointobjid", "name", "dtype", "confidencelevel", "originalobjid",
+        "hasadditionalsettings", "performanceimpact", "protectionclientservertype",
+        "protectionmetatype", "protectiontype", "severity",
+    },
+    "gatewaystaticprofilesconfiguration_data": {
+        "objid", "checkpointobjid", "name", "gateway", "geosettings", "ipsenginesettings", "parsersettings",
+    },
+    "threatpolicy_data": {"objid", "checkpointobjid", "name", "globalpolicy"},
+    "traditionalvpninternal_data": {
+        "objid", "checkpointobjid", "name", "firstlayer", "targetobjid", "traditionalmode",
+    },
+    "activedirectorysettings_data": {"objid", "checkpointobjid", "name", "enablesso"},
+    "adminsettings_data": {
+        "objid", "checkpointobjid", "name", "authenticationmethod", "enableloginexpirationnotification",
+        "enableviewsexpirationnotification",
+    },
+    "appctrlgeneralsettings_data": {
+        "objid", "checkpointobjid", "name", "appfwsessionsupression", "appifwhttpinspectall",
+        "blockwhennorad", "browsetimeenabled", "categorizesearchenginecachedtranslatedpages",
+        "droponprotocolviolation", "enablewebbrowsinglogging", "enforcesafesearch",
+        "excludefromanyrecognized", "holdconnectionstillclassification", "matchanyportwhenblockrule",
+        "urlfsslcnenabled", "urlfsslcnenchttpservicesonly", "urlfsslcnlogenabled",
+        "useservicetodetectsocialnets", "usedstipinsessionkey", "useuserinsessionkey",
+    },
+    "authenticationfaillocksettings_data": {
+        "objid", "checkpointobjid", "name", "autorelease", "autoreleasetimeoutminutes",
+        "lockuseraftermultiplefailures", "maxattemptsbeforelock",
+    },
+    "basemgmtapiprofilesettings_data": {
+        "objid", "checkpointobjid", "name", "acceptedapicallstype", "automaticstart", "maxidletime",
+        "needclientauth", "statson", "usedefaultprofilesettings",
+    },
+    "dataawarenesssettings_data": {
+        "objid", "checkpointobjid", "name", "actonfirstmatch", "allowrequestonfailure",
+        "inspectarchives", "inspecthttpnonstandardports", "inspectionscanmode",
+    },
+    "dataawarenesssettings_supportservices_data": {"dataawarenesssettings_objid", "supportservices"},
+    "ipsupdateusersettings_data": {
+        "objid", "checkpointobjid", "name", "commentprotectionswithdate",
+        "commentprotectionswithversion", "followupprotections",
+    },
+    "enforcesessiondescriptionsettings_data": {
+        "objid", "checkpointobjid", "name", "enforcesessiondescription",
+        "performenforcementonlogon", "performenforcementonpublish", "workingsessionmode",
+    },
+    "idlelogoutsettings_data": {"objid", "checkpointobjid", "name", "idletimeoutthreshold", "restartonidletimeout"},
     "impliedrule_data": {"objid", "checkpointobjid", "name", "impliedposition", "srcs", "dsts", "services",
                          "installontargets", "vpn", "negatesrcs", "negatedsts", "negateservices",
-                         "ruleactionsetting_action", "track", "num"},
+                         "ruleactionsetting_action", "track", "num", "enablecaptiveportal", "enablefirewallsession",
+                         "frequency", "frequencyunit", "frequencyunittype", "matchcriteria", "useaccounting",
+                         "uselogperconnection", "uselogpersession", "alerttype"},
     "tlsrule_data": {"objid", "checkpointobjid", "name", "action", "blades", "certificate", "srcs", "dsts",
                      "svcs", "sitecategories", "installontargets", "src_negated", "dst_negated", "svc_negated",
                      "app_negated", "track", "num"},
@@ -240,6 +411,10 @@ def _copy_text_python(raw: bytes) -> str | None:
 
 
 def _compact(field: str, raw: bytes, *, retain_fwset: bool = False, json_refs: bool = True):
+    if field == "blockbycountriessettings":
+        if len(raw) > 64 * 1024 or raw == b"\\N":
+            return None
+        return compact_geo_settings(_copy_text(raw))
     if field == "fwset":
         if not retain_fwset or raw == b"\\N" or len(raw) > 1024**2:
             return None
@@ -412,7 +587,7 @@ def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | Non
         if count_only:
             buckets[selected][tuple(row.get(field) for field in _REVISION_BUCKET_FIELDS)] += 1
         else:
-            if prune_historical and selected not in {"domainversion", "linkschema"}:
+            if prune_historical and selected not in {"domainversion", "linkschema"} | _UNVERSIONED_EVIDENCE_TABLES:
                 row = prune(row)
             rows[selected].append(row)
 
@@ -450,7 +625,7 @@ def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | Non
                     versions = _domain_versions(rows)
                     # Dumps need not place domainversion before object tables.
                     for table, earlier in rows.items():
-                        if table not in {"domainversion", "linkschema"}:
+                        if table not in {"domainversion", "linkschema"} | _UNVERSIONED_EVIDENCE_TABLES:
                             for i, row in enumerate(earlier):
                                 earlier[i] = prune(row)
                 in_copy = False
@@ -540,7 +715,7 @@ def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | Non
                 if name in _FIELDS or name in _COUNT_ONLY:
                     wanted_schema = _FIELDS.get(name, set()) | {"editingsession", "opid"}
                     wanted_schema |= ({"domainid", "currentversion"} if name == "domainversion" else
-                                      {"objid"} if name == "linkschema" else _REV)
+                                      {"objid"} if name == "linkschema" or name in _UNVERSIONED_EVIDENCE_TABLES else _REV)
                 if not include_fwset:
                     wanted_schema -= {"fwset"}
                 schema_row = _schema_coverage_row(name, match[2], wanted_schema)
@@ -552,7 +727,7 @@ def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | Non
             selected = name
             columns = [col.strip().strip('"') for col in match[2].decode("ascii").split(",")]
             required = ({"domainid", "currentversion"} if name == "domainversion" else
-                        {"objid"} if name == "linkschema" else _REV)
+                        {"objid"} if name == "linkschema" or name in _UNVERSIONED_EVIDENCE_TABLES else _REV)
             if len(columns) != len(set(columns)) or not required.issubset(columns):
                 raise CollectionError("Unsupported Check Point COPY schema.")
             wanted = _FIELDS.get(name, set()) | required | {"editingsession", "opid"}
@@ -560,7 +735,8 @@ def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | Non
                 wanted = wanted - {"fwset"}
             json_table = selected in _JSON_TABLES
             count_only = selected in _COUNT_ONLY
-            indexes = [(i, col, 2 if col == "fwset" else 1 if json_table and col in _JSON_FIELDS else 0)
+            indexes = [(i, col, 2 if col == "fwset" else 1 if col == "blockbycountriessettings"
+                        or json_table and col in _JSON_FIELDS else 0)
                        for i, col in enumerate(columns) if col in wanted]
             native_plan = [(i, field, mode if mode else 3 if field in _ENUM_FIELDS else 4 if field == "comments" else 0)
                            for i, field, mode in indexes]
@@ -665,8 +841,8 @@ def _select_revisions(rows, totals, buckets):
     for table, total in sorted(totals.items()):
         if table == "domainversion":
             continue
-        if table == "linkschema":
-            # This metadata table has no revision columns in the supported dump.
+        if table == "linkschema" or table in _UNVERSIONED_EVIDENCE_TABLES:
+            # These metadata/state tables have no revision columns in the supported dump.
             identities = Counter(row.get("objid") for row in rows[table] if row.get("objid"))
             active[table] = [row for row in rows[table] if identities.get(row.get("objid")) == 1]
             summary.append({"type": "backup-candidate-table-count", "name": table, "total_rows": total,
@@ -810,7 +986,9 @@ def read_management_bundle(stream: BinaryIO) -> tuple[list[dict], list[dict]]:
     # that a gateway owner is a reported gateway (it may be a host).
     # Keep bounded source records without merging into managed interfaces.
     for table in ("gatewaynetwork_data", "networkinterface_data",
-                  "networktopologysettings_data", "networkantispoofingsettings_data"):
+                  "networktopologysettings_data", "networkantispoofingsettings_data",
+                  "topologysettings_data", "internaltopologysettings_data",
+                  "securityzonesettings_data", "networkqossettings_data", "networkmulticastsettings_data"):
         for row in active.get(table, ()):
             if len(summary) >= MAX_INVENTORY:
                 raise CollectionError("Check Point candidate inventory exceeds the record limit.")
@@ -823,10 +1001,96 @@ def read_management_bundle(stream: BinaryIO) -> tuple[list[dict], list[dict]]:
                                   if key in _FIELDS[table] - {"objid", "checkpointobjid", "name"}
                                   and value is not None},
             })
+    for table, version in (("ipv4staticroute_data", 4), ("ipv6staticroute_data", 6)):
+        for row in active.get(table, ()):
+            if len(summary) >= MAX_INVENTORY:
+                raise CollectionError("Check Point candidate inventory exceeds the record limit.")
+            fields, unparsed = {}, []
+            for field in sorted(_FIELDS[table] - {"objid", "checkpointobjid", "name"}):
+                value = row.get(field)
+                if value is None:
+                    continue
+                valid = False
+                if field in {"destinationsubnet", "nexthopaddress"}:
+                    try:
+                        valid = ipaddress.ip_address(value).version == version
+                    except ValueError:
+                        pass
+                elif field == "destinationmasklength":
+                    valid = isinstance(value, str) and bool(re.fullmatch(r"[0-9]{1,3}", value)) and int(value) <= (32 if version == 4 else 128)
+                elif field == "gatewayowner":
+                    valid = isinstance(value, str) and bool(_UUID.fullmatch(value))
+                elif field == "nexthopinterface":
+                    valid = isinstance(value, str) and bool(re.fullmatch(r"[A-Za-z0-9_.:/-]{1,80}", value))
+                else:
+                    valid = isinstance(value, str) and bool(re.fullmatch(r"(?:[tf]|-?[0-9]{1,12}|[A-Za-z_][A-Za-z0-9_]{0,79})", value))
+                if valid:
+                    fields[field] = value
+                else:
+                    unparsed.append(field)
+            summary.append({
+                "type": "backup-candidate-route-record", "name": row.get("name") or row.get("objid") or table,
+                "uid": row.get("objid"), "domainid": row.get("domainid"), "source_table": table,
+                "source_fields": fields, "unparsed_fields": sorted(unparsed),
+                "semantics": "management-route-candidate-not-live-routing",
+            })
     placements = defaultdict(list)
+    awareness_services = defaultdict(list)
+    awareness_owners = {(row.get("domainid"), row.get("objid"))
+                        for row in active.get("dataawarenesssettings_data", ()) if row.get("objid")}
+    awareness_counts = Counter()
+    for link in active.get("dataawarenesssettings_supportservices_data", ()):
+        key = (link.get("domainid"), link.get("dataawarenesssettings_objid"))
+        target = link.get("supportservices")
+        if key not in awareness_owners or not isinstance(target, str) or not _UUID.fullmatch(target):
+            awareness_counts["unresolved_links"] += 1
+            continue
+        if len(awareness_services[key]) >= MAX_REFERENCES or awareness_counts["linked_occurrences"] >= 100_000:
+            raise CollectionError("Check Point data awareness references exceed the record limit.")
+        awareness_services[key].append(target)
+        awareness_counts["linked_occurrences"] += 1
+    if awareness_counts:
+        summary.append({"type": "backup-data-awareness-link-coverage", "name": "data-awareness-support-services",
+                        "counts": dict(awareness_counts), "semantics": "scoped-candidate-links-unverified"})
+    parser_links = defaultdict(list)
+    parser_counts = Counter()
+    parser_topics = {(r.get("domainid"), r.get("objid"))
+                     for r in active.get("fwparseractivationpertopic_data", ()) if r.get("objid")}
+    parser_activations = {(r.get("domainid"), r.get("objid"))
+                          for r in active.get("fwparseractivationbase_data", ()) if r.get("objid")}
+    for link in active.get("jt_fw_parser_activation_per_topic_parser_activation_data", ()):
+        domain = link.get("domainid")
+        owner, target = link.get("fwparseractivationpertopic_objid"), link.get("parseractivation_objid")
+        if (domain, owner) not in parser_topics or (domain, target) not in parser_activations:
+            parser_counts["unresolved_links"] += 1
+            continue
+        if len(parser_links[(domain, owner)]) >= MAX_REFERENCES or parser_counts["linked_occurrences"] >= 100_000:
+            raise CollectionError("Check Point parser activation references exceed the record limit.")
+        parser_links[(domain, owner)].append(target)
+        parser_counts["linked_occurrences"] += 1
+    if parser_counts:
+        summary.append({"type": "backup-parser-activation-link-coverage", "name": "parser-activation-links",
+                        "counts": dict(parser_counts), "semantics": "scoped-candidate-links-unverified"})
+    cloud_links, cloud_counts = defaultdict(list), Counter()
+    cloud_connections = {(r.get("domainid"), r.get("objid")) for r in active.get("vpncloudconnection_data", ())}
+    cloud_gateways = {(r.get("domainid"), r.get("objid")) for r in active.get("vpncloudgateway_data", ())}
+    for link in active.get("ct_vpn_cloud_connection_vpn_cloud_gateway_endpoints_data", ()):
+        domain, owner, target = link.get("domainid"), link.get("owner_id"), link.get("vpncloudgatewayendpoints")
+        if (not all(isinstance(v, str) and _UUID.fullmatch(v) for v in (domain, owner, target))
+                or (domain, owner) not in cloud_connections or (domain, target) not in cloud_gateways):
+            cloud_counts["unresolved_links"] += 1
+            continue
+        if len(cloud_links[(domain, owner)]) >= MAX_REFERENCES or cloud_counts["linked_occurrences"] >= 100_000:
+            raise CollectionError("Check Point VPN cloud references exceed the record limit.")
+        cloud_links[(domain, owner)].append(target)
+        cloud_counts["linked_occurrences"] += 1
+    if cloud_counts:
+        summary.append({"type": "backup-vpn-cloud-link-coverage", "name": "vpn-cloud-endpoint-links",
+                        "counts": dict(cloud_counts), "semantics": "scoped-candidate-links-unverified"})
     owners = {(row.get("domainid"), row.get("objid")): (table, row.get("name"))
               for table in ("impliedrulebase_data", "mobileapplicationsrulebase_data", "mobileprofilerulebase_data",
-                            "tlsinspectionrulebase_data", "threatrulebase_data", "natrulebase_data", "accessctrlrulebase_data")
+                            "tlsinspectionrulebase_data", "threatrulebase_data", "natrulebase_data",
+                            "natsharedsection_data", "accessctrlrulebase_data")
               for row in active.get(table, ()) if row.get("objid")}
     for placement in active.get("rulebaseentitylocalinstance_data", ()):
         if placement.get("entity"):
@@ -839,24 +1103,183 @@ def read_management_bundle(stream: BinaryIO) -> tuple[list[dict], list[dict]]:
             if owner:
                 evidence["owner_table"], evidence["owner_name"] = owner
             placements[(placement.get("domainid"), placement["entity"])].append(evidence)
+    exchange_keys = Counter((r.get("domainid"), r.get("objid")) for r in active.get("multiplekeyexchanges_data", ()))
+    exchange_links = defaultdict(lambda: defaultdict(list))
+    exchange_count = 0
+    for table, field in (("ct_multiple_key_exchanges_ake1_methods_data", "ake1methods"),
+                         ("ct_multiple_key_exchanges_ke_methods_data", "kemethods")):
+        for link in active.get(table, ()):
+            key = (link.get("domainid"), link.get("owner_id"))
+            target = link.get(field)
+            if exchange_keys[key] != 1 or not isinstance(target, str) or not _UUID.fullmatch(target):
+                continue
+            exchange_count += 1
+            if exchange_count > 100_000 or len(exchange_links[key][field]) >= MAX_REFERENCES:
+                raise CollectionError("Check Point key-exchange references exceed the record limit.")
+            exchange_links[key][field].append(target)
+    topics = parser_topic_index(active.get("dleobjectderef_data", ()))
+    shared_domains = {domain for domain, rank in _BUILTIN_DOMAIN_PRIORITY.items() if rank in (1, 2, 3)}
+    data_domains = {r.get("objid") for r in active.get("domainbase_data", ())
+                    if r.get("domaintype") == "DATADOMAIN" and r.get("objid")}
     for table in sorted(_SECURITY_INVENTORY):
         for row in active.get(table, ()):
             fields = {key: value for key, value in row.items()
                       if key in _FIELDS[table] - {"objid", "checkpointobjid", "name"} and value is not None}
+            unparsed = []
+            if table in {"multiplekeyexchanges_data", "geoprotectionprofile_data", "cpnetworkobject_data",
+                         "fwparsertopic_data", "simplifiedthreatpolicy_data"}:
+                fields, unparsed = validate_policy_fields(table, fields)
+            if table == "multiplekeyexchanges_data":
+                fields.update(exchange_links.get((row.get("domainid"), row.get("objid")), {}))
+            if table in _GLOBAL_SECURITY_SETTINGS:
+                unparsed = [key for key, value in fields.items()
+                            if not isinstance(value, str) or not (
+                                re.fullmatch(r"(?:[tf]|-?[0-9]{1,12})", value)
+                                or table == "enforcesessiondescriptionsettings_data"
+                                and key == "workingsessionmode" and re.fullmatch(r"[A-Za-z0-9_-]{1,80}", value))]
+                fields = {key: value for key, value in fields.items() if key not in unparsed}
+            if table in {"gatewaystaticprofilesconfiguration_data", "threatpolicy_data", "traditionalvpninternal_data"}:
+                unparsed = [key for key, value in fields.items() if not isinstance(value, str)
+                            or not (value in ("t", "f") or _UUID.fullmatch(value) or re.fullmatch(r"-?[0-9]{1,12}", value))]
+                fields = {key: value for key, value in fields.items() if key not in unparsed}
+            if table in {"fwparseractivationbase_data", "fwparseractivationpertopic_data", "protectionaggregatorbase_data"}:
+                unparsed = [key for key, value in fields.items()
+                            if not isinstance(value, str) or not (
+                                value in ("t", "f") or _UUID.fullmatch(value)
+                                or re.fullmatch(r"-?[0-9]{1,12}", value)
+                                or key == "dtype" and re.fullmatch(r"[A-Za-z0-9_]{1,80}", value))]
+                fields = {key: value for key, value in fields.items() if key not in unparsed}
+            if table in {"threatrulebase_data", "threatrule_data"}:
+                for field in sorted({"defaultlayer", "ipslayer", "sharedlayer", "numformat",
+                                     "parentrulefordomainpolicy", "numhierarchical"} & fields.keys()):
+                    value = fields[field]
+                    if not isinstance(value, str) or not (
+                        value in ("t", "f") or _UUID.fullmatch(value) or re.fullmatch(r"-?[0-9]{1,12}", value)
+                        or field == "numformat" and re.fullmatch(r"[A-Za-z0-9_-]{1,80}", value)
+                    ):
+                        unparsed.append(field)
+                        del fields[field]
+            if table in {"iprangenatsetting_data", "vpncloudconnection_data"}:
+                for field, value in list(fields.items()):
+                    valid = False
+                    if isinstance(value, str):
+                        if field == "ip":
+                            try:
+                                valid = bool(ipaddress.ip_address(value))
+                            except ValueError:
+                                pass
+                        else:
+                            valid = bool(_UUID.fullmatch(value) or re.fullmatch(r"(?:[tf]|-?[0-9]{1,12})", value)
+                                         or field == "type_" and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", value))
+                    if not valid:
+                        unparsed.append(field)
+                        del fields[field]
+            if table == "vpncloudconnection_data" and (key := (row.get("domainid"), row.get("objid"))) in cloud_links:
+                fields["vpncloudgatewayendpoints"] = cloud_links[key]
+            if table == "fwparseractivationpertopic_data" and (key := (row.get("domainid"), row.get("objid"))) in parser_links:
+                fields["parseractivation_candidates"] = parser_links[key]
+            if table == "fwparseractivationpertopic_data":
+                topic = parser_topic_candidate(topics, row.get("parsertopic"), row.get("domainid"), shared_domains)
+                if topic:
+                    fields["parser_topic_candidate"] = topic
+                elif topic := parser_topic_data_domain_evidence(
+                    topics, row.get("parsertopic"), row.get("domainid"), data_domains,
+                ):
+                    fields["parser_topic_cross_domain_evidence"] = topic
+            if table == "dataawarenesssettings_data" and (domain_key := (row.get("domainid"), row.get("objid"))) in awareness_services:
+                fields["supportservices"] = awareness_services[domain_key]
             summary.append({
                 "type": "backup-candidate-security-record", "name": row.get("name") or row.get("objid") or table,
                 "uid": row.get("objid"), "checkpoint_uid": row.get("checkpointobjid"),
                 "domainid": row.get("domainid"), "source_table": table,
                 "semantics": "unverified",
                 "source_fields": fields,
+                **({"unparsed_fields": unparsed} if unparsed else {}),
                 "placement_candidates": placements.get((row.get("domainid"), row.get("objid")), []),
             })
+    if len(summary) > MAX_INVENTORY:
+        raise CollectionError("Check Point candidate inventory exceeds the record limit.")
+    _append_state_and_metadata_evidence(active, summary)
     if len(summary) > MAX_INVENTORY:
         raise CollectionError("Check Point candidate inventory exceeds the record limit.")
     responses = build_management_responses(active, diagnostics=summary)
     if len(summary) > MAX_INVENTORY:
         raise CollectionError("Check Point candidate inventory exceeds the record limit.")
     return summary, responses
+
+
+def _append_state_and_metadata_evidence(active: dict[str, list[dict]], summary: list[dict]) -> None:
+    """Append safe, bounded publish/install/tag/folder evidence without secrets or PII."""
+    # Domain publish state summary from domainworksession (unversioned state table).
+    ws_by_domain: dict[str, dict] = {}
+    for row in active.get("domainworksession", ()):
+        dom = row.get("domainid") or "unknown"
+        entry = ws_by_domain.setdefault(dom, {
+            "total_sessions": 0, "published_sessions": 0, "in_work_sessions": 0,
+            "latest_publish_number": None, "latest_publish_time": None,
+        })
+        entry["total_sessions"] += 1
+        if str(row.get("state") or "").upper() == "PUBLISHED":
+            entry["published_sessions"] += 1
+        if row.get("inwork") == "t":
+            entry["in_work_sessions"] += 1
+        pub_num = row.get("publishnumber")
+        if isinstance(pub_num, str) and pub_num.isdigit():
+            val = int(pub_num)
+            if entry["latest_publish_number"] is None or val > entry["latest_publish_number"]:
+                entry["latest_publish_number"] = val
+        pub_time = row.get("publishtime")
+        if isinstance(pub_time, str) and pub_time:
+            if entry["latest_publish_time"] is None or pub_time > entry["latest_publish_time"]:
+                entry["latest_publish_time"] = pub_time
+    for dom, stats in sorted(ws_by_domain.items()):
+        if len(summary) >= MAX_INVENTORY:
+            break
+        summary.append({
+            "type": "backup-domain-publish-evidence",
+            "name": dom,
+            "domainid": dom,
+            "counts": stats,
+            "semantics": "unversioned-session-state-not-effective-policy",
+        })
+
+    # Policy installation evidence summary (no initiating user names retained).
+    install_rows = active.get("installstatus", ())
+    install_responses = active.get("installpolicyresponse", ())
+    if (install_rows or install_responses) and len(summary) < MAX_INVENTORY:
+        by_target = Counter()
+        latest_date = None
+        for row in install_rows:
+            if target := row.get("target"):
+                by_target[str(target)] += 1
+            dt = row.get("installdate")
+            if isinstance(dt, str) and dt and (latest_date is None or dt > latest_date):
+                latest_date = dt
+        by_status = Counter(str(r.get("statuscode")) for r in install_responses if r.get("statuscode") is not None)
+        summary.append({
+            "type": "backup-install-status-evidence",
+            "name": "cpm-install-evidence",
+            "counts": {
+                "installstatus_rows": len(install_rows),
+                "installpolicyresponse_rows": len(install_responses),
+                "unique_targets": len(by_target),
+                "latest_install_date": latest_date,
+                "status_codes": dict(by_status.most_common(16)),
+            },
+            "semantics": "historical-install-state-not-verified-running-policy",
+        })
+
+    # Tag and folder metadata counts per domain.
+    for table, ev_type in (("tag_data", "backup-tag-inventory-evidence"), ("folder_data", "backup-folder-inventory-evidence")):
+        rows = active.get(table, ())
+        if rows and len(summary) < MAX_INVENTORY:
+            by_dom = Counter(row.get("domainid") or "unknown" for row in rows)
+            summary.append({
+                "type": ev_type,
+                "name": table,
+                "counts": {"total_rows": len(rows), "by_domain": dict(sorted(by_dom.items()))},
+                "semantics": "candidate-metadata-only",
+            })
 
 
 def read_management_inventory(stream: BinaryIO) -> list[dict]:

@@ -89,10 +89,22 @@ test('mutable entry points are never stored; asset revalidation retains cache po
       assert.equal(response.headers.get('Cache-Control'), 'no-store', path);
       verifyHeaders(response);
     }
-    for (const path of ['/assets/app-hash.js', '/runtime/core.wasm', '/engine/hash/bootstrap.js', '/lifecycle/fortigate_lifecycle.json']) {
+    for (const path of ['/runtime/core.wasm', '/lifecycle/fortigate_lifecycle.json', '/fonts/dm-sans.ttf', '/assets/unhashed.js']) {
       const { env } = fixture(status);
       const response = await worker.fetch(request(path, 'MY'), env);
       assert.equal(response.headers.get('Cache-Control'), 'private, no-cache', path);
+    }
+    for (const path of [
+      '/assets/app-BbcYbmeC.js',
+      '/assets/index-D_2SX_wg.css',
+      '/assets/fortigate-T56S6SJF.png',
+      '/runtime/pyodide-314.0.8-0123456789abcdef/pyodide.asm.wasm',
+      '/packages/core-0123456789abcdef.zip',
+      '/engine/0123456789abcdef0123/bootstrap.js',
+    ]) {
+      const { env } = fixture(status);
+      const response = await worker.fetch(request(path, 'MY'), env);
+      assert.equal(response.headers.get('Cache-Control'), 'private, max-age=31536000, immutable', path);
     }
   }
   const { env } = fixture(404);

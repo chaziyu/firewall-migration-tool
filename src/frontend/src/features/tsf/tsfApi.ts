@@ -1,3 +1,4 @@
+import { getDesktopApi } from '../../platform/desktop/bridge'
 import type { ExportDownload } from '../../platform/desktop/transfers'
 import { apiFetch, postBlob, postForm, postJson, RequestError } from '../../api/client'
 import { browserArchiveRuntime, mountBrowserArchive } from '../source/browserArchive'
@@ -36,8 +37,23 @@ export async function getJson<T>(path: string, signal?: AbortSignal): Promise<T>
   return data as T
 }
 
-export function uploadTsfArchive(file: File, signal?: AbortSignal): Promise<TsfUploadResponse> {
+export async function uploadTsfArchive(file: File, signal?: AbortSignal): Promise<TsfUploadResponse> {
   if (browserArchiveRuntime) return mountBrowserArchive<TsfUploadResponse>(file, 'tsf', signal)
+  const register = getDesktopApi()?.register_archive
+  if (register) {
+    const token = await register(file, 'tsf')
+    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError')
+    if (token) {
+      // A registration can be consumed only once. Never replay it on HTTP 429.
+      const response = await fetch('/api/tsf/open-local', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ file_token: token }), signal,
+      })
+      const data = await response.json().catch(() => null)
+      if (!response.ok || data?.success !== true || !data.job_id) throw new RequestError(data, response.status)
+      return data as TsfUploadResponse
+    }
+  }
   const form = new FormData()
   form.append('file', file)
   return postForm<TsfUploadResponse>('/api/tsf/upload', form)

@@ -1,6 +1,7 @@
 #include "webview_host.h"
 
 #include "desktop_version.h"
+#include "../bridge/js_bridge.h"
 #include "../diagnostics/trace.h"
 #include "../utilities/com_callback.h"
 #include "../utilities/encoding.h"
@@ -13,6 +14,24 @@
 #include <string_view>
 
 namespace fwmigrate::launcher {
+
+static fs::path SelectedWebViewFile(ICoreWebView2WebMessageReceivedEventArgs* args) {
+    using Microsoft::WRL::ComPtr;
+    ComPtr<ICoreWebView2WebMessageReceivedEventArgs2> extended;
+    ComPtr<ICoreWebView2ObjectCollectionView> objects;
+    ComPtr<IUnknown> object;
+    ComPtr<ICoreWebView2File> file;
+    UINT32 count = 0;
+    if (FAILED(args->QueryInterface(IID_PPV_ARGS(&extended))) ||
+        FAILED(extended->get_AdditionalObjects(&objects)) || !objects ||
+        FAILED(objects->get_Count(&count)) || count != 1 ||
+        FAILED(objects->GetValueAtIndex(0, &object)) || !object || FAILED(object.As(&file))) return {};
+    PWSTR path = nullptr;
+    if (FAILED(file->get_Path(&path)) || !path) return {};
+    fs::path selected(path);
+    CoTaskMemFree(path);
+    return selected;
+}
 
 std::string MakeTempUserDataDirPath() {
     wchar_t tempPath[MAX_PATH] = {};
@@ -316,7 +335,7 @@ void InitializeWebView2(AppState& app) {
     if (ok) entry.resolve(payload);
     else entry.reject(new Error(typeof payload === 'string' ? payload : 'Desktop bridge error'));
   };
-  function invoke(method, params) {
+  function invoke(method, params, file) {
     return new Promise(function(resolve, reject) {
       const id = nextId++;
       pending.set(id, { resolve: resolve, reject: reject });
@@ -326,7 +345,13 @@ void InitializeWebView2(AppState& app) {
         reject(new Error('Desktop bridge message exceeds the size limit'));
         return;
       }
-      window.chrome.webview.postMessage(message);
+      try {
+        if (file) window.chrome.webview.postMessageWithAdditionalObjects(message, [file]);
+        else window.chrome.webview.postMessage(message);
+      } catch (error) {
+        pending.delete(id);
+        reject(error);
+      }
     });
   }
   window.pywebview = {
@@ -340,6 +365,11 @@ void InitializeWebView2(AppState& app) {
       open_file: function(accept) {
         return invoke('open_file', { accept: typeof accept === 'string' ? accept : '' });
       },
+      register_archive: typeof window.chrome.webview.postMessageWithAdditionalObjects === 'function'
+        ? function(file, purpose) {
+            return invoke('register_archive', { purpose: purpose, name: file.name, size: file.size,
+              modified: file.lastModified }, file);
+          } : undefined,
       open_fmc_backup: function() {
         return invoke('open_file', { purpose: 'fmc' });
       },
@@ -414,7 +444,7 @@ void InitializeWebView2(AppState& app) {
                                         CoTaskMemFree(rawMsg);
                                         return;
                                     }
-                                    auto* payload = new std::string(WideToUtf8(rawMsg));
+                                    auto* payload = new BridgeMessage{WideToUtf8(rawMsg), SelectedWebViewFile(args)};
                                     CoTaskMemFree(rawMsg);
                                     if (!PostMessageW(app.hwnd, WM_APP_BRIDGE_CALL, 0, reinterpret_cast<LPARAM>(payload))) {
                                         delete payload;

@@ -16,6 +16,13 @@ if [[ ! -x "$cache/venv/bin/python" ]]; then
 fi
 export PATH="$cache/venv/bin:$PATH"
 unset PYODIDE_ROOT
+if ! python -m pip --version >/dev/null 2>&1; then
+    if command -v uv >/dev/null 2>&1; then
+        uv pip install --python "$cache/venv/bin/python" pip
+    else
+        python -m ensurepip --upgrade
+    fi
+fi
 pin=$(python -c 'from scripts.build.build_wasm_exts import PYODIDE_BUILD_VERSION; print(PYODIDE_BUILD_VERSION)')
 if ! python -c 'import sys; from importlib.metadata import version; assert version("pyodide-build") == sys.argv[1]' "$pin" 2>/dev/null; then
     python -m pip install "pyodide-build==$pin"

@@ -124,14 +124,18 @@ export function policyDefaultColumns(rows: ReportRow[], available: string[], ven
   }
   if (vendor === 'juniper_srx' && !summarized && restricted('dynamic_applications')) extra.push('dynamic_applications')
   if (vendor === 'cisco_ftd') {
-    for (const key of (summarized ? ['unsupported_conditions'] : ['applications', 'unsupported_conditions'])) if (restricted(key, key === 'unsupported_conditions' ? [] : ANY)) extra.push(key)
-    for (const key of ['acl_status']) if (has(key) && rows.some(row => hasReportedValue(row[key]))) extra.push(key)
+    const fmcBackup = rows.some(row => Object.hasOwn(row, 'native_rule_id'))
+    for (const key of (summarized ? (fmcBackup ? [] : ['unsupported_conditions']) : ['applications', 'unsupported_conditions'])) {
+      if (restricted(key, key === 'applications' ? ANY : [])) extra.push(key)
+    }
+    if (!fmcBackup && has('acl_status') && rows.some(row => hasReportedValue(row.acl_status))) extra.push('acl_status')
   }
   if (vendor === 'checkpoint') {
     for (const key of (summarized ? ['inline_layer'] : ['vpn', 'install_on', 'inline_layer'])) {
       // An installation target can be meaningful even when named 'Policy Targets'.
       if (restricted(key, key === 'install_on' || key === 'inline_layer' ? [] : ANY)) extra.push(key)
     }
+    if (activeFlag('backup_captive_portal_enabled')) extra.push('backup_captive_portal_enabled')
   }
   if (vendor === 'cisco_asa' && rows.some(row => hasReportedValue(row.source_sequence) || hasReportedValue(row.source_order))) {
     core.splice(0, 1, ...(rows.some(row => hasReportedValue(row.source_sequence)) ? ['source_sequence'] : []),

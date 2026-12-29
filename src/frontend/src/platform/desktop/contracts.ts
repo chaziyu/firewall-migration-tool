@@ -67,6 +67,7 @@ export interface PyWebViewApi {
   download_file?: (filename: string, contentBase64: string) => Promise<DesktopSaveResult>
   save_file?: (filename: string, contentBase64: string) => Promise<DesktopSaveResult>
   open_file?: (accept?: string) => Promise<DesktopOpenResult>
+  register_archive?: (file: File, purpose: 'fmc' | 'checkpoint' | 'tsf') => Promise<string>
   open_fmc_backup?: () => Promise<DesktopOpenResult>
   install_update?: (attemptId: string) => Promise<DesktopUpdateResult>
   update_check?: () => Promise<DesktopUpdateCheckResult>

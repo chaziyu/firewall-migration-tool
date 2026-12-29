@@ -121,25 +121,11 @@ if not defined APP_VERSION goto :failed
 "%PYTHON%" -c "from importlib.metadata import version; v = version('firewall-migration-tool'); raise SystemExit(0 if v == '%APP_VERSION%' else f'Package metadata version {v} does not match installer version %APP_VERSION%.')"
 if errorlevel 1 goto :failed
 
-if "%USE_BUILD_CACHE%"=="1" (
-    "%PYTHON%" scripts\build\desktop_build_state.py check --state "%INSTALLER_BUILD%\frontend.fingerprint"
-    if not errorlevel 1 (
-        echo Skipping frontend build in %MODE% mode ^(fingerprint matches^).
-        goto :frontend_ready
-    )
-)
-
-echo Building frontend production bundle...
-call npm --prefix src\frontend ci
-if errorlevel 1 goto :failed
-call npm --prefix src\frontend run build
-if errorlevel 1 goto :failed
-
-if not exist "src\frontend\dist\index.html" (
-    echo Frontend build did not produce src\frontend\dist\index.html.
-    goto :failed
-)
-"%PYTHON%" scripts\build\desktop_build_state.py write --state "%INSTALLER_BUILD%\frontend.fingerprint"
+set "FRONTEND_OUT=%INSTALLER_BUILD%\frontend_dist"
+set "FRONTEND_PREP_ARGS=--target desktop --out-dir "%FRONTEND_OUT%" --state "%INSTALLER_BUILD%\frontend.fingerprint""
+if "%USE_BUILD_CACHE%"=="0" set "FRONTEND_PREP_ARGS=%FRONTEND_PREP_ARGS% --force-deps --force-build"
+echo Preparing desktop frontend ^(mode %MODE%^)...
+"%PYTHON%" scripts\build\prepare_frontend.py %FRONTEND_PREP_ARGS%
 if errorlevel 1 goto :failed
 
 :frontend_ready
@@ -229,7 +215,7 @@ mkdir "%STAGE_DIR%\backend"
 if errorlevel 1 goto :failed
 xcopy /E /I /Q /Y "%INSTALLER_BUILD%\pyinstaller_dist\fwmigrate-server\*" "%STAGE_DIR%\backend\" >nul
 if errorlevel 1 goto :failed
-xcopy /E /I /Q /Y "%ROOT%\src\frontend\dist\*" "%STAGE_DIR%\frontend_dist\" >nul
+xcopy /E /I /Q /Y "%FRONTEND_OUT%\*" "%STAGE_DIR%\frontend_dist\" >nul
 if errorlevel 1 goto :failed
 
 echo.

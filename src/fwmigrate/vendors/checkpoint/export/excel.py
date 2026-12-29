@@ -13,6 +13,7 @@ from fwmigrate.sanitization.secret_redaction import sanitize_source_attributes
 from fwmigrate.source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
 from fwmigrate.source_reporting.options import ExcelExportProfile
 from fwmigrate.source_reporting.cell_values import has_reported_value
+from fwmigrate.source_reporting.excel_topology import topology_rows
 from fwmigrate.source_reporting.excel_style import _LINK_FONT, append_report_row, excel_safe_value, finish_report_workbook, write_report_summary, write_compact_report_sheet
 from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
 from fwmigrate.source_reporting.engineer_excel import write_findings_summary
@@ -81,7 +82,7 @@ _SOURCE_PREFERRED = {
     "Gaia Interfaces": ("name", "routing_instance", "state", "ipv4_address", "mask_length", "mtu", "bond_members", "bond_mode"),
     "Hosts": ("name", "domain", "object_type", "ipv4_address", "ipv6_address", "comments", "nat_settings", "domain_uid", "uid"),
     "Networks": ("name", "domain", "object_type", "subnet4", "mask_length4", "subnet6", "mask_length6", "comments", "nat_settings", "domain_uid", "uid"),
-    "Access Rules": ("name", "domain", "package", "layer", "order", "rule_number", "enabled", "source", "destination", "service", "services_and_applications", "content", "content_negate", "action", "inline_layer", "install_on", "domain_uid", "uid", "package_uid", "layer_uid"),
+    "Access Rules": ("name", "domain", "package", "layer", "order", "rule_number", "enabled", "source", "destination", "service", "services_and_applications", "content", "content_negate", "action", "inline_layer", "install_on", "backup_captive_portal_enabled", "domain_uid", "uid", "package_uid", "layer_uid"),
     "NAT Rules": ("name", "domain", "package", "layer", "order", "rule_number", "enabled", "original_source", "original_destination", "original_service", "translated_source", "translated_destination", "translated_service", "method", "hide_behind", "install_on", "domain_uid", "uid", "package_uid", "layer_uid"),
     "HTTPS Inspection Rules": ("name", "domain", "layer", "section_path", "rule_number", "enabled", "source", "destination", "service", "site_categories", "action", "blades", "track", "install_on", "uid"),
     "Implied Rules": ("name", "domain", "layer", "section_path", "position_code", "enabled", "source", "destination", "service", "action", "track", "install_on", "uid"),
@@ -279,7 +280,38 @@ def _derived_rows(result: Any, sheet: str):
                  "source sequence" if e.ordering_verified else "unverified backup row sequence",
                  e.source_rule.raw_extra.get("backup-position")) for e in result.derived.policy_traversal.entries]
     if sheet == "Interfaces":
-        return [(v.device_name, v.device_kind, v.interface_name, v.resolved_zone_name, v.zone_assignment_source,
+        from ..relationships.interface_topology_projection import build_checkpoint_topology_rows
+        from ..web_report.shared import build_domain_names, display_scope
+
+        domain_names = build_domain_names(result.config)
+        records = build_checkpoint_topology_rows([
+            {"name": v.interface_name, "device_uid": v.device_uid,
+             "device": v.device_name or getattr(v.gaia_source, "gateway", None),
+             "gateway_uid": getattr(v.gaia_source, "gateway_uid", None),
+             "cluster_member": getattr(v.gaia_source, "cluster_member", None),
+             "scope": display_scope(getattr(v.management_source or v.gaia_source, "domain", None),
+                                    getattr(v.management_source or v.gaia_source, "domain_uid", None), domain_names),
+             "parent": getattr(v.gaia_source, "parent_interface", None),
+             "aggregate_members": getattr(v.gaia_source, "bond_members", None),
+             "kind": ("bond" if getattr(v.gaia_source, "bond_members", None)
+                      else "vlan" if getattr(v.gaia_source, "vlan_id", None) is not None
+                      else getattr(v.management_source, "interface_type", None)),
+             "_view": v}
+            for v in result.derived.interface_views.views
+        ])
+
+        def project(row):
+            v = row.get("_view")
+            if v is None:
+                return (
+                    row.get("device"), row.get("device_kind"), row.get("display_name") or row.get("name"),
+                    None, None, False, False,
+                    "; ".join(row.get("topology_issues") or ()),
+                    None, None, None, None, None, None, None, None, None, None,
+                    None, None, None, None, None, None, None, None, None, None,
+                    None, None, None, None, None, None, None, None, None, None,
+                )
+            return (v.device_name, v.device_kind, v.interface_name, v.resolved_zone_name, v.zone_assignment_source,
                  v.management_source_present, v.gaia_source_present, "; ".join(i.message for i in v.issues),
                  v.explicit_ipv4, v.explicit_ipv6, getattr(v.gaia_source, "state", None),
                  getattr(v.gaia_source, "parent_interface", None), getattr(v.gaia_source, "vlan_id", None),
@@ -299,8 +331,14 @@ def _derived_rows(result: Any, sheet: str):
                  getattr(v.gaia_source, "bond_mii_interval", None), getattr(v.gaia_source, "bond_up_delay", None),
                  getattr(v.gaia_source, "bond_down_delay", None), getattr(v.gaia_source, "bond_primary", None),
                  getattr(v.gaia_source, "duplicity", None),
-                 getattr(v.management_source, "backup_native_interface_evidence", None))
-                for v in result.derived.interface_views.views]
+                 getattr(v.management_source, "backup_native_interface_evidence", None),
+                 getattr(v.management_source, "backup_normalized_interface_evidence", None))
+
+        return topology_rows(
+            records, project, identity=lambda row: row.get("topology_id"),
+            parent=lambda row: row.get("topology_parent_id"), kind=lambda row: row.get("kind"),
+            issues=lambda row: row["_view"].issues if row.get("_view") is not None else row.get("topology_issues") or (),
+        )
     if sheet == "VPN Community Inspector":
         return [(v.community_name, v.community_type, v.member_gateways, v.member_clusters,
                  v.member_interoperable_devices, v.center_members, v.satellite_members,
@@ -400,6 +438,12 @@ def export_checkpoint_excel(
                       ("Permission-Denied Collection Operations", result.source_metadata.permission_denied_count),
                       ("Export Limitations", "FAST omits Source Inventory; collection and derived coverage remain available." if profile is ExcelExportProfile.FAST else "FULL includes Source Inventory and all available collection and derived coverage.")),
         )
+        if profile is ExcelExportProfile.FULL:
+            from ..diagnostics import checkpoint_coverage_rows, checkpoint_inventory_rows
+            from fwmigrate.source_reporting.diagnostic_excel import write_diagnostic_coverage, write_diagnostic_inventory
+
+            write_diagnostic_coverage(workbook, checkpoint_coverage_rows(result.source_inventory))
+            write_diagnostic_inventory(workbook, checkpoint_inventory_rows(result.source_inventory))
         finish_report_workbook(workbook)
         if hasattr(output, "write"):
             save_report_workbook(workbook, output); return output

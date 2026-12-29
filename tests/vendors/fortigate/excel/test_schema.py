@@ -30,7 +30,9 @@ class ExcelReportTest(unittest.TestCase):
         return headers, list(sheet.iter_rows(min_row=4, values_only=True))
     def test_workbook_order_headers_and_removed_sheets(self):
         workbook = self._workbook()
-        self.assertEqual([name for name in SHEET_ORDER if name in workbook.sheetnames], workbook.sheetnames)
+        diagnostic_sheets = ["Diagnostic Coverage", "Diagnostic Inventory"]
+        ordered = [name for name in SHEET_ORDER if name in workbook.sheetnames]
+        self.assertEqual([*ordered, *[name for name in diagnostic_sheets if name in workbook.sheetnames]], workbook.sheetnames)
         self.assertNotIn("Policies", workbook.sheetnames)
         self.assertNotIn("VPN Phase 1", workbook.sheetnames)
         self.assertNotIn("Managed Switch Ports", workbook.sheetnames)
@@ -48,7 +50,7 @@ class ExcelReportTest(unittest.TestCase):
             "Session TTL Settings", "Session TTL Overrides", "SD-WAN SLAs", "SD-WAN Duplication",
             "SD-WAN Neighbors", "SD-WAN Rule SLAs",
             "SSL VPN Bookmark Groups", "LDAP Servers", "RADIUS Servers",
-            "TACACS+ Servers", "SAML Servers", "FSSO Servers", "FortiTokens", "Authentication Rules",
+            "TACACS+ Servers", "SAML Servers", "FSSO Servers", "FortiTokens",
             "Identity Server Endpoints", "Extraction Evidence", "Firewall Policy Source Settings",
             "Interface Source Settings", "Interface Nested Configuration",
         }
@@ -63,7 +65,7 @@ class ExcelReportTest(unittest.TestCase):
         self.assertIn("Source Inventory", workbook.sheetnames)
         self.assertNotIn("FortiGate Source Configuration", workbook.sheetnames)
         for sheet_name in workbook.sheetnames:
-            if sheet_name == "Summary":
+            if sheet_name in {"Summary", "Diagnostic Coverage", "Diagnostic Inventory"}:
                 continue
             sheet = workbook[sheet_name]
             headers, rows = self._rows(sheet)
@@ -85,7 +87,7 @@ class ExcelReportTest(unittest.TestCase):
         self.assertEqual("#'Summary'!A1", interfaces["A2"].hyperlink.target)
 
         for sheet_name in workbook.sheetnames:
-            if sheet_name == "Summary":
+            if sheet_name in {"Summary", "Diagnostic Coverage", "Diagnostic Inventory"}:
                 continue
             sheet = workbook[sheet_name]
             headers, _ = self._rows(sheet)

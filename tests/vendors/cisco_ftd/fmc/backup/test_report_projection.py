@@ -7,6 +7,7 @@ import pytest
 from openpyxl import load_workbook
 
 from fwmigrate.vendors.cisco_ftd.derived import build_ftd_derived_views
+from fwmigrate.vendors.cisco_ftd.derived.builder import backup_reference_index
 from fwmigrate.vendors.cisco_ftd.derived.reconciliation import service_reconcile_key
 from fwmigrate.vendors.cisco_ftd.export.excel import export_ftd_excel
 from fwmigrate.vendors.cisco_ftd.fmc.backup.lina_nat import add_lina_nat
@@ -20,6 +21,28 @@ B = "22222222-2222-4222-8222-222222222222"
 C = "33333333-3333-4333-8333-333333333333"
 D = "44444444-4444-4444-8444-444444444444"
 E = "55555555-5555-4555-8555-555555555555"
+
+
+def test_backup_reference_index_uses_target_context():
+    edges = [
+        {"source_context": "owner", "target_source_context": "target", "target_id": A},
+        {"source_context": "owner", "target_source_context": "other", "target_id": A},
+        {"source_context": "owner", "target_id": A},
+    ]
+    assert backup_reference_index(edges) == {("target", A): (0,), ("other", A): (1,)}
+
+
+def test_duplicate_rule_ids_do_not_produce_reference_navigation():
+    config = map_deployment([
+        ("objects", A, "NetworkObject", {"name": "Host", "isGroup": False, "ip": ["192.0.2.1/32"]}),
+        ("objects", B, "FirewallRule", {"name": "Rule", "action": "ALLOW", "sourceNetworks": {"objects": [A]}}),
+        ("policies", C, "FirewallPolicy", {"name": "Policy", "ruleSets": [{"name": "Rules", "rules": [B]}]}),
+    ], "1", "2")
+    rules = config.access_control_policies[0].rules
+    rules.append(rules[0].model_copy(deep=True))
+    edges = build_ftd_derived_views(config).resolved_references
+    assert any(edge.get("owner_id") == B for edge in edges)
+    assert not any(edge.get("owner_section") == "policies" for edge in edges if edge.get("owner_id") == B)
 
 
 def result_for(config):
@@ -38,7 +61,8 @@ def test_backup_projection_preserves_values_across_web_and_excel(profile, source
     config = map_deployment([
         ("objects", A, "NetworkObject", {"name": "Host", "isGroup": False, "ip": ["192.0.2.1/32"]}),
         ("objects", B, "FirewallRule", {"name": "Rule", "id": 0, "action": "ALLOW", "disabled": True,
-                                        "sourceNetworks": {"objects": [A]}, "logging": {"beginning": False, "end": True}}),
+                                        "sourceNetworks": {"objects": [A]}, "urls": {"literals": ["*.example.com", "*.example.net"]},
+                                        "logging": {"beginning": False, "end": True}}),
         ("policies", C, "FirewallPolicy", {"name": "Policy", "ruleSets": [{"name": "Rules", "rules": [B]}]}),
         ("objects", D, "PKI_ExternalCA", {"name": "External CA",
                                           "valid_start_date": "Jan  1 00:00:00 2020 GMT",
@@ -49,11 +73,18 @@ def test_backup_projection_preserves_values_across_web_and_excel(profile, source
     add_lina_nat(config, "object network SERVER\n host 192.0.2.10\n nat (inside,outside) static PUBLIC service tcp 443 8443\n", "config")
     assert config.nat_policies[0].auto_rules
     result = result_for(config)
+    assert any(edge.get("owner_section") == "policies" and edge.get("owner_id") == B
+               for edge in result.derived.resolved_references)
     policy = build_ftd_preview(result, detail_section="policies")["rows"][0]
     assert policy["source_addresses"] == ["Host"]
     assert policy["destination_addresses"] == ["Unknown"]
     assert policy["enabled"] is False and policy["log_begin"] is False
     assert policy["native_rule_id"] == 0
+    assert policy["source_ports"] == ["Unknown"]
+    assert policy["selector_coverage"] == "Source ports unverified"
+    assert "Source ports: Unknown" not in (policy["match_conditions"] or "")
+    assert "Literals (2)" in policy["match_conditions"]
+    assert policy["urls"]["literals"] == ["*.example.com", "*.example.net"]
     address = build_ftd_preview(result, detail_section="addresses")["rows"][0]
     assert address["address_kind"] == "ip_host"
     assert address["address_family"] == "ipv4"

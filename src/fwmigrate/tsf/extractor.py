@@ -27,10 +27,10 @@ import time
 import uuid
 import zipfile
 import zlib
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import BinaryIO, Callable
 
 from .archive_storage import ZipArchiveStorage, zip_directory_within_limits
 
@@ -101,7 +101,11 @@ _TAR_SUFFIXES: tuple[str, ...] = (".tgz", ".tar.gz", ".tar")
 _GZIP_MAGIC = b"\x1f\x8b"
 
 
-def _is_tar_source(source: bytes | Path) -> bool:
+def _is_tar_source(source: bytes | Path | BinaryIO) -> bool:
+    if not isinstance(source, (bytes, Path)):
+        signature = source.read(2)
+        source.seek(0)
+        return str(source.name).lower().endswith(_TAR_SUFFIXES) or signature == _GZIP_MAGIC
     if isinstance(source, Path):
         if source.name.lower().endswith(_TAR_SUFFIXES):
             return True
@@ -175,7 +179,7 @@ class _ArchiveLimitError(tarfile.ReadError):
 
 
 def _extract_tar_archive(
-    source: bytes | Path,
+    source: bytes | Path | BinaryIO,
     byte_len: int,
     _p: Callable[[float, str], None],
     *,
@@ -201,7 +205,10 @@ def _extract_tar_archive(
     member_count = 0
     extracted_count = 0
     extracted_bytes = 0
-    raw_ctx = source.open("rb") if isinstance(source, Path) else io.BytesIO(source)
+    if isinstance(source, Path):
+        raw_ctx = source.open("rb")
+    else:
+        raw_ctx = io.BytesIO(source) if isinstance(source, bytes) else nullcontext(source)
 
     try:
         with raw_ctx as raw_fh, ExitStack() as stack:
@@ -314,8 +321,41 @@ def _extract_tar_archive(
     )
 
 
+def extract_desktop_archive(
+    selected: tuple[Path, tuple[int, int, int, int]], *, sessions_root: Path, **options,
+) -> ExtractionResult:
+    """Read one registered file handle. Only extracted session files belong to the application."""
+    path, expected = selected
+
+    def matches(info: os.stat_result) -> bool:
+        return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns) == expected
+
+    changed = ExtractionResult(success=False, error="TSF archive changed. Select it again.")
+    with ExitStack() as source_stack:
+        stream = source_stack.enter_context(path.open("rb"))
+        if not matches(os.fstat(stream.fileno())):
+            return changed
+        result = validate_and_extract(
+            stream, sessions_root=sessions_root, catalog_only=path.suffix.lower() == ".zip", **options,
+        )
+        if not result.success:
+            return result
+        try:
+            if matches(os.fstat(stream.fileno())) and matches(path.stat(follow_symlinks=False)):
+                if result.archive_storage is not None:
+                    # ZipFile does not close a caller-supplied stream. Transfer it to the session.
+                    source_stack.pop_all()
+                return result
+        except OSError:
+            pass
+        if result.archive_storage is not None:
+            result.archive_storage.close()
+        cleanup_session(result.session_id, sessions_root=sessions_root)
+        return changed
+
+
 def validate_and_extract(
-    zip_source: bytes | Path,
+    zip_source: bytes | Path | BinaryIO,
     progress_cb: Callable[[float, str], None] | None = None,
     *,
     max_zip_mb: int = MAX_ZIP_MB,
@@ -343,10 +383,13 @@ def validate_and_extract(
             byte_len = zip_source.stat().st_size
         except OSError as exc:
             return ExtractionResult(success=False, error=f"Cannot read uploaded archive: {exc}")
-        open_target: io.BytesIO | Path = zip_source
-    else:
+        open_target: BinaryIO | Path = zip_source
+    elif isinstance(zip_source, bytes):
         byte_len = len(zip_source)
         open_target = io.BytesIO(zip_source)
+    else:
+        byte_len = os.fstat(zip_source.fileno()).st_size
+        open_target = zip_source
 
     size_mb = byte_len / (1024**2)
     if size_mb > max_zip_mb:
@@ -462,17 +505,19 @@ def validate_and_extract(
                 skipped=skipped,
             )
 
-        if catalog_only and isinstance(zip_source, Path):
+        if catalog_only and not isinstance(zip_source, bytes):
             # Validate path structure and signatures now, CRC on a full member read.
             catalog = {}
             directories = set()
+            files = set()
             for i, info in enumerate(safe_members):
                 if i % 128 == 0:
                     _p(0.15 + 0.80 * i / len(safe_members), "Indexing ZIP members…")
                 dest = (session_root / info.filename).resolve()
-                name = dest.relative_to(session_root).as_posix()
-                parents = {p.as_posix() for p in Path(name).parents if p != Path(".")}
-                if name == "." or name in catalog or name in directories or parents.intersection(catalog):
+                relative = dest.relative_to(session_root)
+                # Path equality follows the host filesystem's case conventions.
+                parents = set(relative.parents)
+                if relative == Path(".") or relative in files or relative in directories or parents.intersection(files):
                     skipped.append(f"[conflicting-path] {info.filename}")
                     continue
                 try:
@@ -484,7 +529,8 @@ def validate_and_extract(
                 except (OSError, EOFError, RuntimeError, ValueError, zipfile.BadZipFile, zlib.error):
                     skipped.append(f"[read-error] {info.filename}")
                     continue
-                catalog[name] = info
+                catalog[relative.as_posix()] = info
+                files.add(relative)
                 directories.update(parents)
             if not catalog:
                 shutil.rmtree(session_path, ignore_errors=True)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import atexit
+from contextlib import ExitStack
 import threading
 from pathlib import Path
 
@@ -69,6 +70,21 @@ def register_tsf_routes(app) -> None:
             owner = session_owners.get(session_id)
         if owner is not None and owner != caller:
             raise AccessDeniedError("Access denied for this TSF session.")
+        if not browser and request.method != "DELETE":
+            storage = sessions.require_index(session_id).storage
+            if storage is not None:
+                # Both sides of a comparison must remain readable until the request finishes.
+                readers = request.environ.setdefault("fwmigrate.tsf_readers", ExitStack())
+                try:
+                    readers.enter_context(storage.reading())
+                except OSError as exc:
+                    raise ValidationError("TSF archive changed or expired. Select it again.") from exc
+
+    @app.teardown_request
+    def release_tsf_readers(_error):
+        readers = request.environ.pop("fwmigrate.tsf_readers", None)
+        if readers is not None:
+            readers.close()
 
     def _require_scan_owner(scan_id: str) -> None:
         if not scan_id:
@@ -131,14 +147,33 @@ def register_tsf_routes(app) -> None:
         if browser and request.endpoint and request.endpoint.startswith("tsf_"):
             initialize_services()
 
+    @app.post("/api/tsf/open-local")
+    def tsf_open_local():
+        consume = request.environ.get("fwmigrate.consume_tsf_file")
+        if (browser or app.config.get("WEB_MODE") != "local"
+                or not request.environ.get("fwmigrate.authenticated_desktop") or not callable(consume)):
+            return jsonify(success=False, error="Native TSF file selection is unavailable."), 403
+        data = request.get_json(silent=True)
+        token = data.get("file_token") if isinstance(data, dict) else None
+        selected = consume(token) if isinstance(token, str) and len(token) == 32 else None
+        if selected is None:
+            return jsonify(success=False, error="TSF selection expired or changed. Select the archive again."), 400
+        return _start_tsf(selected[0].name, desktop_source=selected)
+
     @app.route("/api/tsf/upload", methods=["POST"])
     def tsf_upload():
-        from fwmigrate.application.tsf.ingestion import TsfBusyError
-
         mounted = request.environ.get("fwmigrate.browser_mount") if browser else None
         uploaded = request.files.get("file") if not mounted else None
         if not mounted and uploaded is None:
             return jsonify({"success": False, "error": "A TSF (.zip, .tgz, .tar.gz) file is required."}), 400
+        if mounted:
+            name = request.environ.get("fwmigrate.browser_form", {}).get("filename", "")
+            return _start_tsf(name, mounted_path=Path(mounted))
+        return _start_tsf(uploaded.filename or "", stream=uploaded.stream)
+
+    def _start_tsf(filename, *, stream=None, mounted_path=None, desktop_source=None):
+        from fwmigrate.application.tsf.ingestion import TsfBusyError
+
         owner = _source_session_id()
         try:
             extract_budget = None
@@ -152,9 +187,7 @@ def register_tsf_routes(app) -> None:
                 if extract_budget <= 0:
                     raise SourceLimitError("Browser TSF extraction budget exhausted. Close an archive first.")
             payload = ingestion.start_upload(
-                filename=request.environ.get("fwmigrate.browser_form", {}).get("filename", "") if mounted else uploaded.filename or "",
-                stream=uploaded.stream if uploaded is not None else None,
-                mounted_path=Path(mounted) if mounted else None,
+                filename=filename, stream=stream, mounted_path=mounted_path, desktop_source=desktop_source,
                 progress=request.environ.get("fwmigrate.browser_progress") if browser else None,
                 extract_budget=extract_budget,
                 max_zip_mb=int(app.config.get("TSF_MAX_ZIP_MB", 500)),
@@ -178,8 +211,8 @@ def register_tsf_routes(app) -> None:
             return resp
         except (ValidationError, SourceLimitError) as exc:
             return _error_response(exc)
-        except RuntimeError:
-            return jsonify({"success": False, "error": "Failed to stage uploaded TSF archive."}), 500
+        except (RuntimeError, OSError):
+            return jsonify(success=False, error="Failed to open TSF archive."), 500
 
     @app.route("/api/tsf/progress/<job_id>", methods=["GET"])
     def tsf_progress(job_id: str):
@@ -297,12 +330,19 @@ def register_tsf_routes(app) -> None:
                 sid,
                 request.args.get("path", ""),
             )
-            return send_file(
+            response = send_file(
                 resolved,
                 as_attachment=True,
                 download_name=download_name,
                 mimetype="application/octet-stream",
             )
+            readers = request.environ.pop("fwmigrate.tsf_readers", None)
+            if readers is not None:
+                # The WSGI server streams the file after Flask tears down the request.
+                from werkzeug.wsgi import ClosingIterator
+
+                response.response = ClosingIterator(response.response, readers.close)
+            return response
         except (ValidationError, NotFoundError, AccessDeniedError) as exc:
             return _error_response(exc)
 

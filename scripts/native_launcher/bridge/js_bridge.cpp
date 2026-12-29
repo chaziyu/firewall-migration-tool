@@ -2,6 +2,7 @@
 
 #include "../diagnostics/trace.h"
 #include "../file_transfer/file_transfer.h"
+#include "../http/winhttp_client.h"
 #include "../updater/coordinator.h"
 #include "../utilities/encoding.h"
 #include "../utilities/paths.h"
@@ -26,9 +27,41 @@ void ResolveJsBridgeCall(AppState& app, int64_t callId, bool ok, const JsonValue
     app.webview->ExecuteScript(wscript.c_str(), nullptr);
 }
 
-void ProcessBridgeMessage(AppState& app, const std::string& utf8Msg) {
+static void RegisterArchive(AppState& app, int64_t callId, const fs::path& path, const JsonValue& params) {
+    if (path.empty()) {
+        // Virtual files have no local backing path. Keep the binary upload available.
+        ResolveJsBridgeCall(app, callId, true, JsonValue::MakeString(""));
+        return;
+    }
+    const auto purpose = params.GetString("purpose");
+    const auto name = path.filename().wstring();
+    const bool fmc = purpose == "fmc" && EndsWithCaseInsensitive(name, L".tar");
+    const bool supportedArchive = (purpose == "checkpoint" || purpose == "tsf") && (EndsWithCaseInsensitive(name, L".zip") ||
+        EndsWithCaseInsensitive(name, L".tgz") || EndsWithCaseInsensitive(name, L".tar.gz"));
+    WIN32_FILE_ATTRIBUTE_DATA info{};
+    if ((!fmc && !supportedArchive) || WideToUtf8(name) != params.GetString("name") ||
+        !GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &info) ||
+        (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
+        ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Invalid archive selection."));
+        return;
+    }
+    const auto size = (static_cast<uint64_t>(info.nFileSizeHigh) << 32) | info.nFileSizeLow;
+    const auto ticks = (static_cast<uint64_t>(info.ftLastWriteTime.dwHighDateTime) << 32) |
+        info.ftLastWriteTime.dwLowDateTime;
+    const auto modified = static_cast<int64_t>(ticks / 10000) - 11644473600000LL;
+    if (!size || size != static_cast<uint64_t>(params.GetInt("size")) || modified != params.GetInt("modified")) {
+        ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Archive changed. Select it again."));
+        return;
+    }
+    std::string token, error;
+    const bool ok = RegisterLargeDesktopOpenFile(app.backend_port, app.desktop_token, path, token, error,
+        fmc ? DesktopFilePurpose::Fmc : purpose == "tsf" ? DesktopFilePurpose::Tsf : DesktopFilePurpose::Local);
+    ResolveJsBridgeCall(app, callId, ok, JsonValue::MakeString(ok ? token : error));
+}
+
+void ProcessBridgeMessage(AppState& app, const BridgeMessage& message) {
     JsonValue msg;
-    if (!JsonParser(utf8Msg).Parse(msg) || msg.type != JsonValue::Type::Object) return;
+    if (!JsonParser(message.json).Parse(msg) || msg.type != JsonValue::Type::Object) return;
     int64_t callId = msg.GetInt("id", 0);
     if (callId <= 0) return;
     std::string method = msg.GetString("method");
@@ -67,6 +100,8 @@ void ProcessBridgeMessage(AppState& app, const std::string& utf8Msg) {
         const std::string taskId = params.GetString("task_id");
         const bool cancelled = app.task_manager && app.task_manager->Cancel(taskId);
         ResolveJsBridgeCall(app, callId, true, JsonValue::MakeBool(cancelled));
+    } else if (method == "register_archive") {
+        RegisterArchive(app, callId, message.selectedFile, params);
     } else if (method == "open_file") {
         ResolveJsBridgeCall(app, callId, true, HandleOpenFile(app, params));
     } else if (method == "save_file") {

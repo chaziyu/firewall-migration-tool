@@ -188,15 +188,28 @@ class RoutingEvaluator:
             parts = line.split()
             sla_id = int(parts[2])
             record = CiscoSLAMonitor(name=f"sla:{sla_id}", sla_id=sla_id, operation=" ".join(parts[3:]),
-                                     raw_lines=[line], source_attributes={"raw_command": line})
+                                     raw_lines=[line], source_attributes={"raw_command": line},
+                                     extraction_status="PARTIAL", requires_manual_review=False)
             for child in children:
                 record.raw_lines.append(child)
                 record.source_attributes.setdefault("raw_commands", []).append(child)
                 child_parts = child.split()
-                if child_parts[:1] == ["frequency"] and len(child_parts) == 2 and child_parts[1].isdigit():
-                    record.frequency = int(child_parts[1])
-                elif child_parts[:1] == ["ip sla"]:
-                    record.target = child_parts[-1]
+                words = [part.lower() for part in child_parts]
+                if (len(words) == 7 and words[:4] == ["type", "echo", "protocol", "ipicmpecho"]
+                      and words[5] == "interface"):
+                    record.operation, record.target, record.interface = "echo", child_parts[4], child_parts[6]
+                elif len(words) == 5 and words[:4] == ["type", "echo", "protocol", "ipicmpecho"]:
+                    record.operation, record.target = "echo", child_parts[4]
+                elif len(words) == 2 and words[0] in {"frequency", "timeout", "threshold", "request-data-size"} and words[1].isdigit():
+                    field = {"frequency": "frequency", "timeout": "timeout_ms", "threshold": "threshold_ms",
+                             "request-data-size": "request_data_size"}[words[0]]
+                    setattr(record, field, int(child_parts[1]))
+                else:
+                    record.requires_manual_review = True
+                    record.review_reasons.append("Unsupported SLA monitor option retained")
+            if not record.target or not record.interface:
+                record.requires_manual_review = True
+                record.review_reasons.append("SLA echo target or interface is not explicit")
             self.config.sla_monitors.append(self._with_source_context(record, index + 1))
         elif re.match(r"^router\s+\S+", lower):
             bgp = re.fullmatch(r"router\s+bgp\s+(\d+)", line, re.I)

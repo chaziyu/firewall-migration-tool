@@ -94,6 +94,7 @@ test('cancelled FMC revision retains the staged archive and ignores the late res
           new Promise(resolve => reads.push({ resolve, signal })),
       },
       '../browserArchive': { browserArchiveRuntime: browser },
+      '../archiveProgress': loadCjs('../src/features/source/archiveProgress.ts', {}),
       '../sourceApi': {},
     })
     const render = () => {
@@ -129,4 +130,75 @@ test('cancelled FMC revision retains the staged archive and ignores the late res
     await retry
     assert.equal(render().preview.vendor, 'cisco_ftd')
   }
+})
+
+
+test('FMC progress rejects invalid fractions and keeps unknown stages indeterminate', () => {
+  const { normalizeFmcProgress } = loadCjs('../src/features/source/archiveProgress.ts', {})
+  assert.equal(normalizeFmcProgress('uploading', 0.5).progress, 0.5)
+  for (const fraction of [null, NaN, Infinity, -1, 2]) {
+    assert.equal(normalizeFmcProgress('indexing', fraction).progress, null)
+  }
+  assert.equal(normalizeFmcProgress('future stage', 0.5).progress, null)
+  assert.equal(normalizeFmcProgress('reading', null).message, 'Reading selected firewall…')
+})
+
+test('linear progress exposes a value only when measured', async () => {
+  const { LinearProgress } = await vite.load('/src/components/common/LinearProgress.tsx')
+  const render = value => renderToStaticMarkup(createElement(LinearProgress, { value, label: 'Opening backup…' }))
+  assert.match(render(0.5), /aria-valuenow="50"/)
+  assert.doesNotMatch(render(null), /aria-valuenow|<strong>/)
+  assert.match(render(null), /role="progressbar"/)
+})
+
+test('desktop archive intake passes only a native token to direct readers', { skip: browserRuntime }, async t => {
+  const { uploadFmcBackup } = await vite.load('/src/features/source/fmcBackupApi.ts')
+  const { uploadCheckpointBackup } = await vite.load('/src/features/source/checkpointBackupApi.ts')
+  const { uploadTsfArchive } = await vite.load('/src/features/tsf/tsfApi.ts')
+  const previous = globalThis.window
+  t.after(() => {
+    if (previous === undefined) delete globalThis.window
+    else globalThis.window = previous
+  })
+  const tar = new File(['synthetic'], 'archive.TAR')
+  const tgz = new File(['synthetic'], 'archive.tgz')
+  const selections = []
+  const api = { register_archive: async (file, purpose) => {
+    selections.push([file, purpose])
+    return 'synthetic-token'
+  } }
+  globalThis.window = { pywebview: { api } }
+  const requests = []
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    requests.push([url, init.body])
+    return Response.json({ success: true, operation_id: 'operation', backup_id: 'backup', job_id: 'job' })
+  })
+  const stages = []
+  await uploadFmcBackup(tar, undefined, stage => stages.push(stage))
+  await uploadCheckpointBackup(tgz)
+  await uploadTsfArchive(tgz)
+  assert.deepEqual(stages, ['indexing'])
+  assert.deepEqual(selections, [[tar, 'fmc'], [tgz, 'checkpoint'], [tgz, 'tsf']])
+  const body = JSON.stringify({ file_token: 'synthetic-token' })
+  assert.deepEqual(requests.filter(([url]) => !url.includes('/operation')), [
+    ['/api/fmc-backup/open-local', body], ['/api/checkpoint-backup/open-local', body], ['/api/tsf/open-local', body],
+  ])
+
+  requests.length = 0
+  api.register_archive = async () => { throw new Error('Archive changed') }
+  await assert.rejects(uploadFmcBackup(tar), /Archive changed/)
+  await assert.rejects(uploadCheckpointBackup(tgz), /Archive changed/)
+  await assert.rejects(uploadTsfArchive(tgz), /Archive changed/)
+  assert.equal(requests.length, 0)
+
+  api.register_archive = async () => ''
+  await uploadFmcBackup(tar)
+  await uploadTsfArchive(tgz)
+  const form = requests.find(([url]) => url === '/api/tsf/upload')[1]
+  assert.equal(form.get('file'), tgz)
+  delete api.register_archive
+  await uploadCheckpointBackup(tgz)
+  assert.deepEqual(requests.filter(([url]) => url.endsWith('/upload')), [
+    ['/api/fmc-backup/upload', tar], ['/api/tsf/upload', form], ['/api/checkpoint-backup/upload', tgz],
+  ])
 })

@@ -8,7 +8,7 @@ from typing import Any
 from fwmigrate.source_reporting.options import ExcelExportProfile
 
 from .derived import CheckPointDerivedViews, build_checkpoint_derived_views
-from .loader import load_checkpoint_input
+from .loader import load_checkpoint_data, load_checkpoint_input
 from .model.source import CheckPointConfig
 from .extraction import extract_checkpoint_config
 from .extraction.source_metadata import CheckPointSourceMetadata
@@ -36,8 +36,8 @@ class CheckPointSourceReporter:
     display_name = "Check Point R81"
     supported_extensions = (".json", ".txt", ".cfg")
 
-    def analyze_source(self, source: str, **options: Any) -> CheckPointSourceResult:
-        bundle, scope = load_checkpoint_input(source)
+    def analyze_source(self, source: str | dict[str, Any], **options: Any) -> CheckPointSourceResult:
+        bundle, scope = load_checkpoint_data(source) if isinstance(source, dict) else load_checkpoint_input(source)
         extracted = extract_checkpoint_config(bundle, scope)
         derived = build_checkpoint_derived_views(extracted.config, extracted.collection, extracted.policy_context)
         return CheckPointSourceResult(

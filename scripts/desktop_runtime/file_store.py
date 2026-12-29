@@ -34,6 +34,7 @@ class _DesktopOpenFileStore:
         self._lock = threading.Lock()
         self._entries: dict[str, tuple[Path, float]] = {}
         self._fmc_entries: dict[str, tuple[Path, float, tuple[int, int, int, int]]] = {}
+        self._local_entries: dict[tuple[str, str], tuple[Path, float, tuple[int, int, int, int]]] = {}
 
     def _prune_locked(self, now: float) -> None:
         expired = [tok for tok, (_, expires_at) in self._entries.items() if expires_at <= now]
@@ -66,6 +67,38 @@ class _DesktopOpenFileStore:
         path, expiry, identity = entry
         try:
             if expiry > time.monotonic() and file_identity(path) == identity and path.is_file():
+                return path, identity
+        except OSError:
+            pass
+        return None
+
+    def register_local(self, path: Path, *, purpose: str = "checkpoint", max_bytes: int | None = None) -> str:
+        from fwmigrate.web_support.file_source import local_file_identity
+
+        path = path.resolve(strict=True)
+        identity = local_file_identity(path)
+        limit = MAX_DESKTOP_OPEN_BYTES if max_bytes is None else max_bytes
+        if not path.is_file() or not 0 < identity[2] <= limit:
+            raise ValueError("Invalid local file")
+        now = time.monotonic()
+        with self._lock:
+            self._local_entries = {key: value for key, value in self._local_entries.items() if value[1] > now}
+            while len(self._local_entries) >= self._max_entries:
+                del self._local_entries[next(iter(self._local_entries))]
+            token = secrets.token_urlsafe(24)
+            self._local_entries[purpose, token] = (path, now + self._ttl_seconds, identity)
+        return token
+
+    def consume_local(self, token: str, *, purpose: str = "checkpoint"):
+        from fwmigrate.web_support.file_source import local_file_identity
+
+        with self._lock:
+            entry = self._local_entries.pop((purpose, token), None)
+        if entry is None:
+            return None
+        path, expiry, identity = entry
+        try:
+            if expiry > time.monotonic() and local_file_identity(path) == identity and path.is_file():
                 return path, identity
         except OSError:
             pass

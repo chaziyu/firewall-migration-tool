@@ -11,7 +11,7 @@ from ...relationships.references import (
     resolve_internet_service_name,
     resolve_sdwan_service_sla,
 )
-from ...relationships.sdwan import resolve_sdwan_member_zone
+from ...relationships.sdwan import sdwan_health_values, sdwan_member_values, sdwan_rule_values, sdwan_topology_rows
 from ..excel_common import (
     _add_analysis_status,
     _additional_settings,
@@ -290,6 +290,10 @@ def _sdwan_zone_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator
         for item in sdwan.zones:
             row = {
                 "Zone Name": item.name,
+                "Minimum SLA Members": item.minimum_sla_meet_members,
+                "ADVPN Health Check": item.advpn_health_check,
+                "ADVPN Select": item.advpn_select,
+                "SLA Tie Break": item.service_sla_tie_break,
                 "Additional Settings": _additional_settings(item, sheet_name="SD-WAN Zones"),
                 "VDOM": sdwan.vdom,
             }
@@ -299,17 +303,30 @@ def _sdwan_zone_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator
 
 
 def _sdwan_member_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    topology = {(item.vdom, item.name): item for item in context.derived.topology.interfaces}
     for sdwan in context.config.sdwans:
         for item in sdwan.members:
-            top = topology.get((sdwan.vdom, item.interface or ""))
-            zone, resolution = resolve_sdwan_member_zone(sdwan, item)
+            evidence = sdwan_member_values(context.config, context.derived.topology, sdwan, item)
             row = {
                 "ID": item.seq_num,
                 "Interface": item.interface,
                 "Zone": item.zone,
-                "Effective Zone": zone if resolution in {"Default", "Explicit"} else None,
-                "Zone Resolution": resolution,
+                "Effective Zone": evidence["effective_zone"],
+                "Zone Resolution": evidence["zone_resolution"],
+                "Link Type": evidence["link_type"],
+                "Interface Resolution": evidence["interface_resolution"],
+                "Addressing Mode": evidence["addressing_mode"],
+                "Interface Alias": evidence["interface_alias"],
+                "VPN Underlay": evidence["vpn_underlay"],
+                "Estimated Upload (kbps)": evidence["estimated_upstream_bandwidth"],
+                "Estimated Download (kbps)": evidence["estimated_downstream_bandwidth"],
+                "Volume Ratio": item.volume_ratio,
+                "IPv6 Gateway": item.gateway6,
+                "IPv6 Source": item.source6,
+                "Preferred Source": item.preferred_source,
+                "IPv6 Priority": item.priority6,
+                "Transport Group": item.transport_group,
+                "Spillover (kbps)": item.spillover_threshold,
+                "Ingress Spillover (kbps)": item.ingress_spillover_threshold,
                 "Gateway": item.gateway,
                 "Source": item.source,
                 "Cost": item.cost,
@@ -318,8 +335,8 @@ def _sdwan_member_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterat
                 "Status": item.status,
                 "Additional Settings": _additional_settings(item, sheet_name="SD-WAN Members"),
                 "VDOM": sdwan.vdom,
-                "Physical Interfaces": list(top.physical_interfaces) if top else [],
-                "Aggregate": top.aggregate if top else None,
+                "Physical Interfaces": evidence["physical_interfaces"],
+                "Aggregate": evidence["aggregate"],
                 "Source Explicit Fields": sorted(item.explicit_fields),
             }
             _overlay_safe_raw(row, row["Additional Settings"], headers)
@@ -330,7 +347,7 @@ def _sdwan_member_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterat
 def _sdwan_health_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
     for sdwan in context.config.sdwans:
         for item in sdwan.health_checks:
-            first_sla = item.sla[0] if item.sla else None
+            evidence = sdwan_health_values(sdwan, item)
             row = {
                 "Name": item.name,
                 "Server": item.server,
@@ -343,9 +360,13 @@ def _sdwan_health_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterat
                 "Probe Timeout (ms)": item.probe_timeout,
                 "Fail Time": item.failtime,
                 "Recovery Time": item.recoverytime,
-                "Latency (ms)": item.latency_threshold if item.latency_threshold is not None else (first_sla.latency_threshold if first_sla else None),
-                "Jitter (ms)": item.jitter_threshold if item.jitter_threshold is not None else (first_sla.jitter_threshold if first_sla else None),
-                "Packet Loss (%)": item.packetloss_threshold if item.packetloss_threshold is not None else (first_sla.packetloss_threshold if first_sla else None),
+                "Latency (ms)": evidence["latency"],
+                "Jitter (ms)": evidence["jitter"],
+                "Packet Loss (%)": evidence["packetloss"],
+                "SLA Target Count": evidence["sla_target_count"],
+                "Resolved Members": evidence["resolved_members"],
+                "Detection Mode": item.detect_mode,
+                "Source": item.source,
                 "Additional Settings": _additional_settings(item, sheet_name="SD-WAN Health Checks"),
                 "VDOM": sdwan.vdom,
             }
@@ -356,12 +377,31 @@ def _sdwan_health_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterat
 
 def _sdwan_rule_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
     for sdwan in context.config.sdwans:
-        for item in sdwan.services:
+        for order, item in enumerate(sdwan.services, 1):
+            evidence = sdwan_rule_values(sdwan, item, order, context.derived.topology.fortios_version)
             row = {
                 "ID": item.id,
                 "Name": item.name,
                 "Status": item.status,
                 "Mode": item.mode,
+                "Source Order": evidence["source_order"],
+                "Steering Strategy": evidence["steering_strategy"],
+                "Mode Origin": evidence["mode_origin"],
+                "Mode Reference": evidence["mode_reference"],
+                "Resolved Members": evidence["resolved_members"],
+                "Hash Mode": item.hash_mode,
+                "SLA Compare Method": item.sla_compare_method,
+                "Link Cost Threshold": item.link_cost_threshold,
+                "Hold Down Time": item.hold_down_time,
+                "Address Mode": item.addr_mode,
+                "Source Negate": item.src_negate,
+                "Destination Negate": item.dst_negate,
+                "IPv6 Source": item.src6,
+                "IPv6 Destination": item.dst6,
+                "Start Source Port": item.start_src_port,
+                "End Source Port": item.end_src_port,
+                "Tie Break": item.tie_break,
+                "SLA Stickiness": item.sla_stickiness,
                 "Link Cost Factor": item.link_cost_factor,
                 "Source": item.src,
                 "Destination": item.dst,
@@ -440,3 +480,34 @@ def _central_snat_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterat
                "Source Explicit Fields": sorted(rule.explicit_fields),
                "Additional Settings": _additional_settings(rule, sheet_name="Central SNAT")}
         yield row
+
+
+def _sdwan_reference_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
+    from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
+    from fwmigrate.source_reporting.policy_relationships import fortigate_sdwan_consumers
+
+    for index, sdwan in enumerate(context.config.sdwans):
+        for edge in fortigate_sdwan_consumers(
+            context.config, context.derived.references, fortigate_owner_id("sdwan", sdwan, index),
+        ):
+            yield {
+                "Zone": edge.get("zone"), "Member ID": edge.get("member"),
+                "Referenced Configuration": edge["name"], "Relationship": edge["category"],
+                "Field": edge["field"], "Resolution": edge["status"], "Evidence": edge["reason"],
+                "VDOM": edge["scope"],
+            }
+
+
+def _sdwan_topology_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
+    from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
+
+    for index, sdwan in enumerate(context.config.sdwans):
+        owner_id = fortigate_owner_id("sdwan", sdwan, index)
+        for row in sdwan_topology_rows(context.config, context.derived, sdwan, owner_id):
+            yield {
+                "Node": row["name"], "Type": row["kind"], "Relationship": row["relationship"],
+                "IP / prefix": row.get("ip"), "Gateway": row.get("gateway"),
+                "Resolution": row["resolution"], "Evidence": row["evidence"],
+                "Depth": row["depth"], "Node ID": row["id"], "Parent ID": row["parent_id"],
+                "VDOM": row["vdom"],
+            }

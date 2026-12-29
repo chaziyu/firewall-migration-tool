@@ -102,7 +102,7 @@ def test_refined_fields_reach_preview_and_excel(profile):
     interfaces = {row["Name"]: row for row in rows("Interfaces")}
     assert interfaces["ae1.10"]["IPv6 Router Advertisement Enabled"] == "yes"
     assert "fast" in interfaces["ae1"]["LACP"]
-    assert rows("Device Setup Settings")[0]["Rematch Sessions"] == "yes"
+    assert rows("Device Setup")[0]["Rematch Sessions"] == "yes"
     assert rows("TACACS+ Server Profiles")[0]["Use Single Connection"] == "yes"
     for sheet in workbook:
         for row in sheet.values:

@@ -96,7 +96,7 @@ export function sdwanNodes(entry: ReportRow): SdwanNode[] {
   }
   return result
 }
-export function sdwanModel(entry: ReportRow, nodes: SdwanNode[], selected: SdwanNode, consumers: (ReferenceEdge & { zone?: string })[] = []): RelationshipModel {
+export function sdwanModel(entry: ReportRow, nodes: SdwanNode[], selected: SdwanNode, consumers: (ReferenceEdge & { zone?: string; member?: number })[] = []): RelationshipModel {
   const groups = new Map<string, RelationshipGroup>()
   function add(label: string, item: RelationshipNode, relation: RelationshipGroup['relation'] = 'direct') {
     const group: RelationshipGroup = groups.get(label) ?? { label, relation, nodes: [] }
@@ -143,7 +143,7 @@ export function sdwanModel(entry: ReportRow, nodes: SdwanNode[], selected: Sdwan
       }
     }
   }
-  if (selected.kind === 'zone' && unique) for (const edge of consumers.filter(e => e.zone === ownKey)) {
+  if (unique && (selected.kind === 'zone' || selected.kind === 'member')) for (const edge of consumers.filter(e => selected.kind === 'zone' ? e.zone === ownKey : String(e.member ?? '') === ownKey)) {
     add(edge.category, { label: edge.name, detail: join(edge.field, edge.scope, edge.reason), status: edge.status,
       evidence: { sourceId: edge.source_id, targetId: edge.target_id ?? undefined, field: edge.field, direction: 'incoming' },
       target: edge.status === 'resolved' && edge.target ? edge.target : undefined })

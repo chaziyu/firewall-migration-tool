@@ -53,13 +53,13 @@ class TsfJobTracker:
                 job["progress"] = progress
                 job["message"] = message
 
-    def complete_job(self, job_id: str, *, session_id: str, total_files: int, skipped_count: int) -> None:
+    def complete_job(self, job_id: str, *, session_id: str, total_files: int, skipped_count: int, catalogued: bool = False) -> None:
         with self.lock:
             job = self.jobs.get(job_id)
             if job is not None:
                 job["status"] = "done"
                 job["progress"] = 1.0
-                job["message"] = f"Extracted {total_files:,} files."
+                job["message"] = f"Indexed {total_files:,} files." if catalogued else f"Extracted {total_files:,} files."
                 job["session_id"] = session_id
                 job["total_files"] = total_files
                 job["skipped_count"] = skipped_count

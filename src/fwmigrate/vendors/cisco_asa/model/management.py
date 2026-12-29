@@ -81,8 +81,21 @@ class CiscoManagementSetting(CiscoSourceRecord):
     enabled: Optional[bool] = None
     negated: bool = False
     values: List[str] = Field(default_factory=list)
+    numeric_value: Optional[int] = None
+    password_present: Optional[bool] = None
+    encrypted: Optional[bool] = None
     raw_line: Optional[str] = None
     source_order: int = 0
+    review_reasons: List[str] = Field(default_factory=list)
+
+
+class CiscoCallHomeProfile(CiscoSourceRecord):
+    enabled: Optional[bool] = None
+    destination_emails: List[str] = Field(default_factory=list)
+    destination_urls: List[str] = Field(default_factory=list)
+    reference_identities: List[str] = Field(default_factory=list)
+    transport_methods: List[str] = Field(default_factory=list)
+    alert_subscriptions: List[str] = Field(default_factory=list)
     review_reasons: List[str] = Field(default_factory=list)
 
 
@@ -139,11 +152,24 @@ class CiscoICMPManagementRule(CiscoSourceRecord):
 class CiscoSNMPSetting(CiscoSourceRecord):
     extraction_status: str = "PARTIAL"
     setting_type: str
+    enabled: Optional[bool] = None
+    negated: bool = False
     host: Optional[str] = None
     interface: Optional[str] = None
     community_present: bool = False
     version: Optional[str] = None
     username: Optional[str] = None
+    mode: Optional[str] = None
+    udp_port: Optional[int] = None
+    group: Optional[str] = None
+    security_level: Optional[str] = None
+    engine_id: Optional[str] = None
+    auth_protocol: Optional[str] = None
+    privacy_protocol: Optional[str] = None
+    privacy_key_bits: Optional[int] = None
+    auth_password_present: Optional[bool] = None
+    privacy_password_present: Optional[bool] = None
+    encrypted: Optional[bool] = None
     trap_types: List[str] = Field(default_factory=list)
     location: Optional[str] = None
     contact: Optional[str] = None
@@ -156,9 +182,26 @@ class CiscoLoggingSetting(CiscoSourceRecord):
     extraction_status: str = "PARTIAL"
     setting_type: str
     enabled: Optional[bool] = None
+    negated: bool = False
     host: Optional[str] = None
     interface: Optional[str] = None
     severity: Optional[str] = None
+    logging_list: Optional[str] = None
+    list_name: Optional[str] = None
+    criterion_type: Optional[str] = None
+    criterion_level: Optional[str] = None
+    event_class: Optional[str] = None
+    message_id_start: Optional[str] = None
+    message_id_end: Optional[str] = None
+    message_level: Optional[str] = None
+    standby_enabled: Optional[bool] = None
+    transport: Optional[str] = None
+    port: Optional[int] = None
+    secure: Optional[bool] = None
+    reference_identity: Optional[str] = None
+    format: Optional[str] = None
+    device_id_type: Optional[str] = None
+    device_id_value: Optional[str] = None
     facility: Optional[str] = None
     buffer_size: Optional[int] = None
     timestamp: Optional[bool] = None

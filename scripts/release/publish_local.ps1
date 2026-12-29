@@ -47,13 +47,31 @@ try {
     $sigPath = Join-Path $installerDir "SHA256SUMS.txt.sig"
     $metadataPath = Join-Path $installerDir "build\release-metadata.json"
 
-    Write-Host "==> [1-3/11] Validating clean Git tree, remote main parity, and tag $tag..."
-    $gitCheckArgs = @("scripts\release\validate_release.py", "--check-git", "--version", $version)
-    if ($ReplaceExisting -or $BuildOnly) { $gitCheckArgs += "--allow-existing-tag" }
-    Invoke-Checked $python $gitCheckArgs
-    $commit = (& git rev-parse HEAD).Trim().ToLowerInvariant()
-    if ($LASTEXITCODE -ne 0 -or $commit -notmatch '^[0-9a-f]{40}$') {
-        throw "Failed to resolve local HEAD commit SHA."
+    $sourceDirty = $false
+    if ($BuildOnly) {
+        Write-Host "==> [1-3/11] Running local build checks for $tag (dirty tree and unpushed commits allowed)..."
+        $statusOutput = (& git status --porcelain)
+        if ($LASTEXITCODE -ne 0) {
+            throw "git status failed with exit code $LASTEXITCODE."
+        }
+        $sourceDirty = [bool]($statusOutput -and ($statusOutput -join "`n").Trim())
+        if ($sourceDirty) {
+            Write-Warning "Source working tree is dirty. This local build will be marked dirty and cannot be published via option 3."
+        }
+        Invoke-Checked $python @("scripts\release\validate_release.py", "--check-git", "--allow-dirty", "--version", $version)
+        $commit = (& git rev-parse HEAD).Trim().ToLowerInvariant()
+        if ($LASTEXITCODE -ne 0 -or $commit -notmatch '^[0-9a-f]{40}$') {
+            throw "Failed to resolve local HEAD commit SHA."
+        }
+    } else {
+        Write-Host "==> [1-3/11] Validating clean Git tree, remote main parity, and tag $tag..."
+        $gitCheckArgs = @("scripts\release\validate_release.py", "--check-git", "--version", $version)
+        if ($ReplaceExisting) { $gitCheckArgs += "--allow-existing-tag" }
+        Invoke-Checked $python $gitCheckArgs
+        $commit = (& git rev-parse HEAD).Trim().ToLowerInvariant()
+        if ($LASTEXITCODE -ne 0 -or $commit -notmatch '^[0-9a-f]{40}$') {
+            throw "Failed to resolve local HEAD commit SHA."
+        }
     }
 
     if (-not $PublishOnly) {
@@ -97,7 +115,9 @@ try {
         }
         try {
             if (-not $env:UPDATE_MANIFEST_PRIVATE_KEY_PEM) {
-                if ($DryRun) {
+                if ($BuildOnly) {
+                    Write-Host "    [build-only] UPDATE_MANIFEST_PRIVATE_KEY_PEM not set; skipping manifest signing."
+                } elseif ($DryRun) {
                     Write-Host "    [dry-run] UPDATE_MANIFEST_PRIVATE_KEY_PEM not set; skipping manifest signing."
                 } else {
                     throw "Missing UPDATE_MANIFEST_PRIVATE_KEY_PEM or UPDATE_MANIFEST_PRIVATE_KEY_PATH."
@@ -125,17 +145,22 @@ try {
             }
         }
 
-        Invoke-Checked $python @("scripts\release\validate_release.py", "--write-metadata", "--version", $version, "--commit", $commit, "--installer-dir", $installerDir, "--metadata", $metadataPath)
+        $writeMetadataArgs = @("scripts\release\validate_release.py", "--write-metadata", "--version", $version, "--commit", $commit, "--installer-dir", $installerDir, "--metadata", $metadataPath)
+        if ($BuildOnly) { $writeMetadataArgs += "--allow-dirty" }
+        if ($sourceDirty) { $writeMetadataArgs += "--dirty" }
+        Invoke-Checked $python $writeMetadataArgs
     }
 
     $validateArgs = @("scripts\release\validate_release.py", "--validate-artifacts", "--version", $version, "--commit", $commit, "--installer-dir", $installerDir, "--metadata", $metadataPath)
-    if ($DryRun -and -not (Test-Path -LiteralPath $sigPath -PathType Leaf)) {
+    if ($BuildOnly) { $validateArgs += "--allow-dirty" }
+    if (($DryRun -or $BuildOnly) -and -not (Test-Path -LiteralPath $sigPath -PathType Leaf)) {
         $validateArgs += "--no-signature"
     }
     Invoke-Checked $python $validateArgs
 
     if ($BuildOnly) {
-        Write-Host "Build-only release preparation completed for $tag ($commit)."
+        $dirtyLabel = if ($sourceDirty) { "dirty" } else { "clean" }
+        Write-Host "Build-only local preparation completed for $tag ($commit, $dirtyLabel)."
         exit 0
     }
 

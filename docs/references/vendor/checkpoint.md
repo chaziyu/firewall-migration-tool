@@ -2480,3 +2480,206 @@ full untrusted-input validation path. Use `--prepared` to measure this
 snapshot preparation path; omit it for comparable portable-roundtrip
 benchmark timings. The benchmark rejects stale native API builds.
 Native local-file bypass is not yet part of this change.
+
+### Native-only objects and normalized interface settings
+
+Some gateway backups contain native object files without a CPM management dump.
+The reader now retains bounded candidates from direct `objects_5_0.C` sections
+and explicit `rnode/rule` frames in recognized native rule files. Candidates
+appear in Source Inventory with their native scope number, source class,
+allowlisted fields and explicit reference UIDs. They do not establish a
+management domain, effective rule order, policy installation or reference
+visibility. Byte-identical copies are counted once. Incomplete members and
+candidate limits are reported. Legacy files without explicit identities and
+SQLite databases remain undecoded. No native-only candidate is promoted to a
+verified migration input.
+
+For CPM dumps, explicit interface and gateway-network links can associate
+topology, anti-spoofing, security-zone, QoS and multicast settings with a
+uniquely matched scoped management interface. The Interfaces view and export
+show these separately as normalized candidate evidence. An owner, name or
+address conflict prevents the association. Unlinked settings remain in Source
+Inventory. Stored setting values retain their source names and are not treated
+as effective settings. The R81.20
+[anti-spoofing guide](https://sc1.checkpoint.com/documents/R81.20/WebAdminGuides/EN/CP_R81.20_SecurityManagement_AdminGuide/Content/Topics-SECMG/Preventing-IP-Spoofing.htm)
+and [Security Zones guide](https://sc1.checkpoint.com/documents/R81.20/WebAdminGuides/EN/CP_R81.20_SecurityManagement_AdminGuide/Content/Topics-SECMG/Security-Zones.htm)
+describe the features but do not establish private CPM column semantics.
+
+ICMPv6 type and code are retained explicitly. GTP service variants retain their
+source class. TCP subservices retain their explicit subtype evidence. Unknown
+service classes are still reported as source inventory.
+
+Seekable TGZ input receives a bounded header pass to determine whether native
+candidate decoding is needed. The full reader still validates the archive.
+Streaming input remains supported and can collect candidates before discovering
+the management dump. ZIP input determines this from its bounded directory.
+
+
+## Backup extraction coverage
+
+The offline reader handles Gaia `config/db/initial`, CPM PostgreSQL COPY
+records and selected native parenthesized object and rule files. These are
+separate source planes. A backup does not establish live installation or
+forwarding state.
+
+### Observed formats
+
+Five local TGZ archives were inspected. Three contained a management dump.
+Two gateway archives had no management dump and each yielded 522 native object
+candidates from parenthesized files. Their `local.upDB.sqlite` databases also
+contained structured objects, rules and placement links. These are separate
+candidate evidence. The gateway copies remain unverified for management Domain
+and effective policy ownership. Counts describe these archives only.
+
+The supplied column report contained 109 distinct COPY table names. The
+reader recognizes 54 of those names and leaves 55 unrecognized. Recognition
+does not establish full column coverage. The archive's Source Inventory
+reports skipped table and column names and row counts within its limits.
+
+- Gaia confd entries supplied interfaces, static routes, users, RBA and system
+  settings. Unmodeled entries remain separate evidence.
+- CPM supplied address and service objects, groups, NAT and access rules,
+  gateway and VPN objects, and selected threat, TLS and identity records.
+  Rule placement and revision selection remain candidate interpretations.
+- Native object frames supplied explicit UIDs, classes, selected address and
+  service fields and references. Service protocol references, schedule periods
+  and VPN cryptography fields are retained as source evidence.
+- The native SQLite reader follows explicit policy, rulebase and inline-layer
+  links, preserving source indexes and all candidate paths. In each gateway
+  archive, 67 access rules had candidate policy paths, including 49 nested
+  rules. The reader also retained 62 implied rules with local numeric IDs,
+  ordered address values and service references, plus 14 interface entries.
+  Policy content requirements, rulebase content masks and global browsing
+  content-type arrays are retained in source order without interpreting codes.
+  Global settings with numeric local IDs retain those IDs without creating UIDs.
+  Same-suite UID comparisons with native text are candidate matches only.
+- CPM interface topology has automatic and manual branches linked through
+  separate tables. The reader retains both branches and their internal
+  settings, plus explicit anti-spoofing exclusion references. Numeric codes
+  remain uninterpreted. On one management archive, 13 interfaces received
+  normalized settings and 16 occurrences of each topology branch were
+  attached. Two other management archives had unmatched interface ownership
+  in this path.
+
+### Comparable reporting areas
+
+- Address objects, groups, services, schedules, access and NAT rules provide
+  the corresponding firewall review inputs. Unresolved references remain
+  visible. Check Point policy packages and placement are retained separately.
+- Gateway interfaces, zones and Gaia routes support interface and route review.
+  Topology settings do not prove live routing or effective anti-spoofing.
+  The supplied schema report also identifies management IPv4 and IPv6 static
+  route tables. The reader retains validated route fields and gateway references
+  as candidates. These tables were not observed in the three management dumps.
+- The supplied schema also identifies normalized host, network, group and
+  TCP/UDP service tables. Exact scoped matches retain candidate fields and
+  group links alongside primary definitions. These layouts were tested with
+  synthetic COPY data because the tables were absent from the three dumps.
+- Gateway schema candidates include blade references, interface links and DNS,
+  NTP and proxy settings. Synthetic COPY tests cover these layouts. The fields
+  remain separate from live gateway state.
+- IP-range NAT settings and VPN cloud endpoint links retain scoped source
+  evidence. Encryption setting identifiers do not establish negotiated VPN state.
+- VPN communities and identity objects retain explicit selectors and settings
+  where supported. Their semantics and scope differ from FortiGate.
+- Threat, TLS, tracking and authentication records include selected safe
+  metadata. Application control, data awareness, account lockout, directory
+  SSO, administrator, management API and IPS update settings retain explicit
+  flags and numeric codes as candidate records. Notification text, certificate
+  stores and account credentials are excluded. Values outside the accepted
+  shapes are reported by field name.
+  Built-in catalogs are summarized rather than expanded into customer policy.
+- Scoped data-awareness support-service links, traditional VPN target links and
+  gateway security-profile references are retained as candidate relationships.
+- CPM service port-index links retain same-domain index, object and port-owner
+  matches as candidate ranges. Explicit service port fields remain unchanged.
+  Numeric values outside the port range are retained without interpretation.
+- Parser activation settings and per-topic activation links retain selected
+  source values. Protection aggregator records retain selected classification
+  fields. Threat rulebase layer flags and rule placement metadata are retained.
+  Numeric codes and profile applicability remain unverified.
+
+### Remaining limits
+
+- Unknown CPM tables and columns are reported by name and count where safe.
+  The reader does not execute SQL or reconstruct INSERT statements.
+- The native SQLite reader supports selected structured tables in
+  `local.upDB.sqlite`. Other SQLite databases, opaque blobs and unrecognized
+  layouts remain undecoded. Its coverage record lists populated unmapped
+  structured tables and missing columns within limits. Native-only records are
+  not promoted to verified management objects or rules.
+  Size, depth and reference limits can withhold entire native members.
+- Port-index ranges do not establish effective service behavior. Missing,
+  conflicting, invalid or unverified links remain in coverage counts.
+- Missing, duplicate or conflicting scoped links can prevent interface
+  enrichment. Topology codes, source revision boundaries, rule ordering and
+  effective installation need independent verification.
+- Secrets, private keys and opaque credential buffers are excluded. Unknown
+  source fields are not evidence of disabled features.
+
+The [R81.20 anti-spoofing guide](https://sc1.checkpoint.com/documents/R81.20/WebAdminGuides/EN/CP_R81.20_SecurityManagement_AdminGuide/Content/Topics-SECMG/Preventing-IP-Spoofing.htm)
+describes the feature options. It does not define private CPM numeric codes.
+See the source architecture and reporting boundaries above.
+
+### Explicit object fields in backups
+
+Scoped normalized host, network, group and TCP/UDP service rows can fill
+missing report fields when their values pass validation. Existing FWSET
+values take precedence. Conflicting network address and mask pairs are not
+combined. Zero-only service ranges remain unverified. The object retains
+normalized evidence and identifies fields supplied by the fallback.
+
+Native-only object records expose validated address, prefix, port and direct
+membership candidates where present. These records retain unverified scope.
+They do not establish management-domain ownership or effective policy.
+
+Access-rule backups also retain the explicit captive-portal flag and bounded
+frequency and match-criteria source fields. Frequency codes remain uninterpreted.
+Session-description enforcement settings are recorded with their source domain
+as candidate settings. Free-text session templates are excluded.
+Idle logout threshold and restart flags are retained as scoped settings.
+
+Access and NAT rules missing from reconstructed rulebases retain bounded
+source selectors and placement evidence in Source Inventory. These records
+remain unplaced and do not establish package ownership, ordering or enablement.
+
+Scoped interface matches also retain explicit dynamic-IP, overlap-NAT, policy,
+and related flags, validated VLAN tags and address fields. Missing interface
+settings may use these fields without overriding explicit FWSET values. Source
+fields and supplied-field provenance remain in the interface candidate evidence.
+
+### Additional policy and logging evidence
+
+- Implied rules retain captive-portal, session and frequency fields using the
+  same validation as access rules. Their placement remains separate.
+- Simplified threat policies retain scoped main-profile references. VPN key
+  exchange records retain method references and the numeric hash code. Community
+  FWSET phase references and use-multiple flags are also retained. Unique local
+  or recognized shared-domain exchange candidates include their owned method
+  links. Ambiguous and other-domain references remain unresolved. These are
+  configured candidates, not negotiated proposals. The numeric hash code is
+  not interpreted as an integrity algorithm.
+- Logging and retention fields from `cpnetworkobject_data` remain separate
+  candidates. They are not assigned to a gateway without an explicit match.
+- Inline-layer placement links corroborate existing rule references when the
+  domain, owning layer and target layer match. Layer default-action codes remain
+  separate from the explicit implicit-cleanup flag.
+- Geo protection settings retain validated flags and direction values from the
+  nested serialized settings. Explicit country codes or UUIDs and recognized
+  action, direction and track values are retained as bounded candidates. Unknown
+  structures and codes remain unparsed. The inspected country lists were null.
+  Check Point documents that shared Geo Policy is no longer supported by
+  Security Gateways from R81. See the
+  [R81 security policy guide](https://sc1.checkpoint.com/documents/R81/WebAdminGuides/EN/CP_R81_NextGenSecurityGateway_Guide/Topics-FWG/Security-Policy.htm).
+- Parser topic timeout records remain separate. Activation topic references
+  resolve only to unique local or recognized shared `sd_topics` candidates.
+  Unique matches in a different data domain are recorded as unverified
+  cross-domain evidence without merging settings into the activation.
+  A matching identifier in `fwparsertopic_data` alone does not establish that
+  relationship. Neither candidate establishes live inspection state.
+
+### Backup filenames and AD group membership
+
+Native backup previews retain the selected archive basename. Browser uploads send the basename with the binary request. Desktop intake obtains it from the verified local selection. Full paths are never sent to the report.
+
+AD group records can identify a directory group without listing its members. The User Groups report marks this as **Directory membership unverified** and exposes the distinguished name when available. Identity-role references and AD server links do not establish directory membership.

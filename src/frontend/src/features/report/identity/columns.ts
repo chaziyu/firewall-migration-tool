@@ -1,6 +1,9 @@
 const certificates = ['name', 'certificate_expiration', 'certificate_status']
 
 const columns: Record<string, Record<string, string[]>> = {
+  checkpoint: {
+    user_groups: ['name', 'members', 'membership_status'],
+  },
   fortigate: {
     local_users: ['name', 'authentication_summary', 'account_status', 'mfa_summary'],
     guest_users: ['user_id', 'id', 'type', 'expiration'],
@@ -49,6 +52,7 @@ export function identityDefaultColumns(subsection: string, vendor: string, hasPr
 }
 
 export const identityFieldLabels: Record<string, string> = {
+  membership_status: 'Membership Evidence', distinguished_name: 'Distinguished Name',
   directory_group_name: 'Group Name', directory_location: 'Directory Location', directory_domain: 'Domain',
   directory_policy_count: 'Policy References',
   authentication_summary: 'Authentication', auth_server_profile: 'Server Profile',

@@ -148,25 +148,46 @@ test('custom themes keep readable text and buttons for bright, dark, and saturat
   }
 })
 
-test('early theme bootstrap applies valid saved preference and falls back safely', () => {
+test('early theme bootstrap synchronizes PWA chrome with saved theme and safe defaults', () => {
   const script = readFileSync(fileURLToPath(new URL('../../public/theme-init.js', import.meta.url)), 'utf8')
   const makeDocument = () => {
     const meta = { content: 'light' }
-    const document = { documentElement: { dataset: {} }, querySelector: () => meta }
-    return { document, meta }
+    const chrome = { content: '#ffffff' }
+    const document = {
+      documentElement: { dataset: {} },
+      querySelector: selector => selector === 'meta[name="theme-color"]' ? chrome : meta,
+    }
+    return { document, meta, chrome }
   }
-  for (const [stored, expected] of [['dark', 'dark'], ['light', 'light'], ['invalid', 'light'], [null, 'light']]) {
-    const { document, meta } = makeDocument()
-    runInNewContext(script, { document, localStorage: { getItem: () => stored } })
+  for (const [seed, expected] of [
+    [{ 'fwmigrate-theme': 'dark' }, 'dark'],
+    [{ 'fwmigrate-theme': 'light' }, 'light'],
+    [{ 'fwmigrate-theme': 'invalid' }, 'light'],
+    [{}, 'light'],
+    [{ 'fwmigrate-user-preferences': '{"theme":"dark"}', 'fwmigrate-theme': 'light' }, 'dark'],
+    [{ 'fwmigrate-user-preferences': '{"theme":"light"}', 'fwmigrate-theme': 'dark' }, 'light'],
+    [{ 'fwmigrate-user-preferences': '{broken', 'fwmigrate-theme': 'dark' }, 'dark'],
+  ]) {
+    const { document, meta, chrome } = makeDocument()
+    runInNewContext(script, { document, localStorage: memoryStorage(seed) })
     assert.equal(document.documentElement.dataset.theme, expected)
     assert.equal(meta.content, expected)
+    assert.equal(chrome.content, expected === 'dark' ? '#0f172a' : '#ffffff')
   }
   const blocked = makeDocument()
   runInNewContext(script, { document: blocked.document, localStorage: { getItem() { throw new Error('blocked') } } })
   assert.equal(blocked.document.documentElement.dataset.theme, 'light')
   assert.equal(blocked.meta.content, 'light')
+  assert.equal(blocked.chrome.content, '#ffffff')
 })
 
+test('PWA manifest and initial HTML use a neutral light title bar independently of the accent', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../../public/manifest.webmanifest', import.meta.url), 'utf8'))
+  const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8')
+  assert.equal(manifest.theme_color, '#ffffff')
+  assert.match(html, /<meta name="theme-color" content="#ffffff"\s*\/?>/)
+  assert.equal(DEFAULT_COLOR, '#2563eb')
+})
 
 test('default graphite dark palette has accessible text, controls and action colors', () => {
   const css = readFileSync(new URL('../../src/styles/themes.css', import.meta.url), 'utf8')

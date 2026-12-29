@@ -447,7 +447,10 @@ def archived_vpn_rows(config):
         return ()
     from collections import defaultdict
 
-    routes, nat, acl_lines = defaultdict(list), defaultdict(list), defaultdict(list)
+    routes, nat, acl_lines, proposals = (defaultdict(list) for _ in range(4))
+    for proposal in config.ipsec_proposals:
+        if proposal.source_plane == "fmc-backup-lina" and proposal.name:
+            proposals[proposal.source_context, proposal.name].append(proposal.source_id)
     for route in config.static_routes:
         if route.source_attributes.get("source_plane") == "fmc-backup-lina":
             routes[route.interface].append(route.source_attributes.get("source_line_number"))
@@ -472,11 +475,20 @@ def archived_vpn_rows(config):
         if row.get("field") in {"match address", "split-tunnel-network-list value", "vpn-filter value"}:
             row["acl_lines"] = acl_lines.get(row["value"], [])
             row["acl_evidence"] = "Partial" if row["acl_lines"] else "Unverified"
+        if row.get("field") == "set ikev2 ipsec-proposal":
+            references = []
+            for name in row.get("values") or [row.get("value")]:
+                matches = proposals.get((row.get("backup_member"), name), ())
+                references.append({"name": name, "candidate_ids": list(matches[:32]),
+                                   "candidate_count": len(matches),
+                                   "status": "AMBIGUOUS" if len(matches) > 1 else
+                                   "UNVERIFIED_CANDIDATE" if matches else "UNRESOLVED"})
+            row["proposal_references"] = references
         result.append(row)
     return tuple(result)
 
 
-def reconcile_fqdn_evidence(config):
+def reconcile_fqdn_evidence(config, candidates=None):
     """Compare explicit IDs only within the selected revision, independently of display merging."""
     native, cli = {}, {}
     context = f"archive:{config.source_metadata.get('archive_id')}/revision:{config.source_metadata.get('revision')}"
@@ -505,6 +517,16 @@ def reconcile_fqdn_evidence(config):
             status = "AMBIGUOUS"
         elif left is None or right is None:
             status = "CLI_ONLY" if left is None else "NATIVE_ONLY"
+        elif (left.domain_id and right.domain_id and left.domain_id != right.domain_id
+              or left.name and right.name and left.name.casefold() != right.name.casefold()):
+            status = "NAME_OR_SCOPE_CONFLICT"
+        elif (left.address_type == "Host" and right.address_type == "FQDN"
+              and right.source_attributes.get("fqdn_reference_unverified")):
+            try:
+                same_ip = ip_address(left.value) == ip_address(right.value)
+            except (ValueError, TypeError):
+                same_ip = False
+            status = ("MANUAL_NUMERIC_CANDIDATE" if manual else "ID_NUMERIC_LITERAL_MATCH") if same_ip else "CONFLICT"
         elif left.address_type != "FQDN" or right.address_type != "FQDN" or right.source_attributes.get("fqdn_reference_unverified"):
             status = "UNVERIFIED_OPERAND"
         elif (left.address_family and right.address_family and left.address_family != right.address_family
@@ -513,6 +535,15 @@ def reconcile_fqdn_evidence(config):
         else:
             status = "MANUAL_CANDIDATE" if manual else "ID_LITERAL_MATCH"
         evidence[(context, key)] = status
+        if candidates is not None and right is not None and status in {
+            "ID_LITERAL_MATCH", "MANUAL_CANDIDATE", "ID_NUMERIC_LITERAL_MATCH", "MANUAL_NUMERIC_CANDIDATE"
+        }:
+            candidates[(context, key)] = {
+                "address_family": right.address_family,
+                "line": right.source_attributes.get("fqdn_line_number"),
+                "member": right.source_attributes.get("backup_member"),
+                "status": status,
+            }
     return evidence
 
 
@@ -523,6 +554,23 @@ def fqdn_evidence(item, evidence):
     if marker is not None:
         return evidence.get((item.source_context, str(marker)))
     return None
+
+
+def fqdn_cli_candidate(item, candidates):
+    marker = item.source_attributes.get("fqdn_id")
+    if marker is None:
+        marker = item.source_attributes.get("numeric_fqdn_marker")
+    if marker is None:
+        return None
+    candidate = candidates.get((item.source_context, str(marker)))
+    if not candidate:
+        return None
+    parts = [candidate.get("address_family") or "Family unspecified"]
+    if candidate.get("line") is not None:
+        parts.append(f"line {candidate['line']}")
+    if candidate.get("member"):
+        parts.append(candidate["member"])
+    return " · ".join(parts)
 
 
 def reconcile_acl_evidence(config):
@@ -579,6 +627,9 @@ def reconcile_acl_evidence(config):
                   for binding in bindings.get(ordinal, ())]
         if linked:
             result[identifier]["acl_bindings"] = linked
+    from .acl_selectors import attach_acl_selector_evidence
+
+    attach_acl_selector_evidence(config, result)
     return result
 
 
@@ -598,7 +649,7 @@ def reconcile_policy_maps(config):
     rows = metadata.get("lina_policy_map_rows", ())
     definitions = defaultdict(list)
     for row in rows:
-        if row["kind"] in {"policy-map", "class-map"}:
+        if row["kind"] in {"policy-map", "class-map", "tcp-map"}:
             definitions[(row["kind"], row["name"])].append(row)
     declared_acls = {row.get("acl_ordinal") for key in ("lina_acl_rows", "lina_acl_unidentified")
                      for row in metadata.get(key, ())}
@@ -609,6 +660,8 @@ def reconcile_policy_maps(config):
             target = ("class-map", row["target_name"])
         elif row["kind"] == "service-policy":
             target = ("policy-map", row["target_name"])
+        elif row["kind"] == "connection-options":
+            target = ("tcp-map", row["target_name"])
         elif row["kind"] == "inspect" and row.get("target_name"):
             target = ("policy-map", row["target_name"])
         evidence = dict(row)

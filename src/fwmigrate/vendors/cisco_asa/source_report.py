@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
@@ -16,7 +15,7 @@ from .accounting import build_asa_source_accounting
 from .coverage import classify_cisco_asa_coverage
 from .derived import ASADerivedViews, build_asa_derived_views
 from .validation import ASAValidationResult, validate_asa_config
-from .section_scanner import scan_cisco_asa_sections
+from .section_scanner import scan_cisco_asa_lines
 from .transcript import clean_cisco_asa_transcript
 from .sanitizer import sanitize_cisco_asa_source
 
@@ -25,13 +24,20 @@ def _sanitize(value: Any) -> Any:
     if isinstance(value, str):
         return sanitize_cisco_asa_source(value)
     if isinstance(value, list):
-        return [_sanitize(item) for item in value]
+        for idx, item in enumerate(value):
+            updated = _sanitize(item)
+            if updated is not item:
+                value[idx] = updated
+        return value
     if isinstance(value, dict):
         return {key: _sanitize(item) for key, item in sanitize_source_attributes(value).items()}
     fields = getattr(type(value), "model_fields", None)
     if fields is not None:
         for name in fields:
-            setattr(value, name, _sanitize(getattr(value, name)))
+            current = getattr(value, name)
+            updated = _sanitize(current)
+            if updated is not current:
+                setattr(value, name, updated)
     return value
 
 
@@ -75,14 +81,15 @@ def extract_cisco_asa_source(
     zone_mapping: Optional[Dict[str, str]] = None,
 ) -> ASASourceResult:
     text = sanitize_cisco_asa_source(clean_cisco_asa_transcript(text))
-    sections = scan_cisco_asa_sections(text)
+    lines = text.splitlines()
+    sections, contexts = scan_cisco_asa_lines(lines)
     classify_cisco_asa_coverage(sections)
     from .parser import CiscoASAParser
 
-    parser = CiscoASAParser(text, zone_mapping=zone_mapping)
+    parser = CiscoASAParser(text, zone_mapping=zone_mapping, lines=lines, line_contexts=contexts)
     config = parser.parse_raw()
-    inventory, unsupported = build_asa_source_accounting(text, sections, config)
-    config = _sanitize(deepcopy(config))
+    inventory, unsupported = build_asa_source_accounting(text, sections, config, lines=lines, sanitized=True)
+    config = _sanitize(config)
     derived = build_asa_derived_views(config)
     return ASASourceResult(
         config=config,

@@ -11,6 +11,11 @@ from fwmigrate.collection.contracts import CollectionError
 from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 
 from .backup_fwset import FWSETParseError, parse_fwset
+from .backup_gateway_settings import gateway_settings_evidence
+from .backup_interface_settings import enrich_interface_settings
+from .backup_normalized_objects import fill_missing_object_fields, normalized_object_evidence
+from .backup_service_ports import service_port_evidence
+from .backup_vpn_proposals import build_exchange_index, community_exchange_evidence
 
 _BUILTIN_DOMAIN_PRIORITY = {
     "41e821a0-3720-11e3-aa6e-0800200c9fde": 0,  # SMC User (LOCALDOMAIN)
@@ -27,6 +32,10 @@ _PRIMARY_OBJECT_TABLES = frozenset({
     "globals",
     "cluster_members",
     "identity_roles",
+    "ad_users",
+    "ad_groups",
+    "users",
+    "cp_administrators",
 })
 
 _UUID = re.compile(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
@@ -58,6 +67,8 @@ _OBJECT_DISPATCH: dict[tuple[str, str], tuple[str, str]] = {
     ("group_with_exclusion", "network_objects"): ("show-groups-with-exclusion", "group-with-exclusion"),
     ("security_zone_obj", "network_objects"): ("show-security-zones", "security-zone"),
     ("dynamic_object", "network_objects"): ("show-dynamic-objects", "dynamic-object"),
+    ("dynamic_net_obj", "network_objects"): ("show-dynamic-objects", "dynamic-object"),
+    ("hostname", "network_objects"): ("show-dns-domains", "dns-domain"),
     ("gateway_ckp", "network_objects"): ("show-gateways-and-servers", "simple-gateway"),
     ("gateway", "network_objects"): ("show-gateways-and-servers", "simple-gateway"),
     ("simple_gateway", "network_objects"): ("show-gateways-and-servers", "simple-gateway"),
@@ -79,13 +90,28 @@ _OBJECT_DISPATCH: dict[tuple[str, str], tuple[str, str]] = {
     ("rpc", "services"): ("show-services-rpc", "service-rpc"),
     ("dce_rpc", "services"): ("show-services-dce-rpc", "service-dce-rpc"),
     ("dcerpc", "services"): ("show-services-dce-rpc", "service-dce-rpc"),
+    ("tcp_subservice", "services"): ("show-services-tcp", "service-tcp"),
+    ("tcp_citrix", "services"): ("show-services-citrix-tcp", "service-citrix-tcp"),
+    ("gtp_v0", "services"): ("show-services-gtp", "service-gtp"),
+    ("gtp_v1", "services"): ("show-services-gtp", "service-gtp"),
+    ("gtp_v2", "services"): ("show-services-gtp", "service-gtp"),
+    ("gtp", "services"): ("show-services-gtp", "service-gtp"),
+    ("gtp_mm_v0", "services"): ("show-services-gtp", "service-gtp"),
+    ("gtp_mm_v1", "services"): ("show-services-gtp", "service-gtp"),
     ("group", "services"): ("show-service-groups", "service-group"),
     ("time", "times"): ("show-times", "time"),
+    ("scheduled_event", "times"): ("show-times", "time"),
+    ("scheduled-event", "times"): ("show-times", "time"),
     ("time_group", "times"): ("show-time-groups", "time-group"),
     ("intranet_community", "communities"): ("show-vpn-communities", "vpn-community"),
     ("sr_community", "communities"): ("show-vpn-communities", "vpn-community"),
     ("remote_access_community", "communities"): ("show-vpn-communities", "vpn-community"),
     ("identity_role", "identity_roles"): ("show-access-roles", "access-role"),
+    ("ad_user", "ad_users"): ("show-users", "user"),
+    ("ad_group", "ad_groups"): ("show-user-groups", "user-group"),
+    ("user", "users"): ("show-users", "user"),
+    ("usrgroup", "users"): ("show-user-groups", "user-group"),
+    ("administrator_profile", "cp_administrators"): ("show-permission-profiles", "permission-profile"),
 }
 
 
@@ -356,7 +382,7 @@ def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, di
     # Explicit flags only: the presence of gateway/NAT structures is not activation.
     if tbl == "network_objects":
         nat_flag = _fwset_flag(fw.get("add_adtr_rule"))
-        nat = fw.get("nat")
+        nat = fw.get("nat") if isinstance(fw.get("nat"), dict) else fw.get("NAT")
         if nat_flag is not None:
             obj["backup-object-nat-enabled"] = nat_flag
         if nat_flag is True and isinstance(nat, dict):
@@ -439,6 +465,54 @@ def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, di
         elif isinstance(fqdn, str) and fqdn:
             obj["domain-name"] = fqdn
             obj["fqdn"] = fqdn
+        if ct == "hostname":
+            obj["backup-source-class"] = "hostname"
+            host_val = _fwset_scalar(fw.get("host"))
+            if host_val:
+                obj["domain-name"] = host_val
+                obj["fqdn"] = host_val
+    elif api_type == "dynamic-object" and ct == "dynamic_net_obj":
+        obj["backup-source-class"] = "dynamic_net_obj"
+    elif api_type == "user":
+        obj["backup-source-class"] = ct
+        if tbl == "ad_users":
+            obj["backup-identity-source"] = "active-directory"
+        for field, target in (
+            ("display_name", "display-name"),
+            ("sam_account_name", "username"),
+            ("email", "email"),
+            ("department", "department"),
+            ("company", "company"),
+            ("division", "division"),
+            ("branch", "branch"),
+            ("dn", "distinguished-name"),
+        ):
+            val = fw.get(field)
+            if isinstance(val, str) and val.strip():
+                obj[target] = sanitize_raw_text(val.strip()[:256])
+        if isinstance(fw.get("ldap_groupname"), str) and fw["ldap_groupname"].strip():
+            obj["backup-ldap-group"] = sanitize_raw_text(fw["ldap_groupname"].strip()[:256])
+    elif api_type == "user-group":
+        obj["backup-source-class"] = ct
+        if tbl == "ad_groups":
+            obj["backup-identity-source"] = "active-directory"
+            # An AD group identity does not establish directory membership.
+            obj["backup-membership-status"] = "Directory membership unverified"
+        for field, target in (
+            ("display_name", "display-name"),
+            ("group_name", "group-name"),
+            ("email", "email"),
+            ("branch", "branch"),
+            ("dn", "distinguished-name"),
+        ):
+            val = fw.get(field)
+            if isinstance(val, str) and val.strip():
+                obj[target] = sanitize_raw_text(val.strip()[:256])
+        if isinstance(fw.get("ldap_groupname"), str) and fw["ldap_groupname"].strip():
+            obj["backup-ldap-group"] = sanitize_raw_text(fw["ldap_groupname"].strip()[:256])
+    elif api_type == "permission-profile":
+        obj["backup-source-class"] = ct
+        obj["backup-profile-semantics"] = "candidate-identity-only"
     elif api_type in ("group", "service-group", "time-group"):
         raw_refs = _extract_fwset_refs(fw.get("_items") or fw.get("members") or fw)
         obj["members"] = [
@@ -491,6 +565,25 @@ def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, di
         for field in ("start_time", "end_time"):
             if (value := _number(fw.get(field))) is not None:
                 obj["backup-" + field.replace("_", "-")] = value
+        # Extract explicit daily active hour/minute windows (time1..time3).
+        daily_windows: list[dict[str, str]] = []
+        for idx in (1, 2, 3):
+            if _fwset_flag(fw.get(f"time{idx}_active")) is not True:
+                continue
+            fh = _number(fw.get(f"from_hour{idx}"))
+            fm = _number(fw.get(f"from_minute{idx}"))
+            th = _number(fw.get(f"to_hour{idx}"))
+            tm = _number(fw.get(f"to_minute{idx}"))
+            if None not in (fh, fm, th, tm) and 0 <= fh <= 23 and 0 <= fm <= 59 and 0 <= th <= 23 and 0 <= tm <= 59:
+                daily_windows.append({"from": f"{fh:02d}:{fm:02d}", "to": f"{th:02d}:{tm:02d}"})
+        if daily_windows:
+            obj["hours-ranges"] = [
+                {"index": i + 1, "from": w["from"], "to": w["to"], "enabled": True}
+                for i, w in enumerate(daily_windows)
+            ]
+        # Preserve original source class for scheduled-event variants.
+        if ct in ("scheduled_event", "scheduled-event"):
+            obj["backup-source-class"] = ct
         # The native time period may contain zero/default or epoch-like values.
         # Keep the stored integers without assuming units, timezone or activation.
         periods = fw.get("time_period")
@@ -508,8 +601,8 @@ def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, di
             if stored:
                 obj["backup-time-periods"] = stored
                 obj["backup-time-encoding"] = "unverified"
-    elif api_type == "service-icmp":
-        obj["protocol"] = "icmp"
+    elif api_type in ("service-icmp", "service-icmp6"):
+        obj["protocol"] = "icmp" if api_type == "service-icmp" else "icmp6"
         if fw.get("icmp_type") is not None:
             obj["icmp-type"] = fw["icmp_type"]
         if fw.get("icmp_code") is not None:
@@ -521,6 +614,10 @@ def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, di
             obj["ip-protocol"] = str(fw["protocol"])
         if fw.get("match_exp") is not None:
             obj["match"] = str(fw["match_exp"])
+        if ct in ("gtp", "gtp_mm_v0", "gtp_mm_v1", "gtp_v0", "gtp_v1", "gtp_v2"):
+            obj["backup-source-class"] = ct
+        if (proto_type := _fwset_scalar(fw.get("proto_type"))) is not None:
+            obj["backup-proto-type"] = proto_type
     elif api_type in ("simple-gateway", "simple-cluster", "interoperable-device"):
         ip4 = fw.get("ipaddr") or fw.get("mgmt_ip") or net.get("ipaddr")
         if isinstance(ip4, str) and ip4:
@@ -544,6 +641,19 @@ def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, di
                     if (value := _fwset_scalar(fw["os_info"].get(field))) is not None}
             if info:
                 obj["backup-os-info"] = info
+        blade_flags = {}
+        for field in (
+            "IPSec_cluster_nat", "cluster_anti_spoofing", "appfw_session_suppression",
+            "appfw_referrer_inspect_on", "hit_count_appi_enable", "misp_apply_to_vpn",
+            "support_ike_v2", "zero_phishing_blade", "firewall", "floodgate",
+            "vs_enable_ipv6", "perform_cluster_fold", "VPN_allow_relay",
+            "hide_internal_interfaces",
+        ):
+            flag = _fwset_flag(fw.get(field))
+            if flag is not None:
+                blade_flags[field.lower().replace("_", "-")] = flag
+        if blade_flags:
+            obj["backup-blade-flags"] = blade_flags
         interfaces = fw.get("interfaces")
         if isinstance(interfaces, (dict, list)):
             mapped_interfaces = []
@@ -634,16 +744,41 @@ def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, di
             topology = fw["topology"].strip().lower()
             if topology in {"meshed", "star"}:
                 obj["community-type"] = topology
-        for field, target in (("gateways", "participating-gateways"), ("center_gateways", "center"),
-                              ("satellite_gateways", "satellites")):
-            refs = _extract_fwset_refs(fw.get(field))
+        for fields, target in (
+            (("gateways", "participant_gateways"), "participating-gateways"),
+            (("center_gateways",), "center"),
+            (("satellite_gateways",), "satellites"),
+        ):
+            raw_members = next((fw.get(f) for f in fields if fw.get(f) is not None), None)
+            refs = _extract_fwset_refs(raw_members)
             if refs:
                 obj[target] = [index.resolve_ref(ref["uid"], dom_id, name_hint=ref["name"])
                                for ref in refs if ref["uid"]]
+        crypto = fw.get("cryptography")
+        if isinstance(crypto, dict):
+            method = _fwset_scalar(crypto.get("cryptography_type_support"))
+            if method:
+                obj["encryption-method"] = method
+            profile = _fwset_scalar(crypto.get("cryptography_profile"))
+            if profile:
+                obj["backup-cryptography-profile"] = profile
         for field in ("meshed_in_center", "routing_mode", "route_through_center", "topology"):
             value = fw.get(field)
             if isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", value):
                 obj["backup-" + field.replace("_", "-")] = value
+        for field in (
+            "disable_NAT", "enable_MEP", "support_wire_mode", "support_wire_mode_routing",
+            "allow_all_encrypted_traffic", "route_ret_packets", "automatic_RIM", "cgnat_enabled",
+        ):
+            flag = _fwset_flag(fw.get(field))
+            if flag is not None:
+                obj["backup-" + field.lower().replace("_", "-")] = flag
+        domain_refs = _extract_fwset_refs(fw.get("participants_domains"))
+        if domain_refs:
+            obj["backup-participant-domains"] = [
+                index.resolve_ref(ref["uid"], dom_id, name_hint=ref["name"])
+                for ref in domain_refs if ref["uid"]
+            ]
         for key, target, fields in (
             ("ike_p1", "ike_properties", ("ike_p1_rekey_time", "ike_p1_enc_alg", "ike_p1_hash_alg",
                                          "ike_p1_dh_grp", "ike_p1_use_standard_proposal")),
@@ -661,6 +796,10 @@ def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, di
                 if safe:
                     obj[target] = safe
 
+    if ct == "tcp_subservice" and api_type == "service-tcp":
+        obj["backup-source-class"] = ct
+        if (svc_type := _fwset_scalar(fw.get("svc_type"))) is not None:
+            obj["backup-service-type"] = svc_type
     return command, obj
 
 
@@ -819,7 +958,18 @@ def _backup_scalar_fields(row, fields):
             else "[UNREPORTED]" for field in fields if isinstance(value := row.get(field), str) and value}
 
 
-def _policy_placement_coverage(active, responses, elis_by_owner, package_scopes, nat_relations, diagnostics):
+def _rule_source_fields(row):
+    fields = _backup_scalar_fields(row, ("useaccounting", "uselogperconnection", "uselogpersession",
+                                        "enablefirewallsession", "alerttype", "vpnmode", "datatypedirection",
+                                        "numhierarchical", "frequencyunit"))
+    for field in ("frequency", "frequencyunittype", "matchcriteria"):
+        value = row.get(field)
+        if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", value):
+            fields[field] = value
+    return fields
+
+
+def _policy_placement_coverage(active, responses, elis_by_owner, package_scopes, nat_relations, diagnostics, index):
     """Account for candidate identities and placements without assigning unplaced rules to layers."""
     families = {
         "show-access-rulebase": ("access", "accessctrlrule_data"),
@@ -917,6 +1067,75 @@ def _policy_placement_coverage(active, responses, elis_by_owner, package_scopes,
                            "placed_not_emitted": len(placed - emitted)},
                 "semantics": "candidate-identity-matches",
             })
+
+    # Preserve useful source fields for rules that cannot be placed in a
+    # reconstructed rulebase. Never assign an inferred package or rule order.
+    missing = {
+        (family, domain, uid)
+        for family in ("access", "nat")
+        for domain, rules in identities[family].items()
+        for uid in rules - emitted_by_domain[(family, domain)]
+    }
+    if missing:
+        placements = defaultdict(list)
+        for (domain, owner), rows in elis_by_owner.items():
+            for row in rows:
+                for family in ("access", "nat"):
+                    key = (family, domain, row.get("entity"))
+                    if key in missing and (row.get("entitytype") or "").upper() == "RULE":
+                        placements[key].append((owner, row))
+        emitted_candidates = reference_count = 0
+        for family, table in (("access", "accessctrlrule_data"), ("nat", "natrule_data")):
+            for row in active.get(table, ()):
+                domain, uid = row.get("domainid"), row.get("objid")
+                key = (family, domain, uid)
+                if key not in missing:
+                    continue
+                if emitted_candidates >= MAX_UNMATCHED_NAT_OWNERS:
+                    continue
+                selectors = ({field: row.get(field) for field in
+                              ("srcs", "dsts", "svcs", "applications", "datatypes", "vpn",
+                               "timeobjects", "installontargets")}
+                             if family == "access" else nat_relations.get((domain, uid), {}))
+                references = {}
+                for field, values in selectors.items():
+                    if not isinstance(values, list):
+                        continue
+                    refs = []
+                    for value in values:
+                        if not (target := _uid(value)):
+                            continue
+                        reference_count += 1
+                        if reference_count > MAX_SECURITY_REFERENCE_OCCURRENCES:
+                            raise CollectionError("Check Point unplaced rule references exceed the record limit.")
+                        refs.append(index.resolve_ref(target, domain))
+                    references[field] = refs
+                source_fields = _backup_scalar_fields(row, ("num", "src_negated", "dst_negated", "svc_negated",
+                    "app_negated", "datatypes_negated", "autogenerated", "ruleblocknumber"))
+                for field in ("ruleactionsetting_action", "track", "inlinelayer"):
+                    if target := _uid(row.get(field)):
+                        references[field] = [index.resolve_ref(target, domain)]
+                if family == "nat":
+                    method = row.get("natmethod")
+                    if isinstance(method, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,80}", method):
+                        source_fields["natmethod"] = method
+                evidence = placements.get(key, ())
+                diagnostics.append({
+                    "type": "backup-unemitted-policy-rule", "name": row.get("name") or uid,
+                    "uid": uid, "domainid": domain, "source_table": table,
+                    "reason": "placement-not-emitted" if evidence else "no-identified-rule-placement",
+                    "source_fields": source_fields, "reference_candidates": references,
+                    "placement_candidates": [
+                        {"owner": owner, "placement_uid": p.get("objid"),
+                         "position": p.get("position_"), "enabled": _flag(p.get("enabled"))}
+                        for owner, p in evidence[:64]
+                    ],
+                    "placement_count": len(evidence), "semantics": "unplaced-source-candidate",
+                })
+                emitted_candidates += 1
+        if len(missing) > emitted_candidates:
+            diagnostics.append({"type": "backup-unemitted-policy-rule-overflow", "name": "Unemitted rules",
+                                "count": len(missing) - emitted_candidates})
     for domain, count in ambiguous_placements.items():
         diagnostics.append({"type": "backup-policy-ambiguous-placement", "name": "rulebaseentitylocalinstance_data",
                             "domainid": domain, "count": count, "semantics": "ambiguous-rule-family"})
@@ -986,6 +1205,24 @@ def build_management_responses(
         active.get("gatewayview_data", []),
         active.get("dbindexappfwobject_data", []),
     )
+    port_evidence, port_counts = service_port_evidence(active)
+    normalized, normalized_counts = normalized_object_evidence(active)
+    gateway_settings, gateway_counts = gateway_settings_evidence(active)
+    if diagnostics is not None and gateway_counts:
+        diagnostics.append({
+            "type": "backup-gateway-settings-coverage", "name": "normalized-gateway-settings",
+            "counts": dict(gateway_counts), "semantics": "scoped-source-candidates",
+        })
+    if diagnostics is not None and normalized_counts:
+        diagnostics.append({
+            "type": "backup-normalized-object-coverage", "name": "normalized-object-fields",
+            "counts": dict(normalized_counts), "semantics": "scoped-source-candidates",
+        })
+    if diagnostics is not None and port_counts:
+        diagnostics.append({
+            "type": "backup-service-port-index-coverage", "name": "dbindexport_data",
+            "counts": dict(port_counts), "semantics": "scoped-source-links-not-effective-ports",
+        })
     if diagnostics is not None and "link_data" in active:
         counts = defaultdict(int)
         for link in active["link_data"]:
@@ -1060,16 +1297,64 @@ def build_management_responses(
                 "schema-source-class": schema.get("sourceobjectclassname"),
                 "broken": _flag(link.get("broken")), "role": "unverified",
             })
+    gateways = {}
+    exchange_alias_candidates = defaultdict(list)
+    for row in active.get("multiplekeyexchanges_data", ()):
+        domain = row.get("domainid")
+        for alias in {_uid(row.get("objid")), _uid(row.get("checkpointobjid"))} - {None}:
+            exchange_alias_candidates[(domain, alias)].append(row)
+    exchange_aliases = {key: rows[0] for key, rows in exchange_alias_candidates.items() if len(rows) == 1}
+    proposal_index = build_exchange_index(active, index.resolve_ref)
+    shared_domains = {domain for domain, rank in _BUILTIN_DOMAIN_PRIORITY.items() if rank in (1, 2, 3)}
     for row in index.primary_rows:
         built = _build_api_object(row, index)
         if built is None:
             continue
         cmd, obj = built
+        if cmd == "show-vpn-communities":
+            fw = _safe_fwset(row.get("fwset")) or {}
+            proposals = community_exchange_evidence(
+                fw, row.get("domainid"), proposal_index, shared_domains, _extract_fwset_refs, _fwset_flag,
+            )
+            if proposals:
+                obj["backup-ike-proposal-evidence"] = proposals
+        gateway_evidence = gateway_settings.get((row.get("domainid"), row.get("objid")))
+        if gateway_evidence and cmd in {"show-gateways-and-servers", "show-simple-clusters", "show-interoperable-devices"}:
+            evidence = dict(gateway_evidence)
+            evidence["blade-candidates"] = [index.resolve_ref(uid, row.get("domainid"))
+                                             for uid in evidence.pop("blade-uids")]
+            obj["backup-gateway-settings-evidence"] = evidence
+        normalized_fields = normalized.get((row.get("domainid"), row.get("objid")))
+        if normalized_fields:
+            evidence = dict(normalized_fields)
+            members = evidence.pop("member-uids", None)
+            if members:
+                evidence["member-candidates"] = [index.resolve_ref(uid, row.get("domainid")) for uid in members]
+            obj["backup-normalized-object-evidence"] = evidence
+            allow_members = True
+            if obj.get("type") == "group" and not obj.get("members"):
+                fw = _safe_fwset(row.get("fwset")) or {}
+                allow_members = not any(key in fw for key in ("members", "_items"))
+            fill_missing_object_fields(obj, evidence, allow_members=allow_members)
+        port_links = port_evidence.get((row.get("domainid"), row.get("objid")))
+        if port_links:
+            obj["backup-service-port-index-evidence"] = {
+                "semantics": "scoped-source-links-not-effective-ports", "ranges": port_links,
+            }
+        if cmd in {"show-gateways-and-servers", "show-simple-clusters", "show-interoperable-devices"}:
+            gateways[(row.get("domainid"), row.get("objid"))] = obj
         links = community_links.get((row.get("domainid"), row.get("objid")))
         if links:
             role_fields = {"gateways": "participating-gateways", "participatingGateways": "participating-gateways",
                            "centerGateways": "center", "satelliteGateways": "satellites"}
             for link in links:
+                target_uid = _uid((link.get("target") or {}).get("uid"))
+                exchange = exchange_aliases.get((row.get("domainid"), target_uid))
+                if exchange and link.get("broken") is not True:
+                    obj.setdefault("backup-key-exchange-links", []).append({
+                        "uid": exchange["objid"], "field_path": link.get("field-path"),
+                        "schema_field_path": link.get("schema-field-path"), "semantics": "scoped-source-link",
+                    })
                 field = role_fields.get(link["schema-field-path"])
                 target = link["target"]
                 if (field and link["broken"] is not True and target
@@ -1082,11 +1367,29 @@ def build_management_responses(
         by_command[cmd].append(obj)
         emitted_keys.add((row.get("domainid") or "", row["objid"]))
 
+    interface_counts = enrich_interface_settings(active, gateways, index.resolve_ref)
+    if diagnostics is not None and interface_counts:
+        diagnostics.append({
+            "type": "backup-normalized-interface-coverage",
+            "name": "normalized-interface-settings",
+            "counts": interface_counts,
+            "semantics": "scoped-candidate-links-revision-unverified",
+        })
+
     # Index actions, layers, sections, rules, NAT fields
     actions_by_id = _scoped_rows(active.get("rulebaseaction_data", ()))
     if diagnostics is not None:
         reference_count = 0
+        security_targets = defaultdict(list)
         for record in diagnostics:
+            if record.get("type") == "backup-candidate-security-record" and record.get("uid"):
+                security_targets[(record.get("domainid"), record.get("uid"), record.get("source_table"))].append(record)
+        for record in diagnostics:
+            if record.get("type") == "backup-candidate-route-record":
+                owner = _uid(record.get("source_fields", {}).get("gatewayowner"))
+                if owner:
+                    record["gateway_candidate"] = index.resolve_ref(owner, record.get("domainid"))
+                continue
             if record.get("type") != "backup-candidate-security-record":
                 continue
             domain = record.get("domainid")
@@ -1102,8 +1405,14 @@ def build_management_responses(
                     if reference_count > MAX_SECURITY_REFERENCE_OCCURRENCES:
                         raise CollectionError("Check Point security policy references exceed the record limit.")
                     action = actions_by_id.get((domain, uid)) if field in {"action", "ruleactionsetting_action"} else None
-                    refs.append({"uid": uid, "name": action.get("displayname") or action.get("name") or uid,
-                                 "type": "rulebase-action"} if action else index.resolve_ref(uid, domain))
+                    targets = (security_targets.get((domain, uid, "threatpreventionprofile_data"), ())
+                               if field == "threatpreventionmainprofile" else ())
+                    if len(targets) == 1:
+                        refs.append({"uid": uid, "name": targets[0].get("name") or uid,
+                                     "type": "threat-profile", "semantics": "scoped-candidate-link"})
+                    else:
+                        refs.append({"uid": uid, "name": action.get("displayname") or action.get("name") or uid,
+                                     "type": "rulebase-action"} if action else index.resolve_ref(uid, domain))
                 if refs:
                     references[field] = refs
             if references:
@@ -1196,6 +1505,16 @@ def build_management_responses(
     for eli in active.get("rulebaseentitylocalinstance_data", ()):
         owner = eli.get("owner")
         elis_by_owner[(eli.get("domainid"), owner)].append(eli)
+
+    inline_links = defaultdict(list)
+    inline_link_count = 0
+    for link in active.get("accessinlinerulebaseentity_data", ()):
+        domain, owner, layer = link.get("domainid"), link.get("grandrulebaseowner"), link.get("inlinelayerrulebase")
+        if all(_uid(value) for value in (domain, owner, layer, link.get("objid"))):
+            inline_link_count += 1
+            if inline_link_count > 100_000 or len(inline_links[(domain, owner, layer)]) >= 2048:
+                raise CollectionError("Check Point inline-layer references exceed the record limit.")
+            inline_links[(domain, owner, layer)].append(link.get("objid"))
 
     # NAT relation tables: owner_id -> list of target UIDs
     nat_field_map = {
@@ -1321,13 +1640,19 @@ def build_management_responses(
             rule_obj["services-and-applications"] = apps
         if rule_row.get("comments"):
             rule_obj["comments"] = rule_row["comments"]
-        source_fields = _backup_scalar_fields(rule_row, ("useaccounting", "uselogperconnection", "uselogpersession",
-                                                        "enablefirewallsession", "alerttype", "vpnmode",
-                                                        "datatypedirection", "numhierarchical"))
+        source_fields = _rule_source_fields(rule_row)
+        captive_portal = _flag(rule_row.get("enablecaptiveportal"))
+        if captive_portal is not None:
+            rule_obj["backup-captive-portal-enabled"] = captive_portal
         if source_fields:
             rule_obj["backup-source-fields"] = source_fields
         inline_id = rule_row.get("inlinelayer")
         if inline_id:
+            if links := inline_links.get((dom_id, eli.get("owner"), inline_id)):
+                rule_obj["backup-inline-placement-evidence"] = {
+                    "source_table": "accessinlinerulebaseentity_data", "link_uids": links,
+                    "semantics": "scoped-candidate-link",
+                }
             inline_layer = layers_by_id.get((dom_id, inline_id))
             rule_obj["inline-layer"] = {
                 "uid": inline_id,
@@ -1497,6 +1822,10 @@ def build_management_responses(
                     "action": ({"uid": action_id, "name": action.get("displayname") or action.get("name") or action_id,
                                 "type": "rulebase-action"} if action else
                                index.resolve_ref(action_id, domain) if action_id else None)})
+        if (portal := _flag(rule_row.get("enablecaptiveportal"))) is not None:
+            obj["backup-captive-portal-enabled"] = portal
+        if fields := _rule_source_fields(rule_row):
+            obj["backup-source-fields"] = fields
         for field, target in (("srcs", "source"), ("dsts", "destination"), ("services", "service"),
                               ("vpn", "vpn"), ("installontargets", "install-on")):
             if isinstance(rule_row.get(field), list):
@@ -1586,7 +1915,8 @@ def build_management_responses(
                     if layer_row.get("comments"):
                         responses[-1]["data"]["comments"] = sanitize_raw_text(str(layer_row["comments"]))
                     if source_fields := _backup_scalar_fields(layer_row, ("dataawarenesson", "mobileaccesson",
-                                                                          "simplifiedvpnmode", "xffdetectionon")):
+                                                                          "simplifiedvpnmode", "xffdetectionon",
+                                                                          "defaultaction", "dynamiclayer")):
                         responses[-1]["data"]["backup-source-fields"] = source_fields
 
         nat_rb_id = None
@@ -1708,7 +2038,8 @@ def build_management_responses(
         if layer_row.get("comments"):
             responses[-1]["data"]["comments"] = sanitize_raw_text(str(layer_row["comments"]))
         if source_fields := _backup_scalar_fields(layer_row, ("dataawarenesson", "mobileaccesson",
-                                                              "simplifiedvpnmode", "xffdetectionon")):
+                                                              "simplifiedvpnmode", "xffdetectionon",
+                                                              "defaultaction", "dynamiclayer")):
             responses[-1]["data"]["backup-source-fields"] = source_fields
 
     # Threat layers have their own rulebases. Package association is not inferred.
@@ -1883,6 +2214,210 @@ def build_management_responses(
             "counts": placement_diagnostics, "semantics": "position-encoding-unverified",
         })
     if diagnostics is not None:
-        _policy_placement_coverage(active, responses, elis_by_owner, package_scopes, nat_relations, diagnostics)
+        _policy_placement_coverage(active, responses, elis_by_owner, package_scopes, nat_relations, diagnostics, index)
+        _append_security_and_identity_evidence(active, diagnostics)
 
     return responses
+
+
+_SECRET_KEY_SUBSTRINGS = ("password", "passwd", "secret", "private_key", "passphrase", "token", "community", "cert_key")
+_MAX_SECURITY_EVIDENCE_ITEMS = 500
+
+
+def _safe_meta_fields(fw: dict[str, Any], allowed: tuple[str, ...]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key in allowed:
+        if any(s in key.lower() for s in _SECRET_KEY_SUBSTRINGS):
+            continue
+        val = fw.get(key)
+        if isinstance(val, bool):
+            out[key] = val
+        elif isinstance(val, int):
+            out[key] = val
+        elif isinstance(val, str) and val.strip():
+            flag = _fwset_flag(val)
+            out[key] = flag if flag is not None else sanitize_raw_text(val.strip()[:256])
+    return out
+
+
+_FAST_INSPECT_HANDLER = re.compile(r':inspect_handler\s*\(\s*"?([^"\s)]+)"?\s*\)')
+_FAST_ADDED_BY = re.compile(r':added_by\s*\(\s*(?:"([^"]*)"|([^\s)]+))\s*\)')
+_FAST_STATUS = re.compile(r':status\s*\(\s*(?:"([^"]*)"|([^\s)]+))\s*\)')
+
+
+def _append_security_and_identity_evidence(active: dict[str, list[dict[str, Any]]], diagnostics: list[dict[str, Any]]) -> None:
+    """Append safe, bounded LDAP, auth realm, UserCheck, tracking, SSL CA, and IPS catalog evidence."""
+    ca_added_by: Counter[str] = Counter()
+    ca_statuses: Counter[str] = Counter()
+    ca_total = 0
+    ips_handlers: Counter[str] = Counter()
+    ips_total = 0
+    added = 0
+
+    for row in active.get("dleobjectderef_data", ()):
+        tbl = (row.get("cpmitable") or "").strip().lower()
+        ct = (row.get("cpmitype") or "").strip().lower()
+        if tbl not in {
+            "ldap", "authentication_objects", "user_check_interactions",
+            "rulebase_tracks", "tracks", "ssl_inspection", "ips_signatures",
+        }:
+            continue
+        raw_fw = row.get("fwset")
+        if tbl == "ips_signatures":
+            ips_total += 1
+            if isinstance(raw_fw, str) and (match := _FAST_INSPECT_HANDLER.search(raw_fw)):
+                ips_handlers[match.group(1)[:80]] += 1
+            continue
+
+        if tbl == "ssl_inspection" and ct == "trusted_ca_cert":
+            ca_total += 1
+            if isinstance(raw_fw, str):
+                if m_added := _FAST_ADDED_BY.search(raw_fw):
+                    val = m_added.group(1) if m_added.group(1) is not None else m_added.group(2)
+                    ca_added_by[val.strip()[:64] if val else "unknown"] += 1
+                else:
+                    ca_added_by["unknown"] += 1
+                if m_status := _FAST_STATUS.search(raw_fw):
+                    val = m_status.group(1) if m_status.group(1) is not None else m_status.group(2)
+                    ca_statuses[val.strip()[:64] if val else "unknown"] += 1
+                else:
+                    ca_statuses["unknown"] += 1
+            else:
+                ca_added_by["unknown"] += 1
+                ca_statuses["unknown"] += 1
+            continue
+
+        if added >= _MAX_SECURITY_EVIDENCE_ITEMS:
+            continue
+
+        uid = _source_uid(row) or row.get("objid")
+        name = row.get("name") or uid or tbl
+        domain = row.get("domainid")
+        fw = _safe_fwset(raw_fw) or {}
+
+        if tbl == "ldap":
+            # Only safe presence metadata for Read/Write/Common branches â€” never credentials.
+            meta = {
+                "has_common_branch": isinstance(fw.get("Common"), dict),
+                "has_read_branch": isinstance(fw.get("Read"), dict),
+                "has_write_branch": isinstance(fw.get("Write"), dict),
+            }
+            diagnostics.append({
+                "type": "backup-auth-ldap-evidence",
+                "name": name,
+                "uid": uid,
+                "domainid": domain,
+                "source_table": tbl,
+                "source_class": ct or "ldap_policy",
+                "source_fields": meta,
+                "semantics": "candidate-metadata-no-secrets",
+            })
+            added += 1
+        elif tbl == "authentication_objects":
+            meta = _safe_meta_fields(fw, (
+                "display_string", "disabled", "display_in_client",
+                "require_password_in_first_challenge", "allow_re_authenticating_with_one_factor",
+            ))
+            diagnostics.append({
+                "type": "backup-auth-realm-evidence",
+                "name": name,
+                "uid": uid,
+                "domainid": domain,
+                "source_table": tbl,
+                "source_class": ct or "realm_authentication_object",
+                "source_fields": meta,
+                "semantics": "candidate-metadata-no-secrets",
+            })
+            added += 1
+        elif tbl == "user_check_interactions":
+            meta = _safe_meta_fields(fw, (
+                "display_name", "blade_name", "action_type", "fallback_action",
+                "interaction_type", "default_language", "is_simplified_mode",
+            ))
+            diagnostics.append({
+                "type": "backup-usercheck-evidence",
+                "name": name,
+                "uid": uid,
+                "domainid": domain,
+                "source_table": tbl,
+                "source_class": ct or "user_check_interaction_scheme",
+                "source_fields": meta,
+                "semantics": "candidate-metadata-only",
+            })
+            added += 1
+        elif tbl in ("rulebase_tracks", "tracks"):
+            meta = _safe_meta_fields(fw, (
+                "display_name", "tracking_type", "sort_order", "relevance",
+                "alert", "format", "macro", "icon-name",
+            ))
+            diagnostics.append({
+                "type": "backup-tracking-profile-evidence",
+                "name": name,
+                "uid": uid,
+                "domainid": domain,
+                "source_table": tbl,
+                "source_class": ct or tbl,
+                "source_fields": meta,
+                "semantics": "candidate-metadata-only",
+            })
+            added += 1
+        elif tbl == "ssl_inspection":
+            if ct == "cert_black_listed":
+                meta = _safe_meta_fields(fw, ("ca_dn", "serial_number"))
+                kind = "backup-ssl-blacklisted-cert-evidence"
+            elif ct == "group_of_trusted_ca_certs":
+                members = fw.get("trusted_ca_member")
+                member_count = len(members) if isinstance(members, list) else (1 if members else 0)
+                meta = _safe_meta_fields(fw, ("group_display_name",))
+                meta["member_count"] = member_count
+                kind = "backup-ssl-ca-group-evidence"
+            elif ct == "https_cert_ref_holder":
+                meta = _safe_meta_fields(fw, ("display_name",))
+                meta["cert_key_configured"] = bool(fw.get("cert_key"))
+                kind = "backup-ssl-cert-ref-evidence"
+            else:
+                meta = _safe_meta_fields(fw, (
+                    "ssl_min_ver", "ssl_max_ver", "log_empty_ssl_connections", "log_sessions",
+                    "track_dropped_traffic", "track_validation_errors", "drop_from_expired_cert",
+                    "drop_from_revoked_cert", "drop_if_crl_cannot_be_reached",
+                    "client_failure_bypass", "ssl_inspection_failure_bypass",
+                    "certificate_pinned_apps_action", "fetch_crl_timeout",
+                ))
+                if "ssl_cert_key" in fw:
+                    meta["ssl_cert_key_configured"] = bool(fw.get("ssl_cert_key"))
+                if not meta:
+                    continue
+                kind = "backup-ssl-inspection-settings-evidence"
+            diagnostics.append({
+                "type": kind,
+                "name": name,
+                "uid": uid,
+                "domainid": domain,
+                "source_table": tbl,
+                "source_class": ct or "global-settings",
+                "source_fields": meta,
+                "semantics": "candidate-metadata-no-private-keys",
+            })
+            added += 1
+
+    if ca_total:
+        diagnostics.append({
+            "type": "backup-ssl-trusted-ca-summary",
+            "name": "trusted_ca_cert",
+            "counts": {
+                "total": ca_total,
+                "by_added_by": dict(ca_added_by.most_common(12)),
+                "by_status": dict(ca_statuses.most_common(12)),
+            },
+            "semantics": "catalog-and-custom-ca-summary-no-cert-buffers",
+        })
+    if ips_total:
+        diagnostics.append({
+            "type": "backup-ips-catalog-summary",
+            "name": "ips_signature",
+            "counts": {
+                "total": ips_total,
+                "by_inspect_handler": dict(ips_handlers.most_common(16)),
+            },
+            "semantics": "built-in-catalog-summary-not-customer-rules",
+        })

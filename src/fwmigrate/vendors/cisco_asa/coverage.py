@@ -3,7 +3,7 @@ from __future__ import annotations
 from fwmigrate.extraction.models import ExtractionStatus, SourceSectionResult
 
 
-EXTRACTED = {"system hostname", "name"}
+EXTRACTED = {"system hostname", "system version", "name"}
 PARTIAL = {
     "interface", "object network", "object service", "object-group network",
     "object-group service", "access-list", "access-group", "nat object",
@@ -19,12 +19,17 @@ SYSTEM_MANAGEMENT_PARTIAL = {
     "domain-name", "timezone", "management-access", "same-security-traffic",
     "ssh", "http", "telnet", "snmp", "logging", "ntp", "enable", "failover",
     "sysopt connection permit-vpn", "names",
+    "ip verify reverse-path", "password-policy", "ssl settings",
+    "passwd", "banner", "call-home", "service switches", "flow-export destination",
+    "regex", "vpdn group", "vpdn username",
 }
 CONTEXT_PARTIAL = {"context", "admin-context", "allocate-interface", "config-url", "resource-class"}
 SOURCE_ONLY = {"flow-export", "certificate/trustpoint", "sla-monitor"}
 VPN_PARTIAL = {
     "crypto ikev1 policy", "crypto ikev2 policy", "crypto ipsec", "crypto map",
     "tunnel-group", "group-policy", "webvpn",
+    "crypto isakmp nat-traversal", "crypto ipsec df-bit",
+    "crypto ca trustpool policy",
 }
 AAA_PARTIAL = {"aaa-server", "aaa", "username", "privilege"}
 

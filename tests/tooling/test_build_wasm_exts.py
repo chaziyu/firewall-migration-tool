@@ -97,11 +97,45 @@ def test_prepare_reuses_valid_groups_and_recovers_missing_wheel(tmp_path, monkey
         assert {prepare_wasm.wheel_group(wheel) for wheel in path.glob("*.whl")} == {"tsf", "core"}
         make_group(path, "excel")
 
+    monkeypatch.setattr(prepare_wasm, "ensure_github_cli", lambda: None)
     monkeypatch.setattr(prepare_wasm, "download_matching", download)
     monkeypatch.setattr(prepare_wasm, "build_missing", build)
     prepare_wasm.prepare()
     assert calls == []
     next(managed.glob("fwmigrate_wasm_excel-*.whl")).unlink()
-    prepare_wasm.prepare()
+    prepare_wasm.prepare(trigger_remote=False, allow_wsl=True)
     assert calls == ["download", "build"]
     assert set(prepare_wasm.valid_groups(managed, fingerprints)) == set(GROUPS)
+
+
+def test_prepare_remote_first_does_not_silently_use_wsl(tmp_path, monkeypatch):
+    from scripts.build import prepare_wasm
+    from scripts.build.build_wasm_exts import GROUPS
+
+    monkeypatch.delenv("FWMIGRATE_WASM_WHEEL", raising=False)
+    monkeypatch.setattr(prepare_wasm, "MANAGED", tmp_path / "managed")
+    monkeypatch.setattr(prepare_wasm, "source_fingerprints", lambda: {g: g for g in GROUPS})
+    monkeypatch.setattr(prepare_wasm, "ensure_github_cli", lambda: None)
+    monkeypatch.setattr(prepare_wasm, "download_matching", lambda *_: False)
+    monkeypatch.setattr(prepare_wasm, "trigger_remote_wasm_build",
+                        lambda: (_ for _ in ()).throw(RuntimeError("remote failed")))
+    monkeypatch.setattr(prepare_wasm, "build_missing", lambda *_: pytest.fail("unexpected WSL build"))
+    with pytest.raises(RuntimeError, match="remote failed"):
+        prepare_wasm.prepare()
+
+
+def test_remote_build_rejects_unpushed_head(monkeypatch):
+    from scripts.build import prepare_wasm
+
+    def git(*args):
+        if args[0] == "branch":
+            return "main"
+        if args[0] == "status":
+            return ""
+        return "local-head"
+
+    monkeypatch.setattr(prepare_wasm, "_git", git)
+    monkeypatch.setattr(prepare_wasm, "_gh_json", lambda _: {"commit": {"sha": "remote-head"}})
+    monkeypatch.setattr(prepare_wasm.subprocess, "run", lambda *_a, **_k: pytest.fail("unexpected dispatch"))
+    with pytest.raises(RuntimeError, match="does not match"):
+        prepare_wasm.trigger_remote_wasm_build()

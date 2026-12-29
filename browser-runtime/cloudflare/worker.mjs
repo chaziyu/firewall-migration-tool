@@ -12,6 +12,17 @@ const securityHeaders = {
   'X-Robots-Tag': 'noindex, nofollow',
 };
 
+const IMMUTABLE_ASSET_PATTERNS = [
+  /^\/assets\/[^/]+-[A-Za-z0-9_-]{8}\.(?:js|mjs|css|png|svg|webp|woff2?)$/,
+  /^\/runtime\/pyodide-[^/]+-[0-9a-f]{16}\//,
+  /^\/packages\/[a-z0-9-]+-[0-9a-f]{16}\.zip$/,
+  /^\/engine\/[0-9a-f]{20}\//,
+];
+
+function isImmutableAsset(pathname) {
+  return IMMUTABLE_ASSET_PATTERNS.some((pattern) => pattern.test(pathname));
+}
+
 function secure(response, pathname = '') {
   const headers = new Headers(response.headers);
   for (const [name, value] of Object.entries(securityHeaders)) headers.set(name, value);
@@ -21,7 +32,12 @@ function secure(response, pathname = '') {
     ['/version.json', '/lifecycle/manifest.json', '/static-cache.js', '/startup.js', '/theme-init.js'].includes(pathname) ||
     (headers.get('Content-Type') || '').includes('text/html');
   const cacheable = pathname && (response.ok || response.status === 304) && !fresh;
-  headers.set('Cache-Control', cacheable ? 'private, no-cache' : 'no-store');
+  const cacheControl = !cacheable
+    ? 'no-store'
+    : isImmutableAsset(pathname)
+      ? 'private, max-age=31536000, immutable'
+      : 'private, no-cache';
+  headers.set('Cache-Control', cacheControl);
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 

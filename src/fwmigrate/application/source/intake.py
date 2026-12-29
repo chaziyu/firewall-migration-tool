@@ -22,7 +22,14 @@ from fwmigrate.application.source.session import (
     compute_evidence_identity,
     extract_evidence_metadata,
 )
-from fwmigrate.collection.snapshot import FORMAT, MAX_BYTES, make_snapshot, parse_snapshot, sanitize_source
+from fwmigrate.collection.snapshot import (
+    FORMAT,
+    MAX_BYTES,
+    make_snapshot,
+    parse_snapshot_data,
+    sanitize_source,
+    validate_snapshot_size,
+)
 
 _DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
 
@@ -258,6 +265,7 @@ class SourceIntakeService:
         evidence: dict[str, Any] | None = None,
         use_cache: bool = True,
         collection_snapshot: bool = False,
+        parsed_source: Any = None,
         metrics: Any = None,
     ) -> AnalysisResult:
         """Analyze validated/sanitized source text through the shared coordinator and cache."""
@@ -302,10 +310,11 @@ class SourceIntakeService:
                 loader_fn = getattr(reporter, "_load", None)
                 if metrics is not None and callable(loader_fn) and getattr(reporter, "_reporter", None) is None:
                     _timed(metrics, "module_import", loader_fn)
+                payload = parsed_source if parsed_source is not None else text
                 return _timed(
                     metrics,
                     "source analysis",
-                    lambda: reporter.analyze_source(text, **options),
+                    lambda: reporter.analyze_source(payload, **options),
                 )
 
             est_before = (
@@ -339,10 +348,11 @@ class SourceIntakeService:
             loader_fn = getattr(reporter, "_load", None)
             if metrics is not None and callable(loader_fn) and getattr(reporter, "_reporter", None) is None:
                 _timed(metrics, "module_import", loader_fn)
+            payload = parsed_source if parsed_source is not None else text
             analysis = _timed(
                 metrics,
                 "source analysis",
-                lambda: reporter.analyze_source(text, **options),
+                lambda: reporter.analyze_source(payload, **options),
             )
             cache_hit = False
         analysis_cached = bool(
@@ -383,11 +393,13 @@ class SourceIntakeService:
             if not isinstance(evidence, dict):
                 raise ValidationError("Source evidence must be an object")
             if evidence.get("format"):
-                raw_snapshot = json.dumps(evidence).encode("utf-8")
-                if len(raw_snapshot) > MAX_BYTES:
-                    raise SourceLimitError("Snapshot exceeds the size limit")
-                collected = _timed(metrics, "snapshot validation and sanitization", lambda: parse_snapshot(raw_snapshot))
-                del raw_snapshot
+                try:
+                    validate_snapshot_size(evidence, max_bytes=MAX_BYTES, message="Snapshot exceeds the size limit")
+                except ValueError as exc:
+                    if "size limit" in str(exc):
+                        raise SourceLimitError(str(exc)) from exc
+                    raise ValidationError(str(exc)) from exc
+                collected = _timed(metrics, "snapshot validation and sanitization", lambda: parse_snapshot_data(evidence))
                 if collected.vendor_id != vendor:
                     raise ValidationError("Snapshot vendor does not match the requested vendor")
                 asa_snapshot = vendor == "cisco_asa"
@@ -417,9 +429,13 @@ class SourceIntakeService:
                 except json.JSONDecodeError:
                     parsed_upload = None
             if isinstance(parsed_upload, dict) and parsed_upload.get("format") == FORMAT:
-                raw_snapshot = raw_text.encode("utf-8")
-                collected = _timed(metrics, "snapshot validation and sanitization", lambda: parse_snapshot(raw_snapshot))
-                del raw_snapshot
+                try:
+                    validate_snapshot_size(parsed_upload, max_bytes=MAX_BYTES, message="Snapshot exceeds the size limit")
+                except ValueError as exc:
+                    if "size limit" in str(exc):
+                        raise SourceLimitError(str(exc)) from exc
+                    raise ValidationError(str(exc)) from exc
+                collected = _timed(metrics, "snapshot validation and sanitization", lambda: parse_snapshot_data(parsed_upload))
                 if collected.vendor_id != vendor:
                     raise ValidationError("Snapshot vendor does not match the requested vendor")
                 asa_snapshot = vendor == "cisco_asa"

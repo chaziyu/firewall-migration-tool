@@ -34,13 +34,15 @@ private:
 
 bool HttpReadBounded(HINTERNET request, size_t maximum, std::string& body);
 
+enum class DesktopFilePurpose { Download, Fmc, Local, Tsf };
+
 bool RegisterLargeDesktopOpenFile(
     uint16_t port,
     const std::string& desktopToken,
     const fs::path& filePath,
     std::string& outToken,
     std::string& outError,
-    bool fmcArchive = false);
+    DesktopFilePurpose purpose);
 
 bool ProbeAuthenticatedBackend(uint16_t port, const std::string& desktopToken);
 

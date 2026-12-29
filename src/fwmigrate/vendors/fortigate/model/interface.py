@@ -77,6 +77,8 @@ class FGInterface(BaseModel):
     device_identification: str | None = None
     vlanforward: str | None = None
     monitor_bandwidth: str | None = None
+    estimated_upstream_bandwidth: int | None = None
+    estimated_downstream_bandwidth: int | None = None
     lldp_transmission: str | None = None
     lldp_reception: str | None = None
 

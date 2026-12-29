@@ -79,6 +79,9 @@ class CiscoSLAMonitor(CiscoSourceModel):
     sla_id: int
     operation: Optional[str] = None
     frequency: Optional[int] = None
+    timeout_ms: Optional[int] = None
+    threshold_ms: Optional[int] = None
+    request_data_size: Optional[int] = None
     target: Optional[str] = None
     interface: Optional[str] = None
     review_reasons: List[str] = Field(default_factory=list)

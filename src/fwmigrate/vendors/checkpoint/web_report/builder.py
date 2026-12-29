@@ -6,6 +6,7 @@ from fwmigrate.analysis.traffic.checkpoint_route_lookup import configured_route_
 
 from ..export.excel_schema import SOURCE_SHEETS
 from ..extraction.source_inventory import is_unsupported_inventory_item, inventory_extraction_status
+from ..relationships.interface_topology_projection import build_checkpoint_topology_rows
 from ..relationships.references import CPResolvedReference, iter_rule_references
 
 if TYPE_CHECKING:
@@ -33,6 +34,11 @@ def build_checkpoint_preview(
     detail_section: str | None = None,
 ) -> dict[str, Any]:
     config, derived = result.config, result.derived
+    from ..diagnostics import checkpoint_coverage_rows, checkpoint_inventory_rows
+    if detail_section == "source_inventory":
+        return {"rows": list(checkpoint_inventory_rows(result.source_inventory))}
+    if detail_section == "extraction_coverage":
+        return {"rows": list(checkpoint_coverage_rows(result.source_inventory))}
     domain_names = build_domain_names(config)
 
     def _display_scope(domain: str | None, domain_uid: str | None) -> str | None:
@@ -225,6 +231,15 @@ def build_checkpoint_preview(
         for v in derived.vpn_views.views
     ]
     vpn_inspector = [] if defer_details else build_vpn_inspector_rows()
+    def _format_ipv4(view):
+        ip = view.explicit_ipv4
+        if not ip or "/" in str(ip):
+            return ip
+        mask = getattr(view.gaia_source, "mask_length", None)
+        if mask is None:
+            mask = getattr(view.management_source, "ipv4_mask_length", None)
+        return f"{ip}/{mask}" if mask is not None else ip
+
     interfaces = [
         {
             "name": v.interface_name,
@@ -232,13 +247,19 @@ def build_checkpoint_preview(
             "kind": getattr(v.management_source, "interface_type", None)
             or v.device_kind,
             "device_kind": v.device_kind,
-            "ip": [value for value in (v.explicit_ipv4, v.explicit_ipv6) if value],
+            "ip": [value for value in (_format_ipv4(v), v.explicit_ipv6) if value],
             "zone": [v.resolved_zone_name] if v.resolved_zone_name else [],
             "status": getattr(v.gaia_source, "state", None),
             "device_uid": v.device_uid,
-            "parent": getattr(v.gaia_source, "parent_interface", None),
-            "tag": getattr(v.gaia_source, "vlan_id", None),
-            "aggregate_members": getattr(v.gaia_source, "bond_members", None),
+            "parent": getattr(v.gaia_source, "parent_interface", None)
+            or getattr(v.management_source, "parent_interface", None),
+            "tag": (
+                getattr(v.gaia_source, "vlan_id", None)
+                if getattr(v.gaia_source, "vlan_id", None) is not None
+                else getattr(v.management_source, "vlan_id", None)
+            ),
+            "aggregate_members": getattr(v.gaia_source, "bond_members", None)
+            or getattr(v.management_source, "bond_members", None),
             "bond_mode": getattr(v.gaia_source, "bond_mode", None),
             "routing_instance": getattr(v.gaia_source, "routing_instance", None),
             "link_speed": getattr(v.gaia_source, "link_speed", None),
@@ -265,6 +286,9 @@ def build_checkpoint_preview(
             "backup_native_interface_evidence": _project(
                 getattr(v.management_source, "backup_native_interface_evidence", None)
             ),
+            "backup_normalized_interface_evidence": _project(
+                getattr(v.management_source, "backup_normalized_interface_evidence", None)
+            ),
             "topology": v.topology,
             "ipv4_mask_length": getattr(v.gaia_source, "mask_length", None),
             "management_ipv4_mask_length": getattr(
@@ -287,82 +311,7 @@ def build_checkpoint_preview(
         }
         for v in derived.interface_views.views
     ]
-    # Only link unambiguous, explicitly declared parent interfaces on the same device.
-    # Preserve all flat inventory rows, including conflicting source records.
-    topology_rows = []
-    topology_keys = {}
-    for index, row in enumerate(interfaces):
-        owner = (
-            row.get("scope"),
-            row.get("device_uid") or row.get("gateway_uid") or row.get("device"),
-            row.get("cluster_member"),
-        )
-        key = (*owner, row.get("name"))
-        topology_keys.setdefault(key, []).append(index)
-        topology_rows.append(
-            {
-                **row,
-                "topology_id": f"checkpoint-interface:{index}",
-                "topology_parent_id": None,
-            }
-        )
-    for index, row in enumerate(topology_rows):
-        owner = (
-            row.get("scope"),
-            row.get("device_uid") or row.get("gateway_uid") or row.get("device"),
-            row.get("cluster_member"),
-        )
-        if not owner[1] or not row.get("parent"):
-            continue
-        candidates = topology_keys.get((*owner, row["parent"]), [])
-        if len(candidates) == 1 and candidates[0] != index:
-            row["topology_parent_id"] = topology_rows[candidates[0]]["topology_id"]
-    # Bond membership is a separate explicit relationship. Only assign a parent
-    # when the member has exactly one candidate bond and no existing parent.
-    bond_parents = {}
-    for index, row in enumerate(topology_rows):
-        owner = (
-            row.get("scope"),
-            row.get("device_uid") or row.get("gateway_uid") or row.get("device"),
-            row.get("cluster_member"),
-        )
-        if not owner[1]:
-            continue
-        for member in row.get("aggregate_members") or ():
-            candidates = topology_keys.get((*owner, member), [])
-            if len(candidates) == 1 and candidates[0] != index:
-                bond_parents.setdefault(candidates[0], set()).add(row["topology_id"])
-    for index, parents in bond_parents.items():
-        row = topology_rows[index]
-        if (
-            len(parents) == 1
-            and not row["topology_parent_id"]
-            and not row.get("parent")
-        ):
-            row["topology_parent_id"] = next(iter(parents))
-    by_id = {row["topology_id"]: row for row in topology_rows}
-    for row in topology_rows:
-        seen = {row["topology_id"]}
-        parent_id = row["topology_parent_id"]
-        while parent_id:
-            if parent_id in seen:
-                row["topology_parent_id"] = None
-                break
-            seen.add(parent_id)
-            parent_id = by_id[parent_id]["topology_parent_id"]
-    child_counts = {}
-    for row in topology_rows:
-        parent_id = row["topology_parent_id"]
-        if parent_id:
-            child_counts[parent_id] = child_counts.get(parent_id, 0) + 1
-    for row in topology_rows:
-        row["topology_child_count"] = child_counts.get(row["topology_id"], 0)
-        depth = 0
-        parent_id = row["topology_parent_id"]
-        while parent_id:
-            depth += 1
-            parent_id = by_id[parent_id]["topology_parent_id"]
-        row["topology_depth"] = depth
+    topology_rows = build_checkpoint_topology_rows(interfaces)
     addresses = [] if defer_details else build_addresses_rows()
     address_groups = [] if defer_details else build_address_groups_rows()
     services = [] if defer_details else build_services_rows()
@@ -485,6 +434,9 @@ def build_checkpoint_preview(
                 rows = []
                 for item in records:
                     row = {**_project(item), "scope": _display_scope(item.domain, item.domain_uid)}
+                    if key == "implied_rules":
+                        row["backup_captive_portal_enabled"] = item.raw_extra.get("backup-captive-portal-enabled")
+                        row["backup_rule_source_fields"] = item.raw_extra.get("backup-source-fields")
                     for ref_field in (
                         "source", "destination", "service", "install_on", "vpn", "protected_scope",
                         "site_categories", "blades", "applications", "user_groups",
@@ -506,7 +458,10 @@ def build_checkpoint_preview(
                 sections[key] = rows
             else:
                 sections[key] = [
-                    {**_project(item), "scope": _display_scope(item.domain, item.domain_uid)}
+                    {**_project(item), "scope": _display_scope(item.domain, item.domain_uid),
+                     **({"membership_status": item.raw_extra["backup-membership-status"],
+                         "distinguished_name": item.raw_extra.get("distinguished-name")}
+                        if key == "user_groups" and item.raw_extra.get("backup-membership-status") else {})}
                     for item in records
                 ]
     if result.collection:
@@ -530,9 +485,16 @@ def build_checkpoint_preview(
     ).items():
         if rows:
             sections[key] = rows
+    sections["extraction_coverage"] = list(checkpoint_coverage_rows(result.source_inventory))
+    sections["source_inventory"] = [] if defer_details else list(checkpoint_inventory_rows(result.source_inventory))
+    deferred_counts = dict(section_counts)
+    if defer_details:
+        deferred_counts["source_inventory"] = len(result.source_inventory)
+        deferred_counts["extraction_coverage"] = len(sections["extraction_coverage"])
+        sections["extraction_coverage"] = []
     return {
         "vendor": "checkpoint",
-        "deferred_sections": {key: count for key, count in section_counts.items() if count} if defer_details else {},
+        "deferred_sections": {key: count for key, count in deferred_counts.items() if count} if defer_details else {},
         "summary": {
             "source_objects": sum(
                 len(getattr(config, field)) for field in SOURCE_SHEETS.values()

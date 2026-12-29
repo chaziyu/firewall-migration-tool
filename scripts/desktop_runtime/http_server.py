@@ -71,10 +71,10 @@ def _waitress_max_request_body_size() -> int:
     if upload_mb < 0:
         raise ValueError("FWMIGRATE_MAX_UPLOAD_MB must not be negative")
 
-    from fwmigrate.collection.snapshot import MAX_BYTES
+    from fwmigrate.collection.source_limits import SNAPSHOT_MAX_BYTES
 
     max_source_bytes = upload_mb * 1024 * 1024
-    return max(max_source_bytes, 2 * MAX_BYTES) + 5_000_000
+    return max(max_source_bytes, 2 * SNAPSHOT_MAX_BYTES) + 5_000_000
 
 
 def _bind_local_server(wsgi_app: Any, port: int) -> Any:
@@ -98,7 +98,7 @@ def _bind_local_server(wsgi_app: Any, port: int) -> Any:
     if not 1 <= threads <= 32:
         raise ValueError("FWMIGRATE_DESKTOP_HTTP_THREADS must be an integer from 1 to 32")
 
-    from fwmigrate.collection.cisco_ftd.fmc.backup_archive import BackupLimits
+    from fwmigrate.collection.source_limits import FMC_ARCHIVE_BYTES
 
     server = create_server(
         wsgi_app,
@@ -107,7 +107,7 @@ def _bind_local_server(wsgi_app: Any, port: int) -> Any:
         threads=threads,
         connection_limit=64,
         channel_timeout=60,
-        max_request_body_size=max(_waitress_max_request_body_size(), BackupLimits().archive_bytes),
+        max_request_body_size=max(_waitress_max_request_body_size(), FMC_ARCHIVE_BYTES),
         trusted_proxy=None,
         expose_tracebacks=False,
         channel_request_lookahead=0,

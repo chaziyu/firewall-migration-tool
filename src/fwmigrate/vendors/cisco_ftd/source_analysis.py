@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
@@ -47,17 +46,33 @@ def _text_source(text: str) -> CiscoFTDConfig:
     return config
 
 
+def _decode_top_level_json(text: str) -> dict[str, Any] | None:
+    if not isinstance(text, str):
+        return None
+    stripped = text.lstrip("\ufeff \t\r\n")
+    if not stripped.startswith("{"):
+        return None
+    import json
+
+    try:
+        payload = json.loads(stripped)
+    except (TypeError, ValueError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
 def extract_cisco_ftd_source(text: str) -> FTDSourceResult:
-    from .fdm.fdm_adapter import CiscoFDMBundleParser, is_fdm_bundle
-    from .fmc.fmc_adapter import CiscoFMCBundleParser, is_fmc_bundle
-    from .ingestion import detect_fmc_source_format, read_fmc_snapshot
+    from .fdm.fdm_adapter import CiscoFDMBundleParser, is_fdm_bundle_payload
+    from .fmc.fmc_adapter import CiscoFMCBundleParser
+    from .ingestion import detect_fmc_payload_format, is_fmc_bundle_payload, read_fmc_snapshot
 
     fmc_payload: dict[str, Any] | None = None
-    fmc_format = detect_fmc_source_format(text)
-    if fmc_format is not None or is_fmc_bundle(text):
-        snapshot_read = read_fmc_snapshot(text)
+    decoded_top = _decode_top_level_json(text)
+    fmc_format = detect_fmc_payload_format(decoded_top) if decoded_top is not None else None
+    if decoded_top is not None and (fmc_format is not None or is_fmc_bundle_payload(decoded_top)):
+        snapshot_read = read_fmc_snapshot("", include_bundle_json=False, payload=decoded_top)
         fmc_payload = snapshot_read.payload
-        config = CiscoFMCBundleParser(snapshot_read.bundle_json, payload=fmc_payload).parse_source()
+        config = CiscoFMCBundleParser("", payload=fmc_payload).parse_source()
         if snapshot_read.collected is not None:
             meta = snapshot_read.collected.metadata
             if meta.get("fmc_version") and "fmc_version" not in config.source_metadata:
@@ -67,8 +82,8 @@ def extract_cisco_ftd_source(text: str) -> FTDSourceResult:
             if meta.get("scope") and "scope" not in config.source_metadata:
                 config.source_metadata["scope"] = meta["scope"]
         sections = []
-    elif is_fdm_bundle(text):
-        config = CiscoFDMBundleParser(text).parse_source()
+    elif decoded_top is not None and is_fdm_bundle_payload(decoded_top):
+        config = CiscoFDMBundleParser("", payload=decoded_top).parse_source()
         collection_status = config.collection_metadata.status
         incomplete_parts = any(not part.complete or part.status not in {"SUCCESS", "EMPTY"}
                                for part in config.collection_metadata.parts)
@@ -81,7 +96,7 @@ def extract_cisco_ftd_source(text: str) -> FTDSourceResult:
     else:
         config = _text_source(text)
         sections = account_cli_sections(text, config)
-    config = _sanitize(deepcopy(config))
+    config = _sanitize(config)
     derived = build_ftd_derived_views(config)
     inventory_items = build_ftd_source_inventory(config)
     if config.source_plane == "fmc-rest-bundle":

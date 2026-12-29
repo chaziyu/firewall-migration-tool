@@ -32,6 +32,7 @@ DEFERRED_PREVIEW_SECTIONS_BY_VENDOR: dict[str, tuple[str, ...]] = {
     "fortigate": ("addresses", "address_groups", "services", "source_inventory", "policies", "certificates", *PROFILE_SECTIONS["fortigate"]),
     "palo_alto": ("addresses", "source_inventory", "policies", "unresolved_references", "certificates", *PROFILE_SECTIONS["palo_alto"]),
     "juniper_srx": (
+        "extraction_coverage",
         "services",
         "service_groups",
         "idp_rules",
@@ -48,10 +49,12 @@ DEFERRED_PREVIEW_SECTIONS_BY_VENDOR: dict[str, tuple[str, ...]] = {
         "group_inheritance",
         "detailed_provenance",
     ),
-    "cisco_asa": ("addresses", "source_inventory", "policies"),
-    "cisco_ftd": ("addresses", "address_groups", "policies", "unresolved_references", "generated_objects", "inspection_policies",
+    "cisco_asa": ("addresses", "source_inventory", "extraction_coverage", "policies"),
+    "cisco_ftd": ("addresses", "address_groups", "policies", "source_inventory", "extraction_coverage", "unresolved_references", "generated_objects", "inspection_policies",
                    "security_intelligence", "url_objects", "archived_vpn_evidence", "archived_ha_evidence",
-                   "archived_interface_evidence", "archived_acl_evidence", "system_settings", "fmc_coverage",
+                   "archived_interface_evidence", "archived_acl_evidence", "archived_object_evidence",
+                   "archived_platform_evidence", "system_settings", "fmc_coverage",
+                   "fmc_system_configuration", "fmc_protocol_inspection", "fmc_interface_settings", "fmc_routing_settings",
                    "vpn_policy_settings", "network_discovery", "rule_classifications", "external_ca_metadata",
                    "file_lists", "geolocation_configuration", "url_reputation",
                    "intrusion_policies", "network_analysis_policies", "variable_sets",
@@ -59,11 +62,12 @@ DEFERRED_PREVIEW_SECTIONS_BY_VENDOR: dict[str, tuple[str, ...]] = {
                    "dns_policies", "file_policies", "decryption_policies",
                    "security_intelligence_policies", "access_control_policies", "prefilter_policies",
                    "prefilter_rules", "identity_policies", "realms",
+                  "fmc_users", "realm_user_groups", "realm_users", "local_realm_users",
                    "url_categories", "security_zones", "ra_vpn_policies",
                    "ra_vpn_connection_profiles", "group_policies", "ike_policies",
                    "ipsec_proposals", "access_control_logging_settings",
     ),
-    "checkpoint": ("policies", "addresses", "address_groups", "services", "service_groups", "nat", "checkpoint_vpn_inspector"),
+    "checkpoint": ("policies", "addresses", "address_groups", "services", "service_groups", "nat", "checkpoint_vpn_inspector", "source_inventory", "extraction_coverage"),
 }
 
 
@@ -175,6 +179,16 @@ class SourcePreviewService:
             vendor,
             copy=False,
         )
+        # FTD validation already carries explicit reference-index links. Other
+        # adapters retain their reference records as informational findings.
+        if vendor != "cisco_ftd":
+            from fwmigrate.source_reporting.diagnostics import append_reference_findings
+
+            sections = report["sections"]
+            references = sections.get("unresolved_references") or ()
+            if vendor == "palo_alto" and report.get("summary", {}).get("unresolved_references"):
+                references = reporter.build_preview(entry.analysis, detail_section="unresolved_references").get("unresolved_references", ())
+            append_reference_findings(sections, references)
         if vendor in PROFILE_SECTIONS and not use_defer:
             apply_projection(report["sections"], self._profiles(entry))
         if vendor in PROFILE_SECTIONS:
@@ -210,7 +224,13 @@ class SourcePreviewService:
                         if count:
                             deferred_sections[key] = count
                     elif key == "source_inventory":
-                        deferred_sections["source_inventory"] = summary["records"]
+                        count = summary.get("records", summary.get("source_inventory_count", summary.get("backup_section_counts", {}).get("source_inventory", 0)))
+                        if count:
+                            deferred_sections["source_inventory"] = count
+                    elif key == "extraction_coverage":
+                        count = summary.get("diagnostic_coverage_count", summary.get("source_sections", summary.get("backup_section_counts", {}).get(key, 0)))
+                        if count:
+                            deferred_sections[key] = count
                     elif key == "policies":
                         deferred_sections["policies"] = summary["objects"]["policies"]
                     elif key == "generated_objects" and summary.get("generated_objects"):

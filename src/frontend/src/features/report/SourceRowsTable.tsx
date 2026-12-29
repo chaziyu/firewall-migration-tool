@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { isPolicyDefaultSection } from './schemas/policyColumns'
 import { addressKindLabel } from './objects/objectTypes'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
+import { buildTopologyConnectors, renderTopologyIdentity } from './components/TopologyIdentity'
 import { estimateColumnWidthPx, fieldLabel, tableColumnLabel } from './presentation/columns'
 import {
   inventoryDisplayText,
@@ -77,47 +78,7 @@ export function SourceRowsTable({
   const issueColumn = columns.includes('name') ? 'name' : columns[0]
   const topologyConnectors = useMemo(() => {
     if (!topology) return new Map<string, { width: number; path: string }>()
-    const byId = new Map(rows.map((row, index) => [topologyRowIdentity(row, index), row]))
-    const idByRow = new Map(rows.map((row, index) => [row, topologyRowIdentity(row, index)]))
-    const siblings = new Map<string, string[]>()
-    for (let index = 0; index < rows.length; index += 1) {
-      const row = rows[index]
-      const parentId = typeof row.topology_parent_id === 'string' ? row.topology_parent_id : ''
-      const ids = siblings.get(parentId) ?? []
-      ids.push(topologyRowIdentity(row, index))
-      siblings.set(parentId, ids)
-    }
-    const hasFollowingSibling = new Map<string, boolean>()
-    for (const ids of siblings.values()) ids.forEach((id, index) => hasFollowingSibling.set(id, index < ids.length - 1))
-    const guides = new Map<string, { width: number; path: string }>()
-    for (let index = 0; index < rows.length; index += 1) {
-      const row = rows[index]
-      const id = topologyRowIdentity(row, index)
-      const depth = Math.max(0, Number(row.topology_depth ?? 0))
-      const parentId = typeof row.topology_parent_id === 'string' ? row.topology_parent_id : ''
-      const segments: string[] = []
-      if (siblings.get(id)?.length) segments.push(`M${depth * 16 + 8} 50 V100`)
-      if (depth && parentId && byId.has(parentId)) {
-        segments.push(`M${(depth - 1) * 16 + 8} 0 V50`)
-        if (hasFollowingSibling.get(id)) segments.push(`M${(depth - 1) * 16 + 8} 50 V100`)
-        segments.push(`M${(depth - 1) * 16 + 8} 50 H${depth * 16 + 8}`)
-        let ancestor = byId.get(parentId)
-        const visitedAncestors = new Set<string>([id])
-        while (ancestor) {
-          const ancestorId = idByRow.get(ancestor) ?? ''
-          if (visitedAncestors.has(ancestorId)) break
-          visitedAncestors.add(ancestorId)
-          const ancestorDepth = Math.max(0, Number(ancestor.topology_depth ?? 0))
-          if (ancestorDepth > 0 && hasFollowingSibling.get(ancestorId)) {
-            segments.push(`M${(ancestorDepth - 1) * 16 + 8} 0 V100`)
-          }
-          const nextParentId = typeof ancestor.topology_parent_id === 'string' ? ancestor.topology_parent_id : ''
-          ancestor = byId.get(nextParentId)
-        }
-      }
-      if (segments.length) guides.set(id, { width: depth * 16 + 12, path: segments.join(' ') })
-    }
-    return guides
+    return buildTopologyConnectors(rows)
   }, [rows, topology])
   const estimatedWidths = useMemo(() => Object.fromEntries(columns.map((key) => {
     const label = topology && key === 'name' ? 'Interface' : tableColumnLabel(key, subsection, vendor)
@@ -170,18 +131,16 @@ export function SourceRowsTable({
           const childCount = Number(row.topology_child_count ?? 0)
           const depth = Math.max(0, Number(row.topology_depth ?? 0))
           const guide = topologyConnectors.get(identity)
-          return <div className="topology-name-cell wrapped" style={{ marginInlineStart: `${depth * 16}px` }}>
-            {guide && <svg className="topology-connector" aria-hidden="true" focusable="false" viewBox={`0 0 ${guide.width} 100`} preserveAspectRatio="none" style={{ left: `${-depth * 16}px`, width: `${guide.width}px` }}><path d={guide.path} /></svg>}
-            {childCount > 0 ? <button type="button" className="topology-expand-toggle" aria-label={`${collapsedTopologyIds?.has(identity) ? 'Expand' : 'Collapse'} ${summaryText}; ${childCount} resolved direct children`} aria-expanded={!collapsedTopologyIds?.has(identity)} onClick={(event) => { event.stopPropagation(); onToggleTopology?.(identity) }}>{collapsedTopologyIds?.has(identity) ? '▸' : '▾'}</button> : <span className="topology-expand-spacer" aria-hidden="true" />}
-            <button type="button" className="topology-secondary-cell" aria-label={`Select ${summaryText}`} onClick={(event) => { event.stopPropagation(); onSelect(row) }}>
-              {row.name == null || row.name === '' ? summaryText : String(row.name)}
-            </button>
-            {childCount > 0 && <span className="topology-child-count">{childCount}</span>}
-            {issueLabel && <span className="interface-issue-text" title={issueLabel}>{issueLabel === 'Topology issue' ? 'Issue' : issueLabel}<span className="visually-hidden">{issueLabel === 'Topology issue' ? ' (topology)' : ' (extraction coverage)'}</span></span>}
-          </div>
+          return renderTopologyIdentity({
+            identity, depth, childCount, guide, label: summaryText,
+            text: row.name == null || row.name === '' ? summaryText : String(row.name),
+            collapsed: Boolean(collapsedTopologyIds?.has(identity)), onToggle: onToggleTopology,
+            onSelect: () => onSelect(row),
+            issue: issueLabel && <span className="interface-issue-text" title={issueLabel}>{issueLabel === 'Topology issue' ? 'Issue' : issueLabel}<span className="visually-hidden">{issueLabel === 'Topology issue' ? ' (topology)' : ' (extraction coverage)'}</span></span>,
+          })
         }
         const shownText = key === 'address_kind' ? addressKindLabel(row) : inventoryDisplayText(key, value, subsection, topology && key === 'ip' && !(Array.isArray(value) && !value.length) ? cellSummary(interfaceAddressDisplay(value)) : summaryText)
-        if (topology && !issueLabel && ['alias', 'description', 'security_zone', 'sdwan_zone', 'vdom', 'scope', 'role', 'vrf'].includes(key)) return <span className="topology-secondary-cell">{shownText}</span>
+        if (topology && !issueLabel && ['alias', 'description', 'security_zone', 'sdwan_zone', 'vdom', 'scope', 'role', 'vrf'].includes(key)) return shownText
         if (isCoverageSection(subsection) && ['status', 'extraction_status'].includes(key)) {
           const tone = inventoryCellTone(key, value, subsection)
           return tone ? <span className={`inventory-tone-${tone}`}>{shownText}</span> : shownText

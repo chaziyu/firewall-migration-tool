@@ -310,7 +310,8 @@
 @container (max-width: 20rem) { .report-details .finding-inspector-header { grid-template-columns: minmax(0, 1fr); } .report-details .fw-drawer-header-actions { justify-self: end; } }
 .report-details .fw-drawer-expand-btn { flex: none; white-space: nowrap; }
 .report-details .fw-drawer-expand-btn svg { flex: none; }
-.report-details .inspector-tabs { flex: none; min-width: 0; margin-block-start: var(--space-1); border-bottom: 1px solid var(--line-divider); }
+.report-details .inspector-tabs { flex: none; min-width: 0; margin-block-start: var(--space-1); }
+.report-details .inspector-tabs > * { margin-bottom: 0; }
 .report-details .inspector-flat-section { margin-block-end: var(--space-3); }
 .report-details .inspector-flat-section h4 { font-size: var(--font-size-body); font-weight: 600; }
 .report-details .inspector-caption { color: var(--text-muted); font-size: var(--font-size-small); margin: 0 0 var(--space-2); }

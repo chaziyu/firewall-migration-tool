@@ -59,6 +59,7 @@ class CiscoFTDDHCPRelaySettings(CiscoFTDSourceRecord):
 class CiscoFTDRealm(CiscoFTDSourceRecord):
     realm_type: Optional[str] = None
     enabled: Optional[bool] = None
+    hidden: Optional[bool] = None
     description: Optional[str] = None
     directory_configurations: Optional[List[Any]] = None
     base_dn: Optional[str] = None

@@ -34,6 +34,7 @@ class _CPOrderedPolicyRule(CheckPointSourceObject):
 
 
 class CPAccessRule(_CPOrderedPolicyRule):
+    backup_captive_portal_enabled: bool | None = Field(default=None, alias="backup-captive-portal-enabled")
     source: list[CheckPointObjectReference | str] | None = None
     destination: list[CheckPointObjectReference | str] | None = None
     service: list[CheckPointObjectReference | str] | None = None

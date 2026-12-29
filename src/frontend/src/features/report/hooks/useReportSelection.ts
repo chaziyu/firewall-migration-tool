@@ -1,4 +1,4 @@
-import { categoryOf } from '../securityProfiles/categories'
+import { categoryOf, fmcCategoryMapping } from '../securityProfiles/categories'
 import { identityNavigation } from '../identity/categories'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PmChecklistResponse, SecurityAuditResponse, SourcePreviewData } from '../../source/types'
@@ -6,6 +6,7 @@ import { useWorkspaceOptional } from '../../../context/useWorkspace'
 import { fieldLabel } from '../presentation/columns'
 import { activeSubsection, FORTIGATE_CORE_WIFI_SWITCH_TABS, reportSectionRowCount, SYSTEM_LOG_CATEGORIES } from '../presentation/sectionGrouping'
 import { VENDOR_DISPLAY_NAMES, type Finding } from '../types'
+import { matchesReportTarget } from '../quickSearchNavigation'
 
 interface UseReportSelectionParams {
   data: SourcePreviewData
@@ -61,9 +62,14 @@ export function useReportSelection({
 
   function setSourceSection(value: string, section = activeSection) {
     const system = section === 'System & Logs'
-    const mapping = system ? SYSTEM_LOG_CATEGORIES : identityNavigation(section, data.vendor)
+    const fmcMapping = fmcCategoryMapping(section, data.vendor, data.source_evidence?.format)
+    const mapping = system ? SYSTEM_LOG_CATEGORIES : identityNavigation(section, data.vendor) ?? fmcMapping
     const category = categoryOf(value, mapping)
-    const choiceKey = mapping ? `${system ? 'system' : 'identity'}:${data.vendor}:${category}` : category
+    const namespace = system ? 'system' : fmcMapping ? `fmc:${section}` : 'identity'
+    // FMC's settings section spans several system categories. Its virtual
+    // view selection records the category choice in the report navigation.
+    const isFmcSystemSettings = system && data.vendor === 'cisco_ftd' && value === 'fmc_system_configuration'
+    const choiceKey = isFmcSystemSettings ? undefined : mapping ? `${namespace}:${data.vendor}:${category}` : category
     setSubsectionChoices((current) => ({ ...current, ...(choiceKey ? { [choiceKey]: value } : {}), [section]: value }))
     setSelectedRow(null)
   }
@@ -124,10 +130,12 @@ export function useActiveSubsectionState(params: {
   const effectiveSubsections = useMemo(() => {
     const rawSubsections = active?.subsections ?? []
     const hasInterfaceInventory = rawSubsections.some(item => item.key === 'interfaces' && item.rows.length > 0)
-    const available = rawSubsections.filter(item =>
-      item.count > 0
-      || (activeSection === 'Interfaces & Network' && item.key === 'interface_topology' && hasInterfaceInventory),
-    )
+    const hasInterfaceTopology = rawSubsections.some(item => item.key === 'interface_topology' && (item.count > 0 || hasInterfaceInventory))
+    const available = rawSubsections.filter(item => {
+      if (activeSection === 'Interfaces & Network' && item.key === 'interfaces' && hasInterfaceTopology) return false
+      return item.count > 0
+        || (activeSection === 'Interfaces & Network' && item.key === 'interface_topology' && hasInterfaceInventory)
+    })
     if (data.vendor === 'fortigate' && activeSection === 'WiFi & Switch') {
       const order: readonly string[] = FORTIGATE_CORE_WIFI_SWITCH_TABS
       const byKey = new Map(available.map(item => [item.key, item]))
@@ -139,8 +147,14 @@ export function useActiveSubsectionState(params: {
       const byKey = new Map(available.map(item => [item.key, item]))
       return [...order.flatMap(key => { const item = byKey.get(key); return item ? [item] : [] }), ...available.filter(item => !order.includes(item.key))]
     }
+    const fmcMapping = fmcCategoryMapping(activeSection, data.vendor, data.source_evidence?.format)
+    if (fmcMapping) {
+      const order = Object.values(fmcMapping).flat()
+      const byKey = new Map(available.map(item => [item.key, item]))
+      return [...order.flatMap(key => { const item = byKey.get(key); return item ? [item] : [] }), ...available.filter(item => !order.includes(item.key))]
+    }
     return available
-  }, [active, activeSection, data.vendor])
+  }, [active, activeSection, data.vendor, data.source_evidence?.format])
 
   const sourceSections = effectiveSubsections.map((item) => item.key)
   const defaultNetworkChoice = activeSection === 'Interfaces & Network' && !subsectionChoices[activeSection] && sourceSections.includes('interface_topology')
@@ -259,7 +273,7 @@ export function useWorkspaceReportSync(params: {
     if (!pendingObjectTarget || pendingObjectTarget.sourceIdentity !== sourceIdentity) return
     const targets = sections.flatMap((section) => section.subsections)
       .find((item) => item.key === pendingObjectTarget.section)?.rows
-      .filter((row) => row.object_id === pendingObjectTarget.objectId) ?? []
+      .filter((row) => matchesReportTarget(row, pendingObjectTarget.objectId, data.vendor)) ?? []
     if (targets.length > 1) { setPendingObjectTarget(null); return }
     const target = targets[0]
     if (target) {
@@ -268,7 +282,7 @@ export function useWorkspaceReportSync(params: {
       setScope(String(target.scope ?? target.vdom ?? ''))
       setPendingObjectTarget(null)
     }
-  }, [pendingObjectTarget, sections, sourceIdentity, setPendingObjectTarget, setScope, setSelectedRow])
+  }, [pendingObjectTarget, sections, sourceIdentity, setPendingObjectTarget, setScope, setSelectedRow, data.vendor])
 
   const selectedReportRequest = workspace?.selectedReportSection ?? null
   const lastHandledSeqRef = useRef(0)
@@ -295,18 +309,17 @@ export function useWorkspaceReportSync(params: {
     const filename = String(data.source_evidence?.source_name || data.acquisition || 'Loaded source')
     const sidebarSections = reportTabs.map((label) => {
       if (label === 'Overview') return { label, count: null }
+      if (label === 'Policies & NAT') return { label, count: counts.policies }
+      if (label === 'Objects') return { label, count: counts.objects }
+      if (label === 'Interfaces & Network') return { label, count: counts.interfaces }
+      if (label === 'Diagnostics & Coverage') return { label, count: null, group: 'debug' as const }
       if (data.vendor === 'cisco_ftd') {
         const group = sections.find(section => section.label === label)
         if (group) {
           const count = group.totalRows - (group.subsections.find(part => part.key === 'interface_topology')?.rows.length ?? 0)
-          return label === 'Diagnostics & Coverage'
-            ? { label, count: count + validationRowsLength, group: 'debug' as const }
-            : { label, count }
+          return { label, count }
         }
       }
-      if (label === 'Policies & NAT') return { label, count: counts.policies }
-      if (label === 'Objects') return { label, count: counts.objects }
-      if (label === 'Interfaces & Network') return { label, count: counts.interfaces }
       if (label === 'Security Audit') {
         if (!auditData) return { label, count: null }
         const actionable = auditData.quick_audit.high_count + auditData.quick_audit.med_count
@@ -328,11 +341,8 @@ export function useWorkspaceReportSync(params: {
       if (label === 'Convert / Migrate' || label === 'Portable CLI') {
         return { label, count: null, group: 'migration' as const }
       }
-      if (label === 'Diagnostics & Coverage') {
-        return { label, count: null, group: 'debug' as const }
-      }
       const grp = sections.find((s) => s.label === label)
-      const count = reportSectionRowCount(grp)
+      const count = reportSectionRowCount(grp, data.vendor)
       return { label, count }
     }).filter((sec) => {
       if (sec.label === 'Overview' || sec.label === 'Security Audit' || sec.label === 'PM Lookup' || sec.label === 'Convert / Migrate' || sec.label === 'Portable CLI' || sec.label === 'Diagnostics & Coverage') return true
@@ -353,7 +363,7 @@ export function useWorkspaceReportSync(params: {
             : activeObjectSection === 'config_warnings'
               ? 'Config Findings'
               : unifiedInterfaces
-                ? 'Interface Topology'
+                ? 'Interfaces'
                 : fieldLabel(activeObjectSection),
       reportSections: sidebarSections,
     })

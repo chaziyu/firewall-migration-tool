@@ -478,6 +478,16 @@ function syntheticFmcArchive() {
       await page.setViewportSize(size);
       await assertNoOverflow();
       assert.ok(await page.locator('.page-header h1').isVisible());
+      const reportControls = page.locator('[data-report-table-layout="controls"]:visible').first();
+      await reportControls.waitFor({state:'visible'});
+      const categoryRow = reportControls.locator('[data-report-categories="true"]');
+      const filterInput = reportControls.getByRole('searchbox');
+      if (await categoryRow.count()) {
+        const categoryBounds = await categoryRow.boundingBox();
+        const searchBounds = await filterInput.boundingBox();
+        assert.ok(categoryBounds && searchBounds && categoryBounds.y + categoryBounds.height <= searchBounds.y + 1,
+          'Category row must remain above the search toolbar at every viewport');
+      }
     }
     // Mobile export uses the same controls and preferences as desktop.
     const header = page.locator('.page-header');

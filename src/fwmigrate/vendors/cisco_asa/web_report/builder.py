@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
 from fwmigrate.analysis.maintenance.lifecycle import evaluate_cisco_asa_lifecycle
@@ -37,8 +38,15 @@ def build_asa_preview(
 
     _build_inventory_rows = partial(_section__build_inventory_rows, result=result)
 
+    if detail_section == "extraction_coverage":
+        from fwmigrate.extraction.diagnostics import section_coverage_rows
+
+        return {"rows": list(section_coverage_rows(result.source_sections, "cisco-asa"))}
+
     if detail_section == "source_inventory":
-        return {"rows": _build_inventory_rows()}
+        from fwmigrate.extraction.diagnostics import inventory_diagnostic_rows
+
+        return {"rows": list(inventory_diagnostic_rows(_build_inventory_rows()))}
 
     _build_policy_rows = partial(
         _section__build_policy_rows, config=config, derived=derived
@@ -110,7 +118,12 @@ def build_asa_preview(
     address_group_rows, service_rows, service_group_rows = build_group_service_rows(
         config, derived
     )
+    from fwmigrate.extraction.diagnostics import inventory_diagnostic_rows, section_coverage_rows
+
+    coverage = list(section_coverage_rows(result.source_sections, "cisco-asa"))
     sections = {
+        "source_inventory": [] if defer_details else list(inventory_diagnostic_rows(_build_inventory_rows())),
+        "extraction_coverage": [] if defer_details else coverage,
         "interfaces": interfaces,
         "interface_topology": interfaces,
         "addresses": address_rows,
@@ -136,6 +149,12 @@ def build_asa_preview(
         "unresolved_references": unresolved_rows,
     }
     sections["ipsec_profiles"] = source["vpn"]["ipsec_profiles"]
+    sections["crypto_settings"] = source["vpn"]["crypto_settings"]
+    sections["inspection_regex"] = source["mpf"]["inspection_regex"]
+    sections["vpdn_groups"] = source["vpn"]["vpdn_groups"]
+    sections["vpdn_users"] = source["vpn"]["vpdn_users"]
+    sections["device_settings"] = source["management"]["device_settings"]
+    sections["call_home_profiles"] = source["management"]["call_home_profiles"]
     lifecycle_result = evaluate_cisco_asa_lifecycle(config.version)
     return {
         "vendor": "cisco_asa",
@@ -143,6 +162,7 @@ def build_asa_preview(
         "serial_number": config.serial_number,
         "source_version": config.version,
         "summary": {
+            "diagnostic_coverage_count": len(coverage),
             "objects": {
                 "interfaces": len(config.interfaces),
                 "addresses": len(config.network_objects),
@@ -281,6 +301,8 @@ def build_asa_preview(
                         "ordering_status": row.ordering_status,
                         "section": row.section,
                         "translation_semantics": row.translation_semantics,
+                        "service_mapping": asdict(row.service_mapping) if row.service_mapping else None,
+                        "object_service_port_action": row.object_service_port_action,
                         "issues": safe_value(row.issues),
                     }
                     for row in derived.nat.rules

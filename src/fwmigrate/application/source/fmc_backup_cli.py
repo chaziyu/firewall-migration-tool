@@ -21,14 +21,21 @@ def main() -> int:
     parser.add_argument("--expected-groups", type=int, help="Expected archive group count for acceptance")
     parser.add_argument("--expected-revisions", type=int, help="Expected revision count for acceptance")
     parser.add_argument("--list-members", action="store_true", help="List local member paths for the selected revision")
-    parser.add_argument("--lina-member", help="Explicit unverified archived CLI member path (requires --excel)")
+    parser.add_argument("--reference-bundle", help="Compare selected revision with a local FMC REST JSON bundle")
+    parser.add_argument("--layer-states-csv", help="Write archived intrusion layer states to a new local CSV")
+    parser.add_argument("--lina-member", help="Explicit unverified archived CLI member path for selected analysis")
     args = parser.parse_args()
     if (args.device is None) != (args.revision is None):
         parser.error("--device and --revision must be supplied together")
-    if (args.excel or args.list_members) and args.device is None:
-        parser.error("--excel and --list-members require --device and --revision")
-    if args.lina_member and not (args.excel or (args.acceptance and args.device is not None)):
-        parser.error("--lina-member requires --excel or selected-revision acceptance")
+    if (args.excel or args.list_members or args.reference_bundle or args.layer_states_csv) and args.device is None:
+        parser.error("Selected output requires --device and --revision")
+    if args.layer_states_csv and (args.acceptance or args.benchmark or args.excel or args.list_members
+                                  or args.reference_bundle or args.lina_member):
+        parser.error("--layer-states-csv cannot be combined with other output modes or --lina-member")
+    if args.lina_member and not (args.excel or args.reference_bundle or (args.acceptance and args.device is not None)):
+        parser.error("--lina-member requires selected-revision analysis")
+    if args.reference_bundle and (args.acceptance or args.benchmark or args.excel or args.list_members):
+        parser.error("--reference-bundle cannot be combined with other output modes")
     if args.list_members and args.excel:
         parser.error("Choose either --list-members or --excel")
     if args.acceptance and (args.excel or args.list_members):
@@ -40,6 +47,26 @@ def main() -> int:
     if args.no_artifact_cache and not args.benchmark:
         parser.error("--no-artifact-cache requires --benchmark")
     try:
+        if args.layer_states_csv:
+            from pathlib import Path
+            from .fmc_backup_layer_export import export_layer_states
+
+            output = Path(args.layer_states_csv)
+            if output.suffix.lower() != ".csv" or output.exists():
+                parser.error("--layer-states-csv must be a new .csv file")
+            catalog = index_backup(args.backup)
+            print(json.dumps(export_layer_states(args.backup, catalog, args.device, args.revision, output), indent=2))
+            return 0
+        if args.reference_bundle:
+            from .fmc_backup import analyze_backup_revision
+            from .fmc_backup_reference import compare_backup_reference, load_reference_bundle
+
+            reference = load_reference_bundle(args.reference_bundle)
+            catalog = index_backup(args.backup)
+            analysis = analyze_backup_revision(args.backup, catalog, args.device, args.revision,
+                                               cli_member=args.lina_member)
+            print(json.dumps(compare_backup_reference(analysis.config, reference), indent=2))
+            return 0
         if args.benchmark:
             from .fmc_backup_benchmark import benchmark_backup
 

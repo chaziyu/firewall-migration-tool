@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import asdict
 from typing import Any
 
 from fwmigrate.source_reporting.cell_values import match_conditions_text
@@ -102,15 +103,22 @@ def build_nat_rows(derived):
             "original_destination": item.source_rule.real_destination,
             "translated_source": item.source_rule.mapped_source,
             "translated_destination": item.source_rule.mapped_destination,
+            "incoming_original_destination": item.source_rule.mapped_destination if item.source_rule.destination_mode == "static" else None,
+            "incoming_translated_destination": item.source_rule.real_destination if item.source_rule.destination_mode == "static" else None,
             "original_service": item.source_rule.original_service,
             "translated_service": item.source_rule.translated_service,
             "service_operand_1": item.source_rule.service_operand_1,
             "service_operand_2": item.source_rule.service_operand_2,
             "service_protocol": item.source_rule.service_protocol,
+            "service_mapping": asdict(item.service_mapping) if item.service_mapping else None,
+            "object_service_port_action": item.object_service_port_action,
             "pat_pool": item.source_rule.pat_pool,
             "source_mode": item.source_rule.source_mode,
             "mapped_source_mode": item.source_rule.mapped_source_mode,
             "destination_mode": item.source_rule.destination_mode,
+            **{field: source_value(item.source_rule, field) for field in (
+                "identity_nat", "inactive", "route_lookup", "no_proxy_arp", "unidirectional", "net_to_net"
+            )},
             "translated_addresses": [
                 value
                 for value in (

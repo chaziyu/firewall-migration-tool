@@ -64,6 +64,9 @@ def build_policy_rows(*, config, derived, ref_names) -> list[dict[str, Any]]:
                     "backup_ordering": backup_ordering,
                     "backup_candidate_order": rule.raw_extra.get("backup-candidate-order"),
                     "backup_track_settings": rule.raw_extra.get("backup-track-settings"),
+                    "backup_captive_portal_enabled": rule.backup_captive_portal_enabled,
+                    "backup_rule_source_fields": rule.raw_extra.get("backup-source-fields"),
+                    "backup_inline_placement_evidence": rule.raw_extra.get("backup-inline-placement-evidence"),
                     "backup_position": rule.raw_extra.get("backup-position")
                     if backup_ordering
                     else None,

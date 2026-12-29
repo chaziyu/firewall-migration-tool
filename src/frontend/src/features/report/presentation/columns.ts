@@ -218,6 +218,7 @@ const FIELD_LABELS: Record<string, string> = {
 }
 
 function contextualFieldLabel(key: string, subsection: string, vendor: string): string | undefined {
+  if (vendor === 'palo_alto' && ['applications', 'custom_applications'].includes(subsection) && key === 'protocol_port') return 'Protocol / Port'
   return SECTION_FIELD_LABELS[`${vendor}:${subsection}`]?.[key]
     ?? SECTION_FIELD_LABELS[`${vendor}:*`]?.[key]
     ?? SECTION_FIELD_LABELS[subsection]?.[key]
@@ -602,6 +603,16 @@ function schemaDefaultColumns(rows: ReportRow[], subsection = '', vendor = '', p
 /** Initial visibility is independent of the complete column chooser and detail data. */
 export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', precomputedColumns?: string[]): string[] {
   const available = (precomputedColumns ?? rowColumns(rows, subsection, vendor)).filter(key => key !== 'schema_version')
+  if (subsection === 'source_inventory' && rows.some(row => row.diagnostic_status != null || row.source_path != null)) return ['source_path', 'name', 'extraction_status'].filter(key => available.includes(key))
+  if (subsection === 'extraction_coverage' && vendor === 'fortigate' && rows.some(row => row.diagnostic_status != null)) {
+    return ['source_path', 'status', 'source_records', 'typed_objects', 'source_only_records', 'model_gaps'].filter(key => available.includes(key))
+  }
+  if (subsection === 'extraction_coverage' && vendor !== 'fortigate' && rows.some(row => row.measurement_unit != null)) {
+    const fields = rows.some(row => row.measurement_unit === 'FIELD')
+      ? ['source_path', 'status', 'occurrences', 'measurement_unit']
+      : ['source_path', 'status', 'source_records', 'typed_objects', 'source_only_records', 'model_gaps', 'occurrences', 'measurement_unit']
+    return fields.filter(key => available.includes(key))
+  }
   const defaults = schemaDefaultColumns(rows, subsection, vendor, available)
   const parentColumn = subsection === 'interface_topology' ? ['hierarchy_parent', 'parent'].find(key => available.includes(key) && rows.some(row => hasReportedValue(row[key]))) : undefined
   if (parentColumn && !defaults.includes(parentColumn)) defaults.splice(Math.max(1, defaults.indexOf('kind') + 1), 0, parentColumn)
@@ -639,6 +650,9 @@ export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', 
     else if (!selected.includes('address_kind')) selected.splice(Math.min(1, selected.length), 0, 'address_kind')
     if (selected.includes('value') && selected.includes('normalized_value')) selected.splice(selected.indexOf('normalized_value'), 1)
     if (!selected.includes('value') && !selected.includes('normalized_value') && available.includes('normalized_value')) selected.push('normalized_value')
+  }
+  if (vendor === 'fortigate' && subsection === 'addresses' && !semanticAddress && available.includes('type')) {
+    selected.splice(Math.min(1, selected.length), 0, 'type')
   }
   if (vendor === 'palo_alto' && subsection === 'nat') {
     for (const [raw, display] of PANOS_NAT_DISPLAY_ALIASES) {

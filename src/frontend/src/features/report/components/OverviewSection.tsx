@@ -87,11 +87,12 @@ export function OverviewSection({
   const supportsAssessment = Boolean(data.source_evidence && ['fortigate', 'palo_alto', 'cisco_asa', 'juniper_srx', 'cisco_ftd'].includes(String(data.vendor)))
   const auditFindings = auditData ? auditData.quick_audit.high_count + auditData.quick_audit.med_count : null
   const warningTotal = errorCount + warningCount
+  const isFmcBackup = data.source_evidence?.format === 'fmc-backup-session-v1'
 
   const overviewMetrics: OverviewMetric[] = [
-    { label: 'Policies', value: counts.policies, section: 'Policies & NAT', objectSection: 'policies' },
-    { label: 'Objects', value: counts.objects, section: 'Objects', objectSection: 'addresses' },
-    { label: 'Interfaces', value: counts.interfaces, section: 'Interfaces & Network', objectSection: 'interface_topology' },
+    { label: isFmcBackup ? 'ACP rules' : 'Policies', value: counts.policies, section: 'Policies & NAT', objectSection: 'policies' },
+    { label: isFmcBackup ? 'Core objects' : 'Objects', value: counts.objects, section: 'Objects', objectSection: 'addresses' },
+    { label: isFmcBackup ? 'Reported interfaces' : 'Interfaces', value: counts.interfaces, section: 'Interfaces & Network', objectSection: 'interface_topology' },
   ]
   const schedulesGroup = sections.find((item) => item.label === 'Objects')?.subsections.find((s) => s.key === 'schedules')
   overviewMetrics.push({ label: 'Schedules', value: schedulesGroup ? schedulesGroup.count : null, section: 'Objects', objectSection: 'schedules' })
@@ -100,20 +101,20 @@ export function OverviewSection({
   const routesGroup = sections.find((item) => item.label === 'Interfaces & Network')?.subsections.find((s) => s.key === 'routes')
   overviewMetrics.push({ label: 'Routes', value: routesGroup ? routesGroup.count : null, section: 'Interfaces & Network', objectSection: 'routes' })
   const vpnGroup = sections.find((item) => item.label === 'VPN')
-  overviewMetrics.push({ label: 'VPN', value: reportSectionRowCount(vpnGroup), section: 'VPN' })
-  const unresolved = sections.find(item => item.label === 'Diagnostics & Coverage')?.subsections.find(item => item.key === 'unresolved_references')?.count ?? null
+  overviewMetrics.push({ label: 'VPN', value: reportSectionRowCount(vpnGroup, data.vendor), section: 'VPN' })
+  const unresolved = sections.find(item => item.label === 'Diagnostics & Coverage')?.subsections.find(item => item.key === 'unresolved_references')?.count
+    ?? data.deferred_sections?.unresolved_references ?? (Array.isArray(sectionsData.unresolved_references) ? sectionsData.unresolved_references.length : null)
   const unsupportedCount = summary.unsupported_count != null || summary.source_only_count != null
     ? Number(summary.unsupported_count ?? summary.source_only_count ?? 0)
     : null
   if (sectionsData.unresolved_references) {
-    overviewMetrics.push({ label: 'Unresolved Refs', value: unresolved, section: 'Diagnostics & Coverage', objectSection: 'unresolved_references', tone: unresolved ? 'warning' : undefined })
+    overviewMetrics.push({ label: 'Unresolved Refs', value: unresolved, section: 'Diagnostics & Coverage', objectSection: sectionsData._diagnostic_references_in_findings ? 'config_warnings' : 'unresolved_references', tone: unresolved ? 'warning' : undefined })
   } else if (unsupportedCount !== null) {
     overviewMetrics.push({ label: 'Unsupported', value: unsupportedCount, section: 'Diagnostics & Coverage', objectSection: 'extraction_coverage' })
   } else {
     overviewMetrics.push({ label: 'Unresolved Refs', value: null })
   }
 
-  const isFmcBackup = data.source_evidence?.format === 'fmc-backup-session-v1'
   if (isFmcBackup) {
     for (const item of overviewMetrics) {
       if (item.value === 0 && item.label !== 'Unresolved Refs') item.value = null
@@ -199,12 +200,11 @@ export function OverviewSection({
           />
         </Suspense>
       ) : <div className="fw-overview-content">
-        {data.collection != null && (
+        {data.collection != null && Array.isArray(asRecord(data.collection).warnings) && (asRecord(data.collection).warnings as unknown[]).length > 0 && (
           <div className="fw-overview-top-bar">
             <div className="fw-overview-meta">
               <div className="report-count-note">
-                <p>Collection: {String(asRecord(data.collection).status ?? 'Unknown')} · Method: {String(asRecord(data.collection).method ?? 'Not reported')}</p>
-                {Array.isArray(asRecord(data.collection).warnings) && <ul>{(asRecord(data.collection).warnings as unknown[]).map((warning, index) => <li key={index}>{String(safeValue(warning))}</li>)}</ul>}
+                <ul>{(asRecord(data.collection).warnings as unknown[]).map((warning, index) => <li key={index}>{String(safeValue(warning))}</li>)}</ul>
               </div>
             </div>
           </div>

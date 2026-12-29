@@ -6,6 +6,7 @@ import type { SourcePreviewData } from '../source/types'
 import { downloadCsvRows, fieldLabel, findingGroupKey, findingGroups, matchingSourceRows } from './presentation/columns'
 import { asRecord, asRows, compactValue, reportSearchText, safeValue } from './reportFormatting'
 import { validationTarget } from './validationTargets'
+import { ReportTableLayout } from '../../components/templates/ReportTableLayout'
 import { FilterToolbar } from '../../components/templates/FilterToolbar'
 import { ToolbarDisclosure } from '../../components/templates/ToolbarDisclosure'
 import { ReportDetails } from './ReportDetails'
@@ -13,6 +14,11 @@ import { reportExportName } from '../source/exportNames'
 
 type Finding = Record<string, unknown>
 export type ValidationTarget = { section: string; label: string; rows: unknown[] }
+
+function isReferenceFinding(row: Finding) {
+  return Boolean(row.reference_evidence) || String(row.category ?? '').toLowerCase() === 'references'
+    || String(row.domain ?? '').toLowerCase().endsWith('-reference')
+}
 
 function text(value: unknown): string {
   if (value === null || value === undefined || value === '') return compactValue(value)
@@ -44,16 +50,18 @@ export function ValidationSummary({ rows }: { rows: Finding[] }) {
   )
 }
 
-function ValidationFilters({ rows, groups, search, scope, severity, activeGroup, onSearch, onScope, onSeverity, onGroupChange, onClear, onExport }: {
+function ValidationFilters({ rows, groups, search, scope, severity, category, activeGroup, onSearch, onScope, onSeverity, onCategory, onGroupChange, onClear, onExport }: {
   rows: Finding[]
   groups: ReturnType<typeof findingGroups>
   search: string
   scope: string
   severity: string
+  category: string
   activeGroup: string
   onSearch: (value: string) => void
   onScope: (value: string) => void
   onSeverity: (value: string) => void
+  onCategory: (value: string) => void
   onGroupChange: (value: string) => void
   onClear: () => void
   onExport: () => void
@@ -62,7 +70,7 @@ function ValidationFilters({ rows, groups, search, scope, severity, activeGroup,
     () => [...new Set(rows.map((row) => String(row.scope || row.vdom || '')).filter(Boolean))].sort(),
     [rows],
   )
-  const activeFilterCount = Number(Boolean(severity)) + Number(Boolean(scope)) + Number(Boolean(activeGroup))
+  const activeFilterCount = Number(Boolean(severity)) + Number(Boolean(scope)) + Number(Boolean(activeGroup)) + Number(Boolean(category))
   return (
     <FilterToolbar
       query={search}
@@ -86,6 +94,13 @@ function ValidationFilters({ rows, groups, search, scope, severity, activeGroup,
               {scopes.map((item) => <option key={item} value={item}>{item}</option>)}
             </select>
           </label>
+          {rows.some(isReferenceFinding) && <label>
+            Category
+            <select value={category} onChange={event => onCategory(event.target.value)}>
+              <option value="">All categories</option>
+              <option value="references">References</option>
+            </select>
+          </label>}
           {groups.length > 1 && <label>
             Finding type
             <select aria-label="Finding type" value={activeGroup} onChange={event => onGroupChange(event.target.value)}>
@@ -96,7 +111,7 @@ function ValidationFilters({ rows, groups, search, scope, severity, activeGroup,
           <button
             type="button"
             className="filter-clear"
-            disabled={!search && !scope && !severity && !activeGroup}
+            disabled={!search && !scope && !severity && !activeGroup && !category}
             onClick={onClear}
           >
             Clear filters
@@ -124,9 +139,6 @@ export function ValidationTable({ rows, selected, onSelect, onNavigate, grouped 
         ? <button type="button" className="table-cell-action" aria-label={`View object ${text(row.object_name)}`} onClick={event => { event.stopPropagation(); onNavigate(row) }}>{text(row.object_name)}</button>
         : text(row.object_name) },
   ]
-  if (new Set(rows.map(row => String(row.scope ?? row.vdom ?? '')).filter(Boolean)).size > 1) {
-    columns.push({ key: 'scope', label: 'Scope', widthPx: 110, cellText: row => text(row.scope ?? row.vdom) })
-  }
   if (!grouped) columns.push({ key: 'message', label: 'Finding', widthPx: 550, cellText: row => text(row.message), cellTitle: row => text(row.message) })
   return <DataTable layout="fill" rows={rows} columns={columns} rowKey={(row, index) => `${row.code ?? ''}-${row.object_name ?? ''}-${index}`}
     selectedRow={selected} onRowClick={onSelect} resizable ariaLabel="Configuration findings"
@@ -144,6 +156,7 @@ export function ValidationReport({ data, reportScope, onReportScope, active }: {
   const allRows = useMemo(() => asRows(sections.validation), [sections.validation])
   const [search, setSearch] = useState('')
   const [severity, setSeverity] = useState('')
+  const [category, setCategory] = useState('')
   const [activeGroup, setActiveGroup] = useState('')
   const [selected, setSelected] = useState<Finding | null>(null)
   const [target, setTarget] = useState<ValidationTarget | null>(null)
@@ -171,14 +184,15 @@ export function ValidationReport({ data, reportScope, onReportScope, active }: {
 
   const matchingRows = useMemo(() => {
     const query = search.toLowerCase()
-    if (!query && !scope && !severity) return allRows
+    if (!query && !scope && !severity && !category) return allRows
     return allRows.filter((row) => {
       if (scope && (row.scope || row.vdom) !== scope) return false
       if (severity && String(row.severity || '').toLowerCase() !== severity) return false
+      if (category === 'references' && !isReferenceFinding(row)) return false
       if (query) return reportSearchText(row).includes(query)
       return true
     })
-  }, [allRows, scope, severity, search])
+  }, [allRows, scope, severity, category, search])
   const matchingGroups = useMemo(() => findingGroups(matchingRows), [matchingRows])
   const group = matchingGroups.find((item) => item.key === activeGroup)
   const filteredRows = useMemo(() => matchingRows.filter((row) => !activeGroup
@@ -196,6 +210,7 @@ export function ValidationReport({ data, reportScope, onReportScope, active }: {
     setSearch('')
     onReportScope('')
     setSeverity('')
+    setCategory('')
     setActiveGroup('')
   }
 
@@ -215,8 +230,8 @@ export function ValidationReport({ data, reportScope, onReportScope, active }: {
   }
 
   return (
-    <div className="validation-report">
-      <ValidationFilters rows={allRows} groups={matchingGroups} onGroupChange={(key) => { setActiveGroup(key); setSelected(null) }} onExport={exportFindings} search={search} scope={scope} severity={severity} activeGroup={group?.key ?? ''} onSearch={(value) => { setSearch(value); setActiveGroup(''); setSelected(null) }} onScope={(value) => { onReportScope(value); setActiveGroup(''); setSelected(null) }} onSeverity={(value) => { setSeverity(value); setActiveGroup(''); setSelected(null) }} onClear={() => { clearFilters(); setSelected(null) }} />
+    <ReportTableLayout className="validation-report">
+      <ValidationFilters rows={allRows} groups={matchingGroups} onGroupChange={(key) => { setActiveGroup(key); setSelected(null) }} onExport={exportFindings} search={search} scope={scope} severity={severity} category={category} onCategory={value => { setCategory(value); setActiveGroup(''); setSelected(null) }} activeGroup={group?.key ?? ''} onSearch={(value) => { setSearch(value); setActiveGroup(''); setSelected(null) }} onScope={(value) => { onReportScope(value); setActiveGroup(''); setSelected(null) }} onSeverity={(value) => { setSeverity(value); setActiveGroup(''); setSelected(null) }} onClear={() => { clearFilters(); setSelected(null) }} />
       <ValidationSummary rows={filteredRows} />
       {group && <p className="validation-group-explanation"><strong>{group.count} affected findings</strong> · {text(group.row.message)}</p>}
       <div className={`validation-workspace${selected && filteredRows.includes(selected) ? ' has-details' : ''}`}>
@@ -225,6 +240,6 @@ export function ValidationReport({ data, reportScope, onReportScope, active }: {
         {active && selected && requested === selected && <p role="status">Loading source object…</p>}
         {active && selected && filteredRows.includes(selected) && <ReportDetails finding row={selected} target={target} onNavigate={() => navigateToObject(selected)} onClose={() => { setSelected(null); setTarget(null) }} />}
       </div>
-    </div>
+    </ReportTableLayout>
   )
 }

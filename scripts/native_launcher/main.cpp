@@ -34,7 +34,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     using namespace fwmigrate::launcher;
 
     InitializeStartupTrace();
+    RecordStartupEvent("launcher_entry");
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    RecordStartupEvent("com_initialized");
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     SetCurrentProcessExplicitAppUserModelID(kAppUserModelId);
 
@@ -64,7 +66,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     }
 
     const bool recoveredUpdate = renderEventName.empty() && LaunchPendingUpdateRecovery();
-    RecordStartupEvent("update_recovery_checked");
+    RecordStartupEvent("update_recovery_complete");
     if (recoveredUpdate) {
         CoUninitialize();
         return 0;
@@ -126,6 +128,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         return 0;
     }
     RecordDiagnosticEvent("single_instance_primary_acquired");
+    RecordStartupEvent("single_instance_ready");
 
     app.window_state = LoadWindowState();
 
@@ -189,20 +192,18 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         return 1;
     }
 
+    RecordStartupEvent("native_window_created");
+
     app.task_manager = std::make_unique<NativeTaskManager>([&app](NativeTaskEvent event) {
         if (!app.hwnd) return;
         auto* payload = new NativeTaskEvent(std::move(event));
         if (!PostMessageW(app.hwnd, WM_APP_NATIVE_TASK, 0, reinterpret_cast<LPARAM>(payload))) delete payload;
     });
-    if (SUCCEEDED(CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER,
-        IID_PPV_ARGS(app.taskbar_list.GetAddressOf()))) && FAILED(app.taskbar_list->HrInit())) {
-        app.taskbar_list.Reset();
-    }
 
     ApplyDwmDarkMode(app.hwnd, app.dark_theme);
-    AddTrayIcon(app);
     ShowWindow(app.hwnd, app.window_state.maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
     UpdateWindow(app.hwnd);
+    RecordStartupEvent("native_window_painted");
     RecordStartupEvent("native_window_shown");
 
     if (!SpawnBackendProcess(app, false)) {
@@ -224,6 +225,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     RecordStartupEvent("backend_spawned");
 
     InitializeWebView2(app);
+    PostMessageW(app.hwnd, WM_APP_DEFERRED_INIT, 0, 0);
 
     MSG msg{};
     BOOL messageResult = 0;

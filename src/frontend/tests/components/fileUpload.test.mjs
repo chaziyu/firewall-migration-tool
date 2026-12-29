@@ -1,21 +1,28 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
-import ts from 'typescript'
+import { loadCjs } from '../support/moduleLoader.mjs'
 
 test('upload button opens its input and selection forwards the file', async () => {
-  const source = await readFile(new URL('../../src/features/source/FileUpload.tsx', import.meta.url), 'utf8')
-  const compiled = ts.transpileModule(source, { compilerOptions: {
-    module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React,
-  } }).outputText.replace(/import .* from 'react';/, `
-    const useRef = () => ({ current: null });
-    const useId = () => 'upload-test';
-    const useState = () => [null, () => {}];
-    const React = { createElement: (type, props, ...children) => ({ type, props, children }) };
-  `).replace(/import .* from '..\/..\/components\/common\/Button';/, `const Button = 'button';`)
-    .replace(/import .* from '..\/..\/platform\/desktop\/bridge';/, `const getDesktopApi = () => undefined;`)
-    .replace(/import .* from '..\/..\/platform\/desktop\/files';/, `const openFileWithDesktopApi = async () => null;`)
-  const { FileUpload } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+  const { FileUpload } = loadCjs('../src/features/source/FileUpload.tsx', {
+    react: {
+      useRef: () => ({ current: null }),
+      useId: () => 'upload-test',
+      useState: () => [null, () => {}],
+    },
+    'react/jsx-runtime': {
+      jsx: (type, props) => {
+        const { children, ...rest } = props
+        return { type, props: rest, children: children === undefined ? [] : [children] }
+      },
+      jsxs: (type, props) => {
+        const { children, ...rest } = props
+        return { type, props: rest, children: children ?? [] }
+      },
+    },
+    '../../components/common/Button': { Button: 'button' },
+    '../../platform/desktop/bridge': { getDesktopApi: () => undefined },
+    '../../platform/desktop/files': { openFileWithDesktopApi: async () => null },
+  })
   const selected = []
   const render = (disabled = false) => FileUpload({ file: null, onChange: (file) => selected.push(file), disabled })
   const tree = render()

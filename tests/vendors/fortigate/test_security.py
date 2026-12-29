@@ -52,7 +52,7 @@ end
 
 
 @pytest.mark.parametrize('section,collection,sheet,key', [
-    ('vpn ipsec phase1-interface', 'ipsec_phase1', 'VPN Tunnels', 'psksecret'),
+    ('vpn ipsec phase1-interface', 'ipsec_phase1', 'VPN Phase 1', 'psksecret'),
     ('vpn ipsec phase1', 'ipsec_policy_phase1', 'Policy IPsec Phase 1', 'psksecret'),
     ('vpn ssl client', 'ssl_vpn_clients', 'SSL VPN Clients', 'psk'),
 ])
@@ -262,8 +262,8 @@ end
     mixed_values = [cell.value for cell in workbook["VPN Phase 2"][5]]
     assert mixed_values[headers.index("Source Range IPv6")] == mixed["source_range6"]
     assert mixed_values[headers.index("Destination Range")] == mixed["destination_range"]
-    headers = [cell.value for cell in workbook["VPN Tunnels"][3]]
-    values = [cell.value for cell in workbook["VPN Tunnels"][4]]
+    headers = [cell.value for cell in workbook["VPN Phase 1"][3]]
+    values = [cell.value for cell in workbook["VPN Phase 1"][4]]
     assert values[headers.index("PPK Secret Configured")] == "Yes"
 
 

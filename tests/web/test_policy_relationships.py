@@ -141,3 +141,30 @@ def test_sdwan_duplicate_zones_do_not_assert_consumer_links():
     )
     owner_id = fortigate_owner_id("sdwan", config.sdwans[0], 0)
     assert fortigate_sdwan_consumers(config, build_reference_index(config), owner_id) == []
+
+
+def test_sdwan_member_and_nat_consumers_remain_scoped():
+    from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
+    from fwmigrate.source_reporting.policy_relationships import fortigate_sdwan_consumers
+    from fwmigrate.vendors.fortigate.model.central_snat import FGCentralSNAT
+    from fwmigrate.vendors.fortigate.model.interface import FGInterface
+    from fwmigrate.vendors.fortigate.model.sdwan import FGSDWAN, FGSDWANMember, FGSDWANZone
+    from fwmigrate.vendors.fortigate.model.selected_sections.network import FGBGPNeighbor, FGRouterBGP
+    from fwmigrate.vendors.fortigate.model.source import FGConfig
+    from fwmigrate.vendors.fortigate.relationships.references import build_reference_index
+
+    owner = FGSDWAN(vdom="a", zones=[FGSDWANZone(name="internet")],
+                    members=[FGSDWANMember(seq_num=1, interface="wan1", zone="internet")])
+    config = FGConfig(
+        sdwans=[owner], interfaces=[FGInterface(name="wan1", vdom="a")],
+        central_snat=[FGCentralSNAT(policy_id=1, vdom="a", dstintf=["internet"]),
+                      FGCentralSNAT(policy_id=2, vdom="b", dstintf=["internet"])],
+        router_bgp=[FGRouterBGP(vdom="a", neighbors=[FGBGPNeighbor(ip="192.0.2.1", interface="wan1")]),
+                    FGRouterBGP(vdom="b", neighbors=[FGBGPNeighbor(ip="192.0.2.2", interface="wan1")])],
+    )
+    edges = fortigate_sdwan_consumers(config, build_reference_index(config),
+                                     fortigate_owner_id("sdwan", config.sdwans[0], 0))
+    assert [(edge["category"], edge["scope"]) for edge in edges] == [
+        ("Central SNAT consumers", "a"), ("BGP neighbors", "a"),
+    ]
+    assert edges[1]["member"] == 1

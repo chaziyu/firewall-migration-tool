@@ -41,7 +41,7 @@ def _parse_crypto_map_line(self, line: str, line_number: int, dynamic: bool = Fa
         record = CiscoCryptoMap(name=name, map_name=name, sequence=sequence, is_dynamic=dynamic,
                                 map_type="dynamic" if dynamic else "static", source_order=line_number,
                                 raw_lines=[], extraction_status="EXTRACTED",
-                                source_attributes={"raw_command": line})
+                                source_attributes={"raw_command": sanitize_raw_text(line)})
         _mark_explicit(record, "map_name", "sequence", "is_dynamic", "map_type", "source_order")
         self.config.crypto_maps.append(self._with_source_context(record, line_number))
     safe_line = sanitize_raw_text(line)
@@ -64,9 +64,19 @@ def _parse_crypto_map_line(self, line: str, line_number: int, dynamic: bool = Fa
     elif lowered[:2] == ["set", "ikev2"] and len(tokens) >= 4 and lowered[2] in {"ipsec-proposal", "ipsec-proposals"}:
         self._append_unique(record.ikev2_proposals, tokens[3:])
         _mark_explicit(record, "ikev2_proposals")
-    elif lowered[:2] == ["set", "pfs"] and len(tokens) >= 3:
-        record.pfs_group = tokens[2] if tokens[2].lower() != "none" else None
-        _mark_explicit(record, "pfs_group")
+    elif lowered[:2] == ["set", "pfs"] and (len(tokens) == 2 or
+            len(tokens) == 3 and (lowered[2] == "none" or lowered[2].startswith("group"))):
+        record.pfs_enabled = len(tokens) == 2 or lowered[2] != "none"
+        record.pfs_group = tokens[2] if len(tokens) == 3 and lowered[2] != "none" else None
+        _mark_explicit(record, "pfs_enabled", "pfs_group")
+    elif lowered == ["set", "nat-t-disable"]:
+        record.nat_traversal_disabled = True
+        _mark_explicit(record, "nat_traversal_disabled")
+    elif lowered[:2] == ["set", "reverse-route"] and (len(tokens) == 2 or
+            len(tokens) == 3 and lowered[2] == "dynamic"):
+        record.reverse_route = True
+        record.reverse_route_dynamic = len(tokens) == 3
+        _mark_explicit(record, "reverse_route", "reverse_route_dynamic")
     elif lowered[:3] == ["set", "security-association", "lifetime"]:
         if len(tokens) >= 5 and lowered[3] in {"seconds", "kilobytes"} and tokens[4].isdigit():
             field_name = f"security_association_lifetime_{lowered[3]}"

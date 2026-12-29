@@ -18,6 +18,187 @@ C = "11111111-1111-4111-8111-111111111111"
 D = "22222222-2222-4222-8222-222222222222"
 
 
+def test_unassigned_firewall_rules_remain_separate_from_policy_rules():
+    config = map_deployment([
+        ("objects", B, "NetworkObject", {"name": "host", "isGroup": False, "ip": ["192.0.2.1"]}),
+        ("objects", A, "FirewallRule", {"name": "standalone", "id": 7, "action": "BLOCK",
+            "disabled": False, "sourceNetworks": {"objects": [B]}, "http_hdr_val": "forbidden"}),
+        ("objects", C, "FirewallRule", {"name": "duplicate", "action": "ALLOW"}),
+        ("objects", C, "FirewallRule", {"name": "duplicate", "action": "BLOCK"}),
+        ("policies", D, "FirewallPolicy", {"name": "policy", "ruleSets": [{"rules": [C]}]}),
+    ], "1", "2")
+    assert config.access_control_policies[0].rules == []
+    resource, = config.native_resources
+    rule = resource.raw_extra["rule"]
+    assert rule["source_id"] == A and rule["action"] == "BLOCK" and rule["enabled"] is True
+    assert "policy_id" not in rule and "position" not in rule
+    assert rule["source_networks"][0]["source_id"] == B
+    assert "forbidden" not in config.model_dump_json()
+    counts = config.source_metadata["record_accounting"]["FirewallRule"]
+    assert counts["mapped"] == 1 and counts["rejected"] == 2
+    result = SimpleNamespace(config=config, derived=build_ftd_derived_views(config),
+                             validation=SimpleNamespace(issues=[]))
+    assert any(row["owner_id"] == A and row["reference_id"] == B
+               and row["field"] == "standalone_rule.source_networks"
+               for row in result.derived.resolved_references)
+    rows = build_ftd_preview(result, detail_section="archived_acl_evidence")["rows"]
+    assert len(rows) == 1 and rows[0]["status"] == "UNASSIGNED" and rows[0]["rule_id"] == A
+    import json
+
+    output = BytesIO()
+    export_ftd_excel(result, output)
+    output.seek(0)
+    book = load_workbook(output, read_only=True, data_only=True)
+    try:
+        row = next(row for row in book["Native Sources"].iter_rows(min_row=4, values_only=True)
+                   if row[0] == "native_resources" and row[2] == A)
+        saved = json.loads(row[5])
+        assert saved["assignment_status"] == "UNASSIGNED"
+        assert saved["rule"]["source_networks"][0]["source_id"] == B
+    finally:
+        book.close()
+
+
+def test_interface_and_zone_field_coverage_tracks_projected_values():
+    config = map_deployment([
+        ("objects", A, "NGFWInterface", {"name": "outside", "deviceUuid": B,
+            "securityZoneUuid": C, "interfaceType": "physical", "physicalInterface": "Ethernet0/0",
+            "interfaceGroupUuidList": [], "mtu": 1500, "literal": "unverified"}),
+        ("objects", C, "SecurityZone", {"name": "outside", "interfaceGroup": False,
+            "interfaces": [{"sensor_uuid": B, "interfaces": [{"interface_uuid": A}]}]}),
+        ("policies", D, "VariableSet", {"name": "variables", "is_default": False,
+            "sourcefire_provided": True, "variables": {}}),
+    ], "1", "2")
+    statuses = {(row["name"], row["status"]) for row in config.source_metadata["field_accounting"]}
+    assert ("NGFWInterface.deviceUuid", "Extracted") in statuses
+    assert ("NGFWInterface.securityZoneUuid", "Extracted") in statuses
+    assert ("NGFWInterface.interfaceGroupUuidList", "Not configured") in statuses
+    assert ("NGFWInterface.literal", "Unverified") in statuses
+    assert ("SecurityZone.interfaces", "Partial") in statuses
+    assert ("SecurityZone.interfaceGroup", "Validation only") in statuses
+    assert ("VariableSet.is_default", "Extracted") in statuses
+    assert ("VariableSet.variables", "Not configured") in statuses
+
+
+def test_intrusion_native_layers_keep_metadata_without_payloads():
+    config = map_deployment([
+        ("objects", A, "IntrusionLayer", {"name": "Layer", "desc": "Layer description",
+            "advanced_configs": {"password": "forbidden"}, "rule_configs": {}, "shared": 1}),
+        ("objects", B, "IntrusionPDL", {"name": "Policy", "mode": 2,
+            "dependencies": [A, "invalid"], "variables": {"secret": "forbidden"}}),
+    ], "1", "2")
+    layer, policy = config.native_resources
+    assert layer.raw_extra["advanced_configs_field_count"] == 1
+    assert policy.raw_extra["dependency_ids"] == [A]
+    assert policy.raw_extra["dependency_count"] == 2 and policy.raw_extra["mode"] == 2
+    assert "forbidden" not in config.model_dump_json()
+
+
+def test_intrusion_layer_settings_preserve_native_values_without_inheritance():
+    config = map_deployment([
+        ("objects", A, "IntrusionLayer", {"advanced_configs": {
+            "dns": {"state": 2, "source_id": B, "data": {
+                "ports": "53 5353", "enable_rdata_overflow": 1, "password": "forbidden"}},
+            "http_inspect": {"state": 0, "server": {"default": {
+                "normalize_headers": 1, "max_headers": "100", "ports": "forbidden"}}},
+            "stream_tcp": {"global": {"memcap": 1000}, "server": {"default": {
+                "timeout": "30", "policy": "windows"}}},
+            "unknown": {"state": 1, "data": {"secret": "forbidden"}},
+        }}),
+    ], "1", "2")
+    settings = config.native_resources[0].raw_extra["advanced_settings"]
+    assert settings["dns"] == {"native_state": 2, "source_id": B, "unprojected_path_field_count": 1,
+                               "settings": {"data": {"ports": "53 5353", "enable_rdata_overflow": 1}}}
+    assert settings["http_inspect"]["settings"]["server.default"] == {"normalize_headers": 1, "max_headers": "100"}
+    assert settings["stream_tcp"]["settings"]["global"]["memcap"] == 1000
+    assert settings["stream_tcp"]["settings"]["server.default"]["policy"] == "windows"
+    assert "unknown" not in settings and "forbidden" not in config.model_dump_json()
+    coverage = config.native_resources[0].raw_extra["advanced_settings_coverage"]
+    assert coverage == {"observed_section_count": 4, "unrecognized_section_count": 1,
+                        "projected_setting_count": 7, "unprojected_path_field_count": 2}
+    derived = build_ftd_derived_views(config)
+    preview = build_ftd_preview(SimpleNamespace(config=config, derived=derived, validation=SimpleNamespace(issues=[])),
+                                detail_section="inspection_settings")
+    assert preview["rows"][0]["details"]["advanced_settings"] == settings
+
+
+def test_intrusion_variable_scopes_validate_expressions_without_expansion():
+    config = map_deployment([
+        ("objects", A, "IntrusionPDL", {"variables": {
+            "global_vars": {
+                "one": {"name": "HOME_NET", "type": "ipvar", "value": "[192.0.2.0/24,!$EXTERNAL_NET]"},
+                "two": {"name": "WEB_PORTS", "type": "portvar", "value": "[80,443,1024:]"},
+                "three": {"name": "PASSWORD", "type": "ipvar", "value": "192.0.2.1"},
+                "four": {"name": "BAD", "type": "portvar", "value": "65536"},
+                "five": {"name": "INJECT", "type": "ipvar", "value": "192.0.2.1\nforbidden"},
+                "six": {"name": "CUSTOM", "type": "customvar", "value": "forbidden"},
+            },
+            "pdl_vars": {"one": {"name": "HOME_NET", "type": "ipvar", "value": "any"}},
+        }}),
+    ], "1", "2")
+    scopes = config.native_resources[0].raw_extra["variable_scopes"]
+    assert scopes["global_vars"]["observed_count"] == 6
+    assert scopes["global_vars"]["unprojected_count"] == 4
+    assert [v["name"] for v in scopes["global_vars"]["entries"]] == ["HOME_NET", "WEB_PORTS"]
+    assert scopes["pdl_vars"]["entries"][0]["value"] == "any"
+    assert "forbidden" not in config.model_dump_json()
+    result = SimpleNamespace(config=config, derived=build_ftd_derived_views(config),
+                             validation=SimpleNamespace(issues=[]))
+    output = BytesIO()
+    export_ftd_excel(result, output)
+    output.seek(0)
+    book = load_workbook(output, read_only=True, data_only=True)
+    try:
+        import json
+
+        rows = book["Native Sources"].iter_rows(min_row=4, values_only=True)
+        details = next(json.loads(row[5]) for row in rows if row[0] == "native_resources" and row[2] == A)
+        assert details["variable_scopes"]["global_vars"]["entries"][0]["value"] == "[192.0.2.0/24,!$EXTERNAL_NET]"
+        assert details["variable_scopes"]["pdl_vars"]["entries"][0]["value"] == "any"
+    finally:
+        book.close()
+
+
+def test_identity_native_settings_preserve_safe_values_and_exclude_content():
+    config = map_deployment([
+        ("policies", A, "IdentityPolicy", {
+            "isCaptiveRuleEnabled": 0, "redirect_port": 885, "max_login_attempts": 3,
+            "mapping_filter": B, "auth_cert": C, "active_auth_page": "<script>forbidden</script>",
+            "html_active_auth_response": "forbidden", "geoBlocking": {
+                "master_list": {"geo_objects": [D], "geo_literals": []}},
+            "categories": [{"type": "test", "permission": 2, "rules": []}],
+        }),
+    ], "1", "2")
+    details = config.identity_policies[0].raw_extra
+    settings = details["native_settings"]
+    assert settings["isCaptiveRuleEnabled"] is False
+    assert settings["redirect_port"] == 885 and settings["max_login_attempts"] == 3
+    assert settings["mapping_filter"] == B and settings["auth_cert"] == C
+    assert settings["active_auth_page_present"] is True
+    assert settings["geoBlocking"]["object_ids"] == [D]
+    assert details["categories"][0]["permission"] == 2
+    assert "forbidden" not in config.model_dump_json()
+    coverage = {(row["name"], row["status"]) for row in config.source_metadata["field_accounting"]}
+    assert ("IdentityPolicy.redirect_port", "Extracted") in coverage
+    assert ("IdentityPolicy.active_auth_page", "Partial") in coverage
+
+
+def test_identity_invalid_settings_and_empty_rule_selectors():
+    config = map_deployment([
+        ("policies", A, "IdentityPolicy", {"redirect_port": True, "max_login_attempts": -1}),
+        ("objects", B, "FirewallRule", {"action": "allow", "ise": {
+            "security_group_tags": [], "endpoint_profile_ids": [], "location_ips": None}}),
+        ("policies", C, "FirewallPolicy", {"ruleSets": [{"rules": [B]}], "defaultRule": {
+            "action": "block", "safe_search": 0, "http_hdr_val": "forbidden"}}),
+    ], "1", "2")
+    assert config.identity_policies[0].raw_extra["native_settings"] == {}
+    policy = config.access_control_policies[0]
+    assert policy.source_attributes["default_settings"]["native_rule_settings"]["safe_search"] is False
+    assert "forbidden" not in config.model_dump_json()
+    coverage = {(row["name"], row["status"]) for row in config.source_metadata["field_accounting"]}
+    assert ("FirewallRule.ise", "Not configured") in coverage
+
+
 def test_discovery_literals_positions_and_scoped_references_are_preserved():
     config = map_deployment([
         ("objects", A, "NetworkObject", {"name": "host", "isGroup": False, "ip": ["192.0.2.1"]}),
@@ -142,7 +323,7 @@ def test_backup_inspection_links_and_sensitive_url_literals():
 def test_archived_ha_evidence_is_available_in_preview_and_native_sources():
     config = map_deployment([("objects", A, "NGFWHA", {
         "name": "test-ha", "primary_device": B, "secondary_devices": [C],
-    })], "1", "2")
+    }), ("objects", D, "Domain", {"uuid": D, "name": "Domain", "qualified_name": "Domain"})], "1", "2")
     result = SimpleNamespace(config=config, derived=build_ftd_derived_views(config),
                              validation=SimpleNamespace(issues=[]))
     rows = build_ftd_preview(result, detail_section="archived_ha_evidence")["rows"]
@@ -155,6 +336,7 @@ def test_archived_ha_evidence_is_available_in_preview_and_native_sources():
     try:
         rows = list(book["Native Sources"].iter_rows(min_row=4, values_only=True))
         assert any(row[0] == "archived_ha_evidence" and row[2] == A for row in rows)
+        assert any(row[0] == "archived_domain_evidence" and row[2] == D for row in rows)
     finally:
         book.close()
 

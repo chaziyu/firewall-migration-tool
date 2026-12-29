@@ -1,17 +1,32 @@
 import { useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { PropertyTable } from '../../components/common/PropertyTable'
 import { estimateColumnWidthPx, fieldLabel } from './presentation/columns'
-import { singletonPropertyGroups, singletonDisplayValue, type SingletonPropertyField, type SingletonTableGroup } from './presentation/singleton'
+import { singletonPropertyGroups, singletonDisplayValue, type SingletonPropertyField, type SingletonPropertyGroup, type SingletonTableGroup } from './presentation/singleton'
 import { inventoryCellTone, isMonoColumn, type ReportRow } from './reportFormatting'
 
-function PropertyList({ fields, subsection, booleanGroup = false }: { fields: SingletonPropertyField[]; subsection: string; booleanGroup?: boolean }) {
-  return <PropertyTable items={fields.map(field => ({
-    key: field.key,
-    ...singletonDisplayValue(field, subsection, booleanGroup),
-    mono: field.mono,
-    wide: field.wide,
-  }))} />
+type RenderPropertyValue = (field: SingletonPropertyField, value: string) => ReactNode
+
+export function PropertyList({ fields, subsection, booleanGroup = false, renderValue }: {
+  fields: SingletonPropertyField[]; subsection: string; booleanGroup?: boolean; renderValue?: RenderPropertyValue
+}) {
+  return <PropertyTable items={fields.map(field => {
+    const display = singletonDisplayValue(field, subsection, booleanGroup)
+    return { key: field.key, label: display.label, value: renderValue ? renderValue(field, display.value) : display.value,
+      mono: field.mono, wide: field.wide }
+  })} />
+}
+
+export function SingletonPropertyCards({ groups, subsection, renderValue }: {
+  groups: SingletonPropertyGroup[]; subsection: string; renderValue?: RenderPropertyValue
+}) {
+  return <div className="fw-singleton-cards-grid">
+    {groups.map(group => <section key={group.title} className="fw-singleton-card" aria-label={group.title}>
+      <h4 className="fw-singleton-title">{group.title}</h4>
+      <PropertyList fields={group.fields} subsection={subsection} booleanGroup={group.isBooleanGroup} renderValue={renderValue} />
+    </section>)}
+  </div>
 }
 
 function SingletonSubTable({ table, subsection, vendor }: { table: SingletonTableGroup; subsection: string; vendor: string }) {
@@ -93,18 +108,7 @@ export function SingletonPropertyGrid({
 
   return (
     <div className="fw-singleton-grid-wrap">
-      {groups.length > 0 && (
-        <div className="fw-singleton-cards-grid">
-          {groups.map((group) => {
-            return (
-              <section key={group.title} className="fw-singleton-card" aria-label={group.title}>
-                <h4 className="fw-singleton-title">{group.title}</h4>
-                <PropertyList fields={group.fields} subsection={subsection} booleanGroup={group.isBooleanGroup} />
-              </section>
-            )
-          })}
-        </div>
-      )}
+      {groups.length > 0 && <SingletonPropertyCards groups={groups} subsection={subsection} />}
 
       {tables.map((table) => (
         <SingletonSubTable key={table.key} table={table} subsection={subsection} vendor={vendor} />

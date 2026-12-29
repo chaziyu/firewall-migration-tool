@@ -1,7 +1,7 @@
 from __future__ import annotations
 from typing import Any, Dict, List, Literal, Optional, Union
 from pydantic import BaseModel, Field
-from .base import CiscoSourceRecord
+from .base import CiscoSourceModel, CiscoSourceRecord
 
 
 class CiscoIKEPolicy(CiscoSourceRecord):
@@ -36,6 +36,11 @@ class CiscoCryptoGlobalSetting(CiscoSourceRecord):
     ike_version: Optional[str] = None
     interface: Optional[str] = None
     value: Optional[str] = None
+    enabled: Optional[bool] = None
+    keepalive_seconds: Optional[int] = None
+    auto_import_enabled: Optional[bool] = None
+    auto_import_time: Optional[str] = None
+    auto_import_url: Optional[str] = None
 
 
 class CiscoWCCPSetting(CiscoSourceRecord):
@@ -93,6 +98,10 @@ class CiscoCryptoMap(CiscoSourceRecord):
     map_type: Optional[str] = None
     ikev2_proposals: List[str] = Field(default_factory=list)
     pfs_group: Optional[str] = None
+    pfs_enabled: Optional[bool] = None
+    nat_traversal_disabled: Optional[bool] = None
+    reverse_route: Optional[bool] = None
+    reverse_route_dynamic: Optional[bool] = None
     security_association_lifetime_seconds: Optional[int] = None
     security_association_lifetime_kilobytes: Optional[int] = None
     interface_attachment: Optional[str] = None
@@ -100,6 +109,12 @@ class CiscoCryptoMap(CiscoSourceRecord):
     source_order: Optional[int] = None
     raw_options: List[str] = Field(default_factory=list)
     review_reasons: List[str] = Field(default_factory=list)
+
+
+class CiscoVPNPortalEntry(CiscoSourceModel):
+    value: str
+    enabled: bool
+    source_order: int
 
 
 class CiscoTunnelGroup(CiscoSourceRecord):
@@ -110,6 +125,10 @@ class CiscoTunnelGroup(CiscoSourceRecord):
     peer_address: Optional[str] = None
     trustpoint: Optional[str] = None
     ikev1_psk_present: bool = False
+    ikev2_local_psk_present: Optional[bool] = None
+    ikev2_remote_psk_present: Optional[bool] = None
+    portal_aliases: List[CiscoVPNPortalEntry] = Field(default_factory=list)
+    portal_urls: List[CiscoVPNPortalEntry] = Field(default_factory=list)
     ikev2_local_authentication: Optional[str] = None
     ikev2_remote_authentication: Optional[str] = None
     general_attributes: Dict[str, Any] = Field(default_factory=dict)
@@ -124,6 +143,9 @@ class CiscoGroupPolicy(CiscoSourceRecord):
     address_pools: List[str] = Field(default_factory=list)
     dns_servers: List[str] = Field(default_factory=list)
     split_tunnel_policy: Optional[str] = None
+    split_tunnel_all_dns: Optional[str] = None
+    webvpn_customization: Optional[str] = None
+    anyconnect_essentials: Optional[bool] = None
     split_tunnel_acl: Optional[str] = None
     vpn_access_hours: Optional[str] = None
     vpn_filter_acl: Optional[str] = None
@@ -164,6 +186,10 @@ class CiscoTrustpointRecord(BaseModel):
 class CiscoWebVPNConfig(CiscoSourceRecord):
     enabled_interfaces: List[str] = Field(default_factory=list)
     tunnel_group_list: Optional[bool] = None
+    cache_enabled: Optional[bool] = None
+    error_recovery_enabled: Optional[bool] = None
+    customization: Optional[str] = None
+    anyconnect_essentials: Optional[bool] = None
     client_images: List[str] = Field(default_factory=list)
     client_profiles: List[str] = Field(default_factory=list)
     trustpoint_references: List[str] = Field(default_factory=list)

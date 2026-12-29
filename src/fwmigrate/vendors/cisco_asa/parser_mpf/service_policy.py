@@ -377,6 +377,8 @@ def _parse_dhcpd_command(self: Any, line: str, line_number: int) -> None:
     item.raw_extra.setdefault("unmodeled_lines", []).append(safe)
 
 def _parse_management_command(self: Any, line: str, line_number: int) -> None:
+    if self._parse_observability_negation(line, line_number):
+        return
     safe = sanitize_raw_text(line)
     parts = line.split()
     negated = parts[:1] == ["no"]
@@ -423,6 +425,16 @@ def _parse_management_command(self: Any, line: str, line_number: int) -> None:
         # Keep protocol-wide settings such as `ssh timeout` separate from source
         # access rules.
         if effective_parts[1].lower() in {"timeout", "version", "key-exchange", "cipher", "authentication"}:
+            if negated:
+                from ..model.management import CiscoManagementSetting
+                record = CiscoManagementSetting(
+                    name=f"{command}:{line_number}", setting=f"{command} {effective_parts[1].lower()}",
+                    negated=True, enabled=False, values=effective_parts[2:],
+                    raw_line=safe, raw_lines=[safe], source_order=line_number,
+                    extraction_status="PARTIAL", source_attributes={"raw_command": safe},
+                )
+                self.config.management_settings.append(self._with_source_context(record, line_number))
+                return
             return self._parse_management_command_base(line, line_number)
         if ":" in effective_parts[1] and "/" in effective_parts[1] and len(effective_parts) == 3:
             try:
@@ -443,6 +455,20 @@ def _parse_management_command(self: Any, line: str, line_number: int) -> None:
                 self._record_diagnostic(line_number, line, "Invalid management IPv6 prefix", command)
             self.config.management_access_rules.append(item)
             self._legacy_management(line)
+            return
+        if negated:
+            before = len(self.config.management_access_rules)
+            legacy_before = len(self.config.management_settings)
+            self._parse_management_command_base(" ".join(effective_parts), line_number)
+            if len(self.config.management_access_rules) > before:
+                rule = self.config.management_access_rules[-1]
+                rule.negated = True
+                rule.raw_line, rule.raw_lines = safe, [safe]
+                rule.source_attributes.update(raw_command=safe, negated=True)
+            if len(self.config.management_settings) > legacy_before:
+                legacy = self.config.management_settings[-1]
+                legacy.raw_line, legacy.raw_lines = safe, [safe]
+                legacy.source_attributes["raw_command"] = safe
             return
     return self._parse_management_command_base(line, line_number)
 

@@ -10,6 +10,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
+from urllib.parse import quote
+import uuid
 import zipfile
 
 from scripts.build.build_native_exts import ROOT, native_extension_sources
@@ -21,6 +24,8 @@ from scripts.build.build_wasm_exts import (
 REPOSITORY = "chaziyu/firewall-migration-tool"
 MANIFEST = "wasm-build.json"
 MANAGED = DEFAULT_OUT / "managed"
+TRUSTED_WORKFLOWS = {".github/workflows/build-static-web.yml", ".github/workflows/cloudflare.yml"}
+REMOTE_TIMEOUT = 1800
 
 
 def source_fingerprints() -> dict[str, str]:
@@ -110,6 +115,50 @@ def valid_groups(path: Path, fingerprints: dict[str, str]) -> dict[str, Path]:
     return result
 
 
+def _git(*args: str) -> str:
+    return subprocess.check_output(["git", *args], cwd=ROOT, text=True, timeout=30).strip()
+
+
+def ensure_github_cli() -> None:
+    """Install only with user consent; reuse gh's own credential storage."""
+    if not shutil.which("gh") and sys.platform == "win32":
+        # Installer paths may not be present in the current process's PATH.
+        for base in (os.environ.get("ProgramFiles"), os.environ.get("LOCALAPPDATA")):
+            if not base:
+                continue
+            for relative in ("GitHub CLI", "Programs/GitHub CLI", "Microsoft/WinGet/Links"):
+                directory = Path(base) / relative
+                if (directory / "gh.exe").is_file():
+                    os.environ["PATH"] = str(directory) + os.pathsep + os.environ.get("PATH", "")
+                    break
+        if not shutil.which("gh") and shutil.which("winget"):
+            answer = input("[WASM] Install official GitHub CLI using winget? [y/N] ").strip().lower()
+            if answer in {"y", "yes"}:
+                subprocess.run(
+                    ["winget", "install", "--id", "GitHub.cli", "--exact", "--source", "winget",
+                     "--accept-source-agreements", "--accept-package-agreements"],
+                    check=True, timeout=600,
+                )
+                for base in (os.environ.get("ProgramFiles"), os.environ.get("LOCALAPPDATA")):
+                    if base:
+                        for relative in ("GitHub CLI", "Programs/GitHub CLI", "Microsoft/WinGet/Links"):
+                            directory = Path(base) / relative
+                            if (directory / "gh.exe").is_file():
+                                os.environ["PATH"] = str(directory) + os.pathsep + os.environ.get("PATH", "")
+    if not shutil.which("gh"):
+        raise RuntimeError("GitHub CLI not found. Install it from https://cli.github.com/ and retry.")
+    status = subprocess.run(
+        ["gh", "auth", "status", "--hostname", "github.com"],
+        capture_output=True, text=True, timeout=60,
+    )
+    if status.returncode:
+        print("[WASM] GitHub authorization required. Approve the browser login.", flush=True)
+        subprocess.run(
+            ["gh", "auth", "login", "--hostname", "github.com", "--web", "--clipboard"],
+            cwd=ROOT, check=True, timeout=600,
+        )
+
+
 def _gh_json(endpoint: str) -> dict:
     result = subprocess.run(["gh", "api", endpoint], cwd=ROOT, capture_output=True,
                             text=True, check=True, timeout=60)
@@ -118,7 +167,7 @@ def _gh_json(endpoint: str) -> dict:
 
 def download_matching(path: Path, fingerprints: dict[str, str]) -> bool:
     if not shutil.which("gh"):
-        print("[WASM] GitHub CLI unavailable; trying local WSL build.", flush=True)
+        print("[WASM] GitHub CLI unavailable.", flush=True)
         return False
     name = artifact_name(fingerprints)
     try:
@@ -131,7 +180,7 @@ def download_matching(path: Path, fingerprints: dict[str, str]) -> bool:
                 continue
             run = _gh_json(f"repos/{REPOSITORY}/actions/runs/{run_id}")
             if (run.get("conclusion") != "success"
-                    or run.get("path") != ".github/workflows/build-static-web.yml"
+                    or str(run.get("path", "")).split("@", 1)[0] not in TRUSTED_WORKFLOWS
                     or (run.get("head_repository") or {}).get("full_name") != REPOSITORY
                     or run.get("head_branch") not in {"main", branch}):
                 continue
@@ -149,7 +198,7 @@ def download_matching(path: Path, fingerprints: dict[str, str]) -> bool:
                 print(f"[WASM] Retrieved source-matched wheels from successful run {run_id}.", flush=True)
                 return True
     except (OSError, ValueError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
-        print(f"[WASM] CI retrieval unavailable ({type(exc).__name__}); trying local build.", flush=True)
+        print(f"[WASM] CI retrieval unavailable ({type(exc).__name__}).", flush=True)
     return False
 
 
@@ -166,7 +215,58 @@ def build_missing(path: Path) -> None:
         subprocess.run(["bash", "scripts/web/build_wasm_wsl.sh", relative], cwd=ROOT, check=True)
 
 
-def prepare() -> None:
+def trigger_remote_wasm_build(branch: str | None = None) -> int:
+    """Dispatch and wait for exactly this request, never a concurrent unrelated run."""
+    ref = branch or _git("branch", "--show-current")
+    if not ref:
+        raise RuntimeError("Detached HEAD: switch to a pushed branch or use --allow-wsl.")
+    native_paths = [
+        ".python-version", "scripts/build/build_wasm_exts.py", "scripts/build/build_native_exts.py",
+        ":(glob)src/fwmigrate/**/*.cpp", ":(glob)src/fwmigrate/**/*.h", ":(glob)src/fwmigrate/**/*.hpp",
+    ]
+    if _git("status", "--porcelain", "--untracked-files=all", "--", *native_paths):
+        raise RuntimeError("Native build inputs have uncommitted changes. Commit/push them or use --allow-wsl.")
+    head = _git("rev-parse", "HEAD")
+    remote = _gh_json(f"repos/{REPOSITORY}/branches/{quote(ref, safe='')}")
+    if (remote.get("commit") or {}).get("sha") != head:
+        raise RuntimeError("Local HEAD does not match the remote branch. Push/pull explicitly or use --allow-wsl.")
+    request_id = uuid.uuid4().hex
+    title = f"WASM local {request_id}"
+    print(f"[WASM] Dispatching remote build for {ref} ({head[:12]})...", flush=True)
+    subprocess.run(
+        ["gh", "workflow", "run", "build-static-web.yml", "--repo", REPOSITORY,
+         "--ref", ref, "-f", "wasm_only=true", "-f", f"request_id={request_id}"],
+        cwd=ROOT, check=True, timeout=60,
+    )
+    deadline = time.monotonic() + 180
+    run_id = None
+    while time.monotonic() < deadline:
+        result = subprocess.run(
+            ["gh", "run", "list", "--repo", REPOSITORY, "--workflow", "build-static-web.yml",
+             "--branch", ref, "--event", "workflow_dispatch", "--limit", "50",
+             "--json", "databaseId,displayTitle,headSha"],
+            cwd=ROOT, capture_output=True, text=True, check=True, timeout=60,
+        )
+        for run in json.loads(result.stdout):
+            if run.get("displayTitle") == title:
+                if run.get("headSha") != head:
+                    raise RuntimeError("Remote build resolved to a different commit; retry after syncing.")
+                run_id = int(run["databaseId"])
+                break
+        if run_id is not None:
+            break
+        time.sleep(5)
+    if run_id is None:
+        raise RuntimeError("Dispatched WASM build did not appear in GitHub Actions.")
+    print(f"[WASM] Monitoring https://github.com/{REPOSITORY}/actions/runs/{run_id}", flush=True)
+    subprocess.run(
+        ["gh", "run", "watch", str(run_id), "--repo", REPOSITORY, "--exit-status", "--interval", "10"],
+        cwd=ROOT, check=True, timeout=REMOTE_TIMEOUT,
+    )
+    return run_id
+
+
+def prepare(*, trigger_remote: bool = True, allow_wsl: bool = False) -> None:
     explicit = os.environ.get("FWMIGRATE_WASM_WHEEL")
     if explicit:
         verify_coverage(Path(explicit))
@@ -189,7 +289,28 @@ def prepare() -> None:
         staged = Path(directory)
         for wheel in cached.values():
             shutil.copy2(wheel, staged / wheel.name)
-        if not download_matching(staged, fingerprints):
+        downloaded = False
+        try:
+            ensure_github_cli()
+            downloaded = download_matching(staged, fingerprints)
+            if not downloaded and trigger_remote:
+                run_id = trigger_remote_wasm_build()
+                # Artifact indexing can lag briefly after a successful run.
+                for attempt in range(6):
+                    if download_matching(staged, fingerprints):
+                        downloaded = True
+                        break
+                    if attempt < 5:
+                        time.sleep(5)
+                if not downloaded:
+                    raise RuntimeError(f"Run {run_id} succeeded but no verified source-matched artifact was available.")
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, EOFError) as exc:
+            if not allow_wsl:
+                raise
+            print(f"[WASM] Remote preparation unavailable: {exc}", flush=True)
+        if not downloaded:
+            if not allow_wsl:
+                raise RuntimeError("No verified WASM artifact found. Use --allow-wsl for an explicit local build.")
             print("[WASM] Building missing/stale wheel groups using the pinned Linux toolchain.", flush=True)
             build_missing(staged)
         if source_fingerprints() != fingerprints:
@@ -208,6 +329,13 @@ def prepare() -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--publish", type=Path, help="Write CI wheel manifest and print artifact name")
+    parser.add_argument(
+        "--trigger-remote",
+        action="store_true",
+        help="Deprecated compatibility flag: remote dispatch is now the default",
+    )
+    parser.add_argument("--allow-wsl", action="store_true", help="Allow a local WSL/Linux build if CI reuse fails")
+    parser.add_argument("--no-remote", action="store_true", help="Do not dispatch a new GitHub Actions run")
     args = parser.parse_args()
     try:
         if args.publish:
@@ -215,11 +343,11 @@ def main() -> int:
             write_manifest(args.publish, fingerprints)
             print(artifact_name(fingerprints))
         else:
-            prepare()
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
+            prepare(trigger_remote=not args.no_remote, allow_wsl=args.allow_wsl)
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, zipfile.BadZipFile, EOFError) as exc:
         print(f"[WASM] Preparation failed: {exc}", file=sys.stderr)
-        print("Use authenticated GitHub CLI (gh auth login), a configured WSL Linux distro "
-              "with uv or Python 3.14, or FWMIGRATE_WASM_WHEEL pointing to trusted complete wheels.",
+        print("Authenticate GitHub CLI or explicitly opt into WSL with --allow-wsl; "
+              "alternatively set FWMIGRATE_WASM_WHEEL to trusted complete wheels.",
               file=sys.stderr)
         return 1
     return 0

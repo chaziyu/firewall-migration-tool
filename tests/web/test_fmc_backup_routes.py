@@ -58,6 +58,17 @@ def test_fmc_backup_select_preview_export_and_session_isolation(tmp_path, monkey
             policy_id, "test-policy", "FirewallPolicy",
             json.dumps({"uuid": policy_id, "name": "test-policy", "ruleSets": [{"name": "Rules", "rules": [rule_id]}]}),
         ))
+        url_id = "55555555-5555-4555-8555-555555555555"
+        connection.execute("INSERT INTO objects VALUES (?, ?, ?, ?)", (
+            url_id, "large-url", "URLObject",
+            json.dumps({"uuid": url_id, "name": "large-url", "isGroup": False,
+                        "url": [f"host{i}.example.test/path/to/resource" for i in range(1200)]}),
+        ))
+        connection.execute("INSERT INTO objects VALUES (?, ?, ?, ?)", (
+            "66666666-6666-4666-8666-666666666666", "unassigned", "FirewallRule",
+            json.dumps({"uuid": "66666666-6666-4666-8666-666666666666",
+                        "name": "unassigned", "action": "ALLOW", "urls": {"objects": [url_id]}}),
+        ))
         connection.execute("INSERT INTO objects VALUES (?, ?, ?, ?)", (
             "unsupported", "unsupported", "SensitiveUnknownType",
             json.dumps({"password": "synthetic-secret-marker"}),
@@ -128,6 +139,37 @@ def test_fmc_backup_select_preview_export_and_session_isolation(tmp_path, monkey
         assert preview["deferred_sections"]["addresses"] == 1
         assert app.extensions["fmc_backup_workspace"]._directory is not None
         revision_token = preview["source_evidence"]["backup_revision_token"]
+        search_request = {"source_vendor": "cisco_ftd", "source": preview["source_evidence"], "query": "192.0.2.1"}
+        search = client.post("/api/source/where-used", json=search_request)
+        assert search.status_code == 200
+        assert {row["name"] for row in search.get_json()["categories"][0]["rows"]} == {"test-object", "test-rule"}
+        index = app.extensions["fmc_backup_workspace"]._search_index
+        assert index is not None
+        assert client.post("/api/source/where-used", json=search_request).status_code == 200
+        assert app.extensions["fmc_backup_workspace"]._search_index is index
+        assert other.post("/api/source/where-used", json=search_request).status_code == 400
+        assert client.post("/api/source/where-used", json={
+            **search_request, "source": {**preview["source_evidence"], "backup_revision_token": "stale"},
+        }).status_code == 400
+        # The browser Flask configuration uses the same local search contract.
+        browser_app = create_app({"TESTING": True, "WEB_MODE": "public", "BROWSER_RUNTIME": True})
+        browser = browser_app.test_client()
+        try:
+            browser_catalog = browser.post("/api/fmc-backup/upload", data=raw,
+                                           content_type="application/octet-stream").get_json()
+            browser_selection = browser.post("/api/fmc-backup/select", json={
+                **selection, "backup_id": browser_catalog["backup_id"],
+            })
+            assert browser_selection.status_code == 200
+            browser_search = browser.post("/api/source/where-used", json={
+                **search_request, "source": browser_selection.get_json()["source_evidence"],
+            })
+            assert browser_search.status_code == 200
+            assert browser_search.get_json() == search.get_json()
+        finally:
+            workspace = browser_app.extensions.get("fmc_backup_workspace")
+            if workspace:
+                workspace.clear()
         diagnostic_request = {"backup_id": token, "backup_revision_token": revision_token}
         overview = client.post("/api/fmc-backup/overview", json=diagnostic_request)
         audit = client.post("/api/fmc-backup/audit", json=diagnostic_request)
@@ -179,7 +221,7 @@ def test_fmc_backup_select_preview_export_and_session_isolation(tmp_path, monkey
         assert section.get_json()["rows"][0]["acl_evidence"]["acl_bindings"][0]["scope"] == "global"
         acl_section = client.post("/api/fmc-backup/section", json={
             "backup_id": token, "backup_revision_token": revision_token, "section": "archived_acl_evidence"})
-        assert [row["status"] for row in acl_section.get_json()["rows"]] == ["ID_CANDIDATE", "NO_RULE_ID"]
+        assert [row["status"] for row in acl_section.get_json()["rows"]] == ["ID_CANDIDATE", "NO_RULE_ID", "UNASSIGNED"]
         system = client.post("/api/fmc-backup/section", json={
             "backup_id": token, "backup_revision_token": revision_token, "section": "system_settings"})
         assert any(row.get("policy_map_evidence", {}).get("target_status") == "OBSERVED"

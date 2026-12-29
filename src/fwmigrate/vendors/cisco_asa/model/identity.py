@@ -56,6 +56,10 @@ class CiscoAAAAuthenticationRule(CiscoSourceRecord):
     target: Optional[str] = None
     server_group: Optional[str] = None
     fallback_local: bool = False
+    local_method: bool = False
+    authentication_server: bool = False
+    auto_enable: bool = False
+    privilege_level: Optional[int] = None
     interface: Optional[str] = None
     options: List[str] = Field(default_factory=list)
     acl_reference: Optional[str] = None
@@ -70,6 +74,10 @@ class CiscoAAAAuthorizationRule(CiscoSourceRecord):
     target: Optional[str] = None
     server_group: Optional[str] = None
     fallback_local: bool = False
+    local_method: bool = False
+    authentication_server: bool = False
+    auto_enable: bool = False
+    privilege_level: Optional[int] = None
     interface: Optional[str] = None
     options: List[str] = Field(default_factory=list)
     acl_reference: Optional[str] = None
@@ -84,6 +92,10 @@ class CiscoAAAAccountingRule(CiscoSourceRecord):
     target: Optional[str] = None
     server_group: Optional[str] = None
     fallback_local: bool = False
+    local_method: bool = False
+    authentication_server: bool = False
+    auto_enable: bool = False
+    privilege_level: Optional[int] = None
     interface: Optional[str] = None
     options: List[str] = Field(default_factory=list)
     acl_reference: Optional[str] = None

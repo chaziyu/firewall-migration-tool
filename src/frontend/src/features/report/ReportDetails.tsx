@@ -129,7 +129,9 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
   const profileRelationships = !finding && ['profile_dependencies', 'referencing_policies', 'referencing_profile_groups'].some(k => Array.isArray(row[k]))
   const checkpointVpn = vendor === 'checkpoint' && subsection === 'checkpoint_vpn_inspector'
   const checkpointReferences = vendor === 'checkpoint' && Array.isArray(row.incoming_references) && !checkpointVpn
-  const hasRelationships = !finding && (checkpointVpn || checkpointReferences || genericRelationships || addressAnalysis || identityRelationships || profileRelationships || subsection === 'address_groups' || (subsection === 'addresses' && Array.isArray(row.incoming_references)))
+  const fmcReferences = !finding && vendor === 'cisco_ftd' && sourceEvidence?.format === 'fmc-backup-session-v1' &&
+    (Array.isArray(row.referenced_by) || ['intrusion_policies', 'network_analysis_policies', 'variable_sets', 'file_policies', 'dns_policies', 'decryption_policies'].includes(subsection))
+  const hasRelationships = !finding && (fmcReferences || checkpointVpn || checkpointReferences || genericRelationships || addressAnalysis || identityRelationships || profileRelationships || subsection === 'address_groups' || (subsection === 'addresses' && Array.isArray(row.incoming_references)))
   const [requestedTab, setTab] = useState('details')
   const [expanded, setExpanded] = useState(false)
   const tabId = useId()
@@ -183,7 +185,7 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
       </div>
       <h3><span className="report-detail-identity">{displayIdentity}</span>{scope != null && <span className="report-detail-scope">{String(scope)}</span>}</h3>
     </div>
-    {!finding && <div className="inspector-tabs"><TabBar compact ariaLabel="Inspector sections" tabs={tabs} activeId={activeTab} onChange={changeTab} /></div>}
+    {!finding && <div className="inspector-tabs"><TabBar ariaLabel="Inspector sections" tabs={tabs} activeId={activeTab} onChange={changeTab} /></div>}
     <div ref={scrollRef} className="finding-inspector-content" tabIndex={0}
       role={finding ? undefined : 'tabpanel'} id={finding ? undefined : tabId + '-panel-' + activeTab} aria-labelledby={finding ? undefined : tabId + '-' + activeTab}>
       {onReturn && <button type="button" className="finding-object-link" onClick={onReturn}>← Back to profile</button>}
@@ -195,8 +197,22 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
         {target && <section className="finding-object-target"><h4>{target.label} object</h4>{target.rows.length ? target.rows.map((value, index) => <ReportValue key={index} value={safeValue(value)} subsection={subsection} vendor={vendor} />) : <p>No matching object was included in this report.</p>}</section>}
       </>}
       {!finding && activeTab === 'relationships' && <div className="inspector-relationship-content" key={key}>
-        {genericRelationships && supportedVendor && <RelationshipInspector inline vendor={vendor} section={subsection} row={row} sourceEvidence={sourceEvidence} navigate={onNavigateObject} />}
-        {checkpointVpn && <RelationshipViewer key={key} model={checkpointVpnRelationships(row)} />}
+        {fmcReferences && <section className="inspector-flat-section">
+          <h4>Archived references</h4>
+          {Array.isArray(row.referenced_by) && row.referenced_by.length ? row.referenced_by.map((value: unknown, index: number) => {
+            const reference = value && typeof value === 'object' ? value as ReportRow : {}
+            return <div key={index}>
+              <ReportValue value={value} subsection={subsection} vendor={vendor} />
+              {reference.owner_section === 'policies' && typeof reference.owner_id === 'string' && onNavigateObject &&
+                <button type="button" className="finding-object-link" onClick={() => onNavigateObject(reference.owner_id as string, 'policies')}>
+                  View access control rule →
+                </button>}
+            </div>
+          }) : <p className="inspector-caption">No resolved incoming references were reported.</p>}
+          <p className="inspector-caption">References cover the available archive evidence. Missing references do not establish that an object is unused.</p>
+        </section>}
+        {genericRelationships && supportedVendor && <RelationshipInspector inline expanded={expanded && !mobile} vendor={vendor} section={subsection} row={row} sourceEvidence={sourceEvidence} navigate={onNavigateObject} />}
+        {checkpointVpn && <RelationshipViewer key={key} expanded={expanded && !mobile} model={checkpointVpnRelationships(row)} />}
         {checkpointReferences && subsection !== 'addresses' && <>
           <ObjectReferences row={row} />
           <p className="inspector-caption">Direct resolved references in collected configuration only; no references found does not establish safe deletion.</p>

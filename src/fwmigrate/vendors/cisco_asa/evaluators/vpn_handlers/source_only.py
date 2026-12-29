@@ -8,9 +8,10 @@ import shlex
 from typing import List
 
 from fwmigrate.vendors.cisco_asa.model.identity import CiscoCommandPrivilege
-from fwmigrate.vendors.cisco_asa.model.vpn import CiscoCryptoGlobalSetting, CiscoDynamicAccessPolicy, CiscoGroupPolicy, CiscoIKEPolicy, CiscoIKEv2Proposal, CiscoIPsecProfile, CiscoIPsecTransformSet, CiscoTunnelGroup, CiscoVPNAddressAssignment, CiscoVPNAddressPool, CiscoWCCPSetting, CiscoWebVPNConfig
+from fwmigrate.vendors.cisco_asa.model.vpn import CiscoCryptoGlobalSetting, CiscoDynamicAccessPolicy, CiscoGroupPolicy, CiscoIKEPolicy, CiscoIKEv2Proposal, CiscoIPsecProfile, CiscoIPsecTransformSet, CiscoTunnelGroup, CiscoVPNAddressAssignment, CiscoVPNAddressPool, CiscoVPNPortalEntry, CiscoWCCPSetting, CiscoWebVPNConfig
 from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from .. import _mark_explicit
+from .global_settings import parse_legacy_crypto_setting, parse_trustpool_policy
 
 
 
@@ -36,6 +37,9 @@ def _parse_source_only_records(self, lines: List[str]) -> set[int]:
         if not line or line.startswith(("!", ":")):
             continue
         lower = line.lower()
+        if not raw[:1].isspace() and parse_legacy_crypto_setting(self, line, index + 1):
+            mark_handled(index, index + 1)
+            continue
         # Look ahead only for block handlers. Scanning every group member
         # repeatedly walks the remaining members.
         if lower == "webvpn":
@@ -48,21 +52,47 @@ def _parse_source_only_records(self, lines: List[str]) -> set[int]:
             if self.config.webvpn is None:
                 self.config.webvpn = item
             item.raw_lines.append(sanitize_raw_text(line))
-            in_hsts = False
-            for child in children:
+            hsts_indent = None
+            cache_indent = None
+            for child_index, child in enumerate(children, index + 1):
                 safe = sanitize_raw_text(child)
                 item.raw_lines.append(safe)
                 parts = child.split()
                 child_lower = child.lower()
+                raw_child = lines[child_index]
+                indent = len(raw_child) - len(raw_child.lstrip())
+                if hsts_indent is not None and indent <= hsts_indent:
+                    hsts_indent = None
+                if cache_indent is not None and indent <= cache_indent:
+                    cache_indent = None
+                if child_lower == "cache":
+                    cache_indent = indent
+                    continue
+                if cache_indent is not None and child_lower in {"disable", "no disable"}:
+                    item.cache_enabled = child_lower == "no disable"
+                    _mark_explicit(item, "cache_enabled")
+                    continue
+                if len(parts) == 2 and parts[0].lower() == "error-recovery" and parts[1].lower() in {"enable", "disable"}:
+                    item.error_recovery_enabled = parts[1].lower() == "enable"
+                    _mark_explicit(item, "error_recovery_enabled")
+                    continue
+                if len(parts) == 3 and [p.lower() for p in parts[:2]] == ["customization", "value"]:
+                    item.customization = parts[2]
+                    _mark_explicit(item, "customization")
+                    continue
+                if child_lower in {"anyconnect-essentials", "no anyconnect-essentials"}:
+                    item.anyconnect_essentials = child_lower == "anyconnect-essentials"
+                    _mark_explicit(item, "anyconnect_essentials")
+                    continue
                 if child_lower == "hsts":
-                    in_hsts = True
+                    hsts_indent = indent
                     continue
                 if child_lower == "no hsts":
-                    in_hsts = False
+                    hsts_indent = None
                     item.hsts_enabled = False
                     _mark_explicit(item, "hsts_enabled")
                     continue
-                if in_hsts:
+                if hsts_indent is not None:
                     if child_lower in {"enable", "disable", "no enable"}:
                         item.hsts_enabled = child_lower == "enable"
                         _mark_explicit(item, "hsts_enabled")
@@ -79,7 +109,7 @@ def _parse_source_only_records(self, lines: List[str]) -> set[int]:
                         item.hsts_preload = child_lower == "preload"
                         _mark_explicit(item, "hsts_preload")
                         continue
-                    in_hsts = False
+                    hsts_indent = None
                 if len(parts) >= 2 and parts[0].lower() == "enable":
                     self._append_unique(item.enabled_interfaces, parts[1:])
                     _mark_explicit(item, "enabled_interfaces")
@@ -191,7 +221,11 @@ def _parse_source_only_records(self, lines: List[str]) -> set[int]:
         elif re.match(r"^crypto\s+ipsec\s+ikev2\s+ipsec-proposal\s+\S+", lower):
             children = handled_block(index)
             match = re.match(r"^crypto\s+ipsec\s+ikev2\s+ipsec-proposal\s+(\S+)", line, re.I)
-            record = CiscoIKEv2Proposal(name=match.group(1), raw_lines=[sanitize_raw_text(line), *map(sanitize_raw_text, children)], source_attributes={"raw_command": line})
+            record = CiscoIKEv2Proposal(
+                name=match.group(1), raw_lines=[sanitize_raw_text(line), *map(sanitize_raw_text, children)],
+                source_attributes={"raw_command": line}, extraction_status="EXTRACTED",
+                requires_manual_review=False, explicit_fields={"name"},
+            )
             for child in children:
                 parts = child.split()
                 if len(parts) >= 3 and parts[0].lower() == "protocol" and parts[1].lower() == "esp":
@@ -205,15 +239,22 @@ def _parse_source_only_records(self, lines: List[str]) -> set[int]:
                             "integrity": "integrity_algorithms",
                             "prf": "prf_algorithms",
                         }[parts[pos].lower()])
-                    if positions:
+                    if positions and all(
+                        (positions[n + 1][0] if n + 1 < len(positions) else len(parts)) > pos + 1
+                        for n, (pos, _) in enumerate(positions)
+                    ):
                         continue
                 if parts and parts[0].lower() == "group" and len(parts) > 1:
                     self._append_unique(record.dh_groups, parts[1:])
                     _mark_explicit(record, "dh_groups")
                     continue
                 record.extraction_status = "PARTIAL"
+                record.requires_manual_review = True
+                record.raw_extra.setdefault("unmodeled_lines", []).append(sanitize_raw_text(child))
                 record.review_reasons.append("Unsupported IKEv2 proposal child syntax")
             self.config.ikev2_proposals.append(self._with_source_context(record, index + 1))
+        elif lower == "crypto ca trustpool policy":
+            parse_trustpool_policy(self, line, handled_block(index), index + 1)
         elif re.match(r"^crypto\s+ca\s+trustpoint\s+\S+", lower):
             handled_block(index)
             name = line.split()[3]
@@ -302,18 +343,52 @@ def _parse_source_only_records(self, lines: List[str]) -> set[int]:
                 record.group_type = parts[3] if len(parts) > 3 else None
                 _mark_explicit(record, "group_type")
             section = " ".join(parts[2:]).lower() if len(parts) > 2 and parts[2].lower() in {"general-attributes", "ipsec-attributes", "webvpn-attributes"} else None
-            for child in children:
+            for child_line_number, child in enumerate(children, index + 2):
                 child_parts = child.split()
                 if child.lower() in {"general-attributes", "ipsec-attributes", "webvpn-attributes"}:
                     section = child.lower()
                     continue
                 attrs = (record.general_attributes if section == "general-attributes" else
                          record.ipsec_attributes if section == "ipsec-attributes" else record.webvpn_attributes)
-                if "pre-shared-key" in child_parts:
-                    record.ikev1_psk_present = True
-                    _mark_explicit(record, "ikev1_psk_present")
+                child_lower_parts = [part.lower() for part in child_parts]
+                if section == "ipsec-attributes" and (
+                    child_lower_parts[:2] == ["ikev1", "pre-shared-key"]
+                    or child_lower_parts[:3] in (
+                        ["ikev2", "local-authentication", "pre-shared-key"],
+                        ["ikev2", "remote-authentication", "pre-shared-key"],
+                    )
+                ):
+                    operand = 2 if child_lower_parts[0] == "ikev1" else 3
+                    if len(child_parts) <= operand or (
+                        child_parts[operand] in {"0", "7"} and len(child_parts) <= operand + 1
+                    ):
+                        attrs.setdefault("raw_subcommands", []).append(sanitize_raw_text(child))
+                        continue
+                    if operand == 2:
+                        record.ikev1_psk_present = True
+                        _mark_explicit(record, "ikev1_psk_present")
+                    else:
+                        side = "local" if child_lower_parts[1] == "local-authentication" else "remote"
+                        method_field = f"ikev2_{side}_authentication"
+                        presence_field = f"ikev2_{side}_psk_present"
+                        setattr(record, method_field, "pre-shared-key")
+                        setattr(record, presence_field, True)
+                        _mark_explicit(record, method_field, presence_field)
                     attrs["has_pre_shared_key"] = True
-                    attrs.setdefault("raw_subcommands", []).append(re.sub(r"(?i)(pre-shared-key)\s+\S+", r"\1 [REDACTED]", child))
+                    attrs.setdefault("raw_subcommands", []).append(sanitize_raw_text(child))
+                    _mark_explicit(record, "ipsec_attributes")
+                elif section == "webvpn-attributes" and (portal := re.fullmatch(
+                    r"(group-alias|group-url)\s+(.+)\s+(enable|disable)", child, re.I
+                )):
+                    kind, value, state = portal.groups()
+                    if value.startswith('"') and value.endswith('"'):
+                        value = value[1:-1]
+                    field = "portal_aliases" if kind.lower() == "group-alias" else "portal_urls"
+                    getattr(record, field).append(CiscoVPNPortalEntry(
+                        value=sanitize_raw_text(value), enabled=state.lower() == "enable",
+                        source_order=child_line_number,
+                    ))
+                    _mark_explicit(record, field)
                 elif child_parts and child_parts[0].lower() == "default-group-policy" and len(child_parts) > 1:
                     record.default_group_policy = child_parts[1]
                     _mark_explicit(record, "default_group_policy")
@@ -327,8 +402,14 @@ def _parse_source_only_records(self, lines: List[str]) -> set[int]:
                 elif child_parts and child_parts[0].lower() == "trust-point" and len(child_parts) > 1:
                     record.trustpoint = child_parts[1]
                     _mark_explicit(record, "trustpoint")
-                elif child_parts and child_parts[0].lower() in {"ikev1", "ikev2"} and len(child_parts) > 2:
-                    setattr(record, f"{child_parts[0].lower()}_{child_parts[1].lower().replace('-', '_')}", " ".join(child_parts[2:]))
+                elif (section == "ipsec-attributes" and len(child_parts) > 2 and
+                      child_lower_parts[:2] in (["ikev2", "local-authentication"], ["ikev2", "remote-authentication"])
+                      and child_lower_parts[2] in {"certificate", "eap"}):
+                    field = f"ikev2_{child_lower_parts[1].split('-')[0]}_authentication"
+                    setattr(record, field, sanitize_raw_text(" ".join(child_parts[2:])))
+                    presence = f"ikev2_{child_lower_parts[1].split('-')[0]}_psk_present"
+                    setattr(record, presence, False)
+                    _mark_explicit(record, field, presence)
                 elif child_parts and child_parts[0].lower() in {"authentication", "ikev1-authentication", "ikev2-authentication"}:
                     record.authentication_method = " ".join(child_parts[1:])
                     _mark_explicit(record, "authentication_method")
@@ -360,13 +441,21 @@ def _parse_source_only_records(self, lines: List[str]) -> set[int]:
                 _mark_explicit(record, "parent")
             record.raw_lines.extend([sanitize_raw_text(line), *map(sanitize_raw_text, children)])
             record.source_attributes["subcommands"].extend(map(sanitize_raw_text, children))
-            in_webvpn = False
-            for child in children:
+            webvpn_indent = None
+            for child_index, child in enumerate(children, index + 1):
+                raw_child = lines[child_index]
+                indent = len(raw_child) - len(raw_child.lstrip())
+                if webvpn_indent is not None and indent <= webvpn_indent:
+                    webvpn_indent = None
                 child_parts = child.split()
                 if child_parts and child_parts[0].lower() == "webvpn":
-                    in_webvpn = True
+                    webvpn_indent = indent
                     record.webvpn_attributes.setdefault("raw_subcommands", []).append(sanitize_raw_text(child))
                     _mark_explicit(record, "webvpn_attributes")
+                    continue
+                if webvpn_indent is not None and child.lower() in {"anyconnect-essentials", "no anyconnect-essentials"}:
+                    record.anyconnect_essentials = child.lower() == "anyconnect-essentials"
+                    _mark_explicit(record, "anyconnect_essentials")
                     continue
                 if len(child_parts) < 2:
                     record.raw_attributes.setdefault("unmodeled_lines", []).append(sanitize_raw_text(child))
@@ -375,6 +464,12 @@ def _parse_source_only_records(self, lines: List[str]) -> set[int]:
                 if key == "address-pools": self._append_unique(record.address_pools, values[1:] if values[0].lower() == "value" else values); _mark_explicit(record, "address_pools")
                 elif key == "dns-server": self._append_unique(record.dns_servers, values[1:] if values[0].lower() == "value" else values); _mark_explicit(record, "dns_servers")
                 elif key == "split-tunnel-policy": record.split_tunnel_policy = values[0]; _mark_explicit(record, "split_tunnel_policy")
+                elif key == "split-tunnel-all-dns" and len(values) == 1 and values[0].lower() in {"enable", "disable", "inherit"}:
+                    record.split_tunnel_all_dns = values[0].lower()
+                    _mark_explicit(record, "split_tunnel_all_dns")
+                elif webvpn_indent is not None and key == "customization" and len(values) == 2 and values[0].lower() == "value":
+                    record.webvpn_customization = values[1]
+                    _mark_explicit(record, "webvpn_customization")
                 elif key == "split-tunnel-network-list":
                     record.split_tunnel_acl = values[-1]
                     _mark_explicit(record, "split_tunnel_acl")
@@ -401,7 +496,7 @@ def _parse_source_only_records(self, lines: List[str]) -> set[int]:
                 elif key == "group-policy": record.parent = values[-1]; _mark_explicit(record, "parent")
                 elif child_parts[0].lower() in {"group-alias", "group-url", "anyconnect", "url-entry", "customization", "activex", "activex-relay", "keep-installer", "port-forward", "tunnel-group-list"}:
                     record.webvpn_attributes.setdefault(child_parts[0].lower(), []).append(" ".join(values))
-                elif in_webvpn:
+                elif webvpn_indent is not None:
                     record.webvpn_attributes.setdefault("raw_subcommands", []).append(sanitize_raw_text(child))
                     _mark_explicit(record, "webvpn_attributes")
                 else:
@@ -422,13 +517,14 @@ def _parse_source_only_records(self, lines: List[str]) -> set[int]:
                 mark_handled(index, index + 1)
                 children = []
             self._parse_local_username(line, index, children or None)
-        elif re.fullmatch(r"crypto\s+ikev([12])\s+enable\s+(\S+)", line, re.I):
+        elif re.fullmatch(r"(?:no\s+)?crypto\s+ikev([12])\s+enable\s+(\S+)", line, re.I):
             mark_handled(index, index + 1)
-            match = re.fullmatch(r"crypto\s+ikev([12])\s+enable\s+(\S+)", line, re.I)
+            match = re.fullmatch(r"(?:no\s+)?crypto\s+ikev([12])\s+enable\s+(\S+)", line, re.I)
             version, interface = match.groups()
             self.config.crypto_settings.append(self._with_source_context(CiscoCryptoGlobalSetting(
                 name=f"ikev{version}-enable:{interface}", setting_type="ike-enable",
-                ike_version=f"ikev{version}", interface=interface, raw_lines=[sanitize_raw_text(line)],
+                ike_version=f"ikev{version}", interface=interface, enabled=not lower.startswith("no "),
+                raw_lines=[sanitize_raw_text(line)],
                 raw_line=sanitize_raw_text(line), extraction_status="EXTRACTED", requires_manual_review=False,
             ), index + 1))
         elif re.fullmatch(r"crypto\s+ikev2\s+remote-access\s+trustpoint\s+(\S+)", line, re.I):

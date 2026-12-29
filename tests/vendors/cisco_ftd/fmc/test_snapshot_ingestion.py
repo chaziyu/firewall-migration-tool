@@ -117,6 +117,53 @@ def test_read_fmc_snapshot_rejects_malformed_or_unsupported_json(bad_input):
         read_fmc_snapshot(bad_input)
 
 
+def test_extract_cisco_ftd_source_decodes_top_level_json_once(monkeypatch):
+    real_loads = json.loads
+    calls: list[str] = []
+
+    def _counting_loads(s, *args, **kwargs):
+        calls.append(type(s).__name__)
+        return real_loads(s, *args, **kwargs)
+
+    monkeypatch.setattr(json, "loads", _counting_loads)
+
+    bundle_json = json.dumps(_sample_fmc_bundle())
+    calls.clear()
+    bundle_result = extract_cisco_ftd_source(bundle_json)
+    assert len(bundle_result.config.access_control_policies) == 1
+    assert len(calls) == 1
+
+    fdm_json = json.dumps(
+        {
+            "format": "cisco-fdm-rest-export-v1",
+            "domain": {"id": "d1", "name": "Default"},
+            "objects": {"networks": [{"id": "n1", "name": "LAN", "value": "10.0.0.0/24"}]},
+            "collection": {"status": "SUCCESS", "parts": []},
+        }
+    )
+    calls.clear()
+    fdm_result = extract_cisco_ftd_source(fdm_json)
+    assert fdm_result.config.source_plane == "fdm-rest-bundle"
+    assert len(calls) == 1
+
+    snapshot_json = json.dumps(
+        make_snapshot(
+            CollectedSource(
+                vendor_id="cisco_ftd",
+                source_text=bundle_json,
+                source_name="live-cisco-fmc.json",
+                method="https",
+                status=CollectionStatus.SUCCESS,
+                metadata={"domain": "Global", "management_mode": "fmc", "fmc_version": "7.6.0"},
+            )
+        )
+    )
+    calls.clear()
+    snap_result = extract_cisco_ftd_source(snapshot_json)
+    assert len(snap_result.config.access_control_policies) == 1
+    assert len(calls) == 2
+
+
 def test_sanitizer_redacts_secrets_in_fmc_snapshot_and_bundle():
     bundle_json = json.dumps(_sample_fmc_bundle(with_secret=True))
     sanitized_bundle = sanitize_source("cisco_ftd", bundle_json)

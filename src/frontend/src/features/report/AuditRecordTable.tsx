@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Button } from '../../components/common/Button'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
+import tableStyles from '../../components/common/DataTable.module.css'
 import { useInspectorDialog } from '../../components/common/useInspectorDialog'
 import drawerStyles from '../../components/common/InspectorDrawer.module.css'
 import './ReportDetails.css'
@@ -36,9 +37,10 @@ function AuditRecordDetails<T extends object>({ row, columns, title, onClose, re
   </dialog>
 }
 
-export function AuditRecordTable<T extends object>({ rows, columns, identityKey, ariaLabel, totalCount, emptyMessage, renderDetails }: {
+export function AuditRecordTable<T extends object>({ rows, columns, hiddenColumnKeys, identityKey, ariaLabel, totalCount, emptyMessage, renderDetails }: {
   rows: T[]
   columns: DataTableColumn<T>[]
+  hiddenColumnKeys?: string[]
   identityKey: string
   ariaLabel: string
   totalCount: number
@@ -51,19 +53,19 @@ export function AuditRecordTable<T extends object>({ rows, columns, identityKey,
 
   // A visible identity link provides keyboard access to the complete record.
   // Keep the original column order, including severity/status as the first field.
-  const tableColumns = useMemo(() => columns.map((column, index) => {
+  const tableColumns = useMemo(() => columns.filter((column, index) => index === 0 || column.key === identityKey || !hiddenColumnKeys?.includes(column.key)).map((column, index) => {
     const col = index === 0 ? { ...column, customIdentityCell: true } : column
     if (column.key !== identityKey) return col
     return {
       ...col,
       renderCell: (row: T, _index: number, text: string) => <button
         type="button"
-        className="audit-record-link"
+        className={`${tableStyles.identityBtn} ${tableStyles.wrapCell}`}
         aria-label={`View details for ${text}`}
         onClick={event => { event.stopPropagation(); setSelected(row) }}
       >{text}</button>,
     }
-  }), [columns, identityKey])
+  }), [columns, hiddenColumnKeys, identityKey])
 
   return <>
     <DataTable layout="fill" rows={rows} columns={tableColumns}

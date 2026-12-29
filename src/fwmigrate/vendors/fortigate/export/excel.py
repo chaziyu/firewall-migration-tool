@@ -10,6 +10,7 @@ from typing import Any, BinaryIO, Iterable, Mapping, Sequence
 
 from fwmigrate.analysis.maintenance.lifecycle import evaluate_fortigate_lifecycle
 from fwmigrate.source_reporting.excel_style import check_report_dimensions, REPORT_BODY_NOTE, excel_safe_value, report_cell_value, append_readable_report_row, prepare_report_values, style_report_header, write_report_summary
+from fwmigrate.source_reporting.excel_topology import TopologyStyle, configure_topology_sheet, style_topology_row
 from fwmigrate.source_reporting.fast_xlsx import FastCell, FastWorksheet
 from fwmigrate.source_reporting.cell_values import prepare_report_columns
 from fwmigrate.source_reporting.lifecycle import build_fortigate_lifecycle_excel_rows
@@ -359,6 +360,15 @@ def _build_workbook(
             if sheet_name not in measured_names:
                 other_sheet_total += elapsed
 
+    if not fast:
+        from ..web_report.shared import _source_evidence, classify_source_evidence, diagnostic_inventory_rows
+        from fwmigrate.source_reporting.diagnostic_excel import write_diagnostic_coverage, write_diagnostic_inventory
+
+        source_coverage = classify_source_evidence(context.extracted)
+        _, evidence = _source_evidence(context.extracted, include_inventory=False, source_coverage=source_coverage)
+        write_diagnostic_coverage(workbook, evidence["extraction_coverage"])
+        write_diagnostic_inventory(workbook, diagnostic_inventory_rows(context.extracted, source_coverage))
+
     if metrics is not None:
         for name in measured_names - measured_sheets:
             metrics.add_sheet(name, 0, 0, 0.0)
@@ -453,6 +463,8 @@ def _write_table_sheet(
     fast = context.profile is ExcelExportProfile.FAST
     sheet = workbook.create_sheet(sheet_name)
     configure_engineer_sheet(sheet)
+    if sheet_name == "Interfaces":
+        configure_topology_sheet(sheet)
     sheet.sheet_view.showGridLines = True
     sheet.sheet_view.zoomScale = 90
     sheet.sheet_format.defaultRowHeight = 18
@@ -510,9 +522,10 @@ def _write_table_sheet(
             values[raw_capture_col] = cell
         style_severity(sheet, values, headers)
         remember_source_link(sheet, row_number, headers, row)
-        outline = row.get("__outline_level__")
-        if isinstance(outline, int) and outline > 0:
-            sheet.row_dimensions[row_number].outlineLevel = min(outline, 7)
+        if sheet_name == "Interfaces":
+            values = style_topology_row(sheet, row_number, headers, values, TopologyStyle(
+                row.get("__outline_level__", 0), row.get("__topology_kind__"), bool(row.get("Topology Issues")),
+            ))
         append_readable_report_row(sheet, row_number, values, sanitize=native)
     if row_count:
         sheet.auto_filter.ref = f"A3:{last_col_letter}{row_count + 3}"

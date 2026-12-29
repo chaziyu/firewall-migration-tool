@@ -37,6 +37,8 @@ def build_source_sections(config, defer_details):
             records = (records,)
         if section in {"DNS Settings", "System Settings", "HTTP Server"}:
             records = management_records(config, spec[0])
+        if section == "Device Settings":
+            records = (item for item in records if item.name.startswith("source-setting:"))
         if len(spec) == 3:
             records = (
                 child
@@ -97,7 +99,7 @@ def build_source_sections(config, defer_details):
         "nat_rules": source.pop("nat_rules"),
         "mpf": {
             key: source.pop(key)
-            for key in ("class_maps", "policy_maps", "service_policies")
+            for key in ("class_maps", "policy_maps", "service_policies", "inspection_regex")
         },
         "dhcp": {
             key: source.pop(key)
@@ -148,14 +150,17 @@ def build_source_sections(config, defer_details):
                 "vpn_address_pools",
                 "vpn_address_assignment",
                 "webvpn",
+                "vpdn_groups",
+                "vpdn_users",
             )
         },
         "management": {
             **source.pop("management_settings"),
             **{
                 key: source.pop(key)
-                for key in ("dns", "dns_settings", "ntp", "management_access", "snmp", "logging")
+                for key in ("dns", "dns_settings", "ntp", "management_access", "snmp", "logging", "call_home_profiles")
             },
+            "device_settings": source.pop("device_settings"),
         },
         "failover": {
             "config": source.pop("failover_config"),

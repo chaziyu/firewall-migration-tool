@@ -41,6 +41,16 @@ def resolve_policy_and_inspection(
     acp_rules = [rule for policy in config.access_control_policies for rule in (policy.rules or [])]
 
     if config.source_plane == "fmc-backup":
+        def original_client_references(owner, settings, prefix):
+            native = settings.get("native_rule_settings", {})
+            original = native.get("original_client_networks", {})
+            for uid in original.get("object_ids", ()):
+                resolve(owner, prefix + "original_client_networks", CiscoFTDReference(source_id=uid), NETWORK_KINDS)
+            for field, evidence in native.get("partial_network_selectors", {}).items():
+                for uid in evidence.get("object_ids", ()):
+                    resolve(owner, prefix + field + ".partial", CiscoFTDReference(source_id=uid), NETWORK_KINDS)
+            # Geographic objects have no registered reference kind in this model.
+
         selector_kinds = {
             "source_ports": SERVICE_KINDS,
             "destination_ports": SERVICE_KINDS,
@@ -56,6 +66,13 @@ def resolve_policy_and_inspection(
         for parent in config.access_control_policies:
             key = (parent.source_context, parent.domain_id, parent.source_id)
             parents[key] = parent if parent.source_id and key not in parents else None
+            # These are policy-level advanced defaults, separate from the
+            # default action and individual rule selections.
+            defaults = parent.raw_extra.get("native_policy_settings", {}).get("intrusionDefaults", {})
+            for field, kind in (("ipsPolicy", FTDReferenceKind.INTRUSION_POLICY),
+                                ("varset", FTDReferenceKind.VARIABLE_SET)):
+                if uid := defaults.get(field):
+                    resolve(parent, "advanced.intrusionDefaults." + field, CiscoFTDReference(source_id=uid), (kind,))
             for field, kind in (("ipsPolicy", FTDReferenceKind.INTRUSION_POLICY),
                                 ("snort3IpsPolicy", FTDReferenceKind.INTRUSION_POLICY),
                                 ("varset", FTDReferenceKind.VARIABLE_SET),
@@ -97,6 +114,31 @@ def resolve_policy_and_inspection(
                 for ref in refs:
                     resolve(rule, field_name, CiscoFTDReference.model_validate(ref), selector_kinds[field_name])
         for resource in config.native_resources:
+            if resource.source_attributes.get("resource_type") == "UnassignedFirewallRule":
+                rule = resource.raw_extra.get("rule", {})
+                original_client_references(resource, rule.get("raw_extra", {}), "standalone_rule.")
+                for field_name, kinds in ACP_KINDS.items():
+                    for ref in rule.get(field_name) or ():
+                        resolve(resource, "standalone_rule." + field_name,
+                                CiscoFTDReference.model_validate(ref), kinds,
+                                special=ANY_NETWORK_TOKENS if field_name in {
+                                    "source_networks", "destination_networks"
+                                } else frozenset())
+                for field_name, kind in (
+                    ("intrusion_policy", FTDReferenceKind.INTRUSION_POLICY),
+                    ("variable_set", FTDReferenceKind.VARIABLE_SET),
+                    ("file_policy", FTDReferenceKind.FILE_POLICY),
+                    ("time_range", FTDReferenceKind.TIME_RANGE),
+                ):
+                    if ref := rule.get(field_name):
+                        resolve(resource, "standalone_rule." + field_name,
+                                CiscoFTDReference.model_validate(ref), (kind,))
+                for field_name, kind in (("objects", FTDReferenceKind.URL_OBJECT),
+                                         ("lists", FTDReferenceKind.SECURITY_INTELLIGENCE_SOURCE)):
+                    for uid in (rule.get("urls") or {}).get(field_name, ()):
+                        resolve(resource, "standalone_rule.urls." + field_name,
+                                CiscoFTDReference(source_id=uid), (kind,))
+                continue
             if resource.source_attributes.get("resource_type") != "NetworkDiscovery":
                 continue
             for rule in resource.raw_extra.get("rules", []):
@@ -115,17 +157,9 @@ def resolve_policy_and_inspection(
                     special=ANY_NETWORK_TOKENS if field_name in {"source_networks", "destination_networks"} else frozenset(),
                 )
 
-    for policy in config.access_control_policies:
-        for field_name, kind in (("decryption_policy", FTDReferenceKind.DECRYPTION_POLICY),
-                                 ("dns_policy", FTDReferenceKind.DNS_POLICY),
-                                 ("prefilter_policy", FTDReferenceKind.PREFILTER_POLICY),
-                                 ("network_analysis_policy", FTDReferenceKind.NETWORK_ANALYSIS_POLICY),
-                                 ("identity_policy", FTDReferenceKind.IDENTITY_POLICY),
-                                 ("base_policy", FTDReferenceKind.ACCESS_CONTROL_POLICY)):
-            value = getattr(policy, field_name)
-            if value is not None:
-                resolve(policy, field_name, value, (kind,))
     for rule in acp_rules:
+        if config.source_plane == "fmc-backup":
+            original_client_references(rule, rule.raw_extra, "")
         if config.source_plane == "fmc-backup" and rule.urls:
             for field, kind in (("objects", FTDReferenceKind.URL_OBJECT),
                                 ("lists", FTDReferenceKind.SECURITY_INTELLIGENCE_SOURCE)):
@@ -235,8 +269,15 @@ def resolve_policy_and_inspection(
                     })
 
     for policy in config.intrusion_policies:
+        if policy.base_policy is not None:
+            resolve(policy, "base_policy", policy.base_policy, (FTDReferenceKind.INTRUSION_POLICY,))
         if policy.variable_set is not None:
             resolve(policy, "variable_set", policy.variable_set, (FTDReferenceKind.VARIABLE_SET,))
+
+    for policy in config.network_analysis_policies:
+        if uid := policy.raw_extra.get("base_policy_id"):
+            resolve(policy, "base_policy", CiscoFTDReference(source_id=uid),
+                    (FTDReferenceKind.NETWORK_ANALYSIS_POLICY,))
 
     for policy in config.access_control_policies:
         for field_name, kind in (

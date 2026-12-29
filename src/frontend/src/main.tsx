@@ -6,7 +6,6 @@ import App from './App.tsx'
 import { initDesktopRuntime } from './platform/desktop/guards'
 import { markStartupMilestone } from './utils/startupTelemetry.js'
 import { initializePreferences } from './storage/preferencesStore'
-import './components/layout/UpdateChecker.css'
 
 // The loopback launcher supplies a fresh capability via a URL fragment, never
 // in a query string or server log. Keep it only in this browser tab.
@@ -24,10 +23,10 @@ if (localAiMatch) {
 initDesktopRuntime()
 markStartupMilestone('frontend_runtime_initialized')
 
-void initializePreferences().finally(() => {
-  createRoot(document.getElementById('root')!).render(
-    <StrictMode>
-      <App />
-    </StrictMode>,
-  )
-})
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+)
+
+void initializePreferences()

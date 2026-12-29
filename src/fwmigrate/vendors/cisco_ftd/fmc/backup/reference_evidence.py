@@ -1,11 +1,30 @@
 """Attach corroborated map edges without treating them as target definitions."""
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 
-def account_revision_links(config, evidence):
+def account_manager_domain_links(config, references):
+    domains = config.source_metadata.get("archived_device_evidence", {}).get("domain_records", ())
+    counts = Counter(row["source_id"] for row in domains if row.get("source_id"))
+    by_id = defaultdict(list)
+    for row in references:
+        if row.get("table") != "domain_control_info":
+            continue
+        for field in row.get("matched_domain_fields", ()):
+            if uid := row.get(field):
+                by_id[uid].append({"table": row["table"], "field": field,
+                                   "domain_uuid": row.get("domain_uuid"), "parent_uuid": row.get("parent_uuid"),
+                                   "scope": "MANAGER_BACKUP_UNVERIFIED_FOR_REVISION",
+                                   "status": "AMBIGUOUS" if counts[uid] > 1 else "UUID_ID_CANDIDATE"})
+    for domain in domains:
+        if matches := by_id.get(domain.get("source_id")):
+            domain["manager_domain_candidates"] = matches
+
+
+def account_revision_links(config, evidence, native_paths=None):
     maps = evidence.get("maps", {})
     tables_by_edge = defaultdict(list)
     compact = {}
+    native_paths = native_paths or {}
     for table, info in maps.items():
         edges = info.get("matched_edges", [])
         # Device-policy matches cannot corroborate an object reference.
@@ -14,6 +33,18 @@ def account_revision_links(config, evidence):
                 tables_by_edge[tuple(edge)].append(table)
         compact[table] = {key: value for key, value in info.items() if key != "matched_edges"}
         compact[table]["matched_edge_count"] = len(edges)
+        if table in {"OBJECT_OBJECT_MAP", "POLICY_OBJECT_MAP", "CSM_POLICY_OBJECT_MAP"}:
+            compact[table]["source_field_match_counts"] = dict(Counter(
+                path for edge in edges for path in native_paths.get(tuple(edge), ())))
+
+    hierarchy = maps.get("DOMAIN_HIERARCHY", {}).get("records", ())
+    by_domain = defaultdict(list)
+    for record in hierarchy:
+        if uid := record.get("domain_uuid"):
+            by_domain[uid].append(record)
+    for domain in config.source_metadata.get("archived_device_evidence", {}).get("domain_records", ()):
+        if matches := by_domain.get(domain.get("source_id")):
+            domain["hierarchy_id_candidates"] = matches
 
     def annotate(owner_id, ref, alternate_owner=None):
         if not ref.source_id:
@@ -28,6 +59,21 @@ def account_revision_links(config, evidence):
         if group.source_plane == "fmc-backup":
             for ref in group.members or ():
                 annotate(group.source_id, ref)
+    policies = (*config.access_control_policies, *config.prefilter_policies)
+    policy_ids = {policy.source_id for policy in policies if policy.source_id}
+    policy_candidates = defaultdict(list)
+    for (owner, target), tables in tables_by_edge.items():
+        if owner in policy_ids and (paths := native_paths.get((owner, target))):
+            policy_candidates[owner].append({"target_uuid": target, "source_fields": sorted(paths),
+                                             "tables": sorted(tables)})
+    reference_rows = []
+    for policy in policies:
+        candidates = policy_candidates.get(policy.source_id, ())
+        if candidates:
+            policy.raw_extra["backup_map_reference_count"] = len(candidates)
+            reference_rows.extend({"policy_uuid": policy.source_id, **row}
+                                  for row in sorted(candidates, key=lambda row: row["target_uuid"]))
+    config.source_metadata["policy_map_reference_candidates"] = reference_rows
     for policy in config.access_control_policies:
         for rule in policy.rules or ():
             for field in ("source_zones", "destination_zones", "source_networks", "destination_networks",

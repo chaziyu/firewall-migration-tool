@@ -26,10 +26,10 @@ CDN = f"https://cdn.jsdelivr.net/pyodide/v{VERSION}/full/"
 # - lxml: 0 imports in src/fwmigrate
 # - pillow: 0 imports (only transitive for reportlab)
 # - charset-normalizer: 0 imports (only transitive for reportlab)
+# - pyyaml: CLI-only (src/fwmigrate/main.py); 0 imports in web/browser runtime
 BUILT = [
     "pydantic",
     "click",
-    "pyyaml",
     "orjson",
     "cryptography",
     "jinja2",
@@ -257,16 +257,17 @@ def _pack_release_zip(out_dir: Path, zip_path: Path) -> None:
     print(f"Release ZIP: {zip_path} ({zip_path.stat().st_size:,} bytes, sha256={sha})")
 
 
-def _run_npm_build(build_id: str) -> None:
-    frontend = ROOT / "src/frontend"
-    npm_exe = "npm.cmd" if os.name == "nt" else "npm"
-    if not (frontend / "node_modules").exists():
-        subprocess.run([npm_exe, "ci"], cwd=frontend, check=True)
-    subprocess.run(
-        [npm_exe, "run", "build", "--", "--base=./"],
-        cwd=frontend,
-        check=True,
-        env={**os.environ, "VITE_BROWSER_RUNTIME": "1", "VITE_BROWSER_BUILD": build_id},
+def _run_npm_build(build_id: str) -> Path:
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from scripts.build.prepare_frontend import build_frontend
+
+    browser_dist = Path(__file__).resolve().parent / ".frontend-dist"
+    return build_frontend(
+        target="browser",
+        root=ROOT,
+        out_dir=browser_dist,
+        build_id=build_id,
     )
 
 
@@ -275,15 +276,15 @@ def build(*, skip_frontend: bool = False, pack_zip: bool = False, zip_out: Path 
     build_id = subprocess.check_output(
         ["git", "rev-parse", "--short=12", "HEAD"], cwd=ROOT, text=True
     ).strip()
-    frontend = ROOT / "src/frontend"
+    browser_dist = Path(__file__).resolve().parent / ".frontend-dist"
     if not skip_frontend:
-        _run_npm_build(build_id)
-    if not (frontend / "dist").exists():
-        raise FileNotFoundError(f"Frontend dist directory not found: {frontend / 'dist'}")
+        browser_dist = _run_npm_build(build_id)
+    if not browser_dist.exists():
+        raise FileNotFoundError(f"Browser frontend dist directory not found: {browser_dist}")
 
     if OUT.exists():
         shutil.rmtree(OUT)
-    shutil.copytree(frontend / "dist", OUT)
+    shutil.copytree(browser_dist, OUT)
 
     # 1. Independently cached Pyodide runtime tier.
     runtime_rel = f"runtime/pyodide-{VERSION}"
@@ -539,7 +540,13 @@ def main() -> int:
     parser.add_argument("--zip-out", type=Path, default=None, help="Output path for the release ZIP.")
     parser.add_argument("--wasm-wheel", type=Path, default=None, help="Package an explicitly selected, compatible FMT WASM extension wheel.")
     parser.add_argument("--serve", action="store_true", help="Serve the completed build locally on port 8765 and open the browser.")
+    parser.add_argument("--serve-only", action="store_true", help="Serve a previously completed dist-web without building.")
     args = parser.parse_args()
+    if args.serve_only:
+        if not (OUT / "index.html").is_file() or not (OUT / "version.json").is_file():
+            parser.error("No completed dist-web build; run the launcher normally first.")
+        serve_local()
+        return 0
     wheel = args.wasm_wheel or (Path(os.environ['FWMIGRATE_WASM_WHEEL']) if os.environ.get('FWMIGRATE_WASM_WHEEL') else None)
     build(skip_frontend=args.skip_frontend, pack_zip=args.pack_zip, zip_out=args.zip_out, wasm_wheel=wheel)
     if args.serve:

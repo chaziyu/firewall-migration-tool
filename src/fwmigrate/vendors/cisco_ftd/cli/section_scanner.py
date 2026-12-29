@@ -2,10 +2,11 @@ from fwmigrate.extraction.models import ExtractionStatus, SourceSectionResult
 
 
 def scan_cisco_ftd_sections(text: str) -> list[SourceSectionResult]:
+    lines = text.splitlines()
     sections = []
     current = None
     current_indent = 0
-    for number, raw in enumerate(text.splitlines(), 1):
+    for number, raw in enumerate(lines, 1):
         line = raw.strip()
         if not line or line.startswith(("!", ":", "#")):
             if current is not None:
@@ -34,5 +35,5 @@ def scan_cisco_ftd_sections(text: str) -> list[SourceSectionResult]:
         sections.append(current)
         current_indent = indent
     if current is not None:
-        current.line_end = len(text.splitlines())
+        current.line_end = len(lines)
     return sections

@@ -5,13 +5,137 @@ from __future__ import annotations
 import ipaddress
 import re
 from fwmigrate.vendors.cisco_asa.acl_parser import parse_endpoint
-from fwmigrate.vendors.cisco_asa.model.management import CiscoConnectionControl, CiscoDNSServerGroup, CiscoEnableCredential, CiscoICMPManagementRule, CiscoLoggingSetting, CiscoManagementAccessRule, CiscoManagementSetting, CiscoNTPServer, CiscoSNMPSetting
+from fwmigrate.vendors.cisco_asa.model.management import CiscoConnectionControl, CiscoDNSServerGroup, CiscoEnableCredential, CiscoICMPManagementRule, CiscoManagementAccessRule, CiscoManagementSetting, CiscoNTPServer, CiscoSNMPSetting
 from fwmigrate.vendors.cisco_asa.net_utils import normalize_ipv4_network
+from fwmigrate.vendors.cisco_asa.sanitizer import sanitize_cisco_asa_source
 from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from . import _mark_explicit
+from .observability import parse_logging_setting
 
 
 class ManagementEvaluator:
+
+    def _populate_snmp_group(self, item: CiscoSNMPSetting, parts: list[str]) -> None:
+        item.setting_type = "group"
+        if len(parts) == 5 and parts[3].lower() == "v3" and parts[4].lower() in {"auth", "noauth", "priv"}:
+            item.group, item.version, item.security_level = parts[2], "3", parts[4].lower()
+            item.extraction_status = "EXTRACTED"
+            item.requires_manual_review = False
+            item.explicit_fields.update({"group", "version", "security_level"})
+        else:
+            item.extraction_status = "PARTIAL"
+            item.requires_manual_review = True
+            item.review_reasons.append("Unsupported or malformed SNMP group syntax")
+
+    def _populate_snmp_user(self, item: CiscoSNMPSetting, parts: list[str]) -> None:
+        item.setting_type = "user"
+        if len(parts) < 5:
+            item.requires_manual_review = True
+            item.review_reasons.append("Incomplete SNMP user definition")
+            return
+        item.username, item.group = parts[2:4]
+        index = 4
+        if parts[index].lower() == "v3":
+            item.version = "3"
+            index += 1
+        if index + 1 < len(parts) and parts[index].lower() == "engineid":
+            item.engine_id = parts[index + 1]
+            index += 2
+        if index < len(parts) and parts[index].lower() == "encrypted":
+            item.encrypted = True
+            index += 1
+        while index < len(parts):
+            option = parts[index].lower()
+            if option == "auth" and index + 2 < len(parts):
+                item.auth_protocol, item.auth_password_present = parts[index + 1], True
+                index += 3
+            elif option == "priv" and index + 2 < len(parts):
+                item.privacy_protocol = parts[index + 1]
+                index += 2
+                if item.privacy_protocol.lower() == "aes" and index < len(parts) and parts[index] in {"128", "192", "256"}:
+                    item.privacy_key_bits = int(parts[index])
+                    index += 1
+                if index >= len(parts):
+                    item.requires_manual_review = True
+                    item.review_reasons.append("Missing SNMP privacy password")
+                    break
+                item.privacy_password_present = True
+                index += 1
+            else:
+                item.requires_manual_review = True
+                item.review_reasons.append("Unrecognized or malformed SNMP user option")
+                break
+
+    def _populate_snmp_host(self, item: CiscoSNMPSetting, parts: list[str], line_number: int) -> None:
+        """Read host options without retaining the community operand."""
+        item.setting_type = "host"
+        if len(parts) < 4:
+            item.extraction_status = "PARSE_ERROR"
+            item.requires_manual_review = True
+            item.review_reasons.append("Missing SNMP host or interface")
+            self._record_diagnostic(line_number, item.raw_line, item.review_reasons[-1], "snmp")
+            return
+        item.interface, item.host = parts[2:4]
+        index = 4
+        if index < len(parts) and parts[index].lower() in {"trap", "poll"}:
+            item.mode = parts[index].lower()
+            index += 1
+        while index < len(parts):
+            option = parts[index].lower()
+            index += 1
+            if option == "community":
+                if index < len(parts) and parts[index] in {"0", "8"}:
+                    index += 1
+                if index < len(parts):
+                    item.community_present = True
+                    index += 1
+                    continue
+            elif option == "version" and index < len(parts):
+                item.version = parts[index]
+                index += 1
+                if item.version == "3" and index < len(parts) and parts[index].lower() != "udp-port":
+                    item.username = parts[index]
+                    index += 1
+                continue
+            elif option == "udp-port" and index < len(parts):
+                port = parts[index]
+                index += 1
+                if port.isascii() and port.isdigit() and 1 <= int(port) <= 65535:
+                    item.udp_port = int(port)
+                    continue
+            item.requires_manual_review = True
+            item.review_reasons.append("Unrecognized or malformed SNMP host option")
+            break
+
+    def _parse_observability_negation(self, line: str, line_number: int) -> bool:
+        parts = line.split()
+        if len(parts) < 2 or parts[0].lower() != "no":
+            return False
+        command = parts[1].lower()
+        if command not in {"logging", "snmp-server"}:
+            return False
+        safe = sanitize_raw_text(sanitize_cisco_asa_source(line))
+        setting = parts[2].lower() if len(parts) > 2 else "enable"
+        common = dict(raw_line=safe, raw_lines=[safe], source_order=line_number,
+                      source_attributes={"raw_command": safe})
+        if command == "logging":
+            item = parse_logging_setting(line, line_number)
+            self.config.logging_settings.append(self._with_source_context(item, line_number))
+        else:
+            item = CiscoSNMPSetting(name=f"snmp:{line_number}", setting_type=setting,
+                                   negated=True, enabled=False if setting == "enable" else None, **common)
+            if setting == "enable" and len(parts) > 3 and parts[3].lower() == "traps":
+                item.setting_type = "enable-traps"
+                item.trap_types = parts[4:]
+                item.enabled = False
+            elif setting == "host":
+                self._populate_snmp_host(item, parts[1:], line_number)
+            elif setting == "user":
+                self._populate_snmp_user(item, parts[1:])
+            elif setting == "group":
+                self._populate_snmp_group(item, parts[1:])
+            self.config.snmp_settings.append(self._with_source_context(item, line_number))
+        return True
 
     def _parse_additional_source_setting(self, line: str, line_number: int) -> bool:
         parts = line.split()
@@ -103,7 +227,7 @@ class ManagementEvaluator:
         if command == "hostname" and len(parts) == 2:
             system.hostname = parts[1]; system.extraction_status = "EXTRACTED"; system.requires_manual_review = False; return
         if lower == "no logging enable":
-            self.config.logging_settings.append(CiscoLoggingSetting(name=f"logging:{line_number}", setting_type="enable", enabled=False, raw_line=sanitize_raw_text(line), raw_lines=[sanitize_raw_text(line)], source_order=line_number))
+            self.config.logging_settings.append(self._with_source_context(parse_logging_setting(line, line_number), line_number))
             return
         if lower.startswith("domain-name ") and len(parts) == 2:
             system.domain_name = parts[1]
@@ -222,25 +346,26 @@ class ManagementEvaluator:
             )
             return
         if lower.startswith("snmp-server "):
-            item = CiscoSNMPSetting(name=f"snmp:{line_number}", setting_type="command", raw_line=sanitize_raw_text(line), raw_lines=[sanitize_raw_text(line)], source_order=line_number, source_attributes={"raw_command": sanitize_raw_text(line)})
+            safe = sanitize_raw_text(sanitize_cisco_asa_source(line))
+            item = CiscoSNMPSetting(name=f"snmp:{line_number}", setting_type="command", raw_line=safe, raw_lines=[safe], source_order=line_number, source_attributes={"raw_command": safe})
             if len(parts) > 1 and parts[1].lower() in {"location", "contact"}:
                 item.setting_type = parts[1].lower(); setattr(item, item.setting_type, line.split(None, 2)[2] if len(parts) > 2 else "")
-            elif len(parts) > 2 and parts[1].lower() == "host":
-                item.setting_type = "host"; item.interface, item.host = parts[2], parts[3] if len(parts) > 3 else None
-                item.community_present = len(parts) > 4
-                if "version" in [x.lower() for x in parts]: item.version = parts[[x.lower() for x in parts].index("version") + 1]
-                if "username" in [x.lower() for x in parts]: item.username = parts[[x.lower() for x in parts].index("username") + 1]
+            elif len(parts) > 1 and parts[1].lower() == "host":
+                self._populate_snmp_host(item, parts, line_number)
+            elif len(parts) > 1 and parts[1].lower() == "user":
+                self._populate_snmp_user(item, parts)
+            elif len(parts) > 1 and parts[1].lower() == "group":
+                self._populate_snmp_group(item, parts)
             elif len(parts) > 1 and parts[1].lower() == "community": item.setting_type = "community"; item.community_present = True
+            elif len(parts) > 1 and parts[1].lower() == "enable":
+                item.setting_type, item.enabled = "enable", True
+                if len(parts) > 2 and parts[2].lower() == "traps":
+                    item.setting_type, item.trap_types = "enable-traps", parts[3:]
             else: item.extraction_status = "PARTIAL"; item.requires_manual_review = True; item.review_reasons.append("Unsupported SNMP syntax")
-            self.config.snmp_settings.append(item); return
+            self.config.snmp_settings.append(self._with_source_context(item, line_number)); return
         if lower.startswith("logging "):
-            item = CiscoLoggingSetting(name=f"logging:{line_number}", setting_type=parts[1] if len(parts)>1 else "command", raw_line=sanitize_raw_text(line), raw_lines=[sanitize_raw_text(line)], source_order=line_number, source_attributes={"raw_command": sanitize_raw_text(line)})
-            if lower == "logging enable": item.enabled = True; item.setting_type = "enable"
-            elif lower == "no logging enable": item.enabled = False; item.setting_type = "enable"
-            elif len(parts) > 2 and parts[1].lower() == "host": item.setting_type = "host"; item.interface, item.host = parts[2], parts[3] if len(parts)>3 else None
-            elif len(parts) > 2 and parts[1].lower() in {"buffered", "trap", "console", "monitor"}: item.severity = parts[2]
-            else: item.extraction_status = "PARTIAL"; item.requires_manual_review = True
-            self.config.logging_settings.append(item); return
+            item = parse_logging_setting(line, line_number)
+            self.config.logging_settings.append(self._with_source_context(item, line_number)); return
         if command == "enable":
             item = CiscoEnableCredential(name=f"enable:{line_number}", password_present="password" in lower, secret_present="secret" in lower, encrypted="encrypted" in lower, raw_line=sanitize_raw_text(line), raw_lines=[sanitize_raw_text(line)], source_order=line_number, source_attributes={"raw_command": sanitize_raw_text(line)})
             self.config.enable_credentials.append(item); return

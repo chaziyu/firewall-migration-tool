@@ -7,6 +7,9 @@ class FGSDWANZone(BaseModel):
     name: str
 
     minimum_sla_meet_members: int | None = None
+    advpn_health_check: str | None = None
+    advpn_select: str | None = None
+    service_sla_tie_break: str | None = None
 
     raw_extra: dict[str, Any] = Field(
         default_factory=dict
@@ -24,11 +27,19 @@ class FGSDWANMember(BaseModel):
     zone: str | None = None
 
     gateway: str | None = None
+    gateway6: str | None = None
     source: str | None = None
+    source6: str | None = None
+    preferred_source: str | None = None
+    transport_group: int | None = None
+    priority6: int | None = None
 
     priority: int | None = None
     cost: int | None = None
     weight: int | None = None
+    volume_ratio: int | None = None
+    spillover_threshold: int | None = None
+    ingress_spillover_threshold: int | None = None
 
     status: str | None = None
 
@@ -59,6 +70,8 @@ class FGSDWANHealthCheckSLA(BaseModel):
 class FGSDWANHealthCheck(BaseModel):
     update_static_route: str | None = None
     probe_packets: str | None = None
+    detect_mode: str | None = None
+    source: str | None = None
     name: str
 
     protocol: str | None = None
@@ -103,6 +116,19 @@ class FGSDWANService(BaseModel):
     internet_service_app_ctrl: list[int] | None = None
     use_shortcut_sla: str | None = None
     load_balance: str | None = None
+    hash_mode: str | None = None
+    sla_compare_method: str | None = None
+    link_cost_threshold: int | None = None
+    hold_down_time: int | None = None
+    addr_mode: str | None = None
+    src_negate: str | None = None
+    dst_negate: str | None = None
+    src6: list[str] = Field(default_factory=list)
+    dst6: list[str] = Field(default_factory=list)
+    start_src_port: int | None = None
+    end_src_port: int | None = None
+    tie_break: str | None = None
+    sla_stickiness: str | None = None
     id: int | None = None
 
     name: str | None = None

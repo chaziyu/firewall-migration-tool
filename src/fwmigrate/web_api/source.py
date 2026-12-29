@@ -13,10 +13,7 @@ from fwmigrate.application.collection.connection import CollectionConnectionServ
 from fwmigrate.application.collection.snapshot import SnapshotImportService
 from fwmigrate.application.contracts import CollectionRequest
 from fwmigrate.application.errors import ExternalServiceError, SourceLimitError
-from fwmigrate.application.source.analysis import SourceAnalysisService
-from fwmigrate.application.source.export import SourceExportService
 from fwmigrate.application.source.intake import VendorAutoDetectError, detect_source_vendor
-from fwmigrate.application.source.preview import SourcePreviewService, is_supported_preview_section
 from fwmigrate.collection import source_collectors
 from fwmigrate.collection.snapshot import MAX_BYTES
 from fwmigrate.infrastructure.artifact_storage import (
@@ -147,6 +144,8 @@ def register_source_routes(app, collector_registry=None) -> None:
             source_vendor = reporter.vendor_id
             entry = analyze_request_source({}, source_vendor, metrics=metrics, use_cache=True)
             defer_details = _parse_bool(request.form.get("defer_details"))
+            from fwmigrate.application.source.preview import SourcePreviewService
+
             response = SourcePreviewService(_deps()).build_preview(
                 entry,
                 defer_details=defer_details,
@@ -196,12 +195,16 @@ def register_source_routes(app, collector_registry=None) -> None:
             if payload.get("prefetch") is True:
                 return jsonify({"error": "Speculative loading is no longer supported"}), 409
             try:
+                from fwmigrate.application.source.preview import SourcePreviewService
+
                 entry = analyze_request_source(payload, vendor, use_cache=True)
                 return jsonify(SourcePreviewService(_deps()).policy_relationships(entry, section, relationship_id))
             except (SourceSizeError, SourceCacheExpiredError):
                 raise
             except (ConfigurationDecodeError, ValueError):
                 return jsonify({"error": "Invalid or ambiguous relationship owner"}), 400
+        from fwmigrate.application.source.preview import SourcePreviewService, is_supported_preview_section
+
         identity_request = (vendor in ("fortigate", "palo_alto") and isinstance(section, str)
                             and isinstance(identity_id, str) and len(identity_id) == 41 and identity_id.startswith("identity-"))
         if (identity_id is not None and not identity_request) or (identity_id is None and not is_supported_preview_section(vendor, section)):
@@ -240,6 +243,8 @@ def register_source_routes(app, collector_registry=None) -> None:
         )):
             return jsonify({"error": "Invalid analysis filters"}), 400
         try:
+            from fwmigrate.application.source.analysis import SourceAnalysisService
+
             entry = analyze_request_source(payload, vendor, use_cache=True)
             result = SourceAnalysisService(_deps()).analyze_objects(
                 entry,
@@ -269,6 +274,8 @@ def register_source_routes(app, collector_registry=None) -> None:
         exact_param = request.args.get("exact")
         is_exact = True if exact_param is None else _parse_bool(exact_param)
         try:
+            from fwmigrate.application.source.analysis import SourceAnalysisService
+
             return jsonify(
                 SourceAnalysisService(_deps()).evaluate_lifecycle(
                     vendor,
@@ -389,6 +396,8 @@ def register_source_routes(app, collector_registry=None) -> None:
             entry = analyze_request_source(payload, source_vendor, metrics=metrics, use_cache=True)
             output = artifact_file_for_app(app)
             try:
+                from fwmigrate.application.source.export import SourceExportService
+
                 artifact = SourceExportService(_deps()).export_excel(
                     entry,
                     profile=profile,
@@ -435,11 +444,28 @@ def register_source_routes(app, collector_registry=None) -> None:
             if not isinstance(payload, dict):
                 return jsonify({"success": False, "error": "Where-used request must be a JSON object"}), 400
             vendor = (forced_vendor or payload.get("source_vendor") or "").strip().lower()
-            if vendor not in {"fortigate", "palo_alto", "juniper_srx", "cisco_asa"}:
-                return jsonify({"success": False, "error": "Where-used search supports fortigate, palo_alto, juniper_srx, and cisco_asa only"}), 400
+            if vendor not in {"fortigate", "palo_alto", "juniper_srx", "cisco_asa", "cisco_ftd"}:
+                return jsonify({"success": False, "error": "Unsupported where-used vendor"}), 400
             query = payload.get("query")
             if not isinstance(query, str) or not query.strip():
                 return jsonify({"success": False, "error": "Search query is required"}), 400
+            evidence = payload.get("source")
+            if vendor == "cisco_ftd" and isinstance(evidence, dict) and evidence.get("format") == "fmc-backup-session-v1":
+                from fwmigrate.collection.contracts import CollectionError
+
+                if not offline_backup_access_allowed(current_app):
+                    return jsonify(success=False, error="Offline FMC search is unavailable."), 403
+                workspace = current_app.extensions.get("fmc_backup_workspace")
+                if workspace is None:
+                    return jsonify(success=False, error="FMC workspace expired."), 400
+                try:
+                    result = workspace.search(_source_session_id(), evidence.get("backup_id"),
+                                              evidence.get("backup_revision_token"), query)
+                except CollectionError as exc:
+                    return jsonify(success=False, error=str(exc)), 400
+                return jsonify(success=True, **result)
+            from fwmigrate.application.source.analysis import SourceAnalysisService
+
             entry = analyze_request_source(payload, vendor, use_cache=True)
             result = SourceAnalysisService(_deps()).search_where_used(entry, query)
             return jsonify({"success": True, **result})

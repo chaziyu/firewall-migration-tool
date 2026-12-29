@@ -9,6 +9,7 @@ from fwmigrate.extraction.models import ExtractionStatus
 from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from fwmigrate.source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
 from fwmigrate.source_reporting.options import ExcelExportProfile
+from fwmigrate.source_reporting.excel_topology import topology_rows
 from fwmigrate.source_reporting.excel_style import append_report_row, finish_report_workbook, write_report_summary, write_compact_report_sheet
 from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
 from fwmigrate.source_reporting.engineer_excel import write_findings_summary
@@ -122,6 +123,14 @@ def export_juniper_excel(
                 continue
             headers = SHEET_HEADERS[name]
             def projected():
+                if name == "Interfaces":
+                    yield from topology_rows(
+                        rows[name], lambda item: tuple(item.get(header.lower().replace(" ", "_")) for header in headers),
+                        identity=lambda item: item.get("topology_id"),
+                        parent=lambda item: item.get("topology_parent_id"),
+                        kind=lambda item: "logical-unit" if item.get("unit") is not None else item.get("interface_type"),
+                    )
+                    return
                 for item in rows[name]:
                     if isinstance(item, tuple):
                         yield item
@@ -178,6 +187,13 @@ def export_juniper_excel(
                       ("Export Limitations", "FAST omits Source Inventory and Extraction Coverage. Use FULL for traceability."
                        if profile is ExcelExportProfile.FAST else "FULL includes Source Inventory and Extraction Coverage.")),
         )
+        if profile is ExcelExportProfile.FULL:
+            from fwmigrate.extraction.diagnostics import command_coverage_rows, inventory_diagnostic_rows
+            from fwmigrate.source_reporting.diagnostic_excel import write_diagnostic_coverage, write_diagnostic_inventory
+            from ..web_report.shared import _project
+
+            write_diagnostic_coverage(workbook, command_coverage_rows(result.inventory_items))
+            write_diagnostic_inventory(workbook, inventory_diagnostic_rows(_project(item) for item in result.inventory_items))
         finish_report_workbook(workbook)
         if hasattr(output, "write"):
             save_report_workbook(workbook, output)

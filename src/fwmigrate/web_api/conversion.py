@@ -12,14 +12,11 @@ Endpoints:
 from __future__ import annotations
 
 import logging
+import threading
 
 from flask import jsonify, request
 
 from fwmigrate.application.errors import ConflictError, NotFoundError, ValidationError
-from fwmigrate.conversion.builtin import register_builtin_conversion_pairs
-from fwmigrate.conversion.cache import ConversionCache
-from fwmigrate.conversion.engine import ConversionEngine
-from fwmigrate.conversion.registry import conversion_pairs
 from fwmigrate.infrastructure.artifact_storage import (
     ArtifactSizeLimitError,
     ArtifactStorageBusyError,
@@ -33,6 +30,7 @@ from fwmigrate.web_support.request_source import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+_ENGINE_LOCK = threading.Lock()
 
 _START_FIELDS = frozenset({
     "source_id",
@@ -51,16 +49,25 @@ _PATCH_FIELDS = frozenset({
 })
 
 
-def _get_engine(app) -> ConversionEngine:
+def _get_engine(app):
     engine = app.extensions.get("conversion_engine")
-    if engine is None:
-        register_builtin_conversion_pairs()
-        engine = ConversionEngine(
-            registry=conversion_pairs,
-            cache=ConversionCache(),
-        )
-        app.extensions["conversion_engine"] = engine
-    return engine
+    if engine is not None:
+        return engine
+    with _ENGINE_LOCK:
+        engine = app.extensions.get("conversion_engine")
+        if engine is None:
+            from fwmigrate.conversion.builtin import register_builtin_conversion_pairs
+            from fwmigrate.conversion.cache import ConversionCache
+            from fwmigrate.conversion.engine import ConversionEngine
+            from fwmigrate.conversion.registry import conversion_pairs
+
+            register_builtin_conversion_pairs()
+            engine = ConversionEngine(
+                registry=conversion_pairs,
+                cache=ConversionCache(),
+            )
+            app.extensions["conversion_engine"] = engine
+        return engine
 
 
 def _resolve_source_entry(payload: dict, source_vendor: str):
@@ -92,18 +99,17 @@ def _error_response(exc: Exception):
 
 
 def register_conversion_routes(app) -> None:
-    engine = _get_engine(app)
-
     @app.get("/api/conversion/pairs")
     def conversion_list_pairs():
         source_vendor = request.args.get("source_vendor")
         return jsonify({
             "success": True,
-            "pairs": engine.list_pairs(source_vendor=source_vendor),
+            "pairs": _get_engine(app).list_pairs(source_vendor=source_vendor),
         })
 
     @app.post("/api/conversion")
     def conversion_start():
+        engine = _get_engine(app)
         payload = request.get_json(silent=True)
         if not isinstance(payload, dict):
             return jsonify({"success": False, "error": "Request body must be a JSON object"}), 400
@@ -142,6 +148,7 @@ def register_conversion_routes(app) -> None:
         if type(revision) is not int or revision < 1:
             return jsonify({"success": False, "error": "A positive integer 'revision' is required"}), 400
         session_id = _source_session_id()
+        engine = _get_engine(app)
         try:
             existing = engine.get_session(conversion_id, session_id=session_id)
             entry = _resolve_source_entry(
@@ -163,7 +170,7 @@ def register_conversion_routes(app) -> None:
     @app.get("/api/conversion/<conversion_id>/result")
     def conversion_result(conversion_id: str):
         try:
-            return jsonify(engine.get_result(conversion_id, session_id=_source_session_id()))
+            return jsonify(_get_engine(app).get_result(conversion_id, session_id=_source_session_id()))
         except Exception as exc:
             return _error_response(exc)
 
@@ -174,7 +181,7 @@ def register_conversion_routes(app) -> None:
         except (KeyError, ValueError):
             return jsonify({"success": False, "error": "A valid revision is required"}), 400
         try:
-            out = engine.get_output(conversion_id, expected_revision=revision, session_id=_source_session_id())
+            out = _get_engine(app).get_output(conversion_id, expected_revision=revision, session_id=_source_session_id())
             return jsonify({"conversion_id": out.conversion_id, "revision": out.revision, "commands": out.commands})
         except Exception as exc:
             return _error_response(exc)
@@ -191,6 +198,7 @@ def register_conversion_routes(app) -> None:
             except ValueError:
                 return jsonify({"success": False, "error": "Invalid revision parameter"}), 400
         session_id = _source_session_id()
+        engine = _get_engine(app)
         output = None
         try:
             if export_format == "bundle":
@@ -219,7 +227,7 @@ def register_conversion_routes(app) -> None:
 
     @app.delete("/api/conversion/<conversion_id>")
     def conversion_delete(conversion_id: str):
-        deleted = engine.delete(conversion_id, session_id=_source_session_id())
+        deleted = _get_engine(app).delete(conversion_id, session_id=_source_session_id())
         if not deleted:
             return jsonify({"success": False, "error": "Conversion session not found"}), 404
         return jsonify({"success": True, "deleted": True})

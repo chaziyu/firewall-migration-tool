@@ -142,6 +142,10 @@ test('FortiGate Interfaces & Network hides empty SD-WAN permanently and shows po
     members: [{ seq_num: 1, interface: 'wan1', zone: 'virtual-wan-link', gateway: '192.0.2.1', status: 'enable' }],
     health_checks: [{ name: 'PingCheck', server: '8.8.8.8', protocol: 'ping', members: [1], sla: [{ id: 1, health_check: 'PingCheck', latency_threshold: null, jitter_threshold: 20 }] }],
     services: [{ id: 1, name: 'VideoConferencing', src: ['192.168.4.0/23'], mode: 'priority', link_cost_factor: 'bibandwidth', health_check: ['PingCheck'], sla: [{ health_check: 'PingCheck', id: 1, resolution_status: 'Resolved' }], priority_members: [1], status: 'enable' }],
+    topology_rows: [
+      { id: 'zone:virtual-wan-link', name: 'virtual-wan-link', kind: 'Zone', depth: 0 },
+      { id: 'member:1', parent_id: 'zone:virtual-wan-link', name: 'wan1', kind: 'Member', gateway: '192.0.2.1', depth: 1 },
+    ],
   }]
   const sdwanData = {
     vendor: 'fortigate',
@@ -169,7 +173,7 @@ test('FortiGate Interfaces & Network hides empty SD-WAN permanently and shows po
   assert.ok(!fallback.some(node => node.type === 'button' && String(node.props.children ?? '').includes('empty tabs')))
   const { SdwanView } = await vite.load('/src/features/report/SdwanView.tsx')
   const html = renderToStaticMarkup(createElement(SdwanView, { rows: sdwanRows, scope: '' }))
-  assert.ok(html.includes('SD-WAN Zones / Members'))
+  assert.ok(html.includes('SD-WAN Topology'))
   assert.ok(!html.includes('Configured SD-WAN topology'))
   assert.ok(!html.includes('Highlight SD-WAN rule'))
   assert.ok(html.includes('SD-WAN subsections'))

@@ -152,7 +152,7 @@ def _network(value):
 
 def _selector_index(source):
     index = defaultdict(list)
-    for kind, records in (("address", source.addresses), ("group", source.address_groups)):
+    for kind, records in (("address", getattr(source, "addresses", ())), ("group", getattr(source, "address_groups", ()))):
         for item in records:
             index[(item.vdom or "root", item.name)].append((kind, item))
     return index
@@ -261,15 +261,15 @@ def _classify_parent(parent, version):
         raise VPNBlocked("VPN_TYPE_OUT_OF_SCOPE", "dynamic peer requires separate design")
     _expect(parent, kind, "type", {"static"}, version)
     _expect(parent, kind, "ip_version", {"4"}, version)
-    for field in ("mode_cfg", "eap", "xauthtype", "ppk", "network_overlay", "passive_mode", "add_route"):
-        _expect(parent, kind, field, {"disable"}, version)
+    for field_name in ("mode_cfg", "eap", "xauthtype", "ppk", "network_overlay", "passive_mode", "add_route"):
+        _expect(parent, kind, field_name, {"disable"}, version)
     _expect(parent, kind, "dpd", {"disable", "on-demand", "on-idle"}, version)
     _expect(parent, kind, "transport", {"udp"}, version)
     _expect(parent, kind, "rekey", {"enable"}, version)
     _expect(parent, kind, "authmethod", {"psk"}, version)
-    for field in ("auto_discovery_sender", "auto_discovery_receiver", "auto_discovery_forwarder"):
-        if getattr(parent, field, None) not in (None, "disable"):
-            raise VPNBlocked("VPN_UNSUPPORTED_SEMANTIC", field)
+    for field_name in ("auto_discovery_sender", "auto_discovery_receiver", "auto_discovery_forwarder"):
+        if getattr(parent, field_name, None) not in (None, "disable"):
+            raise VPNBlocked("VPN_UNSUPPORTED_SEMANTIC", field_name)
     if parent.auth is not None:
         raise VPNBlocked("VPN_UNSUPPORTED_SEMANTIC", "authentication override")
     if parent.net_device not in (None, "disable", "enable"):

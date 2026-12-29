@@ -539,3 +539,28 @@ def test_pan_compact_report_addresses_protocols_and_excel_parity():
         snapshots.append((addresses, services))
         workbook.close()
     assert snapshots[0] == snapshots[1]
+
+
+def test_palo_alto_excel_topology_matches_preview_without_tunnel_parent():
+    source = """<config><devices><entry name='fw'><network><interface>
+      <ethernet><entry name='ethernet1/1'><layer3><aggregate-group>ae1</aggregate-group></layer3></entry></ethernet>
+      <aggregate-ethernet><entry name='ae1'><layer3/></entry></aggregate-ethernet>
+      <tunnel><units><entry name='tunnel.1'/></units></tunnel>
+    </interface></network></entry></devices></config>"""
+    reporter = PaloAltoSourceReporter()
+    analysis = reporter.analyze_source(source)
+    topology = {row["name"]: row for row in reporter.build_preview(analysis)["sections"]["interface_topology"]}
+    for profile in ("fast", "full"):
+        output = io.BytesIO()
+        reporter.export_excel(analysis, output, profile=profile)
+        output.seek(0)
+        workbook = load_workbook(output)
+        sheet = workbook["Interfaces"]
+        names = {row[0].value: row[0] for row in sheet.iter_rows(min_row=4)}
+        for name in ("ethernet1/1", "ae1", "tunnel.1"):
+            cell = names[name]
+            assert cell.alignment.indent == topology[name]["topology_depth"]
+            assert sheet.row_dimensions[cell.row].outlineLevel == topology[name]["topology_depth"]
+        assert names["ae1"].row < names["ethernet1/1"].row
+        assert names["tunnel.1"].alignment.indent == 0
+        workbook.close()

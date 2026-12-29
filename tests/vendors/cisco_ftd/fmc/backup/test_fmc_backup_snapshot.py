@@ -115,3 +115,93 @@ def test_vpn_acl_links_and_shared_interface_are_evidence_only(tmp_path):
     assert acl["name"] == "VPN" and clause["acl_lines"] == [1]
     assert binding["same_interface_route_lines"] == [4] and binding["same_interface_nat_lines"] == [5]
     assert "forbidden" not in config.model_dump_json()
+
+
+def test_ra_vpn_snapshot_resolves_typed_references_and_skips_sentinels(tmp_path):
+    xml = """<vms-policy-data version="3.0">
+    <vms-reusable-objects>
+      <vms-object id="101"><name>Remote_Pool</name><type>PoolObjectIPv4</type>
+        <data><address>192.0.2.10-192.0.2.50</address><mask>255.255.255.0</mask></data></vms-object>
+      <vms-object id="102"><name>Corp_GroupPolicy</name><type>ASA_Group_Policy</type>
+        <data is-internal="true" ssl-anyconnect-enabled="true" ike2-enabled="false"
+              primary-dns="105" secondary-dns="-1" split-tunnel-dNSEnable="false">
+          <internal-group-avps><key>gpSplitTunnelPolicy</key><value>tunnelall</value></internal-group-avps>
+          <internal-group-avps><key>gpIPv6SplitTunnelPolicy</key><value>tunnelall</value></internal-group-avps>
+          <internal-group-avps><key>gpVpnTunnelProtocolIKEv2</key><value>true</value></internal-group-avps>
+          <internal-group-avps><key>gpSplitDns</key><value>example.test</value></internal-group-avps>
+        </data></vms-object>
+      <vms-object id="103"><name>Radius_Group</name><type>AAAGroupServer</type><data/></vms-object>
+      <vms-object id="104"><name>Corp_Realm</name><type>IdentityRealm</type><data/></vms-object>
+      <vms-object id="105"><name>DNS_Host</name><type>Network</type>
+        <data><networks><address>198.51.100.53</address><mask>255.255.255.255</mask></networks></data></vms-object>
+    </vms-reusable-objects>
+    <vms-prov-vpns>
+      <vms-vpn id="1"><type>RA.VPNH.VPN</type><name>Corp_RA</name>
+        <vpn-sub-sopology id="2"><type>RA.VPNH.SUBTOPO.REMOTE_ACCESS</type></vpn-sub-sopology></vms-vpn>
+    </vms-prov-vpns>
+    <vms-policy-hierarchy><vms-policy-group id="6" type="PG.RA.F1TunnelGroupPolicy">
+      <vms-policy-container><vms-policies>
+        <vms-policy id="7" default-group-policy-bb-id="102" authentication-realm="104"
+                    authorization-realm="-1" accounting-realm="-1" fallback-realm="-1"
+                    authentication-server-group="103" authorization-server-group="103"
+                    accounting-server-group="-1" global-address-pools="101"
+                    authentication-type="aaa" authorization-required="false"
+                    secondary-authentication-required="true" authentication-server-group-use-local="false">
+          <type>F1TunnelGroupPolicy</type><name>Corp_Profile</name>
+        </vms-policy>
+      </vms-policies></vms-policy-container>
+    </vms-policy-group></vms-policy-hierarchy>
+    <vms-policy-assignments><vms-assignment-src id="6" type="PG.RA.F1TunnelGroupPolicy">
+      <vms-assignment-target id="2" type="RA.VPNH.SUBTOPO.REMOTE_ACCESS"/>
+    </vms-assignment-src></vms-policy-assignments></vms-policy-data>"""
+    config = _snapshot(tmp_path, xml)
+    profile, = config.ra_vpn_connection_profiles
+    assert profile.address_pools[0].name == "Remote_Pool"
+    assert profile.default_group_policy.name == "Corp_GroupPolicy"
+    assert profile.realm.name == "Corp_Realm"
+    assert profile.authentication_server.name == "Radius_Group"
+    assert profile.authorization.name == "Radius_Group"
+    assert profile.accounting_server is None
+    assert profile.connection_settings == {
+        "authorization_required": False,
+        "secondary_authentication_required": True,
+        "use_local_auth": False,
+    }
+
+    gp, = config.group_policies
+    assert gp.dns_servers == ["198.51.100.53"]
+    assert gp.protocols == ["SSL/AnyConnect", "IKEv2"]
+    assert gp.connection_settings == {
+        "is_internal": True,
+        "split_tunnel_dns_enabled": False,
+        "ipv6_split_tunnel_policy": "tunnelall",
+    }
+
+    ra_pol, = config.ra_vpn_policies
+    assert [r.name for r in ra_pol.connection_profiles] == ["Corp_Profile"]
+    assert [r.name for r in ra_pol.group_policies] == ["Corp_GroupPolicy"]
+    assert [r.name for r in ra_pol.address_pools] == ["Remote_Pool"]
+    assert [r.name for r in ra_pol.realms] == ["Corp_Realm"]
+    from fwmigrate.vendors.cisco_ftd.derived import build_ftd_derived_views
+
+    derived = build_ftd_derived_views(config)
+    assert any(edge["field"] == "realm" and edge["target_name"] == "Corp_Realm"
+               for edge in derived.resolved_references)
+    assert not any(issue.field == "realm" for issue in derived.unresolved_references)
+
+    profile_row, = build_ftd_preview(SimpleNamespace(config=config), detail_section="ra_vpn_connection_profiles")["rows"]
+    assert profile_row["address_pools"] == ["Remote_Pool"]
+    assert profile_row["default_group_policy"] == "Corp_GroupPolicy"
+    assert profile_row["authentication_server"] == "Radius_Group"
+    assert profile_row["realm"] == "Corp_Realm"
+    assert profile_row["secondary_auth_required"] is True
+
+    gp_row, = build_ftd_preview(SimpleNamespace(config=config), detail_section="group_policies")["rows"]
+    assert gp_row["protocols"] == ["SSL/AnyConnect", "IKEv2"]
+    assert gp_row["dns_servers"] == ["198.51.100.53"]
+    assert gp_row["ipv6_split_tunnel_policy"] == "tunnelall"
+
+    pool_row, = build_ftd_preview(SimpleNamespace(config=config), detail_section="address_pools")["rows"]
+    assert pool_row["start_address"] == "192.0.2.10"
+    assert pool_row["end_address"] == "192.0.2.50"
+    assert pool_row["mask"] == "255.255.255.0"

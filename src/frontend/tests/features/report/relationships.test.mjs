@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as jsxRuntime from 'react/jsx-runtime'
 import { createHookHarness, loadCjs, nodes } from '../../support/testHelpers.mjs'
-import { vpnRelationships, objectRelationships, groupRelationships, combinedObjectRelationships, relationshipStatusLabel, relationshipStatusTone, relationshipPageTotal } from '../../../src/features/report/relationships/model.ts'
+import { vpnRelationships, objectRelationships, groupRelationships, combinedObjectRelationships, relationshipStatusLabel, relationshipStatusTone, relationshipPageTotal, classifyRelationshipGroup, semanticRoleLabel } from '../../../src/features/report/relationships/model.ts'
 
 test('VPN relationships use only reported evidence and keep empty groups', () => {
   const model = vpnRelationships({ name: 'HQ', health: 'healthy', vdom: 'root', phase1: { interface: 'wan1', psk: 'never-display' }, phase2: [{ name: 'P2', local_selector: '10.0.0.0/24', remote_selector: '10.1.0.0/24' }], binding: { tunnel_interface: 'HQ' }, routes: [], policies: [{ policy_id: 12, action: 'accept', nat: false }] }, false)
@@ -55,7 +55,7 @@ test('viewer selects relationship categories and exposes a single server pager',
   const { RelationshipViewer } = loadCjs('../src/features/report/relationships/RelationshipViewer.tsx', {
     react: harness.hooks, 'react/jsx-runtime': jsxRuntime,
     '../../../components/templates/TabBar': { TabBar: 'TabBar' },
-    './model': { relationshipStatusLabel, relationshipStatusTone, relationshipPageTotal },
+    './model': { relationshipStatusLabel, relationshipStatusTone, relationshipPageTotal, classifyRelationshipGroup, semanticRoleLabel },
   })
   const model = combinedObjectRelationships({ name: 'SERVER', direct_reference_occurrences: 51, indirect_reference_occurrences: 120,
     direct: [{ source_name: 'group-a', resolution_status: 'resolved' }],
@@ -89,7 +89,7 @@ test('switching to a shorter dependency category resets the server offset', () =
   const { RelationshipViewer } = loadCjs('../src/features/report/relationships/RelationshipViewer.tsx', {
     react: harness.hooks, 'react/jsx-runtime': jsxRuntime,
     '../../../components/templates/TabBar': { TabBar: 'TabBar' },
-    './model': { relationshipStatusLabel, relationshipStatusTone, relationshipPageTotal },
+    './model': { relationshipStatusLabel, relationshipStatusTone, relationshipPageTotal, classifyRelationshipGroup, semanticRoleLabel },
   })
   const model = combinedObjectRelationships({ name: 'SERVER', direct_reference_occurrences: 3, indirect_reference_occurrences: 120, direct: [], indirect: [] })
   let requested = null
@@ -108,7 +108,7 @@ test('list-first view omits empty groups and finds a policy beyond the first pag
   const { RelationshipViewer } = loadCjs('../src/features/report/relationships/RelationshipViewer.tsx', {
     react: harness.hooks, 'react/jsx-runtime': jsxRuntime,
     '../../../components/templates/TabBar': { TabBar: 'TabBar' },
-    './model': { relationshipStatusLabel, relationshipStatusTone, relationshipPageTotal },
+    './model': { relationshipStatusLabel, relationshipStatusTone, relationshipPageTotal, classifyRelationshipGroup, semanticRoleLabel },
   })
   let opened
   const model = { root: { label: 'default', detail: 'IPS profile' }, note: 'Configured assignments only.', groups: [
@@ -134,7 +134,7 @@ test('small relationship groups are simultaneously visible without nested dialog
   const harness = createHookHarness()
   const { RelationshipViewer } = loadCjs('../src/features/report/relationships/RelationshipViewer.tsx', {
     react: harness.hooks, 'react/jsx-runtime': jsxRuntime,
-    './model': { relationshipStatusLabel, relationshipStatusTone, relationshipPageTotal },
+    './model': { relationshipStatusLabel, relationshipStatusTone, relationshipPageTotal, classifyRelationshipGroup, semanticRoleLabel },
   })
   const model = { root: { label: 'EUC', detail: '' }, note: 'Configuration only.', groups: [
     { label: 'Services', relation: 'associated', nodes: [{ label: 'ping', detail: 'Configured allowaccess' }] },
@@ -150,7 +150,7 @@ test('identical reference detail appears once while distinct evidence remains pe
   const harness = createHookHarness()
   const { RelationshipViewer } = loadCjs('../src/features/report/relationships/RelationshipViewer.tsx', {
     react: harness.hooks, 'react/jsx-runtime': jsxRuntime,
-    './model': { relationshipStatusLabel, relationshipStatusTone, relationshipPageTotal },
+    './model': { relationshipStatusLabel, relationshipStatusTone, relationshipPageTotal, classifyRelationshipGroup, semanticRoleLabel },
   })
   const model = { root: { label: 'EUC', detail: '' }, note: '', groups: [
     { label: 'Administrators', relation: 'associated', nodes: [{ label: 'admin1', detail: 'Scope only', status: 'reported' }, { label: 'admin2', detail: 'Scope only', status: 'reported' }] },
@@ -163,7 +163,7 @@ test('a small server-backed reference collection needs neither search nor catego
   const harness = createHookHarness()
   const { RelationshipViewer } = loadCjs('../src/features/report/relationships/RelationshipViewer.tsx', {
     react: harness.hooks, 'react/jsx-runtime': jsxRuntime,
-    './model': { relationshipStatusLabel, relationshipStatusTone, relationshipPageTotal },
+    './model': { relationshipStatusLabel, relationshipStatusTone, relationshipPageTotal, classifyRelationshipGroup, semanticRoleLabel },
   })
   const model = combinedObjectRelationships({ name: 'HOST', scope_id: 'root', direct_reference_occurrences: 1, indirect_reference_occurrences: 0, direct: [
     { source_name: 'ALLOW', source_object_id: 'p', source_section: 'policies', scope_id: 'root', reference_field: 'dstaddr', configured_name: 'HOST', resolution_status: 'resolved' },

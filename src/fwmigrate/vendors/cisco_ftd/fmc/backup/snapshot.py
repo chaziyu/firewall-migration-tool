@@ -7,10 +7,11 @@ import zipfile
 import zlib
 
 from ...model import (
-    CiscoFTDAddressPool, CiscoFTDIPsecProposal, CiscoFTDGroupPolicy, CiscoFTDIKEPolicy, CiscoFTDNativeResource, CiscoFTDRAVPNConnectionProfile,
+    CiscoFTDAddressPool, CiscoFTDIPsecProposal, CiscoFTDGroupPolicy, CiscoFTDNativeResource, CiscoFTDRealm, CiscoFTDRAVPNConnectionProfile,
     CiscoFTDRAVPNPolicy, CiscoFTDReference, CiscoFTDS2SVPNEndpoint, CiscoFTDS2SVPNTopology,
 )
 from .mapper import _text
+from ...model.inspection import CiscoFTDArchivedFileMalwareSettings, CiscoFTDArchivedSSLPolicySettings
 
 _MAX_XML = 24 * 1024**2
 _RA = "RA.VPNH.SUBTOPO.REMOTE_ACCESS"
@@ -107,6 +108,39 @@ def _group_settings(data):
     return settings
 
 
+def _inspection_settings(kind, values):
+    if kind == "SSLPolicySettings":
+        value = values.get("ssl-policy")
+        return CiscoFTDArchivedSSLPolicySettings(ssl_policy_id=_id(value)).model_dump(exclude_none=True)
+    numbers = {}
+    for key in ("max-capture-size", "min-capture-size", "malware-limit", "max-sandbox-size",
+                "min-sandbox-size", "cloud-timeout"):
+        value = values.get(key)
+        if isinstance(value, str) and re.fullmatch(r"[0-9]{1,12}", value):
+            numbers[key.replace("-", "_")] = int(value)
+    return CiscoFTDArchivedFileMalwareSettings(file_type=values.get("file-type"), **numbers).model_dump(exclude_none=True)
+
+
+def _inspection_group_evidence(root):
+    assignments = defaultdict(list)
+    for src in root.findall("vms-policy-assignments/vms-assignment-src"):
+        for target in src.findall("vms-assignment-target"):
+            if _id(src.get("id")) and _id(target.get("id")):
+                assignments[src.get("id"), src.get("type")].append({
+                    "id": target.get("id"), "type": target.get("type") if target.get("type") in {
+                        _RA, _S2S, "TARGET.NGFW.L3"} else None})
+    groups = defaultdict(list)
+    for group in root.findall("vms-policy-hierarchy/vms-policy-group"):
+        key = group.get("id"), group.get("type")
+        if not _id(key[0]):
+            continue
+        for node in group.findall("vms-policy-container/vms-policies/vms-policy"):
+            if node.findtext("type") in _INSPECTION:
+                groups[id(node)].append({"group_id": key[0], "targets": assignments.get(key, []),
+                                         "effective_assignment_verified": False})
+    return groups
+
+
 def _bindings(settings, objects):
     result = {}
     for field, expected in (
@@ -114,7 +148,11 @@ def _bindings(settings, objects):
         ("tunnel-source-interface-id", "InterfaceRole"), ("ike2-bbs", "Ike2"),
         ("transform-sets2", "TransformSet2"), ("global-address-pools", "PoolObjectIPv4"),
         ("authentication-server-group", "AAAGroupServer"), ("authorization-server-group", "AAAGroupServer"),
-        ("accounting-server-group", "AAAGroupServer"), ("remote-access-trustpoint", "CAServer"),
+        ("accounting-server-group", "AAAGroupServer"), ("authentication-realm", "IdentityRealm"),
+        ("authorization-realm", "IdentityRealm"), ("accounting-realm", "IdentityRealm"),
+        ("fallback-realm", "IdentityRealm"), ("default-group-policy-bb-id", "ASA_Group_Policy"),
+        ("primary-dns", "Network"), ("secondary-dns", "Network"),
+        ("remote-access-trustpoint", "CAServer"),
         ("global-pki-trustpoint", "CAServer"), ("fallback-cert-id", "CAServer"),
         ("ikev2-rsa-cert-id", "CAServer"), ("ikev2-ecdsa-cert-id", "CAServer"),
     ):
@@ -144,16 +182,54 @@ def _bindings(settings, objects):
     return result
 
 
+def _flag(value):
+    return {"true": True, "false": False}.get(value.lower()) if isinstance(value, str) else None
+
+
+def _ref_from_binding(entry):
+    if not entry:
+        return None
+    return CiscoFTDReference(
+        source_id=entry["id"],
+        name=entry.get("name"),
+        source_type="vms-" + entry["kind"],
+    )
+
+
+def _single_ref(bindings, field):
+    entries = bindings.get(field)
+    return _ref_from_binding(entries[0]) if entries else None
+
+
+def _dns_value(bindings, field):
+    entries = bindings.get(field)
+    if not entries:
+        return None
+    entry = entries[0]
+    literals = entry.get("literals") or []
+    if len(literals) == 1 and literals[0].get("address"):
+        return literals[0]["address"]
+    return entry.get("name") or entry.get("id")
+
+
+def _first_scalar(value):
+    if isinstance(value, list):
+        return value[0] if len(value) == 1 else None
+    return value
+
+
 def _project(config, root, audit):
     meta = config.source_metadata
     context = f"archive:{meta['archive_id']}/revision:{meta['revision']}"
     objects = defaultdict(list)
     for obj in root.findall("vms-reusable-objects/vms-object"):
         if _id(obj.get("id")) and obj.findtext("type") in {
-                "Network", "InterfaceRole", "Ike2", "TransformSet2", "PoolObjectIPv4", "AAAGroupServer", "CAServer"}:
+                "Network", "InterfaceRole", "Ike2", "TransformSet2", "PoolObjectIPv4",
+                "AAAGroupServer", "CAServer", "ASA_Group_Policy", "IdentityRealm"}:
             objects[obj.get("id"), obj.findtext("type")].append(obj)
     parents = defaultdict(list)
     assignments = defaultdict(list)
+    ra_policy_children = defaultdict(lambda: {"profiles": {}, "groups": {}, "pools": {}, "realms": {}})
 
     def base(node, kind, **attrs):
         return dict(name=_text(node.findtext("name")), source_id=_id(node.get("id")),
@@ -163,11 +239,22 @@ def _project(config, root, audit):
 
     # Settings exist independently of the VPN assignment hierarchy. Never
     # treat a platform setting or an SSL file as a deployed policy.
+    inspection_groups = _inspection_group_evidence(root)
     for node in root.iter("vms-policy"):
         kind = node.findtext("type")
         if kind in _INSPECTION and _id(node.get("id")):
             fields = base(node, kind, resource_type=kind, assignment_verified=False)
-            config.native_resources.append(CiscoFTDNativeResource(**fields, raw_extra=_settings(node, kind)))
+            values = _settings(node, kind)
+            # Native numeric values remain codes unless their meaning is established.
+            safe = {key: value for key, value in values.items()
+                    if isinstance(value, str) and re.fullmatch(r"[0-9]{1,12}", value)}
+            states = {key: ("ABSENT" if node.get(key) is None and node.find(key) is None else
+                            "NUMERIC" if key in safe else "UNVERIFIED_VALUE") for key in _INSPECTION[kind]}
+            # These are policy settings, not complete file or decryption policies.
+            typed = _inspection_settings(kind, safe)
+            config.native_resources.append(CiscoFTDNativeResource(
+                **fields, raw_extra={**safe, "typed_settings": typed, "field_states": states,
+                                     "policy_group_evidence": inspection_groups.get(id(node), [])}))
 
     for vpn in root.findall("vms-prov-vpns/vms-vpn"):
         kind = vpn.findtext("type")
@@ -226,6 +313,16 @@ def _project(config, root, audit):
     for obj in root.findall("vms-reusable-objects/vms-object"):
         kind = obj.findtext("type")
         data = obj.find("data")
+        if kind == "IdentityRealm" and _id(obj.get("id")):
+            # The VPN bindings use the numeric VMS ID, scoped to this revision.
+            # Keep directory credentials and local user records out of the model.
+            fields = base(obj, kind)
+            fields["raw_extra"] = {
+                "directory_entry_count": len(obj.findall("data/EO/directory_configurations-list")),
+                "local_user_list_present": obj.find("data/EO/local-realm-users-list") is not None,
+            }
+            config.realms.append(CiscoFTDRealm(**fields))
+            continue
         if kind not in {"ASA_Group_Policy", "Ike2", "PoolObjectIPv4", "TransformSet2"} or data is None or not _id(obj.get("id")):
             continue
         fields = base(obj, kind)
@@ -234,7 +331,7 @@ def _project(config, root, audit):
             pool = _pool(data)
             if not pool:
                 audit["unverified_address_pool"] += 1
-            config.address_pools.append(CiscoFTDAddressPool(**fields, address_family="ipv4", **pool))
+            config.address_pools.append(CiscoFTDAddressPool(**fields, address_family="IPv4", **pool))
         elif kind == "TransformSet2":
             def algorithms(key):
                 values = fields["raw_extra"].get(key)
@@ -244,10 +341,40 @@ def _project(config, root, audit):
         elif kind == "ASA_Group_Policy":
             settings = fields["raw_extra"] = _group_settings(data)
             modes = settings.get("gpSplitTunnelPolicy", ())
+            ipv6_modes = settings.get("gpIPv6SplitTunnelPolicy", ())
+            gp_bindings = _bindings(settings, objects)
+            dns_servers = [val for key in ("primary-dns", "secondary-dns")
+                           if (val := _dns_value(gp_bindings, key)) is not None] or None
+            protocols = []
+            for label, keys in (
+                ("SSL/AnyConnect", ("ssl-anyconnect-enabled", "gpVpnTunnelProtocolSSLAnyConnect")),
+                ("IKEv2", ("ike2-enabled", "gpVpnTunnelProtocolIKEv2")),
+                ("IKEv1", ("ike1-enabled", "gpVpnTunnelProtocolIKEv1")),
+                ("SSL", ("ssl-enabled",)),
+            ):
+                if any(_flag(_first_scalar(settings.get(k))) is True for k in keys):
+                    protocols.append(label)
+            conn_settings = {}
+            if (is_internal := _flag(_first_scalar(settings.get("is-internal")))) is not None:
+                conn_settings["is_internal"] = is_internal
+            dns_enable = _first_scalar(settings.get("gpSplitTunnelDnsEnable"))
+            if dns_enable is None:
+                dns_enable = _first_scalar(settings.get("split-tunnel-dNSEnable"))
+            if (dns_enable_flag := _flag(dns_enable)) is not None:
+                conn_settings["split_tunnel_dns_enabled"] = dns_enable_flag
+            if len(ipv6_modes) == 1:
+                conn_settings["ipv6_split_tunnel_policy"] = ipv6_modes[0]
             config.group_policies.append(CiscoFTDGroupPolicy(
-                **fields, split_tunnel_policy=modes[0] if len(modes) == 1 else None, split_dns=settings.get("gpSplitDns")))
+                **fields,
+                protocols=protocols or None,
+                dns_servers=dns_servers,
+                connection_settings=conn_settings or None,
+                split_tunnel_policy=modes[0] if len(modes) == 1 else None,
+                split_dns=settings.get("gpSplitDns")))
         else:
-            config.ike_policies.append(CiscoFTDIKEPolicy(**fields, ike_version="IKEv2"))
+            from .snapshot_vpn_settings import project_ike_policy
+
+            config.ike_policies.append(project_ike_policy(fields))
 
     groups = root.findall("vms-policy-hierarchy/vms-policy-group")
     identities = Counter((g.get("id"), g.get("type")) for g in groups)
@@ -275,15 +402,81 @@ def _project(config, root, audit):
                 fields["raw_extra"]["bindings"] = bindings
             if kind == "F1TunnelGroupPolicy" and all(t[1] == _RA for t in targets):
                 default = _id(node.get("default-group-policy-bb-id"))
+                extra_refs = {}
+                for attr in ("default-group-policy-bb-id", "authentication-realm",
+                             "authorization-realm", "accounting-realm", "fallback-realm"):
+                    if (val := _id(node.get(attr))) is not None:
+                        extra_refs[attr] = val
+                if extra_refs:
+                    ref_bindings = _bindings(extra_refs, objects)
+                    for k, v in ref_bindings.items():
+                        bindings.setdefault(k, v)
+                    if bindings:
+                        fields["raw_extra"]["bindings"] = bindings
+                pool_refs = [_ref_from_binding(entry) for entry in bindings.get("global-address-pools", [])] or None
+                default_gp = _single_ref(bindings, "default-group-policy-bb-id") or (
+                    CiscoFTDReference(source_id=default) if default else None)
+                realm_ref = _single_ref(bindings, "authentication-realm")
+                auth_server_ref = _single_ref(bindings, "authentication-server-group")
+                authz_server_ref = _single_ref(bindings, "authorization-server-group")
+                acct_server_ref = _single_ref(bindings, "accounting-server-group")
+                conn_settings = {}
+                for dst, src in (
+                    ("authorization_required", "authorization-required"),
+                    ("secondary_authentication_required", "secondary-authentication-required"),
+                    ("use_local_auth", "authentication-server-group-use-local"),
+                ):
+                    if (flag := _flag(_first_scalar(fields["raw_extra"].get(src)))) is not None:
+                        conn_settings[dst] = flag
+                for dst, src in (
+                    ("fallback_realm", "fallback-realm"),
+                    ("authorization_realm", "authorization-realm"),
+                    ("accounting_realm", "accounting-realm"),
+                ):
+                    if ref_item := _single_ref(bindings, src):
+                        conn_settings[dst] = ref_item.name or ref_item.source_id
                 config.ra_vpn_connection_profiles.append(CiscoFTDRAVPNConnectionProfile(
                     **fields, parent_policy_id=parent.get("source_id"), parent_policy_name=parent.get("name"),
-                    address_pools=[CiscoFTDReference(source_id=entry["id"])
-                                   for entry in bindings.get("global-address-pools", [])] or None,
+                    address_pools=pool_refs,
                     authentication_method=_text(node.findtext("authentication-type")),
-                    default_group_policy=CiscoFTDReference(source_id=default) if default else None))
+                    default_group_policy=default_gp,
+                    realm=realm_ref,
+                    authentication_server=auth_server_ref,
+                    authorization=authz_server_ref,
+                    accounting_server=acct_server_ref,
+                    connection_settings=conn_settings or None))
+                pid = parent.get("source_id")
+                if pid:
+                    bucket = ra_policy_children[pid]
+                    if fields["source_id"]:
+                        bucket["profiles"][fields["source_id"]] = CiscoFTDReference(
+                            source_id=fields["source_id"], name=fields["name"], source_type="vms-F1TunnelGroupPolicy")
+                    if default_gp and default_gp.source_id:
+                        bucket["groups"][default_gp.source_id] = default_gp
+                    for p in pool_refs or ():
+                        if p.source_id:
+                            bucket["pools"][p.source_id] = p
+                    if realm_ref and realm_ref.source_id:
+                        bucket["realms"][realm_ref.source_id] = realm_ref
             else:
-                fields["source_attributes"]["resource_type"] = "VPNPolicy"
-                config.native_resources.append(CiscoFTDNativeResource(**fields))
+                from .snapshot_vpn_settings import project_vpn_setting
+
+                if not project_vpn_setting(config, kind, fields, parent=parent,
+                                           s2s=bool(targets) and all(t[1] == _S2S for t in targets),
+                                           ra=bool(targets) and all(t[1] == _RA for t in targets)):
+                    fields["source_attributes"]["resource_type"] = "VPNPolicy"
+                    config.native_resources.append(CiscoFTDNativeResource(**fields))
+
+    if ra_policy_children:
+        config.ra_vpn_policies = [
+            pol.model_copy(update={
+                "connection_profiles": list(bucket["profiles"].values()) or pol.connection_profiles,
+                "group_policies": list(bucket["groups"].values()) or pol.group_policies,
+                "address_pools": list(bucket["pools"].values()) or pol.address_pools,
+                "realms": list(bucket["realms"].values()) or pol.realms,
+            }) if (bucket := ra_policy_children.get(pol.source_id)) else pol
+            for pol in config.ra_vpn_policies
+        ]
 
 
 def add_snapshot_vpn(config, path):
@@ -296,6 +489,11 @@ def add_snapshot_vpn(config, path):
             audit["unreadable_snapshot"] += 1
         else:
             _project(config, root, audit)
+            from .snapshot_config import add_snapshot_configuration
+            from .snapshot_objects import add_snapshot_objects
+
+            add_snapshot_configuration(config, root)
+            add_snapshot_objects(config, root)
             status = "PARTIAL"
             config.source_metadata["coverage"]["vpn"] = {
                 "status": status, "reason": "Archived VMS snapshot. Deployment and effective assignments unverified."}

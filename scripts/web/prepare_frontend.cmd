@@ -6,6 +6,8 @@ set "TOOLS_DIR=%CD%\.tools"
 set "STATE=%CD%\src\frontend\dist\.web-build.fingerprint"
 set "DEPS_STATE=%CD%\src\frontend\node_modules\.web-dependencies.fingerprint"
 
+if /i "%~1"=="--static-test" goto :node_setup
+if /i "%~1"=="--static-build" goto :rebuild
 if /i "%~1"=="--static" goto :rebuild
 if /i "%~1"=="--rebuild" goto :rebuild
 "%PYTHON%" scripts\build\desktop_build_state.py web-check --state "%STATE%" >nul 2>&1
@@ -17,6 +19,7 @@ if not errorlevel 1 (
 :rebuild
 if exist "%STATE%" del /q "%STATE%"
 echo [Frontend] Building updated production assets...
+:node_setup
 set "NODE_VERSION=24.22.1"
 if exist ".node-version" (
     for /f "usebackq tokens=1 delims= " %%V in (".node-version") do set "NODE_VERSION=%%V"
@@ -40,6 +43,7 @@ if errorlevel 1 goto :install_node
 node -e "const v=process.versions.node.split('.').map(Number),r='%NODE_VERSION%'.split('.').map(Number);for(let i=0;i<3;i++){if((v[i]||0)>(r[i]||0))process.exit(0);if((v[i]||0)<(r[i]||0))process.exit(1)}process.exit(0)" >nul 2>&1
 if not errorlevel 1 goto :node_ready
 
+if /i "%~1"=="--static-test" goto :static_test
 :install_node
 
 echo Ensuring isolated Node.js v%NODE_VERSION% (%NODE_ARCH%) in .tools\ ...
@@ -65,22 +69,34 @@ set "PATH=%NODE_DIR%;%PATH%"
 
 :node_ready
 
-"%PYTHON%" scripts\build\desktop_build_state.py web-dependencies-check --state "%DEPS_STATE%" >nul 2>&1
-if not errorlevel 1 goto :build
-echo [Frontend] Synchronizing npm dependencies...
-call npm.cmd --prefix src\frontend ci --prefer-offline --no-audit --no-fund
-if errorlevel 1 exit /b 1
-"%PYTHON%" scripts\build\desktop_build_state.py web-dependencies-write --state "%DEPS_STATE%"
-if errorlevel 1 exit /b 1
-
-:build
+if /i "%~1"=="--static-build" (
+    "%PYTHON%" -u browser-runtime\build.py
+    if errorlevel 1 exit /b 1
+    exit /b 0
+)
 if /i "%~1"=="--static" (
     "%PYTHON%" -u browser-runtime\build.py --serve
     if errorlevel 1 exit /b 1
     exit /b 0
 )
-call npm.cmd --prefix src\frontend run build
+set "PREP_ARGS=--target web --state "%STATE%" --deps-state "%DEPS_STATE%""
+if /i "%~1"=="--rebuild" set "PREP_ARGS=%PREP_ARGS% --force-build"
+"%PYTHON%" scripts\build\prepare_frontend.py %PREP_ARGS%
 if errorlevel 1 exit /b 1
-"%PYTHON%" scripts\build\desktop_build_state.py web-write --state "%STATE%"
+exit /b 0
+
+
+:static_test
+"%PYTHON%" -c "import pytest" >nul 2>&1
+if errorlevel 1 (
+    echo [Static Web] Installing project test dependencies...
+    "%PYTHON%" -m pip install -e ".[dev,collection,desktop]"
+    if errorlevel 1 exit /b 1
+)
+"%PYTHON%" -m pytest -q tests/tooling/test_build_wasm_exts.py
+if errorlevel 1 exit /b 1
+"%PYTHON%" -m unittest discover -s browser-runtime -p "test_*.py"
+if errorlevel 1 exit /b 1
+node --test browser-runtime/cloudflare/worker.test.mjs
 if errorlevel 1 exit /b 1
 exit /b 0

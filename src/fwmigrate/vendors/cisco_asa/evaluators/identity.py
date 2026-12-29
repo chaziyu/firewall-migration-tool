@@ -131,7 +131,8 @@ class IdentityEvaluator:
         )
         cursor += 1 if server_group else 0
         options = [*prefix_options, *values[cursor:]]
-        fallback = any(value.upper() == "LOCAL" for value in values[1:])
+        local_method = server_group is None and any(value.upper() == "LOCAL" for value in values[1:])
+        fallback = server_group is not None and any(value.upper() == "LOCAL" for value in values[cursor:])
         acl_reference = None
         user_identity = None
         for pos, value in enumerate(options):
@@ -140,7 +141,18 @@ class IdentityEvaluator:
             if value.lower() in {"user", "user-group", "object-group-user"} and pos + 1 < len(options):
                 user_identity = options[pos + 1]
         cls = {"authentication": CiscoAAAAuthenticationRule, "authorization": CiscoAAAAuthorizationRule, "accounting": CiscoAAAAccountingRule}[family]
-        record = cls(name=f"{family}:{index + 1}", service=service, management_protocol=service, target=target, server_group=server_group, fallback_local=fallback, interface=target, options=options, acl_reference=acl_reference, user_identity=user_identity, raw_line=sanitize_raw_text(line), raw_lines=[sanitize_raw_text(line)], source_attributes={"raw_command": sanitize_raw_text(line)})
+        record = cls(
+            name=f"{family}:{index + 1}", service=service, management_protocol=service,
+            target=target, server_group=server_group, fallback_local=fallback,
+            local_method=local_method,
+            authentication_server=any(value.lower() == "authentication-server" for value in options),
+            auto_enable=any(value.lower() == "auto-enable" for value in options),
+            privilege_level=privilege_level, interface=target, options=options,
+            acl_reference=acl_reference, user_identity=user_identity,
+            raw_line=sanitize_raw_text(line), raw_lines=[sanitize_raw_text(line)],
+            source_attributes={"raw_command": sanitize_raw_text(line)},
+            extraction_status="PARTIAL", requires_manual_review=False,
+        )
         if privilege_level is not None:
             record.source_attributes["privilege_level"] = privilege_level
         if not server_group and not fallback and not (

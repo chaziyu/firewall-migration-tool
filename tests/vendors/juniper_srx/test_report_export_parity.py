@@ -182,3 +182,19 @@ def test_juniper_policy_order_is_scoped_and_identical_in_excel():
             assert {row[header.index("Name")]: row[header.index("Order")] for row in records} == expected
         finally:
             workbook.close()
+
+
+def test_juniper_excel_topology_keeps_logical_units_under_physical_interface():
+    reporter = JuniperSRXSourceReporter()
+    analysis = reporter.analyze_source("set interfaces ge-0/0/1 unit 0 family inet address 192.0.2.1/24\n")
+    for profile in ("fast", "full"):
+        output = BytesIO()
+        reporter.export_excel(analysis, output, profile=profile)
+        workbook = load_workbook(BytesIO(output.getvalue()))
+        sheet = workbook["Interfaces"]
+        name_col = next(cell.column for cell in sheet[3] if cell.value == "Name")
+        names = {sheet.cell(row, name_col).value: sheet.cell(row, name_col) for row in range(4, sheet.max_row + 1)}
+        assert names["ge-0/0/1"].row < names["ge-0/0/1.0"].row
+        assert names["ge-0/0/1.0"].alignment.indent == 1
+        assert sheet.row_dimensions[names["ge-0/0/1.0"].row].outlineLevel == 1
+        workbook.close()

@@ -17,19 +17,23 @@ from ..model import (
 FDM_BUNDLE_FORMAT = "cisco-fdm-rest-export-v1"
 
 
+def is_fdm_bundle_payload(payload: Any) -> bool:
+    return isinstance(payload, dict) and payload.get("format") == FDM_BUNDLE_FORMAT
+
+
 def is_fdm_bundle(content: str) -> bool:
     try:
         payload = json.loads(content)
     except (TypeError, ValueError):
         return False
-    return isinstance(payload, dict) and payload.get("format") == FDM_BUNDLE_FORMAT
+    return is_fdm_bundle_payload(payload)
 
 
 class CiscoFDMBundleParser:
     """Decode authoritative FDM API data into Cisco FTD source state."""
 
-    def __init__(self, content: str):
-        self.payload = json.loads(content)
+    def __init__(self, content: str, *, payload: dict | None = None):
+        self.payload = json.loads(content) if payload is None else payload
         if not isinstance(self.payload, dict) or self.payload.get("format") != FDM_BUNDLE_FORMAT:
             raise ValueError(f"Expected {FDM_BUNDLE_FORMAT}")
         domain = self.payload.get("domain") if isinstance(self.payload.get("domain"), dict) else {}

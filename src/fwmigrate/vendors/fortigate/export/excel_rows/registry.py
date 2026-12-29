@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Mapping, Sequence
 
 from ..excel_schema import SHEET_HEADERS, SHEET_ORDER
 from fwmigrate.source_reporting.engineer_excel import ENGINEER_HEADERS, address_analysis_rows, audit_rows
-from .routing import _central_snat_rows
+from .routing import _central_snat_rows, _sdwan_reference_rows, _sdwan_topology_rows
 from .shared import (
     _coverage_rows,
     _generic_source_rows,
@@ -212,6 +212,8 @@ def rows_for_sheet(
         "SD-WAN Health Checks": _sdwan_health_rows,
         "SD-WAN Rules": _sdwan_rule_rows,
         "SD-WAN SLA Targets": _sdwan_sla_target_rows,
+        "SD-WAN Topology": _sdwan_topology_rows,
+        "SD-WAN References": _sdwan_reference_rows,
         "DoS Policies": _dos_policy_rows,
         "Shaping Policies": _shaping_policy_rows,
         "Internet Service Names": _internet_service_name_rows,

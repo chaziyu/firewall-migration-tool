@@ -120,3 +120,69 @@ def test_shared_column_preparation_keeps_evidence_streaming_and_formats_conditio
     assert len(list(records)) == 3
     assert calls == [0, 1, 2]
     assert match_conditions_text([("Disabled", False), ("Code", 0), ("Empty", []), (None, "Unverified")]) == "Disabled: False; Code: 0; Unverified"
+
+
+def test_topology_outline_indentation_and_raw_names():
+    from fwmigrate.source_reporting.excel_style import write_compact_report_sheet
+    from fwmigrate.source_reporting.excel_topology import topology_rows
+
+    records = [
+        ("member", "bond", "physical"),
+        ("bond", None, "aggregate"),
+        ("orphan", "missing", "physical"),
+        ("cycle-a", "cycle-b", "physical"),
+        ("cycle-b", "cycle-a", "physical"),
+        ("duplicate", None, "physical"),
+        ("duplicate", None, "physical"),
+        ("ambiguous", "duplicate", "physical"),
+    ]
+    for workbook in (FastStreamWorkbook(), openpyxl.Workbook()):
+        if "Summary" not in workbook.sheetnames:
+            workbook.create_sheet("Summary")
+        sheet = write_compact_report_sheet(
+            workbook, "Interfaces", ("Name", "Parent", "Type"),
+            topology_rows(records, lambda row: row, identity=lambda row: row[0],
+                          parent=lambda row: row[1], kind=lambda row: row[2]),
+        )
+        assert sheet is not None
+        output = io.BytesIO()
+        workbook.save(output)
+        with io.BytesIO(output.getvalue()) as data:
+            loaded = openpyxl.load_workbook(data)
+            ws = loaded["Interfaces"]
+            assert ws.sheet_properties.outlinePr.summaryBelow is False
+            assert ws["A4"].value == "bond"
+            assert ws["A5"].value == "member"
+            assert ws["A5"].alignment.indent == 1
+            assert ws.row_dimensions[5].outlineLevel == 1
+            assert ws["A4"].font.color.rgb.endswith("2563EB")
+            assert ws["A6"].value == "orphan"
+            assert ws.row_dimensions[6].outlineLevel == 0
+            names = [ws.cell(row, 1).value for row in range(4, 12)]
+            assert names.count("duplicate") == 2
+            assert all(ws.row_dimensions[row].outlineLevel == 0 for row in range(6, 12))
+            loaded.close()
+
+
+def test_topology_style_survives_native_readable_writer():
+    from fwmigrate.source_reporting.excel_style import append_readable_report_row, prepare_report_values
+    from fwmigrate.source_reporting.excel_topology import TopologyStyle, configure_topology_sheet, style_topology_row
+
+    workbook = FastStreamWorkbook()
+    sheet = workbook.create_sheet("Interfaces")
+    configure_topology_sheet(sheet)
+    sheet.append(("Name", "Type"))
+    sheet.append(("parent", "aggregate"))
+    values, native = prepare_report_values(sheet, 3, ("child", "vlan"), readable=True)
+    values = style_topology_row(sheet, 3, ("Name", "Type"), values, TopologyStyle(1, "vlan"))
+    append_readable_report_row(sheet, 3, values, sanitize=native)
+    output = io.BytesIO()
+    workbook.save(output)
+    loaded = openpyxl.load_workbook(io.BytesIO(output.getvalue()))
+    ws = loaded["Interfaces"]
+    assert ws["A3"].value == "child"
+    assert ws["A3"].alignment.indent == 1
+    assert ws.row_dimensions[3].outlineLevel == 1
+    assert ws.sheet_format.outlineLevelRow == 1
+    assert ws["A3"].font.color.rgb.endswith("7C3AED")
+    loaded.close()

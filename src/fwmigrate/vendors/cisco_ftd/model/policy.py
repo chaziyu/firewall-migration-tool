@@ -93,6 +93,8 @@ class CiscoFTDAccessControlRule(CiscoFTDSourceRecord):
     log_begin: Optional[bool] = None
     log_end: Optional[bool] = None
     logging: Optional[Dict[str, Any]] = None
+    safe_search: Optional[bool] = None
+    safe_search_action: Optional[Any] = None
 
 
 class CiscoFTDAccessControlPolicy(CiscoFTDSourceRecord):

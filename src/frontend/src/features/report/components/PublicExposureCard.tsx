@@ -1,8 +1,34 @@
 import { useState } from 'react'
 import type { SourceEvidence } from '../../../storage/workspaceTypes'
-import type { ExposureFinding, ExposureProbeResponse, SecurityAuditResponse } from '../../source/types'
+import type { ExposureFinding, ExposureProbeResponse, ExposureProbeResult, SecurityAuditResponse } from '../../source/types'
 import { probePublicExposure } from '../../source/sourceApi'
 import { ErrorBanner } from '../../../components/common/ErrorBanner'
+import { Button } from '../../../components/common/Button'
+import { SectionHeader } from '../../../components/common/SectionHeader'
+import { DataTable, type DataTableColumn } from '../../../components/common/DataTable'
+
+const exposureColumns: DataTableColumn<ExposureFinding>[] = [
+  {
+    key: 'severity', label: 'Severity', widthPx: 100, singleLine: true,
+    cellText: row => row.severity === 'critical' ? 'Critical' : 'Warning',
+    renderCell: (row, _index, text) => <span className={`inventory-tone-${row.severity === 'critical' ? 'deny' : 'warn'}`}>{text}</span>,
+  },
+  { key: 'interface', label: 'Interface', widthPx: 180, mono: true },
+  { key: 'ip', label: 'IP', widthPx: 170, mono: true, singleLine: true },
+  { key: 'protocols', label: 'Management Services', widthPx: 195, cellText: row => (row.display_protocols ?? row.protocols).join(', ') },
+  { key: 'note', label: 'Restrictions & Notes', widthPx: 480 },
+]
+
+const probeColumns: DataTableColumn<ExposureProbeResult>[] = [
+  { key: 'interface', label: 'Interface', widthPx: 180, mono: true },
+  { key: 'ip', label: 'Public IP', widthPx: 170, mono: true, singleLine: true },
+  { key: 'protocol', label: 'Protocol / Port', widthPx: 170, singleLine: true, cellText: row => `${row.protocol} (${row.port})` },
+  { key: 'config_severity', label: 'Config Severity', widthPx: 150, singleLine: true },
+  {
+    key: 'detail', label: 'Live Reachability', widthPx: 420,
+    renderCell: (row, _index, text) => <span className={`inventory-tone-${row.status === 'open' ? 'deny' : row.status === 'refused' ? 'muted' : 'warn'}`}>{text}</span>,
+  },
+]
 
 export function PublicExposureCard({
   vendor,
@@ -115,24 +141,25 @@ export function PublicExposureCard({
 
   return (
     <section id="overview-public-exposure" className="fw-card fw-overview-exposure" aria-label="Public management exposure">
-      <div className="audit-section-header">
-        <h3 className="fw-overview-panel-title">
-          Public Management Exposure ({exposure.length})
-        </h3>
-        {hasProbeTargets && liveDeviceAccess && sourceEvidence && (
-          <button
+      <SectionHeader
+        title={`Public Management Exposure (${exposure.length})`}
+        actions={hasProbeTargets && liveDeviceAccess && sourceEvidence ? (
+          <Button
             type="button"
-            className="secondary-button button-compact"
+            variant="secondary"
+            size="compact"
+            title="Test management-port reachability from this host"
             disabled={probeLoading}
             onClick={() => void handleProbe()}
           >
-            {probeLoading ? 'Probing Targets…' : 'Verify Live Reachability (Local)'}
-          </button>
-        )}
-        {hasProbeTargets && !liveDeviceAccess && (
-          <span className="audit-card-sub">Live management-port reachability probe is available in local/desktop mode only.</span>
-        )}
-      </div>
+            {probeLoading ? 'Testing…' : 'Test Reachability'}
+          </Button>
+        ) : undefined}
+      />
+      {exposureCoverage === 'limited' && <p className="fw-overview-detail">Assessment covers available archived interface and access settings.</p>}
+      {hasProbeTargets && !liveDeviceAccess && (
+        <p className="fw-overview-detail">Live management-port reachability probe is available in local/desktop mode only.</p>
+      )}
       {exposure.length > 0 && (
         <p className="fw-overview-detail">Configuration findings alone do not confirm Internet reachability.</p>
       )}
@@ -140,28 +167,15 @@ export function PublicExposureCard({
       {!exposure.length ? (
         <p className="audit-ok">{exposureCoverage === 'limited' ? 'No potential public management exposure identified in the available interface and access settings.' : 'No potential public GUI or CLI management exposure detected in the modeled configuration. Internet reachability is not verified.'}</p>
       ) : (
-        <div className="report-table-wrap">
-          <table className="report-table">
-            <thead>
-              <tr><th scope="col">Severity</th><th scope="col">Interface</th><th scope="col">IP</th><th scope="col">Management Services</th><th scope="col">Restrictions &amp; Notes</th></tr>
-            </thead>
-            <tbody>
-              {exposure.map((item, idx) => (
-                <tr key={`${item.interface}-${item.ip}-${idx}`}>
-                  <td className="fw-cell-nowrap">
-                    <span className={`inventory-tone-${item.severity === 'critical' ? 'deny' : 'warn'}`}>
-                      {item.severity === 'critical' ? 'Critical' : 'Warning'}
-                    </span>
-                  </td>
-                  <td className="fw-cell-mono">{item.interface}</td>
-                  <td className="fw-cell-mono fw-cell-nowrap">{item.ip}</td>
-                  <td>{(item.display_protocols ?? item.protocols).join(', ')}</td>
-                  <td className="audit-cell-details">{item.note}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          rows={exposure}
+          columns={exposureColumns}
+          rowKey={(row, index) => `${row.interface}-${row.ip}-${index}`}
+          layout="flow"
+          resizable
+          resetKey={sourceEvidence}
+          ariaLabel="Public management exposure findings"
+        />
       )}
       {probeResult && (
         <div className="audit-probe-results">
@@ -169,28 +183,15 @@ export function PublicExposureCard({
             Live probe completed: {probeResult.open_count} of {probeResult.total} tested port(s) accepted TCP connections from this host. This does not establish Internet reachability or identify the responding device.
           </p>
           {probeResult.results.length > 0 && (
-            <div className="report-table-wrap">
-              <table className="report-table">
-                <thead>
-                  <tr><th scope="col">Interface</th><th scope="col">Public IP</th><th scope="col">Protocol / Port</th><th scope="col">Config Severity</th><th scope="col">Live Reachability</th></tr>
-                </thead>
-                <tbody>
-                  {probeResult.results.map((row, idx) => (
-                    <tr key={`${row.interface}-${row.ip}-${row.port}-${idx}`}>
-                      <td className="fw-cell-mono">{row.interface}</td>
-                      <td className="fw-cell-mono fw-cell-nowrap">{row.ip}</td>
-                      <td className="fw-cell-nowrap">{row.protocol} ({row.port})</td>
-                      <td>{row.config_severity}</td>
-                      <td>
-                        <span className={`inventory-tone-${row.status === 'open' ? 'deny' : row.status === 'refused' ? 'muted' : 'warn'}`}>
-                          {row.detail}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              rows={probeResult.results}
+              columns={probeColumns}
+              rowKey={(row, index) => `${row.interface}-${row.ip}-${row.port}-${index}`}
+              layout="flow"
+              resizable
+              resetKey={probeResult}
+              ariaLabel="Live reachability results"
+            />
           )}
         </div>
       )}

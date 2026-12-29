@@ -26,6 +26,8 @@ def build_vpn_inspector_rows(*, derived, ref_names, reference_fields, domain_nam
                 "backup_routing_mode": getattr(community, "backup_routing_mode", None),
                 "backup_meshed_in_center": getattr(community, "backup_meshed_in_center", None),
                 "backup_route_through_center": getattr(community, "backup_route_through_center", None),
+                "backup_key_exchange_links": getattr(community, "raw_extra", {}).get("backup-key-exchange-links"),
+                "backup_ike_proposal_evidence": getattr(community, "raw_extra", {}).get("backup-ike-proposal-evidence"),
                 "community_uid": view.community_uid,
                 "gateways": ref_names(view.member_gateways),
                 "clusters": ref_names(view.member_clusters),

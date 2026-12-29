@@ -104,6 +104,17 @@ def _read_selected(name, selected):
 
 def read_checkpoint_backup(stream: BinaryIO) -> CollectedSource:
     """Read a TGZ or ZIP container without restoring or extracting its members."""
+    source, _bundle = _read_checkpoint_backup(stream, serialize=True)
+    return source
+
+
+def read_checkpoint_backup_bundle(stream: BinaryIO) -> tuple[CollectedSource, dict]:
+    """Read a TGZ or ZIP container and return both metadata envelope and bundle dict."""
+    return _read_checkpoint_backup(stream, serialize=False)
+
+
+def _read_checkpoint_backup(stream: BinaryIO, *, serialize: bool) -> tuple[CollectedSource, dict]:
+    """Read a TGZ or ZIP container in a single pass without restoring or extracting members."""
     try:
         prefix = _read_up_to(stream, 4)
         source = _PrefixReader(prefix, stream)
@@ -113,9 +124,9 @@ def read_checkpoint_backup(stream: BinaryIO) -> CollectedSource:
                 if stream.tell() > MAX_ARCHIVE_BYTES:
                     raise CollectionError("Check Point backup exceeds the archive size limit.")
                 stream.seek(0)
-                return _read_seekable_zip(stream)
-            return _read_zip_backup(source)
-        return _read_tar_backup(source)
+                return _read_seekable_zip(stream, serialize=serialize)
+            return _read_zip_backup(source, serialize=serialize)
+        return _read_tar_backup(source, serialize=serialize)
     except (OSError, EOFError, UnicodeError, tarfile.TarError, ValueError, RecursionError, zipfile.BadZipFile) as exc:
         raise CollectionError("Invalid or unsupported Check Point backup.") from exc
 
@@ -227,7 +238,7 @@ class _EncryptedZipSpool:
         return bytes(result)
 
 
-def _read_zip_backup(stream):
+def _read_zip_backup(stream, *, serialize: bool = True):
     # ZIP needs random access. The temporary file contains only encrypted chunks.
     with tempfile.TemporaryFile() as backing:
         spool = _EncryptedZipSpool(backing)
@@ -235,10 +246,10 @@ def _read_zip_backup(stream):
         while chunk := bounded.read(64 * 1024):
             spool.append(chunk)
         spool.seal()
-        return _read_seekable_zip(spool)
+        return _read_seekable_zip(spool, serialize=serialize)
 
 
-def _read_seekable_zip(spool):
+def _read_seekable_zip(spool, *, serialize: bool = True):
     _check_zip_directory(spool)
     with zipfile.ZipFile(spool) as archive:
         selected = {}
@@ -282,7 +293,8 @@ def _read_seekable_zip(spool):
                     or not 0 < member.file_size <= MAX_ARCHIVE_BYTES):
                 raise CollectionError("Unsupported nested Check Point backup.")
             with archive.open(member) as selected_stream:
-                return replace(_read_tar_backup(selected_stream), source_name="checkpoint-backup.zip")
+                source, bundle = _read_tar_backup(selected_stream, serialize=serialize)
+                return replace(source, source_name="checkpoint-backup.zip"), bundle
         initial = inventory = None
         responses = []
         for name, member in selected.items():
@@ -298,6 +310,7 @@ def _read_seekable_zip(spool):
                 initial = value
             else:
                 inventory, responses = value
+        evidence.collect_object_candidates = inventory is None
         for prefix, scope, kind, member in native:
             if root is None or prefix != root:
                 evidence.skip("unmatched-root")
@@ -314,19 +327,17 @@ def _read_seekable_zip(spool):
             except (CollectionError, OSError, EOFError, RuntimeError, NotImplementedError,
                     zipfile.BadZipFile, zlib.error):
                 evidence.skip("unreadable-member")
-        return replace(
-            _build_source(initial, inventory, responses, evidence),
-            source_name="checkpoint-backup.zip",
-        )
+        source, bundle = _build_source(initial, inventory, responses, evidence, serialize=serialize)
+        return replace(source, source_name="checkpoint-backup.zip"), bundle
 
 
-def _read_tar_backup(stream: BinaryIO) -> CollectedSource:
+def _read_tar_backup(stream: BinaryIO, *, collect_object_candidates=True, serialize: bool = True) -> tuple[CollectedSource, dict]:
     """Read only selected regular members; never extract, execute, or restore."""
     initial = None
     inventory = None
     mgmt_responses: list[dict] = []
     seen: set[str] = set()
-    evidence = NativeEvidence()
+    evidence = NativeEvidence(collect_object_candidates=collect_object_candidates)
     try:
         with gzip.GzipFile(fileobj=_BoundedReader(stream, MAX_ARCHIVE_BYTES)) as gzip_stream:
             bounded = _BoundedReader(gzip_stream, MAX_EXPANDED_BYTES)
@@ -359,19 +370,23 @@ def _read_tar_backup(stream: BinaryIO) -> CollectedSource:
                             initial = value
                         else:
                             inventory, mgmt_responses = value
+                            evidence.collect_object_candidates = False
+                            evidence.drop_object_candidates()
             # Verify the outer gzip trailer and account for trailing expansion.
             while bounded.read(64 * 1024):
                 pass
     except (OSError, EOFError, UnicodeError, tarfile.TarError, ValueError, RecursionError) as exc:
         raise CollectionError("Invalid or unsupported Check Point backup.") from exc
 
-    return _build_source(initial, inventory, mgmt_responses, evidence)
+    return _build_source(initial, inventory, mgmt_responses, evidence, serialize=serialize)
 
 
-def _build_source(initial, inventory, mgmt_responses, evidence=None) -> CollectedSource:
+def _build_source(initial, inventory, mgmt_responses, evidence=None, *, serialize: bool = True) -> tuple[CollectedSource, dict]:
     if initial is None and inventory is None:
         raise CollectionError("No recognized Gaia configuration or management dump found in this backup.")
-    native_records = evidence.records(inventory, mgmt_responses) if evidence else []
+    native_records = evidence.records(
+        inventory or (), mgmt_responses, include_object_candidates=inventory is None
+    ) if evidence else []
     interface_counts = evidence.enrich_interfaces(mgmt_responses) if evidence else {}
     if interface_counts:
         native_records.append({
@@ -443,7 +458,8 @@ def _build_source(initial, inventory, mgmt_responses, evidence=None) -> Collecte
         parts.append(CollectionPart("backup/native-evidence", "PARTIAL", False, len(native_records)))
     parts.append(CollectionPart("backup/management-semantics", "NOT_ATTEMPTED", False))
     return CollectedSource(
-        "checkpoint", json.dumps(bundle, ensure_ascii=False, separators=(",", ":")),
+        "checkpoint",
+        json.dumps(bundle, ensure_ascii=False, separators=(",", ":")) if serialize else "",
         "checkpoint-backup.tgz", "native-backup", CollectionStatus.PARTIAL,
         metadata={"collection_scope": "native-backup-candidate"},
         parts=tuple(parts),
@@ -454,4 +470,4 @@ def _build_source(initial, inventory, mgmt_responses, evidence=None) -> Collecte
             *(("Native file evidence includes structural counts and scoped interface candidates. UID overlap does not establish policy membership.",)
               if native_records else ()),
         ),
-    )
+    ), bundle

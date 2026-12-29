@@ -403,3 +403,42 @@ end
         assert row['NAT Applicability'] == 'Applicable'
         workbook.close()
     assert analysis.extracted.config == before
+
+
+@pytest.mark.parametrize("profile", [ExcelExportProfile.FAST, ExcelExportProfile.FULL])
+def test_interface_excel_retains_frontend_hierarchy(profile):
+    source = """config system interface
+    edit "port1"
+        set vdom "root"
+        set type physical
+    next
+    edit "bond1"
+        set vdom "root"
+        set type aggregate
+        set member "port1"
+    next
+    edit "vlan10"
+        set vdom "root"
+        set interface "bond1"
+        set vlanid 10
+        set type vlan
+    next
+end
+"""
+    reporter = FortiGateSourceReporter()
+    analysis = reporter.analyze_source(source)
+    topology = {row["name"]: row for row in reporter.build_preview(analysis)["sections"]["interface_topology"]}
+    output = io.BytesIO()
+    reporter.export_excel(analysis, output, profile=profile)
+    output.seek(0)
+    workbook = load_workbook(output)
+    sheet = workbook["Interfaces"]
+    names = {row[0].value: row[0] for row in sheet.iter_rows(min_row=4)}
+    for name in ("bond1", "port1", "vlan10"):
+        cell = names[name]
+        assert cell.alignment.indent == topology[name]["topology_depth"]
+        assert sheet.row_dimensions[cell.row].outlineLevel == topology[name]["topology_depth"]
+    assert names["bond1"].row < names["port1"].row
+    assert names["bond1"].row < names["vlan10"].row
+    assert sheet.sheet_properties.outlinePr.summaryBelow is False
+    workbook.close()

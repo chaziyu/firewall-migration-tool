@@ -17,7 +17,7 @@ from ..relationships.references import (
     resolve_sdwan_service_sla,
     resolve_switch_8021x_refs,
 )
-from ..relationships.sdwan import resolve_sdwan_member_zone
+from ..relationships.sdwan import sdwan_health_values, sdwan_member_values, sdwan_rule_values, sdwan_topology_rows
 from ..relationships.vip_consumers import vip_policy_references
 from ..transform.nat import nat_modes
 from ..validation.index import ValidationIssueIndex
@@ -29,6 +29,7 @@ _INTERFACE_EXTRA_FIELDS = (
     "weight", "snmp_index", "link_up_delay", "link_down_delay",
     "dhcp_renew_time", "defaultgw", "lacp_mode", "lacp_speed",
     "aggregate_type", "management_ip", "dhcp_relay_ip",
+    "estimated_upstream_bandwidth", "estimated_downstream_bandwidth",
 )
 
 
@@ -40,6 +41,7 @@ _INTERFACE_DETAIL_FIELDS = frozenset({
     "ip_managed_by_fortiipam", "fortilink", "fortilink_split_interface",
     "fortilink_neighbor_detect", "fortilink_backup_link",
     "auto_auth_extension_device", "lacp_mode", "lacp_speed", "min_links",
+    "estimated_upstream_bandwidth", "estimated_downstream_bandwidth",
 })
 
 
@@ -146,15 +148,16 @@ def build_network_sections(
     )
     for i, (source, sdwan) in enumerate(zip(sdwan_rows, config.sdwans)):
         source["object_id"] = fortigate_owner_id("sdwan", sdwan, i)
+        source["topology_rows"] = sdwan_topology_rows(config, derived, sdwan, source["object_id"])
         for member_row, member in zip(source.get("members") or (), sdwan.members):
-            zone, resolution = resolve_sdwan_member_zone(sdwan, member)
-            member_row["effective_zone"] = zone if resolution in {"Default", "Explicit"} else None
-            member_row["zone_resolution"] = resolution
+            member_row.update(sdwan_member_values(config, derived.topology, sdwan, member))
         for health_row, health in zip(source.get("health_checks") or (), sdwan.health_checks):
+            health_row.update(sdwan_health_values(sdwan, health))
             health_row["review"] = _review(
                 _messages(issue_index, vdom=sdwan.vdom, names=(health.name,), domains=("sdwan_health_check",))
             )
-        for rule_row, rule in zip(source.get("services") or (), sdwan.services):
+        for order, (rule_row, rule) in enumerate(zip(source.get("services") or (), sdwan.services), 1):
+            rule_row.update(sdwan_rule_values(sdwan, rule, order, derived.topology.fortios_version))
             rule_row["internet_service_resolution"] = {
                 name: resolve_internet_service_name(derived.references, vdom=sdwan.vdom, name=name)[0]
                 for name in rule.internet_service_name or ()

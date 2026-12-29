@@ -8,6 +8,22 @@ SHEET_ORDER = (
 )
 
 SHEET_HEADERS = {
+    "FMC System Settings": ("Category", "Setting", "Value", "Qualifier", "Unit", "Scope", "Status",
+                            "Source Plane", "Source References"),
+    "FMC Protocol Inspection": ("Kind", "Policy", "Class", "Protocol", "Variant", "Match", "Match Mode",
+                                "Target", "Binding Scope", "Interface", "ACL Ordinal", "Source Line", "Status",
+                                "Parameter", "Value"),
+    "FMC Interface Settings": ("Interface", "Setting", "Value", "Status", "Source References"),
+    "FMC Routing Settings": ("Kind", "Context", "Statement", "Source Line", "Status"),
+    "VPN Source Evidence": ("Collection", "Name", "ID", "Source Plane", "Source Context",
+                            "Parent Topology ID", "Typed Settings", "Native Settings"),
+    "Intrusion Rule States": ("PDL ID", "PDL Name", "Source Context", "Rule UUID", "Native State",
+                              "Layer Status", "State Source UUID", "Noalert Code", "UUID Match",
+                              "Candidate Layer ID", "Candidate State", "Candidate Count", "Candidate Evidence",
+                              "Source Reference Status", "Source Reference Revision", "Match Basis",
+                              "Other Rule UUID Candidates"),
+    "Archived Objects": ("Record Kind", "Name", "Type", "Definition Type", "Source ID", "Parent ID", "Target ID",
+                         "Position", "Value", "Member Count", "Status", "Group Status", "Source Plane", "Scope", "Details"),
     "Unresolved References": ("Source Kind", "Source Name", "Source Identity", "Source Field", "Reference",
         "Expected Kinds", "Status", "Resolution", "Reason", "Domain ID", "Device ID", "Scope",
         "Source Context", "Source Evidence"),
@@ -75,13 +91,15 @@ SHEET_HEADERS = {
 }
 
 BACKUP_COLUMNS = {
-    "Access Control Rules": ("Native Rule ID", "ACL Evidence"),
-    "Addresses": ("FQDN Evidence", "LINA Description Evidence"),
+    "Zones": ("Native Zone Type",),
+    "Access Control Rules": ("Native Rule ID", "ACL Evidence", "Safe Search", "Safe Search Action (Native)",
+                             "Use Global Logging"),
+    "Addresses": ("FQDN Evidence", "LINA Description Evidence", "FQDN CLI Candidate"),
     "Address Groups": ("LINA Description Evidence",),
-    "Interfaces": ("Nameif", "MTU", "Management"),
+    "Interfaces": ("Nameif", "MTU", "Management", "Native Interface Attributes"),
     "Services": ("Source Port", "Destination Port"),
-    "Routes": ("Distance",),
-    "Access Control Policies": ("Default Settings",),
+    "Routes": ("Distance", "Native Metric"),
+    "Access Control Policies": ("Default Settings", "Native Policy Settings"),
     "NAT Rules": ("Observed Order", "Evaluation Order", "Auto NAT Original Service",
                   "Auto NAT Translated Service", "Auto NAT Service Protocol"),
 }
@@ -93,7 +111,10 @@ _BACKUP_FIRST_SHEETS = (
     "Addresses", "Address Groups", "Services", "Object Overrides",
     "Interfaces", "Zones", "Routes", "DHCP", "Inspection Policies",
 )
-BACKUP_SHEET_ORDER = (*_BACKUP_FIRST_SHEETS, *(name for name in SHEET_ORDER if name not in _BACKUP_FIRST_SHEETS))
+BACKUP_SHEET_ORDER = (*_BACKUP_FIRST_SHEETS, "FMC System Settings", "FMC Protocol Inspection",
+                      "FMC Interface Settings", "FMC Routing Settings", "Archived Objects", "VPN Source Evidence",
+                      "Intrusion Rule States",
+                      *(name for name in SHEET_ORDER if name not in _BACKUP_FIRST_SHEETS))
 
 # The first fields are stable even when a source does not report their values.
 BACKUP_REQUIRED_COLUMNS = {

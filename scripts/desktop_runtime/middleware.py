@@ -190,9 +190,11 @@ class _LazyFlaskWSGI:
 
         target = Path(payload["path"])
         fmc = environ.get("PATH_INFO") == "/_desktop_open/register-fmc"
+        tsf = environ.get("PATH_INFO") == "/_desktop_open/register-tsf"
+        local_token = tsf or environ.get("PATH_INFO") == "/_desktop_open/register-local"
         # Normal desktop authentication is injected into renderer requests.
         # Direct file registration additionally requires the native-only header.
-        if fmc:
+        if fmc or local_token:
             native = str(environ.get("HTTP_X_DESKTOP_NATIVE_TOKEN") or "")
             if (not self._require_desktop_token or not self._desktop_token or not native.isascii()
                     or environ.get("HTTP_ORIGIN") or environ.get("HTTP_SEC_FETCH_SITE")
@@ -207,7 +209,12 @@ class _LazyFlaskWSGI:
             return _json_error("404 Not Found", "File not found")
 
         try:
-            token = self._open_file_store.register_fmc(target) if fmc else self._open_file_store.register(target)
+            if fmc:
+                token = self._open_file_store.register_fmc(target)
+            elif local_token:
+                token = self._open_file_store.register_local(target, purpose="tsf" if tsf else "checkpoint")
+            else:
+                token = self._open_file_store.register(target)
         except (OSError, ValueError):
             return _json_error("400 Bad Request", "Invalid selected file")
         body = json.dumps({"token": token}).encode("utf-8")
@@ -355,7 +362,12 @@ class _LazyFlaskWSGI:
             environ["fwmigrate.authenticated_desktop"] = True
         method = str(environ.get("REQUEST_METHOD", "GET")).upper()
         path_info = str(environ.get("PATH_INFO", "/") or "/")
-        if self._open_file_store is not None and path_info in {"/_desktop_open/register", "/_desktop_open/register-fmc"}:
+        if self._open_file_store is not None and path_info in {
+            "/_desktop_open/register",
+            "/_desktop_open/register-fmc",
+            "/_desktop_open/register-local",
+            "/_desktop_open/register-tsf",
+        }:
             return self._register_desktop_open(environ, method, start_response)
         if self._open_file_store is not None and path_info.startswith("/_desktop_open/"):
             return self._serve_desktop_open(method, path_info, start_response)
@@ -363,6 +375,13 @@ class _LazyFlaskWSGI:
                 and path_info == "/api/fmc-backup/open-local" and method == "POST"
                 and self._same_origin(environ)):
             environ["fwmigrate.consume_fmc_file"] = self._open_file_store.consume_fmc
+        if (self._require_desktop_token and self._open_file_store is not None
+                and path_info == "/api/checkpoint-backup/open-local" and method == "POST"
+                and self._same_origin(environ)):
+            environ["fwmigrate.consume_local_file"] = self._open_file_store.consume_local
+        if (self._require_desktop_token and self._open_file_store is not None
+                and path_info == "/api/tsf/open-local" and method == "POST" and self._same_origin(environ)):
+            environ["fwmigrate.consume_tsf_file"] = lambda token: self._open_file_store.consume_local(token, purpose="tsf")
         if path_info == "/_desktop_transfer/register":
             return self._register_desktop_transfer(environ, method, start_response)
         if path_info.startswith("/_desktop_transfer/"):

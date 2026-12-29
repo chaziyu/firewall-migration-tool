@@ -143,7 +143,7 @@ def test_policy_section_preserves_rows_and_can_restore_source(vendor, fixture):
             "access-list OUT_IN extended permit tcp any object WEB eq 443",
             "access-group OUT_IN in interface outside",
         )).encode(),
-        {"addresses", "policies", "source_inventory"},
+        {"addresses", "policies", "source_inventory", "extraction_coverage"},
     ),
     (
         "cisco_ftd",
@@ -170,7 +170,7 @@ def test_policy_section_preserves_rows_and_can_restore_source(vendor, fixture):
                 }],
             }],
         }).encode(),
-        {"policies", "addresses", "security_zones", "access_control_policies"},
+        {"policies", "addresses", "security_zones", "access_control_policies", "source_inventory", "extraction_coverage"},
     ),
     (
         "checkpoint",
@@ -205,7 +205,7 @@ def test_policy_section_preserves_rows_and_can_restore_source(vendor, fixture):
                 }},
             ],
         }).encode(),
-        {"policies", "addresses"},
+        {"policies", "addresses", "source_inventory", "extraction_coverage"},
     ),
 ])
 def test_multivendor_progressive_policy_preview_matches_full_and_restores(vendor, filename, source, expected_deferred):
@@ -226,26 +226,21 @@ def test_multivendor_progressive_policy_preview_matches_full_and_restores(vendor
 
     restored_client = create_app({"TESTING": True}).test_client()
     for section, count in deferred.items():
-        is_asa_inventory = vendor == "cisco_asa" and section == "source_inventory"
-        if is_asa_inventory:
-            assert initial["inventory"] == []
-            expected_rows = full["inventory"]
+        if vendor == "cisco_ftd" and section in {"access_control_policies", "security_zones"}:
+            assert section not in initial["sections"]
         else:
-            if vendor == "cisco_ftd" and section in {"access_control_policies", "security_zones"}:
-                assert section not in initial["sections"]
-            else:
-                assert initial["sections"][section] == []
-            expected_rows = full["sections"][section]
+            assert initial["sections"][section] == []
+        expected_rows = full["sections"][section]
         assert count == len(expected_rows) > 0
         request = {"source_vendor": vendor, "source_digest": initial["source_digest"], "section": section}
         response = client.post("/api/preview/section", json=request)
         assert response.status_code == 200
         rows = response.get_json()["rows"]
         assert rows == expected_rows
-        if is_asa_inventory:
-            initial["inventory"] = rows
-        else:
-            initial["sections"][section] = rows
+        initial["sections"][section] = rows
+        if vendor == "cisco_asa" and section == "source_inventory":
+            # The legacy top-level inventory is retained for older consumers.
+            initial["inventory"] = full["inventory"]
 
         assert restored_client.post("/api/preview/section", json=request).status_code == 410
         request.pop("source_digest")
@@ -292,7 +287,7 @@ def test_juniper_deferred_preview_loads_large_sections_from_cached_analysis():
 
     full, initial = preview(), preview(defer_details="true")
     deferred = initial["deferred_sections"]
-    assert set(deferred) == {"addresses", "address_groups", "policies", "source_inventory",
+    assert set(deferred) == {"addresses", "address_groups", "policies", "source_inventory", "extraction_coverage",
                              "effective_objects", "inheritance", "group_inheritance", "detailed_provenance",
                              "services", "service_groups", "idp_rules", "utm_profiles",
                              "juniper_firewall_filters", "juniper_nat_pools", "juniper_dhcp_pools"}
@@ -310,8 +305,8 @@ def test_juniper_deferred_preview_loads_large_sections_from_cached_analysis():
                          "section": "source_inventory"}
     inventory = client.post("/api/preview/section", json=inventory_request)
     assert inventory.status_code == 200
-    assert inventory.get_json()["rows"] == full["inventory"]
-    assert deferred["source_inventory"] == len(full["inventory"])
+    assert inventory.get_json()["rows"] == full["sections"]["source_inventory"]
+    assert deferred["source_inventory"] == len(full["sections"]["source_inventory"])
     for section in ("effective_objects", "inheritance", "group_inheritance", "detailed_provenance"):
         assert initial["sections"][section] == []
         request = {"source_vendor": "juniper_srx", "source_digest": initial["source_digest"], "section": section}

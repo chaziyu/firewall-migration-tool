@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
+from ..model.policy import CiscoFTDAccessControlRule
+
 
 class FTDReferenceKind(str, Enum):
     NETWORK_ADDRESS = "NETWORK_ADDRESS"
@@ -132,6 +134,14 @@ class FTDReferenceResolver:
         ident = ref_id or ref_name
         index = self.by_id if ref_id else self.by_name
         candidates = [(kind, item) for kind in kinds for item in index.get((domain, kind, ident), ())]
+        if (not candidates and ref_id and kinds == (FTDReferenceKind.APPLICATION,)
+                and owner.source_plane == "fmc-backup" and isinstance(domain, tuple)):
+            # Native application catalogs are revision-wide. Only explicitly marked
+            # catalog records may cross a domain boundary within this revision.
+            catalog_scope = (domain[0], domain[1], None)
+            candidates = [(FTDReferenceKind.APPLICATION, item)
+                          for item in self.by_id.get((catalog_scope, FTDReferenceKind.APPLICATION, ref_id), ())
+                          if item.source_attributes.get("catalog_scope") == "REVISION"]
         device = scope or (owner.device_id if owner.source_plane.startswith("fmc-backup") else None)
         if (not candidates and ref_id and scope and kinds == (FTDReferenceKind.INTERFACE,)
                 and owner.source_plane == "fmc-backup"):
@@ -167,6 +177,15 @@ class FTDReferenceResolver:
             return
         if ref_id is None and ref_name and ref_name.casefold() in special:
             return
+        if (owner.source_plane == "fmc-backup" and field_name == "base_policy"
+                and ref_id and ref_id == owner.source_id):
+            self.issues.append(FTDReferenceIssue(
+                owner.name, field_name, ref_id, owner.source_plane, owner.source_context,
+                owner.domain_id, "UNVERIFIED", ref_id, ref_name,
+                tuple(kind.value for kind in kinds), (), scope, "self-reference",
+                owner_id=owner.source_id, device_id=owner.device_id,
+                source_evidence=self._evidence(owner, value)))
+            return
         if getattr(value, "source_attributes", {}).get("device_scope_unverified"):
             self.issues.append(FTDReferenceIssue(
                 owner.name, field_name, ref_id or ref_name or "", owner.source_plane,
@@ -200,7 +219,13 @@ class FTDReferenceResolver:
                 "kind": actual_kind.value,
                 "target_id": match.source_id,
                 "target_name": match.name,
+                "target_domain_id": match.domain_id,
+                "target_device_id": match.device_id,
+                "target_source_context": match.source_context,
+                "target_name_explicit": match.source_attributes.get("source_name_explicit", True),
                 "target_definition_complete": match.source_attributes.get("definition_complete"),
+                **({"owner_section": "policies"} if owner.source_plane.startswith("fmc-backup")
+                   and isinstance(owner, CiscoFTDAccessControlRule) else {}),
             })
             if relationship_type:
                 self.identity_relationships.append({

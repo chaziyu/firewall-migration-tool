@@ -17,8 +17,10 @@ import { getDesktopApi } from '../../platform/desktop/bridge'
 import { acceptsReadSourceFile, detectUploadKind, readSourceFileAccept, readSourceVendor, type ReadSourceChoice } from './autoDetect'
 import { CHECKPOINT_BACKUP_MAX_BYTES } from './checkpointBackupApi'
 import { FileUpload, SelectedFileCard } from './FileUpload'
-import { FmcBackupSelection, type FmcSelectionState } from './FmcBackupSelection'
+import type { ArchiveProgress } from './archiveProgress'
+import type { FmcSelectionState } from './FmcBackupSelection'
 import { FMC_BACKUP_MAX_BYTES, type FmcBackupCatalog } from './fmcBackupApi'
+const FmcBackupSelection = lazy(() => import('./FmcBackupSelection').then((m) => ({ default: m.FmcBackupSelection })))
 import type { CollectionResult } from './LiveCollection'
 import type { SourceVendor, SourceVendorOption } from './types'
 import { VendorSelect } from './VendorSelect'
@@ -39,7 +41,7 @@ export type SourceIntakeViewProps = {
   onOpenNativeBackup?: () => Promise<void>
   loading: boolean
   error: string | null
-  tsfProgress: { progress: number; message: string; indeterminate?: boolean; cancelling?: boolean } | null
+  tsfProgress: ArchiveProgress | null
   backupCatalog?: FmcBackupCatalog | null
   onSelectBackup?: (archiveId: string, revision: string, cliMember?: string) => Promise<void>
   backupSelection: FmcSelectionState | null
@@ -106,7 +108,7 @@ export function SourceIntakeView({
   const fmcLimit = fmcBackupMaxBytes ?? FMC_BACKUP_MAX_BYTES
   const cpLimit = checkpointBackupMaxBytes ?? Math.min(CHECKPOINT_BACKUP_MAX_BYTES, maxConfigUploadBytes)
   const tsfLimit = tsfMaxZipMb * 1024 * 1024
-  const fileSelectionDisabled = browserRuntime ? backendStartupState === 'failed' : backendStartupState !== 'ready'
+  const fileSelectionDisabled = backendStartupState === 'failed'
   const fortigatePairs = SUPPORTED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'fortigate')
   const paloAltoPairs = SUPPORTED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'palo_alto')
   const ciscoAsaPairs = SUPPORTED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'cisco_asa')
@@ -150,9 +152,9 @@ export function SourceIntakeView({
 
   if (view === 'report') {
     const archiveStatus = (fallback: string, canCancel: boolean) => <>
-      {tsfProgress && !tsfProgress.indeterminate
-        ? <LinearProgress value={tsfProgress.progress} label="Archive processing" detail={tsfProgress.message} />
-        : <LoadingState label={tsfProgress?.message ?? fallback} />}
+      {tsfProgress
+        ? <LinearProgress value={tsfProgress.indeterminate ? null : tsfProgress.progress} label={tsfProgress.message} />
+        : <LoadingState label={fallback} />}
       {canCancel && <Button type="button" variant="secondary" size="compact" disabled={tsfProgress?.cancelling} onClick={onCancelArchive}>Cancel</Button>}
     </>
     if (backupCatalog && (file || nativeArchiveName) && onSelectBackup && fmcEnabled) {
@@ -161,17 +163,19 @@ export function SourceIntakeView({
           {nativeArchiveName ? <SelectedFileCard name={nativeArchiveName}
             description={backupCatalog.archive_groups + ' archive groups · ' + backupCatalog.revisions.length + ' revisions'}
             disabled={loading} onReplace={onOpenNativeBackup ? () => void onOpenNativeBackup() : undefined}
-            onRemove={() => onSelectFile(null, false)}>{loading ? archiveStatus('Processing archive…', true) : null}</SelectedFileCard>
+            onRemove={() => onSelectFile(null, false)} />
             : <FileUpload file={file} onChange={next => onSelectFile(next, false)} browserPicker disabled={loading || fileSelectionDisabled}
               onBrowse={nativeFmcAvailable ? onOpenNativeBackup : undefined} accept=".tar"
               validateFile={selected => acceptsReadSourceFile('fmc_backup', selected.name) ? null : 'Choose an FMC .tar backup.'}
               maxBytes={fmcLimit}
               description={backupCatalog.archive_groups + ' archive groups · ' + backupCatalog.revisions.length + ' revisions'}>
-              {loading ? archiveStatus('Processing archive…', true) : null}
             </FileUpload>}
           {error && <ErrorBanner message={error} />}
-          <FmcBackupSelection key={backupCatalog.backup_id} catalog={backupCatalog} selection={backupSelection}
-            onChange={onBackupSelectionChange} onSelect={onSelectBackup} loading={loading} />
+          <Suspense fallback={<LoadingState label="Loading FMC backup selector…" />}>
+            <FmcBackupSelection key={backupCatalog.backup_id} catalog={backupCatalog} selection={backupSelection}
+              onChange={onBackupSelectionChange} onSelect={onSelectBackup} loading={loading}
+              progress={loading ? archiveStatus('Reading selected firewall…', true) : null} />
+          </Suspense>
         </section>
       )
     }
@@ -179,8 +183,8 @@ export function SourceIntakeView({
       <section key="report" id="source-configuration" className="source-configuration fw-landing-panel fw-panel-enter" aria-label="Source configuration">
         <p className="fw-landing-desc">{browserRuntime ? 'Inspect and audit firewall configurations or backup archives locally.' : 'Inspect and audit firewall configurations or archives.'}</p>
 
-        {browserRuntime && backendStartupState === 'starting' && !loading && <p className="fw-landing-desc" role="status">Starting local runtime… You can select a file now.</p>}
-        {backendStartupState !== 'ready' && !(browserRuntime && backendStartupState === 'starting') && (
+        {backendStartupState === 'starting' && !loading && <p className="fw-landing-desc" role="status">Starting local runtime… You can select a file now.</p>}
+        {backendStartupState === 'failed' && (
           <AlertBox tone={backendStartupState === 'failed' ? 'warn' : 'info'} title={backendStartupState === 'failed' ? 'Backend unavailable' : 'Starting local backend'}>
             <p>{backendStartupState === 'failed'
               ? (browserRuntime ? 'The local runtime failed. Retry to reload the application.' : 'Configuration analysis is unavailable. Retry the authenticated backend connection to continue.')
@@ -323,8 +327,8 @@ export function SourceIntakeView({
         </div>
       </div>
 
-      {browserRuntime && backendStartupState === 'starting' && !loading && <p className="fw-landing-desc" role="status">Starting local runtime… You can select a file now.</p>}
-      {backendStartupState !== 'ready' && !(browserRuntime && backendStartupState === 'starting') && (
+      {backendStartupState === 'starting' && !loading && <p className="fw-landing-desc" role="status">Starting local runtime… You can select a file now.</p>}
+      {backendStartupState === 'failed' && (
         <AlertBox tone={backendStartupState === 'failed' ? 'warn' : 'info'} title={backendStartupState === 'failed' ? 'Backend unavailable' : 'Starting local backend'}>
           <p>{backendStartupState === 'failed'
             ? (browserRuntime ? 'The local runtime failed. Retry to reload the application.' : 'Migration preparation needs a ready backend connection. Retry before selecting a source configuration.')

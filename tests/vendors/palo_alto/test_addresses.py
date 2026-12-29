@@ -147,7 +147,7 @@ def test_named_network_addresses_remain_source_only_review_without_mutating_sour
         output = io.BytesIO()
         reporter.export_excel(analysis, output, profile=profile)
         workbook = load_workbook(output, read_only=True)
-        rows = list(workbook["Virtual Router Routes"].values)
+        rows = list(workbook["Static Routes - VR"].values)
         route = dict(zip(rows[2], rows[3]))
         assert route["Destination"] == "route-network"
         assert "named network address" in route["Review Reasons"]

@@ -35,10 +35,10 @@ set "INTERACTIVE=1"
 echo.
 echo Firewall Migration Tool - Desktop Release
 echo.
-echo   1. Build and publish (replace current tag if it exists)
-echo   2. Build only (no publication)
-echo   3. Publish prepared build (replace current tag if it exists)
-echo   4. Dry run (validate without publishing)
+echo   1. Build and publish - strict release validation
+echo   2. Build only - allow local changes
+echo   3. Publish prepared build - verify release provenance
+echo   4. Dry run - validate release readiness
 echo   0. Exit
 echo.
 choice /c 12340 /n /m "Select an option: "

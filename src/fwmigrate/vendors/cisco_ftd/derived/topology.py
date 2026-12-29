@@ -24,6 +24,9 @@ def collect_nat_rules(config: CiscoFTDConfig) -> list[tuple[Any, Any, str]]:
 def resolve_nat_and_routing(resolver: FTDReferenceResolver, config: CiscoFTDConfig, nat_rules: list[tuple[Any, Any, str]]) -> None:
     resolve = resolver.resolve
     for _policy, rule, kind in nat_rules:
+        if rule.source_plane == "fmc-backup-vms":
+            # Snapshot bindings were resolved in the snapshot's numeric namespace.
+            continue
         if rule.source_plane == "fmc-backup-lina":
             # Resolve only within the selected LINA namespace. Interface names
             # and native FMC identities have no verified crosswalk.
@@ -73,6 +76,8 @@ def resolve_nat_and_routing(resolver: FTDReferenceResolver, config: CiscoFTDConf
                     resolve(rule, field_name, value, SERVICE_KINDS)
 
     for route in config.routes:
+        if route.source_plane == "fmc-backup-vms":
+            continue
         virtual_router = route.virtual_router_ref or route.virtual_router
         if virtual_router:
             resolve(
@@ -401,20 +406,25 @@ def build_nat_relationships(nat_rules: list[tuple[Any, Any, str]]) -> tuple[dict
 
 
 def build_vpn_relationships(config: CiscoFTDConfig) -> tuple[dict[str, Any], ...]:
+    def belongs(item, vpn):
+        return (item.source_attributes.get("parent_topology_id") == vpn.source_id
+                and (config.source_plane != "fmc-backup"
+                     or (item.source_plane, item.source_context) == (vpn.source_plane, vpn.source_context)))
+
     return tuple(
         {
             "topology": vpn.name,
             "endpoints": [
-                item.name for item in config.s2s_vpn_endpoints if item.source_attributes.get("parent_topology_id") == vpn.source_id
+                item.name for item in config.s2s_vpn_endpoints if belongs(item, vpn)
             ],
             "ike_settings": [
-                item.name for item in config.s2s_ike_settings if item.source_attributes.get("parent_topology_id") == vpn.source_id
+                item.name for item in config.s2s_ike_settings if belongs(item, vpn)
             ],
             "ipsec_settings": [
-                item.name for item in config.s2s_ipsec_settings if item.source_attributes.get("parent_topology_id") == vpn.source_id
+                item.name for item in config.s2s_ipsec_settings if belongs(item, vpn)
             ],
             "advanced_settings": [
-                item.name for item in config.s2s_advanced_settings if item.source_attributes.get("parent_topology_id") == vpn.source_id
+                item.name for item in config.s2s_advanced_settings if belongs(item, vpn)
             ],
         }
         for vpn in config.s2s_vpn_topologies

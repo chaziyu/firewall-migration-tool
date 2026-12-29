@@ -8,6 +8,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 from .fast_xlsx import FastCell, FastWorksheet, _fast_xlsx_native
 from .options import ExcelReportLimitError
+from .excel_topology import configure_topology_sheet, style_topology_row
 from .cell_values import excel_safe_value as excel_safe_value
 
 MAX_REPORT_ROWS = 1_048_576
@@ -347,10 +348,13 @@ def extraction_report_value(sheet_name, header, value):
     return value
 
 
-def append_report_row(sheet, values) -> None:
+def append_report_row(sheet, values, *, topology=None) -> None:
     """Append vendor-owned values to either a normal or streaming worksheet."""
     count = getattr(sheet, "_report_row_count", 0)
     values = tuple(values)
+    if count == 0 and sheet.title == "Interfaces":
+        configure_topology_sheet(sheet)
+        sheet._report_topology_headers = values
     if sheet.title in {"Source Inventory", "Extraction Coverage"}:
         if count == 0:
             sheet._report_extraction_headers = values
@@ -371,6 +375,8 @@ def append_report_row(sheet, values) -> None:
         row = sheet._current_row + 1
         check_report_dimensions(row, len(values))
         values = tuple(report_cell_value(sheet, row, column, value) for column, value in enumerate(values, 1))
+        if topology is not None:
+            values = style_topology_row(sheet, row, sheet._report_topology_headers, values, topology)
         sheet.append(values)
         sheet._report_row_count = count + 1
         return
@@ -415,6 +421,8 @@ def append_report_row(sheet, values) -> None:
             from .engineer_excel import style_severity
             values = list(values)
             style_severity(sheet, values, headers)
+        if topology is not None:
+            values = style_topology_row(sheet, row, sheet._report_topology_headers, values, topology)
         sheet.append(values)
     sheet._report_row_count = count + 1
 
@@ -433,7 +441,8 @@ def write_compact_report_sheet(workbook, name, headers, rows, *, required=(), fo
             sheet.column_dimensions[get_column_letter(column)].hidden = True
     append_report_row(sheet, tuple(headers[index] for index in indices))
     for record in records:
-        append_report_row(sheet, tuple(format_value(record[index]) for index in indices))
+        append_report_row(sheet, tuple(format_value(record[index]) for index in indices),
+                          topology=getattr(record, "topology", None))
     return sheet
 
 

@@ -17,6 +17,8 @@ from typing import BinaryIO
 from fwmigrate.collection.contracts import CollectionError
 
 from .backup_kernels import NATIVE
+from .backup_native_objects import NativeObjectScanner
+from .backup_sqlite_evidence import NativeSQLiteError, read_native_sqlite
 from .backup_native_interfaces import (
     MAX_NATIVE_INTERFACE_RECORDS, NativeInterfaceScanner, reconcile_native_interfaces,
 )
@@ -26,6 +28,8 @@ MAX_NATIVE_TOTAL_BYTES = 512 * 1024**2
 MAX_NATIVE_MEMBERS = 256
 MAX_NATIVE_UIDS = 250_000
 MAX_NATIVE_RULE_UIDS = 20_000
+MAX_NATIVE_OBJECT_CANDIDATES = 15_000
+MAX_NATIVE_OBJECT_REFERENCES = 100_000
 _MAX_LINE_BYTES = 64 * 1024
 _CHUNK = 64 * 1024
 _PATH = re.compile(r"(?:^|/)(var/opt/[^/]+/fw1/(?:conf|database)/)(.+)$")
@@ -66,7 +70,8 @@ def native_member(name: str) -> tuple[str, str, str] | None:
         return None
     prefix, relative = match.groups()
     directory, _, leaf = relative.rpartition("/")
-    kind = _KINDS.get(leaf.lower())
+    kind = ("sqlite-updb" if relative.lower() == "local.updb.sqlite" and prefix.endswith("/database/")
+            else _KINDS.get(leaf.lower()))
     if not kind:
         return None
     base = name[:match.start(1)]
@@ -85,6 +90,8 @@ class _Evidence:
     interface_rows: dict | None = None
     interface_skips: dict | None = None
     interface_counts: dict | None = None
+    object_candidates: list[dict] | None = None
+    object_candidate_counts: dict | None = None
 
 
 class _RuleUIDScanner:
@@ -171,7 +178,9 @@ class _RuleUIDScanner:
 
 def _read_evidence(stream: BinaryIO, size: int, uid_budget: int,
                    rule_uid_budget: int | None = None,
-                   interface_budget: int | None = None) -> _Evidence:
+                   interface_budget: int | None = None,
+                   object_budget: int | None = None,
+                   object_reference_budget: int = MAX_NATIVE_OBJECT_REFERENCES) -> _Evidence:
     digest = hashlib.sha256()
     fields: Counter = Counter()
     uids: set[bytes] = set()
@@ -182,6 +191,9 @@ def _read_evidence(stream: BinaryIO, size: int, uid_budget: int,
     native_syntax = None
     rule_scan = _RuleUIDScanner(rule_uid_budget) if rule_uid_budget is not None else None
     interface_scan = NativeInterfaceScanner(interface_budget) if interface_budget is not None else None
+    object_scan = (NativeObjectScanner(object_budget, rules=rule_uid_budget is not None,
+                                       reference_budget=object_reference_budget)
+                   if object_budget is not None else None)
 
     def consume(line):
         nonlocal uid_complete
@@ -221,6 +233,8 @@ def _read_evidence(stream: BinaryIO, size: int, uid_budget: int,
         digest.update(chunk)
         if interface_scan is not None:
             interface_scan.consume_bytes(chunk)
+        if object_scan is not None:
+            object_scan.consume(chunk)
         if native_syntax is None and chunk.strip():
             native_syntax = chunk.lstrip().startswith(b"(")
         lines = (pending + chunk).split(b"\n")
@@ -238,16 +252,41 @@ def _read_evidence(stream: BinaryIO, size: int, uid_budget: int,
         rule_scan.finish()
     if interface_scan is not None:
         interface_scan.finish()
+    if object_scan is not None:
+        object_scan.finish()
     return _Evidence(digest.digest(), fields, uids if uid_complete else None, size, bool(native_syntax),
                      rule_scan.uids if rule_scan is not None else None,
                      interface_scan.rows if interface_scan is not None else None,
                      dict(interface_scan.skips) if interface_scan is not None else None,
-                     dict(interface_scan.counts) if interface_scan is not None else None)
+                     dict(interface_scan.counts) if interface_scan is not None else None,
+                     object_scan.rows if object_scan is not None and not object_scan.invalid else None,
+                     dict(object_scan.counts) if object_scan is not None else None)
+
+
+def _read_sqlite_evidence(stream, size, uid_budget, object_budget, reference_budget):
+    data = bytearray()
+    while len(data) < size:
+        chunk = stream.read(min(_CHUNK, size - len(data)))
+        if not chunk:
+            raise CollectionError("Incomplete Check Point native evidence.")
+        data.extend(chunk)
+    digest = hashlib.sha256(data).digest()
+    rows, counts = read_native_sqlite(bytes(data), object_budget, reference_budget)
+    uids = {row["uid"].encode("ascii") for row in rows if row.get("uid")}
+    return _Evidence(digest, Counter({"structured_records": len(rows)}),
+                     uids if len(uids) <= uid_budget else None, size, True,
+                     object_candidates=rows, object_candidate_counts=counts)
 
 
 def _recognized(kind: str, evidence: _Evidence) -> bool:
     if not evidence.native_syntax:
         return False
+    if kind == "sqlite-updb":
+        return True
+    if kind == "rulebases" and evidence.fields["rule"] and evidence.fields["disabled"]:
+        # Some native rulebase files omit a type field on the outer frame.
+        # This recognizes structural evidence only, not policy membership.
+        return True
     markers = {
         "objects": ("network_objects", "services"),
         "legacy-objects": ("type",),
@@ -262,7 +301,8 @@ def _recognized(kind: str, evidence: _Evidence) -> bool:
 class NativeEvidence:
     """Collect bounded, scoped evidence without retaining native text."""
 
-    def __init__(self):
+    def __init__(self, *, collect_object_candidates=True):
+        self.collect_object_candidates = collect_object_candidates
         self._members: dict[str, dict[str, _Evidence]] = {}
         self._seen: set[tuple[str, str]] = set()
         self._copies: Counter = Counter()
@@ -270,6 +310,8 @@ class NativeEvidence:
         self._uid_count = 0
         self._rule_uid_count = 0
         self._interface_count = 0
+        self._object_candidate_count = 0
+        self._object_reference_count = 0
         self._skipped: Counter = Counter()
         self._blocked: set[tuple[str, str]] = set()
         self._count = 0
@@ -277,6 +319,24 @@ class NativeEvidence:
     def skip(self, reason: str) -> None:
         # Reasons are fixed labels supplied by the archive reader.
         self._skipped[reason] += 1
+
+    def drop_object_candidates(self) -> None:
+        """Release non-SQLite native object candidates once a management dump is found."""
+        seen = set()
+        for members in self._members.values():
+            for kind, evidence in members.items():
+                if kind == "sqlite-updb" or evidence.object_candidates is None:
+                    continue
+                key = (kind, evidence.digest)
+                if key not in seen:
+                    seen.add(key)
+                    self._object_candidate_count = max(0, self._object_candidate_count - len(evidence.object_candidates))
+                    self._object_reference_count = max(
+                        0,
+                        self._object_reference_count - (evidence.object_candidate_counts or {}).get("reference_occurrences", 0),
+                    )
+                evidence.object_candidates = None
+                evidence.object_candidate_counts = None
 
     def add(self, scope: str, kind: str, size: int, stream: BinaryIO) -> None:
         self._count += 1
@@ -293,6 +353,9 @@ class NativeEvidence:
                 self._rule_uid_count -= len(old.rule_uids or ())
                 self._interface_count -= len(old.interface_rows or ())
                 self._copies[kind, old.digest] -= 1
+                if not self._copies[kind, old.digest] and old.object_candidates is not None:
+                    self._object_candidate_count -= len(old.object_candidates)
+                    self._object_reference_count -= (old.object_candidate_counts or {}).get("reference_occurrences", 0)
             self._blocked.add(key)
             self.skip("duplicate-scope-member")
             return
@@ -300,12 +363,51 @@ class NativeEvidence:
         rule_budget = MAX_NATIVE_RULE_UIDS - self._rule_uid_count if kind in _RULE_KINDS else None
         uid_budget = MAX_NATIVE_UIDS - self._uid_count
         interface_budget = MAX_NATIVE_INTERFACE_RECORDS - self._interface_count if kind == "objects" else None
+        object_budget = (MAX_NATIVE_OBJECT_CANDIDATES - self._object_candidate_count
+                         if kind == "sqlite-updb" or (self.collect_object_candidates
+                         and (kind == "objects" or kind in _RULE_KINDS))
+                         else None)
+        reference_budget = MAX_NATIVE_OBJECT_REFERENCES - self._object_reference_count
         # Buffer at most one already-size-bounded member only when a same-size
         # candidate exists. Never retain native text after this call.
         candidates = [previous for members in self._members.values()
                       if (previous := members.get(kind)) is not None and previous.size == size
                       and previous.uids is not None
                       and (rule_budget is None or previous.rule_uids is not None)]
+        evidence = None
+        def read_member(source):
+            if kind == "sqlite-updb":
+                return _read_sqlite_evidence(source, size, uid_budget, object_budget, reference_budget)
+            return _read_evidence(source, size, uid_budget, rule_budget, interface_budget,
+                                  object_budget, reference_budget)
+
+        try:
+            evidence = self._read_member_with_copies(stream, size, candidates, uid_budget, rule_budget,
+                                                     interface_budget, read_member)
+        except NativeSQLiteError as exc:
+            self.skip(str(exc))
+            return
+        if not _recognized(kind, evidence):
+            self.skip("unrecognized-structure")
+            return
+        if evidence.uids is None:
+            self.skip("identity-comparison-limit")
+        self._uid_count += len(evidence.uids or ())
+        self._rule_uid_count += len(evidence.rule_uids or ())
+        self._interface_count += len(evidence.interface_rows or ())
+        if not self._copies[(kind, evidence.digest)]:
+            self._object_candidate_count += len(evidence.object_candidates or ())
+            if evidence.object_candidates is not None:
+                self._object_reference_count += (evidence.object_candidate_counts or {}).get("reference_occurrences", 0)
+        if kind == "objects" and evidence.interface_rows is None:
+            self.skip("interface-evidence-incomplete")
+        if kind in _RULE_KINDS and evidence.rule_uids is None:
+            self.skip("rule-order-comparison-limit")
+        self._members.setdefault(scope, {})[kind] = evidence
+        self._copies[(kind, evidence.digest)] += 1
+
+    @staticmethod
+    def _read_member_with_copies(stream, size, candidates, uid_budget, rule_budget, interface_budget, read_member):
         evidence = None
         if candidates:
             with io.BytesIO() as temporary:
@@ -334,27 +436,16 @@ class NativeEvidence:
                             and len(previous.interface_rows) <= interface_budget else None,
                             previous.interface_skips,
                             previous.interface_counts,
+                            previous.object_candidates,
+                            previous.object_candidate_counts,
                         )
                         break
                 if evidence is None:
                     temporary.seek(0)
-                    evidence = _read_evidence(temporary, size, uid_budget, rule_budget, interface_budget)
+                    evidence = read_member(temporary)
         else:
-            evidence = _read_evidence(stream, size, uid_budget, rule_budget, interface_budget)
-        if not _recognized(kind, evidence):
-            self.skip("unrecognized-structure")
-            return
-        if evidence.uids is None:
-            self.skip("identity-comparison-limit")
-        self._uid_count += len(evidence.uids or ())
-        self._rule_uid_count += len(evidence.rule_uids or ())
-        self._interface_count += len(evidence.interface_rows or ())
-        if kind == "objects" and evidence.interface_rows is None:
-            self.skip("interface-evidence-incomplete")
-        if kind in _RULE_KINDS and evidence.rule_uids is None:
-            self.skip("rule-order-comparison-limit")
-        self._members.setdefault(scope, {})[kind] = evidence
-        self._copies[(kind, evidence.digest)] += 1
+            evidence = read_member(stream)
+        return evidence
 
     @staticmethod
     def _rule_placements(responses):
@@ -421,7 +512,7 @@ class NativeEvidence:
                 counts["nonascending_groups"] += 1
         return dict(counts)
 
-    def records(self, inventory=(), responses=()) -> list[dict]:
+    def records(self, inventory=(), responses=(), *, include_object_candidates=False) -> list[dict]:
         result = []
         management_domains = {}
         rule_placements, rule_groups = self._rule_placements(responses)
@@ -488,6 +579,50 @@ class NativeEvidence:
                             len(evidence.rule_uids) if evidence.rule_uids is not None else None
                         ),
                     } if kind in _RULE_KINDS else {}),
+                })
+        if include_object_candidates or any("sqlite-updb" in members for members in self._members.values()):
+            seen = set()
+            candidate_counts = Counter()
+            text_ids = defaultdict(list)
+            if include_object_candidates:
+                for index, (scope, members) in enumerate(self._members.items(), 1):
+                    evidence = members.get("objects")
+                    if evidence and evidence.object_candidates is not None:
+                        suite = scope.rsplit("/fw1/", 1)[0]
+                        for row in evidence.object_candidates:
+                            if row.get("uid"):
+                                text_ids[(suite, row["uid"])].append((index, row.get("name")))
+            for index, (scope, members) in enumerate(self._members.items(), 1):
+                for kind, evidence in members.items():
+                    if (kind != "sqlite-updb" and (not include_object_candidates or kind not in {"objects"} | _RULE_KINDS)
+                            or (kind, evidence.digest) in seen):
+                        continue
+                    seen.add((kind, evidence.digest))
+                    candidate_counts.update(evidence.object_candidate_counts or {})
+                    if evidence.object_candidates is None:
+                        candidate_counts["incomplete_members"] += 1
+                        result.append({
+                            "type": "backup-native-evidence-diagnostics",
+                            "name": f"Native backup scope {index} - {kind} candidates",
+                            "counts": evidence.object_candidate_counts or {},
+                            "semantics": "incomplete-native-object-scan",
+                        })
+                        continue
+                    for row in evidence.object_candidates:
+                        item = {**row, "native_scope_number": index,
+                                "byte_identical_copies": self._copies[(kind, evidence.digest)]}
+                        if kind == "sqlite-updb" and text_ids and row.get("uid"):
+                            matches = text_ids.get((scope.rsplit("/fw1/", 1)[0], row["uid"]), ())
+                            item["native_text_uid_comparison"] = {
+                                "candidate_count": len(matches),
+                                "same_name_count": sum(name == row.get("name") for _, name in matches),
+                                "semantics": "same-suite-uid-only",
+                            }
+                        result.append(item)
+            if candidate_counts:
+                result.append({
+                    "type": "backup-native-candidate-coverage", "name": "Native candidate coverage",
+                    "counts": dict(candidate_counts), "semantics": "structural-candidates-only",
                 })
         return result
 

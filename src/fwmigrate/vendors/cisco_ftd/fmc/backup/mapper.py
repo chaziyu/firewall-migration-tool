@@ -13,14 +13,15 @@ from uuid import UUID
 
 from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from .field_coverage import FieldCoverage, SELECTORS
-from .metadata import DeploymentMetadata
+from .metadata import DeploymentMetadata, safe_backup_description
+from .url_values import archived_url_literal
 from ...model import (
     CiscoFTDAccessControlPolicy, CiscoFTDAccessControlRule, CiscoFTDAccessControlDefaultAction,
     CiscoFTDCollectionMetadata, CiscoFTDCollectionPart, CiscoFTDConfig,
     CiscoFTDDeviceInterface, CiscoFTDNetworkAddress, CiscoFTDNetworkGroup,
     CiscoFTDPortObjectGroup, CiscoFTDProtocolPortObject, CiscoFTDReference,
     CiscoFTDSecurityZone, CiscoFTDURLCategory, CiscoFTDManagementSetting,
-    CiscoFTDAccessControlLoggingSetting, CiscoFTDSecurityIntelligencePolicy,
+    CiscoFTDAccessControlLoggingSetting, CiscoFTDSecurityIntelligencePolicy, CiscoFTDNativeResource,
 )
 
 PLANE = "fmc-backup"
@@ -131,18 +132,66 @@ def _literal(value, *, fqdn=False):
 
 def add_auxiliary_settings(config, records):
     """Keep raw_data separate from deployed policies and LINA evidence."""
+    from .auxiliary import device_info_values
+    from .url_values import archived_url_list_text
+
     metadata = config.source_metadata
     context = f"archive:{metadata['archive_id']}/revision:{metadata['revision']}/raw_data"
     counts = defaultdict(Counter)
+    device_fields = Counter()
+    url_list_ids = None
     for index, (kind, payload) in enumerate(records, 1):
         info = counts[kind]
         info["rows"] += 1
+        if kind == "URLListObjectData" and isinstance(payload, dict):
+            if info["rows"] > 256:
+                info["unsupported"] += 1
+                continue
+            evidence = archived_url_list_text(payload.get("text"))
+            if evidence is None:
+                info["unsupported"] += 1
+                continue
+            reference = _uuid(payload.get("reference_id"))
+            if url_list_ids is None:
+                url_list_ids = Counter(item.source_id for item in config.native_resources
+                                       if item.source_attributes.get("resource_type") == "URLListObject" and item.source_id)
+            matches = url_list_ids[reference] if reference else 0
+            evidence["reference_status"] = ("AMBIGUOUS" if matches > 1 else
+                                            "ID_CANDIDATE" if matches else "NOT_OBSERVED")
+            config.native_resources.append(CiscoFTDNativeResource(
+                name="Archived URL list payload", source_plane=PLANE, source_context=context,
+                source_attributes={"resource_type": "URLListObjectData", "record_position": index,
+                                   "reference_uuid": reference}, raw_extra=evidence))
+            info["partial"] += 1
+            info["entries"] += len(evidence["entries"])
+            metadata["coverage"]["security_intelligence"] = {
+                "status": "PARTIAL", "reason": "Archived list payloads; assignment and matching unverified"}
+            continue
+        if kind == "ApplicationDetectors":
+            info["separate_projection"] += 1
+            continue
         values = []
+        typed = {}
         if kind == "device_info" and isinstance(payload, dict):
-            for key in ("model", "sw_version"):
-                value = payload.get(key)
-                if isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._ /():+-]{0,127}", value):
-                    values.append(f"{key}={_text(value)}")
+            typed = device_info_values(payload)
+            device_fields.update(typed.keys())
+            values = [f"{key}={value}" for key, value in typed.items()]
+            evidence = metadata.get("archived_device_evidence", {})
+            observed = set(evidence.get("policy_device_uuids", ())) | set(evidence.get("interface_device_uuids", ()))
+            metadata.setdefault("auxiliary_device_evidence", []).append({
+                "record_position": index,
+                "identity_candidates": [{"field": key, "uuid": typed[key],
+                                         "status": "EXACT_UUID_CANDIDATE" if typed[key] in observed else "NOT_OBSERVED"}
+                                        for key in ("uid", "sensor_hardware_uuid") if key in typed],
+                "unprojected_field_count": len(payload) - len(typed),
+            })
+        elif kind in {"device_name", "domain_name"}:
+            if isinstance(payload, str) and len(payload) <= 128 and safe_backup_description(payload):
+                typed[kind] = payload
+                values = [f"{kind}={payload}"]
+        elif kind == "netmap_num" and type(payload) is int and 0 <= payload < 2**63:
+            typed[kind] = payload
+            values = [f"{kind}={payload}"]
         elif kind == "ntp" and isinstance(payload, list) and len(payload) <= 256:
             for address in payload:
                 if isinstance(address, str) and re.fullmatch(r"[0-9a-fA-F:.]{2,45}", address):
@@ -166,22 +215,61 @@ def add_auxiliary_settings(config, records):
         info["partial"] += 1
         info["values"] += len(values)
         config.management_settings.append(CiscoFTDManagementSetting(
-            name="raw_data." + kind, setting=kind, values=values,
+            name="raw_data." + kind, setting=kind, values=values, typed_values=typed,
             source_attributes={"source_plane": PLANE, "source_context": context, "backup_table": "raw_data",
                                "record_position": index, "backup_source_verified": False}))
         metadata["coverage"]["management"] = {
             "status": "PARTIAL", "reason": "Archived settings only; device state unverified"}
     metadata["auxiliary_accounting"] = dict(counts)
+    metadata["auxiliary_device_field_counts"] = dict(device_fields)
 
 
 def _management(config, kind, base, data, *, emitted=None):
     # Project only explicit, non-credential settings from the native records.
     if kind == "NGFWPolicy":
+        from .policy_evidence import native_token
+
         settings = {key: _text(data.get(key)) for key in ("timezone", "mode", "defaultRouter")}
-        for key in ("isClustered", "isSnort3Enabled", "complianceMode", "automatic_application_bypass"):
+        for key in ("isClustered", "isSnort3Enabled", "transferPackets", "literal"):
             settings[key] = _bool(data.get(key))
+        for key in ("group", "containerInstance", "containerModuleNo", "containerSerialNo"):
+            settings[key] = native_token(data.get(key))
+        settings["ngfwHA"] = _uuid(data.get("ngfwHA"))
+        attributes = data.get("attributes")
+        if isinstance(attributes, dict) and type(attributes.get("lastModifiedTime")) is int:
+            settings["attributes.lastModifiedTime"] = attributes["lastModifiedTime"]
+        # These fields can contain UUIDs in the archived native representation.
+        # Keep the identifiers without interpreting their targets or converting them to flags.
+        for key in ("unzonePassive", "defaultSwitch"):
+            value = data.get(key)
+            settings[key] = _uuid(value) or _bool(value)
+        compliance = data.get("complianceMode")
+        if isinstance(compliance, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,40}", compliance):
+            settings["complianceMode"] = compliance
+        elif type(compliance) in (bool, int):
+            settings["complianceMode"] = compliance
+        for key in ("automatic_application_bypass", "automatic_application_bypass_threshold"):
+            value = data.get(key)
+            settings[key] = value if type(value) is int else _bool(value)
+        sal = data.get("SAL_Config")
+        if isinstance(sal, dict):
+            settings["SAL_Config.isSALIntegrationEnabled"] = _bool(sal.get("isSALIntegrationEnabled"))
+            try:
+                settings["SAL_Config.IP"] = str(ip_address(sal.get("IP")))
+            except (TypeError, ValueError):
+                pass
+            port = sal.get("port")
+            if isinstance(port, str) and port.isdecimal() and len(port) <= 5 and 0 < int(port) <= 65535:
+                settings["SAL_Config.port"] = port
+        interfaces = data.get("interfaceList")
+        if isinstance(interfaces, list) and len(interfaces) <= 4096:
+            for position, value in enumerate(interfaces, 1):
+                if uid := _uuid(value):
+                    settings[f"interfaceList[{position}]"] = uid
     else:
         settings = {"type": _text(data.get("type")), "enabled": _bool(data.get("enabled"))}
+        if type(data.get("inuse")) is int and 0 <= data["inuse"] <= 2147483647:
+            settings["native_inuse"] = data["inuse"]
         syslog = data.get("syslog")
         if isinstance(syslog, dict):
             for key in ("severity", "facility", "port", "host"):
@@ -194,7 +282,9 @@ def _management(config, kind, base, data, *, emitted=None):
         return False
     config.management_settings.append(CiscoFTDManagementSetting(
         name=base["name"] or base["source_id"], setting=kind, values=values,
-        source_attributes={key: base[key] for key in ("source_id", "source_plane", "source_context")}))
+        typed_values={key: value for key, value in settings.items() if value is not None},
+        source_attributes={key: base[key] for key in ("source_id", "source_plane", "source_context", "domain_id", "device_id")
+                           if base.get(key) is not None}))
     return True
 
 
@@ -205,6 +295,8 @@ def _project_object(config, kind, base, data, *, emitted=None):
     if kind in {"NetworkObject", "ServiceObject"}:
         if is_group is None:
             return False
+        base = {**base, "source_attributes": {**base["source_attributes"],
+                "native_type": _text(data.get("type"))}}
         if is_group:
             members = _refs(data.get("refUuids"))
             if members is None:
@@ -253,7 +345,8 @@ def _project_object(config, kind, base, data, *, emitted=None):
         if protocol is None:
             return False
         config.protocol_port_objects.append(CiscoFTDProtocolPortObject(
-            **base, protocol=protocol, port=port, icmp_code=code,
+            **{**base, "source_attributes": {**base["source_attributes"], "native_version": _text(data.get("version"))}},
+            protocol=protocol, port=port, icmp_code=code,
             explicit_fields=[key for key, value in (("protocol", protocol), ("port", port),
                                                     ("icmp_code", code)) if value is not None]))
         return True
@@ -267,6 +360,7 @@ def _project_object(config, kind, base, data, *, emitted=None):
             **{**base, "name": mnemonic, "source_attributes": {
                 **base["source_attributes"], "source_name_explicit": True,
                 "native_type": kind, "mnemonic": mnemonic, "index": _text(data.get("index")),
+                "newly_added": _bool(data.get("newly_added")),
                 "description": _text(data.get("description"))}}))
         return True
     if kind == "SecurityZone":
@@ -298,20 +392,30 @@ def _project_object(config, kind, base, data, *, emitted=None):
                 refs = flattened
         if refs is None:
             return False
+        from .policy_evidence import native_token
+
+        zone_type = native_token(data.get("type"))
         config.security_zones.append(CiscoFTDSecurityZone(
-            **base, interfaces=refs, explicit_fields=["interfaces"]))
+            **base, interfaces=refs, zone_type=zone_type,
+            explicit_fields=["interfaces"] + (["zone_type"] if zone_type is not None else [])))
         return True
     if kind == "NGFWInterface":
+        from .policy_evidence import native_token
+        from .metadata import interface_attribute_evidence
+
         zone = _reference(data.get("securityZoneUuid"))
         interface_type = _text(data.get("interfaceType"))
         device_id = _uuid(data.get("deviceUuid"))
         config.device_interfaces.append(CiscoFTDDeviceInterface(
             **{**base, "source_attributes": {**base["source_attributes"],
                 "physical_interface": _text(data.get("physicalInterface")),
+                "native_literal": _bool(data.get("literal")),
                 "vlan_tag": data.get("vlanTag") if type(data.get("vlanTag")) is int else None,
                 "subinterface_id": data.get("subInterfaceId") if type(data.get("subInterfaceId")) is int else None,
                 "mtu": data.get("mtu") if type(data.get("mtu")) is int else None,
                 "sensor_policy_uuid": _uuid(data.get("sensorPolicyUuid")),
+                "native_group": native_token(data.get("group")),
+                "native_interface_attributes": interface_attribute_evidence(data.get("attributes")),
                 "interface_group_uuids": [uid for value in data.get("interfaceGroupUuidList") or []
                                           if (uid := _uuid(value))]}},
             device_id=device_id, zone=zone, interface_type=interface_type,
@@ -372,10 +476,49 @@ def _rejection(kind, data):
     return "unsupported_shape"
 
 
+def _object_fields(config, kind, data):
+    """Describe fields actually projected for a successfully mapped object."""
+    group = _bool(data.get("isGroup"))
+    result = {"isGroup": group, "type": data.get("type")}
+    if group:
+        item = (config.network_groups if kind == "NetworkObject" else config.port_object_groups)[-1]
+        result["refUuids"] = item.members
+        if kind == "NetworkObject":
+            result["ip"] = item.literal_members
+    elif kind == "NetworkObject":
+        item = config.network_addresses[-1]
+        result["ip"] = item.value
+        result["type"] = item.source_attributes.get("native_type")
+        marker = item.source_attributes.get("fqdn_id")
+        result["fqdnId"] = marker if marker is not None else item.source_attributes.get("numeric_fqdn_marker")
+    else:
+        item = config.protocol_port_objects[-1]
+        result.update(protocol=item.protocol, port=item.port, code=item.icmp_code,
+                      type=item.source_attributes.get("native_type"),
+                      version=item.source_attributes.get("native_version"))
+    return result
+
+
 def _logging(data):
-    return {key: _bool(data[key]) for key in
+    result = {key: _bool(data[key]) for key in
             ("enabled", "beginning", "end", "files", "syslog", "snmp", "dc", "useGlobalLogging")
             if key in data and _bool(data[key]) is not None}
+    severity = data.get("syslogSeverity")
+    if type(severity) is int or isinstance(severity, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,40}", severity):
+        result["syslogSeverity"] = severity
+    return result
+
+
+def _logging_field_states(data):
+    """Keep null and missing logging fields distinct without retaining unknown values."""
+    keys = ("enabled", "beginning", "end", "files", "syslog", "snmp", "dc", "useGlobalLogging", "syslogSeverity")
+    projected = _logging(data)
+    return {
+        "fields": {key: ("ABSENT" if key not in data else "NULL" if data[key] is None
+                         else "EMPTY" if data[key] == "" else "PRESENT" if key in projected else "UNVERIFIED")
+                   for key in keys},
+        "unknown_field_count": len(set(data) - set(keys)),
+    }
 
 
 def _native_rule_id(data):
@@ -383,7 +526,23 @@ def _native_rule_id(data):
     return value if type(value) is int else None
 
 
+def _selector_states(data):
+    """Record source presence without treating missing or empty selectors as Any."""
+    keys = ("sourceNetworks", "destNetworks", "sourcePorts", "services",
+            "sourceZones", "destZones", "apps", "users", "urls",
+            "sourceDynamicObjects", "destDynamicObjects", "ise", "destIse")
+    def empty(value):
+        return value in (None, [], {}, "") or isinstance(value, dict) and all(
+            child in (None, [], {}, "") for child in value.values())
+
+    return {key: ("ABSENT" if key not in data else "NULL" if data[key] is None
+                  else "EMPTY" if empty(data[key]) else "PRESENT")
+            for key in keys}
+
+
 def _rule(base, data, policy, section, order, category=None):
+    from .policy_evidence import rule_settings
+
     if (identifier := _native_rule_id(data)) is not None:
         base = {**base, "source_attributes": {**base["source_attributes"], "native_rule_id": identifier}}
     fields = {}
@@ -453,9 +612,7 @@ def _rule(base, data, policy, section, order, category=None):
             if (refs := _refs(urls.get(key))) is not None:
                 url_data[key] = [ref.source_id for ref in refs]
         if isinstance(urls.get("literals"), list):
-            url_data["literals"] = [value for value in urls["literals"] if isinstance(value, str)
-                                    and len(value) <= 1024 and re.fullmatch(
-                                        r"(?:https?://)?(?:[A-Za-z0-9-]+\.)+[A-Za-z0-9-]+(?:/[A-Za-z0-9_./-]*)?", value)]
+            url_data["literals"] = [value for value in urls["literals"] if archived_url_literal(value)]
         categories = []
         for entry in urls.get("categories") if isinstance(urls.get("categories"), list) else []:
             if isinstance(entry, dict) and (ref := _reference(entry.get("category"))):
@@ -497,16 +654,28 @@ def _rule(base, data, policy, section, order, category=None):
               or isinstance(urls, dict) and isinstance(urls.get("literals"), list)
               and len(url_data.get("literals", [])) != len(urls["literals"]))
     ))
+    native_settings = rule_settings(data)
+    for key in ("safe_search", "safe_search_action"):
+        if key in native_settings:
+            fields[key] = native_settings[key]
     return CiscoFTDAccessControlRule(
-        **base, policy_id=policy.source_id, policy_name=policy.name,
+        **base, policy_id=policy.source_id if policy else None, policy_name=policy.name if policy else None,
         section=section, category=category, position=order, collection_order=order,
         explicit_fields=list(fields),
         raw_extra={"backup_unverified_condition_fields": unmapped,
-                   "backup_selector_semantics_verified": False},
+                   "backup_selector_states": _selector_states(data),
+                   "backup_selector_semantics_verified": False,
+                   **({"backup_logging_field_states": _logging_field_states(logging)}
+                      if isinstance(logging, dict) else {}),
+                   **({"native_rule_settings": native_settings} if native_settings else {})},
         **fields)
 
 
 def _policy_settings(config, base, policy, data, counts):
+    from .policy_evidence import policy_settings, pseudo_rules
+
+    if native := policy_settings(data):
+        policy.raw_extra["native_policy_settings"] = native
     advanced = data.get("advanced")
     si = data.get("securityIntelligence")
     children = {**base, "source_id": None, "policy_id": policy.source_id, "policy_name": policy.name}
@@ -548,6 +717,8 @@ def _policy_settings(config, base, policy, data, counts):
                     extra[key]["list"] = members
         if isinstance(si.get("dnsLogging"), dict):
             extra["dns_logging"] = _logging(si["dnsLogging"])
+        if (pseudo := pseudo_rules(si.get("pseudoRules"))) is not None:
+            extra["pseudo_rules"] = pseudo
         if (dns := _uuid(si.get("dnsPolicy"))):
             extra["dnsPolicy"] = dns
         config.security_intelligence_policies.append(CiscoFTDSecurityIntelligencePolicy(**children, raw_extra=extra))
@@ -555,6 +726,16 @@ def _policy_settings(config, base, policy, data, counts):
     if isinstance(logging, dict) and logging:
         settings = {"severity": _text(logging.get("severity")), "syslogServer": _uuid(logging.get("syslogServer")),
                     "usePlatformSettingSyslog": _bool(logging.get("usePlatformSettingSyslog"))}
+        for key, prefix in (("fileMalware", "fileMalware"), ("ipsPolicy", "ipsPolicy")):
+            nested = logging.get(key)
+            if not isinstance(nested, dict):
+                continue
+            settings[f"{key}.useGlobalLogging"] = _bool(nested.get("useGlobalLogging"))
+            if uid := _uuid(nested.get(prefix + "SyslogServer")):
+                settings[f"{key}.syslogServer"] = uid
+            severity = nested.get(prefix + "SyslogSeverity")
+            if type(severity) is int or isinstance(severity, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,40}", severity):
+                settings[f"{key}.syslogSeverity"] = severity
         config.access_control_logging_settings.append(CiscoFTDAccessControlLoggingSetting(
             **children, raw_extra={k: value for k, value in settings.items() if value is not None}))
 
@@ -576,8 +757,12 @@ def _project_policies(config, policies, rules, counts):
         if (identifier := _native_rule_id(default)) is not None:
             policy.source_attributes["default_settings"] = {"native_rule_id": identifier}
         if isinstance(default, dict) and (action := _text(default.get("action"))):
+            from .policy_evidence import rule_settings
+
             policy.default_action = CiscoFTDReference(value=action, source_type="action")
             settings = policy.source_attributes.get("default_settings", {})
+            if native := rule_settings(default):
+                settings["native_rule_settings"] = native
             if isinstance(default.get("logging"), dict):
                 settings["logging"] = _logging(default["logging"])
             for key in ("ipsPolicy", "snort3IpsPolicy", "filePolicy", "varset"):
@@ -629,7 +814,8 @@ def profile_deployment_identity(rows, archive_id, revision):
     return metadata.project()
 
 
-def map_deployment(rows, archive_id: str, revision: str, *, deployment_accounting=None) -> CiscoFTDConfig:
+def map_deployment(rows, archive_id: str, revision: str, *, deployment_accounting=None,
+                   intrusion_layer_rows=None, link_candidates=None) -> CiscoFTDConfig:
     from .inspection import link_prefilter_rules, project_inspection
 
     context = f"archive:{archive_id}/revision:{revision}"
@@ -664,18 +850,32 @@ def map_deployment(rows, archive_id: str, revision: str, *, deployment_accountin
             account(kind, "rejected", "invalid_or_unidentified_record", payload=data)
             continue
         metadata.observe(kind, data, base["source_id"])
+        if link_candidates is not None:
+            link_candidates.observe(kind, data, base["source_id"])
         emitted = None
         if kind == "NGFWPolicy":
             emitted = {}
             _management(config, kind, base, data, emitted=emitted)
+            emitted["deviceUuid"] = _uuid(data.get("deviceUuid"))
             account(kind, "mapped", payload=data, emitted=emitted)
             continue
         if kind in {"NGFWHA", "Domain"}:
-            account(kind, "mapped", payload=data, emitted=metadata.ha_records[-1] if kind == "NGFWHA" else None)
+            account(kind, "mapped", payload=data,
+                    emitted=metadata.ha_records[-1] if kind == "NGFWHA" else metadata.domains[-1])
             continue
         if kind == "FirewallPolicy":
+            from .policy_evidence import policy_settings, pseudo_rules
+
             policies.append((base, data))
-            account(kind, "mapped", payload=data)
+            emitted = policy_settings(data)
+            if (description := _text(data.get("description"))) is not None:
+                emitted["description"] = description
+            if isinstance(data.get("logging"), dict) and data["logging"]:
+                emitted["logging"] = True
+            si = data.get("securityIntelligence")
+            if isinstance(si, dict) and (pseudo := pseudo_rules(si.get("pseudoRules"))) is not None:
+                emitted["si_pseudo_rules"] = pseudo
+            account(kind, "mapped", payload=data, emitted=emitted)
         elif kind == "FirewallRule":
             uid = base["source_id"]
             if uid:
@@ -684,11 +884,48 @@ def map_deployment(rows, archive_id: str, revision: str, *, deployment_accountin
                 counts["unidentified_rule"] += 1
                 account(kind, "rejected", "unidentified_rule", payload=data)
         elif project_inspection(config, kind, base, data):
-            if kind in {"RuleClassification", "PKI_ExternalCA", "NetworkDiscovery"}:
+            if kind in {"IPListObject", "DNSListObject", "URLListObject", "SHAListObject", "URLObject"}:
+                item = config.native_resources[-1]
+                emitted = {**item.source_attributes, **item.raw_extra}
+            elif kind in {"RuleClassification", "PKI_ExternalCA", "NetworkDiscovery", "GeolocationConfiguration", "IntrusionLayer", "IntrusionPDL", "FileList", "URLReputation"}:
                 emitted = config.native_resources[-1].raw_extra
             elif kind == "IdentityRealm":
                 realm = config.realms[-1]
-                emitted = {**realm.source_attributes, "type": realm.realm_type, "enabled": realm.enabled}
+                emitted = {
+                    **realm.source_attributes,
+                    "type": realm.realm_type,
+                    "enabled": realm.enabled,
+                    "hidden": realm.hidden,
+                    "description": realm.description,
+                    "baseDN": realm.base_dn,
+                    "groupDN": realm.group_dn,
+                    "groupAttribute": realm.group_attribute,
+                    "adPrimaryDomain": realm.ad_primary_domain,
+                    "included_groups": realm.included_groups,
+                    "excluded_groups": realm.excluded_groups,
+                    "included_users": realm.included_users,
+                    "excluded_users": realm.excluded_users,
+                }
+            elif kind == "IdentityPolicy":
+                details = config.identity_policies[-1].raw_extra
+                emitted = {**details["native_settings"], "categories": details["categories"],
+                           "description": details.get("description")}
+            elif kind in {"IntrusionPolicy", "Snort3IntrusionPolicy", "Snort3NetworkAnalysisPolicy"}:
+                item = (config.network_analysis_policies[-1] if kind == "Snort3NetworkAnalysisPolicy"
+                        else config.intrusion_policies[-1])
+                emitted = {**item.source_attributes, **item.raw_extra,
+                           "description": getattr(item, "description", None) or item.raw_extra.get("description")}
+            elif kind == "PrefilterPolicy":
+                details = config.prefilter_policies[-1].raw_extra
+                emitted = {"defaultRule": details["default_settings"], "ruleSets": details["rule_sets"],
+                           "description": details.get("description")}
+            elif kind == "VariableSet":
+                item = config.variable_sets[-1]
+                emitted = {**item.source_attributes, "variables": item.raw_extra.get("variables")}
+            elif kind == "DNSPolicy":
+                item = config.dns_policies[-1]
+                emitted = {"description": item.description, "rules": item.rules,
+                           "pseudoRules": item.raw_extra.get("pseudo_rules")}
             account(kind, "mapped", payload=data,
                     rule=config.prefilter_rules[-1] if kind == "PrefilterRule" else None,
                     emitted=emitted)
@@ -706,15 +943,45 @@ def map_deployment(rows, archive_id: str, revision: str, *, deployment_accountin
         elif kind == "CloudCategory":
             item = config.url_categories[-1]
             account(kind, "mapped", payload=data, emitted={"mnemonic": item.name, "description": item.source_attributes["description"],
-                                                          "index": item.source_attributes.get("index")})
+                                                          "index": item.source_attributes.get("index"),
+                                                          "newly_added": item.source_attributes.get("newly_added")})
         else:
+            if kind in {"NetworkObject", "ServiceObject"}:
+                emitted = _object_fields(config, kind, data)
+            elif kind == "NGFWInterface":
+                item = config.device_interfaces[-1]
+                attrs = item.source_attributes
+                emitted = {"deviceUuid": item.device_id, "securityZoneUuid": item.zone.source_id if item.zone else None,
+                           "interfaceType": item.interface_type, "physicalInterface": attrs.get("physical_interface"),
+                           "literal": attrs.get("native_literal"),
+                           "vlanTag": attrs.get("vlan_tag"), "subInterfaceId": attrs.get("subinterface_id"),
+                           "mtu": attrs.get("mtu"), "sensorPolicyUuid": attrs.get("sensor_policy_uuid"),
+                           "interfaceGroupUuidList": attrs.get("interface_group_uuids"),
+                           "attributes": attrs.get("native_interface_attributes"),
+                           "group": attrs.get("native_group")}
+            elif kind == "SecurityZone":
+                zone = config.security_zones[-1]
+                emitted = {"interfaces": zone.interfaces, "type": zone.zone_type}
             account(kind, "mapped", payload=data, emitted=emitted)
     used = _project_policies(config, policies, rules, counts)
     link_prefilter_rules(config)
     for uid, records in rules.items():
-        for _, payload in records:
-            account("FirewallRule", "mapped" if uid in used else "rejected",
-                    None if uid in used else "unassigned_or_ambiguous_rule", payload=payload, rule=used.get(uid))
+        for base, payload in records:
+            if uid in used:
+                account("FirewallRule", "mapped", payload=payload, rule=used[uid])
+            elif len(records) == 1:
+                # A standalone rule is useful evidence even when no policy
+                # references it. Its order and assignment remain unknown.
+                rule = _rule(base, payload, None, None, None)
+                config.native_resources.append(CiscoFTDNativeResource(
+                    **{**base, "source_attributes": {
+                        **rule.source_attributes, "resource_type": "UnassignedFirewallRule"}},
+                    raw_extra={"assignment_status": "UNASSIGNED",
+                               "rule": rule.model_dump(mode="json", exclude_none=True)},
+                ))
+                account("FirewallRule", "mapped", "unassigned_native_evidence", payload=payload, rule=rule)
+            else:
+                account("FirewallRule", "rejected", "ambiguous_rule", payload=payload)
     if deployment_accounting:
         discovered = Counter()
         for table in deployment_accounting.values():
@@ -765,4 +1032,11 @@ def map_deployment(rows, archive_id: str, revision: str, *, deployment_accountin
         "policy applicability, LINA and completeness are unverified. Not suitable for policy simulation or migration."
     }] + [{"source_path": "fmc-backup/mapping", "reason": f"{kind}: {count}"}
           for kind, count in counts.items() if count]
+    from .intrusion_rule_evidence import link_policy_layer_candidates
+
+    link_policy_layer_candidates(config)
+    if intrusion_layer_rows is not None:
+        from .intrusion_rule_evidence import add_layer_rule_candidates
+
+        add_layer_rule_candidates(config, intrusion_layer_rows)
     return config

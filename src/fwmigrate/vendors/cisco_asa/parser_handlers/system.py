@@ -147,12 +147,12 @@ def _parse_timeout_command(self, line: str, line_number: int) -> CiscoConnection
     return item
 
 
-def _dhcp_server(self, interface: str, line_number: int) -> CiscoDHCPServer:
+def _dhcp_server(self, interface: str, line_number: int, *, create: bool = True) -> CiscoDHCPServer | None:
     source_context = self._line_contexts.get(line_number)
     scoped = [server for server in self.config.dhcp_servers if server.source_context == source_context]
     key = interface
     item = next((server for server in scoped if server.name == f"dhcpd:{key}"), None)
-    if item is None:
+    if item is None and create:
         item = CiscoDHCPServer(
             name=f"dhcpd:{key}", interface=interface, source_order=line_number,
             extraction_status="PARTIAL", requires_manual_review=False,

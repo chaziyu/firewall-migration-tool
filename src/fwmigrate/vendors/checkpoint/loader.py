@@ -22,12 +22,15 @@ from fwmigrate.vendors.checkpoint.r81_commands import (
 )
 
 
+_CMD_SEP_RE = re.compile(r"[\s_]+")
+
+
 def canonicalize_command(cmd: str) -> str:
     """Normalize spelling and map legacy parser aliases to canonical R81 commands."""
     if not isinstance(cmd, str):
         return ""
     normalized = cmd.strip().lower()
-    normalized = re.sub(r"[\s_]+", "-", normalized)
+    normalized = _CMD_SEP_RE.sub("-", normalized)
     return canonical_r81_command(normalized)
 
 
@@ -86,6 +89,14 @@ def load_checkpoint_input(content: str) -> Tuple[CheckPointExportBundle, ScopeSe
     except Exception as exc:
         raise CheckPointParseError(f"Failed to parse Check Point JSON: {exc}") from exc
 
+    if not isinstance(data, dict):
+        raise CheckPointParseError("Check Point configuration root must be a JSON object")
+
+    return load_checkpoint_data(data)
+
+
+def load_checkpoint_data(data: dict) -> Tuple[CheckPointExportBundle, ScopeSelectionResult]:
+    """Validate an already-decoded Check Point bundle dictionary without JSON round-trips."""
     if not isinstance(data, dict):
         raise CheckPointParseError("Check Point configuration root must be a JSON object")
 

@@ -4,6 +4,11 @@ from pydantic import BaseModel, Field
 from .base import CiscoSourceModel, CiscoSourceRecord
 
 
+class CiscoRegexPattern(CiscoSourceRecord):
+    pattern: str
+    source_order: int = 0
+
+
 class CiscoInspectionPolicySection(CiscoSourceModel):
     kind: str
     header: str
@@ -96,6 +101,14 @@ class CiscoMPFPoliceAction(BaseModel):
     review_reasons: List[str] = Field(default_factory=list)
 
 
+class CiscoFlowExportAction(CiscoSourceModel):
+    event_type: str
+    destination: str
+    negated: bool = False
+    source_order: int
+    raw: str
+
+
 class CiscoPolicyMapClass(CiscoSourceModel):
     class_name: str
     source_order: int = 0
@@ -105,6 +118,8 @@ class CiscoPolicyMapClass(CiscoSourceModel):
     ips_actions: List["CiscoIPSAction"] = Field(default_factory=list)
     tcp_map: Optional[str] = None
     user_statistics_accounting: Optional[bool] = None
+    priority: Optional[bool] = None
+    flow_export_actions: List[CiscoFlowExportAction] = Field(default_factory=list)
     raw_lines: List[str] = Field(default_factory=list)
     extraction_status: str = "PARTIAL"
     requires_manual_review: bool = True

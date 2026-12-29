@@ -36,74 +36,120 @@ def _status(value: Any) -> Optional[ExtractionStatus]:
 
 
 def _walk_models(value: Any, seen: Optional[set[int]] = None) -> Iterable[BaseModel]:
-    seen = seen or set()
-    if isinstance(value, BaseModel):
-        identity = id(value)
-        if identity in seen:
-            return
-        seen.add(identity)
-        yield value
-        for field_name in value.__class__.model_fields:
-            yield from _walk_models(getattr(value, field_name, None), seen)
-        return
-    if isinstance(value, dict):
-        for child in value.values():
-            yield from _walk_models(child, seen)
-        return
-    if isinstance(value, (list, tuple, set)):
-        for child in value:
-            yield from _walk_models(child, seen)
+    seen = seen if seen is not None else set()
+    stack: list[Any] = [value]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, BaseModel):
+            identity = id(current)
+            if identity in seen:
+                continue
+            seen.add(identity)
+            yield current
+            fields = current.__dict__
+            for child in fields.values():
+                if isinstance(child, (BaseModel, dict, list, tuple, set)):
+                    stack.append(child)
+        elif isinstance(current, dict):
+            for child in current.values():
+                if isinstance(child, (BaseModel, dict, list, tuple, set)):
+                    stack.append(child)
+        elif isinstance(current, (list, tuple, set)):
+            for child in current:
+                if isinstance(child, (BaseModel, dict, list, tuple, set)):
+                    stack.append(child)
 
 
-def _record_line(record: BaseModel, source_positions: Dict[str, list[int]]) -> Optional[int]:
+def _cached_sanitize(value: str, cache: Dict[str, str]) -> str:
+    cached = cache.get(value)
+    if cached is not None:
+        return cached
+    cleaned = sanitize_raw_text(value).strip()
+    cache[value] = cleaned
+    return cleaned
+
+
+def _record_line(
+    record: BaseModel,
+    source_positions: Dict[str, list[int]],
+    sanitize_cache: Dict[str, str],
+) -> Optional[int]:
+    data = record.__dict__
     for attribute in ("source_line_number", "line_number"):
-        value = getattr(record, attribute, None)
+        value = data.get(attribute)
         if isinstance(value, int) and value > 0:
             return value
-    source_attributes = getattr(record, "source_attributes", None)
+    source_attributes = data.get("source_attributes")
     if isinstance(source_attributes, dict):
         for key in ("source_line_number", "line_number"):
             value = source_attributes.get(key)
             if isinstance(value, int) and value > 0:
                 return value
-    raw_line = getattr(record, "raw_line", None)
+    raw_line = data.get("raw_line")
     if raw_line:
-        positions = source_positions.get(sanitize_raw_text(str(raw_line)).strip(), [])
+        positions = source_positions.get(_cached_sanitize(str(raw_line), sanitize_cache), ())
         return positions[0] if len(positions) == 1 else None
-    raw_lines = getattr(record, "raw_lines", None)
+    raw_lines = data.get("raw_lines")
     if isinstance(raw_lines, list) and len(raw_lines) == 1:
-        positions = source_positions.get(sanitize_raw_text(raw_lines[0]).strip(), [])
+        positions = source_positions.get(_cached_sanitize(str(raw_lines[0]), sanitize_cache), ())
         return positions[0] if len(positions) == 1 else None
     return None
 
 
-def _record_lines(record: BaseModel, source_positions: Dict[str, list[int]]) -> set[int]:
-    lines = set()
-    line = _record_line(record, source_positions)
-    if line is not None:
-        lines.add(line)
-    for raw_line in getattr(record, "raw_lines", ()):
-        positions = source_positions.get(sanitize_raw_text(str(raw_line)).strip(), ())
-        lines.update(positions)
-    source_attributes = getattr(record, "source_attributes", None)
-    if isinstance(source_attributes, dict):
-        for command in source_attributes.get("mtu_source_history", ()):
-            if isinstance(command, dict):
-                line_number = command.get("line_number")
-                if isinstance(line_number, int) and line_number > 0:
-                    lines.add(line_number)
-    raw_extra = getattr(record, "raw_extra", {})
-    if isinstance(raw_extra, dict):
-        for raw_line in raw_extra.get("unmodeled_lines", ()):
-            positions = source_positions.get(sanitize_raw_text(str(raw_line)).strip(), ())
+def _record_lines(
+    record: BaseModel,
+    source_positions: Dict[str, list[int]],
+    sanitize_cache: Dict[str, str],
+) -> tuple[Optional[int], set[int]]:
+    lines: set[int] = set()
+    primary_line = _record_line(record, source_positions, sanitize_cache)
+    if primary_line is not None:
+        lines.add(primary_line)
+    data = record.__dict__
+    raw_lines = data.get("raw_lines")
+    if raw_lines:
+        for raw_line in raw_lines:
+            positions = source_positions.get(_cached_sanitize(str(raw_line), sanitize_cache), ())
             lines.update(positions)
-    return lines
+    source_attributes = data.get("source_attributes")
+    if isinstance(source_attributes, dict):
+        history = source_attributes.get("mtu_source_history")
+        if history:
+            for command in history:
+                if isinstance(command, dict):
+                    line_number = command.get("line_number")
+                    if isinstance(line_number, int) and line_number > 0:
+                        lines.add(line_number)
+    raw_extra = data.get("raw_extra")
+    if isinstance(raw_extra, dict):
+        unmodeled = raw_extra.get("unmodeled_lines")
+        if unmodeled:
+            for raw_line in unmodeled:
+                positions = source_positions.get(_cached_sanitize(str(raw_line), sanitize_cache), ())
+                lines.update(positions)
+    return primary_line, lines
 
 
 def _section_for_line(sections: list[SourceSectionResult], number: int) -> Optional[SourceSectionResult]:
     matching = [section for section in sections
                 if (section.line_start or 0) <= number <= (section.line_end or section.line_start or 0)]
     return min(matching, key=lambda section: (section.line_end or 0) - (section.line_start or 0), default=None)
+
+
+def _build_section_index(sections: list[SourceSectionResult]) -> dict[int, SourceSectionResult]:
+    """Map each physical line number to its narrowest covering section."""
+    index: dict[int, SourceSectionResult] = {}
+    spans: dict[int, int] = {}
+    for section in sections:
+        start = section.line_start or 0
+        end = section.line_end or start
+        span = end - start
+        for line_number in range(start, end + 1):
+            previous_span = spans.get(line_number)
+            if previous_span is None or span < previous_span:
+                index[line_number] = section
+                spans[line_number] = span
+    return index
 
 
 def _set_worst(mapping: Dict[int, ExtractionStatus], line: int, status: ExtractionStatus) -> None:
@@ -116,31 +162,44 @@ def build_asa_source_accounting(
     text: str,
     sections: list[SourceSectionResult],
     config: Any,
+    *,
+    lines: Optional[list[str]] = None,
+    sanitized: bool = False,
 ) -> tuple[list[SourceInventoryItem], list[UnsupportedItem]]:
     """Build line inventory from the parsed source model and diagnostics."""
+    source_lines = lines if lines is not None else text.splitlines()
+    safe_lines: Dict[int, str] = {}
     source_positions: Dict[str, list[int]] = defaultdict(list)
-    for number, raw in enumerate(text.splitlines(), 1):
+    for number, raw in enumerate(source_lines, 1):
         line = raw.strip()
         if line and not line.startswith(("!", ":")):
-            source_positions[sanitize_raw_text(line)].append(number)
+            safe_line = line if sanitized else sanitize_raw_text(line)
+            safe_lines[number] = safe_line
+            source_positions[safe_line].append(number)
 
+    section_index = _build_section_index(sections)
     actual_status_by_line: Dict[int, ExtractionStatus] = {}
     review_by_line: Dict[int, bool] = {}
     source_only_lines: set[int] = set()
+    sanitize_cache: Dict[str, str] = {}
     fallback_status_by_section = {id(section): section.status for section in sections}
     for record in _walk_models(config):
-        record_status = _status(getattr(record, "extraction_status", None))
-        record_lines = _record_lines(record, source_positions)
-        raw_extra = getattr(record, "raw_extra", {})
+        data = record.__dict__
+        record_status = _status(data.get("extraction_status"))
+        primary_line, record_lines = _record_lines(record, source_positions, sanitize_cache)
+        raw_extra = data.get("raw_extra")
         if isinstance(raw_extra, dict):
-            for raw_line in raw_extra.get("unmodeled_lines", ()):
-                source_only_lines.update(source_positions.get(sanitize_raw_text(str(raw_line)).strip(), ()))
-        for line_number in record_lines:
-            if record_status == ExtractionStatus.PARSE_ERROR and line_number != _record_line(record, source_positions):
-                continue
-            if record_status is not None:
+            unmodeled = raw_extra.get("unmodeled_lines")
+            if unmodeled:
+                for raw_line in unmodeled:
+                    source_only_lines.update(source_positions.get(_cached_sanitize(str(raw_line), sanitize_cache), ()))
+        if record_status is not None:
+            for line_number in record_lines:
+                if record_status == ExtractionStatus.PARSE_ERROR and line_number != primary_line:
+                    continue
                 _set_worst(actual_status_by_line, line_number, record_status)
-            if getattr(record, "requires_manual_review", False):
+        if data.get("requires_manual_review"):
+            for line_number in record_lines:
                 review_by_line[line_number] = True
 
     diagnostics_by_line = {item.line_number: item for item in config.diagnostics}
@@ -149,11 +208,13 @@ def build_asa_source_accounting(
         _set_worst(actual_status_by_line, diagnostic.line_number, diagnostic_status)
         review_by_line[diagnostic.line_number] = True
 
+    section_statuses: Dict[int, list[ExtractionStatus]] = defaultdict(list)
+    for line_number, line_status in actual_status_by_line.items():
+        covering = section_index.get(line_number)
+        if covering is not None:
+            section_statuses[id(covering)].append(line_status)
     for section in sections:
-        actual = [
-            status for number, status in actual_status_by_line.items()
-            if (section.line_start or 0) <= number <= (section.line_end or section.line_start or 0)
-        ]
+        actual = section_statuses.get(id(section))
         if actual:
             worst = max([section.status, *actual], key=lambda item: _SEVERITY[item])
             section.status = worst
@@ -162,11 +223,8 @@ def build_asa_source_accounting(
 
     inventory = []
     unsupported = []
-    for number, raw in enumerate(text.splitlines(), 1):
-        line = raw.strip()
-        if not line or line.startswith(("!", ":")):
-            continue
-        source_section = _section_for_line(sections, number)
+    for number, safe_line in safe_lines.items():
+        source_section = section_index.get(number)
         actual = actual_status_by_line.get(number)
         if actual == ExtractionStatus.PARSE_ERROR:
             status = actual
@@ -178,7 +236,6 @@ def build_asa_source_accounting(
             status = fallback_status_by_section[id(source_section)]
         else:
             status = ExtractionStatus.UNSUPPORTED
-        safe_line = sanitize_raw_text(line)
         safe_parts = safe_line.split()
         requires_review = review_by_line.get(number, False) or status in {
             ExtractionStatus.PARTIAL,

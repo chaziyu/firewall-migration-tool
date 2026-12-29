@@ -42,6 +42,9 @@ def build_interface_rows(config, derived):
                 "display_name": item.nameif or item.name,
                 "kind": item.kind,
                 "management_only": original.management_only if original else None,
+                "mtu": original.mtu if original else None,
+                "speed": original.speed if original else None,
+                "duplex": original.duplex if original else None,
                 "ip": ([original.ip] if original and original.ip else [])
                 + [
                     address.address

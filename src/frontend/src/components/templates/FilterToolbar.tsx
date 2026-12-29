@@ -12,6 +12,7 @@ export type FilterToolbarProps = {
   filters?: ReactNode
   actions?: ReactNode
   className?: string
+  layout?: 'wrap' | 'inline'
 }
 
 export function FilterToolbar({
@@ -25,6 +26,7 @@ export function FilterToolbar({
   filters,
   actions,
   className = '',
+  layout = 'wrap',
 }: FilterToolbarProps) {
   const showCounts = typeof resultCount === 'number'
   const countLabel = typeof totalCount === 'number' && resultCount !== totalCount
@@ -32,7 +34,7 @@ export function FilterToolbar({
     : `${resultCount}`
 
   return (
-    <div className={[styles.toolbar, className].filter(Boolean).join(' ')}>
+    <div className={[styles.toolbar, layout === 'inline' ? styles.inline : '', className].filter(Boolean).join(' ')} data-toolbar-layout={layout === 'inline' ? 'inline' : undefined}>
       <div className={styles.left}>
         <div className={styles.searchWrap}>
           <input

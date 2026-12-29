@@ -658,11 +658,11 @@ end
         operations = {row[inventory_headers.index("Operation")] for row in inventory_rows}
         self.assertTrue({"set", "append", "unset"}.issubset(operations))
         self.assertEqual(
-            "TYPED",
+            "Extracted",
             next(row for row in inventory_rows if row[inventory_headers.index("Object")] == "port2")[inventory_headers.index("Extraction Status")],
         )
         self.assertEqual(
-            "SOURCE_ONLY",
+            "Source Only",
             next(row for row in inventory_rows if row[inventory_headers.index("Object")] == "source-only")[inventory_headers.index("Extraction Status")],
         )
         self.assertIsNone(

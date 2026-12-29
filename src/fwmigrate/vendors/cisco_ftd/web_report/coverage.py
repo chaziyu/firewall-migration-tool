@@ -25,7 +25,9 @@ RESOURCE_SECTIONS = {
     "file_lists": {"FileList"},
     "geolocation_configuration": {"GeolocationConfiguration"},
     "url_reputation": {"URLReputation"},
-    "inspection_settings": {"FilesMalwareSettings", "SSLPolicySettings"},
+    "inspection_settings": {"FilesMalwareSettings", "SSLPolicySettings", "VMSPolicySettings",
+                            "IntrusionLayer", "IntrusionPDL"},
+    "archived_platform_evidence": {"VMSPlatformSetting"},
 }
 
 
@@ -42,6 +44,10 @@ TYPED_SECTIONS = (
     "prefilter_rules",
     "identity_policies",
     "realms",
+    "fmc_users",
+    "realm_user_groups",
+    "realm_users",
+    "local_realm_users",
     "url_categories",
     "security_zones",
     "ra_vpn_policies",
@@ -64,7 +70,12 @@ BACKUP_DETAIL_SECTIONS = (
     "archived_ha_evidence",
     "archived_interface_evidence",
     "archived_acl_evidence",
+    "archived_object_evidence",
     "system_settings",
+    "fmc_system_configuration",
+    "fmc_protocol_inspection",
+    "fmc_interface_settings",
+    "fmc_routing_settings",
 )
 
 
@@ -93,7 +104,7 @@ def _coverage(config, counts):
         **counts,
         "vpn_tunnels": len(config.s2s_vpn_topologies) + len(config.s2s_vpn_endpoints),
     }.items():
-        if key == "inspection_policies":
+        if key in {"inspection_policies", "source_inventory", "extraction_coverage"}:
             continue
         yield {
             "name": key.replace("_", " ").title(),
@@ -129,7 +140,10 @@ def _coverage(config, counts):
 def _section_counts(config):
     backup_section_counts = {}
     if config.source_plane == "fmc-backup":
+        from ..snapshot_reporting import snapshot_object_count
+
         backup_section_counts = {
+            "archived_object_evidence": snapshot_object_count(config),
             "inspection_policies": sum(
                 len(getattr(config, name))
                 for name in (
@@ -158,13 +172,27 @@ def _section_counts(config):
             ),
             "archived_interface_evidence": len(
                 config.source_metadata.get("lina_interface_reconciliation", [])
-            ),
+            ) + sum(item.source_attributes.get("resource_type") == "VMSInterface"
+                    for item in config.native_resources),
             "archived_acl_evidence": len(
                 config.source_metadata.get("lina_acl_rows", [])
             )
-            + len(config.source_metadata.get("lina_acl_unidentified", [])),
+            + len(config.source_metadata.get("lina_acl_unidentified", []))
+            + sum(item.source_attributes.get("resource_type") in {"VMSAccessControlRule", "UnassignedFirewallRule"}
+                  for item in config.native_resources),
             "system_settings": len(config.management_settings),
         }
+        from ..vpn_reporting import archived_vpn_settings
+        from ..diagnostics import fmc_coverage_rows
+        from ..system_reporting import (interface_setting_rows, protocol_inspection_rows, routing_setting_rows,
+                                        system_configuration_rows)
+
+        backup_section_counts["vpn_policy_settings"] += sum(1 for _ in archived_vpn_settings(config))
+        backup_section_counts["extraction_coverage"] = sum(1 for _ in fmc_coverage_rows(config))
+        for key, rows in (("fmc_system_configuration", system_configuration_rows),
+                          ("fmc_protocol_inspection", protocol_inspection_rows),
+                          ("fmc_interface_settings", interface_setting_rows), ("fmc_routing_settings", routing_setting_rows)):
+            backup_section_counts[key] = sum(1 for _ in rows(config))
     else:
         backup_section_counts["security_intelligence"] = sum(
             item.source_attributes.get("resource_type") in SI_RESOURCES

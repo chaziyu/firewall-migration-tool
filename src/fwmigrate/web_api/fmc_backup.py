@@ -7,13 +7,10 @@ import logging
 from flask import jsonify, request
 from werkzeug.exceptions import HTTPException
 
-from fwmigrate.application.source.export import SourceExportService
-from fwmigrate.application.source.preview import SourcePreviewService, is_supported_preview_section
 from fwmigrate.collection.contracts import CollectionError
 from fwmigrate.infrastructure.artifact_storage import (
     ArtifactSizeLimitError, ArtifactStorageBusyError, artifact_file_for_app,
 )
-from fwmigrate.source_reporting import ExcelExportProfile
 from fwmigrate.web_support.downloads import artifact_response
 from fwmigrate.web_support.request_controls import limit_export_response, offline_backup_access_allowed
 from fwmigrate.web_support.request_source import _source_session_id, build_app_dependencies
@@ -162,6 +159,8 @@ def register_fmc_backup_routes(app):
                                  operation=op)
         if op is not None:
             op.update("preparing preview", None)
+        from fwmigrate.application.source.preview import SourcePreviewService
+
         result = SourcePreviewService(build_app_dependencies()).build_preview(entry, defer_details=True)
         if op is not None:
             op.check()
@@ -170,6 +169,8 @@ def register_fmc_backup_routes(app):
     @app.post("/api/fmc-backup/section")
     @local_only
     def section():
+        from fwmigrate.application.source.preview import SourcePreviewService, is_supported_preview_section
+
         data = payload()
         section_name = data.get("section")
         if not is_supported_preview_section("cisco_ftd", section_name):
@@ -205,6 +206,9 @@ def register_fmc_backup_routes(app):
     @local_only
     @limit_export_response
     def excel():
+        from fwmigrate.application.source.export import SourceExportService
+        from fwmigrate.source_reporting import ExcelExportProfile
+
         data = payload()
         try:
             profile = ExcelExportProfile(data.get("excel_profile", "fast"))

@@ -20,6 +20,7 @@ class CPGatewayInterface(CheckPointSourceObject):
     backup_mtu: int | None = Field(default=None, alias="backup-mtu")
     backup_interface_settings: dict | None = Field(default=None, alias="backup-interface-settings")
     backup_native_interface_evidence: dict | None = Field(default=None, alias="backup-native-interface-evidence")
+    backup_normalized_interface_evidence: dict | None = Field(default=None, alias="backup-normalized-interface-evidence")
 
 
 class CPGateway(CheckPointSourceObject):

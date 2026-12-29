@@ -58,6 +58,7 @@ class TsfIngestionService:
         max_zip_mb: int,
         ttl_hours: float,
         mounted_path: Path | None = None,
+        desktop_source: tuple[Path, tuple[int, int, int, int]] | None = None,
         progress=None,
         extract_budget: int | None = None,
     ) -> dict[str, Any]:
@@ -67,6 +68,14 @@ class TsfIngestionService:
         suffix = tsf_suffix(raw_name) if raw_name else None
         if suffix is None:
             raise ValidationError("Upload must be a .zip, .tgz, or .tar.gz TSF archive.")
+
+        max_zip_bytes = int(max_zip_mb) * 1024 * 1024
+        if desktop_source is not None:
+            path, identity = desktop_source
+            if not self._threaded or stream is not None or mounted_path is not None or raw_name != path.name:
+                raise ValidationError("Invalid desktop TSF source.")
+            if not 0 < identity[2] <= max_zip_bytes:
+                raise SourceLimitError(f"Select a non-empty TSF archive up to {max_zip_mb} MB.")
 
         acquired = False
         if self._semaphore is not None:
@@ -78,7 +87,6 @@ class TsfIngestionService:
             if acquired and self._semaphore is not None:
                 self._semaphore.release()
 
-        max_zip_bytes = int(max_zip_mb) * 1024 * 1024
         sessions_root = self._sessions.sessions_root()
         try:
             cleanup_old_sessions(max_age_hours=ttl_hours, sessions_root=sessions_root)
@@ -105,7 +113,7 @@ class TsfIngestionService:
             except BaseException:
                 _release_slot()
                 raise
-        else:
+        elif desktop_source is None:
             total_written = 0
             try:
                 with tmp_zip.open("wb") as out_fh:
@@ -144,24 +152,26 @@ class TsfIngestionService:
                 progress('tsf_extracting', fraction)
 
         def _worker() -> None:
-            from fwmigrate.tsf.extractor import cleanup_session, validate_and_extract
+            from fwmigrate.tsf.extractor import cleanup_session, extract_desktop_archive, validate_and_extract
             from fwmigrate.tsf.indexer import build_file_index, drop_index, start_content_indexing
 
             try:
                 try:
-                    result = validate_and_extract(
-                        tmp_zip,
+                    extract = extract_desktop_archive if desktop_source is not None else validate_and_extract
+                    result = extract(
+                        desktop_source if desktop_source is not None else tmp_zip,
                         progress_cb=_progress,
                         max_zip_mb=max_zip_mb,
                         sessions_root=sessions_root,
                         **extraction_limits,
                     )
                 except Exception as exc:
-                    self._jobs.fail_job(job_id, str(exc) or "TSF extraction failed.")
+                    error = "Could not read the selected TSF archive." if desktop_source else str(exc)
+                    self._jobs.fail_job(job_id, error or "TSF extraction failed.")
                     return
                 finally:
                     try:
-                        if mounted_path is None:
+                        if mounted_path is None and desktop_source is None:
                             tmp_zip.unlink(missing_ok=True)
                     except OSError:
                         pass
@@ -193,6 +203,7 @@ class TsfIngestionService:
                     session_id=result.session_id,
                     total_files=result.total_files,
                     skipped_count=len(result.skipped),
+                    catalogued=result.archive_storage is not None,
                 )
             finally:
                 _release_slot()
@@ -209,8 +220,12 @@ class TsfIngestionService:
             )
             thread.start()
         except Exception:
-            tmp_zip.unlink(missing_ok=True)
-            _release_slot()
+            try:
+                if desktop_source is None:
+                    tmp_zip.unlink(missing_ok=True)
+                self._jobs.fail_job(job_id, "Could not start TSF processing.")
+            finally:
+                _release_slot()
             raise
 
         return {"success": True, "job_id": job_id, "filename": raw_name}

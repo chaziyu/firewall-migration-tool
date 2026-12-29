@@ -22,6 +22,19 @@ class ASANATOrderInputs:
 
 
 @dataclass(frozen=True, slots=True)
+class ASATwiceNATServiceMapping:
+    """Directional operands; a mapping does not establish target representability."""
+
+    direction: str
+    protocol: str | None = None
+    original_source: str | None = None
+    translated_source: str | None = None
+    original_destination: str | None = None
+    translated_destination: str | None = None
+    issue: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class ASATransformedNATRule:
     source_context: str | None
     source_rule: Any
@@ -34,6 +47,8 @@ class ASATransformedNATRule:
     ordering_inputs: ASANATOrderInputs
     translation_semantics: str | None
     issues: tuple[str, ...] = ()
+    service_mapping: ASATwiceNATServiceMapping | None = None
+    object_service_port_action: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,11 +139,46 @@ def _address_family(value: str | None, resolved: Any, owner: Any) -> str | None:
             return None
 
 
-def derive_twice_nat_service_semantics(rule: Any) -> tuple[str | None, str | None, str | None]:
-    """Keep twice-NAT service operands source-faithful until grammar proves their roles."""
+def classify_twice_nat_service(rule: Any, relationship: Any = None) -> ASATwiceNATServiceMapping | None:
+    """Interpret explicit ASA service operands without expanding groups or port names."""
     if not getattr(rule, "service_operand_1", None) and not getattr(rule, "service_operand_2", None):
+        return None
+    first = getattr(relationship, "service_operand_1", None)
+    second = getattr(relationship, "service_operand_2", None)
+    first_ports = getattr(first, "ports", ())
+    second_ports = getattr(second, "ports", ())
+    unknown = ASATwiceNATServiceMapping("unknown", issue="Twice NAT service operand mapping is unknown; source operands are preserved")
+    if len(first_ports) != 1 or len(second_ports) != 1:
+        return unknown
+    first_port, second_port = first_ports[0], second_ports[0]
+    protocol = str(first_port.protocol).lower()
+    if protocol not in {"tcp", "udp"} or protocol != str(second_port.protocol).lower():
+        return unknown
+    has_source = first_port.source is not None and second_port.source is not None
+    has_destination = first_port.destination is not None and second_port.destination is not None
+    if ((first_port.source is None) != (second_port.source is None)
+            or (first_port.destination is None) != (second_port.destination is None)
+            or not (has_source or has_destination)
+            or (has_source and rule.source_mode != "static")
+            or (has_destination and rule.destination_mode != "static")):
+        return unknown
+    first_name, second_name = rule.service_operand_1, rule.service_operand_2
+    return ASATwiceNATServiceMapping(
+        "mixed" if has_source and has_destination else "source" if has_source else "destination",
+        protocol,
+        first_name if has_source else None, second_name if has_source else None,
+        first_name if has_destination else None, second_name if has_destination else None,
+    )
+
+
+def derive_twice_nat_service_semantics(rule: Any, relationship: Any = None) -> tuple[str | None, str | None, str | None]:
+    """Return only service mappings representable by the destination-only VIP view."""
+    mapping = classify_twice_nat_service(rule, relationship)
+    if mapping is None:
         return None, None, None
-    return None, None, "Twice NAT service operand mapping is unknown; source operands are preserved"
+    if mapping.direction == "destination":
+        return mapping.original_destination, mapping.translated_destination, None
+    return None, None, mapping.issue or "Twice NAT service operand mapping is unknown for a destination-only VIP; source operands are preserved"
 
 
 def transform_nat(config: Any, relationships: Any) -> ASANATTransformResult:
@@ -170,10 +220,16 @@ def transform_nat(config: Any, relationships: Any) -> ASANATTransformResult:
             for rule, _, values, error in candidates:
                 known = values.determinable and (section != 2 or complete)
                 row_issues = ((error,) if error else ("Object NAT address-family comparison is unknown",) if section == 2 and len(families) > 1 else ())
+                mapping = classify_twice_nat_service(rule, related.get(id(rule)))
+                if mapping and mapping.issue:
+                    row_issues += (mapping.issue,)
+                port_action = None
+                if rule.original_service and rule.translated_service:
+                    port_action = "unchanged_token" if rule.original_service == rule.translated_service else "different_tokens"
                 output.append(ASATransformedNATRule(context, rule, rule.source_order, rule.source_order_within_section,
                     rule.source_sequence, values.section, position if known else None,
                     "KNOWN" if known else "PARTIAL" if section == 2 and values.determinable else "UNKNOWN",
-                    values, _translation(rule), row_issues))
+                    values, _translation(rule), row_issues, mapping, port_action))
                 issues.extend(row_issues); position += 1
     order = {id(rule): index for index, rule in enumerate(config.nat_rules)}
     output.sort(key=lambda row: order[id(row.source_rule)])
@@ -187,7 +243,7 @@ def transform_nat(config: Any, relationships: Any) -> ASANATTransformResult:
             continue
         has_source_translation = (
             rule.source_mode == "dynamic" and bool(rule.pat_pool or rule.mapped_source_mode == "interface" or rule.mapped_source)
-        ) or (rule.source_mode == "static" and bool(rule.mapped_source))
+        ) or (rule.source_mode == "static" and bool(rule.mapped_source) and rule.real_source != rule.mapped_source)
         if has_source_translation:
             pool_issues = [issue.reason for issue in (rel.issues if rel else ())]
             family = rule.mapped_source_address_family or _address_family(
@@ -222,7 +278,7 @@ def transform_nat(config: Any, relationships: Any) -> ASANATTransformResult:
             real_ref = rel.owning_object if object_static and rel else rel.real_destination if rel else None
             mapped = getattr(mapped_ref, "value", None) or getattr(mapped_ref, "ip_address", None) or (rule.mapped_source if object_static else rule.mapped_destination)
             real = (getattr(real_ref, "value", None) or getattr(real_ref, "ip_address", None) or rule.real_source) if object_static else (getattr(real_ref, "value", None) or getattr(real_ref, "ip_address", None) or rule.real_destination)
-            mapped_service, real_service, service_issue = derive_twice_nat_service_semantics(rule)
+            mapped_service, real_service, service_issue = derive_twice_nat_service_semantics(rule, rel)
             vip_issues = [issue.reason for issue in (rel.issues if rel else ())]
             if service_issue:
                 vip_issues.append(service_issue)
@@ -231,7 +287,8 @@ def transform_nat(config: Any, relationships: Any) -> ASANATTransformResult:
                 (rel.source_interface if rel else None) or rule.source_interface,
                 (rel.destination_interface if rel else None) or rule.destination_interface,
                 mapped, real, mapped_service or rule.translated_service, real_service or rule.original_service,
-                rule.service_protocol, transformed.translation_semantics, rule.inactive,
+                (rule.service_protocol or (rel.service_operand_1.ports[0].protocol if mapped_service else None)),
+                transformed.translation_semantics, rule.inactive,
                 tuple(dict.fromkeys(vip_issues)),
             ))
             issues.extend(vips[-1].issues)

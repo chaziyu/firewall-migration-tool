@@ -11,8 +11,9 @@ from .failover import CiscoFailoverConfig, CiscoFailoverSetting
 from .groups import CiscoNamedGroup
 from .identity import CiscoAAAAccountingRule, CiscoAAAAuthenticationRule, CiscoAAAAuthorizationRule, CiscoAAARecord, CiscoAAAServerGroup, CiscoAAAServerHost, CiscoCommandPrivilege, CiscoLocalUser
 from .interface import CiscoInterface
-from .management import CiscoConnectionControl, CiscoDNSServerGroup, CiscoDNSSettings, CiscoEnableCredential, CiscoHTTPServerConfig, CiscoICMPManagementRule, CiscoLoggingSetting, CiscoManagementAccessRule, CiscoManagementSetting, CiscoNTPServer, CiscoSNMPSetting, CiscoSystemSettings
-from .mpf import CiscoClassMap, CiscoPolicyMap, CiscoServicePolicy, CiscoTCPMap
+from .management import CiscoCallHomeProfile, CiscoConnectionControl, CiscoDNSServerGroup, CiscoDNSSettings, CiscoEnableCredential, CiscoHTTPServerConfig, CiscoICMPManagementRule, CiscoLoggingSetting, CiscoManagementAccessRule, CiscoManagementSetting, CiscoNTPServer, CiscoSNMPSetting, CiscoSystemSettings
+from .mpf import CiscoClassMap, CiscoPolicyMap, CiscoRegexPattern, CiscoServicePolicy, CiscoTCPMap
+from .pppoe import CiscoVPDNGroup, CiscoVPDNUser
 from .nat import CiscoNATRule
 from .routing import CiscoBGPProcess, CiscoRouteMap, CiscoSLAMonitor, CiscoStaticRoute, CiscoTrack
 from .schedule import CiscoTimeRange
@@ -77,6 +78,9 @@ class CiscoASAConfig(CiscoSourceModel):
     policy_maps: List[CiscoPolicyMap] = Field(default_factory=list)
     service_policies: List[CiscoServicePolicy] = Field(default_factory=list)
     tcp_maps: List[CiscoTCPMap] = Field(default_factory=list)
+    regex_patterns: List[CiscoRegexPattern] = Field(default_factory=list)
+    vpdn_groups: List[CiscoVPDNGroup] = Field(default_factory=list)
+    vpdn_users: List[CiscoVPDNUser] = Field(default_factory=list)
     dhcp_servers: List[CiscoDHCPServer] = Field(default_factory=list)
     dhcp_global_settings: List[CiscoDHCPGlobalSettings] = Field(default_factory=list)
     dhcp_relays: List[CiscoDHCPRelay] = Field(default_factory=list)
@@ -84,6 +88,7 @@ class CiscoASAConfig(CiscoSourceModel):
     dns_settings: Optional[CiscoDNSSettings] = None
     connection_controls: List[CiscoConnectionControl] = Field(default_factory=list)
     management_settings: List[CiscoManagementSetting] = Field(default_factory=list)
+    call_home_profiles: List[CiscoCallHomeProfile] = Field(default_factory=list)
     system_settings: Optional[CiscoSystemSettings] = None
     ntp_servers: List[CiscoNTPServer] = Field(default_factory=list)
     management_access_rules: List[CiscoManagementAccessRule] = Field(default_factory=list)

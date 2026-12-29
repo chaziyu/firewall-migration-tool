@@ -5,7 +5,9 @@ from fwmigrate.analysis.maintenance import catalog_snapshot as cs
 
 
 @pytest.fixture(autouse=True)
-def reset():
+def reset(monkeypatch):
+    monkeypatch.delenv("DISABLE_ONLINE_CHECKS", raising=False)
+    monkeypatch.delenv("FWMIGRATE_DISABLE_ONLINE_CHECKS", raising=False)
     cs.reset()
     yield
     cs.reset()

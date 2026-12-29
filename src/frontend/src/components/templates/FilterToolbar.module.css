@@ -96,3 +96,11 @@
 @media (pointer: coarse) {
   .searchInput { height: var(--control-height); }
 }
+
+/* Inline lookup toolbars allocate space to each filter, not a nested wrapping group. */
+.inline .filters { display: contents; }
+.inline .actions { flex: none; }
+
+@container (min-width: 600px) {
+  .inline .left { flex: 1 1 0; flex-wrap: nowrap; }
+}

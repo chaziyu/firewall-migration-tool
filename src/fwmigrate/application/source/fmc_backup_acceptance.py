@@ -23,6 +23,12 @@ def _memory():
         return None
 
 
+def _pool_link_identities(references):
+    """Compare both ID-backed and name-only archived pool references."""
+    return [(ref.get("source_id"), ref.get("name")) if isinstance(ref, dict)
+            else (ref.source_id, ref.name) for ref in references or ()]
+
+
 def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups=None,
                  expected_revisions=None):
     """Validate counts and report parity, not semantic truth or live deployment."""
@@ -78,11 +84,56 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
         and reporter.build_preview(analysis, detail_section=key)["rows"] == preview["sections"].get(key, [])
         for key, count in detail_counts.items())
     sections = preview["sections"]
+    graph = analysis.derived.snapshot_group_graph
+    inventory = config.snapshot_inventory
+    groups = [] if inventory is None else [
+        *inventory.network_groups, *inventory.port_object_groups,
+        *(item for item in inventory.other_objects if item.source_attributes.get("native_type") == "AAAGroupServer"),
+    ]
+    observed_group_edges = {(group.source_id, ref.source_id) for group in groups for ref in group.members or ()
+                            if ref.source_attributes.get("status") == "RESOLVED" and ref.source_id}
+    checks["vms_group_graph"] = (
+        set(graph.groups) == {group.source_id for group in groups if group.source_id}
+        and graph.cycle_edges <= observed_group_edges
+        and all(row.get("group_status") == graph.groups.get(row.get("source_id"), {}).get("status")
+                for row in sections.get("archived_object_evidence", ()) if row["record_kind"] == "Object")
+    )
+    result["vms_group_graph"] = {"statuses": dict(Counter(row["status"] for row in graph.groups.values())),
+                                 "cycle_edges": len(graph.cycle_edges)}
+    url_objects = [item for item in config.native_resources
+                   if item.source_attributes.get("resource_type") == "URLObject"]
+    inline_urls = [value for policy in config.access_control_policies for rule in policy.rules or ()
+                   for value in (rule.urls or {}).get("literals", ())]
+    result["url_evidence"] = {
+        "objects": len(url_objects),
+        "wildcard_objects": sum(any("*" in value for value in item.raw_extra.get("entries", ()))
+                                for item in url_objects),
+        "wildcard_inline_literals": sum("*" in value for value in inline_urls),
+        "reference_fields": sum(item.raw_extra.get("member_reference_count") is not None for item in url_objects),
+        "group_statuses": dict(Counter(row["status"] for row in analysis.derived.url_group_graph.values())),
+    }
+    checks["url_graph_accounting"] = (
+        len(analysis.derived.url_group_graph) == len(url_objects)
+        and len(sections.get("url_objects", ())) == len(url_objects)
+        and all(row["details"].get("url_group_resolution") == analysis.derived.url_group_graph.get(id(item))
+                for row, item in zip(sections.get("url_objects", ()), url_objects))
+    )
     inspection = sections.get("inspection_policies", [])
     identity = [row["details"]["policy"].get("categories", [])
                 for row in inspection if row["policy_type"] == "Identity"]
     checks["identity_categories"] = identity == [policy.raw_extra.get("categories", [])
                                                 for policy in config.identity_policies]
+    checks["prefilter_default_preview"] = [
+        row["details"]["policy"].get("default_settings") for row in inspection
+        if row["policy_type"] == "Prefilter"
+    ] == [policy.raw_extra.get("default_settings") for policy in config.prefilter_policies]
+    catalog_evidence = metadata.get("application_catalog_evidence", {})
+    catalog_counts = catalog_evidence.get("counts", {})
+    checks["application_catalog_accounting"] = (
+        catalog_counts.get("referenced_definitions", 0) == len(config.applications)
+        and len({item.source_id for item in config.applications}) == len(config.applications)
+        and all(item.source_attributes.get("catalog_scope") == "REVISION" for item in config.applications)
+    )
     result["identity_rule_count"] = sum(len(category["rules"]) for groups in identity for category in groups)
     generated = sections.get("generated_objects", [])
     address_rows = sections["addresses"] + [r for r in generated if r["object_kind"] == "Address"]
@@ -114,6 +165,7 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
         "Source Inventory": len(analysis.inventory_items),
         "Unresolved References": len(analysis.derived.unresolved_references),
         "Resolved References": len(analysis.derived.resolved_references),
+        "Archived Objects": len(sections.get("archived_object_evidence", ())),
     }
     finding_rows = preview["sections"]["unresolved_references"]
     finding_fields = ("source_kind", "source_name", "source_id", "source_field", "reference",
@@ -138,6 +190,24 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
         t = perf_counter()
         workbook = load_workbook(handle, read_only=True, data_only=True)
         try:
+            overflow_parts = None
+
+            def report_value(value, sheet, coordinate):
+                nonlocal overflow_parts
+                if value is None or not str(value).startswith("See Text Overflow: "):
+                    return value
+                if overflow_parts is None:
+                    overflow_parts = {}
+                    if "Text Overflow" in workbook.sheetnames:
+                        for source, cell, part, total, text in workbook["Text Overflow"].iter_rows(
+                                min_row=4, max_col=5, values_only=True):
+                            overflow_parts.setdefault((source, cell), []).append((part, total, text))
+                parts = sorted(overflow_parts.get((sheet, coordinate), ()))
+                if not parts or any(part != index or total != len(parts)
+                                    for index, (part, total, _) in enumerate(parts, 1)):
+                    raise ValueError("Incomplete report text overflow")
+                return "".join(text for _, _, text in parts)
+
             # Shared report sheets reserve rows 1–3 for the title,
             # Summary navigation and column headers; records begin at row 4.
             actual = {name: sum(1 for _ in workbook[name].iter_rows(min_row=4, values_only=True))
@@ -149,6 +219,25 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
                 header = next(workbook[name].iter_rows(min_row=3, max_row=3, values_only=True))
                 for row in workbook[name].iter_rows(min_row=4, values_only=True):
                     yield dict(zip(header, row))
+
+            from fwmigrate.vendors.cisco_ftd.fmc.backup.intrusion_rule_evidence import intrusion_rule_state_rows
+            from fwmigrate.vendors.cisco_ftd.export.excel_schema import SHEET_HEADERS
+
+            state_headers = SHEET_HEADERS["Intrusion Rule States"]
+            state_rows = list(intrusion_rule_state_rows(config))
+            checks["intrusion_rule_state_workbook"] = [
+                tuple(row.get(key) for key in state_headers) for row in sheet_records("Intrusion Rule States")
+            ] == state_rows
+            result["intrusion_rule_state_evidence"] = {
+                "pdl_rows": len(state_rows), "uuid_match_statuses": dict(Counter(row[8] for row in state_rows)),
+                "source_reference_statuses": dict(Counter(row[13] or "NOT_EVALUATED" for row in state_rows))}
+
+            object_keys = ("record_kind", "source_id", "parent_id", "target_id", "position", "status")
+            object_headers = ("Record Kind", "Source ID", "Parent ID", "Target ID", "Position", "Status")
+            checks["vms_object_workbook"] = [
+                tuple(row.get(key) for key in object_headers) for row in sheet_records("Archived Objects")
+            ] == [tuple(row.get(key) for key in object_keys)
+                  for row in sections.get("archived_object_evidence", ())]
             rule_ids = [r.source_attributes.get("native_rule_id")
                         for policy in config.access_control_policies for r in policy.rules or ()]
             result["native_rule_counts"] = {
@@ -209,9 +298,9 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
                 for row in sheet_records("VPN Address Pools")
             ] == [(pool.source_id, pool.address_family, pool.start_address, pool.end_address) for pool in config.address_pools]
             checks["profile_pool_links"] = [
-                [ref["source_id"] for ref in row["details"].get("address_pools", [])]
+                _pool_link_identities(row["details"].get("address_pools"))
                 for row in sections.get("ra_vpn_connection_profiles", [])
-            ] == [[ref.source_id for ref in profile.address_pools or ()] for profile in config.ra_vpn_connection_profiles]
+            ] == [_pool_link_identities(profile.address_pools) for profile in config.ra_vpn_connection_profiles]
             checks["vpn_endpoint_details"] = sum(
                 len(row.get("endpoint_details", [])) for row in sections.get("vpn_tunnels", [])
             ) == sum(bool(ep.source_attributes.get("parent_topology_id")) for ep in config.s2s_vpn_endpoints)
@@ -241,6 +330,17 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
                 == [(rule["source_id"], rule["position"], rule.get("action"))
                     for item in inspection if item["policy_type"] == "Prefilter"
                     for rule in item["details"].get("rules", [])])
+            checks["prefilter_default_workbook"] = [
+                json.loads(row["Additional Settings"])["policy"].get("default_settings")
+                for row in inspection_rows if row["Policy Type"] == "Prefilter"
+            ] == [
+                policy.raw_extra.get("default_settings")
+                for policy in config.prefilter_policies
+                for _ in range(max(1, sum(
+                    bool(policy.source_id) and rule.source_attributes.get("parent_policy_id") == policy.source_id
+                    for rule in config.prefilter_rules
+                )))
+            ]
             preview_ids = {(row["policy_type"], row["source_id"])
                            for row in preview["sections"].get("inspection_policies", [])}
             from fwmigrate.vendors.cisco_ftd.web_report import TYPED_SECTIONS, RESOURCE_SECTIONS
@@ -249,14 +349,49 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
             discovery_ids = {item.source_id for item in config.native_resources
                              if item.source_attributes.get("resource_type") == "NetworkDiscovery"}
             discovery_workbook = []
-            for row in workbook["Native Sources"].iter_rows(min_row=4, values_only=True):
+            manager_workbook = []
+            vms_route_workbook = []
+            url_workbook = []
+            for row_number, row in enumerate(workbook["Native Sources"].iter_rows(min_row=4, values_only=True), 4):
                 native_counts[row[0]] += 1
+                if row[0] in {"manager_realm_info", "manager_netmap_info", "manager_classification_new",
+                              "manager_realm_candidate"}:
+                    manager_workbook.append((row[0], json.loads(report_value(row[5], "Native Sources", f"F{row_number}"))))
+                if row[0] == "routes" and str(row[2]).startswith("vms-route:"):
+                    vms_route_workbook.append((row[2], json.loads(row[4])["native_route_bindings"]))
                 if row[0] == "native_resources" and row[2] in discovery_ids:
                     discovery_workbook.append((row[2], json.loads(row[5])))
+                if row[0] == "native_resources" and json.loads(row[4]).get("resource_type") == "URLObject":
+                    details = json.loads(report_value(row[5], "Native Sources", f"F{row_number}"))
+                    url_workbook.append((row[2], details.get("entries"), details.get("url_group_resolution")))
                 if row[0] == "management_settings" and str(row[3]).endswith("/raw_data"):
                     auxiliary_values.append((row[1], row[4], row[5]))
             discovery_preview = [(row["source_id"], row["details"])
                                  for row in sections.get("network_discovery", [])]
+            checks["url_workbook_parity"] = url_workbook == [
+                (item.source_id, item.raw_extra.get("entries"), analysis.derived.url_group_graph.get(id(item)))
+                for item in url_objects]
+            manager = config.source_metadata.get("manager_configuration_evidence", {})
+            expected_manager = [
+                ("manager_" + table, record) for table, evidence in manager.get("tables", {}).items()
+                for record in evidence["records"]]
+            expected_manager.extend(("manager_realm_candidate", row) for row in
+                                    config.source_metadata.get("identity_sql_evidence", {}).get("realm_candidates", []))
+            checks["manager_configuration_workbook_parity"] = manager_workbook == expected_manager
+            checks["manager_realm_scope"] = all(
+                realm.source_context == "fmc-management-sql" and realm.source_id.startswith("fmc-sql:realm:")
+                for realm in config.realms
+                if realm.source_attributes.get("origin_table") == "db.realm_info"
+            )
+            from fwmigrate.vendors.cisco_ftd.vpn_reporting import archived_s2s_rows
+
+            checks["vpn_source_workbook_parity"] = [
+                (row["Collection"], row["ID"], row["Source Plane"], row["Parent Topology ID"])
+                for row in sheet_records("VPN Source Evidence")
+            ] == [(row[0], row[2], row[3], row[5]) for row in archived_s2s_rows(config)]
+            checks["vpn_typed_settings_workbook"] = [
+                (row["ID"], json.loads(row["Typed Settings"])) for row in sheet_records("VPN Source Evidence")
+            ] == [(row[2], row[6]) for row in archived_s2s_rows(config)]
             checks["discovery_workbook_parity"] = discovery_workbook == discovery_preview
             discovery_rules = [rule for _, details in discovery_preview for rule in details.get("rules", [])]
             discovery_networks = [entry for rule in discovery_rules for entry in rule.get("networks", [])]
@@ -281,8 +416,23 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
             system_rows = []
             policy_map_rows = []
             binding_rows = []
-            for row in workbook["CLI Source Evidence"].iter_rows(min_row=4, values_only=True):
+            route_evidence_rows = {"vms": {}, "lina": {}}
+            nat_evidence_rows = {"vms": {}, "lina": {}}
+            ownership_rows = []
+            vpn_cli_rows = []
+            for row_number, row in enumerate(workbook["CLI Source Evidence"].iter_rows(min_row=4, values_only=True), 4):
                 cli_counts[row[0]] += 1
+                if row[0] == "Archived VMS Route":
+                    route_evidence_rows["vms"][row[4]] = json.loads(row[6])["route_source_evidence"]
+                elif row[0] == "Route" and row[2] == "fmc-backup-lina":
+                    route_evidence_rows["lina"][row[4]] = json.loads(row[6])["route_source_evidence"]
+                elif row[0] in {"Archived VMS NAT", "Archived LINA NAT"}:
+                    side = "vms" if row[0] == "Archived VMS NAT" else "lina"
+                    nat_evidence_rows[side][row[4]] = json.loads(row[6])["nat_source_evidence"]
+                elif row[0] == "Archived Device Ownership":
+                    ownership_rows.append(json.loads(row[6]))
+                elif row[0] == "Archived VPN Statement":
+                    vpn_cli_rows.append(json.loads(report_value(row[6], "CLI Source Evidence", f"G{row_number}")))
                 if row[0] == "Management Setting":
                     entry = json.loads(row[6])
                     attrs = entry.get("source_attributes", {})
@@ -297,6 +447,41 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
                     acl_rows.append((row[4], row[5], evidence["rule_id"], evidence["kind"], evidence["action"],
                                      evidence["status"], evidence["owner_kind"]))
             acl = analysis.derived.acl_evidence
+            checks["route_source_evidence_workbook"] = route_evidence_rows == analysis.derived.route_evidence
+            checks["nat_source_evidence_workbook"] = nat_evidence_rows == analysis.derived.nat_evidence
+            nat_rules = [rule for policy in analysis.config.nat_policies for collection in (
+                policy.manual_rules_before_auto, policy.auto_rules, policy.manual_rules_after_auto,
+                policy.unclassified_manual_rules) for rule in collection or ()]
+            checks["nat_source_evidence_accounting"] = all(
+                len(analysis.derived.nat_evidence.get(side, {})) == sum(
+                    rule.source_plane == plane for rule in nat_rules)
+                for side, plane in (("vms", "fmc-backup-vms"), ("lina", "fmc-backup-lina")))
+            checks["device_ownership_workbook"] = ownership_rows == metadata.get(
+                "device_identity_evidence", {}).get("ownership_crosswalk", [])
+            checks["vpn_cli_evidence_workbook"] = vpn_cli_rows == list(analysis.derived.archived_vpn_rows)
+            revision_links = metadata.get("revision_link_evidence", {})
+            device_map = revision_links.get("maps", {}).get("DEVICE_POLICY_MAP", {})
+            expected_pairs = Counter((row.get("device_uuid"), row.get("policy_uuid"))
+                                     for row in revision_links.get("links", ())
+                                     if row.get("device_uuid") and row.get("policy_uuid"))
+            observed_pairs = Counter()
+            for row in ownership_rows:
+                for candidate in row.get("revision_policy_candidates", ()):
+                    observed_pairs[(row["device_uuid"], candidate["policy_uuid"])] += candidate["map_row_count"]
+            checks["revision_device_policy_candidates"] = (
+                observed_pairs == expected_pairs if device_map.get("candidate_encoding") in {"network", "little"}
+                else not observed_pairs)
+            collection_rows = list(workbook["Collection Evidence"].iter_rows(min_row=4, values_only=True))
+            checks["archive_collection_evidence"] = (len(collection_rows) >= 4
+                and all(row[2] is False for row in collection_rows[:4]))
+            result["nat_source_evidence"] = {
+                plane: dict(Counter(row["status"] for row in entries.values()))
+                for plane, entries in analysis.derived.nat_evidence.items()
+            }
+            result["route_source_evidence"] = {
+                plane: dict(Counter(row["status"] for row in entries.values()))
+                for plane, entries in analysis.derived.route_evidence.items()
+            }
             checks["lina_system_workbook"] = system_rows == [
                 (row["source_attributes"].get("source_line_number"), row["setting"], row["values"],
                  row["source_attributes"].get("statement_status"))
@@ -328,6 +513,27 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
                 == counts_acl.get("candidates", 0) - sum(counts_acl.get(k, 0) for k in ("unsupported", "without_rule_id", "excluded", "truncated")))
             checks["acl_preview"] = all(
                 row.get("acl_evidence") == acl.get(row.get("native_rule_id")) for row in sections["policies"])
+            acl_workbook = []
+            if "Access Control Rule Evidence" in workbook.sheetnames:
+                rows = workbook["Access Control Rule Evidence"].iter_rows(min_row=3, values_only=True)
+                header = next(rows)
+                if "ACL Evidence" in header:
+                    index = header.index("ACL Evidence")
+                    acl_workbook = [json.loads(row[index]) for row in rows if row[index]]
+            checks["acl_selector_workbook"] = acl_workbook == [
+                json.loads(json.dumps(row["acl_evidence"], default=str))
+                for row in sections["policies"] if row.get("acl_evidence")]
+            selector_evidence = [row["vms_selector_evidence"] for row in acl.values()
+                                 if "vms_selector_evidence" in row]
+            result["acl_selector_evidence"] = {
+                "statuses": dict(Counter(row["status"] for row in selector_evidence)),
+                "field_states": dict(Counter(
+                    field["deployment_state"] + "/" + field["vms_state"]
+                    for row in selector_evidence for field in row.get("fields", {}).values())),
+            }
+            checks["acl_selector_evidence"] = all(
+                row.get("effective_conditions_verified") is False
+                for row in selector_evidence if row["status"] == "ID_CANDIDATE")
             checks["vpn_topology_parity"] = (
                 native_counts["s2s_vpn_topologies"] == len(config.s2s_vpn_topologies)
                 and native_counts["s2s_vpn_endpoints"] == len(config.s2s_vpn_endpoints)
@@ -340,11 +546,60 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
                 preview_ids <= inspection_ids
                 and native_count == len(config.native_resources)
                 and sum(len(preview["sections"].get(key, [])) for key in RESOURCE_SECTIONS)
+                    + sum(item.source_attributes.get("resource_type") == "VMSInterface"
+                          for item in config.native_resources)
+                    + sum(item.source_attributes.get("resource_type") in {"VMSAccessControlRule", "UnassignedFirewallRule"}
+                          for item in config.native_resources)
+                    - sum(1 for collection in (config.s2s_ike_settings, config.s2s_ipsec_settings,
+                                               config.ra_vpn_ipsec_settings)
+                          for item in collection if item.source_plane == "fmc-backup-vms")
                     == native_count
                 and cli_counts["Archived VPN Statement"] == len(preview["sections"].get("archived_vpn_evidence", []))
                 and cli_counts["Archived Interface Reconciliation"]
+                    + sum(item.source_attributes.get("resource_type") == "VMSInterface"
+                          for item in config.native_resources)
                     == len(preview["sections"].get("archived_interface_evidence", []))
                 and cli_counts["Management Setting"] + native_counts["management_settings"] == len(preview["sections"].get("system_settings", [])))
+            vms_access = [item for item in config.native_resources
+                          if item.source_attributes.get("resource_type") == "VMSAccessControlRule"]
+            unassigned = [item for item in config.native_resources
+                          if item.source_attributes.get("resource_type") == "UnassignedFirewallRule"]
+            checks["unassigned_rule_evidence"] = (
+                [(row["rule_id"], row["details"]) for row in sections.get("archived_acl_evidence", [])
+                 if row.get("status") == "UNASSIGNED"] == [(item.source_id, item.raw_extra) for item in unassigned]
+                and all(item.raw_extra["rule"].get("policy_id") is None
+                        and item.raw_extra["rule"].get("position") is None for item in unassigned))
+            checks["vms_access_evidence_parity"] = (
+                [row["rule_id"] for row in sections.get("archived_acl_evidence", [])
+                 if row.get("status") == "VMS EVIDENCE"] == [item.source_id for item in vms_access]
+                and len(vms_access) == metadata.get("vms_configuration", {}).get("UnifiedNGFWRule", 0)
+                    + metadata.get("vms_configuration", {}).get("UnifiedNGFWDefaultAction", 0)
+                and sum(row.get("Collection") == "native_resources"
+                        and "VMSAccessControlRule" in str(row.get("Source Attributes", ""))
+                        for row in sheet_records("Native Sources")) == len(vms_access))
+            checks["vms_configuration_accounting"] = (
+                metadata.get("vms_configuration", {}).get("ManualNat64Rule", 0)
+                == sum(len(policy.unclassified_manual_rules or []) for policy in config.nat_policies
+                       if policy.source_plane == "fmc-backup-vms")
+                and metadata.get("vms_configuration", {}).get("PixF1InterfaceTable", 0)
+                == sum(item.source_attributes.get("resource_type") == "VMSInterface"
+                       for item in config.native_resources))
+            checks["vms_route_evidence_parity"] = vms_route_workbook == [
+                (route.source_id, route.source_attributes["native_route_bindings"])
+                for route in config.routes if route.source_plane == "fmc-backup-vms"]
+            checks["native_policy_settings_workbook"] = [
+                json.loads(row["Native Policy Settings"]) for row in sheet_records("Access Control Policies")
+                if row.get("Native Policy Settings")
+            ] == [policy.raw_extra["native_policy_settings"] for policy in config.access_control_policies
+                  if "native_policy_settings" in policy.raw_extra]
+            checks["application_catalog_workbook"] = [
+                (row["ID"], json.loads(row["Source Attributes"]))
+                for row in sheet_records("Native Sources") if row["Collection"] == "applications"
+            ] == [(item.source_id, item.source_attributes) for item in config.applications]
+            checks["auxiliary_device_evidence_workbook"] = [
+                json.loads(row["Raw Source"]) for row in sheet_records("Native Sources")
+                if row["Collection"] == "auxiliary_device_evidence"
+            ] == ([metadata["auxiliary_device_evidence"]] if metadata.get("auxiliary_device_evidence") else [])
             result["workbook_rows"] = {name: {"expected": count, "actual": actual.get(name)}
                                        for name, count in expected.items()}
         finally:
@@ -384,8 +639,11 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
     }
     result["auxiliary_accounting"] = metadata["auxiliary_accounting"]
     checks["auxiliary_rows"] = all(
-        info["rows"] == sum(info.get(key, 0) for key in ("partial", "inventory_only", "unsupported"))
+        info["rows"] == sum(info.get(key, 0) for key in ("partial", "inventory_only", "unsupported", "separate_projection"))
         for info in metadata["auxiliary_accounting"].values())
+    checks["application_catalog_source_rows"] = (
+        metadata["auxiliary_accounting"].get("ApplicationDetectors", {}).get("separate_projection", 0)
+        == catalog_counts.get("source_records", 0))
     device_map = metadata.get("revision_link_evidence", {}).get("maps", {}).get("DEVICE_POLICY_MAP", {})
     if "valid_rows" in device_map:
         result["device_policy_evidence"] = device_map
@@ -406,12 +664,22 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
                                   for p in ep.raw_extra.get("policies", [])),
         "vpn_acl_entries": sum(entry.get("kind") == "vpn-acl" for entry in analysis.derived.archived_vpn_rows),
     }
+    result["vms_configuration"] = metadata.get("vms_configuration", {})
+    result["application_catalog"] = catalog_evidence
+    result["native_policy_evidence"] = {
+        "policies": sum("native_policy_settings" in p.raw_extra for p in config.access_control_policies),
+        "rules_with_settings": sum("native_rule_settings" in r.raw_extra for p in config.access_control_policies
+                                   for r in p.rules or ()),
+        "si_pseudo_rules": sum(p.raw_extra.get("pseudo_rules", {}).get("observed_count", 0)
+                               for p in config.security_intelligence_policies),
+    }
     result["lina_selection"] = metadata.get("lina_evidence", {}).get("selection", "UNAVAILABLE")
     result["lina_nat_counts"] = metadata.get("lina_nat_evidence", {})
     result["lina_system_counts"] = {
         key: metadata.get("lina_system_evidence", {}).get(key)
         for key in ("management_statement_count", "vpn_statement_count", "evidence_limit_reached")
     }
+    result["lina_routing_accounting"] = metadata.get("lina_routing_accounting", {})
     result["capability_coverage"] = metadata.get("coverage", {})
     result["validation_counts"] = dict(Counter(item.severity for item in analysis.validation.issues))
     result["field_outcomes"] = metadata["field_accounting"]

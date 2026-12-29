@@ -70,7 +70,7 @@ test('PmLookupPanel sorts in triage order and filters rows', () => {
     '../source/sourceApi': { fetchPmLookup: async () => SAMPLE_PM },
     '../../components/common/ErrorBanner': { ErrorBanner: 'ErrorBanner' },
     '../../components/common/LoadingState': { LoadingState: 'LoadingState' },
-    '../../components/templates': { FilterToolbar: 'FilterToolbar', TabBar: 'TabBar' },
+    '../../components/templates': { FilterToolbar: 'FilterToolbar', TabBar: 'TabBar', ReportTableLayout: loadCjs('../src/components/templates/ReportTableLayout.tsx', { 'react/jsx-runtime': jsxRuntime }).ReportTableLayout },
   })
   const render = () => {
     resetCursor()
@@ -112,12 +112,19 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
 
   const publicExposureHtml = renderExposure(false)
   assert.ok(publicExposureHtml.includes('Public Management Exposure (1)'))
-  assert.match(publicExposureHtml, /class="report-table-wrap"><table class="report-table">/)
-  assert.match(publicExposureHtml, /<th scope="col">Interface/)
+  assert.match(publicExposureHtml, /data-shared-table="true" data-table-layout="flow"/)
+  assert.ok(publicExposureHtml.includes('aria-label="Public management exposure findings"'))
+  for (const label of ['Severity', 'Interface', 'IP', 'Management Services', 'Restrictions &amp; Notes']) {
+    assert.ok(publicExposureHtml.includes(`Resize ${label} column`), label)
+  }
   assert.ok(publicExposureHtml.includes('do not confirm Internet reachability'))
-  assert.ok(!publicExposureHtml.includes('Verify Live Reachability'))
+  assert.ok(!publicExposureHtml.includes('Test Reachability'))
   assert.ok(publicExposureHtml.includes('local/desktop mode only'))
-  assert.ok(renderExposure(true).includes('Verify Live Reachability'))
+  const localExposureHtml = renderExposure(true)
+  assert.match(localExposureHtml, /class="ui-section-header"/)
+  assert.match(localExposureHtml, /class="ui-section-title">Public Management Exposure \(1\)/)
+  assert.match(localExposureHtml, /class="ui-section-actions"><button[^>]*class="secondary-button button-compact"[^>]*>Test Reachability<\/button>/)
+  assert.ok(!localExposureHtml.includes('local/desktop mode only'))
 
   const clearExposureHtml = renderToStaticMarkup(createElement(PublicExposureCard, {
     vendor: 'fortigate',
@@ -156,6 +163,10 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
 
   const populatedHygieneAudit = {
     ...SAMPLE_AUDIT,
+    inbound_nat_risks: [
+      { severity: 'High', name: 'nat-one', vdom: 'root', interface: 'wan1', ip: '192.0.2.1', mapped_ip: '10.0.0.1', mapping: 'DNAT', services: 'ALL', policies: '1', note: 'Candidate' },
+      { severity: 'Medium', name: 'nat-two', vdom: 'branch', interface: 'wan2', ip: '192.0.2.2', mapped_ip: '10.0.0.2', mapping: 'DNAT', services: 'HTTPS', policies: '2', note: 'Candidate' },
+    ],
     hygiene: {
       unused_objects: [
         { category: 'Address', name: 'old_host', scope: 'root', value: '10.0.0.5/32' },
@@ -171,17 +182,21 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
   // Exercise real panel state changes with the existing hook harness, while
   // rendering its shared controls via the normal Vite SSR modules.
   const { hooks: auditHooks, resetCursor: resetAuditCursor } = createHookHarness()
+  const csvExports = []
   const { SecurityAuditPanel: StatefulAuditPanel } = loadCjs('../src/features/report/SecurityAuditPanel.tsx', {
     react: auditHooks,
     'react/jsx-runtime': jsxRuntime,
     '../source/sourceApi': {},
-    './presentation/columns': presentation,
+    './presentation/columns': { ...presentation, downloadCsvRows: (...args) => csvExports.push(args) },
     './presentation/securityAudit': await vite.load('/src/features/report/presentation/securityAudit.ts'),
     './components/PublicExposureCard': { PublicExposureCard },
     './AuditRecordTable': await vite.load('/src/features/report/AuditRecordTable.tsx'),
+    './reportFormatting': await vite.load('/src/features/report/reportFormatting.ts'),
+    '../../components/common/Button': await vite.load('/src/components/common/Button.tsx'),
     '../../components/common/ErrorBanner': await vite.load('/src/components/common/ErrorBanner.tsx'),
     '../../components/common/LoadingState': await vite.load('/src/components/common/LoadingState.tsx'),
     '../../components/templates/TabBar': await vite.load('/src/components/templates/TabBar.tsx'),
+    '../../components/templates/ReportTableLayout': await vite.load('/src/components/templates/ReportTableLayout.tsx'),
     '../../components/templates/FilterToolbar': await vite.load('/src/components/templates/FilterToolbar.tsx'),
     '../../components/templates/ToolbarDisclosure': await vite.load('/src/components/templates/ToolbarDisclosure.tsx'),
   })
@@ -190,19 +205,27 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
     resetAuditCursor()
     return StatefulAuditPanel(auditProps)
   }
-  const control = (tree, ariaLabel) => nodes(tree).find(node => node.props?.ariaLabel === ariaLabel)
+  const toolbarNodes = tree => {
+    const base = nodes(tree)
+    return [...base, ...base.flatMap(node => [...nodes(node.props?.filters), ...nodes(node.props?.actions)])]
+  }
+  const control = (tree, ariaLabel) => toolbarNodes(tree).find(node => node.props?.ariaLabel === ariaLabel)
   const search = (tree, placeholder) => nodes(tree).find(node => node.props?.placeholder === placeholder)
+  const select = (tree, label) => toolbarNodes(tree).find(node => node.type === 'select' && node.props['aria-label'] === label)
   let auditTree = renderAuditTree()
   control(auditTree, 'Security Audit subsections').props.onChange('certificates')
   auditTree = renderAuditTree()
   let certHtml = renderToStaticMarkup(auditTree)
   assert.ok(certHtml.includes('Flagged (1)'))
+  assert.ok(!certHtml.includes('audit-toolbar-row'))
+  assert.ok(!certHtml.includes('audit-card-sub'))
+  assert.ok(certHtml.includes('Columns (8)'))
   assert.ok(certHtml.includes('vpn.example.test'))
   assert.ok(!certHtml.includes('valid.example.test'))
   assert.ok(certHtml.includes('1 of 2 rows'))
   assert.ok(certHtml.includes('Resize Name column'))
   assert.equal((certHtml.match(/<table /g) ?? []).length, 1)
-  control(auditTree, 'Certificate view').props.onChange('all')
+  select(auditTree, 'Certificate view').props.onChange({ target: { value: 'all' } })
   auditTree = renderAuditTree()
   search(auditTree, 'Filter certs by name, CN, SAN, or issuer…').props.onQueryChange('valid')
   auditTree = renderAuditTree()
@@ -214,6 +237,14 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
   assert.ok(hygieneHtml.includes('Allows all services'))
   assert.ok(hygieneHtml.includes('Resize Target column'))
   assert.ok(hygieneHtml.includes('Hygiene Issues (1)'))
+  assert.ok(!hygieneHtml.includes('audit-card-sub'))
+  assert.ok(hygieneHtml.includes('Hygiene severity'))
+  assert.ok(hygieneHtml.includes('data-report-categories="true"'))
+  const categoryRow = nodes(auditTree).find(node => node.props?.['data-report-categories'] === 'true')
+  assert.ok(categoryRow, 'Category controls have an independent row')
+  assert.ok(nodes(categoryRow).some(node => node.props?.ariaLabel === 'Rule hygiene views'))
+  assert.ok(!nodes(search(auditTree, 'Filter hygiene issues…').props.filters).some(node => node.props?.ariaLabel === 'Rule hygiene views'))
+  assert.ok(hygieneHtml.indexOf('data-report-categories="true"') < hygieneHtml.indexOf('Filter hygiene issues'))
   assert.ok(hygieneHtml.includes('Unused Objects (2)'))
   assert.ok(hygieneHtml.includes('Cleanup CLI'))
   assert.ok(hygieneHtml.includes('Filter hygiene issues'))
@@ -222,6 +253,7 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
   auditTree = renderAuditTree()
   const unusedHtml = renderToStaticMarkup(auditTree)
   assert.ok(unusedHtml.includes('old_host'))
+  assert.ok(unusedHtml.indexOf('data-report-categories="true"') < unusedHtml.indexOf('Filter unused objects'))
   for (const column of ['Category', 'Name', 'Scope', 'Value']) assert.ok(unusedHtml.includes(`Resize ${column} column`))
   assert.ok(unusedHtml.includes('min-width:900px'))
   assert.ok(unusedHtml.includes('2 of 2 rows'))
@@ -236,6 +268,30 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
   certHtml = renderToStaticMarkup(auditTree)
   assert.ok(certHtml.includes('valid.example.test'))
   assert.ok(!certHtml.includes('vpn.example.test'), 'Certificate search state survives subsection switches')
+
+  control(auditTree, 'Security Audit subsections').props.onChange('inbound-nat')
+  auditTree = renderAuditTree()
+  assert.ok(search(auditTree, 'Filter inbound NAT risks…'))
+  assert.ok(renderToStaticMarkup(auditTree).includes('not confirmed listening services'))
+  select(auditTree, 'Inbound NAT scope').props.onChange({ target: { value: 'branch' } })
+  auditTree = renderAuditTree()
+  const natHtml = renderToStaticMarkup(auditTree)
+  assert.ok(natHtml.includes('nat-two'))
+  assert.ok(!natHtml.includes('nat-one'))
+  assert.ok(natHtml.includes('1 of 2 rows'))
+  assert.ok(!natHtml.includes('audit-card-sub'))
+  const csv = toolbarNodes(auditTree).find(node => node.props?.children === 'CSV' && typeof node.props.onClick === 'function')
+  assert.ok(csv)
+  csv.props.onClick()
+  assert.equal(csvExports.at(-1)[1].length, 1)
+  assert.equal(csvExports.at(-1)[1][0].name, 'nat-two')
+  const columnControl = toolbarNodes(auditTree).find(node => node.type === 'label' && nodes(node).some(child => child.type === 'input') && node.props.children.includes('External IP'))
+  assert.ok(columnControl)
+  nodes(columnControl).find(node => node.type === 'input').props.onChange({ target: { checked: false } })
+  auditTree = renderAuditTree()
+  const compactNatHtml = renderToStaticMarkup(auditTree)
+  assert.ok(compactNatHtml.includes('Columns (9)'))
+  assert.ok(!compactNatHtml.includes('Resize External IP column'))
 
   const fgHtml = renderToStaticMarkup(createElement(SourceReport, reportProps('fortigate')))
   const asaHtml = renderToStaticMarkup(createElement(SourceReport, reportProps('cisco_asa')))
@@ -443,6 +499,49 @@ test('AuditRecordTable opens an inspector with full untruncated evidence', async
   assert.ok(html.includes(evidence))
 })
 
+test('public exposure renders probe results using the same resizable flow DataTable', async () => {
+  const { hooks, resetCursor } = createHookHarness()
+  const { DataTable } = await vite.load('/src/components/common/DataTable.tsx')
+  const { PublicExposureCard } = loadCjs('../src/features/report/components/PublicExposureCard.tsx', {
+    react: hooks,
+    'react/jsx-runtime': jsxRuntime,
+    '../../source/sourceApi': {
+      probePublicExposure: async () => ({
+        vendor: 'fortigate', open_count: 1, total: 1,
+        results: [{ interface: 'wan1', ip: '192.0.2.1', port: 8443, protocol: 'HTTPS', config_severity: 'Critical', status: 'open', detail: 'TCP Open' }],
+      }),
+    },
+    '../../../components/common/ErrorBanner': { ErrorBanner: 'ErrorBanner' },
+    '../../../components/common/Button': { Button: 'Button' },
+    '../../../components/common/SectionHeader': { SectionHeader: 'SectionHeader' },
+    '../../../components/common/DataTable': { DataTable },
+  })
+  const props = { vendor: 'fortigate', sourceEvidence: { vendor: 'fortigate', source_text: '' }, audit: SAMPLE_AUDIT, liveDeviceAccess: true }
+  const render = () => {
+    resetCursor()
+    return nodes(PublicExposureCard(props))
+  }
+  const initial = render()
+  const header = initial.find(node => node.type === 'SectionHeader')
+  assert.ok(header?.props.actions)
+  header.props.actions.props.onClick()
+  await new Promise(resolve => setImmediate(resolve))
+  const tables = render().filter(node => node.type === DataTable)
+  assert.equal(tables.length, 2)
+  for (const table of tables) {
+    assert.equal(table.props.layout, 'flow')
+    assert.equal(table.props.resizable, true)
+  }
+  const html = renderToStaticMarkup(createElement(DataTable, tables[1].props))
+  assert.ok(html.includes('aria-label="Live reachability results"'))
+  for (const label of ['Interface', 'Public IP', 'Protocol / Port', 'Config Severity', 'Live Reachability']) {
+    assert.ok(html.includes(`Resize ${label} column`), label)
+  }
+  assert.ok(html.includes('HTTPS (8443)'))
+  assert.ok(html.includes('TCP Open'))
+  assert.ok(html.includes('inventory-tone-deny'))
+})
+
 test('public exposure independently distinguishes pending, failure, and completed zero findings', async () => {
   const { PublicExposureCard } = await vite.load('/src/features/report/components/PublicExposureCard.tsx')
   const props = { vendor: 'fortigate', sourceEvidence: { vendor: 'fortigate', source_text: '' } }
@@ -504,4 +603,20 @@ test('overview summary requests assessment without running the full security aud
   render()
   harness.flushEffects()
   assert.equal(overviewCalls, 1)
+})
+
+
+test('audit finding previews expose multiple affected objects using shared table wrapping', async () => {
+  const { SecurityAuditPanel } = await vite.load('/src/features/report/SecurityAuditPanel.tsx')
+  const finding = { ...SAMPLE_AUDIT.quick_audit.findings[0], count: 4,
+    affected_items: ['Policy alpha', 'Policy beta', 'Policy gamma', 'Policy delta'] }
+  const initialAudit = { ...SAMPLE_AUDIT, quick_audit: { ...SAMPLE_AUDIT.quick_audit, findings: [finding] } }
+  const html = renderToStaticMarkup(createElement(SecurityAuditPanel, {
+    vendor: 'fortigate', sourceEvidence: { vendor: 'fortigate', source_text: '' },
+    liveDeviceAccess: false, initialAudit,
+  }))
+  assert.ok(html.includes('Policy alpha, Policy beta, Policy gamma, Policy delta'))
+  assert.ok(!html.includes('(+3 more)'))
+  const css = readFileSync(new URL('../../../src/features/report/SecurityAuditPanel.css', import.meta.url), 'utf8')
+  assert.doesNotMatch(css, /audit-finding-preview|audit-record-link/)
 })

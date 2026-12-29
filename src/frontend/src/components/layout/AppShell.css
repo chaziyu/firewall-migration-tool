@@ -6,6 +6,11 @@
   overflow-x: clip;
 }
 
+.app-content > .ui-workspace-notice {
+  margin-inline: var(--page-gutter);
+  margin-block-end: var(--space-2);
+}
+
 .app-content {
   flex: 1 1 0%;
   min-width: 0;
@@ -558,7 +563,7 @@
   box-sizing: border-box;
   min-width: 0;
   min-height: var(--workspace-file-height);
-  max-width: min(420px, 100%);
+  max-width: min(260px, 32vw);
   gap: var(--space-1);
   padding: 4px var(--space-2);
   border: 1px solid var(--line-divider);

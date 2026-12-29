@@ -170,7 +170,9 @@ def _pan_category(field):
         return "Translation references"
     if field in ("source", "destination"):
         return "Addresses"
-    if field in ("service", "application", "schedule", "category"):
+    if field == "application":
+        return "Applications"
+    if field in ("service", "schedule", "category"):
         return "Services & schedule"
     if field.startswith("profile_setting."):
         return "Security profiles"
@@ -220,7 +222,7 @@ def palo_alto_relationships(config, resolutions, section, object_id):
     return edges
 
 def fortigate_sdwan_consumers(config, index, object_id):
-    """Explicit zone consumers only, never effective route or policy matches."""
+    """Scoped explicit zone/member consumers, never effective forwarding matches."""
     from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind as K
 
     owners = [item for i, item in enumerate(config.sdwans)
@@ -238,6 +240,9 @@ def fortigate_sdwan_consumers(config, index, object_id):
     for section, items, fields in (
         ("policies", config.policies, ("srcintf", "dstintf")),
         ("routes", config.static_routes, ("device", "sdwan_zone")),
+        ("central_snat", config.central_snat, ("srcintf", "dstintf")),
+        ("shaping_policies", config.shaping_policies, ("srcintf", "dstintf")),
+        ("policy_routes", config.policy_routes, ("input_device", "output_device")),
     ):
         for i, item in enumerate(items):
             if item.vdom != owner.vdom:
@@ -258,15 +263,62 @@ def fortigate_sdwan_consumers(config, index, object_id):
                     if section == "policies":
                         unique = policy_counts[identity] == 1
                         label = item.name or str(item.policy_id)
-                    else:
+                    elif section == "routes":
                         unique = True
                         label = str(item.dst or item.dstaddr or item.seq_num or "Route")
+                    else:
+                        unique = True
+                        label = str(getattr(item, "policy_id", None) or getattr(item, "seq_num", None) or "Rule")
                     if status != "resolved" or not unique:
                         status = status if status != "resolved" else "ambiguous"
-                    edge = _edge(identity, "Policy consumers" if section == "policies" else "Route consumers",
-                                 field, label, status,
-                                 dict(id=identity, section=section) if status == "resolved" else None,
+                    category = {"policies": "Policy consumers", "routes": "Route consumers",
+                                "central_snat": "Central SNAT consumers", "shaping_policies": "Traffic shaping consumers",
+                                "policy_routes": "Policy route consumers"}[section]
+                    edge = _edge(identity, category, field, label, status,
+                                 dict(id=identity, section=section) if status == "resolved" and section in {"policies", "routes", "central_snat"} else None,
                                  reason or "Explicit configured zone reference", owner.vdom, incoming_to=object_id)
                     edge["zone"] = name
                     edges.append(edge)
+    # Explicit interface associations for BGP and policy routing. A matching
+    # address or route prefix alone is not evidence of a member relationship.
+    seq_counts = Counter(member.seq_num for member in owner.members)
+    name_counts = Counter(member.interface for member in owner.members)
+    member_names = {member.interface: member for member in owner.members
+                    if member.interface and member.seq_num is not None
+                    and seq_counts[member.seq_num] == 1 and name_counts[member.interface] == 1}
+    for section, items, fields in (
+        ("policy_routes", config.policy_routes, ("input_device", "output_device")),
+        ("routes", config.static_routes, ("device",)),
+    ):
+        for i, item in enumerate(items):
+            if item.vdom != owner.vdom:
+                continue
+            for field in fields:
+                for name in _names(getattr(item, field, None)):
+                    member = member_names.get(name)
+                    if member is None:
+                        continue
+                    status, _, reason = _fg_resolve(index, item, name, (K.INTERFACE, K.IPSEC_PHASE1))
+                    identity = _fg_id(section, item, i)
+                    edge = _edge(identity, "Policy route consumers" if section == "policy_routes" else "Route consumers",
+                                 field, str(item.seq_num), status,
+                                 dict(id=identity, section=section) if status == "resolved" and section == "routes" else None,
+                                 reason or "Explicit member interface reference", owner.vdom, incoming_to=object_id)
+                    edge["member"] = member.seq_num
+                    edges.append(edge)
+    for i, bgp in enumerate(config.router_bgp):
+        if bgp.vdom != owner.vdom:
+            continue
+        for j, neighbor in enumerate(bgp.neighbors):
+            for field in ("interface", "update_source"):
+                member = member_names.get(getattr(neighbor, field))
+                if member is None:
+                    continue
+                status, _, reason = _fg_resolve(index, bgp, member.interface, (K.INTERFACE, K.IPSEC_PHASE1))
+                edge = _edge(f"{object_id}:bgp:{i}:{j}", "BGP neighbors", field,
+                             neighbor.ip, status, None, reason or "Explicit BGP interface reference",
+                             owner.vdom, incoming_to=object_id)
+                edge["member"] = member.seq_num
+                edges.append(edge)
+
     return edges

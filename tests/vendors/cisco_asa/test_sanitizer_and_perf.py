@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import pytest
 
 from fwmigrate.source_reporting.options import ExcelExportProfile
 from fwmigrate.sanitization.config_anonymizer import (
@@ -9,6 +10,7 @@ from fwmigrate.sanitization.config_anonymizer import (
     normalize_sanitizer_vendor,
     sanitize_config,
 )
+from fwmigrate.vendors.cisco_asa.sanitizer import sanitize_cisco_asa_source
 from fwmigrate.vendors.cisco_asa.source_report import CiscoASASourceReporter
 from fwmigrate.web import create_app
 
@@ -176,3 +178,38 @@ def test_source_only_handlers_do_not_rescan_group_members():
     ])
     assert _parse_source_only_records(object(), lines) == set()
     assert lines.reads <= len(lines)
+
+
+@pytest.mark.parametrize(
+    ("raw", "secret"),
+    [
+        ("username admin password MySecret123 encrypted", "MySecret123"),
+        ("USERNAME\tadmin\tSECRET\t5\t$1$hash$val", "hash"),
+        ("enable password 7 DEADBEEF", "DEADBEEF"),
+        ("  key SuperSecretKey", "SuperSecretKey"),
+        ('  ldap-login-password "quoted pass"', "quoted pass"),
+        ("  bind-password 'single pass'", "single pass"),
+        ("  password rawpass", "rawpass"),
+        ("  passwd oldpass", "oldpass"),
+        ("vpdn username u1 password vpdnsecret encrypted", "vpdnsecret"),
+        ("  ikev1 pre-shared-key mypsk123", "mypsk123"),
+        ("  ikev2 remote-authentication pre-shared-key hex 010203", "010203"),
+        ("crypto map outside 10 set ikev2 local-authentication pre-shared-key 0 clearpsk", "clearpsk"),
+        ("failover key 0 failoverpsk", "failoverpsk"),
+        ("snmp-server community public123", "public123"),
+        ("snmp-server host inside 10.0.0.1 community 0 trapcomm", "trapcomm"),
+        ("snmp-server user u1 g1 v3 auth sha authpass priv aes 128 privpass", "authpass"),
+        ("snmp-server user u1 g1 v3 auth sha authpass priv aes 128 privpass", "privpass"),
+        ("ntp authentication-key 1 md5 ntpsecret", "ntpsecret"),
+        ("  add-command show tech-support secret", "secret"),
+        ("  config-url https://admin:urlpass@10.0.0.1/cfg", "urlpass"),
+        ("  auto-import https://user:tok@example.com/cfg?token=abc", "tok"),
+        ("  destination\taddress\thttp https://u:p@example.com/hook?key=xyz", "xyz"),
+        ("hostname ASA\nusername a password MULTILINE_SEC\ninterface gi0/0\n", "MULTILINE_SEC"),
+        ("hostname ASA\r\n  key\tCRLF_SECRET\r\n", "CRLF_SECRET"),
+    ],
+)
+def test_asa_sanitizer_prefilter_redacts_all_patterns(raw: str, secret: str):
+    sanitized = sanitize_cisco_asa_source(raw)
+    assert secret not in sanitized
+    assert "[REDACTED]" in sanitized

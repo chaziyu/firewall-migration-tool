@@ -56,7 +56,7 @@ def test_virtual_and_logical_routes_reach_validation_and_excel():
     assert vr_route.path_monitor.targets[0].destination == "192.0.2.1"
     assert (lr_route.nexthop_type, lr_route.nexthop) == ("next-lr", "lr2")
     assert any(issue.domain == "route" and "bad-route" in issue.message for issue in analysis.validation.issues)
-    sheet = _sheet(analysis, "Logical Router Routes")
+    sheet = _sheet(analysis, "Static Routes - LR")
     headers = {cell.value: cell.column for cell in sheet[3]}
     assert sheet.cell(4, headers["Route Name"]).value == "r2"
     assert sheet.cell(4, headers["Next Hop Type"]).value == "next-lr"

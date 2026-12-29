@@ -4,6 +4,9 @@ const certificateDetails: Array<[string, string[]]> = [
 ]
 
 export const IDENTITY_DETAILS: Record<string, Record<string, Array<[string, string[]]>>> = {
+  checkpoint: {
+    user_groups: [['Directory Evidence', ['membership_status', 'distinguished_name', 'members', 'users']]],
+  },
   fortigate: {
     local_users: [
       ['Authentication', ['authentication_summary', 'account_status', 'account_status_evidence', 'password_configured', 'ldap_server', 'radius_server', 'tacacs_server']],

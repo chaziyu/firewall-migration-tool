@@ -6,6 +6,8 @@ import { PolicyLookupPanel } from '../PolicyLookupPanel'
 import { ReportDetails } from '../ReportDetails'
 import { SdwanView } from '../SdwanView'
 import { SingletonPropertyGrid } from '../SingletonPropertyGrid'
+import { FmcSystemSettingsView } from '../FmcSystemSettingsView'
+import { fmcSettingsTabId, type SettingsTab } from '../fmcSettingsPresentation'
 import { SourceRowsTable } from '../SourceRowsTable'
 import { SslToIpsecPanel } from '../SslToIpsecPanel'
 import { ValidationReport } from '../ValidationFindingsView'
@@ -14,6 +16,7 @@ import { ErrorBanner } from '../../../components/common/ErrorBanner'
 import { LoadingState } from '../../../components/common/LoadingState'
 import type { ReportRow } from '../reportFormatting'
 import type { Finding } from '../types'
+import { ReportTableLayout } from '../../../components/templates/ReportTableLayout'
 import { ReportFilters } from './ReportFilters'
 
 interface SectionContentProps {
@@ -22,6 +25,7 @@ interface SectionContentProps {
   data: SourcePreviewData
   activeSection: string
   activeObjectSection: string
+  fmcSettingsTab?: SettingsTab
   sectionsData: ReportRow
   supportsDiagnosticTools: boolean
   supportsJuniperRouteLookup: boolean
@@ -77,6 +81,7 @@ export function SectionContent({
   data,
   activeSection,
   activeObjectSection,
+  fmcSettingsTab,
   sectionsData,
   supportsDiagnosticTools,
   supportsSecurityAudit,
@@ -126,9 +131,14 @@ export function SectionContent({
 }: SectionContentProps) {
   const emsInventory = data.summary?.fctems_inventory as { empty_slots?: number } | undefined
   const emptyEmsSlots = data.vendor === 'fortigate' && activeObjectSection === 'fctems' && typeof emsInventory?.empty_slots === 'number' ? emsInventory.empty_slots : 0
-  if (!activeObjectSection) return <div className="report-filter-stack"><p className="report-empty">No reported configuration records in this section.</p>{onOpenRouteLookup && <button type="button" className="secondary-button button-compact" onClick={onOpenRouteLookup}>Route Lookup</button>}</div>
+  const fmcTopology = data.source_evidence?.format === 'fmc-backup-session-v1' && activeObjectSection === 'interface_topology'
+  const parentReferences = fmcTopology ? subsectionRows.filter(row => row.object_family === 'interface-reference').length : 0
+  const fmcSourcePortsUnverified = data.source_evidence?.format === 'fmc-backup-session-v1' && activeObjectSection === 'policies'
+    ? subsectionRows.filter(row => row.selector_coverage === 'Source ports unverified').length : 0
+  if (!activeObjectSection) return <ReportTableLayout controlsOnly><p className="report-empty">No reported configuration records in this section.</p>{onOpenRouteLookup && <button type="button" className="secondary-button button-compact" onClick={onOpenRouteLookup}>Route Lookup</button>}</ReportTableLayout>
+  const panelSection = activeObjectSection === 'fmc_system_configuration' && fmcSettingsTab ? fmcSettingsTabId(fmcSettingsTab) : activeObjectSection
   return (
-    <div key={`${activeSection}:${activeObjectSection}`} className="fw-panel-enter" role="tabpanel" id={`subsection-panel-${encodeURIComponent(activeObjectSection)}`} aria-labelledby={`subsection-tab-${encodeURIComponent(activeObjectSection)}`}>
+    <div key={`${activeSection}:${panelSection}`} className="fw-panel-enter" role="tabpanel" id={`subsection-panel-${encodeURIComponent(panelSection)}`} aria-labelledby={`subsection-tab-${encodeURIComponent(panelSection)}`}>
       {activeObjectSection === 'config_warnings' ? (
         <ValidationReport data={data} reportScope={scope} onReportScope={onScopeChange} active />
       ) : activeObjectSection === 'policy_lookup' && supportsDiagnosticTools && data.source_evidence ? (
@@ -158,6 +168,12 @@ export function SectionContent({
         ) : <LoadingState label="Loading report rows…" />}
         </>
       ) : <>
+        {fmcTopology && parentReferences > 0 && <p className="inspector-caption" role="note">
+          {subsectionRows.length - parentReferences} reported interface rows · {parentReferences} parent references shown for context
+        </p>}
+        {fmcSourcePortsUnverified > 0 && <p className="inspector-caption" role="note">
+          Source ports were not reported for {fmcSourcePortsUnverified} of {subsectionRows.length} archived rules.
+        </p>}
         {activeObjectSection === 'ssl_vpn_settings' && supportsSecurityAudit && data.vendor === 'fortigate' && (
           <div className="fw-ssl-ipsec-callout" role="note">
             <span>SSL VPN configuration only; live sessions and reachability are not verified.</span>
@@ -170,7 +186,7 @@ export function SectionContent({
             </button>
           </div>
         )}
-        <ReportFilters
+        {activeObjectSection !== 'fmc_system_configuration' && <ReportFilters
           interfaceLegend={interfaceLegend}
           onOpenRouteLookup={onOpenRouteLookup}
           data={data}
@@ -199,8 +215,11 @@ export function SectionContent({
           sortCol={sortCol}
           onUpdateView={onUpdateView}
           onClearFilters={onClearFilters}
-        />
-        {activeObjectSection === 'vpn_inspector' ? (
+        />}
+        {activeObjectSection === 'fmc_system_configuration' ? (
+          <FmcSystemSettingsView key={data.source_digest ?? data.evidence_id ?? 'archive'} rows={subsectionRows}
+            archiveName={data.source_evidence?.source_name} tab={fmcSettingsTab} />
+        ) : activeObjectSection === 'vpn_inspector' ? (
           <VpnInspectorView rows={filteredRows} vendor={data.vendor} />
         ) : isSingletonGrid ? (
           <>

@@ -379,7 +379,8 @@ tunnel-group TG_VPN general-attributes
     authz = result.config.aaa_authorization_rules[0]
     assert authz.server_group is None
     assert "authentication-server" in authz.options
-    assert authz.extraction_status == "SOURCE_ONLY"
+    assert authz.extraction_status == "PARTIAL"
+    assert authz.authentication_server and authz.auto_enable
     assert authz.review_reasons == []
 
     assert len(result.config.aaa_accounting_rules) == 1

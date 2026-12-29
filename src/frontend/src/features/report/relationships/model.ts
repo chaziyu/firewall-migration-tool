@@ -54,6 +54,7 @@ const referenceSections: Record<string, string> = {
   policies: 'Firewall policy', vips: 'VIP', vip_groups: 'VIP group', interfaces: 'Interface',
   interface_topology: 'Interface', addresses: 'Address', address_groups: 'Address group',
   services: 'Service', service_groups: 'Service group', routes: 'Static route', nat: 'NAT rule',
+  applications: 'Application', custom_applications: 'Application', application_groups: 'Application group', application_filters: 'Application filter',
   central_snat: 'Central SNAT rule', ip_pools: 'IP pool', zones: 'Zone',
 }
 const sharedReferenceFields = new Set(['srcaddr', 'dstaddr', 'srcintf', 'dstintf', 'extintf'])
@@ -131,8 +132,10 @@ export function relationshipStatusLabel(value: string) {
   const normalized = value.trim().toLowerCase().replace(/[ -]+/g, '_')
   const labels: Record<string, string> = {
     resolved: 'Resolved', unresolved: 'Unresolved', missing: 'Missing', missing_from_source: 'Missing from source',
-    ambiguous: 'Ambiguous', source_only: 'Source only', predefined: 'Predefined', literal: 'Literal',
-    derived: 'Derived evidence', reported: 'Reported association', configured: 'Configured',
+    ambiguous: 'Ambiguous', source_only: 'Source only',
+    predefined: 'Predefined', vendor_predefined: 'Predefined', vendor_predefined_reference: 'Predefined',
+    runtime_dependent: 'Runtime dependent',
+    literal: 'Literal', derived: 'Derived evidence', reported: 'Reported association', configured: 'Configured',
     unverified: 'Unverified', review: 'Review', enabled: 'Enabled', disabled: 'Disabled',
   }
   return labels[normalized] ?? value.replaceAll('_', ' ')
@@ -140,9 +143,72 @@ export function relationshipStatusLabel(value: string) {
 
 export function relationshipStatusTone(value: string) {
   const normalized = value.trim().toLowerCase().replace(/[ -]+/g, '_')
-  if (['unresolved', 'missing', 'missing_from_source', 'ambiguous', 'review'].includes(normalized)) return 'review'
-  if (['unverified', 'source_only'].includes(normalized)) return 'muted'
+  if (['unresolved', 'missing', 'missing_from_source', 'ambiguous', 'review', 'runtime_dependent'].includes(normalized)) return 'review'
+  if (['unverified', 'source_only', 'predefined', 'vendor_predefined', 'vendor_predefined_reference'].includes(normalized)) return 'muted'
   return 'neutral'
+}
+
+const ROLE_LABELS: Record<string, [string, string]> = {
+  srcintf: ['Source interface', 'Source interfaces'],
+  dstintf: ['Destination interface', 'Destination interfaces'],
+  srcaddr: ['Source address', 'Source addresses'],
+  srcaddr6: ['Source IPv6 address', 'Source IPv6 addresses'],
+  dstaddr: ['Destination address', 'Destination addresses'],
+  dstaddr6: ['Destination IPv6 address', 'Destination IPv6 addresses'],
+  source: ['Source address', 'Source addresses'],
+  destination: ['Destination address', 'Destination addresses'],
+  service: ['Service', 'Services'],
+  services: ['Service', 'Services'],
+  schedule: ['Schedule', 'Schedules'],
+  webfilter_profile: ['Web filtering', 'Web filtering'],
+  application_list: ['Application control', 'Application control'],
+  app_list: ['Application control', 'Application control'],
+  ssl_ssh_profile: ['SSL/SSH inspection', 'SSL/SSH inspection'],
+  av_profile: ['Antivirus', 'Antivirus'],
+  ips_sensor: ['IPS sensor', 'IPS sensors'],
+  dnsfilter_profile: ['DNS filtering', 'DNS filtering'],
+  waf_profile: ['WAF profile', 'WAF profiles'],
+  file_filter_profile: ['File filtering', 'File filtering'],
+  emailfilter_profile: ['Email filtering', 'Email filtering'],
+  dlp_sensor: ['DLP', 'DLP'],
+  dlp_profile: ['DLP', 'DLP'],
+  voip_profile: ['VoIP profile', 'VoIP profiles'],
+  icap_profile: ['ICAP profile', 'ICAP profiles'],
+  poolname: ['IP pool', 'IP pools'],
+  poolname6: ['IPv6 pool', 'IPv6 pools'],
+  extintf: ['External interface', 'External interfaces'],
+  members: ['Member', 'Members'],
+  member: ['Member', 'Members'],
+  from: ['Source zone', 'Source zones'],
+  from_zones: ['Source zone', 'Source zones'],
+  to: ['Destination zone', 'Destination zones'],
+  to_zones: ['Destination zone', 'Destination zones'],
+  application: ['Application', 'Applications'],
+}
+
+/** Presentation-only semantic role label; callers keep the raw key for tooltips and search. */
+export function semanticRoleLabel(field: string, count = 1): string {
+  const key = field.trim().toLowerCase()
+  const pair = ROLE_LABELS[key]
+  if (pair) return count > 1 ? pair[1] : pair[0]
+  return fieldLabel(key)
+}
+
+export function classifyRelationshipGroup(label: string): { direction: 'outgoing' | 'incoming' | 'findings' | 'none'; title: string } {
+  const trimmed = label.trim()
+  if (/^(existing findings|existing route findings|configuration findings)$/i.test(trimmed)) {
+    return { direction: 'findings', title: 'Configuration findings' }
+  }
+  if (trimmed.startsWith('References to · ')) {
+    return { direction: 'outgoing', title: trimmed.slice('References to · '.length) }
+  }
+  if (trimmed.startsWith('Used by · ')) {
+    return { direction: 'incoming', title: trimmed.slice('Used by · '.length) }
+  }
+  if (trimmed === 'Used by' || trimmed === 'Used indirectly by') {
+    return { direction: 'incoming', title: trimmed }
+  }
+  return { direction: 'none', title: trimmed }
 }
 
 export function relationshipPageTotal(group: RelationshipGroup | undefined, fallback: number) {

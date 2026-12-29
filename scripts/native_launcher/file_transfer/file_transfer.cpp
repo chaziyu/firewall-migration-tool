@@ -459,7 +459,8 @@ JsonValue HandleOpenFile(AppState& app, const JsonValue& params) {
     if (fmcArchive || fileSize > kMaxDesktopInlineOpenBytes) {
         std::string token;
         std::string err;
-        if (!RegisterLargeDesktopOpenFile(app.backend_port, app.desktop_token, target, token, err, fmcArchive)) {
+        if (!RegisterLargeDesktopOpenFile(app.backend_port, app.desktop_token, target, token, err,
+                fmcArchive ? DesktopFilePurpose::Fmc : DesktopFilePurpose::Download)) {
             res.obj_val["selected"] = JsonValue::MakeBool(false);
             res.obj_val["cancelled"] = JsonValue::MakeBool(false);
             res.obj_val["error"] = JsonValue::MakeString(err);

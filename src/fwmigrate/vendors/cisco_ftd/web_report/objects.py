@@ -4,6 +4,7 @@ from ..address_semantics import classify_address
 
 from ..derived.reconciliation import (
     address_reconcile_key,
+    fqdn_cli_candidate,
     fqdn_evidence,
     group_evidence,
     group_reconcile_key,
@@ -27,6 +28,7 @@ def address_rows(
     value,
 ):
     evidence = getattr(getattr(result, "derived", None), "fqdn_evidence", {})
+    candidates = getattr(getattr(result, "derived", None), "fqdn_candidates", {})
     rows = []
     for item in config.network_addresses:
         if detail_section == "generated_objects" and not generated_name(
@@ -58,6 +60,8 @@ def address_rows(
             item = row.pop("_item")
             if evidence and (status := fqdn_evidence(item, evidence)):
                 row["fqdn_evidence"] = status
+            if candidates and (candidate := fqdn_cli_candidate(item, candidates)):
+                row["fqdn_cli_candidate"] = candidate
             details = scope_details(item)
             row.update(
                 address_family=item.address_family or row.get("literal_ip_family"),

@@ -26,7 +26,7 @@ bool RegisterLargeDesktopOpenFile(
     const fs::path& filePath,
     std::string& outToken,
     std::string& outError,
-    bool fmcArchive) {
+    DesktopFilePurpose purpose) {
     if (port == 0 || desktopToken.empty()) {
         outError = "Desktop backend is not ready";
         return false;
@@ -57,7 +57,9 @@ bool RegisterLargeDesktopOpenFile(
     HINTERNET hRequest = WinHttpOpenRequest(
         hConnect,
         L"POST",
-        fmcArchive ? L"/_desktop_open/register-fmc" : L"/_desktop_open/register",
+        purpose == DesktopFilePurpose::Fmc ? L"/_desktop_open/register-fmc" :
+        purpose == DesktopFilePurpose::Tsf ? L"/_desktop_open/register-tsf" :
+        purpose == DesktopFilePurpose::Local ? L"/_desktop_open/register-local" : L"/_desktop_open/register",
         nullptr,
         WINHTTP_NO_REFERER,
         WINHTTP_DEFAULT_ACCEPT_TYPES,
@@ -70,7 +72,7 @@ bool RegisterLargeDesktopOpenFile(
     }
 
     std::wstring headers = L"Content-Type: application/json\r\nX-Desktop-Token: " + Utf8ToWide(desktopToken) + L"\r\n";
-    if (fmcArchive) headers += L"X-Desktop-Native-Token: " + Utf8ToWide(desktopToken) + L"\r\n";
+    if (purpose != DesktopFilePurpose::Download) headers += L"X-Desktop-Native-Token: " + Utf8ToWide(desktopToken) + L"\r\n";
     BOOL sent = WinHttpSendRequest(
         hRequest,
         headers.c_str(),

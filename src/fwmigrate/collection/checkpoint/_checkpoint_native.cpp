@@ -198,7 +198,11 @@ PyObject* compact_copy_rows(PyObject*, PyObject* args) {
                 auto section = cells[table];
                 keep_fwset = section == "network_objects" || section == "services" || section == "times" ||
                              section == "communities" || section == "globals" || section == "cluster_members" ||
-                             section == "identity_roles";
+                             section == "identity_roles" || section == "ad_users" || section == "ad_groups" ||
+                             section == "users" || section == "cp_administrators" || section == "ldap" ||
+                             section == "authentication_objects" || section == "user_check_interactions" ||
+                             section == "rulebase_tracks" || section == "tracks" || section == "ssl_inspection" ||
+                             section == "ips_signatures";
             }
             for (const auto& col : columns) {
                 auto nbytes = cells[col.index].size();
@@ -617,6 +621,173 @@ PyObject* scan_interface_candidates(PyObject*, PyObject* args) {
     return scan_interface_impl(args, true);
 }
 
+// Match trailing :([A-Za-z_][A-Za-z_0-9]{0,79})\s*$ in the 160 bytes before '('.
+std::string_view trailing_key(const char* tail, Py_ssize_t tail_n,
+                              const char* data, Py_ssize_t pos,
+                              char* buf) {
+    const Py_ssize_t avail = std::min<Py_ssize_t>(160, tail_n + pos);
+    const Py_ssize_t from_data = std::min<Py_ssize_t>(avail, pos);
+    const Py_ssize_t from_tail = avail - from_data;
+    if (from_tail > 0) std::memcpy(buf, tail + (tail_n - from_tail), static_cast<size_t>(from_tail));
+    if (from_data > 0) std::memcpy(buf + from_tail, data + (pos - from_data), static_cast<size_t>(from_data));
+    Py_ssize_t end = avail;
+    while (end > 0 && (ws(buf[end - 1]) || buf[end - 1] == '\v' || buf[end - 1] == '\f')) --end;
+    Py_ssize_t start = end;
+    while (start > 0) {
+        char c = buf[start - 1];
+        bool ident = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                     (c >= '0' && c <= '9') || c == '_';
+        if (!ident) break;
+        --start;
+    }
+    const Py_ssize_t len = end - start;
+    if (start == 0 || buf[start - 1] != ':' || len < 1 || len > 80) return {};
+    char first = buf[start];
+    if (!((first >= 'A' && first <= 'Z') || (first >= 'a' && first <= 'z') || first == '_')) return {};
+    for (Py_ssize_t i = start; i < end; ++i) buf[i] = lower(buf[i]);
+    return std::string_view(buf + start, static_cast<size_t>(len));
+}
+
+bool is_object_section(std::string_view name) {
+    return name == "network_objects" || name == "services" || name == "times" ||
+           name == "communities" || name == "identity_roles" || name == "users" ||
+           name == "ad_users" || name == "ad_groups" || name == "cp_administrators";
+}
+
+// Stream quote-aware direct native object/rule record boundaries without
+// retaining raw text. Python owns buffering, FWSET parsing, budgets and counts.
+PyObject* scan_object_boundaries(PyObject*, PyObject* args) {
+    PyObject *chunk, *state, *tail_obj, *frames_obj;
+    int rules;
+    if (!PyArg_ParseTuple(args, "OOOOi", &chunk, &state, &tail_obj, &frames_obj, &rules)) return nullptr;
+    char *data, *tail;
+    Py_ssize_t n, tail_n;
+    if (PyBytes_AsStringAndSize(chunk, &data, &n) < 0 ||
+        PyBytes_AsStringAndSize(tail_obj, &tail, &tail_n) < 0) return nullptr;
+    int depth, record_depth, quoted, escaped, in_record;
+    PyObject* section_obj;
+    if (!PyArg_ParseTuple(state, "iipppO", &depth, &record_depth, &quoted,
+                          &escaped, &in_record, &section_obj)) return nullptr;
+    if (n > 1024 * 1024 || tail_n > 160 || depth < 0 || depth > 4096 ||
+        record_depth < -1 || record_depth > depth) {
+        PyErr_SetString(PyExc_ValueError, "Invalid Check Point object scan state.");
+        return nullptr;
+    }
+    if (!PyByteArray_Check(frames_obj)) {
+        PyErr_SetString(PyExc_TypeError, "Expected bytearray for object scan frames.");
+        return nullptr;
+    }
+    std::string_view section;
+    std::string section_buf;
+    if (section_obj != Py_None) {
+        Py_ssize_t sec_n = 0;
+        const char* sec_ptr = PyUnicode_AsUTF8AndSize(section_obj, &sec_n);
+        if (!sec_ptr) return nullptr;
+        section_buf.assign(sec_ptr, static_cast<size_t>(sec_n));
+        section = section_buf;
+    }
+
+    // Event kinds: 0 record start (inclusive, label), 1 record end (exclusive, None).
+    Owned events(PyList_New(0));
+    if (!events) return nullptr;
+    bool invalid = false;
+    char key_buf[160];
+    Py_ssize_t pos = 0;
+
+    while (pos < n) {
+        if (quoted) {
+            if (escaped) {
+                escaped = 0;
+                ++pos;
+                continue;
+            }
+            const char* p = data + pos;
+            const Py_ssize_t rem = n - pos;
+            const char* q = static_cast<const char*>(std::memchr(p, '"', static_cast<size_t>(rem)));
+            const char* b = static_cast<const char*>(std::memchr(p, '\\', static_cast<size_t>(rem)));
+            if (!q && !b) break;
+            const char* hit = (!q) ? b : (!b) ? q : (q < b ? q : b);
+            pos = static_cast<Py_ssize_t>(hit - data) + 1;
+            if (*hit == '\\') escaped = 1;
+            else quoted = 0;
+            continue;
+        }
+        const char c = data[pos];
+        if (c == '"') {
+            quoted = 1;
+            ++pos;
+            continue;
+        }
+        if (c == '(') {
+            if (rules) {
+                std::string_view key = trailing_key(tail, tail_n, data, pos, key_buf);
+                const Py_ssize_t flen = PyByteArray_GET_SIZE(frames_obj);
+                const char* fdata = PyByteArray_AS_STRING(frames_obj);
+                if (!in_record && key == "rule" && flen > 0 && fdata[flen - 1] == 1) {
+                    in_record = 1;
+                    record_depth = depth + 1;
+                    Owned ev(Py_BuildValue("(ins)", 0, pos, "rule"));
+                    if (!ev || PyList_Append(events.get(), ev.get()) < 0) return nullptr;
+                }
+                char tag = (key == "rnode") ? 1 : 0;
+                if (PyByteArray_Resize(frames_obj, flen + 1) < 0) return nullptr;
+                PyByteArray_AS_STRING(frames_obj)[flen] = tag;
+            } else if (depth == 1) {
+                std::string_view key = trailing_key(tail, tail_n, data, pos, key_buf);
+                section_buf.assign(key);
+                section = section_buf;
+            } else if (depth == 2 && !section.empty() && is_object_section(section)) {
+                in_record = 1;
+                record_depth = 3;
+                Owned label(PyUnicode_DecodeASCII(section.data(), static_cast<Py_ssize_t>(section.size()), "strict"));
+                if (!label) return nullptr;
+                Owned ev(Py_BuildValue("(inO)", 0, pos, label.get()));
+                if (!ev || PyList_Append(events.get(), ev.get()) < 0) return nullptr;
+            }
+            ++pos;
+            if (++depth > 4096) {
+                invalid = true;
+                break;
+            }
+            continue;
+        }
+        if (c == ')') {
+            ++pos;
+            if (depth <= 0) {
+                invalid = true;
+                break;
+            }
+            if (in_record && depth == record_depth) {
+                Owned ev(Py_BuildValue("(inO)", 1, pos, Py_None));
+                if (!ev || PyList_Append(events.get(), ev.get()) < 0) return nullptr;
+                in_record = 0;
+                record_depth = -1;
+            }
+            if (rules) {
+                const Py_ssize_t flen = PyByteArray_GET_SIZE(frames_obj);
+                if (flen <= 0) {
+                    invalid = true;
+                    break;
+                }
+                if (PyByteArray_Resize(frames_obj, flen - 1) < 0) return nullptr;
+            } else if (depth == 2) {
+                section_buf.clear();
+                section = {};
+            }
+            --depth;
+            continue;
+        }
+        ++pos;
+    }
+
+    Owned out_section(section.empty()
+                          ? Py_NewRef(Py_None)
+                          : PyUnicode_DecodeASCII(section.data(), static_cast<Py_ssize_t>(section.size()), "strict"));
+    if (!out_section) return nullptr;
+    return Py_BuildValue("((iiiiiO)Oi)", depth, record_depth, quoted, escaped,
+                         in_record, out_section.get(), events.get(), static_cast<int>(invalid));
+}
+
 PyMethodDef methods[] = {
     {"copy_text", copy_text, METH_O, "Decode PostgreSQL COPY text."},
     {"compact_copy_rows", compact_copy_rows, METH_VARARGS, "Compact bounded allowlisted COPY rows."},
@@ -625,6 +796,7 @@ PyMethodDef methods[] = {
     {"scan_rule_lines", scan_rule_lines, METH_VARARGS, "Scan bounded candidate rule-order batches."},
     {"scan_interface_boundaries", scan_interface_boundaries, METH_VARARGS, "Scan bounded quote-aware native object boundaries."},
     {"scan_interface_candidates", scan_interface_candidates, METH_VARARGS, "Skip complete records without a lexical interface branch."},
+    {"scan_object_boundaries", scan_object_boundaries, METH_VARARGS, "Scan bounded quote-aware native object/rule boundaries."},
     {nullptr, nullptr, 0, nullptr},
 };
 PyModuleDef module = {PyModuleDef_HEAD_INIT, "_checkpoint_native", nullptr, -1, methods};

@@ -6,6 +6,7 @@ from collections import defaultdict
 from typing import Any
 
 from fwmigrate.analysis.objects.ip_index import IPIntervalIndex
+from fwmigrate.source_reporting.address_presentation import address_object_id
 from fwmigrate.analysis.objects.reference_graph import ReferenceGraphIndex
 from fwmigrate.analysis.objects.ip_match import (
     ParsedQuery,
@@ -14,6 +15,7 @@ from fwmigrate.analysis.objects.ip_match import (
     query_matches_name,
 )
 from .model.source import PANOSConfig
+from .identity import source_identity
 from .source_model import PANScope, pan_scope_identity
 
 
@@ -268,6 +270,19 @@ def search_paloalto_where_used(config: PANOSConfig, query_text: str, *, derived_
                 "match_reason": "; ".join(dict.fromkeys(reasons)),
             })
 
+    application_rows: list[dict[str, Any]] = []
+    for section, kind, objects in (
+        ("applications", "Application", config.custom_applications),
+        ("application_groups", "Application group", config.application_groups),
+    ):
+        for item in objects:
+            if item.name and (reason := query_matches_name(query, item.name)):
+                application_rows.append({
+                    "kind": kind, "name": item.name, "scope": _scope_str(item.scope),
+                    "match_reason": reason,
+                    "navigation": {"section": section, "id": address_object_id(("palo_alto", *source_identity(item)))},
+                })
+
     # 4. Security Policies
     policy_rows: list[dict[str, Any]] = []
     for rule in config.security_rules:
@@ -278,6 +293,9 @@ def search_paloalto_where_used(config: PANOSConfig, query_text: str, *, derived_
         for label, refs in (("source", rule.source), ("destination", rule.destination)):
             for reason in _match_refs(query, refs, sc, matched_by_scope, matched_shared):
                 reasons.append(f"{label}: {reason}")
+        for ref in rule.application or ():
+            if reason := query_matches_name(query, ref):
+                reasons.append(f"application '{ref}': {reason}")
         if reasons:
             policy_rows.append({
                 "name": rule.name,
@@ -289,6 +307,7 @@ def search_paloalto_where_used(config: PANOSConfig, query_text: str, *, derived_
                 "action": rule.action,
                 "disabled": rule.disabled,
                 "match_reason": "; ".join(dict.fromkeys(reasons)),
+                "navigation": {"section": "policies", "id": address_object_id(("palo_alto", "policy", *source_identity(rule)))},
             })
 
     # 5. Static Routes (Virtual Routers & Logical Routers)
@@ -413,6 +432,10 @@ def search_paloalto_where_used(config: PANOSConfig, query_text: str, *, derived_
             })
 
     categories = [
+        {
+            "key": "applications", "label": "Applications & Groups", "count": len(application_rows),
+            "columns": ["kind", "name", "scope", "match_reason"], "rows": application_rows,
+        },
         {
             "key": "addresses_and_groups",
             "label": "Addresses & Groups",

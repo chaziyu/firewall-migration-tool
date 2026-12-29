@@ -11,6 +11,7 @@ from .nat import CiscoFTDNATPolicy
 from .policy import CiscoFTDAccessControlDefaultAction, CiscoFTDAccessControlLoggingSetting, CiscoFTDAccessControlPolicy, CiscoFTDAccessPolicyInheritanceSettings, CiscoFTDFilePolicy, CiscoFTDIdentityPolicy, CiscoFTDInspectorConfig, CiscoFTDInspectorOverrideConfig, CiscoFTDNetworkAnalysisPolicy, CiscoFTDPolicyAssignment, CiscoFTDPrefilterDefaultAction, CiscoFTDPrefilterPolicy, CiscoFTDPrefilterRule, CiscoFTDSecurityIntelligencePolicy, CiscoFTDTimeRange, CiscoFTDURLCategory, CiscoFTDVLANObject, CiscoFTDVariableSet
 from .routing import CiscoFTDApplication, CiscoFTDECMPZone, CiscoFTDPolicyBasedRoute, CiscoFTDRoute, CiscoFTDSLAMonitor, CiscoFTDVirtualRouter
 from .service import CiscoFTDPortObjectGroup, CiscoFTDProtocolPortObject
+from .snapshot import CiscoFTDSnapshotInventory
 from .vpn import CiscoFTDAddressPool, CiscoFTDCertificate, CiscoFTDCertificateEnrollment, CiscoFTDCertificateMap, CiscoFTDIKEPolicy, CiscoFTDIPsecProposal, CiscoFTDLDAPAttributeMap, CiscoFTDNativeResource, CiscoFTDRAVPNAddressAssignmentSettings, CiscoFTDRAVPNConnectionProfile, CiscoFTDRAVPNIPsecCryptoMap, CiscoFTDRAVPNIPsecSettings, CiscoFTDRAVPNLoadBalanceSettings, CiscoFTDRAVPNPolicy, CiscoFTDS2SAdvancedSettings, CiscoFTDS2SIKESettings, CiscoFTDS2SIPsecSettings, CiscoFTDS2SVPNEndpoint, CiscoFTDS2SVPNTopology, CiscoFTDSecureClientSettings
 
 
@@ -45,6 +46,7 @@ class CiscoFTDConfig(BaseModel):
     input_source_type: str = "ftd-text-evidence"
     source_plane: str = "ftd-cli"
     source_metadata: Dict[str, Any] = Field(default_factory=dict)
+    snapshot_inventory: Optional[CiscoFTDSnapshotInventory] = None
     collection_metadata: CiscoFTDCollectionMetadata = Field(default_factory=CiscoFTDCollectionMetadata)
     network_addresses: List[CiscoFTDNetworkAddress] = Field(default_factory=list)
     network_address_overrides: List[CiscoFTDNetworkAddressOverride] = Field(default_factory=list)

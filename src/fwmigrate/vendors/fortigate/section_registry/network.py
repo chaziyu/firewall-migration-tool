@@ -30,6 +30,7 @@ register_section(
             "link-up-delay",
             "link-down-delay",
             "dhcp-renew-time",
+            "estimated-upstream-bandwidth", "estimated-downstream-bandwidth",
         ),
         scalar_fields=_fields(
             "vdom",
@@ -355,13 +356,14 @@ for _sdwan_root in ("system sdwan", "system virtual-wan-link"):
             integer_fields=_fields(
                 "priority",
                 "cost",
-                "weight",
+                "weight", "volume-ratio", "spillover-threshold", "ingress-spillover-threshold",
+                "transport-group", "priority6",
             ),
             scalar_fields=_fields(
                 "interface",
                 "zone",
-                "gateway",
-                "source",
+                "gateway", "gateway6",
+                "source", "source6", "preferred-source",
                 "status",
             ),
         )
@@ -386,7 +388,7 @@ for _sdwan_root in ("system sdwan", "system virtual-wan-link"):
                 "protocol",
                 "server",
                 "system-dns",
-                "update-static-route", "probe-packets",
+                "update-static-route", "probe-packets", "detect-mode", "source",
             ),
         )
     )
@@ -410,7 +412,7 @@ for _sdwan_root in ("system sdwan", "system virtual-wan-link"):
                 "dst",
                 "priority-zone",
                 "internet-service-name",
-                "health-check",
+                "health-check", "src6", "dst6",
             ),
             integer_list_fields=_fields(
                 "priority-members",
@@ -419,13 +421,15 @@ for _sdwan_root in ("system sdwan", "system virtual-wan-link"):
             integer_fields=_fields(
                 "protocol",
                 "start-port",
-                "end-port",
+                "end-port", "link-cost-threshold", "hold-down-time",
+                "start-src-port", "end-src-port",
             ),
             scalar_fields=_fields(
                 "name",
                 "mode",
                 "link-cost-factor",
-                "internet-service", "load-balance", "use-shortcut-sla",
+                "internet-service", "load-balance", "use-shortcut-sla", "hash-mode", "sla-compare-method",
+                "addr-mode", "src-negate", "dst-negate", "tie-break", "sla-stickiness",
                 "status",
             ),
         )

@@ -1,10 +1,11 @@
-import type { ReactNode } from 'react'
+import { lazy, Suspense, type ReactNode } from 'react'
 import { Button } from '../common/Button'
 import { BrandMark } from './BrandMark'
 import { ThemeColorPicker } from './ThemeColorPicker'
-import { UpdateChecker } from './UpdateChecker'
 import { ZoomControl } from './ZoomControl'
 import styles from './Sidebar.module.css'
+
+const UpdateChecker = lazy(() => import('./UpdateChecker').then((m) => ({ default: m.UpdateChecker })))
 
 import { WORKSPACE_MODES, type WorkspaceMode } from './workspaceModes'
 export type { WorkspaceMode } from './workspaceModes'
@@ -260,7 +261,11 @@ function renderSidebarBody({
           !collapsed && <div className="fw-sidebar-footer">
             <div className="fw-sidebar-version"><span>Web · {String(import.meta.env.VITE_BROWSER_BUILD || 'local').slice(0, 8)}</span></div>
           </div>
-        ) : <UpdateChecker collapsed={collapsed} />}
+        ) : (
+          <Suspense fallback={null}>
+            <UpdateChecker collapsed={collapsed} />
+          </Suspense>
+        )}
       </div>
     </>
   )

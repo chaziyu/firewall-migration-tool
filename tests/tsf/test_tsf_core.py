@@ -11,6 +11,7 @@ pytestmark = pytest.mark.fallback
 from fwmigrate.tsf.extractor import (
     cleanup_old_sessions,
     cleanup_session,
+    extract_desktop_archive,
     get_session_path,
     is_valid_session_id,
     validate_and_extract,
@@ -33,6 +34,55 @@ from fwmigrate.tsf.search import content_index_status, search_by_content, search
 
 
 from tests.support.analysis import make_zip_bytes as _make_zip_bytes
+
+
+def test_desktop_archive_changed_during_extraction_discards_session(tmp_path: Path):
+    path = tmp_path / "support.zip"
+    root = tmp_path / "sessions"
+    original = _make_zip_bytes({"running-config.xml": b"<config/>"})
+    path.write_bytes(original)
+    info = path.stat()
+    selected = (path, (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns))
+
+    def change_source(fraction, _message):
+        if fraction == 1:
+            with path.open("ab") as stream:
+                stream.write(b"changed")
+
+    result = extract_desktop_archive(selected, sessions_root=root, progress_cb=change_source)
+    assert not result.success and "changed" in result.error
+    assert not list(root.iterdir())
+    assert path.read_bytes().startswith(original + b"changed")
+
+
+def test_desktop_zip_trims_after_last_reader_and_rejects_bad_crc(tmp_path: Path):
+    from fwmigrate.tsf.archive_storage import CACHE_BYTES
+
+    path = tmp_path / "support.zip"
+    root = tmp_path / "sessions"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("large.log", b"x" * (CACHE_BYTES + 1), compress_type=zipfile.ZIP_DEFLATED)
+        archive.writestr("damaged.log", b"a" * 8192 + b"original")
+    # Damage only the tail so the signature probe passes but a full read fails.
+    path.write_bytes(path.read_bytes().replace(b"original", b"modified"))
+    info = path.stat()
+    selected = (path, (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns))
+    result = extract_desktop_archive(selected, sessions_root=root)
+    storage = result.archive_storage
+    assert storage is not None and storage.cached_bytes == 0
+    try:
+        with storage.reading():
+            with storage.reading():
+                large = storage.materialize("large.log")
+                assert large.stat().st_size == CACHE_BYTES + 1
+            assert large.exists()
+        assert not large.exists() and storage.cached_bytes == 0
+        with pytest.raises(OSError):
+            storage.materialize("damaged.log")
+        assert not list(result.session_path.iterdir())
+    finally:
+        storage.close()
+        cleanup_session(result.session_id, sessions_root=root)
 
 
 def test_validate_and_extract_security_screening_and_cleanup(tmp_path: Path):

@@ -15,6 +15,19 @@ from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import inspect_revisio
 ROOT = "var/opt/CSCOpx/files/vms/archive/devfiles"
 
 
+def test_outer_index_retains_manager_reader_tables(tmp_path):
+    from fwmigrate.collection.cisco_ftd.fmc.backup_archive import index_outer_backup
+    from fwmigrate.collection.cisco_ftd.fmc.backup_sql import read_outer_sql_dumps
+
+    tables = {"netmap_info", "classification_new", "ng_policy_ref", "de_policy_ref", "domain_control_info"}
+    path = tmp_path / "manager.tar"
+    path.write_bytes(_tar([(f"var/tmp/test/db.{table}.dump.gz", gzip.compress(b"synthetic"))
+                           for table in sorted(tables)]))
+    index = index_outer_backup(path, BackupLimits())
+    assert set(read_outer_sql_dumps(path, tables, outer_index=index)) == tables
+    assert read_outer_sql_dumps(path, tables, outer_index=index) == read_outer_sql_dumps(path, tables)
+
+
 def _tar(entries):
     output = io.BytesIO()
     with tarfile.open(fileobj=output, mode="w") as archive:
@@ -249,3 +262,20 @@ def test_auxiliary_reader_restricts_payloads_and_schema():
         assert list(auxiliary_records(db)) == [
             ("ntp", None), ("device_info", None), ("ApplicationDetectors", None),
             ("Other", None), ("ntp", ["192.0.2.1"])]
+
+
+def test_auxiliary_reader_handles_explicit_plain_names_and_numeric_ids():
+    import sqlite3
+
+    from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import auxiliary_records
+
+    with sqlite3.connect(":memory:") as db:
+        db.execute("CREATE TABLE raw_data(type, data)")
+        db.executemany("INSERT INTO raw_data VALUES (?,?)", [
+            ("device_name", "Example device"), ("domain_name", '"Example domain"'),
+            ("device_name", "123"), ("netmap_num", "7"),
+        ])
+        assert list(auxiliary_records(db)) == [
+            ("device_name", "Example device"), ("domain_name", "Example domain"),
+            ("device_name", "123"), ("netmap_num", 7),
+        ]

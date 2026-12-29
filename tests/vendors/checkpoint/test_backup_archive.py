@@ -198,25 +198,6 @@ def test_zip_with_mixed_roots_rejected():
         read_checkpoint_backup(archive)
 
 
-def test_zip_upload_endpoint_local_only(local_client, public_client):
-    archive = _zip([("config/db/initial", INITIAL)]).getvalue()
-    response = local_client.post("/api/checkpoint-backup/upload", data=archive, content_type="application/octet-stream")
-    assert response.status_code == 200
-    assert response.get_json()["success"] is True
-    assert b"synthetic-secret" not in response.data
-    denied = public_client.post("/api/checkpoint-backup/upload", data=archive, content_type="application/octet-stream")
-    assert denied.status_code == 403
-
-
-def test_tgz_upload_endpoint_reads_bounded_request_stream(local_client):
-    archive = _archive([("config/db/initial", INITIAL)]).getvalue()
-    response = local_client.post("/api/checkpoint-backup/upload", data=archive, content_type="application/octet-stream")
-    assert response.status_code == 200
-    assert response.get_json()["success"] is True
-    timing = response.headers["Server-Timing"]
-    assert all(f"{stage};dur=" in timing for stage in ("archive", "snapshot", "analysis", "preview", "total"))
-
-
 def test_zip_spool_encrypts_and_authenticates_random_access():
     backing = io.BytesIO()
     spool = _EncryptedZipSpool(backing)

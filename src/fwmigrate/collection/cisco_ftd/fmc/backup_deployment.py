@@ -19,6 +19,7 @@ from .backup_archive import (
 
 # Only these observed types are counted by name. Unknown labels are aggregated.
 _TYPES = frozenset({
+    "IntrusionLayer", "IntrusionPDL",
     "NetworkObject", "ServiceObject", "CloudCategory", "AlertConfig", "FileList",
     "RuleClassification", "PKI_ExternalCA", "GeolocationConfiguration", "URLReputation", "FirewallRule", "FirewallPolicy",
     "NGFWInterface", "SecurityZone", "NGFWPolicy", "NGFWHA", "Domain",
@@ -30,6 +31,13 @@ _TYPES = frozenset({
 _TABLES = ("objects", "policies")
 _MAX_ROWS = 100_000
 _MAX_JSON_BYTES = 2 * 1024**2
+# Native intrusion layers contain larger archived configuration trees.
+# Keep a separate bound and the shared aggregate mapping budget.
+_MAX_INTRUSION_LAYER_BYTES = 8 * 1024**2
+
+
+def _json_limit(kind):
+    return _MAX_INTRUSION_LAYER_BYTES if kind == "IntrusionLayer" else _MAX_JSON_BYTES
 
 
 def unpack_deployment(package, workspace: Path, limits: BackupLimits) -> Path:
@@ -74,17 +82,18 @@ def _count_rows(connection: sqlite3.Connection, table: str) -> dict:
     valid = invalid = oversized = rows = 0
     query = (
         f"SELECT CASE WHEN length(type) <= 128 THEN type END, length(CAST(data AS BLOB)), "
-        f"CASE WHEN length(CAST(data AS BLOB)) <= ? THEN data ELSE NULL END "
+        f"CASE WHEN length(CAST(data AS BLOB)) <= CASE WHEN type COLLATE BINARY = 'IntrusionLayer' "
+        f"THEN ? ELSE ? END THEN data ELSE NULL END "
         f"FROM {table} LIMIT ?"
     )
-    for kind, size, payload in connection.execute(query, (_MAX_JSON_BYTES, _MAX_ROWS + 1)):
+    for kind, size, payload in connection.execute(query, (_MAX_INTRUSION_LAYER_BYTES, _MAX_JSON_BYTES, _MAX_ROWS + 1)):
         rows += 1
         if rows > _MAX_ROWS:
             return {"status": "PARTIAL", "reason": "Row limit exceeded", "rows_examined": rows - 1,
                     "type_counts": dict(counts), "valid_json": valid,
                     "invalid_json": invalid, "oversized_json": oversized}
         counts[kind if isinstance(kind, str) and kind in _TYPES else "Other"] += 1
-        if size is not None and size > _MAX_JSON_BYTES:
+        if size is not None and size > _json_limit(kind):
             oversized += 1
             continue
         try:
@@ -134,6 +143,7 @@ def inspect_database(path: Path, limits: BackupLimits = BackupLimits()) -> dict:
 
 
 _MAPPED_TYPES = ("NetworkDiscovery", "NetworkObject", "ServiceObject", "CloudCategory", "AlertConfig", "FileList",
+                 "IntrusionLayer", "IntrusionPDL",
     "RuleClassification", "PKI_ExternalCA", "GeolocationConfiguration", "URLReputation", "SecurityZone", "NGFWInterface",
                  "FirewallRule", "FirewallPolicy", "NGFWPolicy", "NGFWHA", "Domain",
                  "Snort3IntrusionPolicy", "IntrusionPolicy", "Snort3NetworkAnalysisPolicy",
@@ -195,19 +205,24 @@ def _database_uuid_encoding(connection, schemas=None):
 
 
 def auxiliary_records(connection):
-    """Read only bounded plain JSON from observed auxiliary record types."""
+    """Read bounded JSON and explicit plain-text names from known auxiliary types."""
     if not {"type", "data"} <= (_source_columns(connection, "raw_data") or set()):
         return
     known = {"device_info", "ntp", "geolocation_country_list", "device_name", "domain_name",
-             "netmap_num", "ApplicationDetectors"}
-    query = """
+             "netmap_num", "ApplicationDetectors", "URLListObjectData"}
+    columns = _source_columns(connection, "raw_data") or set()
+    reference = "ref_id" if "ref_id" in columns else "NULL"
+    query = f"""
         SELECT CASE WHEN length(CAST(type AS BLOB)) <= 128 THEN type END,
-               CASE WHEN type COLLATE BINARY IN ('device_info','ntp','geolocation_country_list')
-                         AND length(CAST(data AS BLOB)) <= ? THEN data END
+               CASE WHEN type COLLATE BINARY IN ('device_info','ntp','geolocation_country_list',
+                                                 'device_name','domain_name','netmap_num','URLListObjectData')
+                         AND length(CAST(data AS BLOB)) <= ? THEN data END,
+               CASE WHEN type COLLATE BINARY = 'URLListObjectData'
+                         AND length(CAST({reference} AS BLOB)) <= 128 THEN {reference} END
         FROM raw_data LIMIT ?
     """
     budget = 8 * 1024**2
-    for index, (kind, raw) in enumerate(connection.execute(query, (_MAX_JSON_BYTES, _MAX_ROWS + 1))):
+    for index, (kind, raw, ref_id) in enumerate(connection.execute(query, (_MAX_JSON_BYTES, _MAX_ROWS + 1))):
         if index >= _MAX_ROWS:
             raise CollectionError("FMC auxiliary record limit exceeded.")
         kind = kind if kind in known else "Other"
@@ -216,11 +231,36 @@ def auxiliary_records(connection):
             budget -= len(raw.encode("utf-8")) if isinstance(raw, str) else len(raw)
             if budget < 0:
                 raise CollectionError("FMC auxiliary payload limit exceeded.")
+            if kind == "URLListObjectData" and isinstance(raw, str):
+                yield kind, {"reference_id": ref_id if isinstance(ref_id, str) else None, "text": raw}
+                continue
             try:
                 payload = json.loads(raw)
             except (ValueError, RecursionError):
-                pass
+                if kind in {"device_name", "domain_name"} and isinstance(raw, str):
+                    payload = raw
+            if kind in {"device_name", "domain_name"} and isinstance(raw, str) and not isinstance(payload, str):
+                payload = raw
         yield kind, payload
+
+
+def application_catalog_records(connection):
+    """Read bounded native application-detector text without interpreting SQL."""
+    if not {"type", "data"} <= (_source_columns(connection, "raw_data") or set()):
+        return
+    query = ("SELECT CASE WHEN length(CAST(data AS BLOB)) <= ? THEN data END "
+             "FROM raw_data WHERE type COLLATE BINARY = 'ApplicationDetectors' LIMIT ?")
+    remaining = 8 * 1024**2
+    for position, (value,) in enumerate(connection.execute(query, (_MAX_JSON_BYTES, 17))):
+        if position >= 16:
+            raise CollectionError("FMC application catalog record limit exceeded.")
+        if not isinstance(value, str):
+            yield None
+            continue
+        remaining -= len(value.encode("utf-8"))
+        if remaining < 0:
+            raise CollectionError("FMC application catalog byte limit exceeded.")
+        yield value
 
 
 def deployment_records(connection: sqlite3.Connection, *, accounting: dict | None = None,
@@ -270,11 +310,12 @@ def deployment_records(connection: sqlite3.Connection, *, accounting: dict | Non
         placeholders = ",".join("?" for _ in selected_types)
         query = (
             f"SELECT CASE WHEN length(uuid) <= 128 THEN uuid END, type, "
-            f"CASE WHEN length(CAST(data AS BLOB)) <= ? THEN data END "
+            f"CASE WHEN length(CAST(data AS BLOB)) <= CASE WHEN type COLLATE BINARY = 'IntrusionLayer' "
+            f"THEN ? ELSE ? END THEN data END "
             f"FROM {table} WHERE type IN ({placeholders}) LIMIT ?"
         )
         for row_id, kind, payload in connection.execute(
-            query, (_MAX_JSON_BYTES, *selected_types, _MAX_ROWS + 1)
+            query, (_MAX_INTRUSION_LAYER_BYTES, _MAX_JSON_BYTES, *selected_types, _MAX_ROWS + 1)
         ):
             total += 1
             if total > _MAX_ROWS:

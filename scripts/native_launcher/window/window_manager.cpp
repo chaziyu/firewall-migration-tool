@@ -88,7 +88,7 @@ void NotifyNativeTask(AppState& app, const NativeTaskEvent& event) {
 }
 
 bool ShowAndFocusMainWindow(AppState& app) {
-    if (!app.hwnd || app.shutdown_started || !IsWindow(app.hwnd)) return false;
+    if (!app.hwnd || app.shutdown_started || app.installation_shutdown || !IsWindow(app.hwnd)) return false;
     app.backend_tray = false;
     KillTimer(app.hwnd, kBackendPolicyTimerId);
     RefreshBackendPolicy(app);
@@ -275,6 +275,19 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
                 else ScheduleWebViewBackgroundMemoryTarget(*app);
             }
             break;
+        case WM_APP_DEFERRED_INIT:
+            if (app && !app->shutdown_started) {
+                if (!app->taskbar_list &&
+                    SUCCEEDED(CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER,
+                        IID_PPV_ARGS(app->taskbar_list.GetAddressOf()))) &&
+                    FAILED(app->taskbar_list->HrInit())) {
+                    app->taskbar_list.Reset();
+                }
+                RecordStartupEvent("taskbar_initialized");
+                AddTrayIcon(*app);
+                RecordStartupEvent("tray_icon_initialized");
+            }
+            return 0;
         case WM_APP_BACKEND_ACTIVITY:
             if (app && wparam == app->backend_generation && app->backend_stdin_write) {
                 app->backend_idle = lparam != 0;
@@ -413,9 +426,9 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
             return 0;
         }
         case WM_APP_BRIDGE_CALL: {
-            auto* payload = reinterpret_cast<std::string*>(lparam);
+            auto* payload = reinterpret_cast<BridgeMessage*>(lparam);
             if (payload) {
-                if (app) {
+                if (app && !app->installation_shutdown && !app->shutdown_started) {
                     // A bridge call can start a worker before its first task notification.
                     RefreshBackendPolicy(*app, true);
                     ProcessBridgeMessage(*app, *payload);
@@ -532,8 +545,22 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
             }
             DestroyWindow(hwnd);
             return 0;
+        case WM_QUERYENDSESSION:
+            // Restart Manager needs an immediate decision. Do not do cleanup
+            // until WM_ENDSESSION confirms that the request was not cancelled.
+            return TRUE;
         case WM_ENDSESSION:
             if (wparam) {
+                if (app && (lparam & ENDSESSION_CLOSEAPP)) {
+                    app->installation_shutdown = true;
+                    app->force_quit = true;
+                    app->backend_recovery_pending = false;
+                    RecordDiagnosticEvent("installer_shutdown_requested");
+                    // Return promptly to Restart Manager; ordinary WM_CLOSE
+                    // now bypasses the tray and runs the existing exit path.
+                    PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                    return 0;
+                }
                 if (app) {
                     app->force_quit = true;
                     SaveWindowState(app->window_state);
@@ -552,6 +579,13 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
                 KillTimer(hwnd, kBackendHealthPollTimerId);
                 KillTimer(hwnd, kWebViewMemoryPolicyTimerId);
                 app->update_cancelled.store(true);
+                if (app->installation_shutdown && app->job_object) {
+                    // Release backend requests before joining native workers.
+                    // The installer owns the outer process-exit deadline.
+                    RecordDiagnosticEvent("installer_shutdown_backend_job_close");
+                    CloseHandle(app->job_object);
+                    app->job_object = nullptr;
+                }
                 if (app->task_manager) app->task_manager->Shutdown(true);
                 MSG taskMessage{};
                 while (PeekMessageW(&taskMessage, hwnd, WM_APP_NATIVE_TASK, WM_APP_NATIVE_TASK, PM_REMOVE)) {

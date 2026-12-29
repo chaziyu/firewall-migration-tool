@@ -132,6 +132,20 @@ class InterfaceEvaluator:
                     interface.extraction_status = "PARSE_ERROR"
                     interface.requires_manual_review = True
                     interface.raw_extra.setdefault("invalid_interface_settings", []).append(sanitize_raw_text(sub))
+            elif parts and parts[0].lower() in {"speed", "duplex"}:
+                field = parts[0].lower()
+                if len(parts) == 2:
+                    setattr(interface, field, parts[1])
+                    _mark_explicit(interface, field)
+                else:
+                    interface.extraction_status = "PARSE_ERROR"
+                    interface.requires_manual_review = True
+                    interface.raw_extra.setdefault("invalid_interface_settings", []).append(sanitize_raw_text(sub))
+            elif lower in {"no speed", "no duplex"}:
+                field = parts[1].lower()
+                setattr(interface, field, None)
+                _mark_explicit(interface, field)
+                interface.source_attributes.setdefault("negated_commands", []).append(sub)
             elif lower.startswith(("routing-context ", "vrf forwarding ")):
                 _mark_explicit(interface, "vrf" if lower.startswith("vrf forwarding ") else "routing_context")
                 if len(parts) != 2:
@@ -214,6 +228,16 @@ class InterfaceEvaluator:
             elif lower.startswith("tunnel source ") and len(parts) >= 3:
                 _mark_explicit(interface, "tunnel_source")
                 interface.tunnel_source = " ".join(parts[2:])
+            elif len(parts) == 4 and [part.lower() for part in parts[:3]] == ["tunnel", "mode", "ipsec"] and parts[3].lower() in {"ipv4", "ipv6"}:
+                interface.tunnel_mode = "ipsec"
+                interface.tunnel_address_family = parts[3].lower()
+                _mark_explicit(interface, "tunnel_mode", "tunnel_address_family")
+            elif len(parts) == 3 and [part.lower() for part in parts[:2]] == ["ospf", "cost"] and parts[2].isdigit():
+                interface.ospf_cost = int(parts[2])
+                _mark_explicit(interface, "ospf_cost")
+            elif len(parts) == 2 and parts[0].lower() == "delay" and parts[1].isdigit():
+                interface.delay = int(parts[1])
+                _mark_explicit(interface, "delay")
             elif lower.startswith("tunnel destination ") and len(parts) >= 3:
                 _mark_explicit(interface, "tunnel_destination")
                 interface.tunnel_destination = parts[2]

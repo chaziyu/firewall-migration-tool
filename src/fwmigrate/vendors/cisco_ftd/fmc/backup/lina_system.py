@@ -11,6 +11,7 @@ from ipaddress import IPv4Address, IPv4Network, ip_address
 
 from ...model import CiscoFTDManagementSetting
 from .lina_vpn import VpnClauses
+from .lina_vpn_projection import add_lina_connection_profiles
 from .lina_acl import acl_ordinal
 from .field_coverage import SECRET
 
@@ -35,7 +36,7 @@ _LOGGING_HOST = re.compile(r"logging host (" + _NAME + r") (\S+)(?: ((?:tcp|udp)
 _DURATION = re.compile(r"[0-9]{1,5}:[0-5]?[0-9]:[0-5]?[0-9]")
 _TIMEOUT_KEYS = frozenset(
     "conn half-closed udp icmp xlate pat-xlate conn-holddown floating-conn "
-    "tcp-proxy-reassembly sunrpc h323 h225 mgcp mgcp-pat sip sip_media sip-invite "
+    "tcp-proxy-reassembly sunrpc h323 h225 mgcp mgcp-pat sip sip_media sip-invite sip-provisional-media "
     "sip-disconnect uauth tcp gre sctp esp dns".split()
 )
 _LEVEL = re.compile(r"[0-7]|emergencies|alerts|critical|errors|warnings|notifications|informational|debugging", re.I)
@@ -88,11 +89,16 @@ def _logging_statement(line):
         return "logging " + key, ["false" if negative else "true"], "recognized", None
     if key == "message" and len(args) == 1 and re.fullmatch(r"[0-9]{1,10}", args[0]):
         return "logging message", [args[0], "disabled" if negative else "enabled"], "recognized", None
+    if not negative and key == "fmc" and len(args) == 1:
+        if _LEVEL.fullmatch(args[0]):
+            return "logging FMC", ["level", args[0].lower()], "recognized", None
+        if re.fullmatch(_NAME, args[0]) and not SECRET.search(args[0]):
+            return "logging FMC", ["list", args[0]], "recognized", None
     if not negative and key == "device-id" and args and args[0].lower() in {"hostname", "context-name", "ipaddress", "string"}:
         return "logging device-id", [args[0].lower()], "partial" if len(args) > 1 else "recognized", (
             "identity_omitted" if len(args) > 1 else None)
-    if not negative and key == "debug-trace" and len(args) == 1 and re.fullmatch(r"[0-9]{1,5}", args[0]):
-        return "logging debug-trace", args, "recognized", None
+    if key == "debug-trace" and (not args or [v.lower() for v in args] == ["persistent"]):
+        return "logging debug-trace", ["false" if negative else "true", *(["persistent"] if args else [])], "recognized", None
     if not negative and key == "list" and len(args) in {3, 5}:
         name, selector, value = args[:3]
         if (re.fullmatch(_NAME, name) and not SECRET.search(name) and selector.lower() == "level"
@@ -105,10 +111,49 @@ def _logging_statement(line):
     return "logging", [], "unsupported", "unrecognized_syntax"
 
 
+def _snmp_identity_statement(line):
+    """Consume credential operands without retaining their contents."""
+    words = line.split()
+    if len(words) < 4 or words[:2] not in (["snmp-server", "group"], ["snmp-server", "user"]):
+        return None
+    kind = words[1]
+    if kind == "group":
+        if (len(words) == 5 and re.fullmatch(_NAME, words[2]) and words[3] == "v3"
+                and words[4] in {"auth", "noauth", "priv"}):
+            return "snmp group", [words[2], "v3", words[4]], "recognized", None
+    elif len(words) >= 5 and all(re.fullmatch(_NAME, w) for w in words[2:4]) and words[4] == "v3":
+        values = [words[2], words[3], "v3"]
+        index = 5
+        if index + 1 < len(words) and words[index].lower() == "engineid":
+            values.append("engine-id-configured")
+            index += 2
+        if index < len(words) and words[index] == "encrypted":
+            values.append("encrypted")
+            index += 1
+        if (index + 2 < len(words) and words[index] == "auth"
+                and words[index + 1] in {"md5", "sha", "sha224", "sha256", "sha384"}):
+            values.append("auth:" + words[index + 1])
+            index += 3  # Skip the authentication password or digest.
+            if index + 2 < len(words) and words[index:index + 2] == ["priv", "3des"]:
+                values.append("privacy:3des")
+                index += 3
+            elif (index + 3 < len(words) and words[index:index + 2] == ["priv", "aes"]
+                  and words[index + 2] in {"128", "192", "256"}):
+                values.append("privacy:aes-" + words[index + 2])
+                index += 4  # Skip the privacy password or digest.
+        if index == len(words):
+            return "snmp user", values, "recognized", None
+    return "snmp " + kind, [], "unsupported", "unrecognized_syntax"
+
+
 def system_statement_evidence(line, indented):
     """Classify selected settings without retaining unsupported command text."""
+    if not indented and line.startswith(("snmp-server group ", "snmp-server user ")):
+        if len(line) > 4096:
+            return "snmp identity", [], "excluded", "oversized"
+        return _snmp_identity_statement(line)
     lower = line.lower()
-    family = next((name for name in ("logging", "timeout", "arp")
+    family = next((name for name in ("logging", "timeout", "arp", "threat-detection")
                    if lower == name or lower.startswith(name + " ") or lower.startswith("no " + name + " ")), None)
     if family is None:
         return None
@@ -120,6 +165,14 @@ def system_statement_evidence(line, indented):
         return _logging_statement(line)
     if family == "timeout" and lower.startswith("timeout "):
         return _timeout_statement(line)
+    if family == "threat-detection":
+        match = re.fullmatch(r"(no )?threat-detection (basic-threat|statistics)"
+                             r"(?: (access-list|host|port|protocol|tcp-intercept))?", line, re.I)
+        if match and (match[2].lower() == "statistics" or not match[3]):
+            return "threat-detection " + match[2].lower(), [
+                "negated" if match[1] else "configured", *([match[3].lower()] if match[3] else [])
+            ], "recognized", None
+        return family, [], "unsupported", "unrecognized_syntax"
     match = re.fullmatch(r"arp (timeout|rate-limit) ([0-9]{1,10})", line, re.I)
     if match:
         return "arp " + match[1].lower(), [match[2]], "recognized", None
@@ -242,6 +295,39 @@ def _vpn(line, in_webvpn, indented):
     return None
 
 
+def _inspection_parameter(line, protocol):
+    words = line.lower().split()
+    if protocol == "dns":
+        if words == ["no", "tcp-inspection"] or words == ["tcp-inspection"]:
+            return {"parameter": "tcp-inspection", "value": words[0] != "no"}
+        if words[:2] == ["message-length", "maximum"] and len(words) in (3, 4):
+            scope = words[2] if len(words) == 4 else None
+            value = words[-1]
+            if (scope in (None, "client", "server") and
+                    (value == "auto" and scope is not None or
+                     re.fullmatch(r"[0-9]{1,5}", value) and 512 <= int(value) <= 65535)):
+                return {"parameter": "message-length maximum", "scope": scope,
+                        "value": "auto" if value == "auto" else int(value)}
+        if words in (["dns-guard"], ["no", "dns-guard"], ["protocol-enforcement"], ["no", "protocol-enforcement"]):
+            return {"parameter": words[-1], "value": words[0] != "no"}
+    if (protocol == "ip-options" and len(words) == 3 and words[0] in {"eool", "nop", "router-alert"}
+            and words[1] == "action" and words[2] in {"allow", "drop", "clear"}):
+        return {"parameter": words[0] + " action", "value": words[2]}
+    return None
+
+
+def _tcp_map_clause(line):
+    words = line.lower().split()
+    if len(words) == 2 and words[0] == "urgent-flag" and words[1] in {"allow", "clear"}:
+        return {"parameter": "urgent-flag", "value": words[1]}
+    if (len(words) == 5 and words[:2] == ["tcp-options", "range"]
+            and all(re.fullmatch(r"[0-9]{1,3}", value) for value in words[2:4])
+            and 0 <= int(words[2]) <= int(words[3]) <= 255 and words[4] in {"allow", "clear"}):
+        return {"parameter": "tcp-options range", "value": words[4],
+                "lower": int(words[2]), "upper": int(words[3])}
+    return None
+
+
 # Match complete statements only. The parent and address family are evidence,
 # never an assertion that a peer is reachable or a route has been installed.
 _ROUTER = re.compile(r"router (bgp|ospf|eigrp) ([0-9]{1,10})(?: vrf (" + _NAME + "))?")
@@ -254,6 +340,18 @@ _ROUTING = re.compile(
     rf"|(?:bgp )?router-id {_IP}|area [0-9.]{{1,15}} authentication(?: message-digest)?"
     rf"|passive-interface {_NAME}"
 )
+_BGP_ROUTING = re.compile(
+    rf"bgp log-neighbor-changes|distance bgp [0-9]{{1,3}} [0-9]{{1,3}} [0-9]{{1,3}}"
+    rf"|bgp router-id vrf auto-assign"
+    rf"|distribute-list {_NAME} out (?:bgp [0-9]{{1,10}}|connected|static)"
+    rf"|neighbor {_IP} (?:weight [0-9]{{1,5}}|transport path-mtu-discovery(?: disable)?"
+    rf"|transport connection-mode (?:active|passive))"
+    r"|no (?:auto-summary|synchronization)", re.I
+)
+_OSPF_ROUTING = re.compile(
+    r"(?:no )?log-adj-changes(?: detail)?|no capability (?:opaque|lls)|no compatible rfc1583"
+    r"|ignore lsa mospf|(?:no )?nsf cisco (?:helper|enforce global)|(?:no )?nsf ietf helper", re.I
+)
 _ROUTE_GLOBAL = re.compile(
     rf"route-map {_NAME} (?:permit|deny) [0-9]{{1,5}}"
     rf"|(?:ipv6 )?prefix-list {_NAME}(?: seq [0-9]{{1,10}})? (?:permit|deny) {_IP}/[0-9]{{1,3}}"
@@ -261,6 +359,13 @@ _ROUTE_GLOBAL = re.compile(
     r"|track [0-9]{1,5} rtr [0-9]{1,5} reachability|sla monitor [0-9]{1,5}"
     r"|(?:no )?multicast-routing"
 )
+_ROUTING_AUTH = re.compile(
+    r"^(?:no )?(?:authentication(?:-key)?|key-string|message-digest-key)(?:\s|$)", re.I
+)
+
+
+def _routing_secret(line):
+    return bool(SECRET.search(line) or _ROUTING_AUTH.match(line))
 
 
 class _RoutingStatements:
@@ -269,9 +374,15 @@ class _RoutingStatements:
         self.family = None
 
     def observe(self, line, indented):
+        if not line:
+            return None
         if not indented:
             self.parent = None
             self.family = None
+        # Never retain a secret-bearing statement or use one as a parent.
+        if len(line) > 1024 or _routing_secret(line):
+            return None
+        if not indented:
             if _ROUTER.fullmatch(line):
                 self.parent = line
                 return "routing process", line.split()[1:]
@@ -290,7 +401,10 @@ class _RoutingStatements:
                     return "routing family", [self.parent, line]
             if line == "exit-address-family":
                 self.family = None
-            if _ROUTING.fullmatch(line):
+            protocol = self.parent.split()[1]
+            if (_ROUTING.fullmatch(line)
+                    or protocol == "bgp" and _BGP_ROUTING.fullmatch(line)
+                    or protocol == "ospf" and _OSPF_ROUTING.fullmatch(line)):
                 return "routing configuration", [self.parent, *([self.family] if self.family else []), line]
         elif self.parent.startswith("interface "):
             if re.fullmatch(r"(?:policy-route route-map |vrf forwarding )" + _NAME, line):
@@ -334,8 +448,11 @@ class _PolicyStatements:
                 self.counts["excluded"] += 1
             return None
         if not indent:
+            tcp = re.fullmatch(r"tcp-map (" + _NAME + r")", line, re.I)
             match = re.fullmatch(r"policy-map(?: type inspect (" + _NAME + r"))? (" + _NAME + r")", line, re.I)
-            if match and (not match[1] or match[1].lower() in _INSPECT_PROTOCOLS):
+            if tcp:
+                record = {"kind": "tcp-map", "name": tcp[1]}
+            elif match and (not match[1] or match[1].lower() in _INSPECT_PROTOCOLS):
                 record = {"kind": "policy-map", "name": match[2], "protocol": match[1].lower() if match[1] else None}
             else:
                 match = re.fullmatch(r"class-map(?: type inspect (" + _NAME + r"))?"
@@ -372,8 +489,17 @@ class _PolicyStatements:
                         record = {"kind": "inspect", "protocol": protocol, "variant": "error"}
                     elif len(words) == 3 and protocol in {"dns", "ip-options"} and re.fullmatch(_NAME, words[2]):
                         record = {"kind": "inspect", "protocol": protocol, "target_name": words[2]}
+                match = re.fullmatch(r"set connection advanced-options (" + _NAME + r")", line, re.I)
+                if match:
+                    record = {"kind": "connection-options", "target_name": match[1]}
             if parent["kind"] == "policy-map" and parent.get("protocol") and line.lower() == "parameters":
-                record = {"kind": "parameters"}
+                record = {"kind": "parameters", "protocol": parent["protocol"]}
+            if parent["kind"] == "parameters":
+                if parameter := _inspection_parameter(line, parent.get("protocol")):
+                    record = {"kind": "inspect-parameter", "protocol": parent.get("protocol"), **parameter}
+            if parent["kind"] == "tcp-map":
+                if parameter := _tcp_map_clause(line):
+                    record = {"kind": "tcp-map-parameter", **parameter}
         if record is None:
             if parent or line.lower().startswith(("policy-map ", "class-map ", "service-policy ")):
                 self.counts["unsupported"] += 1
@@ -383,10 +509,102 @@ class _PolicyStatements:
             record["policy_line"] = parent.get("policy_line") or (parent["line"] if parent["kind"] == "policy-map" else None)
             record["class_line"] = parent.get("class_line") or (
                 parent["line"] if parent["kind"] in {"class-map", "policy-class"} else None)
-        if record["kind"] in {"policy-map", "class-map", "policy-class", "parameters"}:
+        if record["kind"] in {"policy-map", "class-map", "policy-class", "parameters", "tcp-map"}:
             self.frames.append(record)
         self.counts["recognized"] += 1
         return record
+
+
+def _typed_system_values(name, values, line=""):
+    """Decode only fields whose positions are established by the accepted grammar."""
+    if name == "snmp group" and len(values) == 3:
+        return {"group": values[0], "version": values[1], "security_level": values[2]}
+    if name == "snmp user" and len(values) >= 3:
+        result = {"user": values[0], "group": values[1], "version": values[2]}
+        for value in values[3:]:
+            if value.startswith("auth:"):
+                result.update(authentication_protocol=value[5:], authentication_configured=True)
+            elif value.startswith("privacy:"):
+                result.update(privacy_protocol=value[8:], privacy_configured=True)
+            elif value == "engine-id-configured":
+                result["engine_id_configured"] = True
+            elif value == "encrypted":
+                result["encrypted"] = True
+        return result
+    if name in {"threat-detection basic-threat", "threat-detection statistics"} and values:
+        return {"negated": values[0] == "negated", **({"statistic": values[1]} if len(values) > 1 else {})}
+    if name == "timeout":
+        result = []
+        index = 0
+        while index + 1 < len(values):
+            key, duration = values[index:index + 2]
+            if key not in _TIMEOUT_KEYS and key != "igp stale-route":
+                break
+            index += 2
+            qualifier = None
+            if key == "uauth" and index < len(values) and values[index] in {"absolute", "inactivity"}:
+                qualifier = values[index]
+                index += 1
+            result.append({"setting": key, "duration": duration, "qualifier": qualifier})
+        unknown = []
+        words = line.lower().split()[1:]
+        for index, key in enumerate(words[:-1]):
+            if (key in _TIMEOUT_KEYS or key == "stale-route" or SECRET.search(key)
+                    or not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", key)):
+                continue
+            duration = words[index + 1]
+            if _DURATION.fullmatch(duration) or duration == "0":
+                unknown.append({"setting": key, "duration": duration})
+        return {"timeouts": result, **({"unrecognized": unknown} if unknown else {})}
+    if name == "logging host" and len(values) in {2, 3}:
+        result = {"interface": values[0], "address": values[1]}
+        if len(values) == 3:
+            transport, port = values[2].split("/")
+            result.update(transport=transport, port=int(port))
+        return result
+    if name == "snmp host" and len(values) == 2:
+        result = {"interface": values[0], "address": values[1]}
+        match = _SNMP_HOST.match(line)
+        words = line[match.end():].split() if match else []
+        index = 0
+        if words and words[0].lower() in {"trap", "poll"}:
+            result["mode"] = words[0].lower()
+            index += 1
+        if index < len(words) and words[index].lower() == "community":
+            index += 1
+            if index < len(words) and words[index] in {"0", "8"}:
+                index += 1
+            index += 1  # Never retain the community value.
+        if index + 1 < len(words) and words[index].lower() == "version" and words[index + 1].lower() in {"1", "2c", "3"}:
+            result["version"] = words[index + 1].lower()
+            index += 2
+            if result["version"] == "3":
+                index += 1  # The following username is not projected.
+        if (index + 1 < len(words) and words[index].lower() == "udp-port"
+                and re.fullmatch(r"[0-9]{1,5}", words[index + 1])):
+            port = int(words[index + 1])
+            if 1 <= port <= 65535:
+                result["udp_port"] = port
+        return result
+    if name in {"logging enabled", "failover enabled"} and len(values) == 1:
+        return {"enabled": values[0] == "true"}
+    if name == "logging message" and len(values) == 2 and values[0].isdigit():
+        return {"message_id": int(values[0]), "enabled": values[1] == "enabled"}
+    if name == "logging debug-trace" and values:
+        if "persistent" in values[1:]:
+            return {"persistent": values[0] == "true"}
+        return {"enabled": values[0] == "true"}
+    if name == "logging FMC" and len(values) == 2:
+        return {"selector_type": values[0], "selector": values[1]}
+    if name == "http server" and values:
+        return {"enabled": values[0] == "enabled", **({"port": int(values[1])} if len(values) == 2 else {})}
+    if name == "mtu" and len(values) == 2 and values[1].isdigit():
+        return {"interface": values[0], "mtu": int(values[1])}
+    if name == "dns servers" and line.lower().startswith("name-server ") and len(values) > 1:
+        return {"group": values[0], "servers": list(values[1:])}
+    if name in {"dns servers", "ntp server"}:
+        return {"servers": list(values)}
+    return {}
 
 
 def add_system_evidence(config, text, member, *, acl_identities=None, acl_bindings=()):
@@ -399,6 +617,7 @@ def add_system_evidence(config, text, member, *, acl_identities=None, acl_bindin
     truncated = False
     routing = _RoutingStatements()
     routing_count = 0
+    routing_accounting = Counter()
     statement_counts = Counter()
     policy = _PolicyStatements(acl_identities if acl_identities is not None else {})
     policy_rows = []
@@ -427,6 +646,15 @@ def add_system_evidence(config, text, member, *, acl_identities=None, acl_bindin
             if reason:
                 statement_counts[family + "." + reason] += 1
         setting = routing.observe(line, indented)
+        if line and indented and routing.parent and routing.parent.startswith("router "):
+            if _routing_secret(line):
+                routing_accounting["secret_excluded"] += 1
+            elif setting:
+                routing_accounting["recognized"] += 1
+            elif line == "exit-address-family":
+                routing_accounting["scope_control"] += 1
+            else:
+                routing_accounting["unrecognized"] += 1
         if setting:
             routing_count += 1
         elif policy_record:
@@ -460,10 +688,12 @@ def add_system_evidence(config, text, member, *, acl_identities=None, acl_bindin
                 if binding:
                     attrs["acl_binding"] = binding
                 management.append(CiscoFTDManagementSetting(
-                    name=name, setting=name, values=values,
+                    name=name, setting=name, values=values, typed_values=_typed_system_values(name, values, line),
                     source_attributes=attrs,
                 ))
-        record = clauses.read(line, indented) or _vpn(line, in_webvpn, indented)
+        expanded = raw.expandtabs(8)
+        indent = len(expanded) - len(expanded.lstrip())
+        record = clauses.read(line, indented, indent=indent) or _vpn(line, in_webvpn, indented)
         if record:
             if len(vpn_records) >= _MAX_EVIDENCE:
                 truncated = True
@@ -477,6 +707,8 @@ def add_system_evidence(config, text, member, *, acl_identities=None, acl_bindin
         vpn_records.append({**record, "source_line_number": number, "backup_member": member,
                             "backup_source_verified": False})
     vpn_records.sort(key=lambda row: row["source_line_number"])
+    if not truncated:
+        add_lina_connection_profiles(config, vpn_records, member)
     config.management_settings.extend(management)
     config.source_metadata["lina_system_evidence"] = {
         "hostname_candidate": next(iter(hostnames)) if len(hostnames) == 1 else None,
@@ -491,6 +723,7 @@ def add_system_evidence(config, text, member, *, acl_identities=None, acl_bindin
     }
     config.source_metadata["lina_vpn_evidence"] = vpn_records
     config.source_metadata["lina_system_statement_counts"] = dict(statement_counts)
+    config.source_metadata["lina_routing_accounting"] = dict(routing_accounting)
     config.source_metadata["lina_policy_map_rows"] = policy_rows
     if policy.counts["recognized"] > len(policy_rows):
         policy.counts["truncated"] = policy.counts["recognized"] - len(policy_rows)

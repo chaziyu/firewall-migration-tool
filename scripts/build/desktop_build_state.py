@@ -18,27 +18,79 @@ ROOT = Path(__file__).resolve().parents[2]
 FRONTEND = ROOT / "src/frontend"
 
 
-def frontend_fingerprint() -> str:
+def frontend_dependencies_ready(frontend_dir: Path = FRONTEND) -> bool:
+    bin_dir = frontend_dir / "node_modules/.bin"
+    names = ("vite.cmd", "tsc.cmd") if sys.platform == "win32" else ("vite", "tsc")
+    return (frontend_dir / "node_modules").is_dir() and all((bin_dir / name).is_file() for name in names)
+
+
+def frontend_output_ready(out_dir: Path) -> bool:
+    return (out_dir / "index.html").is_file() and any((out_dir / "assets").glob("*.js"))
+
+
+def _tool_version(command: list[str], *, root: Path = ROOT, required: bool = False) -> str:
+    proc = subprocess.run(command, cwd=root, capture_output=True, text=True, check=required)
+    if getattr(proc, "returncode", 0) != 0:
+        return "unknown"
+    return proc.stdout.strip()
+
+
+def frontend_dependencies_fingerprint(root: Path = ROOT) -> str:
+    """Hash dependency manifests and Node/npm versions independently of source files."""
+    frontend = root / "src/frontend"
     digest = hashlib.sha256()
-    digest.update(sys.version.encode("utf-8"))
+    node_version_file = root / ".node-version"
+    if node_version_file.is_file():
+        digest.update(node_version_file.read_bytes())
     digest.update(b"\0")
-    node = subprocess.run(["node", "--version"], cwd=ROOT, capture_output=True, text=True, check=True)
-    digest.update(node.stdout.strip().encode("ascii"))
+    for path in (frontend / "package.json", frontend / "package-lock.json"):
+        digest.update(path.read_bytes())
+        digest.update(b"\0")
+    digest.update(_tool_version(["node", "--version"], root=root, required=True).encode("ascii"))
     digest.update(b"\0")
     npm_cmd = "npm.cmd" if sys.platform == "win32" else "npm"
-    npm = subprocess.run([npm_cmd, "--version"], cwd=ROOT, capture_output=True, text=True, check=False)
-    digest.update(npm.stdout.strip().encode("ascii") if npm.returncode == 0 else b"npm-unknown")
-    digest.update(b"\0")
-    update_frontend_inputs(digest)
+    digest.update(_tool_version([npm_cmd, "--version"], root=root, required=False).encode("ascii"))
     return digest.hexdigest()
 
 
-def update_frontend_inputs(digest, *, web: bool = False) -> None:
+def frontend_build_fingerprint(
+    target: str = "desktop",
+    *,
+    root: Path = ROOT,
+    build_id: str = "",
+) -> str:
+    """Compute target-isolated frontend build fingerprint."""
+    digest = hashlib.sha256()
+    digest.update(target.encode("ascii"))
+    digest.update(b"\0")
+    if target == "web":
+        digest.update((root / ".node-version").read_bytes())
+        update_frontend_inputs(digest, web=True, frontend=root / "src/frontend")
+        return digest.hexdigest()
+    digest.update(frontend_dependencies_fingerprint(root).encode("ascii"))
+    digest.update(b"\0")
+    if target == "browser":
+        digest.update(build_id.encode("utf-8"))
+        digest.update(b"\0")
+        update_frontend_inputs(digest, web=True, frontend=root / "src/frontend")
+        return digest.hexdigest()
+    digest.update(sys.version.encode("utf-8"))
+    digest.update(b"\0")
+    update_frontend_inputs(digest, web=False, frontend=root / "src/frontend")
+    return digest.hexdigest()
+
+
+def frontend_fingerprint() -> str:
+    return frontend_build_fingerprint("desktop")
+
+
+def update_frontend_inputs(digest, *, web: bool = False, frontend: Path | None = None) -> None:
+    frontend_dir = frontend or FRONTEND
     # Prune generated directories instead of walking every npm dependency.
     paths = []
-    for directory, dirs, names in os.walk(FRONTEND):
+    for directory, dirs, names in os.walk(frontend_dir):
         dirs[:] = [name for name in dirs if name not in {"node_modules", "dist", "dist-ssr", ".git", "__pycache__"}
-                   and not (web and Path(directory) == FRONTEND and name == "tests")]
+                   and not (web and Path(directory) == frontend_dir and name == "tests")]
         for name in names:
             path = Path(directory) / name
             if web and (path.suffix == ".md" or name.endswith(".tsbuildinfo")):
@@ -46,7 +98,7 @@ def update_frontend_inputs(digest, *, web: bool = False) -> None:
             paths.append(path)
     for path in sorted(paths):
         if path.is_file():
-            digest.update(path.relative_to(FRONTEND).as_posix().encode("utf-8"))
+            digest.update(path.relative_to(frontend_dir).as_posix().encode("utf-8"))
             digest.update(b"\0")
             digest.update(path.read_bytes())
             digest.update(b"\0")
@@ -61,13 +113,7 @@ def web_fingerprint() -> str:
 
 
 def web_dependencies_fingerprint() -> str:
-    digest = hashlib.sha256()
-    for path in (ROOT / ".node-version", FRONTEND / "package.json", FRONTEND / "package-lock.json"):
-        digest.update(path.read_bytes())
-        digest.update(b"\0")
-    node = subprocess.run(["node", "--version"], cwd=ROOT, capture_output=True, text=True, check=True)
-    digest.update(node.stdout.strip().encode("ascii"))
-    return digest.hexdigest()
+    return frontend_dependencies_fingerprint(ROOT)
 
 
 def web_runtime_fingerprint() -> str:
@@ -168,12 +214,10 @@ def main() -> int:
             output_ready = True
         elif args.action.startswith("web-dependencies-"):
             expected = web_dependencies_fingerprint()
-            output_ready = all((FRONTEND / "node_modules/.bin" / name).is_file()
-                               for name in ("vite.cmd", "tsc.cmd")) if sys.platform == "win32" else all(
-                                   (FRONTEND / "node_modules/.bin" / name).is_file() for name in ("vite", "tsc"))
+            output_ready = frontend_dependencies_ready(FRONTEND)
         elif args.action.startswith("web-"):
             expected = web_fingerprint()
-            output_ready = (FRONTEND / "dist/index.html").is_file() and any((FRONTEND / "dist/assets").glob("*.js"))
+            output_ready = frontend_output_ready(FRONTEND / "dist")
         else:
             expected = dependency_fingerprint() if dependency_action else frontend_fingerprint()
             output_ready = dependency_action or (FRONTEND / "dist/index.html").is_file()

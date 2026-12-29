@@ -7,7 +7,12 @@ import json
 from typing import Any
 
 from fwmigrate.collection.contracts import CollectedSource
-from fwmigrate.collection.snapshot import FORMAT as SNAPSHOT_FORMAT, parse_snapshot
+from fwmigrate.collection.snapshot import (
+    FORMAT as SNAPSHOT_FORMAT,
+    MAX_BYTES,
+    validate_snapshot_envelope,
+    validate_snapshot_size,
+)
 
 from .detector import FMC_BUNDLE_FORMAT, is_fmc_bundle_payload, is_fmc_snapshot_payload
 
@@ -71,36 +76,48 @@ def _merge_snapshot_metadata(bundle: dict[str, Any], collected: CollectedSource)
     return merged
 
 
-def read_fmc_snapshot(raw_or_text: bytes | str) -> FMCSnapshotReadResult:
+def read_fmc_snapshot(
+    raw_or_text: bytes | str,
+    *,
+    include_bundle_json: bool = True,
+    payload: dict[str, Any] | None = None,
+) -> FMCSnapshotReadResult:
     """Read and validate an FMC collection snapshot or standalone FMC JSON bundle."""
-    if isinstance(raw_or_text, bytes):
-        try:
-            text = raw_or_text.decode("utf-8")
-        except UnicodeDecodeError as exc:
-            raise ValueError("Cisco FMC snapshot must be valid UTF-8 JSON.") from exc
-        raw_bytes = raw_or_text
-    elif isinstance(raw_or_text, str):
-        text = raw_or_text
-        raw_bytes = text.encode("utf-8")
+    stripped = ""
+    if payload is not None:
+        if not isinstance(payload, dict):
+            raise ValueError("Cisco FMC snapshot must be a JSON object.")
+        validate_snapshot_size(payload, max_bytes=MAX_BYTES)
+        top = payload
     else:
-        raise ValueError("Cisco FMC snapshot must be bytes or text.")
+        if isinstance(raw_or_text, bytes):
+            validate_snapshot_size(raw_or_text, max_bytes=MAX_BYTES)
+            try:
+                text = raw_or_text.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise ValueError("Cisco FMC snapshot must be valid UTF-8 JSON.") from exc
+        elif isinstance(raw_or_text, str):
+            validate_snapshot_size(raw_or_text, max_bytes=MAX_BYTES)
+            text = raw_or_text
+        else:
+            raise ValueError("Cisco FMC snapshot must be bytes or text.")
 
-    stripped = text.lstrip("\ufeff \t\r\n")
-    if not stripped.startswith("{"):
-        raise ValueError("Cisco FMC snapshot must be a JSON object.")
+        stripped = text.lstrip("\ufeff \t\r\n")
+        if not stripped.startswith("{"):
+            raise ValueError("Cisco FMC snapshot must be a JSON object.")
 
-    try:
-        top = json.loads(stripped)
-    except json.JSONDecodeError as exc:
-        raise ValueError("Malformed Cisco FMC JSON.") from exc
+        try:
+            top = json.loads(stripped)
+        except json.JSONDecodeError as exc:
+            raise ValueError("Malformed Cisco FMC JSON.") from exc
 
-    if not isinstance(top, dict):
-        raise ValueError("Cisco FMC snapshot must be a JSON object.")
+        if not isinstance(top, dict):
+            raise ValueError("Cisco FMC snapshot must be a JSON object.")
 
     if top.get("format") == SNAPSHOT_FORMAT:
         if not is_fmc_snapshot_payload(top):
             raise ValueError("Snapshot vendor_id is not 'cisco_ftd'.")
-        collected = parse_snapshot(raw_bytes)
+        collected = validate_snapshot_envelope(top)
         try:
             inner = json.loads(collected.source_text)
         except json.JSONDecodeError as exc:
@@ -109,13 +126,17 @@ def read_fmc_snapshot(raw_or_text: bytes | str) -> FMCSnapshotReadResult:
             raise ValueError("FMC snapshot source_text must be a JSON object.")
         if inner.get("format") not in {None, FMC_BUNDLE_FORMAT} and not is_fmc_bundle_payload(inner):
             raise ValueError(f"Unsupported FMC inner format: {inner.get('format')!r}")
-        _validate_fmc_bundle_structure(inner)
-        merged = _merge_snapshot_metadata(inner, collected)
+        from ..collection_source import CiscoFTDCollectedSourceSanitizer
+
+        sanitized_inner = CiscoFTDCollectedSourceSanitizer().sanitize_data(inner)
+        _validate_fmc_bundle_structure(sanitized_inner)
+        merged = _merge_snapshot_metadata(sanitized_inner, collected)
         return FMCSnapshotReadResult(
-            bundle_json=json.dumps(merged),
+            bundle_json=json.dumps(merged) if include_bundle_json else "",
             payload=merged,
             collected=collected,
         )
 
     _validate_fmc_bundle_structure(top)
-    return FMCSnapshotReadResult(bundle_json=stripped, payload=top, collected=None)
+    bundle_json = (stripped or json.dumps(top)) if include_bundle_json else ""
+    return FMCSnapshotReadResult(bundle_json=bundle_json, payload=top, collected=None)

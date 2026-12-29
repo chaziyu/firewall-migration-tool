@@ -33,6 +33,19 @@ def is_fmc_snapshot_payload(payload: Any) -> bool:
     )
 
 
+def detect_fmc_payload_format(payload: Any) -> str | None:
+    """Identify Cisco FMC snapshot or bundle format from an already-decoded JSON object."""
+    if not isinstance(payload, dict):
+        return None
+    if is_fmc_snapshot_payload(payload):
+        return SNAPSHOT_FORMAT
+    if payload.get("format") == FMC_BUNDLE_FORMAT:
+        return FMC_BUNDLE_FORMAT
+    if is_fmc_bundle_payload(payload):
+        return "fmc-rest-legacy"
+    return None
+
+
 def detect_fmc_source_format(content: str) -> str | None:
     """Identify Cisco FMC snapshot or bundle format from content rather than file extension."""
     if not isinstance(content, str):
@@ -44,12 +57,4 @@ def detect_fmc_source_format(content: str) -> str | None:
         payload = json.loads(stripped)
     except (TypeError, ValueError):
         return None
-    if not isinstance(payload, dict):
-        return None
-    if is_fmc_snapshot_payload(payload):
-        return SNAPSHOT_FORMAT
-    if payload.get("format") == FMC_BUNDLE_FORMAT:
-        return FMC_BUNDLE_FORMAT
-    if is_fmc_bundle_payload(payload):
-        return "fmc-rest-legacy"
-    return None
+    return detect_fmc_payload_format(payload)

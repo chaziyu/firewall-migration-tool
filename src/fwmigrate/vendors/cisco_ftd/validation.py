@@ -19,6 +19,7 @@ class FTDValidationIssue:
     source_context: str | None = None
     domain_id: str | None = None
     device_id: str | None = None
+    reference_index: int | None = None
 
 
 @dataclass(frozen=True)
@@ -28,7 +29,8 @@ class FTDValidationResult:
 
 def validate_ftd_config(config: CiscoFTDConfig, derived: FTDDerivedViews) -> FTDValidationResult:
     issues = [FTDValidationIssue(
-        "info" if item.status == "OUT_OF_SCOPE" and item.reason == "outside-device-scope" else "error",
+        "info" if item.status in {"OUT_OF_SCOPE", "UNVERIFIED"} else
+        "warning" if item.status == "UNSUPPORTED_FORMAT" else "error",
         "ambiguous-reference" if item.status == "AMBIGUOUS" else
         "wrong-kind-reference" if item.status == "WRONG_KIND" else
         "out-of-scope-reference" if item.status == "OUT_OF_SCOPE" else
@@ -37,7 +39,8 @@ def validate_ftd_config(config: CiscoFTDConfig, derived: FTDDerivedViews) -> FTD
         f"expected {' | '.join(item.expected_kinds)}; found {' | '.join(item.found_kinds) or 'none'} "
         f"in domain/scope {item.domain_id or item.scope or 'source'}",
         item.source_plane, item.owner, source_id=item.owner_id, source_context=item.source_context,
-        domain_id=item.domain_id, device_id=item.device_id) for item in derived.unresolved_references]
+        domain_id=item.domain_id, device_id=item.device_id, reference_index=index)
+        for index, item in enumerate(derived.unresolved_references)]
     issues.extend(FTDValidationIssue(
         "warning", "unsupported", str(item.get("reason", "Unsupported source evidence")),
         config.source_plane, str(item.get("source_name") or item.get("source_path", "")),
@@ -104,7 +107,16 @@ def validate_ftd_config(config: CiscoFTDConfig, derived: FTDDerivedViews) -> FTD
                 override.source_plane, override.name))
 
     for policy in config.nat_policies:
+        snapshot_rules = [rule for rule in policy.unclassified_manual_rules or ()
+                          if rule.source_plane == "fmc-backup-vms"
+                          and rule.source_attributes.get("native_type") == "ManualNat64Rule"]
+        if snapshot_rules:
+            issues.append(FTDValidationIssue("warning", "unverified-vms-nat-order",
+                f"{len(snapshot_rules)} archived VMS NAT record(s) have unverified translation semantics, deployment applicability and evaluation order.",
+                policy.source_plane, policy.name))
         for rule in policy.unclassified_manual_rules or ():
+            if rule.source_plane == "fmc-backup-vms" and rule.source_attributes.get("native_type") == "ManualNat64Rule":
+                continue
             issues.append(FTDValidationIssue("warning", "unknown-nat-manual-section",
                 f"Manual NAT rule {rule.name} has an unclassified source section",
                 rule.source_plane, rule.name))
@@ -305,18 +317,45 @@ def validate_ftd_config(config: CiscoFTDConfig, derived: FTDDerivedViews) -> FTD
             device_id=record.device_id or record.source_attributes.get("device_id"),
         ))
     grouped_native: dict[str, list] = {}
-    for item in config.native_resources:
+    if config.source_plane == "fmc-backup":
+        from collections import Counter
+        from .fmc.backup.native_status import native_status
+
+        counts = Counter((str(item.source_attributes.get("resource_type") or "unknown"),
+                          native_status(item), item.source_plane) for item in config.native_resources)
+        descriptions = {
+            "partial-native-resource": "partially interpreted archived",
+            "native-metadata-only": "metadata-only archived",
+            "native-empty-source": "explicitly empty archived",
+            "native-source-unavailable": "unavailable archived",
+            "unsupported-native-resource": "unsupported archived",
+        }
+        for (kind, category, plane), count in sorted(counts.items()):
+            severity = "warning" if category in {"partial-native-resource", "unsupported-native-resource"} else "info"
+            enriched.append(FTDValidationIssue(
+                severity, category, f"{count} {descriptions[category]} '{kind}' resource(s).", plane, kind))
+        cycle_count = sum(row.get("status") == "CYCLE" for row in derived.url_group_graph.values())
+        if cycle_count:
+            enriched.append(FTDValidationIssue("warning", "url-group-cycle",
+                f"{cycle_count} archived URL group(s) participate in a cycle.", "fmc-backup"))
+        native_items = ()
+    else:
+        native_items = config.native_resources
+    for item in native_items:
         rtype = str(item.source_attributes.get("resource_type") or "unknown")
         grouped_native.setdefault(rtype, []).append(item)
     for rtype, items in sorted(grouped_native.items()):
         sample = [str(it.name or it.source_id or "unknown") for it in items[:3]]
         suffix = f" (sample: {', '.join(sample)})" if sample else ""
         domain_ids = {it.domain_id for it in items if it.domain_id}
+        partial = rtype in {"VMSInterface", "VMSAccessControlRule"}
         enriched.append(
             FTDValidationIssue(
                 "warning",
-                "unsupported-native-resource",
-                f"Preserved {len(items)} unsupported FMC '{rtype}' resource(s) without semantic interpretation{suffix}.",
+                "partial-native-resource" if partial else "unsupported-native-resource",
+                (f"Preserved {len(items)} archived '{rtype}' resource(s) with partial, unverified interpretation{suffix}."
+                 if partial else
+                 f"Preserved {len(items)} unsupported FMC '{rtype}' resource(s) without semantic interpretation{suffix}."),
                 config.source_plane,
                 rtype,
                 domain_id=next(iter(domain_ids)) if len(domain_ids) == 1 else None,

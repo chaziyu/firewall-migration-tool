@@ -16,7 +16,15 @@ The authoritative version is `project.version` in `pyproject.toml`. During proto
 
 ### Local desktop prototype publication
 
-From a clean checkout matching remote main, double-click `Publish Desktop Release.bat` and select **1** to build and publish, replacing the current version tag and its desktop release if it exists. Select **2** for build only, **3** to publish prepared artifacts, **4** for dry run, or **0** to exit. Command-line flags remain supported for automation: `Publish Desktop Release.bat --replace-existing` performs the same operation as option 1. Configure the existing local updater-manifest signing key and authenticate GitHub CLI first. Use `--build-only` to prepare signed artifacts without publishing, or `--publish-only --replace-existing` to publish prepared artifacts for the exact current commit. Use `--dry-run --replace-existing` to validate without changing GitHub.
+Double-click `Publish Desktop Release.bat` and select:
+
+- **1. Build and publish - strict release validation**: Requires a clean checkout matching remote main, signing key, and GitHub CLI authentication. Replaces the current version tag and its desktop release if it exists.
+- **2. Build only - allow local changes**: Builds from the current working tree (uncommitted changes and unpushed commits allowed) without requiring a signing key or GitHub authentication. Native module verification, desktop smoke acceptance, and SHA-256 generation still run. Dirty builds record `dirty: true` in `installer/build/release-metadata.json` and cannot be published via option 3.
+- **3. Publish prepared build - verify release provenance**: Requires a clean checkout matching remote main, signing key, GitHub CLI authentication, and prepared artifacts built from a clean source tree (`dirty: false`).
+- **4. Dry run - validate release readiness**: Runs strict release validation without changing GitHub.
+- **0. Exit**: Exits the menu.
+
+Command-line flags remain supported for automation: `Publish Desktop Release.bat --replace-existing` performs the same operation as option 1. Use `--build-only` for local builds without publication, `--publish-only --replace-existing` to publish prepared clean artifacts for the exact current commit, or `--dry-run --replace-existing` to validate without changing GitHub.
 
 Replacement stages and verifies the new signed installer and checksums in a draft before moving the tag with a Git lease. It then replaces the previous release and publishes the verified draft. GitHub does not provide an atomic transaction for these operations; if interrupted, inspect the reported staging draft and tag before retrying. Do not use this option for immutable releases, or concurrently with another publisher. This local path publishes desktop assets only and removes any old static ZIP rather than distributing a stale web build. Same-version builds require manual reinstall; the updater only accepts a newer version.
 

@@ -29,3 +29,10 @@ test('Check Point security policy evidence is grouped and displays ordering stat
   assert.ok(defaultColumns(sections.mobile_access_rules, 'mobile_access_rules', 'checkpoint').includes('policy_kind'))
   assert.equal(fieldLabel('backup_ordering'), 'Backup ordering')
 })
+
+test('Check Point access rules show captive portal when configured', () => {
+  const rows = [{ name: 'Rule', backup_captive_portal_enabled: false }, { name: 'Portal', backup_captive_portal_enabled: true }]
+  assert.ok(defaultColumns(rows, 'access_rules', 'checkpoint').includes('backup_captive_portal_enabled'))
+  assert.ok(!defaultColumns(rows.slice(0, 1), 'access_rules', 'checkpoint').includes('backup_captive_portal_enabled'))
+  assert.ok(rowColumns(rows, 'access_rules', 'checkpoint').includes('backup_captive_portal_enabled'))
+})

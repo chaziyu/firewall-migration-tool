@@ -384,3 +384,48 @@ end
     sections = reporter.build_preview(result)["sections"]
     assert not sections["email_alerts"]
     assert not sections["replacement_messages"]
+
+
+def test_sdwan_topology_and_reference_workbook_parity():
+    reporter = FortiGateSourceReporter()
+    analysis = reporter.analyze_source("""config system interface
+ edit wan1
+  set type physical
+ next
+end
+config system sdwan
+ config zone
+  edit internet
+  next
+ end
+ config members
+  edit 1
+   set interface wan1
+   set zone internet
+  next
+ end
+ config service
+  edit 7
+   set name internet-rule
+   set mode manual
+   set priority-members 1
+  next
+ end
+end
+config firewall policy
+ edit 1
+  set name outbound
+  set dstintf internet
+ next
+end
+""")
+    topology = reporter.build_preview(analysis)["sections"]["sdwan"][0]["topology_rows"]
+    zone = next(row for row in topology if row["kind"] == "Zone")
+    member = next(row for row in topology if row["relationship"] == "Member")
+    assert member["parent_id"] == zone["id"]
+    check_exports(analysis, [
+        ("SD-WAN Topology", "Node", member["name"]),
+        ("SD-WAN Topology", "Parent ID", zone["id"]),
+        ("SD-WAN References", "Referenced Configuration", "outbound"),
+        ("SD-WAN Rules", "Steering Strategy", "Manual"),
+    ])

@@ -4,7 +4,7 @@ Inspect firewall configurations, troubleshoot network and security settings, exp
 
 Two supported deployment editions: Windows Desktop and browser-local Static Web. A loopback development launcher and CLI remain available from source.
 
-**[Open Static Web](https://firewall-migration-tool.23120943.workers.dev/)** · **[Download Windows Installer](https://github.com/chaziyu/firewall-migration-tool/releases/latest)** · **[Documentation](docs/README.md)**
+**[Open Static Web](https://firewall-migration-tool.23120943.workers.dev/)** · **[Download Windows Installer v0.0.1 (Cloudflare)](https://firewall-migration-tool-cloudflare.23120943.workers.dev/v0.0.1/FirewallMigrationTool-Setup-0.0.1.exe)** · **[GitHub Releases](https://github.com/chaziyu/firewall-migration-tool/releases/latest)** · **[Documentation](docs/README.md)**
 
 ## Features
 
@@ -19,13 +19,13 @@ Two supported deployment editions: Windows Desktop and browser-local Static Web.
 
 ### Static Web
 
-For local Static Web testing on Windows, run [Run Static Web.bat](Run%20Static%20Web.bat). It prepares dependencies, runs browser transport tests, builds the artifact and starts a loopback static server.
+For local Static Web testing on Windows, run [Run Static Web.bat](Run%20Static%20Web.bat). It prepares dependencies, reuses verified WASM wheels from the local cache or GitHub CI, dispatches a remote WASM build when necessary, and starts a loopback static server. GitHub authorization is requested only on a wheel-cache miss; use `--wsl` for optional local compilation, `--build-only` to package without serving, `--test` for WASM tooling, transport and edge tests before launch, `--test-only` to run only those tests, or `--fast` to serve the previous completed build.
 
 Open the [Cloudflare application](https://firewall-migration-tool.23120943.workers.dev/). Access is restricted to Malaysian IP geolocation, without user authentication. Python runs in a browser worker; no separate migration server is required. The build is intended for synthetic testing and has browser-specific memory limits. PAN-OS TSF Explorer and supported offline FMC and Check Point backup imports are available, subject to archive-format and browser memory limits. AI (including CTC AI), live device collection and desktop update checks are unavailable. To use CTC AI, download the Windows desktop app or run Local Mode Web.bat, connect to CTC LAN/VPN and import your approved provider JSON in Ask AI. Check the sidebar build identifier against the latest successful Cloudflare deployment; a failed build leaves the previous version online. See the [browser runtime guide](browser-runtime/README.md) for supported workflows and limitations.
 
 ### Windows Desktop
 
-Download and run the latest Windows installer from [GitHub Releases](https://github.com/chaziyu/firewall-migration-tool/releases/latest). No separate Python or Node.js installation is required. Configuration processing runs locally and the application supports update checks.
+Download and run the [Windows installer v0.0.1 via Cloudflare](https://firewall-migration-tool-cloudflare.23120943.workers.dev/v0.0.1/FirewallMigrationTool-Setup-0.0.1.exe). This mirror proxies the versioned GitHub release asset and may improve download performance depending on network conditions. For the latest release, checksum files, or a direct-download fallback, visit [GitHub Releases](https://github.com/chaziyu/firewall-migration-tool/releases/latest). No separate Python or Node.js installation is required. Configuration processing runs locally and the application supports update checks.
 
 ### Local development from source
 

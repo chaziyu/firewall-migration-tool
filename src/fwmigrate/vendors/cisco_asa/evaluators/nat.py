@@ -206,7 +206,11 @@ class NATEvaluator:
             rule.requires_manual_review = True
             rule.review_reasons.append("ASA NAT exemption is preserved as source-only access-list semantics")
         elif rule.source_mode == "static" and rule.real_source == rule.mapped_source:
-            rule.identity_nat = True
+            rule.identity_nat = (
+                (not rule.destination_mode or rule.real_destination == rule.mapped_destination)
+                and rule.original_service == rule.translated_service
+                and rule.service_operand_1 == rule.service_operand_2
+            )
         elif not rule.real_source or not rule.mapped_source:
             rule.extraction_status = "PARSE_ERROR"
             rule.requires_manual_review = True
@@ -214,7 +218,7 @@ class NATEvaluator:
         partial_details = []
         if rule.destination_mode:
             partial_details.append("twice-NAT destination translation")
-        if rule.original_service:
+        if rule.original_service or rule.service_operand_1:
             partial_details.append("service/PAT translation")
         if rule.mapped_source_address_family == "ipv6":
             partial_details.append("interface IPv6 translation")
