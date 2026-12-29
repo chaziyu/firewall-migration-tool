@@ -184,7 +184,7 @@ def test_decomposed_backend_packages_exist_and_respect_layer_boundaries():
         "fwmigrate/vendors/palo_alto/export/excel_rows",
         "fwmigrate/vendors/fortigate/web_report",
         "fwmigrate/vendors/fortigate/section_registry",
-        "fwmigrate/vendors/fortigate/model/selected_sections",
+        "fwmigrate/vendors/fortigate/model",
         "fwmigrate/vendors/palo_alto/schema_registry",
         "fwmigrate/vendors/fortigate/extraction/selected_sections",
         "fwmigrate/vendors/palo_alto/extraction/extended",

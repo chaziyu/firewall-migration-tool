@@ -2,12 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..model.dhcp import (
-    FGDHCPExcludeRange,
-    FGDHCPIPRange,
-    FGDHCPReservedAddress,
-    FGDHCPServer,
-)
+from ..model.network.dhcp import FGDHCPExcludeRange, FGDHCPIPRange, FGDHCPReservedAddress, FGDHCPServer
 from ..nodes import (
     ConfigNode,
 )

@@ -128,6 +128,9 @@ See [backend refactor baseline](../baselines/backend_refactor.md) for evidence a
 
 ### FortiGate source scope
 
+See [FortiGate source model domains](fortigate_model_domains.md) for model ownership
+and dependency direction.
+
 FortiGate extraction retains lexical scope, native edit keys and parent context alongside the existing compatibility fields. A globally defined interface has VDOM ownership only when its configuration explicitly assigns a VDOM. Unknown and global scope are distinct from the root VDOM.
 
 Reference lookup uses the object kind and established VDOM. Duplicate candidates and unknown ownership remain unresolved. Typed inventory matches use the native section path, scope, object name and parent identities. Internal collection snapshots retain sanitized source evidence and reconstruct the model by parsing it again.

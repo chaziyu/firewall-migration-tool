@@ -7,8 +7,8 @@ from fwmigrate.source_reporting.route_relationships import (
     palo_alto_route_relationships,
     pan_route_id,
 )
-from fwmigrate.vendors.fortigate.model.interface import FGInterface
-from fwmigrate.vendors.fortigate.model.route_static import FGStaticRoute
+from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
+from fwmigrate.vendors.fortigate.model.routing.static import FGStaticRoute
 from fwmigrate.vendors.fortigate.model.source import FGConfig
 from fwmigrate.vendors.fortigate.relationships.references import build_reference_index
 from fwmigrate.vendors.palo_alto.relationships.references import resolve_references

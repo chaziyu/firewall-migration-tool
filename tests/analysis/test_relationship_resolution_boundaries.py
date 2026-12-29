@@ -1,6 +1,6 @@
 """Selected-record resolution must not treat unknown scope as root."""
 from fwmigrate.source_reporting.policy_relationships import _fg_resolve
-from fwmigrate.vendors.fortigate.model.interface import FGInterface
+from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
 from fwmigrate.vendors.fortigate.model.source import FGConfig
 from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind, build_reference_index
 

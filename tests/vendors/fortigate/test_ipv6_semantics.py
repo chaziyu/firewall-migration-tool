@@ -30,9 +30,9 @@ end
 
 
 def test_ippool6_has_independent_namespace_and_policy_reference():
-    from fwmigrate.vendors.fortigate.model.ippool import FGIPPool
-    from fwmigrate.vendors.fortigate.model.ippool6 import FGIPPool6
-    from fwmigrate.vendors.fortigate.model.policy import FGPolicy
+    from fwmigrate.vendors.fortigate.model.nat.ippool import FGIPPool
+    from fwmigrate.vendors.fortigate.model.nat.ippool6 import FGIPPool6
+    from fwmigrate.vendors.fortigate.model.firewall.policy import FGPolicy
     from fwmigrate.vendors.fortigate.model.source import FGConfig
     from fwmigrate.vendors.fortigate.relationships.references import (
         ReferenceKind,
@@ -72,8 +72,8 @@ end
 
 
 def test_vip6_and_vipgrp6_keep_separate_namespaces():
-    from fwmigrate.vendors.fortigate.model.vip import FGVIP, FGVIPGroup
-    from fwmigrate.vendors.fortigate.model.vip6 import FGVIP6, FGVIPGroup6
+    from fwmigrate.vendors.fortigate.model.nat.vip import FGVIP, FGVIPGroup
+    from fwmigrate.vendors.fortigate.model.nat.vip6 import FGVIP6, FGVIPGroup6
     from fwmigrate.vendors.fortigate.model.source import FGConfig
     from fwmigrate.vendors.fortigate.relationships.references import (
         ReferenceKind,

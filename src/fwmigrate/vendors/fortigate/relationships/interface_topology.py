@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..model.interface import FGInterface
+from ..model.network.interface import FGInterface
 from ..model.source import FGConfig
 
 from .sdwan import resolve_sdwan_member_zone

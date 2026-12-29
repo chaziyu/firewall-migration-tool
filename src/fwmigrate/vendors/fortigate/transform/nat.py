@@ -4,11 +4,11 @@ from dataclasses import dataclass
 from dataclasses import replace
 from ipaddress import ip_address, ip_interface
 
-from ..model.interface import FGInterface
-from ..model.ippool import FGIPPool
+from ..model.network.interface import FGInterface
+from ..model.nat.ippool import FGIPPool
 from ..model.source import FGConfig
 from ..relationships.references.models import owned_vdom
-from ..model.zone import FGZone
+from ..model.network.zone import FGZone
 
 from ..relationships.sdwan import resolve_sdwan_member_zone
 from ..relationships.references import (

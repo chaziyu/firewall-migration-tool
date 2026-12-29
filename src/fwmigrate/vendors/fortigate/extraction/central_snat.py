@@ -1,6 +1,6 @@
 """Extract ordered central SNAT source structure without applying defaults."""
 
-from ..model.central_snat import FGCentralSNAT
+from ..model.nat.central_snat import FGCentralSNAT
 from .common import (
     evaluate_edit_sequence,
     iter_grouped_section_edits,

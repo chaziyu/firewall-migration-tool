@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..model.external_resource import FGExternalResource
+from ..model.objects.external_resource import FGExternalResource
 
 from .common import (
     evaluate_edit,

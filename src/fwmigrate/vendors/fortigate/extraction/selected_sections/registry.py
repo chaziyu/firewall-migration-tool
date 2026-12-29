@@ -1,55 +1,36 @@
 """FortiGate selected section extractors grouped by configuration domain."""
 
 from typing import TYPE_CHECKING
-from ...model.selected_sections import (
-    FGAuthenticationRule,
-    FGAuthenticationScheme,
-    FGSessionTTLPort,
-    FGNACPolicy,
-    FGIPSSettings,
-    FGRouterSettings,
-    FGOnDemandSniffer,
-    FGAffinityInterrupt,
-    FGSerialPort,
-    FGFirewallRegion,
-    FGVendorMAC,
-    FGSystemGlobal,
-    FGSystemDNS,
-    FGSNMPSysinfo,
-    FGFortiGuard,
-    FGRouterOSPF6,
-    FGRouterRIP,
-    FGProxyPolicy,
-    FGProxyAddress,
-    FGAuthPolicy,
-    FGTrafficShaper,
-    FGLDBMonitor,
-    FGWebFilterLocalCategory,
-    FGWebFilterLocalRating,
-    FGWebFilterOverride,
-    FGEmailFilterProfile,
-    FGUserSetting,
-    FGPasswordPolicy,
-    FGSystemPasswordPolicy,
-    FGWirelessWIDSProfile,
-    FGLogMemorySetting,
-    FGLogSetting,
-    FGSwitchPortPolicy,
-    FGSwitch8021XPolicy,
-    FGSwitchLocalAccessPolicy,
-    FGSwitchLLDPProfile,
-    FGSwitchQoSPolicy,
-    FGSwitchVLANPolicy,
-    FGLogFortiGuardSetting,
-    FGSystemStorage,
-    FGSAMLServer,
-)
-from ...model.priority_sections import (
-    FGSystemSettings,
-    FGPhysicalSwitch,
-    FGWebFilterSearchEngine,
-    FGVirtualPatchProfile,
-)
+from ...model.identity.authentication import FGAuthenticationRule, FGAuthenticationScheme, FGAuthPolicy
+from ...model.system.settings import FGSessionTTLPort, FGSystemGlobal
+from ...model.identity.nac import FGNACPolicy
+from ...model.security.ips import FGIPSSettings
+from ...model.routing.settings import FGRouterSettings
+from ...model.system.diagnostics import FGOnDemandSniffer, FGAffinityInterrupt, FGSerialPort
+from ...model.objects.vendor_metadata import FGFirewallRegion, FGVendorMAC
+from ...model.system.dns import FGSystemDNS
+from ...model.system.snmp import FGSNMPSysinfo
+from ...model.system.fortiguard import FGFortiGuard
+from ...model.routing.ospf import FGRouterOSPF6
+from ...model.routing.rip import FGRouterRIP
+from ...model.firewall.proxy import FGProxyPolicy
+from ...model.objects.proxy_address import FGProxyAddress
+from ...model.network.traffic_shaping import FGTrafficShaper
+from ...model.nat.vip import FGLDBMonitor
+from ...model.security.web_filter import FGWebFilterLocalCategory, FGWebFilterLocalRating, FGWebFilterOverride
+from ...model.security.email_filter import FGEmailFilterProfile
+from ...model.identity.user import FGUserSetting
+from ...model.identity.password_policy import FGPasswordPolicy, FGSystemPasswordPolicy
+from ...model.wireless.profiles import FGWirelessWIDSProfile
+from ...model.logging.settings import FGLogMemorySetting, FGLogSetting
+from ...model.switching.policies import FGSwitchPortPolicy, FGSwitch8021XPolicy, FGSwitchLocalAccessPolicy, FGSwitchLLDPProfile, FGSwitchQoSPolicy, FGSwitchVLANPolicy
+from ...model.logging.fortiguard import FGLogFortiGuardSetting
+from ...model.system.storage import FGSystemStorage
+from ...model.identity.saml import FGSAMLServer
+from ...model.system.settings import FGSystemSettings
+from ...model.switching.local_switch import FGPhysicalSwitch
+from ...model.security.web_filter import FGWebFilterSearchEngine
+from ...model.security.virtual_patch import FGVirtualPatchProfile
 from ..common import (
     evaluate_edit,
     iter_section_configs,

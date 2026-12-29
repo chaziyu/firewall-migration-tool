@@ -12,8 +12,8 @@ import json
 
 import pytest
 from fwmigrate.vendors.fortigate.model.source import FGConfig
-from fwmigrate.vendors.fortigate.model.interface import FGInterface
-from fwmigrate.vendors.fortigate.model.vpn import FGIPsecPhase1, FGIPsecPhase2
+from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
+from fwmigrate.vendors.fortigate.model.vpn.ipsec import FGIPsecPhase1, FGIPsecPhase2
 from fwmigrate.vendors.fortigate.transform.effective_values import resolve_vpn_field
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 
@@ -476,7 +476,7 @@ def test_static_net_device_and_disabled_save_password_stay_held():
 
 
 def test_explicit_secondary_local_endpoint_and_auto_primary_candidate():
-    from fwmigrate.vendors.fortigate.model.interface import FGInterfaceSecondaryIP
+    from fwmigrate.vendors.fortigate.model.network.interface import FGInterfaceSecondaryIP
     source, options = fixture()
     source.interfaces[0].raw_extra["secondary-IP"] = "enable"
     source.interfaces[0].secondary_ips = [FGInterfaceSecondaryIP(id=1, ip="198.51.100.3 255.255.255.0")]
@@ -586,7 +586,7 @@ def test_esp_aead_candidate_preserves_gcm_authentication(proposal, expected):
 
 
 def test_named_group_and_range_expand_without_widening_or_enabling_forwarding():
-    from fwmigrate.vendors.fortigate.model.address import FGAddress, FGAddressGroup
+    from fwmigrate.vendors.fortigate.model.objects.address import FGAddress, FGAddressGroup
     source, options = fixture()
     source.addresses.extend([
         FGAddress(name="local-a", type="ipmask", subnet="192.0.2.0/25"),

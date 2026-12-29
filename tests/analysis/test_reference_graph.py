@@ -4,7 +4,9 @@ import sys
 
 from fwmigrate.analysis.objects.reference_graph import ReferenceGraphIndex, build_graph
 from fwmigrate.infrastructure.cache.analysis_cache import AnalysisCache
-from fwmigrate.vendors.fortigate.model.source import FGAddress, FGAddressGroup, FGConfig, FGPolicy
+from fwmigrate.vendors.fortigate.model.objects.address import FGAddress, FGAddressGroup
+from fwmigrate.vendors.fortigate.model.source import FGConfig
+from fwmigrate.vendors.fortigate.model.firewall.policy import FGPolicy
 from fwmigrate.vendors.fortigate.where_used import search_fortigate_where_used
 from fwmigrate.vendors.palo_alto.model.source import (
     PANAddress,

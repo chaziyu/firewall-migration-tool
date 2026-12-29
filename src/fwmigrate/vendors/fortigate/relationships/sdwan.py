@@ -1,6 +1,6 @@
 """Derived FortiOS SD-WAN membership; never mutate source records."""
 
-from ..model.sdwan import FGSDWAN, FGSDWANHealthCheck, FGSDWANMember, FGSDWANService
+from ..model.network.sdwan import FGSDWAN, FGSDWANHealthCheck, FGSDWANMember, FGSDWANService
 
 DEFAULT_SDWAN_ZONE = "virtual-wan-link"
 

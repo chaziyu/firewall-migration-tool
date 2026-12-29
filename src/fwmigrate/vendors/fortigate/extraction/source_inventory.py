@@ -11,8 +11,8 @@ from ..security.extraction import (
     sanitize_source_value,
 )
 
-from ..model.scope import source_scope
-from ..model.source_identity import FGSourceIdentity
+from ..model.common.scope import source_scope
+from ..model.common.source_identity import FGSourceIdentity
 
 from ..nodes import (
     CommandNode,

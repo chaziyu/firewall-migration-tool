@@ -2,90 +2,150 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
-from .address import (
-    FGAddress,
-    FGAddressGroup,
-    FGWildcardFQDN,
+from .automation.stitch import (
+    FGAutomationAction,
+    FGAutomationStitch,
+    FGAutomationTrigger,
 )
-from .interface import FGInterface, FGSoftwareSwitch
-from .ippool import FGIPPool
-from .ippool6 import FGIPPool6
-from .ips import FGIPSSensor
-from .policy import FGPolicy
-from .central_snat import FGCentralSNAT
-from .route_static import FGDNSDatabase, FGRouterAccessList, FGStaticRoute
-from .sdwan import FGSDWAN
-from .security_profile import FGProfileGroup
-from .service import FGService, FGServiceGroup, FGServiceCategory
-from .schedule import FGScheduleGroup, FGOneTimeSchedule, FGRecurringSchedule
-from .vip import FGVIP, FGVIPGroup
-from .vip6 import FGVIP6, FGVIPGroup6
-from .vpn import FGIPsecPhase1, FGIPsecPhase2, FGIPsecPolicyPhase1, FGIPsecPolicyPhase2
-from .admin import (
-    FGAdministrator,
-    FGAdminProfile,
+from .certificates.certificate import FGCertificate
+from .certificates.kerberos import FGKerberosKeytab
+from .certificates.kmip import FGKMIPServer
+from .certificates.ssh import FGSSHLocalCredential, FGSSHSetting
+from .firewall.dos import FGDoSPolicy
+from .firewall.local_in import FGLocalInPolicy
+from .firewall.multicast import FGMulticastPolicy
+from .firewall.policy import FGPolicy, FGSecurityPolicy
+from .firewall.proxy import FGProxyPolicy
+from .firewall.session_helper import FGSessionHelper
+from .identity.authentication import (
+    FGAuthenticationRule,
+    FGAuthenticationScheme,
+    FGAuthPolicy,
 )
-from .dhcp import FGDHCPServer
-from .user import (
-    FGLocalUser,
-    FGFSSOGroup,
-    FGUserGroup,
-)
-from .vpn_ssl import (
-    FGSSLVPNClient,
-    FGSSLVPNUserBookmark,
-    FGSSLVPNUserGroupBookmark,
-    FGSSLVPNHostCheckSoftware,
-    FGSSLVPNPortal,
-    FGSSLVPNSettings,
-    FGSSLVPNRealm,
-)
-from .zone import FGZone
-from .external_resource import FGExternalResource
-from .firewall_policy_extra import (
+from .identity.endpoint import FGFCTEMSEntry
+from .identity.fortitoken import FGFortiToken
+from .identity.fsso import FGFSSOGroup, FGFSSOPolling, FGFSSOServer
+from .identity.ldap import FGLDAPServer
+from .identity.nac import FGNACPolicy
+from .identity.password_policy import FGPasswordPolicy, FGSystemPasswordPolicy
+from .identity.radius import FGRADIUSServer
+from .identity.saml import FGSAMLServer
+from .identity.tacacs import FGTACACSServer
+from .identity.user import FGLocalUser, FGUserGroup, FGUserGuest, FGUserSetting
+from .logging.fortianalyzer import FGFortiAnalyzerSetting
+from .logging.fortiguard import FGLogFortiGuardSetting
+from .logging.netflow import FGSystemNetflow
+from .logging.settings import FGLogDiskSetting, FGLogMemorySetting, FGLogSetting
+from .logging.syslog import FGSyslogSetting
+from .logging.threat_weight import FGLogThreatWeight
+from .nat.central_snat import FGCentralSNAT
+from .nat.ippool import FGIPPool
+from .nat.ippool6 import FGIPPool6
+from .nat.vip import FGVIP, FGLDBMonitor, FGVIPGroup
+from .nat.vip6 import FGVIP6, FGVIPGroup6
+from .network.dhcp import FGDHCPServer
+from .network.dhcp6 import FGDHCPv6Server
+from .network.fortiextender import FGFortiExtender
+from .network.interface import FGInterface
+from .network.ipam import FGSystemIPAM
+from .network.sdn import FGSDNProxy
+from .network.sdwan import FGSDWAN
+from .network.traffic_shaping import (
     FGPerIPShaper,
-    FGProtocolOptionsProfile,
-    FGSecurityPolicy,
     FGShapingPolicy,
     FGShapingProfile,
     FGTrafficClass,
+    FGTrafficShaper,
 )
-from .dos_policy import FGDoSPolicy, FGIPSDoSProfile
-from .multicast import FGMulticastAddress, FGMulticastPolicy
-from .internet_service import FGInternetServiceCustom, FGInternetServiceName
-from .session_helper import FGSessionHelper
-from .dlp import FGDLPRecord
-from .automation import FGAutomationAction, FGAutomationStitch, FGAutomationTrigger
-from .selected_sections import (
-    FGAuthenticationRule, FGAuthenticationScheme, FGSessionTTLPort,
-    FGNACPolicy, FGAddress6Template, FGIPSSettings, FGKMIPServer, FGKerberosKeytab,
-    FGRouterSettings, FGSDNProxy, FGOnDemandSniffer, FGAffinityInterrupt,
-    FGSerialPort, FGFirewallRegion, FGVendorMAC,
-    FGSystemGlobal, FGSystemDNS, FGSystemNTP, FGSystemHA, FGSystemNetflow,
-    FGEmailAlertSettings, FGEmailServer,
-    FGSNMPSysinfo, FGSNMPCommunity, FGSNMPUser, FGFortiGuard,
-    FGRouterBGP, FGRouterOSPF, FGRouterOSPF6, FGRouterRIP,
-    FGPolicyRoute, FGPrefixList, FGRouteMap, FGASPathList, FGCommunityList,
-    FGRouterMulticast, FGSystemIPAM, FGFortiExtender,
-    FGProxyPolicy, FGProxyAddress, FGAuthPolicy, FGTrafficShaper, FGLDBMonitor,
-    FGAntivirusProfile, FGAntivirusSettings, FGWebFilterProfile, FGURLFilterTable, FGDNSDomainFilterTable,
-    FGWebFilterLocalCategory, FGWebFilterLocalRating, FGWebFilterOverride,
-    FGDNSFilterProfile, FGApplicationList, FGFileFilterProfile,
-    FGEmailFilterProfile, FGVoIPProfile, FGWAFProfile, FGSSLSSHProfile,
-    FGLDAPServer, FGRADIUSServer, FGTACACSServer, FGFSSOServer, FGFSSOPolling,
-    FGFortiToken, FGUserSetting, FGPasswordPolicy, FGSystemPasswordPolicy,
-    FGWirelessVAP, FGWirelessWTP, FGWirelessWTPProfile, FGWirelessWIDSProfile,
-    FGManagedSwitch, FGFortiLinkSettings, FGSyslogSetting, FGLogMemorySetting, FGLogDiskSetting,
-    FGLogSetting, FGLogThreatWeight,
-    FGUserGuest, FGSwitchPortPolicy, FGSwitch8021XPolicy, FGSwitchLocalAccessPolicy, FGSwitchLLDPProfile, FGSwitchQoSPolicy, FGSwitchVLANPolicy,
-    FGCertificate, FGLocalInPolicy, FGFortiAnalyzerSetting, FGLogFortiGuardSetting,
-    FGSystemStorage, FGSAMLServer,
+from .network.zone import FGZone
+from .objects.address import (
+    FGAddress,
+    FGAddressGroup,
+    FGMulticastAddress,
+    FGWildcardFQDN,
 )
-from .priority_sections import (
-    FGDHCPv6Server, FGPhysicalSwitch, FGSystemIKE, FGSystemSettings,
-    FGFCTEMSEntry, FGSSHLocalCredential, FGSSHSetting, FGVirtualPatchProfile,
-    FGICAPProfile, FGVirtualSwitch, FGWebFilterSearchEngine,
+from .objects.address_templates import FGAddress6Template
+from .objects.external_resource import FGExternalResource
+from .objects.internet_service import FGInternetServiceCustom, FGInternetServiceName
+from .objects.proxy_address import FGProxyAddress
+from .objects.schedule import FGOneTimeSchedule, FGRecurringSchedule, FGScheduleGroup
+from .objects.service import FGService, FGServiceCategory, FGServiceGroup
+from .objects.vendor_metadata import FGFirewallRegion, FGVendorMAC
+from .routing.bgp import FGRouterBGP
+from .routing.filters import (
+    FGASPathList,
+    FGCommunityList,
+    FGPrefixList,
+    FGRouteMap,
+    FGRouterAccessList,
 )
+from .routing.multicast import FGRouterMulticast
+from .routing.ospf import FGRouterOSPF, FGRouterOSPF6
+from .routing.policy_route import FGPolicyRoute
+from .routing.rip import FGRouterRIP
+from .routing.settings import FGRouterSettings
+from .routing.static import FGStaticRoute
+from .security.antivirus import FGAntivirusProfile, FGAntivirusSettings
+from .security.application_control import FGApplicationList
+from .security.dlp import FGDLPRecord
+from .security.dns_filter import FGDNSDomainFilterTable, FGDNSFilterProfile
+from .security.email_filter import FGEmailFilterProfile
+from .security.file_filter import FGFileFilterProfile
+from .security.icap import FGICAPProfile
+from .security.ips import FGIPSDoSProfile, FGIPSSensor, FGIPSSettings
+from .security.profile_group import FGProfileGroup
+from .security.protocol_options import FGProtocolOptionsProfile
+from .security.ssl_ssh import FGSSLSSHProfile
+from .security.virtual_patch import FGVirtualPatchProfile
+from .security.voip import FGVoIPProfile
+from .security.waf import FGWAFProfile
+from .security.web_filter import (
+    FGURLFilterTable,
+    FGWebFilterLocalCategory,
+    FGWebFilterLocalRating,
+    FGWebFilterOverride,
+    FGWebFilterProfile,
+    FGWebFilterSearchEngine,
+)
+from .switching.fortilink import FGFortiLinkSettings
+from .switching.local_switch import FGPhysicalSwitch, FGSoftwareSwitch, FGVirtualSwitch
+from .switching.managed_switch import FGManagedSwitch
+from .switching.policies import (
+    FGSwitch8021XPolicy,
+    FGSwitchLLDPProfile,
+    FGSwitchLocalAccessPolicy,
+    FGSwitchPortPolicy,
+    FGSwitchQoSPolicy,
+    FGSwitchVLANPolicy,
+)
+from .system.administration import FGAdministrator, FGAdminProfile
+from .system.diagnostics import FGAffinityInterrupt, FGOnDemandSniffer, FGSerialPort
+from .system.dns import FGDNSDatabase, FGSystemDNS
+from .system.email import FGEmailAlertSettings, FGEmailServer
+from .system.fortiguard import FGFortiGuard
+from .system.ha import FGSystemHA
+from .system.ntp import FGSystemNTP
+from .system.settings import FGSessionTTLPort, FGSystemGlobal, FGSystemSettings
+from .system.snmp import FGSNMPCommunity, FGSNMPSysinfo, FGSNMPUser
+from .system.storage import FGSystemStorage
+from .vpn.ike import FGSystemIKE
+from .vpn.ipsec import (
+    FGIPsecPhase1,
+    FGIPsecPhase2,
+    FGIPsecPolicyPhase1,
+    FGIPsecPolicyPhase2,
+)
+from .vpn.ssl import (
+    FGSSLVPNClient,
+    FGSSLVPNHostCheckSoftware,
+    FGSSLVPNPortal,
+    FGSSLVPNRealm,
+    FGSSLVPNSettings,
+    FGSSLVPNUserBookmark,
+    FGSSLVPNUserGroupBookmark,
+)
+from .wireless.controller import FGWirelessVAP, FGWirelessWTP
+from .wireless.profiles import FGWirelessWIDSProfile, FGWirelessWTPProfile
 
 
 class FGConfig(BaseModel):

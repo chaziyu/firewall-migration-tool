@@ -2,12 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..model.vpn import (
-    FGIPsecPhase1,
-    FGIPsecPhase2,
-    FGIPsecPolicyPhase1,
-    FGIPsecPolicyPhase2,
-)
+from ..model.vpn.ipsec import FGIPsecPhase1, FGIPsecPhase2, FGIPsecPolicyPhase1, FGIPsecPolicyPhase2
 from ..nodes import (
     CommandNode,
 )

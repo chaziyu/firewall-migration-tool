@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from ..model.service import FGService
+from ..model.objects.service import FGService
 from ..model.source import FGConfig
 
 

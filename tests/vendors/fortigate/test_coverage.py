@@ -18,8 +18,8 @@ from fwmigrate.vendors.fortigate.extraction.coverage import (
     supports_path,
 )
 from fwmigrate.vendors.fortigate.extraction.source_inventory import SourceObjectRecord
-from fwmigrate.vendors.fortigate.model.scope import FGSourceScope
-from fwmigrate.vendors.fortigate.model.source_identity import FGSourceIdentity
+from fwmigrate.vendors.fortigate.model.common.scope import FGSourceScope
+from fwmigrate.vendors.fortigate.model.common.source_identity import FGSourceIdentity
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.source_reporting import ExcelExportProfile
 from fwmigrate.vendors.fortigate.validation.validator import validate_config

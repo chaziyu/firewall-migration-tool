@@ -2,12 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..model.internet_service import (
-    FGInternetServiceCustom,
-    FGInternetServiceCustomEntry,
-    FGInternetServiceCustomPortRange,
-    FGInternetServiceName,
-)
+from ..model.objects.internet_service import FGInternetServiceCustom, FGInternetServiceCustomEntry, FGInternetServiceCustomPortRange, FGInternetServiceName
 from .common import evaluate_edit, evaluate_edit_sequence, iter_grouped_section_edits, source_model_kwargs
 from .section_index import SectionIndex
 

@@ -1,5 +1,5 @@
 import unittest
-from fwmigrate.vendors.fortigate.model.service import FGService
+from fwmigrate.vendors.fortigate.model.objects.service import FGService
 from fwmigrate.vendors.fortigate.model.source import FGConfig
 from fwmigrate.vendors.fortigate.transform.services import transform_services
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter

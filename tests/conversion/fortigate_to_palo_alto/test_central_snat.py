@@ -11,7 +11,7 @@ from fwmigrate.conversion.fortigate_to_palo_alto.plan_dependencies import (
     build_plan_dependency_index, expand_plan_dependents, item_key,
 )
 from fwmigrate.conversion.fortigate_to_palo_alto.rendering.cli_paths import nat_rule
-from fwmigrate.vendors.fortigate.model.central_snat import FGCentralSNAT
+from fwmigrate.vendors.fortigate.model.nat.central_snat import FGCentralSNAT
 
 
 def command(key, value, operation="set"):

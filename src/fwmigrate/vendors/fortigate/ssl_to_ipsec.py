@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .model.policy import FGPolicy
+from .model.firewall.policy import FGPolicy
 from .model.source import FGConfig
 
 _UTM_PROFILE_ATTRS: tuple[tuple[str, str, bool], ...] = (

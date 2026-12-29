@@ -3,15 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Protocol
 
-from ..model.admin import (
-    FGAdministrator,
-    FGAdminFirewallPermission,
-    FGAdminLogPermission,
-    FGAdminNetworkPermission,
-    FGAdminProfile,
-    FGAdminSystemPermission,
-    FGAdminUTMPermission,
-)
+from ..model.system.administration import FGAdministrator, FGAdminFirewallPermission, FGAdminLogPermission, FGAdminNetworkPermission, FGAdminProfile, FGAdminSystemPermission, FGAdminUTMPermission
 from ..nodes import (
     CommandNode,
     UnknownCommandNode,

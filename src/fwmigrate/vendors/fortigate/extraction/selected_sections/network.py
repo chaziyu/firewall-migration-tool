@@ -4,23 +4,24 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ...model.route_static import FGDNSDatabase, FGDNSDatabaseEntry
-from ...model.selected_sections import (
-    FGNACPolicy, FGSDNProxy, FGRouterBGP, FGBGPNeighbor, FGBGPNetwork, FGBGPRedistribute,
-    FGRouterOSPF, FGOSPFArea, FGOSPFInterface, FGOSPFNetwork, FGOSPFRedistribute,
-    FGPolicyRoute, FGPrefixList, FGPrefixListRule,
-    FGRouteMap, FGRouteMapRule, FGASPathList, FGASPathListRule,
-    FGCommunityList, FGCommunityListRule,
-    FGRouterMulticast, FGMulticastInterface, FGSystemIPAM, FGIPAMPool, FGIPAMRule, FGIPAMExclusion, FGFortiExtender,
-    FGWirelessVAP, FGWirelessWTP, FGWirelessWTPProfile, FGWirelessWTPProfilePlatform, FGManagedSwitch, FGManagedSwitchPort, FGFortiLinkSettings, FGFortiLinkNACPorts,
-)
-from ...model.priority_sections import (
-    FGDHCPv6Server,
-    FGDHCPv6Range, FGDHCPv6PrefixRange, FGDHCPv6Option,
-    FGVirtualSwitch, FGVirtualSwitchPort,
-)
+from ...model.system.dns import FGDNSDatabase, FGDNSDatabaseEntry
+from ...model.identity.nac import FGNACPolicy
+from ...model.network.sdn import FGSDNProxy
+from ...model.routing.bgp import FGRouterBGP, FGBGPNeighbor, FGBGPNetwork, FGBGPRedistribute
+from ...model.routing.ospf import FGRouterOSPF, FGOSPFArea, FGOSPFInterface, FGOSPFNetwork, FGOSPFRedistribute
+from ...model.routing.policy_route import FGPolicyRoute
+from ...model.routing.filters import FGPrefixList, FGPrefixListRule, FGRouteMap, FGRouteMapRule, FGASPathList, FGASPathListRule, FGCommunityList, FGCommunityListRule
+from ...model.routing.multicast import FGRouterMulticast, FGMulticastInterface
+from ...model.network.ipam import FGSystemIPAM, FGIPAMPool, FGIPAMRule, FGIPAMExclusion
+from ...model.network.fortiextender import FGFortiExtender
+from ...model.wireless.controller import FGWirelessVAP, FGWirelessWTP
+from ...model.wireless.profiles import FGWirelessWTPProfile, FGWirelessWTPProfilePlatform
+from ...model.switching.managed_switch import FGManagedSwitch, FGManagedSwitchPort
+from ...model.switching.fortilink import FGFortiLinkSettings, FGFortiLinkNACPorts
+from ...model.network.dhcp6 import FGDHCPv6Server, FGDHCPv6Range, FGDHCPv6PrefixRange, FGDHCPv6Option
+from ...model.switching.local_switch import FGVirtualSwitch, FGVirtualSwitchPort
 from ...nodes import ConfigNode
-from ...model.scope import source_scope
+from ...model.common.scope import source_scope
 from ..common import (
     evaluate_config, evaluate_edit, evaluate_edit_sequence, get_child_config,
     iter_grouped_section_edits, iter_section_configs, iter_section_edits, source_model_kwargs,

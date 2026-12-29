@@ -2,11 +2,11 @@ from __future__ import annotations
 import unittest
 from fwmigrate.vendors.fortigate.derived import build_derived_views
 from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
-from fwmigrate.vendors.fortigate.model.interface import FGInterface
-from fwmigrate.vendors.fortigate.model.priority_sections import FGVirtualSwitch, FGVirtualSwitchPort
-from fwmigrate.vendors.fortigate.model.sdwan import FGSDWAN, FGSDWANMember
+from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
+from fwmigrate.vendors.fortigate.model.switching.local_switch import FGVirtualSwitch, FGVirtualSwitchPort
+from fwmigrate.vendors.fortigate.model.network.sdwan import FGSDWAN, FGSDWANMember
 from fwmigrate.vendors.fortigate.model.source import FGConfig
-from fwmigrate.vendors.fortigate.model.zone import FGZone
+from fwmigrate.vendors.fortigate.model.network.zone import FGZone
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.vendors.fortigate.relationships.interface_topology import build_interface_topology
 from fwmigrate.vendors.fortigate.relationships.references import build_reference_index

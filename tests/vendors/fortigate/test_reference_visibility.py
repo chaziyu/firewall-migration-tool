@@ -2,7 +2,7 @@ from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_c
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.vendors.fortigate.relationships.references import build_reference_index, ReferenceKind
 from fwmigrate.vendors.fortigate.relationships.references.models import reference_scope_for
-from fwmigrate.vendors.fortigate.model.scope import FGSourceScope
+from fwmigrate.vendors.fortigate.model.common.scope import FGSourceScope
 from tests.vendors.fortigate.test_scope_propagation import SOURCE
 
 
@@ -31,9 +31,9 @@ def test_duplicate_and_unknown_scope_are_unresolved():
 def test_unknown_scope_cannot_become_root_in_conversion_or_route_lookup():
     from fwmigrate.analysis.traffic.route_lookup import lookup_fortigate_route
     from fwmigrate.conversion.fortigate_to_palo_alto.planner import FortiGateToPaloAltoPlanner
-    from fwmigrate.vendors.fortigate.model.address import FGAddress
-    from fwmigrate.vendors.fortigate.model.interface import FGInterface
-    from fwmigrate.vendors.fortigate.model.scope import FGSourceScope
+    from fwmigrate.vendors.fortigate.model.objects.address import FGAddress
+    from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
+    from fwmigrate.vendors.fortigate.model.common.scope import FGSourceScope
     from fwmigrate.vendors.fortigate.model.source import FGConfig
 
     unknown = FGSourceScope(kind="unknown")
@@ -50,7 +50,7 @@ def test_unknown_scope_cannot_become_root_in_conversion_or_route_lookup():
 
 
 def test_duplicate_reference_is_reported_as_ambiguous():
-    from fwmigrate.vendors.fortigate.model.policy import FGPolicy
+    from fwmigrate.vendors.fortigate.model.firewall.policy import FGPolicy
     from fwmigrate.vendors.fortigate.model.source import FGConfig
     from fwmigrate.vendors.fortigate.relationships.references import collect_broken_references
     from fwmigrate.vendors.fortigate.validation.validator import _broken_reference_issue

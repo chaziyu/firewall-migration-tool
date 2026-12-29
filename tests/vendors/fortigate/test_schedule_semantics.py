@@ -3,9 +3,9 @@ from pathlib import Path
 
 from openpyxl import load_workbook
 
-from fwmigrate.vendors.fortigate.model.policy import FGPolicy
-from fwmigrate.vendors.fortigate.model.admin import FGAdministrator
-from fwmigrate.vendors.fortigate.model.schedule import FGScheduleGroup, FGOneTimeSchedule, FGRecurringSchedule
+from fwmigrate.vendors.fortigate.model.firewall.policy import FGPolicy
+from fwmigrate.vendors.fortigate.model.system.administration import FGAdministrator
+from fwmigrate.vendors.fortigate.model.objects.schedule import FGScheduleGroup, FGOneTimeSchedule, FGRecurringSchedule
 from fwmigrate.vendors.fortigate.model.source import FGConfig
 from fwmigrate.vendors.fortigate.relationships.references import collect_broken_references
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter

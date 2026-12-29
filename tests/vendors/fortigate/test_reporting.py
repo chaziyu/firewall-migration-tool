@@ -415,10 +415,12 @@ def test_fortigate_unsupported_source_is_preserved_without_failing_preview():
 
 from fwmigrate.vendors.fortigate.derived import build_derived_views
 from fwmigrate.vendors.fortigate.extraction.coverage import build_typed_source_inventory
-from fwmigrate.vendors.fortigate.model.multicast import FGMulticastAddress, FGMulticastPolicy
-from fwmigrate.vendors.fortigate.model.selected_sections import FGFSSOServer
+from fwmigrate.vendors.fortigate.model.objects.address import FGMulticastAddress
+from fwmigrate.vendors.fortigate.model.firewall.multicast import FGMulticastPolicy
+from fwmigrate.vendors.fortigate.model.identity.fsso import FGFSSOServer
 from fwmigrate.vendors.fortigate.model.source import FGConfig
-from fwmigrate.vendors.fortigate.model.user import FGFSSOGroup, FGUserGroup
+from fwmigrate.vendors.fortigate.model.identity.fsso import FGFSSOGroup
+from fwmigrate.vendors.fortigate.model.identity.user import FGUserGroup
 
 
 def test_fsso_groups_extract_and_link_within_vdom_and_report_to_excel():

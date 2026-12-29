@@ -2,11 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..model.vip import (
-    FGVIP,
-    FGVIPGroup,
-    FGVIPRealServer,
-)
+from ..model.nat.vip import FGVIP, FGVIPGroup, FGVIPRealServer
 from ..nodes import (
     ConfigNode,
 )
@@ -17,7 +13,7 @@ from .common import (
     iter_section_edits,
     source_model_kwargs,
 )
-from ..model.vip6 import FGVIP6, FGVIPGroup6
+from ..model.nat.vip6 import FGVIP6, FGVIPGroup6
 from .section_index import SectionIndex
 
 

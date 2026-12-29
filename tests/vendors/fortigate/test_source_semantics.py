@@ -6,7 +6,7 @@ from fwmigrate.vendors.fortigate.command_evaluator import CommandEvaluation
 from fwmigrate.vendors.fortigate import command_evaluator
 from fwmigrate.vendors.fortigate.extraction import common
 from fwmigrate.vendors.fortigate.extraction.source_metadata import capture_source_metadata
-from fwmigrate.vendors.fortigate.model.zone import FGZone
+from fwmigrate.vendors.fortigate.model.network.zone import FGZone
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.vendors.fortigate import parser as fortigate_parser
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..model.security_profile import FGProfileGroup
+from ..model.security.profile_group import FGProfileGroup
 
 from .common import (
     evaluate_edit,

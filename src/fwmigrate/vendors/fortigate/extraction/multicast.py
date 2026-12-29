@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..model.multicast import FGMulticastAddress, FGMulticastPolicy
+from ..model.objects.address import FGMulticastAddress
+from ..model.firewall.multicast import FGMulticastPolicy
 from .common import evaluate_edit_sequence, iter_grouped_section_edits, source_model_kwargs
 from .section_index import SectionIndex
 

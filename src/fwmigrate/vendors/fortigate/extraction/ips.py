@@ -2,11 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..model.ips import (
-    FGIPSExemptIP,
-    FGIPSSensor,
-    FGIPSSensorEntry,
-)
+from ..model.security.ips import FGIPSExemptIP, FGIPSSensor, FGIPSSensorEntry
 from ..nodes import (
     ConfigNode,
 )

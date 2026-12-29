@@ -5,10 +5,10 @@ from fwmigrate.source_reporting.route_relationships import pan_interface_id
 from fwmigrate.source_reporting.system_relationships import (
     fortigate_system_relationships, heartbeat_pairs, pan_management_id, palo_alto_management_relationships,
 )
-from fwmigrate.vendors.fortigate.model.admin import FGAdministrator
-from fwmigrate.vendors.fortigate.model.interface import FGInterface
-from fwmigrate.vendors.fortigate.model.selected_sections.security import FGLocalInPolicy
-from fwmigrate.vendors.fortigate.model.selected_sections.system import FGSystemHA
+from fwmigrate.vendors.fortigate.model.system.administration import FGAdministrator
+from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
+from fwmigrate.vendors.fortigate.model.firewall.local_in import FGLocalInPolicy
+from fwmigrate.vendors.fortigate.model.system.ha import FGSystemHA
 from fwmigrate.vendors.fortigate.model.source import FGConfig
 from fwmigrate.vendors.fortigate.relationships.references import build_reference_index
 from fwmigrate.vendors.palo_alto.relationships.references import build_reference_index as pan_index

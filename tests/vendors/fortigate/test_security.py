@@ -14,7 +14,7 @@ def test_source_key_classification_is_public_and_secret_flags_follow_final_state
     from fwmigrate.vendors.fortigate.security.extraction import SourceKeyClassification, classify_source_key
     from fwmigrate.vendors.fortigate.command_evaluator import CommandEvaluation
     from fwmigrate.vendors.fortigate.extraction.common import source_model_kwargs
-    from fwmigrate.vendors.fortigate.model.selected_sections import FGLDAPServer
+    from fwmigrate.vendors.fortigate.model.identity.ldap import FGLDAPServer
 
     assert classify_source_key("passwd-time") is SourceKeyClassification.SAFE
     assert classify_source_key("password") is SourceKeyClassification.SENSITIVE

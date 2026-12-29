@@ -3,7 +3,7 @@ from collections import Counter, defaultdict
 
 from fwmigrate.source_reporting.address_presentation import project_address
 from .address_semantics import classify_address
-from .model.priority_sections import FGFCTEMSEntry
+from .model.identity.endpoint import FGFCTEMSEntry
 from .transform.policies import effective_policy_action
 from .security.extraction import sanitize_source_attributes
 

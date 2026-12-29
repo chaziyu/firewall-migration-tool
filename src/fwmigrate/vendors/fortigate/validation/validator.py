@@ -6,7 +6,7 @@ from ..derived import (
     DerivedViews,
     build_derived_views,
 )
-from ..model.interface import FGInterface
+from ..model.network.interface import FGInterface
 from ..model.source import FGConfig
 from ..extraction.coverage import build_typed_source_inventory, build_typed_source_identity_index
 from ..relationships.references import (

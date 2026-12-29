@@ -10,7 +10,7 @@ from ...fortios.predefined_services import is_predefined_service_reference
 
 
 
-from ...model.scope import FGSourceScope, source_scope
+from ...model.common.scope import FGSourceScope, source_scope
 
 class ReferenceKind(str, Enum):
     INTERFACE = "interface"
@@ -146,7 +146,7 @@ def reference_scope_for(obj, *, interface: bool = False) -> FGSourceScope:
 
 def owned_vdom(obj) -> str | None:
     """Return an established VDOM owner, including explicit interface ownership."""
-    from ...model.interface import FGInterface
+    from ...model.network.interface import FGInterface
     return reference_scope_for(obj, interface=isinstance(obj, FGInterface)).vdom
 
 

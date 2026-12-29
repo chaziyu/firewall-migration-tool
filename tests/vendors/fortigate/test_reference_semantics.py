@@ -1,23 +1,24 @@
 import unittest
 from fwmigrate.vendors.fortigate.derived import build_derived_views
-from fwmigrate.vendors.fortigate.model.address import FGAddress, FGAddressGroup
-from fwmigrate.vendors.fortigate.model.external_resource import FGExternalResource
-from fwmigrate.vendors.fortigate.model.interface import FGInterface
-from fwmigrate.vendors.fortigate.model.policy import FGPolicy
-from fwmigrate.vendors.fortigate.model.service import FGService
+from fwmigrate.vendors.fortigate.model.objects.address import FGAddress, FGAddressGroup
+from fwmigrate.vendors.fortigate.model.objects.external_resource import FGExternalResource
+from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
+from fwmigrate.vendors.fortigate.model.firewall.policy import FGPolicy
+from fwmigrate.vendors.fortigate.model.objects.service import FGService
 from fwmigrate.vendors.fortigate.model.source import FGConfig
-from fwmigrate.vendors.fortigate.model.vip import FGVIP, FGVIPRealServer
+from fwmigrate.vendors.fortigate.model.nat.vip import FGVIP, FGVIPRealServer
 from fwmigrate.vendors.fortigate.validation.validator import validate_config
 
-from fwmigrate.vendors.fortigate.model.admin import FGAdministrator, FGAdminProfile
-from fwmigrate.vendors.fortigate.model.dhcp import FGDHCPServer
-from fwmigrate.vendors.fortigate.model.route_static import FGStaticRoute
-from fwmigrate.vendors.fortigate.model.sdwan import FGSDWAN, FGSDWANZone
-from fwmigrate.vendors.fortigate.model.service import FGServiceGroup
-from fwmigrate.vendors.fortigate.model.vip import FGVIPGroup
-from fwmigrate.vendors.fortigate.model.user import FGLocalUser, FGUserGroup, FGUserGroupMatch
-from fwmigrate.vendors.fortigate.model.selected_sections import FGLDAPServer, FGSAMLServer
-from fwmigrate.vendors.fortigate.model.vpn import FGIPsecPhase1
+from fwmigrate.vendors.fortigate.model.system.administration import FGAdministrator, FGAdminProfile
+from fwmigrate.vendors.fortigate.model.network.dhcp import FGDHCPServer
+from fwmigrate.vendors.fortigate.model.routing.static import FGStaticRoute
+from fwmigrate.vendors.fortigate.model.network.sdwan import FGSDWAN, FGSDWANZone
+from fwmigrate.vendors.fortigate.model.objects.service import FGServiceGroup
+from fwmigrate.vendors.fortigate.model.nat.vip import FGVIPGroup
+from fwmigrate.vendors.fortigate.model.identity.user import FGLocalUser, FGUserGroup, FGUserGroupMatch
+from fwmigrate.vendors.fortigate.model.identity.ldap import FGLDAPServer
+from fwmigrate.vendors.fortigate.model.identity.saml import FGSAMLServer
+from fwmigrate.vendors.fortigate.model.vpn.ipsec import FGIPsecPhase1
 from fwmigrate.vendors.fortigate.relationships.references import (
     ReferenceKind,
     build_reference_index,
@@ -376,7 +377,7 @@ class Phase2SemanticTest(unittest.TestCase):
         )
 
     def test_scoped_isdb_resolves_without_root_fallback(self):
-        from fwmigrate.vendors.fortigate.model.internet_service import FGInternetServiceName
+        from fwmigrate.vendors.fortigate.model.objects.internet_service import FGInternetServiceName
         from fwmigrate.vendors.fortigate.relationships.references import resolve_internet_service_name
 
         config = FGConfig(

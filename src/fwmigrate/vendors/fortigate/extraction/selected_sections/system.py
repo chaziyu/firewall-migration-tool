@@ -4,15 +4,23 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ...model.selected_sections import (
-    FGEmailAlertSettings, FGEmailServer,
-    FGKerberosKeytab, FGSystemNTP, FGNTPServerEntry, FGSystemNetflow, FGNetflowCollector,
-    FGSystemHA, FGHAMgmtInterface,
-    FGSNMPCommunity, FGSNMPCommunityHost, FGSNMPUser, FGLDAPServer, FGRADIUSServer, FGTACACSServer, FGFSSOServer, FGFSSOPolling,
-    FGFortiToken, FGSyslogSetting, FGLogDiskSetting, FGUserGuest, FGFortiAnalyzerSetting,
-)
+from ...model.system.email import FGEmailAlertSettings, FGEmailServer
+from ...model.certificates.kerberos import FGKerberosKeytab
+from ...model.system.ntp import FGSystemNTP, FGNTPServerEntry
+from ...model.logging.netflow import FGSystemNetflow, FGNetflowCollector
+from ...model.system.ha import FGSystemHA, FGHAMgmtInterface
+from ...model.system.snmp import FGSNMPCommunity, FGSNMPCommunityHost, FGSNMPUser
+from ...model.identity.ldap import FGLDAPServer
+from ...model.identity.radius import FGRADIUSServer
+from ...model.identity.tacacs import FGTACACSServer
+from ...model.identity.fsso import FGFSSOServer, FGFSSOPolling
+from ...model.identity.fortitoken import FGFortiToken
+from ...model.logging.syslog import FGSyslogSetting
+from ...model.logging.settings import FGLogDiskSetting
+from ...model.identity.user import FGUserGuest
+from ...model.logging.fortianalyzer import FGFortiAnalyzerSetting
 from ...nodes import ConfigNode
-from ...model.scope import source_scope
+from ...model.common.scope import source_scope
 from ..common import (
     evaluate_config, evaluate_edit, evaluate_edit_sequence, get_child_config,
     iter_grouped_section_edits, iter_section_configs, iter_section_edits, source_model_kwargs,

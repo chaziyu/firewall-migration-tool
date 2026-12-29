@@ -304,10 +304,10 @@ end
 
 def test_fortigate_audit_review_candidates_and_consistent_severity():
     from fwmigrate.vendors.fortigate.model.source import FGConfig
-    from fwmigrate.vendors.fortigate.model.policy import FGPolicy
-    from fwmigrate.vendors.fortigate.model.interface import FGInterface
-    from fwmigrate.vendors.fortigate.model.address import FGAddress
-    from fwmigrate.vendors.fortigate.model.vpn import FGIPsecPhase1
+    from fwmigrate.vendors.fortigate.model.firewall.policy import FGPolicy
+    from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
+    from fwmigrate.vendors.fortigate.model.objects.address import FGAddress
+    from fwmigrate.vendors.fortigate.model.vpn.ipsec import FGIPsecPhase1
     from fwmigrate.vendors.fortigate.security_audit import analyze_fortigate_hygiene, run_fortigate_quick_audit
 
     config = FGConfig(
@@ -337,7 +337,7 @@ def test_fortigate_audit_review_candidates_and_consistent_severity():
 
 def test_fortigate_grouped_audit_returns_every_affected_object():
     from fwmigrate.vendors.fortigate.model.source import FGConfig
-    from fwmigrate.vendors.fortigate.model.vpn import FGIPsecPhase1
+    from fwmigrate.vendors.fortigate.model.vpn.ipsec import FGIPsecPhase1
     from fwmigrate.vendors.fortigate.security_audit import run_fortigate_quick_audit
 
     cfg = FGConfig(ipsec_phase1=[FGIPsecPhase1(name=f"vpn-{i}") for i in range(12)])

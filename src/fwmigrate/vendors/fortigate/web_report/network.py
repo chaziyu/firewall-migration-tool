@@ -8,7 +8,7 @@ from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
 from ..derived import DerivedViews
 from ..exposure_context import ExposureContext
 from ..model.source import FGConfig
-from ..model.route_static import static_route_report_values
+from ..model.routing.static import static_route_report_values
 from ..relationships.references import (
     ReferenceKind,
     resolve_internet_service_name,

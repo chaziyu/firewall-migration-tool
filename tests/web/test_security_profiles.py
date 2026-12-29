@@ -120,8 +120,8 @@ def test_pan_shared_profile_via_group():
 def test_fortigate_duplicate_and_vdom_scope_do_not_cross_link():
     from fwmigrate.source_reporting.security_profiles import profile_projection
     from fwmigrate.vendors.fortigate.derived import build_derived_views
-    from fwmigrate.vendors.fortigate.model.ips import FGIPSSensor
-    from fwmigrate.vendors.fortigate.model.policy import FGPolicy
+    from fwmigrate.vendors.fortigate.model.security.ips import FGIPSSensor
+    from fwmigrate.vendors.fortigate.model.firewall.policy import FGPolicy
     from fwmigrate.vendors.fortigate.model.source import FGConfig
 
     config = FGConfig(

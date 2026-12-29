@@ -5,7 +5,7 @@ from types import MappingProxyType
 from typing import Iterator, Mapping
 
 from ..nodes import ConfigNode, FortiGateConfigTree
-from ..model.scope import FGSourceScope, source_scope
+from ..model.common.scope import FGSourceScope, source_scope
 
 
 @dataclass(frozen=True, slots=True)

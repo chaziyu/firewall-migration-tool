@@ -3,13 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Protocol
 
-from ..model.address import (
-    FGAddress,
-    FGAddressGroup,
-    FGAddressGroupTaggingEntry,
-    FGAddressTaggingEntry,
-    FGWildcardFQDN,
-)
+from ..model.objects.address import FGAddress, FGAddressGroup, FGAddressGroupTaggingEntry, FGAddressTaggingEntry, FGWildcardFQDN
 from ..nodes import (
     EditNode,
 )

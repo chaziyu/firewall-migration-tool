@@ -22,7 +22,7 @@ from ..nodes import (
 )
 from .section_index import SectionIndex
 from ..section_registry import get_section_spec
-from ..model.scope import FGSourceScope, source_scope as make_source_scope
+from ..model.common.scope import FGSourceScope, source_scope as make_source_scope
 
 
 _EMPTY_FIELD_MAP = MappingProxyType({})

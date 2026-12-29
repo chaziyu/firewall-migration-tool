@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..model.ippool import FGIPPool
-from ..model.ippool6 import FGIPPool6
+from ..model.nat.ippool import FGIPPool
+from ..model.nat.ippool6 import FGIPPool6
 
 from .common import (
     evaluate_edit,

@@ -3,13 +3,9 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Protocol
 
-from ..model.interface import (
-    FGInterface,
-    FGInterfaceIPv6,
-    FGInterfaceSecondaryIP,
-    FGSoftwareSwitch,
-)
-from ..model.scope import source_scope
+from ..model.network.interface import FGInterface, FGInterfaceIPv6, FGInterfaceSecondaryIP
+from ..model.switching.local_switch import FGSoftwareSwitch
+from ..model.common.scope import source_scope
 from ..nodes import (
     EditNode,
 )

@@ -1,6 +1,6 @@
-from fwmigrate.vendors.fortigate.model.policy import FGPolicy
+from fwmigrate.vendors.fortigate.model.firewall.policy import FGPolicy
 from fwmigrate.vendors.fortigate.model.source import FGConfig
-from fwmigrate.vendors.fortigate.model.vip import FGVIP
+from fwmigrate.vendors.fortigate.model.nat.vip import FGVIP
 from fwmigrate.vendors.fortigate.security_audit import find_fortigate_exposure, find_fortigate_inbound_nat_risks
 
 

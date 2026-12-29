@@ -3,7 +3,9 @@ from __future__ import annotations
 import sys
 
 from fwmigrate.analysis.objects.ip_index import build_ip_index
-from fwmigrate.vendors.fortigate.model.source import FGAddress, FGAddressGroup, FGConfig, FGPolicy
+from fwmigrate.vendors.fortigate.model.objects.address import FGAddress, FGAddressGroup
+from fwmigrate.vendors.fortigate.model.source import FGConfig
+from fwmigrate.vendors.fortigate.model.firewall.policy import FGPolicy
 from fwmigrate.vendors.fortigate.policy_lookup import evaluate_fortigate_policy_lookup
 from fwmigrate.vendors.palo_alto.model.source import (
     PANAddress,

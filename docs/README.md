@@ -3,6 +3,7 @@
 ## Current documentation
 
 - Architecture: [backend](architecture/backend.md), [frontend](architecture/frontend.md), [desktop](architecture/desktop.md), [migration](architecture/migration.md), [session and cache](architecture/session_cache.md).
+- FortiGate: [source model domains](architecture/fortigate_model_domains.md).
 - Development: [setup and scripts](development/README.md), [testing and CI](development/testing.md).
 - FortiGate SSL VPN: [reporting and configuration observations](development/ssl_vpn_reporting.md).
 - Check Point: [backup extraction coverage and limits](references/vendor/checkpoint.md#backup-extraction-coverage).

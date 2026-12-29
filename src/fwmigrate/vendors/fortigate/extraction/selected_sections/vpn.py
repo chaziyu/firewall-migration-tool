@@ -4,12 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ...model.selected_sections import (
-    FGKMIPServer, FGKMIPServerEntry, FGCertificate,
-)
-from ...model.priority_sections import (
-    FGSystemIKE, FGSystemIKEDHGroup,
-)
+from ...model.certificates.kmip import FGKMIPServer, FGKMIPServerEntry
+from ...model.certificates.certificate import FGCertificate
+from ...model.vpn.ike import FGSystemIKE, FGSystemIKEDHGroup
 from ..common import (
     evaluate_config, evaluate_edit, get_child_config,
     iter_section_configs, iter_section_edits, source_model_kwargs,

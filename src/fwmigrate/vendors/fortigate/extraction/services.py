@@ -2,11 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..model.service import (
-    FGService,
-    FGServiceCategory,
-    FGServiceGroup,
-)
+from ..model.objects.service import FGService, FGServiceCategory, FGServiceGroup
 
 from .common import (
     evaluate_edit_sequence,

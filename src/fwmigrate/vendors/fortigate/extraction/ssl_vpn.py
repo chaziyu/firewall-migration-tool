@@ -2,19 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..model.vpn_ssl import (
-    FGSSLVPNAuthenticationRule,
-    FGSSLVPNHostCheckItem,
-    FGSSLVPNHostCheckSoftware,
-    FGSSLVPNPortal,
-    FGSSLVPNSettings,
-    FGSSLVPNRealm,
-    FGSSLVPNClient,
-    FGSSLVPNBookmark,
-    FGSSLVPNBookmarkFormData,
-    FGSSLVPNUserBookmark,
-    FGSSLVPNUserGroupBookmark,
-)
+from ..model.vpn.ssl import FGSSLVPNAuthenticationRule, FGSSLVPNHostCheckItem, FGSSLVPNHostCheckSoftware, FGSSLVPNPortal, FGSSLVPNSettings, FGSSLVPNRealm, FGSSLVPNClient, FGSSLVPNBookmark, FGSSLVPNBookmarkFormData, FGSSLVPNUserBookmark, FGSSLVPNUserGroupBookmark
 from ..nodes import (
     ConfigNode,
     CommandNode,

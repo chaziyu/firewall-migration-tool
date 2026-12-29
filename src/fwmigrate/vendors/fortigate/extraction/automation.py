@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from ..model.automation import FGAutomationAction, FGAutomationStitch, FGAutomationStitchAction, FGAutomationTrigger
+from ..model.automation.stitch import FGAutomationAction, FGAutomationStitch, FGAutomationStitchAction, FGAutomationTrigger
 from .common import (combine_source_edits, evaluate_edit, evaluate_edit_sequence, get_child_config,
                      iter_grouped_section_edits, source_model_kwargs)
 

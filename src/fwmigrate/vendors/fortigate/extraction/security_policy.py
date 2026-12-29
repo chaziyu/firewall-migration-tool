@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..model.firewall_policy_extra import FGSecurityPolicy
+from ..model.firewall.policy import FGSecurityPolicy
 from .common import evaluate_edit, iter_section_edits, source_model_kwargs
 from .section_index import SectionIndex
 

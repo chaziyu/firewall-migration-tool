@@ -27,12 +27,12 @@ from fwmigrate.conversion.fortigate_to_palo_alto.planning.vips import vip_port_t
 from fwmigrate.conversion.fortigate_to_palo_alto.rendering.renderer import PANSetRenderer
 from fwmigrate.conversion.fortigate_to_palo_alto.target.plan_validation import PANRenderDisposition
 from fwmigrate.conversion.fortigate_to_palo_alto.validation import validate_plan
-from fwmigrate.vendors.fortigate.model.address import FGAddress, FGAddressGroup
-from fwmigrate.vendors.fortigate.model.route_static import FGStaticRoute
-from fwmigrate.vendors.fortigate.model.service import FGService, FGServiceGroup
+from fwmigrate.vendors.fortigate.model.objects.address import FGAddress, FGAddressGroup
+from fwmigrate.vendors.fortigate.model.routing.static import FGStaticRoute
+from fwmigrate.vendors.fortigate.model.objects.service import FGService, FGServiceGroup
 from fwmigrate.vendors.fortigate.model.source import FGConfig
-from fwmigrate.vendors.fortigate.model.vip import FGVIP
-from fwmigrate.vendors.fortigate.model.vpn import FGIPsecPhase1, FGIPsecPhase2
+from fwmigrate.vendors.fortigate.model.nat.vip import FGVIP
+from fwmigrate.vendors.fortigate.model.vpn.ipsec import FGIPsecPhase1, FGIPsecPhase2
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 from fwmigrate.vendors.fortigate.transform.effective_values import effective_value
 from fwmigrate.vendors.fortigate.transform.services import transform_services

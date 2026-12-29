@@ -4,9 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ...model.selected_sections import (
-    FGAddress6Template, FGAddress6TemplateSegment, FGAddress6TemplateValue,
-)
+from ...model.objects.address_templates import FGAddress6Template, FGAddress6TemplateSegment, FGAddress6TemplateValue
 from ..common import (
     evaluate_edit, get_child_config,
     iter_section_edits, source_model_kwargs,

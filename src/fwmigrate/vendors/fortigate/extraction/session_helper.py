@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..model.session_helper import FGSessionHelper
+from ..model.firewall.session_helper import FGSessionHelper
 from .common import evaluate_edit, iter_section_edits, source_model_kwargs
 from .section_index import SectionIndex
 

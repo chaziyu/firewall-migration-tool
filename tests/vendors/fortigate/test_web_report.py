@@ -5,13 +5,13 @@ import unittest
 from copy import deepcopy
 
 from fwmigrate.vendors.fortigate.derived import build_derived_views
-from fwmigrate.vendors.fortigate.model.address import FGAddress, FGAddressGroup
-from fwmigrate.vendors.fortigate.model.interface import FGInterface
-from fwmigrate.vendors.fortigate.model.policy import FGPolicy
-from fwmigrate.vendors.fortigate.model.route_static import FGStaticRoute
-from fwmigrate.vendors.fortigate.model.service import FGService
+from fwmigrate.vendors.fortigate.model.objects.address import FGAddress, FGAddressGroup
+from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
+from fwmigrate.vendors.fortigate.model.firewall.policy import FGPolicy
+from fwmigrate.vendors.fortigate.model.routing.static import FGStaticRoute
+from fwmigrate.vendors.fortigate.model.objects.service import FGService
 from fwmigrate.vendors.fortigate.model.source import FGConfig
-from fwmigrate.vendors.fortigate.model.vpn import FGIPsecPhase1, FGIPsecPhase2
+from fwmigrate.vendors.fortigate.model.vpn.ipsec import FGIPsecPhase1, FGIPsecPhase2
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 from fwmigrate.vendors.fortigate.validation.validator import validate_config
 from fwmigrate.vendors.fortigate.web_report import _interface_topology_rows, build_web_report
@@ -109,13 +109,13 @@ end
 
 
 def test_report_exposes_nested_typed_families_and_redacts_nested_evidence():
-    from fwmigrate.vendors.fortigate.model.admin import FGAdminProfile, FGAdminSystemPermission
-    from fwmigrate.vendors.fortigate.model.dhcp import FGDHCPServer, FGDHCPIPRange
-    from fwmigrate.vendors.fortigate.model.ips import FGIPSSensor, FGIPSSensorEntry
-    from fwmigrate.vendors.fortigate.model.sdwan import FGSDWAN, FGSDWANMember
-    from fwmigrate.vendors.fortigate.model.user import FGUserGroup, FGUserGroupMatch
-    from fwmigrate.vendors.fortigate.model.vip import FGVIP, FGVIPRealServer
-    from fwmigrate.vendors.fortigate.model.vpn_ssl import FGSSLVPNSettings, FGSSLVPNAuthenticationRule
+    from fwmigrate.vendors.fortigate.model.system.administration import FGAdminProfile, FGAdminSystemPermission
+    from fwmigrate.vendors.fortigate.model.network.dhcp import FGDHCPServer, FGDHCPIPRange
+    from fwmigrate.vendors.fortigate.model.security.ips import FGIPSSensor, FGIPSSensorEntry
+    from fwmigrate.vendors.fortigate.model.network.sdwan import FGSDWAN, FGSDWANMember
+    from fwmigrate.vendors.fortigate.model.identity.user import FGUserGroup, FGUserGroupMatch
+    from fwmigrate.vendors.fortigate.model.nat.vip import FGVIP, FGVIPRealServer
+    from fwmigrate.vendors.fortigate.model.vpn.ssl import FGSSLVPNSettings, FGSSLVPNAuthenticationRule
 
     config = FGConfig(
         user_groups=[FGUserGroup(name="staff", vdom="branch", matches=[FGUserGroupMatch(id=1, group_name="remote")])],
@@ -1193,7 +1193,7 @@ def test_policy_match_conditions_summarize_reported_restrictions_only():
 
 
 def test_static_route_effective_projection_preserves_source_evidence():
-    from fwmigrate.vendors.fortigate.model.route_static import FGStaticRoute, static_route_report_values
+    from fwmigrate.vendors.fortigate.model.routing.static import FGStaticRoute, static_route_report_values
 
     config = FGConfig()
     route = FGStaticRoute(seq_num=1, device="wan1")

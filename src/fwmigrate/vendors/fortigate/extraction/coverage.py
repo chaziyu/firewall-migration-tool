@@ -6,8 +6,8 @@ from typing import Any, Mapping
 from pydantic import BaseModel
 
 from ..model.source import FGConfig
-from ..model.scope import source_scope
-from ..model.source_identity import FGSourceIdentity
+from ..model.common.scope import source_scope
+from ..model.common.source_identity import FGSourceIdentity
 from ..section_registry import WAF_CHILD_PATHS
 from .source_inventory import SourceObjectRecord
 

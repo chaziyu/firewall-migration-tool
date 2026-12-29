@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from ...report_values import policy_positions
-from ...model.route_static import static_route_report_values
+from ...model.routing.static import static_route_report_values
 from typing import TYPE_CHECKING, Any, Iterator, Sequence
 
 from ...relationships.references import (

@@ -100,9 +100,9 @@ def test_rejects_invalid_identity_and_speculative_loading():
 def test_sdwan_zone_consumers_use_scoped_reference_evidence():
     from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
     from fwmigrate.source_reporting.policy_relationships import fortigate_sdwan_consumers
-    from fwmigrate.vendors.fortigate.model.policy import FGPolicy
-    from fwmigrate.vendors.fortigate.model.route_static import FGStaticRoute
-    from fwmigrate.vendors.fortigate.model.sdwan import FGSDWAN, FGSDWANZone
+    from fwmigrate.vendors.fortigate.model.firewall.policy import FGPolicy
+    from fwmigrate.vendors.fortigate.model.routing.static import FGStaticRoute
+    from fwmigrate.vendors.fortigate.model.network.sdwan import FGSDWAN, FGSDWANZone
     from fwmigrate.vendors.fortigate.model.source import FGConfig
     from fwmigrate.vendors.fortigate.relationships.references import build_reference_index
 
@@ -130,8 +130,8 @@ def test_sdwan_zone_consumers_use_scoped_reference_evidence():
 def test_sdwan_duplicate_zones_do_not_assert_consumer_links():
     from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
     from fwmigrate.source_reporting.policy_relationships import fortigate_sdwan_consumers
-    from fwmigrate.vendors.fortigate.model.policy import FGPolicy
-    from fwmigrate.vendors.fortigate.model.sdwan import FGSDWAN, FGSDWANZone
+    from fwmigrate.vendors.fortigate.model.firewall.policy import FGPolicy
+    from fwmigrate.vendors.fortigate.model.network.sdwan import FGSDWAN, FGSDWANZone
     from fwmigrate.vendors.fortigate.model.source import FGConfig
     from fwmigrate.vendors.fortigate.relationships.references import build_reference_index
 
@@ -146,10 +146,10 @@ def test_sdwan_duplicate_zones_do_not_assert_consumer_links():
 def test_sdwan_member_and_nat_consumers_remain_scoped():
     from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
     from fwmigrate.source_reporting.policy_relationships import fortigate_sdwan_consumers
-    from fwmigrate.vendors.fortigate.model.central_snat import FGCentralSNAT
-    from fwmigrate.vendors.fortigate.model.interface import FGInterface
-    from fwmigrate.vendors.fortigate.model.sdwan import FGSDWAN, FGSDWANMember, FGSDWANZone
-    from fwmigrate.vendors.fortigate.model.selected_sections.network import FGBGPNeighbor, FGRouterBGP
+    from fwmigrate.vendors.fortigate.model.nat.central_snat import FGCentralSNAT
+    from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
+    from fwmigrate.vendors.fortigate.model.network.sdwan import FGSDWAN, FGSDWANMember, FGSDWANZone
+    from fwmigrate.vendors.fortigate.model.routing.bgp import FGBGPNeighbor, FGRouterBGP
     from fwmigrate.vendors.fortigate.model.source import FGConfig
     from fwmigrate.vendors.fortigate.relationships.references import build_reference_index
 

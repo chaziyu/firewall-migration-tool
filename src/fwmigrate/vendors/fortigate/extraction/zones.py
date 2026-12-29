@@ -2,10 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..model.zone import (
-    FGZone,
-    FGZoneTaggingEntry,
-)
+from ..model.network.zone import FGZone, FGZoneTaggingEntry
 from ..nodes import (
     ConfigNode,
 )

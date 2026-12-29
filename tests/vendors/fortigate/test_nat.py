@@ -1,12 +1,12 @@
 import unittest
-from fwmigrate.vendors.fortigate.model.interface import FGInterface
-from fwmigrate.vendors.fortigate.model.policy import FGPolicy
-from fwmigrate.vendors.fortigate.model.sdwan import FGSDWAN, FGSDWANMember, FGSDWANZone
+from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
+from fwmigrate.vendors.fortigate.model.firewall.policy import FGPolicy
+from fwmigrate.vendors.fortigate.model.network.sdwan import FGSDWAN, FGSDWANMember, FGSDWANZone
 from fwmigrate.vendors.fortigate.model.source import FGConfig
 from fwmigrate.vendors.fortigate.transform.nat import transform_nat
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 
-from fwmigrate.vendors.fortigate.model.ippool import FGIPPool
+from fwmigrate.vendors.fortigate.model.nat.ippool import FGIPPool
 
 
 class NatSemanticsTest(unittest.TestCase):
@@ -435,7 +435,7 @@ def test_interface_snat_report_candidates_do_not_change_deterministic_translatio
     assert config.model_dump() == before
 
 def test_snat_inactive_mode_and_invalid_addresses():
-    from fwmigrate.vendors.fortigate.model.priority_sections import FGSystemSettings
+    from fwmigrate.vendors.fortigate.model.system.settings import FGSystemSettings
 
     config = FGConfig(
         system_settings=[FGSystemSettings(vdom="root", central_nat="enable", ngfw_mode="profile-based")],
@@ -455,7 +455,7 @@ def test_snat_inactive_mode_and_invalid_addresses():
     assert config.model_dump() == before
 
 def test_vip_consumer_report_is_scoped_and_group_aware():
-    from fwmigrate.vendors.fortigate.model.vip import FGVIP, FGVIPGroup
+    from fwmigrate.vendors.fortigate.model.nat.vip import FGVIP, FGVIPGroup
     from fwmigrate.vendors.fortigate.relationships.references import build_reference_index
     from fwmigrate.vendors.fortigate.relationships.vip_consumers import vip_policy_references
 
@@ -472,7 +472,7 @@ def test_vip_consumer_report_is_scoped_and_group_aware():
 
 def test_nat_mode_defaults_are_scoped_and_preserve_explicit_evidence():
     from fwmigrate.vendors.fortigate.extraction.source_metadata import FortiGateSourceMetadata
-    from fwmigrate.vendors.fortigate.model.priority_sections import FGSystemSettings
+    from fwmigrate.vendors.fortigate.model.system.settings import FGSystemSettings
     from fwmigrate.vendors.fortigate.transform.effective_values import derive_effective_values
     from fwmigrate.vendors.fortigate.transform.nat import nat_modes
 

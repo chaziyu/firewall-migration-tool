@@ -1,9 +1,9 @@
 from fwmigrate.vendors.fortigate.extraction.coverage import typed_source_paths
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 import unittest
-from fwmigrate.vendors.fortigate.model.address import FGAddress, FGAddressGroup
+from fwmigrate.vendors.fortigate.model.objects.address import FGAddress, FGAddressGroup
 from fwmigrate.vendors.fortigate.model.source import FGConfig
-from fwmigrate.vendors.fortigate.model.vpn import FGIPsecPhase2
+from fwmigrate.vendors.fortigate.model.vpn.ipsec import FGIPsecPhase2
 from fwmigrate.vendors.fortigate.transform.vpn import normalize_vpn_phase2
 
 

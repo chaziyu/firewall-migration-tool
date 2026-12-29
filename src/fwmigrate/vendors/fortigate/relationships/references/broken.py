@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Callable, Iterable
 
 from ...model.source import FGConfig
-from ...model.scope import FGSourceScope, source_scope
+from ...model.common.scope import FGSourceScope, source_scope
 from .models import owned_vdom, reference_scope_for
 
 from .index import (

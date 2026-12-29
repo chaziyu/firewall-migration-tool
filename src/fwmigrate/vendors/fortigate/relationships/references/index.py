@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Iterable
 
 from ...model.source import FGConfig
-from ...model.scope import source_scope
+from ...model.common.scope import source_scope
 
 from .models import (
     AdministratorRemoteGroupResolution,

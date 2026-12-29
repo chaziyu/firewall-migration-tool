@@ -105,7 +105,7 @@ def test_secondary_ip_management_is_held_without_holding_addressing():
     from fwmigrate.conversion.fortigate_to_palo_alto import PANMigrationOptions
     from fwmigrate.conversion.fortigate_to_palo_alto.models import PANMigrationStatus
     from fwmigrate.conversion.fortigate_to_palo_alto.planning.interfaces import plan_interfaces, MANAGEMENT_ACCESS_OMITTED
-    from fwmigrate.vendors.fortigate.model.interface import FGInterface, FGInterfaceSecondaryIP
+    from fwmigrate.vendors.fortigate.model.network.interface import FGInterface, FGInterfaceSecondaryIP
     from fwmigrate.vendors.fortigate.model.source import FGConfig
     source = FGConfig(interfaces=[FGInterface(name="wan1", type="physical",
         ip="192.0.2.1 255.255.255.0", allowaccess=["ping"],
@@ -126,7 +126,7 @@ def test_secondary_ip_management_is_held_without_holding_addressing():
 def test_unknown_interface_settings_remain_blocking_and_identified():
     from fwmigrate.conversion.fortigate_to_palo_alto import PANMigrationOptions
     from fwmigrate.conversion.fortigate_to_palo_alto.planning.interfaces import plan_interfaces
-    from fwmigrate.vendors.fortigate.model.interface import FGInterface
+    from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
     from fwmigrate.vendors.fortigate.model.source import FGConfig
     source = FGConfig(interfaces=[FGInterface(name="port2", type="physical", raw_extra={"src-check": "disable"})])
     opts = PANMigrationOptions(vdoms={"root": {"vsys": "vsys1", "virtual_router": "default"}},
@@ -139,7 +139,7 @@ def test_unknown_interface_settings_remain_blocking_and_identified():
 def test_telemetry_is_completion_evidence_not_forwarding_blocker():
     from fwmigrate.conversion.fortigate_to_palo_alto import PANMigrationOptions
     from fwmigrate.conversion.fortigate_to_palo_alto.planning.interfaces import plan_interfaces, TELEMETRY_OMITTED
-    from fwmigrate.vendors.fortigate.model.interface import FGInterface
+    from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
     from fwmigrate.vendors.fortigate.model.source import FGConfig
     source = FGConfig(interfaces=[FGInterface(name="port2", type="physical",
         ip="192.0.2.1 255.255.255.0", netflow_sampler="both",

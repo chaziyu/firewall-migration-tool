@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..model.dos_policy import FGDoSAnomaly, FGDoSPolicy, FGIPSDoSProfile
+from ..model.firewall.dos import FGDoSAnomaly, FGDoSPolicy
+from ..model.security.ips import FGIPSDoSProfile
 from .common import evaluate_edit_sequence, iter_grouped_section_edits, source_model_kwargs
 from .section_index import SectionIndex
 

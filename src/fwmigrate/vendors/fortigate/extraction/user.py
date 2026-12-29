@@ -3,13 +3,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Protocol
 
-from ..model.user import (
-    FGLocalUser,
-    FGFSSOGroup,
-    FGUserGroup,
-    FGUserGroupGuest,
-    FGUserGroupMatch,
-)
+from ..model.identity.user import FGLocalUser, FGUserGroup, FGUserGroupGuest, FGUserGroupMatch
+from ..model.identity.fsso import FGFSSOGroup
 from ..nodes import (
     CommandNode,
     ConfigNode,

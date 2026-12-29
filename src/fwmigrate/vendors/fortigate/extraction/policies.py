@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..model.policy import FGPolicy
+from ..model.firewall.policy import FGPolicy
 
 from .common import (
     evaluate_edit_sequence,

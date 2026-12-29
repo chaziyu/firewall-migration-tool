@@ -4,8 +4,8 @@ import json
 from collections import defaultdict
 from dataclasses import dataclass
 
-from ..model.interface import FGInterface
-from ..model.selected_sections import FGManagedSwitch, FGManagedSwitchPort
+from ..model.network.interface import FGInterface
+from ..model.switching.managed_switch import FGManagedSwitch, FGManagedSwitchPort
 from ..model.source import FGConfig
 from .references import ReferenceIndex, ReferenceKind, resolve_scoped_reference
 

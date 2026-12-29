@@ -1,4 +1,4 @@
-from fwmigrate.vendors.fortigate.model.interface import FGInterface, FGInterfaceSecondaryIP
+from fwmigrate.vendors.fortigate.model.network.interface import FGInterface, FGInterfaceSecondaryIP
 from fwmigrate.vendors.fortigate.model.source import FGConfig
 from fwmigrate.vendors.fortigate.validation.validator import validate_config
 
@@ -26,8 +26,8 @@ def test_public_facing_management_access_warns_for_wan_and_public_ips():
 
 import unittest
 
-from fwmigrate.vendors.fortigate.model.address import FGAddress
-from fwmigrate.vendors.fortigate.model.vip import FGVIP, FGVIPRealServer
+from fwmigrate.vendors.fortigate.model.objects.address import FGAddress
+from fwmigrate.vendors.fortigate.model.nat.vip import FGVIP, FGVIPRealServer
 from fwmigrate.vendors.fortigate.validation.models import ValidationSeverity
 
 

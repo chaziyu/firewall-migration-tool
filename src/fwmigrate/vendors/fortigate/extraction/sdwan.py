@@ -2,15 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..model.sdwan import (
-    FGSDWAN,
-    FGSDWANHealthCheck,
-    FGSDWANHealthCheckSLA,
-    FGSDWANMember,
-    FGSDWANService,
-    FGSDWANServiceSLA,
-    FGSDWANZone,
-)
+from ..model.network.sdwan import FGSDWAN, FGSDWANHealthCheck, FGSDWANHealthCheckSLA, FGSDWANMember, FGSDWANService, FGSDWANServiceSLA, FGSDWANZone
 from ..nodes import (
     ConfigNode,
 )

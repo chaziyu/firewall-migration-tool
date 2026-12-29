@@ -1,6 +1,6 @@
-from fwmigrate.vendors.fortigate.model.address import FGAddress
+from fwmigrate.vendors.fortigate.model.objects.address import FGAddress
 from fwmigrate.vendors.fortigate.model.source import FGConfig
-from fwmigrate.vendors.fortigate.model.vpn_ssl import FGSSLVPNPortal, FGSSLVPNSettings
+from fwmigrate.vendors.fortigate.model.vpn.ssl import FGSSLVPNPortal, FGSSLVPNSettings
 from fwmigrate.vendors.fortigate.transform.ssl_vpn import build_ssl_vpn_observations
 
 

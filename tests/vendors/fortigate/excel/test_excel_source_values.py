@@ -16,7 +16,7 @@ from fwmigrate.vendors.fortigate.export.excel_schema import SHEET_HEADERS
 from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.vendors.fortigate.validation.validator import validate_config
-from fwmigrate.vendors.fortigate.model.policy import FGPolicy
+from fwmigrate.vendors.fortigate.model.firewall.policy import FGPolicy
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 from fwmigrate.source_reporting import ExcelExportProfile
 from tests.vendors.fortigate.excel.report_fixtures import ExcelReportFixture, _SAMPLE_CONFIG

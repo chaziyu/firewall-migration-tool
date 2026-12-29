@@ -1,9 +1,9 @@
 from pydantic import ValidationError
 import pytest
 
-from fwmigrate.vendors.fortigate.model.base import FGSourceModel
-from fwmigrate.vendors.fortigate.model.scope import FGSourceScope, source_scope
-from fwmigrate.vendors.fortigate.model.source_identity import FGSourceIdentity
+from fwmigrate.vendors.fortigate.model.common.base import FGSourceModel
+from fwmigrate.vendors.fortigate.model.common.scope import FGSourceScope, source_scope
+from fwmigrate.vendors.fortigate.model.common.source_identity import FGSourceIdentity
 
 
 def test_scope_identity_and_validation():

@@ -2,13 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..model.firewall_policy_extra import (
-    FGPerIPShaper,
-    FGShapingPolicy,
-    FGShapingProfile,
-    FGShapingProfileEntry,
-    FGTrafficClass,
-)
+from ..model.network.traffic_shaping import FGPerIPShaper, FGShapingPolicy, FGShapingProfile, FGShapingProfileEntry, FGTrafficClass
 from .common import evaluate_edit, evaluate_edit_sequence, iter_grouped_section_edits, iter_section_edits, source_model_kwargs
 from .section_index import SectionIndex
 

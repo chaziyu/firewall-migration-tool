@@ -4,29 +4,23 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ...model.selected_sections import (
-    FGAntivirusProfile, FGAntivirusSettings, FGAVProtocolConfig,
-    FGWebFilterOverrideSettings,
-    FGDNSDomainSettings,
-    FGDNSFortiGuardSettings,
-    FGWebFilterProfile, FGWebFilterFTGDFilter, FGWebFilterFTGDSettings,
-    FGURLFilterTable, FGURLFilterEntry, FGDNSDomainFilterTable, FGDNSDomainFilterEntry,
-    FGDNSFilterProfile, FGDNSFilterFTGDFilter,
-    FGApplicationList, FGApplicationListEntry,
-    FGFileFilterProfile, FGFileFilterRule,
-    FGVoIPProfile, FGSIPSettings, FGWAFProfile, FGWAFChild,
-    FGSSLSSHProfile, FGSSLSSHProtocolConfig, FGSSLSSHExemption,
-    FGLogThreatWeight, FGThreatWeightLevel, FGThreatWeightIPS,
-    FGThreatWeightMalware, FGThreatWeightCategoryEntry,
-    FGLocalInPolicy,
-)
-from ...model.priority_sections import (
-    FGWebFilterWebSettings, FGICAPProfile, FGICAPHeader,
-    FGFCTEMSEntry, FGSSHSetting, FGSSHLocalCredential,
-)
+from ...model.security.antivirus import FGAntivirusProfile, FGAntivirusSettings, FGAVProtocolConfig
+from ...model.security.web_filter import FGWebFilterOverrideSettings, FGWebFilterProfile, FGWebFilterFTGDFilter, FGWebFilterFTGDSettings, FGURLFilterTable, FGURLFilterEntry
+from ...model.security.dns_filter import FGDNSDomainSettings, FGDNSFortiGuardSettings, FGDNSDomainFilterTable, FGDNSDomainFilterEntry, FGDNSFilterProfile, FGDNSFilterFTGDFilter
+from ...model.security.application_control import FGApplicationList, FGApplicationListEntry
+from ...model.security.file_filter import FGFileFilterProfile, FGFileFilterRule
+from ...model.security.voip import FGVoIPProfile, FGSIPSettings
+from ...model.security.waf import FGWAFProfile, FGWAFChild
+from ...model.security.ssl_ssh import FGSSLSSHProfile, FGSSLSSHProtocolConfig, FGSSLSSHExemption
+from ...model.logging.threat_weight import FGLogThreatWeight, FGThreatWeightLevel, FGThreatWeightIPS, FGThreatWeightMalware, FGThreatWeightCategoryEntry
+from ...model.firewall.local_in import FGLocalInPolicy
+from ...model.security.web_filter import FGWebFilterWebSettings
+from ...model.security.icap import FGICAPProfile, FGICAPHeader
+from ...model.identity.endpoint import FGFCTEMSEntry
+from ...model.certificates.ssh import FGSSHSetting, FGSSHLocalCredential
 from ...nodes import ConfigNode
 from ...security.extraction import sanitize_source_attributes
-from ...model.scope import source_scope
+from ...model.common.scope import source_scope
 from ..common import (
     combine_source_edits, evaluate_config, evaluate_edit, evaluate_edit_sequence, get_child_config,
     iter_grouped_section_edits, iter_section_configs, iter_section_edits, source_model_kwargs,

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from ..model.dlp import FGDLPRecord
+from ..model.security.dlp import FGDLPRecord
 from .common import (combine_source_edits, evaluate_edit_sequence, get_child_config,
                      iter_grouped_section_edits, source_model_kwargs)
 

@@ -204,8 +204,8 @@ def test_structured_records_normalize_members_and_detect_relative_order_only():
 
 def test_fortigate_object_scope_and_policy_fields():
     from fwmigrate.vendors.fortigate.model.source import FGConfig
-    from fwmigrate.vendors.fortigate.model.address import FGAddress, FGAddressGroup
-    from fwmigrate.vendors.fortigate.model.policy import FGPolicy
+    from fwmigrate.vendors.fortigate.model.objects.address import FGAddress, FGAddressGroup
+    from fwmigrate.vendors.fortigate.model.firewall.policy import FGPolicy
 
     before = FGConfig(addresses=[FGAddress(name="server", subnet="192.0.2.1/32")],
                       address_groups=[FGAddressGroup(name="group", members=["a", "b"])],
