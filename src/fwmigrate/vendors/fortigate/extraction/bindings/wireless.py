@@ -22,7 +22,6 @@ BINDINGS = (
         domain="wireless",
         handler=extract_wireless_vaps,
         projections=(TypedSourceSpec("wireless-controller vap", ("wireless", "wireless_vaps"), inventory_order=336),),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="wireless.wireless_wtps",
@@ -34,7 +33,6 @@ BINDINGS = (
                 "wireless-controller wtp", ("wireless", "wireless_wtps"), object_field="wtp_id", inventory_order=337
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="wireless.wtp_profiles",
@@ -52,7 +50,6 @@ BINDINGS = (
                 inventory_order=339,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="wireless.wids_profiles",
@@ -62,6 +59,5 @@ BINDINGS = (
         projections=(
             TypedSourceSpec("wireless-controller wids-profile", ("wireless", "wids_profiles"), inventory_order=340),
         ),
-        extended=True,
     ),
 )

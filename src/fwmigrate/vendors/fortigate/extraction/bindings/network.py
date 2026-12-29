@@ -171,7 +171,6 @@ BINDINGS = (
         domain="network",
         handler=extract_sdn_proxies,
         projections=(TypedSourceSpec("system sdn-proxy", ("network", "sdn_proxies"), inventory_order=61),),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="network.dhcp6_servers",
@@ -218,7 +217,6 @@ BINDINGS = (
                 inventory_order=46,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="network.ipam_settings",
@@ -242,7 +240,6 @@ BINDINGS = (
                 "system ipam rules", ("network", "ipam_settings"), nested_fields=("rules",), inventory_order=228
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="network.fortiextenders",
@@ -252,7 +249,6 @@ BINDINGS = (
         projections=(
             TypedSourceSpec("extender-controller extender", ("network", "fortiextenders"), inventory_order=229),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="network.traffic_shapers",
@@ -262,7 +258,6 @@ BINDINGS = (
         projections=(
             TypedSourceSpec("firewall shaper traffic-shaper", ("network", "traffic_shapers"), inventory_order=233),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="network.sdwan_settings",

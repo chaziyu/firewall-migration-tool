@@ -3,6 +3,8 @@
 import json
 import sys
 from dataclasses import replace
+from importlib import import_module
+from importlib.util import find_spec
 from inspect import signature
 from pathlib import Path
 
@@ -29,6 +31,20 @@ def test_catalogue_owns_all_typed_paths_once():
     assert len(BINDINGS_BY_ID) == len(BINDINGS)
     assert [spec.inventory_order for spec in TYPED_SOURCE_SPECS] == list(range(len(TYPED_SOURCE_SPECS)))
     validate_bindings(BINDINGS, SECTION_REGISTRY, SOURCE_ONLY_PATHS)
+
+
+def test_handlers_and_desktop_targets_use_canonical_modules():
+    from scripts.build.build_nuitka_modules import TARGET_MODULES
+
+    for binding in BINDINGS:
+        module = import_module(binding.handler.__module__)
+        assert getattr(module, binding.handler.__name__) is binding.handler
+    for module in TARGET_MODULES:
+        if module.startswith("fwmigrate.vendors.fortigate.extraction."):
+            assert find_spec(module) is not None, module
+    assert find_spec(
+        "fwmigrate.vendors.fortigate.extraction.selected_sections.registry"
+    ) is None
 
 
 def test_dispatch_matches_accepted_order_and_arguments():

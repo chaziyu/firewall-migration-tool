@@ -77,9 +77,9 @@ with [the E1 path baseline](../baselines/fortigate_extraction_e1_paths.json).
 
 Handlers live under `extraction/<domain>/`. Mixed modules were split by
 destination, including software switches, DoS profiles and multicast records.
-The temporary `selected_sections/registry.py` retains execution order and
-calls domain-owned handlers. Its shared primitives remain in `selected_sections/shared.py`
-until the primitive consolidation phase.
+The temporary coordinator used the historical execution order during migration.
+Shared primitives now live in `extraction/primitives.py` and
+`extraction/evaluation.py`.
 
 The E1 source-path fingerprints matched for all 379 paths after the moves.
 A combined synthetic corpus also matched typed values, source order, coverage
@@ -115,8 +115,8 @@ projections, including family filters and parent selectors. Nested projections
 never run a second handler. Multiple projections for one path require a
 documented reason on its single owner.
 
-The extended coordinator executes the corresponding catalogue entries in their
-historical order. The [dispatch baseline](../baselines/fortigate_extraction_e4_dispatch.json)
+The catalogue records the historical execution order. The
+[dispatch baseline](../baselines/fortigate_extraction_e4_dispatch.json)
 records all 147 invocations and their arguments. The registry tests compare
 both the catalogue and the actual extraction calls with that baseline.
 
@@ -160,3 +160,22 @@ owns its invocations and projections. The extractor builds one index and one
 evaluation context, then captures independent source evidence and metadata.
 The tree is released in the outer `finally` block on success or failure.
 No handler is skipped based on an inferred absence of source paths.
+
+## Adding a supported section
+
+1. Add the native CLI field shape to `section_registry/`. Keep unknown syntax
+   and unsupported values in source evidence.
+2. Add the source model and its collection to the owning `model/<domain>/`
+   modules. Preserve source scope and native keys.
+3. Implement the handler in `extraction/<domain>/`. Reuse the shared primitives
+   only when their ordering and identity rules match.
+4. Register the handler and its typed projections in
+   `extraction/bindings/<domain>.py`. Specify execution and inventory order,
+   parent selectors and family filters. Document intentional multiple
+   projections on the owning binding.
+5. Add focused source, coverage and redaction tests. Run the registry tests,
+   extraction inventory audit and relevant native and portable checks.
+
+A primitive schema alone does not establish typed support. Declare deliberately
+untyped schemas in `SOURCE_ONLY_PATHS`. Unknown sections remain in the
+independent source inventory.

@@ -42,7 +42,6 @@ class ExtractionBinding:
     handler: Callable[..., None]
     projections: tuple[TypedSourceSpec, ...]
     invocations: tuple[tuple[str, ...], ...] = ((),)
-    extended: bool = False
     multi_projection_paths: tuple[tuple[str, str], ...] = ()
 
     @property

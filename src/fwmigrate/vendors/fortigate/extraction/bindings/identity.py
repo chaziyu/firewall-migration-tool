@@ -46,7 +46,6 @@ BINDINGS = (
         domain="identity",
         handler=extract_authentication_rules,
         projections=(TypedSourceSpec("authentication rule", ("identity", "authentication_rules"), inventory_order=5),),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="identity.authentication_schemes",
@@ -56,7 +55,6 @@ BINDINGS = (
         projections=(
             TypedSourceSpec("authentication scheme", ("identity", "authentication_schemes"), inventory_order=4),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="identity.nac_policies",
@@ -72,7 +70,6 @@ BINDINGS = (
                 inventory_order=51,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="identity.nac_settings",
@@ -89,7 +86,6 @@ BINDINGS = (
                 inventory_order=52,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="identity.forticlient_ems_servers",
@@ -104,7 +100,6 @@ BINDINGS = (
                 inventory_order=276,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="identity.auth_policies",
@@ -116,7 +111,6 @@ BINDINGS = (
                 "firewall auth-policy", ("identity", "auth_policies"), object_field="policy_id", inventory_order=232
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="identity.ldap_servers",
@@ -124,7 +118,6 @@ BINDINGS = (
         domain="identity",
         handler=extract_ldap_servers,
         projections=(TypedSourceSpec("user ldap", ("identity", "ldap_servers"), inventory_order=327),),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="identity.radius_servers",
@@ -132,7 +125,6 @@ BINDINGS = (
         domain="identity",
         handler=extract_radius_servers,
         projections=(TypedSourceSpec("user radius", ("identity", "radius_servers"), inventory_order=328),),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="identity.tacacs_servers",
@@ -140,7 +132,6 @@ BINDINGS = (
         domain="identity",
         handler=extract_tacacs_servers,
         projections=(TypedSourceSpec("user tacacs+", ("identity", "tacacs_servers"), inventory_order=329),),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="identity.fsso_servers",
@@ -148,7 +139,6 @@ BINDINGS = (
         domain="identity",
         handler=extract_fsso_servers,
         projections=(TypedSourceSpec("user fsso", ("identity", "fsso_servers"), inventory_order=330),),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="identity.fsso_pollings",
@@ -160,7 +150,6 @@ BINDINGS = (
                 "user fsso-polling", ("identity", "fsso_polling_entries"), object_field="id", inventory_order=331
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="identity.fortitokens",
@@ -172,7 +161,6 @@ BINDINGS = (
                 "user fortitoken", ("identity", "fortitokens"), object_field="serial_number", inventory_order=332
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="identity.user_settings",
@@ -182,7 +170,6 @@ BINDINGS = (
         projections=(
             TypedSourceSpec("user setting", ("identity", "user_settings"), object_field=None, inventory_order=333),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="identity.password_policies",
@@ -190,7 +177,6 @@ BINDINGS = (
         domain="identity",
         handler=extract_password_policies,
         projections=(TypedSourceSpec("user password-policy", ("identity", "password_policies"), inventory_order=334),),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="identity.system_password_policies",
@@ -205,7 +191,6 @@ BINDINGS = (
                 inventory_order=335,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="identity.guest_users",
@@ -215,7 +200,6 @@ BINDINGS = (
         projections=(
             TypedSourceSpec("user guest", ("identity", "guest_users"), object_field="id", inventory_order=360),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="identity.saml_servers",
@@ -223,7 +207,6 @@ BINDINGS = (
         domain="identity",
         handler=extract_saml_servers,
         projections=(TypedSourceSpec("user saml", ("identity", "saml_servers"), inventory_order=378),),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="identity.user_configuration",

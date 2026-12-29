@@ -241,7 +241,6 @@ BINDINGS = (
         projections=(
             TypedSourceSpec("ips settings", ("security", "ips_settings"), object_field=None, inventory_order=56),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="security.virtual_patch_profiles",
@@ -251,7 +250,6 @@ BINDINGS = (
         projections=(
             TypedSourceSpec("virtual-patch profile", ("security", "virtual_patch_profiles"), inventory_order=275),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="security.icap_profiles",
@@ -269,7 +267,6 @@ BINDINGS = (
                 inventory_order=274,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="security.antivirus_settings",
@@ -281,7 +278,6 @@ BINDINGS = (
                 "antivirus settings", ("security", "antivirus_settings"), object_field=None, inventory_order=236
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="security.antivirus_profiles",
@@ -381,7 +377,6 @@ BINDINGS = (
                 inventory_order=245,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="security.web_filter_profiles",
@@ -423,7 +418,6 @@ BINDINGS = (
                 inventory_order=271,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="security.web_filter_search_engines",
@@ -433,7 +427,6 @@ BINDINGS = (
         projections=(
             TypedSourceSpec("webfilter search-engine", ("security", "web_filter_search_engines"), inventory_order=272),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="security.url_filter_tables",
@@ -453,7 +446,6 @@ BINDINGS = (
                 inventory_order=250,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="security.dns_domain_filter_tables",
@@ -476,7 +468,6 @@ BINDINGS = (
                 inventory_order=252,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="security.web_filter_local_categories",
@@ -488,7 +479,6 @@ BINDINGS = (
                 "webfilter ftgd-local-cat", ("security", "web_filter_local_categories"), inventory_order=270
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="security.web_filter_local_ratings",
@@ -503,7 +493,6 @@ BINDINGS = (
                 inventory_order=280,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="security.web_filter_overrides",
@@ -515,7 +504,6 @@ BINDINGS = (
                 "webfilter override", ("security", "web_filter_overrides"), object_field="id", inventory_order=281
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="security.dns_filter_profiles",
@@ -549,7 +537,6 @@ BINDINGS = (
                 inventory_order=283,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="security.application_lists",
@@ -567,7 +554,6 @@ BINDINGS = (
                 inventory_order=285,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="security.file_filter_profiles",
@@ -584,7 +570,6 @@ BINDINGS = (
                 inventory_order=287,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="security.email_filter_profiles",
@@ -594,7 +579,6 @@ BINDINGS = (
         projections=(
             TypedSourceSpec("emailfilter profile", ("security", "email_filter_profiles"), inventory_order=288),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="security.voip_profiles",
@@ -612,7 +596,6 @@ BINDINGS = (
                 inventory_order=290,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="security.waf_profiles",
@@ -872,7 +855,6 @@ BINDINGS = (
                 inventory_order=316,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="security.ssl_ssh_profiles",
@@ -954,7 +936,6 @@ BINDINGS = (
                 inventory_order=326,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="security.dlp_configuration",

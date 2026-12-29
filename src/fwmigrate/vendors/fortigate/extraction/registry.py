@@ -49,7 +49,6 @@ BINDINGS = tuple(
 )
 validate_bindings(BINDINGS, SECTION_REGISTRY, SOURCE_ONLY_PATHS)
 BINDINGS_BY_ID = MappingProxyType({binding.binding_id: binding for binding in BINDINGS})
-EXTENDED_BINDINGS = tuple(binding for binding in BINDINGS if binding.extended)
 TYPED_SOURCE_SPECS = tuple(
     sorted((spec for binding in BINDINGS for spec in binding.projections), key=lambda spec: spec.inventory_order)
 )

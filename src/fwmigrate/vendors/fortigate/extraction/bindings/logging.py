@@ -39,7 +39,6 @@ BINDINGS = (
                 inventory_order=187,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="logging.syslog_settings",
@@ -86,7 +85,6 @@ BINDINGS = (
             ("log syslogd3 setting", "syslogd3"),
             ("log syslogd4 setting", "syslogd4"),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="logging.log_memory_settings",
@@ -98,7 +96,6 @@ BINDINGS = (
                 "log memory setting", ("logging", "log_memory_settings"), object_field=None, inventory_order=351
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="logging.log_disk_settings",
@@ -110,7 +107,6 @@ BINDINGS = (
                 "log disk setting", ("logging", "log_disk_settings"), object_field=None, inventory_order=352
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="logging.log_settings",
@@ -120,7 +116,6 @@ BINDINGS = (
         projections=(
             TypedSourceSpec("log setting", ("logging", "log_settings"), object_field=None, inventory_order=353),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="logging.log_threat_weight",
@@ -167,7 +162,6 @@ BINDINGS = (
                 inventory_order=359,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="logging.fortianalyzer_settings",
@@ -205,7 +199,6 @@ BINDINGS = (
             ("log fortianalyzer2 setting", "fortianalyzer2"),
             ("log fortianalyzer3 setting", "fortianalyzer3"),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="logging.log_fortiguard_settings",
@@ -217,6 +210,5 @@ BINDINGS = (
                 "log fortiguard setting", ("logging", "log_fortiguard_settings"), object_field=None, inventory_order=376
             ),
         ),
-        extended=True,
     ),
 )

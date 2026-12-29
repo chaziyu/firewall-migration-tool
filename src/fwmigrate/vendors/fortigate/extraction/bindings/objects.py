@@ -182,7 +182,6 @@ BINDINGS = (
                 inventory_order=55,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="objects.firewall_regions",
@@ -192,7 +191,6 @@ BINDINGS = (
         projections=(
             TypedSourceSpec("firewall region", ("objects", "firewall_regions"), object_field="id", inventory_order=65),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="objects.vendor_macs",
@@ -202,7 +200,6 @@ BINDINGS = (
         projections=(
             TypedSourceSpec("firewall vendor-mac", ("objects", "vendor_macs"), object_field="id", inventory_order=66),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="objects.proxy_addresses",
@@ -210,7 +207,6 @@ BINDINGS = (
         domain="objects",
         handler=extract_proxy_addresses,
         projections=(TypedSourceSpec("firewall proxy-address", ("objects", "proxy_addresses"), inventory_order=231),),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="objects.external_resources",

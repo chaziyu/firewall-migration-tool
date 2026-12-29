@@ -245,7 +245,6 @@ BINDINGS = (
                 inventory_order=42,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="vpn.ipsec",

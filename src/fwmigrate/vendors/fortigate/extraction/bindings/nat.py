@@ -91,6 +91,5 @@ BINDINGS = (
         domain="nat",
         handler=extract_ldb_monitors,
         projections=(TypedSourceSpec("firewall ldb-monitor", ("nat", "ldb_monitors"), inventory_order=234),),
-        extended=True,
     ),
 )

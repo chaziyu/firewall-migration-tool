@@ -127,8 +127,6 @@ def _edit_mode(spec, handlers):
     for stack in handlers:
         for handler in stack[-1:]:
             module, _, name = handler.partition(":")
-            if module == "selected_sections.registry":
-                return "inline specialised"
             if not name or " (" in name:
                 continue
             target = importlib.import_module("fwmigrate.vendors.fortigate.extraction." + module)

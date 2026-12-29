@@ -105,7 +105,6 @@ BINDINGS = (
                 "firewall proxy-policy", ("firewall", "proxy_policies"), object_field="policy_id", inventory_order=230
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="firewall.local_in_policies",
@@ -131,6 +130,5 @@ BINDINGS = (
             ),
         ),
         invocations=(("firewall local-in-policy", "ipv4"), ("firewall local-in-policy6", "ipv6")),
-        extended=True,
     ),
 )

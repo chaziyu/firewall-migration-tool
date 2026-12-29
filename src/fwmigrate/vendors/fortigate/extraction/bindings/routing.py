@@ -43,7 +43,6 @@ BINDINGS = (
         projections=(
             TypedSourceSpec("router setting", ("routing", "router_settings"), object_field=None, inventory_order=60),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="routing.bgp_settings",
@@ -93,7 +92,6 @@ BINDINGS = (
                 inventory_order=200,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="routing.ospf_settings",
@@ -129,7 +127,6 @@ BINDINGS = (
                 inventory_order=205,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="routing.ospf_ipv6_settings",
@@ -139,7 +136,6 @@ BINDINGS = (
         projections=(
             TypedSourceSpec("router ospf6", ("routing", "ospf_ipv6_settings"), object_field=None, inventory_order=206),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="routing.rip_settings",
@@ -149,7 +145,6 @@ BINDINGS = (
         projections=(
             TypedSourceSpec("router rip", ("routing", "rip_settings"), object_field=None, inventory_order=207),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="routing.policy_routes",
@@ -175,7 +170,6 @@ BINDINGS = (
             ),
         ),
         invocations=(("router policy", "ipv4"), ("router policy6", "ipv6")),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="routing.prefix_lists",
@@ -219,7 +213,6 @@ BINDINGS = (
             ),
         ),
         invocations=(("router prefix-list", "ipv4"), ("router prefix-list6", "ipv6")),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="routing.route_maps",
@@ -237,7 +230,6 @@ BINDINGS = (
                 inventory_order=215,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="routing.as_path_lists",
@@ -255,7 +247,6 @@ BINDINGS = (
                 inventory_order=217,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="routing.community_lists",
@@ -273,7 +264,6 @@ BINDINGS = (
                 inventory_order=219,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="routing.router_multicast_settings",
@@ -291,7 +281,6 @@ BINDINGS = (
                 inventory_order=224,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="routing.static_routes",

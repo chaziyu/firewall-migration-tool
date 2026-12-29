@@ -51,7 +51,6 @@ BINDINGS = (
                 inventory_order=48,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="switching.physical_switches",
@@ -61,7 +60,6 @@ BINDINGS = (
         projections=(
             TypedSourceSpec("system physical-switch", ("switching", "physical_switches"), inventory_order=49),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="switching.managed_switches",
@@ -84,7 +82,6 @@ BINDINGS = (
                 inventory_order=346,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="switching.fortilink_settings",
@@ -104,7 +101,6 @@ BINDINGS = (
                 inventory_order=343,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="switching.switch_port_policies",
@@ -116,7 +112,6 @@ BINDINGS = (
                 "switch-controller port-policy", ("switching", "switch_port_policies"), inventory_order=361
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="switching.switch_8021x_policies",
@@ -128,7 +123,6 @@ BINDINGS = (
                 "switch-controller security-policy 802-1X", ("switching", "switch_8021x_policies"), inventory_order=344
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="switching.switch_local_access_policies",
@@ -142,7 +136,6 @@ BINDINGS = (
                 inventory_order=345,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="switching.switch_lldp_profiles",
@@ -154,7 +147,6 @@ BINDINGS = (
                 "switch-controller lldp-profile", ("switching", "switch_lldp_profiles"), inventory_order=362
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="switching.switch_qos_policies",
@@ -166,7 +158,6 @@ BINDINGS = (
                 "switch-controller qos qos-policy", ("switching", "switch_qos_policies"), inventory_order=363
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="switching.switch_vlan_policies",
@@ -178,6 +169,5 @@ BINDINGS = (
                 "switch-controller vlan-policy", ("switching", "switch_vlan_policies"), inventory_order=364
             ),
         ),
-        extended=True,
     ),
 )

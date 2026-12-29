@@ -34,7 +34,6 @@ BINDINGS = (
                 inventory_order=58,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="certificates.keytabs",
@@ -42,7 +41,6 @@ BINDINGS = (
         domain="certificates",
         handler=extract_keytabs,
         projections=(TypedSourceSpec("user krb-keytab", ("certificates", "kerberos_keytabs"), inventory_order=59),),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="certificates.ssh_configuration",
@@ -56,7 +54,6 @@ BINDINGS = (
             TypedSourceSpec("firewall ssh local-ca", ("certificates", "ssh_local_cas"), inventory_order=278),
             TypedSourceSpec("firewall ssh local-key", ("certificates", "ssh_local_keys"), inventory_order=279),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="certificates.certificates",
@@ -108,6 +105,5 @@ BINDINGS = (
             ),
         ),
         invocations=(("local",), ("ca",), ("remote",)),
-        extended=True,
     ),
 )

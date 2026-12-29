@@ -49,7 +49,6 @@ BINDINGS = (
                 "system session-ttl port", ("system", "session_ttl_ports"), object_field="id", inventory_order=3
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="system.on_demand_sniffers",
@@ -59,7 +58,6 @@ BINDINGS = (
         projections=(
             TypedSourceSpec("firewall on-demand-sniffer", ("system", "on_demand_sniffers"), inventory_order=62),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="system.affinity_interrupts",
@@ -71,7 +69,6 @@ BINDINGS = (
                 "system affinity-interrupt", ("system", "affinity_interrupts"), object_field="id", inventory_order=63
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="system.serial_ports",
@@ -79,7 +76,6 @@ BINDINGS = (
         domain="system",
         handler=extract_serial_ports,
         projections=(TypedSourceSpec("system serial-port", ("system", "serial_ports"), inventory_order=64),),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="system.global_settings",
@@ -89,7 +85,6 @@ BINDINGS = (
         projections=(
             TypedSourceSpec("system global", ("system", "global_settings"), object_field=None, inventory_order=180),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="system.dns_settings",
@@ -99,7 +94,6 @@ BINDINGS = (
         projections=(
             TypedSourceSpec("system dns", ("system", "dns_settings"), object_field=None, inventory_order=181),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="system.dns_databases",
@@ -117,7 +111,6 @@ BINDINGS = (
                 inventory_order=103,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="system.ntp_settings",
@@ -134,7 +127,6 @@ BINDINGS = (
                 inventory_order=185,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="system.email_settings",
@@ -147,7 +139,6 @@ BINDINGS = (
             ),
             TypedSourceSpec("system email-server", ("system", "email_servers"), object_field=None, inventory_order=183),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="system.system_settings",
@@ -157,7 +148,6 @@ BINDINGS = (
         projections=(
             TypedSourceSpec("system settings", ("system", "system_settings"), object_field=None, inventory_order=9),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="system.ha_settings",
@@ -174,7 +164,6 @@ BINDINGS = (
                 inventory_order=188,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="system.snmp_sysinfo_settings",
@@ -184,7 +173,6 @@ BINDINGS = (
         projections=(
             TypedSourceSpec("system snmp sysinfo", ("system", "snmp_sysinfo"), object_field=None, inventory_order=189),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="system.snmp_communities",
@@ -204,7 +192,6 @@ BINDINGS = (
                 inventory_order=191,
             ),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="system.snmp_users",
@@ -212,7 +199,6 @@ BINDINGS = (
         domain="system",
         handler=extract_snmp_users,
         projections=(TypedSourceSpec("system snmp user", ("system", "snmp_users"), inventory_order=192),),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="system.fortiguard_settings",
@@ -222,7 +208,6 @@ BINDINGS = (
         projections=(
             TypedSourceSpec("system fortiguard", ("system", "fortiguard"), object_field=None, inventory_order=193),
         ),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="system.system_storage_entries",
@@ -230,7 +215,6 @@ BINDINGS = (
         domain="system",
         handler=extract_system_storage_entries,
         projections=(TypedSourceSpec("system storage", ("system", "system_storage_entries"), inventory_order=377),),
-        extended=True,
     ),
     ExtractionBinding(
         binding_id="system.admin_configuration",

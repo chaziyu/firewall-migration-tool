@@ -186,7 +186,7 @@ def test_decomposed_backend_packages_exist_and_respect_layer_boundaries():
         "fwmigrate/vendors/fortigate/section_registry",
         "fwmigrate/vendors/fortigate/model",
         "fwmigrate/vendors/palo_alto/schema_registry",
-        "fwmigrate/vendors/fortigate/extraction/selected_sections",
+        "fwmigrate/vendors/fortigate/extraction/bindings",
         "fwmigrate/vendors/palo_alto/extraction/extended",
         "fwmigrate/vendors/cisco_asa/parser_mpf",
         "fwmigrate/vendors/cisco_asa/parser_handlers",
@@ -251,7 +251,6 @@ def test_decomposed_module_owners_and_layout_are_preserved():
     registry_facades = (
         SRC_ROOT / "vendors" / "fortigate" / "export" / "excel_rows",
         SRC_ROOT / "vendors" / "palo_alto" / "export" / "excel_rows",
-        SRC_ROOT / "vendors" / "fortigate" / "extraction" / "selected_sections",
         SRC_ROOT / "vendors" / "palo_alto" / "extraction" / "extended",
     )
     for pkg in registry_facades:
