@@ -7,7 +7,11 @@ from typing import TYPE_CHECKING
 from ...model._collections import COLLECTION_DOMAINS, collection_at
 from ...nodes import CommandNode, ConfigNode
 from ..common import (
-    evaluate_config, evaluate_edit_sequence, iter_grouped_section_edits, iter_section_configs, source_model_kwargs,
+    evaluate_config,
+    evaluate_edit_sequence,
+    iter_grouped_section_edits,
+    iter_section_configs,
+    source_model_kwargs,
 )
 
 if TYPE_CHECKING:

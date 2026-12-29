@@ -1,0 +1,41 @@
+from __future__ import annotations
+
+from fwmigrate.vendors.fortigate.extraction.common import (
+    evaluate_config,
+    evaluate_edit_sequence,
+    iter_section_configs,
+    source_model_kwargs,
+)
+from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
+    _assign_numeric_id,
+)
+from fwmigrate.vendors.fortigate.model.common.scope import source_scope
+from fwmigrate.vendors.fortigate.model.logging.netflow import (
+    FGNetflowCollector,
+    FGSystemNetflow,
+)
+from fwmigrate.vendors.fortigate.nodes import ConfigNode
+
+
+def _extract_system_netflow(tree, config):
+    path = "system netflow"
+    groups = {}
+    for source in iter_section_configs(tree, path):
+        groups.setdefault((source.cli_scope, source.vdom), []).append(source.config)
+    combined_configs = []
+    for (cli_scope, vdom), blocks in groups.items():
+        combined = ConfigNode(name=path, commands=[command for block in blocks for command in block.commands])
+        combined_configs.append(combined)
+        values = source_model_kwargs(evaluate_config(path, combined), model_type=FGSystemNetflow, vdom=vdom, source_scope=source_scope(cli_scope, vdom))
+        collector_edits = {}
+        for block in blocks:
+            for child in block.children:
+                if child.name == "collectors":
+                    for edit in child.edits:
+                        collector_edits.setdefault(edit.name, []).append(edit)
+        for name, edits in collector_edits.items():
+            evaluation = evaluate_edit_sequence(f"{path} collectors", edits)
+            attrs = source_model_kwargs(evaluation, model_type=FGNetflowCollector)
+            _assign_numeric_id(attrs, name)
+            values.setdefault("collectors", []).append(FGNetflowCollector(**attrs))
+        config.logging.netflow_settings.append(FGSystemNetflow(**values))

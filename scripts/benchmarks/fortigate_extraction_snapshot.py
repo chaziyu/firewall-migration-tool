@@ -50,12 +50,31 @@ def snapshot() -> dict:
     return result
 
 
+def path_snapshot() -> dict:
+    """Fingerprint every registered path using the inventory's synthetic probe."""
+    from scripts.audits.audit_fortigate_extraction import _probe_source
+    from fwmigrate.vendors.fortigate.extraction.coverage import _SPECS, build_typed_source_inventory
+    from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
+    from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
+
+    specs = {spec.source_path: spec for spec in _SPECS}
+    result = {}
+    for path in specs:
+        extracted = extract_fortigate_config(parse_fortigate_config(_probe_source(path, specs)))
+        result[path] = _digest((
+            _source_value(extracted.config), extracted.source_objects, extracted.source_metadata,
+            build_typed_source_inventory(extracted.config, source_paths={path}),
+        ))
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--compare", type=Path)
+    parser.add_argument("--all-paths", action="store_true")
     args = parser.parse_args()
-    result = snapshot()
+    result = path_snapshot() if args.all_paths else snapshot()
     args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     if args.compare:
         expected = json.loads(args.compare.read_text(encoding="utf-8"))

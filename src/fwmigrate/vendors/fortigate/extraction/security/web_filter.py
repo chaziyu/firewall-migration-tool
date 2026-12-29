@@ -1,0 +1,108 @@
+from __future__ import annotations
+
+from fwmigrate.vendors.fortigate.extraction.common import (
+    evaluate_config,
+    evaluate_edit,
+    get_child_config,
+    iter_section_edits,
+    source_model_kwargs,
+)
+from fwmigrate.vendors.fortigate.extraction.selected_sections.shared import (
+    _assign_numeric_id,
+    _simple_edits,
+)
+from fwmigrate.vendors.fortigate.model.security.web_filter import (
+    FGURLFilterEntry,
+    FGURLFilterTable,
+    FGWebFilterFTGDFilter,
+    FGWebFilterFTGDSettings,
+    FGWebFilterLocalCategory,
+    FGWebFilterLocalRating,
+    FGWebFilterOverride,
+    FGWebFilterOverrideSettings,
+    FGWebFilterProfile,
+    FGWebFilterSearchEngine,
+    FGWebFilterWebSettings,
+)
+
+
+def _extract_webfilter_profiles(tree, config):
+    path = "webfilter profile"
+    for source in iter_section_edits(tree, path):
+        evaluation = evaluate_edit(path, source.edit)
+        values = source_model_kwargs(evaluation, model_type=FGWebFilterProfile, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
+        web_child = get_child_config(source.edit, "web")
+        if web_child is not None:
+            web_eval = evaluate_config(f"{path} web", web_child)
+            values["web_settings"] = FGWebFilterWebSettings(**source_model_kwargs(
+                web_eval, model_type=FGWebFilterWebSettings, vdom=source.vdom,
+                source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name))
+            for key, target in (
+                ("urlfilter-table", "urlfilter_table"),
+                ("block-invalid-url", "block_invalid_url"),
+                ("safe-search", "safe_search"),
+                ("youtube-restrict", "youtube_restrict"),
+            ):
+                if key in web_eval.values:
+                    values[target] = web_eval.values[key]
+                    values["explicit_fields"].add(target)
+        override = get_child_config(source.edit, "override")
+        if override is not None:
+            values["override_settings"] = FGWebFilterOverrideSettings(**source_model_kwargs(
+                evaluate_config(f"{path} override", override), model_type=FGWebFilterOverrideSettings,
+            ))
+        ftgd_child = get_child_config(source.edit, "ftgd-wf")
+        if ftgd_child is not None:
+            ftgd_eval = evaluate_config(f"{path} ftgd-wf", ftgd_child)
+            settings = source_model_kwargs(
+                ftgd_eval,
+                model_type=FGWebFilterFTGDSettings,
+                field_map={"ovrd": "overrides"},
+            )
+            values["ftgd_wf"] = FGWebFilterFTGDSettings(**settings)
+            for key, target in (("options", "ftgd_options"), ("ovrd", "ftgd_ovrd")):
+                if key in ftgd_eval.values:
+                    values[target] = ftgd_eval.values[key]
+                    values["explicit_fields"].add(target)
+            filters_child = get_child_config(ftgd_child, "filters")
+            if filters_child is not None:
+                values["ftgd_filters"] = []
+                for edit in filters_child.edits:
+                    child_eval = evaluate_edit(f"{path} ftgd-wf filters", edit)
+                    child_values = source_model_kwargs(child_eval, model_type=FGWebFilterFTGDFilter)
+                    _assign_numeric_id(child_values, edit.name)
+                    values["ftgd_filters"].append(FGWebFilterFTGDFilter(**child_values))
+        config.security.web_filter_profiles.append(FGWebFilterProfile(**values))
+
+
+def _extract_urlfilter_tables(tree, config):
+    path = "webfilter urlfilter"
+    for source in iter_section_edits(tree, path):
+        evaluation = evaluate_edit(path, source.edit)
+        values = source_model_kwargs(evaluation, model_type=FGURLFilterTable, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
+        _assign_numeric_id(values, source.edit.name)
+        entries_cfg = get_child_config(source.edit, "entries")
+        if entries_cfg is not None:
+            values["entries"] = []
+            for edit in entries_cfg.edits:
+                child_eval = evaluate_edit(f"{path} entries", edit)
+                child_values = source_model_kwargs(child_eval, model_type=FGURLFilterEntry)
+                _assign_numeric_id(child_values, edit.name)
+                values["entries"].append(FGURLFilterEntry(**child_values))
+        config.security.url_filter_tables.append(FGURLFilterTable(**values))
+
+
+def _extract_selected_web_filter_search_engines(tree, config):
+    _simple_edits(tree, config, 'webfilter search-engine', 'web_filter_search_engines', FGWebFilterSearchEngine)
+
+
+def _extract_selected_web_filter_local_categories(tree, config):
+    _simple_edits(tree, config, 'webfilter ftgd-local-cat', 'web_filter_local_categories', FGWebFilterLocalCategory)
+
+
+def _extract_selected_web_filter_local_ratings(tree, config):
+    _simple_edits(tree, config, 'webfilter ftgd-local-rating', 'web_filter_local_ratings', FGWebFilterLocalRating, id_field='url')
+
+
+def _extract_selected_web_filter_overrides(tree, config):
+    _simple_edits(tree, config, 'webfilter override', 'web_filter_overrides', FGWebFilterOverride, numeric_id=True)

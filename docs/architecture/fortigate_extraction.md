@@ -69,3 +69,19 @@ inventory, metadata, coverage, derived views, validation, Web, logical Excel
 rows and conversion plans. Hashes use `PYTHONHASHSEED=0`. Native and Python
 fallback outputs matched at E1. Compare with
 `python -m scripts.benchmarks.fortigate_extraction_snapshot --output <file> --compare <baseline>`.
+
+For per-path source and coverage fingerprints, add `--all-paths` and compare
+with [the E1 path baseline](../baselines/fortigate_extraction_e1_paths.json).
+
+## E2 domain ownership
+
+Handlers live under `extraction/<domain>/`. Mixed modules were split by
+destination, including software switches, DoS profiles and multicast records.
+The temporary `selected_sections/registry.py` retains execution order and
+calls domain-owned handlers. Its shared primitives remain in `selected_sections/shared.py`
+until the primitive consolidation phase.
+
+The E1 source-path fingerprints matched for all 379 paths after the moves.
+A combined synthetic corpus also matched typed values, source order, coverage
+and metadata. Public output snapshots matched. Desktop compilation targets
+were updated to resolve the relocated modules.

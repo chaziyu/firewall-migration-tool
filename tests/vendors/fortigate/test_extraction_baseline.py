@@ -45,3 +45,9 @@ def test_synthetic_snapshot_matches_native_and_python(tmp_path):
              "--output", str(tmp_path / f"{mode}.json"), "--compare", str(baseline)],
             cwd=ROOT, env=env, check=True, capture_output=True, text=True,
         )
+        subprocess.run(
+            [sys.executable, "-m", "scripts.benchmarks.fortigate_extraction_snapshot", "--all-paths",
+             "--output", str(tmp_path / f"{mode}-paths.json"), "--compare",
+             str(ROOT / "docs/baselines/fortigate_extraction_e1_paths.json")],
+            cwd=ROOT, env=env, check=True, capture_output=True, text=True,
+        )

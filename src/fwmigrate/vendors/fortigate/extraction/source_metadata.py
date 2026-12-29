@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from ..nodes import CommandNode, FortiGateConfigTree
 from .section_index import SectionIndex
 
-
 _CONFIG_VERSION = re.compile(
     r"^#\s*config-version\s*=\s*([^-\s]+)-(\d+\.\d+\.\d+)-FW-(build\d+)(?:-|:|$)"
 )

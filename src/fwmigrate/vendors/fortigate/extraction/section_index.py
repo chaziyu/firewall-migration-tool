@@ -4,8 +4,8 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Iterator, Mapping
 
-from ..nodes import ConfigNode, FortiGateConfigTree
 from ..model.common.scope import FGSourceScope, source_scope
+from ..nodes import ConfigNode, FortiGateConfigTree
 
 
 @dataclass(frozen=True, slots=True)

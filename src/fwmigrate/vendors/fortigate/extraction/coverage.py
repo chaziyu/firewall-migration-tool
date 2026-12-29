@@ -6,9 +6,9 @@ from typing import Any, Mapping
 from pydantic import BaseModel
 
 from ..model._collections import collection_at
-from ..model.config import FortiGateConfig
 from ..model.common.scope import source_scope
 from ..model.common.source_identity import FGSourceIdentity
+from ..model.config import FortiGateConfig
 from ..section_registry import WAF_CHILD_PATHS
 from .source_inventory import SourceObjectRecord
 

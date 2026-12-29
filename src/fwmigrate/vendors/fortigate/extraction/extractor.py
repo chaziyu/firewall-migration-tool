@@ -2,50 +2,75 @@ from __future__ import annotations
 
 from time import perf_counter
 
-from ..model._collections import iter_source_collections
-from ..model.config import FortiGateConfig
-from ..nodes import FortiGateConfigTree
 from fwmigrate.source_reporting.metrics import SourceReportMetrics
-
-from .address import extract_addresses
-from .admin import extract_admin
-from .dhcp import extract_dhcp
-from .external_resource import extract_external_resources
-from .dlp import extract_dlp
-from .automation import extract_automation
-from .interfaces import extract_interfaces, extract_software_switches
-from .ip_pools import extract_ip_pools
-from .central_snat import extract_central_snat
-from .ips import extract_ips
-from .policies import extract_policies
-from .dos_policy import extract_dos_policies
-from .internet_service import extract_internet_service_names
-from .multicast import extract_multicast
-from .protocol_options import extract_protocol_options
-from .security_policy import extract_security_policies
-from .session_helper import extract_session_helpers
-from .selected_sections import extract_selected_sections
-from .shapers import (
+from fwmigrate.vendors.fortigate.extraction.automation.stitch import extract_automation
+from fwmigrate.vendors.fortigate.extraction.firewall.dos_policy import (
+    extract_dos_policies,
+)
+from fwmigrate.vendors.fortigate.extraction.firewall.multicast import (
+    extract_multicast_policies,
+)
+from fwmigrate.vendors.fortigate.extraction.firewall.policy import extract_policies
+from fwmigrate.vendors.fortigate.extraction.firewall.security_policy import (
+    extract_security_policies,
+)
+from fwmigrate.vendors.fortigate.extraction.firewall.session_helper import (
+    extract_session_helpers,
+)
+from fwmigrate.vendors.fortigate.extraction.identity.user import extract_users
+from fwmigrate.vendors.fortigate.extraction.nat.central_snat import extract_central_snat
+from fwmigrate.vendors.fortigate.extraction.nat.ip_pool import extract_ip_pools
+from fwmigrate.vendors.fortigate.extraction.nat.vip import extract_vips
+from fwmigrate.vendors.fortigate.extraction.network.dhcp import extract_dhcp
+from fwmigrate.vendors.fortigate.extraction.network.interface import extract_interfaces
+from fwmigrate.vendors.fortigate.extraction.network.sdwan import extract_sdwan
+from fwmigrate.vendors.fortigate.extraction.network.traffic_shaping import (
     extract_per_ip_shapers,
     extract_shaping_policies,
     extract_shaping_profiles,
     extract_traffic_classes,
 )
-from .profiles_group import extract_profile_groups
+from fwmigrate.vendors.fortigate.extraction.network.zone import extract_zones
+from fwmigrate.vendors.fortigate.extraction.objects.address import extract_addresses
+from fwmigrate.vendors.fortigate.extraction.objects.external_resource import (
+    extract_external_resources,
+)
+from fwmigrate.vendors.fortigate.extraction.objects.internet_service import (
+    extract_internet_service_names,
+)
+from fwmigrate.vendors.fortigate.extraction.objects.multicast import (
+    extract_multicast_addresses,
+)
+from fwmigrate.vendors.fortigate.extraction.objects.schedule import extract_schedules
+from fwmigrate.vendors.fortigate.extraction.objects.service import extract_services
+from fwmigrate.vendors.fortigate.extraction.routing.static_route import extract_routes
+from fwmigrate.vendors.fortigate.extraction.security.dlp import extract_dlp
+from fwmigrate.vendors.fortigate.extraction.security.ips import (
+    extract_ips,
+    extract_ips_dos_profiles,
+)
+from fwmigrate.vendors.fortigate.extraction.security.profile_group import (
+    extract_profile_groups,
+)
+from fwmigrate.vendors.fortigate.extraction.security.protocol_options import (
+    extract_protocol_options,
+)
+from fwmigrate.vendors.fortigate.extraction.switching.switch import (
+    extract_software_switches,
+)
+from fwmigrate.vendors.fortigate.extraction.system.admin import extract_admin
+from fwmigrate.vendors.fortigate.extraction.vpn.ipsec import extract_vpn
+from fwmigrate.vendors.fortigate.extraction.vpn.ssl_vpn import extract_ssl_vpn
+
+from ..model._collections import iter_source_collections
+from ..model.config import FortiGateConfig
+from ..nodes import FortiGateConfigTree
+from .common import CommandEvaluationCache, use_evaluation_cache
 from .result import ExtractionResult
-from .schedules import extract_schedules
+from .section_index import SectionIndex
+from .selected_sections.registry import extract_selected_sections
 from .source_inventory import capture_source_objects
 from .source_metadata import capture_source_metadata
-from .section_index import SectionIndex
-from .routing import extract_routes
-from .sdwan import extract_sdwan
-from .services import extract_services
-from .ssl_vpn import extract_ssl_vpn
-from .user import extract_users
-from .vips import extract_vips
-from .vpn import extract_vpn
-from .zones import extract_zones
-from .common import CommandEvaluationCache, use_evaluation_cache
 
 
 def extract_fortigate_config(
@@ -93,8 +118,10 @@ def extract_fortigate_config(
             extract_policies(index, source.firewall)
             extract_internet_service_names(index, source.objects)
             extract_dos_policies(index, source)
+            extract_ips_dos_profiles(index, source)
             extract_security_policies(index, source.firewall)
-            extract_multicast(index, source)
+            extract_multicast_addresses(index, source)
+            extract_multicast_policies(index, source)
             extract_protocol_options(index, source.security)
             extract_per_ip_shapers(index, source.network)
             extract_shaping_policies(index, source.network)

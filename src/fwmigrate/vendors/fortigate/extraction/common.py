@@ -14,16 +14,16 @@ from ..command_evaluator import (
     CommandEvaluation,
     evaluate_commands,
 )
-from ..security.extraction import sanitize_source_attributes
+from ..model.common.scope import FGSourceScope
+from ..model.common.scope import source_scope as make_source_scope
 from ..nodes import (
     ConfigNode,
     EditNode,
     FortiGateConfigTree,
 )
-from .section_index import SectionIndex
 from ..section_registry import get_section_spec
-from ..model.common.scope import FGSourceScope, source_scope as make_source_scope
-
+from ..security.extraction import sanitize_source_attributes
+from .section_index import SectionIndex
 
 _EMPTY_FIELD_MAP = MappingProxyType({})
 _INTERNAL_FIELDS = frozenset({"raw_extra", "explicit_fields", "unset_fields", "source_scope", "source_key", "source_parents", "cli_scope", "cli_vdom", "address_family"})
