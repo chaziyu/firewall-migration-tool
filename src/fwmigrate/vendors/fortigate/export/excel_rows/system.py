@@ -204,14 +204,14 @@ def _admin_permission_rows(context: _ExcelContext, headers: Sequence[str]) -> It
                 yield row
 
 def _netflow_collector_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    for config in context.config.system_netflow:
+    for config in context.config.netflow_settings:
         for item in config.collectors:
             yield {"ID": item.id, "Collector IP": item.collector_ip, "Collector Port": item.collector_port,
                    "Source IP": item.source_ip, "Interface Selection": item.interface_select_method,
                    "Interface": item.interface, "VDOM": config.vdom, "Additional Settings": _additional_settings(item)}
 
 def _system_global_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    yield from _model_rows(context, context.config.system_global, headers, {
+    yield from _model_rows(context, context.config.global_settings, headers, {
         "Hostname": "hostname", "VDOM Mode": "vdom_mode", "Admin HTTP Port": "admin_port",
         "Admin HTTPS Port": "admin_sport", "Admin SSH Port": "admin_ssh_port",
         "Admin HTTPS Redirect": "admin_https_redirect", "Admin Timeout": "admintimeout",
@@ -246,7 +246,7 @@ def _automation_chain_rows(context, headers):
 
 def _ha_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
-        context, context.config.ha_config, headers,
+        context, context.config.ha_settings, headers,
         {"Mode": "mode", "Group ID": "group_id", "Group Name": "group_name", "Priority": "priority", "Heartbeat Interfaces": "hbdev", "Session Pickup": "session_pickup", "Override": "override", "Schedule": "schedule", "Monitors": "monitor", "Password Configured": "password_configured", "VDOM": "vdom"},
         domains=("ha",),
     )
@@ -287,7 +287,7 @@ def _guest_user_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dic
     )
 
 def _fortigate_auth_rules_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    yield from _model_rows(context, context.config.fortigate_auth_rules, headers, {
+    yield from _model_rows(context, context.config.authentication_rules, headers, {
         "Name": "name",
         "Status": "status",
         "Source Interfaces": "srcintf",
@@ -301,7 +301,7 @@ def _fortigate_auth_rules_rows(context: _ExcelContext, headers: Sequence[str]) -
     }, domains=("fortigate_auth_rules",))
 
 def _auth_schemes_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    yield from _model_rows(context, context.config.auth_schemes, headers, {
+    yield from _model_rows(context, context.config.authentication_schemes, headers, {
         "Name": "name",
         "Method": "method",
         "User Databases": "user_database",

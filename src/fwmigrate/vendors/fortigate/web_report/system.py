@@ -7,7 +7,7 @@ from typing import Any
 from fwmigrate.source_reporting.identity_names import directory_group_fields
 from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
 from ..derived import DerivedViews
-from ..model.source import FGConfig
+from ..model.config import FortiGateConfig
 from ..report_values import email_alert_records, fctems_configuration_state
 from ..relationships.references import index_dns_domain_filter_tables, resolve_auth_schemes
 from ..validation.index import ValidationIssueIndex
@@ -27,7 +27,7 @@ DEFERRED_SYSTEM_SECTIONS = frozenset({
 })
 
 
-def build_deferred_system_section(config: FGConfig, derived: DerivedViews, section: str) -> list[dict[str, Any]]:
+def build_deferred_system_section(config: FortiGateConfig, derived: DerivedViews, section: str) -> list[dict[str, Any]]:
     if section == "profile_groups":
         return _source_rows(
             config.profile_groups,
@@ -55,11 +55,11 @@ def build_deferred_system_section(config: FGConfig, derived: DerivedViews, secti
                 "ftgd_wf_exempt_quota": item.ftgd_wf.exempt_quota if item.ftgd_wf else None,
                 "ftgd_wf_rate_image_urls": item.ftgd_wf.rate_image_urls if item.ftgd_wf else None,
             }
-            for item in config.webfilter_profiles
+            for item in config.web_filter_profiles
         ]
     if section == "dnsfilter_profiles":
-        dns_tables = index_dns_domain_filter_tables(config) if config.dnsfilter_profiles else {}
-        return [_dnsfilter_profile_details(config, item, dns_tables) for item in config.dnsfilter_profiles]
+        dns_tables = index_dns_domain_filter_tables(config) if config.dns_filter_profiles else {}
+        return [_dnsfilter_profile_details(config, item, dns_tables) for item in config.dns_filter_profiles]
     if section == "application_lists":
         return [_source_details(item) for item in config.application_lists]
     if section == "ssl_ssh_profiles":
@@ -67,7 +67,7 @@ def build_deferred_system_section(config: FGConfig, derived: DerivedViews, secti
     if section == "file_filter_profiles":
         return [_source_details(item) for item in config.file_filter_profiles]
     if section == "emailfilter_profiles":
-        return [_source_details(item) for item in config.emailfilter_profiles]
+        return [_source_details(item) for item in config.email_filter_profiles]
     if section == "voip_profiles":
         return [_source_details(item) for item in config.voip_profiles]
     if section == "waf_profiles":
@@ -85,9 +85,9 @@ def build_deferred_system_section(config: FGConfig, derived: DerivedViews, secti
     raise ValueError(f"Unsupported deferred system section: {section}")
 
 
-def _fctems_report_rows(config: FGConfig) -> list[dict[str, Any]]:
+def _fctems_report_rows(config: FortiGateConfig) -> list[dict[str, Any]]:
     rows = []
-    for item in config.fctems:
+    for item in config.forticlient_ems_entries:
         state = fctems_configuration_state(item)
         if state == "Empty slot":
             continue
@@ -99,7 +99,7 @@ def _fctems_report_rows(config: FGConfig) -> list[dict[str, Any]]:
 
 
 def build_system_sections(
-    config: FGConfig,
+    config: FortiGateConfig,
     derived: DerivedViews,
     issue_index: ValidationIssueIndex,
     *,
@@ -171,9 +171,9 @@ def build_system_sections(
         "administrators": administrators,
         "fortigate_auth_rules": [
             {**_source_details(rule), "scheme_resolution": resolve_auth_schemes(derived.references, rule)}
-            for rule in config.fortigate_auth_rules
+            for rule in config.authentication_rules
         ],
-        "auth_schemes": _source_rows(config.auth_schemes, ("name", "method", "user_database", "vdom")),
+        "auth_schemes": _source_rows(config.authentication_schemes, ("name", "method", "user_database", "vdom")),
         "session_ttl_ports": _source_rows(config.session_ttl_ports, ("id", "protocol", "start_port", "end_port", "timeout", "vdom")),
         "session_helpers": _source_rows(config.session_helpers, ("id", "name", "vdom", "protocol", "port")),
         "profile_groups": [] if defer_details else build_deferred_system_section(config, derived, "profile_groups"),
@@ -202,15 +202,15 @@ def build_system_sections(
         "serial_ports": _source_rows(config.serial_ports, ("name",)),
         "firewall_regions": _source_rows(config.firewall_regions, ("id", "name", "city")),
         "vendor_macs": _source_rows(config.vendor_macs, ("id", "name", "mac_number", "obsolete")),
-        "system_global": [_source_details(item) for item in config.system_global],
+        "system_global": [_source_details(item) for item in config.global_settings],
         "system_settings": [_source_details(item) for item in config.system_settings],
-        "system_dns": [_source_details(item) for item in config.system_dns],
+        "system_dns": [_source_details(item) for item in config.dns_settings],
         "email_alerts": [
             {"name": name, "source_path": path, **_source_details(item)}
             for path, name, item in email_alert_records(config)
         ],
-        "system_ntp": [_source_details(item) for item in config.system_ntp],
-        "ha_config": [{**_source_details(item), "object_id": fortigate_owner_id("ha_config", item, i)} for i, item in enumerate(config.ha_config)],
+        "system_ntp": [_source_details(item) for item in config.ntp_settings],
+        "ha_config": [{**_source_details(item), "object_id": fortigate_owner_id("ha_config", item, i)} for i, item in enumerate(config.ha_settings)],
         "snmp_sysinfo": [_source_details(item) for item in config.snmp_sysinfo],
         "snmp_communities": [_source_details(item) for item in config.snmp_communities],
         "snmp_users": [_source_details(item) for item in config.snmp_users],
@@ -225,18 +225,18 @@ def build_system_sections(
         "antivirus_profiles": [] if defer_details else build_deferred_system_section(config, derived, "antivirus_profiles"),
         "antivirus_settings": [_source_details(item) for item in config.antivirus_settings],
         "webfilter_profiles": [] if defer_details else build_deferred_system_section(config, derived, "webfilter_profiles"),
-        "webfilter_search_engines": [_source_details(item) for item in config.webfilter_search_engines],
+        "webfilter_search_engines": [_source_details(item) for item in config.web_filter_search_engines],
         "icap_profiles": [_source_details(item) for item in config.icap_profiles],
         "virtual_patch_profiles": [_source_details(item) for item in config.virtual_patch_profiles],
         "fctems": _fctems_report_rows(config),
         "ssh_settings": [_source_details(item) for item in config.ssh_settings],
         "ssh_local_cas": [_source_details(item) for item in config.ssh_local_cas],
         "ssh_local_keys": [_source_details(item) for item in config.ssh_local_keys],
-        "urlfilter_tables": [_source_details(item) for item in config.urlfilter_tables],
+        "urlfilter_tables": [_source_details(item) for item in config.url_filter_tables],
         "dns_domain_filter_tables": [_source_details(item) for item in config.dns_domain_filter_tables],
-        "webfilter_local_categories": [_source_details(item) for item in config.webfilter_local_categories],
-        "webfilter_local_ratings": [_source_details(item) for item in config.webfilter_local_ratings],
-        "webfilter_overrides": [_source_details(item) for item in config.webfilter_overrides],
+        "webfilter_local_categories": [_source_details(item) for item in config.web_filter_local_categories],
+        "webfilter_local_ratings": [_source_details(item) for item in config.web_filter_local_ratings],
+        "webfilter_overrides": [_source_details(item) for item in config.web_filter_overrides],
         "dnsfilter_profiles": [] if defer_details else build_deferred_system_section(config, derived, "dnsfilter_profiles"),
         "application_lists": [] if defer_details else build_deferred_system_section(config, derived, "application_lists"),
         "file_filter_profiles": [] if defer_details else build_deferred_system_section(config, derived, "file_filter_profiles"),
@@ -253,7 +253,7 @@ def build_system_sections(
         "radius_servers": [_source_details(item) for item in config.radius_servers],
         "tacacs_servers": [_source_details(item) for item in config.tacacs_servers],
         "fsso_servers": [_source_details(item) for item in config.fsso_servers],
-        "fsso_pollings": [_source_details(item) for item in config.fsso_pollings],
+        "fsso_pollings": [_source_details(item) for item in config.fsso_polling_entries],
         "fortitokens": [_source_details(item) for item in config.fortitokens],
         "user_settings": [_source_details(item) for item in config.user_settings],
         "password_policies": [_source_details(item) for item in config.password_policies],
@@ -269,7 +269,7 @@ def build_system_sections(
         "log_disk_settings": [_source_details(item) for item in config.log_disk_settings],
         "log_settings": [_source_details(item) for item in config.log_settings],
         "log_threat_weights": [_source_details(item) for item in config.log_threat_weights],
-        "system_storages": [_source_details(item) for item in config.system_storages],
+        "system_storages": [_source_details(item) for item in config.system_storage_entries],
         "certificates": [] if defer_details else build_deferred_system_section(config, derived, "certificates"),
         "saml_servers": [_source_details(item) for item in config.saml_servers],
         "guest_users": [_source_details(item) for item in config.guest_users],

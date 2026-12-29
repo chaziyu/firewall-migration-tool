@@ -123,7 +123,7 @@ def _extract_webfilter_profiles(tree, config):
                     child_values = source_model_kwargs(child_eval, model_type=FGWebFilterFTGDFilter)
                     _assign_numeric_id(child_values, edit.name)
                     values["ftgd_filters"].append(FGWebFilterFTGDFilter(**child_values))
-        config.webfilter_profiles.append(FGWebFilterProfile(**values))
+        config.web_filter_profiles.append(FGWebFilterProfile(**values))
 
 def _extract_icap_profiles(tree, config):
     path = "icap profile"
@@ -153,7 +153,7 @@ def _extract_fctems(tree, config):
         )
         _assign_numeric_id(values, source.edit.name)
         values["source_has_content"] = bool(source.edit.commands or source.edit.children)
-        config.fctems.append(FGFCTEMSEntry(**values))
+        config.forticlient_ems_entries.append(FGFCTEMSEntry(**values))
 
 def _extract_ssh_proxy(tree, config):
     for source in iter_section_configs(tree, "firewall ssh setting"):
@@ -190,7 +190,7 @@ def _extract_urlfilter_tables(tree, config):
                 child_values = source_model_kwargs(child_eval, model_type=FGURLFilterEntry)
                 _assign_numeric_id(child_values, edit.name)
                 values["entries"].append(FGURLFilterEntry(**child_values))
-        config.urlfilter_tables.append(FGURLFilterTable(**values))
+        config.url_filter_tables.append(FGURLFilterTable(**values))
 
 def _extract_dns_domain_filter_tables(tree, config):
     path = "dnsfilter domain-filter"
@@ -239,7 +239,7 @@ def _extract_dnsfilter_profiles(tree, config):
                     child_values = source_model_kwargs(child_eval, model_type=FGDNSFilterFTGDFilter)
                     _assign_numeric_id(child_values, edit.name)
                     values["ftgd_filters"].append(FGDNSFilterFTGDFilter(**child_values))
-        config.dnsfilter_profiles.append(FGDNSFilterProfile(**values))
+        config.dns_filter_profiles.append(FGDNSFilterProfile(**values))
 
 def _extract_application_lists(tree, config):
     path = "application list"

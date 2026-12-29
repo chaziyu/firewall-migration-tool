@@ -1,10 +1,10 @@
-from fwmigrate.vendors.fortigate.model.network.interface import FGInterface, FGInterfaceSecondaryIP
-from fwmigrate.vendors.fortigate.model.source import FGConfig
+﻿from fwmigrate.vendors.fortigate.model.network.interface import FGInterface, FGInterfaceSecondaryIP
+from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.validation.validator import validate_config
 
 
 def test_public_facing_management_access_warns_for_wan_and_public_ips():
-    config = FGConfig(
+    config = FortiGateConfig(
         interfaces=[
             FGInterface(name="wan1", role="wan", ip="198.51.100.2 255.255.255.0", allowaccess=["https", "ssh", "ping"]),
             FGInterface(name="port2", role="lan", ip="1.1.1.2 255.255.255.0", allowaccess=["http"]),
@@ -33,7 +33,7 @@ from fwmigrate.vendors.fortigate.validation.models import ValidationSeverity
 
 class VIPValidationTest(unittest.TestCase):
     def _issues(self, vip, addresses=()):
-        return validate_config(FGConfig(vips=[vip], addresses=list(addresses))).issues
+        return validate_config(FortiGateConfig(vips=[vip], addresses=list(addresses))).issues
 
     def test_one_backend_with_ip_has_no_warning(self):
         self.assertFalse(self._issues(

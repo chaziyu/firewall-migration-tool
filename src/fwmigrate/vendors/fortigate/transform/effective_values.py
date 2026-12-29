@@ -130,7 +130,7 @@ def derive_effective_values(config, source_metadata=None):
     policy_reference, vip_reference = refs
     result = [FGEffectiveValue(owned_vdom(item), 'policy', str(item.policy_id), 'action',
         effective_policy_action(item.action), version, policy_reference)
-        for item in config.policies if _can_infer(item, "action")]
+        for item in config.firewall_policies if _can_infer(item, "action")]
     result.extend(FGEffectiveValue(owned_vdom(item), 'vip', item.name, 'type', 'static-nat',
         version, vip_reference) for item in config.vips if _can_infer(item, "type"))
     for item in config.addresses:
@@ -145,7 +145,7 @@ def derive_effective_values(config, source_metadata=None):
     for kind, items, defaults in (
         ('ip_pool', config.ip_pools, (('type', 'overload', 403),)),
         ('vip', config.vips, (('protocol', 'tcp', 572),)),
-        ('policy', config.policies, (('nat', 'disable', 435), ('status', 'enable', 441),
+        ('policy', config.firewall_policies, (('nat', 'disable', 435), ('status', 'enable', 441),
             ('srcaddr_negate', 'disable', 440), ('dstaddr_negate', 'disable', 428),
             ('service_negate', 'disable', 440), ('utm_status', 'disable', 442),
             ('logtraffic', 'utm', 434))),

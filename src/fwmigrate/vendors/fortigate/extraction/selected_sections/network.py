@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 from ...model.system.dns import FGDNSDatabase, FGDNSDatabaseEntry
 from ...model.identity.nac import FGNACPolicy
 from ...model.network.sdn import FGSDNProxy
-from ...model.routing.bgp import FGRouterBGP, FGBGPNeighbor, FGBGPNetwork, FGBGPRedistribute
-from ...model.routing.ospf import FGRouterOSPF, FGOSPFArea, FGOSPFInterface, FGOSPFNetwork, FGOSPFRedistribute
+from ...model.routing.bgp import FGBGPSettings, FGBGPNeighbor, FGBGPNetwork, FGBGPRedistribute
+from ...model.routing.ospf import FGOSPFSettings, FGOSPFArea, FGOSPFInterface, FGOSPFNetwork, FGOSPFRedistribute
 from ...model.routing.policy_route import FGPolicyRoute
 from ...model.routing.filters import FGPrefixList, FGPrefixListRule, FGRouteMap, FGRouteMapRule, FGASPathList, FGASPathListRule, FGCommunityList, FGCommunityListRule
 from ...model.routing.multicast import FGRouterMulticast, FGMulticastInterface
@@ -18,7 +18,7 @@ from ...model.wireless.controller import FGWirelessVAP, FGWirelessWTP
 from ...model.wireless.profiles import FGWirelessWTPProfile, FGWirelessWTPProfilePlatform
 from ...model.switching.managed_switch import FGManagedSwitch, FGManagedSwitchPort
 from ...model.switching.fortilink import FGFortiLinkSettings, FGFortiLinkNACPorts
-from ...model.network.dhcp6 import FGDHCPv6Server, FGDHCPv6Range, FGDHCPv6PrefixRange, FGDHCPv6Option
+from ...model.network.dhcp_ipv6 import FGDHCPv6Server, FGDHCPv6Range, FGDHCPv6PrefixRange, FGDHCPv6Option
 from ...model.switching.local_switch import FGVirtualSwitch, FGVirtualSwitchPort
 from ...nodes import ConfigNode
 from ...model.common.scope import source_scope
@@ -78,7 +78,7 @@ def _extract_system_ipam(tree, config):
                         _assign_numeric_id(sub, subname)
                         attrs.setdefault("exclusions", []).append(FGIPAMExclusion(**sub))
                 values.setdefault(field, []).append(model(**attrs))
-        config.system_ipam.append(FGSystemIPAM(**values))
+        config.ipam_settings.append(FGSystemIPAM(**values))
 
 def _extract_router_bgp(tree, config):
     path = "router bgp"
@@ -87,7 +87,7 @@ def _extract_router_bgp(tree, config):
             continue
         evaluation = evaluate_config(path, source.config)
         values = source_model_kwargs(
-            evaluation, model_type=FGRouterBGP, vdom=source.vdom,
+            evaluation, model_type=FGBGPSettings, vdom=source.vdom,
             field_map={"as": "bgp_as"},
             source_scope=source.source_scope, source_parents=source.parent_objects)
         for child_name, field_name, sub_path in (
@@ -127,7 +127,7 @@ def _extract_router_bgp(tree, config):
                     child_eval = evaluate_edit(sub_path, edit)
                     child_values = source_model_kwargs(child_eval, model_type=FGBGPRedistribute, name=edit.name)
                     values[field_name].append(FGBGPRedistribute(**child_values))
-        config.router_bgp.append(FGRouterBGP(**values))
+        config.bgp_settings.append(FGBGPSettings(**values))
 
 def _extract_router_ospf(tree, config):
     path = "router ospf"
@@ -135,7 +135,7 @@ def _extract_router_ospf(tree, config):
         if not _has_config_evidence(source.config):
             continue
         evaluation = evaluate_config(path, source.config)
-        values = source_model_kwargs(evaluation, model_type=FGRouterOSPF, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
+        values = source_model_kwargs(evaluation, model_type=FGOSPFSettings, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         area_cfg = get_child_config(source.config, "area")
         if area_cfg is not None:
             values["areas"] = []
@@ -168,7 +168,7 @@ def _extract_router_ospf(tree, config):
                 child_eval = evaluate_edit(f"{path} redistribute", edit)
                 child_values = source_model_kwargs(child_eval, model_type=FGOSPFRedistribute, name=edit.name)
                 values["redistribute"].append(FGOSPFRedistribute(**child_values))
-        config.router_ospf.append(FGRouterOSPF(**values))
+        config.ospf_settings.append(FGOSPFSettings(**values))
 
 def _extract_policy_routes(tree, config, path: str, address_family: str):
     for source in iter_section_edits(tree, path):
@@ -221,7 +221,7 @@ def _extract_aspath_lists(tree, config):
                 child_values = source_model_kwargs(child_eval, model_type=FGASPathListRule)
                 _assign_numeric_id(child_values, edit.name)
                 values["rules"].append(FGASPathListRule(**child_values))
-        config.aspath_lists.append(FGASPathList(**values))
+        config.as_path_lists.append(FGASPathList(**values))
 
 def _extract_community_lists(tree, config):
     path = "router community-list"
@@ -286,7 +286,7 @@ def _extract_dhcp6_servers(tree, config):
                 _assign_numeric_id(item, edit.name)
                 rows.append(model_type(**item))
             values[field] = rows
-        config.dhcp6_servers.append(FGDHCPv6Server(**values))
+        config.dhcp_servers_ipv6.append(FGDHCPv6Server(**values))
 
 def _extract_virtual_switches(tree, config):
     path = "system virtual-switch"

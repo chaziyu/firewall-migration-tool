@@ -388,7 +388,7 @@ def test_packet_trace_rejects_invalid_transport():
 
 def test_fortigate_trace_schedule_is_not_unconditional():
     cfg = extract_fortigate_config(parse_fortigate_config(_FG_TRACE_CONF)).config
-    cfg.policies[0].schedule = "business-hours"
+    cfg.firewall_policies[0].schedule = "business-hours"
     result = trace_fortigate_packet(cfg, src_ip="10.10.10.25", dst_ip="8.8.8.8")
     assert result["verdict"] == "INDETERMINATE"
 
@@ -409,7 +409,7 @@ config firewall address
     next
 end
 """)).config
-    cfg.policies[0].dstaddr = ["runtime-fqdn"]
+    cfg.firewall_policies[0].dstaddr = ["runtime-fqdn"]
     result = trace_fortigate_packet(cfg, src_ip="10.10.10.25", dst_ip="8.8.8.8")
     assert result["verdict"] == "INDETERMINATE"
 

@@ -21,8 +21,11 @@ model without modifying it. See the [backend architecture](backend.md).
 - `certificates/` owns certificate and cryptographic credential metadata.
 - `automation/` owns automation actions, triggers and stitches.
 
-`source.py` defines the `FGConfig` aggregate. Consumers import classes from their
+`config.py` defines the `FortiGateConfig` aggregate. Consumers import classes from their
 owning leaf module. The aggregate retains the source collection order and types.
+
+See [model naming](fortigate_model_naming.md) for the approved names and
+compatibility boundary.
 
 ## Dependencies
 

@@ -100,7 +100,7 @@ def plan_services(derived: Any, options: Any = None, source: Any = None):
             description=item.comment,
         ))
     explicit_names = {(item.vdom, item.name) for item in (*result.services, *result.groups)}
-    references = {(policy.vdom, name) for policy in getattr(source, "policies", ()) for name in policy.service or ()}
+    references = {(policy.vdom, name) for policy in getattr(source, 'firewall_policies', ()) for name in policy.service or ()}
     references.update((group.vdom, name) for group in result.groups for name in group.members or ())
     for vdom, name in sorted(references):
         if (vdom, name) in explicit_names or name not in FORTIOS_PREDEFINED_TCP_UDP_SPECS:

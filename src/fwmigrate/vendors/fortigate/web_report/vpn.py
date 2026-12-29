@@ -6,7 +6,7 @@ from collections import defaultdict
 from typing import Any
 
 from ..derived import DerivedViews
-from ..model.source import FGConfig
+from ..model.config import FortiGateConfig
 from ..validation.index import ValidationIssueIndex
 from ..vpn_inspector import build_fortigate_vpn_inspector
 from ..transform.ssl_vpn import build_ssl_vpn_observations
@@ -14,7 +14,7 @@ from .shared import _messages, _review, _source_details, _source_rows
 
 
 def build_vpn_sections(
-    config: FGConfig,
+    config: FortiGateConfig,
     derived: DerivedViews,
     issue_index: ValidationIssueIndex,
     *, version: str | None = None,
@@ -168,7 +168,7 @@ def build_vpn_sections(
 
     settings_analysis, portal_analysis = build_ssl_vpn_observations(config, version)
     sections = {
-        "system_ike": [_source_details(item) for item in config.system_ike],
+        "system_ike": [_source_details(item) for item in config.ike_settings],
         "vpn_inspector": build_fortigate_vpn_inspector(config, derived),
         "vpn_tunnels": vpn_tunnels,
         "vpn_phase2": vpn_phase2_rows,

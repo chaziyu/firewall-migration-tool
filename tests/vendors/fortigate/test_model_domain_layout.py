@@ -1,4 +1,4 @@
-"""Guard the FortiGate source model's canonical layout and Phase 1 contracts."""
+﻿"""Guard the FortiGate source model's canonical layout and contracts."""
 
 from __future__ import annotations
 
@@ -20,12 +20,12 @@ from pydantic import BaseModel
 import fwmigrate.vendors.fortigate.model as model_package
 from fwmigrate.vendors.fortigate.model.common.scope import source_scope
 from fwmigrate.vendors.fortigate.model.objects.address import FGAddress
-from fwmigrate.vendors.fortigate.model.source import FGConfig
+from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 
 MODEL_NAME = model_package.__name__
 MODEL_ROOT = Path(model_package.__file__).parent
-# Captured before the Phase 2 moves. Only module paths are excluded.
-PHASE_1_CONTRACT = "b71367347f442a459cfec6e6774ef7ac8625cf4663adb0e462aaaed1512318bd"
+# Captured after the approved Phase 3 renames. Only module paths are excluded.
+PHASE_3_CONTRACT = "9217f5c9ea4fbb14b12ab55c0bd3cd50e128bb17ae2df731b5eb532cfd86d1d9"
 
 
 def _modules() -> list[str]:
@@ -62,7 +62,7 @@ def test_source_model_contract_matches_baseline():
                 "serializers": sorted(cls.__pydantic_decorators__.field_serializers),
             }
     digest = hashlib.sha256(json.dumps(inventory, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    assert digest == PHASE_1_CONTRACT
+    assert digest == PHASE_3_CONTRACT
     assert len(inventory) == 254
 
 
@@ -102,8 +102,8 @@ def test_root_round_trip_preserves_nested_source_evidence():
         explicit_fields={"subnet"},
         subnet="192.0.2.1 255.255.255.255",
     )
-    config = FGConfig(addresses=[address])
-    restored = FGConfig.model_validate(config.model_dump())
+    config = FortiGateConfig(addresses=[address])
+    restored = FortiGateConfig.model_validate(config.model_dump())
     assert type(restored.addresses[0]) is FGAddress
     assert restored.model_dump() == config.model_dump()
     assert config.addresses[0].source_scope == source_scope("vdom", "tenant")

@@ -1,12 +1,12 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import sys
 
 from fwmigrate.analysis.objects.reference_graph import ReferenceGraphIndex, build_graph
 from fwmigrate.infrastructure.cache.analysis_cache import AnalysisCache
 from fwmigrate.vendors.fortigate.model.objects.address import FGAddress, FGAddressGroup
-from fwmigrate.vendors.fortigate.model.source import FGConfig
-from fwmigrate.vendors.fortigate.model.firewall.policy import FGPolicy
+from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
+from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
 from fwmigrate.vendors.fortigate.where_used import search_fortigate_where_used
 from fwmigrate.vendors.palo_alto.model.source import (
     PANAddress,
@@ -111,7 +111,7 @@ def test_analysis_cache_accounts_for_native_reference_graph_bytes() -> None:
 
 
 def test_fortigate_where_used_with_nested_and_cyclic_groups() -> None:
-    cfg = FGConfig(
+    cfg = FortiGateConfig(
         addresses=[
             FGAddress(name="web-1", vdom="v1", subnet="10.1.1.10/32"),
             FGAddress(name="web-1", vdom="v2", subnet="10.2.2.10/32"),
@@ -121,9 +121,9 @@ def test_fortigate_where_used_with_nested_and_cyclic_groups() -> None:
             FGAddressGroup(name="grp-outer", vdom="v1", members=["grp-inner"]),
             FGAddressGroup(name="grp-v2", vdom="v2", members=["web-1"]),
         ],
-        policies=[
-            FGPolicy(policy_id=10, name="allow-web", vdom="v1", srcaddr=["grp-outer"], dstaddr=["all"]),
-            FGPolicy(policy_id=20, name="allow-v2", vdom="v2", srcaddr=["grp-v2"], dstaddr=["all"]),
+        firewall_policies=[
+            FGFirewallPolicy(policy_id=10, name="allow-web", vdom="v1", srcaddr=["grp-outer"], dstaddr=["all"]),
+            FGFirewallPolicy(policy_id=20, name="allow-v2", vdom="v2", srcaddr=["grp-v2"], dstaddr=["all"]),
         ],
     )
 

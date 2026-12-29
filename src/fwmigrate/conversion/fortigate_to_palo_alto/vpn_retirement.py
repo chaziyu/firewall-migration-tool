@@ -17,7 +17,7 @@ def vpn_interfaces(source):
 
 def vpn_dependent_names(source):
     names = set(vpn_interfaces(source))
-    for sdwan in getattr(source, "sdwans", ()):
+    for sdwan in getattr(source, 'sdwan_settings', ()):
         vdom = sdwan.vdom or "root"
         members = [member for member in sdwan.members if (vdom, member.interface) in names]
         names.update((vdom, member.zone) for member in members if member.zone)
@@ -53,8 +53,8 @@ def apply_vpn_retirement(plan, source, derived=None):
         return any((vdom, value) in names or value == "any" and vdom in affected_vdoms
                    for value in values if value)
 
-    policies = {(p.vdom or "root", p.policy_id): p for p in getattr(source, "policies", ())}
-    central = {(p.vdom or "root", p.policy_id): p for p in getattr(source, "central_snat", ())}
+    policies = {(p.vdom or "root", p.policy_id): p for p in getattr(source, 'firewall_policies', ())}
+    central = {(p.vdom or "root", p.policy_id): p for p in getattr(source, 'central_snat_rules', ())}
     routes = {(r.vdom or "root", r.seq_num): r for r in getattr(source, "static_routes", ())
               if r.seq_num is not None}
     vips = {(v.vdom or "root", v.name): v for v in getattr(source, "vips", ())}

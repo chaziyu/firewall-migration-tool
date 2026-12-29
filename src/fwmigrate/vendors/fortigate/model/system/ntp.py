@@ -17,7 +17,7 @@ class FGNTPServerEntry(FGScopedSourceModel):
     ip_type: str | None = None
 
 
-class FGSystemNTP(FGScopedSourceModel):
+class FGNTPSettings(FGScopedSourceModel):
     vdom: str | None = "root"
     ntpsync: str | None = None
     type: str | None = None

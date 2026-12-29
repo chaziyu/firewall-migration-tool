@@ -42,7 +42,7 @@ class FGFSSOServer(FGScopedSourceModel):
     logon_timeout: str | None = None
 
 
-class FGFSSOPolling(FGScopedSourceModel):
+class FGFSSOPollingEntry(FGScopedSourceModel):
     id: int | None = None
     vdom: str | None = "root"
     status: str | None = None

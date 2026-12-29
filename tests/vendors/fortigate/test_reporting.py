@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import io
 
@@ -418,7 +418,7 @@ from fwmigrate.vendors.fortigate.extraction.coverage import build_typed_source_i
 from fwmigrate.vendors.fortigate.model.objects.address import FGMulticastAddress
 from fwmigrate.vendors.fortigate.model.firewall.multicast import FGMulticastPolicy
 from fwmigrate.vendors.fortigate.model.identity.fsso import FGFSSOServer
-from fwmigrate.vendors.fortigate.model.source import FGConfig
+from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.model.identity.fsso import FGFSSOGroup
 from fwmigrate.vendors.fortigate.model.identity.user import FGUserGroup
 
@@ -485,7 +485,7 @@ end
 
 
 def test_fsso_resolution_and_multicast_references_are_vdom_and_family_scoped():
-    config = FGConfig(
+    config = FortiGateConfig(
         fsso_servers=[FGFSSOServer(name="dc", vdom="root"), FGFSSOServer(name="dc", vdom="blue")],
         fsso_groups=[
             FGFSSOGroup(name="team", vdom="root", server_name="dc"),
@@ -540,7 +540,7 @@ def test_webfilter_parent_settings_preserve_known_unknown_and_unset_fields():
 end
 '''
     analysis = FortiGateSourceReporter().analyze_source(source)
-    profiles = {item.name: item for item in analysis.extracted.config.webfilter_profiles}
+    profiles = {item.name: item for item in analysis.extracted.config.web_filter_profiles}
     settings = profiles["populated"].ftgd_wf
     assert settings is not None
     assert settings.options == ["error-allow"]

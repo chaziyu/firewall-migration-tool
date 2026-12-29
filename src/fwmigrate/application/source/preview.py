@@ -16,7 +16,9 @@ from fwmigrate.source_reporting.identity import (
     certificate_metadata,
     identity_projection,
 )
-from fwmigrate.source_reporting.security_profiles import PROFILE_KEYS, apply_projection, profile_projection
+from fwmigrate.source_reporting.security_profiles import (
+    PROFILE_KEYS, apply_projection, fortigate_profile_collection, profile_projection,
+)
 from fwmigrate.source_reporting.web_report import normalize_web_report
 from fwmigrate.source_reporting.policy_relationships import (
     fortigate_relationships, fortigate_sdwan_consumers, palo_alto_relationships, supported_relationship_section,
@@ -240,7 +242,8 @@ class SourcePreviewService:
                 if vendor in PROFILE_SECTIONS:
                     config = entry.analysis.extracted.config if vendor == "fortigate" else entry.analysis.config
                     for key in ("certificates", *PROFILE_SECTIONS[vendor]):
-                        count = len(getattr(config, key))
+                        count = len(fortigate_profile_collection(config, key) if vendor == "fortigate"
+                                    else getattr(config, key))
                         if count:
                             deferred_sections[key] = count
                 report["deferred_sections"] = deferred_sections

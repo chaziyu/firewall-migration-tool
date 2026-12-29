@@ -5,7 +5,7 @@ from pydantic import Field
 from ..common.base import FGScopedSourceModel
 
 
-class FGSystemIKE(FGScopedSourceModel):
+class FGIKESettings(FGScopedSourceModel):
     dh_keypair_cache: str | None = None
     dh_keypair_count: int | None = None
     dh_keypair_throttle: str | None = None

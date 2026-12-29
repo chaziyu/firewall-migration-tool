@@ -13,7 +13,7 @@ from fwmigrate.analysis.traffic.policy_shared import (
     parse_port_specs,
     service_tokens_match,
 )
-from .model.source import FGConfig
+from .model.config import FortiGateConfig
 from .relationships.references.models import owned_vdom
 
 
@@ -21,7 +21,7 @@ def _fg_vdom_matches(item_vdom: str | None, target_vdom: str | None) -> bool:
     return item_vdom is not None and target_vdom is not None and item_vdom == target_vdom
 
 
-def _fg_build_indexes(config: FGConfig, vdom: str | None):
+def _fg_build_indexes(config: FortiGateConfig, vdom: str | None):
     addr_by_name: dict[str, list[Any]] = {}
     for addr in config.addresses:
         if _fg_vdom_matches(owned_vdom(addr), vdom):
@@ -159,7 +159,7 @@ def _fg_policy_record(pol: Any) -> dict[str, Any]:
 _FG_LOOKUP_CACHE = WeakConfigObjectCache()
 
 
-def _fg_build_lookup_bundle(config: FGConfig, vdom: str | None) -> dict[str, Any]:
+def _fg_build_lookup_bundle(config: FortiGateConfig, vdom: str | None) -> dict[str, Any]:
     cache = _FG_LOOKUP_CACHE.get_or_build(config, dict)
     vdom_key = (vdom or "").strip().lower()
     if vdom_key in cache:
@@ -260,7 +260,7 @@ def _fg_candidate_names(
 
 
 def evaluate_fortigate_policy_lookup(
-    config: FGConfig,
+    config: FortiGateConfig,
     *,
     vdom: str | None = None,
     src_iface: str = "any",
@@ -275,7 +275,7 @@ def evaluate_fortigate_policy_lookup(
 ) -> dict[str, Any]:
     """Evaluate FortiGate firewall policies top-to-bottom for a 5-tuple query."""
     if not vdom or vdom.lower() == "all":
-        scopes = {owned_vdom(policy) for policy in config.policies} - {None}
+        scopes = {owned_vdom(policy) for policy in config.firewall_policies} - {None}
         if len(scopes) > 1:
             return {"vendor": "fortigate", "matched": False, "action": "INDETERMINATE",
                     "reason": "Select a VDOM to evaluate policies in source order.",
@@ -335,7 +335,7 @@ def evaluate_fortigate_policy_lookup(
              or svc.icmptype is not None or svc.icmpcode is not None or svc.name.upper() not in svc_specs)
     } if packet_trace else set()
     matches: list[dict[str, Any]] = []
-    for pol in config.policies:
+    for pol in config.firewall_policies:
         if not _fg_vdom_matches(owned_vdom(pol), vdom):
             continue
         if (pol.status or "enable").lower() == "disable":

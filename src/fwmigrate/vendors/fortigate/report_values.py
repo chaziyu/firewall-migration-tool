@@ -58,7 +58,7 @@ def address_report_records(addresses, version=None):
 
 
 def policy_nat_entries(config, derived):
-    counts = Counter((item.vdom, item.policy_id) for item in config.policies)
+    counts = Counter((item.vdom, item.policy_id) for item in config.firewall_policies)
     grouped = defaultdict(list)
     for item in derived.nat:
         grouped[(item.vdom, item.policy_id)].append(item)

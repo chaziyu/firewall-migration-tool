@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Callable, Iterable
 
-from ...model.source import FGConfig
+from ...model.config import FortiGateConfig
 from ...model.common.scope import FGSourceScope, source_scope
 from .models import owned_vdom, reference_scope_for
 
@@ -21,7 +21,7 @@ from .models import (
 
 
 def collect_broken_references(
-    config: FGConfig,
+    config: FortiGateConfig,
     *,
     index: ReferenceIndex | None = None,
     on_reference: Callable[[str, str], None] | None = None,
@@ -224,7 +224,7 @@ def collect_broken_references(
     # Policies
     # --------------------------------------------------------------
 
-    for rule in config.central_snat:
+    for rule in config.central_snat_rules:
         for field, kinds in (("orig_addr", ipv4_address_like), ("dst_addr", ipv4_address_like),
                              ("orig_addr6", (ReferenceKind.ADDRESS6, ReferenceKind.ADDRESS_GROUP6)),
                              ("dst_addr6", (ReferenceKind.ADDRESS6, ReferenceKind.ADDRESS_GROUP6)),
@@ -234,7 +234,7 @@ def collect_broken_references(
             check(source_kind="central_snat", vdom=rule.vdom, source_name=str(rule.policy_id),
                   source_field=field, names=getattr(rule, field) or (), kinds=kinds)
 
-    for policy in config.policies:
+    for policy in config.firewall_policies:
         source_name = (
             policy.name
             or (
@@ -684,7 +684,7 @@ def collect_broken_references(
     # VPN
     # --------------------------------------------------------------
 
-    for rule in config.fortigate_auth_rules:
+    for rule in config.authentication_rules:
         for field in ("active_auth_method", "sso_auth_method"):
             scheme = getattr(rule, field)
             if scheme:
@@ -734,7 +734,7 @@ def collect_broken_references(
     # SD-WAN
     # --------------------------------------------------------------
 
-    for sdwan in (*config.sdwans, *config.virtual_wan_links):
+    for sdwan in (*config.sdwan_settings, *config.virtual_wan_links):
         for member in sdwan.members:
             source_name = (
                 str(member.seq_num)
@@ -862,7 +862,7 @@ def collect_broken_references(
                 kinds=(ReferenceKind.INTERFACE,),
             )
 
-    for group in config.vip_groups6:
+    for group in config.vip_groups_ipv6:
         check(
             source_kind="vip_group6", vdom=group.vdom, source_name=group.name,
             source_field="members", names=group.members, kinds=(ReferenceKind.VIP6,),

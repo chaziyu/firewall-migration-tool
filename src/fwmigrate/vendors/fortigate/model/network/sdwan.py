@@ -172,7 +172,7 @@ class FGSDWANService(BaseModel):
     )
 
 
-class FGSDWAN(BaseModel):
+class FGSDWANSettings(BaseModel):
     vdom: str | None = "root"
 
     status: str | None = None

@@ -54,7 +54,7 @@ def static_route_zones(route: FGStaticRoute, config) -> list[str]:
         return []
     if route.device in {"virtual-wan-link", "sdwan"}:
         return ["virtual-wan-link"]
-    for sdwan in config.sdwans:
+    for sdwan in config.sdwan_settings:
         if (sdwan.vdom or "root") == (route.vdom or "root"):
             if any(member.zone == route.device for member in sdwan.members):
                 return [route.device]

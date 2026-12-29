@@ -30,7 +30,7 @@ class FGSessionTTLPort(FGScopedSourceModel):
     vdom: str | None = "root"
 
 
-class FGSystemGlobal(FGScopedSourceModel):
+class FGGlobalSettings(FGScopedSourceModel):
     snat_route_change: str | None = None
     auth_ike_saml_port: int | None = None
     sslvpn_web_mode: str | None = None

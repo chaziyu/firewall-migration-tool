@@ -3,7 +3,7 @@ from __future__ import annotations
 from ..common.base import FGScopedSourceModel
 
 
-class FGSyslogSetting(FGScopedSourceModel):
+class FGSyslogSettings(FGScopedSourceModel):
     syslog_name: str = "syslogd"
     vdom: str | None = "root"
     status: str | None = None

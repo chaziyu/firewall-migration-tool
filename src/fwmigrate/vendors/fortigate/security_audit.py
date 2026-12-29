@@ -16,7 +16,7 @@ from fwmigrate.analysis.objects.ip_match import weak_crypto_findings
 from .derived import DerivedViews
 from .exposure_context import ExposureContext, all_addresses, enabled, ip_token, port_bounds
 from .extraction.source_metadata import FortiGateSourceMetadata
-from .model.source import FGConfig
+from .model.config import FortiGateConfig
 from .relationships.references.models import owned_vdom
 from .relationships.references import ReferenceIndex, collect_broken_references
 from .fortios.predefined_services import is_predefined_service_reference
@@ -36,7 +36,7 @@ _INSPECTION_FIELDS = (
 )
 
 
-def _policy_has_profile(pol: Any, config: FGConfig) -> bool:
+def _policy_has_profile(pol: Any, config: FortiGateConfig) -> bool:
     # UTM enable alone, stale profile fields and certificate inspection alone
     # do not establish active threat inspection.
     if not enabled(pol.utm_status):
@@ -102,13 +102,13 @@ def _broad_severity(pol: Any, context: ExposureContext) -> str:
     return "Medium" if _direction(pol, context) in {"outbound", "internal", "vpn"} else "High"
 
 
-def _potential_shadowing(config: FGConfig, *, fortios_version: str | None = None) -> list[dict[str, str]]:
+def _potential_shadowing(config: FortiGateConfig, *, fortios_version: str | None = None) -> list[dict[str, str]]:
     # Only evaluate a preceding unrestricted, always-on allow with the same
     # explicit interface sets. This is a review candidate, not proof of shadowing
     # (VIP precedence, runtime match conditions and unsupported fields matter).
     earlier = {}
     findings = []
-    for pol in config.policies:
+    for pol in config.firewall_policies:
         if _is_disabled(pol.status) or not pol.srcintf or not pol.dstintf:
             continue
         if owned_vdom(pol) is None:
@@ -153,7 +153,7 @@ def _preview_names(names: list[str], limit: int = 8) -> str:
 
 
 def inspect_fortigate_certificates(
-    config: FGConfig,
+    config: FortiGateConfig,
     *,
     now: datetime | None = None,
 ) -> list[dict[str, Any]]:
@@ -197,9 +197,9 @@ def inspect_fortigate_certificates(
     return rows
 
 
-def find_fortigate_exposure(config: FGConfig) -> list[dict[str, Any]]:
+def find_fortigate_exposure(config: FortiGateConfig) -> list[dict[str, Any]]:
     """Report configured firewall management risk, not confirmed Internet exposure."""
-    global_cfg = config.system_global[0] if config.system_global else None
+    global_cfg = config.global_settings[0] if config.global_settings else None
     port_map = {
         "HTTP": int(global_cfg.admin_port if global_cfg and global_cfg.admin_port else 80),
         "HTTPS": int(global_cfg.admin_sport if global_cfg and global_cfg.admin_sport else 443),
@@ -252,7 +252,7 @@ def find_fortigate_exposure(config: FGConfig) -> list[dict[str, Any]]:
     return findings
 
 
-def find_fortigate_inbound_nat_risks(config: FGConfig) -> list[dict[str, Any]]:
+def find_fortigate_inbound_nat_risks(config: FortiGateConfig) -> list[dict[str, Any]]:
     """One configuration review row per public VIP, never a listener inventory."""
     context = ExposureContext(config)
     findings = []
@@ -272,7 +272,7 @@ def find_fortigate_inbound_nat_risks(config: FGConfig) -> list[dict[str, Any]]:
         if bound is not None and (not context.active(bound) or context.role(bound) == "internal"):
             continue
         bound_names = context.names(bound) if bound is not None else {extintf}
-        policies = [p for p in config.policies
+        policies = [p for p in config.firewall_policies
                     if owned_vdom(p) == vdom and not _is_disabled(p.status)
                     and str(p.action or "").lower() == "accept" and not enabled(p.dstaddr_negate)
                     and context.vip_matches(vdom, vip.name, p.dstaddr)
@@ -325,11 +325,11 @@ def find_fortigate_inbound_nat_risks(config: FGConfig) -> list[dict[str, Any]]:
 
 
 def evaluate_fortigate_posture(
-    config: FGConfig,
+    config: FortiGateConfig,
     *,
     metadata: FortiGateSourceMetadata | None = None,
 ) -> dict[str, str]:
-    """Infer Internet connectivity and local disk / log storage posture from explicit FGConfig."""
+    """Infer Internet connectivity and local disk / log storage posture from explicit FortiGateConfig."""
     has_default = False
     is_sdwan_default = False
     for rt in config.static_routes:
@@ -361,7 +361,7 @@ def evaluate_fortigate_posture(
         not _is_disabled(pol.status)
         and str(pol.action or "").strip().upper() == "ACCEPT"
         and str(pol.nat or "").strip().lower() == "enable"
-        for pol in config.policies
+        for pol in config.firewall_policies
     )
 
     has_public_vip = any(
@@ -376,7 +376,7 @@ def evaluate_fortigate_posture(
 
     has_public_dns = any(
         is_public_ip(dns.primary) or is_public_ip(dns.secondary)
-        for dns in config.system_dns
+        for dns in config.dns_settings
     )
 
     signals: list[str] = []
@@ -411,7 +411,7 @@ def evaluate_fortigate_posture(
     model = str((metadata.hardware_model if metadata else None) or "Unknown")
     disk_present = bool(config.log_disk_settings)
     disk_enabled = any(not _is_disabled(d.status) for d in config.log_disk_settings)
-    has_sys_storage = bool(config.system_storages)
+    has_sys_storage = bool(config.system_storage_entries)
 
     remote_log_targets: list[str] = []
     if any(not _is_disabled(s.status) and s.status is not None for s in config.syslog_settings):
@@ -466,7 +466,7 @@ def _parse_fg_onetime_end(end_str: str | None) -> datetime | None:
 
 
 def analyze_fortigate_hygiene(
-    config: FGConfig,
+    config: FortiGateConfig,
     *,
     now: datetime | None = None,
     references: ReferenceIndex | None = None,
@@ -486,7 +486,7 @@ def analyze_fortigate_hygiene(
     # Treat unresolved/ambiguous names conservatively as referenced as well.
     collect_broken_references(config, index=references, on_reference=_ref)
 
-    for pol in config.policies:
+    for pol in config.firewall_policies:
         vdom = owned_vdom(pol)
         for tok in (*(pol.srcaddr or ()), *(pol.dstaddr or ()), *(pol.srcaddr6 or ()), *(pol.dstaddr6 or ()), *(pol.service or ()), *(pol.poolname or ()), *(pol.poolname6 or ())):
             _ref(vdom, tok)
@@ -502,7 +502,7 @@ def analyze_fortigate_hygiene(
         if pp.schedule:
             _ref(vdom, pp.schedule)
 
-    for snat in config.central_snat:
+    for snat in config.central_snat_rules:
         vdom = owned_vdom(snat)
         for tok in (*(snat.orig_addr or ()), *(snat.orig_addr6 or ()), *(snat.dst_addr or ()), *(snat.dst_addr6 or ()), *(snat.nat_ippool or ()), *(snat.nat_ippool6 or ())):
             _ref(vdom, tok)
@@ -536,11 +536,11 @@ def analyze_fortigate_hygiene(
         _ref(owned_vdom(phase1), phase1.ipv4_split_include)
         _ref(owned_vdom(phase1), phase1.ipv4_split_exclude)
 
-    for rule in config.fortigate_auth_rules:
+    for rule in config.authentication_rules:
         for name in (*(rule.srcaddr or ()), *(rule.dstaddr or ())):
             _ref(owned_vdom(rule), name)
 
-    for sdwan in config.sdwans:
+    for sdwan in config.sdwan_settings:
         for service in sdwan.services:
             for name in (*service.src, *service.dst):
                 _ref(owned_vdom(sdwan), name)
@@ -599,7 +599,7 @@ def analyze_fortigate_hygiene(
     disabled_count = broad_count = extra_count = 0
     context = ExposureContext(config)
 
-    for pol in config.policies:
+    for pol in config.firewall_policies:
         pid = pol.policy_id if pol.policy_id is not None else "?"
         label = f"#{pid} {pol.name or '-'} ({owned_vdom(pol) or 'unknown'})"
         if _is_disabled(pol.status):
@@ -672,11 +672,11 @@ def analyze_fortigate_hygiene(
 
 
 def run_fortigate_quick_audit(
-    config: FGConfig,
+    config: FortiGateConfig,
     hygiene: dict[str, Any] | None = None,
     *, fortios_version: str | None = None,
 ) -> dict[str, Any]:
-    """Summarize high/medium/info security audit findings from FGConfig."""
+    """Summarize high/medium/info security audit findings from FortiGateConfig."""
     broad_high: list[str] = []
     broad_medium: list[str] = []
     no_profile: list[str] = []
@@ -686,7 +686,7 @@ def run_fortigate_quick_audit(
     unlogged: list[str] = []
     disabled_pols: list[str] = []
 
-    for pol in config.policies:
+    for pol in config.firewall_policies:
         pid = pol.policy_id if pol.policy_id is not None else "?"
         label = f"#{pid} {pol.name or '-'}"
         if _is_disabled(pol.status):
@@ -769,16 +769,16 @@ def run_fortigate_quick_audit(
     pp_disabled = (bool(password_policy) and all(str(p.status or ("disable" if password_default_disabled else "")).lower() == "disable" for p in password_policy)
                    or not password_policy and password_default_disabled)
     lock_thresh = next(
-        (g.admin_lockout_threshold for g in config.system_global if g.admin_lockout_threshold is not None),
+        (g.admin_lockout_threshold for g in config.global_settings if g.admin_lockout_threshold is not None),
         None,
     )
     lock_dur = next(
-        (g.admin_lockout_duration for g in config.system_global if g.admin_lockout_duration is not None),
+        (g.admin_lockout_duration for g in config.global_settings if g.admin_lockout_duration is not None),
         None,
     )
     eff_thresh = 3 if lock_thresh is None else lock_thresh
     eff_dur = 60 if lock_dur is None else lock_dur
-    lockout_weak = bool(config.system_global) and (eff_thresh == 0 or eff_thresh > 10 or eff_dur == 0)
+    lockout_weak = bool(config.global_settings) and (eff_thresh == 0 or eff_thresh > 10 or eff_dur == 0)
 
     context = ExposureContext(config)
     internal_public_mgmt = [
@@ -846,7 +846,7 @@ def run_fortigate_quick_audit(
 
 
 def build_fortigate_security_audit(
-    config: FGConfig,
+    config: FortiGateConfig,
     derived: DerivedViews,
     *,
     metadata: FortiGateSourceMetadata | None = None,

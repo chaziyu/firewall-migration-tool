@@ -353,7 +353,7 @@ def _dhcp_child_rows(
 
 
 def _dhcp6_server_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    for item in context.config.dhcp6_servers:
+    for item in context.config.dhcp_servers_ipv6:
         yield {
             "ID": item.id, "VDOM": item.vdom, "Interface": item.interface, "Status": item.status,
             "Subnet": item.subnet, "IP Mode": item.ip_mode, "Prefix Mode": item.prefix_mode,
@@ -369,7 +369,7 @@ def _dhcp6_server_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterat
 
 
 def _ipam_pool_rows(context: _ExcelContext, headers: Sequence[str]):
-    for ipam in context.config.system_ipam:
+    for ipam in context.config.ipam_settings:
         for pool in ipam.pools:
             yield {"Name": pool.name, "Subnet": pool.subnet, "Description": pool.description,
                    "Exclusions": [item.model_dump(mode="json") for item in pool.exclusions],
@@ -377,7 +377,7 @@ def _ipam_pool_rows(context: _ExcelContext, headers: Sequence[str]):
 
 
 def _ipam_rule_rows(context: _ExcelContext, headers: Sequence[str]):
-    for ipam in context.config.system_ipam:
+    for ipam in context.config.ipam_settings:
         for rule in ipam.rules:
             yield {"Name": rule.name, "Device": rule.device, "Interface": rule.interface, "Role": rule.role,
                    "DHCP": rule.dhcp, "Pool": rule.pool, "Pool Resolution": resolve_ipam_pool(ipam, rule.pool),

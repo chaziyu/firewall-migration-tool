@@ -72,4 +72,4 @@ def extract_internet_service_custom(tree: SectionIndex, config: InternetServiceC
                     entry_attrs["port_ranges"] = port_ranges
                     entries.append(FGInternetServiceCustomEntry(**entry_attrs))
         attributes["entries"] = entries
-        config.internet_service_custom.append(FGInternetServiceCustom(**attributes))
+        config.custom_internet_services.append(FGInternetServiceCustom(**attributes))

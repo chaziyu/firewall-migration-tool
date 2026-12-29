@@ -6,19 +6,19 @@ from typing import TYPE_CHECKING
 
 from ...model.system.email import FGEmailAlertSettings, FGEmailServer
 from ...model.certificates.kerberos import FGKerberosKeytab
-from ...model.system.ntp import FGSystemNTP, FGNTPServerEntry
+from ...model.system.ntp import FGNTPSettings, FGNTPServerEntry
 from ...model.logging.netflow import FGSystemNetflow, FGNetflowCollector
-from ...model.system.ha import FGSystemHA, FGHAMgmtInterface
+from ...model.system.ha import FGHASettings, FGHAMgmtInterface
 from ...model.system.snmp import FGSNMPCommunity, FGSNMPCommunityHost, FGSNMPUser
 from ...model.identity.ldap import FGLDAPServer
 from ...model.identity.radius import FGRADIUSServer
 from ...model.identity.tacacs import FGTACACSServer
-from ...model.identity.fsso import FGFSSOServer, FGFSSOPolling
+from ...model.identity.fsso import FGFSSOServer, FGFSSOPollingEntry
 from ...model.identity.fortitoken import FGFortiToken
-from ...model.logging.syslog import FGSyslogSetting
-from ...model.logging.settings import FGLogDiskSetting
-from ...model.identity.user import FGUserGuest
-from ...model.logging.fortianalyzer import FGFortiAnalyzerSetting
+from ...model.logging.syslog import FGSyslogSettings
+from ...model.logging.settings import FGLogDiskSettings
+from ...model.identity.user import FGGuestUser
+from ...model.logging.fortianalyzer import FGFortiAnalyzerSettings
 from ...nodes import ConfigNode
 from ...model.common.scope import source_scope
 from ..common import (
@@ -67,14 +67,14 @@ def _extract_system_netflow(tree, config):
             attrs = source_model_kwargs(evaluation, model_type=FGNetflowCollector)
             _assign_numeric_id(attrs, name)
             values.setdefault("collectors", []).append(FGNetflowCollector(**attrs))
-        config.system_netflow.append(FGSystemNetflow(**values))
+        config.netflow_settings.append(FGSystemNetflow(**values))
 
 def _extract_system_ntp(tree, config):
     path = "system ntp"
-    items = list(getattr(config, "system_ntp", ()))
+    items = list(getattr(config, 'ntp_settings', ()))
     for source in iter_section_configs(tree, path):
         evaluation = evaluate_config(path, source.config)
-        values = source_model_kwargs(evaluation, model_type=FGSystemNTP, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
+        values = source_model_kwargs(evaluation, model_type=FGNTPSettings, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         values["key_configured"] = _secret_present(source.config, "key")
         values["raw_extra"].pop("key", None)
         ntpserver = get_child_config(source.config, "ntpserver")
@@ -87,14 +87,14 @@ def _extract_system_ntp(tree, config):
                 child_values["key_configured"] = _secret_present(edit, "key")
                 child_values["raw_extra"].pop("key", None)
                 values["ntpservers"].append(FGNTPServerEntry(**child_values))
-        items.append(FGSystemNTP(**values))
-    config.system_ntp = tuple(items)
+        items.append(FGNTPSettings(**values))
+    config.ntp_settings = tuple(items)
 
 def _extract_system_ha(tree, config):
     path = "system ha"
     for source in iter_section_configs(tree, path):
         evaluation = evaluate_config(path, source.config)
-        values = source_model_kwargs(evaluation, model_type=FGSystemHA, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
+        values = source_model_kwargs(evaluation, model_type=FGHASettings, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         values["password_configured"] = _secret_present(source.config, "password")
         values["raw_extra"].pop("password", None)
         mgmt_interfaces = get_child_config(source.config, "ha-mgmt-interfaces")
@@ -105,7 +105,7 @@ def _extract_system_ha(tree, config):
                 child_values = source_model_kwargs(child_eval, model_type=FGHAMgmtInterface)
                 _assign_numeric_id(child_values, edit.name)
                 values["ha_mgmt_interfaces"].append(FGHAMgmtInterface(**child_values))
-        config.ha_config.append(FGSystemHA(**values))
+        config.ha_settings.append(FGHASettings(**values))
 
 def _extract_snmp_communities(tree, config):
     path = "system snmp community"
@@ -188,11 +188,11 @@ def _extract_fsso_pollings(tree, config):
     path = "user fsso-polling"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGFSSOPolling, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
+        values = source_model_kwargs(evaluation, model_type=FGFSSOPollingEntry, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         _assign_numeric_id(values, source.edit.name)
         values["password_configured"] = _secret_present(source.edit, "password")
         values["raw_extra"].pop("password", None)
-        config.fsso_pollings.append(FGFSSOPolling(**values))
+        config.fsso_polling_entries.append(FGFSSOPollingEntry(**values))
 
 def _extract_fortitokens(tree, config):
     path = "user fortitoken"
@@ -209,35 +209,35 @@ def _extract_fortitokens(tree, config):
 def _extract_syslog_setting(tree, config, path: str, syslog_name: str):
     for source in iter_section_configs(tree, path):
         evaluation = evaluate_config(path, source.config)
-        values = source_model_kwargs(evaluation, model_type=FGSyslogSetting, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
+        values = source_model_kwargs(evaluation, model_type=FGSyslogSettings, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         values["syslog_name"] = syslog_name
-        config.syslog_settings.append(FGSyslogSetting(**values))
+        config.syslog_settings.append(FGSyslogSettings(**values))
 
 def _extract_log_disk_settings(tree, config):
     path = "log disk setting"
     for source in iter_section_configs(tree, path):
         evaluation = evaluate_config(path, source.config)
-        values = source_model_kwargs(evaluation, model_type=FGLogDiskSetting, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
+        values = source_model_kwargs(evaluation, model_type=FGLogDiskSettings, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         values["upload_password_configured"] = _secret_present(source.config, "uploadpass")
         values["raw_extra"].pop("uploadpass", None)
-        config.log_disk_settings.append(FGLogDiskSetting(**values))
+        config.log_disk_settings.append(FGLogDiskSettings(**values))
 
 def _extract_guest_users(tree, config):
     path = "user guest"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGUserGuest, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
+        values = source_model_kwargs(evaluation, model_type=FGGuestUser, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["id"] = source.edit.name
         values["password_configured"] = _secret_present(source.edit, "password")
         values["raw_extra"].pop("password", None)
-        config.guest_users.append(FGUserGuest(**values))
+        config.guest_users.append(FGGuestUser(**values))
 
 def _extract_fortianalyzer_setting(tree, config, path: str, target_name: str):
     for source in iter_section_configs(tree, path):
         evaluation = evaluate_config(path, source.config)
-        values = source_model_kwargs(evaluation, model_type=FGFortiAnalyzerSetting, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
+        values = source_model_kwargs(evaluation, model_type=FGFortiAnalyzerSettings, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         values["target_name"] = target_name
-        config.fortianalyzer_settings.append(FGFortiAnalyzerSetting(**values))
+        config.fortianalyzer_settings.append(FGFortiAnalyzerSettings(**values))
 
 
 def _extract_email_settings(tree, config):

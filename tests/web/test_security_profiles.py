@@ -1,4 +1,4 @@
-"""Synthetic source-to-drawer contracts for configured profile usage."""
+﻿"""Synthetic source-to-drawer contracts for configured profile usage."""
 
 import io
 
@@ -121,12 +121,12 @@ def test_fortigate_duplicate_and_vdom_scope_do_not_cross_link():
     from fwmigrate.source_reporting.security_profiles import profile_projection
     from fwmigrate.vendors.fortigate.derived import build_derived_views
     from fwmigrate.vendors.fortigate.model.security.ips import FGIPSSensor
-    from fwmigrate.vendors.fortigate.model.firewall.policy import FGPolicy
-    from fwmigrate.vendors.fortigate.model.source import FGConfig
+    from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
+    from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 
-    config = FGConfig(
+    config = FortiGateConfig(
         ips_sensors=[FGIPSSensor(name="same", vdom=vdom) for vdom in ("a", "a", "b", "global")],
-        policies=[FGPolicy(policy_id=1, ips_sensor="same", vdom=vdom) for vdom in ("a", "b")],
+        firewall_policies=[FGFirewallPolicy(policy_id=1, ips_sensor="same", vdom=vdom) for vdom in ("a", "b")],
     )
     rows = profile_projection("fortigate", config, build_derived_views(config))
     assert rows["policies"][0]["profile_dependencies"][0]["status"] == "Ambiguous"

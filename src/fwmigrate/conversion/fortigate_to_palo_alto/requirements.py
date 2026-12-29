@@ -21,7 +21,7 @@ def build_mapping_requirements(config, derived, *, include_configuration=False, 
             views = getattr(derived, 'services', None)
             vdoms.update(item.vdom or 'root' for item in (
                 *getattr(views, 'services', ()), *getattr(views, 'groups', ()),
-                *getattr(config, 'policies', ()), *getattr(config, 'vips', ())))
+                *getattr(config, 'firewall_policies', ()), *getattr(config, 'vips', ())))
         if planning_scope != 'services':
             vdoms.update(item.vdom or 'root' for family in ('addresses', 'address_groups')
                          for item in getattr(config, family, ()))
@@ -103,7 +103,7 @@ def build_mapping_requirements(config, derived, *, include_configuration=False, 
             need(vdom, server.interface, "interface", "dhcp_server",
                  ("dhcp_server", vdom, identity), "target_interface")
 
-    for policy_index, policy in enumerate(getattr(config, "policies", ())):
+    for policy_index, policy in enumerate(getattr(config, 'firewall_policies', ())):
         vdom = policy.vdom or "root"
         need_vdom(vdom, "vsys")
         identity = policy.policy_id if policy.policy_id is not None else policy.name or policy_index
@@ -127,7 +127,7 @@ def build_mapping_requirements(config, derived, *, include_configuration=False, 
             need(vdom, route.device, "interface", "static_route",
                  ("static_route", vdom, identity), "target_interface")
 
-    policies = {(item.vdom or "root", item.policy_id): item for item in getattr(config, "policies", ())}
+    policies = {(item.vdom or "root", item.policy_id): item for item in getattr(config, 'firewall_policies', ())}
     for nat in getattr(derived, "nat", ()):
         vdom = getattr(nat, "vdom", None) or "root"
         need_vdom(vdom, "vsys")
@@ -147,7 +147,7 @@ def build_mapping_requirements(config, derived, *, include_configuration=False, 
                 if (vdom, egress) not in zone_names:
                     need(vdom, egress, "interface", "source_nat", consumer, "target_interface")
 
-    for nat in getattr(config, "central_snat", ()):
+    for nat in getattr(config, 'central_snat_rules', ()):
         if nat.status == "disable":
             continue
         vdom = nat.vdom or "root"
@@ -272,7 +272,7 @@ def build_mapping_requirements(config, derived, *, include_configuration=False, 
         "required_zone_keys": [(item["source_vdom"], item["source_zone"]) for item in zones],
         "policy_interface_references": sorted({
             name
-            for policy in getattr(config, "policies", ())
+            for policy in getattr(config, 'firewall_policies', ())
             for name in (*(policy.srcintf or ()), *(policy.dstintf or ()))
         }),
         "optional": optional,

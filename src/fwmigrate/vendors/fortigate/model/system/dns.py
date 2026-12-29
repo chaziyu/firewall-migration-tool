@@ -17,7 +17,7 @@ class FGDNSDatabaseEntry(FGScopedSourceModel):
     canonical_name: str | None = None
 
 
-class FGSystemDNS(FGScopedSourceModel):
+class FGDNSSettings(FGScopedSourceModel):
     vdom: str | None = "root"
     primary: str | None = None
     secondary: str | None = None

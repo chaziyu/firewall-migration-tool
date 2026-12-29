@@ -5,7 +5,8 @@ from importlib import import_module
 _EXPORTS = {
     'DerivedViews': ('.derived', 'DerivedViews'),
     'ExtractionResult': ('.extraction.result', 'ExtractionResult'),
-    'FGConfig': ('.model.source', 'FGConfig'),
+    'FortiGateConfig': ('.model.config', 'FortiGateConfig'),
+    'FGConfig': ('.model.config', 'FortiGateConfig'),
     'build_derived_views': ('.derived', 'build_derived_views'),
     'export_excel': ('.export', 'export_excel'),
     'extract_fortigate_config': ('.extraction.extractor', 'extract_fortigate_config'),

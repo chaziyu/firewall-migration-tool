@@ -7,7 +7,7 @@ from typing import Any
 
 from fwmigrate.analysis.objects.ip_match import weak_crypto_findings
 from .derived import DerivedViews
-from .model.source import FGConfig
+from .model.config import FortiGateConfig
 
 
 def _vdom_of(item: Any) -> str:
@@ -284,7 +284,7 @@ def _inspect_tunnel(
     }
 
 
-def build_fortigate_vpn_inspector(config: FGConfig, derived: DerivedViews) -> list[dict[str, Any]]:
+def build_fortigate_vpn_inspector(config: FortiGateConfig, derived: DerivedViews) -> list[dict[str, Any]]:
     """Build stitched 4-layer VPN inspector rows for all FortiGate IPsec tunnels."""
     if not config.ipsec_phase1 and not config.ipsec_policy_phase1:
         return []
@@ -301,7 +301,7 @@ def build_fortigate_vpn_inspector(config: FGConfig, derived: DerivedViews) -> li
 
     policies_by_interface: dict[tuple[str, str], dict[int, Any]] = {}
     policies_by_tunnel: dict[tuple[str, str], dict[int, Any]] = {}
-    for position, policy in enumerate(config.policies):
+    for position, policy in enumerate(config.firewall_policies):
         vdom = _vdom_of(policy)
         for name in (*(policy.srcintf or ()), *(policy.dstintf or ())):
             policies_by_interface.setdefault((vdom, name), {})[position] = policy
@@ -309,7 +309,7 @@ def build_fortigate_vpn_inspector(config: FGConfig, derived: DerivedViews) -> li
             policies_by_tunnel.setdefault((vdom, policy.vpntunnel), {})[position] = policy
 
     csnat_by_interface: dict[tuple[str, str], dict[int, Any]] = {}
-    for position, item in enumerate(config.central_snat):
+    for position, item in enumerate(config.central_snat_rules):
         for name in item.dstintf or ():
             csnat_by_interface.setdefault((_vdom_of(item), name), {})[position] = item
 

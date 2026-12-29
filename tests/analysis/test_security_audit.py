@@ -1,4 +1,4 @@
-"""Tests for Phase 2 Security Audit, Certificate Inspector, Exposure Probe, Posture, Hygiene, and HTML Report."""
+﻿"""Tests for Phase 2 Security Audit, Certificate Inspector, Exposure Probe, Posture, Hygiene, and HTML Report."""
 
 from __future__ import annotations
 
@@ -303,23 +303,23 @@ end
 
 
 def test_fortigate_audit_review_candidates_and_consistent_severity():
-    from fwmigrate.vendors.fortigate.model.source import FGConfig
-    from fwmigrate.vendors.fortigate.model.firewall.policy import FGPolicy
+    from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
+    from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
     from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
     from fwmigrate.vendors.fortigate.model.objects.address import FGAddress
     from fwmigrate.vendors.fortigate.model.vpn.ipsec import FGIPsecPhase1
     from fwmigrate.vendors.fortigate.security_audit import analyze_fortigate_hygiene, run_fortigate_quick_audit
 
-    config = FGConfig(
+    config = FortiGateConfig(
         interfaces=[FGInterface(name="lan", role="lan"), FGInterface(name="wan1", role="wan")],
         addresses=[FGAddress(name="FABRIC_DEVICE"), FGAddress(name="candidate")],
-        policies=[
-            FGPolicy(policy_id=50, srcintf=["lan"], dstintf=["wan1"], srcaddr=["all"], dstaddr=["all"],
+        firewall_policies=[
+            FGFirewallPolicy(policy_id=50, srcintf=["lan"], dstintf=["wan1"], srcaddr=["all"], dstaddr=["all"],
                      service=["ALL"], schedule="always", action="accept"),
-            FGPolicy(policy_id=1, srcintf=["lan"], dstintf=["wan1"], srcaddr=["all"], dstaddr=["candidate"],
+            FGFirewallPolicy(policy_id=1, srcintf=["lan"], dstintf=["wan1"], srcaddr=["all"], dstaddr=["candidate"],
                      service=["ALL"], schedule="always", raw_extra={"uuid": "fixture"}),
-            FGPolicy(policy_id=2, status="disable", action="accept"),
-            FGPolicy(policy_id=3, srcintf=["lan"], dstintf=["wan1"], srcaddr=["all"], dstaddr=["all"],
+            FGFirewallPolicy(policy_id=2, status="disable", action="accept"),
+            FGFirewallPolicy(policy_id=3, srcintf=["lan"], dstintf=["wan1"], srcaddr=["all"], dstaddr=["all"],
                      service=["ALL"], action="accept", srcaddr_negate="enable"),
         ],
         ipsec_phase1=[FGIPsecPhase1(name="legacy"), FGIPsecPhase1(name="modern", ike_version="2")],
@@ -336,11 +336,11 @@ def test_fortigate_audit_review_candidates_and_consistent_severity():
 
 
 def test_fortigate_grouped_audit_returns_every_affected_object():
-    from fwmigrate.vendors.fortigate.model.source import FGConfig
+    from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
     from fwmigrate.vendors.fortigate.model.vpn.ipsec import FGIPsecPhase1
     from fwmigrate.vendors.fortigate.security_audit import run_fortigate_quick_audit
 
-    cfg = FGConfig(ipsec_phase1=[FGIPsecPhase1(name=f"vpn-{i}") for i in range(12)])
+    cfg = FortiGateConfig(ipsec_phase1=[FGIPsecPhase1(name=f"vpn-{i}") for i in range(12)])
     audit = run_fortigate_quick_audit(cfg, fortios_version="7.2.11")
     row = next(row for row in audit["findings"] if row["category"] == "Legacy IKEv1")
     assert row["count"] == len(row["affected_items"]) == 12

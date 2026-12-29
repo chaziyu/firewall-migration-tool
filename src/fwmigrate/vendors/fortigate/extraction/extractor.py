@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from time import perf_counter
 
-from ..model.source import FGConfig
+from ..model.config import FortiGateConfig
 from ..nodes import FortiGateConfigTree
 from fwmigrate.source_reporting.metrics import SourceReportMetrics
 
@@ -60,7 +60,7 @@ def extract_fortigate_config(
     FortiOS defaults, or target-vendor conversion occurs here.
     """
 
-    source = FGConfig()
+    source = FortiGateConfig()
     try:
         if metrics is None:
             index = SectionIndex.build(tree)

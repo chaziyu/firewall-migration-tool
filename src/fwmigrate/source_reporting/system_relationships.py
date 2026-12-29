@@ -51,7 +51,7 @@ def fortigate_system_relationships(config, index, section, object_id):
         interface_names[iface.name].append(iface)
     edges = []
     if section == "ha_config":
-        owner = _one(config.ha_config, lambda item, i: fortigate_owner_id(section, item, i), object_id)
+        owner = _one(config.ha_settings, lambda item, i: fortigate_owner_id(section, item, i), object_id)
         assignments = [
             *[("Heartbeat interfaces", "hbdev", name, "Configured priority: " + priority if priority is not None else "Priority not reported")
               for name, priority in heartbeat_pairs(owner.hbdev)],

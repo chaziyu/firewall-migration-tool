@@ -18,7 +18,7 @@ from fwmigrate.analysis.traffic.route_lookup import (
 )
 from fwmigrate.vendors.cisco_asa.derived import ASADerivedViews
 from fwmigrate.vendors.cisco_asa.model.source import CiscoASAConfig
-from fwmigrate.vendors.fortigate.model.source import FGConfig
+from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.relationships.references.models import owned_vdom
 from fwmigrate.vendors.fortigate.exposure_context import ExposureContext
 from fwmigrate.vendors.fortigate.transform.nat import nat_modes
@@ -57,7 +57,7 @@ def _bare_ip(val: str | None) -> str:
     return s.strip()
 
 
-def _fg_interface_aliases(config: FGConfig, vdom: str | None) -> dict[str, list[str]]:
+def _fg_interface_aliases(config: FortiGateConfig, vdom: str | None) -> dict[str, list[str]]:
     aliases: dict[str, list[str]] = {}
     for zone in config.zones:
         if owned_vdom(zone) is None or (vdom and vdom.lower() != "all" and owned_vdom(zone).lower() != vdom.lower()):
@@ -67,7 +67,7 @@ def _fg_interface_aliases(config: FGConfig, vdom: str | None) -> dict[str, list[
             if zone.name and zone.name not in bucket:
                 bucket.append(zone.name)
 
-    for sdwan in config.sdwans:
+    for sdwan in config.sdwan_settings:
         if owned_vdom(sdwan) is None or (vdom and vdom.lower() != "all" and owned_vdom(sdwan).lower() != vdom.lower()):
             continue
         if sdwan.status == "disable":
@@ -161,7 +161,7 @@ def _build_return_path_step(
 
 
 def trace_fortigate_packet(
-    config: FGConfig,
+    config: FortiGateConfig,
     *,
     src_ip: str,
     dst_ip: str,
@@ -381,7 +381,7 @@ def trace_fortigate_packet(
                     own.append((iface, access))
         if own:
             own_iface, access = own[0]
-            global_cfg = config.system_global[0] if config.system_global else None
+            global_cfg = config.global_settings[0] if config.global_settings else None
             ports = {"http": getattr(global_cfg, "admin_port", None) or 80,
                      "https": getattr(global_cfg, "admin_sport", None) or 443,
                      "ssh": getattr(global_cfg, "admin_ssh_port", None) or 22}

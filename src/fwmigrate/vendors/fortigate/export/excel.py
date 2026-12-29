@@ -438,7 +438,7 @@ def _build_summary(
                     ("Unresolved References", len(context.derived.broken_references))),
         inventory=(item for item in counts if item[0] not in coverage_labels),
         coverage=(("Source Sections Found", len(context.source_paths)),
-                  ("Empty FortiClient EMS Slots", fctems_inventory_counts(context.config.fctems)["empty_slots"]),
+                  ("Empty FortiClient EMS Slots", fctems_inventory_counts(context.config.forticlient_ems_entries)["empty_slots"]),
                   *(item for item in counts if item[0] in coverage_labels),
                   *collection_summary(context.collection_status),
                   ("Export Limitations", (
@@ -694,7 +694,7 @@ def _sheet_note(
 def _inventory_counts(context: _ExcelContext) -> list[tuple[str, int, str]]:
     config = context.config
     source_only = context.source_only_counts
-    ems = fctems_inventory_counts(config.fctems)
+    ems = fctems_inventory_counts(config.forticlient_ems_entries)
     counts = [
         ("Source Interfaces", len(config.interfaces), "Interfaces"),
         ("Zones", len(config.zones), "Zones"),
@@ -708,19 +708,19 @@ def _inventory_counts(context: _ExcelContext) -> list[tuple[str, int, str]]:
         ("One-Time Schedules", len(config.one_time_schedules), "One-Time Schedules"),
         ("Recurring Schedules", len(config.recurring_schedules), "Recurring Schedules"),
         ("Schedule Groups", len(config.schedule_groups), "Schedule Groups"),
-        ("Policies", len(config.policies), "Policies"),
+        ("Policies", len(config.firewall_policies), "Policies"),
         ("DoS Policy / Anomaly Rows", sum(max(1, len(item.anomalies)) for item in config.dos_policies), "DoS Policies"),
         ("Shaping Policies", len(config.shaping_policies), "Shaping Policies"),
-        ("Referenced Internet Service Names", sum(len(item.internet_service_name or ()) + len(item.internet_service_src_name or ()) for item in config.policies), "Internet Service Names"),
+        ("Referenced Internet Service Names", sum(len(item.internet_service_name or ()) + len(item.internet_service_src_name or ()) for item in config.firewall_policies), "Internet Service Names"),
         ("Security Policies", len(config.security_policies), "Security Policies"),
         ("Source NAT", len(context.derived.nat), "Source NAT"),
-        ("Central SNAT", len(config.central_snat), "Central SNAT"),
+        ("Central SNAT", len(config.central_snat_rules), "Central SNAT"),
         ("VPN Overview", len(context.engineer_audit["vpn_health"]), "VPN Overview"),
         ("Security Findings", len(context.engineer_audit["quick_audit"].get("findings", ())) + len(context.engineer_audit.get("inbound_nat_risks", ())), "Security Findings"),
         ("Object Hygiene", len(context.engineer_audit["hygiene"].get("unused_objects", ())), "Object Hygiene"),
         ("Public Exposure", len(context.engineer_audit["exposure"]), "Public Exposure"),
-        ("IP Pools", len(config.ip_pools) + len(config.ip_pools6), "IP Pools"),
-        ("Virtual IPs", len(config.vips) + len(config.vips6), "Virtual IPs"),
+        ("IP Pools", len(config.ip_pools) + len(config.ip_pools_ipv6), "IP Pools"),
+        ("Virtual IPs", len(config.vips) + len(config.vips_ipv6), "Virtual IPs"),
         ("Static Routes", len(config.static_routes), "Static Routes"),
         ("VPN Phase 1", len(config.ipsec_phase1), "VPN Phase 1"),
         ("DNS Domain Filter Tables", len(config.dns_domain_filter_tables), "DNS Domain Filter Tables"),
@@ -737,8 +737,8 @@ def _inventory_counts(context: _ExcelContext) -> list[tuple[str, int, str]]:
         ("VPN Phase 2", len(config.ipsec_phase2), "VPN Phase 2"),
         ("Local Users", len(config.local_users), "Local Users"),
         ("DHCP Servers", len(config.dhcp_servers), "DHCP Servers"),
-        ("SD-WAN Members", sum(len(item.members) for item in config.sdwans), "SD-WAN Members"),
-        ("SD-WAN SLA Targets", sum(len(check.sla) for item in config.sdwans for check in item.health_checks), "SD-WAN SLA Targets"),
+        ("SD-WAN Members", sum(len(item.members) for item in config.sdwan_settings), "SD-WAN Members"),
+        ("SD-WAN SLA Targets", sum(len(check.sla) for item in config.sdwan_settings for check in item.health_checks), "SD-WAN SLA Targets"),
         ("SSL VPN Portals", len(config.ssl_vpn_portals), "SSL VPN Portals"),
         ("SSL VPN Realms", len(config.ssl_vpn_realms), "SSL VPN Realms"),
         ("SSL VPN Clients", len(config.ssl_vpn_clients), "SSL VPN Clients"),
@@ -780,9 +780,9 @@ def _migration_indicators(context: _ExcelContext) -> list[tuple[str, Any]]:
     return [
         ("IPv6 Explicit Configuration Present", "Yes" if context.ipv6_explicit else "No"),
         ("Dynamic WAN Addressing Present", "Yes" if dynamic_wan else "No"),
-        ("SD-WAN Configuration Present", "Yes" if config.sdwans else "No"),
-        ("SD-WAN Members", sum(len(item.members) for item in config.sdwans)),
-        ("SD-WAN Explicit Status by VDOM", "\n".join(f"{item.vdom}: {item.status if 'status' in item.explicit_fields and item.status is not None else 'Not explicitly configured'}" for item in config.sdwans) or "Not configured"),
+        ("SD-WAN Configuration Present", "Yes" if config.sdwan_settings else "No"),
+        ("SD-WAN Members", sum(len(item.members) for item in config.sdwan_settings)),
+        ("SD-WAN Explicit Status by VDOM", "\n".join(f"{item.vdom}: {item.status if 'status' in item.explicit_fields and item.status is not None else 'Not explicitly configured'}" for item in config.sdwan_settings) or "Not configured"),
         ("NAT Review Items", nat_review_items),
         ("Broken References", len(context.derived.broken_references)),
         ("Topology Issues", topology_issues),

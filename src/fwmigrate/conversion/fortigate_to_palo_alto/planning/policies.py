@@ -30,7 +30,7 @@ def _requires_profile_group(policy):
 
 def inspection_design_groups(source):
     groups = {}
-    for policy in source.policies:
+    for policy in source.firewall_policies:
         if not _requires_profile_group(policy):
             continue
         facts = {field: getattr(policy, field, None) for field in INSPECTION_FIELDS if getattr(policy, field, None) is not None}
@@ -59,7 +59,7 @@ def snat_precedence_warnings(source, options, derived=None):
     result = {}
     source_proof = SourceAddressProof(source)
     zone_names = {(item.vdom or 'root', item.name) for item in getattr(source, 'zones', ())}
-    for policy in getattr(source, 'policies', ()):
+    for policy in getattr(source, 'firewall_policies', ()):
         action = getattr(policy, 'action', None)
         if action is None:
             action = effective_value(derived, policy.vdom, 'policy', policy.policy_id, 'action')
@@ -159,7 +159,7 @@ def plan_policies(source: Any, options: Any, derived: Any = None, *, explicit_al
     vips_by_key = {(vip.vdom or "root", vip.name): vip for vip in getattr(source, "vips", ())}
     precedence = snat_precedence_warnings(source, options, derived)
     split_proof = SourceAddressProof(source)
-    for policy in getattr(source, "policies", ()):
+    for policy in getattr(source, 'firewall_policies', ()):
         ipv6_warnings = ipv6_match_warnings(policy)
         ipv6_configured = bool(ipv6_warnings)
         warnings = list(ipv6_warnings)

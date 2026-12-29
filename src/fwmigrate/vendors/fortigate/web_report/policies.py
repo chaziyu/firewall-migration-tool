@@ -9,7 +9,7 @@ from fwmigrate.source_reporting.cell_values import match_conditions_text, report
 from fwmigrate.source_reporting.address_presentation import address_object_id
 from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
 from ..derived import DerivedViews
-from ..model.source import FGConfig
+from ..model.config import FortiGateConfig
 from ..relationships.references import (
     ReferenceKind,
     resolve_internet_service_name,
@@ -84,7 +84,7 @@ def _match_conditions(row: dict[str, Any]) -> str | None:
 
 
 def build_firewall_policy_rows(
-    config: FGConfig,
+    config: FortiGateConfig,
     derived: DerivedViews,
     issue_index: ValidationIssueIndex,
     *,
@@ -93,10 +93,10 @@ def build_firewall_policy_rows(
     """Build presentation rows for FortiGate firewall policies."""
     nat_counts, nat = nat_data if nat_data is not None else policy_nat_entries(config, derived)
     policies: list[dict[str, Any]] = []
-    policy_details = _source_rows(config.policies, _POLICY_DETAIL_FIELDS)
+    policy_details = _source_rows(config.firewall_policies, _POLICY_DETAIL_FIELDS)
     references = derived.references
     modes = nat_modes(config, derived.effective_values)
-    for (item, position), row in zip(policy_positions(config.policies), policy_details):
+    for (item, position), row in zip(policy_positions(config.firewall_policies), policy_details):
         scope = item.vdom or "root"
         row["rule_order"] = position
         key = (item.vdom, item.policy_id)
@@ -155,7 +155,7 @@ def build_firewall_policy_rows(
     return policies
 
 
-def build_proxy_policy_rows(config: FGConfig, derived: DerivedViews) -> list[dict[str, Any]]:
+def build_proxy_policy_rows(config: FortiGateConfig, derived: DerivedViews) -> list[dict[str, Any]]:
     return [
         {**_source_details(item), "object_id": fortigate_owner_id("proxy_policies", item, i),
          "address_resolution": resolve_proxy_address_refs(derived.references, item)}
@@ -164,7 +164,7 @@ def build_proxy_policy_rows(config: FGConfig, derived: DerivedViews) -> list[dic
 
 
 def build_policy_sections(
-    config: FGConfig,
+    config: FortiGateConfig,
     derived: DerivedViews,
     issue_index: ValidationIssueIndex,
     *,
@@ -193,7 +193,7 @@ def build_policy_sections(
             "protocols": _source_details(item.protocols),
             "review": _review(_messages(issue_index, vdom=item.vdom, names=(item.name,), domains=("protocol_options",))),
         }
-        for item in config.protocol_options
+        for item in config.protocol_options_profiles
     ]
     per_ip_shapers = [
         {
@@ -207,7 +207,7 @@ def build_policy_sections(
     ]
     nat_policy_status = {
         (policy.vdom, policy.policy_id): policy.status
-        for policy in config.policies
+        for policy in config.firewall_policies
         if policy.policy_id is not None and nat_counts[(policy.vdom, policy.policy_id)] == 1
     }
     nat_rows = [
@@ -252,7 +252,7 @@ def build_policy_sections(
 
     internet_service_rows = []
     seen_services = set()
-    for policy in config.policies:
+    for policy in config.firewall_policies:
         for _direction, names in (
             ("Destination", policy.internet_service_name or ()),
             ("Source", policy.internet_service_src_name or ()),
@@ -308,7 +308,7 @@ def build_policy_sections(
              "nat_applicability": derived.central_nat[i].applicability,
              "translation_type": derived.central_nat[i].translation_type,
              "review": _review(derived.central_nat[i].issues)}
-            for i, item in enumerate(config.central_snat)
+            for i, item in enumerate(config.central_snat_rules)
         ],
         "security_policies": security_policies,
         "protocol_options": protocol_options,

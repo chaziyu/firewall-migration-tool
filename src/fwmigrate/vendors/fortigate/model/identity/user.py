@@ -77,7 +77,7 @@ class FGUserGroupGuest(FGScopedSourceModel):
     password_configured: bool = False
 
 
-class FGUserSetting(FGScopedSourceModel):
+class FGUserSettings(FGScopedSourceModel):
     vdom: str | None = "root"
     auth_type: str | None = None
     auth_cert: str | None = None
@@ -99,7 +99,7 @@ class FGUserSetting(FGScopedSourceModel):
     auth_ssl_max_proto_version: str | None = None
 
 
-class FGUserGuest(FGScopedSourceModel):
+class FGGuestUser(FGScopedSourceModel):
     id: str
     vdom: str | None = "root"
     user_id: str | None = None

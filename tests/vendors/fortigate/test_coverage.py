@@ -266,7 +266,7 @@ end
 '''
         extracted = extract_fortigate_config(parse_fortigate_config(source))
         config = extracted.config
-        root, branch = config.sdwans
+        root, branch = config.sdwan_settings
         self.assertEqual("probe-a", root.health_checks[0].sla[1].health_check)
         self.assertEqual(["Resolved", "Missing health check"], [
             resolve_sdwan_service_sla(root, item)[0] for item in root.services[0].sla
@@ -284,7 +284,7 @@ end
         self.assertIsNone(config.dos_policies[1].status)
         self.assertEqual([], config.dos_policies[2].anomalies)
         self.assertEqual("probe-a", root.services[0].sla[0].health_check)
-        self.assertEqual(["enable", "disable"], [config.policies[0].internet_service, config.policies[1].internet_service])
+        self.assertEqual(["enable", "disable"], [config.firewall_policies[0].internet_service, config.firewall_policies[1].internet_service])
         references = build_derived_views(config).references
         self.assertEqual(1001, resolve_internet_service_name(references, vdom="root", name="Cloud-A")[1].internet_service_id)
         self.assertEqual(2002, resolve_internet_service_name(references, vdom="branch", name="Cloud-A")[1].internet_service_id)

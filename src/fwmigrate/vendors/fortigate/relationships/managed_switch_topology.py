@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from ..model.network.interface import FGInterface
 from ..model.switching.managed_switch import FGManagedSwitch, FGManagedSwitchPort
-from ..model.source import FGConfig
+from ..model.config import FortiGateConfig
 from .references import ReferenceIndex, ReferenceKind, resolve_scoped_reference
 
 
@@ -151,7 +151,7 @@ def _resolve_vlan(
 
 
 def build_managed_switch_topology(
-    config: FGConfig,
+    config: FortiGateConfig,
     references: ReferenceIndex,
 ) -> ManagedSwitchTopology:
     """Resolve configured managed-switch relationships without inferring live links."""

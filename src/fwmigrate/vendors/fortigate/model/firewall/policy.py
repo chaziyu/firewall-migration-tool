@@ -12,7 +12,7 @@ class FGSecurityPolicy(FGScopedSourceModel):
     app_category: list[int] | None = Field(default_factory=list)
 
 
-class FGPolicy(FGScopedSourceModel):
+class FGFirewallPolicy(FGScopedSourceModel):
     dlp_profile: str | None = None
     match_vip: str | None = None
     match_vip_only: str | None = None

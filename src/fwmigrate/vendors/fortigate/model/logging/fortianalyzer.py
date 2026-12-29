@@ -3,7 +3,7 @@ from __future__ import annotations
 from ..common.base import FGScopedSourceModel
 
 
-class FGFortiAnalyzerSetting(FGScopedSourceModel):
+class FGFortiAnalyzerSettings(FGScopedSourceModel):
     target_name: str = "fortianalyzer"
     vdom: str | None = "root"
     status: str | None = None

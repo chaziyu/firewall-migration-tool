@@ -5,13 +5,13 @@ from pydantic import Field
 from ..common.base import FGScopedSourceModel
 
 
-class FGLogMemorySetting(FGScopedSourceModel):
+class FGLogMemorySettings(FGScopedSourceModel):
     vdom: str | None = "root"
     status: str | None = None
     diskfull: str | None = None
 
 
-class FGLogDiskSetting(FGScopedSourceModel):
+class FGLogDiskSettings(FGScopedSourceModel):
     vdom: str | None = "root"
     status: str | None = None
     ips_archive: str | None = None
@@ -40,7 +40,7 @@ class FGLogDiskSetting(FGScopedSourceModel):
     interface_select_method: str | None = None
 
 
-class FGLogSetting(FGScopedSourceModel):
+class FGLogSettings(FGScopedSourceModel):
     vdom: str | None = "root"
     resolve_ip: str | None = None
     resolve_port: str | None = None

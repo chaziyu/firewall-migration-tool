@@ -76,7 +76,7 @@ class FGBGPRedistribute(FGScopedSourceModel):
     route_map: str | None = None
 
 
-class FGRouterBGP(FGScopedSourceModel):
+class FGBGPSettings(FGScopedSourceModel):
     vdom: str | None = "root"
     bgp_as: int | None = None
     router_id: str | None = None

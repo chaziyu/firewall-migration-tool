@@ -50,7 +50,7 @@ class FGOSPFRedistribute(FGScopedSourceModel):
     routemap: str | None = None
 
 
-class FGRouterOSPF6(FGScopedSourceModel):
+class FGOSPFv3Settings(FGScopedSourceModel):
     vdom: str | None = "root"
     router_id: str | None = None
     default_information_originate: str | None = None
@@ -63,7 +63,7 @@ class FGRouterOSPF6(FGScopedSourceModel):
     bfd: str | None = None
 
 
-class FGRouterOSPF(FGScopedSourceModel):
+class FGOSPFSettings(FGScopedSourceModel):
     vdom: str | None = "root"
     router_id: str | None = None
     default_information_originate: str | None = None

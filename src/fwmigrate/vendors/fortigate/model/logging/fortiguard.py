@@ -3,7 +3,7 @@ from __future__ import annotations
 from ..common.base import FGScopedSourceModel
 
 
-class FGLogFortiGuardSetting(FGScopedSourceModel):
+class FGLogFortiGuardSettings(FGScopedSourceModel):
     vdom: str | None = "root"
     status: str | None = None
     upload_option: str | None = None

@@ -1,18 +1,18 @@
-import unittest
+﻿import unittest
 from fwmigrate.vendors.fortigate.derived import build_derived_views
 from fwmigrate.vendors.fortigate.model.objects.address import FGAddress, FGAddressGroup
 from fwmigrate.vendors.fortigate.model.objects.external_resource import FGExternalResource
 from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
-from fwmigrate.vendors.fortigate.model.firewall.policy import FGPolicy
+from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
 from fwmigrate.vendors.fortigate.model.objects.service import FGService
-from fwmigrate.vendors.fortigate.model.source import FGConfig
+from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.model.nat.vip import FGVIP, FGVIPRealServer
 from fwmigrate.vendors.fortigate.validation.validator import validate_config
 
 from fwmigrate.vendors.fortigate.model.system.administration import FGAdministrator, FGAdminProfile
 from fwmigrate.vendors.fortigate.model.network.dhcp import FGDHCPServer
-from fwmigrate.vendors.fortigate.model.routing.static import FGStaticRoute
-from fwmigrate.vendors.fortigate.model.network.sdwan import FGSDWAN, FGSDWANZone
+from fwmigrate.vendors.fortigate.model.routing.static_route import FGStaticRoute
+from fwmigrate.vendors.fortigate.model.network.sdwan import FGSDWANSettings, FGSDWANZone
 from fwmigrate.vendors.fortigate.model.objects.service import FGServiceGroup
 from fwmigrate.vendors.fortigate.model.nat.vip import FGVIPGroup
 from fwmigrate.vendors.fortigate.model.identity.user import FGLocalUser, FGUserGroup, FGUserGroupMatch
@@ -28,7 +28,7 @@ from fwmigrate.vendors.fortigate.relationships.references import (
 
 class ReferenceSemanticsTest(unittest.TestCase):
     def test_administrator_remote_groups_are_scoped_and_report_matches(self):
-        config = FGConfig(
+        config = FortiGateConfig(
             administrators=[
                 FGAdministrator(name="local"),
                 FGAdministrator(name="scoped", cli_vdom="root", remote_group="ops"),
@@ -76,14 +76,14 @@ class ReferenceSemanticsTest(unittest.TestCase):
         self.assertTrue(all("Missing from source" in issue.message for issue in missing))
 
     def test_policy_users_and_groups_resolve_within_vdom(self):
-        config = FGConfig(
+        config = FortiGateConfig(
             local_users=[FGLocalUser(name="alice", vdom="root")],
             user_groups=[FGUserGroup(name="staff", vdom="root")],
-            policies=[
-                FGPolicy(policy_id=1, users=["alice"], groups=["staff"]),
-                FGPolicy(policy_id=2, users=["missing-user"], groups=["missing-group"]),
-                FGPolicy(policy_id=3, vdom="blue", users=["alice"], groups=["staff"]),
-                FGPolicy(policy_id=4),
+            firewall_policies=[
+                FGFirewallPolicy(policy_id=1, users=["alice"], groups=["staff"]),
+                FGFirewallPolicy(policy_id=2, users=["missing-user"], groups=["missing-group"]),
+                FGFirewallPolicy(policy_id=3, vdom="blue", users=["alice"], groups=["staff"]),
+                FGFirewallPolicy(policy_id=4),
             ],
         )
         broken = collect_broken_references(config)
@@ -97,7 +97,7 @@ class ReferenceSemanticsTest(unittest.TestCase):
     def test_duplicate_interfaces_are_reported_without_merging(self):
         first = FGInterface(name="INFUAT-BIBDUAT", raw_extra={"snmp-index": 34})
         second = FGInterface(name="INFUAT-BIBDUAT", raw_extra={"snmp-index": 11})
-        config = FGConfig(interfaces=[first, second])
+        config = FortiGateConfig(interfaces=[first, second])
 
         derived = build_derived_views(config)
         result = validate_config(config, derived=derived)
@@ -110,7 +110,7 @@ class ReferenceSemanticsTest(unittest.TestCase):
         self.assertIsNone(derived.references.get(ReferenceKind.INTERFACE, vdom="root", name=first.name))
 
     def test_same_name_different_object_types_is_not_duplicate(self):
-        config = FGConfig(
+        config = FortiGateConfig(
             interfaces=[FGInterface(name="VPN1")],
             ipsec_phase1=[FGIPsecPhase1(name="VPN1")],
         )
@@ -118,7 +118,7 @@ class ReferenceSemanticsTest(unittest.TestCase):
         self.assertFalse(build_reference_index(config).duplicates)
 
     def test_ipv4_and_ipv6_namespaces_are_independent(self):
-        config = FGConfig(
+        config = FortiGateConfig(
             addresses=[
                 FGAddress(name="all"),
                 FGAddress(name="dup"),
@@ -141,18 +141,18 @@ class ReferenceSemanticsTest(unittest.TestCase):
         self.assertFalse(any(item.name == "shared" for item in index.duplicates))
 
     def test_policy_address_references_use_the_matching_family(self):
-        config = FGConfig(
+        config = FortiGateConfig(
             addresses=[
                 FGAddress(name="v4"),
                 FGAddress(name="v6", address_family="ipv6"),
             ],
-            policies=[
-                FGPolicy(
+            firewall_policies=[
+                FGFirewallPolicy(
                     policy_id=1,
                     srcaddr=["v4"],
                     srcaddr6=["v6"],
                 ),
-                FGPolicy(
+                FGFirewallPolicy(
                     policy_id=2,
                     srcaddr=["v6"],
                     srcaddr6=["v4"],
@@ -165,16 +165,16 @@ class ReferenceSemanticsTest(unittest.TestCase):
         self.assertEqual({"v6", "v4"}, {item.reference for item in broken})
 
     def test_route_based_phase1_is_valid_for_policy_interfaces_only(self):
-        config = FGConfig(
+        config = FortiGateConfig(
             interfaces=[FGInterface(name="wan1")],
             ipsec_phase1=[FGIPsecPhase1(name="Euronet-P1", interface="wan1")],
-            policies=[FGPolicy(policy_id=1, srcintf=["Euronet-P1"], dstintf=["Euronet-P1"])],
+            firewall_policies=[FGFirewallPolicy(policy_id=1, srcintf=["Euronet-P1"], dstintf=["Euronet-P1"])],
         )
 
         self.assertFalse(collect_broken_references(config))
 
     def test_phase1_attachment_still_requires_a_physical_interface(self):
-        config = FGConfig(
+        config = FortiGateConfig(
             ipsec_phase1=[FGIPsecPhase1(name="VPN1", interface="missing-wan")],
         )
 
@@ -183,14 +183,14 @@ class ReferenceSemanticsTest(unittest.TestCase):
         self.assertEqual("missing-wan", broken[0].reference)
 
     def test_predefined_address_references_remain_family_aware(self):
-        config = FGConfig(
-            policies=[FGPolicy(policy_id=1, srcaddr=["all"], srcaddr6=["all6"])],
+        config = FortiGateConfig(
+            firewall_policies=[FGFirewallPolicy(policy_id=1, srcaddr=["all"], srcaddr6=["all6"])],
         )
 
         self.assertFalse(collect_broken_references(config))
 
     def test_admin_profiles_are_indexed_and_accprofile_is_validated(self):
-        config = FGConfig(
+        config = FortiGateConfig(
             administrators=[
                 FGAdministrator(name="admin", accprofile="missing"),
                 FGAdministrator(name="operator", accprofile="read_only"),
@@ -203,17 +203,17 @@ class ReferenceSemanticsTest(unittest.TestCase):
         self.assertEqual([("administrator", "accprofile", "missing")], [
             (item.source_kind, item.source_field, item.reference) for item in broken
         ])
-        duplicates = build_reference_index(FGConfig(admin_profiles=[
+        duplicates = build_reference_index(FortiGateConfig(admin_profiles=[
             FGAdminProfile(name="duplicate"), FGAdminProfile(name="duplicate")
         ])).duplicates
         self.assertEqual([ReferenceKind.ADMIN_PROFILE], [item.kind for item in duplicates])
 
     def test_builtin_ips_sensors_resolve_implicitly(self):
-        config = FGConfig(
-            policies=[
-                FGPolicy(policy_id=1, ips_sensor="g-default"),
-                FGPolicy(policy_id=2, ips_sensor="default"),
-                FGPolicy(policy_id=3, ips_sensor="missing-sensor"),
+        config = FortiGateConfig(
+            firewall_policies=[
+                FGFirewallPolicy(policy_id=1, ips_sensor="g-default"),
+                FGFirewallPolicy(policy_id=2, ips_sensor="default"),
+                FGFirewallPolicy(policy_id=3, ips_sensor="missing-sensor"),
             ],
         )
         broken = collect_broken_references(config)
@@ -222,7 +222,7 @@ class ReferenceSemanticsTest(unittest.TestCase):
         ])
 
     def test_user_group_matches_resolve_saml_servers(self):
-        config = FGConfig(
+        config = FortiGateConfig(
             saml_servers=[FGSAMLServer(name="Azure")],
             user_groups=[
                 FGUserGroup(name="Azure_All_User", matches=[
@@ -237,12 +237,12 @@ class ReferenceSemanticsTest(unittest.TestCase):
         ])
 
     def test_route_and_dhcp_bindings_validate_only_typed_references(self):
-        config = FGConfig(
+        config = FortiGateConfig(
             interfaces=[FGInterface(name="wan1")],
             ipsec_phase1=[FGIPsecPhase1(name="tunnel1")],
             addresses=[FGAddress(name="address1")],
             address_groups=[FGAddressGroup(name="group1")],
-            sdwans=[FGSDWAN(zones=[FGSDWANZone(name="virtual-wan-link")])],
+            sdwan_settings=[FGSDWANSettings(zones=[FGSDWANZone(name="virtual-wan-link")])],
             static_routes=[
                 FGStaticRoute(seq_num=1, dst="192.0.2.0/24", dstaddr="missing-address", device="missing-device", sdwan_zone=["missing-zone"]),
                 FGStaticRoute(seq_num=2, dstaddr="address1", device="tunnel1", sdwan_zone=["virtual-wan-link"]),
@@ -274,7 +274,7 @@ class ReferenceSemanticsTest(unittest.TestCase):
             found[("static_route6", "dstaddr", "missing-v6")].expected_kinds)
 
     def test_vip_references_and_group_interface_are_checked(self):
-        config = FGConfig(
+        config = FortiGateConfig(
             interfaces=[FGInterface(name="wan1")],
             addresses=[FGAddress(name="public"), FGAddress(name="backend")],
             services=[FGService(name="https")],
@@ -318,20 +318,20 @@ class Phase2SemanticTest(unittest.TestCase):
 
     def test_broken_references_are_derived_once(self):
         derived = build_derived_views(
-            FGConfig(
-                policies=[FGPolicy(policy_id=2, srcaddr=["missing"])]
+            FortiGateConfig(
+                firewall_policies=[FGFirewallPolicy(policy_id=2, srcaddr=["missing"])]
             )
         )
 
         self.assertEqual(len(derived.broken_references), 1)
         self.assertEqual(derived.broken_references[0].reference, "missing")
     def test_external_address_resolves_policy_addresses(self):
-        config = FGConfig(
+        config = FortiGateConfig(
             external_resources=[
                 FGExternalResource(name="torip", type="address")
             ],
-            policies=[
-                FGPolicy(
+            firewall_policies=[
+                FGFirewallPolicy(
                     policy_id=1470,
                     name="in168blacklist",
                     srcaddr=["torip"],
@@ -349,11 +349,11 @@ class Phase2SemanticTest(unittest.TestCase):
         )
     def test_non_address_external_resource_does_not_resolve(self):
         derived = build_derived_views(
-            FGConfig(
+            FortiGateConfig(
                 external_resources=[
                     FGExternalResource(name="torip", type="domain")
                 ],
-                policies=[FGPolicy(srcaddr=["torip"])],
+                firewall_policies=[FGFirewallPolicy(srcaddr=["torip"])],
             )
         )
 
@@ -363,11 +363,11 @@ class Phase2SemanticTest(unittest.TestCase):
         )
     def test_external_address_reference_is_vdom_scoped(self):
         derived = build_derived_views(
-            FGConfig(
+            FortiGateConfig(
                 external_resources=[
                     FGExternalResource(name="torip", type="address", vdom="vdom-a")
                 ],
-                policies=[FGPolicy(vdom="root", srcaddr=["torip"])],
+                firewall_policies=[FGFirewallPolicy(vdom="root", srcaddr=["torip"])],
             )
         )
 
@@ -380,12 +380,12 @@ class Phase2SemanticTest(unittest.TestCase):
         from fwmigrate.vendors.fortigate.model.objects.internet_service import FGInternetServiceName
         from fwmigrate.vendors.fortigate.relationships.references import resolve_internet_service_name
 
-        config = FGConfig(
+        config = FortiGateConfig(
             internet_service_names=[
                 FGInternetServiceName(name="Tor-Exit.Node", internet_service_id=2818243, vdom="RWG_DMZ"),
             ],
-            policies=[
-                FGPolicy(
+            firewall_policies=[
+                FGFirewallPolicy(
                     policy_id=1,
                     vdom="RWG_DMZ",
                     service=["ANY"],
@@ -508,8 +508,8 @@ end
 end
 """
         analysis = FortiGateSourceReporter().analyze_source(source)
-        self.assertEqual(len(analysis.extracted.config.internet_service_custom), 1)
-        custom = analysis.extracted.config.internet_service_custom[0]
+        self.assertEqual(len(analysis.extracted.config.custom_internet_services), 1)
+        custom = analysis.extracted.config.custom_internet_services[0]
         self.assertEqual(custom.name, "Custom-App")
         self.assertEqual(custom.id, 4278190080)
         self.assertEqual(custom.entries[0].protocol, 6)
@@ -563,7 +563,7 @@ end
         self.assertEqual(iface.lldp_transmission, "enable")
         self.assertNotIn("device_identification", iface.raw_extra)
 
-        policy = analysis.extracted.config.policies[0]
+        policy = analysis.extracted.config.firewall_policies[0]
         self.assertEqual(policy.fsso, "enable")
         self.assertEqual(policy.label, "DMZ Rules")
         self.assertEqual(policy.scan_botnet_connections, "block")
@@ -595,8 +595,8 @@ end
 end
 """
         analysis = FortiGateSourceReporter().analyze_source(source)
-        self.assertEqual(len(analysis.extracted.config.protocol_options), 1)
-        protos = {p.protocol: p for p in analysis.extracted.config.protocol_options[0].protocols}
+        self.assertEqual(len(analysis.extracted.config.protocol_options_profiles), 1)
+        protos = {p.protocol: p for p in analysis.extracted.config.protocol_options_profiles[0].protocols}
         self.assertEqual(set(protos), {"https", "ftps", "imaps", "pop3s", "smtps"})
         self.assertEqual(protos["https"].ports, [443])
         statuses, _ = analysis.source_coverage

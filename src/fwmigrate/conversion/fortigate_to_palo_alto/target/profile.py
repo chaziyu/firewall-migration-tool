@@ -153,7 +153,7 @@ def valid_target_identity(value):
 
 def policy_identity_groups(source):
     groups = {}
-    for policy in getattr(source, 'policies', ()):
+    for policy in getattr(source, 'firewall_policies', ()):
         vdom = policy.vdom or 'root'
         for kind, identities in (('user', policy.users), ('group', policy.groups)):
             for name in identities or ():
@@ -182,8 +182,8 @@ def interface_consumers(source):
     consumers = {(item.vdom or 'root', item.interface) for item in source.interfaces if item.interface}
     consumers.update((item.vdom or 'root', name) for item in source.interfaces for name in item.members or ())
     consumers.update((item.vdom or 'root', name) for item in source.zones for name in item.members or ())
-    consumers.update((item.vdom or 'root', name) for item in source.policies for name in (*(item.srcintf or ()), *(item.dstintf or ())))
-    consumers.update((item.vdom or 'root', name) for item in getattr(source, 'central_snat', ()) for name in (*(item.srcintf or ()), *(item.dstintf or ())))
+    consumers.update((item.vdom or 'root', name) for item in source.firewall_policies for name in (*(item.srcintf or ()), *(item.dstintf or ())))
+    consumers.update((item.vdom or 'root', name) for item in getattr(source, 'central_snat_rules', ()) for name in (*(item.srcintf or ()), *(item.dstintf or ())))
     consumers.update((item.vdom or 'root', item.device) for item in source.static_routes)
     consumers.update((item.vdom or 'root', item.interface) for item in (*source.dhcp_servers, *source.ipsec_phase1))
     consumers.update((item.vdom or 'root', item.extintf) for item in source.vips)

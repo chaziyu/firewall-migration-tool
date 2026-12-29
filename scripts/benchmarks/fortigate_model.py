@@ -30,7 +30,7 @@ def synthetic_source() -> str:
 
 def measure() -> dict[str, float | int]:
     start = time.perf_counter()
-    importlib.import_module("fwmigrate.vendors.fortigate.model.source")
+    importlib.import_module("fwmigrate.vendors.fortigate.model.config")
     import_ms = (time.perf_counter() - start) * 1000
 
     from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config

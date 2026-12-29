@@ -7,7 +7,7 @@ from pydantic import Field
 from ..common.base import FGScopedSourceModel
 
 
-class FGVIP6(FGScopedSourceModel):
+class FGIPv6VIP(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     address_family: Literal["ipv6"] = "ipv6"
@@ -28,7 +28,7 @@ class FGVIP6(FGScopedSourceModel):
     comment: str | None = None
 
 
-class FGVIPGroup6(FGScopedSourceModel):
+class FGIPv6VIPGroup(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     address_family: Literal["ipv6"] = "ipv6"

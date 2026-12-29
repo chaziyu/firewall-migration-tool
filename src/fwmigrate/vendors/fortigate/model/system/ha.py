@@ -13,7 +13,7 @@ class FGHAMgmtInterface(FGScopedSourceModel):
     dst: str | None = None
 
 
-class FGSystemHA(FGScopedSourceModel):
+class FGHASettings(FGScopedSourceModel):
     vdom: str | None = "root"
     mode: str | None = None
     group_id: int | None = None

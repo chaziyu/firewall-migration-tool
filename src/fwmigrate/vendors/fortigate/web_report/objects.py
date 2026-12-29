@@ -7,14 +7,14 @@ from typing import Any
 from fwmigrate.source_reporting.address_presentation import address_object_id
 from fwmigrate.source_reporting.object_relationships import fortigate_address_references, fortigate_group_references, fortigate_owner_id
 from ..derived import DerivedViews
-from ..model.source import FGConfig
+from ..model.config import FortiGateConfig
 from ..validation.index import ValidationIssueIndex
 from .sections import _address_rows
 from .shared import _messages, _review, _source_details, _source_rows
 
 
 def build_address_group_rows(
-    config: FGConfig, derived: DerivedViews, issue_index: ValidationIssueIndex,
+    config: FortiGateConfig, derived: DerivedViews, issue_index: ValidationIssueIndex,
 ) -> list[dict[str, Any]]:
     """Build address-group rows from existing core relationships."""
     address_group_references = fortigate_group_references(config, derived.references)
@@ -95,7 +95,7 @@ def build_service_rows(derived: DerivedViews, issue_index: ValidationIssueIndex)
 
 
 def build_object_sections(
-    config: FGConfig,
+    config: FortiGateConfig,
     derived: DerivedViews,
     issue_index: ValidationIssueIndex,
     *,
@@ -187,7 +187,7 @@ def build_object_sections(
         "schedule_groups": schedule_groups,
         "wildcard_fqdns": _source_rows(config.wildcard_fqdns, ("name", "vdom", "wildcard_fqdn", "comment")),
         "address6_templates": _source_rows(
-            config.address6_templates,
+            config.address_templates_ipv6,
             ("name", "vdom", "ip6", "subnet_segment_count", "fabric_object", "segments"),
         ),
         "proxy_addresses": [_source_details(item) for item in config.proxy_addresses],

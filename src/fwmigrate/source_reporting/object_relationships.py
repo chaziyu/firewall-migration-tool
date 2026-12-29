@@ -101,7 +101,7 @@ def fortigate_address_references(config, index, *, evidence=None) -> dict[str, l
         for group in config.address_groups:
             section = "firewall addrgrp6" if group.address_family == "ipv6" else "firewall addrgrp"
             target_ids[id(group)] = fortigate_identity(group, section)
-    for policy in config.policies:
+    for policy in config.firewall_policies:
         owner_id = address_object_id(("fortigate", policy.vdom, "firewall policy", policy.policy_id, 0))
         for field, names, family in (
             ("srcaddr", policy.srcaddr or (), "ipv4"),

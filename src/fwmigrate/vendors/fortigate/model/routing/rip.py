@@ -3,7 +3,7 @@ from __future__ import annotations
 from ..common.base import FGScopedSourceModel
 
 
-class FGRouterRIP(FGScopedSourceModel):
+class FGRIPSettings(FGScopedSourceModel):
     vdom: str | None = "root"
     version: str | None = None
     default_information_originate: str | None = None

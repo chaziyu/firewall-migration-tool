@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Protocol
 
 from ..model.routing.filters import FGRouterAccessList, FGRouterAccessListRule
-from ..model.routing.static import FGStaticRoute
+from ..model.routing.static_route import FGStaticRoute
 
 from .common import (
     evaluate_edit,

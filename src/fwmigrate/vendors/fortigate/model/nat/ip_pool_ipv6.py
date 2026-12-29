@@ -5,7 +5,7 @@ from typing import Literal
 from ..common.base import FGScopedSourceModel
 
 
-class FGIPPool6(FGScopedSourceModel):
+class FGIPv6Pool(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     address_family: Literal["ipv6"] = "ipv6"

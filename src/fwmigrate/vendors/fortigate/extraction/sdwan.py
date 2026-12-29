@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..model.network.sdwan import FGSDWAN, FGSDWANHealthCheck, FGSDWANHealthCheckSLA, FGSDWANMember, FGSDWANService, FGSDWANServiceSLA, FGSDWANZone
+from ..model.network.sdwan import FGSDWANSettings, FGSDWANHealthCheck, FGSDWANHealthCheckSLA, FGSDWANMember, FGSDWANService, FGSDWANServiceSLA, FGSDWANZone
 from ..nodes import (
     ConfigNode,
 )
@@ -20,8 +20,8 @@ from .section_index import SectionIndex
 class SDWANConfig(Protocol):
     """Minimal destination required by SD-WAN extraction."""
 
-    sdwans: list[FGSDWAN]
-    virtual_wan_links: list[FGSDWAN]
+    sdwans: list[FGSDWANSettings]
+    virtual_wan_links: list[FGSDWANSettings]
 
 
 def extract_sdwan(
@@ -31,16 +31,16 @@ def extract_sdwan(
     """
     Extract FortiGate SD-WAN and legacy virtual-wan-link source configurations.
 
-    One FGSDWAN object is created for each VDOM containing
+    One FGSDWANSettings object is created for each VDOM containing
     `config system sdwan` or `config system virtual-wan-link`.
     """
-    _extract_sdwan_section(tree, config.sdwans, "system sdwan")
+    _extract_sdwan_section(tree, config.sdwan_settings, "system sdwan")
     _extract_sdwan_section(tree, config.virtual_wan_links, "system virtual-wan-link")
 
 
 def _extract_sdwan_section(
     tree: SectionIndex,
-    destination: list[FGSDWAN],
+    destination: list[FGSDWANSettings],
     section_path: str,
 ) -> None:
     for source in iter_section_configs(
@@ -54,11 +54,11 @@ def _extract_sdwan_section(
 
         attributes = source_model_kwargs(
             evaluation,
-            model_type=FGSDWAN,
+            model_type=FGSDWANSettings,
             vdom=source.vdom,
             source_scope=source.source_scope, source_parents=source.parent_objects)
 
-        sdwan = FGSDWAN(**attributes)
+        sdwan = FGSDWANSettings(**attributes)
 
         for child in source.config.children:
             if child.name == "zone":

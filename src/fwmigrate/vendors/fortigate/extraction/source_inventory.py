@@ -71,7 +71,7 @@ def capture_source_objects(
     Capture all explicit config/edit blocks, including sections without a
     dedicated typed model.
 
-    The typed FGConfig remains the source of truth for supported domains.
+    The typed FortiGateConfig remains the source of truth for supported domains.
     These records exist so the report can retain complete FortiGate source
     evidence without reintroducing a vendor-neutral IR.
     """

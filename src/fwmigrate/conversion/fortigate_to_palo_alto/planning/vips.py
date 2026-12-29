@@ -66,7 +66,7 @@ def vip_policy_consumers(source, derived):
     consumers = {}
     kinds = (ReferenceKind.VIP, ReferenceKind.VIP_GROUP)
     duplicates = {(item.vdom, item.name) for item in index.duplicates if item.kind in kinds}
-    for policy in getattr(source, "policies", ()):
+    for policy in getattr(source, 'firewall_policies', ()):
         vdom = policy.vdom or "root"
         found, warnings, groups = {}, [], {}
         pending = [(name, ()) for name in policy.dstaddr or ()]

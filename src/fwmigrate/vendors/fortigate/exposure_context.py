@@ -53,7 +53,7 @@ class ExposureContext:
         self.services = defaultdict(list)
         self.groups = defaultdict(list)
         self.vip_groups = defaultdict(list)
-        for sdwan in config.sdwans:
+        for sdwan in config.sdwan_settings:
             if scope(sdwan) is None or disabled(sdwan.status):
                 continue
             for member in sdwan.members:

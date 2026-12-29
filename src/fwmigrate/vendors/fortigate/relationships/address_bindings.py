@@ -64,7 +64,7 @@ def _get_config_index(config):
     group_info = {vdom: (groups, _build_group_graph_info(groups)) for vdom, groups in groups_by_vdom.items()}
 
     policies_by_vdom: dict[str, list] = {}
-    for policy in config.policies:
+    for policy in config.firewall_policies:
         if (vdom := owned_vdom(policy)) is not None:
             policies_by_vdom.setdefault(vdom, []).append(policy)
 

@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from ...model.certificates.kmip import FGKMIPServer, FGKMIPServerEntry
 from ...model.certificates.certificate import FGCertificate
-from ...model.vpn.ike import FGSystemIKE, FGSystemIKEDHGroup
+from ...model.vpn.ike import FGIKESettings, FGSystemIKEDHGroup
 from ..common import (
     evaluate_config, evaluate_edit, get_child_config,
     iter_section_configs, iter_section_edits, source_model_kwargs,
@@ -43,7 +43,7 @@ def _extract_system_ike(tree, config):
     path = "system ike"
     for source in iter_section_configs(tree, path):
         evaluation = evaluate_config(path, source.config)
-        values = source_model_kwargs(evaluation, model_type=FGSystemIKE, source_scope=source.source_scope, source_parents=source.parent_objects)
+        values = source_model_kwargs(evaluation, model_type=FGIKESettings, source_scope=source.source_scope, source_parents=source.parent_objects)
         for child in source.config.children:
             if not child.name.startswith("dh-group-"):
                 continue
@@ -53,7 +53,7 @@ def _extract_system_ike(tree, config):
             )
             child_values["group"] = child.name.removeprefix("dh-group-")
             values.setdefault("dh_groups", []).append(FGSystemIKEDHGroup(**child_values))
-        config.system_ike.append(FGSystemIKE(**values))
+        config.ike_settings.append(FGIKESettings(**values))
 
 def _extract_certificates(tree, config, store: str):
     for prefix in ("vpn certificate", "certificate"):

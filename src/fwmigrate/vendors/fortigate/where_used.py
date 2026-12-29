@@ -14,14 +14,14 @@ from fwmigrate.analysis.objects.ip_match import (
     query_matches_ip_text,
     query_matches_name,
 )
-from .model.source import FGConfig
+from .model.config import FortiGateConfig
 
 
 def _vdom_of(item: Any) -> str:
     return getattr(item, "vdom", None) or "root"
 
 
-def _get_fg_ip_index(config: FGConfig, derived_cache=None, cache_key=None) -> tuple[IPIntervalIndex, list[tuple[int, str, str]]]:
+def _get_fg_ip_index(config: FortiGateConfig, derived_cache=None, cache_key=None) -> tuple[IPIntervalIndex, list[tuple[int, str, str]]]:
     def _build() -> tuple[IPIntervalIndex, list[tuple[int, str, str]]]:
         records: list[tuple[int, str]] = []
         meta: list[tuple[int, str, str]] = []
@@ -51,7 +51,7 @@ def _parse_node_key(node_id: str) -> tuple[str, str]:
     return vdom, name
 
 
-def _get_group_graph(config: FGConfig, derived_cache=None, cache_key=None) -> ReferenceGraphIndex:
+def _get_group_graph(config: FortiGateConfig, derived_cache=None, cache_key=None) -> ReferenceGraphIndex:
     def _build() -> ReferenceGraphIndex:
         nodes: list[tuple[str, str, str, str, bool]] = []
         edges: list[tuple[str, str, str, str, str]] = []
@@ -97,7 +97,7 @@ def _match_ref_list(
     return reasons
 
 
-def search_fortigate_where_used(config: FGConfig, query_text: str, *, derived_cache=None, cache_key=None) -> dict[str, Any]:
+def search_fortigate_where_used(config: FortiGateConfig, query_text: str, *, derived_cache=None, cache_key=None) -> dict[str, Any]:
     """Resolve IP/CIDR/range/object references across FortiGate configuration layers."""
     query = parse_where_used_query(query_text)
     matched_by_vdom: dict[str, dict[str, str]] = defaultdict(dict)
@@ -342,7 +342,7 @@ def search_fortigate_where_used(config: FGConfig, query_text: str, *, derived_ca
                 "mapped": f"{pool.source_startip}-{pool.source_endip}" if pool.source_startip else None,
                 "match_reason": pool_direct_matches[(vdom, pool.name)],
             })
-    for csnat in config.central_snat:
+    for csnat in config.central_snat_rules:
         vdom = _vdom_of(csnat)
         vdom_matches = matched_by_vdom[vdom]
         reasons = []
@@ -361,7 +361,7 @@ def search_fortigate_where_used(config: FGConfig, query_text: str, *, derived_ca
 
     # 4. Firewall / Security & Proxy Policies
     policy_rows: list[dict[str, Any]] = []
-    for pol in config.policies:
+    for pol in config.firewall_policies:
         vdom = _vdom_of(pol)
         vdom_matches = matched_by_vdom[vdom]
         reasons = []

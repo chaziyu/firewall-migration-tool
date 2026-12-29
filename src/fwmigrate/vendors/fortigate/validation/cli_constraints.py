@@ -1,9 +1,9 @@
 """Read-only checks against the selected FortiOS 7.4.6 CLI reference."""
-from ..model.source import FGConfig
+from ..model.config import FortiGateConfig
 from .models import ValidationIssue, ValidationSeverity
 
 
-def validate_cli_constraints(config: FGConfig) -> list[ValidationIssue]:
+def validate_cli_constraints(config: FortiGateConfig) -> list[ValidationIssue]:
     issues = []
     # Bounds are version-specific; no defaults are supplied for absent fields.
     for objects, domain, constraints in (

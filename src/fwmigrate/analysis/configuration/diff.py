@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from fwmigrate.vendors.cisco_asa.model.source import CiscoASAConfig
-from fwmigrate.vendors.fortigate.model.source import FGConfig
+from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.palo_alto.model.source import PANOSConfig
 from fwmigrate.vendors.palo_alto.source_model import PANScope, pan_scope_identity
 
@@ -182,9 +182,9 @@ def _named_diff(before, after, kind, fields, *, pan=False, unordered=()):
                          lambda row: row["_key"], list(fields), list(fields)[:4])
 
 
-def _fg_policy_rows(cfg: FGConfig) -> list[dict[str, Any]]:
+def _fg_policy_rows(cfg: FortiGateConfig) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for p in cfg.policies:
+    for p in cfg.firewall_policies:
         vdom = p.vdom or "root"
         pid = str(p.policy_id) if p.policy_id is not None else "-"
         pname = p.name or "-"
@@ -208,7 +208,7 @@ def _fg_policy_rows(cfg: FGConfig) -> list[dict[str, Any]]:
     return rows
 
 
-def _fg_nat_rows(cfg: FGConfig) -> list[dict[str, Any]]:
+def _fg_nat_rows(cfg: FortiGateConfig) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for v in cfg.vips:
         vdom = v.vdom or "root"
@@ -231,7 +231,7 @@ def _fg_nat_rows(cfg: FGConfig) -> list[dict[str, Any]]:
             "External IP Range": ip_range,
             "Type": _val(p.type, "overload"),
         })
-    for cs in cfg.central_snat:
+    for cs in cfg.central_snat_rules:
         vdom = cs.vdom or "root"
         pid = str(cs.policy_id) if cs.policy_id is not None else "-"
         rows.append({
@@ -245,7 +245,7 @@ def _fg_nat_rows(cfg: FGConfig) -> list[dict[str, Any]]:
     return rows
 
 
-def _fg_route_rows(cfg: FGConfig) -> list[dict[str, Any]]:
+def _fg_route_rows(cfg: FortiGateConfig) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for r in cfg.static_routes:
         vdom = r.vdom or "root"
@@ -264,7 +264,7 @@ def _fg_route_rows(cfg: FGConfig) -> list[dict[str, Any]]:
     return rows
 
 
-def _fg_vpn_rows(cfg: FGConfig) -> list[dict[str, Any]]:
+def _fg_vpn_rows(cfg: FortiGateConfig) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for t in cfg.ipsec_phase1:
         vdom = t.vdom or "root"
@@ -281,7 +281,7 @@ def _fg_vpn_rows(cfg: FGConfig) -> list[dict[str, Any]]:
     return rows
 
 
-def _fg_iface_rows(cfg: FGConfig) -> list[dict[str, Any]]:
+def _fg_iface_rows(cfg: FortiGateConfig) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for i in cfg.interfaces:
         vdom = i.vdom or "root"
@@ -307,13 +307,13 @@ def _fg_iface_rows(cfg: FGConfig) -> list[dict[str, Any]]:
 
 
 def diff_fortigate_configs(
-    before: FGConfig,
-    after: FGConfig,
+    before: FortiGateConfig,
+    after: FortiGateConfig,
     *,
     before_name: str = "Current",
     after_name: str = "Comparison",
 ) -> dict[str, Any]:
-    """Compare two FortiGate FGConfig snapshots across 5 structural domains."""
+    """Compare two FortiGate FortiGateConfig snapshots across 5 structural domains."""
     domain_map = {
         "Firewall Policies": _diff_records(
             _fg_policy_rows(before),

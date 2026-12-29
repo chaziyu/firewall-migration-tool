@@ -1,4 +1,4 @@
-"""Read-only static route relationship evidence and routing scope regressions."""
+﻿"""Read-only static route relationship evidence and routing scope regressions."""
 
 from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
 from fwmigrate.source_reporting.route_relationships import (
@@ -8,8 +8,8 @@ from fwmigrate.source_reporting.route_relationships import (
     pan_route_id,
 )
 from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
-from fwmigrate.vendors.fortigate.model.routing.static import FGStaticRoute
-from fwmigrate.vendors.fortigate.model.source import FGConfig
+from fwmigrate.vendors.fortigate.model.routing.static_route import FGStaticRoute
+from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.relationships.references import build_reference_index
 from fwmigrate.vendors.palo_alto.relationships.references import resolve_references
 from fwmigrate.vendors.palo_alto.relationships.topology import build_topology_relationships
@@ -25,7 +25,7 @@ def test_gateway_subnet_evidence_is_not_reachability():
 
 
 def test_fortigate_route_uses_scoped_interface_identity_and_vrf():
-    config = FGConfig(
+    config = FortiGateConfig(
         interfaces=[
             FGInterface(name="wan1", vdom="a", vrf=2, ip="192.0.2.2/24"),
             FGInterface(name="wan1", vdom="b", vrf=2, ip="198.51.100.2/24"),

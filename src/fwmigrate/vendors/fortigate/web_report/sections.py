@@ -9,7 +9,7 @@ from typing import Any
 from ..report_values import address_report_records
 from ..derived import DerivedViews
 from ..relationships.managed_switch_topology import port_identity
-from ..model.source import FGConfig
+from ..model.config import FortiGateConfig
 from ..validation.index import ValidationIssueIndex
 
 
@@ -17,7 +17,7 @@ from ..validation.index import ValidationIssueIndex
 from .shared import _messages, _review, _source_details
 
 
-def _managed_switch_port_rows(config: FGConfig, derived: DerivedViews) -> list[dict[str, Any]]:
+def _managed_switch_port_rows(config: FortiGateConfig, derived: DerivedViews) -> list[dict[str, Any]]:
     topology = {item.identity: item for item in derived.managed_switch_topology.ports}
     rows = []
     for switch in config.managed_switches:
@@ -150,7 +150,7 @@ def _interface_topology_rows(
             result.append(vpn)
     return result
 
-def _address_rows(config: FGConfig, issue_index: ValidationIssueIndex, fortios_version: str | None = None,
+def _address_rows(config: FortiGateConfig, issue_index: ValidationIssueIndex, fortios_version: str | None = None,
                   references: dict[str, list[dict[str, Any]]] | None = None) -> list[dict[str, Any]]:
     rows = []
     for item, value, metadata in address_report_records(config.addresses, fortios_version):

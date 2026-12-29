@@ -7,9 +7,9 @@ from typing import Any
 
 from fwmigrate.vendors.cisco_asa.derived import ASADerivedViews
 from fwmigrate.vendors.cisco_asa.model.source import CiscoASAConfig
-from fwmigrate.vendors.fortigate.model.source import FGConfig
+from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.relationships.references.models import owned_vdom
-from fwmigrate.vendors.fortigate.model.routing.static import route_has_internet_service, static_route_network, static_route_preference, static_route_zones
+from fwmigrate.vendors.fortigate.model.routing.static_route import route_has_internet_service, static_route_network, static_route_preference, static_route_zones
 from fwmigrate.vendors.fortigate.exposure_context import ExposureContext
 from fwmigrate.vendors.palo_alto.model.source import PANOSConfig
 from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
@@ -101,7 +101,7 @@ def _pa_scope(row):
 
 
 def lookup_fortigate_route(
-    config: FGConfig,
+    config: FortiGateConfig,
     dest_ip: str,
     *,
     vdom: str | None = None,
@@ -238,7 +238,7 @@ def lookup_fortigate_route(
         if is_blackhole:
             paths = [("blackhole", "Blackhole", sr.vrf or 0, None)]
         elif zones:
-            for sdwan in config.sdwans:
+            for sdwan in config.sdwan_settings:
                 if owned_vdom(sdwan) != sr_vdom or sdwan.status == "disable":
                     continue
                 for member in sdwan.members:
@@ -287,7 +287,7 @@ def lookup_fortigate_route(
     paths = sorted({c["interface"] for c in best if c["interface"] not in {"-", "blackhole"}})
     dynamic = any(
         (not vdom_filter or vdom_filter.lower() == "all" or (owned_vdom(row) or "").lower() == vdom_filter.lower())
-        for row in (*config.router_bgp, *config.router_ospf, *config.router_ospf6, *config.router_rip)
+        for row in (*config.bgp_settings, *config.ospf_settings, *config.ospf_ipv6_settings, *config.rip_settings)
     )
     ambiguous = ambiguous or bool(best and (best[0]["type"] == "SD-WAN" or best[0]["interface"] == "-"))
     if _resolve_dependencies:

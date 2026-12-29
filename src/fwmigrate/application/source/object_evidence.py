@@ -22,7 +22,7 @@ def fortigate_edges(config, index):
     fortigate_address_references(config, index, evidence=edges)
     duplicates = index.duplicate_keys
     for section, items, fields in (
-        ("central_snat", config.central_snat, ("orig_addr", "dst_addr", "orig_addr6", "dst_addr6")),
+        ("central_snat", config.central_snat_rules, ("orig_addr", "dst_addr", "orig_addr6", "dst_addr6")),
         ("proxy_policies", config.proxy_policies, ("srcaddr", "dstaddr", "srcaddr6", "dstaddr6")),
         ("routes", config.static_routes, ("dstaddr",)),
         ("vips", config.vips, ("mapped_addr", "extaddr")),
@@ -175,7 +175,7 @@ def build_usage(entry):
     elif entry.source_vendor == "fortigate":
         config = analysis.extracted.config
         edges = fortigate_edges(config, analysis.derived.references)
-        complete = bool(config.policies or config.central_snat)
+        complete = bool(config.firewall_policies or config.central_snat_rules)
     else:
         config = analysis.config
         edges = pan_edges(config, analysis.derived.reference_resolutions)

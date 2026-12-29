@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
 def _policy_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
     counts, nat = policy_nat_entries(context.config, context.derived)
-    for item, position in policy_positions(context.config.policies):
+    for item, position in policy_positions(context.config.firewall_policies):
         decision = policy_decision(item)
         key = (item.vdom, item.policy_id)
         entries = nat.get(key, ())
@@ -315,7 +315,7 @@ def _security_profile_rows(
     )
 
 def _web_search_engine_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    for item in context.config.webfilter_search_engines:
+    for item in context.config.web_filter_search_engines:
         yield {
             "Name": item.name, "VDOM": item.vdom, "Hostname": item.hostname,
             "URL": item.url, "Query": item.query, "Charset": item.charset,
@@ -348,7 +348,7 @@ def _virtual_patch_profile_rows(context: _ExcelContext, headers: Sequence[str]) 
         }
 
 def _fctems_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    for item in context.config.fctems:
+    for item in context.config.forticlient_ems_entries:
         state = fctems_configuration_state(item)
         if state == "Empty slot":
             continue
@@ -398,27 +398,27 @@ def _av_profile_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dic
     )
 
 def _protocol_options_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
-    return _model_rows(context, context.config.protocol_options, headers,
+    return _model_rows(context, context.config.protocol_options_profiles, headers,
                        {"Name": "name", "VDOM": "vdom", "Comments": "comment", "Protocols": "protocols"},
                        domains=("protocol_options",))
 
 def _webfilter_profile_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
-        context, context.config.webfilter_profiles, headers,
+        context, context.config.web_filter_profiles, headers,
         {"Name": "name", "Feature Set": "feature_set", "Inspection Mode": "inspection_mode", "URL Filter Table": "urlfilter_table", "Log All URL": "log_all_url", "Extended Log": "extended_log", "Safe Search": "safe_search", "FortiGuard Options": lambda item: item.ftgd_wf.options if item.ftgd_wf else item.ftgd_options, "FortiGuard Overrides": lambda item: item.ftgd_wf.overrides if item.ftgd_wf else item.ftgd_ovrd, "Exempt Quota": lambda item: item.ftgd_wf.exempt_quota if item.ftgd_wf else None, "Rate CRL URLs": lambda item: item.ftgd_wf.rate_crl_urls if item.ftgd_wf else None, "Rate CSS URLs": lambda item: item.ftgd_wf.rate_css_urls if item.ftgd_wf else None, "Rate Image URLs": lambda item: item.ftgd_wf.rate_image_urls if item.ftgd_wf else None, "Rate JavaScript URLs": lambda item: item.ftgd_wf.rate_javascript_urls if item.ftgd_wf else None, "Comments": "comment", "VDOM": "vdom", "Override Settings": lambda item: item.override_settings.model_dump(mode="json") if item.override_settings else None, "Web Settings": lambda item: item.web_settings.model_dump(mode="json") if item.web_settings else None},
         domains=("webfilter_profile",),
     )
 
 def _dnsfilter_profile_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     rows = list(_model_rows(
-        context, context.config.dnsfilter_profiles, headers,
+        context, context.config.dns_filter_profiles, headers,
         {"Name": "name", "Block Action": "block_action", "Redirect Portal": "redirect_portal", "Block Botnet": "block_botnet", "Safe Search": "safe_search", "Log All Domain": "log_all_domain", "Domain Filter Table": "domain_filter_table",
          "FortiGuard Options": "ftgd_options",
          "Domain Settings": lambda item: item.domain_filter.model_dump(mode="json") if item.domain_filter else None,
          "FortiGuard Settings": lambda item: item.ftgd_dns.model_dump(mode="json") if item.ftgd_dns else None, "Comments": "comment", "VDOM": "vdom"},
         domains=("dnsfilter_profile",),
     ))
-    profiles = iter(context.config.dnsfilter_profiles)
+    profiles = iter(context.config.dns_filter_profiles)
     tables = index_dns_domain_filter_tables(context.config) if rows else {}
     for row in rows:
         profile = next(profiles)
@@ -443,7 +443,7 @@ def _file_filter_profile_rows(context: _ExcelContext, headers: Sequence[str]) ->
 
 def _emailfilter_profile_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
-        context, context.config.emailfilter_profiles, headers,
+        context, context.config.email_filter_profiles, headers,
         {"Name": "name", "Feature Set": "feature_set", "Spam Filtering": "spam_filtering", "Spam Log": "spam_log", "External": "external", "Comments": "comment", "VDOM": "vdom"},
         domains=("emailfilter_profile",),
     )

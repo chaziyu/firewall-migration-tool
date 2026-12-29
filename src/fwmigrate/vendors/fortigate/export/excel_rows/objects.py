@@ -195,7 +195,7 @@ def _derived_service_rows(context: _ExcelContext, headers: Sequence[str]) -> Ite
         yield row
 
 def _internet_service_name_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    for policy in context.config.policies:
+    for policy in context.config.firewall_policies:
         for direction, names, enabled in (
             ("Destination", policy.internet_service_name or (), policy.internet_service),
             ("Source", policy.internet_service_src_name or (), policy.internet_service_src),

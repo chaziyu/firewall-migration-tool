@@ -260,8 +260,8 @@ end
     assert config.address_groups[0].tagging[0].category is None
     assert len(config.services) == 1 and config.services[0].tcp_portrange == "443"
     assert len(config.service_groups) == 1 and "members" not in config.service_groups[0].explicit_fields
-    assert [item.policy_id for item in config.policies] == [1, 2]
-    assert config.policies[0].srcaddr == ["a", "b"]
+    assert [item.policy_id for item in config.firewall_policies] == [1, 2]
+    assert config.firewall_policies[0].srcaddr == ["a", "b"]
     assert not analysis.derived.references.duplicates
     assert len([record for record in analysis.extracted.source_objects if record.source_path == "firewall address" and record.object_name == "a"]) == 3
 
@@ -325,7 +325,7 @@ def test_policy_auto_allocation_is_not_a_repeated_object_identity():
     next
 end
 ''')
-    assert [item.name for item in analysis.extracted.config.policies] == ["first", "second"]
+    assert [item.name for item in analysis.extracted.config.firewall_policies] == ["first", "second"]
 
 
 def test_repeated_ipv6_objects_do_not_merge_with_ipv4():

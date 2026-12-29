@@ -16,7 +16,7 @@ from fwmigrate.vendors.fortigate.export.excel_schema import SHEET_HEADERS
 from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.vendors.fortigate.validation.validator import validate_config
-from fwmigrate.vendors.fortigate.model.firewall.policy import FGPolicy
+from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 from fwmigrate.source_reporting import ExcelExportProfile
 from tests.vendors.fortigate.excel.report_fixtures import ExcelReportFixture, _SAMPLE_CONFIG
@@ -82,7 +82,7 @@ end
         self.assertEqual(outputs[0], outputs[1])
 
     def test_additional_settings_preserve_model_field_order(self):
-        policy = FGPolicy(
+        policy = FGFirewallPolicy(
             policy_id=101,
             name="ordered",
             action="accept",
@@ -278,7 +278,7 @@ end
     def test_policy_additional_settings_use_field_coverage_not_value_equality(self):
         from fwmigrate.vendors.fortigate.export.excel import _VISIBLE_MODEL_FIELDS_BY_SHEET
 
-        policy = FGPolicy(
+        policy = FGFirewallPolicy(
             policy_id=101,
             name="covered-policy",
             action="accept",

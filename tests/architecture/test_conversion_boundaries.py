@@ -42,7 +42,7 @@ def test_fortigate_to_palo_alto_planner_returns_a_plan():
 
 def test_planning_boundary_does_not_depend_on_target_config_or_shared_ir():
     root = SRC_ROOT / "conversion"
-    forbidden = {"PANOSConfig", "IRConfig", "TargetVendorConfig", "FGConfig"}
+    forbidden = {"PANOSConfig", "IRConfig", "TargetVendorConfig", "FGConfig", "FortiGateConfig"}
 
     for path in root.rglob("*.py"):
         tree = parse_python_ast(path)

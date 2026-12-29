@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field as dataclass_field
 
-from .model.source import FGConfig
+from .model.config import FortiGateConfig
 from .relationships.references.models import owned_vdom
 from .relationships.interface_topology import (
     InterfaceTopology,
@@ -70,7 +70,7 @@ class FSSOGroupEvidence:
     policy_ids: tuple[int, ...]
 
 
-def _fsso_group_evidence(config: FGConfig, references: ReferenceIndex) -> tuple[FSSOGroupEvidence, ...]:
+def _fsso_group_evidence(config: FortiGateConfig, references: ReferenceIndex) -> tuple[FSSOGroupEvidence, ...]:
     result = []
     for group in config.fsso_groups:
         vdom = owned_vdom(group)
@@ -81,7 +81,7 @@ def _fsso_group_evidence(config: FGConfig, references: ReferenceIndex) -> tuple[
             if owned_vdom(user_group) == vdom and group.name in (user_group.members or ())
         )
         policies = tuple(sorted({
-            policy.policy_id for policy in config.policies
+            policy.policy_id for policy in config.firewall_policies
             if owned_vdom(policy) == vdom
             and any(user_group.name in (policy.groups or ()) for user_group in linked_groups)
             and policy.policy_id is not None
@@ -95,7 +95,7 @@ def _fsso_group_evidence(config: FGConfig, references: ReferenceIndex) -> tuple[
     return tuple(result)
 
 
-def _multicast_policy_references(config: FGConfig, references: ReferenceIndex):
+def _multicast_policy_references(config: FortiGateConfig, references: ReferenceIndex):
     result = {}
     source_kinds = (ReferenceKind.ADDRESS, ReferenceKind.ADDRESS_GROUP, ReferenceKind.WILDCARD_FQDN, ReferenceKind.EXTERNAL_ADDRESS)
     for policy in config.multicast_policies:
@@ -110,7 +110,7 @@ def _multicast_policy_references(config: FGConfig, references: ReferenceIndex):
 
 
 def build_derived_views(
-    config: FGConfig,
+    config: FortiGateConfig,
     *, source_metadata=None,
 ) -> DerivedViews:
     references = build_reference_index(

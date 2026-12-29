@@ -5,8 +5,8 @@ from dataclasses import replace
 from ipaddress import ip_address, ip_interface
 
 from ..model.network.interface import FGInterface
-from ..model.nat.ippool import FGIPPool
-from ..model.source import FGConfig
+from ..model.nat.ip_pool import FGIPPool
+from ..model.config import FortiGateConfig
 from ..relationships.references.models import owned_vdom
 from ..model.network.zone import FGZone
 
@@ -101,7 +101,7 @@ def nat_modes(config, effective_values=()):
 def transform_central_nat(config, *, effective_values=()):
     result = []
     modes = nat_modes(config, effective_values)
-    for order, rule in enumerate(config.central_snat):
+    for order, rule in enumerate(config.central_snat_rules):
         issues = []
         if rule.raw_extra:
             issues.append("Central SNAT has unsupported source settings.")
@@ -131,7 +131,7 @@ class _InterfaceAddressResult:
 
 
 def transform_nat(
-    config: FGConfig,
+    config: FortiGateConfig,
     *,
     references: ReferenceIndex | None = None,
     effective_values=(),
@@ -142,7 +142,7 @@ def transform_nat(
     )
     sdwan_zone_interfaces = _sdwan_zone_interface_index(config)
     modes = nat_modes(config, effective_values)
-    central_scopes = {owned_vdom(row) for row in config.central_snat if owned_vdom(row) is not None}
+    central_scopes = {owned_vdom(row) for row in config.central_snat_rules if owned_vdom(row) is not None}
     pool_type_defaults = {}
     for entry in effective_values:
         if entry.kind == "ip_pool" and entry.field == "type":
@@ -152,7 +152,7 @@ def transform_nat(
         NormalizedSourceNAT
     ] = []
 
-    for policy in config.policies:
+    for policy in config.firewall_policies:
         nat64 = _enabled(policy.nat64)
         ordinary_nat = _enabled(policy.nat)
         nat46 = _enabled(policy.nat46)
@@ -590,11 +590,11 @@ def _pool_address(
 
 
 def _sdwan_zone_interface_index(
-    config: FGConfig,
+    config: FortiGateConfig,
 ) -> dict[tuple[str, str], tuple[str, ...]]:
     grouped: dict[tuple[str, str], list[str]] = {}
 
-    for sdwan in config.sdwans:
+    for sdwan in config.sdwan_settings:
         for member in sdwan.members:
             zone, resolution = resolve_sdwan_member_zone(sdwan, member)
             name = member.zone or (zone if resolution == "Default" else None)

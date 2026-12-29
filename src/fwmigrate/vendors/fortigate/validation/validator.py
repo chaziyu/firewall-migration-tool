@@ -7,7 +7,7 @@ from ..derived import (
     build_derived_views,
 )
 from ..model.network.interface import FGInterface
-from ..model.source import FGConfig
+from ..model.config import FortiGateConfig
 from ..extraction.coverage import build_typed_source_inventory, build_typed_source_identity_index
 from ..relationships.references import (
     BrokenReference,
@@ -41,7 +41,7 @@ def _is_public_ipv4(ip_value: str | None) -> bool:
 
 
 def validate_config(
-    config: FGConfig,
+    config: FortiGateConfig,
     *,
     derived: DerivedViews | None = None,
 ) -> ValidationResult:
@@ -58,7 +58,7 @@ def validate_config(
         - VPN selector normalization issues
 
     Validation does not:
-        - mutate FGConfig
+        - mutate FortiGateConfig
         - mutate DerivedViews
         - mutate source values when evaluating documented FortiOS defaults
         - silently repair configuration
@@ -116,7 +116,7 @@ def validate_config(
                 ),
             ))
 
-    for policy in config.policies:
+    for policy in config.firewall_policies:
         selectors = [key for key in ("match_vip", "match_vip_only", "ztna_status")
                      if getattr(policy, key) == "enable"]
         if selectors:

@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from ipaddress import ip_address, ip_network
 
 from ..model.objects.address import FGAddress, FGAddressGroup
-from ..model.source import FGConfig
+from ..model.config import FortiGateConfig
 from ..model.vpn.ipsec import FGIPsecPhase2, FGIPsecPolicyPhase2
 
 from ..relationships.references import (
@@ -62,7 +62,7 @@ class VPNTransformResult:
 
 
 def normalize_vpn_phase2(
-    config: FGConfig,
+    config: FortiGateConfig,
     *,
     references: ReferenceIndex | None = None,
 ) -> VPNTransformResult:

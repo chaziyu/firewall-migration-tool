@@ -1,4 +1,4 @@
-from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
+﻿from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.vendors.fortigate.relationships.references import build_reference_index, ReferenceKind
 from fwmigrate.vendors.fortigate.relationships.references.models import reference_scope_for
@@ -34,10 +34,10 @@ def test_unknown_scope_cannot_become_root_in_conversion_or_route_lookup():
     from fwmigrate.vendors.fortigate.model.objects.address import FGAddress
     from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
     from fwmigrate.vendors.fortigate.model.common.scope import FGSourceScope
-    from fwmigrate.vendors.fortigate.model.source import FGConfig
+    from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 
     unknown = FGSourceScope(kind="unknown")
-    config = FGConfig(
+    config = FortiGateConfig(
         addresses=[FGAddress(name="hidden", vdom="root", source_scope=unknown)],
         interfaces=[FGInterface(name="port1", vdom="root", ip="192.0.2.1 255.255.255.0", source_scope=unknown)],
     )
@@ -50,15 +50,15 @@ def test_unknown_scope_cannot_become_root_in_conversion_or_route_lookup():
 
 
 def test_duplicate_reference_is_reported_as_ambiguous():
-    from fwmigrate.vendors.fortigate.model.firewall.policy import FGPolicy
-    from fwmigrate.vendors.fortigate.model.source import FGConfig
+    from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
+    from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
     from fwmigrate.vendors.fortigate.relationships.references import collect_broken_references
     from fwmigrate.vendors.fortigate.validation.validator import _broken_reference_issue
 
     config = extract_fortigate_config(parse_fortigate_config(SOURCE)).config
     index = build_reference_index(config)
     index.add(ReferenceKind.ADDRESS, vdom="red", name="shared-name", target=object())
-    config = FGConfig(policies=[FGPolicy(policy_id=1, vdom="red", srcaddr=["shared-name"])])
+    config = FortiGateConfig(firewall_policies=[FGFirewallPolicy(policy_id=1, vdom="red", srcaddr=["shared-name"])])
     broken = collect_broken_references(config, index=index)
     assert any(item.resolution_status == "Ambiguous" for item in broken)
     assert any("Ambiguous" in _broken_reference_issue(item).message for item in broken)

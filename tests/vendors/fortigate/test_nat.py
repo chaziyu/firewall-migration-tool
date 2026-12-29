@@ -1,21 +1,21 @@
-import unittest
+﻿import unittest
 from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
-from fwmigrate.vendors.fortigate.model.firewall.policy import FGPolicy
-from fwmigrate.vendors.fortigate.model.network.sdwan import FGSDWAN, FGSDWANMember, FGSDWANZone
-from fwmigrate.vendors.fortigate.model.source import FGConfig
+from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
+from fwmigrate.vendors.fortigate.model.network.sdwan import FGSDWANSettings, FGSDWANMember, FGSDWANZone
+from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.transform.nat import transform_nat
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 
-from fwmigrate.vendors.fortigate.model.nat.ippool import FGIPPool
+from fwmigrate.vendors.fortigate.model.nat.ip_pool import FGIPPool
 
 
 class NatSemanticsTest(unittest.TestCase):
     def _nat(self, interface: FGInterface):
         return transform_nat(
-            FGConfig(
+            FortiGateConfig(
                 interfaces=[interface],
-                policies=[
-                    FGPolicy(
+                firewall_policies=[
+                    FGFirewallPolicy(
                         policy_id=1,
                         nat="enable",
                         dstintf=[interface.name],
@@ -24,12 +24,12 @@ class NatSemanticsTest(unittest.TestCase):
             )
         )[0]
 
-    def _policy_nat(self, policy: FGPolicy, *, interfaces=(), ip_pools=()):
+    def _policy_nat(self, policy: FGFirewallPolicy, *, interfaces=(), ip_pools=()):
         return transform_nat(
-            FGConfig(
+            FortiGateConfig(
                 interfaces=list(interfaces),
                 ip_pools=list(ip_pools),
-                policies=[policy],
+                firewall_policies=[policy],
             )
         )[0]
 
@@ -52,7 +52,7 @@ class NatSemanticsTest(unittest.TestCase):
 
     def test_any_interface_address_nat_is_runtime_dependent(self):
         result = self._policy_nat(
-            FGPolicy(policy_id=1, nat="enable", dstintf=["any"])
+            FGFirewallPolicy(policy_id=1, nat="enable", dstintf=["any"])
         )
         self.assertEqual(result.translation_type, "interface_address")
         self.assertEqual(result.translated_addresses, ())
@@ -67,7 +67,7 @@ class NatSemanticsTest(unittest.TestCase):
 
     def test_any_interface_casing_has_same_semantics(self):
         result = self._policy_nat(
-            FGPolicy(policy_id=1, nat="enable", dstintf=["ANY"])
+            FGFirewallPolicy(policy_id=1, nat="enable", dstintf=["ANY"])
         )
         self.assertEqual(result.translated_addresses, ())
         self.assertIn("is non-specific", result.issues[0])
@@ -79,7 +79,7 @@ class NatSemanticsTest(unittest.TestCase):
 
     def test_ip_pool_nat_does_not_use_interface_address_warning(self):
         result = self._policy_nat(
-            FGPolicy(
+            FGFirewallPolicy(
                 policy_id=1,
                 nat="enable",
                 dstintf=["any"],
@@ -94,7 +94,7 @@ class NatSemanticsTest(unittest.TestCase):
 
     def test_nat64_uses_its_pool_without_ordinary_nat(self):
         result = self._policy_nat(
-            FGPolicy(policy_id=1, nat64="enable", poolname=["POOL64"]),
+            FGFirewallPolicy(policy_id=1, nat64="enable", poolname=["POOL64"]),
             ip_pools=[FGIPPool(name="POOL64", type="overload", startip="198.51.100.10", endip="198.51.100.20", explicit_fields={"type"})],
         )
 
@@ -102,9 +102,9 @@ class NatSemanticsTest(unittest.TestCase):
         self.assertEqual(result.translated_addresses, ("198.51.100.10-198.51.100.20",))
 
     def test_explicit_nat_and_nat64_are_derived_separately(self):
-        rows = transform_nat(FGConfig(
+        rows = transform_nat(FortiGateConfig(
             ip_pools=[FGIPPool(name="POOL1", type="overload", startip="198.51.100.10", endip="198.51.100.10", explicit_fields={"type"})],
-            policies=[FGPolicy(nat="enable", nat64="enable", ippool="enable", poolname=["POOL1"])],
+            firewall_policies=[FGFirewallPolicy(nat="enable", nat64="enable", ippool="enable", poolname=["POOL1"])],
         ))
 
         self.assertEqual(
@@ -113,7 +113,7 @@ class NatSemanticsTest(unittest.TestCase):
         )
 
     def test_nat64_without_pool_keeps_a_review_row(self):
-        result = self._policy_nat(FGPolicy(policy_id=1, nat64="enable"))
+        result = self._policy_nat(FGFirewallPolicy(policy_id=1, nat64="enable"))
 
         self.assertEqual(result.translation_type, "nat64_ip_pool")
         self.assertEqual(result.translated_addresses, ())
@@ -121,10 +121,10 @@ class NatSemanticsTest(unittest.TestCase):
 
     def test_nat46_and_ipsec_nat_are_manual_review_modes(self):
         cases = (
-            (FGPolicy(policy_id=1, nat46="enable", poolname6=["V6POOL"]), "nat46", "V6POOL"),
-            (FGPolicy(policy_id=2, natinbound="enable"), "IPsec NAT controls", None),
-            (FGPolicy(policy_id=3, natoutbound="enable"), "IPsec NAT controls", None),
-            (FGPolicy(policy_id=4, natip="192.0.2.4"), "IPsec NAT controls", None),
+            (FGFirewallPolicy(policy_id=1, nat46="enable", poolname6=["V6POOL"]), "nat46", "V6POOL"),
+            (FGFirewallPolicy(policy_id=2, natinbound="enable"), "IPsec NAT controls", None),
+            (FGFirewallPolicy(policy_id=3, natoutbound="enable"), "IPsec NAT controls", None),
+            (FGFirewallPolicy(policy_id=4, natip="192.0.2.4"), "IPsec NAT controls", None),
         )
         for policy, mode, pool in cases:
             with self.subTest(policy=policy.policy_id):
@@ -135,7 +135,7 @@ class NatSemanticsTest(unittest.TestCase):
                 self.assertEqual(result.pool_names, (pool,) if pool else ())
 
     def test_nat46_does_not_fall_through_ordinary_nat(self):
-        rows = transform_nat(FGConfig(policies=[FGPolicy(nat="enable", nat46="enable")]))
+        rows = transform_nat(FortiGateConfig(firewall_policies=[FGFirewallPolicy(nat="enable", nat46="enable")]))
         self.assertEqual(len(rows), 1)
         self.assertTrue(rows[0].translation_type.startswith("unsupported_"))
 
@@ -146,7 +146,7 @@ class NatSemanticsTest(unittest.TestCase):
         ):
             with self.subTest(pool=pool):
                 result = self._policy_nat(
-                    FGPolicy(nat="enable", ippool="enable", poolname=["POOL1"]),
+                    FGFirewallPolicy(nat="enable", ippool="enable", poolname=["POOL1"]),
                     ip_pools=[pool],
                 )
                 self.assertEqual(result.translated_addresses, ())
@@ -154,7 +154,7 @@ class NatSemanticsTest(unittest.TestCase):
 
     def test_nat64_pool_explicitly_disabling_nat64_is_reviewed(self):
         result = self._policy_nat(
-            FGPolicy(nat64="enable", poolname=["POOL1"]),
+            FGFirewallPolicy(nat64="enable", poolname=["POOL1"]),
             ip_pools=[FGIPPool(name="POOL1", startip="198.51.100.10", endip="198.51.100.10", nat64="disable")],
         )
         self.assertEqual(result.translated_addresses, ("198.51.100.10",))
@@ -162,7 +162,7 @@ class NatSemanticsTest(unittest.TestCase):
 
     def test_unknown_interface_keeps_existing_warning(self):
         result = self._policy_nat(
-            FGPolicy(policy_id=1, nat="enable", dstintf=["missing"])
+            FGFirewallPolicy(policy_id=1, nat="enable", dstintf=["missing"])
         )
         self.assertIn("Outgoing interface/zone 'missing' was not found.", result.issues)
 
@@ -178,26 +178,26 @@ class NatSemanticsTest(unittest.TestCase):
 
     def test_sdwan_interface_nat_index_is_vdom_scoped(self):
         rows = transform_nat(
-            FGConfig(
+            FortiGateConfig(
                 interfaces=[
                     FGInterface(name="wan-a", vdom="a", ip="192.0.2.1/24"),
                     FGInterface(name="wan-b", vdom="b", ip="198.51.100.1/24"),
                 ],
-                sdwans=[
-                    FGSDWAN(
+                sdwan_settings=[
+                    FGSDWANSettings(
                         vdom="a",
                         zones=[FGSDWANZone(name="overlay")],
                         members=[FGSDWANMember(interface="wan-a", zone="overlay")],
                     ),
-                    FGSDWAN(
+                    FGSDWANSettings(
                         vdom="b",
                         zones=[FGSDWANZone(name="overlay")],
                         members=[FGSDWANMember(interface="wan-b", zone="overlay")],
                     ),
                 ],
-                policies=[
-                    FGPolicy(policy_id=1, vdom="a", nat="enable", dstintf=["overlay"]),
-                    FGPolicy(policy_id=2, vdom="b", nat="enable", dstintf=["overlay"]),
+                firewall_policies=[
+                    FGFirewallPolicy(policy_id=1, vdom="a", nat="enable", dstintf=["overlay"]),
+                    FGFirewallPolicy(policy_id=2, vdom="b", nat="enable", dstintf=["overlay"]),
                 ],
             )
         )
@@ -217,7 +217,7 @@ if __name__ == "__main__":
 class Phase2SemanticTest(unittest.TestCase):
 
     def _policy_nat(self, policy, *, interfaces=(), ip_pools=()):
-        return transform_nat(FGConfig(interfaces=list(interfaces), ip_pools=list(ip_pools), policies=[policy]))[0]
+        return transform_nat(FortiGateConfig(interfaces=list(interfaces), ip_pools=list(ip_pools), firewall_policies=[policy]))[0]
 
 
 
@@ -227,13 +227,13 @@ class Phase2SemanticTest(unittest.TestCase):
 
 
     def test_ambiguous_interface_nat_has_no_address(self):
-        config = FGConfig(
+        config = FortiGateConfig(
             interfaces=[
                 FGInterface(name="port1", ip="192.0.2.1/24"),
                 FGInterface(name="port2", ip="192.0.2.2/24"),
             ],
-            policies=[
-                FGPolicy(
+            firewall_policies=[
+                FGFirewallPolicy(
                     policy_id=1,
                     nat="enable",
                     dstintf=["port1", "port2"],
@@ -263,7 +263,7 @@ config firewall policy
     next
 end
 ''')
-        policy = analysis.extracted.config.policies[0]
+        policy = analysis.extracted.config.firewall_policies[0]
 
         self.assertIsNone(policy.nat)
         self.assertEqual(policy.nat64, "enable")
@@ -271,7 +271,7 @@ end
         self.assertEqual(analysis.derived.nat[0].translation_type, "nat64_ip_pool")
 
     def test_ip_pool_pat_requires_explicit_overload_and_rejects_other_modes(self):
-        policy = FGPolicy(policy_id=10, nat="enable", ippool="enable", poolname=["POOL"])
+        policy = FGFirewallPolicy(policy_id=10, nat="enable", ippool="enable", poolname=["POOL"])
         for pool_type in (None, "one-to-one", "fixed-port-range", "port-block-allocation",
                           "cgn-resource-allocation", "future-mode"):
             pool = FGIPPool(name="POOL", type=pool_type, startip="198.51.100.1",
@@ -288,12 +288,12 @@ end
     def test_ip_pool_pat_rejects_translation_affecting_settings(self):
         pool = FGIPPool(name="POOL", type="overload", startip="198.51.100.1", endip="198.51.100.2",
                         source_startip="10.0.0.1", explicit_fields={"type", "source_startip"})
-        row = self._policy_nat(FGPolicy(nat="enable", ippool="enable", poolname=["POOL"]), ip_pools=[pool])
+        row = self._policy_nat(FGFirewallPolicy(nat="enable", ippool="enable", poolname=["POOL"]), ip_pools=[pool])
         self.assertEqual(row.translated_addresses, ("198.51.100.1-198.51.100.2",))
         self.assertTrue(any("source_startip" in issue for issue in row.issues))
 
     def test_disabled_policy_nat_evidence_is_preserved_and_flagged(self):
-        row = self._policy_nat(FGPolicy(policy_id=1, nat="enable", status="disable", dstintf=["wan"]),
+        row = self._policy_nat(FGFirewallPolicy(policy_id=1, nat="enable", status="disable", dstintf=["wan"]),
                                interfaces=[FGInterface(name="wan", ip="192.0.2.1/24")])
         self.assertTrue(row.policy_disabled)
         self.assertEqual(row.translated_addresses, ("192.0.2.1",))
@@ -302,7 +302,7 @@ end
     def test_ip_pool_pat_preserves_unknown_settings_as_review_evidence(self):
         pool = FGIPPool(name="POOL", type="overload", startip="198.51.100.1", endip="198.51.100.1",
                         raw_extra={"future_nat_option": "on"}, explicit_fields={"type"})
-        row = self._policy_nat(FGPolicy(nat="enable", ippool="enable", poolname=["POOL"]), ip_pools=[pool])
+        row = self._policy_nat(FGFirewallPolicy(nat="enable", ippool="enable", poolname=["POOL"]), ip_pools=[pool])
         self.assertTrue(any("future_nat_option" in issue for issue in row.issues))
         self.assertEqual(row.translated_addresses, ("198.51.100.1",))
 
@@ -383,19 +383,19 @@ end
 def test_central_nat_preserves_scope_order_edits_absence_and_unknown_evidence():
     analysis = FortiGateSourceReporter().analyze_source(SOURCE)
     config = analysis.extracted.config
-    assert [row.policy_id for row in config.central_snat] == [20, 3, 0, 0]
-    rule = config.central_snat[0]
+    assert [row.policy_id for row in config.central_snat_rules] == [20, 3, 0, 0]
+    rule = config.central_snat_rules[0]
     assert rule.vdom == "blue" and rule.srcintf == ["lan", "dmz"]
     assert rule.orig_port == "1000-2000" and rule.nat_port is None
     assert "nat_port" not in rule.explicit_fields
     assert rule.port_preserve == "disable" and rule.raw_extra["future-option"] == "retained"
-    assert config.central_snat[1].srcintf is None
+    assert config.central_snat_rules[1].srcintf is None
     assert analysis.derived.central_nat[0].translation_type == "ip_pool"
     assert analysis.derived.central_nat[1].translation_type == "no_nat"
     assert analysis.derived.central_nat[2].issues
     assert any(row.source_kind == "central_snat" and row.reference == "missing-pool"
                for row in analysis.derived.broken_references)
-    assert config.policies[0].fixedport == "enable"
+    assert config.firewall_policies[0].fixedport == "enable"
     assert analysis.derived.nat[0].fixedport == "enable"
     assert analysis.derived.nat[0].port_preserve == "enable"
     assert sum(row.source_path == "firewall central-snat-map"
@@ -405,24 +405,24 @@ def test_central_nat_preserves_scope_order_edits_absence_and_unknown_evidence():
 
 
 def test_interface_snat_report_candidates_do_not_change_deterministic_translation():
-    config = FGConfig(
+    config = FortiGateConfig(
         interfaces=[
             FGInterface(name="wan-static", ip="192.0.2.2/24"),
             FGInterface(name="wan-pppoe", mode="pppoe"),
             FGInterface(name="wan-dhcp", mode="dhcp"),
             FGInterface(name="lan-no-ip"),
         ],
-        sdwans=[FGSDWAN(
+        sdwan_settings=[FGSDWANSettings(
             zones=[FGSDWANZone(name="virtual-wan-link")],
             members=[
                 FGSDWANMember(seq_num=1, interface="wan-static"),
                 FGSDWANMember(seq_num=2, interface="wan-pppoe"),
             ],
         )],
-        policies=[
-            FGPolicy(policy_id=1, nat="enable", dstintf=["virtual-wan-link"]),
-            FGPolicy(policy_id=2, nat="enable", dstintf=["wan-dhcp", "lan-no-ip"]),
-            FGPolicy(policy_id=3, nat="enable", dstintf=["missing"]),
+        firewall_policies=[
+            FGFirewallPolicy(policy_id=1, nat="enable", dstintf=["virtual-wan-link"]),
+            FGFirewallPolicy(policy_id=2, nat="enable", dstintf=["wan-dhcp", "lan-no-ip"]),
+            FGFirewallPolicy(policy_id=3, nat="enable", dstintf=["missing"]),
         ],
     )
     before = config.model_dump()
@@ -437,12 +437,12 @@ def test_interface_snat_report_candidates_do_not_change_deterministic_translatio
 def test_snat_inactive_mode_and_invalid_addresses():
     from fwmigrate.vendors.fortigate.model.system.settings import FGSystemSettings
 
-    config = FGConfig(
+    config = FortiGateConfig(
         system_settings=[FGSystemSettings(vdom="root", central_nat="enable", ngfw_mode="profile-based")],
         interfaces=[FGInterface(name="wan", ip="0.0.0.0/0"), FGInterface(name="v6", ip="2001:db8::1/64")],
-        policies=[
-            FGPolicy(policy_id=1, nat="enable", dstintf=["wan"], ippool="disable", poolname=["retained"]),
-            FGPolicy(policy_id=2, nat="enable", dstintf=["v6"]),
+        firewall_policies=[
+            FGFirewallPolicy(policy_id=1, nat="enable", dstintf=["wan"], ippool="disable", poolname=["retained"]),
+            FGFirewallPolicy(policy_id=2, nat="enable", dstintf=["v6"]),
         ],
     )
     before = config.model_dump()
@@ -459,11 +459,11 @@ def test_vip_consumer_report_is_scoped_and_group_aware():
     from fwmigrate.vendors.fortigate.relationships.references import build_reference_index
     from fwmigrate.vendors.fortigate.relationships.vip_consumers import vip_policy_references
 
-    config = FGConfig(
+    config = FortiGateConfig(
         vips=[FGVIP(name="pub", vdom="root"), FGVIP(name="pub", vdom="other")],
         vip_groups=[FGVIPGroup(name="group", members=["pub", "group"], vdom="root")],
-        policies=[FGPolicy(policy_id=9, dstaddr=["group"], vdom="root"),
-                  FGPolicy(policy_id=2, dstaddr=["pub"], vdom="other")],
+        firewall_policies=[FGFirewallPolicy(policy_id=9, dstaddr=["group"], vdom="root"),
+                  FGFirewallPolicy(policy_id=2, dstaddr=["pub"], vdom="other")],
     )
     assert vip_policy_references(config, build_reference_index(config)) == {
         ("root", "ipv4", "pub"): (9,), ("other", "ipv4", "pub"): (2,),
@@ -476,7 +476,7 @@ def test_nat_mode_defaults_are_scoped_and_preserve_explicit_evidence():
     from fwmigrate.vendors.fortigate.transform.effective_values import derive_effective_values
     from fwmigrate.vendors.fortigate.transform.nat import nat_modes
 
-    config = FGConfig(system_settings=[
+    config = FortiGateConfig(system_settings=[
         FGSystemSettings(vdom="root"),
         FGSystemSettings(vdom="central", central_nat="enable"),
         FGSystemSettings(vdom="policy-based", ngfw_mode="policy-based", central_nat="disable"),
@@ -485,7 +485,7 @@ def test_nat_mode_defaults_are_scoped_and_preserve_explicit_evidence():
         FGSystemSettings(vdom="ambiguous"),
         FGSystemSettings(vdom="ambiguous"),
         FGSystemSettings(vdom="invalid", ngfw_mode="unknown"),
-    ], policies=[FGPolicy(vdom="absent", policy_id=1, nat="enable")])
+    ], firewall_policies=[FGFirewallPolicy(vdom="absent", policy_id=1, nat="enable")])
     original = config.model_dump()
     explicit = {"central": "Central NAT", "policy-based": "Central NAT", "explicit": "Policy NAT"}
     assert nat_modes(config) == explicit

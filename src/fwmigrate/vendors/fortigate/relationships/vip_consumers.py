@@ -8,7 +8,7 @@ from .references.models import owned_vdom
 def vip_policy_references(config, references):
     """Return resolved policy IDs by VIP identity, not reachability or rule matches."""
     consumers = defaultdict(list)
-    for policy in config.policies:
+    for policy in config.firewall_policies:
         if policy.policy_id is None:
             continue
         scope = owned_vdom(policy)

@@ -13,7 +13,7 @@ from .common import (
     iter_section_edits,
     source_model_kwargs,
 )
-from ..model.nat.vip6 import FGVIP6, FGVIPGroup6
+from ..model.nat.vip_ipv6 import FGIPv6VIP, FGIPv6VIPGroup
 from .section_index import SectionIndex
 
 
@@ -22,8 +22,8 @@ class VIPConfig(Protocol):
 
     vips: list[FGVIP]
     vip_groups: list[FGVIPGroup]
-    vips6: list[FGVIP6]
-    vip_groups6: list[FGVIPGroup6]
+    vips6: list[FGIPv6VIP]
+    vip_groups6: list[FGIPv6VIPGroup]
 
 
 def extract_vips(
@@ -43,9 +43,9 @@ def _extract_vip6_objects(tree: SectionIndex, config: VIPConfig) -> None:
     for source in iter_section_edits(tree, section_path):
         evaluation = evaluate_edit(section_path, source.edit)
         attributes = source_model_kwargs(
-            evaluation, model_type=FGVIP6, name=source.edit.name, vdom=source.vdom,
+            evaluation, model_type=FGIPv6VIP, name=source.edit.name, vdom=source.vdom,
             source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
-        config.vips6.append(FGVIP6(**attributes))
+        config.vips_ipv6.append(FGIPv6VIP(**attributes))
 
 
 def _extract_vip6_groups(tree: SectionIndex, config: VIPConfig) -> None:
@@ -53,10 +53,10 @@ def _extract_vip6_groups(tree: SectionIndex, config: VIPConfig) -> None:
     for source in iter_section_edits(tree, section_path):
         evaluation = evaluate_edit(section_path, source.edit)
         attributes = source_model_kwargs(
-            evaluation, model_type=FGVIPGroup6, name=source.edit.name, vdom=source.vdom,
+            evaluation, model_type=FGIPv6VIPGroup, name=source.edit.name, vdom=source.vdom,
             field_map={"member": "members"},
             source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
-        config.vip_groups6.append(FGVIPGroup6(**attributes))
+        config.vip_groups_ipv6.append(FGIPv6VIPGroup(**attributes))
 
 
 def _extract_vip_objects(

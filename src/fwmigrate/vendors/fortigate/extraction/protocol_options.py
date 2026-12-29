@@ -35,4 +35,4 @@ def extract_protocol_options(tree: SectionIndex, config: ProtocolOptionsConfig) 
             child_values.update(protocol=protocol, unset_fields=set(child_eval.unset_fields))
             protocols.append(FGProtocolOptionsProtocol(**child_values))
         attributes["protocols"] = protocols
-        config.protocol_options.append(FGProtocolOptionsProfile(**attributes))
+        config.protocol_options_profiles.append(FGProtocolOptionsProfile(**attributes))
