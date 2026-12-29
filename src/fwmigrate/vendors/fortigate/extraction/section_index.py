@@ -31,7 +31,8 @@ class SectionIndex:
     @classmethod
     def build(cls, tree: FortiGateConfigTree) -> "SectionIndex":
         ordered_entries: list[IndexedConfig] = []
-        source_entries: list[IndexedConfig] = []
+        source_roots: list[int] = []
+        source_children: list[list[int]] = []
         grouped: dict[str, list[IndexedConfig]] = {}
         def walk(
             node: ConfigNode,
@@ -39,6 +40,7 @@ class SectionIndex:
             vdom: str | None,
             parent_path: str | None,
             parent_objects: tuple[str, ...],
+            source_target: list[int],
             cli_scope: str = "vdom",
             cli_path: tuple[str, ...] = (),
         ) -> None:
@@ -46,6 +48,7 @@ class SectionIndex:
                 for child in node.children:
                     walk(
                         child, vdom=None, parent_path=None, parent_objects=(),
+                        source_target=source_target,
                         cli_scope="global", cli_path=(*cli_path, "global"),
                     )
                 return
@@ -57,6 +60,7 @@ class SectionIndex:
                             vdom=edit.name,
                             parent_path=None,
                             parent_objects=(),
+                            source_target=source_target,
                             cli_scope="vdom",
                             cli_path=(*cli_path, "vdom", edit.name),
                         )
@@ -78,19 +82,20 @@ class SectionIndex:
 
             ordered_entries.append(entry)
             grouped.setdefault(node.name, []).append(entry)
-            source_entries.append(entry)
-            source_before_children = len(source_entries)
+            entry_index = len(ordered_entries) - 1
+            source_target.append(entry_index)
+            source_children.append([])
+            config_children: list[int] = []
             for child in node.children:
                 walk(
                     child,
                     vdom=vdom,
                     parent_path=source_path,
                     parent_objects=parent_objects,
+                    source_target=config_children,
                     cli_scope=cli_scope,
                     cli_path=entry.cli_path,
                 )
-            child_source_slice = source_entries[source_before_children:]
-            del source_entries[source_before_children:]
             for edit in node.edits:
                 for child in edit.children:
                     walk(
@@ -98,10 +103,12 @@ class SectionIndex:
                         vdom=vdom,
                         parent_path=source_path,
                         parent_objects=(*parent_objects, edit.name),
+                        source_target=source_children[entry_index],
                         cli_scope=cli_scope,
                         cli_path=(*entry.cli_path, edit.name),
                     )
-            source_entries.extend(child_source_slice)
+            # Inventory visits edit children before direct config children.
+            source_children[entry_index].extend(config_children)
 
         for root in tree.configs:
             walk(
@@ -109,8 +116,15 @@ class SectionIndex:
                 vdom="root",
                 parent_path=None,
                 parent_objects=(),
+                source_target=source_roots,
                 cli_scope="vdom",
             )
+        source_entries: list[IndexedConfig] = []
+        pending = list(reversed(source_roots))
+        while pending:
+            entry_index = pending.pop()
+            source_entries.append(ordered_entries[entry_index])
+            pending.extend(reversed(source_children[entry_index]))
         return cls(
             entries=tuple(ordered_entries),
             source_entries=tuple(source_entries),

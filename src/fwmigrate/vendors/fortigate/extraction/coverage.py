@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any
 
 from pydantic import BaseModel
 
@@ -22,6 +23,7 @@ class TypedSourceObject:
 TypedSourceIdentity = FGSourceIdentity
 TypedSourceInventory = dict[str, tuple[TypedSourceObject, ...]]
 TypedSourceIdentityIndex = dict[TypedSourceIdentity, tuple[TypedSourceObject, ...]]
+_MISSING = object()
 
 
 
@@ -38,16 +40,23 @@ def supports_path(source_path: str) -> bool:
 
 def build_typed_source_inventory(config: FortiGateConfig, *, source_paths: set[str] | None = None) -> TypedSourceInventory:
     inventory: dict[str, list[TypedSourceObject]] = {}
+    roots_by_path: dict[tuple[str, str], object] = {}
     for spec in TYPED_SOURCE_SPECS:
         if source_paths is not None and spec.source_path not in source_paths:
             continue
-        roots = collection_at(config, spec.config_path)
+        if spec.config_path not in roots_by_path:
+            roots_by_path[spec.config_path] = collection_at(config, spec.config_path)
+        roots = roots_by_path[spec.config_path]
         found: list[TypedSourceObject] = []
         for root in roots:
             if spec.filter_field and getattr(root, spec.filter_field) != spec.filter_value:
                 continue
-            root_vdom = getattr(root, "cli_vdom", getattr(root, "vdom", None))
-            scope = getattr(root, "source_scope", None) or source_scope(getattr(root, "cli_scope", "vdom"), root_vdom)
+            scope = getattr(root, "source_scope", None)
+            if not scope:
+                root_vdom = getattr(root, "cli_vdom", _MISSING)
+                if root_vdom is _MISSING:
+                    root_vdom = getattr(root, "vdom", None)
+                scope = source_scope(getattr(root, "cli_scope", "vdom"), root_vdom)
             models = [(root, ())]
             for index, field in enumerate(spec.nested_fields):
                 children = []
@@ -76,11 +85,11 @@ def build_typed_source_inventory(config: FortiGateConfig, *, source_paths: set[s
 
 
 def _source_id(model: BaseModel | Mapping[str, Any], field: str) -> str | None:
-    if isinstance(model, Mapping):
+    if not isinstance(model, BaseModel):
         value = model.get(field)
         return None if value is None else str(value)
 
-    source_key = getattr(model, "source_key", None)
+    source_key = model.__dict__.get("source_key")
     if source_key is not None:
         return source_key
     value = getattr(model, field, None)

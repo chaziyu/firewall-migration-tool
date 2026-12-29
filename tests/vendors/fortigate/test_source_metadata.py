@@ -6,7 +6,6 @@ from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_c
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 
-
 HEADER = """#config-version=FGTTEST-7.2.13-FW-build1234-260101:opmode=0:vdom=0:user=synthetic
 #conf_file_ver=123456789
 #buildno=1234
@@ -81,6 +80,16 @@ def test_multi_vdom_backup_only_infers_complete_scoped_tables():
               + "config vpn ipsec phase1-interface\n edit branch\n next\nend\n"
               + " next\nend\n")
     assert metadata(source).native_backup_vdoms == ("root",)
+
+
+def test_duplicate_vdom_sections_remain_ambiguous():
+    source = (HEADER.replace(":vdom=0:", ":vdom=1:")
+              + "config global\n" + GLOBAL + "end\n"
+              + "config vdom\n edit root\n" + VDOM
+              + " next\n edit root\n" + VDOM[VDOM.index("config vpn"):] + " next\nend\n")
+    result = metadata(source)
+    assert not result.native_backup_vdoms
+    assert any("duplicate" in reason for _, _, reason in result.native_backup_rejections)
 
 
 @pytest.mark.parametrize("compact", [False, True])

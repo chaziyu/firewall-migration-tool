@@ -19,6 +19,7 @@ class CommandEvaluationCache:
     _values: dict[tuple[str, str, object], CommandEvaluation] = field(
         default_factory=dict,
     )
+    _owners: dict[int, object] = field(default_factory=dict)
 
     def get(self, kind: str, section_path: str, node: object):
         return self._values.get((kind, section_path, id(node)))
@@ -30,6 +31,8 @@ class CommandEvaluationCache:
         node: object,
         evaluation: CommandEvaluation,
     ) -> CommandEvaluation:
+        # Identity keys must remain valid even for temporary combined nodes.
+        self._owners[id(node)] = node
         self._values[(kind, section_path, id(node))] = evaluation
         return evaluation
 
@@ -42,7 +45,9 @@ class CommandEvaluationCache:
         section_path: str,
         cache_key: tuple[int, ...],
         evaluation: CommandEvaluation,
+        owners: Iterable[object],
     ) -> CommandEvaluation:
+        self._owners.update((id(node), node) for node in owners)
         self._values[(kind, section_path, cache_key)] = evaluation
         return evaluation
 
@@ -139,7 +144,7 @@ def evaluate_edit_sequence(
         section_path, [command for edit in edits for command in edit.commands]
     )
     return (
-        cache.put_sequence("edit_seq", section_path, cache_key, result)
+        cache.put_sequence("edit_seq", section_path, cache_key, result, edits)
         if cache is not None
         else result
     )

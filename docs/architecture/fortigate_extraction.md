@@ -132,3 +132,23 @@ child occurrences retain their existing ordering. Handlers retain specialised
 mapping for family shape, parent context, nested settings and ordered actions.
 Secret presence can retain absent, set and unset states without storing values.
 The per-path and public E1 fingerprints remain the parity checks.
+
+## E7 scaling
+
+The index retains extraction order and evidence order using temporary child
+links. It no longer copies entire subtrees at each level. Native-backup
+verification builds a scoped lookup for the sections it checks. Duplicate
+sections remain ambiguous. Coverage reuses collection access and avoids
+unnecessary model attribute lookups. Evaluation keys retain their node owners
+for the duration of the run.
+
+The [scaling measurements](../baselines/fortigate_extraction_e7_metrics.json)
+include five warm samples, the first execution, peak process memory and
+separate instrumented counts. They also record the depth and VDOM lookup
+comparisons. Run `python -m scripts.benchmarks.benchmark_fortigate_scaling
+--output <file>` for the scaling cases. The extraction benchmark also accepts
+`--index-depth` and `--metadata-scopes` for the focused measurements.
+
+The measurements cover host native and Python fallback execution. Browser
+runtime verification is separate. Deep paths and evidence volume still affect
+cost. The measurements do not establish strict linearity for every input.

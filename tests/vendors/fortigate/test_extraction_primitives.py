@@ -101,6 +101,16 @@ def test_cache_restores_nested_and_failed_runs():
     assert evaluate_edit("firewall address", edit) is not outer
 
 
+def test_cache_retains_identity_owners_for_temporary_nodes():
+    first, second = EditNode("a"), EditNode("a")
+    cache = CommandEvaluationCache()
+    with use_evaluation_cache(cache):
+        evaluate_edit("firewall address", first)
+        evaluate_edit_sequence("firewall address", (first, second))
+    assert cache._owners[id(first)] is first
+    assert cache._owners[id(second)] is second
+
+
 def test_concurrent_runs_have_separate_caches():
     edit = EditNode("a", commands=[CommandNode("set", "comment", ["one"])])
     barrier = Barrier(2)

@@ -81,12 +81,18 @@ def _native_backup_evidence(tree, index, firmware_build):
         return rejected("single-VDOM backup has conflicting scope")
 
     index = index if index is not None else SectionIndex.build(tree)
+    context_names = ("firewall address", "firewall policy", "system settings", "router static")
+    evidence_names = (*context_names, "system interface", "system global", *(name for name, _ in _VPN_TABLES))
+    by_cli_path: dict[tuple[str, tuple[str, ...]], list] = {}
+    for name in evidence_names:
+        for entry in index.by_name.get(name, ()):
+            if not entry.parent_objects:
+                by_cli_path.setdefault((name, entry.cli_path), []).append(entry.node)
 
     def sections(name, vdom, *, global_section=False):
         expected_path = (("global", name) if multi and global_section else
                          ("vdom", vdom, name) if multi else (name,))
-        return tuple(entry.node for entry in index.by_name.get(name, ())
-                     if entry.cli_path == expected_path and not entry.parent_objects)
+        return tuple(by_cli_path.get((name, expected_path), ()))
 
     def unique_closed(nodes):
         return len(nodes) == 1 and bool(nodes[0].end_line_number)
@@ -109,9 +115,7 @@ def _native_backup_evidence(tree, index, firmware_build):
     for vdom in sorted(scopes):
         # Corroborate that this is a scoped backup, not a VPN-only CLI
         # snippet. Neither unrelated firewall table alone is mandatory.
-        context = [sections(name, vdom) for name in (
-            "firewall address", "firewall policy", "system settings", "router static",
-        )]
+        context = [sections(name, vdom) for name in context_names]
         if not any(unique_closed(nodes) for nodes in context):
             issues.append((vdom, "backup", "no corroborating scoped configuration section"))
             continue
