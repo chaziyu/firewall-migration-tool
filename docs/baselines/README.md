@@ -1,5 +1,7 @@
 # Active Baselines
 
+- [Cisco FTD model Phase A](cisco_ftd_model_phase_a.md) — four-plane baseline gate and evidence collection.
+
 - [Backend refactor](backend_refactor.md) — Phase A inventory and pending correctness/performance measurements.
 - [FortiGate model organisation](fortigate_model_phase_2.md) — Phase 2 comparison.
 - [FortiGate model naming](fortigate_model_phase_3.md) — Phase 3 comparison.

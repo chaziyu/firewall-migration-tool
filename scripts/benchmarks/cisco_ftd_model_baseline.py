@@ -1,0 +1,247 @@
+"""Capture the Cisco FTD source-model baseline using synthetic inputs only.
+
+Run each plane in a fresh process with PYTHONHASHSEED=0. The output separates
+exact semantic projections from timing and allocation measurements.
+"""
+from __future__ import annotations
+
+import argparse
+import gzip
+import io
+import json
+import os
+import platform
+import sqlite3
+import statistics
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import tracemalloc
+from pathlib import Path
+
+from scripts.benchmarks.reporting_parity import _digest, _sources, _value, _workbook
+
+PLANES = ("rest", "tar", "fdm", "cli")
+CLI = """hostname SYNTHETIC-FTD
+interface GigabitEthernet0/0
+ nameif inside
+ ip address 192.0.2.1 255.255.255.0
+ no shutdown
+interface GigabitEthernet0/1
+ nameif outside
+ ip address 198.51.100.1 255.255.255.0
+route outside 0.0.0.0 0.0.0.0 198.51.100.254
+access-list example extended permit ip any any
+"""
+QUERY = "192.0.2.1"
+
+
+def _tar(entries):
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as archive:
+        for name, data in entries:
+            member = tarfile.TarInfo(name)
+            member.size = len(data)
+            archive.addfile(member, io.BytesIO(data))
+    return buffer.getvalue()
+
+
+def _archive(directory):
+    """Use the same archive layout and SQLite tables as the route acceptance tests."""
+    entries = []
+    for revision, address in (("2", QUERY), ("3", "192.0.2.99")):
+        database = directory / f"deployment-{revision}.db"
+        uid = "11111111-1111-4111-8111-111111111111"
+        rule_id = "22222222-2222-4222-8222-222222222222"
+        policy_id = "33333333-3333-4333-8333-333333333333"
+        url_id = "55555555-5555-4555-8555-555555555555"
+        with sqlite3.connect(database) as connection:
+            for table in ("objects", "policies"):
+                connection.execute(f"CREATE TABLE {table}(uuid TEXT, name TEXT, type TEXT, data TEXT)")
+            records = [
+                ("objects", uid, "test-object", "NetworkObject",
+                 {"uuid": uid, "name": "test-object", "isGroup": "false", "ip": [address]}),
+                ("objects", rule_id, "test-rule", "FirewallRule",
+                 {"uuid": rule_id, "id": 7, "name": "test-rule", "action": "ALLOW",
+                  "disabled": "false", "sourceNetworks": {"objects": [uid, "44444444-4444-4444-8444-444444444444"], "literals": []}}),
+                ("policies", policy_id, "test-policy", "FirewallPolicy",
+                 {"uuid": policy_id, "name": "test-policy", "ruleSets": [{"name": "Rules", "rules": [rule_id]}]}),
+                ("objects", url_id, "large-url", "URLObject",
+                 {"uuid": url_id, "name": "large-url", "isGroup": False,
+                  "url": [f"host{i}.example.test/path" for i in range(1200)]}),
+                ("objects", "unsupported", "unsupported", "SyntheticUnknownType", {"unmodeled": 0}),
+            ]
+            for table, row_id, name, kind, payload in records:
+                connection.execute(f"INSERT INTO {table} VALUES (?, ?, ?, ?)",
+                                   (row_id, name, kind, json.dumps(payload)))
+        prefix = f"var/opt/CSCOpx/files/vms/archive/devfiles/1/PRIMARY/RUNNING/{revision}/"
+        package = gzip.compress(_tar([("deployment.db", database.read_bytes())]), mtime=0)
+        entries.extend([(prefix + "assoc/policy_deployment.tgz", package),
+                        (prefix + "config", CLI.encode())])
+    path = directory / "synthetic.tar"
+    path.write_bytes(_tar([("var/tmp/backupSynthetic/0/vms/filebackup.tar.gz",
+                            gzip.compress(_tar(entries), mtime=0))]))
+    return path
+
+
+def _text(plane):
+    if plane == "rest":
+        payload = json.loads(_sources()["cisco_ftd"][0])
+        payload["objects"]["networkaddresses"][0]["value"] = QUERY
+        payload["access_policies"][0]["rules"][0]["sourceNetworks"] = {
+            "objects": [{"id": "n-1", "name": "Host-1"}, {"id": "missing", "name": "Missing"}]}
+        return json.dumps(payload)
+    if plane == "fdm":
+        return json.dumps({
+            "format": "cisco-fdm-rest-export-v1",
+            "domain": {"id": "d1", "name": "Default"},
+            "objects": {"networks": [{"id": "n1", "name": "LAN", "value": QUERY}]},
+            "collection": {"status": "SUCCESS", "parts": []},
+        })
+    return CLI
+
+
+def _timed(call):
+    started = time.perf_counter()
+    value = call()
+    return value, round((time.perf_counter() - started) * 1000, 3)
+
+
+def _rss_bytes():
+    if sys.platform.startswith("linux"):
+        import resource
+        return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
+    return None
+
+
+def _capture(reporter, analysis, plane):
+    from fwmigrate.vendors.cisco_ftd.where_used import FTDSearchIndex
+
+    # Keep all native fields, including explicit nulls and unsupported evidence.
+    # The workflow's temporary-disk diagnostics are operational, not source facts.
+    config = analysis.config.model_dump(mode="json")
+    disk = config.get("source_metadata", {}).pop("temporary_disk", None)
+    before = _digest(analysis.config)
+    full, preview_ms = _timed(lambda: reporter.build_preview(analysis))
+    initial = reporter.build_preview(analysis, defer_details=True)
+    details = {name: reporter.build_preview(analysis, detail_section=name)
+               for name in initial.get("deferred_sections", {})}
+    index = FTDSearchIndex(analysis.config, analysis.derived)
+    search = index.search(QUERY)
+    workbooks = {}
+    export_ms = {}
+    for profile in ("fast", "full"):
+        output = io.BytesIO()
+        _, export_ms[profile] = _timed(
+            lambda: reporter.export_excel(analysis, output, profile=profile, source_name=f"synthetic-{plane}"))
+        workbooks[profile] = _workbook(output.getvalue())
+    semantic = _value({
+        "config": config,
+        "inventory": analysis.inventory_items,
+        "source_sections": analysis.source_sections,
+        "unsupported_items": analysis.unsupported_items,
+        "resolved_references": analysis.derived.resolved_references,
+        "unresolved_references": analysis.derived.unresolved_references,
+        "validation": analysis.validation,
+        "full_preview": full,
+        "initial_preview": initial,
+        "deferred_sections": details,
+        "search": search,
+        "excel": workbooks,
+        "reporting_mutated_config": before != _digest(analysis.config),
+    })
+    return semantic, {"preview_ms": preview_ms, "export_ms": export_ms, "temporary_disk": disk}
+
+
+def capture(plane, repeat):
+    from fwmigrate.native_runtime import native_status
+    from fwmigrate.vendors.cisco_ftd.source_report import CiscoFTDSourceReporter
+    from fwmigrate.application.source.cisco_ftd.fmc.backup.workflow import analyze_backup_revision
+    from fwmigrate.collection.cisco_ftd.fmc.backup.archive import index_backup
+
+    reporter = CiscoFTDSourceReporter()
+    expected = {"rest": "fmc-rest-bundle", "tar": "fmc-backup",
+                "fdm": "fdm-rest-bundle", "cli": "ftd-text-evidence"}[plane]
+    runs = []
+    stable = True
+    first = None
+    with tempfile.TemporaryDirectory(prefix="ftd-model-baseline-") as directory:
+        archive = _archive(Path(directory)) if plane == "tar" else None
+        source = _text(plane) if plane != "tar" else None
+        catalog = None
+        archive_metadata = {}
+        for iteration in range(repeat):
+            tracemalloc.start()
+            try:
+                index_ms = None
+                if archive is not None:
+                    if catalog is None:
+                        catalog, index_ms = _timed(lambda: index_backup(archive))
+                        assert len(catalog.revisions) == 2
+                    analysis, analysis_ms = _timed(lambda: analyze_backup_revision(
+                        archive, catalog, "1", "2", archive_metadata=archive_metadata,
+                        cli_member="var/opt/CSCOpx/files/vms/archive/devfiles/1/PRIMARY/RUNNING/2/config"))
+                    assert analysis.config.source_metadata["revision"] == "2"
+                    assert any(record.value == QUERY for record in analysis.config.network_addresses)
+                else:
+                    analysis, analysis_ms = _timed(lambda: reporter.analyze_source(source))
+                assert analysis.config.source_plane == expected
+                if plane != "cli":
+                    assert analysis.config.network_addresses
+                else:
+                    assert analysis.config.source_interfaces
+                semantic, metrics = _capture(reporter, analysis, plane)
+                _, peak = tracemalloc.get_traced_memory()
+            finally:
+                tracemalloc.stop()
+            if first is None:
+                first = semantic
+            elif _digest(first) != _digest(semantic):
+                stable = False
+            runs.append({"iteration": iteration, "archive_index_ms": index_ms,
+                         "analysis_ms": analysis_ms, "peak_python_bytes": peak,
+                         "process_peak_rss_bytes": _rss_bytes(), **metrics,
+                         "semantic_digest": _digest(semantic)})
+            del analysis, semantic
+        archive_bytes = archive.stat().st_size if archive is not None else None
+    return {
+        "plane": plane, "revision": os.environ.get("BASELINE_REVISION") or subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], text=True).strip(),
+        "environment": {"python": sys.version, "platform": platform.platform(),
+                        "native": _value(native_status()), "pythonhashseed": os.environ.get("PYTHONHASHSEED")},
+        "archive_bytes": archive_bytes, "semantic": first, "repeat_stable": stable,
+        "runs": runs, "warm_analysis_median_ms": statistics.median(r["analysis_ms"] for r in runs[1:]),
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--plane", choices=PLANES, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--compare", type=Path)
+    parser.add_argument("--repeat", type=int, default=3)
+    args = parser.parse_args()
+    if args.repeat < 2:
+        parser.error("--repeat must include one cold and at least one warm run")
+    if os.environ.get("PYTHONHASHSEED") != "0":
+        parser.error("Set PYTHONHASHSEED=0 before starting the Python process")
+    result = capture(args.plane, args.repeat)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    changed = []
+    if args.compare:
+        baseline = json.loads(args.compare.read_text(encoding="utf-8"))
+        if baseline["plane"] != args.plane or not baseline["repeat_stable"]:
+            raise ValueError("Comparison requires a stable baseline for the same plane")
+        changed = [key for key in result["semantic"] if
+                   _digest(result["semantic"][key]) != _digest(baseline["semantic"].get(key))]
+    print(json.dumps({"plane": args.plane, "revision": result["revision"],
+                      "repeat_stable": result["repeat_stable"], "changed": changed,
+                      "runs": result["runs"], "archive_bytes": result["archive_bytes"]}, indent=2))
+    return int(not result["repeat_stable"] or bool(changed))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
