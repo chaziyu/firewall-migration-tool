@@ -574,3 +574,21 @@ def test_vpn_retirement_never_emits_credentials():
     rendered = PANSetRenderer().render(plan)
     assert not rendered.commands
     assert "198.51.100.10" not in str(rendered.report)
+
+
+
+def test_unverified_policy_and_central_snat_scope_blocks_planning():
+    from fwmigrate.vendors.fortigate.model.common.scope import FGSourceScope
+    from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
+    from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
+    from fwmigrate.vendors.fortigate.model.nat.central_snat import FGCentralSNAT
+
+    unknown = FGSourceScope(kind="unknown")
+    config = FortiGateConfig(
+        firewall={"firewall_policies": [FGFirewallPolicy(policy_id=1, source_scope=unknown)]},
+        nat={"central_snat_rules": [FGCentralSNAT(policy_id=2, source_scope=unknown)]},
+    )
+    plan = FortiGateToPaloAltoPlanner().plan(config, None)
+    assert {issue.source.source_kind for issue in plan.issues} == {"firewall_policies", "central_snat_rules"}
+    assert all(issue.code == "source_scope_unverified" for issue in plan.issues)
+    assert not plan.security_rules and not plan.nat_rules
