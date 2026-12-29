@@ -179,3 +179,47 @@ No handler is skipped based on an inferred absence of source paths.
 A primitive schema alone does not establish typed support. Declare deliberately
 untyped schemas in `SOURCE_ONLY_PATHS`. Unknown sections remain in the
 independent source inventory.
+
+## E10 acceptance
+
+The model baseline is `4aadd4317eb50cb2fed007aefd7552c813fce7b4`. The extraction
+implementation is `759cda45680c2ad47b97ebb6e954d8a8c6257b8b`. The acceptance
+commit adds a deterministic metadata lookup test
+and this report. The E1 fingerprints cover 379 native paths and the synthetic
+public report, workbook, validation and conversion contracts. Both host-native
+and Python fallback fingerprints matched.
+
+The full Python suite passed with 3,058 tests and 21 subtests. The FortiGate
+suite passed with 549 tests and 21 subtests before the final metadata test was
+added. Conversion passed with 279 tests. Ruff, compilation, repository,
+documentation, architecture and extraction inventory checks passed. The
+frontend passed 411 tests, lint and build.
+
+Host native builds and verification passed. The isolated desktop production
+installer built successfully. Packaged Windows acceptance passed all 23
+required outcomes, including signed updates, rejection, recovery, rollback
+and WebView cleanup. The WASM split wheels verified and the static artifact
+built. Chromium passed the local Cloudflare smoke and privacy checks at
+12,000 addresses. The worker and browser Python tests passed.
+
+The [E7 measurements](../baselines/fortigate_extraction_e7_metrics.json)
+retain samples, peak RSS and instrumented counts. The scoped native-backup
+lookup took 19 ms at 2,000 VDOMs versus 691 ms before the change. The
+[E10 topology comparison](../baselines/fortigate_extraction_e10_topology.json)
+uses the model baseline because the workflow's `c5009a0` revision was absent
+from this checkout. With 0, 1 and 10 switches, median extraction changes were
+−8.9%, +0.6% and −4.0%. End-to-end changes were −12.5%, +0.5% and −4.0%.
+Each case used three measured runs with native extensions enabled. These
+synthetic measurements do not establish a universal speedup.
+
+The acceptance follows the local equivalents of
+[Regression](../../.github/workflows/regression.yml),
+[Static Web](../../.github/workflows/build-static-web.yml),
+[Cloudflare](../../.github/workflows/cloudflare.yml) and
+[CI](../../.github/workflows/ci.yml). Cloudflare deployment was not run.
+Physical iOS Safari and live-device configurations were not tested.
+
+The intentional changes include sanitized DLP and automation value maps and
+the corrected anonymous SD-WAN SLA parent selector. Unknown syntax remains
+source evidence. The retained public `FGConfig` alias is limited to the
+model package boundary.

@@ -1,8 +1,12 @@
 """Native FortiOS snapshot evidence is scoped and independent of conversion."""
 
+from dataclasses import replace
+
 import pytest
 
 from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
+from fwmigrate.vendors.fortigate.extraction.source_metadata import capture_source_metadata
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 
@@ -90,6 +94,34 @@ def test_duplicate_vdom_sections_remain_ambiguous():
     result = metadata(source)
     assert not result.native_backup_vdoms
     assert any("duplicate" in reason for _, _, reason in result.native_backup_rejections)
+
+
+def test_native_evidence_name_lookups_do_not_grow_per_vdom():
+    class CountingNames(dict):
+        calls = 0
+
+        def get(self, key, default=None):
+            self.calls += 1
+            return super().get(key, default)
+
+    def lookup_count(domains):
+        source = (HEADER.replace(":vdom=0:", ":vdom=1:")
+                  + "config global\n" + GLOBAL + "end\nconfig vdom\n"
+                  + "".join(f"edit v{i}\n{VDOM}next\n" for i in range(domains))
+                  + "end\n")
+        tree = parse_fortigate_config(source)
+        try:
+            index = SectionIndex.build(tree)
+            names = CountingNames(index.by_name)
+            result = capture_source_metadata(tree, index=replace(index, by_name=names))
+            assert len(result.native_backup_vdoms) == domains
+            return names.calls
+        finally:
+            release = getattr(tree, "release", None)
+            if callable(release):
+                release()
+
+    assert lookup_count(2) == lookup_count(40)
 
 
 @pytest.mark.parametrize("compact", [False, True])
