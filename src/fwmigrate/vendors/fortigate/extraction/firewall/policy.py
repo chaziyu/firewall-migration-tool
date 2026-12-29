@@ -7,6 +7,7 @@ from fwmigrate.vendors.fortigate.extraction.common import (
 from fwmigrate.vendors.fortigate.extraction.evaluation import (
     evaluate_edit_sequence,
 )
+from fwmigrate.vendors.fortigate.extraction.primitives import assign_numeric_id
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.firewall.config import FGFirewallConfig
 from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
@@ -46,22 +47,7 @@ def extract_firewall_policies(
             vdom=source.vdom,
             source_key=source.edit.name, source_scope=source.source_scope, source_parents=source.parent_objects)
 
-        # FortiGate source identity:
-        #
-        # config firewall policy
-        #     edit <policyid>
-        #
-        # The policy ID is structural source data, not a set command.
-        try:
-            attributes["policy_id"] = int(
-                source.edit.name
-            )
-        except ValueError:
-            attributes["policy_id"] = None
-            attributes["raw_extra"][
-                "unparsed_policy_id"
-            ] = source.edit.name
-
+        assign_numeric_id(attributes, source.edit.name, "policy_id")
         config.firewall_policies.append(
             FGFirewallPolicy(**attributes)
         )

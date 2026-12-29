@@ -9,7 +9,7 @@ from fwmigrate.vendors.fortigate.extraction.evaluation import (
     evaluate_edit,
 )
 from fwmigrate.vendors.fortigate.extraction.primitives import (
-    assign_numeric_id,
+    extract_numbered_children,
 )
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.security.application_control import (
@@ -26,10 +26,7 @@ def extract_application_lists(index: SectionIndex, config: FGSecurityConfig) -> 
         values = source_model_kwargs(evaluation, model_type=FGApplicationList, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         entries_cfg = get_child_config(source.edit, "entries")
         if entries_cfg is not None:
-            values["entries"] = []
-            for edit in entries_cfg.edits:
-                child_eval = evaluate_edit(f"{path} entries", edit)
-                child_values = source_model_kwargs(child_eval, model_type=FGApplicationListEntry)
-                assign_numeric_id(child_values, edit.name)
-                values["entries"].append(FGApplicationListEntry(**child_values))
+            values["entries"] = extract_numbered_children(
+                entries_cfg.edits, f"{path} entries", FGApplicationListEntry,
+            )
         config.application_lists.append(FGApplicationList(**values))

@@ -11,6 +11,7 @@ from fwmigrate.vendors.fortigate.extraction.evaluation import (
 )
 from fwmigrate.vendors.fortigate.extraction.primitives import (
     assign_numeric_id,
+    extract_numbered_children,
 )
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.security.config import FGSecurityConfig
@@ -32,12 +33,9 @@ def extract_dns_domain_filter_tables(index: SectionIndex, config: FGSecurityConf
         assign_numeric_id(values, source.edit.name)
         entries_cfg = get_child_config(source.edit, "entries")
         if entries_cfg is not None:
-            values["entries"] = []
-            for edit in entries_cfg.edits:
-                child_eval = evaluate_edit(f"{path} entries", edit)
-                child_values = source_model_kwargs(child_eval, model_type=FGDNSDomainFilterEntry)
-                assign_numeric_id(child_values, edit.name)
-                values["entries"].append(FGDNSDomainFilterEntry(**child_values))
+            values["entries"] = extract_numbered_children(
+                entries_cfg.edits, f"{path} entries", FGDNSDomainFilterEntry,
+            )
         config.dns_domain_filter_tables.append(FGDNSDomainFilterTable(**values))
 
 
@@ -66,10 +64,7 @@ def extract_dns_filter_profiles(index: SectionIndex, config: FGSecurityConfig) -
                 values["explicit_fields"].add("ftgd_options")
             filters_child = get_child_config(ftgd_child, "filters")
             if filters_child is not None:
-                values["ftgd_filters"] = []
-                for edit in filters_child.edits:
-                    child_eval = evaluate_edit(f"{path} ftgd-dns filters", edit)
-                    child_values = source_model_kwargs(child_eval, model_type=FGDNSFilterFTGDFilter)
-                    assign_numeric_id(child_values, edit.name)
-                    values["ftgd_filters"].append(FGDNSFilterFTGDFilter(**child_values))
+                values["ftgd_filters"] = extract_numbered_children(
+                    filters_child.edits, f"{path} ftgd-dns filters", FGDNSFilterFTGDFilter,
+                )
         config.dns_filter_profiles.append(FGDNSFilterProfile(**values))
