@@ -1,0 +1,71 @@
+# FortiGate extraction architecture
+
+## E1 baseline
+
+The accepted model baseline is `4aadd43`. The root import is
+`fwmigrate.vendors.fortigate.model.config.FortiGateConfig`. Its 14 domains and
+162 collections are listed in [model architecture](fortigate_model_architecture.md).
+Family variants share collections and retain their native path and discriminator.
+
+The parser produces the tree. `SectionIndex` indexes it once. The command
+evaluator applies primitive operations in source order. Extraction constructs
+source models. Inventory and metadata remain separate from typed extraction.
+Relationships, transforms and validation run after extraction.
+
+## Inventory
+
+[The generated inventory](fortigate_extraction_inventory.json) records all
+379 registered native paths, their primitive field types, observed handler call
+paths, domain destinations, ID fields and types, parent selectors and family
+filters. The 191 nested projections do not necessarily have their own root
+handler. A nested native section can also write a root collection, as with
+session TTL ports. Automation HTTP headers use presence-only child evidence.
+
+Run `python -m scripts.audits.audit_fortigate_extraction --check` to verify it.
+The audit constructs synthetic CLI for every path, observes evaluation callers,
+and checks that source identities match typed coverage. The probe exercises one
+representative branch per path. Specialized branches still require their focused
+tests. Regenerate without `--check` after a reviewed change.
+
+Primitive schemas and typed coverage currently have the same 379 paths. Their
+definitions have no duplicate paths. Certificate path aliases intentionally
+project to the same collection with different store filters. Family-specific
+paths share a collection with explicit family filters. A primitive schema alone
+must never make an unsupported path typed. Arbitrary unknown paths remain
+source-only and are retained by `capture_source_objects`.
+
+## Shared source contracts
+
+- `FGSourceIdentity` uses scope, native path, object key and parent keys.
+  Global, named VDOM and unknown scope remain distinct. Interface ownership can
+  differ from lexical scope.
+- Grouped edits retain first occurrence order and apply later commands in order.
+  Individual edits retain occurrence order. Inventory preserves each occurrence
+  even when a typed object combines updates. Config-level and empty-section
+  handling remain handler-specific.
+- `SectionIndex.entries` and `source_entries` have distinct traversal ordering.
+  Lookups currently use node names. Coverage matches full source identities.
+- `source_model_kwargs` retains explicit/unset fields and sanitized raw extras.
+  Specialized handlers retain their secret-presence rules. Inventory redaction
+  is independent and applies to unknown sections too. No source values appear
+  in the generated inventory or benchmark output.
+- `CommandEvaluationCache` lives for one extraction. Individual and sequence
+  keys are distinct. The tree is released in the extractor's `finally` block.
+- Public entry points remain `extract_fortigate_config(tree, *, metrics=None)`
+  and `ExtractionResult`. Report IDs and snapshot formats are independent.
+
+## Regression fixtures
+
+The generated probe is the per-path regression fixture. Focused behavior tests
+live in `tests/vendors/fortigate/`, including `test_source_semantics.py`,
+`test_source_pipeline_correctness.py`, `test_coverage.py`,
+`test_source_only_support.py` and `test_address_family_collections.py`.
+Source-only and nested unknown syntax are covered by `test_coverage.py` and
+`test_extraction_baseline.py`. Security tests cover secret-presence and redaction.
+
+The [synthetic snapshot](../baselines/fortigate_extraction_e1_snapshot.json)
+fingerprints source identity and order, typed fields including internal context,
+inventory, metadata, coverage, derived views, validation, Web, logical Excel
+rows and conversion plans. Hashes use `PYTHONHASHSEED=0`. Native and Python
+fallback outputs matched at E1. Compare with
+`python -m scripts.benchmarks.fortigate_extraction_snapshot --output <file> --compare <baseline>`.
