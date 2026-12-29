@@ -1,9 +1,7 @@
 """Explicit FortiOS 7.4.6 central SNAT source rules."""
 
-from typing import Any
 
 from .base import FGScopedSourceModel
-from pydantic import BaseModel, Field
 
 
 class FGCentralSNAT(FGScopedSourceModel):

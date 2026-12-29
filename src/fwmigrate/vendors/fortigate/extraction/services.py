@@ -53,7 +53,7 @@ def _extract_categories(
             model_type=FGServiceCategory,
             name=source.edit.name,
             vdom=source.vdom,
-         source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
 
         config.service_categories.append(
             FGServiceCategory(**attributes)
@@ -74,7 +74,7 @@ def _extract_custom_services(
             model_type=FGService,
             name=source.edit.name,
             vdom=source.vdom,
-         source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
 
         config.services.append(
             FGService(**attributes)
@@ -98,7 +98,7 @@ def _extract_service_groups(
             field_map={
                 "member": "members",
             },
-         source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
 
         config.service_groups.append(
             FGServiceGroup(**attributes)

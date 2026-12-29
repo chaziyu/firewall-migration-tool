@@ -1,7 +1,7 @@
-from typing import Any, Literal
+from typing import Literal
 
 from .base import FGScopedSourceModel
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 
 class FGVIP6(FGScopedSourceModel):

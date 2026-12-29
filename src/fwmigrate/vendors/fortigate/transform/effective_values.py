@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .policies import effective_policy_action
+from ..relationships.references.models import owned_vdom
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,18 +87,30 @@ _VPN_DEFAULTS = {
 }
 
 
+def _can_infer(record, field):
+    """Only infer a default for genuinely absent, scoped source evidence."""
+    if owned_vdom(record) is None or getattr(record, field, None) is not None:
+        return False
+    normalized = field.replace("-", "_")
+    evidence = {key.replace("-", "_") for key in (*record.explicit_fields, *record.unset_fields, *record.raw_extra)}
+    return not any(key == normalized or key.endswith("_" + normalized) for key in evidence)
+
+
 def resolve_vpn_field(record, kind, field, version, *, complete_source=False):
     """Resolve a VPN field without replacing malformed or incomplete evidence."""
+    scope = owned_vdom(record)
+    if scope is None:
+        return None
     value = getattr(record, field, None)
     source_key = field.replace("_", "-")
     explicit = field in record.explicit_fields or source_key in record.explicit_fields
     extra_keys = {key.replace("-", "_") for key in record.raw_extra}
-    if {f"unparsed_{field}", f"unsupported_append_{field}"} & extra_keys:
+    if record.is_unset(field) or {f"unparsed_{field}", f"unsupported_append_{field}"} & extra_keys:
         return None
     if field in extra_keys and not explicit and (value is None or value == []):
         return None
     if explicit or value is not None and value != []:
-        return FGEffectiveValue(record.vdom or 'root', kind, record.name, field,
+        return FGEffectiveValue(scope, kind, record.name, field,
                                 tuple(value) if isinstance(value, list) else value,
                                 version or '', '', 'EXPLICIT') if value is not None else None
     if not complete_source:
@@ -105,7 +118,7 @@ def resolve_vpn_field(record, kind, field, version, *, complete_source=False):
     default = _VPN_DEFAULTS.get(version, {}).get(kind, {}).get(field)
     if default is None:
         return None
-    return FGEffectiveValue(record.vdom or 'root', kind, record.name, field,
+    return FGEffectiveValue(scope, kind, record.name, field,
                             default, version, _VPN_REFERENCES[version])
 
 
@@ -115,19 +128,19 @@ def derive_effective_values(config, source_metadata=None):
     if refs is None:
         return ()
     policy_reference, vip_reference = refs
-    result = [FGEffectiveValue(item.vdom or 'root', 'policy', str(item.policy_id), 'action',
+    result = [FGEffectiveValue(owned_vdom(item), 'policy', str(item.policy_id), 'action',
         effective_policy_action(item.action), version, policy_reference)
-        for item in config.policies if item.action is None]
-    result.extend(FGEffectiveValue(item.vdom or 'root', 'vip', item.name, 'type', 'static-nat',
-        version, vip_reference) for item in config.vips if item.type is None)
+        for item in config.policies if _can_infer(item, "action")]
+    result.extend(FGEffectiveValue(owned_vdom(item), 'vip', item.name, 'type', 'static-nat',
+        version, vip_reference) for item in config.vips if _can_infer(item, "type"))
     for item in config.addresses:
         if item.address_family != 'ipv4':
             continue
-        if item.type is None:
-            result.append(FGEffectiveValue(item.vdom or 'root', 'address', item.name, 'type', 'ipmask',
+        if _can_infer(item, "type"):
+            result.append(FGEffectiveValue(owned_vdom(item), 'address', item.name, 'type', 'ipmask',
                 version, vip_reference + '#page=355'))
-        if item.type in {None, 'ipmask'} and item.subnet is None:
-            result.append(FGEffectiveValue(item.vdom or 'root', 'address', item.name, 'subnet', '0.0.0.0 0.0.0.0',
+        if item.type in {None, 'ipmask'} and _can_infer(item, 'subnet'):
+            result.append(FGEffectiveValue(owned_vdom(item), 'address', item.name, 'subnet', '0.0.0.0 0.0.0.0',
                 version, vip_reference + '#page=354'))
     for kind, items, defaults in (
         ('ip_pool', config.ip_pools, (('type', 'overload', 403),)),
@@ -147,33 +160,33 @@ def derive_effective_values(config, source_metadata=None):
             name = (item.policy_id if kind == 'policy' else item.id if kind == 'dhcp_server'
                     else item.seq_num if kind == 'static_route' else item.name)
             for field, value, page in defaults:
-                if getattr(item, field) is None:
-                    result.append(FGEffectiveValue(item.vdom or 'root', kind, str(name), field, value,
+                if _can_infer(item, field):
+                    result.append(FGEffectiveValue(owned_vdom(item), kind, str(name), field, value,
                         version, vip_reference + f'#page={page}'))
     vpn_reference = ("https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/"
         "cb8d6b09-b8b3-11ef-9411-ae1fcf29f169/FortiOS-7.4.6-CLI_Reference.pdf")
     if version == '7.4.6':
         for item in config.ipsec_phase1:
             for field, value, page in (('keylife', 86400, 1933), ('ike_version', '1', 1903)):
-                if getattr(item, field) is None:
-                    result.append(FGEffectiveValue(item.vdom or 'root', 'ipsec_phase1', item.name,
+                if _can_infer(item, field):
+                    result.append(FGEffectiveValue(owned_vdom(item), 'ipsec_phase1', item.name,
                         field, value, version, vpn_reference + f'#page={page}'))
     # Keep version-specific defaults separate from explicit source settings.
     for item in config.ipsec_phase2:
         for field, value in (('pfs', 'enable'), ('keylifeseconds', 43200)):
-            if getattr(item, field) is None:
-                result.append(FGEffectiveValue(item.vdom or 'root', 'ipsec_phase2', item.name, field,
+            if _can_infer(item, field):
+                result.append(FGEffectiveValue(owned_vdom(item), 'ipsec_phase2', item.name, field,
                     value, version, (vpn_reference + '#page=1948' if version == '7.4.6'
                                      else vip_reference + '#page=1939')))
-        if version == '7.4.6' and not item.dhgrp:
-            result.append(FGEffectiveValue(item.vdom or 'root', 'ipsec_phase2', item.name, 'dhgrp',
+        if version == '7.4.6' and not item.dhgrp and _can_infer(item, 'dhgrp'):
+            result.append(FGEffectiveValue(owned_vdom(item), 'ipsec_phase2', item.name, 'dhgrp',
                 14, version, vpn_reference + '#page=1946'))
     # A settings block must be present and unambiguous in this VDOM. A
     # version header alone does not establish settings for a partial backup.
     settings_by_scope = {}
     for item in config.system_settings:
-        if item.vdom is not None:
-            settings_by_scope.setdefault(item.vdom, []).append(item)
+        if (owner := owned_vdom(item)) is not None:
+            settings_by_scope.setdefault(owner, []).append(item)
     reference = _NAT_SETTINGS_REFERENCES.get(version)
     if reference:
         for scope, settings in settings_by_scope.items():
@@ -181,9 +194,9 @@ def derive_effective_values(config, source_metadata=None):
                 continue
             item = settings[0]
             for field, value in (('ngfw_mode', 'profile-based'), ('central_nat', 'disable')):
-                if getattr(item, field) is None and field not in item.explicit_fields and field.replace('_', '-') not in item.explicit_fields:
+                if _can_infer(item, field):
                     result.append(FGEffectiveValue(scope, 'system_settings', scope, field, value, version, reference))
-    return tuple(result)
+    return tuple(item for item in result if item.vdom is not None)
 
 
 _INDEX: tuple[Any, dict[tuple[Any, str, str, str], Any]] | None = None
@@ -194,7 +207,8 @@ def _get_index(values: Any) -> dict[tuple[Any, str, str, str], Any]:
     if _INDEX is None or _INDEX[0] is not values:
         index: dict[tuple[Any, str, str, str], str | int] = {}
         for item in values:
-            index.setdefault((item.vdom, item.kind, item.name, item.field), item.value)
+            key = (item.vdom, item.kind, item.name, item.field)
+            index[key] = item.value if key not in index else None
         _INDEX = (values, index)
     return _INDEX[1]
 
@@ -203,4 +217,6 @@ def effective_value(derived, vdom, kind, name, field):
     values = getattr(derived, 'effective_values', ())
     if not values:
         return None
-    return _get_index(values).get((vdom or 'root', kind, str(name), field))
+    if vdom is None:
+        return None
+    return _get_index(values).get((vdom, kind, str(name), field))

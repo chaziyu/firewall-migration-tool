@@ -40,7 +40,7 @@ def extract_profile_groups(
             model_type=FGProfileGroup,
             name=source.edit.name,
             vdom=source.vdom,
-         source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
 
         config.profile_groups.append(
             FGProfileGroup(**attributes)

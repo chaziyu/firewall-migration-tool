@@ -179,7 +179,7 @@ def _admin_permission_rows(context: _ExcelContext, headers: Sequence[str]) -> It
         ):
             if permission is None:
                 continue
-            values = permission.model_dump(mode="python", exclude={"raw_extra", "explicit_fields"})
+            values = permission.model_dump(mode="python", exclude={"raw_extra", "explicit_fields", "unset_fields"})
             for setting, value in values.items():
                 if value in (None, "", [], {}):
                     continue
@@ -396,7 +396,7 @@ def _ntp_server_rows(
 def _email_alert_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
     del headers
     for path, name, item in email_alert_records(context.config):
-        for key, value in item.model_dump(exclude_none=True, exclude={"vdom", "raw_extra", "explicit_fields"}).items():
+        for key, value in item.model_dump(exclude_none=True, exclude={"vdom", "raw_extra", "explicit_fields", "unset_fields"}).items():
             yield {
                 "Configuration": name, "VDOM": item.vdom, "Source Path": path,
                 "Setting": key.replace("_", " ").title(), "Value": value,

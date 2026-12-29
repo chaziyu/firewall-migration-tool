@@ -19,14 +19,14 @@ def extract_multicast(tree: SectionIndex, config: MulticastConfig) -> None:
             values = source_model_kwargs(
                 evaluation, model_type=FGMulticastAddress,
                 name=source.edit.name, vdom=source.vdom,
-             source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
+                source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
             values["family"] = family
             config.multicast_addresses.append(FGMulticastAddress(**values))
 
     path = "firewall multicast-policy"
     for source, edits in iter_grouped_section_edits(tree, path):
         evaluation = evaluate_edit_sequence(path, edits)
-        values = source_model_kwargs(evaluation, model_type=FGMulticastPolicy, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
+        values = source_model_kwargs(evaluation, model_type=FGMulticastPolicy, vdom=source.vdom, source_key=source.edit.name, source_scope=source.source_scope, source_parents=source.parent_objects)
         try:
             values["policy_id"] = int(source.edit.name)
         except ValueError:

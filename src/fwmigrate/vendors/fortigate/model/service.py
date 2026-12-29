@@ -1,7 +1,5 @@
-from typing import Any
 
 from .base import FGScopedSourceModel
-from pydantic import BaseModel, Field
 
 # config firewall service category
 class FGServiceCategory(FGScopedSourceModel):

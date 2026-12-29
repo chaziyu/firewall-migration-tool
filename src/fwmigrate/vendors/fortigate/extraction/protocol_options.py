@@ -19,7 +19,7 @@ def extract_protocol_options(tree: SectionIndex, config: ProtocolOptionsConfig) 
         attributes = source_model_kwargs(
             evaluation, model_type=FGProtocolOptionsProfile,
             name=source.edit.name, vdom=source.vdom,
-         source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         protocols = []
         combined = combine_source_edits(edits)
         combined_edits.append(combined)

@@ -28,6 +28,7 @@ _ARGUMENT_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         r"(^\s*(?:no\s+)?snmp-server\s+host\s+.*?\bcommunity\s+(?:[08]\s+)?)(\"[^\"]*\"|'[^']*'|\S+)",
         r"(" + _SNMP_USER + r"auth\s+\S+\s+)(\"[^\"]*\"|'[^']*'|\S+)",
         r"(" + _SNMP_USER + r"(?:auth\s+\S+\s+\S+\s+)?priv\s+\S+(?:\s+\d+)?\s+)(\"[^\"]*\"|'[^']*'|\S+)",
+        r"(^\s*(?:no\s+)?wccp\s+\S+\s+[^\r\n]*?\bpassword\s+)(\"[^\"]*\"|'[^']*'|\S+)",
         r"(^\s*ntp\s+authentication-key\s+\d+\s+\S+\s+)(\"[^\"]*\"|'[^']*'|\S+)",
     )
 )

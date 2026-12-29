@@ -19,6 +19,7 @@ from fwmigrate.analysis.traffic.route_lookup import (
 from fwmigrate.vendors.cisco_asa.derived import ASADerivedViews
 from fwmigrate.vendors.cisco_asa.model.source import CiscoASAConfig
 from fwmigrate.vendors.fortigate.model.source import FGConfig
+from fwmigrate.vendors.fortigate.relationships.references.models import owned_vdom
 from fwmigrate.vendors.fortigate.exposure_context import ExposureContext
 from fwmigrate.vendors.fortigate.transform.nat import nat_modes
 from fwmigrate.vendors.palo_alto.model.source import PANOSConfig
@@ -59,7 +60,7 @@ def _bare_ip(val: str | None) -> str:
 def _fg_interface_aliases(config: FGConfig, vdom: str | None) -> dict[str, list[str]]:
     aliases: dict[str, list[str]] = {}
     for zone in config.zones:
-        if vdom and vdom.lower() != "all" and (zone.vdom or "root").lower() != vdom.lower():
+        if owned_vdom(zone) is None or (vdom and vdom.lower() != "all" and owned_vdom(zone).lower() != vdom.lower()):
             continue
         for member in zone.members:
             bucket = aliases.setdefault(member, [member])
@@ -67,7 +68,7 @@ def _fg_interface_aliases(config: FGConfig, vdom: str | None) -> dict[str, list[
                 bucket.append(zone.name)
 
     for sdwan in config.sdwans:
-        if vdom and vdom.lower() != "all" and (sdwan.vdom or "root").lower() != vdom.lower():
+        if owned_vdom(sdwan) is None or (vdom and vdom.lower() != "all" and owned_vdom(sdwan).lower() != vdom.lower()):
             continue
         if sdwan.status == "disable":
             continue
@@ -203,18 +204,18 @@ def trace_fortigate_packet(
             return {"valid": False, "vendor": "fortigate", "error": rejection}
         # A concrete interface anchors the trace to its actual VDOM.
         if not vdom or vdom.lower() == "all":
-            vdom = selected[0].vdom or "root"
+            vdom = owned_vdom(selected[0])
 
     trace_vrf = (selected[0].vrf or 0) if ingress_interface else None
 
     # Discover address-matching VIPs independently of reverse routing. A
     # concrete binding supplies a hypothetical ingress, never observed ingress.
     def in_scope(vip):
-        return (not vdom or vdom.lower() == "all" or (vip.vdom or "root").lower() == vdom.lower()) and (vip.status or "enable").lower() not in {"disable", "disabled"}
+        return owned_vdom(vip) is not None and (not vdom or vdom.lower() == "all" or owned_vdom(vip).lower() == vdom.lower()) and (vip.status or "enable").lower() not in {"disable", "disabled"}
 
     def vip_evidence(vip):
         return {"name": vip.name, "external_ip": vip.extip, "mapped_ips": list(vip.mappedip),
-                "interface": vip.extintf or "any", "scope": vip.vdom or "root",
+                "interface": vip.extintf or "any", "scope": owned_vdom(vip),
                 "protocol": vip.protocol or "tcp" if vip.portforward == "enable" else "any",
                 "external_port": vip.extport if vip.portforward == "enable" else None}
 
@@ -226,9 +227,9 @@ def trace_fortigate_packet(
         # duplicate bindings must remain ambiguous, not silently pick a path.
         if not vip.extintf or vip.extintf.lower() == "any":
             continue
-        records, reason = context.ingress_selection(vip.extintf, vip.vdom or "root")
+        records, reason = context.ingress_selection(vip.extintf, owned_vdom(vip))
         if not reason and len(records) == 1:
-            vip_ingresses.add((vip.vdom or "root", records[0].name))
+            vip_ingresses.add((owned_vdom(vip), records[0].name))
     inferred_vip = False
     # Step 1: Ingress & RPF
     ing_res = lookup_fortigate_route(config, s_ip, vdom=vdom, vrf=trace_vrf)
@@ -255,7 +256,7 @@ def trace_fortigate_packet(
         src_iface = "-"
         selected = []
     if selected and (not vdom or vdom.lower() == "all"):
-        vdom = selected[0].vdom or "root"
+        vdom = owned_vdom(selected[0])
         aliases = _fg_interface_aliases(config, vdom)
     if selected:
         trace_vrf = selected[0].vrf or 0
@@ -273,7 +274,7 @@ def trace_fortigate_packet(
         warnings.append(f"Selected ingress {src_iface} differs from reverse LPM {', '.join(reverse_paths) or reverse_iface}; verify live RPF/SD-WAN routing.")
     # Feasible-path accepts another installed route through ingress; strict
     # checks the best route. A backup cannot prove either route is installed.
-    settings = [x for x in config.system_settings if not vdom or (x.vdom or "root") == vdom]
+    settings = [x for x in config.system_settings if not vdom or owned_vdom(x) == vdom]
     raw_modes = {str(getattr(x, "strict_src_check", None) or x.raw_extra.get("strict-src-check") or "").lower()
                  for x in settings}
     rpf_mode = "strict" if raw_modes == {"enable"} else "feasible-path" if raw_modes == {"disable"} else "default/unspecified"
@@ -373,7 +374,7 @@ def trace_fortigate_packet(
     if not vip_name:
         own = []
         for iface in config.interfaces:
-            if (vdom and vdom.lower() != "all" and (iface.vdom or "root").lower() != vdom.lower()) or iface.type == "zone" or not context.active(iface):
+            if (vdom and vdom.lower() != "all" and (owned_vdom(iface) or "").lower() != vdom.lower()) or iface.type == "zone" or not context.active(iface):
                 continue
             for raw, access in context.endpoints(iface):
                 if _bare_ip(raw) == post_dst_ip:
@@ -402,7 +403,7 @@ def trace_fortigate_packet(
                 detail += f" {service.upper()} is not enabled on the destination address; other local services not evaluated."
             elif service:
                 decision = f"Local-In — {service.upper()} configured; access unverified"
-                if context.local_in[(own_iface.vdom or "root", "ipv4")]:
+                if context.local_in[(owned_vdom(own_iface), "ipv4")]:
                     detail += " Source-specific local-in rules require further evaluation."
                 if context.trusthost_restricted(post_dst_ip):
                     detail += " Administrator trusted hosts are configured."
@@ -591,7 +592,7 @@ def trace_fortigate_packet(
     })
 
     # Use the same effective VDOM settings as inventory and Excel.
-    mode = nat_modes(config, effective_values).get(best_match.get("vdom") or vdom or "root")
+    mode = nat_modes(config, effective_values).get(best_match.get("vdom") or vdom)
     nat_flag = str(best_match.get("nat", "disable")).lower()
     if not is_allow:
         nat_summary = "Source NAT not evaluated (policy denied)"
@@ -604,7 +605,7 @@ def trace_fortigate_packet(
     else:
         nat_summary = "No policy SNAT configured"
     if is_allow and mode == "Policy NAT" and nat_flag == "enable":
-        candidates = [row for row in source_nat if (row.vdom or "root") == (best_match.get("vdom") or vdom or "root")
+        candidates = [row for row in source_nat if owned_vdom(row) is not None and owned_vdom(row) == (best_match.get("vdom") or vdom)
                       and str(row.policy_id) == str(pol_id) and row.applicability == "Applicable"]
         if len(candidates) == 1:
             ingress_evidence["source_nat_candidate"] = candidates[0].source_address_display

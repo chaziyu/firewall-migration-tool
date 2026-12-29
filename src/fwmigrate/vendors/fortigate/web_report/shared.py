@@ -173,6 +173,8 @@ def _all_model_field_specs(
 ) -> tuple[tuple[str, str, int, int], ...]:
     specs: list[tuple[str, str, int, int]] = []
     for name in model_type.model_fields:
+        if name in {"source_scope", "source_key", "source_parents", "unset_fields"}:
+            continue
         if name == "raw_extra":
             specs.append(("raw_extra", "additional_settings", _FIELD_RAW_EXTRA, 0))
         elif name == "explicit_fields":

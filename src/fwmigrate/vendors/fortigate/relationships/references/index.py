@@ -5,12 +5,14 @@ from __future__ import annotations
 from typing import Any, Iterable
 
 from ...model.source import FGConfig
+from ...model.scope import source_scope
 
 from .models import (
     AdministratorRemoteGroupResolution,
     ReferenceIndex,
     ReferenceKind,
     RemoteGroupMatch,
+    reference_scope_for,
 )
 
 
@@ -141,7 +143,7 @@ def build_reference_index(
             ReferenceKind.ADDRESS6
             if address.address_family == "ipv6"
             else ReferenceKind.ADDRESS,
-            vdom=address.vdom,
+            vdom=address.vdom, scope=reference_scope_for(address),
             name=address.name,
             target=address,
         )
@@ -151,7 +153,7 @@ def build_reference_index(
             ReferenceKind.ADDRESS_GROUP6
             if group.address_family == "ipv6"
             else ReferenceKind.ADDRESS_GROUP,
-            vdom=group.vdom,
+            vdom=group.vdom, scope=reference_scope_for(group),
             name=group.name,
             target=group,
         )
@@ -166,7 +168,7 @@ def build_reference_index(
         if (resource.type or "").lower() == "address":
             index.add(
                 ReferenceKind.EXTERNAL_ADDRESS,
-                vdom=resource.vdom,
+                vdom=resource.vdom, scope=reference_scope_for(resource),
                 name=resource.name,
                 target=resource,
             )
@@ -258,7 +260,7 @@ def build_reference_index(
     for kind, objects in ((ReferenceKind.AUTOMATION_TRIGGER, config.automation_triggers),
                           (ReferenceKind.AUTOMATION_ACTION, config.automation_actions)):
         for item in objects:
-            index.add(kind, vdom="global" if item.cli_scope == "global" else (item.vdom or "root"),
+            index.add(kind, vdom=item.vdom, scope=reference_scope_for(item),
                       name=item.name, target=item)
     for item in config.dlp_dependencies:
         kind = {
@@ -268,7 +270,7 @@ def build_reference_index(
             "dlp filepattern": ReferenceKind.DLP_FILEPATTERN,
         }.get(item.source_path)
         if kind is not None:
-            index.add(kind, vdom=item.vdom or "root", name=item.name or "", target=item)
+            index.add(kind, vdom=item.vdom, scope=reference_scope_for(item), name=item.name or "", target=item)
     _add_named(index, ReferenceKind.AUTH_SCHEME, config.auth_schemes)
     _add_named(index, ReferenceKind.TRAFFIC_SHAPER, config.traffic_shapers)
     _add_named(index, ReferenceKind.LDB_MONITOR, config.ldb_monitors)
@@ -332,24 +334,23 @@ def build_reference_index(
     return index
 
 def resolve_internet_service_name(index: ReferenceIndex, *, vdom: str, name: str) -> tuple[str, Any | None]:
-    if (ReferenceKind.INTERNET_SERVICE_NAME, vdom, name) in index.duplicate_keys:
-        return "Ambiguous", None
-    target = index.get(ReferenceKind.INTERNET_SERVICE_NAME, vdom=vdom, name=name)
-    if target is None and vdom is not None:
-        target = index.get(ReferenceKind.INTERNET_SERVICE_NAME, vdom=None, name=name)
-    if target is None and vdom != "root":
-        target = index.get(ReferenceKind.INTERNET_SERVICE_NAME, vdom="root", name=name)
+    status, target = index.lookup(ReferenceKind.INTERNET_SERVICE_NAME, scope=source_scope("vdom", vdom), name=name)
+    if status == "Ambiguous":
+        return status, None
     if target is None:
         return "Unavailable", None
     if target.internet_service_id is None:
         return "Invalid ID", target
     return "Resolved", target
 
+
 def resolve_scoped_reference(
     index: ReferenceIndex, *, kind: ReferenceKind, vdom: str, name: str | None
 ) -> tuple[str, Any | None]:
     if not name:
         return "Not configured", None
+    if vdom is None:
+        return "Scope unverified", None
     if (kind, vdom, name) in index.duplicate_keys:
         return "Ambiguous", None
     target = index.get(kind, vdom=vdom, name=name)
@@ -395,7 +396,9 @@ def resolve_proxy_address_refs(index: ReferenceIndex, policy) -> dict[str, Any]:
 def index_dns_domain_filter_tables(config: FGConfig) -> dict[tuple[str, int | None], list[Any]]:
     tables: dict[tuple[str, int | None], list[Any]] = {}
     for item in config.dns_domain_filter_tables:
-        tables.setdefault((item.vdom or "root", item.id), []).append(item)
+        scope = reference_scope_for(item)
+        if scope.kind == "vdom":
+            tables.setdefault((scope.vdom, item.id), []).append(item)
     return tables
 
 def resolve_dns_domain_filter_table(
@@ -406,7 +409,9 @@ def resolve_dns_domain_filter_table(
         return "Not configured", None
     if tables is None:
         tables = index_dns_domain_filter_tables(config)
-    matches = tables.get((vdom or "root", table_id), ())
+    if vdom is None:
+        return "Scope unverified", None
+    matches = tables.get((vdom, table_id), ())
     if not matches:
         return "Missing", None
     if len(matches) > 1:
@@ -419,13 +424,5 @@ def _add_named(
     objects: Iterable[Any],
 ) -> None:
     for obj in objects:
-        index.add(
-            kind,
-            vdom=getattr(
-                obj,
-                "vdom",
-                "root",
-            ),
-            name=obj.name,
-            target=obj,
-        )
+        scope = reference_scope_for(obj, interface=kind == ReferenceKind.INTERFACE)
+        index.add(kind, vdom=scope.vdom, scope=scope, name=obj.name, target=obj)

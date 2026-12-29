@@ -12,6 +12,7 @@ from ...model.selected_sections import (
     FGFortiToken, FGSyslogSetting, FGLogDiskSetting, FGUserGuest, FGFortiAnalyzerSetting,
 )
 from ...nodes import ConfigNode
+from ...model.scope import source_scope
 from ..common import (
     evaluate_config, evaluate_edit, evaluate_edit_sequence, get_child_config,
     iter_grouped_section_edits, iter_section_configs, iter_section_edits, source_model_kwargs,
@@ -43,10 +44,10 @@ def _extract_system_netflow(tree, config):
     for source in iter_section_configs(tree, path):
         groups.setdefault((source.cli_scope, source.vdom), []).append(source.config)
     combined_configs = []
-    for (_, vdom), blocks in groups.items():
+    for (cli_scope, vdom), blocks in groups.items():
         combined = ConfigNode(name=path, commands=[command for block in blocks for command in block.commands])
         combined_configs.append(combined)
-        values = source_model_kwargs(evaluate_config(path, combined), model_type=FGSystemNetflow, vdom=vdom)
+        values = source_model_kwargs(evaluate_config(path, combined), model_type=FGSystemNetflow, vdom=vdom, source_scope=source_scope(cli_scope, vdom))
         collector_edits = {}
         for block in blocks:
             for child in block.children:
@@ -102,7 +103,7 @@ def _extract_snmp_communities(tree, config):
     path = "system snmp community"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGSNMPCommunity, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
+        values = source_model_kwargs(evaluation, model_type=FGSNMPCommunity, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         _assign_numeric_id(values, source.edit.name)
         values["community_configured"] = _secret_present(source.edit, "name")
         # Community name in SNMP v1/v2c acts as a shared secret, so redact raw name value
@@ -146,7 +147,7 @@ def _extract_radius_servers(tree, config):
             field_map={"class": "radius_class"},
             secret_flags={"secret": "secret_configured", "secondary-secret": "secondary_secret_configured",
                           "tertiary-secret": "tertiary_secret_configured"},
-         source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["raw_extra"].pop("rsso-secret", None)
         config.radius_servers.append(FGRADIUSServer(**values))
 
@@ -179,7 +180,7 @@ def _extract_fsso_pollings(tree, config):
     path = "user fsso-polling"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGFSSOPolling, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
+        values = source_model_kwargs(evaluation, model_type=FGFSSOPolling, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         _assign_numeric_id(values, source.edit.name)
         values["password_configured"] = _secret_present(source.edit, "password")
         values["raw_extra"].pop("password", None)
@@ -189,7 +190,7 @@ def _extract_fortitokens(tree, config):
     path = "user fortitoken"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGFortiToken, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
+        values = source_model_kwargs(evaluation, model_type=FGFortiToken, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["serial_number"] = source.edit.name
         values["seed_configured"] = _secret_present(source.edit, "seed")
         values["activation_code_configured"] = _secret_present(source.edit, "activation-code")
@@ -217,7 +218,7 @@ def _extract_guest_users(tree, config):
     path = "user guest"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGUserGuest, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
+        values = source_model_kwargs(evaluation, model_type=FGUserGuest, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["id"] = source.edit.name
         values["password_configured"] = _secret_present(source.edit, "password")
         values["raw_extra"].pop("password", None)

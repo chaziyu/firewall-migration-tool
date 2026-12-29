@@ -1,6 +1,7 @@
 """Adapt existing scoped vendor resolutions for the address usage graph."""
 
 from collections import defaultdict
+from fwmigrate.vendors.fortigate.relationships.references.models import owned_vdom
 
 from fwmigrate.analysis.objects.usage_index import UsageIndex
 from fwmigrate.source_reporting.object_relationships import (
@@ -35,7 +36,7 @@ def fortigate_edges(config, index):
                 kinds = (Kind.ADDRESS6, Kind.ADDRESS_GROUP6) if v6 else (Kind.ADDRESS, Kind.ADDRESS_GROUP)
                 values = getattr(rule, field)
                 for name in [values] if isinstance(values, str) else values or ():
-                    scope = rule.vdom or "root"
+                    scope = owned_vdom(rule)
                     hit = index.resolve_any(vdom=scope, name=name, kinds=kinds)
                     status = "unresolved"
                     target = None
@@ -52,7 +53,7 @@ def fortigate_edges(config, index):
                             source_object_id=fortigate_owner_id(section, rule, i),
                             source_name=str(label),
                             source_section=section,
-                            scope_id=rule.vdom,
+                            scope_id=owned_vdom(rule),
                             target_object_id=target,
                             configured_name=name,
                             reference_field=field,
@@ -62,9 +63,9 @@ def fortigate_edges(config, index):
                     )
     # resolve_any follows vendor lookup order. Do not treat an inferred
     # winner as confirmed when both an address and group have the same name.
-    conflicts = {(item.vdom or "root", item.name, item.address_family) for item in config.addresses}
+    conflicts = {(owned_vdom(item), item.name, item.address_family) for item in config.addresses}
     conflicts.intersection_update(
-        (item.vdom or "root", item.name, item.address_family) for item in config.address_groups
+        (owned_vdom(item), item.name, item.address_family) for item in config.address_groups
     )
     if conflicts:
         for edge in edges:
@@ -74,7 +75,7 @@ def fortigate_edges(config, index):
                 or edge.get("source_path") == "firewall addrgrp6"
                 else "ipv4"
             )
-            if (edge.get("scope_id") or "root", edge["configured_name"], family) in conflicts:
+            if (edge.get("scope_id"), edge["configured_name"], family) in conflicts:
                 edge.update(
                     resolution_status="ambiguous",
                     target_object_id=None,

@@ -103,14 +103,13 @@ class SectionIndex:
                     )
             source_entries.extend(child_source_slice)
 
-        has_explicit_vdom = any(root.name == "vdom" for root in tree.configs)
         for root in tree.configs:
             walk(
                 root,
-                vdom=None if has_explicit_vdom else "root",
+                vdom="root",
                 parent_path=None,
                 parent_objects=(),
-                cli_scope="unknown" if has_explicit_vdom and root.name not in {"global", "vdom"} else "vdom",
+                cli_scope="vdom",
             )
         return cls(
             entries=tuple(ordered_entries),

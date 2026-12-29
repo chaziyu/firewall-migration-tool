@@ -32,7 +32,7 @@ def extract_dos_policies(tree: SectionIndex, config: DoSPolicyConfig) -> None:
     section_path = "firewall DoS-policy"
     for source, edits in iter_grouped_section_edits(tree, section_path):
         evaluation = evaluate_edit_sequence(section_path, edits)
-        attributes = source_model_kwargs(evaluation, model_type=FGDoSPolicy, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
+        attributes = source_model_kwargs(evaluation, model_type=FGDoSPolicy, vdom=source.vdom, source_key=source.edit.name, source_scope=source.source_scope, source_parents=source.parent_objects)
         try:
             attributes["policy_id"] = int(source.edit.name)
         except ValueError:
@@ -47,8 +47,8 @@ def extract_dos_policies(tree: SectionIndex, config: DoSPolicyConfig) -> None:
     for source, edits in iter_grouped_section_edits(tree, ips_path):
         evaluation = evaluate_edit_sequence(ips_path, edits)
         attributes = source_model_kwargs(
-            evaluation, model_type=FGIPSDoSProfile, name=source.edit.name, vdom=source.vdom
-        , source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
+            evaluation, model_type=FGIPSDoSProfile, name=source.edit.name, vdom=source.vdom,
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         anomalies = _extract_anomalies(edits, ips_path)
         if anomalies:
             attributes["anomalies"] = anomalies

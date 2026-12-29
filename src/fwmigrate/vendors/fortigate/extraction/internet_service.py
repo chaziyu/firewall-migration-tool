@@ -29,8 +29,8 @@ def extract_internet_service_names(tree: SectionIndex, config: InternetServiceCo
     for source, edits in iter_grouped_section_edits(tree, section_path):
         evaluation = evaluate_edit_sequence(section_path, edits)
         attributes = source_model_kwargs(
-            evaluation, model_type=FGInternetServiceName, name=source.edit.name, vdom=source.vdom
-        , source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
+            evaluation, model_type=FGInternetServiceName, name=source.edit.name, vdom=source.vdom,
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         try:
             attributes["internet_service_id"] = int(attributes["internet_service_id"])
         except (KeyError, TypeError, ValueError):
@@ -48,8 +48,8 @@ def extract_internet_service_custom(tree: SectionIndex, config: InternetServiceC
     for source, edits in iter_grouped_section_edits(tree, section_path):
         evaluation = evaluate_edit_sequence(section_path, edits)
         attributes = source_model_kwargs(
-            evaluation, model_type=FGInternetServiceCustom, name=source.edit.name, vdom=source.vdom
-        , source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
+            evaluation, model_type=FGInternetServiceCustom, name=source.edit.name, vdom=source.vdom,
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         entries: list[FGInternetServiceCustomEntry] = []
         for edit in edits:
             for child in edit.children:
@@ -57,7 +57,7 @@ def extract_internet_service_custom(tree: SectionIndex, config: InternetServiceC
                     continue
                 for entry_edit in child.edits:
                     entry_eval = evaluate_edit(f"{section_path} entry", entry_edit)
-                    entry_attrs = source_model_kwargs(entry_eval, model_type=FGInternetServiceCustomEntry)
+                    entry_attrs = source_model_kwargs(entry_eval, model_type=FGInternetServiceCustomEntry, source_key=entry_edit.name)
                     entry_id = _parse_optional_int(entry_edit.name)
                     if entry_id is None:
                         entry_attrs["raw_extra"]["unparsed_id"] = entry_edit.name
@@ -68,7 +68,7 @@ def extract_internet_service_custom(tree: SectionIndex, config: InternetServiceC
                             continue
                         for pr_edit in pr_child.edits:
                             pr_eval = evaluate_edit(f"{section_path} entry port-range", pr_edit)
-                            pr_attrs = source_model_kwargs(pr_eval, model_type=FGInternetServiceCustomPortRange)
+                            pr_attrs = source_model_kwargs(pr_eval, model_type=FGInternetServiceCustomPortRange, source_key=pr_edit.name)
                             pr_id = _parse_optional_int(pr_edit.name)
                             if pr_id is None:
                                 pr_attrs["raw_extra"]["unparsed_id"] = pr_edit.name

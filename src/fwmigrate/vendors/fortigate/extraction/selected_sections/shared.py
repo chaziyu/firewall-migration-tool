@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
 
 def _assign_numeric_id(values, raw_name: str, field_name: str = "id") -> None:
+    values["source_key"] = raw_name
     try:
         values[field_name] = int(raw_name)
     except ValueError:
@@ -27,6 +28,7 @@ def _simple_edits(tree, config, path, destination, model_type, *, numeric_id=Fal
         values = source_model_kwargs(
             evaluation, model_type=model_type,
             vdom=source.vdom if "vdom" in model_type.model_fields else None,
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name,
             field_map=field_map,
         )
         if numeric_id:
@@ -52,6 +54,7 @@ def _extract_config_settings(tree, config, path, destination, model_type, *, fie
         values = source_model_kwargs(
             evaluation, model_type=model_type,
             vdom=source.vdom if "vdom" in model_type.model_fields else None,
+            source_scope=source.source_scope, source_parents=source.parent_objects,
             field_map=field_map,
         )
         getattr(config, destination).append(model_type(**values))
@@ -63,6 +66,7 @@ def _extract_tuple_config_settings(tree, config, path, destination, model_type, 
         values = source_model_kwargs(
             evaluation, model_type=model_type,
             vdom=source.vdom if "vdom" in model_type.model_fields else None,
+            source_scope=source.source_scope, source_parents=source.parent_objects,
             field_map=field_map,
         )
         items.append(model_type(**values))

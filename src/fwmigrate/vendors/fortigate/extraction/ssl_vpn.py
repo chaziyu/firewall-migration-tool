@@ -62,7 +62,7 @@ def extract_ssl_vpn(
 def _extract_bookmark_owners(tree: SectionIndex, config: SSLVPNConfig, section_path: str, destination: str, model_type) -> None:
     for source in iter_section_edits(tree, section_path):
         evaluation = evaluate_edit(section_path, source.edit)
-        owner_values = source_model_kwargs(evaluation, model_type=model_type, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
+        owner_values = source_model_kwargs(evaluation, model_type=model_type, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         owner_values["owner_name"] = source.edit.name
         bookmarks_config = get_child_config(source.edit, "bookmarks")
         if bookmarks_config is not None:
@@ -103,7 +103,7 @@ def _extract_realms(tree: SectionIndex, config: SSLVPNConfig) -> None:
         evaluation = evaluate_edit(section_path, source.edit)
         attributes = source_model_kwargs(
             evaluation, model_type=FGSSLVPNRealm, vdom=source.vdom,
-         source_scope=source.source_scope, source_parents=source.parent_objects)
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         attributes["url_path"] = source.edit.name
         config.ssl_vpn_realms.append(FGSSLVPNRealm(**attributes))
 
@@ -115,7 +115,7 @@ def _extract_clients(tree: SectionIndex, config: SSLVPNConfig) -> None:
         attributes = source_model_kwargs(
             evaluation, model_type=FGSSLVPNClient,
             name=source.edit.name, vdom=source.vdom,
-         source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         psk_configured = None
         for command in (command for edit in edits for command in edit.commands):
             if isinstance(command, CommandNode) and command.key == "psk":
@@ -148,7 +148,7 @@ def _extract_settings(
             model_type=FGSSLVPNSettings,
             review_keys=("reqclientcert",),
             vdom=source.vdom,
-         source_scope=source.source_scope, source_parents=source.parent_objects)
+            source_scope=source.source_scope, source_parents=source.parent_objects)
 
         authentication_rule = get_child_config(
             source.config,
@@ -221,7 +221,7 @@ def _extract_portals(
             model_type=FGSSLVPNPortal,
             name=source.edit.name,
             vdom=source.vdom,
-         source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
 
         config.ssl_vpn_portals.append(
             FGSSLVPNPortal(**attributes)
@@ -250,7 +250,7 @@ def _extract_host_check_software(
             model_type=FGSSLVPNHostCheckSoftware,
             name=source.edit.name,
             vdom=source.vdom,
-         source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
 
         check_items = get_child_config(
             source.edit,

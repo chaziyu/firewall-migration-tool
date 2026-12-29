@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field as dataclass_field
 
 from .model.source import FGConfig
+from .relationships.references.models import owned_vdom
 from .relationships.interface_topology import (
     InterfaceTopology,
     build_interface_topology,
@@ -72,14 +73,16 @@ class FSSOGroupEvidence:
 def _fsso_group_evidence(config: FGConfig, references: ReferenceIndex) -> tuple[FSSOGroupEvidence, ...]:
     result = []
     for group in config.fsso_groups:
-        vdom = group.vdom or "root"
+        vdom = owned_vdom(group)
+        if vdom is None:
+            continue
         linked_groups = tuple(
             user_group for user_group in config.user_groups
-            if (user_group.vdom or "root") == vdom and group.name in (user_group.members or ())
+            if owned_vdom(user_group) == vdom and group.name in (user_group.members or ())
         )
         policies = tuple(sorted({
             policy.policy_id for policy in config.policies
-            if (policy.vdom or "root") == vdom
+            if owned_vdom(policy) == vdom
             and any(user_group.name in (policy.groups or ()) for user_group in linked_groups)
             and policy.policy_id is not None
         }))
@@ -96,7 +99,9 @@ def _multicast_policy_references(config: FGConfig, references: ReferenceIndex):
     result = {}
     source_kinds = (ReferenceKind.ADDRESS, ReferenceKind.ADDRESS_GROUP, ReferenceKind.WILDCARD_FQDN, ReferenceKind.EXTERNAL_ADDRESS)
     for policy in config.multicast_policies:
-        vdom = policy.vdom or "root"
+        vdom = owned_vdom(policy)
+        if vdom is None:
+            continue
         result[(vdom, policy.policy_id)] = {
             "srcaddr": tuple((name, "Resolved" if references.resolve_any(vdom=vdom, name=name, kinds=source_kinds) else "Missing") for name in (policy.srcaddr or ())),
             "dstaddr": tuple((name, "Resolved" if references.resolve_any(vdom=vdom, name=name, kinds=(ReferenceKind.MULTICAST_ADDRESS,)) else "Missing") for name in (policy.dstaddr or ())),

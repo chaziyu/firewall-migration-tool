@@ -2,6 +2,7 @@
 from collections import defaultdict
 
 from .references import ReferenceKind, resolve_scoped_reference
+from .references.models import owned_vdom
 
 
 def vip_policy_references(config, references):
@@ -10,7 +11,9 @@ def vip_policy_references(config, references):
     for policy in config.policies:
         if policy.policy_id is None:
             continue
-        scope = policy.vdom or "root"
+        scope = owned_vdom(policy)
+        if scope is None:
+            continue
         for family, names, vip_kind, group_kind, address_kind, address_group_kind in (
             ("ipv4", policy.dstaddr, ReferenceKind.VIP, ReferenceKind.VIP_GROUP,
              ReferenceKind.ADDRESS, ReferenceKind.ADDRESS_GROUP),

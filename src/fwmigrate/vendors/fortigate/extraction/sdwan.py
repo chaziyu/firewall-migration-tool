@@ -64,7 +64,7 @@ def _extract_sdwan_section(
             evaluation,
             model_type=FGSDWAN,
             vdom=source.vdom,
-         source_scope=source.source_scope, source_parents=source.parent_objects)
+            source_scope=source.source_scope, source_parents=source.parent_objects)
 
         sdwan = FGSDWAN(**attributes)
 
@@ -184,7 +184,7 @@ def _extract_health_checks(
                 continue
             for sla_edit in child.edits:
                 sla_eval = evaluate_edit(f"{section_path} sla", sla_edit)
-                sla_attrs = source_model_kwargs(sla_eval, model_type=FGSDWANHealthCheckSLA)
+                sla_attrs = source_model_kwargs(sla_eval, model_type=FGSDWANHealthCheckSLA, source_key=sla_edit.name)
                 sla_attrs["health_check"] = edit.name
                 try:
                     sla_attrs["id"] = int(sla_edit.name)
@@ -242,7 +242,7 @@ def _extract_services(
                     sla_groups.setdefault(sla_edit.name, []).append(sla_edit)
         for sla_name, sla_edits in sla_groups.items():
             sla_eval = evaluate_edit_sequence(f"{section_path} sla", sla_edits)
-            sla_attrs = source_model_kwargs(sla_eval, model_type=FGSDWANServiceSLA)
+            sla_attrs = source_model_kwargs(sla_eval, model_type=FGSDWANServiceSLA, source_key=sla_name)
             sla_attrs["health_check"] = sla_name
             try:
                 sla_attrs["id"] = int(sla_attrs["id"])

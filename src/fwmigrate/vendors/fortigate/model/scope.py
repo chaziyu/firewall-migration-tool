@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Literal
+from functools import lru_cache
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
@@ -19,6 +20,7 @@ class FGSourceScope(BaseModel):
         return self
 
 
+@lru_cache(maxsize=2048)
 def source_scope(cli_scope: str, vdom: str | None) -> FGSourceScope:
     if cli_scope == "global" and vdom is None:
         return FGSourceScope(kind="global")

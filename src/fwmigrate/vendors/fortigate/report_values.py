@@ -131,7 +131,7 @@ def fctems_configuration_state(item: FGFCTEMSEntry) -> str:
     # Preserve directly constructed models with non-default values as well.
     if any(getattr(item, field) not in (None, "", [], {}, False)
            for field in type(item).model_fields
-           if field not in {"id", "raw_extra", "explicit_fields", "source_has_content"}):
+           if field not in {"id", "raw_extra", "explicit_fields", "unset_fields", "source_scope", "source_key", "source_parents", "source_has_content"}):
         return "Partial configuration"
     return "Empty slot"
 

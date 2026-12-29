@@ -4,6 +4,7 @@ from collections import defaultdict
 from ipaddress import ip_address, ip_network
 
 from fwmigrate.analysis.security.exposure import bare_ip
+from .relationships.references.models import owned_vdom
 
 MGMT_PROTOCOLS = ("HTTP", "HTTPS", "SSH")
 
@@ -17,7 +18,7 @@ def enabled(value):
 
 
 def scope(row):
-    return row.vdom or "root"
+    return owned_vdom(row)
 
 
 def all_addresses(values):
@@ -44,7 +45,7 @@ def port_bounds(value):
 class ExposureContext:
     def __init__(self, config):
         self.config = config
-        self.interfaces = {(scope(i), i.name): i for i in config.interfaces}
+        self.interfaces = {(scope(i), i.name): i for i in config.interfaces if scope(i) is not None}
         self.sdwan = defaultdict(set)
         self.zones = defaultdict(set)
         self.default_devices = set()
@@ -53,16 +54,18 @@ class ExposureContext:
         self.groups = defaultdict(list)
         self.vip_groups = defaultdict(list)
         for sdwan in config.sdwans:
-            if disabled(sdwan.status):
+            if scope(sdwan) is None or disabled(sdwan.status):
                 continue
             for member in sdwan.members:
                 if member.interface and not disabled(member.status):
                     self.sdwan[scope(sdwan), member.interface].add(member.zone or "virtual-wan-link")
         for zone in config.zones:
+            if scope(zone) is None:
+                continue
             for member in zone.members:
                 self.zones[scope(zone), member].add(zone.name)
         for route in config.static_routes:
-            if disabled(route.status) or enabled(route.blackhole):
+            if scope(route) is None or disabled(route.status) or enabled(route.blackhole):
                 continue
             if route.dst in ("0.0.0.0 0.0.0.0", "0.0.0.0/0", "::/0") or (not route.dst and not route.dstaddr):
                 if route.device:
@@ -70,14 +73,17 @@ class ExposureContext:
                 for zone in route.sdwan_zone:
                     self.default_devices.add((scope(route), zone))
         for row in config.local_in_policies:
-            if not disabled(row.status):
+            if scope(row) is not None and not disabled(row.status):
                 self.local_in[scope(row), row.address_family].append(row)
         for row in config.services:
-            self.services[scope(row), row.name].append(row)
+            if scope(row) is not None:
+                self.services[scope(row), row.name].append(row)
         for row in config.service_groups:
-            self.groups[scope(row), row.name].append(row)
+            if scope(row) is not None:
+                self.groups[scope(row), row.name].append(row)
         for row in config.vip_groups:
-            self.vip_groups[scope(row), row.name].append(row)
+            if scope(row) is not None:
+                self.vip_groups[scope(row), row.name].append(row)
 
     def inactive_reason(self, iface, visited=frozenset()):
         """Configuration eligibility only, not physical or PPPoE link status."""
@@ -111,7 +117,7 @@ class ExposureContext:
         named = [i for i in self.config.interfaces if i.name == name]
         if not named:
             return [], f"Unknown ingress interface: {name}."
-        scoped = [i for i in named if not vdom or vdom.lower() == "all" or scope(i).lower() == vdom.lower()]
+        scoped = [i for i in named if scope(i) is not None and (not vdom or vdom.lower() == "all" or scope(i) == vdom)]
         if not scoped:
             return [], f"Ingress interface {name} is outside the selected VDOM."
         eligible = [i for i in scoped if self.ingress_reason(i) is None]
@@ -124,6 +130,8 @@ class ExposureContext:
 
     def names(self, iface):
         key = (scope(iface), iface.name)
+        if key[0] is None:
+            return {iface.name}
         return {iface.name, *self.zones[key], *self.sdwan[key]}
 
     def role(self, iface):
@@ -146,7 +154,7 @@ class ExposureContext:
 
     def service_matches(self, vdom, names, port, visited=frozenset()):
         """True/False/None for destination TCP port; unknown is not a restriction."""
-        if not names:
+        if vdom is None or not names:
             return None
         results = []
         for name in names:
@@ -182,6 +190,8 @@ class ExposureContext:
         return True if True in results else None if None in results else False
 
     def local_block(self, iface, ip, port):
+        if scope(iface) is None:
+            return False
         family = "ipv6" if ":" in ip else "ipv4"
         for row in self.local_in[scope(iface), family]:
             if not (self.names(iface).intersection(row.intf) or "any" in row.intf):

@@ -404,7 +404,7 @@ def build_typed_source_inventory(config: FGConfig, *, source_paths: set[str] | N
                         if parent_name is not None:
                             parents = (*parents, parent_name)
                     value = getattr(parent, field)
-                    children.extend((item, parents) for item in (value if isinstance(value, list) else [value]) if item is not None)
+                    children.extend((item, parents) for item in (value if isinstance(value, (list, tuple)) else [value]) if item is not None)
                 models = children
             for model, parents in models:
                 if spec.child_filter_field and getattr(model, spec.child_filter_field, None) != spec.child_filter_value:
@@ -412,6 +412,8 @@ def build_typed_source_inventory(config: FGConfig, *, source_paths: set[str] | N
                 object_name = _source_id(model, spec.object_field) if spec.object_field else None
                 if not spec.nested_fields:
                     object_name = getattr(root, "source_key", None) or object_name
+                if spec.object_field is not None and object_name is None:
+                    continue
                 identity = FGSourceIdentity(scope, spec.source_path, object_name, parents)
                 found.append(TypedSourceObject(identity, model))
         inventory[spec.source_path] = tuple(found)
@@ -423,6 +425,9 @@ def _source_id(model: BaseModel | Mapping[str, Any], field: str) -> str | None:
         value = model.get(field)
         return None if value is None else str(value)
 
+    source_key = getattr(model, "source_key", None)
+    if source_key is not None:
+        return source_key
     value = getattr(model, field, None)
     if value is None:
         extra = getattr(model, "raw_extra", {})

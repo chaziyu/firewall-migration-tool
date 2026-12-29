@@ -48,7 +48,7 @@ def extract_dhcp(
             evaluation,
             model_type=FGDHCPServer,
             vdom=source.vdom,
-         source_scope=source.source_scope, source_parents=source.parent_objects)
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
 
         try:
             attributes["id"] = int(
@@ -202,6 +202,7 @@ def _set_structural_id(
     discarding malformed source entries.
     """
 
+    attributes["source_key"] = raw_id
     try:
         attributes["id"] = int(raw_id)
     except ValueError:

@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import Callable, Iterable
 
 from ...model.source import FGConfig
+from ...model.scope import FGSourceScope, source_scope
+from .models import owned_vdom, reference_scope_for
 
 from .index import (
     build_reference_index,
@@ -66,7 +68,7 @@ def collect_broken_references(
         ReferenceKind.SERVICE_GROUP,
     )
     schedule_like = (ReferenceKind.SCHEDULE, ReferenceKind.SCHEDULE_GROUP)
-    resolution_cache: dict[tuple[str, str, tuple[ReferenceKind, ...]], bool] = {}
+    resolution_cache: dict[tuple[FGSourceScope, str, tuple[ReferenceKind, ...]], str] = {}
 
     def check(
         *,
@@ -76,6 +78,7 @@ def collect_broken_references(
         source_field: str,
         names: Iterable[str],
         kinds: tuple[ReferenceKind, ...],
+        scope: FGSourceScope | None = None,
     ) -> None:
         for name in names:
             if not name:
@@ -83,18 +86,20 @@ def collect_broken_references(
 
             if on_reference is not None:
                 on_reference(vdom, name)
-            cache_key = (vdom, name, kinds)
+            lookup_scope = scope or source_scope("vdom", vdom)
+            cache_key = (lookup_scope, name, kinds)
             if cache_key not in resolution_cache:
-                resolution_cache[cache_key] = (
-                    index.resolve_any(
-                        vdom=vdom,
-                        name=name,
-                        kinds=kinds,
-                    )
-                    is not None
-                )
+                if lookup_scope.kind == "unknown":
+                    status = "Scope unverified"
+                elif index.resolve_any_in_scope(scope=lookup_scope, name=name, kinds=kinds) is not None:
+                    status = "Resolved"
+                else:
+                    matches = [index.lookup(kind, scope=lookup_scope, name=name)[0] for kind in kinds]
+                    status = "Ambiguous" if "Ambiguous" in matches or matches.count("Resolved") > 1 else "Missing"
+                resolution_cache[cache_key] = status
 
-            if resolution_cache[cache_key]:
+            status = resolution_cache[cache_key]
+            if status == "Resolved":
                 continue
 
             issues.append(
@@ -105,6 +110,7 @@ def collect_broken_references(
                     source_field=source_field,
                     reference=name,
                     expected_kinds=kinds,
+                    resolution_status=status,
                 )
             )
 
@@ -417,8 +423,7 @@ def collect_broken_references(
                 for name in isdb_names
                 if name
                 and index.get(ReferenceKind.INTERNET_SERVICE_NAME, vdom=policy.vdom, name=name) is None
-                and index.get(ReferenceKind.INTERNET_SERVICE_NAME, vdom=None, name=name) is None
-                and index.get(ReferenceKind.INTERNET_SERVICE_NAME, vdom="root", name=name) is None
+                and index.lookup(ReferenceKind.INTERNET_SERVICE_NAME, scope=FGSourceScope(kind="global"), name=name)[0] != "Resolved"
             )
             check(source_kind="policy", vdom=policy.vdom, source_name=source_name,
                   source_field=isdb_field, names=unresolved_isdb,
@@ -533,7 +538,7 @@ def collect_broken_references(
                                 ("data_type", ReferenceKind.DLP_DATA_TYPE), ("filepattern", ReferenceKind.DLP_FILEPATTERN)):
                 value = getattr(rule, field, None) or rule.values.get(field)
                 if value:
-                    check(source_kind="dlp_rule", vdom=profile.vdom or "root", source_name=f"{profile.name}:{rule.name}",
+                    check(source_kind="dlp_rule", vdom=owned_vdom(profile), source_name=f"{profile.name}:{rule.name}",
                           source_field=field, names=value if isinstance(value, (list, tuple)) else (value,), kinds=(kind,))
     builtin_data_types = {"keyword", "regex", "hex", "credit-card", "ssn-us"}
     for dependency in config.dlp_dependencies:
@@ -544,24 +549,25 @@ def collect_broken_references(
         for field, kind in references:
             value = getattr(dependency, field, None) or dependency.values.get(field)
             if value:
-                check(source_kind="dlp_dependency", vdom=dependency.vdom or "root", source_name=dependency.name or "<unnamed>",
+                check(source_kind="dlp_dependency", vdom=owned_vdom(dependency), source_name=dependency.name or "<unnamed>",
                       source_field=field, names=value if isinstance(value, (list, tuple)) else (value,), kinds=(kind,))
         if dependency.source_path == "dlp dictionary":
             for entry in dependency.children:
                 data_type = entry.values.get("type")
                 if data_type and data_type not in builtin_data_types:
-                    check(source_kind="dlp_dictionary_entry", vdom=dependency.vdom or "root", source_name=f"{dependency.name}:{entry.name}",
+                    check(source_kind="dlp_dictionary_entry", vdom=owned_vdom(dependency), source_name=f"{dependency.name}:{entry.name}",
                           source_field="type", names=(data_type,), kinds=(ReferenceKind.DLP_DATA_TYPE,))
 
     for stitch in config.automation_stitches:
-        vdom = "global" if stitch.cli_scope == "global" else (stitch.vdom or "root")
+        scope = reference_scope_for(stitch)
+        vdom = scope.vdom if scope.kind == "vdom" else "global" if scope.kind == "global" else None
         if stitch.trigger:
             check(source_kind="automation_stitch", vdom=vdom, source_name=stitch.name,
-                  source_field="trigger", names=(stitch.trigger,), kinds=(ReferenceKind.AUTOMATION_TRIGGER,))
+                  source_field="trigger", names=(stitch.trigger,), kinds=(ReferenceKind.AUTOMATION_TRIGGER,), scope=scope)
         for action in stitch.actions:
             if action.action:
                 check(source_kind="automation_stitch", vdom=vdom, source_name=stitch.name,
-                      source_field="action", names=(action.action,), kinds=(ReferenceKind.AUTOMATION_ACTION,))
+                      source_field="action", names=(action.action,), kinds=(ReferenceKind.AUTOMATION_ACTION,), scope=scope)
 
     for proute in config.policy_routes:
         rname = str(proute.seq_num) if proute.seq_num is not None else "<unnamed>"
@@ -777,7 +783,7 @@ def collect_broken_references(
                 if status != "Resolved":
                     issues.append(BrokenReference(
                         source_kind="sdwan_rule",
-                        source_vdom=sdwan.vdom or "root",
+                        source_vdom=owned_vdom(sdwan),
                         source_name=str(service.id) if service.id is not None else "<unnamed>",
                         source_field="sla",
                         reference=f"{sla.health_check or '<missing>'} #{sla.id if sla.id is not None else '<missing ID>'}: {status}",

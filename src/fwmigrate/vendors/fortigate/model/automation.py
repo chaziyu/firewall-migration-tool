@@ -2,21 +2,22 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from .base import FGScopedSourceModel
 
 
-class FGAutomationTrigger(BaseModel):
+class FGAutomationTrigger(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     trigger_type: str | None = None
     event_type: str | None = None
     fields: list[dict[str, Any]] = Field(default_factory=list)
     values: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
     cli_scope: str = "vdom"
 
 
-class FGAutomationAction(BaseModel):
+class FGAutomationAction(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     action_type: str | None = None
@@ -34,11 +35,10 @@ class FGAutomationAction(BaseModel):
     http_body_configured: bool = False
     http_headers: list[dict[str, Any]] = Field(default_factory=list)
     values: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
     cli_scope: str = "vdom"
 
 
-class FGAutomationStitchAction(BaseModel):
+class FGAutomationStitchAction(FGScopedSourceModel):
     id: int | None = None
     action: str | None = None
     required: str | None = None
@@ -46,12 +46,11 @@ class FGAutomationStitchAction(BaseModel):
     order: int = 0
 
 
-class FGAutomationStitch(BaseModel):
+class FGAutomationStitch(FGScopedSourceModel):
     name: str
     vdom: str | None = "root"
     status: str | None = None
     trigger: str | None = None
     actions: list[FGAutomationStitchAction] = Field(default_factory=list)
     values: dict[str, Any] = Field(default_factory=dict)
-    explicit_fields: set[str] = Field(default_factory=set)
     cli_scope: str = "vdom"

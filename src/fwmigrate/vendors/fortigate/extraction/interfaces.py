@@ -105,7 +105,7 @@ def extract_software_switches(tree: SectionIndex, config: InterfaceConfig) -> No
             model_type=FGSoftwareSwitch,
             name=name,
             vdom=vdom,
-            source_scope=source_scope(cli_scope, vdom), source_key=name,
+            source_scope=source_scope(_cli_scope, vdom), source_key=name,
             field_map={"member": "members", "intra-switch-policy": "intra_switch_policy"},
         )
         config.software_switches.append(FGSoftwareSwitch(**values))

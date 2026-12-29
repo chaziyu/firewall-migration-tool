@@ -197,7 +197,7 @@ def test_fortigate_metrics_are_detailed_without_source_values():
     assert metrics.metadata["source_byte_count"] == len(SOURCE.encode())
     assert metrics.metadata["section_index_entries"] >= 1
     assert metrics.metadata["source_object_count"] == len(analysis.extracted.source_objects)
-    assert metrics.metadata["typed_object_count"] == 1
+    assert metrics.metadata["typed_object_count"] == 2
     assert metrics.metadata["validation_issue_count"] == len(analysis.validation.issues)
     assert {stage.stage for stage in metrics.stages} >= {
         "fortigate_parse",

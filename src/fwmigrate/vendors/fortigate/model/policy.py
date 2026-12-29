@@ -1,7 +1,5 @@
-from typing import Any
 
 from .base import FGScopedSourceModel
-from pydantic import BaseModel, Field
 
 
 class FGPolicy(FGScopedSourceModel):

@@ -375,13 +375,13 @@ class Phase2SemanticTest(unittest.TestCase):
             ["torip"],
         )
 
-    def test_legacy_any_service_and_global_isdb_resolve(self):
+    def test_scoped_isdb_resolves_without_root_fallback(self):
         from fwmigrate.vendors.fortigate.model.internet_service import FGInternetServiceName
         from fwmigrate.vendors.fortigate.relationships.references import resolve_internet_service_name
 
         config = FGConfig(
             internet_service_names=[
-                FGInternetServiceName(name="Tor-Exit.Node", internet_service_id=2818243),
+                FGInternetServiceName(name="Tor-Exit.Node", internet_service_id=2818243, vdom="RWG_DMZ"),
             ],
             policies=[
                 FGPolicy(

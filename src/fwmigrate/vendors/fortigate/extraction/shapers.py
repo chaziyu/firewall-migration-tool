@@ -25,8 +25,8 @@ def extract_per_ip_shapers(tree: SectionIndex, config: ShaperConfig) -> None:
     for source in iter_section_edits(tree, section_path):
         evaluation = evaluate_edit(section_path, source.edit)
         attributes = source_model_kwargs(
-            evaluation, model_type=FGPerIPShaper, name=source.edit.name, vdom=source.vdom
-        , source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
+            evaluation, model_type=FGPerIPShaper, name=source.edit.name, vdom=source.vdom,
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         config.per_ip_shapers.append(FGPerIPShaper(**attributes))
 
 
@@ -39,7 +39,7 @@ def extract_shaping_policies(tree: SectionIndex, config: ShaperConfig) -> None:
         evaluation = evaluate_edit_sequence(section_path, edits)
         attributes = source_model_kwargs(
             evaluation, model_type=FGShapingPolicy, vdom=source.vdom
-        , source_scope=source.source_scope, source_parents=source.parent_objects)
+        , source_key=source.edit.name, source_scope=source.source_scope, source_parents=source.parent_objects)
         attributes["order"] = order
         try:
             attributes["policy_id"] = int(source.edit.name)
@@ -54,8 +54,8 @@ def extract_shaping_profiles(tree: SectionIndex, config: ShaperConfig) -> None:
     for source, edits in iter_grouped_section_edits(tree, section_path):
         evaluation = evaluate_edit_sequence(section_path, edits)
         attributes = source_model_kwargs(
-            evaluation, model_type=FGShapingProfile, name=source.edit.name, vdom=source.vdom
-        , source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
+            evaluation, model_type=FGShapingProfile, name=source.edit.name, vdom=source.vdom,
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         entries: list[FGShapingProfileEntry] = []
         for edit in edits:
             for child in edit.children:
@@ -63,7 +63,7 @@ def extract_shaping_profiles(tree: SectionIndex, config: ShaperConfig) -> None:
                     continue
                 for entry_edit in child.edits:
                     entry_eval = evaluate_edit(f"{section_path} shaping-entries", entry_edit)
-                    entry_attrs = source_model_kwargs(entry_eval, model_type=FGShapingProfileEntry)
+                    entry_attrs = source_model_kwargs(entry_eval, model_type=FGShapingProfileEntry, source_key=entry_edit.name)
                     try:
                         entry_attrs["id"] = int(entry_edit.name)
                     except ValueError:
@@ -78,7 +78,7 @@ def extract_traffic_classes(tree: SectionIndex, config: ShaperConfig) -> None:
     section_path = "firewall traffic-class"
     for source in iter_section_edits(tree, section_path):
         evaluation = evaluate_edit(section_path, source.edit)
-        attributes = source_model_kwargs(evaluation, model_type=FGTrafficClass, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
+        attributes = source_model_kwargs(evaluation, model_type=FGTrafficClass, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         try:
             attributes["class_id"] = int(source.edit.name)
         except ValueError:

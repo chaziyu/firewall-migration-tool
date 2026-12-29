@@ -2,7 +2,7 @@ from ipaddress import ip_network
 from typing import Any, Literal
 
 from .base import FGScopedSourceModel
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 
 class FGStaticRoute(FGScopedSourceModel):

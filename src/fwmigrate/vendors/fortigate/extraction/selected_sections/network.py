@@ -20,6 +20,7 @@ from ...model.priority_sections import (
     FGVirtualSwitch, FGVirtualSwitchPort,
 )
 from ...nodes import ConfigNode
+from ...model.scope import source_scope
 from ..common import (
     evaluate_config, evaluate_edit, evaluate_edit_sequence, get_child_config,
     iter_grouped_section_edits, iter_section_configs, iter_section_edits, source_model_kwargs,
@@ -51,10 +52,10 @@ def _extract_system_ipam(tree, config):
     for source in iter_section_configs(tree, path):
         groups.setdefault((source.cli_scope, source.vdom), []).append(source.config)
     combined_configs = []
-    for (_, vdom), blocks in groups.items():
+    for (cli_scope, vdom), blocks in groups.items():
         combined = ConfigNode(name=path, commands=[command for block in blocks for command in block.commands])
         combined_configs.append(combined)
-        values = source_model_kwargs(evaluate_config(path, combined), model_type=FGSystemIPAM, vdom=vdom)
+        values = source_model_kwargs(evaluate_config(path, combined), model_type=FGSystemIPAM, vdom=vdom, source_scope=source_scope(cli_scope, vdom))
         for section, model, field in (("pools", FGIPAMPool, "pools"), ("rules", FGIPAMRule, "rules")):
             grouped = {}
             for block in blocks:
@@ -87,7 +88,7 @@ def _extract_router_bgp(tree, config):
         values = source_model_kwargs(
             evaluation, model_type=FGRouterBGP, vdom=source.vdom,
             field_map={"as": "bgp_as"},
-         source_scope=source.source_scope, source_parents=source.parent_objects)
+            source_scope=source.source_scope, source_parents=source.parent_objects)
         for child_name, field_name, sub_path in (
             ("neighbor", "neighbors", f"{path} neighbor"),
             ("neighbor-group", "neighbor_groups", f"{path} neighbor-group"),
@@ -171,7 +172,7 @@ def _extract_router_ospf(tree, config):
 def _extract_policy_routes(tree, config, path: str, address_family: str):
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGPolicyRoute, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
+        values = source_model_kwargs(evaluation, model_type=FGPolicyRoute, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["address_family"] = address_family
         _assign_numeric_id(values, source.edit.name, "seq_num")
         config.policy_routes.append(FGPolicyRoute(**values))
@@ -266,7 +267,7 @@ def _extract_dhcp6_servers(tree, config):
     for source in iter_section_edits(tree, path):
         values = source_model_kwargs(
             evaluate_edit(path, source.edit), model_type=FGDHCPv6Server, vdom=source.vdom,
-         source_scope=source.source_scope, source_parents=source.parent_objects)
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         _assign_numeric_id(values, source.edit.name)
         for child_name, field, model_type in (
             ("ip-range", "ip_ranges", FGDHCPv6Range),
@@ -292,7 +293,7 @@ def _extract_virtual_switches(tree, config):
         values = source_model_kwargs(
             evaluate_edit(path, source.edit), model_type=FGVirtualSwitch,
             name=source.edit.name, vdom=source.vdom,
-         source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         ports = get_child_config(source.edit, "port")
         if ports is not None:
             values["ports"] = []
@@ -318,7 +319,7 @@ def _extract_wireless_wtps(tree, config):
     path = "wireless-controller wtp"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGWirelessWTP, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
+        values = source_model_kwargs(evaluation, model_type=FGWirelessWTP, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["wtp_id"] = source.edit.name
         values["login_passwd_configured"] = _secret_present(source.edit, "login-passwd")
         values["raw_extra"].pop("login-passwd", None)
@@ -330,7 +331,7 @@ def _extract_nac_settings(tree, config):
         if source.config.edits:
             for edit in source.config.edits:
                 evaluation = evaluate_edit(path, edit)
-                values = source_model_kwargs(evaluation, model_type=FGNACPolicy, name=edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
+                values = source_model_kwargs(evaluation, model_type=FGNACPolicy, name=edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=edit.name)
                 values["source_path"] = path
                 config.nac_policies.append(FGNACPolicy(**values))
         elif source.config.commands:
@@ -360,7 +361,7 @@ def _extract_managed_switches(tree, config):
     path = "switch-controller managed-switch"
     for source in iter_section_edits(tree, path):
         evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGManagedSwitch, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
+        values = source_model_kwargs(evaluation, model_type=FGManagedSwitch, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["switch_id"] = source.edit.name
         ports_cfg = get_child_config(source.edit, "ports")
         if ports_cfg is not None:
@@ -381,7 +382,7 @@ def _extract_fortilink_settings(tree, config):
             model_type=FGFortiLinkSettings,
             name=source.edit.name,
             vdom=source.vdom,
-         source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
+            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         nac_ports_cfg = get_child_config(source.edit, "nac-ports")
         if nac_ports_cfg is not None:
             nac_evaluation = evaluate_config(f"{path} nac-ports", nac_ports_cfg)

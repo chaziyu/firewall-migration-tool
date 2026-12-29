@@ -46,7 +46,7 @@ def _extract_system_ike(tree, config):
     path = "system ike"
     for source in iter_section_configs(tree, path):
         evaluation = evaluate_config(path, source.config)
-        values = source_model_kwargs(evaluation, model_type=FGSystemIKE)
+        values = source_model_kwargs(evaluation, model_type=FGSystemIKE, source_scope=source.source_scope, source_parents=source.parent_objects)
         for child in source.config.children:
             if not child.name.startswith("dh-group-"):
                 continue

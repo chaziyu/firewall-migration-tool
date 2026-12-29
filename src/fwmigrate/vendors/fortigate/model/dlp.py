@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from .base import FGScopedSourceModel
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 
 class FGDLPRecord(FGScopedSourceModel):

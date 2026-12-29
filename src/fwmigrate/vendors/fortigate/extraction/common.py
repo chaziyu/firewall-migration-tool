@@ -26,6 +26,7 @@ from ..model.scope import FGSourceScope, source_scope as make_source_scope
 
 
 _EMPTY_FIELD_MAP = MappingProxyType({})
+_INTERNAL_FIELDS = frozenset({"raw_extra", "explicit_fields", "unset_fields", "source_scope", "source_key", "source_parents", "cli_scope", "cli_vdom"})
 _UNSPECIFIED_VDOM = object()
 
 
@@ -164,6 +165,9 @@ def _model_field_name(
     normalized = normalize_source_key(
         source_key
     )
+
+    if not field_map:
+        return normalized
 
     if source_key in field_map:
         return field_map[source_key]
@@ -406,7 +410,7 @@ def source_model_kwargs(
     original_source_key = source_key
     field_map = field_map or _EMPTY_FIELD_MAP
     model_fields = _model_fields(model_type)
-    internal_fields = {"raw_extra", "explicit_fields", "unset_fields", "source_scope", "source_key", "source_parents", "cli_scope", "cli_vdom"}
+    internal_fields = _INTERNAL_FIELDS
 
     values: dict[str, Any] = {}
 
@@ -429,7 +433,7 @@ def source_model_kwargs(
     for key in evaluation.untyped_values:
         if key.startswith("unparsed_"):
             target_key = _model_field_name(key.removeprefix("unparsed_"), field_map)
-            if target_key in nullable_fields:
+            if target_key in nullable_fields and target_key not in internal_fields:
                 values[target_key] = None
 
     # --------------------------------------------------------------
@@ -504,9 +508,11 @@ def source_model_kwargs(
     if source_scope is not None and "source_scope" in model_fields:
         values["source_scope"] = source_scope
     if "source_key" in model_fields:
-        values["source_key"] = original_source_key
-        values["source_parents"] = source_parents
-    if "unset_fields" in model_fields:
+        if original_source_key is not None:
+            values["source_key"] = original_source_key
+        if source_parents:
+            values["source_parents"] = source_parents
+    if evaluation.unset_fields and "unset_fields" in model_fields:
         values["unset_fields"] = set(evaluation.unset_fields)
 
     if raw_extra:
