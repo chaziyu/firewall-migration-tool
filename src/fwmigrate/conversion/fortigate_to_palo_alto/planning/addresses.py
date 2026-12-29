@@ -4,6 +4,10 @@ from typing import Any
 from ipaddress import IPv4Address, IPv4Interface, IPv4Network
 import re
 
+from fwmigrate.vendors.fortigate.transform.address_families import (
+    ipv4_vip_groups,
+    ipv4_vips,
+)
 from fwmigrate.conversion.fortigate_to_palo_alto.models import (
     MigrationIssue,
     MigrationSourceRef,
@@ -41,12 +45,12 @@ def vip_group_addresses(source, vdom, names):
     """Flatten only complete, unambiguous flat VIP groups in policy destinations."""
     result, warnings = [], []
     for name in names:
-        groups = [group for group in source.vip_groups if (group.vdom or 'root') == (vdom or 'root') and group.name == name]
+        groups = [group for group in ipv4_vip_groups(source) if (group.vdom or 'root') == (vdom or 'root') and group.name == name]
         if not groups:
             result.append(name)
             continue
         group = groups[0]
-        members = [vip for member in group.members for vip in source.vips if (vip.vdom or 'root') == (vdom or 'root') and vip.name == member]
+        members = [vip for member in group.members for vip in ipv4_vips(source) if (vip.vdom or 'root') == (vdom or 'root') and vip.name == member]
         conflicting = any(item.name in {name, *group.members} and (item.vdom or 'root') == (vdom or 'root')
             for family in ('addresses', 'address_groups') for item in getattr(source, family, ()))
         if (len(groups) != 1 or not group.members or len(group.members) > 256 or conflicting
@@ -74,7 +78,7 @@ def plan_addresses(source: Any, options: Any, derived=None, *, include_vips=True
         groups.append(item)
         if issue:
             issues.append(issue)
-    for vip in (getattr(source, "vips", ()) if include_vips else ()):
+    for vip in (ipv4_vips(source) if include_vips else ()):
         ext, _, warnings = vip_translation(vip, derived)
         status, scope_warnings, issue = _scope(vip, options)
         warnings = [*scope_warnings, *warnings]

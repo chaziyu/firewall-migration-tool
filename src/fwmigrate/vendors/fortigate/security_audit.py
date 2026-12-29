@@ -6,6 +6,11 @@ from datetime import datetime, timezone
 from re import search as re_search
 from typing import Any
 
+from fwmigrate.vendors.fortigate.transform.address_families import (
+    ipv4_ip_pools,
+    ipv4_vip_groups,
+    ipv4_vips,
+)
 from fwmigrate.analysis.security.certificates import parse_pem_certificate, summarize_certificates
 from fwmigrate.analysis.security.exposure import (
     build_exposure_targets,
@@ -257,7 +262,7 @@ def find_fortigate_inbound_nat_risks(config: FortiGateConfig) -> list[dict[str, 
     context = ExposureContext(config)
     findings = []
     inbound_by_vdom = {}
-    for vip in config.vips:
+    for vip in ipv4_vips(config):
         ext_ip = ip_token(vip.extip)
         if _is_disabled(vip.status) or not is_public_ip(ext_ip) or not vip.name:
             continue
@@ -366,7 +371,7 @@ def evaluate_fortigate_posture(
 
     has_public_vip = any(
         not _is_disabled(vip.status) and is_public_ip(vip.extip)
-        for vip in config.vips
+        for vip in ipv4_vips(config)
     )
 
     has_public_vpn = any(
@@ -522,7 +527,7 @@ def analyze_fortigate_hygiene(
         for member in sgrp.members or ():
             _ref(owned_vdom(sgrp), member)
 
-    for vgrp in config.vip_groups:
+    for vgrp in ipv4_vip_groups(config):
         for member in vgrp.members or ():
             _ref(owned_vdom(vgrp), member)
 
@@ -587,11 +592,11 @@ def analyze_fortigate_hygiene(
         if owned_vdom(sgrp) is not None and (owned_vdom(sgrp), sgrp.name) not in referenced:
             unused_objects.append({"category": "Service Group", "name": sgrp.name, "scope": owned_vdom(sgrp), "value": ", ".join(sgrp.members or ()) or "-"})
 
-    for vip in config.vips:
+    for vip in ipv4_vips(config):
         if owned_vdom(vip) is not None and (owned_vdom(vip), vip.name) not in referenced:
             unused_objects.append({"category": "Virtual IP (VIP)", "name": vip.name, "scope": owned_vdom(vip), "value": f"{vip.extip or '-'} → {', '.join(vip.mappedip or ()) or '-'}"})
 
-    for pool in config.ip_pools:
+    for pool in ipv4_ip_pools(config):
         if owned_vdom(pool) is not None and (owned_vdom(pool), pool.name) not in referenced:
             unused_objects.append({"category": "IP Pool", "name": pool.name, "scope": owned_vdom(pool), "value": f"{pool.startip or '-'}-{pool.endip or '-'}"})
 

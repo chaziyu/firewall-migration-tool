@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
+from ..model.network.dhcp_ipv6 import FGDHCPv6Server
 from ..model.network.dhcp import FGDHCPExcludeRange, FGDHCPIPRange, FGDHCPReservedAddress, FGDHCPServer
 from ..nodes import (
     ConfigNode,
@@ -19,7 +20,7 @@ from .section_index import SectionIndex
 class DHCPConfig(Protocol):
     """Minimal destination required by DHCP extraction."""
 
-    dhcp_servers: list[FGDHCPServer]
+    dhcp_servers: list[FGDHCPServer | FGDHCPv6Server]
 
 
 def extract_dhcp(

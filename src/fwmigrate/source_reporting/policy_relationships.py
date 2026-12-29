@@ -2,6 +2,14 @@
 
 from collections import Counter, defaultdict
 
+from fwmigrate.vendors.fortigate.transform.address_families import (
+    ipv4_ip_pools,
+    ipv4_vip_groups,
+    ipv4_vips,
+    ipv6_ip_pools,
+    ipv6_vip_groups,
+    ipv6_vips,
+)
 from .address_presentation import address_object_id
 from .object_relationships import fortigate_identity, fortigate_owner_id, pan_scope_key, source_identity_key
 from .security_profiles import FG_FIELDS, PAN_FAMILIES, fortigate_profile_collection
@@ -24,9 +32,9 @@ def _fg_inventory(config):
     return {
         "policies": config.firewall_policies,
         "central_snat": config.central_snat_rules,
-        "vips": (*config.vips, *config.vips_ipv6),
-        "vip_groups": (*config.vip_groups, *config.vip_groups_ipv6),
-        "ip_pools": (*config.ip_pools, *config.ip_pools_ipv6),
+        "vips": (*ipv4_vips(config), *ipv6_vips(config)),
+        "vip_groups": (*ipv4_vip_groups(config), *ipv6_vip_groups(config)),
+        "ip_pools": (*ipv4_ip_pools(config), *ipv6_ip_pools(config)),
     }
 
 

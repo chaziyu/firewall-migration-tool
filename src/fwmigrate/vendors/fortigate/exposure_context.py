@@ -3,6 +3,7 @@
 from collections import defaultdict
 from ipaddress import ip_address, ip_network
 
+from fwmigrate.vendors.fortigate.transform.address_families import ipv4_vip_groups
 from fwmigrate.analysis.security.exposure import bare_ip
 from .relationships.references.models import owned_vdom
 
@@ -81,7 +82,7 @@ class ExposureContext:
         for row in config.service_groups:
             if scope(row) is not None:
                 self.groups[scope(row), row.name].append(row)
-        for row in config.vip_groups:
+        for row in ipv4_vip_groups(config):
             if scope(row) is not None:
                 self.vip_groups[scope(row), row.name].append(row)
 

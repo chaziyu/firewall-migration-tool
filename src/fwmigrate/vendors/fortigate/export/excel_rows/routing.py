@@ -3,6 +3,14 @@
 from __future__ import annotations
 
 from collections import Counter
+from fwmigrate.vendors.fortigate.transform.address_families import (
+    ipv4_ip_pools,
+    ipv4_vip_groups,
+    ipv4_vips,
+    ipv6_ip_pools,
+    ipv6_vip_groups,
+    ipv6_vips,
+)
 from ...report_values import policy_positions
 from ...model.routing.static_route import static_route_report_values
 from typing import TYPE_CHECKING, Any, Iterator, Sequence
@@ -28,7 +36,7 @@ if TYPE_CHECKING:
 def _ip_pool_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
         context,
-        [*context.config.ip_pools, *context.config.ip_pools_ipv6],
+        [*ipv4_ip_pools(context.config), *ipv6_ip_pools(context.config)],
         headers,
         {
             "Name": "name",
@@ -61,7 +69,7 @@ def _ip_pool_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[s
 def _vip_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
         context,
-        [*context.config.vips, *context.config.vips_ipv6],
+        [*ipv4_vips(context.config), *ipv6_vips(context.config)],
         headers,
         {
             "Name": "name",
@@ -103,7 +111,7 @@ def _vip_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, 
 
 
 def _vip_real_server_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    for vip in context.config.vips:
+    for vip in ipv4_vips(context.config):
         for item in vip.realservers:
             row = {
                 "VIP Name": vip.name,
@@ -131,7 +139,7 @@ def _vip_real_server_rows(context: _ExcelContext, headers: Sequence[str]) -> Ite
 def _vip_group_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
         context,
-        [*context.config.vip_groups, *context.config.vip_groups_ipv6],
+        [*ipv4_vip_groups(context.config), *ipv6_vip_groups(context.config)],
         headers,
         {
             "Name": "name",

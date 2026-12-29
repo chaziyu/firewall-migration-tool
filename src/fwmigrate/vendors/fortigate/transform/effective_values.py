@@ -2,6 +2,11 @@
 from dataclasses import dataclass
 from typing import Any
 
+from fwmigrate.vendors.fortigate.transform.address_families import (
+    ipv4_dhcp_servers,
+    ipv4_ip_pools,
+    ipv4_vips,
+)
 from .policies import effective_policy_action
 from ..relationships.references.models import owned_vdom
 
@@ -132,7 +137,7 @@ def derive_effective_values(config, source_metadata=None):
         effective_policy_action(item.action), version, policy_reference)
         for item in config.firewall_policies if _can_infer(item, "action")]
     result.extend(FGEffectiveValue(owned_vdom(item), 'vip', item.name, 'type', 'static-nat',
-        version, vip_reference) for item in config.vips if _can_infer(item, "type"))
+        version, vip_reference) for item in ipv4_vips(config) if _can_infer(item, "type"))
     for item in config.addresses:
         if item.address_family != 'ipv4':
             continue
@@ -143,8 +148,8 @@ def derive_effective_values(config, source_metadata=None):
             result.append(FGEffectiveValue(owned_vdom(item), 'address', item.name, 'subnet', '0.0.0.0 0.0.0.0',
                 version, vip_reference + '#page=354'))
     for kind, items, defaults in (
-        ('ip_pool', config.ip_pools, (('type', 'overload', 403),)),
-        ('vip', config.vips, (('protocol', 'tcp', 572),)),
+        ('ip_pool', ipv4_ip_pools(config), (('type', 'overload', 403),)),
+        ('vip', ipv4_vips(config), (('protocol', 'tcp', 572),)),
         ('policy', config.firewall_policies, (('nat', 'disable', 435), ('status', 'enable', 441),
             ('srcaddr_negate', 'disable', 440), ('dstaddr_negate', 'disable', 428),
             ('service_negate', 'disable', 440), ('utm_status', 'disable', 442),
@@ -153,7 +158,7 @@ def derive_effective_values(config, source_metadata=None):
         ('static_route', config.static_routes, (('status', 'enable', 1013), ('distance', 10, 1012),
             ('dst', '0.0.0.0 0.0.0.0', 1012), ('priority', 1, 1013))),
         ('service', tuple(item for item in config.services if item.protocol == 'IP'), (('protocol_number', 0, 504),)),
-        ('dhcp_server', config.dhcp_servers, (('status', 'enable', 1238), ('server_type', 'regular', 1238),
+        ('dhcp_server', ipv4_dhcp_servers(config), (('status', 'enable', 1238), ('server_type', 'regular', 1238),
             ('ip_mode', 'range', 1237), ('dns_service', 'specify', 1236), ('lease_time', 604800, 1237))),
     ):
         for item in items:

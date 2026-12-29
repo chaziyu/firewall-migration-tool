@@ -4,6 +4,14 @@ from __future__ import annotations
 
 from typing import Any, Iterable
 
+from fwmigrate.vendors.fortigate.transform.address_families import (
+    ipv4_ip_pools,
+    ipv4_vip_groups,
+    ipv4_vips,
+    ipv6_ip_pools,
+    ipv6_vip_groups,
+    ipv6_vips,
+)
 from ...model.config import FortiGateConfig
 from ...model.common.scope import source_scope
 
@@ -192,23 +200,23 @@ def build_reference_index(
     _add_named(
         index,
         ReferenceKind.VIP,
-        config.vips,
+        ipv4_vips(config),
     )
-    _add_named(index, ReferenceKind.VIP6, config.vips_ipv6)
+    _add_named(index, ReferenceKind.VIP6, ipv6_vips(config))
 
     _add_named(
         index,
         ReferenceKind.VIP_GROUP,
-        config.vip_groups,
+        ipv4_vip_groups(config),
     )
-    _add_named(index, ReferenceKind.VIP_GROUP6, config.vip_groups_ipv6)
+    _add_named(index, ReferenceKind.VIP_GROUP6, ipv6_vip_groups(config))
 
     _add_named(
         index,
         ReferenceKind.IP_POOL,
-        config.ip_pools,
+        ipv4_ip_pools(config),
     )
-    _add_named(index, ReferenceKind.IP_POOL6, config.ip_pools_ipv6)
+    _add_named(index, ReferenceKind.IP_POOL6, ipv6_ip_pools(config))
 
     _add_named(index, ReferenceKind.LOCAL_USER, config.local_users)
     _add_named(index, ReferenceKind.PROXY_ADDRESS, config.proxy_addresses)

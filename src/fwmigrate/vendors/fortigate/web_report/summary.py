@@ -4,6 +4,11 @@ from __future__ import annotations
 
 
 
+from fwmigrate.vendors.fortigate.transform.address_families import (
+    ipv4_dhcp_servers,
+    ipv4_vips,
+    ipv6_dhcp_servers,
+)
 from ..model.config import FortiGateConfig
 from ..report_values import fctems_inventory_counts
 
@@ -46,14 +51,14 @@ def _object_counts(config: FortiGateConfig) -> dict[str, int]:
         "serial_ports": len(config.serial_ports),
         "firewall_regions": len(config.firewall_regions),
         "vendor_macs": len(config.vendor_macs),
-        "ip_pools": len(config.ip_pools) + len(config.ip_pools_ipv6),
-        "vips": len(config.vips) + len(config.vips_ipv6),
-        "vip_groups": len(config.vip_groups) + len(config.vip_groups_ipv6),
+        "ip_pools": len(config.ip_pools),
+        "vips": len(config.vips),
+        "vip_groups": len(config.vip_groups),
         "wildcard_fqdns": len(config.wildcard_fqdns),
         "local_users": len(config.local_users),
         "administrators": len(config.administrators),
-        "dhcp_servers": len(config.dhcp_servers),
-        "dhcp6_servers": len(config.dhcp_servers_ipv6),
+        "dhcp_servers": len(ipv4_dhcp_servers(config)),
+        "dhcp6_servers": len(ipv6_dhcp_servers(config)),
         "ssl_vpn_portals": len(config.ssl_vpn_portals),
         "static_routes": len(config.static_routes),
         "ipsec_phase1": len(config.ipsec_phase1),
@@ -92,7 +97,7 @@ def _object_counts(config: FortiGateConfig) -> dict[str, int]:
         "auth_policies": len(config.auth_policies),
         "traffic_shapers": len(config.traffic_shapers),
         "ldb_monitors": len(config.ldb_monitors),
-        "virtual_servers": sum(1 for item in config.vips if item.type == "server-load-balance" or item.realservers),
+        "virtual_servers": sum(1 for item in ipv4_vips(config) if item.type == "server-load-balance" or item.realservers),
         "antivirus_profiles": len(config.antivirus_profiles),
         "antivirus_settings": len(config.antivirus_settings),
         "webfilter_profiles": len(config.web_filter_profiles),

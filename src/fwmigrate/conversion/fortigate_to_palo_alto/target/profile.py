@@ -1,4 +1,8 @@
 """Explicit design settings; configured XML interfaces are not hardware inventory."""
+from fwmigrate.vendors.fortigate.transform.address_families import (
+    ipv4_dhcp_servers,
+    ipv4_vips,
+)
 import re
 from dataclasses import replace
 from ipaddress import ip_network
@@ -185,8 +189,8 @@ def interface_consumers(source):
     consumers.update((item.vdom or 'root', name) for item in source.firewall_policies for name in (*(item.srcintf or ()), *(item.dstintf or ())))
     consumers.update((item.vdom or 'root', name) for item in getattr(source, 'central_snat_rules', ()) for name in (*(item.srcintf or ()), *(item.dstintf or ())))
     consumers.update((item.vdom or 'root', item.device) for item in source.static_routes)
-    consumers.update((item.vdom or 'root', item.interface) for item in (*source.dhcp_servers, *source.ipsec_phase1))
-    consumers.update((item.vdom or 'root', item.extintf) for item in source.vips)
+    consumers.update((item.vdom or 'root', item.interface) for item in (*ipv4_dhcp_servers(source), *source.ipsec_phase1))
+    consumers.update((item.vdom or 'root', item.extintf) for item in ipv4_vips(source))
     return consumers
 
 

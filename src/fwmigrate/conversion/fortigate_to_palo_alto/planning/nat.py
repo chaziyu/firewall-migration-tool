@@ -1,9 +1,11 @@
 """FortiGate source NAT and deterministic VIP/DNAT planning."""
 
+
 from typing import Any
 from dataclasses import replace
 from ipaddress import IPv4Address, IPv4Network
 
+from fwmigrate.vendors.fortigate.transform.address_families import ipv4_vips
 from fwmigrate.conversion.fortigate_to_palo_alto.models import PANMigrationStatus, PlannedNATRule
 from fwmigrate.vendors.fortigate.fortios.predefined_services import FORTIOS_PREDEFINED_TCP_UDP_SPECS
 from .policies import ipv6_match_warnings, snat_precedence_warnings
@@ -205,7 +207,7 @@ def plan_nat(source: Any, derived: Any, options: Any, *, explicit_all=None, sour
         explicit_all = explicit_all_vdoms(source)
     central_review = _central_nat_review_scopes(source, source_inventory)
     if None in central_review:
-        central_review.update((row.vdom or 'root') for row in (*source.firewall_policies, *getattr(source, 'central_snat_rules', ()), *source.vips))
+        central_review.update((row.vdom or 'root') for row in (*source.firewall_policies, *getattr(source, 'central_snat_rules', ()), *ipv4_vips(source)))
         central_review.discard(None)
     central_review = {scope for scope in central_review if not (explicit_central_mode(source_inventory, scope) == 'disable'
                       and not any((row.vdom or 'root') == scope for row in getattr(source, 'central_snat_rules', ())))}
@@ -213,7 +215,7 @@ def plan_nat(source: Any, derived: Any, options: Any, *, explicit_all=None, sour
     central_warning = ('Central NAT configuration requires manual verification of source mode and ordered '
                        'translation semantics before policy NAT or VIP conversion')
     external_zones = getattr(options, 'conversion_settings', {}).get('vip_external_zones', {})
-    identities = {(vip.vdom or 'root', vip.name) for vip in getattr(source, 'vips', ())}
+    identities = {(vip.vdom or 'root', vip.name) for vip in ipv4_vips(source)}
     if any((vdom, name) not in identities for vdom, mappings in external_zones.items() for name in mappings):
         raise ValueError('VIP external zones must select current source VIP identities')
     service_names = {}
@@ -313,7 +315,7 @@ def plan_nat(source: Any, derived: Any, options: Any, *, explicit_all=None, sour
     vip_consumers = vip_policy_consumers(source, derived)
     vip_server_zones = {}
     vip_ext_zones = {}
-    for vip in getattr(source, "vips", ()):
+    for vip in ipv4_vips(source):
         vdom = vip.vdom or "root"
         consumers = vip_consumers.get((vdom, vip.name), ())
         referencing = [policy for policy, _ in consumers]

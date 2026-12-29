@@ -41,6 +41,10 @@ The canonical root is `model.config.FortiGateConfig`. Domain leaf modules own so
 
 ## Root collections
 
+The mappings below record Phase 3 names. Phase 4 consolidated the four
+family-specific collections into `ip_pools`, `vips`, `vip_groups` and
+`dhcp_servers`. See [model architecture](fortigate_model_architecture.md).
+
 - `policies` → `firewall_policies`
 - `central_snat` → `central_snat_rules`
 - `protocol_options` → `protocol_options_profiles`

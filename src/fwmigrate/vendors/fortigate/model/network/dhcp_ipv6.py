@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import Field
 
 from ..common.base import FGScopedSourceModel
@@ -27,6 +29,7 @@ class FGDHCPv6Option(FGScopedSourceModel):
 
 
 class FGDHCPv6Server(FGScopedSourceModel):
+    address_family: Literal["ipv6"] = "ipv6"
     id: int | None = None
     vdom: str | None = "root"
     interface: str | None = None

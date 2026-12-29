@@ -1,6 +1,7 @@
 """Adapt existing scoped vendor resolutions for the address usage graph."""
 
 from collections import defaultdict
+from fwmigrate.vendors.fortigate.transform.address_families import ipv4_vips
 from fwmigrate.vendors.fortigate.relationships.references.models import owned_vdom
 
 from fwmigrate.analysis.objects.usage_index import UsageIndex
@@ -25,7 +26,7 @@ def fortigate_edges(config, index):
         ("central_snat", config.central_snat_rules, ("orig_addr", "dst_addr", "orig_addr6", "dst_addr6")),
         ("proxy_policies", config.proxy_policies, ("srcaddr", "dstaddr", "srcaddr6", "dstaddr6")),
         ("routes", config.static_routes, ("dstaddr",)),
-        ("vips", config.vips, ("mapped_addr", "extaddr")),
+        ("vips", ipv4_vips(config), ("mapped_addr", "extaddr")),
     ):
         for i, rule in enumerate(items):
             label = (

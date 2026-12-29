@@ -100,6 +100,7 @@ def extract_fortigate_config(
             extract_shaping_profiles(index, source)
             extract_traffic_classes(index, source)
             extract_session_helpers(index, source)
+            extract_dhcp(index, source)
             extract_selected_sections(index, source)
             extract_dlp(index, source)
             extract_automation(index, source)
@@ -108,9 +109,6 @@ def extract_fortigate_config(
             extract_routes(index, source)
             extract_vpn(index, source)
             extract_sdwan(index, source)
-
-            # DHCP.
-            extract_dhcp(index, source)
 
             # SSL VPN.
             extract_ssl_vpn(index, source)

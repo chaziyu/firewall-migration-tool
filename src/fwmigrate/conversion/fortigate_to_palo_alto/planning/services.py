@@ -1,8 +1,10 @@
 """FortiGate service planning for Palo Alto."""
 
+
 from typing import Any
 from dataclasses import replace
 
+from fwmigrate.vendors.fortigate.transform.address_families import ipv4_vips
 from fwmigrate.conversion.fortigate_to_palo_alto.models import PANMigrationStatus, PlannedService, PlannedServiceGroup
 from fwmigrate.vendors.fortigate.fortios.predefined_services import FORTIOS_PREDEFINED_TCP_UDP_SPECS
 from .vips import vip_port_translation, vip_service_name
@@ -164,7 +166,7 @@ def plan_services(derived: Any, options: Any = None, source: Any = None):
                 target_vsys=getattr(getattr(options, "vdoms", {}).get(vdom), "vsys", None) if options else None,
                 target_name=name, status=PANMigrationStatus.SUPPORTED,
                 members=tuple(getattr(options, "service_names", {}).get(vdom, {}).get(n, n) for n in child_names)),)
-    for vip in getattr(source, 'vips', ()):
+    for vip in ipv4_vips(source):
         ports = vip_port_translation(vip, derived)
         if ports is None:
             continue

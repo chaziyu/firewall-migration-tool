@@ -5,6 +5,7 @@ from __future__ import annotations
 from ipaddress import IPv4Address
 from typing import Any
 
+from fwmigrate.vendors.fortigate.transform.address_families import ipv4_vips
 from fwmigrate.analysis.traffic.policy_lookup import (
     _ip_matches_literal,
     evaluate_cisco_asa_policy_lookup,
@@ -219,8 +220,8 @@ def trace_fortigate_packet(
                 "protocol": vip.protocol or "tcp" if vip.portforward == "enable" else "any",
                 "external_port": vip.extport if vip.portforward == "enable" else None}
 
-    address_vips = [vip for vip in config.vips if in_scope(vip) and vip.extip and _ip_matches_literal(d_ip, vip.extip)]
-    reverse_vips = [vip_evidence(vip) for vip in config.vips if in_scope(vip) and d_ip in vip.mappedip and vip.extip and vip.extip != d_ip]
+    address_vips = [vip for vip in ipv4_vips(config) if in_scope(vip) and vip.extip and _ip_matches_literal(d_ip, vip.extip)]
+    reverse_vips = [vip_evidence(vip) for vip in ipv4_vips(config) if in_scope(vip) and d_ip in vip.mappedip and vip.extip and vip.extip != d_ip]
     vip_ingresses = set()
     for vip in address_vips:
         # Only propose concrete, eligible interface bindings. Zone/any and

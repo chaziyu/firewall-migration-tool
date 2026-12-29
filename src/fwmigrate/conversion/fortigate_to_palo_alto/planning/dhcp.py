@@ -9,6 +9,7 @@ from __future__ import annotations
 from ipaddress import IPv4Address, IPv4Network
 from typing import Any
 
+from fwmigrate.vendors.fortigate.transform.address_families import ipv4_dhcp_servers
 from fwmigrate.conversion.fortigate_to_palo_alto.models import PANMigrationStatus, PlannedDHCPServer
 from fwmigrate.vendors.fortigate.transform.effective_values import effective_value
 
@@ -64,7 +65,7 @@ def plan_dhcp(source: Any, options: Any, derived=None) -> tuple[PlannedDHCPServe
     mappings_by_vdom = getattr(options, "interfaces", {}) or {}
     vdom_mappings = getattr(options, "vdoms", {}) or {}
 
-    for index, server in enumerate(getattr(source, "dhcp_servers", ())):
+    for index, server in enumerate(ipv4_dhcp_servers(source)):
         vdom = server.vdom or "root"
         name = str(server.id if server.id is not None else server.interface or index)
         blockers: list[str] = []

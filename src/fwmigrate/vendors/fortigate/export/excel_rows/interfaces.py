@@ -5,6 +5,10 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import TYPE_CHECKING, Any, Iterator, Sequence
 
+from fwmigrate.vendors.fortigate.transform.address_families import (
+    ipv4_dhcp_servers,
+    ipv6_dhcp_servers,
+)
 from ...relationships.references import resolve_ipam_pool
 from ...security.extraction import sanitize_source_attributes
 from ..excel_common import (
@@ -262,7 +266,7 @@ def _hardware_switch_rows(context: _ExcelContext, headers: Sequence[str]) -> Ite
 def _dhcp_server_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
         context,
-        context.config.dhcp_servers,
+        ipv4_dhcp_servers(context.config),
         headers,
         {
             "Server ID": "id",
@@ -302,7 +306,7 @@ def _dhcp_exclude_range_rows(context: _ExcelContext, headers: Sequence[str]) -> 
 
 
 def _dhcp_reservation_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    for server in context.config.dhcp_servers:
+    for server in ipv4_dhcp_servers(context.config):
         for item in server.reserved_addresses:
             row = {
                 "Server ID": server.id,
@@ -328,7 +332,7 @@ def _dhcp_child_rows(
     headers: Sequence[str],
     attribute: str,
 ) -> Iterator[dict[str, Any]]:
-    for server in context.config.dhcp_servers:
+    for server in ipv4_dhcp_servers(context.config):
         for item in getattr(server, attribute):
             row = {
                 "Server ID": server.id,
@@ -353,7 +357,7 @@ def _dhcp_child_rows(
 
 
 def _dhcp6_server_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    for item in context.config.dhcp_servers_ipv6:
+    for item in ipv6_dhcp_servers(context.config):
         yield {
             "ID": item.id, "VDOM": item.vdom, "Interface": item.interface, "Status": item.status,
             "Subnet": item.subnet, "IP Mode": item.ip_mode, "Prefix Mode": item.prefix_mode,

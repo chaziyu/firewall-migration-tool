@@ -4,6 +4,12 @@ from __future__ import annotations
 
 from typing import Callable, Iterable
 
+from fwmigrate.vendors.fortigate.transform.address_families import (
+    ipv4_dhcp_servers,
+    ipv4_vip_groups,
+    ipv4_vips,
+    ipv6_vip_groups,
+)
 from ...model.config import FortiGateConfig
 from ...model.common.scope import FGSourceScope, source_scope
 from .models import owned_vdom, reference_scope_for
@@ -208,7 +214,7 @@ def collect_broken_references(
             kinds=(ReferenceKind.SCHEDULE,),
         )
 
-    for group in config.vip_groups:
+    for group in ipv4_vip_groups(config):
         check(
             source_kind="vip_group",
             vdom=group.vdom,
@@ -851,7 +857,7 @@ def collect_broken_references(
                 kinds=(ReferenceKind.IPSEC_POLICY_PHASE1,),
             )
 
-    for server in config.dhcp_servers:
+    for server in ipv4_dhcp_servers(config):
         if server.interface:
             check(
                 source_kind="dhcp_server",
@@ -862,13 +868,13 @@ def collect_broken_references(
                 kinds=(ReferenceKind.INTERFACE,),
             )
 
-    for group in config.vip_groups_ipv6:
+    for group in ipv6_vip_groups(config):
         check(
             source_kind="vip_group6", vdom=group.vdom, source_name=group.name,
             source_field="members", names=group.members, kinds=(ReferenceKind.VIP6,),
         )
 
-    for vip in config.vips:
+    for vip in ipv4_vips(config):
         if vip.extintf:
             check(
                 source_kind="vip", vdom=vip.vdom, source_name=vip.name,
@@ -909,7 +915,7 @@ def collect_broken_references(
                 source_field="monitor", names=vip.monitor, kinds=(ReferenceKind.LDB_MONITOR,),
             )
 
-    for group in config.vip_groups:
+    for group in ipv4_vip_groups(config):
         if group.interface:
             check(
                 source_kind="vip_group", vdom=group.vdom, source_name=group.name,

@@ -4,6 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
+from fwmigrate.vendors.fortigate.transform.address_families import (
+    ipv4_dhcp_servers,
+    ipv4_ip_pools,
+    ipv4_vip_groups,
+    ipv4_vips,
+    ipv6_dhcp_servers,
+    ipv6_ip_pools,
+    ipv6_vip_groups,
+    ipv6_vips,
+)
 from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
 from ..derived import DerivedViews
 from ..exposure_context import ExposureContext
@@ -170,7 +180,7 @@ def build_network_sections(
                 sla_row["resolution_status"] = status
                 sla_row["target"] = _source_details(target) if target is not None else None
 
-    vip_items = (*config.vips, *config.vips_ipv6)
+    vip_items = (*ipv4_vips(config), *ipv6_vips(config))
     vip_rows = _source_rows(
         vip_items,
         (
@@ -190,8 +200,8 @@ def build_network_sections(
         row["vip_reference_status"] = ("Central NAT: policy reference not required" if modes.get(scope) == "Central NAT" and item.address_family == "ipv4" else
                                        "Referenced" if ids else "No resolved policy reference")
 
-    pool_items = (*config.ip_pools, *config.ip_pools_ipv6)
-    group_items = (*config.vip_groups, *config.vip_groups_ipv6)
+    pool_items = (*ipv4_ip_pools(config), *ipv6_ip_pools(config))
+    group_items = (*ipv4_vip_groups(config), *ipv6_vip_groups(config))
     pool_rows = _source_rows(pool_items, (
         "name", "vdom", "address_family", "type", "startip", "endip", "source_startip", "source_endip",
         "startport", "endport", "associated_interface", "arp_reply", "arp_intf", "permit_any_host",
@@ -216,7 +226,7 @@ def build_network_sections(
         "ip_pools": pool_rows,
         "vip_groups": group_rows,
         "dhcp_servers": _source_rows(
-            config.dhcp_servers,
+            ipv4_dhcp_servers(config),
             (
                 "id", "vdom", "interface", "status", "server_type", "ip_mode", "default_gateway",
                 "ntp_service", "ntp_server1", "ntp_server2", "ntp_server3", "vci_match", "vci_string",
@@ -225,7 +235,8 @@ def build_network_sections(
                 "reserved_addresses",
             ),
         ),
-        "dhcp6_servers": [_source_details(item) for item in config.dhcp_servers_ipv6],
+        "dhcp6_servers": [{key: value for key, value in _source_details(item).items() if key != "address_family"}
+                          for item in ipv6_dhcp_servers(config)],
         "virtual_switches": [_source_details(item) for item in config.virtual_switches],
         "physical_switches": [_source_details(item) for item in config.physical_switches],
         "router_bgp": [_source_details(item) for item in config.bgp_settings],

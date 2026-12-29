@@ -20,10 +20,8 @@ from .section_index import SectionIndex
 class VIPConfig(Protocol):
     """Minimal destination required by VIP extraction."""
 
-    vips: list[FGVIP]
-    vip_groups: list[FGVIPGroup]
-    vips6: list[FGIPv6VIP]
-    vip_groups6: list[FGIPv6VIPGroup]
+    vips: list[FGVIP | FGIPv6VIP]
+    vip_groups: list[FGVIPGroup | FGIPv6VIPGroup]
 
 
 def extract_vips(
@@ -45,7 +43,7 @@ def _extract_vip6_objects(tree: SectionIndex, config: VIPConfig) -> None:
         attributes = source_model_kwargs(
             evaluation, model_type=FGIPv6VIP, name=source.edit.name, vdom=source.vdom,
             source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
-        config.vips_ipv6.append(FGIPv6VIP(**attributes))
+        config.vips.append(FGIPv6VIP(**attributes))
 
 
 def _extract_vip6_groups(tree: SectionIndex, config: VIPConfig) -> None:
@@ -56,7 +54,7 @@ def _extract_vip6_groups(tree: SectionIndex, config: VIPConfig) -> None:
             evaluation, model_type=FGIPv6VIPGroup, name=source.edit.name, vdom=source.vdom,
             field_map={"member": "members"},
             source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
-        config.vip_groups_ipv6.append(FGIPv6VIPGroup(**attributes))
+        config.vip_groups.append(FGIPv6VIPGroup(**attributes))
 
 
 def _extract_vip_objects(

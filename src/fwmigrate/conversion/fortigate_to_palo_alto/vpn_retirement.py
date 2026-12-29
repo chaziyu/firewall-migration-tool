@@ -1,8 +1,10 @@
 """Hold forwarding that depends on source VPNs awaiting secure completion."""
 
+
 from collections import Counter, defaultdict
 from dataclasses import replace
 
+from fwmigrate.vendors.fortigate.transform.address_families import ipv4_vips
 from .models import MigrationSourceRef, PANMigrationStatus
 from .planning.vips import vip_policy_consumers
 
@@ -57,7 +59,7 @@ def apply_vpn_retirement(plan, source, derived=None):
     central = {(p.vdom or "root", p.policy_id): p for p in getattr(source, 'central_snat_rules', ())}
     routes = {(r.vdom or "root", r.seq_num): r for r in getattr(source, "static_routes", ())
               if r.seq_num is not None}
-    vips = {(v.vdom or "root", v.name): v for v in getattr(source, "vips", ())}
+    vips = {(v.vdom or "root", v.name): v for v in ipv4_vips(source)}
     blocked_policies = {key for key, p in policies.items()
                         if consumes(key[0], (*(p.srcintf or ()), *(p.dstintf or ())))}
     consumers_by_vip = vip_policy_consumers(source, derived) if vips else {}

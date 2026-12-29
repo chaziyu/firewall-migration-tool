@@ -26,7 +26,7 @@ from ..model.common.scope import FGSourceScope, source_scope as make_source_scop
 
 
 _EMPTY_FIELD_MAP = MappingProxyType({})
-_INTERNAL_FIELDS = frozenset({"raw_extra", "explicit_fields", "unset_fields", "source_scope", "source_key", "source_parents", "cli_scope", "cli_vdom"})
+_INTERNAL_FIELDS = frozenset({"raw_extra", "explicit_fields", "unset_fields", "source_scope", "source_key", "source_parents", "cli_scope", "cli_vdom", "address_family"})
 _UNSPECIFIED_VDOM = object()
 
 

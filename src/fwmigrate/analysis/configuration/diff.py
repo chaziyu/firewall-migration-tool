@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
+from fwmigrate.vendors.fortigate.transform.address_families import (
+    ipv4_ip_pools,
+    ipv4_vips,
+)
 from fwmigrate.vendors.cisco_asa.model.source import CiscoASAConfig
 from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.palo_alto.model.source import PANOSConfig
@@ -210,7 +214,7 @@ def _fg_policy_rows(cfg: FortiGateConfig) -> list[dict[str, Any]]:
 
 def _fg_nat_rows(cfg: FortiGateConfig) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for v in cfg.vips:
+    for v in ipv4_vips(cfg):
         vdom = v.vdom or "root"
         rows.append({
             "_key": f"[{vdom}] VIP: {v.name}",
@@ -220,7 +224,7 @@ def _fg_nat_rows(cfg: FortiGateConfig) -> list[dict[str, Any]]:
             "External IP Range": "-",
             "Type": _val(v.type, "static-nat"),
         })
-    for p in cfg.ip_pools:
+    for p in ipv4_ip_pools(cfg):
         vdom = p.vdom or "root"
         ip_range = f"{p.startip}-{p.endip}" if p.startip and p.endip else _val(p.startip)
         rows.append({

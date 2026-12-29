@@ -286,7 +286,7 @@ def _extract_dhcp6_servers(tree, config):
                 _assign_numeric_id(item, edit.name)
                 rows.append(model_type(**item))
             values[field] = rows
-        config.dhcp_servers_ipv6.append(FGDHCPv6Server(**values))
+        config.dhcp_servers.append(FGDHCPv6Server(**values))
 
 def _extract_virtual_switches(tree, config):
     path = "system virtual-switch"

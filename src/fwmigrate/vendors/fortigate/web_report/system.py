@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from fwmigrate.vendors.fortigate.transform.address_families import ipv4_vips
 from fwmigrate.source_reporting.identity_names import directory_group_fields
 from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
 from ..derived import DerivedViews
@@ -219,7 +220,7 @@ def build_system_sections(
         "traffic_shapers": [_source_details(item) for item in config.traffic_shapers],
         "ldb_monitors": [_source_details(item) for item in config.ldb_monitors],
         "virtual_servers": _source_rows(
-            (item for item in config.vips if item.type == "server-load-balance" or item.realservers),
+            (item for item in ipv4_vips(config) if item.type == "server-load-balance" or item.realservers),
             ("name", "vdom", "type", "status", "extip", "extintf", "extport", "server_type", "ldb_method", "monitor", "realservers", "comment"),
         ),
         "antivirus_profiles": [] if defer_details else build_deferred_system_section(config, derived, "antivirus_profiles"),

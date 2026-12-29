@@ -1,4 +1,5 @@
 """Read-only checks against the selected FortiOS 7.4.6 CLI reference."""
+from fwmigrate.vendors.fortigate.transform.address_families import ipv4_ip_pools
 from ..model.config import FortiGateConfig
 from .models import ValidationIssue, ValidationSeverity
 
@@ -7,7 +8,7 @@ def validate_cli_constraints(config: FortiGateConfig) -> list[ValidationIssue]:
     issues = []
     # Bounds are version-specific; no defaults are supplied for absent fields.
     for objects, domain, constraints in (
-        (config.ip_pools, "ip_pool", (("startport", 5117, 65533), ("endport", 5117, 65533))),
+        (ipv4_ip_pools(config), "ip_pool", (("startport", 5117, 65533), ("endport", 5117, 65533))),
         (config.one_time_schedules, "schedule_onetime", (("expiration_days", 0, 100),)),
     ):
         for item in objects:

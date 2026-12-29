@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from ipaddress import IPv4Interface, IPv4Network
 
+from fwmigrate.vendors.fortigate.transform.address_families import ipv4_vips
 from ..derived import (
     DerivedViews,
     build_derived_views,
@@ -388,7 +389,7 @@ def validate_config(
     # Load-balancing VIP backends
     # --------------------------------------------------------------
 
-    for vip in config.vips:
+    for vip in ipv4_vips(config):
         if (vip.type or "").lower() not in {
             "load-balance",
             "server-load-balance",

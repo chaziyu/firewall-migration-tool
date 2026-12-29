@@ -69,7 +69,7 @@ def plan_central_snat(source, options, inventory, scopes, explicit_all):
             context.append("Central SNAT source inventory order or completeness is unverified.")
         if not vsys or vdoms_by_target[vsys] != 1:
             context.append("Central SNAT requires distinct mapped target VSYS ownership.")
-        if any((r.vdom or "root") == vdom for family in ("vips", "vip_groups", "vips_ipv6", "vip_groups_ipv6")
+        if any((r.vdom or "root") == vdom for family in ("vips", "vip_groups")
                for r in getattr(source, family, ())):
             context.append("Central DNAT/VIP and combined translation require joint lookup verification.")
         # For this first subset, direct L3 interfaces must each map to their own

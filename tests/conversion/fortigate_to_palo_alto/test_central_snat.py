@@ -89,6 +89,6 @@ def test_conflicting_mode_and_vip_inventory_do_not_allow_partial_translation(sce
     assert all(r.status is PANMigrationStatus.MANUAL_REVIEW
                for r in central_snat.plan_central_snat(source, opts, evidence, {"root"}, set()))
     evidence[0].commands = evidence[0].commands[:-1]
-    source.vips_ipv6 = [SimpleNamespace(vdom="root")]
+    source.vips = [SimpleNamespace(vdom="root", address_family="ipv6")]
     assert all(r.status is PANMigrationStatus.MANUAL_REVIEW
                for r in central_snat.plan_central_snat(source, opts, evidence, {"root"}, set()))

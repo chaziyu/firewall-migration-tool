@@ -16,8 +16,7 @@ from .section_index import SectionIndex
 class IPPoolConfig(Protocol):
     """Minimal destination required by IP-pool extraction."""
 
-    ip_pools: list[FGIPPool]
-    ip_pools6: list[FGIPv6Pool]
+    ip_pools: list[FGIPPool | FGIPv6Pool]
 
 
 def extract_ip_pools(
@@ -54,4 +53,4 @@ def extract_ip_pools(
         attributes = source_model_kwargs(
             evaluation, model_type=FGIPv6Pool, name=source.edit.name, vdom=source.vdom,
             source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
-        config.ip_pools_ipv6.append(FGIPv6Pool(**attributes))
+        config.ip_pools.append(FGIPv6Pool(**attributes))

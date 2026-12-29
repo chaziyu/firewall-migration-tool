@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from functools import cached_property, lru_cache
+from fwmigrate.vendors.fortigate.transform.address_families import ipv4_dhcp_servers
 from fwmigrate.source_reporting.engineer_excel import ENGINEER_HEADERS, configure_engineer_sheet, finish_source_links, remember_source_link, style_severity
 from itertools import chain
 from pathlib import Path
@@ -719,8 +720,8 @@ def _inventory_counts(context: _ExcelContext) -> list[tuple[str, int, str]]:
         ("Security Findings", len(context.engineer_audit["quick_audit"].get("findings", ())) + len(context.engineer_audit.get("inbound_nat_risks", ())), "Security Findings"),
         ("Object Hygiene", len(context.engineer_audit["hygiene"].get("unused_objects", ())), "Object Hygiene"),
         ("Public Exposure", len(context.engineer_audit["exposure"]), "Public Exposure"),
-        ("IP Pools", len(config.ip_pools) + len(config.ip_pools_ipv6), "IP Pools"),
-        ("Virtual IPs", len(config.vips) + len(config.vips_ipv6), "Virtual IPs"),
+        ("IP Pools", len(config.ip_pools), "IP Pools"),
+        ("Virtual IPs", len(config.vips), "Virtual IPs"),
         ("Static Routes", len(config.static_routes), "Static Routes"),
         ("VPN Phase 1", len(config.ipsec_phase1), "VPN Phase 1"),
         ("DNS Domain Filter Tables", len(config.dns_domain_filter_tables), "DNS Domain Filter Tables"),
@@ -736,7 +737,7 @@ def _inventory_counts(context: _ExcelContext) -> list[tuple[str, int, str]]:
         ("Policy IPsec Phase 2", len(config.ipsec_policy_phase2), "Policy IPsec Phase 2"),
         ("VPN Phase 2", len(config.ipsec_phase2), "VPN Phase 2"),
         ("Local Users", len(config.local_users), "Local Users"),
-        ("DHCP Servers", len(config.dhcp_servers), "DHCP Servers"),
+        ("DHCP Servers", len(ipv4_dhcp_servers(config)), "DHCP Servers"),
         ("SD-WAN Members", sum(len(item.members) for item in config.sdwan_settings), "SD-WAN Members"),
         ("SD-WAN SLA Targets", sum(len(check.sla) for item in config.sdwan_settings for check in item.health_checks), "SD-WAN SLA Targets"),
         ("SSL VPN Portals", len(config.ssl_vpn_portals), "SSL VPN Portals"),

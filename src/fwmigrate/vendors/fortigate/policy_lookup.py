@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from fwmigrate.vendors.fortigate.transform.address_families import (
+    ipv4_vip_groups,
+    ipv4_vips,
+)
 from fwmigrate.analysis.objects.ip_index import IPIntervalIndex, WeakConfigObjectCache
 from fwmigrate.analysis.objects.reference_graph import ReferenceGraphIndex
 from fwmigrate.analysis.traffic.policy_shared import (
@@ -38,12 +42,12 @@ def _fg_build_indexes(config: FortiGateConfig, vdom: str | None):
             groups[grp.name] = grp
 
     vips: dict[str, Any] = {}
-    for vip in config.vips:
+    for vip in ipv4_vips(config):
         if _fg_vdom_matches(owned_vdom(vip), vdom):
             vips[vip.name] = vip
 
     vip_groups: dict[str, list[str]] = {}
-    for vg in config.vip_groups:
+    for vg in ipv4_vip_groups(config):
         if _fg_vdom_matches(owned_vdom(vg), vdom):
             vip_groups[vg.name] = list(vg.members or [])
 

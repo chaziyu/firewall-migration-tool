@@ -1,6 +1,9 @@
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from collections.abc import Mapping
+from typing import Annotated
+
+from pydantic import BaseModel, Field, model_validator
 
 from .automation.stitch import (
     FGAutomationAction,
@@ -148,8 +151,23 @@ from .wireless.controller import FGWirelessVAP, FGWirelessWTP
 from .wireless.profiles import FGWirelessWIDSProfile, FGWirelessWTPProfile
 
 
+VIPObject = Annotated[FGVIP | FGIPv6VIP, Field(discriminator="address_family")]
+VIPGroupObject = Annotated[FGVIPGroup | FGIPv6VIPGroup, Field(discriminator="address_family")]
+IPPoolObject = Annotated[FGIPPool | FGIPv6Pool, Field(discriminator="address_family")]
+DHCPServerObject = Annotated[FGDHCPServer | FGDHCPv6Server, Field(discriminator="address_family")]
+
+
 class FortiGateConfig(BaseModel):
     """Aggregate of extracted FortiGate source objects."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_split_family_collections(cls, value):
+        if isinstance(value, Mapping):
+            retired = {"vips_ipv6", "vip_groups_ipv6", "ip_pools_ipv6", "dhcp_servers_ipv6"} & value.keys()
+            if retired:
+                raise ValueError(f"Use canonical family collections instead of {', '.join(sorted(retired))}")
+        return value
 
     interfaces: list[FGInterface] = Field(default_factory=list)
     software_switches: list[FGSoftwareSwitch] = Field(default_factory=list)
@@ -174,13 +192,10 @@ class FortiGateConfig(BaseModel):
     one_time_schedules: list[FGOneTimeSchedule] = Field(default_factory=list)
     recurring_schedules: list[FGRecurringSchedule] = Field(default_factory=list)
 
-    ip_pools: list[FGIPPool] = Field(default_factory=list)
-    ip_pools_ipv6: list[FGIPv6Pool] = Field(default_factory=list)
+    ip_pools: list[IPPoolObject] = Field(default_factory=list)
 
-    vips: list[FGVIP] = Field(default_factory=list)
-    vip_groups: list[FGVIPGroup] = Field(default_factory=list)
-    vips_ipv6: list[FGIPv6VIP] = Field(default_factory=list)
-    vip_groups_ipv6: list[FGIPv6VIPGroup] = Field(default_factory=list)
+    vips: list[VIPObject] = Field(default_factory=list)
+    vip_groups: list[VIPGroupObject] = Field(default_factory=list)
 
     firewall_policies: list[FGFirewallPolicy] = Field(default_factory=list)
     central_snat_rules: list[FGCentralSNAT] = Field(default_factory=list)
@@ -220,7 +235,7 @@ class FortiGateConfig(BaseModel):
     ipsec_phase2: list[FGIPsecPhase2] = Field(default_factory=list)
     ipsec_policy_phase2: list[FGIPsecPolicyPhase2] = Field(default_factory=list)
 
-    dhcp_servers: list[FGDHCPServer] = Field(default_factory=list)
+    dhcp_servers: list[DHCPServerObject] = Field(default_factory=list)
 
     sdwan_settings: list[FGSDWANSettings] = Field(default_factory=list)
     virtual_wan_links: list[FGSDWANSettings] = Field(default_factory=list)
@@ -278,7 +293,6 @@ class FortiGateConfig(BaseModel):
     router_multicast: list[FGRouterMulticast] = Field(default_factory=list)
     ipam_settings: list[FGSystemIPAM] = Field(default_factory=list)
     netflow_settings: list[FGSystemNetflow] = Field(default_factory=list)
-    dhcp_servers_ipv6: list[FGDHCPv6Server] = Field(default_factory=list)
     virtual_switches: list[FGVirtualSwitch] = Field(default_factory=list)
     physical_switches: list[FGPhysicalSwitch] = Field(default_factory=list)
     fortiextenders: list[FGFortiExtender] = Field(default_factory=list)

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import Field
 
 from ..common.base import FGScopedSourceModel
@@ -33,6 +35,7 @@ class FGDHCPReservedAddress(FGScopedSourceModel):
 
 
 class FGDHCPServer(FGScopedSourceModel):
+    address_family: Literal["ipv4"] = "ipv4"
     ntp_service: str | None = None
     ntp_server1: str | None = None
     ntp_server2: str | None = None

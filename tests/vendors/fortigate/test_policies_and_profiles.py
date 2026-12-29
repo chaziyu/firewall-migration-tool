@@ -1,5 +1,7 @@
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 
+from fwmigrate.vendors.fortigate.transform.address_families import ipv6_dhcp_servers
+
 
 def test_security_policy_protocol_options_and_per_ip_shaper_are_typed_and_linked():
     source = """config firewall profile-protocol-options
@@ -166,7 +168,7 @@ end
     assert config.system_settings[0].opmode == "nat"
     assert "opmode" in config.system_settings[0].explicit_fields
     assert config.ike_settings[0].dh_mode == "dh-multiprocess"
-    assert config.dhcp_servers_ipv6[0].ip_ranges[0].start_ip == "2001:db8::10"
+    assert ipv6_dhcp_servers(config)[0].ip_ranges[0].start_ip == "2001:db8::10"
     assert config.web_filter_profiles[0].web_settings.youtube_restrict == "strict"
     assert config.virtual_switches[0].ports[0].name == "port1"
     assert config.physical_switches[0].age_val == 300
