@@ -13,6 +13,7 @@ from fwmigrate.analysis.objects.reference_graph import ReferenceGraphIndex
 from ..model.common.scope import FGSourceScope
 from ..model.common.source_identity import FGSourceIdentity
 from ..model.config import FortiGateConfig
+from .topology.context import TopologyBuildContext, build_topology_context
 from .references.models import (
     ReferenceIndex,
     ReferenceKind,
@@ -296,13 +297,19 @@ def build_relationship_context(
     *,
     derived_cache=None,
     cache_key: tuple[str, str] | None = None,
+    topology_context: TopologyBuildContext | None = None,
 ) -> RelationshipContext:
     """Build or retrieve the context scoped to one immutable source analysis."""
 
     def build() -> RelationshipContext:
         index = references if references is not None else build_reference_index(config)
+        shared_topology = topology_context if topology_context is not None else build_topology_context(config)
         context = RelationshipContext(index)
-        for occurrence in iter_reference_occurrences(config, context=context):
+        for occurrence in iter_reference_occurrences(
+            config,
+            context=context,
+            topology_context=shared_topology,
+        ):
             context.add_occurrence(occurrence)
         return context
 

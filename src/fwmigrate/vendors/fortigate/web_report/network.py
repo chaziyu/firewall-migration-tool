@@ -157,17 +157,24 @@ def build_network_sections(
         ("vdom", "status", "load_balance_mode", "zones", "members", "health_checks", "services"),
     )
     for i, (source, sdwan) in enumerate(zip(sdwan_rows, config.network.sdwan_settings)):
+        topology_context = derived.topology_context
+        sdwan_index = topology_context.sdwan_index(sdwan) if topology_context is not None else None
         source["object_id"] = fortigate_owner_id("sdwan", sdwan, i)
         source["topology_rows"] = sdwan_topology_rows(config, derived, sdwan, source["object_id"])
         for member_row, member in zip(source.get("members") or (), sdwan.members):
-            member_row.update(sdwan_member_values(config, derived.topology, sdwan, member))
+            member_row.update(sdwan_member_values(
+                config, derived.topology, sdwan, member, topology_context=topology_context,
+            ))
         for health_row, health in zip(source.get("health_checks") or (), sdwan.health_checks):
-            health_row.update(sdwan_health_values(sdwan, health))
+            health_row.update(sdwan_health_values(sdwan, health, topology_context=topology_context))
             health_row["review"] = _review(
                 _messages(issue_index, vdom=sdwan.vdom, names=(health.name,), domains=("sdwan_health_check",))
             )
         for order, (rule_row, rule) in enumerate(zip(source.get("services") or (), sdwan.services), 1):
-            rule_row.update(sdwan_rule_values(sdwan, rule, order, derived.topology.fortios_version))
+            rule_row.update(sdwan_rule_values(
+                sdwan, rule, order, derived.topology.fortios_version,
+                topology_context=topology_context,
+            ))
             rule_row["internet_service_resolution"] = {
                 name: resolve_internet_service_name(derived.references, vdom=sdwan.vdom, name=name)[0]
                 for name in rule.internet_service_name or ()
@@ -176,7 +183,7 @@ def build_network_sections(
                 _messages(issue_index, vdom=sdwan.vdom, names=(rule.id,), domains=("sdwan_rule",))
             )
             for sla_row, sla in zip(rule_row.get("sla") or (), rule.sla):
-                status, target = resolve_sdwan_service_sla(sdwan, sla)
+                status, target = resolve_sdwan_service_sla(sdwan, sla, index=sdwan_index)
                 sla_row["resolution_status"] = status
                 sla_row["target"] = _source_details(target) if target is not None else None
 

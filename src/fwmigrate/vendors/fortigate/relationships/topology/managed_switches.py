@@ -8,6 +8,7 @@ from ...model.network.interface import FGInterface
 from ...model.switching.managed_switch import FGManagedSwitch, FGManagedSwitchPort
 from ...model.config import FortiGateConfig
 from ..references import ReferenceIndex, ReferenceKind, resolve_scoped_reference
+from .context import TopologyBuildContext, build_topology_context
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,9 +91,9 @@ def _finding(
 
 def _resolve_vlan(
     references: ReferenceIndex,
-    interfaces_by_scope_name: dict[tuple[str | None, str], list[FGInterface]],
+    interfaces_by_scope_name: dict[tuple[str | None, str], tuple[FGInterface, ...]],
     fortilink_settings: set[tuple[str | None, str]],
-    interface_identities: dict[tuple[str | None, str], str],
+    topology_context: TopologyBuildContext,
     *,
     switch: FGManagedSwitch,
     port: FGManagedSwitchPort,
@@ -140,7 +141,7 @@ def _resolve_vlan(
         )
         target_id = None
     else:
-        target_id = interface_identities[(scope, target.name)]
+        target_id = topology_context.interface_identity(target)
         fortilink_interface = target.interface
         vlan_id = target.vlanid
     return ManagedSwitchTopologyEdge(
@@ -153,10 +154,13 @@ def _resolve_vlan(
 def build_managed_switch_topology(
     config: FortiGateConfig,
     references: ReferenceIndex,
+    *,
+    topology_context: TopologyBuildContext | None = None,
 ) -> ManagedSwitchTopology:
     """Resolve configured managed-switch relationships without inferring live links."""
     if not config.switching.managed_switches:
         return ManagedSwitchTopology(ports=(), edges=(), findings=())
+    topology_context = topology_context if topology_context is not None else build_topology_context(config)
 
     findings: list[ManagedSwitchTopologyFinding] = []
     edges: list[ManagedSwitchTopologyEdge] = []
@@ -165,13 +169,7 @@ def build_managed_switch_topology(
     ]
     switch_identities = {id(switch): switch_identity(switch) for switch in config.switching.managed_switches}
     port_identities = {id(port): port_identity(switch, port) for switch, port in switch_ports}
-    interface_identities = {
-        (interface.vdom, interface.name): f"interface:{_identity(interface.vdom, interface.name)}"
-        for interface in config.network.interfaces
-    }
-    interfaces_by_scope_name: dict[tuple[str | None, str], list[FGInterface]] = defaultdict(list)
-    for interface in config.network.interfaces:
-        interfaces_by_scope_name[(interface.vdom, interface.name)].append(interface)
+    interfaces_by_scope_name = topology_context.interfaces_by_scope_name
     fortilink_settings = {(item.vdom, item.fortilink) for item in config.switching.fortilink_settings}
     port_candidates: dict[tuple[str | None, str, str], list[tuple[FGManagedSwitch, FGManagedSwitchPort]]] = defaultdict(list)
     switches_by_scope_name: dict[tuple[str | None, str], list[FGManagedSwitch]] = defaultdict(list)
@@ -278,7 +276,7 @@ def build_managed_switch_topology(
                          switch=switch, port=port, field=field)
             for name in names:
                 edge = _resolve_vlan(references, interfaces_by_scope_name, fortilink_settings,
-                                     interface_identities, switch=switch, port=port,
+                                     topology_context, switch=switch, port=port,
                                      source_id=port_identities[id(port)],
                                      field=field, name=name, findings=findings)
                 vlan_edges[port_identities[id(port)]].append(edge)
@@ -444,7 +442,7 @@ def build_managed_switch_topology(
             source_id=port_identities[id(port)], relationship_type="fortigate_peer",
             configured_name=(f"{port.fgt_peer_device_name}:{port.fgt_peer_port_name}"
                              if port.fgt_peer_device_name else port.fgt_peer_port_name),
-            target_id=interface_identities[(scope, target.name)] if target is not None else None,
+            target_id=topology_context.interface_identity(target) if target is not None else None,
             resolution=status, evidence="FortiOS source-reported FortiGate peer metadata",
             vdom=scope,
         ))

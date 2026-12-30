@@ -6,6 +6,7 @@ from ...model.network.interface import FGInterface
 from ...model.config import FortiGateConfig
 
 from .sdwan import resolve_sdwan_member_zone
+from .context import TopologyBuildContext, build_topology_context
 from ..references import (
     ReferenceIndex,
     ReferenceKind,
@@ -88,21 +89,20 @@ def build_interface_topology(
     *,
     references: ReferenceIndex | None = None,
     source_metadata=None,
+    topology_context: TopologyBuildContext | None = None,
 ) -> InterfaceTopology:
     references = (
         references
         or build_reference_index(config)
     )
+    topology_context = topology_context if topology_context is not None else build_topology_context(config)
     ambiguous_interface_keys = {
         (item.vdom, item.name)
         for item in getattr(references, "duplicates", ())
         if item.kind == ReferenceKind.INTERFACE
     }
 
-    scoped_interfaces: dict[tuple[str, str], list[int]] = {}
-    for index, item in enumerate(config.network.interfaces):
-        if item.vdom is not None:
-            scoped_interfaces.setdefault((item.vdom, item.name), []).append(index)
+    scoped_interfaces = topology_context.interface_indexes_by_scope_name
     aggregate_members: dict[tuple[str, str], list[str]] = {}
     for item in config.network.interfaces:
         if item.vdom is None or not _is_aggregate(item):
@@ -153,8 +153,9 @@ def build_interface_topology(
     for sdwan in config.network.sdwan_settings:
         if sdwan.vdom is None:
             continue
+        sdwan_index = topology_context.sdwan_index(sdwan)
         for member in sdwan.members:
-            zone, resolution = resolve_sdwan_member_zone(sdwan, member)
+            zone, resolution = resolve_sdwan_member_zone(sdwan, member, index=sdwan_index)
             # Preserve explicit source labels; add only resolved vendor defaults.
             name = member.zone or (zone if resolution == "Default" else None)
             if member.interface and name:

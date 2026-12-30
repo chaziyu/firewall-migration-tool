@@ -27,18 +27,31 @@ def resolve_ipam_pool(ipam, name):
         return "AMBIGUOUS"
     return "Missing from source (backup may be incomplete)"
 
-def resolve_sdwan_service_sla(sdwan: Any, sla: Any) -> tuple[str, Any | None]:
+def resolve_sdwan_service_sla(
+    sdwan: Any,
+    sla: Any,
+    *,
+    index: Any | None = None,
+) -> tuple[str, Any | None]:
     """Resolve a service SLA selector to one target in its owning VDOM."""
     if not sla.health_check:
         return "Missing health check", None
-    health_checks = [item for item in sdwan.health_checks if item.name == sla.health_check]
+    health_checks = (
+        index.health_checks_by_name.get(sla.health_check, ())
+        if index is not None
+        else [item for item in sdwan.health_checks if item.name == sla.health_check]
+    )
     if not health_checks:
         return "Missing health check", None
     if len(health_checks) > 1:
         return "Ambiguous health check", None
     if sla.id is None:
         return "Missing target ID", None
-    targets = [item for item in health_checks[0].sla if item.id == sla.id]
+    targets = (
+        index.sla_targets_by_parent_and_id.get((id(health_checks[0]), sla.id), ())
+        if index is not None
+        else [item for item in health_checks[0].sla if item.id == sla.id]
+    )
     if not targets:
         return "Missing target", None
     if len(targets) > 1:

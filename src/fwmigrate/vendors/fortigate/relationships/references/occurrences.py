@@ -16,6 +16,7 @@ from fwmigrate.vendors.fortigate.transform.address_families import (
 from ...model.common.scope import FGSourceScope, source_scope
 from ...model.common.source_identity import FGSourceIdentity
 from ...model.config import FortiGateConfig
+from ..topology.context import TopologyBuildContext, build_topology_context
 from .index import resolve_sdwan_service_sla
 from .models import ReferenceKind
 from .scope import owned_vdom, reference_scope_for
@@ -49,8 +50,10 @@ def iter_reference_occurrences(
     config: FortiGateConfig,
     *,
     context: Any,
+    topology_context: TopologyBuildContext | None = None,
 ) -> tuple[ReferenceOccurrence, ...]:
     """Enumerate the configured references in legacy collector order."""
+    topology_context = topology_context if topology_context is not None else build_topology_context(config)
     index = context.references
     occurrences: list[ReferenceOccurrence] = []
     current_source: object | None = None
@@ -852,6 +855,7 @@ def iter_reference_occurrences(
         (("system sdwan", item) for item in config.network.sdwan_settings),
         (("system virtual-wan-link", item) for item in config.network.virtual_wan_links),
     ):
+        sdwan_index = topology_context.sdwan_index(sdwan)
         settings_identity = FGSourceIdentity(
             source_scope("vdom", sdwan.vdom),
             source_path,
@@ -913,7 +917,7 @@ def iter_reference_occurrences(
                 check(source_kind="sdwan_rule", vdom=sdwan.vdom, source_name=str(service.id),
                       source_field=field, names=names, kinds=(kind,))
             for sla in service.sla:
-                status, _ = resolve_sdwan_service_sla(sdwan, sla)
+                status, _ = resolve_sdwan_service_sla(sdwan, sla, index=sdwan_index)
                 occurrences.append(
                     ReferenceOccurrence(
                         sequence=len(occurrences),

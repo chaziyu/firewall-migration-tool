@@ -1,7 +1,13 @@
 """Derived FortiOS SD-WAN membership; never mutate source records."""
 
 from ..model.network.sdwan import FGSDWANSettings, FGSDWANHealthCheck, FGSDWANMember, FGSDWANService
-from .topology.sdwan import DEFAULT_SDWAN_ZONE, resolve_sdwan_member_zone
+from .topology.context import TopologyBuildContext, build_topology_context
+from .topology.sdwan import (
+    DEFAULT_SDWAN_ZONE,
+    SDWANSettingsIndex,
+    build_sdwan_settings_index,
+    resolve_sdwan_member_zone,
+)
 
 __all__ = [
     "DEFAULT_SDWAN_ZONE",
@@ -14,7 +20,14 @@ __all__ = [
 ]
 
 
-def sdwan_rule_values(sdwan: FGSDWANSettings, rule: FGSDWANService, order: int, version: str | None) -> dict:
+def sdwan_rule_values(
+    sdwan: FGSDWANSettings,
+    rule: FGSDWANService,
+    order: int,
+    version: str | None,
+    *,
+    topology_context: TopologyBuildContext | None = None,
+) -> dict:
     """Shared configured intent; never infer live selection or load balance."""
     mode = rule.mode
     origin = "Explicit" if mode is not None else "Not reported"
@@ -35,15 +48,25 @@ def sdwan_rule_values(sdwan: FGSDWANSettings, rule: FGSDWANService, order: int, 
             f"https://docs.fortinet.com/document/fortigate/{version}/cli-reference/838040159/config-system-sdwan"
             if origin == "Documented default" else None
         ),
-        "resolved_members": sdwan_member_labels(sdwan, rule.priority_members),
+        "resolved_members": sdwan_member_labels(
+            sdwan,
+            rule.priority_members,
+            index=_sdwan_index(sdwan, topology_context),
+        ),
         "load_balance": rule.load_balance,
     }
 
 
-def sdwan_member_labels(sdwan: FGSDWANSettings, member_ids: list[int] | None) -> list[str]:
+def sdwan_member_labels(
+    sdwan: FGSDWANSettings,
+    member_ids: list[int] | None,
+    *,
+    index: SDWANSettingsIndex | None = None,
+) -> list[str]:
+    settings_index = index if index is not None else build_sdwan_settings_index(sdwan)
     result = []
     for seq in member_ids or ():
-        matches = [member for member in sdwan.members if member.seq_num == seq]
+        matches = settings_index.members_by_id.get(seq, ())
         if len(matches) == 1 and matches[0].interface:
             result.append(f"{matches[0].interface} (#{seq})")
         else:
@@ -52,11 +75,17 @@ def sdwan_member_labels(sdwan: FGSDWANSettings, member_ids: list[int] | None) ->
     return result
 
 
-def sdwan_health_values(sdwan: FGSDWANSettings, health: FGSDWANHealthCheck) -> dict:
+def sdwan_health_values(
+    sdwan: FGSDWANSettings,
+    health: FGSDWANHealthCheck,
+    *,
+    topology_context: TopologyBuildContext | None = None,
+) -> dict:
+    settings_index = _sdwan_index(sdwan, topology_context)
     # A health check with multiple targets cannot be represented by target #1.
     target = health.sla[0] if len(health.sla) == 1 else None
     return {
-        "resolved_members": sdwan_member_labels(sdwan, health.members)
+        "resolved_members": sdwan_member_labels(sdwan, health.members, index=settings_index)
         if health.members and health.members != [0] else [],
         "latency": health.latency_threshold if health.latency_threshold is not None
         else target.latency_threshold if target else None,
@@ -68,20 +97,37 @@ def sdwan_health_values(sdwan: FGSDWANSettings, health: FGSDWANHealthCheck) -> d
     }
 
 
-def sdwan_member_values(config, topology, sdwan: FGSDWANSettings, member: FGSDWANMember) -> dict:
+def sdwan_member_values(
+    config,
+    topology,
+    sdwan: FGSDWANSettings,
+    member: FGSDWANMember,
+    *,
+    topology_context: TopologyBuildContext | None = None,
+) -> dict:
     """Resolve exact same-VDOM interface and VPN ancestry without guessing by name."""
     scope = sdwan.vdom
-    interfaces = [item for item in config.network.interfaces
-                  if scope is not None and item.vdom == scope and item.name == member.interface]
-    tops = [item for item in topology.interfaces
-            if scope is not None and item.vdom == scope and item.name == member.interface]
-    vpns = [item for item in topology.vpns
-            if scope is not None and item.vdom == scope and item.name == member.interface]
+    if topology_context is None:
+        interfaces = [item for item in config.network.interfaces
+                      if scope is not None and item.vdom == scope and item.name == member.interface]
+        tops = [item for item in topology.interfaces
+                if scope is not None and item.vdom == scope and item.name == member.interface]
+        vpns = [item for item in topology.vpns
+                if scope is not None and item.vdom == scope and item.name == member.interface]
+    else:
+        key = (scope, member.interface or "")
+        interfaces = topology_context.interfaces_by_scope_name.get(key, ()) if scope is not None else ()
+        tops = topology_context.interface_topology_by_scope_name.get(key, ()) if scope is not None else ()
+        vpns = topology_context.vpn_topology_by_scope_name.get(key, ()) if scope is not None else ()
     interface = interfaces[0] if len(interfaces) == 1 else None
     top = tops[0] if len(tops) == 1 else None
     vpn = vpns[0] if len(vpns) == 1 else None
     ambiguous = len(interfaces) > 1 or len(tops) > 1 or len(vpns) > 1
-    zone, resolution = resolve_sdwan_member_zone(sdwan, member)
+    zone, resolution = resolve_sdwan_member_zone(
+        sdwan,
+        member,
+        index=_sdwan_index(sdwan, topology_context),
+    )
     return {
         "effective_zone": zone if resolution in {"Default", "Explicit"} else None,
         "zone_resolution": resolution,
@@ -113,6 +159,15 @@ _INTERFACE_TYPE_LABELS = {
     "emac-vlan": "EMAC VLAN",
 }
 
+
+def _sdwan_index(
+    sdwan: FGSDWANSettings,
+    topology_context: TopologyBuildContext | None,
+) -> SDWANSettingsIndex:
+    if topology_context is not None:
+        return topology_context.sdwan_index(sdwan)
+    return build_sdwan_settings_index(sdwan)
+
 _ADDRESSING_MODE_LABELS = {
     "pppoe": "PPPoE",
     "dhcp": "DHCP",
@@ -137,12 +192,24 @@ def _format_interface_type(
     return base
 
 
-def _resolve_scoped_interface(config, topology, scope: str | None, name: str | None):
+def _resolve_scoped_interface(
+    config,
+    topology,
+    scope: str | None,
+    name: str | None,
+    *,
+    topology_context: TopologyBuildContext | None = None,
+):
     """Resolve an exact same-VDOM interface and its topology entry without guessing."""
     if not scope or not name:
         return None, None, False
-    interfaces = [item for item in config.network.interfaces if item.vdom == scope and item.name == name]
-    tops = [item for item in topology.interfaces if item.vdom == scope and item.name == name]
+    key = (scope, name)
+    if topology_context is None:
+        interfaces = [item for item in config.network.interfaces if item.vdom == scope and item.name == name]
+        tops = [item for item in topology.interfaces if item.vdom == scope and item.name == name]
+    else:
+        interfaces = topology_context.interfaces_by_scope_name.get(key, ())
+        tops = topology_context.interface_topology_by_scope_name.get(key, ())
     ambiguous = len(interfaces) > 1 or len(tops) > 1
     if ambiguous:
         return None, None, True
@@ -183,7 +250,11 @@ def sdwan_topology_rows(config, derived, sdwan: FGSDWANSettings, owner_id: str) 
     members. Rules, health checks, and consumer references remain in their
     dedicated subsections and Excel sheets.
     """
-    from collections import Counter
+    topology_context = getattr(derived, "topology_context", None)
+    if topology_context is None:
+        topology_context = build_topology_context(config)
+        topology_context.bind_interface_topology(derived.topology)
+    sdwan_index = topology_context.sdwan_index(sdwan)
 
     rows = []
 
@@ -224,7 +295,13 @@ def sdwan_topology_rows(config, derived, sdwan: FGSDWANSettings, owner_id: str) 
     def add_interface_ancestry(start_name: str, parent_id: str, first_relation: str, *, include_self: bool, visited: set[str]):
         if not start_name or start_name in visited:
             return
-        iface, top, ambiguous = _resolve_scoped_interface(config, derived.topology, sdwan.vdom, start_name)
+        iface, top, ambiguous = _resolve_scoped_interface(
+            config,
+            derived.topology,
+            sdwan.vdom,
+            start_name,
+            topology_context=topology_context,
+        )
         if ambiguous:
             add(
                 start_name,
@@ -269,12 +346,11 @@ def sdwan_topology_rows(config, derived, sdwan: FGSDWANSettings, owner_id: str) 
             if member_name and member_name not in next_visited:
                 add_interface_ancestry(member_name, current_parent, "Aggregate member", include_self=True, visited=next_visited)
 
-    counts = Counter(zone.name for zone in sdwan.zones)
     zone_ids = {}
     zone_rows = {}
-    zone_member_counts: Counter[str] = Counter()
+    zone_member_counts: dict[str, int] = {}
     for zone in sdwan.zones:
-        status = "Resolved" if counts[zone.name] == 1 else "Ambiguous"
+        status = "Resolved" if len(sdwan_index.zones_by_name.get(zone.name, ())) == 1 else "Ambiguous"
         identity = add(
             zone.name,
             "Zone",
@@ -288,7 +364,13 @@ def sdwan_topology_rows(config, derived, sdwan: FGSDWANSettings, owner_id: str) 
 
     unmatched = None
     for member in sdwan.members:
-        values = sdwan_member_values(config, derived.topology, sdwan, member)
+        values = sdwan_member_values(
+            config,
+            derived.topology,
+            sdwan,
+            member,
+            topology_context=topology_context,
+        )
         effective_zone = values["effective_zone"]
         parent = zone_ids.get(effective_zone)
         if parent is None:
@@ -296,9 +378,15 @@ def sdwan_topology_rows(config, derived, sdwan: FGSDWANSettings, owner_id: str) 
                 unmatched = add("Unresolved membership", "Group", "Review", "Unresolved")
             parent = unmatched
         else:
-            zone_member_counts[effective_zone] += 1
+            zone_member_counts[effective_zone] = zone_member_counts.get(effective_zone, 0) + 1
 
-        iface, top, ambiguous = _resolve_scoped_interface(config, derived.topology, sdwan.vdom, member.interface)
+        iface, top, ambiguous = _resolve_scoped_interface(
+            config,
+            derived.topology,
+            sdwan.vdom,
+            member.interface,
+            topology_context=topology_context,
+        )
         is_vpn = values["link_type"] == "IPsec"
         kind_label = _format_interface_type(
             values["link_type"],
@@ -334,7 +422,7 @@ def sdwan_topology_rows(config, derived, sdwan: FGSDWANSettings, owner_id: str) 
             add_interface_ancestry(member.interface, identity, "Physical parent", include_self=False, visited=set())
 
     for zone_name, row in zone_rows.items():
-        row["relationship"] = _format_zone_relationship(zone_member_counts[zone_name])
+        row["relationship"] = _format_zone_relationship(zone_member_counts.get(zone_name, 0))
 
     by_parent = {}
     for row in rows:

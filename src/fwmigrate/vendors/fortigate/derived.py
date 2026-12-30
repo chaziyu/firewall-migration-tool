@@ -12,6 +12,7 @@ from .relationships.topology.managed_switches import (
     ManagedSwitchTopology,
     build_managed_switch_topology,
 )
+from .relationships.topology.context import TopologyBuildContext, build_topology_context
 from .relationships.identity import FSSOGroupEvidence, build_fsso_group_evidence
 from .relationships.dependencies import RelationshipContext, build_relationship_context
 from .relationships.references import (
@@ -66,6 +67,12 @@ class DerivedViews:
         compare=False,
         metadata={"snapshot": False},
     )
+    topology_context: TopologyBuildContext | None = dataclass_field(
+        default=None,
+        repr=False,
+        compare=False,
+        metadata={"snapshot": False},
+    )
 
 
 def _multicast_policy_references(config: FortiGateConfig, references: ReferenceIndex):
@@ -89,7 +96,24 @@ def build_derived_views(
     references = build_reference_index(
         config
     )
-    relationship_context = build_relationship_context(config, references)
+    topology_context = build_topology_context(config)
+    relationship_context = build_relationship_context(
+        config,
+        references,
+        topology_context=topology_context,
+    )
+    interface_topology = build_interface_topology(
+        config,
+        references=references,
+        source_metadata=source_metadata,
+        topology_context=topology_context,
+    )
+    topology_context.bind_interface_topology(interface_topology)
+    managed_switch_topology = build_managed_switch_topology(
+        config,
+        references,
+        topology_context=topology_context,
+    )
     administrator_remote_groups = resolve_administrator_remote_groups(config, references)
     fsso_group_evidence = build_fsso_group_evidence(config, references, relationship_context)
     multicast_policy_references = _multicast_policy_references(config, references)
@@ -104,12 +128,8 @@ def build_derived_views(
                 context=relationship_context,
             )
         ),
-        topology=build_interface_topology(
-            config,
-            references=references,
-            source_metadata=source_metadata,
-        ),
-        managed_switch_topology=build_managed_switch_topology(config, references),
+        topology=interface_topology,
+        managed_switch_topology=managed_switch_topology,
         administrator_remote_groups=administrator_remote_groups,
         fsso_group_evidence=fsso_group_evidence,
         multicast_policy_references=multicast_policy_references,
@@ -133,4 +153,5 @@ def build_derived_views(
         vpn_snapshot_records=getattr(source_metadata, "vpn_snapshot_records", ()),
         native_backup_rejections=getattr(source_metadata, "native_backup_rejections", ()),
         relationship_context=relationship_context,
+        topology_context=topology_context,
     )

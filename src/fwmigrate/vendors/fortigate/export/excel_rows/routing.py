@@ -312,8 +312,15 @@ def _sdwan_zone_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator
 
 def _sdwan_member_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
     for sdwan in context.config.network.sdwan_settings:
+        topology_context = context.derived.topology_context
         for item in sdwan.members:
-            evidence = sdwan_member_values(context.config, context.derived.topology, sdwan, item)
+            evidence = sdwan_member_values(
+                context.config,
+                context.derived.topology,
+                sdwan,
+                item,
+                topology_context=topology_context,
+            )
             row = {
                 "ID": item.seq_num,
                 "Interface": item.interface,
@@ -354,8 +361,9 @@ def _sdwan_member_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterat
 
 def _sdwan_health_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
     for sdwan in context.config.network.sdwan_settings:
+        topology_context = context.derived.topology_context
         for item in sdwan.health_checks:
-            evidence = sdwan_health_values(sdwan, item)
+            evidence = sdwan_health_values(sdwan, item, topology_context=topology_context)
             row = {
                 "Name": item.name,
                 "Server": item.server,
@@ -385,8 +393,16 @@ def _sdwan_health_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterat
 
 def _sdwan_rule_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
     for sdwan in context.config.network.sdwan_settings:
+        topology_context = context.derived.topology_context
+        sdwan_index = topology_context.sdwan_index(sdwan) if topology_context is not None else None
         for order, item in enumerate(sdwan.services, 1):
-            evidence = sdwan_rule_values(sdwan, item, order, context.derived.topology.fortios_version)
+            evidence = sdwan_rule_values(
+                sdwan,
+                item,
+                order,
+                context.derived.topology.fortios_version,
+                topology_context=topology_context,
+            )
             row = {
                 "ID": item.id,
                 "Name": item.name,
@@ -428,7 +444,7 @@ def _sdwan_rule_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator
                 "Priority Members": item.priority_members,
                 "Health Checks": item.health_check,
                 "SLA Target Resolution": "; ".join(
-                    f"{sla.health_check} #{sla.id}: {resolve_sdwan_service_sla(sdwan, sla)[0]}"
+                    f"{sla.health_check} #{sla.id}: {resolve_sdwan_service_sla(sdwan, sla, index=sdwan_index)[0]}"
                     for sla in item.sla
                 ),
                 "Priority Zones": item.priority_zone,

@@ -1,12 +1,54 @@
 """Configured SD-WAN member-to-zone relationship decisions."""
 
-from ...model.network.sdwan import FGSDWANMember, FGSDWANSettings
+from collections import defaultdict
+from dataclasses import dataclass
+
+from ...model.network.sdwan import (
+    FGSDWANHealthCheck,
+    FGSDWANHealthCheckSLA,
+    FGSDWANMember,
+    FGSDWANSettings,
+    FGSDWANZone,
+)
 
 DEFAULT_SDWAN_ZONE = "virtual-wan-link"
 
 
+@dataclass(frozen=True, slots=True)
+class SDWANSettingsIndex:
+    """Parent-scoped configured SD-WAN selectors for one settings object."""
+
+    zones_by_name: dict[str, tuple[FGSDWANZone, ...]]
+    members_by_id: dict[int | None, tuple[FGSDWANMember, ...]]
+    health_checks_by_name: dict[str, tuple[FGSDWANHealthCheck, ...]]
+    sla_targets_by_parent_and_id: dict[tuple[int, int | None], tuple[FGSDWANHealthCheckSLA, ...]]
+
+
+def build_sdwan_settings_index(sdwan: FGSDWANSettings) -> SDWANSettingsIndex:
+    """Index children only within their owning SD-WAN settings object."""
+    zones: dict[str, list[FGSDWANZone]] = defaultdict(list)
+    members: dict[int | None, list[FGSDWANMember]] = defaultdict(list)
+    health_checks: dict[str, list[FGSDWANHealthCheck]] = defaultdict(list)
+    sla_targets: dict[tuple[int, int | None], list[FGSDWANHealthCheckSLA]] = defaultdict(list)
+    for zone in sdwan.zones:
+        zones[zone.name].append(zone)
+    for member in sdwan.members:
+        members[member.seq_num].append(member)
+    for health in sdwan.health_checks:
+        health_checks[health.name].append(health)
+        for target in health.sla:
+            sla_targets[(id(health), target.id)].append(target)
+    return SDWANSettingsIndex(
+        zones_by_name={name: tuple(items) for name, items in zones.items()},
+        members_by_id={member_id: tuple(items) for member_id, items in members.items()},
+        health_checks_by_name={name: tuple(items) for name, items in health_checks.items()},
+        sla_targets_by_parent_and_id={key: tuple(items) for key, items in sla_targets.items()},
+    )
+
+
 def resolve_sdwan_member_zone(
     sdwan: FGSDWANSettings, member: FGSDWANMember,
+    *, index: SDWANSettingsIndex | None = None,
 ) -> tuple[str | None, str]:
     """Return the effective zone candidate and its resolution provenance.
 
@@ -32,7 +74,8 @@ def resolve_sdwan_member_zone(
     else:
         return None, "Not reported"
 
-    matches = sum(zone.name == name for zone in sdwan.zones)
+    settings_index = index if index is not None else build_sdwan_settings_index(sdwan)
+    matches = len(settings_index.zones_by_name.get(name, ()))
     if matches == 1:
         return name, resolved_status
     if matches > 1:
@@ -40,4 +83,9 @@ def resolve_sdwan_member_zone(
     return name, "Unresolved"
 
 
-__all__ = ["DEFAULT_SDWAN_ZONE", "resolve_sdwan_member_zone"]
+__all__ = [
+    "DEFAULT_SDWAN_ZONE",
+    "SDWANSettingsIndex",
+    "build_sdwan_settings_index",
+    "resolve_sdwan_member_zone",
+]
