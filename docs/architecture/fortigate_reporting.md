@@ -72,7 +72,7 @@ All paths below are relative to `src/fwmigrate/vendors/fortigate/`.
 | P7 | Thin Web adapter and deferred dispatch | Done | Explicit `_DETAIL_SECTION_HANDLERS` dispatch via `ReportContext` |
 | P8 | Excel adapter and sheet registry simplification | Done | Hoisted module-level `_SHEET_BUILDERS`; removed per-sheet dict reconstruction |
 | P9 | Algorithmic and memory optimisation | Done | Benchmark metrics captured and compared against P1 |
-| P10 | Consumer migration, legacy retirement and source acceptance | Done | Retired `report_values.py`; migrated `tests/analysis/test_address_semantics.py`; final snapshot & verification recorded |
+| P10 | Consumer migration, legacy retirement and source acceptance | Done | Retired `report_values.py`; migrated address-semantics checks (now in `tests/analysis/test_safety.py`); final snapshot & verification recorded |
 
 ## Intentional Surface Differences
 

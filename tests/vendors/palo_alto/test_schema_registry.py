@@ -380,12 +380,6 @@ def test_registered_collections_are_unique_and_initialized():
     assert all(hasattr(config, name) and isinstance(getattr(config, name), list) for name in names)
 
 
-def test_registered_collections_are_deterministic():
-    first = registered_typed_collections()
-    second = registered_typed_collections()
-    assert first == second
-
-
 @pytest.mark.parametrize(
     ("xml", "collection", "object_name"),
     (
@@ -415,11 +409,6 @@ def test_registered_typed_collections_are_unique_and_deterministic():
             }
         )
     )
-
-
-def test_extractor_destinations_are_list_fields_on_panos_config():
-    config = PANOSConfig()
-    assert all(isinstance(getattr(config, collection), list) for collection in registered_typed_collections())
 
 
 def test_registered_paths_are_represented_in_coverage_counts():

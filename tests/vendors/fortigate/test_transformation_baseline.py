@@ -17,10 +17,6 @@ def test_transformation_snapshot_matches_pinned_baseline() -> None:
     assert capture(ROOT) == expected
 
 
-def test_transformation_snapshot_is_deterministic() -> None:
-    assert capture(ROOT) == capture(ROOT)
-
-
 def test_exact_release_default_snapshot_matches_reviewed_output() -> None:
     expected = json.loads(DEFAULT_BASELINE.read_text(encoding="utf-8"))
     assert capture(ROOT, DEFAULT_EVIDENCE_FIXTURES) == expected

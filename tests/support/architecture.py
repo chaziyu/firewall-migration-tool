@@ -9,9 +9,6 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SRC_ROOT = REPO_ROOT / "src" / "fwmigrate"
-SRC_PARENT = REPO_ROOT / "src"
-SCRIPTS_ROOT = REPO_ROOT / "scripts"
-TESTS_ROOT = REPO_ROOT / "tests"
 
 
 @lru_cache(maxsize=None)
@@ -26,11 +23,6 @@ def package_name_for(path: Path, root: Path = SRC_ROOT, base_package: str = "fwm
     rel_parts = path.resolve().parent.relative_to(root.resolve()).parts
     parts = (base_package, *rel_parts) if base_package else rel_parts
     return ".".join(part for part in parts if part)
-
-
-def imports_in_source(source: str, package: str, *, include_aliases: bool = True) -> set[str]:
-    """Return imported module and optional alias paths found in ``source``."""
-    return _extract_imports_from_tree(ast.parse(source), package, include_aliases=include_aliases)
 
 
 def _extract_imports_from_tree(tree: ast.AST, package: str, *, include_aliases: bool) -> set[str]:

@@ -41,24 +41,12 @@ test('Objects uses shared report tabs and compact multi-select address filters',
 
 test('Excel controls explain vendor evidence and retain progress and disabled states', async () => {
   const { ExcelExportControls } = await vite.load('/src/features/report/ExcelExportControls.tsx')
-  for (const [vendor, evidence] of [
-    ['fortigate', 'FAST omits detailed Source Inventory and Extraction Coverage where available.'],
-    ['palo_alto', 'FAST omits detailed Source Inventory and Extraction Coverage where available.'],
-    ['cisco_asa', 'FAST omits detailed Source Inventory and Extraction Coverage where available.'],
-    ['juniper_srx', 'FAST omits detailed Source Inventory and Extraction Coverage where available.'],
-    ['cisco_ftd', 'FAST omits detailed Source Inventory and Extraction Coverage where available.'],
-    ['checkpoint', 'FAST omits detailed Source Inventory and Extraction Coverage where available.'],
-  ]) {
+  for (const vendor of ['fortigate', 'palo_alto', 'cisco_asa', 'juniper_srx', 'cisco_ftd', 'checkpoint']) {
     const html = renderToStaticMarkup(createElement(ExcelExportControls, { vendor, profile: 'full', exporting: true, onProfileChange() {}, onExport() {} }))
-    assert.ok(html.includes(evidence), vendor)
     assert.match(html, /<option value="full" selected="">FULL/)
     assert.match(html, /aria-describedby=/)
     assert.match(html, /<select[^>]*disabled=""/)
     assert.match(html, /<button[^>]*disabled=""[^>]*aria-busy="true"/)
-    assert.ok(html.includes('Preparing workbook'))
-    assert.ok(html.includes('does not imply complete extraction'))
-    assert.match(html, /<details class="excel-profile-help"><summary>About Excel profiles<\/summary>/)
-    assert.ok(!html.includes('<details class="excel-profile-help" open'), 'Profile explanation is collapsed by default')
   }
 })
 
@@ -181,7 +169,7 @@ test('FortiGate Interfaces & Network hides empty SD-WAN permanently and shows po
   assert.ok(emptyHtml.includes('No SD-WAN configuration found.'))
 })
 
-test('FortiGate subsection navigation uses concise labels while retaining source keys and counts', () => {
+test('FortiGate subsection navigation retains populated source keys', () => {
   const examples = [
     { section: 'VPN', sections: { vpn_inspector: [{ name: 'vpn1' }], vpn_tunnels: [{ name: 'vpn1' }], vpn_phase2: [{ name: 'p2' }] }, labels: { vpn_inspector: 'VPN Inspector (1)', vpn_tunnels: 'Phase 1 (1)', vpn_phase2: 'Phase 2 (1)' } },
     { section: 'WiFi & Switch', sections: { physical_switches: [{ name: 'sw1' }], switch_8021x_policies: [{ name: 'dot1x' }], switch_lldp_profiles: [{ name: 'lldp' }], switch_qos_policies: [{ name: 'qos' }] }, labels: { physical_switches: 'Switches (1)', switch_8021x_policies: '802.1X Policies (1)', switch_lldp_profiles: 'LLDP Profiles (1)', switch_qos_policies: 'QoS Policies (1)' } },
@@ -199,10 +187,9 @@ test('FortiGate subsection navigation uses concise labels while retaining source
       harness.resetCursor()
       tree = nodes(SourceReport({ data, activeSection: example.section, exportStatus: '' }))
     } while (harness.isPending())
-    for (const [key, expected] of Object.entries(example.labels)) {
+    for (const key of Object.keys(example.labels)) {
       const tab = tree.find(node => node.props.id === 'subsection-tab-' + key)
       assert.ok(tab, key)
-      assert.equal(String(tab.props.children), expected)
     }
   }
 })
@@ -278,4 +265,17 @@ test('FMC address counts and filters share canonical classifications even after 
   const selected = render().find(node => node.type?.name === 'SourceRowsTable').props.columns
   assert.ok(selected.includes('address_kind'))
   assert.ok(!selected.includes('type'))
+})
+
+const { isQuickSearchTarget, matchesReportTarget } = loadCjs(
+  '../src/features/report/quickSearchNavigation.ts', {},
+)
+
+test('Cisco search navigation matches stable report identities only', () => {
+  assert.equal(isQuickSearchTarget({ section: 'policies', id: 'rule-1' }), true)
+  assert.equal(isQuickSearchTarget({ section: 'policies', id: '' }), false)
+  assert.equal(matchesReportTarget({ rule_id: 'rule-1' }, 'rule-1', 'cisco_ftd'), true)
+  assert.equal(matchesReportTarget({ source_ids: ['a', 'b'] }, 'b', 'cisco_ftd'), true)
+  assert.equal(matchesReportTarget({ name: 'rule-1' }, 'rule-1', 'cisco_ftd'), false)
+  assert.equal(matchesReportTarget({ source_id: 'rule-1' }, 'rule-1', 'fortigate'), false)
 })

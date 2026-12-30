@@ -4,6 +4,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createHookHarness, createSharedVite, loadSourceReport, nodes } from '../../support/testHelpers.mjs'
 import { fieldLabel, reportSections, defaultColumns, restoreColumnSelection, rowColumns, subtypeFilterTabs } from '../../../src/features/report/reportPresentation.ts'
+import { auditSeverityTone, certificateStatusTone } from '../../../src/features/report/presentation/securityAudit.ts'
 import { navigationGroups } from '../../../src/features/report/securityProfiles/categories.ts'
 
 const vite = createSharedVite()
@@ -123,4 +124,15 @@ test('IPS settings navigation uses scoped property grids and retains inventory p
   settingsScope.props.onChange({ target: { value: 'tenant' } })
   tree = render()
   assert.equal(tree.find(node => node.props['aria-label'] === 'Filter settings scope').props.value, 'tenant')
+})
+
+test('audit severity and certificate status preserve meaningful review semantics', () => {
+  for (const severity of ['Critical', 'High', 'error']) assert.equal(auditSeverityTone(severity), 'deny')
+  for (const severity of ['Medium', 'Warning', 'warn']) assert.equal(auditSeverityTone(severity), 'warn')
+  assert.equal(auditSeverityTone('Info'), 'muted')
+  assert.equal(certificateStatusTone('Valid'), 'neutral')
+  assert.equal(certificateStatusTone('Expired'), 'deny')
+  assert.equal(certificateStatusTone('Expiring Soon'), 'warn')
+  assert.equal(certificateStatusTone('Unverified'), 'warn')
+  assert.equal(certificateStatusTone('No PEM'), 'muted')
 })

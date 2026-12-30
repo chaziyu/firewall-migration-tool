@@ -43,13 +43,13 @@ jobs:
           ruff check src tests scripts
           python -m scripts.audits.audit_backend_structure --json-out phase-a-evidence/architecture.json
           python -m scripts.audits.audit_documentation
-      - name: Cisco FTD vendor and collection regression
+      - name: Cisco FTD vendor regression
         if: (success() || failure()) && steps.setup.outcome == 'success'
-        run: python -m pytest tests/vendors/cisco_ftd tests/collection/cisco_ftd -q --junitxml=phase-a-evidence/ftd-tests.xml
-      - name: Application and web regression
+        run: python -m pytest tests/vendors/cisco_ftd -q --junitxml=phase-a-evidence/ftd-tests.xml
+      - name: Shared runtime and FMC web regression
         if: (success() || failure()) && steps.setup.outcome == 'success'
         run: |
-          python -m pytest tests/application/test_fmc_backup_acceptance.py tests/application/test_fmc_backup_profile.py tests/application/test_fmc_backup_reference.py tests/application/test_fmc_backup_layer_export.py tests/web/test_fmc_backup_routes.py -q --junitxml=phase-a-evidence/application-tests.xml
+          python -m pytest tests/tooling/test_runtime.py tests/web/test_workflows.py::test_fmc_backup_select_preview_export_and_session_isolation -q --junitxml=phase-a-evidence/application-tests.xml
       - name: FortiGate and reporting regression
         if: (success() || failure()) && steps.setup.outcome == 'success'
         run: |

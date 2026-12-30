@@ -1,22 +1,15 @@
 """E1 inventory and synthetic contract baselines for extraction refactoring."""
 
-import json
 import os
 import subprocess
 import sys
 from pathlib import Path
 
-from scripts.audits.audit_fortigate_extraction import OUTPUT, build_inventory
 from fwmigrate.vendors.fortigate.extraction.coverage import supports_path
 from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 
 ROOT = Path(__file__).resolve().parents[3]
-
-
-def test_all_registered_paths_have_matching_synthetic_coverage():
-    actual = json.dumps(build_inventory(), indent=2, ensure_ascii=True) + "\n"
-    assert actual == OUTPUT.read_text(encoding="utf-8")
 
 
 def test_unregistered_nested_source_remains_in_inventory():

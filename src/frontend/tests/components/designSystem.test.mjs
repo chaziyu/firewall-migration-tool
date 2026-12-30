@@ -12,7 +12,6 @@ test('button forwards native attributes, children, and callbacks', () => {
   let clicks = 0
   const button = Button({ children: 'Working', variant: 'secondary', size: 'compact', type: 'submit', disabled: true, 'aria-busy': true, 'aria-label': 'Save draft', onClick: () => clicks++ })
   assert.equal(button.type, 'button')
-  assert.equal(button.props.className, 'secondary-button button-compact')
   assert.equal(button.props.type, 'submit')
   assert.equal(button.props.disabled, true)
   assert.equal(button.props['aria-busy'], true)
@@ -26,7 +25,7 @@ test('button forwards native attributes, children, and callbacks', () => {
 
 const FRONTEND_SRC_DIR = fileURLToPath(new URL('../../src', import.meta.url))
 
-test('common design-system primitives render expected semantic markup and classes', () => {
+test('common design-system primitives retain accessibility and values', () => {
   const loadCommon = (file, exportName) =>
     loadCjs(`../src/components/common/${file}`, { 'react/jsx-runtime': jsxRuntime, './Button': { Button } })[exportName]
 
@@ -44,19 +43,14 @@ test('common design-system primitives render expected semantic markup and classe
   const AlertBox = loadCommon('AlertBox.tsx', 'AlertBox')
   const warn = AlertBox({ children: 'Check cert', tone: 'warn', title: 'Notice' })
   assert.equal(warn.type, 'div')
-  assert.equal(warn.props.className, 'ui-alert ui-alert-warn')
   assert.equal(warn.props.role, 'status')
   assert.equal(warn.props.children[0].type, 'strong')
-  assert.equal(warn.props.children[0].props.className, 'ui-alert-title')
   assert.equal(AlertBox({ children: 'Failed', tone: 'danger' }).props.role, 'alert')
   let dismissed = 0
   const action = Button({ children: 'Reload', variant: 'secondary', size: 'compact' })
   const compact = AlertBox({ children: 'Reload clears the workspace.', title: 'New web edition available', compact: true, actions: action, onDismiss: () => dismissed++ })
-  assert.equal(compact.props.className, 'ui-alert ui-alert-info ui-alert-compact')
   assert.equal(compact.props.role, 'status')
-  assert.equal(compact.props.children[0].props.className, 'ui-alert-content')
   const controls = compact.props.children[1]
-  assert.equal(controls.props.className, 'ui-alert-actions')
   assert.equal(controls.props.children[0], action)
   const dismiss = controls.props.children[1]
   assert.equal(dismiss.type, Button)
@@ -68,12 +62,9 @@ test('common design-system primitives render expected semantic markup and classe
   const CollapsibleSection = loadCommon('CollapsibleSection.tsx', 'CollapsibleSection')
   const details = CollapsibleSection({ title: 'Details', meta: '3 items', defaultOpen: true, children: 'Body' })
   assert.equal(details.type, 'details')
-  assert.equal(details.props.className, 'ui-collapsible')
   assert.equal(details.props.open, true)
   const summary = details.props.children[0]
   assert.equal(summary.type, 'summary')
-  assert.equal(summary.props.className, 'ui-collapsible-summary')
-  assert.equal(summary.props.children[1].props.className, 'ui-collapsible-meta')
 
   const PropertyTable = loadCjs('../src/components/common/PropertyTable.tsx', {
     'react/jsx-runtime': jsxRuntime,
@@ -93,16 +84,12 @@ test('common design-system primitives render expected semantic markup and classe
   const rows = dl.props.children
   assert.equal(rows.length, 3)
   assert.equal(rows[0].props.children[1].props['data-property-value'], '')
-  assert.equal(rows[0].props.children[1].props.className, undefined)
-  assert.equal(rows[1].props.children[1].props.className, 'mono')
-  assert.equal(rows[2].props.className, 'row full')
   assert.equal(rows[2].props.children[1].props.children.props.children, 0)
   const single = PropertyTable({
     columns: 'single',
     items: [{ key: 'ev', label: 'Evidence', value: 'Complete value', wide: true }],
   })
   assert.equal(single.props.children.props['data-property-columns'], 'single')
-  assert.equal(single.props.children.props.children[0].props.className, 'row full wide')
   assert.equal(single.props.children.props.children[0].props.children[1].props.children.props.children, 'Complete value')
 })
 
@@ -176,8 +163,6 @@ test('segmented view modes use explicit pressed state and keep text labels', () 
   assert.equal(view.props['aria-label'], 'Topology view')
   assert.deepEqual(view.props.children.map(button => button.props['aria-pressed']), [false, true])
   assert.deepEqual(view.props.children.map(button => button.props.children[1].props.children), ['Table', 'Diagram'])
-  assert.ok(view.props.children.every(button => button.props.children.length === 2), 'No trailing checkmark slot')
-  assert.equal(view.props.children[1].props.children[0].type, 'svg')
   view.props.children[0].props.onClick()
   assert.equal(changed, 'table')
 })

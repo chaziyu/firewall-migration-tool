@@ -17,8 +17,8 @@ TypeScript 7 provides project type checking, Oxlint provides native TypeScript a
 
 ## Test organization
 
-- Architecture boundaries: six domain suites in `tests/architecture/`, using `tests/support/architecture.py`.
-- Backend: domain-organized suites under `tests/`; use shared fixtures and prefer DI. Source API tests separate preview, Excel, identity and security; conversion tests cover scoped execution, mappings and export integrity. FortiGate Excel tests separate export profiles, source values, network evidence and cross-surface fidelity.
+- Architecture boundaries: three dependency guardrails in `tests/architecture/test_dependencies.py`, using `tests/support/architecture.py`. Structural conventions belong in documentation and code review; runtime contracts belong in domain suites.
+- Backend: domain-organized suites under `tests/`; use shared fixtures and prefer DI. Shared runtime and safety tests are grouped by responsibility; reporting tests include diagnostics, Excel and identity presentation. Desktop has runtime and safety suites; tooling contains native loading and all-vendor processing smoke tests. Conversion tests cover scoped execution, mappings and export integrity. FortiGate Excel tests separate export profiles, source values, network evidence and cross-surface fidelity.
 - Pytest markers: native, fallback, parity, integration, slow, packaging. See `pyproject.toml` for authoritative configuration.
 - Frontend: Node tests under `src/frontend/tests/`, grouped by feature. Report tests separate overview, topology, inventory, deferred loading, navigation, table workflows and specialized panels. Conversion tests cover the shared workspace and API contracts. Shared synthetic fixtures stay in their feature directories. Use `npm test` to discover every `*.test.mjs` suite, or `node --test tests/features/report/reportTopology.test.mjs` for a focused check from `src/frontend`.
 
@@ -27,7 +27,7 @@ TypeScript 7 provides project type checking, Oxlint provides native TypeScript a
 | Workflow | Scope |
 | --- | --- |
 | [CI](../../.github/workflows/ci.yml) | Lightweight Python compilation and TOML/JSON/YAML validation on main pushes and PRs. |
-| [Regression](../../.github/workflows/regression.yml) | Manual scoped backend (including documentation audit and release tests), native parity, fallback (including FMC), frontend, desktop and performance verification. |
+| [Regression](../../.github/workflows/regression.yml) | Manual scoped backend (including documentation audit and runtime smoke checks), native parity, fallback (including FMC), frontend, desktop, release and performance verification. |
 | [FTD Model Phase Gate](../../.github/workflows/ftd-model-phase-gate.yml) | Scoped Cisco FTD baseline, source-model, application, reporting and browser runtime acceptance for the FMC source-architecture branch. |
 | [Build Static Web](../../.github/workflows/build-static-web.yml) | Static web build and browser acceptance on relevant pull requests; includes frontend lint and regression tests. |
 | [Cloudflare](../../.github/workflows/cloudflare.yml) | Main-branch browser packaging, transport unit tests, review CSV component checks, Chromium smoke tests and gated static deployment. |
@@ -40,7 +40,7 @@ Follow the [browser runtime guide](../../browser-runtime/README.md) and use synt
 
 ## Baselines and benchmarks
 
-- Run `python -m scripts.audits.audit_backend_structure` and `python -m pytest tests/tooling/test_audit_backend_structure.py tests/architecture -q` for structural checks.
+- Run `python -m scripts.audits.audit_backend_structure` and `python -m pytest tests/architecture -q` for structural checks.
 - Reuse `scripts/benchmarks/` for E2E, Excel, desktop startup and HTTP measurements.
 - Run `python scripts/benchmarks/benchmark_conversion_phases.py` for six-pair synthetic conversion timings, invocation counts, retained memory estimates and traced allocation peaks. Workspace switching is measured separately in browser acceptance. Timings depend on the host and tracing overhead.
 - Compare identical workload, native mode, machine and build settings; report only executed results. Baseline JSON snapshots live under `scripts/benchmarks/baselines/`.
@@ -50,3 +50,12 @@ Follow the [browser runtime guide](../../browser-runtime/README.md) and use synt
 - Cache lifecycle: cold load, warm hit, derived admission and eviction, core retention, concurrent loads, session reset, sealed source ownership and full/deferred preview parity.
 - Reuse `python -m scripts.benchmarks.benchmark_cache_lifecycle --help` and `python -m scripts.benchmarks.run_performance_benchmark --help`. The latter has quick, validation, lifecycle and pipeline scopes; inspect its pinned comparison baseline before interpreting A/B results.
 - Frontend: fixed table geometry and fast scrolling at large row counts, fractional zoom, inspector dismissal and resize, reduced motion, keyboard focus and Browser/WebView2 parity. Follow [STYLE_GUIDE.md](../../src/frontend/STYLE_GUIDE.md) for acceptance scenarios.
+
+### Core tooling runtime checks
+
+- `python -m pytest -q tests/tooling`: real native module imports, configuration upload/preview and readable Excel export. Build the native extensions first.
+- Local HTTP startup/shutdown: `python -m pytest -q tests/web/test_runtime.py::test_local_server_serves_http11_on_ipv4_and_localhost`.
+- Static Web: the build workflow verifies WASM wheels and runs the existing browser smoke with WASM enabled.
+- Desktop: the manual desktop regression and local publishing smoke exercise the packaged application; the native desktop C++ harness remains unchanged.
+- Release-only Python checks: `python -m pytest -q tests/release` (manual Regression scope `release` or `all`). Normal discovery excludes this directory; actual publisher signature and artifact verification remain mandatory.
+- Benchmarks and audit scripts remain available on demand; internal build-script unit tests are no longer routine tooling coverage.

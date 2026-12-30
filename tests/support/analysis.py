@@ -3,20 +3,27 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from pathlib import Path
 import io
 import zipfile
 
 from fwmigrate.source_reporting import source_reporters
 from fwmigrate.source_reporting.builtin import register_builtin_source_reporters
-from tests.fixture_paths import (
-    FIXTURES_DIR,
-    FORTIGATE_FIXTURE,
-    FORTIGATE_FIXTURES_DIR,
-    FORTIGATE_P0_EDGE_CASES_FIXTURE,
-    FORTIGATE_P0_MIGRATION_CRITICAL_FIXTURE,
-    PALO_ALTO_FIXTURE,
-    VENDOR_FIXTURES,
+FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
+
+FORTIGATE_FIXTURE = FIXTURES_DIR / "example_fortigate.conf"
+FORTIGATE_FIXTURES_DIR = FIXTURES_DIR / "fortigate"
+FORTIGATE_P0_MIGRATION_CRITICAL_FIXTURE = (
+    FORTIGATE_FIXTURES_DIR / "p0_migration_critical.conf"
 )
+FORTIGATE_P0_EDGE_CASES_FIXTURE = (
+    FORTIGATE_FIXTURES_DIR / "p0_edge_cases.conf"
+)
+PALO_ALTO_FIXTURE = FIXTURES_DIR / "example_palo_alto.xml"
+VENDOR_FIXTURES = {
+    "fortigate": FORTIGATE_FIXTURE,
+    "palo_alto": PALO_ALTO_FIXTURE,
+}
 
 
 @lru_cache(maxsize=None)

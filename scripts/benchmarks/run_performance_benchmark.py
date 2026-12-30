@@ -23,9 +23,9 @@ BASELINE = "3209959b58c8fc4f1b60a90513b9358e41731a5d"
 VENDORS = ("fortigate", "palo_alto")
 TARGETED = (
     "tests/infrastructure/test_cache.py",
-    "tests/web/test_source_cache_api.py",
-    "tests/web/test_security_profiles.py",
-    "tests/web/test_web_source_reporting.py",
+    "tests/web/test_workflows.py::test_progressive_preview_matches_full_and_restores_expired_source",
+    "tests/web/test_security.py::test_preview_digest_is_bound_to_the_request_session_cookie",
+    "tests/web/test_security.py::test_migration_review_cache_is_session_and_evidence_bound",
 )
 
 
@@ -243,14 +243,15 @@ def run_suite(args, report, temp, candidate_sha):
             report.run("Candidate targeted fallback regressions", [py, "-m", "pytest", *TARGETED, "-q"], candidate, env)
             if args.preset != "quick":
                 report.run("Candidate full fallback regressions",
-                           [py, "-m", "pytest", "--ignore=tests/infrastructure/test_native_common_exts.py", "-n", "2", "-q"],
+                           [py, "-m", "pytest", "--deselect=tests/infrastructure/test_native_runtime.py::test_native_sanitization_smoke",
+                            "--deselect=tests/infrastructure/test_native_runtime.py::test_native_ip_processing_smoke",
+                            "-n", "2", "-q"],
                            candidate, env)
                 if native_ok["candidate"]:
                     report.run("Candidate native regression including parity", [py, "-m", "pytest", "-n", "2", "-q"],
                                candidate, clean_env(candidate, "required"))
                     report.run("Candidate native parity checks with native binaries present",
-                               [py, "-m", "pytest", "tests/infrastructure/test_native_runtime.py",
-                                "tests/infrastructure/test_native_common_exts.py", "-n", "2", "-q"], candidate, clean_env(candidate, "required"))
+                               [py, "-m", "pytest", "tests/infrastructure/test_native_runtime.py", "-n", "2", "-q"], candidate, clean_env(candidate, "required"))
                 else:
                     report.note("Full candidate native regression skipped: native runtime unavailable.")
             npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
