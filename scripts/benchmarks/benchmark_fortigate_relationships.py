@@ -219,6 +219,13 @@ def _worker(
             )
 
         config = analysis.extracted.config
+        relationship_context = analysis.derived.relationship_context
+        topology_context = analysis.derived.topology_context
+        analysis_references = analysis.derived.references
+        if relationship_context is None or topology_context is None:
+            raise RuntimeError(
+                "Source analysis did not retain its relationship contexts"
+            )
         fsso_work_counts: dict[str, int] = {}
         started = perf_counter()
         fsso_evidence = build_fsso_group_evidence(
@@ -244,19 +251,29 @@ def _worker(
         measurements["direct_resolution"] = perf_counter() - started
 
         started = perf_counter()
-        broken = collect_broken_references(config, index=references)
+        broken = collect_broken_references(config, context=relationship_context)
         measurements["broken_projection"] = perf_counter() - started
 
         started = perf_counter()
-        interface_topology = build_interface_topology(config, references=references)
+        interface_topology = build_interface_topology(
+            config,
+            references=analysis_references,
+            topology_context=topology_context,
+        )
         measurements["interface_topology"] = perf_counter() - started
 
         started = perf_counter()
-        switch_topology = build_managed_switch_topology(config, references)
+        switch_topology = build_managed_switch_topology(
+            config,
+            analysis_references,
+            topology_context=topology_context,
+        )
         measurements["managed_switch_topology"] = perf_counter() - started
 
         started = perf_counter()
-        vip_consumers = vip_policy_references(config, references)
+        vip_consumers = vip_policy_references(
+            config, analysis_references, relationship_context
+        )
         measurements["vip_reverse_projection"] = perf_counter() - started
 
         graph_cache = _GraphProbe()
@@ -296,6 +313,10 @@ def _worker(
             "where_used_graph_builds": graph_cache.graph_build_count,
             "where_used_derived_cache_builds": graph_cache.cache_build_count,
             "web_sections": len(preview.get("sections", {})),
+            "analysis_relationship_context_builds": 1,
+            "analysis_topology_context_builds": 1,
+            "shared_context_consumer_calls": 4,
+            "analysis_relationship_occurrences": len(relationship_context.occurrences),
             "fsso_groups": len(fsso_groups),
             "fsso_user_groups": len(user_groups),
             "fsso_firewall_policies": len(fsso_policies),
