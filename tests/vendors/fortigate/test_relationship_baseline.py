@@ -148,6 +148,40 @@ def test_ipam_pool_resolution_uses_parent_scoped_analysis_index():
     assert resolve_ipam_pool(other_ipam, "pool-a", index=build_ipam_pool_index(other_ipam)) == "MATCHED"
 
 
+def test_managed_switch_vlan_resolution_is_cached_per_vdom_and_name(monkeypatch):
+    from scripts.benchmarks.benchmark_fortigate_relationships import make_source
+    from fwmigrate.vendors.fortigate.extraction.extractor import (
+        extract_fortigate_config,
+    )
+    from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
+    from fwmigrate.vendors.fortigate.relationships.references import build_reference_index
+    from fwmigrate.vendors.fortigate.relationships.topology.context import (
+        build_topology_context,
+    )
+    from fwmigrate.vendors.fortigate.relationships.topology import managed_switches
+
+    config = extract_fortigate_config(
+        parse_fortigate_config(make_source(ROOT, 1, group_shape="switch"))
+    ).config
+    references = build_reference_index(config)
+    topology_context = build_topology_context(config)
+    original = managed_switches.resolve_scoped_reference
+    resolved_keys = []
+
+    def count_resolution(index, *, kind, vdom, name):
+        resolved_keys.append((vdom, name))
+        return original(index, kind=kind, vdom=vdom, name=name)
+
+    monkeypatch.setattr(managed_switches, "resolve_scoped_reference", count_resolution)
+    topology = managed_switches.build_managed_switch_topology(
+        config, references, topology_context=topology_context
+    )
+
+    assert len(resolved_keys) == len(set(resolved_keys)) == 32
+    assert len(topology.ports) == 80
+    assert len(topology.edges) == 352
+
+
 def test_r2_canonical_topology_modules_share_compatibility_exports():
     from fwmigrate.vendors.fortigate.derived import (
         FSSOGroupEvidence as DerivedFSSOGroupEvidence,

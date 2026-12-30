@@ -100,37 +100,53 @@ def _resolve_vlan(
     source_id: str,
     field: str,
     name: str,
+    resolution_cache: dict[
+        tuple[str | None, str], tuple[str, str | None, int | None, str | None]
+    ],
     findings: list[ManagedSwitchTopologyFinding],
 ) -> ManagedSwitchTopologyEdge:
     scope = _vdom(switch)
     evidence = f"explicit managed-switch port {field} reference"
-    if scope is None:
-        resolution, target = "Scope not established", None
-    else:
-        resolution, target = resolve_scoped_reference(
-            references, kind=ReferenceKind.INTERFACE, vdom=scope, name=name,
-        )
-        if resolution == "Resolved" and (target.vlanid is None and (target.type or "").casefold() != "vlan"):
-            resolution, target = "Target is not a VLAN interface", None
-        elif resolution == "Resolved":
-            parent_name = target.interface
-            if not parent_name:
-                resolution, target = "VLAN parent not configured", None
-            else:
-                parents = interfaces_by_scope_name.get((scope, parent_name), [])
-                if len(parents) > 1:
-                    resolution, target = "Ambiguous FortiLink parent", None
-                elif not parents:
-                    resolution, target = "FortiLink parent missing", None
+    cache_key = (scope, name)
+    if cache_key not in resolution_cache:
+        target_id = None
+        fortilink_interface = None
+        vlan_id = None
+        if scope is None:
+            resolution = "Scope not established"
+        else:
+            resolution, target = resolve_scoped_reference(
+                references, kind=ReferenceKind.INTERFACE, vdom=scope, name=name,
+            )
+            if resolution == "Resolved" and (
+                target.vlanid is None and (target.type or "").casefold() != "vlan"
+            ):
+                resolution, target = "Target is not a VLAN interface", None
+            elif resolution == "Resolved":
+                parent_name = target.interface
+                if not parent_name:
+                    resolution, target = "VLAN parent not configured", None
                 else:
-                    parent = parents[0]
-                    explicitly_bound = (scope, parent_name) in fortilink_settings
-                    if (parent.fortilink or "").casefold() == "disable" and explicitly_bound:
-                        resolution, target = "Conflicting FortiLink binding", None
-                    elif (parent.fortilink or "").casefold() != "enable" and not explicitly_bound:
-                        resolution, target = "FortiLink parent not explicitly identified", None
-    fortilink_interface = None
-    vlan_id = None
+                    parents = interfaces_by_scope_name.get((scope, parent_name), [])
+                    if len(parents) > 1:
+                        resolution, target = "Ambiguous FortiLink parent", None
+                    elif not parents:
+                        resolution, target = "FortiLink parent missing", None
+                    else:
+                        parent = parents[0]
+                        explicitly_bound = (scope, parent_name) in fortilink_settings
+                        if (parent.fortilink or "").casefold() == "disable" and explicitly_bound:
+                            resolution, target = "Conflicting FortiLink binding", None
+                        elif (parent.fortilink or "").casefold() != "enable" and not explicitly_bound:
+                            resolution, target = "FortiLink parent not explicitly identified", None
+        if resolution == "Resolved":
+            target_id = topology_context.interface_identity(target)
+            fortilink_interface = target.interface
+            vlan_id = target.vlanid
+        resolution_cache[cache_key] = (
+            resolution, target_id, vlan_id, fortilink_interface
+        )
+    resolution, target_id, vlan_id, fortilink_interface = resolution_cache[cache_key]
     if resolution != "Resolved":
         _finding(
             findings,
@@ -139,11 +155,6 @@ def _resolve_vlan(
                      f"could not be resolved in VDOM {scope!r}: {resolution}."),
             switch=switch, port=port, field=field,
         )
-        target_id = None
-    else:
-        target_id = topology_context.interface_identity(target)
-        fortilink_interface = target.interface
-        vlan_id = target.vlanid
     return ManagedSwitchTopologyEdge(
         source_id=source_id, relationship_type=f"vlan_{field}", configured_name=name,
         target_id=target_id, resolution=resolution, evidence=evidence,
@@ -263,6 +274,9 @@ def build_managed_switch_topology(
                          switch=switch, port=port, field="trunk")
 
     vlan_edges: dict[str, list[ManagedSwitchTopologyEdge]] = defaultdict(list)
+    vlan_resolution_cache: dict[
+        tuple[str | None, str], tuple[str, str | None, int | None, str | None]
+    ] = {}
     for switch, port in switch_ports:
         references_by_field = (
             ("native", (port.vlan,) if port.vlan else ()),
@@ -278,7 +292,9 @@ def build_managed_switch_topology(
                 edge = _resolve_vlan(references, interfaces_by_scope_name, fortilink_settings,
                                      topology_context, switch=switch, port=port,
                                      source_id=port_identities[id(port)],
-                                     field=field, name=name, findings=findings)
+                                     field=field, name=name,
+                                     resolution_cache=vlan_resolution_cache,
+                                     findings=findings)
                 vlan_edges[port_identities[id(port)]].append(edge)
                 edges.append(edge)
 
