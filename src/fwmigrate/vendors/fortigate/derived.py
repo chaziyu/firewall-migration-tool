@@ -13,7 +13,11 @@ from .relationships.topology.managed_switches import (
     build_managed_switch_topology,
 )
 from .relationships.topology.context import TopologyBuildContext, build_topology_context
-from .relationships.identity import FSSOGroupEvidence, build_fsso_group_evidence
+from .relationships.identity import (
+    FSSOGroupEvidence as _FSSOGroupEvidence,
+    build_fsso_group_evidence,
+    resolve_administrator_remote_groups,
+)
 from .relationships.dependencies import RelationshipContext, build_relationship_context
 from .relationships.references import (
     AdministratorRemoteGroupResolution,
@@ -22,7 +26,6 @@ from .relationships.references import (
     ReferenceKind,
     build_reference_index,
     collect_broken_references,
-    resolve_administrator_remote_groups,
 )
 from .transform.nat import (
     NormalizedSourceNAT,
@@ -56,7 +59,7 @@ class DerivedViews:
     vpn: VPNTransformResult
     effective_values: tuple[FGEffectiveValue, ...] = ()
     central_nat: tuple[NormalizedCentralSNAT, ...] = ()
-    fsso_group_evidence: tuple[FSSOGroupEvidence, ...] = ()
+    fsso_group_evidence: tuple[_FSSOGroupEvidence, ...] = ()
     multicast_policy_references: dict[tuple[str, int | None], dict[str, tuple[tuple[str, str], ...]]] = dataclass_field(default_factory=dict)
     native_backup_vdoms: tuple[str, ...] = ()
     vpn_snapshot_records: tuple[tuple[str, str, str], ...] = ()
@@ -141,6 +144,7 @@ def build_derived_views(
                 config,
                 references=references,
                 effective_values=effective_values,
+                topology_context=topology_context,
             )
         ),
         vpn=normalize_vpn_phase2(

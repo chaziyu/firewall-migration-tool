@@ -19,16 +19,13 @@ from ..derived import DerivedViews
 from ..exposure_context import ExposureContext
 from ..model.config import FortiGateConfig
 from ..model.routing.static_route import static_route_report_values
-from ..relationships.references import (
-    ReferenceKind,
-    build_ipam_pool_index,
-    resolve_internet_service_name,
-    resolve_ipam_pool,
-    resolve_scoped_reference,
-    resolve_sdwan_service_sla,
-    resolve_switch_8021x_refs,
-)
-from ..relationships.sdwan import sdwan_health_values, sdwan_member_values, sdwan_rule_values, sdwan_topology_rows
+from ..relationships.references import ReferenceKind
+from ..relationships.references.ipam import build_ipam_pool_index, resolve_ipam_pool
+from ..relationships.references.internet_service import resolve_internet_service_name
+from ..relationships.references.resolver import resolve_scoped_reference
+from ..relationships.references.rules.switching import resolve_switch_8021x_refs
+from ..relationships.topology.sdwan import resolve_sdwan_service_sla
+from ..report_values import sdwan_health_values, sdwan_member_values, sdwan_rule_values, sdwan_topology_rows
 from ..relationships.vip_consumers import vip_policy_references
 from ..transform.nat import nat_modes
 from ..validation.index import ValidationIssueIndex

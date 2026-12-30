@@ -9,7 +9,7 @@ from fwmigrate.vendors.fortigate.transform.address_families import (
     ipv4_dhcp_servers,
     ipv6_dhcp_servers,
 )
-from ...relationships.references import build_ipam_pool_index, resolve_ipam_pool
+from ...relationships.references.ipam import build_ipam_pool_index, resolve_ipam_pool
 from ...security.extraction import sanitize_source_attributes
 from ..excel_common import (
     _add_analysis_status,

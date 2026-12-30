@@ -14,8 +14,8 @@ from ..model.common.scope import FGSourceScope
 from ..model.common.source_identity import FGSourceIdentity
 from ..model.config import FortiGateConfig
 from .topology.context import TopologyBuildContext, build_topology_context
+from .references.index import ReferenceIndex
 from .references.models import (
-    ReferenceIndex,
     ReferenceKind,
     ReferenceResolution,
     ResolutionStatus,

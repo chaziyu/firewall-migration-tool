@@ -4,6 +4,21 @@ from __future__ import annotations
 
 from .common import ReferenceOccurrenceBuilder
 from ..models import ReferenceKind
+from ..resolver import resolve_scoped_reference
+
+
+def resolve_auth_schemes(index, rule) -> dict[str, str]:
+    """Resolve configured auth-scheme selectors on one authentication rule."""
+    return {
+        field: resolve_scoped_reference(
+            index,
+            kind=ReferenceKind.AUTH_SCHEME,
+            vdom=rule.vdom,
+            name=getattr(rule, field),
+        )[0]
+        for field in ("active_auth_method", "sso_auth_method")
+        if getattr(rule, field)
+    }
 
 
 def enumerate_local_users(builder: ReferenceOccurrenceBuilder) -> None:
@@ -18,7 +33,7 @@ def enumerate_local_users(builder: ReferenceOccurrenceBuilder) -> None:
             ("tacacs_server", ReferenceKind.TACACS_SERVER),
         ):
             val = getattr(luser, field, None)
-            if val and index.objects.get(kind):
+            if val and index.has_kind(kind):
                 check(
                     source_kind="local_user",
                     vdom=luser.vdom,
@@ -41,7 +56,7 @@ def enumerate_user_groups(builder: ReferenceOccurrenceBuilder) -> None:
             ReferenceKind.TACACS_SERVER,
             ReferenceKind.SAML_SERVER,
         )
-        if index.objects.get(k)
+        if index.has_kind(k)
     )
 
     for ugroup in config.identity.user_groups:
@@ -78,7 +93,7 @@ def enumerate_kerberos_keytabs(builder: ReferenceOccurrenceBuilder) -> None:
     check = builder.check
     for keytab in config.certificates.kerberos_keytabs:
         builder.set_source(keytab)
-        if keytab.ldap_server and index.objects.get(ReferenceKind.LDAP_SERVER):
+        if keytab.ldap_server and index.has_kind(ReferenceKind.LDAP_SERVER):
             check(
                 source_kind="kerberos_keytab",
                 vdom=keytab.vdom,

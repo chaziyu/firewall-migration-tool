@@ -7,7 +7,9 @@ from dataclasses import dataclass
 from ...model.network.interface import FGInterface
 from ...model.switching.managed_switch import FGManagedSwitch, FGManagedSwitchPort
 from ...model.config import FortiGateConfig
-from ..references import ReferenceIndex, ReferenceKind, resolve_scoped_reference
+from ..references.index import ReferenceIndex
+from ..references.models import ReferenceKind
+from ..references.resolver import resolve_scoped_reference
 from .context import TopologyBuildContext, build_topology_context
 
 

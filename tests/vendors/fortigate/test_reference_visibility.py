@@ -1,7 +1,7 @@
 ﻿from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.vendors.fortigate.relationships.references import build_reference_index, ReferenceKind
-from fwmigrate.vendors.fortigate.relationships.references.models import reference_scope_for
+from fwmigrate.vendors.fortigate.relationships.references.scope import reference_scope_for
 from fwmigrate.vendors.fortigate.model.common.scope import FGSourceScope
 from tests.vendors.fortigate.test_scope_propagation import SOURCE
 

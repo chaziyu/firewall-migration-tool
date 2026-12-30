@@ -1,9 +1,10 @@
 """Reporting projections over existing vendor reference resolvers."""
 
 from pydantic import BaseModel
+from fwmigrate.vendors.fortigate.model.common.scope import source_scope
 
 from .address_presentation import address_object_id
-from fwmigrate.vendors.fortigate.relationships.references.models import owned_vdom
+from fwmigrate.vendors.fortigate.relationships.references.scope import owned_vdom
 
 
 class ObjectReference(BaseModel):
@@ -31,7 +32,6 @@ def fortigate_group_references(config, index) -> dict[tuple[str | None, str, str
     """Project VDOM-aware group edges using FortiGate's existing ReferenceIndex."""
     from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind
 
-    duplicate_keys = index.duplicate_keys
     output: dict[tuple[str | None, str, str], list[dict]] = {}
     for group in config.objects.address_groups:
         source_section = "firewall addrgrp6" if group.address_family == "ipv6" else "firewall addrgrp"
@@ -61,7 +61,11 @@ def fortigate_group_references(config, index) -> dict[tuple[str | None, str, str
                         target_id = fortigate_identity(target, source_path)
                     else:
                         reason = "reference resolved to a source object outside the address inventory"
-                    duplicates = (resolved.kind, owned_vdom(group), name) in duplicate_keys
+                    duplicates = index.has_duplicate(
+                        resolved.kind,
+                        scope=source_scope("vdom", owned_vdom(group)),
+                        name=name,
+                    )
                     if duplicates:
                         status = "ambiguous"
                         target_id = None
@@ -95,7 +99,6 @@ def fortigate_address_references(config, index, *, evidence=None) -> dict[str, l
         occurrences[key] = occurrence + 1
         target_ids[id(item)] = fortigate_identity(item, section, occurrence)
 
-    duplicate_keys = index.duplicate_keys
     output: dict[str, list[dict]] = {}
     if evidence is not None:
         for group in config.objects.address_groups:
@@ -118,7 +121,11 @@ def fortigate_address_references(config, index, *, evidence=None) -> dict[str, l
                 resolved = index.resolve_any(vdom=owned_vdom(policy), name=name, kinds=kinds)
                 target = resolved.target if resolved is not None else None
                 is_address = target is not None and id(target) in target_ids
-                duplicates = bool(resolved and (resolved.kind, owned_vdom(policy), name) in duplicate_keys)
+                duplicates = bool(resolved and index.has_duplicate(
+                    resolved.kind,
+                    scope=source_scope("vdom", owned_vdom(policy)),
+                    name=name,
+                ))
                 target_id = target_ids.get(id(target)) if is_address and not duplicates else None
                 status = "ambiguous" if duplicates else "resolved" if resolved else "unresolved"
                 edge = ObjectReference(

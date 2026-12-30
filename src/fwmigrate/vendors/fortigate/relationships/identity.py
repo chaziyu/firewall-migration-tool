@@ -7,7 +7,76 @@ from dataclasses import dataclass
 from ..model.common.scope import source_scope
 from ..model.config import FortiGateConfig
 from .dependencies import RelationshipContext, build_relationship_context
-from .references.models import ReferenceIndex, ReferenceKind, owned_vdom
+from .references.index import ReferenceIndex
+from .references.models import (
+    AdministratorRemoteGroupResolution,
+    ReferenceKind,
+    RemoteGroupMatch,
+)
+from .references.scope import owned_vdom
+
+
+def resolve_administrator_remote_groups(
+    config: FortiGateConfig,
+    index: ReferenceIndex,
+) -> dict[tuple[str, str], AdministratorRemoteGroupResolution]:
+    """Resolve administrator group selectors only through assigned VDOMs."""
+    result: dict[tuple[str, str], AdministratorRemoteGroupResolution] = {}
+    for administrator in config.system.administrators:
+        scope = administrator.cli_vdom if administrator.cli_vdom is not None else "global"
+        key = (scope, administrator.name)
+        if not administrator.remote_group:
+            result[key] = AdministratorRemoteGroupResolution("not_configured")
+            continue
+
+        if administrator.cli_vdom is not None:
+            search_vdoms = (administrator.cli_vdom,)
+        else:
+            assigned = tuple(dict.fromkeys(
+                vdom for vdom in administrator.vdoms
+                if vdom and vdom.strip().lower() not in {"all", "none"}
+            ))
+            if not assigned:
+                result[key] = AdministratorRemoteGroupResolution("scope_unverified")
+                continue
+            search_vdoms = assigned
+
+        candidates = [
+            (vdom, candidate.target)
+            for vdom in search_vdoms
+            for candidate in index.candidates(
+                ReferenceKind.USER_GROUP,
+                scope=source_scope("vdom", vdom),
+                name=administrator.remote_group,
+            )
+        ]
+        if not candidates:
+            result[key] = AdministratorRemoteGroupResolution("missing")
+            continue
+        if len(candidates) != 1:
+            result[key] = AdministratorRemoteGroupResolution("ambiguous")
+            continue
+
+        vdom, group = candidates[0]
+        matches = tuple(
+            RemoteGroupMatch(
+                server_name=match.server_name,
+                group_name=match.group_name,
+                is_ldap=bool(
+                    match.server_name
+                    and index.get(ReferenceKind.LDAP_SERVER, vdom=vdom, name=match.server_name)
+                ),
+            )
+            for match in group.matches
+        )
+        result[key] = AdministratorRemoteGroupResolution(
+            "resolved",
+            resolved_name=group.name,
+            resolved_vdom=vdom,
+            matches=matches,
+            ldap_matches=tuple(match for match in matches if match.is_ldap),
+        )
+    return result
 
 
 @dataclass(frozen=True, slots=True)

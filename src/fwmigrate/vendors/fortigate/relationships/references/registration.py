@@ -16,7 +16,8 @@ from fwmigrate.vendors.fortigate.transform.address_families import (
 from ...model.common.scope import source_scope
 from ...model.common.source_identity import FGSourceIdentity
 from ...model.config import FortiGateConfig
-from .models import ReferenceIndex, ReferenceKind
+from .index import ReferenceIndex
+from .models import ReferenceKind
 from .scope import reference_scope_for
 
 

@@ -164,6 +164,7 @@ end
                 "parent_objects": list(record.identity.parent_objects),
             })
 
+    visible_candidates = tuple(references.iter_visible_candidates())
     candidates = [
         {
             "scope": _scope(key.scope),
@@ -171,16 +172,18 @@ end
             "name": key.name,
             "identity": sorted(identities_by_object.get(id(target), []), key=lambda item: json.dumps(item, sort_keys=True)),
         }
-        for key, target in references.scoped_objects.items()
+        for key, target in visible_candidates
     ]
     candidates.sort(key=lambda item: (item["scope"]["kind"], item["scope"]["vdom"] or "", item["kind"], item["name"]))
-    duplicate_counts = Counter((item.kind.value, item.vdom, item.name) for item in references.duplicates)
+    duplicate_counts = Counter(
+        (item.kind.value, item.vdom, item.name) for item in references.iter_duplicates()
+    )
     duplicate_summary = [
         {"kind": kind, "scope": vdom, "name": name, "occurrences": count + 1}
         for (kind, vdom, name), count in sorted(duplicate_counts.items())
     ]
     resolution_summary = []
-    for key in references.scoped_objects:
+    for key, _ in visible_candidates:
         status, target = references.lookup(key.kind, scope=key.scope, name=key.name)
         resolution_summary.append({
             "scope": _scope(key.scope),

@@ -10,12 +10,10 @@ from fwmigrate.source_reporting.address_presentation import address_object_id
 from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
 from ..derived import DerivedViews
 from ..model.config import FortiGateConfig
-from ..relationships.references import (
-    ReferenceKind,
-    resolve_internet_service_name,
-    resolve_proxy_address_refs,
-    resolve_scoped_reference,
-)
+from ..relationships.references import ReferenceKind
+from ..relationships.references.internet_service import resolve_internet_service_name
+from ..relationships.references.resolver import resolve_scoped_reference
+from ..relationships.references.rules.firewall import resolve_proxy_address_refs
 from ..report_values import policy_decision, policy_nat_entries, policy_nat_review, policy_positions
 from ..transform.nat import nat_modes
 from ..validation.index import ValidationIssueIndex

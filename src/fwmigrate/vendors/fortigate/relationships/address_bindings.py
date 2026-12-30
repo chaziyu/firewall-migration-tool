@@ -1,6 +1,6 @@
 """Source-only proof that address interface restrictions hold for policy consumers."""
 
-from .references.models import owned_vdom
+from .references.scope import owned_vdom
 from fwmigrate.analysis.objects.ip_index import WeakConfigObjectCache
 
 _MISSING = object()

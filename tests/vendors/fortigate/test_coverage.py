@@ -23,10 +23,8 @@ from fwmigrate.vendors.fortigate.model.common.source_identity import FGSourceIde
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.source_reporting import ExcelExportProfile
 from fwmigrate.vendors.fortigate.validation.validator import validate_config
-from fwmigrate.vendors.fortigate.relationships.references import (
-    resolve_internet_service_name,
-    resolve_sdwan_service_sla,
-)
+from fwmigrate.vendors.fortigate.relationships.references.internet_service import resolve_internet_service_name
+from fwmigrate.vendors.fortigate.relationships.topology.sdwan import resolve_sdwan_service_sla
 
 
 class CoverageAccountingTest(unittest.TestCase):

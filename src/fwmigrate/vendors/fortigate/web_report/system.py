@@ -10,7 +10,8 @@ from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
 from ..derived import DerivedViews
 from ..model.config import FortiGateConfig
 from ..report_values import email_alert_records, fctems_configuration_state
-from ..relationships.references import index_dns_domain_filter_tables, resolve_auth_schemes
+from ..relationships.references.dns import index_dns_domain_filter_tables
+from ..relationships.references.rules.identity import resolve_auth_schemes
 from ..validation.index import ValidationIssueIndex
 from .shared import (
     _dnsfilter_profile_details,

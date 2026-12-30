@@ -5,6 +5,30 @@ from __future__ import annotations
 from .common import ReferenceOccurrenceBuilder
 from ....model.common.scope import FGSourceScope, source_scope
 from ..models import ReferenceKind
+from ..resolver import resolve_scoped_reference
+
+
+def resolve_proxy_address_refs(index, policy) -> dict[str, object]:
+    """Resolve proxy-policy address selectors with the existing family rules."""
+    def resolve(name, kinds):
+        if policy.vdom is None:
+            return "Scope not established"
+        results = [
+            resolve_scoped_reference(index, kind=kind, vdom=policy.vdom, name=name)[0]
+            for kind in kinds
+        ]
+        if "Ambiguous" in results or results.count("Resolved") > 1:
+            return "Ambiguous"
+        if "Resolved" in results or index.resolve_any(vdom=policy.vdom, name=name, kinds=kinds):
+            return "Resolved"
+        return "Missing from source (backup may be incomplete)"
+
+    source_kinds = (ReferenceKind.ADDRESS, ReferenceKind.ADDRESS_GROUP, ReferenceKind.PROXY_ADDRESS)
+    destination_kinds = (*source_kinds, ReferenceKind.VIP, ReferenceKind.VIP_GROUP)
+    return {
+        "srcaddr": {name: resolve(name, source_kinds) for name in policy.srcaddr},
+        "dstaddr": {name: resolve(name, destination_kinds) for name in policy.dstaddr},
+    }
 
 
 def enumerate_firewall_policies(builder: ReferenceOccurrenceBuilder) -> None:
@@ -202,7 +226,7 @@ def enumerate_firewall_policies(builder: ReferenceOccurrenceBuilder) -> None:
             ("waf_profile", ReferenceKind.WAF_PROFILE),
         ):
             val = getattr(policy, field, None)
-            if val and index.objects.get(kind):
+            if val and index.has_kind(kind):
                 check(
                     source_kind="policy",
                     vdom=policy.vdom,
@@ -400,7 +424,7 @@ def enumerate_proxy_policies(builder: ReferenceOccurrenceBuilder) -> None:
             val = getattr(proxy, field, None)
             if val and (
                 not gated
-                or index.objects.get(kind)
+                or index.has_kind(kind)
                 or kind == ReferenceKind.DLP_PROFILE
             ):
                 check(

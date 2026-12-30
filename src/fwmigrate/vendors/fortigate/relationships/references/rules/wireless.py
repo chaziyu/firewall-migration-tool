@@ -12,7 +12,7 @@ def enumerate_vaps(builder: ReferenceOccurrenceBuilder) -> None:
     check = builder.check
     for vap in config.wireless.wireless_vaps:
         builder.set_source(vap)
-        if index.objects.get(ReferenceKind.RADIUS_SERVER):
+        if index.has_kind(ReferenceKind.RADIUS_SERVER):
             for field in ("radius_server", "radius_mac_auth_server"):
                 val = getattr(vap, field, None)
                 if val:
@@ -54,7 +54,7 @@ def enumerate_wtps(builder: ReferenceOccurrenceBuilder) -> None:
     config = builder.config
     index = builder.index
     check = builder.check
-    if index.objects.get(ReferenceKind.WTP_PROFILE):
+    if index.has_kind(ReferenceKind.WTP_PROFILE):
         for wtp in config.wireless.wireless_wtps:
             builder.set_source(wtp)
             if wtp.wtp_profile:

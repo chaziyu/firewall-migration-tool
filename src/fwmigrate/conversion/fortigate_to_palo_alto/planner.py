@@ -16,7 +16,7 @@ from .planning.vpn import attach_vpn_interfaces, plan_site_to_site_vpn
 from .vpn_retirement import apply_vpn_retirement
 from .requirements import build_mapping_requirements
 from .models import MigrationIssue, MigrationSourceRef, PANMigrationPlan, PANMigrationStatus
-from fwmigrate.vendors.fortigate.relationships.references.models import owned_vdom
+from fwmigrate.vendors.fortigate.relationships.references.scope import owned_vdom
 from .options import PANMigrationOptions
 
 

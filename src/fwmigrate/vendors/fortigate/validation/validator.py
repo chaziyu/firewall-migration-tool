@@ -160,7 +160,7 @@ def validate_config(
     # Reference index integrity
     # --------------------------------------------------------------
 
-    for duplicate in derived.references.duplicates:
+    for duplicate in derived.references.iter_duplicates():
         issues.append(
             _duplicate_object_issue(
                 duplicate

@@ -126,6 +126,8 @@ def test_ipam_pool_resolution_uses_parent_scoped_analysis_index():
     from fwmigrate.vendors.fortigate.relationships.dependencies import RelationshipContext
     from fwmigrate.vendors.fortigate.relationships.references import (
         ReferenceIndex,
+    )
+    from fwmigrate.vendors.fortigate.relationships.references.ipam import (
         build_ipam_pool_index,
         resolve_ipam_pool,
     )
@@ -203,35 +205,12 @@ def test_managed_switch_vlan_resolution_is_cached_per_vdom_and_name(monkeypatch)
     assert len(topology.edges) == 352
 
 
-def test_r2_canonical_topology_modules_share_compatibility_exports():
-    from fwmigrate.vendors.fortigate.derived import (
-        FSSOGroupEvidence as DerivedFSSOGroupEvidence,
-    )
-    from fwmigrate.vendors.fortigate.relationships.identity import (
-        FSSOGroupEvidence,
-        build_fsso_group_evidence,
-    )
-    from fwmigrate.vendors.fortigate.relationships.interface_topology import (
-        build_interface_topology as legacy_interface_builder,
-    )
-    from fwmigrate.vendors.fortigate.relationships.managed_switch_topology import (
-        build_managed_switch_topology as legacy_switch_builder,
-    )
-    from fwmigrate.vendors.fortigate.relationships.topology.interfaces import (
-        build_interface_topology as interface_builder,
-    )
-    from fwmigrate.vendors.fortigate.relationships.topology.managed_switches import (
-        build_managed_switch_topology as switch_builder,
-    )
-    from fwmigrate.vendors.fortigate.relationships.topology.sdwan import (
-        resolve_sdwan_member_zone,
-    )
-    from fwmigrate.vendors.fortigate.relationships.sdwan import (
-        resolve_sdwan_member_zone as legacy_sdwan_resolver,
-    )
+def test_r9_legacy_relationship_paths_are_retired():
+    import importlib.util
 
-    assert legacy_interface_builder is interface_builder
-    assert legacy_switch_builder is switch_builder
-    assert legacy_sdwan_resolver is resolve_sdwan_member_zone
-    assert DerivedFSSOGroupEvidence is FSSOGroupEvidence
-    assert callable(build_fsso_group_evidence)
+    old_modules = (
+        "fwmigrate.vendors.fortigate.relationships.interface_topology",
+        "fwmigrate.vendors.fortigate.relationships.managed_switch_topology",
+        "fwmigrate.vendors.fortigate.relationships.sdwan",
+    )
+    assert all(importlib.util.find_spec(name) is None for name in old_modules)

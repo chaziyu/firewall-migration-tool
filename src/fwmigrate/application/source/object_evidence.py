@@ -1,8 +1,9 @@
 """Adapt existing scoped vendor resolutions for the address usage graph."""
 
 from collections import defaultdict
+from fwmigrate.vendors.fortigate.model.common.scope import source_scope
 from fwmigrate.vendors.fortigate.transform.address_families import ipv4_vips
-from fwmigrate.vendors.fortigate.relationships.references.models import owned_vdom
+from fwmigrate.vendors.fortigate.relationships.references.scope import owned_vdom
 
 from fwmigrate.analysis.objects.usage_index import UsageIndex
 from fwmigrate.source_reporting.object_relationships import (
@@ -21,7 +22,6 @@ def fortigate_edges(config, index):
 
     edges = []
     fortigate_address_references(config, index, evidence=edges)
-    duplicates = index.duplicate_keys
     for section, items, fields in (
         ("central_snat", config.nat.central_snat_rules, ("orig_addr", "dst_addr", "orig_addr6", "dst_addr6")),
         ("proxy_policies", config.firewall.proxy_policies, ("srcaddr", "dstaddr", "srcaddr6", "dstaddr6")),
@@ -42,7 +42,11 @@ def fortigate_edges(config, index):
                     status = "unresolved"
                     target = None
                     if hit:
-                        ambiguous = (hit.kind, scope, name) in duplicates
+                        ambiguous = index.has_duplicate(
+                            hit.kind,
+                            scope=source_scope("vdom", scope),
+                            name=name,
+                        )
                         if section == "proxy_policies" and not v6:
                             ambiguous |= index.get(Kind.PROXY_ADDRESS, vdom=scope, name=name) is not None
                         status = "ambiguous" if ambiguous else "resolved"

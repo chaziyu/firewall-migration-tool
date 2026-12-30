@@ -263,7 +263,7 @@ end
     assert len(config.objects.service_groups) == 1 and "members" not in config.objects.service_groups[0].explicit_fields
     assert [item.policy_id for item in config.firewall.firewall_policies] == [1, 2]
     assert config.firewall.firewall_policies[0].srcaddr == ["a", "b"]
-    assert not analysis.derived.references.duplicates
+    assert not tuple(analysis.derived.references.iter_duplicates())
     assert len([record for record in analysis.extracted.source_objects if record.source_path == "firewall address" and record.object_name == "a"]) == 3
 
 

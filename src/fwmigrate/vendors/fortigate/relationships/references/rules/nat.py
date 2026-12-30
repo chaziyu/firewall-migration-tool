@@ -105,7 +105,7 @@ def enumerate_vips(builder: ReferenceOccurrenceBuilder) -> None:
                     names=(server.address,),
                     kinds=(ReferenceKind.ADDRESS,),
                 )
-            if server.monitor and index.objects.get(ReferenceKind.LDB_MONITOR):
+            if server.monitor and index.has_kind(ReferenceKind.LDB_MONITOR):
                 check(
                     source_kind="vip",
                     vdom=vip.vdom,
@@ -115,7 +115,7 @@ def enumerate_vips(builder: ReferenceOccurrenceBuilder) -> None:
                     kinds=(ReferenceKind.LDB_MONITOR,),
                 )
         builder.set_source(vip)
-        if vip.monitor and index.objects.get(ReferenceKind.LDB_MONITOR):
+        if vip.monitor and index.has_kind(ReferenceKind.LDB_MONITOR):
             check(
                 source_kind="vip",
                 vdom=vip.vdom,

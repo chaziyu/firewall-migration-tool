@@ -378,7 +378,7 @@ def _worker(
         references = build_reference_index(config)
         measurements["reference_registration"] = perf_counter() - started
 
-        keys = tuple(references.scoped_objects)
+        keys = tuple(references.iter_visible_keys())
         started = perf_counter()
         for key in keys:
             references.lookup(key.kind, scope=key.scope, name=key.name)
@@ -430,7 +430,7 @@ def _worker(
         )
 
         counts = {
-            "reference_candidates": len(references.scoped_objects),
+            "reference_candidates": len(keys),
             "generated_addresses": sum(
                 (address.name or "").startswith("bench-address-")
                 for address in config.objects.addresses
@@ -468,7 +468,7 @@ def _worker(
                     if address.vdom is not None
                 }
             ),
-            "duplicate_occurrences": len(references.duplicates),
+            "duplicate_occurrences": sum(1 for _ in references.iter_duplicates()),
             "direct_queries": len(keys),
             "broken_findings": len(broken),
             "interface_entries": len(interface_topology.interfaces),

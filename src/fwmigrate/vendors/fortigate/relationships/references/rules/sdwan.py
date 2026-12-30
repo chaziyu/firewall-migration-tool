@@ -6,7 +6,6 @@ from .common import ReferenceOccurrenceBuilder
 from itertools import chain
 from ....model.common.scope import source_scope
 from ....model.common.source_identity import FGSourceIdentity
-from ..index import resolve_sdwan_service_sla
 from ..models import ReferenceKind
 from ..scope import owned_vdom
 from .common import ReferenceOccurrence
@@ -92,6 +91,8 @@ def enumerate_sdwan_references(builder: ReferenceOccurrenceBuilder) -> None:
                     kinds=(kind,),
                 )
             for sla in service.sla:
+                from ...topology.sdwan import resolve_sdwan_service_sla
+
                 status, _ = resolve_sdwan_service_sla(sdwan, sla, index=sdwan_index)
                 builder.add_occurrence(
                     ReferenceOccurrence(

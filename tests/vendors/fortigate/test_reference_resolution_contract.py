@@ -58,8 +58,16 @@ def test_resolution_retains_distinct_candidates_when_source_identities_collide()
     assert resolution.candidate_count == 2
     assert resolution.candidates == (identity, identity)
     assert index.lookup(ReferenceKind.ADDRESS, scope=ROOT, name="same") == ("Ambiguous", None)
-    assert index.duplicate_keys == {(ReferenceKind.ADDRESS, "root", "same")}
-    assert len(index.duplicates) == 1
+    assert index.has_duplicate(ReferenceKind.ADDRESS, scope=ROOT, name="same")
+    assert len(tuple(index.iter_duplicates())) == 1
+    assert index.has_kind(ReferenceKind.ADDRESS)
+    assert tuple(index.candidates(ReferenceKind.ADDRESS, scope=ROOT, name="same")) == tuple(
+        candidate for _, candidate in index.iter_candidates()
+    )
+    assert len(tuple(index.iter_visible_keys())) == 1
+    assert not any(hasattr(index, legacy_name) for legacy_name in (
+        "objects", "scoped_objects", "duplicates", "duplicate_keys", "scoped_duplicates",
+    ))
 
 
 def test_parent_identity_disambiguates_child_keys_without_changing_legacy_lookup():
@@ -78,7 +86,7 @@ def test_parent_identity_disambiguates_child_keys_without_changing_legacy_lookup
     assert second.status is ResolutionStatus.RESOLVED and second.target is target_b
     assert index.resolve(scope=ROOT, name="1", kinds=(ReferenceKind.SDWAN_MEMBER,)).status is ResolutionStatus.AMBIGUOUS
     assert index.lookup(ReferenceKind.SDWAN_MEMBER, scope=ROOT, name="1") == ("Ambiguous", None)
-    assert index.duplicate_keys == {(ReferenceKind.SDWAN_MEMBER, "root", "1")}
+    assert index.has_duplicate(ReferenceKind.SDWAN_MEMBER, scope=ROOT, name="1")
 
 
 def test_reference_registration_carries_real_sdwan_and_switch_parent_identities():
@@ -152,4 +160,4 @@ def test_same_target_aliases_resolve_independently_and_keep_identity_unavailable
     assert first.status is ResolutionStatus.RESOLVED and first.target is target
     assert second.status is ResolutionStatus.RESOLVED and second.target is target
     assert first.candidates == (None,) and first.candidate_count == 1
-    assert not index.duplicates
+    assert not tuple(index.iter_duplicates())

@@ -73,7 +73,9 @@ def _registration_snapshot(config, index):
     candidates.sort(key=lambda item: (
         item["scope"]["kind"], item["scope"]["vdom"] or "", item["kind"], item["name"],
     ))
-    duplicate_counts = Counter((item.kind.value, item.vdom, item.name) for item in index.duplicates)
+    duplicate_counts = Counter(
+        (item.kind.value, item.vdom, item.name) for item in index.iter_duplicates()
+    )
     duplicates = [
         {"kind": kind, "scope": vdom, "name": name, "occurrences": count + 1}
         for (kind, vdom, name), count in sorted(duplicate_counts.items())
@@ -121,8 +123,10 @@ def test_registration_coverage_matches_all_reference_kind_inventory():
     assert registered_kinds == inventory_kinds - {"SDWAN_HEALTH_CHECK_SLA"}
 
 
-def test_legacy_index_entry_point_is_the_single_registration_implementation():
-    from fwmigrate.vendors.fortigate.relationships.references.index import build_reference_index as legacy_builder
-    from fwmigrate.vendors.fortigate.relationships.references.registration import build_reference_index as registration_builder
+def test_registration_and_candidate_index_have_separate_ownership():
+    from fwmigrate.vendors.fortigate.relationships.references import index
+    from fwmigrate.vendors.fortigate.relationships.references.registration import build_reference_index
 
-    assert legacy_builder is registration_builder
+    assert callable(build_reference_index)
+    assert hasattr(index, "ReferenceIndex")
+    assert not hasattr(index, "build_reference_index")

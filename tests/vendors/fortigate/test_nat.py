@@ -526,3 +526,31 @@ def test_nat_mode_defaults_are_scoped_and_preserve_explicit_evidence():
         values = derive_effective_values(config, FortiGateSourceMetadata(fortios_version=version))
         assert nat_modes(config, values) == explicit
     assert config.model_dump() == original
+
+
+def test_nat_reuses_one_sdwan_index_per_settings(monkeypatch):
+    import importlib
+    from fwmigrate.vendors.fortigate.relationships.topology.context import build_topology_context
+
+    nat_module = importlib.import_module("fwmigrate.vendors.fortigate.transform.nat")
+    sdwan = FGSDWANSettings(
+        vdom="root",
+        zones=[FGSDWANZone(name="wan-zone")],
+        members=[FGSDWANMember(seq_num=i, interface=f"wan{i}", zone="wan-zone") for i in range(1, 17)],
+    )
+    config = FortiGateConfig(network={"sdwan_settings": [sdwan]})
+    topology_context = build_topology_context(config)
+    original = nat_module.build_sdwan_settings_index
+    calls = []
+
+    def count_index_build(settings):
+        calls.append(settings)
+        return original(settings)
+
+    monkeypatch.setattr(nat_module, "build_sdwan_settings_index", count_index_build)
+    nat_module.transform_nat(config)
+    assert calls == [sdwan]
+
+    calls.clear()
+    nat_module.transform_nat(config, topology_context=topology_context)
+    assert calls == []

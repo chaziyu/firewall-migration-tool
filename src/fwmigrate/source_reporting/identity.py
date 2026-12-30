@@ -13,7 +13,8 @@ from fwmigrate.analysis.security.certificates import (
     parse_panos_cert_time,
     public_certificate_metadata,
 )
-from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind, resolve_scoped_reference
+from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind
+from fwmigrate.vendors.fortigate.relationships.references.resolver import resolve_scoped_reference
 from fwmigrate.vendors.palo_alto.identity import source_identity
 from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
 

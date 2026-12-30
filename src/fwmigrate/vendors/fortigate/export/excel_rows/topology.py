@@ -5,11 +5,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Iterator, Sequence
 
 from ...relationships.topology.managed_switches import port_identity
-from ...relationships.references import (
-    ReferenceKind,
-    resolve_scoped_reference,
-    resolve_switch_8021x_refs,
-)
+from ...relationships.references import ReferenceKind
+from ...relationships.references.resolver import resolve_scoped_reference
+from ...relationships.references.rules.switching import resolve_switch_8021x_refs
 from ...security.extraction import sanitize_source_attributes
 from ..excel_common import _add_analysis_status, _additional_settings, _model_rows
 

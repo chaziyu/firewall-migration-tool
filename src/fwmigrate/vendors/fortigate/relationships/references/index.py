@@ -1,211 +1,207 @@
-"""Compatibility entry point and domain-specific reference resolvers."""
+"""Canonical scoped candidate index for FortiGate source references."""
 
 from __future__ import annotations
 
-from typing import Any
+from dataclasses import dataclass, field
+from typing import Any, Iterable, Iterator
 
-from ...model.config import FortiGateConfig
-from ...model.common.scope import source_scope
-
+from ...model.common.scope import FGSourceScope, source_scope
+from ...model.common.source_identity import FGSourceIdentity
 from .models import (
-    AdministratorRemoteGroupResolution,
-    ReferenceIndex,
+    DuplicateObject,
+    ReferenceCandidate,
+    ReferenceKey,
     ReferenceKind,
-    RemoteGroupMatch,
+    ReferenceResolution,
+    ResolvedReference,
+    ResolutionStatus,
 )
-from .registration import build_reference_index as build_reference_index
-from .scope import reference_scope_for
-from .ipam import resolve_ipam_pool as resolve_ipam_pool
 
-def resolve_sdwan_service_sla(
-    sdwan: Any,
-    sla: Any,
-    *,
-    index: Any | None = None,
-) -> tuple[str, Any | None]:
-    """Resolve a service SLA selector to one target in its owning VDOM."""
-    if not sla.health_check:
-        return "Missing health check", None
-    health_checks = (
-        index.health_checks_by_name.get(sla.health_check, ())
-        if index is not None
-        else [item for item in sdwan.health_checks if item.name == sla.health_check]
+
+def _source_identity(target: Any) -> FGSourceIdentity | None:
+    identity = getattr(target, "source_identity", None)
+    return identity if isinstance(identity, FGSourceIdentity) else None
+
+
+@dataclass(slots=True)
+class ReferenceIndex:
+    """One insertion-ordered source of truth for visible reference candidates."""
+
+    _candidates_by_key: dict[ReferenceKey, list[ReferenceCandidate]] = field(
+        default_factory=dict, init=False, repr=False, compare=False,
     )
-    if not health_checks:
-        return "Missing health check", None
-    if len(health_checks) > 1:
-        return "Ambiguous health check", None
-    if sla.id is None:
-        return "Missing target ID", None
-    targets = (
-        index.sla_targets_by_parent_and_id.get((id(health_checks[0]), sla.id), ())
-        if index is not None
-        else [item for item in health_checks[0].sla if item.id == sla.id]
+    _candidates_by_name: dict[
+        tuple[FGSourceScope, ReferenceKind, str], list[ReferenceCandidate]
+    ] = field(default_factory=dict, init=False, repr=False, compare=False)
+    _candidate_occurrences: list[tuple[ReferenceKey, ReferenceCandidate]] = field(
+        default_factory=list, init=False, repr=False, compare=False,
     )
-    if not targets:
-        return "Missing target", None
-    if len(targets) > 1:
-        return "Ambiguous target", None
-    return "Resolved", targets[0]
+    _duplicates: list[DuplicateObject] = field(
+        default_factory=list, init=False, repr=False, compare=False,
+    )
+    _vdom_kinds: set[ReferenceKind] = field(default_factory=set, init=False, repr=False, compare=False)
 
-def resolve_administrator_remote_groups(
-    config: FortiGateConfig,
-    index: ReferenceIndex,
-) -> dict[tuple[str, str], AdministratorRemoteGroupResolution]:
-    """Resolve configured administrator groups using explicit CLI scope only."""
-    result: dict[tuple[str, str], AdministratorRemoteGroupResolution] = {}
-    group_objects = index.objects.get(ReferenceKind.USER_GROUP, {})
-    for administrator in config.system.administrators:
-        scope = administrator.cli_vdom if administrator.cli_vdom is not None else "global"
-        key = (scope, administrator.name)
-        if not administrator.remote_group:
-            result[key] = AdministratorRemoteGroupResolution("not_configured")
-            continue
-
-        if administrator.cli_vdom is not None:
-            search_vdoms = (administrator.cli_vdom,)
-        else:
-            assigned = tuple(dict.fromkeys(
-                vdom for vdom in administrator.vdoms
-                if vdom and vdom.strip().lower() not in {"all", "none"}
-            ))
-            if not assigned:
-                result[key] = AdministratorRemoteGroupResolution("scope_unverified")
-                continue
-            search_vdoms = assigned
-
-        candidates = [
-            (vdom, group_objects[(vdom, administrator.remote_group)])
-            for vdom in search_vdoms
-            if (vdom, administrator.remote_group) in group_objects
-        ]
-        duplicates = {
-            (duplicate_vdom, duplicate_name)
-            for duplicate_kind, duplicate_vdom, duplicate_name in index.duplicate_keys
-            if duplicate_kind is ReferenceKind.USER_GROUP
-        }
-        for vdom, _ in candidates:
-            if (vdom, administrator.remote_group) in duplicates:
-                candidates.extend(
-                    (vdom, group)
-                    for group in config.identity.user_groups
-                    if group.vdom == vdom and group.name == administrator.remote_group
-                    and all(candidate is not group for _, candidate in candidates)
-                )
-
-        if not candidates:
-            result[key] = AdministratorRemoteGroupResolution("missing")
-            continue
-        if len(candidates) != 1:
-            result[key] = AdministratorRemoteGroupResolution("ambiguous")
-            continue
-
-        vdom, group = candidates[0]
-        matches = tuple(
-            RemoteGroupMatch(
-                server_name=match.server_name,
-                group_name=match.group_name,
-                is_ldap=bool(
-                    match.server_name
-                    and index.get(
-                        ReferenceKind.LDAP_SERVER,
-                        vdom=vdom,
-                        name=match.server_name,
-                    ) is not None
-                ),
-            )
-            for match in group.matches
-        )
-        result[key] = AdministratorRemoteGroupResolution(
-            "resolved",
-            resolved_name=group.name,
-            resolved_vdom=vdom,
-            matches=matches,
-            ldap_matches=tuple(match for match in matches if match.is_ldap),
-        )
-    return result
-
-def resolve_internet_service_name(index: ReferenceIndex, *, vdom: str, name: str) -> tuple[str, Any | None]:
-    status, target = index.lookup(ReferenceKind.INTERNET_SERVICE_NAME, scope=source_scope("vdom", vdom), name=name)
-    if status == "Ambiguous":
-        return status, None
-    if target is None:
-        return "Unavailable", None
-    if target.internet_service_id is None:
-        return "Invalid ID", target
-    return "Resolved", target
-
-
-def resolve_scoped_reference(
-    index: ReferenceIndex, *, kind: ReferenceKind, vdom: str, name: str | None
-) -> tuple[str, Any | None]:
-    if not name:
-        return "Not configured", None
-    if vdom is None:
-        return "Scope unverified", None
-    if (kind, vdom, name) in index.duplicate_keys:
-        return "Ambiguous", None
-    target = index.get(kind, vdom=vdom, name=name)
-    return ("Resolved", target) if target is not None else ("Missing", None)
-
-def resolve_auth_schemes(index: ReferenceIndex, rule) -> dict[str, str]:
-    return {
-        field: resolve_scoped_reference(
-            index, kind=ReferenceKind.AUTH_SCHEME, vdom=rule.vdom, name=getattr(rule, field),
-        )[0]
-        for field in ("active_auth_method", "sso_auth_method") if getattr(rule, field)
-    }
-
-def resolve_switch_8021x_refs(index: ReferenceIndex, policy) -> dict[str, Any]:
-    if policy.vdom is None:
-        return {"user_groups": {name: "Scope not established" for name in policy.user_group},
-                "vlans": {name: "Scope not established" for name in (policy.guest_vlan, policy.auth_fail_vlan, policy.authserver_timeout_vlan) if name}}
-    def resolve(kind, name):
-        status, target = resolve_scoped_reference(index, kind=kind, vdom=policy.vdom, name=name)
-        if status == "Missing":
-            return "Missing from source (backup may be incomplete)"
-        if kind == ReferenceKind.INTERFACE and status == "Resolved" and not (getattr(target, "vlanid", None) is not None or getattr(target, "type", None) == "vlan"):
-            return "Target type not verified"
-        return status
-    return {"user_groups": {name: resolve(ReferenceKind.USER_GROUP, name) for name in policy.user_group},
-            "vlans": {name: resolve(ReferenceKind.INTERFACE, name) for name in (policy.guest_vlan, policy.auth_fail_vlan, policy.authserver_timeout_vlan) if name}}
-
-def resolve_proxy_address_refs(index: ReferenceIndex, policy) -> dict[str, Any]:
-    def resolve(name, kinds):
-        if policy.vdom is None:
-            return "Scope not established"
-        results = [resolve_scoped_reference(index, kind=kind, vdom=policy.vdom, name=name)[0] for kind in kinds]
-        if "Ambiguous" in results or results.count("Resolved") > 1:
-            return "Ambiguous"
-        if "Resolved" in results or index.resolve_any(vdom=policy.vdom, name=name, kinds=kinds):
-            return "Resolved"
-        return "Missing from source (backup may be incomplete)"
-    src_kinds = (ReferenceKind.ADDRESS, ReferenceKind.ADDRESS_GROUP, ReferenceKind.PROXY_ADDRESS)
-    dst_kinds = (*src_kinds, ReferenceKind.VIP, ReferenceKind.VIP_GROUP)
-    return {"srcaddr": {name: resolve(name, src_kinds) for name in policy.srcaddr},
-            "dstaddr": {name: resolve(name, dst_kinds) for name in policy.dstaddr}}
-
-def index_dns_domain_filter_tables(config: FortiGateConfig) -> dict[tuple[str, int | None], list[Any]]:
-    tables: dict[tuple[str, int | None], list[Any]] = {}
-    for item in config.security.dns_domain_filter_tables:
-        scope = reference_scope_for(item)
+    def add(
+        self,
+        kind: ReferenceKind,
+        *,
+        vdom: str | None,
+        name: str,
+        target: Any,
+        scope: FGSourceScope | None = None,
+        parent: FGSourceIdentity | None = None,
+        target_identity: FGSourceIdentity | None = None,
+    ) -> None:
+        scope = scope or source_scope("vdom", vdom)
+        if scope.kind == "unknown" or not name:
+            return
+        identity = target_identity if target_identity is not None else _source_identity(target)
+        key = ReferenceKey(scope, kind, name, parent)
+        candidate = ReferenceCandidate(target, identity)
+        self._candidates_by_key.setdefault(key, []).append(candidate)
+        name_key = (scope, kind, name)
+        name_candidates = self._candidates_by_name.setdefault(name_key, [])
+        if name_candidates:
+            label = scope.vdom if scope.kind == "vdom" else "global"
+            self._duplicates.append(DuplicateObject(kind=kind, vdom=label, name=name))
+        name_candidates.append(candidate)
+        self._candidate_occurrences.append((key, candidate))
         if scope.kind == "vdom":
-            tables.setdefault((scope.vdom, item.id), []).append(item)
-    return tables
+            self._vdom_kinds.add(kind)
 
-def resolve_dns_domain_filter_table(
-    config: FortiGateConfig, *, vdom: str, table_id: int | None,
-    tables: dict[tuple[str, int | None], list[Any]] | None = None,
-) -> tuple[str, Any | None]:
-    if table_id is None:
-        return "Not configured", None
-    if tables is None:
-        tables = index_dns_domain_filter_tables(config)
-    if vdom is None:
-        return "Scope unverified", None
-    matches = tables.get((vdom, table_id), ())
-    if not matches:
-        return "Missing", None
-    if len(matches) > 1:
-        return "Ambiguous", None
-    return "Resolved", matches[0]
+    def iter_candidates(self) -> Iterator[tuple[ReferenceKey, ReferenceCandidate]]:
+        """Iterate every candidate occurrence in registration order."""
+        return iter(self._candidate_occurrences)
+
+    def iter_visible_candidates(self) -> Iterator[tuple[ReferenceKey, Any]]:
+        """Iterate the first target for each visible scope/kind/name in registration order."""
+        for (scope, kind, name), candidates in self._candidates_by_name.items():
+            if candidates:
+                yield ReferenceKey(scope, kind, name), candidates[0].target
+
+    def iter_visible_keys(self) -> Iterator[ReferenceKey]:
+        for key, _ in self.iter_visible_candidates():
+            yield key
+
+    def iter_duplicates(self) -> Iterator[DuplicateObject]:
+        """Iterate one duplicate record per repeated candidate occurrence."""
+        return iter(self._duplicates)
+
+    def has_kind(self, kind: ReferenceKind) -> bool:
+        return kind in self._vdom_kinds
+
+    def has_duplicate(
+        self,
+        kind: ReferenceKind,
+        *,
+        scope: FGSourceScope,
+        name: str,
+        parent: FGSourceIdentity | None = None,
+    ) -> bool:
+        return len(self._candidates_for(kind, scope=scope, name=name, parent=parent)) > 1
+
+    def candidates(
+        self,
+        kind: ReferenceKind,
+        *,
+        scope: FGSourceScope,
+        name: str,
+        parent: FGSourceIdentity | None = None,
+    ) -> tuple[ReferenceCandidate, ...]:
+        """Return all occurrences for a visible name, or for one exact parent."""
+        return self._candidates_for(kind, scope=scope, name=name, parent=parent)
+
+    def _candidates_for(
+        self,
+        kind: ReferenceKind,
+        *,
+        scope: FGSourceScope,
+        name: str,
+        parent: FGSourceIdentity | None = None,
+    ) -> tuple[ReferenceCandidate, ...]:
+        if parent is not None:
+            return tuple(self._candidates_by_key.get(ReferenceKey(scope, kind, name, parent), ()))
+        return tuple(self._candidates_by_name.get((scope, kind, name), ()))
+
+    def lookup(
+        self,
+        kind: ReferenceKind,
+        *,
+        scope: FGSourceScope,
+        name: str,
+        parent: FGSourceIdentity | None = None,
+    ) -> tuple[str, Any | None]:
+        """Return the exact-scope status and unique target, without built-ins."""
+        if scope.kind == "unknown":
+            return ResolutionStatus.SCOPE_UNVERIFIED.value, None
+        candidates = tuple(
+            candidate for candidate in self._candidates_for(kind, scope=scope, name=name, parent=parent)
+            if candidate.target is not None
+        )
+        if len(candidates) > 1:
+            return ResolutionStatus.AMBIGUOUS.value, None
+        if candidates:
+            return ResolutionStatus.RESOLVED.value, candidates[0].target
+        return ResolutionStatus.MISSING.value, None
+
+    def resolve(
+        self,
+        *,
+        scope: FGSourceScope,
+        name: str,
+        kinds: Iterable[ReferenceKind],
+        parent: FGSourceIdentity | None = None,
+    ) -> ReferenceResolution:
+        """Return the canonical typed result for one or more allowed kinds."""
+        from .resolver import resolve_reference
+
+        return resolve_reference(
+            self,
+            scope=scope,
+            name=name,
+            kinds=tuple(kinds),
+            parent=parent,
+            resolution_type=ReferenceResolution,
+            status_type=ResolutionStatus,
+        )
+
+    def get(
+        self,
+        kind: ReferenceKind,
+        *,
+        vdom: str | None,
+        name: str,
+        parent: FGSourceIdentity | None = None,
+    ) -> Any | None:
+        return self.lookup(kind, scope=source_scope("vdom", vdom), name=name, parent=parent)[1]
+
+    def resolve_any(
+        self,
+        *,
+        vdom: str | None,
+        name: str,
+        kinds: Iterable[ReferenceKind],
+        parent: FGSourceIdentity | None = None,
+    ) -> ResolvedReference | None:
+        return self.resolve_any_in_scope(
+            scope=source_scope("vdom", vdom), name=name, kinds=kinds, parent=parent,
+        )
+
+    def resolve_any_in_scope(
+        self,
+        *,
+        scope: FGSourceScope,
+        name: str,
+        kinds: Iterable[ReferenceKind],
+        parent: FGSourceIdentity | None = None,
+    ) -> ResolvedReference | None:
+        resolution = self.resolve(scope=scope, name=name, kinds=kinds, parent=parent)
+        if resolution.status is not ResolutionStatus.RESOLVED or resolution.kind is None:
+            return None
+        return ResolvedReference(
+            resolution.kind,
+            scope.vdom,
+            name,
+            resolution.target,
+            resolution.predefined,
+        )

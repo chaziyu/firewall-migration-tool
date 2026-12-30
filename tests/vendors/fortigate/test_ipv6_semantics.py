@@ -95,7 +95,7 @@ def test_vip6_and_vipgrp6_keep_separate_namespaces():
     index = build_reference_index(config)
     assert index.get(ReferenceKind.VIP, vdom="root", name="same") is config.nat.vips[0]
     assert index.get(ReferenceKind.VIP6, vdom="root", name="same") is ipv6_vips(config)[0]
-    assert not index.duplicates
+    assert not tuple(index.iter_duplicates())
     assert [(item.source_field, item.reference) for item in collect_broken_references(config)] == [
         ("members", "missing-v6")
     ]

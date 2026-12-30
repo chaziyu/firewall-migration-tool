@@ -46,6 +46,31 @@ def build_sdwan_settings_index(sdwan: FGSDWANSettings) -> SDWANSettingsIndex:
     )
 
 
+def resolve_sdwan_service_sla(
+    sdwan: FGSDWANSettings,
+    sla: FGSDWANHealthCheckSLA,
+    *,
+    index: SDWANSettingsIndex | None = None,
+) -> tuple[str, FGSDWANHealthCheckSLA | None]:
+    """Resolve a service SLA selector inside its owning SD-WAN settings."""
+    if not sla.health_check:
+        return "Missing health check", None
+    settings_index = index if index is not None else build_sdwan_settings_index(sdwan)
+    health_checks = settings_index.health_checks_by_name.get(sla.health_check, ())
+    if not health_checks:
+        return "Missing health check", None
+    if len(health_checks) > 1:
+        return "Ambiguous health check", None
+    if sla.id is None:
+        return "Missing target ID", None
+    targets = settings_index.sla_targets_by_parent_and_id.get((id(health_checks[0]), sla.id), ())
+    if not targets:
+        return "Missing target", None
+    if len(targets) > 1:
+        return "Ambiguous target", None
+    return "Resolved", targets[0]
+
+
 def resolve_sdwan_member_zone(
     sdwan: FGSDWANSettings, member: FGSDWANMember,
     *, index: SDWANSettingsIndex | None = None,
@@ -88,4 +113,5 @@ __all__ = [
     "SDWANSettingsIndex",
     "build_sdwan_settings_index",
     "resolve_sdwan_member_zone",
+    "resolve_sdwan_service_sla",
 ]

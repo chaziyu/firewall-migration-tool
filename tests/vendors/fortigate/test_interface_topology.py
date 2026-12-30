@@ -8,7 +8,7 @@ from fwmigrate.vendors.fortigate.model.network.sdwan import FGSDWANSettings, FGS
 from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.model.network.zone import FGZone
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
-from fwmigrate.vendors.fortigate.relationships.interface_topology import build_interface_topology
+from fwmigrate.vendors.fortigate.relationships.topology.interfaces import build_interface_topology
 from fwmigrate.vendors.fortigate.relationships.references import build_reference_index
 from fwmigrate.vendors.fortigate.validation.validator import validate_config
 
@@ -207,9 +207,14 @@ end
         class CountingReferences:
             def __init__(self, wrapped):
                 self.wrapped = wrapped
-                self.duplicates = wrapped.duplicates
-                self.duplicate_keys = wrapped.duplicate_keys
                 self.get_calls = 0
+
+            def iter_duplicates(self):
+                return self.wrapped.iter_duplicates()
+
+            def resolve(self, **kwargs):
+                self.get_calls += 1
+                return self.wrapped.resolve(**kwargs)
 
             def get(self, kind, *, vdom, name):
                 self.get_calls += 1

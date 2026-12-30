@@ -122,7 +122,7 @@ end
     assert tenant_tables[0].id == root_tables[0].id
     profile = config.security.dns_filter_profiles[0]
     assert profile.domain_filter_table == 12
-    from fwmigrate.vendors.fortigate.relationships.references import resolve_dns_domain_filter_table
+    from fwmigrate.vendors.fortigate.relationships.references.dns import resolve_dns_domain_filter_table
     assert resolve_dns_domain_filter_table(config, vdom="root", table_id=12) == ("Resolved", root_tables[0])
     assert resolve_dns_domain_filter_table(config, vdom="tenant", table_id=12) == ("Resolved", tenant_tables[0])
     root_ssl = next(item for item in config.security.ssl_ssh_profiles if item.vdom == "root")

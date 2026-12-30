@@ -5,10 +5,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Callable
 
 from ...model.config import FortiGateConfig
-from .models import (
-    BrokenReference,
-    ReferenceIndex,
-)
+from .index import ReferenceIndex
+from .models import BrokenReference
 
 if TYPE_CHECKING:
     from ..dependencies import RelationshipContext

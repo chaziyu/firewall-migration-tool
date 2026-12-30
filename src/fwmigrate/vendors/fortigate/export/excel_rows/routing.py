@@ -15,11 +15,9 @@ from ...report_values import policy_positions
 from ...model.routing.static_route import static_route_report_values
 from typing import TYPE_CHECKING, Any, Iterator, Sequence
 
-from ...relationships.references import (
-    resolve_internet_service_name,
-    resolve_sdwan_service_sla,
-)
-from ...relationships.sdwan import sdwan_health_values, sdwan_member_values, sdwan_rule_values, sdwan_topology_rows
+from ...relationships.references.internet_service import resolve_internet_service_name
+from ...relationships.topology.sdwan import resolve_sdwan_service_sla
+from ...report_values import sdwan_health_values, sdwan_member_values, sdwan_rule_values, sdwan_topology_rows
 from ..excel_common import (
     _add_analysis_status,
     _additional_settings,

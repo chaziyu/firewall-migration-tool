@@ -150,7 +150,7 @@ class ReferenceSemanticsTest(unittest.TestCase):
             vpn={"ipsec_phase1": [FGIPsecPhase1(name="VPN1")]},
         )
 
-        self.assertFalse(build_reference_index(config).duplicates)
+        self.assertFalse(tuple(build_reference_index(config).iter_duplicates()))
 
     def test_ipv4_and_ipv6_namespaces_are_independent(self):
         config = FortiGateConfig(
@@ -173,9 +173,10 @@ class ReferenceSemanticsTest(unittest.TestCase):
 
         self.assertIsNotNone(index.get(ReferenceKind.ADDRESS, vdom="root", name="all"))
         self.assertIsNotNone(index.get(ReferenceKind.ADDRESS6, vdom="root", name="all"))
-        self.assertEqual(1, sum(item.kind == ReferenceKind.ADDRESS for item in index.duplicates))
-        self.assertEqual(1, sum(item.kind == ReferenceKind.ADDRESS6 for item in index.duplicates))
-        self.assertFalse(any(item.name == "shared" for item in index.duplicates))
+        duplicates = tuple(index.iter_duplicates())
+        self.assertEqual(1, sum(item.kind == ReferenceKind.ADDRESS for item in duplicates))
+        self.assertEqual(1, sum(item.kind == ReferenceKind.ADDRESS6 for item in duplicates))
+        self.assertFalse(any(item.name == "shared" for item in duplicates))
 
     def test_policy_address_references_use_the_matching_family(self):
         config = FortiGateConfig(
@@ -252,7 +253,7 @@ class ReferenceSemanticsTest(unittest.TestCase):
         ])
         duplicates = build_reference_index(FortiGateConfig(system={"admin_profiles": [
             FGAdminProfile(name="duplicate"), FGAdminProfile(name="duplicate")
-        ]})).duplicates
+        ]})).iter_duplicates()
         self.assertEqual([ReferenceKind.ADMIN_PROFILE], [item.kind for item in duplicates])
 
     def test_builtin_ips_sensors_resolve_implicitly(self):
@@ -447,7 +448,7 @@ class Phase2SemanticTest(unittest.TestCase):
 
     def test_scoped_isdb_resolves_without_root_fallback(self):
         from fwmigrate.vendors.fortigate.model.objects.internet_service import FGInternetServiceName
-        from fwmigrate.vendors.fortigate.relationships.references import resolve_internet_service_name
+        from fwmigrate.vendors.fortigate.relationships.references.internet_service import resolve_internet_service_name
 
         config = FortiGateConfig(
             objects={

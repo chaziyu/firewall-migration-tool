@@ -1,7 +1,7 @@
 ﻿"""Regression coverage for omitted FortiOS SD-WAN zones."""
 
 from fwmigrate.vendors.fortigate.model.network.sdwan import FGSDWANSettings, FGSDWANMember, FGSDWANZone
-from fwmigrate.vendors.fortigate.relationships.sdwan import resolve_sdwan_member_zone
+from fwmigrate.vendors.fortigate.relationships.topology.sdwan import resolve_sdwan_member_zone
 
 
 def test_default_membership_preserves_raw_source():
@@ -31,7 +31,7 @@ def test_explicit_and_invalid_zone_membership():
 
 def test_sdwan_shared_semantics_preserve_order_and_multiple_targets():
     from fwmigrate.vendors.fortigate.model.network.sdwan import FGSDWANHealthCheck, FGSDWANHealthCheckSLA, FGSDWANService
-    from fwmigrate.vendors.fortigate.relationships.sdwan import (
+    from fwmigrate.vendors.fortigate.report_values import (
         sdwan_health_values, sdwan_rule_values,
     )
 
@@ -57,7 +57,7 @@ def test_sdwan_topology_restricts_to_network_connectivity():
     from fwmigrate.vendors.fortigate.derived import build_derived_views
     from fwmigrate.vendors.fortigate.model.network.sdwan import FGSDWANHealthCheck, FGSDWANService
     from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
-    from fwmigrate.vendors.fortigate.relationships.sdwan import sdwan_topology_rows
+    from fwmigrate.vendors.fortigate.report_values import sdwan_topology_rows
 
     sdwan = FGSDWANSettings(
         zones=[FGSDWANZone(name="internet"), FGSDWANZone(name="empty")],
@@ -86,7 +86,7 @@ def test_sdwan_topology_nested_vlan_pppoe_ipsec_aggregate_and_multivdom():
     from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
     from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
     from fwmigrate.vendors.fortigate.model.vpn.ipsec import FGIPsecPhase1
-    from fwmigrate.vendors.fortigate.relationships.sdwan import sdwan_topology_rows
+    from fwmigrate.vendors.fortigate.report_values import sdwan_topology_rows
 
     config = FortiGateConfig(
         network={

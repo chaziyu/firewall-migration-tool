@@ -4,6 +4,7 @@ from fwmigrate.vendors.fortigate.model._collections import COLLECTION_DOMAINS, c
 from ipaddress import IPv4Address
 
 from fwmigrate.vendors.fortigate.relationships.references import ReferenceIndex, ReferenceKind
+from fwmigrate.vendors.fortigate.model.common.scope import source_scope
 from fwmigrate.vendors.fortigate.transform.effective_values import effective_value
 
 
@@ -66,7 +67,6 @@ def vip_policy_consumers(source, derived):
                     index.add(kind, vdom=item.vdom or "root", name=item.name, target=item)
     consumers = {}
     kinds = (ReferenceKind.VIP, ReferenceKind.VIP_GROUP)
-    duplicates = {(item.vdom, item.name) for item in index.duplicates if item.kind in kinds}
     for policy in source.firewall.firewall_policies:
         vdom = policy.vdom or "root"
         found, warnings, groups = {}, [], {}
@@ -77,7 +77,10 @@ def vip_policy_consumers(source, derived):
             if name in path:
                 warnings.append(f"circular VIP-group reference {name!r}")
                 continue
-            if (vdom, name) in duplicates or all(index.get(kind, vdom=vdom, name=name) is not None for kind in kinds):
+            if any(
+                index.has_duplicate(kind, scope=source_scope("vdom", vdom), name=name)
+                for kind in kinds
+            ) or all(index.get(kind, vdom=vdom, name=name) is not None for kind in kinds):
                 warnings.append(f"ambiguous VIP reference {name!r}")
             reference = index.resolve_any(vdom=vdom, name=name, kinds=kinds)
             if reference is None:

@@ -6,12 +6,13 @@ This document tracks ownership boundaries and temporary module aliases during th
 
 | Responsibility | Canonical module | Current role |
 |---|---|---|
-| Reference contracts, candidate index and compatibility projections | `relationships/references/models.py` | Owns `ReferenceKey`, typed result/status contracts and the candidate store; legacy views remain for identified consumers. |
+| Reference contracts | `relationships/references/models.py` | Owns `ReferenceKey`, candidate and resolution result/status contracts. |
+| Scoped candidate index | `relationships/references/index.py` | Owns one insertion-ordered candidate store, duplicate outcomes and typed/legacy lookup adapters; no parallel object maps. |
 | Ownership and reference visibility | `relationships/references/scope.py` | Canonical `reference_scope_for()` and `owned_vdom()` implementations. |
 | Typed resolution | `relationships/references/resolver.py` | Resolves by exact scope, allowed kinds and optional parent identity. |
 | FortiOS predefined references | `relationships/references/predefined.py` | Recognizes current built-in selectors and service catalogue entries. |
 | Candidate registration | `relationships/references/registration.py` | Canonical registration path for typed collections, family-aware targets, SD-WAN children and managed-switch aliases/ports. |
-| Compatibility entry point and domain-specific resolvers | `relationships/references/index.py` | Re-exports the canonical builder and retains feature-specific resolver adapters. |
+| Feature-specific reference selectors | `relationships/references/ipam.py`, `references/dns.py`, `references/internet_service.py`, `references/rules/` | Keep IPAM, DNS, Internet Service, authentication, proxy and switch semantics with their owning domains. |
 | Ordered reference occurrence orchestration and records | `relationships/references/occurrences.py`, `references/rules/common.py` | The orchestrator preserves legacy domain order; the shared builder records raw names, source/parent evidence, scope, kinds and rule conditions. |
 | Domain reference rules | `relationships/references/rules/` | Explicit network, object, NAT, firewall, security, identity, automation, routing, VPN, SD-WAN, wireless, switching and system rules own conditional and specialized references. |
 | Analysis-scoped relationship context | `relationships/dependencies.py` | Owns typed resolution memoization, direct forward/reverse access and lazy native graph views. |
@@ -19,23 +20,20 @@ This document tracks ownership boundaries and temporary module aliases during th
 | Broken-reference findings | `relationships/references/broken.py` | Projects unresolved canonical occurrence outcomes to the existing `BrokenReference` contract and invokes the compatibility callback in occurrence order. |
 | Interface and VPN topology | `relationships/topology/interfaces.py` | Moved mechanically in R2. |
 | Managed-switch topology | `relationships/topology/managed_switches.py` | Moved mechanically in R2. |
-| SD-WAN topology and parent-scoped selector indexes | `relationships/topology/sdwan.py` | Resolves member zones from a per-settings index; member/rule/health/topology row formatters remain in `relationships/sdwan.py` until R9. |
-| FSSO-to-user-group-to-policy evidence | `relationships/identity.py` | Moved from `derived.py` in R2. |
+| SD-WAN topology and parent-scoped selector indexes | `relationships/topology/sdwan.py` | Resolves member zones and parent-scoped service SLA selectors from one per-settings index. |
+| SD-WAN report values and rows | `report_values.py` | Projects member, rule, health-check and topology display values from shared topology indexes. |
+| FSSO and administrator group evidence | `relationships/identity.py` | Owns FSSO consumer evidence and administrator remote-group resolution. |
 | Derived-view orchestration and public contract | `derived.py` | Builds and exposes the existing `DerivedViews` fields. |
 
 The intended import direction is model/common → relationship contracts and rules → topology and derived projections → report consumers. Relationship modules do not import Web or Excel builders. `where_used.py` and `policy_lookup.py` retain their separate graph semantics until R5/R9 prove equivalence.
 
-## Temporary compatibility exports
+## R9 retirement status
 
-The following old paths are thin imports of the canonical implementation. They contain no duplicate logic and stay callable until the R9 consumer audit:
+R9 removed the old FortiGate topology module paths and the mixed-responsibility `relationships/sdwan.py`. SD-WAN display helpers now live in `report_values.py`; member-zone and service-SLA decisions live in `relationships/topology/sdwan.py`. `relationships/references/index.py` is the candidate store only. Scope helpers are imported from `references/scope.py`, and IPAM, DNS, Internet Service, authentication, proxy and switch selectors live with their feature owners.
 
-- `relationships/interface_topology.py` → `relationships/topology/interfaces.py`
-- `relationships/managed_switch_topology.py` → `relationships/topology/managed_switches.py`
-- `relationships/sdwan.py:resolve_sdwan_member_zone` → `relationships/topology/sdwan.py`
+`ReferenceIndex` no longer exposes the parallel `.objects`, `.scoped_objects`, `.duplicates`, `.duplicate_keys` or `.scoped_duplicates` projections. Consumers use candidate iteration, `has_kind()`, `has_duplicate()` and `iter_duplicates()`. The benchmark serializer keeps a transient historical projection in `scripts/benchmarks/reporting_parity.py` so the R1 semantic snapshot continues to compare the same visible candidates and duplicate occurrences. It does not create persistent compatibility state in the application.
 
-`derived.py` continues to expose the imported `FSSOGroupEvidence` class name for source compatibility; the builder is now owned by `relationships/identity.py`.
-
-`relationships/references/models.py` continues to re-export `reference_scope_for()` and `owned_vdom()` for older imports. Internal callers use `relationships/references/scope.py`. `ReferenceIndex.objects`, `scoped_objects`, `duplicate_keys`, `scoped_duplicates` and `duplicates` remain compatibility projections for the current index, broken-reference and validation consumers; canonical resolution reads the key-to-candidate maps. Their stable snapshot fields remain unchanged.
+The package entry point intentionally keeps the public candidate builder, contract classes and broken-reference collector. Report, conversion, application and analysis consumers use canonical feature modules for domain-specific lookups.
 
 ## Phase record
 
@@ -57,3 +55,7 @@ The following old paths are thin imports of the canonical implementation. They c
   Against R1, direct resolution, broken projection, interface topology and managed-switch topology medians improved in all four mixed scales. Candidate registration increased from 0.343/0.590/0.712/1.216 ms to 0.726/0.917/1.354/2.344 ms pooled. Profiling attributes that small absolute cost to `ReferenceIndex.add()` maintaining the canonical candidate maps plus temporary compatibility projections; R9 owns retiring those projections and will remeasure registration. VIP projection increases are small in absolute terms (under 0.1 ms in the largest case). Warm Web projection medians are lower at 1x, 2x and 4x; at 8x the two current runs measured 40.617 and 43.778 ms versus 38.402 ms in R1. This high-scale report difference is recorded as a follow-up measurement, with raw samples showing host noise; it is not hidden by the faster FSSO stage. Peak RSS was 65.0/67.0/70.0/77.0 MiB versus R1 70.0/70.8/72.7/76.3 MiB; native graph memory matched R1 at each scale. Python traced heap is recorded separately. Browser heap metrics are unavailable in this host benchmark; WASM/browser checks remain R10 requirements.
 
   `association_verified()` has no internal callers in this repository. Its scoped conservative walk was left unchanged after the R5 review because replacing its duplicate/cycle/interface proof semantics without a consumer workload would be speculative; its existing cache uses weak configuration ownership. `where_used` and policy lookup retain distinct raw-group selector semantics and do not share a graph with different edges. Dense managed-switch rows remain output-sensitive, and this measurement claims configured source evidence only, not live links or traffic reachability.
+
+- **R9 — implementation complete; performance gate pending:** All internal FortiGate consumers have migrated off the legacy candidate projections and scope re-exports. Rule presence gates use `has_kind()`, duplicate-sensitive reports and conversions use `has_duplicate()`, and snapshot/benchmark tooling iterates canonical visible candidates and duplicate occurrences. Administrator remote groups now resolve from the candidate store. DNS, Internet Service, auth-scheme, switch 802.1X and proxy selectors moved out of `references/index.py`; SD-WAN SLA resolution moved to `topology/sdwan.py`. The topology compatibility files and `relationships/sdwan.py` were deleted after migrating their tests and callers. `DerivedViews` retains its fields, while the incidental `derived.FSSOGroupEvidence` alias was removed.
+
+  Existing derived context is passed into NAT’s SD-WAN zone lookup, and Excel SSL/SSH exemptions reuse `DerivedViews.references`. Standalone builders still create one short-lived context/index when no analysis is supplied. The FortiGate gate passed (581 tests, 21 subtests), and R1’s extraction and relationship snapshots matched. Conversion, application, analysis, source-reporting and cache lifecycle suites passed (468 tests total). Ruff and compileall passed. Documentation audit checked 58 Markdown files and 145 local links with no issues. Backend structure audit found no parse errors or FortiGate relationship-layer cycle witnesses. The R8 registration regression is being remeasured after removing compatibility projections; R9 remains open until the samples are recorded.

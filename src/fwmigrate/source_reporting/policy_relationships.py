@@ -1,6 +1,7 @@
 """Read-only, selected-record projection of scoped vendor references."""
 
 from collections import Counter, defaultdict
+from fwmigrate.vendors.fortigate.model.common.scope import source_scope
 
 from fwmigrate.vendors.fortigate.transform.address_families import (
     ipv4_ip_pools,
@@ -87,7 +88,10 @@ def _fg_resolve(index, owner, name, kinds):
         return "unverified", None, "VDOM not reported"
     scope = owner.vdom
     matches = [kind for kind in kinds if index.get(kind, vdom=scope, name=name) is not None]
-    if len(matches) > 1 or any((kind, scope, name) in index.duplicate_keys for kind in matches):
+    if len(matches) > 1 or any(
+        index.has_duplicate(kind, scope=source_scope("vdom", scope), name=name)
+        for kind in matches
+    ):
         return "ambiguous", None, "Multiple definitions in this VDOM"
     hit = index.resolve_any(vdom=scope, name=name, kinds=kinds)
     if hit is None:

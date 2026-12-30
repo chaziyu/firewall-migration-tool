@@ -10,7 +10,9 @@ from pydantic import BaseModel
 from fwmigrate.extraction.models import aggregate_record_status
 from fwmigrate.extraction.diagnostics import ExtractionEvidence, aggregate_diagnostics, classify_extraction
 
-from ..relationships.references import ReferenceKind, resolve_scoped_reference, resolve_dns_domain_filter_table, ReferenceIndex
+from ..relationships.references import ReferenceIndex, ReferenceKind
+from ..relationships.references.dns import resolve_dns_domain_filter_table
+from ..relationships.references.resolver import resolve_scoped_reference
 from ..model.config import FortiGateConfig
 from ..validation.index import ValidationIssueIndex
 from ..security.extraction import (

@@ -11,7 +11,7 @@ from fwmigrate.vendors.fortigate.transform.address_families import (
 
 from .dependencies import RelationshipContext, build_relationship_context
 from .references import ReferenceKind
-from .references.models import owned_vdom
+from .references.scope import owned_vdom
 
 
 def vip_policy_references(config, references, relationship_context: RelationshipContext | None = None):

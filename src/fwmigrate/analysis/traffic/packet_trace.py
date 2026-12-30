@@ -20,7 +20,7 @@ from fwmigrate.analysis.traffic.route_lookup import (
 from fwmigrate.vendors.cisco_asa.derived import ASADerivedViews
 from fwmigrate.vendors.cisco_asa.model.source import CiscoASAConfig
 from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
-from fwmigrate.vendors.fortigate.relationships.references.models import owned_vdom
+from fwmigrate.vendors.fortigate.relationships.references.scope import owned_vdom
 from fwmigrate.vendors.fortigate.exposure_context import ExposureContext
 from fwmigrate.vendors.fortigate.transform.nat import nat_modes
 from fwmigrate.vendors.palo_alto.model.source import PANOSConfig

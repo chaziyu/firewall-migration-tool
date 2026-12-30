@@ -44,7 +44,7 @@ def enumerate_profile_groups(builder: ReferenceOccurrenceBuilder) -> None:
             ("dlp_profile", ReferenceKind.DLP_PROFILE),
         ):
             val = getattr(group, field, None)
-            if val and (index.objects.get(kind) or kind == ReferenceKind.DLP_PROFILE):
+            if val and (index.has_kind(kind) or kind == ReferenceKind.DLP_PROFILE):
                 check(
                     source_kind="profile_group",
                     vdom=group.vdom,

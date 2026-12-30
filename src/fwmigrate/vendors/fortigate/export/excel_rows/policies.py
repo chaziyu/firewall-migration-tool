@@ -8,13 +8,14 @@ from typing import TYPE_CHECKING, Any, Iterator, Sequence
 from ...report_values import fctems_configuration_state, policy_decision, policy_nat_entries, policy_nat_review, policy_positions
 from ...relationships.references import (
     ReferenceKind,
-    build_reference_index,
+)
+from ...relationships.references.dns import (
     index_dns_domain_filter_tables,
     resolve_dns_domain_filter_table,
-    resolve_internet_service_name,
-    resolve_proxy_address_refs,
-    resolve_scoped_reference,
 )
+from ...relationships.references.internet_service import resolve_internet_service_name
+from ...relationships.references.resolver import resolve_scoped_reference
+from ...relationships.references.rules.firewall import resolve_proxy_address_refs
 from ..excel_common import (
     _VISIBLE_MODEL_FIELDS_BY_SHEET,
     _add_analysis_status,
@@ -479,7 +480,7 @@ def _ssl_ssh_protocol_rows(context, headers):
     return [{"Profile": profile.name, "Protocol": item.protocol, "Status": item.status, "Ports": item.ports, "Client Certificate": item.client_certificate, "Unsupported SSL Cipher": item.unsupported_ssl_cipher, "Unsupported SSL Negotiation": item.unsupported_ssl_negotiation, "Unsupported SSL Version": item.unsupported_ssl_version, "VDOM": profile.vdom} for profile in context.config.security.ssl_ssh_profiles for item in profile.protocols]
 
 def _ssl_ssh_exemption_rows(context, headers):
-    index = build_reference_index(context.config)
+    index = context.derived.references
     rows = []
     for profile in context.config.security.ssl_ssh_profiles:
         for item in profile.exemptions:

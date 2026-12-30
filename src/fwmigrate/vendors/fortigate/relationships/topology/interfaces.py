@@ -7,12 +7,10 @@ from ...model.config import FortiGateConfig
 
 from .sdwan import resolve_sdwan_member_zone
 from .context import TopologyBuildContext, build_topology_context
-from ..references import (
-    ReferenceIndex,
-    ReferenceKind,
-    build_reference_index,
-    resolve_scoped_reference,
-)
+from ..references.index import ReferenceIndex
+from ..references.models import ReferenceKind
+from ..references.registration import build_reference_index
+from ..references.resolver import resolve_scoped_reference
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,7 +96,7 @@ def build_interface_topology(
     topology_context = topology_context if topology_context is not None else build_topology_context(config)
     ambiguous_interface_keys = {
         (item.vdom, item.name)
-        for item in getattr(references, "duplicates", ())
+        for item in references.iter_duplicates()
         if item.kind == ReferenceKind.INTERFACE
     }
 
