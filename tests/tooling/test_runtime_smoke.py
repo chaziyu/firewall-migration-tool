@@ -33,10 +33,11 @@ def test_configuration_runtime(vendor, filename, source):
         preview = upload("/api/preview")
         assert preview.status_code == 200, preview.get_json()
         assert preview.get_json()["sections"]
-        with upload("/api/extract/excel", excel_profile="fast") as exported:
-            assert exported.status_code == 200
-            workbook = load_workbook(io.BytesIO(exported.data), read_only=True)
-            try:
-                assert "Summary" in workbook.sheetnames
-            finally:
-                workbook.close()
+        for profile in ("fast", "full"):
+            with upload("/api/extract/excel", excel_profile=profile) as exported:
+                assert exported.status_code == 200, (vendor, profile, exported.get_json())
+                workbook = load_workbook(io.BytesIO(exported.data), read_only=True)
+                try:
+                    assert "Summary" in workbook.sheetnames
+                finally:
+                    workbook.close()
