@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getDesktopApi } from '../bridge'
 import type { DesktopUpdateCheckResult } from '../contracts'
+import { cancelDesktopUpdate, checkDesktopUpdate, downloadDesktopUpdate, installDesktopUpdate } from './updateApi'
 
 type Release = DesktopUpdateCheckResult
 type State =
@@ -45,9 +46,8 @@ export function useUpdater() {
     manualCheck.current = manual
     transition({ phase: 'checking', release: previous.release })
     try {
-      const api = getDesktopApi()
-      if (!api?.update_check) throw new Error('Native updater unavailable')
-      const release = await api.update_check()
+      const release = await checkDesktopUpdate()
+      if (!release) throw new Error('Native updater unavailable')
       if (!release.checked) throw new Error(release.error || 'Update check failed')
       transition(release.update_available ? { phase: 'available', release } : { phase: 'up-to-date', release })
     } catch (error) {
@@ -61,11 +61,9 @@ export function useUpdater() {
     const release = previous.release
     transition({ phase: 'downloading', release, progress: 0 })
     try {
-      const api = getDesktopApi()
-      if (!api?.update_download) throw new Error('Native updater unavailable')
-      const result = await api.update_download()
-      if (!result.ok || !result.staged || !result.attempt_id) {
-        throw new Error(result.error || 'The native updater could not stage this release.')
+      const result = await downloadDesktopUpdate()
+      if (!result?.ok || !result.staged || !result.attempt_id) {
+        throw new Error(result?.error || 'The native updater could not stage this release.')
       }
       transition({ phase: 'ready', release, attemptId: result.attempt_id, message: result.message })
     } catch (error) {
@@ -75,7 +73,7 @@ export function useUpdater() {
 
   const cancel = useCallback(async () => {
     if (current.current.phase !== 'downloading') return
-    try { await getDesktopApi()?.update_cancel?.() } catch { /* Download reports its terminal result. */ }
+    try { await cancelDesktopUpdate() } catch { /* Download reports its terminal result. */ }
   }, [])
 
   const install = useCallback(async () => {
@@ -91,8 +89,8 @@ export function useUpdater() {
       const result = await response.json() as { success?: boolean; error?: string }
       if (!response.ok || !result.success) throw new Error(result.error || 'Could not prepare update.')
       admissionClosed = true
-      const handoff = await api.install_update(attemptId)
-      if (!handoff.ok) throw new Error(handoff.error || 'Native update handoff failed.')
+      const handoff = await installDesktopUpdate(attemptId)
+      if (!handoff?.ok) throw new Error(handoff?.error || 'Native update handoff failed.')
       transition({ phase: 'installing', release, attemptId, message: handoff.message })
     } catch (error) {
       if (admissionClosed) await fetch('/api/update/cancel-shutdown', { method: 'POST' }).catch(() => undefined)
