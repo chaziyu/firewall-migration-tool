@@ -11,6 +11,7 @@ import io
 import json
 import os
 import platform
+import re
 import sqlite3
 import statistics
 import subprocess
@@ -21,6 +22,7 @@ import time
 import tracemalloc
 import zipfile
 from pathlib import Path
+from importlib.metadata import distributions
 
 from scripts.benchmarks.reporting_parity import _digest, _sources, _value, _workbook
 
@@ -129,6 +131,19 @@ def _rss_bytes():
     return None
 
 
+def _installed_packages():
+    packages = {}
+    for distribution in distributions():
+        name = distribution.metadata.get("Name")
+        if not name:
+            continue
+        normalized = re.sub(r"[-_.]+", "-", name).casefold()
+        if normalized in {"firewall-migration-tool", "pip"}:
+            continue
+        packages[normalized] = f"{normalized}=={distribution.version}"
+    return sorted(packages.values())
+
+
 def _capture(reporter, analysis, plane):
     from fwmigrate.application.source.preview import DEFERRED_PREVIEW_SECTIONS_BY_VENDOR
     from fwmigrate.vendors.cisco_ftd.where_used import FTDSearchIndex
@@ -229,7 +244,8 @@ def capture(plane, repeat):
         "plane": plane, "revision": os.environ.get("BASELINE_REVISION") or subprocess.check_output(
             ["git", "rev-parse", "HEAD"], text=True).strip(),
         "environment": {"python": sys.version, "platform": platform.platform(),
-                        "native": _value(native_status()), "pythonhashseed": os.environ.get("PYTHONHASHSEED")},
+                        "native": _value(native_status()), "pythonhashseed": os.environ.get("PYTHONHASHSEED"),
+                        "packages": _installed_packages()},
         "archive_bytes": archive_bytes, "semantic": first, "repeat_stable": stable,
         "runs": runs, "warm_analysis_median_ms": statistics.median(r["analysis_ms"] for r in runs[1:]),
     }
@@ -254,6 +270,15 @@ def main():
         baseline = json.loads(args.compare.read_text(encoding="utf-8"))
         if baseline["plane"] != args.plane or not baseline["repeat_stable"]:
             raise ValueError("Comparison requires a stable baseline for the same plane")
+        environment_differences = [
+            key for key in sorted(result["environment"].keys() | baseline["environment"].keys())
+            if result["environment"].get(key) != baseline["environment"].get(key)
+        ]
+        if environment_differences:
+            raise ValueError(
+                "Comparison requires the same baseline environment; changed fields: "
+                + ", ".join(environment_differences)
+            )
         current, previous = result["semantic"], baseline["semantic"]
         changed = [key for key in sorted(current.keys() | previous.keys())
                    if key not in current or key not in previous or

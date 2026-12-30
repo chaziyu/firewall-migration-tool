@@ -1,0 +1,8029 @@
+{
+  "plane": "fdm",
+  "revision": "6a58b16ea76c0948b051ed0f49abbee6dca88479",
+  "environment": {
+    "python": "3.14.11 (main, Dec  9 2026, 00:29:10) [GCC 15.2.0]",
+    "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+    "native": {
+      "fwmigrate.sanitization._sanitize_native": {
+        "enabled": true,
+        "available": true,
+        "api_version": null,
+        "target": "native",
+        "build_info": null
+      },
+      "fwmigrate.analysis.objects._ip_native": {
+        "enabled": true,
+        "available": true,
+        "api_version": null,
+        "target": "native",
+        "build_info": null
+      },
+      "fwmigrate.source_reporting._fast_xlsx_native": {
+        "enabled": true,
+        "available": true,
+        "api_version": null,
+        "target": "native",
+        "build_info": null
+      }
+    },
+    "pythonhashseed": "0",
+    "packages": [
+      "annotated-types==0.9.0",
+      "bcrypt==5.1.0",
+      "blinker==1.9.0",
+      "certifi==2026.11.20",
+      "cffi==2.1.1",
+      "charset-normalizer==3.5.3",
+      "click==8.5.1",
+      "coverage==7.18.1",
+      "cryptography==51.0.1",
+      "et-xmlfile==2.0.0",
+      "execnet==2.1.2",
+      "flask==3.1.3",
+      "idna==3.22",
+      "iniconfig==2.3.1",
+      "invoke==3.0.3",
+      "itsdangerous==2.2.0",
+      "jinja2==3.1.6",
+      "lxml==6.2.1",
+      "markdown-it-py==4.4.0",
+      "markupsafe==3.0.4",
+      "mdurl==0.1.2",
+      "netmiko==4.8.0",
+      "ntc-templates==9.4.1",
+      "openpyxl==3.1.5",
+      "orjson==3.13.0",
+      "packaging==26.4",
+      "paramiko==5.1.0",
+      "pillow==13.0.0",
+      "pluggy==1.7.0",
+      "psutil==7.2.2",
+      "pycparser==3.12",
+      "pydantic-core==2.50.5",
+      "pydantic==2.14.4",
+      "pygments==2.21.1",
+      "pynacl==1.6.2",
+      "pyserial==3.5",
+      "pytest-cov==7.1.0",
+      "pytest-xdist==3.9.0",
+      "pytest==9.2.0",
+      "python-docx==1.2.0",
+      "pyyaml==6.0.5",
+      "reportlab==5.2.0",
+      "requests==2.34.2",
+      "rich==15.0.0",
+      "ruff==0.17.8",
+      "scp==0.16.2",
+      "setuptools==84.2.1",
+      "textfsm==2.1.2",
+      "typing-extensions==4.16.0",
+      "typing-inspection==0.4.5",
+      "tzdata==2026.6",
+      "urllib3==2.8.1",
+      "waitress==3.0.2",
+      "werkzeug==3.1.9"
+    ]
+  },
+  "archive_bytes": null,
+  "semantic": {
+    "config": {
+      "source_vendor": "cisco_ftd",
+      "source_product": "Cisco Firepower Threat Defense",
+      "version": null,
+      "cmi_enabled": null,
+      "management_ipv4": null,
+      "management_netmask": null,
+      "management_gateway": null,
+      "management_dns_servers": [],
+      "ssh_access_list": [],
+      "diagnostic_interface": null,
+      "interfaces": [],
+      "static_routes": [],
+      "management_settings": [],
+      "input_source_type": "fdm-rest-bundle",
+      "source_plane": "fdm-rest-bundle",
+      "source_metadata": {
+        "domain_id": "d1",
+        "domain_name": "Default",
+        "source": "fdm-rest-api",
+        "collection_states": {
+          "collection/parts": "known-empty",
+          "objects/networks": "present"
+        },
+        "collection": {
+          "status": "SUCCESS",
+          "parts": []
+        }
+      },
+      "snapshot_inventory": null,
+      "collection_metadata": {
+        "status": "SUCCESS",
+        "provided": true,
+        "parts": []
+      },
+      "network_addresses": [
+        {
+          "name": "LAN",
+          "source_id": "n1",
+          "source_plane": "fdm-rest-bundle",
+          "source_context": "fdm:Default",
+          "domain_id": "d1",
+          "device_id": null,
+          "explicit_fields": [
+            "value"
+          ],
+          "source_attributes": {
+            "provenance": "FDM REST",
+            "domain_id": "d1"
+          },
+          "raw_extra": {
+            "id": "n1",
+            "name": "LAN",
+            "value": "192.0.2.1"
+          },
+          "address_type": "Network",
+          "value": "192.0.2.1",
+          "description": null,
+          "fqdn_lookup_type": null,
+          "address_family": null,
+          "wildcard_mask": null,
+          "overridable": null,
+          "is_system_defined": null,
+          "owner_domain_id": null,
+          "owner_domain_name": null,
+          "override_metadata": null
+        }
+      ],
+      "network_address_overrides": [],
+      "network_groups": [],
+      "protocol_port_objects": [],
+      "port_object_groups": [],
+      "applications": [],
+      "sla_monitors": [],
+      "virtual_routers": [],
+      "policy_based_routes": [],
+      "ecmp_zones": [],
+      "certificates": [],
+      "certificate_maps": [],
+      "certificate_enrollments": [],
+      "address_pools": [],
+      "group_policies": [],
+      "s2s_ike_settings": [],
+      "s2s_ipsec_settings": [],
+      "s2s_advanced_settings": [],
+      "ra_vpn_ipsec_settings": [],
+      "ldap_attribute_maps": [],
+      "ra_vpn_load_balance_settings": [],
+      "ra_vpn_address_assignment_settings": [],
+      "secure_client_settings": [],
+      "ra_vpn_ipsec_crypto_maps": [],
+      "prefilter_policies": [],
+      "prefilter_rules": [],
+      "prefilter_default_actions": [],
+      "network_analysis_policies": [],
+      "inspector_configs": [],
+      "inspector_override_configs": [],
+      "variable_sets": [],
+      "url_categories": [],
+      "vlan_objects": [],
+      "security_zones": [],
+      "interface_groups": [],
+      "device_interfaces": [],
+      "source_interfaces": [],
+      "routes": [],
+      "access_control_policies": [],
+      "access_control_logging_settings": [],
+      "security_intelligence_policies": [],
+      "identity_policies": [],
+      "access_control_default_actions": [],
+      "access_policy_inheritance_settings": [],
+      "policy_assignments": [],
+      "nat_policies": [],
+      "time_ranges": [],
+      "intrusion_policies": [],
+      "intrusion_rule_groups": [],
+      "intrusion_rule_behaviors": [],
+      "intrusion_rule_overrides": [],
+      "file_policies": [],
+      "decryption_policies": [],
+      "dns_policies": [],
+      "fmc_user_roles": [],
+      "fmc_users": [],
+      "dhcp_servers": [],
+      "dhcp_relay_settings": [],
+      "realms": [],
+      "realm_user_groups": [],
+      "realm_users": [],
+      "local_realm_users": [],
+      "s2s_vpn_topologies": [],
+      "s2s_vpn_endpoints": [],
+      "ike_policies": [],
+      "ipsec_proposals": [],
+      "ra_vpn_policies": [],
+      "ra_vpn_connection_profiles": [],
+      "native_resources": [],
+      "unsupported_evidence": [
+        {
+          "source_path": "fdm/nat-policies",
+          "reason": "No NAT policy data in FDM bundle"
+        }
+      ]
+    },
+    "inventory": [
+      {
+        "domain": "cisco_ftd",
+        "domain_uid": null,
+        "domain_name": null,
+        "source_path": "fdm-rest-bundle/network-addresses",
+        "name": "LAN",
+        "source_id": "n1",
+        "source_record_id": "fdm-rest-bundle/domain=d1/network-addresses/id=n1",
+        "source_type": "network_address",
+        "source_context": "fdm:Default",
+        "commands": [],
+        "source_attributes": {
+          "source_plane": "fdm-rest-bundle",
+          "device_id": null,
+          "device_name": null,
+          "domain_id": "d1",
+          "explicit_fields": [
+            "value"
+          ],
+          "provenance": "FDM REST"
+        },
+        "source_references": [],
+        "children": [],
+        "status": "EXTRACTED",
+        "requires_manual_review": false,
+        "evidence_class": "configuration",
+        "notes": []
+      }
+    ],
+    "source_sections": [
+      {
+        "path": "fdm/source",
+        "source_context": "Default",
+        "present": true,
+        "line_start": null,
+        "line_end": null,
+        "object_count_source": 1,
+        "object_count_parsed": 1,
+        "object_count_extracted": 1,
+        "coverage_section": null,
+        "domain_uid": null,
+        "domain_name": null,
+        "object_count_total": null,
+        "object_count_partial": 0,
+        "object_count_source_only": 0,
+        "object_count_unsupported": 0,
+        "object_count_parse_error": 0,
+        "supported_empty": false,
+        "collection_errors": [],
+        "review_reasons": [],
+        "source_commands": [],
+        "operational": false,
+        "semantic_unknowns": [],
+        "unresolved_dependencies": 0,
+        "status": "PARTIAL",
+        "parser_handler": null,
+        "notes": []
+      }
+    ],
+    "unsupported_items": [
+      {
+        "source_path": "fdm/nat-policies",
+        "reason": "No NAT policy data in FDM bundle"
+      }
+    ],
+    "resolved_references": [],
+    "unresolved_references": [],
+    "validation": {
+      "issues": [
+        {
+          "severity": "warning",
+          "category": "unsupported",
+          "message": "No NAT policy data in FDM bundle",
+          "source_plane": "fdm-rest-bundle",
+          "source_object": "fdm/nat-policies",
+          "source_id": null,
+          "source_context": null,
+          "domain_id": null,
+          "device_id": null,
+          "reference_index": null
+        }
+      ]
+    },
+    "full_preview": {
+      "vendor": "cisco_ftd",
+      "input_source_type": "fdm-rest-bundle",
+      "source_plane": "fdm-rest-bundle",
+      "source_version": null,
+      "summary": {
+        "source_inventory_count": 1,
+        "diagnostic_coverage_count": 1,
+        "generated_objects": 0,
+        "backup_section_counts": {
+          "security_intelligence": 0,
+          "intrusion_policies": 0,
+          "network_analysis_policies": 0,
+          "variable_sets": 0,
+          "dns_policies": 0,
+          "file_policies": 0,
+          "decryption_policies": 0,
+          "security_intelligence_policies": 0,
+          "access_control_policies": 0,
+          "prefilter_policies": 0,
+          "prefilter_rules": 0,
+          "identity_policies": 0,
+          "realms": 0,
+          "fmc_users": 0,
+          "realm_user_groups": 0,
+          "realm_users": 0,
+          "local_realm_users": 0,
+          "url_categories": 0,
+          "security_zones": 0,
+          "ra_vpn_policies": 0,
+          "ra_vpn_connection_profiles": 0,
+          "group_policies": 0,
+          "ike_policies": 0,
+          "ipsec_proposals": 0,
+          "access_control_logging_settings": 0,
+          "intrusion_rule_overrides": 0,
+          "address_pools": 0,
+          "system_settings": 0,
+          "source_inventory": 1,
+          "extraction_coverage": 1
+        },
+        "unresolved_references": 0,
+        "network_addresses": 1,
+        "network_address_overrides": 0,
+        "network_groups": 0,
+        "protocol_port_objects": 0,
+        "port_object_groups": 0,
+        "applications": 0,
+        "security_zones": 0,
+        "interfaces": 0,
+        "routes": 0,
+        "access_control_policies": 0,
+        "access_control_default_actions": 0,
+        "access_control_logging_settings": 0,
+        "security_intelligence_policies": 0,
+        "access_policy_inheritance_settings": 0,
+        "policy_assignments": 0,
+        "acp_rules": 0,
+        "nat_policies": 0,
+        "nat_rules": 0,
+        "time_ranges": 0,
+        "intrusion_policies": 0,
+        "intrusion_rule_groups": 0,
+        "intrusion_rule_behaviors": 0,
+        "intrusion_rule_overrides": 0,
+        "file_policies": 0,
+        "file_rules": 0,
+        "decryption_policies": 0,
+        "decryption_rules": 0,
+        "dns_policies": 0,
+        "dns_rules": 0,
+        "fmc_users": 0,
+        "fmc_user_roles": 0,
+        "realms": 0,
+        "realm_user_groups": 0,
+        "realm_users": 0,
+        "local_realm_users": 0,
+        "s2s_vpn_topologies": 0,
+        "s2s_vpn_endpoints": 0,
+        "ikev1_policies": 0,
+        "ikev2_policies": 0,
+        "ikev1_ipsec_proposals": 0,
+        "ikev2_ipsec_proposals": 0,
+        "ra_vpn_policies": 0,
+        "ra_vpn_connection_profiles": 0,
+        "virtual_routers": 0,
+        "policy_based_routes": 0,
+        "ecmp_zones": 0,
+        "sla_monitors": 0,
+        "certificates": 0,
+        "certificate_maps": 0,
+        "certificate_enrollments": 0,
+        "address_pools": 0,
+        "group_policies": 0,
+        "s2s_ike_settings": 0,
+        "s2s_ipsec_settings": 0,
+        "s2s_advanced_settings": 0,
+        "ra_vpn_children": 0,
+        "prefilter_policies": 0,
+        "prefilter_rules": 0,
+        "network_analysis_policies": 0,
+        "identity_policies": 0,
+        "inspector_configs": 0,
+        "dhcp_servers": 0,
+        "native_resources": 0,
+        "dhcp_relay_settings": 0,
+        "objects": {
+          "interfaces": 0,
+          "addresses": 1,
+          "address_groups": 0,
+          "services": 0,
+          "service_groups": 0,
+          "policies": 0,
+          "nat": 0,
+          "routes": 0
+        },
+        "validation": {
+          "issue_count": 1,
+          "severity_counts": {
+            "error": 0,
+            "warning": 1,
+            "info": 0
+          }
+        },
+        "scopes": [
+          "fdm:Default"
+        ]
+      },
+      "source_metadata": {
+        "domain_id": "d1",
+        "domain_name": "Default",
+        "source": "fdm-rest-api",
+        "collection_states": {
+          "collection/parts": "known-empty",
+          "objects/networks": "present"
+        },
+        "collection": {
+          "status": "SUCCESS",
+          "parts": []
+        }
+      },
+      "fmc_resolution": null,
+      "capability_coverage": {},
+      "source_plane_completeness": {
+        "network_objects": "present",
+        "security_zones": "unknown",
+        "network_address_overrides": "unknown",
+        "policy_assignments": "unknown",
+        "acp_default_actions": "unknown",
+        "acp_inheritance_settings": "unknown",
+        "acp_logging_settings": "unknown",
+        "acp_security_intelligence": "unknown",
+        "interfaces": "unknown",
+        "acp": "unknown",
+        "nat": "unknown",
+        "time_ranges": "unknown",
+        "intrusion": "unknown",
+        "file_policy": "unknown",
+        "decryption": "unknown",
+        "dns": "unknown",
+        "administration": "unknown",
+        "identity": "unknown",
+        "routing": "unknown",
+        "dhcp": "unknown",
+        "s2s_vpn": "unknown",
+        "ra_vpn": "unknown",
+        "sdwan_related_native_resources": "unknown",
+        "hosts": "unknown",
+        "networks": "present",
+        "ranges": "unknown",
+        "intrusion_policies": "unknown",
+        "intrusion_rule_groups": "unknown",
+        "intrusion_rule_behaviors": "unknown",
+        "intrusion_rule_overrides": "unknown",
+        "file_rules": "unknown",
+        "decryption_rules": "unknown",
+        "dns_rules": "unknown"
+      },
+      "collection_completeness": {
+        "provided": true,
+        "status": "SUCCESS",
+        "parts": []
+      },
+      "interface_topology": [],
+      "normalized_routes": [],
+      "unresolved_references": [],
+      "identity_relationships": [],
+      "vpn_relationships": [],
+      "ra_vpn_relationships": [],
+      "ra_vpn": {
+        "ra_vpn_policies": [],
+        "ra_vpn_connection_profiles": [],
+        "group_policies": [],
+        "address_pools": [],
+        "certificates": [],
+        "certificate_maps": [],
+        "secure_client_settings": [],
+        "ra_vpn_address_assignment_settings": [],
+        "ra_vpn_ipsec_settings": []
+      },
+      "inspection_relationships": [],
+      "policy_relationships": [],
+      "unsupported": [
+        {
+          "source_path": "fdm/nat-policies",
+          "reason": "No NAT policy data in FDM bundle"
+        }
+      ],
+      "validation": [
+        {
+          "severity": "warning",
+          "category": "unsupported",
+          "message": "No NAT policy data in FDM bundle",
+          "source_plane": "fdm-rest-bundle",
+          "source_object": "fdm/nat-policies",
+          "source_id": null,
+          "source_context": null,
+          "domain_id": null,
+          "device_id": null,
+          "reference_index": null
+        }
+      ],
+      "sections": {
+        "interfaces": [],
+        "interface_topology": [],
+        "addresses": [
+          {
+            "source_id": "n1",
+            "name": "LAN",
+            "value": "192.0.2.1",
+            "type": "Network",
+            "source_type": "Network",
+            "address_kind": "ip_host",
+            "effective_vendor_type": "Network",
+            "normalized_value": "192.0.2.1/32",
+            "source_value": "192.0.2.1",
+            "type_origin": "explicit",
+            "definition_status": "valid",
+            "resolution_status": "not_applicable",
+            "evidence_ids": [],
+            "literal_ip_family": "ipv4",
+            "fqdn_reference_unverified": null,
+            "scope": "fdm:Default",
+            "source_plane": "fdm-rest-bundle",
+            "address_family": "ipv4",
+            "description": null,
+            "scope_details": {
+              "source_context": "fdm:Default",
+              "domain_id": "d1",
+              "device_id": null,
+              "device_name": null,
+              "virtual_router_id": null,
+              "virtual_router_name": null,
+              "parent_policy_id": null,
+              "parent_policy_name": null
+            },
+            "source_context": "fdm:Default",
+            "domain_id": "d1",
+            "device_id": null,
+            "device_name": null,
+            "virtual_router_id": null,
+            "virtual_router_name": null,
+            "parent_policy_id": null,
+            "parent_policy_name": null
+          }
+        ],
+        "address_groups": [],
+        "services": [],
+        "service_groups": [],
+        "schedules": [],
+        "policies": [],
+        "nat": [],
+        "routes": [],
+        "vpn_tunnels": [],
+        "vpn_phase2": [],
+        "validation": [
+          {
+            "severity": "warning",
+            "domain": "unsupported",
+            "object_name": "fdm/nat-policies",
+            "source_id": null,
+            "field": null,
+            "message": "No NAT policy data in FDM bundle",
+            "source_context": null,
+            "domain_id": null,
+            "device_id": null,
+            "scope": null
+          }
+        ],
+        "_diagnostic_references_in_findings": true,
+        "source_inventory": [
+          {
+            "domain": "cisco_ftd",
+            "domain_uid": null,
+            "domain_name": null,
+            "source_path": "fdm-rest-bundle/network-addresses",
+            "name": "LAN",
+            "source_id": "n1",
+            "source_record_id": "fdm-rest-bundle/domain=d1/network-addresses/id=n1",
+            "source_type": "network_address",
+            "source_context": "fdm:Default",
+            "commands": [],
+            "source_attributes": {
+              "source_plane": "fdm-rest-bundle",
+              "device_id": null,
+              "device_name": null,
+              "domain_id": "d1",
+              "explicit_fields": [
+                "value"
+              ],
+              "provenance": "FDM REST"
+            },
+            "source_references": [],
+            "children": [],
+            "status": "EXTRACTED",
+            "requires_manual_review": false,
+            "evidence_class": "configuration",
+            "notes": [],
+            "diagnostic_status": "EXTRACTED",
+            "measurement_unit": "RECORD",
+            "verification": "UNVERIFIED"
+          }
+        ],
+        "extraction_coverage": [
+          {
+            "source_path": "fdm-rest-bundle/network-addresses",
+            "source_context": "fdm:Default",
+            "status": "EXTRACTED",
+            "occurrences": 1,
+            "measurement_unit": "RECORD",
+            "measurement_basis": "NATIVE_OCCURRENCE",
+            "status_counts": {
+              "EXTRACTED": 1
+            },
+            "verification": "UNVERIFIED"
+          }
+        ],
+        "unresolved_references": []
+      }
+    },
+    "initial_preview": {
+      "vendor": "cisco_ftd",
+      "input_source_type": "fdm-rest-bundle",
+      "source_plane": "fdm-rest-bundle",
+      "source_version": null,
+      "summary": {
+        "source_inventory_count": 1,
+        "diagnostic_coverage_count": 1,
+        "generated_objects": 0,
+        "backup_section_counts": {
+          "security_intelligence": 0,
+          "intrusion_policies": 0,
+          "network_analysis_policies": 0,
+          "variable_sets": 0,
+          "dns_policies": 0,
+          "file_policies": 0,
+          "decryption_policies": 0,
+          "security_intelligence_policies": 0,
+          "access_control_policies": 0,
+          "prefilter_policies": 0,
+          "prefilter_rules": 0,
+          "identity_policies": 0,
+          "realms": 0,
+          "fmc_users": 0,
+          "realm_user_groups": 0,
+          "realm_users": 0,
+          "local_realm_users": 0,
+          "url_categories": 0,
+          "security_zones": 0,
+          "ra_vpn_policies": 0,
+          "ra_vpn_connection_profiles": 0,
+          "group_policies": 0,
+          "ike_policies": 0,
+          "ipsec_proposals": 0,
+          "access_control_logging_settings": 0,
+          "intrusion_rule_overrides": 0,
+          "address_pools": 0,
+          "system_settings": 0,
+          "source_inventory": 1,
+          "extraction_coverage": 1
+        },
+        "unresolved_references": 0,
+        "network_addresses": 1,
+        "network_address_overrides": 0,
+        "network_groups": 0,
+        "protocol_port_objects": 0,
+        "port_object_groups": 0,
+        "applications": 0,
+        "security_zones": 0,
+        "interfaces": 0,
+        "routes": 0,
+        "access_control_policies": 0,
+        "access_control_default_actions": 0,
+        "access_control_logging_settings": 0,
+        "security_intelligence_policies": 0,
+        "access_policy_inheritance_settings": 0,
+        "policy_assignments": 0,
+        "acp_rules": 0,
+        "nat_policies": 0,
+        "nat_rules": 0,
+        "time_ranges": 0,
+        "intrusion_policies": 0,
+        "intrusion_rule_groups": 0,
+        "intrusion_rule_behaviors": 0,
+        "intrusion_rule_overrides": 0,
+        "file_policies": 0,
+        "file_rules": 0,
+        "decryption_policies": 0,
+        "decryption_rules": 0,
+        "dns_policies": 0,
+        "dns_rules": 0,
+        "fmc_users": 0,
+        "fmc_user_roles": 0,
+        "realms": 0,
+        "realm_user_groups": 0,
+        "realm_users": 0,
+        "local_realm_users": 0,
+        "s2s_vpn_topologies": 0,
+        "s2s_vpn_endpoints": 0,
+        "ikev1_policies": 0,
+        "ikev2_policies": 0,
+        "ikev1_ipsec_proposals": 0,
+        "ikev2_ipsec_proposals": 0,
+        "ra_vpn_policies": 0,
+        "ra_vpn_connection_profiles": 0,
+        "virtual_routers": 0,
+        "policy_based_routes": 0,
+        "ecmp_zones": 0,
+        "sla_monitors": 0,
+        "certificates": 0,
+        "certificate_maps": 0,
+        "certificate_enrollments": 0,
+        "address_pools": 0,
+        "group_policies": 0,
+        "s2s_ike_settings": 0,
+        "s2s_ipsec_settings": 0,
+        "s2s_advanced_settings": 0,
+        "ra_vpn_children": 0,
+        "prefilter_policies": 0,
+        "prefilter_rules": 0,
+        "network_analysis_policies": 0,
+        "identity_policies": 0,
+        "inspector_configs": 0,
+        "dhcp_servers": 0,
+        "native_resources": 0,
+        "dhcp_relay_settings": 0,
+        "objects": {
+          "interfaces": 0,
+          "addresses": 1,
+          "address_groups": 0,
+          "services": 0,
+          "service_groups": 0,
+          "policies": 0,
+          "nat": 0,
+          "routes": 0
+        },
+        "validation": {
+          "issue_count": 1,
+          "severity_counts": {
+            "error": 0,
+            "warning": 1,
+            "info": 0
+          }
+        },
+        "scopes": [
+          "fdm:Default"
+        ]
+      },
+      "source_metadata": {
+        "domain_id": "d1",
+        "domain_name": "Default",
+        "source": "fdm-rest-api",
+        "collection_states": {
+          "collection/parts": "known-empty",
+          "objects/networks": "present"
+        },
+        "collection": {
+          "status": "SUCCESS",
+          "parts": []
+        }
+      },
+      "fmc_resolution": null,
+      "capability_coverage": {},
+      "source_plane_completeness": {
+        "network_objects": "present",
+        "security_zones": "unknown",
+        "network_address_overrides": "unknown",
+        "policy_assignments": "unknown",
+        "acp_default_actions": "unknown",
+        "acp_inheritance_settings": "unknown",
+        "acp_logging_settings": "unknown",
+        "acp_security_intelligence": "unknown",
+        "interfaces": "unknown",
+        "acp": "unknown",
+        "nat": "unknown",
+        "time_ranges": "unknown",
+        "intrusion": "unknown",
+        "file_policy": "unknown",
+        "decryption": "unknown",
+        "dns": "unknown",
+        "administration": "unknown",
+        "identity": "unknown",
+        "routing": "unknown",
+        "dhcp": "unknown",
+        "s2s_vpn": "unknown",
+        "ra_vpn": "unknown",
+        "sdwan_related_native_resources": "unknown",
+        "hosts": "unknown",
+        "networks": "present",
+        "ranges": "unknown",
+        "intrusion_policies": "unknown",
+        "intrusion_rule_groups": "unknown",
+        "intrusion_rule_behaviors": "unknown",
+        "intrusion_rule_overrides": "unknown",
+        "file_rules": "unknown",
+        "decryption_rules": "unknown",
+        "dns_rules": "unknown"
+      },
+      "collection_completeness": {
+        "provided": true,
+        "status": "SUCCESS",
+        "parts": []
+      },
+      "interface_topology": [],
+      "normalized_routes": [],
+      "unresolved_references": [],
+      "identity_relationships": [],
+      "vpn_relationships": [],
+      "ra_vpn_relationships": [],
+      "ra_vpn": {
+        "ra_vpn_policies": [],
+        "ra_vpn_connection_profiles": [],
+        "group_policies": [],
+        "address_pools": [],
+        "certificates": [],
+        "certificate_maps": [],
+        "secure_client_settings": [],
+        "ra_vpn_address_assignment_settings": [],
+        "ra_vpn_ipsec_settings": []
+      },
+      "inspection_relationships": [],
+      "policy_relationships": [],
+      "unsupported": [
+        {
+          "source_path": "fdm/nat-policies",
+          "reason": "No NAT policy data in FDM bundle"
+        }
+      ],
+      "validation": [
+        {
+          "severity": "warning",
+          "category": "unsupported",
+          "message": "No NAT policy data in FDM bundle",
+          "source_plane": "fdm-rest-bundle",
+          "source_object": "fdm/nat-policies",
+          "source_id": null,
+          "source_context": null,
+          "domain_id": null,
+          "device_id": null,
+          "reference_index": null
+        }
+      ],
+      "sections": {
+        "interfaces": [],
+        "interface_topology": [],
+        "addresses": [],
+        "address_groups": [],
+        "services": [],
+        "service_groups": [],
+        "schedules": [],
+        "policies": [],
+        "nat": [],
+        "routes": [],
+        "vpn_tunnels": [],
+        "vpn_phase2": [],
+        "validation": [
+          {
+            "severity": "warning",
+            "domain": "unsupported",
+            "object_name": "fdm/nat-policies",
+            "source_id": null,
+            "field": null,
+            "message": "No NAT policy data in FDM bundle",
+            "source_context": null,
+            "domain_id": null,
+            "device_id": null,
+            "scope": null
+          }
+        ],
+        "_diagnostic_references_in_findings": true,
+        "source_inventory": [],
+        "extraction_coverage": [],
+        "unresolved_references": []
+      }
+    },
+    "deferred_sections": {
+      "addresses": {
+        "rows": [
+          {
+            "source_id": "n1",
+            "name": "LAN",
+            "value": "192.0.2.1",
+            "type": "Network",
+            "source_type": "Network",
+            "address_kind": "ip_host",
+            "effective_vendor_type": "Network",
+            "normalized_value": "192.0.2.1/32",
+            "source_value": "192.0.2.1",
+            "type_origin": "explicit",
+            "definition_status": "valid",
+            "resolution_status": "not_applicable",
+            "evidence_ids": [],
+            "literal_ip_family": "ipv4",
+            "fqdn_reference_unverified": null,
+            "scope": "fdm:Default",
+            "source_plane": "fdm-rest-bundle",
+            "address_family": "ipv4",
+            "description": null,
+            "scope_details": {
+              "source_context": "fdm:Default",
+              "domain_id": "d1",
+              "device_id": null,
+              "device_name": null,
+              "virtual_router_id": null,
+              "virtual_router_name": null,
+              "parent_policy_id": null,
+              "parent_policy_name": null
+            },
+            "source_context": "fdm:Default",
+            "domain_id": "d1",
+            "device_id": null,
+            "device_name": null,
+            "virtual_router_id": null,
+            "virtual_router_name": null,
+            "parent_policy_id": null,
+            "parent_policy_name": null
+          }
+        ]
+      },
+      "source_inventory": {
+        "rows": [
+          {
+            "domain": "cisco_ftd",
+            "domain_uid": null,
+            "domain_name": null,
+            "source_path": "fdm-rest-bundle/network-addresses",
+            "name": "LAN",
+            "source_id": "n1",
+            "source_record_id": "fdm-rest-bundle/domain=d1/network-addresses/id=n1",
+            "source_type": "network_address",
+            "source_context": "fdm:Default",
+            "commands": [],
+            "source_attributes": {
+              "source_plane": "fdm-rest-bundle",
+              "device_id": null,
+              "device_name": null,
+              "domain_id": "d1",
+              "explicit_fields": [
+                "value"
+              ],
+              "provenance": "FDM REST"
+            },
+            "source_references": [],
+            "children": [],
+            "status": "EXTRACTED",
+            "requires_manual_review": false,
+            "evidence_class": "configuration",
+            "notes": [],
+            "diagnostic_status": "EXTRACTED",
+            "measurement_unit": "RECORD",
+            "verification": "UNVERIFIED"
+          }
+        ]
+      },
+      "extraction_coverage": {
+        "rows": [
+          {
+            "source_path": "fdm-rest-bundle/network-addresses",
+            "source_context": "fdm:Default",
+            "status": "EXTRACTED",
+            "occurrences": 1,
+            "measurement_unit": "RECORD",
+            "measurement_basis": "NATIVE_OCCURRENCE",
+            "status_counts": {
+              "EXTRACTED": 1
+            },
+            "verification": "UNVERIFIED"
+          }
+        ]
+      }
+    },
+    "search": {
+      "vendor": "cisco_ftd",
+      "query": "192.0.2.1",
+      "query_type": "ip",
+      "resolved_objects": [],
+      "total_matches": 1,
+      "categories": [
+        {
+          "key": "cisco_configuration",
+          "label": "Cisco configuration",
+          "count": 1,
+          "columns": [
+            "kind",
+            "name",
+            "value",
+            "owner",
+            "position",
+            "context",
+            "source",
+            "match_reason"
+          ],
+          "rows": [
+            {
+              "kind": "Address",
+              "name": "LAN",
+              "value": "192.0.2.1",
+              "context": "fdm:Default · d1",
+              "owner": null,
+              "position": null,
+              "match_reason": "exact IP/subnet match",
+              "source": "fdm-rest-bundle",
+              "navigation": {
+                "section": "addresses",
+                "id": "n1"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "excel": {
+      "fast": [
+        [
+          "Summary",
+          [
+            [
+              [
+                "s",
+                "Cisco FTD Configuration Report"
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ]
+            ],
+            [],
+            [
+              [
+                "s",
+                "Category"
+              ],
+              [
+                "s",
+                "Metric"
+              ],
+              [
+                "s",
+                "Value"
+              ],
+              [
+                "s",
+                "Sheet"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "Hostname"
+              ],
+              [
+                "s",
+                "Not reported"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "Serial Number"
+              ],
+              [
+                "s",
+                "Not reported"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "FTD Version"
+              ],
+              [
+                "s",
+                "Not reported"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "FMC Version"
+              ],
+              [
+                "s",
+                "Not reported"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "Management IP"
+              ],
+              [
+                "s",
+                "Not reported"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "Device Model"
+              ],
+              [
+                "s",
+                "Not reported"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "Configured HA Role"
+              ],
+              [
+                "s",
+                "Not reported"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "Identity Evidence"
+              ],
+              [
+                "s",
+                "Not reported"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "Domain"
+              ],
+              [
+                "s",
+                "Not reported"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "Scopes"
+              ],
+              [
+                "s",
+                "domain_id: d1"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "Source File"
+              ],
+              [
+                "s",
+                "synthetic-fdm"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "Input Source"
+              ],
+              [
+                "s",
+                "fdm-rest-bundle"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ],
+              [
+                "s",
+                "fdm-rest-bundle"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "Export Profile"
+              ],
+              [
+                "s",
+                "FAST"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "Generated UTC"
+              ],
+              [
+                "s",
+                "<generation time>"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Validation"
+              ],
+              [
+                "s",
+                "Errors"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Validation"
+              ],
+              [
+                "s",
+                "Warnings"
+              ],
+              [
+                "n",
+                1
+              ],
+              [
+                "s",
+                "Open"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Validation"
+              ],
+              [
+                "s",
+                "Unresolved References"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Validation"
+              ],
+              [
+                "s",
+                "Validation Issues"
+              ],
+              [
+                "n",
+                1
+              ],
+              [
+                "s",
+                "Open"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Validation"
+              ],
+              [
+                "s",
+                "Finding groups"
+              ],
+              [
+                "n",
+                1
+              ],
+              [
+                "s",
+                "Open"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Coverage"
+              ],
+              [
+                "s",
+                "Collection Status"
+              ],
+              [
+                "s",
+                "SUCCESS"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Coverage"
+              ],
+              [
+                "s",
+                "Collection Parts"
+              ],
+              [
+                "n",
+                0
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Coverage"
+              ],
+              [
+                "s",
+                "Incomplete Collection Parts"
+              ],
+              [
+                "n",
+                0
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Coverage"
+              ],
+              [
+                "s",
+                "Unsupported Source Evidence"
+              ],
+              [
+                "n",
+                1
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Coverage"
+              ],
+              [
+                "s",
+                "Coverage: present"
+              ],
+              [
+                "n",
+                2
+              ],
+              [
+                "s",
+                "Open"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Coverage"
+              ],
+              [
+                "s",
+                "Coverage: unknown"
+              ],
+              [
+                "n",
+                31
+              ],
+              [
+                "s",
+                "Open"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Coverage"
+              ],
+              [
+                "s",
+                "Export Limitations"
+              ],
+              [
+                "s",
+                "FAST omits Source Inventory and Extraction Coverage; collection and derived coverage remain available."
+              ]
+            ],
+            [],
+            [
+              [
+                "s",
+                "CONFIGURATION INVENTORY"
+              ],
+              [
+                "s",
+                "Count"
+              ],
+              [
+                "s",
+                "Sheet"
+              ],
+              [
+                "s",
+                "Category"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Access Control Policies"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Policies & NAT"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Access Control Rules"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Policies & NAT"
+              ]
+            ],
+            [
+              [
+                "s",
+                "NAT Rules"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Policies & NAT"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Addresses"
+              ],
+              [
+                "n",
+                1
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Objects"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Address Groups"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Objects"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Services"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Objects"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Object Overrides"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Objects"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Zones"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Interfaces & Network"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Interfaces"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Interfaces & Network"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Routes"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Interfaces & Network"
+              ]
+            ],
+            [
+              [
+                "s",
+                "DHCP"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Interfaces & Network"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Inspection Policies"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Security Profiles"
+              ]
+            ],
+            [
+              [
+                "s",
+                "RA VPN Policies"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "VPN"
+              ]
+            ],
+            [
+              [
+                "s",
+                "RA VPN Connection Profiles"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "VPN"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Group Policies"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "VPN"
+              ]
+            ],
+            [
+              [
+                "s",
+                "VPN Address Pools"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "VPN"
+              ]
+            ],
+            [
+              [
+                "s",
+                "RA Certificates"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "VPN"
+              ]
+            ],
+            [
+              [
+                "s",
+                "RA Certificate Maps"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "VPN"
+              ]
+            ],
+            [
+              [
+                "s",
+                "RA Secure Client"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "VPN"
+              ]
+            ],
+            [
+              [
+                "s",
+                "RA IPsec Settings"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "VPN"
+              ]
+            ],
+            [
+              [
+                "s",
+                "RA Address Assignment"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "VPN"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Native Sources"
+              ],
+              [
+                "n",
+                1
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Diagnostics & Coverage"
+              ]
+            ],
+            [
+              [
+                "s",
+                "CLI Source Evidence"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Diagnostics & Coverage"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Evidence"
+              ],
+              [
+                "n",
+                1
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Diagnostics & Coverage"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Config Findings",
+          [
+            [
+              [
+                "s",
+                "Config Findings"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Severity"
+              ],
+              [
+                "s",
+                "Area"
+              ],
+              [
+                "s",
+                "Object"
+              ],
+              [
+                "s",
+                "Scope"
+              ],
+              [
+                "s",
+                "Finding"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ],
+              [
+                "s",
+                "Source ID"
+              ],
+              [
+                "s",
+                "Source Context"
+              ],
+              [
+                "s",
+                "Domain"
+              ],
+              [
+                "s",
+                "Device"
+              ]
+            ],
+            [
+              [
+                "s",
+                "warning"
+              ],
+              [
+                "s",
+                "unsupported"
+              ],
+              [
+                "s",
+                "fdm/nat-policies"
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "s",
+                "No NAT policy data in FDM bundle"
+              ],
+              [
+                "s",
+                "fdm-rest-bundle"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Review Summary",
+          [
+            [
+              [
+                "s",
+                "Review Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Severity"
+              ],
+              [
+                "s",
+                "Area"
+              ],
+              [
+                "s",
+                "Scope"
+              ],
+              [
+                "s",
+                "Finding"
+              ],
+              [
+                "s",
+                "Occurrences"
+              ],
+              [
+                "s",
+                "First Detail"
+              ]
+            ],
+            [
+              [
+                "s",
+                "warning"
+              ],
+              [
+                "s",
+                "unsupported"
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "s",
+                "No NAT policy data in FDM bundle"
+              ],
+              [
+                "n",
+                1
+              ],
+              [
+                "s",
+                "Open detail"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Access Control Policies",
+          [
+            [
+              [
+                "s",
+                "Access Control Policies"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Policy"
+              ],
+              [
+                "s",
+                "ID"
+              ],
+              [
+                "s",
+                "Description"
+              ],
+              [
+                "s",
+                "Inherit"
+              ],
+              [
+                "s",
+                "Base Policy"
+              ],
+              [
+                "s",
+                "Default Action"
+              ],
+              [
+                "s",
+                "Prefilter Policy"
+              ],
+              [
+                "s",
+                "Network Analysis Policy"
+              ],
+              [
+                "s",
+                "Decryption Policy"
+              ],
+              [
+                "s",
+                "DNS Policy"
+              ],
+              [
+                "s",
+                "Identity Policy"
+              ],
+              [
+                "s",
+                "Logging Settings"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Access Control Rules",
+          [
+            [
+              [
+                "s",
+                "Access Control Rules"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Policy"
+              ],
+              [
+                "s",
+                "Rule"
+              ],
+              [
+                "s",
+                "Rule ID"
+              ],
+              [
+                "s",
+                "Enabled"
+              ],
+              [
+                "s",
+                "Position"
+              ],
+              [
+                "s",
+                "Section"
+              ],
+              [
+                "s",
+                "Category"
+              ],
+              [
+                "s",
+                "Action"
+              ],
+              [
+                "s",
+                "Source Zones"
+              ],
+              [
+                "s",
+                "Destination Zones"
+              ],
+              [
+                "s",
+                "Source Networks"
+              ],
+              [
+                "s",
+                "Destination Networks"
+              ],
+              [
+                "s",
+                "Source Ports"
+              ],
+              [
+                "s",
+                "Destination Ports"
+              ],
+              [
+                "s",
+                "Realm Users"
+              ],
+              [
+                "s",
+                "Users"
+              ],
+              [
+                "s",
+                "User Groups"
+              ],
+              [
+                "s",
+                "Applications"
+              ],
+              [
+                "s",
+                "Application Filters"
+              ],
+              [
+                "s",
+                "Inline Application Filters"
+              ],
+              [
+                "s",
+                "URLs"
+              ],
+              [
+                "s",
+                "URL Categories"
+              ],
+              [
+                "s",
+                "Time Range"
+              ],
+              [
+                "s",
+                "Intrusion Policy"
+              ],
+              [
+                "s",
+                "Variable Set"
+              ],
+              [
+                "s",
+                "File Policy"
+              ],
+              [
+                "s",
+                "Log Begin"
+              ],
+              [
+                "s",
+                "Log End"
+              ],
+              [
+                "s",
+                "Comments"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ],
+              [
+                "s",
+                "Source Context"
+              ],
+              [
+                "s",
+                "Source Dynamic Objects"
+              ],
+              [
+                "s",
+                "Destination Dynamic Objects"
+              ],
+              [
+                "s",
+                "VLAN Tags"
+              ],
+              [
+                "s",
+                "Source Security Group Tags"
+              ],
+              [
+                "s",
+                "Destination Security Group Tags"
+              ],
+              [
+                "s",
+                "Realm"
+              ],
+              [
+                "s",
+                "Logging Settings"
+              ],
+              [
+                "s",
+                "Collection Order"
+              ],
+              [
+                "s",
+                "Policy ID"
+              ],
+              [
+                "s",
+                "Domain ID"
+              ],
+              [
+                "s",
+                "Device ID"
+              ],
+              [
+                "s",
+                "Additional Settings"
+              ]
+            ]
+          ]
+        ],
+        [
+          "NAT Rules",
+          [
+            [
+              [
+                "s",
+                "NAT Rules"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Policy"
+              ],
+              [
+                "s",
+                "Rule"
+              ],
+              [
+                "s",
+                "Rule ID"
+              ],
+              [
+                "s",
+                "Rule Type"
+              ],
+              [
+                "s",
+                "Enabled"
+              ],
+              [
+                "s",
+                "Section"
+              ],
+              [
+                "s",
+                "Position"
+              ],
+              [
+                "s",
+                "Source Interface"
+              ],
+              [
+                "s",
+                "Destination Interface"
+              ],
+              [
+                "s",
+                "Original Source"
+              ],
+              [
+                "s",
+                "Translated Source"
+              ],
+              [
+                "s",
+                "Original Destination"
+              ],
+              [
+                "s",
+                "Translated Destination"
+              ],
+              [
+                "s",
+                "Original Source Service"
+              ],
+              [
+                "s",
+                "Translated Source Service"
+              ],
+              [
+                "s",
+                "Original Destination Service"
+              ],
+              [
+                "s",
+                "Translated Destination Service"
+              ],
+              [
+                "s",
+                "NAT Type"
+              ],
+              [
+                "s",
+                "Interface PAT"
+              ],
+              [
+                "s",
+                "DNS"
+              ],
+              [
+                "s",
+                "Route Lookup"
+              ],
+              [
+                "s",
+                "No Proxy ARP"
+              ],
+              [
+                "s",
+                "Proxy ARP"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ],
+              [
+                "s",
+                "Source Context"
+              ],
+              [
+                "s",
+                "Additional Settings"
+              ],
+              [
+                "s",
+                "FDM Service"
+              ],
+              [
+                "s",
+                "Source Translation Mode"
+              ],
+              [
+                "s",
+                "Destination Translation Mode"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Addresses",
+          [
+            [
+              [
+                "s",
+                "Addresses"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "ID"
+              ],
+              [
+                "s",
+                "Type"
+              ],
+              [
+                "s",
+                "Value"
+              ],
+              [
+                "s",
+                "Description"
+              ],
+              [
+                "s",
+                "Address Family"
+              ],
+              [
+                "s",
+                "FQDN Lookup Type"
+              ],
+              [
+                "s",
+                "Overrides"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ]
+            ],
+            [
+              [
+                "s",
+                "LAN"
+              ],
+              [
+                "s",
+                "n1"
+              ],
+              [
+                "s",
+                "Network"
+              ],
+              [
+                "s",
+                "192.0.2.1"
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "s",
+                "fdm-rest-bundle"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Address Groups",
+          [
+            [
+              [
+                "s",
+                "Address Groups"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "Members"
+              ],
+              [
+                "s",
+                "Literal Members"
+              ],
+              [
+                "s",
+                "Description"
+              ],
+              [
+                "s",
+                "Overrides"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Services",
+          [
+            [
+              [
+                "s",
+                "Services"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "Protocol"
+              ],
+              [
+                "s",
+                "Port"
+              ],
+              [
+                "s",
+                "End Port"
+              ],
+              [
+                "s",
+                "ICMP Type"
+              ],
+              [
+                "s",
+                "ICMP Code"
+              ],
+              [
+                "s",
+                "Description"
+              ],
+              [
+                "s",
+                "Overrides"
+              ],
+              [
+                "s",
+                "Members"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Object Overrides",
+          [
+            [
+              [
+                "s",
+                "Object Overrides"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "ID"
+              ],
+              [
+                "s",
+                "Base Object"
+              ],
+              [
+                "s",
+                "Target"
+              ],
+              [
+                "s",
+                "Type"
+              ],
+              [
+                "s",
+                "Value"
+              ],
+              [
+                "s",
+                "Domain"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ],
+              [
+                "s",
+                "Additional Settings"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Zones",
+          [
+            [
+              [
+                "s",
+                "Zones"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "Interfaces"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Interfaces",
+          [
+            [
+              [
+                "s",
+                "Interfaces"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "Device"
+              ],
+              [
+                "s",
+                "Type"
+              ],
+              [
+                "s",
+                "Address"
+              ],
+              [
+                "s",
+                "Zone"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ],
+              [
+                "s",
+                "Derived Kind"
+              ],
+              [
+                "s",
+                "Derived Parent"
+              ],
+              [
+                "s",
+                "Explicit VLAN ID"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Routes",
+          [
+            [
+              [
+                "s",
+                "Routes"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "Device"
+              ],
+              [
+                "s",
+                "Virtual Router"
+              ],
+              [
+                "s",
+                "Interface"
+              ],
+              [
+                "s",
+                "Destination"
+              ],
+              [
+                "s",
+                "Gateway"
+              ],
+              [
+                "s",
+                "SLA Monitor"
+              ],
+              [
+                "s",
+                "Route Tracking"
+              ],
+              [
+                "s",
+                "Tunneled"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ],
+              [
+                "s",
+                "Address Family"
+              ],
+              [
+                "s",
+                "Mask"
+              ],
+              [
+                "s",
+                "Normalized Destination(s)"
+              ]
+            ]
+          ]
+        ],
+        [
+          "DHCP",
+          [
+            [
+              [
+                "s",
+                "DHCP"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Kind"
+              ],
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "ID"
+              ],
+              [
+                "s",
+                "Device"
+              ],
+              [
+                "s",
+                "Interface"
+              ],
+              [
+                "s",
+                "Server Settings"
+              ],
+              [
+                "s",
+                "Relay Settings"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Inspection Policies",
+          [
+            [
+              [
+                "s",
+                "Inspection Policies"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Policy Type"
+              ],
+              [
+                "s",
+                "Policy"
+              ],
+              [
+                "s",
+                "Policy ID"
+              ],
+              [
+                "s",
+                "Rule"
+              ],
+              [
+                "s",
+                "Rule ID"
+              ],
+              [
+                "s",
+                "Rules Collection"
+              ],
+              [
+                "s",
+                "Position"
+              ],
+              [
+                "s",
+                "Collection Order"
+              ],
+              [
+                "s",
+                "Enabled"
+              ],
+              [
+                "s",
+                "Action"
+              ],
+              [
+                "s",
+                "Conditions and Settings"
+              ],
+              [
+                "s",
+                "Policy Behavior"
+              ],
+              [
+                "s",
+                "Additional Settings"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ],
+              [
+                "s",
+                "Source Context"
+              ],
+              [
+                "s",
+                "Rule Family"
+              ]
+            ]
+          ]
+        ],
+        [
+          "RA VPN Policies",
+          [
+            [
+              [
+                "s",
+                "RA VPN Policies"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "ID"
+              ],
+              [
+                "s",
+                "Target Devices"
+              ],
+              [
+                "s",
+                "Access Interfaces"
+              ],
+              [
+                "s",
+                "Certificates"
+              ],
+              [
+                "s",
+                "Certificate Maps"
+              ],
+              [
+                "s",
+                "Certificate Map Settings"
+              ],
+              [
+                "s",
+                "Connection Profiles"
+              ],
+              [
+                "s",
+                "Group Policies"
+              ],
+              [
+                "s",
+                "Address Pools"
+              ],
+              [
+                "s",
+                "Realms"
+              ],
+              [
+                "s",
+                "SSL/TLS"
+              ],
+              [
+                "s",
+                "DTLS"
+              ],
+              [
+                "s",
+                "Session Settings"
+              ],
+              [
+                "s",
+                "Additional Settings"
+              ]
+            ]
+          ]
+        ],
+        [
+          "RA VPN Connection Profiles",
+          [
+            [
+              [
+                "s",
+                "RA VPN Connection Profiles"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Policy"
+              ],
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "ID"
+              ],
+              [
+                "s",
+                "Alias"
+              ],
+              [
+                "s",
+                "Group URL"
+              ],
+              [
+                "s",
+                "Enabled"
+              ],
+              [
+                "s",
+                "Authentication Method"
+              ],
+              [
+                "s",
+                "Realm"
+              ],
+              [
+                "s",
+                "Authentication Server"
+              ],
+              [
+                "s",
+                "Authorization Server"
+              ],
+              [
+                "s",
+                "Accounting Server"
+              ],
+              [
+                "s",
+                "Default Group Policy"
+              ],
+              [
+                "s",
+                "Address Pools"
+              ],
+              [
+                "s",
+                "Address Assignment"
+              ],
+              [
+                "s",
+                "Certificates"
+              ],
+              [
+                "s",
+                "Certificate Maps"
+              ],
+              [
+                "s",
+                "Connection Settings"
+              ],
+              [
+                "s",
+                "Additional Settings"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Group Policies",
+          [
+            [
+              [
+                "s",
+                "Group Policies"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "ID"
+              ],
+              [
+                "s",
+                "VPN Access"
+              ],
+              [
+                "s",
+                "Protocols"
+              ],
+              [
+                "s",
+                "Connection Settings"
+              ],
+              [
+                "s",
+                "DNS"
+              ],
+              [
+                "s",
+                "WINS"
+              ],
+              [
+                "s",
+                "Domain"
+              ],
+              [
+                "s",
+                "Realm"
+              ],
+              [
+                "s",
+                "AAA Server Group"
+              ],
+              [
+                "s",
+                "Address Pools"
+              ],
+              [
+                "s",
+                "Split Tunnel Policy"
+              ],
+              [
+                "s",
+                "Split Tunnel Networks"
+              ],
+              [
+                "s",
+                "Split Tunnel ACL"
+              ],
+              [
+                "s",
+                "Split DNS"
+              ],
+              [
+                "s",
+                "Secure Client"
+              ],
+              [
+                "s",
+                "Session Settings"
+              ],
+              [
+                "s",
+                "Simultaneous Logins"
+              ],
+              [
+                "s",
+                "Additional Settings"
+              ]
+            ]
+          ]
+        ],
+        [
+          "VPN Address Pools",
+          [
+            [
+              [
+                "s",
+                "VPN Address Pools"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "ID"
+              ],
+              [
+                "s",
+                "Address Family"
+              ],
+              [
+                "s",
+                "Start"
+              ],
+              [
+                "s",
+                "End"
+              ],
+              [
+                "s",
+                "Source Representation"
+              ],
+              [
+                "s",
+                "Address Reuse Delay"
+              ],
+              [
+                "s",
+                "Overrides"
+              ],
+              [
+                "s",
+                "Additional Settings"
+              ]
+            ]
+          ]
+        ],
+        [
+          "RA Certificates",
+          [
+            [
+              [
+                "s",
+                "RA Certificates"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "ID"
+              ],
+              [
+                "s",
+                "Type"
+              ],
+              [
+                "s",
+                "Issuer"
+              ],
+              [
+                "s",
+                "Subject"
+              ],
+              [
+                "s",
+                "Validity"
+              ],
+              [
+                "s",
+                "Metadata"
+              ],
+              [
+                "s",
+                "Private Key Present"
+              ],
+              [
+                "s",
+                "Additional Settings"
+              ]
+            ]
+          ]
+        ],
+        [
+          "RA Certificate Maps",
+          [
+            [
+              [
+                "s",
+                "RA Certificate Maps"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "ID"
+              ],
+              [
+                "s",
+                "Conditions"
+              ],
+              [
+                "s",
+                "Connection Profile"
+              ],
+              [
+                "s",
+                "Group Policy"
+              ],
+              [
+                "s",
+                "Additional Settings"
+              ]
+            ]
+          ]
+        ],
+        [
+          "RA Secure Client",
+          [
+            [
+              [
+                "s",
+                "RA Secure Client"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "ID"
+              ],
+              [
+                "s",
+                "Packages"
+              ],
+              [
+                "s",
+                "Profiles"
+              ],
+              [
+                "s",
+                "Additional Settings"
+              ]
+            ]
+          ]
+        ],
+        [
+          "RA IPsec Settings",
+          [
+            [
+              [
+                "s",
+                "RA IPsec Settings"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Policy ID"
+              ],
+              [
+                "s",
+                "Policy Name"
+              ],
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "IKEv2 Settings"
+              ],
+              [
+                "s",
+                "IPsec Settings"
+              ],
+              [
+                "s",
+                "NAT Keepalive"
+              ],
+              [
+                "s",
+                "Additional Settings"
+              ]
+            ]
+          ]
+        ],
+        [
+          "RA Address Assignment",
+          [
+            [
+              [
+                "s",
+                "RA Address Assignment"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Policy ID"
+              ],
+              [
+                "s",
+                "Policy Name"
+              ],
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "Address Pools"
+              ],
+              [
+                "s",
+                "Assignment Method"
+              ],
+              [
+                "s",
+                "Reuse Delay"
+              ],
+              [
+                "s",
+                "Use DHCP"
+              ],
+              [
+                "s",
+                "Use Authorization Server IPv4"
+              ],
+              [
+                "s",
+                "Use Authorization Server IPv6"
+              ],
+              [
+                "s",
+                "Use Internal Pool IPv4"
+              ],
+              [
+                "s",
+                "Use Internal Pool IPv6"
+              ],
+              [
+                "s",
+                "Additional Settings"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Collection Coverage",
+          [
+            [
+              [
+                "s",
+                "Collection Coverage"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Collection Part"
+              ],
+              [
+                "s",
+                "Status"
+              ],
+              [
+                "s",
+                "Complete"
+              ],
+              [
+                "s",
+                "Count"
+              ],
+              [
+                "s",
+                "Failure Reason"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Derived Coverage",
+          [
+            [
+              [
+                "s",
+                "Derived Coverage"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Family"
+              ],
+              [
+                "s",
+                "Derived Status"
+              ]
+            ],
+            [
+              [
+                "s",
+                "network_objects"
+              ],
+              [
+                "s",
+                "present"
+              ]
+            ],
+            [
+              [
+                "s",
+                "security_zones"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "network_address_overrides"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "policy_assignments"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "acp_default_actions"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "acp_inheritance_settings"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "acp_logging_settings"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "acp_security_intelligence"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "interfaces"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "acp"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "nat"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "time_ranges"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "intrusion"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "file_policy"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "decryption"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "dns"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "administration"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "identity"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "routing"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "dhcp"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "s2s_vpn"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "ra_vpn"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "sdwan_related_native_resources"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "hosts"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "networks"
+              ],
+              [
+                "s",
+                "present"
+              ]
+            ],
+            [
+              [
+                "s",
+                "ranges"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "intrusion_policies"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "intrusion_rule_groups"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "intrusion_rule_behaviors"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "intrusion_rule_overrides"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "file_rules"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "decryption_rules"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "dns_rules"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Native Sources",
+          [
+            [
+              [
+                "s",
+                "Native Sources"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Collection"
+              ],
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "ID"
+              ],
+              [
+                "s",
+                "Source Context"
+              ],
+              [
+                "s",
+                "Source Attributes"
+              ],
+              [
+                "s",
+                "Raw Source"
+              ]
+            ],
+            [
+              [
+                "s",
+                "network_addresses"
+              ],
+              [
+                "s",
+                "LAN"
+              ],
+              [
+                "s",
+                "n1"
+              ],
+              [
+                "s",
+                "fdm:Default"
+              ],
+              [
+                "s",
+                "{\"provenance\": \"FDM REST\", \"domain_id\": \"d1\"}"
+              ],
+              [
+                "s",
+                "{\"id\": \"n1\", \"name\": \"LAN\", \"value\": \"192.0.2.1\"}"
+              ]
+            ]
+          ]
+        ],
+        [
+          "CLI Source Evidence",
+          [
+            [
+              [
+                "s",
+                "CLI Source Evidence"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Record Kind"
+              ],
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ],
+              [
+                "s",
+                "Source Context"
+              ],
+              [
+                "s",
+                "Line Start"
+              ],
+              [
+                "s",
+                "Line End"
+              ],
+              [
+                "s",
+                "Source Values"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Source Evidence",
+          [
+            [
+              [
+                "s",
+                "Source Evidence"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Path"
+              ],
+              [
+                "s",
+                "Reason"
+              ],
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "Source ID"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ],
+              [
+                "s",
+                "Source Context"
+              ],
+              [
+                "s",
+                "Domain"
+              ],
+              [
+                "s",
+                "Device"
+              ],
+              [
+                "s",
+                "Line Start"
+              ],
+              [
+                "s",
+                "Line End"
+              ],
+              [
+                "s",
+                "Raw Source"
+              ]
+            ],
+            [
+              [
+                "s",
+                "fdm/nat-policies"
+              ],
+              [
+                "s",
+                "No NAT policy data in FDM bundle"
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "s",
+                "fdm-rest-bundle"
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "s",
+                "{\"source_path\": \"fdm/nat-policies\", \"reason\": \"No NAT policy data in FDM bundle\"}"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Unresolved References",
+          [
+            [
+              [
+                "s",
+                "Unresolved References"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Kind"
+              ],
+              [
+                "s",
+                "Source Name"
+              ],
+              [
+                "s",
+                "Source Identity"
+              ],
+              [
+                "s",
+                "Source Field"
+              ],
+              [
+                "s",
+                "Reference"
+              ],
+              [
+                "s",
+                "Expected Kinds"
+              ],
+              [
+                "s",
+                "Status"
+              ],
+              [
+                "s",
+                "Resolution"
+              ],
+              [
+                "s",
+                "Reason"
+              ],
+              [
+                "s",
+                "Domain ID"
+              ],
+              [
+                "s",
+                "Device ID"
+              ],
+              [
+                "s",
+                "Scope"
+              ],
+              [
+                "s",
+                "Source Context"
+              ],
+              [
+                "s",
+                "Source Evidence"
+              ]
+            ]
+          ]
+        ]
+      ],
+      "full": [
+        [
+          "Summary",
+          [
+            [
+              [
+                "s",
+                "Cisco FTD Configuration Report"
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ]
+            ],
+            [],
+            [
+              [
+                "s",
+                "Category"
+              ],
+              [
+                "s",
+                "Metric"
+              ],
+              [
+                "s",
+                "Value"
+              ],
+              [
+                "s",
+                "Sheet"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "Hostname"
+              ],
+              [
+                "s",
+                "Not reported"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "Serial Number"
+              ],
+              [
+                "s",
+                "Not reported"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "FTD Version"
+              ],
+              [
+                "s",
+                "Not reported"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "FMC Version"
+              ],
+              [
+                "s",
+                "Not reported"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "Management IP"
+              ],
+              [
+                "s",
+                "Not reported"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "Device Model"
+              ],
+              [
+                "s",
+                "Not reported"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "Configured HA Role"
+              ],
+              [
+                "s",
+                "Not reported"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "Identity Evidence"
+              ],
+              [
+                "s",
+                "Not reported"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "Domain"
+              ],
+              [
+                "s",
+                "Not reported"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "Scopes"
+              ],
+              [
+                "s",
+                "domain_id: d1"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "Source File"
+              ],
+              [
+                "s",
+                "synthetic-fdm"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "Input Source"
+              ],
+              [
+                "s",
+                "fdm-rest-bundle"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ],
+              [
+                "s",
+                "fdm-rest-bundle"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "Export Profile"
+              ],
+              [
+                "s",
+                "FULL"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Details"
+              ],
+              [
+                "s",
+                "Generated UTC"
+              ],
+              [
+                "s",
+                "<generation time>"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Validation"
+              ],
+              [
+                "s",
+                "Errors"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Validation"
+              ],
+              [
+                "s",
+                "Warnings"
+              ],
+              [
+                "n",
+                1
+              ],
+              [
+                "s",
+                "Open"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Validation"
+              ],
+              [
+                "s",
+                "Unresolved References"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Validation"
+              ],
+              [
+                "s",
+                "Validation Issues"
+              ],
+              [
+                "n",
+                1
+              ],
+              [
+                "s",
+                "Open"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Validation"
+              ],
+              [
+                "s",
+                "Finding groups"
+              ],
+              [
+                "n",
+                1
+              ],
+              [
+                "s",
+                "Open"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Coverage"
+              ],
+              [
+                "s",
+                "Collection Status"
+              ],
+              [
+                "s",
+                "SUCCESS"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Coverage"
+              ],
+              [
+                "s",
+                "Collection Parts"
+              ],
+              [
+                "n",
+                0
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Coverage"
+              ],
+              [
+                "s",
+                "Incomplete Collection Parts"
+              ],
+              [
+                "n",
+                0
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Coverage"
+              ],
+              [
+                "s",
+                "Unsupported Source Evidence"
+              ],
+              [
+                "n",
+                1
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Coverage"
+              ],
+              [
+                "s",
+                "Coverage: present"
+              ],
+              [
+                "n",
+                2
+              ],
+              [
+                "s",
+                "Open"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Coverage"
+              ],
+              [
+                "s",
+                "Coverage: unknown"
+              ],
+              [
+                "n",
+                31
+              ],
+              [
+                "s",
+                "Open"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Coverage"
+              ],
+              [
+                "s",
+                "Export Limitations"
+              ],
+              [
+                "s",
+                "FULL includes all available source inventory and coverage."
+              ]
+            ],
+            [],
+            [
+              [
+                "s",
+                "CONFIGURATION INVENTORY"
+              ],
+              [
+                "s",
+                "Count"
+              ],
+              [
+                "s",
+                "Sheet"
+              ],
+              [
+                "s",
+                "Category"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Access Control Policies"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Policies & NAT"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Access Control Rules"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Policies & NAT"
+              ]
+            ],
+            [
+              [
+                "s",
+                "NAT Rules"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Policies & NAT"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Addresses"
+              ],
+              [
+                "n",
+                1
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Objects"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Address Groups"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Objects"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Services"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Objects"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Object Overrides"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Objects"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Zones"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Interfaces & Network"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Interfaces"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Interfaces & Network"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Routes"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Interfaces & Network"
+              ]
+            ],
+            [
+              [
+                "s",
+                "DHCP"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Interfaces & Network"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Inspection Policies"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Security Profiles"
+              ]
+            ],
+            [
+              [
+                "s",
+                "RA VPN Policies"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "VPN"
+              ]
+            ],
+            [
+              [
+                "s",
+                "RA VPN Connection Profiles"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "VPN"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Group Policies"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "VPN"
+              ]
+            ],
+            [
+              [
+                "s",
+                "VPN Address Pools"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "VPN"
+              ]
+            ],
+            [
+              [
+                "s",
+                "RA Certificates"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "VPN"
+              ]
+            ],
+            [
+              [
+                "s",
+                "RA Certificate Maps"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "VPN"
+              ]
+            ],
+            [
+              [
+                "s",
+                "RA Secure Client"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "VPN"
+              ]
+            ],
+            [
+              [
+                "s",
+                "RA IPsec Settings"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "VPN"
+              ]
+            ],
+            [
+              [
+                "s",
+                "RA Address Assignment"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "VPN"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Native Sources"
+              ],
+              [
+                "n",
+                1
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Diagnostics & Coverage"
+              ]
+            ],
+            [
+              [
+                "s",
+                "CLI Source Evidence"
+              ],
+              [
+                "n",
+                0
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Diagnostics & Coverage"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Evidence"
+              ],
+              [
+                "n",
+                1
+              ],
+              [
+                "s",
+                "Open"
+              ],
+              [
+                "s",
+                "Diagnostics & Coverage"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Config Findings",
+          [
+            [
+              [
+                "s",
+                "Config Findings"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Severity"
+              ],
+              [
+                "s",
+                "Area"
+              ],
+              [
+                "s",
+                "Object"
+              ],
+              [
+                "s",
+                "Scope"
+              ],
+              [
+                "s",
+                "Finding"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ],
+              [
+                "s",
+                "Source ID"
+              ],
+              [
+                "s",
+                "Source Context"
+              ],
+              [
+                "s",
+                "Domain"
+              ],
+              [
+                "s",
+                "Device"
+              ]
+            ],
+            [
+              [
+                "s",
+                "warning"
+              ],
+              [
+                "s",
+                "unsupported"
+              ],
+              [
+                "s",
+                "fdm/nat-policies"
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "s",
+                "No NAT policy data in FDM bundle"
+              ],
+              [
+                "s",
+                "fdm-rest-bundle"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Review Summary",
+          [
+            [
+              [
+                "s",
+                "Review Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Severity"
+              ],
+              [
+                "s",
+                "Area"
+              ],
+              [
+                "s",
+                "Scope"
+              ],
+              [
+                "s",
+                "Finding"
+              ],
+              [
+                "s",
+                "Occurrences"
+              ],
+              [
+                "s",
+                "First Detail"
+              ]
+            ],
+            [
+              [
+                "s",
+                "warning"
+              ],
+              [
+                "s",
+                "unsupported"
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "s",
+                "No NAT policy data in FDM bundle"
+              ],
+              [
+                "n",
+                1
+              ],
+              [
+                "s",
+                "Open detail"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Access Control Policies",
+          [
+            [
+              [
+                "s",
+                "Access Control Policies"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Policy"
+              ],
+              [
+                "s",
+                "ID"
+              ],
+              [
+                "s",
+                "Description"
+              ],
+              [
+                "s",
+                "Inherit"
+              ],
+              [
+                "s",
+                "Base Policy"
+              ],
+              [
+                "s",
+                "Default Action"
+              ],
+              [
+                "s",
+                "Prefilter Policy"
+              ],
+              [
+                "s",
+                "Network Analysis Policy"
+              ],
+              [
+                "s",
+                "Decryption Policy"
+              ],
+              [
+                "s",
+                "DNS Policy"
+              ],
+              [
+                "s",
+                "Identity Policy"
+              ],
+              [
+                "s",
+                "Logging Settings"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Access Control Rules",
+          [
+            [
+              [
+                "s",
+                "Access Control Rules"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Policy"
+              ],
+              [
+                "s",
+                "Rule"
+              ],
+              [
+                "s",
+                "Rule ID"
+              ],
+              [
+                "s",
+                "Enabled"
+              ],
+              [
+                "s",
+                "Position"
+              ],
+              [
+                "s",
+                "Section"
+              ],
+              [
+                "s",
+                "Category"
+              ],
+              [
+                "s",
+                "Action"
+              ],
+              [
+                "s",
+                "Source Zones"
+              ],
+              [
+                "s",
+                "Destination Zones"
+              ],
+              [
+                "s",
+                "Source Networks"
+              ],
+              [
+                "s",
+                "Destination Networks"
+              ],
+              [
+                "s",
+                "Source Ports"
+              ],
+              [
+                "s",
+                "Destination Ports"
+              ],
+              [
+                "s",
+                "Realm Users"
+              ],
+              [
+                "s",
+                "Users"
+              ],
+              [
+                "s",
+                "User Groups"
+              ],
+              [
+                "s",
+                "Applications"
+              ],
+              [
+                "s",
+                "Application Filters"
+              ],
+              [
+                "s",
+                "Inline Application Filters"
+              ],
+              [
+                "s",
+                "URLs"
+              ],
+              [
+                "s",
+                "URL Categories"
+              ],
+              [
+                "s",
+                "Time Range"
+              ],
+              [
+                "s",
+                "Intrusion Policy"
+              ],
+              [
+                "s",
+                "Variable Set"
+              ],
+              [
+                "s",
+                "File Policy"
+              ],
+              [
+                "s",
+                "Log Begin"
+              ],
+              [
+                "s",
+                "Log End"
+              ],
+              [
+                "s",
+                "Comments"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ],
+              [
+                "s",
+                "Source Context"
+              ],
+              [
+                "s",
+                "Source Dynamic Objects"
+              ],
+              [
+                "s",
+                "Destination Dynamic Objects"
+              ],
+              [
+                "s",
+                "VLAN Tags"
+              ],
+              [
+                "s",
+                "Source Security Group Tags"
+              ],
+              [
+                "s",
+                "Destination Security Group Tags"
+              ],
+              [
+                "s",
+                "Realm"
+              ],
+              [
+                "s",
+                "Logging Settings"
+              ],
+              [
+                "s",
+                "Collection Order"
+              ],
+              [
+                "s",
+                "Policy ID"
+              ],
+              [
+                "s",
+                "Domain ID"
+              ],
+              [
+                "s",
+                "Device ID"
+              ],
+              [
+                "s",
+                "Additional Settings"
+              ]
+            ]
+          ]
+        ],
+        [
+          "NAT Rules",
+          [
+            [
+              [
+                "s",
+                "NAT Rules"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Policy"
+              ],
+              [
+                "s",
+                "Rule"
+              ],
+              [
+                "s",
+                "Rule ID"
+              ],
+              [
+                "s",
+                "Rule Type"
+              ],
+              [
+                "s",
+                "Enabled"
+              ],
+              [
+                "s",
+                "Section"
+              ],
+              [
+                "s",
+                "Position"
+              ],
+              [
+                "s",
+                "Source Interface"
+              ],
+              [
+                "s",
+                "Destination Interface"
+              ],
+              [
+                "s",
+                "Original Source"
+              ],
+              [
+                "s",
+                "Translated Source"
+              ],
+              [
+                "s",
+                "Original Destination"
+              ],
+              [
+                "s",
+                "Translated Destination"
+              ],
+              [
+                "s",
+                "Original Source Service"
+              ],
+              [
+                "s",
+                "Translated Source Service"
+              ],
+              [
+                "s",
+                "Original Destination Service"
+              ],
+              [
+                "s",
+                "Translated Destination Service"
+              ],
+              [
+                "s",
+                "NAT Type"
+              ],
+              [
+                "s",
+                "Interface PAT"
+              ],
+              [
+                "s",
+                "DNS"
+              ],
+              [
+                "s",
+                "Route Lookup"
+              ],
+              [
+                "s",
+                "No Proxy ARP"
+              ],
+              [
+                "s",
+                "Proxy ARP"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ],
+              [
+                "s",
+                "Source Context"
+              ],
+              [
+                "s",
+                "Additional Settings"
+              ],
+              [
+                "s",
+                "FDM Service"
+              ],
+              [
+                "s",
+                "Source Translation Mode"
+              ],
+              [
+                "s",
+                "Destination Translation Mode"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Addresses",
+          [
+            [
+              [
+                "s",
+                "Addresses"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "ID"
+              ],
+              [
+                "s",
+                "Type"
+              ],
+              [
+                "s",
+                "Value"
+              ],
+              [
+                "s",
+                "Description"
+              ],
+              [
+                "s",
+                "Address Family"
+              ],
+              [
+                "s",
+                "FQDN Lookup Type"
+              ],
+              [
+                "s",
+                "Overrides"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ]
+            ],
+            [
+              [
+                "s",
+                "LAN"
+              ],
+              [
+                "s",
+                "n1"
+              ],
+              [
+                "s",
+                "Network"
+              ],
+              [
+                "s",
+                "192.0.2.1"
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "s",
+                "fdm-rest-bundle"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Address Groups",
+          [
+            [
+              [
+                "s",
+                "Address Groups"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "Members"
+              ],
+              [
+                "s",
+                "Literal Members"
+              ],
+              [
+                "s",
+                "Description"
+              ],
+              [
+                "s",
+                "Overrides"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Services",
+          [
+            [
+              [
+                "s",
+                "Services"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "Protocol"
+              ],
+              [
+                "s",
+                "Port"
+              ],
+              [
+                "s",
+                "End Port"
+              ],
+              [
+                "s",
+                "ICMP Type"
+              ],
+              [
+                "s",
+                "ICMP Code"
+              ],
+              [
+                "s",
+                "Description"
+              ],
+              [
+                "s",
+                "Overrides"
+              ],
+              [
+                "s",
+                "Members"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Object Overrides",
+          [
+            [
+              [
+                "s",
+                "Object Overrides"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "ID"
+              ],
+              [
+                "s",
+                "Base Object"
+              ],
+              [
+                "s",
+                "Target"
+              ],
+              [
+                "s",
+                "Type"
+              ],
+              [
+                "s",
+                "Value"
+              ],
+              [
+                "s",
+                "Domain"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ],
+              [
+                "s",
+                "Additional Settings"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Zones",
+          [
+            [
+              [
+                "s",
+                "Zones"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "Interfaces"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Interfaces",
+          [
+            [
+              [
+                "s",
+                "Interfaces"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "Device"
+              ],
+              [
+                "s",
+                "Type"
+              ],
+              [
+                "s",
+                "Address"
+              ],
+              [
+                "s",
+                "Zone"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ],
+              [
+                "s",
+                "Derived Kind"
+              ],
+              [
+                "s",
+                "Derived Parent"
+              ],
+              [
+                "s",
+                "Explicit VLAN ID"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Routes",
+          [
+            [
+              [
+                "s",
+                "Routes"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "Device"
+              ],
+              [
+                "s",
+                "Virtual Router"
+              ],
+              [
+                "s",
+                "Interface"
+              ],
+              [
+                "s",
+                "Destination"
+              ],
+              [
+                "s",
+                "Gateway"
+              ],
+              [
+                "s",
+                "SLA Monitor"
+              ],
+              [
+                "s",
+                "Route Tracking"
+              ],
+              [
+                "s",
+                "Tunneled"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ],
+              [
+                "s",
+                "Address Family"
+              ],
+              [
+                "s",
+                "Mask"
+              ],
+              [
+                "s",
+                "Normalized Destination(s)"
+              ]
+            ]
+          ]
+        ],
+        [
+          "DHCP",
+          [
+            [
+              [
+                "s",
+                "DHCP"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Kind"
+              ],
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "ID"
+              ],
+              [
+                "s",
+                "Device"
+              ],
+              [
+                "s",
+                "Interface"
+              ],
+              [
+                "s",
+                "Server Settings"
+              ],
+              [
+                "s",
+                "Relay Settings"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Inspection Policies",
+          [
+            [
+              [
+                "s",
+                "Inspection Policies"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Policy Type"
+              ],
+              [
+                "s",
+                "Policy"
+              ],
+              [
+                "s",
+                "Policy ID"
+              ],
+              [
+                "s",
+                "Rule"
+              ],
+              [
+                "s",
+                "Rule ID"
+              ],
+              [
+                "s",
+                "Rules Collection"
+              ],
+              [
+                "s",
+                "Position"
+              ],
+              [
+                "s",
+                "Collection Order"
+              ],
+              [
+                "s",
+                "Enabled"
+              ],
+              [
+                "s",
+                "Action"
+              ],
+              [
+                "s",
+                "Conditions and Settings"
+              ],
+              [
+                "s",
+                "Policy Behavior"
+              ],
+              [
+                "s",
+                "Additional Settings"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ],
+              [
+                "s",
+                "Source Context"
+              ],
+              [
+                "s",
+                "Rule Family"
+              ]
+            ]
+          ]
+        ],
+        [
+          "RA VPN Policies",
+          [
+            [
+              [
+                "s",
+                "RA VPN Policies"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "ID"
+              ],
+              [
+                "s",
+                "Target Devices"
+              ],
+              [
+                "s",
+                "Access Interfaces"
+              ],
+              [
+                "s",
+                "Certificates"
+              ],
+              [
+                "s",
+                "Certificate Maps"
+              ],
+              [
+                "s",
+                "Certificate Map Settings"
+              ],
+              [
+                "s",
+                "Connection Profiles"
+              ],
+              [
+                "s",
+                "Group Policies"
+              ],
+              [
+                "s",
+                "Address Pools"
+              ],
+              [
+                "s",
+                "Realms"
+              ],
+              [
+                "s",
+                "SSL/TLS"
+              ],
+              [
+                "s",
+                "DTLS"
+              ],
+              [
+                "s",
+                "Session Settings"
+              ],
+              [
+                "s",
+                "Additional Settings"
+              ]
+            ]
+          ]
+        ],
+        [
+          "RA VPN Connection Profiles",
+          [
+            [
+              [
+                "s",
+                "RA VPN Connection Profiles"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Policy"
+              ],
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "ID"
+              ],
+              [
+                "s",
+                "Alias"
+              ],
+              [
+                "s",
+                "Group URL"
+              ],
+              [
+                "s",
+                "Enabled"
+              ],
+              [
+                "s",
+                "Authentication Method"
+              ],
+              [
+                "s",
+                "Realm"
+              ],
+              [
+                "s",
+                "Authentication Server"
+              ],
+              [
+                "s",
+                "Authorization Server"
+              ],
+              [
+                "s",
+                "Accounting Server"
+              ],
+              [
+                "s",
+                "Default Group Policy"
+              ],
+              [
+                "s",
+                "Address Pools"
+              ],
+              [
+                "s",
+                "Address Assignment"
+              ],
+              [
+                "s",
+                "Certificates"
+              ],
+              [
+                "s",
+                "Certificate Maps"
+              ],
+              [
+                "s",
+                "Connection Settings"
+              ],
+              [
+                "s",
+                "Additional Settings"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Group Policies",
+          [
+            [
+              [
+                "s",
+                "Group Policies"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "ID"
+              ],
+              [
+                "s",
+                "VPN Access"
+              ],
+              [
+                "s",
+                "Protocols"
+              ],
+              [
+                "s",
+                "Connection Settings"
+              ],
+              [
+                "s",
+                "DNS"
+              ],
+              [
+                "s",
+                "WINS"
+              ],
+              [
+                "s",
+                "Domain"
+              ],
+              [
+                "s",
+                "Realm"
+              ],
+              [
+                "s",
+                "AAA Server Group"
+              ],
+              [
+                "s",
+                "Address Pools"
+              ],
+              [
+                "s",
+                "Split Tunnel Policy"
+              ],
+              [
+                "s",
+                "Split Tunnel Networks"
+              ],
+              [
+                "s",
+                "Split Tunnel ACL"
+              ],
+              [
+                "s",
+                "Split DNS"
+              ],
+              [
+                "s",
+                "Secure Client"
+              ],
+              [
+                "s",
+                "Session Settings"
+              ],
+              [
+                "s",
+                "Simultaneous Logins"
+              ],
+              [
+                "s",
+                "Additional Settings"
+              ]
+            ]
+          ]
+        ],
+        [
+          "VPN Address Pools",
+          [
+            [
+              [
+                "s",
+                "VPN Address Pools"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "ID"
+              ],
+              [
+                "s",
+                "Address Family"
+              ],
+              [
+                "s",
+                "Start"
+              ],
+              [
+                "s",
+                "End"
+              ],
+              [
+                "s",
+                "Source Representation"
+              ],
+              [
+                "s",
+                "Address Reuse Delay"
+              ],
+              [
+                "s",
+                "Overrides"
+              ],
+              [
+                "s",
+                "Additional Settings"
+              ]
+            ]
+          ]
+        ],
+        [
+          "RA Certificates",
+          [
+            [
+              [
+                "s",
+                "RA Certificates"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "ID"
+              ],
+              [
+                "s",
+                "Type"
+              ],
+              [
+                "s",
+                "Issuer"
+              ],
+              [
+                "s",
+                "Subject"
+              ],
+              [
+                "s",
+                "Validity"
+              ],
+              [
+                "s",
+                "Metadata"
+              ],
+              [
+                "s",
+                "Private Key Present"
+              ],
+              [
+                "s",
+                "Additional Settings"
+              ]
+            ]
+          ]
+        ],
+        [
+          "RA Certificate Maps",
+          [
+            [
+              [
+                "s",
+                "RA Certificate Maps"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "ID"
+              ],
+              [
+                "s",
+                "Conditions"
+              ],
+              [
+                "s",
+                "Connection Profile"
+              ],
+              [
+                "s",
+                "Group Policy"
+              ],
+              [
+                "s",
+                "Additional Settings"
+              ]
+            ]
+          ]
+        ],
+        [
+          "RA Secure Client",
+          [
+            [
+              [
+                "s",
+                "RA Secure Client"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "ID"
+              ],
+              [
+                "s",
+                "Packages"
+              ],
+              [
+                "s",
+                "Profiles"
+              ],
+              [
+                "s",
+                "Additional Settings"
+              ]
+            ]
+          ]
+        ],
+        [
+          "RA IPsec Settings",
+          [
+            [
+              [
+                "s",
+                "RA IPsec Settings"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Policy ID"
+              ],
+              [
+                "s",
+                "Policy Name"
+              ],
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "IKEv2 Settings"
+              ],
+              [
+                "s",
+                "IPsec Settings"
+              ],
+              [
+                "s",
+                "NAT Keepalive"
+              ],
+              [
+                "s",
+                "Additional Settings"
+              ]
+            ]
+          ]
+        ],
+        [
+          "RA Address Assignment",
+          [
+            [
+              [
+                "s",
+                "RA Address Assignment"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Policy ID"
+              ],
+              [
+                "s",
+                "Policy Name"
+              ],
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "Address Pools"
+              ],
+              [
+                "s",
+                "Assignment Method"
+              ],
+              [
+                "s",
+                "Reuse Delay"
+              ],
+              [
+                "s",
+                "Use DHCP"
+              ],
+              [
+                "s",
+                "Use Authorization Server IPv4"
+              ],
+              [
+                "s",
+                "Use Authorization Server IPv6"
+              ],
+              [
+                "s",
+                "Use Internal Pool IPv4"
+              ],
+              [
+                "s",
+                "Use Internal Pool IPv6"
+              ],
+              [
+                "s",
+                "Additional Settings"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Source Inventory",
+          [
+            [
+              [
+                "s",
+                "Source Inventory"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Path"
+              ],
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "Source ID"
+              ],
+              [
+                "s",
+                "Record ID"
+              ],
+              [
+                "s",
+                "Type"
+              ],
+              [
+                "s",
+                "Source Context"
+              ],
+              [
+                "s",
+                "Domain"
+              ],
+              [
+                "s",
+                "Device"
+              ],
+              [
+                "s",
+                "Device Name"
+              ],
+              [
+                "s",
+                "Virtual Router ID"
+              ],
+              [
+                "s",
+                "Virtual Router"
+              ],
+              [
+                "s",
+                "Parent Policy ID"
+              ],
+              [
+                "s",
+                "Parent Policy"
+              ],
+              [
+                "s",
+                "Status"
+              ],
+              [
+                "s",
+                "Review Required"
+              ],
+              [
+                "s",
+                "Explicit Fields"
+              ]
+            ],
+            [
+              [
+                "s",
+                "fdm-rest-bundle/network-addresses"
+              ],
+              [
+                "s",
+                "LAN"
+              ],
+              [
+                "s",
+                "n1"
+              ],
+              [
+                "s",
+                "fdm-rest-bundle/domain=d1/network-addresses/id=n1"
+              ],
+              [
+                "s",
+                "network_address"
+              ],
+              [
+                "s",
+                "fdm:Default"
+              ],
+              [
+                "s",
+                "d1"
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "s",
+                "Extracted"
+              ],
+              [
+                "b",
+                false
+              ],
+              [
+                "s",
+                "value"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Collection Coverage",
+          [
+            [
+              [
+                "s",
+                "Collection Coverage"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Collection Part"
+              ],
+              [
+                "s",
+                "Status"
+              ],
+              [
+                "s",
+                "Complete"
+              ],
+              [
+                "s",
+                "Count"
+              ],
+              [
+                "s",
+                "Failure Reason"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Derived Coverage",
+          [
+            [
+              [
+                "s",
+                "Derived Coverage"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Family"
+              ],
+              [
+                "s",
+                "Derived Status"
+              ]
+            ],
+            [
+              [
+                "s",
+                "network_objects"
+              ],
+              [
+                "s",
+                "present"
+              ]
+            ],
+            [
+              [
+                "s",
+                "security_zones"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "network_address_overrides"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "policy_assignments"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "acp_default_actions"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "acp_inheritance_settings"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "acp_logging_settings"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "acp_security_intelligence"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "interfaces"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "acp"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "nat"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "time_ranges"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "intrusion"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "file_policy"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "decryption"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "dns"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "administration"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "identity"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "routing"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "dhcp"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "s2s_vpn"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "ra_vpn"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "sdwan_related_native_resources"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "hosts"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "networks"
+              ],
+              [
+                "s",
+                "present"
+              ]
+            ],
+            [
+              [
+                "s",
+                "ranges"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "intrusion_policies"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "intrusion_rule_groups"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "intrusion_rule_behaviors"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "intrusion_rule_overrides"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "file_rules"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "decryption_rules"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ],
+            [
+              [
+                "s",
+                "dns_rules"
+              ],
+              [
+                "s",
+                "unknown"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Native Sources",
+          [
+            [
+              [
+                "s",
+                "Native Sources"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Collection"
+              ],
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "ID"
+              ],
+              [
+                "s",
+                "Source Context"
+              ],
+              [
+                "s",
+                "Source Attributes"
+              ],
+              [
+                "s",
+                "Raw Source"
+              ]
+            ],
+            [
+              [
+                "s",
+                "network_addresses"
+              ],
+              [
+                "s",
+                "LAN"
+              ],
+              [
+                "s",
+                "n1"
+              ],
+              [
+                "s",
+                "fdm:Default"
+              ],
+              [
+                "s",
+                "{\"provenance\": \"FDM REST\", \"domain_id\": \"d1\"}"
+              ],
+              [
+                "s",
+                "{\"id\": \"n1\", \"name\": \"LAN\", \"value\": \"192.0.2.1\"}"
+              ]
+            ]
+          ]
+        ],
+        [
+          "CLI Source Evidence",
+          [
+            [
+              [
+                "s",
+                "CLI Source Evidence"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Record Kind"
+              ],
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ],
+              [
+                "s",
+                "Source Context"
+              ],
+              [
+                "s",
+                "Line Start"
+              ],
+              [
+                "s",
+                "Line End"
+              ],
+              [
+                "s",
+                "Source Values"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Source Evidence",
+          [
+            [
+              [
+                "s",
+                "Source Evidence"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Path"
+              ],
+              [
+                "s",
+                "Reason"
+              ],
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "Source ID"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ],
+              [
+                "s",
+                "Source Context"
+              ],
+              [
+                "s",
+                "Domain"
+              ],
+              [
+                "s",
+                "Device"
+              ],
+              [
+                "s",
+                "Line Start"
+              ],
+              [
+                "s",
+                "Line End"
+              ],
+              [
+                "s",
+                "Raw Source"
+              ]
+            ],
+            [
+              [
+                "s",
+                "fdm/nat-policies"
+              ],
+              [
+                "s",
+                "No NAT policy data in FDM bundle"
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "s",
+                "fdm-rest-bundle"
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "s",
+                "{\"source_path\": \"fdm/nat-policies\", \"reason\": \"No NAT policy data in FDM bundle\"}"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Unresolved References",
+          [
+            [
+              [
+                "s",
+                "Unresolved References"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Kind"
+              ],
+              [
+                "s",
+                "Source Name"
+              ],
+              [
+                "s",
+                "Source Identity"
+              ],
+              [
+                "s",
+                "Source Field"
+              ],
+              [
+                "s",
+                "Reference"
+              ],
+              [
+                "s",
+                "Expected Kinds"
+              ],
+              [
+                "s",
+                "Status"
+              ],
+              [
+                "s",
+                "Resolution"
+              ],
+              [
+                "s",
+                "Reason"
+              ],
+              [
+                "s",
+                "Domain ID"
+              ],
+              [
+                "s",
+                "Device ID"
+              ],
+              [
+                "s",
+                "Scope"
+              ],
+              [
+                "s",
+                "Source Context"
+              ],
+              [
+                "s",
+                "Source Evidence"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Diagnostic Coverage",
+          [
+            [
+              [
+                "s",
+                "Diagnostic Coverage"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Path"
+              ],
+              [
+                "s",
+                "Status"
+              ],
+              [
+                "s",
+                "Source Records"
+              ],
+              [
+                "s",
+                "Typed Objects"
+              ],
+              [
+                "s",
+                "Source Only Records"
+              ],
+              [
+                "s",
+                "Model Gaps"
+              ],
+              [
+                "s",
+                "Occurrences"
+              ],
+              [
+                "s",
+                "Measurement Unit"
+              ],
+              [
+                "s",
+                "Measurement Basis"
+              ],
+              [
+                "s",
+                "Status Counts"
+              ],
+              [
+                "s",
+                "Source Statuses"
+              ],
+              [
+                "s",
+                "Path Rollup Status"
+              ],
+              [
+                "s",
+                "Source Context"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ],
+              [
+                "s",
+                "Target"
+              ],
+              [
+                "s",
+                "Verification"
+              ],
+              [
+                "s",
+                "Applicability"
+              ],
+              [
+                "s",
+                "Reason"
+              ]
+            ],
+            [
+              [
+                "s",
+                "fdm-rest-bundle/network-addresses"
+              ],
+              [
+                "s",
+                "EXTRACTED"
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                1
+              ],
+              [
+                "s",
+                "RECORD"
+              ],
+              [
+                "s",
+                "NATIVE_OCCURRENCE"
+              ],
+              [
+                "s",
+                "{\"EXTRACTED\": 1}"
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "s",
+                "fdm:Default"
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "s",
+                "UNVERIFIED"
+              ]
+            ]
+          ]
+        ],
+        [
+          "Diagnostic Inventory",
+          [
+            [
+              [
+                "s",
+                "Diagnostic Inventory"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Back to Summary"
+              ]
+            ],
+            [
+              [
+                "s",
+                "Source Path"
+              ],
+              [
+                "s",
+                "Name"
+              ],
+              [
+                "s",
+                "Extraction Status"
+              ],
+              [
+                "s",
+                "Source Record Id"
+              ],
+              [
+                "s",
+                "Source Id"
+              ],
+              [
+                "s",
+                "Source Type"
+              ],
+              [
+                "s",
+                "Source Context"
+              ],
+              [
+                "s",
+                "Source Plane"
+              ],
+              [
+                "s",
+                "Measurement Unit"
+              ],
+              [
+                "s",
+                "Verification"
+              ],
+              [
+                "s",
+                "Applicability"
+              ]
+            ],
+            [
+              [
+                "s",
+                "fdm-rest-bundle/network-addresses"
+              ],
+              [
+                "s",
+                "LAN"
+              ],
+              [
+                "s",
+                "EXTRACTED"
+              ],
+              [
+                "s",
+                "fdm-rest-bundle/domain=d1/network-addresses/id=n1"
+              ],
+              [
+                "s",
+                "n1"
+              ],
+              [
+                "s",
+                "network_address"
+              ],
+              [
+                "s",
+                "fdm:Default"
+              ],
+              [
+                "n",
+                null
+              ],
+              [
+                "s",
+                "RECORD"
+              ],
+              [
+                "s",
+                "UNVERIFIED"
+              ]
+            ]
+          ]
+        ]
+      ]
+    },
+    "reporting_mutated_config": false
+  },
+  "repeat_stable": true,
+  "runs": [
+    {
+      "iteration": 0,
+      "archive_index_ms": null,
+      "analysis_ms": 4.447,
+      "peak_python_bytes": 17952475,
+      "process_peak_rss_bytes": 119812096,
+      "preview_ms": 16.029,
+      "export_ms": {
+        "fast": 76.556,
+        "full": 65.435
+      },
+      "temporary_disk": null,
+      "semantic_digest": "04a676d9ba67c0d3510a53f8f1a3bd1d00ef4c3d90c96977a32bc40c5596b4f3"
+    },
+    {
+      "iteration": 1,
+      "archive_index_ms": null,
+      "analysis_ms": 2.705,
+      "peak_python_bytes": 1473857,
+      "process_peak_rss_bytes": 119812096,
+      "preview_ms": 0.971,
+      "export_ms": {
+        "fast": 53.556,
+        "full": 60.232
+      },
+      "temporary_disk": null,
+      "semantic_digest": "04a676d9ba67c0d3510a53f8f1a3bd1d00ef4c3d90c96977a32bc40c5596b4f3"
+    },
+    {
+      "iteration": 2,
+      "archive_index_ms": null,
+      "analysis_ms": 2.683,
+      "peak_python_bytes": 1417329,
+      "process_peak_rss_bytes": 119812096,
+      "preview_ms": 0.991,
+      "export_ms": {
+        "fast": 54.481,
+        "full": 61.341
+      },
+      "temporary_disk": null,
+      "semantic_digest": "04a676d9ba67c0d3510a53f8f1a3bd1d00ef4c3d90c96977a32bc40c5596b4f3"
+    }
+  ],
+  "warm_analysis_median_ms": 2.694
+}
