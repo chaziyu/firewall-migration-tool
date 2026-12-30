@@ -61,6 +61,93 @@ def _override_collection_incomplete(config: CiscoFTDConfig) -> bool:
     return any(not part.complete or part.status in {"FAILED", "PARTIAL"} for part in override_parts)
 
 
+def _record_scope_key(record: Any) -> tuple[str | None, ...]:
+    """Build a stable lookup namespace from typed ownership and archive scope."""
+    scope = getattr(record, "source_scope", None)
+    source_plane = getattr(record, "source_plane", None)
+    if scope is not None:
+        has_structured_scope = any(
+            getattr(scope, name, None)
+            for name in ("domain_id", "device_id", "archive_id", "revision")
+        )
+        return (
+            str(source_plane) if source_plane else None,
+            getattr(scope, "ownership", None),
+            getattr(scope, "domain_id", None),
+            getattr(scope, "device_id", None),
+            getattr(scope, "archive_id", None),
+            getattr(scope, "revision", None),
+            None if has_structured_scope else getattr(scope, "source_context", None),
+        )
+    return (
+        str(source_plane) if source_plane else None,
+        getattr(record, "domain_id", None),
+        getattr(record, "device_id", None),
+        getattr(record, "source_context", None),
+    )
+
+
+def _same_parent_scope(address: CiscoFTDNetworkAddress, override: CiscoFTDNetworkAddressOverride) -> bool:
+    if _record_scope_key(address) != _record_scope_key(override):
+        return False
+    address_owner = address.owner_domain_id
+    override_owner = override.owner_domain_id
+    return not (address_owner and override_owner and address_owner != override_owner)
+
+
+def _same_explicit_id_namespace(
+    address: CiscoFTDNetworkAddress,
+    override: CiscoFTDNetworkAddressOverride,
+) -> bool:
+    """Keep explicit parent IDs inside one plane and, for archives, one revision."""
+    if address.source_plane != override.source_plane:
+        return False
+    address_scope = address.source_scope
+    override_scope = override.source_scope
+    if any((address_scope.archive_id, address_scope.revision, override_scope.archive_id, override_scope.revision)):
+        return (
+            address_scope.archive_id == override_scope.archive_id
+            and address_scope.revision == override_scope.revision
+            and address_scope.source_context == override_scope.source_context
+        )
+    if address.source_plane in {"fmc-backup", "fmc-backup-lina"}:
+        return address_scope.source_context == override_scope.source_context
+    return True
+
+
+def _resolve_parent(
+    override: CiscoFTDNetworkAddressOverride,
+    addr_by_id: dict[str, list[CiscoFTDNetworkAddress]],
+    addr_by_name: dict[str, list[CiscoFTDNetworkAddress]],
+) -> tuple[CiscoFTDNetworkAddress | None, str | None]:
+    parent = override.parent
+    if parent is None:
+        return None, "parent_object_not_found"
+
+    if parent.source_id:
+        id_matches = addr_by_id.get(parent.source_id, [])
+        if len(id_matches) == 1:
+            if _same_explicit_id_namespace(id_matches[0], override):
+                return id_matches[0], None
+            return None, "parent_object_out_of_scope"
+        if len(id_matches) > 1:
+            scoped = [item for item in id_matches if _same_parent_scope(item, override)]
+            if len(scoped) == 1:
+                return scoped[0], None
+            return None, "parent_object_ambiguous"
+
+    if parent.name:
+        name_matches = addr_by_name.get(parent.name, [])
+        scoped = [item for item in name_matches if _same_parent_scope(item, override)]
+        if len(scoped) == 1:
+            return scoped[0], None
+        if len(scoped) > 1:
+            return None, "parent_object_ambiguous"
+        if name_matches:
+            return None, "parent_object_out_of_scope"
+    return None, "parent_object_not_found"
+
+
 def _logical_target_devices(
     target_id: str,
     device_scope: DeviceScopeResolution | None,
@@ -82,30 +169,27 @@ def resolve_object_overrides(
 ) -> ObjectOverrideResolution:
     """Resolve base, domain override, device override, and effective values independently."""
     collection_incomplete = _override_collection_incomplete(config)
-    addr_by_id: dict[str, CiscoFTDNetworkAddress] = {
-        addr.source_id: addr for addr in config.network_addresses if addr.source_id
-    }
-    addr_by_name: dict[str, CiscoFTDNetworkAddress] = {
-        addr.name: addr for addr in config.network_addresses if addr.name
-    }
+    addr_by_id: dict[str, list[CiscoFTDNetworkAddress]] = {}
+    addr_by_name: dict[str, list[CiscoFTDNetworkAddress]] = {}
+    for addr in config.network_addresses:
+        if addr.source_id:
+            addr_by_id.setdefault(addr.source_id, []).append(addr)
+        if addr.name:
+            addr_by_name.setdefault(addr.name, []).append(addr)
 
     overrides_by_key: dict[str, list[CiscoFTDNetworkAddressOverride]] = {}
     unlinked: list[dict[str, Any]] = []
 
     for ovr in config.network_address_overrides:
         parent = ovr.parent
-        matched_obj: CiscoFTDNetworkAddress | None = None
-        if parent is not None and parent.source_id and parent.source_id in addr_by_id:
-            matched_obj = addr_by_id[parent.source_id]
-        elif parent is not None and parent.name and parent.name in addr_by_name:
-            matched_obj = addr_by_name[parent.name]
+        matched_obj, match_reason = _resolve_parent(ovr, addr_by_id, addr_by_name)
         if matched_obj is None:
             unlinked.append(
                 {
                     "override_id": ovr.source_id,
                     "parent_id": parent.source_id if parent else None,
                     "parent_name": parent.name if parent else None,
-                    "reason": "parent_object_not_found",
+                    "reason": match_reason or "parent_object_not_found",
                 }
             )
             continue

@@ -23,6 +23,7 @@ from ..derived.reconciliation import (
     build_ftd_topology_rows,
     group_evidence,
     group_reconcile_key,
+    reconciliation_scope,
     reconcile_named_records,
 )
 from ..fmc.resolution.report_views import build_fmc_resolved_views
@@ -302,7 +303,8 @@ def export_ftd_excel(
                 return [(x, x.source_plane, None) for x in records]
             rows = []
             for x in records:
-                row = {"name": _source_name(x), "source_id": x.source_id, "source_plane": x.source_plane, "_item": x}
+                row = {"name": _source_name(x), "source_id": x.source_id, "source_plane": x.source_plane,
+                       "_item": x, "_reconcile_scope": reconciliation_scope(x)}
                 if key_fn is group_reconcile_key:
                     row["_members"] = group_evidence(x)
                 else:

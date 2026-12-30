@@ -82,6 +82,8 @@ class FTDReferenceScope:
     domain_id: str | None
     archive_id: str | None = None
     revision: str | None = None
+    device_id: str | None = None
+    ownership: str = "unknown"
 
     def revision_wide(self) -> FTDReferenceScope:
         """Return the selected archive revision namespace without domain ownership."""
@@ -91,12 +93,23 @@ class FTDReferenceScope:
             domain_id=None,
             archive_id=self.archive_id,
             revision=self.revision,
+            device_id=None,
+            ownership="unknown",
         )
 
     def same_archive_namespace(self, other: FTDReferenceScope) -> bool:
         return (
             self.source_plane == other.source_plane
             and self.source_context == other.source_context
+            and self.archive_id == other.archive_id
+            and self.revision == other.revision
+        )
+
+    def same_domain_namespace(self, other: FTDReferenceScope) -> bool:
+        return (
+            self.source_plane == other.source_plane
+            and self.source_context == other.source_context
+            and self.domain_id == other.domain_id
             and self.archive_id == other.archive_id
             and self.revision == other.revision
         )
@@ -137,6 +150,7 @@ class FTDReferenceResolver:
             attributes.get("device_id"),
             provenance_scope.get("source_context"),
             provenance_scope.get("domain_id"),
+            provenance_scope.get("device_id"),
             provenance_scope.get("archive_id"),
             provenance_scope.get("revision"),
             provenance_scope.get("ownership"),
@@ -161,7 +175,15 @@ class FTDReferenceResolver:
             source_context = None
         archive_id = source_scope.archive_id if source_context is None else None
         revision = source_scope.revision if source_context is None else None
-        scope = FTDReferenceScope(source_plane, source_context, domain_id, archive_id, revision)
+        scope = FTDReferenceScope(
+            source_plane=source_plane,
+            source_context=source_context,
+            domain_id=domain_id,
+            archive_id=archive_id,
+            revision=revision,
+            device_id=source_scope.device_id,
+            ownership=source_scope.ownership,
+        )
         self._scope_by_record_id[id(record)] = (signature, scope)
         return scope
 
@@ -207,6 +229,22 @@ class FTDReferenceResolver:
         ident = ref_id or ref_name
         index = self.by_id if ref_id else self.by_name
         candidates = [(kind, item) for kind in kinds for item in index.get((domain, kind, ident), ())]
+
+        device = scope or domain.device_id
+        scope_registry = self.id_scopes if ref_id else self.name_scopes
+        if device and not candidates:
+            # Device-owned records may refer to definitions in their own domain.
+            # Explicit sensor scope only admits records for that sensor.
+            for kind in kinds:
+                for other in scope_registry.get((kind, ident), ()):
+                    if not domain.same_domain_namespace(other):
+                        continue
+                    if other.device_id == device or (
+                        scope is None and other.device_id is None
+                        and other.ownership in {"domain", "global"}
+                    ):
+                        candidates.extend((kind, item) for item in index.get((other, kind, ident), ()))
+
         if (not candidates and ref_id and kinds == (FTDReferenceKind.APPLICATION,)
                 and domain.source_plane == "fmc-backup"):
             # Native application catalogs are revision-wide. Only explicitly marked
@@ -215,7 +253,6 @@ class FTDReferenceResolver:
             candidates = [(FTDReferenceKind.APPLICATION, item)
                           for item in self.by_id.get((catalog_scope, FTDReferenceKind.APPLICATION, ref_id), ())
                           if item.source_attributes.get("catalog_scope") == "REVISION"]
-        device = scope or (owner.device_id if owner.source_plane.startswith("fmc-backup") else None)
         if (not candidates and ref_id and scope and kinds == (FTDReferenceKind.INTERFACE,)
                 and owner.source_plane == "fmc-backup"):
             # A zone's explicit sensor UUID can establish the interface's device scope
@@ -225,7 +262,9 @@ class FTDReferenceResolver:
                     candidates.extend((FTDReferenceKind.INTERFACE, item)
                                       for item in self.by_id.get((other, FTDReferenceKind.INTERFACE, ref_id), ())
                                       if item.device_id == scope)
-        if device:
+        if scope:
+            candidates = [(kind, item) for kind, item in candidates if item.device_id == scope]
+        elif device:
             matching = [(kind, item) for kind, item in candidates if item.device_id == device]
             global_items = [(kind, item) for kind, item in candidates if item.device_id is None]
             candidates = matching or (global_items if not scope else [])
@@ -312,21 +351,31 @@ class FTDReferenceResolver:
             return
 
         reason, status = "unresolved", "UNRESOLVED"
+        lookup_index = self.by_id if ref_id else self.by_name
+        scope_registry = self.id_scopes if ref_id else self.name_scopes
         if len(found) + unavailable > 1:
             reason, status = "ambiguous", "AMBIGUOUS"
         elif unavailable:
             reason, status = "unsupported-definition", "UNSUPPORTED_FORMAT"
-        elif scope and any(index.get((domain, kind, ref_id or ref_name), ())
-                           for kind in kinds for index in (self.by_id if ref_id else self.by_name,)):
-            index = self.by_id if ref_id else self.by_name
-            scoped = [item for kind in kinds for item in index.get((domain, kind, ref_id or ref_name), ())]
-            if all(item.device_id is not None and item.device_id != scope for item in scoped):
+        elif scope and any(
+            lookup_index.get((candidate_scope, kind, ref_id or ref_name), ())
+            for kind in kinds
+            for candidate_scope in scope_registry.get((kind, ref_id or ref_name), ())
+            if domain.same_domain_namespace(candidate_scope)
+        ):
+            scoped = [
+                item
+                for kind in kinds
+                for candidate_scope in scope_registry.get((kind, ref_id or ref_name), ())
+                if domain.same_domain_namespace(candidate_scope)
+                for item in lookup_index.get((candidate_scope, kind, ref_id or ref_name), ())
+            ]
+            if scoped and all(item.device_id is not None and item.device_id != scope for item in scoped):
                 reason, status = "outside-device-scope", "OUT_OF_SCOPE"
             else:
                 reason, status = "unverified-device-scope", "UNVERIFIED"
         else:
-            scopes = self.id_scopes if ref_id else self.name_scopes
-            if any(scopes.get((kind, ref_id or ref_name), set()) - {domain} for kind in kinds):
+            if any(scope_registry.get((kind, ref_id or ref_name), set()) - {domain} for kind in kinds):
                 reason, status = "out-of-scope", "OUT_OF_SCOPE"
             else:
                 other = [
