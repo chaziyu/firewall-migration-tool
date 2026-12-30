@@ -1,0 +1,84 @@
+/* Sidebar Auto-Update Footer */
+.fw-sidebar-footer {
+  margin-top: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--sidebar-line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fw-sidebar-version {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+
+.fw-update-check-link {
+  background: transparent;
+  border: var(--border-width) solid var(--line);
+  color: var(--sidebar-text);
+  border-radius: var(--radius-sm);
+  padding: 2px var(--space-2);
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+}
+
+.fw-update-check-link:hover:not(:disabled) {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.fw-update-box {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+  border: var(--border-width) solid var(--line-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--font-size-xs);
+}
+
+.fw-update-title {
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-heading);
+}
+
+.fw-update-error {
+  color: var(--danger);
+  font-size: var(--font-size-xs);
+}
+
+.fw-update-message {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.fw-update-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.fw-update-action-btn {
+  flex: 1;
+  text-align: center;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  border: none;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.fw-update-action-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}

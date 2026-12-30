@@ -197,6 +197,46 @@ def test_fqdn_marker_preserves_ip_network_and_range_precedence():
     assert address_reconcile_key({"name": "Host", "value": "192.0.2.1"}) == ("host", "192.0.2.1")
 
 
+def test_semantic_reconciliation_stays_within_archive_domain_scope():
+    from fwmigrate.vendors.cisco_ftd.derived.reconciliation import (
+        address_reconcile_key,
+        reconcile_named_records,
+    )
+
+    native = {
+        "name": "Shared Net",
+        "value": "192.0.2.1",
+        "source_plane": "fmc-backup",
+        "_reconcile_scope": ("archive:1/revision:2", "domain-a", None, "domain"),
+    }
+    other_domain_cli = {
+        "name": "Shared Net",
+        "value": "192.0.2.1",
+        "source_plane": "fmc-backup-lina",
+        "_reconcile_scope": ("archive:1/revision:2", "domain-b", "device-b", "device"),
+    }
+    rows = reconcile_named_records(
+        [native, other_domain_cli], is_fmc_backup=True, key_fn=address_reconcile_key
+    )
+    assert len(rows) == 2
+    assert all(not row.get("reconciled") for row in rows)
+    assert all("_reconcile_scope" not in row for row in rows)
+
+    selected_domain_cli = {
+        **other_domain_cli,
+        "_reconcile_scope": ("archive:1/revision:2", "domain-a", "device-a", "device"),
+    }
+    selected_domain_native = {
+        **native,
+        "_reconcile_scope": ("archive:1/revision:2", "domain-a", None, "domain"),
+    }
+    rows = reconcile_named_records(
+        [selected_domain_native, selected_domain_cli], is_fmc_backup=True, key_fn=address_reconcile_key
+    )
+    assert len(rows) == 1
+    assert rows[0]["reconciled"] is True
+
+
 def test_lina_descriptions_are_bounded_separate_and_reconciled():
     from io import BytesIO
     from types import SimpleNamespace

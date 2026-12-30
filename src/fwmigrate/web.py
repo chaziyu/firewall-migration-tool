@@ -63,7 +63,7 @@ class _MemoryOnlyUploadRequest(FlaskRequest):
     @property
     def max_content_length(self):
         if self.path == '/api/fmc-backup/upload' and current_app.config.get('WEB_MODE') == 'local':
-            from fwmigrate.collection.cisco_ftd.fmc.backup_archive import BackupLimits
+            from fwmigrate.collection.cisco_ftd.fmc.backup.archive import BackupLimits
             return BackupLimits().archive_bytes
         if self.path == '/api/tsf/upload':
             tsf_max_mb = int(current_app.config.get('TSF_MAX_ZIP_MB', 500))

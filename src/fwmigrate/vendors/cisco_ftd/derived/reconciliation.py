@@ -59,6 +59,31 @@ def lina_description_evidence(item):
             "source_plane": item.source_plane}
 
 
+def reconciliation_scope(item):
+    """Return an internal namespace for cross-plane semantic reconciliation."""
+    scope = item.source_scope
+    context = scope.source_context
+    if context is None and (scope.archive_id or scope.revision):
+        context = f"archive:{scope.archive_id}/revision:{scope.revision}"
+    return (context, scope.domain_id, scope.device_id, scope.ownership)
+
+
+def _scopes_compatible(left, right) -> bool:
+    if left is None or right is None:
+        return left is right
+    left_context, left_domain, left_device, left_owner = left
+    right_context, right_domain, right_device, right_owner = right
+    if left_context != right_context or left_domain != right_domain:
+        return False
+    if left_device and right_device:
+        return left_device == right_device
+    if left_device:
+        return right_owner in {"domain", "global"}
+    if right_device:
+        return left_owner in {"domain", "global"}
+    return True
+
+
 def reconcile_named_records(
     rows: list[dict[str, Any]],
     *,
@@ -68,7 +93,7 @@ def reconcile_named_records(
     """Consolidate matching fmc-backup and fmc-backup-lina rows while keeping provenance."""
     if not is_fmc_backup:
         return rows
-    native_by_key: dict[tuple[Any, ...], dict[str, Any] | None] = {}
+    native_by_key: dict[tuple[Any, ...], list[dict[str, Any]]] = {}
     result: list[dict[str, Any]] = []
     deferred_lina: list[dict[str, Any]] = []
     for row in rows:
@@ -76,7 +101,7 @@ def reconcile_named_records(
         if plane == "fmc-backup":
             key = key_fn(row)
             if key is not None:
-                native_by_key[key] = row if key not in native_by_key else None
+                native_by_key.setdefault(key, []).append(row)
             result.append(row)
         elif plane == "fmc-backup-lina":
             if row.get("_item") is not None and (evidence := lina_description_evidence(row["_item"])):
@@ -87,7 +112,11 @@ def reconcile_named_records(
 
     for row in deferred_lina:
         key = key_fn(row)
-        matched = native_by_key.get(key) if key is not None else None
+        candidates = native_by_key.get(key, ()) if key is not None else ()
+        if "_reconcile_scope" in row:
+            candidates = [candidate for candidate in candidates if _scopes_compatible(
+                candidate.get("_reconcile_scope"), row.get("_reconcile_scope"))]
+        matched = candidates[0] if len(candidates) == 1 else None
         if matched is not None:
             matched["source_planes"] = ["fmc-backup", "fmc-backup-lina"]
             matched["reconciled"] = True
@@ -103,6 +132,7 @@ def reconcile_named_records(
         result.append(row)
     for row in result:
         row.pop("_members", None)
+        row.pop("_reconcile_scope", None)
     return result
 
 
@@ -201,7 +231,8 @@ def build_reconciled_interfaces(
             if sid and zname not in zone_by_iface_id.setdefault(sid, []):
                 zone_by_iface_id[sid].append(zname)
 
-    selected_device = (config.source_metadata.get("archived_device_evidence") or {}).get("device_uuid_candidate")
+    evidence = config.archived_device_evidence
+    selected_device = evidence.device_uuid_candidate if evidence else None
     scoped_native = [
         item for item in config.device_interfaces
         if not selected_device or not item.device_id or item.device_id == selected_device

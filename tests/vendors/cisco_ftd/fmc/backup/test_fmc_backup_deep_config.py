@@ -5,7 +5,7 @@ import zipfile
 from openpyxl import load_workbook
 
 from fwmigrate.vendors.cisco_ftd.fmc.backup.mapper import map_deployment
-from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot import add_snapshot_vpn
+from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot.adapter import add_snapshot_vpn
 from fwmigrate.vendors.cisco_ftd.derived import build_ftd_derived_views
 from fwmigrate.vendors.cisco_ftd.export.excel import export_ftd_excel
 from fwmigrate.vendors.cisco_ftd.web_report import build_ftd_preview
@@ -319,7 +319,7 @@ def test_snapshot_ipv4_pool_family_matches_validation(tmp_path):
 def test_nat_native_literals_preserve_empty_and_reject_unverified_values():
     import xml.etree.ElementTree as ET
 
-    from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot_config import _nat_native_literals
+    from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot.config import _nat_native_literals
 
     node = ET.fromstring(
         "<rule><orig-intf>any</orig-intf><trans-intf>unknown</trans-intf>"

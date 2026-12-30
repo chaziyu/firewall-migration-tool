@@ -75,7 +75,7 @@
 }
 
 .navItem:focus-visible {
-  outline: 2px solid var(--focus-ring);
+  outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: -2px;
 }
 
@@ -145,7 +145,7 @@
 }
 
 .reviewToggle:focus-visible {
-  outline: 2px solid var(--focus-ring);
+  outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -206,7 +206,7 @@
 }
 
 .categorySummary:focus-visible {
-  outline: 2px solid var(--focus-ring);
+  outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: -2px;
   border-radius: var(--radius-sm);
 }
@@ -250,23 +250,6 @@
   gap: var(--space-3);
   padding-block: 0 var(--space-3);
   min-width: 0;
-}
-
-/* Smooth disclosure reveal where supported; instant fallback everywhere else. */
-@supports (interpolate-size: allow-keywords) {
-  .categoryDetails {
-    interpolate-size: allow-keywords;
-  }
-
-  .categoryDetails::details-content {
-    block-size: 0;
-    overflow: hidden;
-    transition: block-size var(--duration-base) var(--ease-standard), content-visibility var(--duration-base) allow-discrete;
-  }
-
-  .categoryDetails[open]::details-content {
-    block-size: auto;
-  }
 }
 
 .roleGroup {
@@ -498,7 +481,7 @@
 
 .search:focus-visible,
 .filter select:focus-visible {
-  outline: 2px solid var(--focus-ring);
+  outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: 2px;
 }
 

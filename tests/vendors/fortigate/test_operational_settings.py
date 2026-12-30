@@ -11,11 +11,14 @@ def check_exports(analysis, expected):
         FortiGateSourceReporter().export_excel(analysis, output, profile=profile)
         workbook = load_workbook(output, read_only=True, data_only=True)
         for sheet, column, value in expected:
-            rows = workbook[sheet].iter_rows(min_row=3, values_only=True)
-            headers = next(rows)
+            worksheet = workbook[sheet]
+            headers = next(worksheet.iter_rows(min_row=3, max_row=3, values_only=True))
             assert column in headers, (sheet, headers)
             index = headers.index(column)
-            assert any(value in str(row[index]) for row in rows), (
+            # Streaming XLSX rows may omit trailing empty cells. Read the
+            # requested column explicitly rather than indexing ragged rows.
+            rows = worksheet.iter_rows(min_row=4, min_col=index + 1, max_col=index + 1, values_only=True)
+            assert any(row and value in str(row[0]) for row in rows), (
                 profile,
                 sheet,
                 column,
@@ -143,6 +146,10 @@ end
     assert sections["dhcp_servers"][0]["vci_string"] == ["phone", "tablet"]
     assert sections["session_ttl_ports"][0]["timeout"] == 7200
     assert sections["session_ttl_ports"][1]["timeout"] is None
+    assert any(
+        issue.domain == "source_value" and issue.vdom == "red" and issue.field == "timeout"
+        for issue in result.validation.issues
+    )
     assert [
         i.vdom for i in result.validation.issues if i.field == "active_auth_method"
     ] == ["blue"]

@@ -1,5 +1,6 @@
 import { useId, useMemo, useRef, useState } from 'react'
 import { Button } from '../../components/common/Button'
+import { PropertyTable } from '../../components/common/PropertyTable'
 import { TabBar } from '../../components/templates/TabBar'
 import { SecurityProfileDetails, SecurityProfileReferences } from './securityProfiles/SecurityProfileDetails'
 import { useInspectorDialog } from '../../components/common/useInspectorDialog'
@@ -29,7 +30,7 @@ function ReportValue({ value, fieldKey = '', subsection = '', vendor = '' }: { v
       const record = item as Record<string, unknown>
       const name = record.object_name ?? record.name ?? record.policy_name ?? record.display_name
       const label = typeof name === 'string' && name.trim() ? name : `Entry ${index + 1}`
-      if (fieldKey === 'configured_permissions') return <div className="fw-kv-row" key={index}>
+      if (fieldKey === 'configured_permissions') return <div className="report-permission-row" key={index}>
         <span>{compactValue(record.area)}{record.channel ? ` · ${record.channel}` : ''}</span>
         <span>{compactValue(record.configured_access)}</span>
       </div>
@@ -37,7 +38,7 @@ function ReportValue({ value, fieldKey = '', subsection = '', vendor = '' }: { v
     })}</div>
   }
   if (value !== null && typeof value === 'object' && Object.keys(value).length) {
-    return <details className="report-nested fw-expander"><summary>{compactValue(value)}</summary><dl className="finding-nested">{Object.entries(value).map(([key, item]) => <div key={key}><dt>{Array.isArray(value) ? `Entry ${Number(key) + 1}` : fieldLabel(key, subsection, vendor)}</dt><dd><ReportValue value={item} fieldKey={key} subsection={subsection} vendor={vendor} /></dd></div>)}</dl></details>
+    return <details className="report-nested ui-collapsible"><summary className="ui-collapsible-summary"><span>{compactValue(value)}</span></summary><dl className="finding-nested">{Object.entries(value).map(([key, item]) => <div key={key}><dt>{Array.isArray(value) ? `Entry ${Number(key) + 1}` : fieldLabel(key, subsection, vendor)}</dt><dd><ReportValue value={item} fieldKey={key} subsection={subsection} vendor={vendor} /></dd></div>)}</dl></details>
   }
   const tone = inventoryCellTone(fieldKey, value, subsection)
   const displayed = inventoryDisplayText(fieldKey, value, subsection, compactValue(value))
@@ -50,9 +51,11 @@ type FieldGroups = ReturnType<typeof detailGroups>
 function renderFieldSections(groups: FieldGroups, subsection: string, vendor: string) {
   return <>{groups.map(group => <section className="report-detail-group inspector-flat-section" key={group.title}>
     <h4>{group.title}</h4>
-    <dl className="finding-details">{group.fields.map(([key, value]) => <div key={key} className="fw-kv-row">
-      <dt className="fw-kv-row-label">{fieldLabel(key, subsection, vendor)}</dt><dd className="fw-kv-row-val"><ReportValue value={value} fieldKey={key} subsection={subsection} vendor={vendor} /></dd>
-    </div>)}</dl>
+    <PropertyTable columns="single" items={group.fields.map(([key, value]) => ({
+      key,
+      label: fieldLabel(key, subsection, vendor),
+      value: <ReportValue value={value} fieldKey={key} subsection={subsection} vendor={vendor} />,
+    }))} />
   </section>)}</>
 }
 

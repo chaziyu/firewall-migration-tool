@@ -47,7 +47,8 @@ def _interface_ips(config: CiscoFTDConfig):
     from .derived.reconciliation import build_reconciled_interfaces
     from .web_report.shared import ref, scope, scope_details, source_name
 
-    selected_device = (config.source_metadata.get("archived_device_evidence") or {}).get("device_uuid_candidate")
+    evidence = config.archived_device_evidence
+    selected_device = evidence.device_uuid_candidate if evidence else None
     conflicts = [row for row in config.source_metadata.get("lina_interface_reconciliation", ())
                  if row.get("address_conflict")]
     conflicted_ids = {row["native_source_id"] for row in conflicts if row.get("native_source_id")}

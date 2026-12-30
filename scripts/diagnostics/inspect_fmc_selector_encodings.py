@@ -4,13 +4,13 @@ from collections import Counter, defaultdict
 import json
 import re
 
-from fwmigrate.collection.cisco_ftd.fmc.backup_archive import index_backup
-from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import selected_deployment_database
+from fwmigrate.collection.cisco_ftd.fmc.backup.archive import index_backup
+from fwmigrate.collection.cisco_ftd.fmc.backup.deployment import selected_deployment_database
 from fwmigrate.vendors.cisco_ftd.fmc.backup.selector_literals import (
     decode_selector_literal, selector_literal_shapes,
 )
-from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot import _id, _read_snapshot
-from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot_config import _ACP_SELECTORS
+from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot.adapter import _id, _read_snapshot
+from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot.config import _ACP_SELECTORS
 
 
 def encoding_matrix(root):

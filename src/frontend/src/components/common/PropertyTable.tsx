@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import './PropertyTable.css'
+import styles from './PropertyTable.module.css'
 
 export type PropertyTableItem = {
   key?: string
@@ -25,14 +25,14 @@ export function PropertyTable({ items, columns = 'auto', className = '' }: {
     { column: 0, rows: [] },
   ).rows
   return (
-    <div className={['fw-property-table-container', className].filter(Boolean).join(' ')}>
-      <dl className="fw-property-table" data-property-columns={columns}>
+    <div className={[styles.container, className].filter(Boolean).join(' ')}>
+      <dl className={styles.table} data-property-table="" data-property-columns={columns}>
         {layout.map(({ item, full }) => {
-          const rowClass = ['fw-property-row', full && 'fw-property-row-full', item.wide && 'fw-property-row-wide'].filter(Boolean).join(' ')
+          const rowClass = [styles.row, full && styles.full, item.wide && styles.wide].filter(Boolean).join(' ')
           return (
             <div key={item.key ?? item.label} className={rowClass}>
               <dt>{item.label}</dt>
-              <dd className={item.mono ? 'fw-cell-mono' : undefined}><div className="fw-property-value">{item.value}</div></dd>
+              <dd data-property-value="" className={item.mono ? styles.mono : undefined}><div className={styles.value}>{item.value}</div></dd>
             </div>
           )
         })}

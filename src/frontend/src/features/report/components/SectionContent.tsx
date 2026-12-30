@@ -159,7 +159,7 @@ export function SectionContent({
           onOpenRouteLookup={onOpenRouteLookup} sourceEvidence={data.source_evidence} onNavigateObject={onNavigateObject} />
       ) : awaitingSection ? (
         <>
-        {onOpenRouteLookup && <div className="report-toolbar"><button type="button" className="secondary-button button-compact" onClick={onOpenRouteLookup}>Route Lookup</button></div>}
+        {onOpenRouteLookup && <div className="report-action-bar"><button type="button" className="secondary-button button-compact" onClick={onOpenRouteLookup}>Route Lookup</button></div>}
         {typeof activeSectionError === 'string' ? (
           <>
             <ErrorBanner message={activeSectionError} />

@@ -1,13 +1,13 @@
 .wrap {
-  --data-row-height: 35px;
+  --data-row-height: var(--table-row-height);
   height: auto;
   max-width: 100%;
   min-width: 0;
   overflow-x: auto;
   overscroll-behavior-x: contain;
   contain: layout style;
-  border: 1px solid var(--table-outer-border);
-  border-radius: var(--radius-sm);
+  border: var(--border-width) solid var(--table-outer-border);
+  border-radius: var(--radius-none);
   background: var(--surface);
 }
 
@@ -24,7 +24,8 @@
   table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 13px;
+  font-size: var(--font-size-small);
+  font-weight: var(--font-weight-regular);
   line-height: 1.3;
   width: 100%;
 }
@@ -35,15 +36,15 @@
   z-index: 2;
   background: var(--surface-muted);
   color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--font-size-small);
+  font-weight: var(--font-weight-semibold);
   height: var(--table-header-height);
   box-sizing: border-box;
   text-transform: none;
   letter-spacing: normal;
   text-align: left;
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--table-header-border);
+  padding: 6px var(--space-2);
+  border-bottom: var(--border-width) solid var(--table-header-border);
   white-space: normal;
   line-height: 1.15;
   vertical-align: bottom;
@@ -77,7 +78,7 @@
 
 .table th:not(:last-child),
 .table td:not(:last-child) {
-  border-right: 1px solid var(--table-border);
+  border-right: var(--border-width) solid var(--table-border);
 }
 
 .sortableTh {
@@ -111,12 +112,12 @@
 
 .sortButton:focus-visible,
 .resizeHandle:focus-visible {
-  outline: 2px solid var(--focus-ring);
+  outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: -2px;
 }
 
 .table tbody tr:not(.spacer) {
-  height: var(--data-row-height, 35px);
+  height: var(--data-row-height, var(--table-row-height));
 }
 
 .clickableRow {
@@ -136,7 +137,7 @@
   min-width: 0;
   overflow: hidden;
   padding: 0;
-  border-bottom: 1px solid var(--table-border);
+  border-bottom: var(--border-width) solid var(--table-border);
   color: var(--text-main);
   vertical-align: middle;
 }
@@ -148,8 +149,8 @@
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  min-height: calc(var(--data-row-height, 35px) - 1px);
-  padding: 1px 8px;
+  min-height: calc(var(--data-row-height, var(--table-row-height)) - var(--border-width));
+  padding: 6px var(--space-2);
   overflow: hidden;
 }
 
@@ -183,7 +184,7 @@
 
 .mono {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .identityBtn {
@@ -197,7 +198,7 @@
   background: transparent;
   color: var(--text-heading);
   font: inherit;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   text-align: left;
   cursor: pointer;
   overflow: hidden;
@@ -222,9 +223,9 @@
 }
 
 .identityBtn:focus-visible {
-  outline: 2px solid var(--focus-ring);
+  outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: -2px;
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
 }
 
 .spacer,
@@ -249,10 +250,10 @@
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  min-height: 24px;
+  min-height: var(--space-6);
   padding-inline: var(--space-2);
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-variant-numeric: tabular-nums;
 }
 
@@ -265,6 +266,13 @@
 
 /* Natural-flow tables have no independently capped vertical viewport. */
 .wrap[data-table-layout="flow"] { max-height: none; overflow-x: auto; overscroll-behavior-y: auto; }
-/* Primary inventories remain scrollable if the shell cannot fit their viewport. */
-.wrap[data-table-layout="scroll"] { max-block-size: min(65dvh, 680px); min-block-size: min(180px, 65dvh); overflow: auto; overscroll-behavior-y: auto; scrollbar-gutter: stable; }
+@media (max-width: 900px), (max-width: 1280px) and (pointer: coarse), (max-height: 480px) {
+  .wrap[data-workspace-viewport="fill"] {
+    max-block-size: min(65dvh, 680px);
+    min-block-size: min(180px, 65dvh);
+    overflow: auto;
+    overscroll-behavior-y: auto;
+    scrollbar-gutter: stable;
+  }
+}
 .pagination { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding-block: var(--space-1); color: var(--text-muted); font-size: var(--font-size-small); flex: 0 0 auto; }

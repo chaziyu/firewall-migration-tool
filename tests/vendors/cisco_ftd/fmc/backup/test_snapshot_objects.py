@@ -7,9 +7,9 @@ from openpyxl import load_workbook
 from fwmigrate.vendors.cisco_ftd.derived import build_ftd_derived_views
 from fwmigrate.vendors.cisco_ftd.export.excel import export_ftd_excel
 from fwmigrate.vendors.cisco_ftd.fmc.backup.mapper import map_deployment
-from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot import add_snapshot_vpn
+from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot.adapter import add_snapshot_vpn
 from fwmigrate.vendors.cisco_ftd.web_report import build_ftd_preview
-from fwmigrate.vendors.cisco_ftd.fmc.backup import snapshot_objects
+from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot import objects as snapshot_objects
 
 
 def test_vms_objects_and_links_remain_separate_from_deployment(tmp_path):
@@ -49,6 +49,14 @@ def test_vms_objects_and_links_remain_separate_from_deployment(tmp_path):
     assert inv.protocol_port_objects[0].protocol == "tcp"
     assert inv.protocol_port_objects[0].raw_extra["native_protocol_number"] == "6"
     assert inv.port_object_groups[0].members[0].source_id == "vms-object:PortObject:5"
+    provenance = inv.network_addresses[0].source_provenance
+    assert provenance is not None
+    assert provenance.source_plane == "fmc-backup-vms"
+    assert provenance.source_path == "vms-reusable-objects/vms-object"
+    assert provenance.archive_member == "snapshot.xml"
+    assert provenance.scope.archive_id == "1" and provenance.scope.revision == "2"
+    duplicate_provenance = [item.source_provenance for item in inv.network_addresses if item.source_id == "vms-object:Network:9"]
+    assert [item.occurrence for item in duplicate_provenance if item is not None] == [1, 2]
     assert inv.other_objects[0].raw_extra["unverified_url_count"] == 1
     assert "user:secret" not in config.model_dump_json()
     result = SimpleNamespace(config=config, derived=build_ftd_derived_views(config),

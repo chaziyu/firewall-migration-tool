@@ -116,9 +116,9 @@ export function RelationshipInspector({ vendor, section, row, sourceEvidence, na
   )
 
   return inline ? content : (
-    <details className="report-detail-group fw-expander" onToggle={e => setOpen(e.currentTarget.open)}>
-      <summary>{system ? (section.startsWith('ha_config') ? 'HA relationships' : 'Management access relationships') : 'Relationships'}</summary>
-      {content}
+    <details className="report-detail-group ui-collapsible" onToggle={e => setOpen(e.currentTarget.open)}>
+      <summary className="ui-collapsible-summary"><span>{system ? (section.startsWith('ha_config') ? 'HA relationships' : 'Management access relationships') : 'Relationships'}</span></summary>
+      <div className="ui-collapsible-body">{content}</div>
     </details>
   )
 }

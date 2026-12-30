@@ -13,13 +13,13 @@
 
 .vendor-card {
   background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  padding: 12px 14px;
+  border: var(--border-width) solid var(--line);
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-4);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--space-3);
   cursor: pointer;
   transition: border-color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
 }
@@ -86,18 +86,18 @@
 
 .fw-landing-title {
   margin: 0;
-  font-size: 24px;
-  font-weight: 700;
-  line-height: 1.25;
+  font-size: var(--font-size-heading);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-heading);
   color: var(--text-heading);
   letter-spacing: -0.02em;
 }
 
 .fw-landing-desc {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--text-muted);
-  line-height: 1.45;
+  line-height: var(--line-height-xs);
 }
 
 .fw-landing-panel .fw-vendor-selector-block {
@@ -139,7 +139,7 @@
 
 .fw-landing-caption {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--text-muted);
 }
 
@@ -236,7 +236,7 @@
 
 .file-upload:has(input:focus-visible) .dropzone,
 .file-upload:has(input:focus-visible) .selected-file {
-  outline: 2px solid var(--focus-ring);
+  outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: 3px;
 }
 
@@ -267,7 +267,7 @@
 .drop-upload-arrow { stroke: var(--color-on-primary); }
 
 .dropzone:focus-visible {
-  outline: 2px solid var(--focus-ring);
+  outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: 2px;
 }
 .dropzone:disabled { cursor: default; }
@@ -510,7 +510,7 @@
 
 .fmc-selection-count {
   color: var(--text-muted);
-  font-size: var(--font-size-small, 12px);
+  font-size: var(--font-size-small);
 }
 
 .fmc-selection-footer > div {
@@ -595,8 +595,8 @@
 }
 
 @media (pointer: coarse) {
-  .live-collection-fields .field :is(input:not([type='checkbox']), select),
-  .field select.vendor-select { min-height: 44px; }
+  .live-collection-fields .ui-form-field :is(input:not([type='checkbox']), select),
+  .field select.vendor-select { min-height: var(--touch-target-size); }
 }
 
 .source-file-summary {
@@ -707,24 +707,21 @@
 }
 
 .collection-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: var(--space-3) var(--space-4);
 }
 
-.live-collection-fields .collection-grid .field { margin: 0; }
-.live-collection-fields .field :is(input:not([type='checkbox']), select) {
+.live-collection-fields .ui-form-field :is(input:not([type='checkbox']), select) {
   min-height: var(--control-height);
   padding-block: var(--space-2);
 }
 
-.live-collection-fields .field:has(input[type='checkbox']) {
+.live-collection-fields .ui-form-field:has(input[type='checkbox']) {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
-.live-collection-fields .field input[type='checkbox'] {
+.live-collection-fields .ui-form-field input[type='checkbox'] {
   order: -1;
   flex: 0 0 auto;
   margin: 0;
@@ -793,11 +790,6 @@
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .file-upload > .selected-file { animation: fwContentFadeIn var(--duration-base) var(--ease-out); }
-}
-
-
 /* Read Config source choices reuse the supported-format cards. */
 .fw-read-source-options,
 .fw-checkpoint-source-options {
@@ -828,7 +820,7 @@
 }
 
 .fw-source-choice:has(input:focus-visible) {
-  outline: 2px solid var(--focus-ring);
+  outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: 2px;
 }
 

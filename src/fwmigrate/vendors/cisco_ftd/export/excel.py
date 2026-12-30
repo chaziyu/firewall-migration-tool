@@ -23,6 +23,7 @@ from ..derived.reconciliation import (
     build_ftd_topology_rows,
     group_evidence,
     group_reconcile_key,
+    reconciliation_scope,
     reconcile_named_records,
 )
 from ..fmc.resolution.report_views import build_fmc_resolved_views
@@ -32,7 +33,8 @@ from fwmigrate.source_reporting.cell_values import prepare_report_columns
 from ..reference_reporting import reference_findings
 from ..address_semantics import classify_address
 from ..certificate_reporting import external_ca_rows
-from ..web_report.shared import reference_names, ref as report_ref, source_name as _source_name, scope, scope_details, value, selector
+from ..web_report.shared import (reference_names, ref as report_ref, source_name as _source_name, scope,
+                                 scope_details, value, selector, without_internal_source_provenance)
 from ..web_report.policies import build_acp_policy_rows, archived_auto_nat_services
 from ..web_report.objects import build_service_sections
 
@@ -56,7 +58,9 @@ def _cli_source_rows(config: Any, derived=None):
                 continue
             start = item.source_attributes.get("source_line_number")
             line_count = len(getattr(item, "raw_lines", ())) or 1
-            values = sanitize_source_attributes(item.model_dump(mode="json"))
+            values = without_internal_source_provenance(
+                sanitize_source_attributes(item.model_dump(mode="json"))
+            )
             if kind == "Route" and item.source_attributes.get("source_plane") == "fmc-backup-lina":
                 values["route_source_evidence"] = getattr(derived, "route_evidence", {}).get("lina", {}).get(start)
             if kind == "Management Setting" and item.source_attributes.get("source_plane") == "fmc-backup-lina":
@@ -70,8 +74,10 @@ def _cli_source_rows(config: Any, derived=None):
                    item.source_attributes.get("source_line_end", start + line_count - 1 if start is not None else None), values)
     if config.source_plane == "fmc-backup":
         metadata = config.source_metadata
-        for row in metadata.get("device_identity_evidence", {}).get("ownership_crosswalk", ()):
-            yield ("Archived Device Ownership", None, "fmc-backup", None, row.get("device_uuid"), None, row)
+        identity = config.device_identity_evidence
+        for row in identity.ownership_crosswalk if identity else ():
+            projected = row.model_dump(mode="python", exclude_unset=True)
+            yield ("Archived Device Ownership", None, "fmc-backup", None, row.device_uuid, None, projected)
         nat = getattr(derived, "nat_evidence", {})
         for side, entries in nat.items():
             for identifier, evidence in entries.items():
@@ -175,6 +181,14 @@ def _nat_row(policy: Any, rule: Any, section: str | None, kind: str) -> tuple[An
 def _inspection_rows(config: Any, completeness: dict[str, str] | None = None,
                      parent_names=None) -> Iterator[tuple[Any, ...]]:
     def structured(value):
+        if isinstance(value, dict):
+            for key in ("attributes", "rule_attributes"):
+                attributes = value.get(key)
+                if isinstance(attributes, dict) and "source_provenance" in attributes:
+                    value[key] = {
+                        field: item for field, item in attributes.items() if field != "source_provenance"
+                    }
+        value = without_internal_source_provenance(value)
         return value if config.source_plane == "fmc-backup" else json.dumps(value, default=str)
 
     groups = (("File", "filepolicies", config.file_policies, ()),
@@ -289,7 +303,8 @@ def export_ftd_excel(
                 return [(x, x.source_plane, None) for x in records]
             rows = []
             for x in records:
-                row = {"name": _source_name(x), "source_id": x.source_id, "source_plane": x.source_plane, "_item": x}
+                row = {"name": _source_name(x), "source_id": x.source_id, "source_plane": x.source_plane,
+                       "_item": x, "_reconcile_scope": reconciliation_scope(x)}
                 if key_fn is group_reconcile_key:
                     row["_members"] = group_evidence(x)
                 else:
@@ -687,18 +702,21 @@ def export_ftd_excel(
                     append_report_row(sheet, tuple(_text(value) for value in (
                         "manager_realm_candidate", None, candidate.get("sql_realm_id"),
                         "MANAGER_BACKUP_UNVERIFIED_FOR_REVISION", {"source_plane": "fmc-backup-manager"}, candidate)))
-                for record in config.source_metadata.get("archived_device_evidence", {}).get("ha_records", []):
+                archived = config.archived_device_evidence
+                for record in archived.ha_records if archived else ():
+                    projected = record.model_dump(mode="python", exclude_unset=True)
+                    append_report_row(sheet, tuple(_text(cell) for cell in (
+                        "archived_ha_evidence", record.name, record.source_id,
+                        "fmc-backup", projected, None)))
+                for record in archived.domain_records if archived else ():
+                    projected = record.model_dump(mode="python", exclude_unset=True)
+                    append_report_row(sheet, tuple(_text(cell) for cell in (
+                        "archived_domain_evidence", record.name, record.source_id,
+                        "fmc-backup", projected, None)))
+                for record in config.policy_map_reference_candidates:
                     append_report_row(sheet, tuple(_text(value) for value in (
-                        "archived_ha_evidence", record.get("name"), record.get("source_id"),
-                        "fmc-backup", record, None)))
-                for record in config.source_metadata.get("archived_device_evidence", {}).get("domain_records", []):
-                    append_report_row(sheet, tuple(_text(value) for value in (
-                        "archived_domain_evidence", record.get("name"), record.get("source_id"),
-                        "fmc-backup", record, None)))
-                for record in config.source_metadata.get("policy_map_reference_candidates", ()):
-                    append_report_row(sheet, tuple(_text(value) for value in (
-                        "policy_map_reference_candidate", None, record.get("policy_uuid"),
-                        "fmc-backup", None, record)))
+                        "policy_map_reference_candidate", None, record.policy_uuid,
+                        "fmc-backup", None, record.model_dump(mode="python", exclude_unset=True))))
                 for setting in config.management_settings:
                     attrs = setting.source_attributes
                     if attrs.get("source_plane") == "fmc-backup":
@@ -722,7 +740,10 @@ def export_ftd_excel(
                                 details = {**details, "group_resolution": groups}
                         append_report_row(sheet, tuple(_text(value) for value in (
                             collection, _source_name(item), item.source_id, item.source_context,
-                            sanitize_source_attributes(item.source_attributes), sanitize_source_attributes(details))))
+                            without_internal_source_provenance({
+                                "source_attributes": sanitize_source_attributes(item.source_attributes)
+                            })["source_attributes"],
+                            without_internal_source_provenance(sanitize_source_attributes(details)))))
             else:
                 headers = SHEET_HEADERS[name]
                 if config.source_plane == "fmc-backup":
@@ -740,11 +761,12 @@ def export_ftd_excel(
             append_report_row(sheet, tuple(key.replace("_", " ").title() for key in columns))
             for edge in derived.resolved_references:
                 append_report_row(sheet, tuple(_text(edge.get(key)) for key in columns))
-        if profile is ExcelExportProfile.FULL and config.source_plane == "fmc-backup" and (fields := config.source_metadata.get("field_accounting")):
+        if profile is ExcelExportProfile.FULL and config.source_plane == "fmc-backup" and (fields := config.field_accounting):
             sheet = workbook.create_sheet("Extraction Coverage")
             append_report_row(sheet, ("Field", "Extraction", "Verification", "Count", "Source Plane", "Target"))
             for field in fields:
-                append_report_row(sheet, tuple(field[k] for k in ("name", "status", "verification", "count", "source_plane", "target")))
+                append_report_row(sheet, (field.name, field.status, field.verification, field.count,
+                                          field.source_plane, field.target))
         if profile is ExcelExportProfile.FULL and config.source_plane == "fmc-backup":
             from ..diagnostics import fmc_coverage_rows, fmc_inventory_rows
             from fwmigrate.source_reporting.diagnostic_excel import write_diagnostic_coverage
@@ -755,7 +777,8 @@ def export_ftd_excel(
                     "source_context", "source_plane", "measurement_unit", "verification", "applicability", "source_attributes")
             append_report_row(sheet, tuple(key.replace("_", " ").title() for key in keys))
             for row in fmc_inventory_rows(config, inventory_items, derived):
-                append_report_row(sheet, tuple(_text(row.get(key)) for key in keys))
+                public_row = without_internal_source_provenance(row)
+                append_report_row(sheet, tuple(_text(public_row.get(key)) for key in keys))
         elif profile is ExcelExportProfile.FULL:
             from fwmigrate.extraction.diagnostics import inventory_coverage_rows, inventory_diagnostic_rows
             from fwmigrate.source_reporting.diagnostic_excel import write_diagnostic_coverage, write_diagnostic_inventory
@@ -802,18 +825,18 @@ def export_ftd_excel(
         dims = resolved_views.get("completeness_dimensions", {})
         acct = resolved_views.get("extraction_accounting", {})
         write_findings_summary(workbook, ((issue.severity, issue.category, issue.source_context or issue.domain_id or issue.device_id, issue.message) for issue in result.validation.issues))
-        identity = config.source_metadata.get("device_identity_evidence") or {}
+        identity = config.device_identity_evidence
         managed_source = config.source_plane in {"fmc-backup", "fmc-rest-bundle"}
         write_report_summary(
             workbook["Summary"], title="Cisco FTD Configuration Report", profile=profile.value.upper(), engineer_layout=True,
             metadata=(("Hostname", config.source_metadata.get("hostname") or config.source_metadata.get("device_name")),
-                      ("Serial Number", identity.get("serial_number") if managed_source else getattr(config, "serial_number", None)),
-                      ("FTD Version", identity.get("firmware") if managed_source else config.version),
+                      ("Serial Number", identity.serial_number if managed_source and identity else getattr(config, "serial_number", None)),
+                      ("FTD Version", identity.firmware if managed_source and identity else config.version),
                       ("FMC Version", resolved_views.get("fmc_version") if config.source_plane == "fmc-rest-bundle" else config.source_metadata.get("fmc_version") if config.source_plane == "fmc-backup" else None),
-                      ("Management IP", identity.get("management_ip")),
-                      ("Device Model", identity.get("model")),
-                      ("Configured HA Role", identity.get("ha_role")),
-                      ("Identity Evidence", identity.get("status")),
+                      ("Management IP", identity.management_ip if identity else None),
+                      ("Device Model", identity.model if identity else None),
+                      ("Configured HA Role", identity.ha_role if identity else None),
+                      ("Identity Evidence", identity.status if identity else None),
                       ("Domain", resolved_views.get("domain_name")),
                       ("Scopes", "\n".join(scopes) or None), ("Source File", source_name),
                       ("Input Source", config.input_source_type), ("Source Plane", config.source_plane),

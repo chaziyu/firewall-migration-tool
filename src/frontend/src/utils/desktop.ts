@@ -18,4 +18,4 @@ export {
   checkDesktopUpdate,
   downloadDesktopUpdate,
   installDesktopUpdate,
-} from '../platform/desktop/updater'
+} from '../platform/desktop/updater/updateApi'

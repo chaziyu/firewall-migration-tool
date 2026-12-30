@@ -98,7 +98,7 @@ def _coverage(config, counts):
                 "source_plane": config.source_plane,
             }
         return
-    yield from config.source_metadata.get("field_accounting", ())
+    yield from (row.model_dump(mode="python", exclude_unset=True) for row in config.field_accounting)
     # An absent family in a deployment subset is never proof of emptiness.
     for key, count in {
         **counts,
@@ -166,9 +166,7 @@ def _section_counts(config):
                 config.source_metadata.get("lina_vpn_evidence", [])
             ),
             "archived_ha_evidence": len(
-                config.source_metadata.get("archived_device_evidence", {}).get(
-                    "ha_records", []
-                )
+                config.archived_device_evidence.ha_records if config.archived_device_evidence else ()
             ),
             "archived_interface_evidence": len(
                 config.source_metadata.get("lina_interface_reconciliation", [])

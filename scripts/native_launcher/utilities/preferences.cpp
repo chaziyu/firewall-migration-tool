@@ -43,12 +43,6 @@ bool IsTableId(const std::string& value) {
         && IsVendor(value.substr(0, separator)) && IsIdentifier(value.substr(separator + 1));
 }
 
-bool IsColor(const std::string& value) {
-    return value.size() == 7 && value.front() == '#' && std::all_of(value.begin() + 1, value.end(), [](unsigned char c) {
-        return std::isxdigit(c) != 0;
-    });
-}
-
 JsonValue ReadRoot() {
     std::string text;
     JsonValue root = JsonValue::MakeObject();
@@ -107,8 +101,8 @@ bool ApplyPatch(JsonValue& root, const JsonValue& patch, std::string& error) {
         if (key == "theme") {
             if (value.type != JsonValue::Type::String || (value.str_val != "light" && value.str_val != "dark")) goto invalid;
             root.obj_val[key] = value;
-        } else if (key == "theme_color") {
-            if (value.type != JsonValue::Type::String || !IsColor(value.str_val)) goto invalid;
+        } else if (key == "zoom") {
+            if (value.type != JsonValue::Type::Int || value.int_val < 70 || value.int_val > 150 || (value.int_val % 10) != 0) goto invalid;
             root.obj_val[key] = value;
         } else if (key == "excel_profiles" || key == "report_columns") {
             if ((key == "excel_profiles" && !ValidExcelProfiles(value)) || (key == "report_columns" && !ValidColumnMap(value))) goto invalid;
@@ -137,7 +131,8 @@ JsonValue LoadDesktopPreferences() {
     result.obj_val["schema_version"] = JsonValue::MakeInt(1);
     if (const JsonValue* theme = stored.Get("theme"); theme && theme->type == JsonValue::Type::String
         && (theme->str_val == "light" || theme->str_val == "dark")) result.obj_val["theme"] = *theme;
-    if (const JsonValue* color = stored.Get("theme_color"); color && color->type == JsonValue::Type::String && IsColor(color->str_val)) result.obj_val["theme_color"] = *color;
+    if (const JsonValue* zoom = stored.Get("zoom"); zoom && zoom->type == JsonValue::Type::Int
+        && zoom->int_val >= 70 && zoom->int_val <= 150 && (zoom->int_val % 10) == 0) result.obj_val["zoom"] = *zoom;
     for (const auto& key : {"excel_profiles", "report_columns"}) {
         const JsonValue* value = stored.Get(key);
         if (value && ((key == std::string("excel_profiles") && ValidExcelProfiles(*value))
@@ -160,7 +155,7 @@ bool UpdateDesktopPreferences(const JsonValue& patch, std::string& error) {
 bool ResetDesktopPreference(const std::string& key, std::string& error) {
     std::lock_guard lock(g_preferencesMutex);
     JsonValue root = ReadRoot();
-    if (key == "theme" || key == "theme_color") {
+    if (key == "theme" || key == "zoom") {
         root.obj_val.erase(key);
     } else {
         const auto separator = key.find(':');

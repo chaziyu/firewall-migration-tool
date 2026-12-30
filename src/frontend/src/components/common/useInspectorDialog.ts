@@ -29,7 +29,6 @@ export function useInspectorDialog({
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const closeRequested = useRef(false)
-  const closeTimerRef = useRef<number | null>(null)
   const latestOnClose = useRef(onClose)
   useEffect(() => { latestOnClose.current = onClose }, [onClose])
   const dragCleanupRef = useRef<(() => void) | null>(null)
@@ -64,12 +63,7 @@ export function useInspectorDialog({
   }, [mobile])
 
   useEffect(() => {
-    if (closeTimerRef.current !== null) {
-      window.clearTimeout(closeTimerRef.current)
-      closeTimerRef.current = null
-    }
     closeRequested.current = false
-    dialogRef.current?.removeAttribute('data-closing')
     const content = dialogRef.current?.querySelector<HTMLElement>(contentSelector)
     if (!content) return
     content.scrollTop = 0
@@ -79,7 +73,6 @@ export function useInspectorDialog({
   }, [resetKey, contentSelector])
 
   useEffect(() => () => {
-    if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current)
     dragCleanupRef.current?.()
     dragCleanupRef.current = null
     if (rafRef.current !== null && typeof cancelAnimationFrame === 'function') {
@@ -91,18 +84,7 @@ export function useInspectorDialog({
   function requestClose() {
     if (closeRequested.current) return
     closeRequested.current = true
-    const dialog = dialogRef.current
-    if (!dialog?.open || typeof window.matchMedia !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches || !dialog.classList.contains('fw-inspector-drawer')) {
-      latestOnClose.current()
-      return
-    }
-    dialog.setAttribute('data-closing', '')
-    const duration = window.getComputedStyle(dialog).animationDuration.split(',')[0].trim()
-    const ms = Number.parseFloat(duration) * (duration.endsWith('ms') ? 1 : 1000)
-    closeTimerRef.current = window.setTimeout(() => {
-      closeTimerRef.current = null
-      latestOnClose.current()
-    }, Number.isFinite(ms) ? ms : 0)
+    latestOnClose.current()
   }
 
   function startResize(event: PointerEvent<HTMLButtonElement>) {
@@ -170,7 +152,7 @@ export function useInspectorDialog({
     ref: dialogRef,
     style: !mobile ? { width: `${clampInspectorWidth(width, minWidth, maxWidth)}px` } : undefined,
     onClickCapture: (event: MouseEvent<HTMLDialogElement>) => {
-      if (closeRequested.current || (event.target instanceof Element && event.target.closest('[data-close]'))) {
+      if (event.target instanceof Element && event.target.closest('[data-close]')) {
         event.preventDefault()
         event.stopPropagation()
         requestClose()
@@ -186,7 +168,6 @@ export function useInspectorDialog({
         requestClose()
         return
       }
-      if (closeRequested.current) { event.preventDefault(); event.stopPropagation(); return }
       if (event.key !== 'Tab' || !mobile) return
       const controls = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], summary, [tabindex="0"]')]
         .filter((element) => element.getClientRects().length)

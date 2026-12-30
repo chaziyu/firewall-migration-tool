@@ -3,7 +3,7 @@ import zipfile
 
 from fwmigrate.vendors.cisco_ftd.derived import build_ftd_derived_views
 from fwmigrate.vendors.cisco_ftd.fmc.backup.mapper import map_deployment
-from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot import add_snapshot_vpn
+from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot.adapter import add_snapshot_vpn
 from fwmigrate.vendors.cisco_ftd.web_report import build_ftd_preview
 
 

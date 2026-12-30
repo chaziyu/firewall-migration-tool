@@ -32,7 +32,7 @@ export function TsfSnapshotTables({
           const request: TsfNetworkRequest = group.Kind === 'Routes'
             ? { kind: 'route', address: (fields.Destination || '').split('/')[0], router: fields['Virtual router'] || '', source: row.Source }
             : { kind: 'vpn', identifiers, source: row.Source }
-          return <Button type="button" variant="secondary" className="button-compact"
+          return <Button type="button" variant="secondary" size="compact"
             disabled={request.kind === 'route' ? !request.address : !Object.keys(identifiers).length}
             onClick={(event) => { event.stopPropagation(); onInvestigate(request) }}>Investigate</Button>
         },
@@ -72,7 +72,7 @@ export function TsfSnapshotTables({
           <h4 className="tsf-card-subtitle">Captured operational tables</h4>
           <p className="tsf-muted-note">Offline CLI observations. Select a row to open its source line.</p>
         </div>
-        <Button type="button" variant="secondary" className="button-compact" disabled={!group.Rows.length} onClick={downloadRows}>
+        <Button type="button" variant="secondary" size="compact" disabled={!group.Rows.length} onClick={downloadRows}>
           Download CSV
         </Button>
       </div>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
+import { getDesktopApi, isDesktopApp } from '../../platform/desktop/bridge'
+import { preferences, resetPreference, updatePreferences } from '../../storage/preferencesStore'
 
-const ZOOM_STORAGE_KEY = 'fwmigrate-zoom'
 const DEFAULT_ZOOM = 100
 const MIN_ZOOM = 70
 const MAX_ZOOM = 150
@@ -10,13 +11,9 @@ function clampZoom(value: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(value / ZOOM_STEP) * ZOOM_STEP))
 }
 
-function readSavedZoom(): number {
-  try {
-    const raw = Number(localStorage.getItem(ZOOM_STORAGE_KEY))
-    return Number.isFinite(raw) && raw >= MIN_ZOOM && raw <= MAX_ZOOM ? clampZoom(raw) : DEFAULT_ZOOM
-  } catch {
-    return DEFAULT_ZOOM
-  }
+function readInitialZoom(): number {
+  const saved = preferences().zoom
+  return typeof saved === 'number' && Number.isFinite(saved) ? clampZoom(saved) : DEFAULT_ZOOM
 }
 
 export function ZoomControl({
@@ -28,25 +25,19 @@ export function ZoomControl({
   bindShortcuts?: boolean
   className?: string
 } = {}) {
-  const [zoom, setZoom] = useState<number>(readSavedZoom)
+  const desktop = isDesktopApp()
+  const [zoom, setZoom] = useState<number>(readInitialZoom)
 
   useEffect(() => {
-    const root = document.documentElement
-    if (zoom === 100) {
-      root.style.removeProperty('zoom')
-      root.style.removeProperty('--app-zoom')
-    } else {
-      root.style.zoom = `${zoom}%`
-      root.style.setProperty('--app-zoom', String(zoom / 100))
-    }
-    try {
-      if (zoom === DEFAULT_ZOOM) localStorage.removeItem(ZOOM_STORAGE_KEY)
-      else localStorage.setItem(ZOOM_STORAGE_KEY, String(zoom))
-    } catch { /* Zoom remains active for this session. */ }
-  }, [zoom])
+    if (!desktop) return
+    const api = getDesktopApi()
+    void api?.set_zoom?.(zoom)
+    if (zoom === DEFAULT_ZOOM) void resetPreference('zoom')
+    else void updatePreferences({ zoom })
+  }, [desktop, zoom])
 
   useEffect(() => {
-    if (!bindShortcuts) return
+    if (!desktop || !bindShortcuts) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return
       if (event.key === '=' || event.key === '+') {
@@ -62,9 +53,10 @@ export function ZoomControl({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [bindShortcuts])
+  }, [desktop, bindShortcuts])
 
-  if (collapsed) return null
+  // Web modes use native browser zoom. Desktop EXE uses native WebView2 zoom controls.
+  if (collapsed || !desktop) return null
 
   return (
     <div className={className ? `zoom-control ${className}` : 'zoom-control'} role="group" aria-label="Page zoom">

@@ -292,7 +292,7 @@ export function FmcSystemSettingsView({ rows, archiveName, tab = 'Settings' }: {
   const identity = [name, revision && name.toLowerCase() !== `revision ${revision}`.toLowerCase() ? `Revision ${revision}` : null].filter(Boolean).join(' · ')
   return <div className="fmc-settings">
     <div className="fmc-settings-screen">
-      <div className="report-toolbar">
+      <div className="report-action-bar">
         <button type="button" className="secondary-button button-compact fw-csv-btn" disabled={!selected.length}
           title="Export this settings tab to CSV" onClick={() => {
             const exported = selected.map(item => ({

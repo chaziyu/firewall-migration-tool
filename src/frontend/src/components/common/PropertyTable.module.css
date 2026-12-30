@@ -1,0 +1,120 @@
+.container {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+/* Use single-sided borders instead of exposed grid gaps: borders snap
+   more consistently to device pixels at fractional WebView/browser zoom. */
+.table {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  margin: 0;
+  min-width: 0;
+  border: var(--border-width) solid var(--table-outer-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  overflow: clip;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 45fr) minmax(0, 55fr);
+  gap: 0;
+  box-sizing: border-box;
+  min-block-size: var(--table-row-height);
+  min-width: 0;
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-small);
+  border-block-start: var(--border-width) solid var(--table-border);
+}
+
+.row:first-child {
+  border-block-start: 0;
+}
+
+.row > dt,
+.row > dd {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  margin: 0;
+  padding: var(--property-padding-block) var(--property-padding-inline);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.row > dt {
+  color: var(--text-label);
+  background: var(--surface-muted);
+  font-weight: var(--font-weight-medium);
+}
+
+.row > dd {
+  color: var(--text-main);
+  background: var(--surface);
+  font-weight: var(--font-weight-regular);
+  white-space: pre-wrap;
+  border-inline-start: var(--border-width) solid var(--table-border);
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-small);
+}
+
+/* A lone property or long value fills the row; its label stays aligned
+   with the first label column rather than leaving an empty half-table. */
+.row.full {
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 22.5fr) minmax(0, 77.5fr);
+}
+
+.value {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.table[data-property-columns="single"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.table[data-property-columns="single"] .row.full {
+  grid-template-columns: minmax(0, 45fr) minmax(0, 55fr);
+}
+
+/* Full-width properties always follow complete pairs. Count only paired
+   properties so intervening wide rows cannot shift the divider to the wrong side. */
+@container (width > 700px) {
+  .table:not([data-property-columns="single"]) > .row:nth-child(even of .row:not(.full)) {
+    border-inline-start: var(--border-width) solid var(--table-border);
+  }
+  .table:not([data-property-columns="single"]) > .row:first-child:not(.full) + .row {
+    border-block-start: 0;
+  }
+}
+
+@container (max-width: 700px) {
+  .table {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .row.full {
+    grid-template-columns: minmax(0, 45fr) minmax(0, 55fr);
+  }
+}
+
+@container (max-width: 340px) {
+  .row > dt,
+  .row > dd {
+    padding-inline: var(--space-2);
+  }
+  .table .row.full.wide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .table .row.full.wide > dd {
+    border-inline-start: 0;
+    border-block-start: var(--border-width) solid var(--table-border);
+  }
+}

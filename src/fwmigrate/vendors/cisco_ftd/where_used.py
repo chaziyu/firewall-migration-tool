@@ -221,10 +221,10 @@ class FTDSearchIndex:
         self.reverse = defaultdict(set)
         self.identities = defaultdict(list)
         self.section_ids = defaultdict(int)
-        evidence = config.source_metadata.get("archived_device_evidence", {})
-        device = evidence.get("device_uuid_candidate") if evidence.get("identity_status") == "CANDIDATE" else None
-        domains = {row.get("domain_uuid") for row in evidence.get("interface_records", ())
-                   if device and row.get("device_uuid") == device and row.get("domain_uuid")}
+        evidence = config.archived_device_evidence
+        device = evidence.device_uuid_candidate if evidence and evidence.identity_status == "CANDIDATE" else None
+        domains = {row.domain_uuid for row in evidence.interface_records
+                   if evidence and device and row.device_uuid == device and row.domain_uuid} if evidence else set()
         self.device = device
         self.domain = next(iter(domains)) if len(domains) == 1 else None
         for collection, kind, section in _COLLECTIONS:

@@ -3,6 +3,7 @@ from collections import defaultdict
 from hashlib import sha256
 
 from ...model import CiscoFTDReference, CiscoFTDRAVPNConnectionProfile
+from .provenance import lina_source_provenance
 
 
 def add_lina_connection_profiles(config, records, member):
@@ -49,5 +50,12 @@ def add_lina_connection_profiles(config, records, member):
                                  "group_alias": values("group-alias", web) or None},
             source_attributes={"source_plane": "ftd_archived_cli", "origin": "lina_cli.tunnel-group",
                                "backup_member": member, "source_line_number": line,
-                               "backup_source_verified": False},
+                               "backup_source_verified": False,
+                               **lina_source_provenance(
+                                   config,
+                                   member=member,
+                                   source_path="lina/vpn/tunnel-groups",
+                                   resource_kind="remote-access-connection-profile",
+                                   line_start=line,
+                               )},
         ))

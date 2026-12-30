@@ -256,6 +256,8 @@ test('packet trace requests return-path evaluation without a checkbox', async ()
   const { PacketTracePanel } = loadCjs('../src/features/report/PacketTracePanel.tsx', {
     react: harness.hooks,
     'react/jsx-runtime': jsxRuntime,
+    '../../components/common/Button': { Button: 'button' },
+    '../../components/common/FormGrid': { FormGrid: 'div' },
     './components/PacketTraceResult': { PacketTraceResult: 'PacketTraceResult' },
     '../../components/templates': { ToolRunnerTemplate: 'ToolRunnerTemplate' },
     '../source/sourceApi': { runPacketTrace: async (_vendor, _source, request) => {

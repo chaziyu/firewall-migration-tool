@@ -288,7 +288,7 @@ test('report table observes its viewport and keeps row details', () => {
     assert.deepEqual(listeners, [], 'Table height does not listen for page scroll or resize')
     assert.equal(observerCreated, true, 'Table height tracks container resizing')
     const tableEl = rendered.find((node) => node.type === 'table')
-    assert.equal(tableEl.props.style['--data-row-height'], '35px')
+    assert.equal(tableEl.props.style['--data-row-height'], undefined, 'Row height is owned by CSS tokens rather than duplicated inline')
     assert.equal(tableEl.props.style.width, '100%', 'Table stretches to fill container width when sidebar hides')
     assert.ok(String(tableEl.props.style.minWidth || '').endsWith('px'), 'Table keeps minWidth for horizontal scroll')
     const cols = rendered.filter((node) => node.type === 'col')
@@ -305,9 +305,9 @@ test('report table observes its viewport and keeps row details', () => {
     assert.match(tableRule, /overflow-x:\s*auto/)
     assert.equal(tableWrap.props['data-workspace-viewport'], 'fill')
     assert.match(css, /\.table th\s*\{[^}]*position:\s*sticky/)
-    const shell = readFileSync(new URL('../../../src/components/layout/AppShell.css', import.meta.url), 'utf8')
-    assert.match(shell, /data-workspace-active-viewport[^}]*min-block-size: 0/)
-    assert.match(shell, /data-workspace-layout="fit"[^}]*overflow: clip/)
+    const shell = readFileSync(new URL('../../../src/components/layout/AppLayout.module.css', import.meta.url), 'utf8')
+    assert.match(shell, /\[data-workspace-viewport\][^{]*\{[^}]*min-block-size: 0/)
+    assert.match(shell, /:has\(> \.app-content \[data-workspace-viewport\][^{]*\{[^}]*overflow: clip/)
   } finally {
     globalThis.window = originalWindow
     globalThis.ResizeObserver = originalObserver
