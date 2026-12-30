@@ -28,6 +28,7 @@ TypeScript 7 provides project type checking, Oxlint provides native TypeScript a
 | --- | --- |
 | [CI](../../.github/workflows/ci.yml) | Lightweight Python compilation and TOML/JSON/YAML validation on main pushes and PRs. |
 | [Regression](../../.github/workflows/regression.yml) | Manual scoped backend (including documentation audit and release tests), native parity, fallback (including FMC), frontend, desktop and performance verification. |
+| [FTD Model Phase Gate](../../.github/workflows/ftd-model-phase-gate.yml) | Scoped Cisco FTD baseline, source-model, application, reporting and browser runtime acceptance for the FMC source-architecture branch. |
 | [Build Static Web](../../.github/workflows/build-static-web.yml) | Static web build and browser acceptance on relevant pull requests; includes frontend lint and regression tests. |
 | [Cloudflare](../../.github/workflows/cloudflare.yml) | Main-branch browser packaging, transport unit tests, review CSV component checks, Chromium smoke tests and gated static deployment. |
 

@@ -34,6 +34,19 @@ The R8-to-R9 scaling measurements remain the final measured relationship perform
 
 R10 evidence is recorded, but the plan's final GO checklist remains **HOLD** until packaged Windows Desktop acceptance is run on the candidate revision. The broad C7 reporting comparison also needs a current baseline or a documented comparison against the plan's supported FortiGate outputs before it can be treated as a repository-wide parity gate. No deployment was performed.
 
+## Post-merge integration verification
+
+The branch was merged with `main` at `cdb70652756231b2448a3848971c62194cab0916` (merge commit `39758e00526fc67a46fa2cba95f50002601c6086`). The integration tests were updated for the typed Cisco FTD field-accounting model and the new scoped FTD workflow. Verification on the merged tree passed:
+
+- Full Python suite: 3,131 passed, 1 skipped, 21 subtests passed.
+- Frontend: 407 tests passed; lint, typecheck and production build passed.
+- Host native runtime: all 8 extensions built and runtime verification passed.
+- Ruff, compileall, repository validation, backend structure audit and documentation audit passed; documentation audit checked 60 Markdown files and 150 local links with 0 issues.
+- Static Web build: 29,137,321 bytes. Chromium smoke passed with 12,000 synthetic addresses, WASM enabled, and Cloudflare preview enabled.
+- Cloudflare worker tests: 6 passed. Browser transport tests: 6 passed.
+
+The merge did not close the Windows packaged acceptance or stale C7 reporting-baseline gaps above. Those remain the final plan's HOLD items.
+
 ## Workflow references
 
 - [Regression workflow](../../.github/workflows/regression.yml): backend, native, frontend and Windows Desktop packaged acceptance.
