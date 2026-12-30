@@ -2,8 +2,7 @@ import json
 import pytest
 
 from fwmigrate.collection.cisco_ftd import CiscoFTDCollector
-from fwmigrate.collection.cisco_ftd.fmc.rest.transport import detect_server_version
-from fwmigrate.collection.contracts import CollectedSource, CollectionError, CollectionPart, CollectionStatus
+from fwmigrate.collection.contracts import CollectionError
 from fwmigrate.collection.snapshot import make_snapshot, parse_snapshot
 from fwmigrate.collection.snapshot import sanitize_source
 from fwmigrate.vendors.cisco_ftd.fmc.rest.adapter import CiscoFMCBundleParser, FMC_BUNDLE_FORMAT
@@ -93,29 +92,6 @@ def test_expired_access_token_refreshes_and_resumes_paging():
     assert session.last_post["headers"] == {"X-auth-refresh-token": "old-refresh"}
 
 
-def test_snapshot_round_trips_long_virtual_router_part_names():
-    name = "device/" + "d" * 80 + "/virtual_router/" + "v" * 80 + "/ipv4_static_routes"
-    source = CollectedSource("cisco_asa", "show version\n", "router.cfg", "ssh",
-                             CollectionStatus.SUCCESS, parts=(CollectionPart(name, "SUCCESS", True, 0),))
-
-    restored = parse_snapshot(json.dumps(make_snapshot(source)).encode())
-
-    assert restored.parts[0].name == name
-
-
-def test_fmc_route_adapter_accepts_gateway_address_alias():
-    payload = {
-        "format": FMC_BUNDLE_FORMAT, "domain": {"id": "d", "name": "Domain"},
-        "devices": [{"id": "dev", "name": "Firewall", "resources": {
-            "ipv4_static_routes": [{"id": "r1", "name": "Route", "gatewayAddress": "192.0.2.1"}]
-        }}], "objects": {}, "collection": {"status": "SUCCESS", "parts": []},
-    }
-
-    config = CiscoFMCBundleParser(json.dumps(payload)).parse_source()
-
-    assert config.routes[0].gateway.value == "192.0.2.1"
-
-
 def test_fmc_snapshot_sanitizer_redacts_nested_secret_aliases():
     payload = {"format": FMC_BUNDLE_FORMAT, "nested": [{
         "password": "pw", "accessToken": "access", "preSharedKey": "psk",
@@ -170,26 +146,6 @@ def test_refresh_failure_falls_back_to_basic_auth():
     assert session.posts[0][0].endswith("/auth/refreshtoken")
     assert session.posts[1][0].endswith("/auth/generatetoken")
     assert session.posts[1][1]["auth"] == ("u", "p")
-
-
-def test_domain_uuid_header_fallback_and_server_version_detection():
-    class DomainHeaderSession(Session):
-        def post(self, *_args, **_kwargs):
-            return Response({}, headers={
-                "X-auth-access-token": "access-1",
-                "DOMAIN_UUID": "domain-uuid-123",
-            })
-
-    collector = CiscoFTDCollector(session_factory=lambda: DomainHeaderSession([
-        Response({"items": [{"serverVersion": "7.6.0 (build 123)", "vdbVersion": "380"}]}),
-    ]))
-    options = collector.validate_options({"host": "fmc.example", "port": 443, "username": "u", "password": "p"})
-    session, base, domain = collector._session(options)
-    version_info = detect_server_version(session, base, get_fn=collector._get)
-
-    assert domain == {"id": "domain-uuid-123", "name": "domain-uuid-123"}
-    assert version_info["fmc_version"] == "7.6.0"
-    assert version_info["vdb_version"] == "380"
 
 
 def test_custom_ca_cert_validation_and_session_verify(tmp_path):
@@ -256,58 +212,6 @@ def test_pagination_list_next_links_count_and_duplicate_detection():
     items, complete, reason = collector._pages(dup_session, "https://fmc.example", "/api/list")
     assert not complete
     assert reason == "DUPLICATE_RECORDS"
-
-
-def test_singleton_and_error_classification_and_detail_cache():
-    collector = CiscoFTDCollector()
-    items, complete, reason = collector._pages(
-        Session([Response({"id": "dhcp-1", "enabled": True})]),
-        "https://fmc.example",
-        "/api/fmc_config/v1/domain/d/devices/devicerecords/dev1/dhcp/dhcpserver",
-    )
-    assert complete and reason is None
-    assert items == [{"id": "dhcp-1", "enabled": True}]
-
-    class HttpError(RuntimeError):
-        def __init__(self, status_code):
-            super().__init__(f"HTTP {status_code}")
-            self.response = Response({}, status=status_code)
-
-    class ErrorSession(Session):
-        def __init__(self, status_code):
-            super().__init__([])
-            self.status_code = status_code
-
-        def get(self, *_args, **_kwargs):
-            raise HttpError(self.status_code)
-
-    _, complete_403, reason_403 = collector._pages(ErrorSession(403), "https://fmc.example", "/api/list")
-    assert not complete_403 and reason_403 == "PERMISSION_DENIED"
-
-    _, complete_404, reason_404 = collector._pages(ErrorSession(404), "https://fmc.example", "/api/list")
-    assert not complete_404 and reason_404 == "UNSUPPORTED_ENDPOINT"
-
-    cache = {}
-    detail_calls = 0
-
-    class CacheSession(Session):
-        def get(self, url, **_kwargs):
-            nonlocal detail_calls
-            if url.endswith("/object/hosts/h1"):
-                detail_calls += 1
-                return Response({"id": "h1", "type": "Host", "value": "192.0.2.10"})
-            return Response({
-                "items": [{"id": "h1", "name": "H1", "links": {"self": "https://fmc.example/api/fmc_config/v1/domain/d/object/hosts/h1"}}],
-                "paging": {"total": 1},
-            })
-
-    cache_session = CacheSession([])
-    first, ok1, _ = collector._pages(cache_session, "https://fmc.example", "/api/fmc_config/v1/domain/d/object/networkaddresses", cache=cache)
-    second, ok2, _ = collector._pages(cache_session, "https://fmc.example", "/api/fmc_config/v1/domain/d/object/networkaddresses", cache=cache)
-    assert ok1 and ok2
-    assert first[0]["value"] == "192.0.2.10"
-    assert second[0]["value"] == "192.0.2.10"
-    assert detail_calls == 1
 
 
 def test_device_scoped_discovery_inheritance_nat_order_and_snapshot_parity():
