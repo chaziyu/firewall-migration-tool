@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 
-from fwmigrate.collection.cisco_ftd.fmc.backup_identity import parse_identity_dumps
+from fwmigrate.collection.cisco_ftd.fmc.backup.identity import parse_identity_dumps
 
 CANARY_HASH = "CANARY_HASH_SECRET_999"
 CANARY_EO_AUTH = "CANARY_EOSTORE_AUTH_888"

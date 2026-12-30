@@ -1,5 +1,5 @@
-"""Cisco FMC live collection package."""
+"""Cisco FMC collection entry point."""
 
-from .collector import CiscoFMCCollector
+from .rest.collector import CiscoFMCCollector
 
 __all__ = ["CiscoFMCCollector"]

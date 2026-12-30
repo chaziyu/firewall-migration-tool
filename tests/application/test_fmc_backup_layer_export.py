@@ -4,7 +4,7 @@ from uuid import UUID
 
 import pytest
 
-from fwmigrate.application.source import fmc_backup_layer_export as exporter
+from fwmigrate.application.source.cisco_ftd.fmc.backup import layer_export as exporter
 from fwmigrate.vendors.cisco_ftd.fmc.backup.intrusion_rule_evidence import LAYER_STATE_HEADERS, layer_state_rows
 
 

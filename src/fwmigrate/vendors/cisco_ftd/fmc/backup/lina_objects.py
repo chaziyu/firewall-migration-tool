@@ -7,6 +7,7 @@ from ipaddress import IPv4Address
 from fwmigrate.vendors.cisco_asa.parser import CiscoASAParser
 from .mapper import valid_ftd_hostname
 from .metadata import safe_backup_description as _safe_description
+from .provenance import lina_source_provenance
 from ...model import (CiscoFTDNetworkAddress, CiscoFTDNetworkGroup, CiscoFTDPortObjectGroup,
                       CiscoFTDProtocolPortObject, CiscoFTDReference)
 
@@ -146,13 +147,22 @@ def add_lina_objects(config, text, member):
         partial = bool(block["omitted"] or item.requires_manual_review)
         if partial:
             counts["partial_group"] += 1
+        line_end = max([block["line"], *(number for _, number in block["children"])])
+        attributes = {"backup_member": member, "backup_source_verified": False,
+                      "source_line_number": block["line"], "lina_reference_id": alias,
+                      "omitted_child_count": block["omitted"], "definition_complete": not partial}
+        attributes.update(lina_source_provenance(
+            config,
+            member=member,
+            source_path="lina/objects",
+            resource_kind=f"lina-{kind}",
+            line_start=block["line"],
+            line_end=line_end,
+        ))
         return dict(name=item.name, source_id=f"{alias}#line:{block['line']}" if duplicate else alias,
                     source_plane="fmc-backup-lina",
                     source_context=f"archive:{config.source_metadata.get('archive_id')}/revision:{config.source_metadata.get('revision')}",
-                    source_attributes={"backup_member": member, "backup_source_verified": False,
-                                       "source_line_number": block["line"], "lina_reference_id": alias,
-                                       "omitted_child_count": block["omitted"],
-                                       "definition_complete": not partial}), block
+                    source_attributes=attributes), block
 
     def references(block, entries, kind):
         locations = defaultdict(deque)

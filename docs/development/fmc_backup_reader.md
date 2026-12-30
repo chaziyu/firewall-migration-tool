@@ -15,6 +15,22 @@ python -m fwmigrate.application.source.fmc_backup_cli "C:\path\FMC_Backup.tar" -
 
 The diagnostic reports counts and recognized record types without exporting raw JSON, CLI, authentication fields or credentials. It uses bounded sequential decompression, rejects unsafe paths/links/duplicates, reads SQLite in immutable read-only mode, and deletes selected temporary artifacts on exit. It does not change the normal source upload limit. The local UI uses a separate archive transport.
 
+## Source package architecture
+
+REST acquisition lives in `collection/cisco_ftd/fmc/rest/` and TAR readers in
+`collection/cisco_ftd/fmc/backup/`. The corresponding vendor REST adapter and
+extractors are in `vendors/cisco_ftd/fmc/rest/`; TAR mappings remain in
+`vendors/cisco_ftd/fmc/backup/`, with revision-bound VMS extraction in `snapshot/`.
+TAR session ownership, progress and workflow orchestration are in
+`application/source/cisco_ftd/fmc/backup/`. The CLI entry point stays unchanged.
+
+Both source paths converge on `CiscoFTDConfig` and `analyze_ftd_config()` in
+`vendors/cisco_ftd/source_analysis.py`, which builds derived views, inventory and
+validation before returning `FTDSourceResult`. Archive coverage remains partial
+and distinct from REST collection accounting. Model classes are organized under
+`model/objects/`, `model/network/`, and `model/policies/` where applicable;
+public model names and serialized fields remain unchanged.
+
 ## Experimental partial Excel export
 
 For a selected revision with a deployment database:

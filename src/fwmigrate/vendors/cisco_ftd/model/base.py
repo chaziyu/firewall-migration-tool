@@ -3,6 +3,13 @@
 from __future__ import annotations
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
+from .evidence.provenance import (
+    CiscoFTDSourceProvenance,
+    source_provenance_from_record,
+    source_scope_from_record,
+)
+from .scope import CiscoFTDSourceScope
+from .source_identity import CiscoFTDSourceIdentity, build_source_identity
 
 
 class CiscoFTDSourceRecord(BaseModel):
@@ -17,6 +24,31 @@ class CiscoFTDSourceRecord(BaseModel):
     explicit_fields: List[str] = Field(default_factory=list)
     source_attributes: Dict[str, Any] = Field(default_factory=dict)
     raw_extra: Dict[str, Any] = Field(default_factory=dict)
+
+    @property
+    def source_scope(self) -> CiscoFTDSourceScope:
+        """Typed ownership reconstructed from the serialized record fields."""
+
+        return source_scope_from_record(self)
+
+    @property
+    def source_provenance(self) -> CiscoFTDSourceProvenance | None:
+        """Typed provenance when an explicit safe source locator is available."""
+
+        return source_provenance_from_record(self)
+
+    @property
+    def source_identity(self) -> CiscoFTDSourceIdentity | None:
+        """Internal identity, separate from public inventory and reference IDs."""
+
+        provenance = self.source_provenance
+        if provenance is None:
+            return None
+        return build_source_identity(
+            provenance,
+            native_id=self.source_id,
+            object_name=self.name,
+        )
 
 
 class CiscoFTDReference(BaseModel):

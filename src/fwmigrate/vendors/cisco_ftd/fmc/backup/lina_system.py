@@ -9,11 +9,12 @@ import re
 from collections import Counter
 from ipaddress import IPv4Address, IPv4Network, ip_address
 
-from ...model import CiscoFTDManagementSetting
+from ...model import CiscoFTDManagementSetting, CiscoFTDSourceCoverageArea
 from .lina_vpn import VpnClauses
 from .lina_vpn_projection import add_lina_connection_profiles
 from .lina_acl import acl_ordinal
 from .field_coverage import SECRET
+from .provenance import lina_source_provenance
 
 _NAME = r"[A-Za-z0-9_.:/@+-]{1,128}"
 _HOSTNAME = re.compile(r"hostname ([A-Za-z0-9][A-Za-z0-9_.-]{0,127})", re.I)
@@ -677,7 +678,14 @@ def add_system_evidence(config, text, member, *, acl_identities=None, acl_bindin
             else:
                 name, values = setting
                 attrs = {"source_line_number": number, "backup_member": member,
-                         "backup_source_verified": False, "source_plane": "fmc-backup-lina"}
+                         "backup_source_verified": False, "source_plane": "fmc-backup-lina",
+                         **lina_source_provenance(
+                             config,
+                             member=member,
+                             source_path="lina/system",
+                             resource_kind="management-setting",
+                             line_start=number,
+                         )}
                 if status:
                     attrs.update(statement_status=status)
                     if reason:
@@ -730,9 +738,10 @@ def add_system_evidence(config, text, member, *, acl_identities=None, acl_bindin
         policy.counts["recognized"] = len(policy_rows)
     config.source_metadata["lina_policy_map_counts"] = dict(policy.counts)
     for area, present in (("management", len(management) > routing_count), ("routing", routing_count), ("vpn", vpn_records)):
-        if present and config.source_metadata["coverage"].get(area, {}).get("status") != "PARTIAL":
-            config.source_metadata["coverage"][area] = {
+        existing = config.source_coverage.root.get(area)
+        if present and (not isinstance(existing, CiscoFTDSourceCoverageArea) or existing.status != "PARTIAL"):
+            config.set_coverage_area(area, {
                 "status": "PARTIAL",
                 "reason": "Selected archived LINA statements only; effective configuration and live state unverified",
-            }
+            })
     return len(management) + len(vpn_records)

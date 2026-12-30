@@ -42,7 +42,7 @@ class _DesktopOpenFileStore:
             del self._entries[tok]
 
     def register_fmc(self, path: Path) -> str:
-        from fwmigrate.collection.cisco_ftd.fmc.backup_archive import BackupLimits, file_identity
+        from fwmigrate.collection.cisco_ftd.fmc.backup.archive import BackupLimits, file_identity
 
         path = path.resolve(strict=True)
         identity = file_identity(path)
@@ -58,7 +58,7 @@ class _DesktopOpenFileStore:
         return token
 
     def consume_fmc(self, token: str):
-        from fwmigrate.collection.cisco_ftd.fmc.backup_archive import file_identity
+        from fwmigrate.collection.cisco_ftd.fmc.backup.archive import file_identity
 
         with self._lock:
             entry = self._fmc_entries.pop(token, None)

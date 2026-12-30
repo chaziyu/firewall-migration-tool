@@ -3,9 +3,9 @@
 
 def archived_collection_parts(config):
     meta = config.source_metadata
-    accounting = meta.get("deployment_accounting", {})
+    accounting = config.deployment_accounting.root
     parts = [{"name": "Selected deployment database", "status": "ARCHIVED_PARTIAL", "complete": False,
-              "count": sum(table.get("rows", 0) for table in accounting.values()),
+              "count": sum(table.rows or 0 for table in accounting.values()),
               "failure_reason": "Selected archived tables and supported records only"}]
     snapshot = meta.get("vms_vpn", {})
     parts.append({"name": "Revision VMS snapshot", "status": snapshot.get("status", "UNAVAILABLE"),

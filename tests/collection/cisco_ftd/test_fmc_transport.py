@@ -2,11 +2,11 @@ import json
 import pytest
 
 from fwmigrate.collection.cisco_ftd import CiscoFTDCollector
-from fwmigrate.collection.cisco_ftd.fmc.transport import detect_server_version
+from fwmigrate.collection.cisco_ftd.fmc.rest.transport import detect_server_version
 from fwmigrate.collection.contracts import CollectedSource, CollectionError, CollectionPart, CollectionStatus
 from fwmigrate.collection.snapshot import make_snapshot, parse_snapshot
 from fwmigrate.collection.snapshot import sanitize_source
-from fwmigrate.vendors.cisco_ftd.fmc.fmc_adapter import CiscoFMCBundleParser, FMC_BUNDLE_FORMAT
+from fwmigrate.vendors.cisco_ftd.fmc.rest.adapter import CiscoFMCBundleParser, FMC_BUNDLE_FORMAT
 
 
 class Response:

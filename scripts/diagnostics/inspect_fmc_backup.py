@@ -12,10 +12,10 @@ import tempfile
 from uuid import UUID
 import zipfile
 
-from fwmigrate.application.source.fmc_backup import analyze_backup_revision
+from fwmigrate.application.source.cisco_ftd.fmc.backup.workflow import analyze_backup_revision
 from fwmigrate.collection.contracts import CollectionError
 from fwmigrate.vendors.cisco_ftd.fmc.backup.field_coverage import FIELDS
-from fwmigrate.collection.cisco_ftd.fmc.backup_archive import (
+from fwmigrate.collection.cisco_ftd.fmc.backup.archive import (
     BackupLimits,
     BackupTarInfo,
     BoundedReader,
@@ -29,7 +29,7 @@ from fwmigrate.collection.cisco_ftd.fmc.backup_archive import (
     safe_path,
     _DEVICE,
 )
-from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import (
+from fwmigrate.collection.cisco_ftd.fmc.backup.deployment import (
     _MAPPED_TYPES,
     _MAX_INTRUSION_LAYER_BYTES,
     _MAX_JSON_BYTES,
@@ -40,8 +40,8 @@ from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import (
     open_database,
     selected_deployment_database,
 )
-from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot import _read_snapshot, _FIELDS
-from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot_config import _ACP_SELECTORS
+from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot.adapter import _read_snapshot, _FIELDS
+from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot.config import _ACP_SELECTORS
 
 KEYS = set(
     """name type uuid domainUuid deviceUuid ip isGroup refUuids fqdnId code port protocol version

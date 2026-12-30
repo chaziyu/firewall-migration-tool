@@ -8,6 +8,7 @@ from ..derived.reconciliation import (
     fqdn_evidence,
     group_evidence,
     group_reconcile_key,
+    reconciliation_scope,
     reconcile_named_records,
     service_reconcile_key,
 )
@@ -46,6 +47,7 @@ def address_rows(
             ),
             "scope": scope(item),
             "source_plane": item.source_plane,
+            **({"_reconcile_scope": reconciliation_scope(item)} if is_fmc_backup else {}),
         }
         if not compact:
             # Merge references from both planes before formatting the surviving row.
@@ -101,6 +103,7 @@ def group_rows(
             ],
             "scope": scope(item),
             "source_plane": item.source_plane,
+            **({"_reconcile_scope": reconciliation_scope(item)} if is_fmc_backup else {}),
         }
         if not compact:
             details = scope_details(item)
@@ -144,6 +147,7 @@ def build_service_sections(
                 "scope_details": details,
                 **details,
                 "source_plane": item.source_plane,
+                **({"_reconcile_scope": reconciliation_scope(item)} if is_fmc_backup else {}),
             }
         )
     services = reconcile_named_records(
@@ -166,6 +170,7 @@ def build_service_sections(
                 "scope_details": details,
                 **details,
                 "source_plane": item.source_plane,
+                **({"_reconcile_scope": reconciliation_scope(item)} if is_fmc_backup else {}),
             }
         )
     service_groups = reconcile_named_records(

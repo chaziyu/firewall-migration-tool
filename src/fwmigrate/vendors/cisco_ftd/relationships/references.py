@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
-from ..model.policy import CiscoFTDAccessControlRule
+from ..model.scope import CiscoFTDSourceScope
+from ..model.policies.access_control import CiscoFTDAccessControlRule
 
 
 class FTDReferenceKind(str, Enum):
@@ -72,25 +73,119 @@ class FTDReferenceIssue:
     source_evidence: dict[str, Any] | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class FTDReferenceScope:
+    """Typed namespace used by reference lookup, including source-plane identity."""
+
+    source_plane: str
+    source_context: str | None
+    domain_id: str | None
+    archive_id: str | None = None
+    revision: str | None = None
+    device_id: str | None = None
+    ownership: str = "unknown"
+
+    def revision_wide(self) -> FTDReferenceScope:
+        """Return the selected archive revision namespace without domain ownership."""
+        return FTDReferenceScope(
+            source_plane=self.source_plane,
+            source_context=self.source_context,
+            domain_id=None,
+            archive_id=self.archive_id,
+            revision=self.revision,
+            device_id=None,
+            ownership="unknown",
+        )
+
+    def same_archive_namespace(self, other: FTDReferenceScope) -> bool:
+        return (
+            self.source_plane == other.source_plane
+            and self.source_context == other.source_context
+            and self.archive_id == other.archive_id
+            and self.revision == other.revision
+        )
+
+    def same_domain_namespace(self, other: FTDReferenceScope) -> bool:
+        return (
+            self.source_plane == other.source_plane
+            and self.source_context == other.source_context
+            and self.domain_id == other.domain_id
+            and self.archive_id == other.archive_id
+            and self.revision == other.revision
+        )
+
+
 class FTDReferenceResolver:
     """Resolve vendor-native references without mutating CiscoFTDConfig."""
 
     def __init__(self) -> None:
-        self.by_id: dict[tuple[Any, FTDReferenceKind, str], list[Any]] = {}
-        self.by_name: dict[tuple[Any, FTDReferenceKind, str], list[Any]] = {}
+        self.by_id: dict[tuple[FTDReferenceScope, FTDReferenceKind, str], list[Any]] = {}
+        self.by_name: dict[tuple[FTDReferenceScope, FTDReferenceKind, str], list[Any]] = {}
         self.id_scopes = {}
         self.name_scopes = {}
+        self._scope_by_record_id: dict[int, tuple[tuple[Any, ...], FTDReferenceScope]] = {}
         self.unavailable = {}
         self.unavailable_details = {}
         self.issues: list[FTDReferenceIssue] = []
         self.resolved: list[dict[str, Any]] = []
         self.identity_relationships: list[dict[str, Any]] = []
 
-    @staticmethod
-    def key_scope(record: Any) -> Any:
-        if record.source_plane in {"fmc-backup", "fmc-backup-lina"}:
-            return (record.source_plane, record.source_context, record.domain_id)
-        return record.domain_id or f"{record.source_plane}:{record.source_context or ''}"
+    def key_scope(self, record: Any) -> FTDReferenceScope:
+        """Build and cache a named lookup scope from the typed record scope."""
+        attributes = getattr(record, "source_attributes", None)
+        if not isinstance(attributes, dict):
+            attributes = {}
+        provenance = attributes.get("source_provenance")
+        provenance_scope = provenance.get("scope") if isinstance(provenance, dict) else None
+        if not isinstance(provenance_scope, dict):
+            provenance_scope = {}
+        signature = (
+            getattr(record, "source_plane", "unknown"),
+            getattr(record, "source_context", None),
+            getattr(record, "domain_id", None),
+            getattr(record, "device_id", None),
+            attributes.get("archive_id"),
+            attributes.get("revision"),
+            attributes.get("domain_id"),
+            attributes.get("device_id"),
+            provenance_scope.get("source_context"),
+            provenance_scope.get("domain_id"),
+            provenance_scope.get("device_id"),
+            provenance_scope.get("archive_id"),
+            provenance_scope.get("revision"),
+            provenance_scope.get("ownership"),
+        )
+        cached = self._scope_by_record_id.get(id(record))
+        if cached is not None and cached[0] == signature:
+            return cached[1]
+        source_scope = getattr(record, "source_scope", None)
+        if not isinstance(source_scope, CiscoFTDSourceScope):
+            domain_id = getattr(record, "domain_id", None)
+            device_id = getattr(record, "device_id", None)
+            source_scope = CiscoFTDSourceScope(
+                ownership="device" if device_id else "domain" if domain_id else "unknown",
+                domain_id=domain_id,
+                device_id=device_id,
+                source_context=getattr(record, "source_context", None),
+            )
+        source_plane = getattr(record, "source_plane", "unknown")
+        domain_id = source_scope.domain_id
+        source_context = source_scope.source_context or getattr(record, "source_context", None)
+        if source_plane not in {"fmc-backup", "fmc-backup-lina"} and domain_id:
+            source_context = None
+        archive_id = source_scope.archive_id if source_context is None else None
+        revision = source_scope.revision if source_context is None else None
+        scope = FTDReferenceScope(
+            source_plane=source_plane,
+            source_context=source_context,
+            domain_id=domain_id,
+            archive_id=archive_id,
+            revision=revision,
+            device_id=source_scope.device_id,
+            ownership=source_scope.ownership,
+        )
+        self._scope_by_record_id[id(record)] = (signature, scope)
+        return scope
 
     @staticmethod
     def identity(value: Any) -> tuple[str | None, str | None]:
@@ -134,25 +229,42 @@ class FTDReferenceResolver:
         ident = ref_id or ref_name
         index = self.by_id if ref_id else self.by_name
         candidates = [(kind, item) for kind in kinds for item in index.get((domain, kind, ident), ())]
+
+        device = scope or domain.device_id
+        scope_registry = self.id_scopes if ref_id else self.name_scopes
+        if device and not candidates:
+            # Device-owned records may refer to definitions in their own domain.
+            # Explicit sensor scope only admits records for that sensor.
+            for kind in kinds:
+                for other in scope_registry.get((kind, ident), ()):
+                    if not domain.same_domain_namespace(other):
+                        continue
+                    if other.device_id == device or (
+                        scope is None and other.device_id is None
+                        and other.ownership in {"domain", "global"}
+                    ):
+                        candidates.extend((kind, item) for item in index.get((other, kind, ident), ()))
+
         if (not candidates and ref_id and kinds == (FTDReferenceKind.APPLICATION,)
-                and owner.source_plane == "fmc-backup" and isinstance(domain, tuple)):
+                and domain.source_plane == "fmc-backup"):
             # Native application catalogs are revision-wide. Only explicitly marked
             # catalog records may cross a domain boundary within this revision.
-            catalog_scope = (domain[0], domain[1], None)
+            catalog_scope = domain.revision_wide()
             candidates = [(FTDReferenceKind.APPLICATION, item)
                           for item in self.by_id.get((catalog_scope, FTDReferenceKind.APPLICATION, ref_id), ())
                           if item.source_attributes.get("catalog_scope") == "REVISION"]
-        device = scope or (owner.device_id if owner.source_plane.startswith("fmc-backup") else None)
         if (not candidates and ref_id and scope and kinds == (FTDReferenceKind.INTERFACE,)
                 and owner.source_plane == "fmc-backup"):
             # A zone's explicit sensor UUID can establish the interface's device scope
             # even when only the interface carries domain ownership.
             for other in self.id_scopes.get((FTDReferenceKind.INTERFACE, ref_id), ()):
-                if (isinstance(other, tuple) and other[:2] == domain[:2]):
+                if domain.same_archive_namespace(other):
                     candidates.extend((FTDReferenceKind.INTERFACE, item)
                                       for item in self.by_id.get((other, FTDReferenceKind.INTERFACE, ref_id), ())
                                       if item.device_id == scope)
-        if device:
+        if scope:
+            candidates = [(kind, item) for kind, item in candidates if item.device_id == scope]
+        elif device:
             matching = [(kind, item) for kind, item in candidates if item.device_id == device]
             global_items = [(kind, item) for kind, item in candidates if item.device_id is None]
             candidates = matching or (global_items if not scope else [])
@@ -239,21 +351,31 @@ class FTDReferenceResolver:
             return
 
         reason, status = "unresolved", "UNRESOLVED"
+        lookup_index = self.by_id if ref_id else self.by_name
+        scope_registry = self.id_scopes if ref_id else self.name_scopes
         if len(found) + unavailable > 1:
             reason, status = "ambiguous", "AMBIGUOUS"
         elif unavailable:
             reason, status = "unsupported-definition", "UNSUPPORTED_FORMAT"
-        elif scope and any(index.get((domain, kind, ref_id or ref_name), ())
-                           for kind in kinds for index in (self.by_id if ref_id else self.by_name,)):
-            index = self.by_id if ref_id else self.by_name
-            scoped = [item for kind in kinds for item in index.get((domain, kind, ref_id or ref_name), ())]
-            if all(item.device_id is not None and item.device_id != scope for item in scoped):
+        elif scope and any(
+            lookup_index.get((candidate_scope, kind, ref_id or ref_name), ())
+            for kind in kinds
+            for candidate_scope in scope_registry.get((kind, ref_id or ref_name), ())
+            if domain.same_domain_namespace(candidate_scope)
+        ):
+            scoped = [
+                item
+                for kind in kinds
+                for candidate_scope in scope_registry.get((kind, ref_id or ref_name), ())
+                if domain.same_domain_namespace(candidate_scope)
+                for item in lookup_index.get((candidate_scope, kind, ref_id or ref_name), ())
+            ]
+            if scoped and all(item.device_id is not None and item.device_id != scope for item in scoped):
                 reason, status = "outside-device-scope", "OUT_OF_SCOPE"
             else:
                 reason, status = "unverified-device-scope", "UNVERIFIED"
         else:
-            scopes = self.id_scopes if ref_id else self.name_scopes
-            if any(scopes.get((kind, ref_id or ref_name), set()) - {domain} for kind in kinds):
+            if any(scope_registry.get((kind, ref_id or ref_name), set()) - {domain} for kind in kinds):
                 reason, status = "out-of-scope", "OUT_OF_SCOPE"
             else:
                 other = [
@@ -343,4 +465,4 @@ class FTDReferenceResolver:
                     stack.append((target, iter(target.members or ())))
 
 
-__all__ = ["FTDReferenceIssue", "FTDReferenceKind", "FTDReferenceResolver"]
+__all__ = ["FTDReferenceIssue", "FTDReferenceKind", "FTDReferenceResolver", "FTDReferenceScope"]

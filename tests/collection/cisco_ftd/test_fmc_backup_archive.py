@@ -8,16 +8,16 @@ import tarfile
 import pytest
 
 from fwmigrate.collection.contracts import CollectionError
-from fwmigrate.collection.cisco_ftd.fmc.backup_archive import BackupLimits, index_backup
-from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import inspect_revision
+from fwmigrate.collection.cisco_ftd.fmc.backup.archive import BackupLimits, index_backup
+from fwmigrate.collection.cisco_ftd.fmc.backup.deployment import inspect_revision
 
 
 ROOT = "var/opt/CSCOpx/files/vms/archive/devfiles"
 
 
 def test_outer_index_retains_manager_reader_tables(tmp_path):
-    from fwmigrate.collection.cisco_ftd.fmc.backup_archive import index_outer_backup
-    from fwmigrate.collection.cisco_ftd.fmc.backup_sql import read_outer_sql_dumps
+    from fwmigrate.collection.cisco_ftd.fmc.backup.archive import index_outer_backup
+    from fwmigrate.collection.cisco_ftd.fmc.backup.sql import read_outer_sql_dumps
 
     tables = {"netmap_info", "classification_new", "ng_policy_ref", "de_policy_ref", "domain_control_info"}
     path = tmp_path / "manager.tar"
@@ -118,10 +118,10 @@ def test_manifest_selects_only_exact_same_revision_member(tmp_path):
 
 
 def test_manifest_unsafe_xml_and_ambiguous_reference_are_not_used(tmp_path):
-    from fwmigrate.collection.cisco_ftd.fmc.backup_manifest import (
+    from fwmigrate.collection.cisco_ftd.fmc.backup.manifest import (
         running_config_references, select_manifest_candidate,
     )
-    from fwmigrate.collection.cisco_ftd.fmc.backup_archive import ArchiveMember
+    from fwmigrate.collection.cisco_ftd.fmc.backup.archive import ArchiveMember
 
     assert running_config_references(b"<!DOCTYPE foo [<!ENTITY x SYSTEM 'file:///etc/passwd'>]><foo>&x;</foo>") == ()
     members = [ArchiveMember("prefix/a", 1, "other"), ArchiveMember("prefix/b", 1, "other")]
@@ -132,7 +132,7 @@ def test_manifest_unsafe_xml_and_ambiguous_reference_are_not_used(tmp_path):
 
 
 def test_acceptance_index_counts_without_source_names(tmp_path):
-    from fwmigrate.application.source.fmc_backup_acceptance import check_backup
+    from fwmigrate.application.source.cisco_ftd.fmc.backup.acceptance import check_backup
 
     path = _backup(tmp_path, [
         (f"{ROOT}/1/PRIMARY/RUNNING/2/config", b"hostname synthetic-secret\ninterface GigabitEthernet0/0\n"),
@@ -148,7 +148,7 @@ def test_acceptance_index_counts_without_source_names(tmp_path):
 def test_retained_artifacts_reuse_and_budget_fallback(tmp_path, monkeypatch):
     from contextlib import contextmanager
 
-    from fwmigrate.collection.cisco_ftd.fmc import backup_archive as reader
+    from fwmigrate.collection.cisco_ftd.fmc.backup import archive as reader
 
     prefix = f"{ROOT}/1/PRIMARY/RUNNING/2/"
     cli = b"hostname synthetic\ninterface GigabitEthernet0/0\n"
@@ -197,8 +197,8 @@ def test_retained_artifacts_reuse_and_budget_fallback(tmp_path, monkeypatch):
 
 
 def test_interactive_discovery_does_not_unpack_any_deployment(tmp_path, monkeypatch):
-    from fwmigrate.application.source.fmc_backup_profile import discover_backup
-    from fwmigrate.collection.cisco_ftd.fmc import backup_deployment
+    from fwmigrate.application.source.cisco_ftd.fmc.backup.profile import discover_backup
+    from fwmigrate.collection.cisco_ftd.fmc.backup import deployment as backup_deployment
 
     def unexpected_unpack(*args, **kwargs):
         raise AssertionError("catalog discovery must not unpack deployment packages")
@@ -216,7 +216,7 @@ def test_interactive_discovery_does_not_unpack_any_deployment(tmp_path, monkeypa
     assert all(row["has_deployment"] and row["profile_scope"] == "CATALOG_ONLY" for row in rows)
     assert all("source_rules" not in row for row in rows)
 
-    from fwmigrate.collection.cisco_ftd.fmc import backup_archive
+    from fwmigrate.collection.cisco_ftd.fmc.backup import archive as backup_archive
 
     def unexpected_outer_scan(*args, **kwargs):
         raise AssertionError("selection must reuse validated outer TAR locations")
@@ -231,8 +231,8 @@ def test_interactive_discovery_does_not_unpack_any_deployment(tmp_path, monkeypa
 
 
 def test_cancelled_mount_cleans_private_artifacts_but_not_original(tmp_path):
-    from fwmigrate.application.source.fmc_backup_operation import BackupOperation
-    from fwmigrate.application.source.fmc_backup_workspace import BackupWorkspace
+    from fwmigrate.application.source.cisco_ftd.fmc.backup.operation import BackupOperation
+    from fwmigrate.application.source.cisco_ftd.fmc.backup.workspace import BackupWorkspace
 
     path = _backup(tmp_path, [(f"{ROOT}/1/PRIMARY/RUNNING/2/config", b"hostname synthetic")])
     content = path.read_bytes()
@@ -248,7 +248,7 @@ def test_cancelled_mount_cleans_private_artifacts_but_not_original(tmp_path):
 
 
 def test_auxiliary_reader_restricts_payloads_and_schema():
-    from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import auxiliary_records
+    from fwmigrate.collection.cisco_ftd.fmc.backup.deployment import auxiliary_records
 
     with sqlite3.connect(":memory:") as db:
         db.execute("CREATE VIEW raw_data AS SELECT 'ntp' AS type, '[]' AS data")
@@ -267,7 +267,7 @@ def test_auxiliary_reader_restricts_payloads_and_schema():
 def test_auxiliary_reader_handles_explicit_plain_names_and_numeric_ids():
     import sqlite3
 
-    from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import auxiliary_records
+    from fwmigrate.collection.cisco_ftd.fmc.backup.deployment import auxiliary_records
 
     with sqlite3.connect(":memory:") as db:
         db.execute("CREATE TABLE raw_data(type, data)")
