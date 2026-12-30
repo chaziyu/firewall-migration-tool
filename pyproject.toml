@@ -64,7 +64,7 @@ max-complexity = 15
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-addopts = "--strict-markers"
+addopts = "--strict-markers --ignore=tests/release"
 markers = [
     "native: requires compiled native extensions",
     "fallback: exercises Python fallback behavior",

@@ -34,6 +34,7 @@ set "NODE_DIR=%TOOLS_DIR%\node-v%NODE_VERSION%-%NODE_ARCH%"
 if exist "%NODE_DIR%\node.exe" if exist "%NODE_DIR%\npm.cmd" (
     set "PATH=%NODE_DIR%;%PATH%"
     goto :node_ready
+if /i "%~1"=="--static-test" goto :static_test
 )
 
 where node >nul 2>&1
@@ -43,7 +44,6 @@ if errorlevel 1 goto :install_node
 node -e "const v=process.versions.node.split('.').map(Number),r='%NODE_VERSION%'.split('.').map(Number);for(let i=0;i<3;i++){if((v[i]||0)>(r[i]||0))process.exit(0);if((v[i]||0)<(r[i]||0))process.exit(1)}process.exit(0)" >nul 2>&1
 if not errorlevel 1 goto :node_ready
 
-if /i "%~1"=="--static-test" goto :static_test
 :install_node
 
 echo Ensuring isolated Node.js v%NODE_VERSION% (%NODE_ARCH%) in .tools\ ...
@@ -93,8 +93,6 @@ if errorlevel 1 (
     "%PYTHON%" -m pip install -e ".[dev,collection,desktop]"
     if errorlevel 1 exit /b 1
 )
-"%PYTHON%" -m pytest -q tests/tooling/test_build_wasm_exts.py
-if errorlevel 1 exit /b 1
 "%PYTHON%" -m unittest discover -s browser-runtime -p "test_*.py"
 if errorlevel 1 exit /b 1
 node --test browser-runtime/cloudflare/worker.test.mjs

@@ -7,7 +7,7 @@ on:
     paths:
       - 'src/**'
       - 'tests/reporting/**'
-      - 'tests/tooling/test_build_wasm_exts.py'
+      - 'tests/tooling/**'
       - 'browser-runtime/**'
       - 'pyproject.toml'
       - '.python-version'
@@ -167,7 +167,7 @@ jobs:
 
       - name: Test shared TSF, FMC, and extension boundaries
         run: |
-          python -m pytest -q tests/tsf/test_tsf_core.py tests/web/test_tsf_api.py tests/web/test_fmc_backup_routes.py tests/collection/cisco_ftd/test_fmc_backup_archive.py tests/tooling/test_build_wasm_exts.py tests/infrastructure/test_native_runtime.py
+          python -m pytest -q tests/tsf/test_tsf_core.py tests/web/test_tsf_api.py tests/web/test_fmc_backup_routes.py tests/collection/cisco_ftd/test_fmc_backup_archive.py tests/tooling/test_build_runtime.py tests/tooling/test_runtime_smoke.py tests/web/test_local_server.py tests/infrastructure/test_native_runtime.py
 
       - name: Test unified conversion reuse and overlap proofs
         run: >-

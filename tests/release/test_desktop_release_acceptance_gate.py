@@ -30,10 +30,10 @@ def test_regression_workflow_runs_full_packaged_acceptance_on_manual_dispatch() 
     triggers = regression.get("on", regression.get(True))
     assert list(triggers.keys()) == ["workflow_dispatch"]
     assert set(triggers["workflow_dispatch"]["inputs"]["scope"]["options"]) == {
-        "all", "backend", "native", "frontend", "desktop", "performance",
+        "all", "backend", "native", "frontend", "desktop", "performance", "release",
     }
     assert set(regression["jobs"]) == {
-        "backend", "native", "frontend", "desktop", "performance",
+        "backend", "native", "frontend", "desktop", "performance", "release",
     }
     desktop_steps = regression["jobs"]["desktop"]["steps"]
     upload = next(step for step in desktop_steps if str(step.get("uses", "")).startswith("actions/upload-artifact@"))
