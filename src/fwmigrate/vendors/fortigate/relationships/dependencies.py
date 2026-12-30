@@ -21,6 +21,7 @@ from .references.models import (
     ResolutionStatus,
 )
 from .references.registration import build_reference_index
+from .references.ipam import IPAMPoolIndex, build_ipam_pool_index
 from .references.occurrences import ReferenceOccurrence, iter_reference_occurrences
 
 
@@ -94,6 +95,7 @@ class RelationshipContext:
         self._resolved_by_target: dict[int, list[ResolvedDependency]] | None = None
         self._resolved: tuple[ResolvedDependency, ...] | None = None
         self._graph_views: dict[str, DependencyGraphView] = {}
+        self._ipam_pool_indexes: dict[int, IPAMPoolIndex] = {}
         for _, candidate in references.iter_candidates():
             self._identities_by_object.setdefault(id(candidate.target), candidate.identity)
 
@@ -161,6 +163,18 @@ class RelationshipContext:
                 )
                 self._resolutions[query] = result
             return result
+
+    def ipam_pool_index(self, ipam: Any) -> IPAMPoolIndex:
+        """Return the settings-owned pool-name index for this analysis."""
+        key = id(ipam)
+        with self._lock:
+            index = self._ipam_pool_indexes.get(key)
+            if index is None:
+                index = build_ipam_pool_index(ipam)
+                self._ipam_pool_indexes[key] = index
+            elif index.parent is not ipam:
+                raise RuntimeError("IPAM settings identity was reused within one analysis")
+            return index
 
     def resolve_occurrence(self, occurrence: ReferenceOccurrence) -> ReferenceResolution:
         if occurrence.special_resolution_status is not None:
@@ -288,6 +302,11 @@ class RelationshipContext:
             + len(self._occurrences_by_reference) * 96
             + sum(len(items) for items in self._occurrences_by_reference.values()) * 8
             + sum(view.graph.memory_usage_bytes() for view in self._graph_views.values())
+            + sum(
+                len(index.pools_by_name) * 96
+                + sum(len(pools) for pools in index.pools_by_name.values()) * 16
+                for index in self._ipam_pool_indexes.values()
+            )
         )
 
 

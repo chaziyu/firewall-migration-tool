@@ -9,7 +9,7 @@ from fwmigrate.vendors.fortigate.transform.address_families import (
     ipv4_dhcp_servers,
     ipv6_dhcp_servers,
 )
-from ...relationships.references import resolve_ipam_pool
+from ...relationships.references import build_ipam_pool_index, resolve_ipam_pool
 from ...security.extraction import sanitize_source_attributes
 from ..excel_common import (
     _add_analysis_status,
@@ -382,7 +382,14 @@ def _ipam_pool_rows(context: _ExcelContext, headers: Sequence[str]):
 
 def _ipam_rule_rows(context: _ExcelContext, headers: Sequence[str]):
     for ipam in context.config.network.ipam_settings:
+        relationship_context = context.derived.relationship_context
+        pool_index = (
+            relationship_context.ipam_pool_index(ipam)
+            if relationship_context is not None
+            else build_ipam_pool_index(ipam)
+        )
         for rule in ipam.rules:
             yield {"Name": rule.name, "Device": rule.device, "Interface": rule.interface, "Role": rule.role,
-                   "DHCP": rule.dhcp, "Pool": rule.pool, "Pool Resolution": resolve_ipam_pool(ipam, rule.pool),
+                   "DHCP": rule.dhcp, "Pool": rule.pool,
+                   "Pool Resolution": resolve_ipam_pool(ipam, rule.pool, index=pool_index),
                    "Description": rule.description, "VDOM": ipam.vdom, "Additional Settings": _additional_settings(rule)}

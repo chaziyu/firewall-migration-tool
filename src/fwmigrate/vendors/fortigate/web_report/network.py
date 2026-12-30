@@ -21,6 +21,7 @@ from ..model.config import FortiGateConfig
 from ..model.routing.static_route import static_route_report_values
 from ..relationships.references import (
     ReferenceKind,
+    build_ipam_pool_index,
     resolve_internet_service_name,
     resolve_ipam_pool,
     resolve_scoped_reference,
@@ -53,6 +54,32 @@ _INTERFACE_DETAIL_FIELDS = frozenset({
     "auto_auth_extension_device", "lacp_mode", "lacp_speed", "min_links",
     "estimated_upstream_bandwidth", "estimated_downstream_bandwidth",
 })
+
+
+def _ipam_rows(config: FortiGateConfig, derived: DerivedViews) -> list[dict[str, Any]]:
+    rows = []
+    relationship_context = derived.relationship_context
+    for item in config.network.ipam_settings:
+        pool_index = (
+            relationship_context.ipam_pool_index(item)
+            if relationship_context is not None
+            else build_ipam_pool_index(item)
+        )
+        rows.append(
+            {
+                **_source_details(item),
+                "rules": [
+                    {
+                        **_source_details(rule),
+                        "pool_resolution": resolve_ipam_pool(
+                            item, rule.pool, index=pool_index
+                        ),
+                    }
+                    for rule in item.rules
+                ],
+            }
+        )
+    return rows
 
 
 def build_network_sections(
@@ -256,16 +283,7 @@ def build_network_sections(
         "aspath_lists": [_source_details(item) for item in config.routing.as_path_lists],
         "community_lists": [_source_details(item) for item in config.routing.community_lists],
         "router_multicast": [_source_details(item) for item in config.routing.router_multicast],
-        "system_ipam": [
-            {
-                **_source_details(item),
-                "rules": [
-                    {**_source_details(rule), "pool_resolution": resolve_ipam_pool(item, rule.pool)}
-                    for rule in item.rules
-                ],
-            }
-            for item in config.network.ipam_settings
-        ],
+        "system_ipam": _ipam_rows(config, derived),
         "system_netflow": [_source_details(item) for item in config.logging.netflow_settings],
         "managed_switches": [_source_details(item) for item in config.switching.managed_switches],
         "managed_switch_ports": _managed_switch_port_rows(config, derived),

@@ -533,10 +533,9 @@ def _resolve_physical_interfaces(
                 member_issues
             )
 
-        return (
-            physical,
-            issues,
-        )
+        if cache_allowed and not issues:
+            cache[cache_key] = (tuple(physical), ())
+        return physical, issues
 
     if _is_aggregate(interface):
         return ([], ["Aggregate/redundant interface has no configured members."])
@@ -560,7 +559,7 @@ def _resolve_physical_interfaces(
                 ],
             )
 
-        return _resolve_physical_interfaces(
+        physical, issues = _resolve_physical_interfaces(
             parent,
             references,
             seen=seen,
@@ -568,6 +567,9 @@ def _resolve_physical_interfaces(
             ambiguous_interface_keys=ambiguous_interface_keys,
             members_by_owner=members_by_owner,
         )
+        if cache_allowed and not issues:
+            cache[cache_key] = (tuple(physical), ())
+        return physical, issues
 
     # Terminal interface.
     if _requires_resolvable_parent(

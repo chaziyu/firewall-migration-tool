@@ -91,6 +91,63 @@ def test_relationship_benchmark_builds_exact_scope_vdom_workload():
     assert len(config.firewall.firewall_policies) == 16
 
 
+def test_relationship_benchmark_has_isolated_address_sdwan_and_switch_workloads():
+    from scripts.benchmarks.benchmark_fortigate_relationships import make_source
+    from fwmigrate.vendors.fortigate.extraction.extractor import (
+        extract_fortigate_config,
+    )
+    from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
+
+    def extract(shape):
+        source = make_source(ROOT, 1, group_shape=shape)
+        return extract_fortigate_config(parse_fortigate_config(source)).config
+
+    address_policy = extract("address_policy")
+    assert sum(item.name.startswith("bench-address-") for item in address_policy.objects.addresses) == 8
+    assert sum(item.name.startswith("bench-policy-") for item in address_policy.firewall.firewall_policies) == 8
+    assert not address_policy.switching.managed_switches
+    assert sum(len(item.members) for item in address_policy.network.sdwan_settings) == 0
+
+    sdwan = extract("sdwan")
+    assert sum(len(item.members) for item in sdwan.network.sdwan_settings) == 8
+    assert not sdwan.switching.managed_switches
+
+    switches = extract("switch")
+    assert len(switches.switching.managed_switches) == 8
+    assert sum(len(item.ports) for item in switches.switching.managed_switches) == 80
+
+
+def test_ipam_pool_resolution_uses_parent_scoped_analysis_index():
+    from fwmigrate.vendors.fortigate.model.network.ipam import (
+        FGIPAMPool,
+        FGSystemIPAM,
+    )
+    from fwmigrate.vendors.fortigate.relationships.dependencies import RelationshipContext
+    from fwmigrate.vendors.fortigate.relationships.references import (
+        ReferenceIndex,
+        build_ipam_pool_index,
+        resolve_ipam_pool,
+    )
+
+    ipam = FGSystemIPAM(
+        vdom="root",
+        pools=[FGIPAMPool(name="pool-a"), FGIPAMPool(name="pool-a"), FGIPAMPool(name="pool-b")],
+    )
+    other_ipam = FGSystemIPAM(
+        vdom="tenant-a",
+        pools=[FGIPAMPool(name="pool-a")],
+    )
+    context = RelationshipContext(ReferenceIndex())
+    index = context.ipam_pool_index(ipam)
+
+    assert context.ipam_pool_index(ipam) is index
+    assert context.ipam_pool_index(other_ipam) is not index
+    assert resolve_ipam_pool(ipam, "pool-a", index=index) == "AMBIGUOUS"
+    assert resolve_ipam_pool(ipam, "pool-b", index=index) == "MATCHED"
+    assert resolve_ipam_pool(ipam, "missing", index=index) == "Missing from source (backup may be incomplete)"
+    assert resolve_ipam_pool(other_ipam, "pool-a", index=build_ipam_pool_index(other_ipam)) == "MATCHED"
+
+
 def test_r2_canonical_topology_modules_share_compatibility_exports():
     from fwmigrate.vendors.fortigate.derived import (
         FSSOGroupEvidence as DerivedFSSOGroupEvidence,

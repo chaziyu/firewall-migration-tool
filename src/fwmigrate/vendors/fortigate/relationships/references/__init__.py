@@ -10,7 +10,6 @@ from .index import (
     resolve_auth_schemes as resolve_auth_schemes,
     resolve_dns_domain_filter_table as resolve_dns_domain_filter_table,
     resolve_internet_service_name as resolve_internet_service_name,
-    resolve_ipam_pool as resolve_ipam_pool,
     resolve_proxy_address_refs as resolve_proxy_address_refs,
     resolve_scoped_reference as resolve_scoped_reference,
     resolve_sdwan_service_sla as resolve_sdwan_service_sla,
@@ -29,6 +28,9 @@ from .models import (
     ResolvedReference as ResolvedReference,
     ResolutionStatus as ResolutionStatus,
 )
+from .ipam import IPAMPoolIndex as IPAMPoolIndex
+from .ipam import build_ipam_pool_index as build_ipam_pool_index
+from .ipam import resolve_ipam_pool as resolve_ipam_pool
 from .scope import owned_vdom as owned_vdom, reference_scope_for as reference_scope_for
 
 __all__ = [
@@ -52,6 +54,8 @@ __all__ = [
     "resolve_auth_schemes",
     "resolve_dns_domain_filter_table",
     "resolve_internet_service_name",
+    "IPAMPoolIndex",
+    "build_ipam_pool_index",
     "resolve_ipam_pool",
     "resolve_proxy_address_refs",
     "resolve_scoped_reference",

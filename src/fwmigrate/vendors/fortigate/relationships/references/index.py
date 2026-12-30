@@ -15,17 +15,7 @@ from .models import (
 )
 from .registration import build_reference_index as build_reference_index
 from .scope import reference_scope_for
-
-
-def resolve_ipam_pool(ipam, name):
-    if not name:
-        return None
-    matches = [pool for pool in ipam.pools if pool.name == name]
-    if len(matches) == 1:
-        return "MATCHED"
-    if len(matches) > 1:
-        return "AMBIGUOUS"
-    return "Missing from source (backup may be incomplete)"
+from .ipam import resolve_ipam_pool as resolve_ipam_pool
 
 def resolve_sdwan_service_sla(
     sdwan: Any,
