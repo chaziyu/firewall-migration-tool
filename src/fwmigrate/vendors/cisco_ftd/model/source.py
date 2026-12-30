@@ -23,6 +23,11 @@ from .evidence.snapshot import CiscoFTDSnapshotInventory
 from .evidence.native import CiscoFTDNativeResource
 from .evidence.collection import CiscoFTDCollectionMetadata
 from .evidence.device import CiscoFTDArchivedDeviceEvidence, CiscoFTDDeviceIdentityEvidence
+from .evidence.links import (
+    CiscoFTDManagerLinkEvidence,
+    CiscoFTDPolicyMapReferenceCandidate,
+    CiscoFTDRevisionLinkEvidence,
+)
 
 
 class CiscoFTDConfig(BaseModel):
@@ -152,3 +157,59 @@ class CiscoFTDConfig(BaseModel):
             mode="python", exclude_unset=True,
         )
         return evidence
+
+    @property
+    def revision_link_evidence(self) -> CiscoFTDRevisionLinkEvidence | None:
+        value = self.source_metadata.get("revision_link_evidence")
+        if not isinstance(value, (dict, CiscoFTDRevisionLinkEvidence)):
+            return None
+        return CiscoFTDRevisionLinkEvidence.model_validate(value)
+
+    def set_revision_link_evidence(
+        self, value: CiscoFTDRevisionLinkEvidence | dict[str, Any],
+    ) -> CiscoFTDRevisionLinkEvidence:
+        evidence = value if isinstance(value, CiscoFTDRevisionLinkEvidence) else (
+            CiscoFTDRevisionLinkEvidence.model_validate(value)
+        )
+        self.source_metadata["revision_link_evidence"] = evidence.model_dump(
+            mode="python", exclude_unset=True,
+        )
+        return evidence
+
+    @property
+    def manager_link_evidence(self) -> CiscoFTDManagerLinkEvidence | None:
+        value = self.source_metadata.get("manager_link_evidence")
+        if not isinstance(value, (dict, CiscoFTDManagerLinkEvidence)):
+            return None
+        return CiscoFTDManagerLinkEvidence.model_validate(value)
+
+    def set_manager_link_evidence(
+        self, value: CiscoFTDManagerLinkEvidence | dict[str, Any],
+    ) -> CiscoFTDManagerLinkEvidence:
+        evidence = value if isinstance(value, CiscoFTDManagerLinkEvidence) else (
+            CiscoFTDManagerLinkEvidence.model_validate(value)
+        )
+        self.source_metadata["manager_link_evidence"] = evidence.model_dump(
+            mode="python", exclude_unset=True,
+        )
+        return evidence
+
+    @property
+    def policy_map_reference_candidates(self) -> list[CiscoFTDPolicyMapReferenceCandidate]:
+        values = self.source_metadata.get("policy_map_reference_candidates", ())
+        if not isinstance(values, list):
+            return []
+        return [CiscoFTDPolicyMapReferenceCandidate.model_validate(value) for value in values]
+
+    def set_policy_map_reference_candidates(
+        self, values: list[CiscoFTDPolicyMapReferenceCandidate | dict[str, Any]],
+    ) -> list[CiscoFTDPolicyMapReferenceCandidate]:
+        candidates = [
+            value if isinstance(value, CiscoFTDPolicyMapReferenceCandidate)
+            else CiscoFTDPolicyMapReferenceCandidate.model_validate(value)
+            for value in values
+        ]
+        self.source_metadata["policy_map_reference_candidates"] = [
+            candidate.model_dump(mode="python", exclude_unset=True) for candidate in candidates
+        ]
+        return candidates

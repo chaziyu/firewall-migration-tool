@@ -240,6 +240,36 @@ def test_defaults_are_independent_for_records_and_configs() -> None:
     assert second_config.network_addresses == []
 
 
+def test_revision_and_manager_link_evidence_round_trip_unknown_fields() -> None:
+    revision_payload = {
+        "status": "ARCHIVED_CANDIDATE",
+        "scope": "REVISION_POLICY_DB",
+        "links": [{"device_uuid": "device-1", "policy_uuid": "policy-1", "vendor_note": "kept"}],
+        "maps": {"DEVICE_POLICY_MAP": {
+            "status": "UNVERIFIED", "matched_edges": [], "vendor_counter": 7,
+        }},
+        "vendor_revision_note": {"source": "test"},
+    }
+    manager_payload = {
+        "scope": "MANAGER_BACKUP_UNVERIFIED_FOR_REVISION",
+        "references": [{"table": "domain_control_info", "domain_uuid": "domain-1",
+                        "matched_domain_fields": ["domain_uuid"], "vendor_note": "kept"}],
+        "vendor_manager_note": True,
+    }
+    config = CiscoFTDConfig()
+    revision = config.set_revision_link_evidence(revision_payload)
+    manager = config.set_manager_link_evidence(manager_payload)
+    reloaded = CiscoFTDConfig.model_validate(config.model_dump(mode="python"))
+
+    assert revision.maps["DEVICE_POLICY_MAP"].status == "UNVERIFIED"
+    assert revision.links[0].vendor_note == "kept"
+    assert manager.references[0].vendor_note == "kept"
+    assert reloaded.revision_link_evidence is not None
+    assert reloaded.revision_link_evidence.model_dump(mode="python", exclude_unset=True) == revision_payload
+    assert reloaded.manager_link_evidence is not None
+    assert reloaded.manager_link_evidence.model_dump(mode="python", exclude_unset=True) == manager_payload
+
+
 def test_identity_is_frozen_and_hashable() -> None:
     record = _address()
     identity = record.source_identity

@@ -711,10 +711,10 @@ def export_ftd_excel(
                     append_report_row(sheet, tuple(_text(cell) for cell in (
                         "archived_domain_evidence", record.name, record.source_id,
                         "fmc-backup", projected, None)))
-                for record in config.source_metadata.get("policy_map_reference_candidates", ()):
+                for record in config.policy_map_reference_candidates:
                     append_report_row(sheet, tuple(_text(value) for value in (
-                        "policy_map_reference_candidate", None, record.get("policy_uuid"),
-                        "fmc-backup", None, record)))
+                        "policy_map_reference_candidate", None, record.policy_uuid,
+                        "fmc-backup", None, record.model_dump(mode="python", exclude_unset=True))))
                 for setting in config.management_settings:
                     attrs = setting.source_attributes
                     if attrs.get("source_plane") == "fmc-backup":

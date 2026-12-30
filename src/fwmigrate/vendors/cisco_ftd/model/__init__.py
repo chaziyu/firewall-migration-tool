@@ -15,6 +15,14 @@ from .evidence.device import (
     CiscoFTDDeviceIdentityEvidence,
     CiscoFTDDeviceOwnershipCandidate,
 )
+from .evidence.links import (
+    CiscoFTDManagerLinkCandidate,
+    CiscoFTDManagerLinkEvidence,
+    CiscoFTDPolicyMapReferenceCandidate,
+    CiscoFTDRevisionLinkEvidence,
+    CiscoFTDRevisionLinkMapEvidence,
+    CiscoFTDRevisionLinkPair,
+)
 from .objects.address import CiscoFTDNetworkAddress, CiscoFTDNetworkAddressOverride, CiscoFTDNetworkGroup
 from .objects.service import CiscoFTDProtocolPortObject, CiscoFTDPortObjectGroup
 from .network.interface import CiscoFTDInterface, CiscoFTDIPv6Address, CiscoFTDStaticRoute, CiscoFTDSecurityZone, CiscoFTDInterfaceGroup, CiscoFTDDeviceInterface, CiscoFTDInterfaceSource
@@ -43,4 +51,13 @@ __all__ += [
     "CiscoFTDArchivedInterfaceEvidence",
     "CiscoFTDDeviceIdentityEvidence",
     "CiscoFTDDeviceOwnershipCandidate",
+]
+
+__all__ += [
+    "CiscoFTDManagerLinkCandidate",
+    "CiscoFTDManagerLinkEvidence",
+    "CiscoFTDPolicyMapReferenceCandidate",
+    "CiscoFTDRevisionLinkEvidence",
+    "CiscoFTDRevisionLinkMapEvidence",
+    "CiscoFTDRevisionLinkPair",
 ]

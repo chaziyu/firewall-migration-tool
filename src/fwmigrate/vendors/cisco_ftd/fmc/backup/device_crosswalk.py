@@ -2,13 +2,18 @@
 from collections import Counter, defaultdict
 
 from ...model.evidence.device import CiscoFTDArchivedDeviceEvidence
+from ...model.evidence.links import CiscoFTDManagerLinkCandidate, CiscoFTDRevisionLinkEvidence
 
 
 def revision_policy_candidates(config, evidence):
     """Join a revision's map to observed policy IDs without claiming deployment."""
-    table = evidence.get("maps", {}).get("DEVICE_POLICY_MAP", {})
-    manager = table.get("manager_crosswalk", {})
-    encoding = table.get("candidate_encoding") or manager.get("map_encoding_candidate")
+    if not isinstance(evidence, CiscoFTDRevisionLinkEvidence):
+        evidence = CiscoFTDRevisionLinkEvidence.model_validate(evidence)
+    table = evidence.maps.get("DEVICE_POLICY_MAP")
+    if table is None:
+        return {}
+    manager = table.manager_crosswalk or {}
+    encoding = table.candidate_encoding or manager.get("map_encoding_candidate")
     if encoding not in {"network", "little"}:
         return {}
     policies = defaultdict(list)
@@ -25,7 +30,7 @@ def revision_policy_candidates(config, evidence):
     for row in archived.device_records if archived else ():
         if uid := row.policy_source_id:
             policies[uid].append({"type": "NGFWPolicy", "name": None})
-    counts = Counter((row.get("device_uuid"), row.get("policy_uuid")) for row in evidence.get("links", ()))
+    counts = Counter((row.device_uuid, row.policy_uuid) for row in evidence.links)
     manager_tables = defaultdict(set)
     device_sources = defaultdict(set)
     observed_devices = {}
@@ -93,11 +98,14 @@ def device_ownership_crosswalk(evidence, sensors, manager_links, revision_polici
                           *((uid, "SECONDARY") for uid in row.secondary_uuids or ())]:
             if uid:
                 ha[uid].append({"source_id": row.source_id, "configured_role": role})
-    for row in manager_links:
+    for raw_row in manager_links:
+        row = raw_row if isinstance(raw_row, CiscoFTDManagerLinkCandidate) else (
+            CiscoFTDManagerLinkCandidate.model_validate(raw_row)
+        )
         for field in ("device_uuid", "primary_uuid", "member_uuid"):
-            if uid := row.get(field):
-                manager[uid].append({"table": row["table"], "field": field,
-                                     "policy_uuid": row.get("policy_uuid")})
+            if uid := getattr(row, field):
+                manager[uid].append({"table": row.table, "field": field,
+                                     "policy_uuid": row.policy_uuid})
     result = []
     revision_policies = revision_policies or {}
     for uid in sorted(policies.keys() | interfaces.keys() | ha.keys() | manager.keys() | revision_policies.keys()):

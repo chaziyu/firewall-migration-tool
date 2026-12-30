@@ -464,17 +464,18 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
             ] if identity_evidence else []
             checks["device_ownership_workbook"] = ownership_rows == expected_ownership
             checks["vpn_cli_evidence_workbook"] = vpn_cli_rows == list(analysis.derived.archived_vpn_rows)
-            revision_links = metadata.get("revision_link_evidence", {})
-            device_map = revision_links.get("maps", {}).get("DEVICE_POLICY_MAP", {})
-            expected_pairs = Counter((row.get("device_uuid"), row.get("policy_uuid"))
-                                     for row in revision_links.get("links", ())
-                                     if row.get("device_uuid") and row.get("policy_uuid"))
+            revision_links = config.revision_link_evidence
+            device_map = revision_links.maps.get("DEVICE_POLICY_MAP") if revision_links else None
+            expected_pairs = Counter(
+                (row.device_uuid, row.policy_uuid) for row in revision_links.links
+                if row.device_uuid and row.policy_uuid
+            ) if revision_links else Counter()
             observed_pairs = Counter()
             for row in ownership_rows:
                 for candidate in row.get("revision_policy_candidates", ()):
                     observed_pairs[(row["device_uuid"], candidate["policy_uuid"])] += candidate["map_row_count"]
             checks["revision_device_policy_candidates"] = (
-                observed_pairs == expected_pairs if device_map.get("candidate_encoding") in {"network", "little"}
+                observed_pairs == expected_pairs if device_map and device_map.candidate_encoding in {"network", "little"}
                 else not observed_pairs)
             collection_rows = list(workbook["Collection Evidence"].iter_rows(min_row=4, values_only=True))
             checks["archive_collection_evidence"] = (len(collection_rows) >= 4
@@ -637,10 +638,11 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
     result["temporary_disk"] = {**metadata.get("temporary_disk", {}), "workbook_bytes": result["workbook_bytes"]}
     result["mapping_issue_counts"] = metadata.get("mapping_issues", {})
     result["lina_object_counts"] = metadata.get("lina_object_evidence", {})
+    revision_links = config.revision_link_evidence
     result["link_accounting"] = {
-        table: {"status": info["status"], "rows": info.get("rows"),
-                "matched_edges": info.get("matched_edge_count", 0), "encoding": info.get("encoding")}
-        for table, info in metadata.get("revision_link_evidence", {}).get("maps", {}).items()
+        table: {"status": info.status, "rows": info.rows,
+                "matched_edges": info.matched_edge_count or 0, "encoding": info.encoding}
+        for table, info in (revision_links.maps.items() if revision_links else ())
     }
     result["auxiliary_accounting"] = metadata["auxiliary_accounting"]
     checks["auxiliary_rows"] = all(
@@ -649,13 +651,14 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
     checks["application_catalog_source_rows"] = (
         metadata["auxiliary_accounting"].get("ApplicationDetectors", {}).get("separate_projection", 0)
         == catalog_counts.get("source_records", 0))
-    device_map = metadata.get("revision_link_evidence", {}).get("maps", {}).get("DEVICE_POLICY_MAP", {})
-    if "valid_rows" in device_map:
-        result["device_policy_evidence"] = device_map
+    device_map = revision_links.maps.get("DEVICE_POLICY_MAP") if revision_links else None
+    if device_map and "valid_rows" in device_map.model_fields_set:
+        device_map_payload = device_map.model_dump(mode="python", exclude_unset=True)
+        result["device_policy_evidence"] = device_map_payload
         checks["device_policy_accounting"] = (
-            device_map["valid_rows"] + device_map["unsupported_rows"] == device_map["rows"]
-            and device_map["matched_edge_count"] <= device_map["explicit_pairs"]
-            <= device_map["policy_candidates"] <= device_map["device_matches"] <= device_map["valid_rows"])
+            device_map.valid_rows + device_map.unsupported_rows == device_map.rows
+            and device_map.matched_edge_count <= device_map.explicit_pairs
+            <= device_map.policy_candidates <= device_map.device_matches <= device_map.valid_rows)
     result["inspection_and_vpn"] = {
         "overrides": metadata.get("intrusion_override_counts", {}),
         "variables": sum(len(x.raw_extra.get("variables", [])) for x in config.variable_sets),

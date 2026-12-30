@@ -123,7 +123,7 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
                                             ),
                                             manager_links=metadata_cache["manager_links"],
                                             sensor_ids=set(metadata_cache["sensor_inventory"]))
-        config.source_metadata["revision_link_evidence"] = account_revision_links(config, link_evidence, native_paths)
+        config.set_revision_link_evidence(account_revision_links(config, link_evidence, native_paths))
         mark("revision_links")
         unsupported_count = sum(item["rows"] - item["candidate_rows"] for item in accounting.values())
         if unsupported_count:
@@ -197,11 +197,11 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
     device_ids = set(device_evidence.policy_device_uuids + device_evidence.interface_device_uuids)
     domain_ids = {row.source_id for row in device_evidence.domain_records if row.source_id}
     manager_references = match_manager_links(metadata_cache["manager_links"], device_ids, domain_ids=domain_ids)
-    config.source_metadata["manager_link_evidence"] = {
+    manager_evidence = config.set_manager_link_evidence({
         "scope": "MANAGER_BACKUP_UNVERIFIED_FOR_REVISION",
         "references": manager_references,
-    }
-    account_manager_domain_links(config, manager_references)
+    })
+    account_manager_domain_links(config, manager_evidence)
     if "manager_settings" not in metadata_cache:
         metadata_cache["manager_settings"] = read_manager_settings(path, limits, outer_index=catalog.outer_index)
     config.source_metadata["manager_configuration_evidence"] = metadata_cache["manager_settings"]
@@ -215,8 +215,8 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
     config.set_device_identity_evidence(identity_evidence.model_copy(update={
         "ownership_crosswalk": device_ownership_crosswalk(
         device_evidence, metadata_cache["sensor_inventory"],
-        config.source_metadata["manager_link_evidence"]["references"],
-        revision_policy_candidates(config, config.source_metadata["revision_link_evidence"])),
+        config.manager_link_evidence.references,
+        revision_policy_candidates(config, config.revision_link_evidence)),
     }))
     mark("manager_metadata")
     return analyze_ftd_config(config, backup_context=f"archive:{archive_id}/revision:{revision}", mark=mark)

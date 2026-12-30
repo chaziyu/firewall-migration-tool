@@ -67,14 +67,16 @@ def _public_source_metadata(config):
     }
     if config.source_plane == "fmc-backup":
         metadata["lina_dns_groups"] = _lina_dns_groups(config)
-        links = metadata.get("revision_link_evidence")
-        if isinstance(links, dict) and "links" in links:
+        revision_evidence = config.revision_link_evidence
+        links = revision_evidence.model_dump(mode="python", exclude_unset=True) if revision_evidence else None
+        if links is not None and "links" in links:
             metadata["revision_link_evidence"] = {
                 key: value for key, value in links.items() if key != "links"
             }
             metadata["revision_link_evidence"]["link_count"] = len(links["links"])
-        manager = metadata.get("manager_link_evidence")
-        if isinstance(manager, dict) and "references" in manager:
+        manager_evidence = config.manager_link_evidence
+        manager = manager_evidence.model_dump(mode="python", exclude_unset=True) if manager_evidence else None
+        if manager is not None and "references" in manager:
             metadata["manager_link_evidence"] = {
                 key: value for key, value in manager.items() if key != "references"
             }
