@@ -167,13 +167,13 @@ jobs:
 
       - name: Test shared TSF, FMC, and extension boundaries
         run: |
-          python -m pytest -q tests/tsf/test_tsf_core.py tests/web/test_tsf_api.py tests/web/test_fmc_backup_routes.py tests/collection/cisco_ftd/test_fmc_backup_archive.py tests/tooling/test_build_runtime.py tests/tooling/test_runtime_smoke.py tests/web/test_local_server.py tests/infrastructure/test_native_runtime.py
+          python -m pytest -q tests/tsf/test_tsf_core.py tests/web/test_workflows.py::test_tsf_api_end_to_end_lifecycle tests/web/test_workflows.py::test_fmc_backup_select_preview_export_and_session_isolation tests/collection/cisco_ftd/test_fmc_backup_archive.py tests/tooling/test_build_runtime.py tests/tooling/test_runtime_smoke.py tests/web/test_runtime.py::test_local_server_serves_http11_on_ipv4_and_localhost tests/infrastructure/test_native_runtime.py
 
       - name: Test unified conversion reuse and overlap proofs
         run: >-
           python -m pytest -q
-          tests/web/test_source_cache_api.py::test_migration_review_cache_is_session_and_evidence_bound
-          tests/web/test_unified_conversion_api.py
+          tests/web/test_security.py::test_migration_review_cache_is_session_and_evidence_bound
+          tests/web/test_workflows.py::test_unified_conversion_lifecycle_across_all_six_pairs
           tests/conversion/test_unified_conversion_engine.py
           tests/conversion/test_all_six_pairs_production.py
           tests/conversion/palo_alto_to_fortigate/test_nat_match_proof.py
