@@ -83,7 +83,7 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
         project_application_catalog(config, application_catalog_records(connection))
         add_snapshot_vpn(config, snapshot)
         mark("native_mapping_and_snapshot")
-        config.source_metadata["deployment_accounting"] = accounting
+        config.set_deployment_accounting(accounting)
         config.source_metadata["temporary_disk"] = disk_metrics
         evidence = config.archived_device_evidence
         if evidence is None:

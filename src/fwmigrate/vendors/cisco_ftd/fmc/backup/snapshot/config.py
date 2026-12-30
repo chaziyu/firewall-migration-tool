@@ -491,5 +491,6 @@ def add_snapshot_configuration(config, root):
             name="Archived VMS NAT", source_plane=_PLANE, source_context=context,
             source_attributes={"synthetic_container": True, "deployment_verified": False},
             unclassified_manual_rules=rules))
-        meta["coverage"]["nat"] = {"status": "PARTIAL", "reason": "VMS NAT evidence; translation, order and deployment unverified"}
+        config.set_coverage_area("nat", {
+            "status": "PARTIAL", "reason": "VMS NAT evidence; translation, order and deployment unverified"})
     meta["vms_configuration"] = dict(counts)

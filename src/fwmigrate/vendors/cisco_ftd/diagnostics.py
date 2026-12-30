@@ -68,8 +68,8 @@ def _bucket_reason(status, outcomes):
 def fmc_coverage_rows(config):
     """One row per field and atomic status bucket so mixed paths never overwrite leaf counts."""
     grouped = defaultdict(Counter)
-    for row in config.source_metadata.get("field_accounting", ()):
-        grouped[(row["name"], row.get("source_plane"), row.get("target"))][row["status"]] += row["count"]
+    for row in config.field_accounting:
+        grouped[(row.name, row.source_plane, row.target)][row.status] += row.count
     for (path, plane, target), outcomes in sorted(
         grouped.items(), key=lambda entry: (entry[0][0], entry[0][1] or "", entry[0][2] or "")
     ):

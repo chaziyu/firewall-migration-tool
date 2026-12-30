@@ -270,6 +270,42 @@ def test_revision_and_manager_link_evidence_round_trip_unknown_fields() -> None:
     assert reloaded.manager_link_evidence.model_dump(mode="python", exclude_unset=True) == manager_payload
 
 
+def test_coverage_and_accounting_round_trip_unknown_fields() -> None:
+    config = CiscoFTDConfig()
+    config.set_source_coverage({
+        "objects": {"status": "PARTIAL", "reason": "archived", "vendor_flag": 3},
+        "vendor_coverage_state": "unclassified",
+    })
+    config.set_coverage_area("vpn", {"status": "UNAVAILABLE", "vendor_note": "kept"})
+    config.set_field_accounting([{
+        "name": "FirewallRule.sourceNetworks", "status": "Partial", "count": 2,
+        "verification": "Pending", "source_plane": "fmc-backup", "target": "source_networks",
+        "vendor_flag": True,
+    }])
+    config.set_field_shapes({"FirewallRule.sourceNetworks": {"populated": 2, "vendor_shape": 1}})
+    config.set_record_accounting({"FirewallRule": {
+        "discovered": 2, "mapped": 1, "rejected": 0, "unsupported": 1,
+        "reasons": {"other": 1}, "vendor_counter": 9,
+    }})
+    config.set_deployment_accounting({"objects": {
+        "rows": 2, "candidate_rows": 2, "invalid_candidate_rows": 0,
+        "binary_uuid_encoding": "UNVERIFIED", "type_counts": {"FirewallRule": 2},
+        "vendor_table_note": "kept",
+    }})
+    reloaded = CiscoFTDConfig.model_validate(config.model_dump(mode="python"))
+
+    assert reloaded.source_coverage.root["objects"].vendor_flag == 3
+    assert reloaded.source_coverage.root["vendor_coverage_state"] == "unclassified"
+    assert reloaded.source_coverage.root["vpn"].vendor_note == "kept"
+    assert reloaded.field_accounting[0].vendor_flag is True
+    assert reloaded.field_shapes.root["FirewallRule.sourceNetworks"]["vendor_shape"] == 1
+    assert reloaded.record_accounting.root["FirewallRule"].vendor_counter == 9
+    assert reloaded.deployment_accounting.root["objects"].vendor_table_note == "kept"
+    assert reloaded.source_metadata["coverage"]["objects"] == {
+        "status": "PARTIAL", "reason": "archived", "vendor_flag": 3,
+    }
+
+
 def test_identity_is_frozen_and_hashable() -> None:
     record = _address()
     identity = record.source_identity

@@ -235,9 +235,9 @@ def add_selected_lina(config, path: Path, member: str, *, byte_limit: int,
     for area, present in (("interfaces", parsed.interfaces), ("routing", parsed.static_routes)):
         if not present:
             continue
-        config.source_metadata["coverage"][area] = {
+        config.set_coverage_area(area, {
             "status": "PARTIAL", "reason": "Selected archived LINA network statements; source completeness unverified"
-        }
+        })
     config.unsupported_evidence.append({
         "source_path": "fmc-backup/lina", "reason":
         "Supported interface, static route, NAT, system and VPN source evidence extracted; VPN, routing and compiled ACL coverage remains incomplete."

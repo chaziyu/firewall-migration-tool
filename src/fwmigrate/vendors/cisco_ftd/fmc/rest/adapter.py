@@ -82,7 +82,7 @@ class CiscoFMCBundleParser:
         ):
             extracted.update(extractor(ctx))
 
-        return CiscoFTDConfig(
+        config = CiscoFTDConfig(
             input_source_type=ctx.plane,
             source_plane=ctx.plane,
             source_metadata={
@@ -135,6 +135,9 @@ class CiscoFMCBundleParser:
             device_interfaces=[],
             **extracted,
         )
+        if isinstance(config.source_metadata.get("coverage"), dict):
+            config.set_source_coverage(config.source_metadata["coverage"])
+        return config
 
 
 __all__ = ["CiscoFMCBundleParser", "FMC_BUNDLE_FORMAT", "is_fmc_bundle"]

@@ -99,7 +99,7 @@ def add_lina_crypto(config, text, member):
         "scope": "ARCHIVED_CLI_UNVERIFIED",
     }
     if records:
-        config.source_metadata.setdefault("coverage", {})["vpn"] = {
+        config.set_coverage_area("vpn", {
             "status": "PARTIAL", "reason": "Archived CLI crypto definitions; effective policy and live state unverified"
-        }
+        })
     return len(records)

@@ -98,7 +98,7 @@ def _coverage(config, counts):
                 "source_plane": config.source_plane,
             }
         return
-    yield from config.source_metadata.get("field_accounting", ())
+    yield from (row.model_dump(mode="python", exclude_unset=True) for row in config.field_accounting)
     # An absent family in a deployment subset is never proof of emptiness.
     for key, count in {
         **counts,

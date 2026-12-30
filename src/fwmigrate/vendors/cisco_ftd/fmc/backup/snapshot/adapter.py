@@ -521,6 +521,7 @@ def add_snapshot_vpn(config, path):
             add_snapshot_configuration(config, root)
             add_snapshot_objects(config, root)
             status = "PARTIAL"
-            config.source_metadata["coverage"]["vpn"] = {
+            config.set_coverage_area("vpn", {
                 "status": status, "reason": "Archived VMS snapshot. Deployment and effective assignments unverified."}
+            )
     config.source_metadata["vms_vpn"] = {"status": status, "counts": dict(audit)}

@@ -759,11 +759,12 @@ def export_ftd_excel(
             append_report_row(sheet, tuple(key.replace("_", " ").title() for key in columns))
             for edge in derived.resolved_references:
                 append_report_row(sheet, tuple(_text(edge.get(key)) for key in columns))
-        if profile is ExcelExportProfile.FULL and config.source_plane == "fmc-backup" and (fields := config.source_metadata.get("field_accounting")):
+        if profile is ExcelExportProfile.FULL and config.source_plane == "fmc-backup" and (fields := config.field_accounting):
             sheet = workbook.create_sheet("Extraction Coverage")
             append_report_row(sheet, ("Field", "Extraction", "Verification", "Count", "Source Plane", "Target"))
             for field in fields:
-                append_report_row(sheet, tuple(field[k] for k in ("name", "status", "verification", "count", "source_plane", "target")))
+                append_report_row(sheet, (field.name, field.status, field.verification, field.count,
+                                          field.source_plane, field.target))
         if profile is ExcelExportProfile.FULL and config.source_plane == "fmc-backup":
             from ..diagnostics import fmc_coverage_rows, fmc_inventory_rows
             from fwmigrate.source_reporting.diagnostic_excel import write_diagnostic_coverage

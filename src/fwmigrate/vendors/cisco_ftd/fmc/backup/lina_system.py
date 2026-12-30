@@ -9,7 +9,7 @@ import re
 from collections import Counter
 from ipaddress import IPv4Address, IPv4Network, ip_address
 
-from ...model import CiscoFTDManagementSetting
+from ...model import CiscoFTDManagementSetting, CiscoFTDSourceCoverageArea
 from .lina_vpn import VpnClauses
 from .lina_vpn_projection import add_lina_connection_profiles
 from .lina_acl import acl_ordinal
@@ -738,9 +738,10 @@ def add_system_evidence(config, text, member, *, acl_identities=None, acl_bindin
         policy.counts["recognized"] = len(policy_rows)
     config.source_metadata["lina_policy_map_counts"] = dict(policy.counts)
     for area, present in (("management", len(management) > routing_count), ("routing", routing_count), ("vpn", vpn_records)):
-        if present and config.source_metadata["coverage"].get(area, {}).get("status") != "PARTIAL":
-            config.source_metadata["coverage"][area] = {
+        existing = config.source_coverage.root.get(area)
+        if present and (not isinstance(existing, CiscoFTDSourceCoverageArea) or existing.status != "PARTIAL"):
+            config.set_coverage_area(area, {
                 "status": "PARTIAL",
                 "reason": "Selected archived LINA statements only; effective configuration and live state unverified",
-            }
+            })
     return len(management) + len(vpn_records)

@@ -274,7 +274,7 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
                         if value := row.get("LINA Description Evidence"):
                             actual_descriptions[evidence_key(json.loads(value))] += 1
                 checks["lina_description_workbook"] = expected_descriptions == actual_descriptions
-            fields = metadata.get("field_accounting", [])
+            fields = [row.model_dump(mode="python", exclude_unset=True) for row in config.field_accounting]
             keys = ("name", "status", "verification", "count", "source_plane", "target")
             coverage_csv = StringIO()
             csv.DictWriter(coverage_csv, fieldnames=keys).writerows(fields)
@@ -625,15 +625,23 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
     checks["no_complete_semantic_claim"] = all(value not in {"present", "known-empty"}
                                                 for value in analysis.derived.source_plane_completeness.values())
     result["preview_counts"] = counts
-    result["deployment_accounting"] = metadata.get("deployment_accounting", {})
-    result["record_accounting"] = metadata.get("record_accounting", {})
+    deployment_accounting = config.deployment_accounting.root
+    record_accounting = config.record_accounting.root
+    result["deployment_accounting"] = {
+        name: table.model_dump(mode="python", exclude_unset=True)
+        for name, table in deployment_accounting.items()
+    }
+    result["record_accounting"] = {
+        name: entry.model_dump(mode="python", exclude_unset=True)
+        for name, entry in record_accounting.items()
+    }
     checks["record_accounting_reconciled"] = all(
-        entry["discovered"] == entry["mapped"] + entry["rejected"] + entry["unsupported"]
-        for entry in result["record_accounting"].values()
+        entry.discovered == entry.mapped + entry.rejected + entry.unsupported
+        for entry in record_accounting.values()
     )
     checks["discovered_source_parity"] = sum(
-        entry["discovered"] for entry in result["record_accounting"].values()
-    ) == sum(table["rows"] for table in result["deployment_accounting"].values())
+        entry.discovered for entry in record_accounting.values()
+    ) == sum(table.rows for table in deployment_accounting.values())
     result["reference_accounting"] = reference_accounting(analysis.derived)
     result["temporary_disk"] = {**metadata.get("temporary_disk", {}), "workbook_bytes": result["workbook_bytes"]}
     result["mapping_issue_counts"] = metadata.get("mapping_issues", {})
@@ -688,16 +696,18 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
         for key in ("management_statement_count", "vpn_statement_count", "evidence_limit_reached")
     }
     result["lina_routing_accounting"] = metadata.get("lina_routing_accounting", {})
-    result["capability_coverage"] = metadata.get("coverage", {})
+    result["capability_coverage"] = config.source_coverage.model_dump(mode="python", exclude_unset=True)
     result["validation_counts"] = dict(Counter(item.severity for item in analysis.validation.issues))
-    result["field_outcomes"] = metadata["field_accounting"]
+    fields = [row.model_dump(mode="python", exclude_unset=True) for row in config.field_accounting]
+    shapes = config.field_shapes.root
+    result["field_outcomes"] = fields
     masked_counts = Counter()
-    for row in metadata["field_accounting"]:
+    for row in fields:
         if row["name"].endswith(".other"):
             masked_counts[row["name"]] += row["count"]
     checks["masked_field_counts"] = all(
-        sum(metadata["field_shapes"].get(name, {}).values()) == count for name, count in masked_counts.items())
-    result["field_shapes"] = metadata["field_shapes"]
+        sum(shapes.get(name, {}).values()) == count for name, count in masked_counts.items())
+    result["field_shapes"] = shapes
     checks["backup_family_evidence"] = all(
         analysis.derived.source_plane_completeness[key] == ("partial" if items else "unknown")
         for key, items in (("dns", config.dns_policies), ("intrusion", config.intrusion_policies),

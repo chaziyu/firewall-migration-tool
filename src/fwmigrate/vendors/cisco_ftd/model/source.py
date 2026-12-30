@@ -28,6 +28,14 @@ from .evidence.links import (
     CiscoFTDPolicyMapReferenceCandidate,
     CiscoFTDRevisionLinkEvidence,
 )
+from .evidence.coverage import (
+    CiscoFTDDeploymentAccounting,
+    CiscoFTDFieldAccounting,
+    CiscoFTDFieldShapes,
+    CiscoFTDRecordAccounting,
+    CiscoFTDSourceCoverage,
+    CiscoFTDSourceCoverageArea,
+)
 
 
 class CiscoFTDConfig(BaseModel):
@@ -213,3 +221,91 @@ class CiscoFTDConfig(BaseModel):
             candidate.model_dump(mode="python", exclude_unset=True) for candidate in candidates
         ]
         return candidates
+
+    @property
+    def source_coverage(self) -> CiscoFTDSourceCoverage:
+        value = self.source_metadata.get("coverage")
+        if isinstance(value, CiscoFTDSourceCoverage):
+            return value
+        return CiscoFTDSourceCoverage.model_validate(value if isinstance(value, dict) else {})
+
+    def set_source_coverage(self, value: CiscoFTDSourceCoverage | dict[str, Any]) -> CiscoFTDSourceCoverage:
+        coverage = value if isinstance(value, CiscoFTDSourceCoverage) else CiscoFTDSourceCoverage.model_validate(value)
+        self.source_metadata["coverage"] = coverage.model_dump(mode="python", exclude_unset=True)
+        return coverage
+
+    def set_coverage_area(
+        self, area: str, value: CiscoFTDSourceCoverageArea | dict[str, Any],
+    ) -> CiscoFTDSourceCoverageArea:
+        coverage = self.source_coverage
+        current = coverage.root.get(area)
+        details = value.model_dump(mode="python", exclude_unset=True) if isinstance(
+            value, CiscoFTDSourceCoverageArea,
+        ) else value
+        merged = {
+            **(current.model_dump(mode="python", exclude_unset=True)
+               if isinstance(current, CiscoFTDSourceCoverageArea) else {}),
+            **details,
+        }
+        areas = dict(coverage.root)
+        areas[area] = CiscoFTDSourceCoverageArea.model_validate(merged)
+        self.set_source_coverage(areas)
+        return areas[area]
+
+    @property
+    def field_accounting(self) -> list[CiscoFTDFieldAccounting]:
+        value = self.source_metadata.get("field_accounting", ())
+        if not isinstance(value, list):
+            return []
+        return [row if isinstance(row, CiscoFTDFieldAccounting) else CiscoFTDFieldAccounting.model_validate(row)
+                for row in value]
+
+    def set_field_accounting(
+        self, values: list[CiscoFTDFieldAccounting | dict[str, Any]],
+    ) -> list[CiscoFTDFieldAccounting]:
+        rows = [row if isinstance(row, CiscoFTDFieldAccounting) else CiscoFTDFieldAccounting.model_validate(row)
+                for row in values]
+        self.source_metadata["field_accounting"] = [
+            row.model_dump(mode="python", exclude_unset=True) for row in rows
+        ]
+        return rows
+
+    @property
+    def field_shapes(self) -> CiscoFTDFieldShapes:
+        value = self.source_metadata.get("field_shapes", {})
+        if isinstance(value, CiscoFTDFieldShapes):
+            return value
+        return CiscoFTDFieldShapes.model_validate(value if isinstance(value, dict) else {})
+
+    def set_field_shapes(self, value: CiscoFTDFieldShapes | dict[str, Any]) -> CiscoFTDFieldShapes:
+        shapes = value if isinstance(value, CiscoFTDFieldShapes) else CiscoFTDFieldShapes.model_validate(value)
+        self.source_metadata["field_shapes"] = shapes.model_dump(mode="python")
+        return shapes
+
+    @property
+    def record_accounting(self) -> CiscoFTDRecordAccounting:
+        value = self.source_metadata.get("record_accounting", {})
+        if isinstance(value, CiscoFTDRecordAccounting):
+            return value
+        return CiscoFTDRecordAccounting.model_validate(value if isinstance(value, dict) else {})
+
+    def set_record_accounting(self, value: CiscoFTDRecordAccounting | dict[str, Any]) -> CiscoFTDRecordAccounting:
+        accounting = value if isinstance(value, CiscoFTDRecordAccounting) else CiscoFTDRecordAccounting.model_validate(value)
+        self.source_metadata["record_accounting"] = accounting.model_dump(mode="python", exclude_unset=True)
+        return accounting
+
+    @property
+    def deployment_accounting(self) -> CiscoFTDDeploymentAccounting:
+        value = self.source_metadata.get("deployment_accounting", {})
+        if isinstance(value, CiscoFTDDeploymentAccounting):
+            return value
+        return CiscoFTDDeploymentAccounting.model_validate(value if isinstance(value, dict) else {})
+
+    def set_deployment_accounting(
+        self, value: CiscoFTDDeploymentAccounting | dict[str, Any],
+    ) -> CiscoFTDDeploymentAccounting:
+        accounting = value if isinstance(value, CiscoFTDDeploymentAccounting) else (
+            CiscoFTDDeploymentAccounting.model_validate(value)
+        )
+        self.source_metadata["deployment_accounting"] = accounting.model_dump(mode="python", exclude_unset=True)
+        return accounting

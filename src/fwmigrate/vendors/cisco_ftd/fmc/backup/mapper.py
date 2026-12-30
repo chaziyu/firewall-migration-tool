@@ -196,8 +196,8 @@ def add_auxiliary_settings(config, records):
                                    "reference_uuid": reference}, raw_extra=evidence))
             info["partial"] += 1
             info["entries"] += len(evidence["entries"])
-            metadata["coverage"]["security_intelligence"] = {
-                "status": "PARTIAL", "reason": "Archived list payloads; assignment and matching unverified"}
+            config.set_coverage_area("security_intelligence", {
+                "status": "PARTIAL", "reason": "Archived list payloads; assignment and matching unverified"})
             continue
         if kind == "ApplicationDetectors":
             info["separate_projection"] += 1
@@ -253,8 +253,8 @@ def add_auxiliary_settings(config, records):
             name="raw_data." + kind, setting=kind, values=values, typed_values=typed,
             source_attributes={"source_plane": PLANE, "source_context": context, "backup_table": "raw_data",
                                "record_position": index, "backup_source_verified": False}))
-        metadata["coverage"]["management"] = {
-            "status": "PARTIAL", "reason": "Archived settings only; device state unverified"}
+        config.set_coverage_area("management", {
+            "status": "PARTIAL", "reason": "Archived settings only; device state unverified"})
     metadata["auxiliary_accounting"] = dict(counts)
     metadata["auxiliary_device_field_counts"] = dict(device_fields)
 
@@ -880,6 +880,7 @@ def map_deployment(rows, archive_id: str, revision: str, *, deployment_accountin
                             "reason": "Archived snapshot; native field and deployment semantics not yet verified"}
                      for area in ("objects", "acp", "zones", "interfaces", "routing", "nat", "vpn", "management", "ha")}
     })
+    config.set_source_coverage(config.source_metadata["coverage"])
     counts = Counter()
     coverage = FieldCoverage()
     accounting = {}
@@ -1074,18 +1075,18 @@ def map_deployment(rows, archive_id: str, revision: str, *, deployment_accountin
                          if item.source_attributes.get("resource_type") == "URLObject"]),
     ):
         if records:
-            config.source_metadata["coverage"][area] = {
+            config.set_coverage_area(area, {
                 "status": "PARTIAL",
                 "reason": "Recognized archived records only; assignments and operational state unverified",
-            }
+            })
     if metadata_result["ha_records"]:
-        config.source_metadata["coverage"]["ha"] = {
+        config.set_coverage_area("ha", {
             "status": "PARTIAL", "reason": "Archived HA records; membership and operational state unverified"
-        }
+        })
     config.source_metadata["mapping_issues"] = {key: count for key, count in counts.items() if count}
-    config.source_metadata["field_shapes"] = dict(coverage.shapes)
-    config.source_metadata["field_accounting"] = coverage.rows()
-    config.source_metadata["record_accounting"] = accounting
+    config.set_field_shapes(dict(coverage.shapes))
+    config.set_field_accounting(coverage.rows())
+    config.set_record_accounting(accounting)
     config.collection_metadata = CiscoFTDCollectionMetadata(
         status="PARTIAL", provided=True, parts=[
             CiscoFTDCollectionPart(name=name, status="PARTIAL", complete=False)

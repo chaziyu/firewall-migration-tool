@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
-from ..model import CiscoFTDConfig
+from ..model import CiscoFTDConfig, CiscoFTDSourceCoverageArea
 from ..relationships.references import FTDReferenceIssue, FTDReferenceKind, FTDReferenceResolver
 from .objects import ANY_NETWORK_TOKENS, INTERFACE_OR_ZONE_KINDS, NETWORK_KINDS, SERVICE_KINDS
 
@@ -474,12 +474,14 @@ def evaluate_source_plane_completeness(
     }
     if config.source_plane == "fmc-backup":
         result = {family: "unknown" for family in expected}
-        coverage = config.source_metadata.get("coverage", {})
+        coverage = config.source_coverage.root
         for family, area in (("network_objects", "objects"), ("security_zones", "zones"),
                              ("interfaces", "interfaces"), ("acp", "acp"), ("nat", "nat"),
                              ("routing", "routing"),
                              ("management", "management"), ("ha", "ha")):
-            result[family] = "partial" if coverage.get(area, {}).get("status") == "PARTIAL" else "unknown"
+            evidence = coverage.get(area)
+            result[family] = ("partial" if isinstance(evidence, CiscoFTDSourceCoverageArea)
+                              and evidence.status == "PARTIAL" else "unknown")
         for family in ("s2s_vpn", "ra_vpn", "dns", "intrusion", "acp_default_actions",
                        "acp_logging_settings", "acp_security_intelligence"):
             if expected[family] == "present":

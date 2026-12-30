@@ -198,10 +198,10 @@ def add_lina_nat(config, text, member):
     if counts["mapped"]:
         config.nat_policies.append(policy)
     if counts["candidates"]:
-        config.source_metadata["coverage"]["nat"] = {
+        config.set_coverage_area("nat", {
             "status": "PARTIAL",
             "reason": "Archived LINA NAT syntax; effective order, operands and FMC assignment unverified",
-        }
+        })
     config.source_metadata["lina_nat_evidence"] = dict(counts)
     if counts["unmapped"] or counts["limit_reached"]:
         config.unsupported_evidence.append({
