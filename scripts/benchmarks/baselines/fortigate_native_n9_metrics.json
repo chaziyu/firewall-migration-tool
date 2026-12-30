@@ -1,0 +1,95 @@
+{
+  "environment": {
+    "arch": "AMD64",
+    "compiler": "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\VC\\Tools\\MSVC\\14.52.37025\\bin\\Hostx64\\x64\\cl.exe\n784232:1798630055715622000",
+    "ext_suffix": ".cp314-win_amd64.pyd",
+    "module_origin": "C:\\Users\\ziyu.cha-c\\Documents\\GitHub\\firewall-migration-tool\\src\\fwmigrate\\vendors\\fortigate\\_fortigate_native.cp314-win_amd64.pyd",
+    "os": "Windows-11-10.0.26300-SP0",
+    "python_version": "3.14.7 (main, Aug 14 2026, 15:39:58) [MSC v.1944 64 bit (AMD64)]"
+  },
+  "exports": [
+    "compact_get_commands",
+    "compact_get_config_info",
+    "compact_get_edit_info",
+    "compact_get_top_info",
+    "compact_memory_usage_bytes",
+    "compact_release",
+    "evaluate_commands",
+    "parse_fortigate_compact",
+    "parse_fortigate_config"
+  ],
+  "parity": {
+    "compact_preserves_top_unknown_flag": true,
+    "evaluator_py_vs_native_match": true,
+    "parser_py_vs_compact_match": true,
+    "parser_py_vs_full_match": true
+  },
+  "workloads": {
+    "evaluate_commands_5000": {
+      "command_count": 5000,
+      "evaluate_commands": {
+        "max_ms": 7.839,
+        "mean_ms": 5.3222,
+        "median_ms": 4.7247,
+        "min_ms": 4.4556
+      }
+    },
+    "mixed_scale_1000": {
+      "compact_native_bytes": 4080039,
+      "parse_compact": {
+        "max_ms": 19.867,
+        "mean_ms": 16.8067,
+        "median_ms": 15.7554,
+        "min_ms": 14.9209
+      },
+      "parse_compact_peak_py_bytes": 608,
+      "parse_full": {
+        "max_ms": 237.7513,
+        "mean_ms": 203.6973,
+        "median_ms": 198.4319,
+        "min_ms": 169.3617
+      },
+      "parse_full_peak_py_bytes": 6140447,
+      "process_rss_bytes": 39280640,
+      "source_bytes": 396027
+    },
+    "multi_vdom_2000": {
+      "compact_native_bytes": 3082267,
+      "parse_compact": {
+        "max_ms": 13.8473,
+        "mean_ms": 10.9687,
+        "median_ms": 10.7036,
+        "min_ms": 9.9293
+      },
+      "parse_compact_peak_py_bytes": 608,
+      "parse_full": {
+        "max_ms": 120.6047,
+        "mean_ms": 113.6951,
+        "median_ms": 113.5727,
+        "min_ms": 108.816
+      },
+      "parse_full_peak_py_bytes": 4598135,
+      "process_rss_bytes": 39043072,
+      "source_bytes": 342168
+    },
+    "quoted_long_1000": {
+      "compact_native_bytes": 1015559,
+      "parse_compact": {
+        "max_ms": 6.1743,
+        "mean_ms": 4.7658,
+        "median_ms": 4.3218,
+        "min_ms": 4.0245
+      },
+      "parse_compact_peak_py_bytes": 608,
+      "parse_full": {
+        "max_ms": 35.2943,
+        "mean_ms": 34.295,
+        "median_ms": 34.2513,
+        "min_ms": 33.2273
+      },
+      "parse_full_peak_py_bytes": 1397821,
+      "process_rss_bytes": 38785024,
+      "source_bytes": 187807
+    }
+  }
+}

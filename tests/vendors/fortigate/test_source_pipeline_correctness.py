@@ -33,7 +33,7 @@ from fwmigrate.vendors.fortigate.validation.index import ValidationIssueIndex
 ])
 def test_cli_constraints_only_report_invalid_explicit_values(section, field, value, invalid):
     reporter = FortiGateSourceReporter()
-    analysis = reporter.analyze_source(f'config {section}\nedit checked\nset {field} {value}\nnext\nedit absent\nnext\nend\n')
+    analysis = reporter.analyze_source(f'#config-version=FG100E-7.4.6-FW-build2573-240511\nconfig {section}\nedit checked\nset {field} {value}\nnext\nedit absent\nnext\nend\n')
     before = analysis.extracted.config.model_dump()
     constraints = [issue for issue in analysis.validation.issues if issue.message.startswith('FortiOS 7.4.6:')]
     assert len(constraints) == int(invalid)

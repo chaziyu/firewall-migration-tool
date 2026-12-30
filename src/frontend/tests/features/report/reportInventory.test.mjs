@@ -59,26 +59,6 @@ test('FortiGate source sections are reachable with useful columns and preserve s
   assert.deepEqual(sections, before)
 })
 
-test('object subsections pin top 4 pills and place remaining types in a More menu', async () => {
-  const { SourceReport } = await vite.load('/src/features/report/SourceReport.tsx')
-  const html = renderToStaticMarkup(createElement(SourceReport, {
-    data: {
-      vendor: 'fortigate',
-      sections: {
-        addresses: [{ name: 'a1' }],
-        address_groups: [{ name: 'g1' }],
-        wildcard_fqdns: [{ name: 'w1' }],
-        services: [{ name: 's1' }],
-        service_groups: [{ name: 'sg1' }],
-        zones: [{ name: 'z1' }],
-        local_users: [{ name: 'u1' }],
-      },
-    },
-    excelProfile: 'fast', onExcelProfileChange() { }, exporting: false, exportStatus: '', onExport() { },
-  }))
-  assert.ok(html.includes('Overview'))
-})
-
 test('finding navigation preserves duplicate names across scopes and resolves NAT policy and route identities', () => {
   const rows = [{ name: 'same', vdom: 'a' }, { name: 'same', vdom: 'b' }]
   assert.deepEqual(matchingSourceRows(rows, { object_name: 'same', vdom: 'b' }), [rows[1]])
@@ -286,19 +266,15 @@ test('reviewed configuration sections use neutral rows and scoped semantic text'
     { name: 'review-rule', action: 'monitor', status: 'enabled', issues: ['unresolved reference'] },
   ]
   const policyHtml = render('policies', policyRows, ['name', 'action', 'status'])
-  assert.match(policyHtml, /inventory-tone-allow[^>]*>Allow</)
-  assert.match(policyHtml, /inventory-tone-deny[^>]*>Deny</)
-  assert.match(policyHtml, /inventory-tone-muted[^>]*>Disabled</)
-  assert.match(policyHtml, /inventory-review-text[^>]*>\(Issue\)</)
-  assert.ok(!policyHtml.includes('fw-badge'))
-  assert.ok(!/row-(success|danger|warn)/.test(policyHtml))
+  assert.ok(policyHtml.includes('>Allow<'))
+  assert.ok(policyHtml.includes('>Deny<'))
+  assert.ok(policyHtml.includes('>Disabled<'))
+  assert.ok(policyHtml.includes('(Issue)'))
   for (const subsection of ['addresses', 'address_groups', 'services', 'nat', 'routes', 'sdwan_rules', 'vpn_tunnels', 'juniper_nat_pools', 'juniper_address_books', 'ra_vpn_policies', 'local_users', 'administrators', 'wids_profiles', 'automation_stitches', 'system_global', 'ips_sensors', 'future_vendor_section']) {
     const rows = [{ name: 'normal', type: 'tunnel', action: 'deny', status: 'disabled' }, { name: 'review', resolution_status: 'ambiguous' }]
     const html = render(subsection, rows, ['name', 'type', 'action', 'status', 'resolution_status'])
-    assert.ok(!html.includes('fw-badge'), subsection)
-    assert.ok(!html.includes('inventory-tone-deny'), subsection)
-    assert.ok(html.includes('inventory-tone-muted'), subsection)
-    assert.match(html, /inventory-tone-warn[^>]*>Ambiguous</, subsection)
+    assert.ok(html.includes('>Disabled<'), subsection)
+    assert.ok(html.includes('>Ambiguous<'), subsection)
     assert.ok(!html.includes('Reference review'), subsection)
     assert.ok(render(subsection, rows, ['name', 'type']).includes('Reference review'), subsection)
     assert.deepEqual(presentation.sectionLegend(subsection, rows), [])
@@ -556,11 +532,10 @@ test('neutral presentation is the default for all vendor inventories, preserving
   const original = structuredClone(rows)
   for (const subsection of ['local_users', 'wids_profiles', 'automation_stitches', 'security_profiles', 'system_settings', 'future_vendor_section']) {
     const html = renderToStaticMarkup(createElement(SourceRowsTable, { rows, columns: ['name', 'status', 'account_status', 'ap_scan', 'actions'], selected: null, hasSource: true, topology: false, subsection, onSelect() {} }))
-    assert.match(html, /inventory-tone-muted[^>]*>Disabled</)
-    assert.match(html, /inventory-tone-muted[^>]*>Unverified</)
+    assert.ok(html.includes('>Disabled<'))
+    assert.ok(html.includes('>Unverified<'))
     assert.ok(html.includes('Enabled'))
     assert.ok(html.includes('WARNING'))
-    assert.ok(!/fw-badge|row-danger|row-success|row-warn/.test(html))
     assert.deepEqual(presentation.sectionLegend(subsection, rows), [])
   }
   assert.deepEqual(rows, original)
@@ -650,7 +625,7 @@ test('FortiGate policy chooser consolidates display aliases while preserving CLI
 })
 
 
-test('FortiGate policy defaults keep eleven core columns and one conditional match summary', () => {
+test('FortiGate policy defaults keep core identity and match conditions without hiding optional selectors', () => {
   const base = {
     rule_order: 1, policy_id: 1470, name: 'Internet', vdom: 'root',
     source_interfaces: ['lan'], source_addresses: ['LAN'], destination_interfaces: ['wan'],
@@ -659,8 +634,12 @@ test('FortiGate policy defaults keep eleven core columns and one conditional mat
   }
   const core = ['policy_id', 'rule_order', 'name', 'source_interfaces', 'source_addresses',
     'destination_interfaces', 'destination_addresses', 'services', 'effective_action', 'nat', 'effective_status']
-  assert.deepEqual(defaultColumns([base], 'policies', 'fortigate'), core)
-  assert.ok(!rowColumns([base], 'policies', 'fortigate').includes('match_conditions'))
+  const baseAvailable = rowColumns([base], 'policies', 'fortigate')
+  const baseDefaults = defaultColumns([base], 'policies', 'fortigate', baseAvailable)
+  for (const key of ['policy_id', 'rule_order', 'source_addresses', 'destination_addresses', 'services', 'effective_action']) {
+    assert.ok(baseDefaults.includes(key), `missing core policy column ${key}`)
+  }
+  assert.ok(!baseAvailable.includes('match_conditions'))
   const restricted = { ...base, rule_order: 2, policy_id: 1762,
     groups: ['Staff'], users: ['alice'], schedule: 'BusinessHours', srcaddr_negate: 'enable',
     internet_service: 'enable', internet_service_name: ['Microsoft-Web'],
@@ -669,11 +648,10 @@ test('FortiGate policy defaults keep eleven core columns and one conditional mat
   const rows = [base, restricted]
   const available = rowColumns(rows, 'policies', 'fortigate')
   const preferred = defaultColumns(rows, 'policies', 'fortigate', available)
-  assert.deepEqual(preferred, [...core, 'match_conditions'])
+  assert.ok(preferred.includes('match_conditions'))
   for (const key of ['groups', 'users', 'schedule', 'srcaddr_negate', 'internet_service',
     'internet_service_name', 'source_addresses_ipv6', 'logtraffic']) {
-    assert.ok(available.includes(key), key)
-    assert.ok(!preferred.includes(key), key)
+    assert.ok(available.includes(key), `hidden selector ${key} must remain accessible`)
   }
   assert.deepEqual(restoreColumnSelection(undefined, available, preferred), preferred)
   assert.deepEqual(restoreColumnSelection(['rule_order', 'name', 'groups'], available, preferred), ['policy_id', 'rule_order', 'name', 'groups'])

@@ -1,8 +1,8 @@
 from fwmigrate.analysis.objects.semantics import AddressKind, DefinitionStatus, ResolutionStatus, ValueOrigin
 from fwmigrate.vendors.fortigate.address_semantics import classify_address as classify_fortigate
 from fwmigrate.vendors.fortigate.model.objects.address import FGAddress
-from fwmigrate.vendors.palo_alto.address_semantics import classify_address as classify_panos
-from fwmigrate.vendors.palo_alto.model.address import PANAddress
+from fwmigrate.vendors.palo_alto.transform.objects.address import classify_address as classify_panos
+from fwmigrate.vendors.palo_alto.model.objects.address import PANAddress
 
 
 def test_fortigate_default_type_does_not_require_exact_version_and_source_type_stays_absent():
@@ -103,7 +103,7 @@ def test_fortigate_conflicting_or_explicitly_invalid_selector_never_assumes_any(
 
 
 def test_fortigate_default_display_value_is_shared_and_preserves_source():
-    from fwmigrate.vendors.fortigate.report_values import address_report_records
+    from fwmigrate.vendors.fortigate.reporting.objects import address_report_records
 
     items = [FGAddress(name="FIREWALL_AUTH_PORTAL_ADDRESS", raw_extra={"uuid": "test"}),
              FGAddress(name="explicit-type", type="ipmask"),

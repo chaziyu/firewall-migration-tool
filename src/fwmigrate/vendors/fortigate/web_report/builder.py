@@ -2,25 +2,25 @@
 
 from __future__ import annotations
 
-from collections import Counter, defaultdict
+from collections import Counter
 from typing import Any
 
 from fwmigrate.analysis.maintenance.lifecycle import evaluate_fortigate_lifecycle
 from fwmigrate.source_reporting.lifecycle import build_fortigate_lifecycle_card
 from fwmigrate.source_reporting.object_relationships import fortigate_address_references
-from ..address_semantics import classify_address
 from ..derived import DerivedViews
 from ..extraction.result import ExtractionResult
-from ..model.config import FortiGateConfig
 from ..model._collections import collection_at
-from ..report_values import fctems_inventory_counts, replacement_message_rows
-from ..validation.index import ValidationIssueIndex
+from ..model.config import FortiGateConfig
+from ..reporting.context import ReportContext
+from ..reporting.evidence import source_evidence
+from ..reporting.system import replacement_message_rows
+from ..reporting.validation import project_validation_rows
 from ..validation.models import ValidationResult
 from .network import build_network_sections
 from .objects import build_address_group_rows, build_object_sections, build_service_rows
 from .policies import build_firewall_policy_rows, build_policy_sections, build_proxy_policy_rows
 from .sections import _address_rows, _interface_topology_rows
-from .shared import _source_evidence
 from .summary import _object_counts
 from .system import DEFERRED_SYSTEM_SECTIONS, build_deferred_system_section, build_system_sections
 from .vpn import build_vpn_sections
@@ -44,6 +44,57 @@ _SECTION_COLLECTIONS = {
 }
 
 
+def _build_detail_section(
+    detail_section: str,
+    ctx: ReportContext,
+    *,
+    include_source_commands: bool,
+    source_coverage: tuple[tuple[str, ...], dict[str, int]] | None,
+) -> list[Any] | None:
+    """Dispatch a single deferred Web detail section via the shared ReportContext."""
+    handler = _DETAIL_SECTION_HANDLERS.get(detail_section)
+    if handler is not None:
+        return handler(ctx, include_source_commands=include_source_commands, source_coverage=source_coverage)
+    if detail_section in DEFERRED_SYSTEM_SECTIONS:
+        return build_deferred_system_section(ctx.config, ctx.derived, detail_section)
+    return None
+
+
+def _detail_source_inventory(
+    ctx: ReportContext,
+    *,
+    include_source_commands: bool,
+    source_coverage: tuple[tuple[str, ...], dict[str, int]] | None,
+) -> list[Any]:
+    if ctx.extracted is None:
+        return []
+    cov = source_coverage if source_coverage is not None else ctx.source_coverage
+    return source_evidence(
+        ctx.extracted,
+        include_commands=include_source_commands,
+        source_coverage=cov,
+    )[1]["source_inventory"]
+
+
+_DETAIL_SECTION_HANDLERS = {
+    "source_inventory": _detail_source_inventory,
+    "proxy_policies": lambda ctx, **_: build_proxy_policy_rows(ctx.config, ctx.derived),
+    "addresses": lambda ctx, **_: _address_rows(
+        ctx.config,
+        ctx.validation_index,
+        ctx.version,
+        fortigate_address_references(ctx.config, ctx.derived.references),
+    ),
+    "address_groups": lambda ctx, **_: build_address_group_rows(
+        ctx.config, ctx.derived, ctx.validation_index
+    ),
+    "services": lambda ctx, **_: build_service_rows(ctx.derived, ctx.validation_index),
+    "policies": lambda ctx, **_: build_firewall_policy_rows(
+        ctx.config, ctx.derived, ctx.validation_index, nat_data=ctx.policy_nat_index
+    ),
+}
+
+
 def build_web_report(
     config: FortiGateConfig,
     derived: DerivedViews,
@@ -55,55 +106,34 @@ def build_web_report(
     defer_details: bool = False,
     detail_section: str | None = None,
     source_coverage: tuple[tuple[str, ...], dict[str, int]] | None = None,
+    report_context: ReportContext | None = None,
 ) -> dict[str, Any]:
     """Build a secret-safe presentation model for the browser report."""
-    if detail_section == "source_inventory":
-        return {
-            "rows": _source_evidence(
-                extracted,
-                include_commands=include_source_commands,
-                source_coverage=source_coverage,
-            )[1]["source_inventory"]
-            if extracted
-            else []
-        }
-    issue_index = ValidationIssueIndex(validation)
-    version = extracted.source_metadata.fortios_version if extracted else None
-    if detail_section == "addresses":
-        return {
-            "rows": _address_rows(
-                config,
-                issue_index,
-                version,
-                fortigate_address_references(config, derived.references),
-            )
-        }
-    if detail_section == "address_groups":
-        return {"rows": build_address_group_rows(config, derived, issue_index)}
-    if detail_section == "services":
-        return {"rows": build_service_rows(derived, issue_index)}
-    if detail_section == "policies":
-        return {"rows": build_firewall_policy_rows(config, derived, issue_index)}
-    if detail_section == "proxy_policies":
-        return {"rows": build_proxy_policy_rows(config, derived)}
-    if detail_section in DEFERRED_SYSTEM_SECTIONS:
-        return {"rows": build_deferred_system_section(config, derived, detail_section)}
-
-    severity_counts: dict[str, int] = defaultdict(int)
-    validation_rows = []
-    for issue in validation.issues:
-        severity = getattr(issue.severity, "value", str(issue.severity))
-        severity_counts[severity] += 1
-        validation_rows.append(
-            {
-                "severity": severity,
-                "domain": issue.domain,
-                "vdom": issue.vdom,
-                "object_name": issue.object_name,
-                "field": issue.field,
-                "message": issue.message,
-            }
+    ctx = (
+        report_context
+        if report_context is not None
+        and report_context.matches(config=config, derived=derived, validation=validation, extracted=extracted)
+        else ReportContext(
+            config=config,
+            derived=derived,
+            validation=validation,
+            extracted=extracted,
+            top_level_sections=top_level_sections,
         )
+    )
+    if detail_section is not None:
+        rows = _build_detail_section(
+            detail_section,
+            ctx,
+            include_source_commands=include_source_commands,
+            source_coverage=source_coverage,
+        )
+        if rows is not None:
+            return {"rows": rows}
+    issue_index = ctx.validation_index
+    version = ctx.version
+
+    validation_rows, severity_counts = project_validation_rows(validation)
 
     unresolved = [
         {
@@ -124,7 +154,13 @@ def build_web_report(
         version=version,
         defer_details=defer_details,
     )
-    policy_sections = build_policy_sections(config, derived, issue_index, defer_details=defer_details)
+    policy_sections = build_policy_sections(
+        config,
+        derived,
+        issue_index,
+        defer_details=defer_details,
+        nat_data=ctx.policy_nat_index,
+    )
     network_sections = build_network_sections(config, derived, issue_index)
     vpn_sections = build_vpn_sections(config, derived, issue_index, version=version)
     system_sections = build_system_sections(config, derived, issue_index, defer_details=defer_details)
@@ -156,20 +192,17 @@ def build_web_report(
     )
 
     evidence_summary, evidence_sections = (
-        _source_evidence(
+        source_evidence(
             extracted,
             include_commands=include_source_commands,
             include_inventory=not defer_details,
-            source_coverage=source_coverage,
+            source_coverage=source_coverage if source_coverage is not None else ctx.source_coverage,
         )
         if extracted is not None
         else ({}, {})
     )
-    meta = extracted.source_metadata if extracted is not None else None
-    address_kind_counts = Counter(
-        classify_address(item, fortios_version=meta.fortios_version if meta else None).address_kind.value
-        for item in config.objects.addresses
-    )
+    meta = ctx.source_metadata
+    address_kind_counts = ctx.address_kind_counts
     address_scope_counts = Counter(str(item.vdom or "<unscoped>") for item in config.objects.addresses)
     source_meta_dict = (
         {
@@ -195,17 +228,17 @@ def build_web_report(
             "lifecycle": build_fortigate_lifecycle_card(lifecycle_result),
             "top_level_sections": top_level_sections,
             "objects": _object_counts(config),
-            "fctems_inventory": fctems_inventory_counts(config.identity.forticlient_ems_entries),
+            "fctems_inventory": ctx.fctems_counts,
             "address_inventory": {
                 "total": len(config.objects.addresses),
                 "loaded": len(config.objects.addresses),
-                "by_kind": dict(address_kind_counts),
+                "by_kind": address_kind_counts,
                 "by_scope": dict(address_scope_counts),
                 "completeness": "unknown",
             },
             "validation": {
                 "issue_count": len(validation_rows),
-                "severity_counts": dict(severity_counts),
+                "severity_counts": severity_counts,
             },
             "vdoms": vdoms,
             "scopes": vdoms,

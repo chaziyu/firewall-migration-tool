@@ -359,8 +359,7 @@ test('FortiGate enables deferred policies fetch while keeping Overview NAT and p
 
   const overviewText = render('Overview')
   assert.equal(overviewText.some((node) => node.type === 'LoadingState'), false)
-  assert.ok(overviewText.some(node => node.props?.className === 'fw-summary-strip'))
-  assert.ok(overviewText.some(node => node.type === 'button' && node.props?.className?.includes('fw-summary-tile') && typeof node.props.onClick === 'function'))
+  assert.ok(overviewText.some(node => node.type === 'button' && typeof node.props?.onClick === 'function'))
   render('Policies & NAT')
   assert.equal(requests.some((item) => item.section === 'policies'), true)
   requests.find((item) => item.section === 'policies').resolve({

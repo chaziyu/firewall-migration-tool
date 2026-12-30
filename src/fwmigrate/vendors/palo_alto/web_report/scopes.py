@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..source_model import PANScope, pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope, pan_scope_identity
 
 _EMPTY_SCOPE_FIELDS = {
     "scope": "<unscoped>",
@@ -18,12 +18,12 @@ _EMPTY_SCOPE_FIELDS = {
 }
 
 
-def _scope_id(scope: PANScope | None) -> str:
+def _scope_id(scope: PANSourceScope | None) -> str:
     return pan_scope_identity(scope) if scope else "<unscoped>"
 
 
 def scope_fields(item: Any, *, scope_cache) -> dict[str, Any]:
-    scope = item if isinstance(item, PANScope) else getattr(item, "scope", None)
+    scope = item if isinstance(item, PANSourceScope) else getattr(item, "scope", None)
     if scope is None:
         base = _EMPTY_SCOPE_FIELDS
     else:

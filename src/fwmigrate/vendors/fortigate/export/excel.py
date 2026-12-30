@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from functools import cached_property, lru_cache
+from functools import lru_cache
 from fwmigrate.vendors.fortigate.transform.address_families import ipv4_dhcp_servers
 from fwmigrate.source_reporting.engineer_excel import ENGINEER_HEADERS, configure_engineer_sheet, finish_source_links, remember_source_link, style_severity
 from itertools import chain
@@ -28,16 +28,12 @@ from fwmigrate.source_reporting.metrics import ExcelExportMetrics
 from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
 
 from ..derived import DerivedViews, build_derived_views
-from ..report_values import fctems_inventory_counts
+from ..extraction.coverage import supports_path
 from ..extraction.result import ExtractionResult
 from ..extraction.source_inventory import SourceObjectRecord
-from ..extraction.coverage import (
-    build_typed_source_identity_index,
-    build_typed_source_inventory,
-    supports_path,
-)
+from ..reporting.context import ReportContext
+from ..reporting.evidence import diagnostic_inventory_rows, source_evidence
 from ..section_registry import registered_sections
-from ..validation.index import ValidationIssueIndex
 from ..validation.models import ValidationIssue, ValidationResult
 from .excel_schema import (
     HIDDEN_COLUMNS_BY_DEFAULT,
@@ -146,6 +142,7 @@ def export_excel(
     collection_status: str | None = None,
     collection_parts: Iterable[Mapping[str, Any]] = (),
     collection_warnings: Iterable[str] = (),
+    report_context: ReportContext | None = None,
 ) -> None:
     """Write the FortiGate configuration report."""
 
@@ -161,6 +158,7 @@ def export_excel(
         profile=profile,
         source_name=source_name,
         collection_status=collection_status,
+        report_context=report_context,
     )
     if metrics is not None and profile is ExcelExportProfile.FAST:
         metrics.add_stage("excel_context", (perf_counter() - context_started) * 1000)
@@ -199,6 +197,7 @@ class _ExcelContext:
         profile: ExcelExportProfile,
         source_name: str | None,
         collection_status: str | None = None,
+        report_context: ReportContext | None = None,
     ) -> None:
         self.extracted = extracted
         self.config = extracted.config
@@ -207,6 +206,17 @@ class _ExcelContext:
         }
         self.derived = derived
         self.validation = validation
+        self.report_context = (
+            report_context
+            if report_context is not None
+            and report_context.matches(config=self.config, derived=derived, validation=validation, extracted=extracted)
+            else ReportContext(
+                config=self.config,
+                derived=derived,
+                validation=validation,
+                extracted=extracted,
+            )
+        )
         self.profile = profile
         self.source_name = source_name or ""
         self.collection_status = collection_status
@@ -239,8 +249,6 @@ class _ExcelContext:
         self.source_paths = frozenset(self.source_by_path)
         self.vdoms = frozenset(vdoms)
         self.registered_sections = frozenset(registered_sections())
-        self._typed_source_inventory = None
-        self._typed_source_identity_index = None
         self.source_only_counts = {
             path: len(records)
             for path, records in self.source_by_path.items()
@@ -248,31 +256,24 @@ class _ExcelContext:
         }
         self.ipv6_explicit = ipv6_explicit
 
-        self.validation_index = ValidationIssueIndex(validation)
+        self.validation_index = self.report_context.validation_index
         self._issues_cache: dict[
             tuple[str, tuple[str, ...], tuple[str, ...]],
             tuple[ValidationIssue, ...],
         ] = {}
         self._interface_safe_source_cache: dict[tuple[str, str], dict[str, Any]] = {}
 
-    @cached_property
+    @property
     def engineer_audit(self):
-        from ..security_audit import build_fortigate_security_audit
-        return build_fortigate_security_audit(self.config, self.derived, metadata=self.extracted.source_metadata)
+        return self.report_context.engineer_audit
 
     @property
     def typed_source_inventory(self):
-        if self._typed_source_inventory is None:
-            self._typed_source_inventory = build_typed_source_inventory(self.config)
-        return self._typed_source_inventory
+        return self.report_context.typed_source_inventory
 
     @property
     def typed_source_identity_index(self):
-        if self._typed_source_identity_index is None:
-            self._typed_source_identity_index = build_typed_source_identity_index(
-                self.typed_source_inventory
-            )
-        return self._typed_source_identity_index
+        return self.report_context.typed_source_identity_index
 
     def issues_for(
         self,
@@ -362,11 +363,10 @@ def _build_workbook(
                 other_sheet_total += elapsed
 
     if not fast:
-        from ..web_report.shared import _source_evidence, classify_source_evidence, diagnostic_inventory_rows
         from fwmigrate.source_reporting.diagnostic_excel import write_diagnostic_coverage, write_diagnostic_inventory
 
-        source_coverage = classify_source_evidence(context.extracted)
-        _, evidence = _source_evidence(context.extracted, include_inventory=False, source_coverage=source_coverage)
+        source_coverage = context.report_context.source_coverage
+        _, evidence = source_evidence(context.extracted, include_inventory=False, source_coverage=source_coverage)
         write_diagnostic_coverage(workbook, evidence["extraction_coverage"])
         write_diagnostic_inventory(workbook, diagnostic_inventory_rows(context.extracted, source_coverage))
 
@@ -439,7 +439,7 @@ def _build_summary(
                     ("Unresolved References", len(context.derived.broken_references))),
         inventory=(item for item in counts if item[0] not in coverage_labels),
         coverage=(("Source Sections Found", len(context.source_paths)),
-                  ("Empty FortiClient EMS Slots", fctems_inventory_counts(context.config.identity.forticlient_ems_entries)["empty_slots"]),
+                  ("Empty FortiClient EMS Slots", context.report_context.fctems_counts["empty_slots"]),
                   *(item for item in counts if item[0] in coverage_labels),
                   *collection_summary(context.collection_status),
                   ("Export Limitations", (
@@ -670,7 +670,7 @@ def _sheet_note(
     if sheet_name == "Policies" and row_count:
         return (
             f"{row_count} record(s). {_POLICY_ACTION_NOTE} "
-            "Policy Order is source sequence within the VDOM; Action Origin and Status Origin distinguish explicit values from FortiOS defaults. "
+            "Policy Order is source sequence within the VDOM; Action Origin and Status Origin show evidence provenance, and Semantic State and Address Family are conservative derived views. "
             "Other values are explicit source data unless identified as derived or analysis output."
         )
 
@@ -695,7 +695,7 @@ def _sheet_note(
 def _inventory_counts(context: _ExcelContext) -> list[tuple[str, int, str]]:
     config = context.config
     source_only = context.source_only_counts
-    ems = fctems_inventory_counts(config.identity.forticlient_ems_entries)
+    ems = context.report_context.fctems_counts
     counts = [
         ("Source Interfaces", len(config.network.interfaces), "Interfaces"),
         ("Zones", len(config.network.zones), "Zones"),

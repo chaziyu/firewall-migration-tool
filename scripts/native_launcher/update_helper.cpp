@@ -163,10 +163,21 @@ void RunUpdate() {
         ShowFailure(L"The app opened, but update completion could not be recorded."); return;
     }
     std::error_code cleanupError;
-    fs::remove_all(fs::path(g_state.attempt_dir) / L"previous_install", cleanupError);
-    DeleteFileW((fs::path(g_state.attempt_dir) / L"backup_complete").c_str());
-    DeleteFileW(installer.c_str());
-    DeleteFileW((fs::path(g_state.attempt_dir) / L"handoff.json").c_str());
+    const fs::path attemptDir(g_state.attempt_dir);
+    const fs::path backupDir = attemptDir / L"previous_install";
+    fs::remove_all(backupDir, cleanupError);
+    if (cleanupError || fs::exists(backupDir)) {
+        g_state.update_stage = L"cleanup_previous_install_failed";
+    }
+    if (!DeleteFileW((attemptDir / L"backup_complete").c_str()) && GetLastError() != ERROR_FILE_NOT_FOUND) {
+        g_state.update_stage = L"cleanup_marker_failed";
+    }
+    if (!DeleteFileW(installer.c_str()) && GetLastError() != ERROR_FILE_NOT_FOUND) {
+        g_state.update_stage = L"cleanup_installer_failed";
+    }
+    if (!DeleteFileW((attemptDir / L"handoff.json").c_str()) && GetLastError() != ERROR_FILE_NOT_FOUND) {
+        g_state.update_stage = L"cleanup_handoff_failed";
+    }
     g_state.can_close = true;
     PostMessageW(g_state.window, WM_CLOSE, 0, 0);
 }

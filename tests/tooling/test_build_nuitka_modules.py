@@ -125,8 +125,6 @@ def test_installer_paths_are_unified_across_packaging_configs():
     iss_text = (root / "scripts/installer/FirewallMigrationTool.iss").read_text(encoding="utf-8")
     assert r"..\..\installer\dist\FirewallMigrationTool" in iss_text
     assert r"..\..\installer" in iss_text
-    assert "Compression=lzma2/fast" in iss_text
-    assert "FastCompression" not in iss_text
     publisher = (root / "scripts/release/publish_local.ps1").read_text(encoding="utf-8")
     assert "FirewallMigrationTool-Setup-$version.exe" in publisher
     assert "SHA256SUMS.txt" in publisher

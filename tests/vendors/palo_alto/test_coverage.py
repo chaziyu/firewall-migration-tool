@@ -7,7 +7,7 @@ from fwmigrate.vendors.palo_alto.export.excel import export_panos_excel
 from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceReporter
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
 from fwmigrate.vendors.palo_alto.source_accounting import build_source_accounting
-from fwmigrate.vendors.palo_alto.native import build_derived_views
+from fwmigrate.vendors.palo_alto.pipeline import build_derived_views
 from fwmigrate.vendors.palo_alto.web_report import build_panos_preview
 
 
@@ -60,7 +60,7 @@ def test_accounting_excludes_containers_and_references_and_matches_preview_and_f
     assert coverage["ike_gateway"].source_records == coverage["ike_gateway"].typed_objects == 0
     assert coverage["management_service_route"].source_records == 1
     assert coverage["ipsec_ike_gateway_reference"].source_records == 1
-    by_name = {item.name: item for item in analysis.config.security_rules + analysis.config.nat_rules}
+    by_name = {item.name: item for item in analysis.config.firewall.security_rules + analysis.config.nat.rules}
     assert accounting.inventory_status(next(item for item in analysis.config.source_inventory if item.name == "uuid-rule")) == "EXTRACTED"
     assert accounting.inventory_status(next(item for item in analysis.config.source_inventory if item.name == "unknown-rule")) == "PARTIAL"
     assert accounting.inventory_status(next(item for item in analysis.config.source_inventory if item.name == "uuid-nat")) == "EXTRACTED"
@@ -106,7 +106,7 @@ def test_nested_bgp_prefix_and_globalprotect_domains_match_by_owner_and_occurren
     assert next(item for item in accounting.coverage if item.domain == "bgp_prefix_match").typed_objects == 3
     assert next(item for item in accounting.coverage if item.domain == "globalprotect_split_tunnel_include_domain").typed_objects == 3
 
-    config.virtual_routers[0].bgp.import_rules[0].prefix_matches.pop()
+    config.routing.virtual_routers[0].bgp.import_rules[0].prefix_matches.pop()
     accounting = build_source_accounting(config, derived)
     assert [accounting.inventory_status(row) for row in prefix_records[:2]] == ["EXTRACTED", "SOURCE_ONLY"]
 
@@ -134,8 +134,8 @@ def test_ha_monitor_router_and_uuid_only_rules_keep_separate_coverage_and_eviden
     assert analysis.accounting.inventory_status(records["uuid-default"]) == "EXTRACTED"
     assert analysis.accounting.inventory_status(records["partial-default"]) == "PARTIAL"
     assert analysis.accounting.inventory_status(records["nested-default"]) == "PARTIAL"
-    assert analysis.config.pbf_rules[0].raw_extra["@attributes"]["uuid"] == "pbf-uuid"
-    assert analysis.config.default_security_rules[0].raw_extra["@attributes"]["uuid"] == "default-uuid"
+    assert analysis.config.routing.pbf_rules[0].raw_extra["@attributes"]["uuid"] == "pbf-uuid"
+    assert analysis.config.firewall.default_security_rules[0].raw_extra["@attributes"]["uuid"] == "default-uuid"
 
 
 def test_nested_children_match_source_ancestry_by_scope_occurrence_and_keep_unmatched_rows_source_only():
@@ -158,13 +158,13 @@ def test_nested_children_match_source_ancestry_by_scope_occurrence_and_keep_unma
     accounting = build_source_accounting(config, derived)
     assert len(children) == 6
     assert all(accounting.inventory_status(row) == "EXTRACTED" for row in children)
-    assert [item.ipv4_addresses for item in config.interfaces] == [["198.51.100.1/24"], ["198.51.100.1/24"]]
-    assert [item.match_list[0]["filter"] for item in config.log_forwarding_profiles] == [
+    assert [item.ipv4_addresses for item in config.network.interfaces] == [["198.51.100.1/24"], ["198.51.100.1/24"]]
+    assert [item.match_list[0]["filter"] for item in config.logging.log_forwarding_profiles] == [
         "addr.src in 192.0.2.1", "addr.src in 192.0.2.1"]
 
-    config.interfaces[0].ipv4_addresses = []
-    config.log_forwarding_profiles[0].match_list = []
-    config.system_settings[0].permitted_ip = []
+    config.network.interfaces[0].ipv4_addresses = []
+    config.logging.log_forwarding_profiles[0].match_list = []
+    config.system.system_settings[0].permitted_ip = []
     accounting = build_source_accounting(config, derived)
     assert accounting.inventory_status(next(row for row in children if row.source_path.endswith("layer3/ip/entry") and row.source_ancestry[-2][2] == 0)) == "SOURCE_ONLY"
     assert accounting.inventory_status(next(row for row in children if row.source_path.endswith("match-list/entry") and row.source_ancestry[-2][2] == 0)) == "SOURCE_ONLY"
@@ -211,9 +211,9 @@ def test_nested_security_profile_rules_and_ipsec_gateway_refs_match_owner_scope_
     assert next(item for item in accounting.coverage if item.domain == "anti_spyware_rule").typed_objects == 3
     assert next(item for item in accounting.coverage if item.domain == "ipsec_ike_gateway_reference").typed_objects == 4
 
-    config.vulnerability_profiles[0].rules.pop()
-    config.anti_spyware_profiles[0].rules.pop()
-    config.ipsec_tunnels[0].ike_gateways.pop()
+    config.security.vulnerability_profiles[0].rules.pop()
+    config.security.anti_spyware_profiles[0].rules.pop()
+    config.vpn.ipsec_tunnels[0].ike_gateways.pop()
     accounting = build_source_accounting(config, derived)
     assert accounting.inventory_status(vuln_rows[1]) == "SOURCE_ONLY"
     assert accounting.inventory_status(spyware_rows[1]) == "SOURCE_ONLY"
@@ -253,7 +253,7 @@ def test_routing_ipsec_and_interface_nested_accounting_preserves_unknown_and_unm
     assert coverage["interface_ipv4_address"].source_records == coverage["interface_ipv4_address"].typed_objects == 2
 
     unmatched = next(row for row in child_records if row.source_path.endswith("proxy-id/entry") and row.source_ancestry[-2][2] == 0)
-    analysis.config.ipsec_tunnels[0].proxy_ids.clear()
+    analysis.config.vpn.ipsec_tunnels[0].proxy_ids.clear()
     refreshed = build_source_accounting(analysis.config, analysis.derived)
     assert refreshed.inventory_status(unmatched) == "SOURCE_ONLY"
 
@@ -279,10 +279,10 @@ def test_management_service_routes_are_typed_scoped_and_reported_without_default
     </devices></config>"""
     analysis = PaloAltoSourceReporter().analyze_source(source)
     config = analysis.config
-    assert len(config.system_settings) == 2
-    assert [route.name for item in config.system_settings for route in item.service_routes] == ["internet", "updates", "internet"]
-    assert config.system_settings[1].service_routes[0].settings == {"interface": "ethernet1/2"}
-    assert "service" in config.system_settings[0].route
+    assert len(config.system.system_settings) == 2
+    assert [route.name for item in config.system.system_settings for route in item.service_routes] == ["internet", "updates", "internet"]
+    assert config.system.system_settings[1].service_routes[0].settings == {"interface": "ethernet1/2"}
+    assert "service" in config.system.system_settings[0].route
 
     route_rows = [row for row in config.source_inventory if row.source_path.endswith("deviceconfig/system/route/service/entry")]
     assert len(route_rows) == 3
@@ -319,7 +319,7 @@ def test_pbf_ike_and_interface_fields_are_exposed_and_secret_safe():
       </forward></action><enforce-symmetric-return><yes/></enforce-symmetric-return>
     </entry></rules></pbf></rulebase></entry></vsys></network></entry></devices></config>"""
     analysis = PaloAltoSourceReporter().analyze_source(source)
-    gateway = analysis.config.ike_gateways[0]
+    gateway = analysis.config.vpn.ike_gateways[0]
     assert (gateway.peer_address_type, gateway.peer_address) == ("fqdn", "vpn.example")
     assert (gateway.local_id_type, gateway.local_id, gateway.peer_id_type, gateway.peer_id) == (
         "ipaddr", "192.0.2.1", "fqdn", "peer.example")
@@ -330,12 +330,12 @@ def test_pbf_ike_and_interface_fields_are_exposed_and_secret_safe():
     ike_record = next(row for row in analysis.config.source_inventory if row.name == "ike-a")
     assert analysis.accounting.inventory_status(ike_record) == "PARTIAL"
 
-    pbf = analysis.config.pbf_rules[0]
+    pbf = analysis.config.routing.pbf_rules[0]
     assert (pbf.from_zones, pbf.from_interfaces, pbf.egress_interface) == (["trust"], ["ethernet1/1"], "ethernet1/2")
     assert (pbf.nexthop_type, pbf.nexthop) == ("ip-address", "198.51.100.1")
     assert pbf.forwarding_monitor == {"enable": "yes", "profile": "monitor-a", "ip-address": "198.51.100.2"}
     assert pbf.raw_extra["action"]["forward"]["future-forward"] == "retain"
-    assert analysis.config.interfaces[0].raw_extra["layer3"]["future-l3"] == "retain"
+    assert analysis.config.network.interfaces[0].raw_extra["layer3"]["future-l3"] == "retain"
     assert analysis.accounting.inventory_status(next(row for row in analysis.config.source_inventory if row.name == "pbf-a")) == "PARTIAL"
     assert analysis.accounting.inventory_status(next(row for row in analysis.config.source_inventory if row.name == "ae1")) == "PARTIAL"
 
@@ -366,9 +366,9 @@ def test_globalprotect_nested_entries_and_custom_application_signature_keep_scop
       </entry></gateway></global-protect></network></entry>
     </devices></config>"""
     analysis = PaloAltoSourceReporter().analyze_source(source)
-    assert len(analysis.config.globalprotect_gateways) == 2
-    assert analysis.config.globalprotect_gateways[0].remote_user_tunnels[0].ip_pools == ["10.1.0.0/24"]
-    portal = analysis.config.globalprotect_portals[0]
+    assert len(analysis.config.vpn.globalprotect_gateways) == 2
+    assert analysis.config.vpn.globalprotect_gateways[0].remote_user_tunnels[0].ip_pools == ["10.1.0.0/24"]
+    portal = analysis.config.vpn.globalprotect_portals[0]
     assert portal.client_configs[0].gateways[0].gateway == "gw.example"
     assert portal.client_configs[0].app_configuration["future-app-setting"] == "retain"
 
@@ -376,7 +376,7 @@ def test_globalprotect_nested_entries_and_custom_application_signature_keep_scop
         "client-auth/entry", "remote-user-tunnel-configs/entry", "client-config/configs/entry", "gateways/entry"))]
     assert len(scoped) == 6
     assert all(analysis.accounting.inventory_status(row) == "EXTRACTED" for row in scoped)
-    app = analysis.config.custom_applications[0]
+    app = analysis.config.objects.custom_applications[0]
     assert app.signature["standard"]["entry"]["pattern"] == "host:x"
     assert app.signature["standard"]["entry"]["future-signature"] == "retain"
     assert "signature" not in app.raw_extra
@@ -419,11 +419,11 @@ SOURCE = """<config><devices><entry name='fw'><deviceconfig><system>
 def test_nested_sources_and_management_settings_reach_reports():
     analysis = PaloAltoSourceReporter().analyze_source(SOURCE)
     assert not analysis.config.extraction_issues
-    system = analysis.config.system_settings[0]
+    system = analysis.config.system.system_settings[0]
     assert system.ssh["profiles"]["mgmt-profiles"]["server-profiles"]["entry"]["ciphers"]["member"] == "aes256-ctr"
     assert system.update_schedule["threats"]["recurring"]["daily"]["at"] == "01:15"
     assert "secret-marker" not in str(analysis.config.model_dump())
-    bgp = analysis.config.virtual_routers[0].bgp
+    bgp = analysis.config.routing.virtual_routers[0].bgp
     assert bgp.enable == "no" and bgp.dampening_profiles["entry"]["cutoff"] == "1.25"
     assert bgp.routing_options["graceful-restart"]["enable"] == "yes"
     domains = ("antivirus_decoder", "antivirus_inline_model", "vulnerability_inline_model", "vulnerability_exception",
@@ -448,7 +448,7 @@ def test_nested_sources_and_management_settings_reach_reports():
     excel = {row[header.index("Source Domain")]: dict(zip(header, row)) for row in sheet[sheet.index(header) + 1:] if row[header.index("Source Domain")]}
     for domain in domains:
         assert excel[domain]["Typed Objects"] == coverage[domain].typed_objects
-    analysis.config.zone_protection_profiles[0].scan.pop()
+    analysis.config.network.zone_protection_profiles[0].scan.pop()
     fresh = build_source_accounting(analysis.config, analysis.derived)
     scans = [row for row in analysis.config.source_inventory if row.source_path.endswith("zone-protection-profile/entry/scan/entry")]
     assert [fresh.inventory_status(row) for row in scans] == ["EXTRACTED", "SOURCE_ONLY"]

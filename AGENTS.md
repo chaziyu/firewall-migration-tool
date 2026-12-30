@@ -44,7 +44,7 @@
 - Follow [session and cache architecture](docs/architecture/session_cache.md).
 - Reuse cached immutable analysis, derived data and reference indexes. Do not repeat extraction or full preview construction just to serve one deferred section.
 - Preserve lazy imports, deferred section fast paths, bounded cache ownership, eviction and session invalidation. Derived admission must not evict core analyses; reclaim derived data first under pressure. Avoid unnecessary copying and eager computation.
-- Before behavior-sensitive structural changes, run the [backend baseline checks](docs/baselines/backend_refactor.md) and compare representative cold/warm analysis, preview, export, memory and startup measurements under equivalent conditions.
+- Before behavior-sensitive structural changes, run the backend structure audit and benchmark suites (`scripts/audits/audit_backend_structure.py`, `scripts/benchmarks/`) and compare representative cold/warm analysis, preview, export, memory and startup measurements under equivalent conditions.
 
 ## Security Rules
 

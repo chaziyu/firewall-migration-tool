@@ -4,7 +4,8 @@ from openpyxl import load_workbook
 
 from tests.support.analysis import read_fixture
 
-from fwmigrate.vendors.palo_alto.model import PANSchedule, PANService, PANServiceGroup
+from fwmigrate.vendors.palo_alto.model.objects.schedule import PANSchedule
+from fwmigrate.vendors.palo_alto.model.objects.service import PANService, PANServiceGroup
 from fwmigrate.vendors.palo_alto.export.excel import export_panos_excel
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
 from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceReporter
@@ -13,8 +14,8 @@ from fwmigrate.vendors.palo_alto.web_report import build_panos_preview
 
 def test_service_and_group_variants_are_extracted_from_source():
     config = build_panos_config(read_fixture("palo_alto/services.xml"))
-    services = {item.name: item for item in config.services}
-    groups = {item.name: item for item in config.service_groups}
+    services = {item.name: item for item in config.objects.services}
+    groups = {item.name: item for item in config.objects.service_groups}
 
     assert services["TCP-Source"].tcp.port == "8443"
     assert services["TCP-Source"].tcp.source_port == "1024-65535"
@@ -35,8 +36,8 @@ def test_service_contract_preserves_explicit_state_scope_inventory_and_redaction
           <service-group><entry name='group'><members><member>explicit</member></members><future-toggle>no</future-toggle></entry></service-group>
         </shared></config>"""
     )
-    explicit, missing = config.services
-    group = config.service_groups[0]
+    explicit, missing = config.objects.services
+    group = config.objects.service_groups[0]
 
     assert isinstance(explicit, PANService)
     assert isinstance(group, PANServiceGroup)
@@ -57,7 +58,7 @@ def test_service_group_disable_override_is_typed_source_state():
     config = build_panos_config("""<config><devices><entry name='panorama'><device-group><entry name='dg'>
       <service-group><entry name='managed'><members><member>svc</member></members><disable-override>yes</disable-override></entry></service-group>
     </entry></device-group></entry></devices></config>""")
-    group = config.service_groups[0]
+    group = config.objects.service_groups[0]
     assert group.disable_override == "yes"
     assert "disable_override" in group.explicit_fields
     assert "disable-override" not in group.raw_extra
@@ -71,7 +72,7 @@ def test_service_override_preserves_explicit_yes_no_presence():
       <entry name='timeout'><protocol><tcp><override><yes><timeout>300</timeout></yes></override></tcp></protocol></entry>
     </service></shared></config>"""
     config = build_panos_config(source)
-    values = {item.name: item.tcp.override for item in config.services}
+    values = {item.name: item.tcp.override for item in config.objects.services}
     assert values["missing"] is None
     assert values["disabled"].enabled == "no" and values["disabled"].explicit_fields == {"enabled"}
     assert values["enabled"].enabled == "yes" and "enabled" in values["enabled"].explicit_fields
@@ -90,8 +91,8 @@ def test_custom_applications_extract_only_from_supported_contexts():
       <application><entry name='panorama-app'><category>business-systems</category></entry></application>
     </entry></device-group></entry></devices></config>""")
 
-    assert [item.name for item in config.custom_applications] == ["custom-a", "panorama-app"]
-    item = config.custom_applications[0]
+    assert [item.name for item in config.objects.custom_applications] == ["custom-a", "panorama-app"]
+    item = config.objects.custom_applications[0]
     assert (item.category, item.subcategory, item.technology, item.risk, item.description) == (
         "business-systems", "web-based", "browser-based", "3", "Example app")
     assert item.signature["and-condition"]["or-condition"] == {"member": "synthetic-member"}
@@ -109,7 +110,7 @@ def test_custom_application_references_resolve_by_scope_and_keep_predefined_fall
     refs = [item for item in analysis.derived.reference_resolutions
             if item.owner_family == "policy" and item.owner_field == "application"]
 
-    assert len(analysis.config.custom_applications) == 2
+    assert len(analysis.config.objects.custom_applications) == 2
     custom = next(item for item in refs if item.reference_name == "scoped-app")
     predefined = next(item for item in refs if item.reference_name == "web-browsing")
     group_member = next(item for item in analysis.derived.reference_resolutions
@@ -147,7 +148,7 @@ def test_custom_application_and_ipsec_disabled_are_projected_to_full_excel():
 
 def test_recurring_and_non_recurring_schedules_are_extracted_from_source():
     config = build_panos_config(read_fixture("palo_alto/schedules.xml"))
-    schedules = {(item.scope.name, item.name): item for item in config.schedules}
+    schedules = {(item.scope.name, item.name): item for item in config.objects.schedules}
 
     assert schedules[("vsys1", "Daily-Multiple")].recurring.daily == ["08:00-12:00", "13:00-17:00"]
     assert schedules[("vsys1", "Weekly-Different")].recurring.weekly == {
@@ -169,7 +170,7 @@ def test_schedule_contract_preserves_explicit_state_scope_inventory_and_redactio
           <entry name='missing'/>
         </schedule></shared></config>"""
     )
-    explicit, missing = config.schedules
+    explicit, missing = config.objects.schedules
 
     assert isinstance(explicit, PANSchedule)
     assert explicit.recurring.daily == ["08:00-17:00"]
@@ -191,7 +192,7 @@ def test_unknown_weekly_schedule_children_stay_untyped_source_evidence():
         </weekly></recurring></schedule-type></entry></schedule></shared></config>"""
     )
 
-    recurring = config.schedules[0].recurring
+    recurring = config.objects.schedules[0].recurring
     assert recurring.weekly == {"monday": ["08:00-17:00"]}
     assert recurring.raw_extra["weekly"]["funday"] == {"member": "09:00-10:00"}
     assert recurring.raw_extra["weekly"]["monday"]["future-setting"] == "keep-day"

@@ -3,19 +3,22 @@
 import json
 from pathlib import Path
 
-from scripts.benchmarks.fortigate_relationships_snapshot import build_snapshot
+from scripts.benchmarks.fortigate_relationships_snapshot import build_snapshot, semantic_snapshot
 
 
 ROOT = Path(__file__).resolve().parents[3]
-BASELINE = ROOT / "docs/baselines/fortigate_relationships_r1_snapshot.json"
-INVENTORY = ROOT / "docs/baselines/fortigate_relationships_r1_inventory.json"
-METRICS = ROOT / "docs/baselines/fortigate_relationships_r1_metrics.json"
-R8_METRICS = ROOT / "docs/baselines/fortigate_relationships_r8_metrics.json"
+BASELINE = ROOT / "scripts/benchmarks/baselines/fortigate_relationships_r1_snapshot.json"
+INVENTORY = ROOT / "scripts/benchmarks/baselines/fortigate_relationships_r1_inventory.json"
+METRICS = ROOT / "scripts/benchmarks/baselines/fortigate_relationships_r1_metrics.json"
+R8_METRICS = ROOT / "scripts/benchmarks/baselines/fortigate_relationships_r8_metrics.json"
 
 
 def test_relationship_snapshot_matches_pinned_baseline():
     expected = json.loads(BASELINE.read_text(encoding="utf-8"))
-    assert build_snapshot(ROOT) == expected
+    actual = build_snapshot(ROOT)
+    # Native memory estimates depend on the C++ ABI and container capacity.
+    assert all(item['address_group_graph']['memory_bytes'] > 0 for item in actual['fixtures'].values())
+    assert semantic_snapshot(actual) == semantic_snapshot(expected)
 
 
 def test_relationship_snapshot_covers_all_reference_kinds_and_public_surfaces():

@@ -10,14 +10,15 @@ import xml.etree.ElementTree as ET
 
 from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from fwmigrate.source_reporting.metrics import SourceReportMetrics
+from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope, pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.common.source_identity import PANExtractionIssue, PANSourceRecord
+from fwmigrate.vendors.palo_alto.model.config import PANOSConfig, compose_panos_domains
 
+from .extraction.context import PANWalkContext, transition_context, walk_pan_source
 from .extraction.extractor import extract_typed, registered_typed_collections, registered_typed_domains
 from .extraction.panorama import extract_panorama_scopes
-from .model import PANOSConfig
-from .schema_registry import match_path_spec
+from .extraction.registry import PANSectionSpec, match_section_spec
 from .sanitization import sanitize_panos_element, sanitize_panos_value
-from .source_context import PANWalkContext, _transition, walk_pan_source
-from .source_model import PANExtractionIssue, PANSourceRecord, PANScope, pan_scope_identity
 from .xml_loader import load_pan_source, reject_unsafe_xml_declarations
 
 
@@ -33,22 +34,176 @@ def _record_value(element: ET.Element) -> dict[str, object]:
         if len(child) == 0 and (child.text or "").strip():
             values[child.tag] = (child.text or "").strip()
         elif len(child):
-            values[child.tag] = [sanitize_panos_value(item.tag, item.get("name") or (item.text or "").strip()) for item in child]
+            values[child.tag] = [
+                sanitize_panos_value(item.tag, item.get("name") or (item.text or "").strip())
+                for item in child
+            ]
     return values
 
 
-def _inventory_record(element: ET.Element, path: tuple[str, ...], context, source_order: int) -> PANSourceRecord:
-    record = PANSourceRecord(kind=path[-2] if len(path) > 1 else "entry", source_path="/".join(path), name=element.get("name"), scope=context.scope, rulebase_position=context.rulebase_position, values=_record_value(element), source_order=source_order, source_ancestry=context.source_ancestry)
+def _inventory_record(
+    element: ET.Element,
+    path: tuple[str, ...],
+    context: PANWalkContext,
+    source_order: int,
+) -> PANSourceRecord:
+    record = PANSourceRecord(
+        kind=path[-2] if len(path) > 1 else "entry",
+        source_path="/".join(path),
+        name=element.get("name"),
+        scope=context.scope,
+        rulebase_position=context.rulebase_position,
+        values=_record_value(element),
+        source_order=source_order,
+        source_ancestry=context.source_ancestry,
+    )
     record._retain_source_element(element)
     return record
 
 
-def _inventory_unsupported_branch(element: ET.Element, path: tuple[str, ...], context, source_order: int) -> PANSourceRecord:
-    record = PANSourceRecord(kind=element.tag, source_path="/".join(path), name=element.get("name"), scope=context.scope,
-        rulebase_position=context.rulebase_position, values=_record_value(element),
-        source_order=source_order, source_ancestry=context.source_ancestry)
+def _inventory_unsupported_branch(
+    element: ET.Element,
+    path: tuple[str, ...],
+    context: PANWalkContext,
+    source_order: int,
+) -> PANSourceRecord:
+    record = PANSourceRecord(
+        kind=element.tag,
+        source_path="/".join(path),
+        name=element.get("name"),
+        scope=context.scope,
+        rulebase_position=context.rulebase_position,
+        values=_record_value(element),
+        source_order=source_order,
+        source_ancestry=context.source_ancestry,
+    )
     record._retain_source_element(element)
     return record
+
+
+class _ExtractionState:
+    """Shared state and dispatcher used by both streaming and DOM extraction."""
+
+    def __init__(self) -> None:
+        self.scopes: list[PANSourceScope] = []
+        self.seen_scope_ids: set[str] = set()
+        self.previous_scope: PANSourceScope | None = None
+        self.unknown_paths: list[str] = []
+        self.extraction_issues: list[PANExtractionIssue] = []
+        self.typed: dict[str, list[object]] = {
+            collection: [] for collection in registered_typed_collections()
+        }
+        self.typed_slots: dict[str, list[int]] = {
+            collection: [] for collection in self.typed
+        }
+        self.typed_domains: frozenset[str] = registered_typed_domains()
+
+    def record_scope(self, scope: PANSourceScope | None) -> None:
+        if scope is not self.previous_scope:
+            self.previous_scope = scope
+            if scope is not None:
+                scope_id = pan_scope_identity(scope)
+                if scope_id not in self.seen_scope_ids:
+                    self.seen_scope_ids.add(scope_id)
+                    self.scopes.append(scope)
+
+    def dispatch_typed(
+        self,
+        element: ET.Element,
+        path: tuple[str, ...],
+        context: PANWalkContext,
+        source_order: int,
+        spec: PANSectionSpec | None,
+        record: PANSourceRecord | None,
+    ) -> None:
+        try:
+            result = extract_typed(element, path, context, source_order, spec=spec)
+        except Exception as error:
+            # Inventory is source evidence; a typed-model defect must not make
+            # the source disappear or prevent the remaining tree from loading.
+            self.unknown_paths.append("/".join(path))
+            self.extraction_issues.append(
+                PANExtractionIssue(
+                    source_path="/".join(path),
+                    source_name=element.get("name"),
+                    source_order=source_order,
+                    scope=context.scope,
+                    domain=spec.section_id if spec else None,
+                    exception_type=type(error).__name__,
+                    message=sanitize_raw_text(str(error))[:500],
+                )
+            )
+            if record is not None:
+                record.unsupported = True
+            return
+        if result is not None:
+            collection, model = result
+            self.typed[collection].append(model)
+            self.typed_slots[collection].append(source_order)
+
+    def finalize(
+        self,
+        *,
+        hostname: str | None,
+        source_version: str | None,
+        detail_version: str | None,
+        records: list[PANSourceRecord],
+    ) -> PANOSConfig:
+        for collection, orders in self.typed_slots.items():
+            if len(orders) > 1 and any(orders[i] > orders[i + 1] for i in range(len(orders) - 1)):
+                paired = sorted(zip(orders, self.typed[collection]), key=lambda item: item[0])
+                self.typed[collection] = [item[1] for item in paired]
+        self.typed["panorama_scopes"] = extract_panorama_scopes(records)
+        return PANOSConfig(
+            hostname=hostname,
+            source_version=source_version,
+            detail_version=detail_version,
+            scopes=self.scopes,
+            **compose_panos_domains(self.typed),
+            source_inventory=records,
+            unknown_paths=self.unknown_paths,
+            extraction_issues=self.extraction_issues,
+        )
+
+
+def _compact_records_and_remap(
+    records: list[PANSourceRecord | None],
+    state: _ExtractionState,
+) -> list[PANSourceRecord]:
+    if not any(r is None for r in records):
+        return [r for r in records if r is not None]
+
+    final_records: list[PANSourceRecord] = []
+    order_remap: dict[int, int] = {}
+    for old_idx, rec in enumerate(records, start=1):
+        if rec is not None:
+            new_order = len(final_records) + 1
+            order_remap[old_idx] = new_order
+            if rec.source_order != new_order:
+                rec.source_order = new_order
+            final_records.append(rec)
+
+    def _remap_nested(obj: object) -> None:
+        if isinstance(obj, list):
+            for item in obj:
+                _remap_nested(item)
+            return
+        fields = getattr(type(obj), "model_fields", None)
+        if not fields:
+            return
+        if "source_order" in fields:
+            old_so = getattr(obj, "source_order", None)
+            if old_so is not None and old_so in order_remap:
+                object.__setattr__(obj, "source_order", order_remap[old_so])
+        for fname in fields:
+            val = getattr(obj, fname)
+            if isinstance(val, list) or getattr(type(val), "model_fields", None):
+                _remap_nested(val)
+
+    for models in state.typed.values():
+        _remap_nested(models)
+    _remap_nested(state.extraction_issues)
+    return final_records
 
 
 def _build_panos_config_streaming(
@@ -65,15 +220,8 @@ def _build_panos_config_streaming(
     sanitize_elapsed = 0.0
     raw_bytes = cleaned.encode("utf-8")
 
-    scopes: list[PANScope] = []
-    seen_scope_ids: set[str] = set()
-    previous_scope: PANScope | None = None
+    state = _ExtractionState()
     records: list[PANSourceRecord | None] = []
-    unknown_paths: list[str] = []
-    extraction_issues: list[PANExtractionIssue] = []
-    typed: dict[str, list[object]] = {collection: [] for collection in registered_typed_collections()}
-    typed_slots: dict[str, list[int]] = {collection: [] for collection in typed}
-    typed_domains = registered_typed_domains()
     preserved_branch_paths: set[tuple[str, ...]] = set()
 
     root_tag: str | None = None
@@ -129,7 +277,7 @@ def _build_panos_config_streaming(
                 if child_counts:
                     child_counts[-1] = cidx + 1
 
-                current_ctx = _transition(elem, parent_path, parent_ctx, cidx)
+                current_ctx = transition_context(elem, parent_path, parent_ctx, cidx)
                 path_stack.append(elem.tag)
                 ctx_stack.append(current_ctx)
                 child_counts.append(0)
@@ -141,14 +289,7 @@ def _build_panos_config_streaming(
                 if current_path == ("config", "devices", "entry"):
                     device_entry_count += 1
 
-                scope = current_ctx.scope
-                if scope is not previous_scope:
-                    previous_scope = scope
-                    if scope is not None:
-                        scope_id = pan_scope_identity(scope)
-                        if scope_id not in seen_scope_ids:
-                            seen_scope_ids.add(scope_id)
-                            scopes.append(scope)
+                state.record_scope(current_ctx.scope)
 
                 skip_subtree = bool(
                     preserved_branch_paths
@@ -158,8 +299,8 @@ def _build_panos_config_streaming(
                     node_stack.append((elem, current_path, current_ctx, None, False, None, 0, True, False, False))
                     continue
 
-                spec = match_path_spec(current_path)
-                has_record = elem.tag == "entry" or (spec is not None and spec.name in typed_domains)
+                spec = match_section_spec(current_path)
+                has_record = elem.tag == "entry" or (spec is not None and spec.section_id in state.typed_domains)
                 reserved_unsupported = (
                     not has_record
                     and spec is None
@@ -180,14 +321,27 @@ def _build_panos_config_streaming(
                 else:
                     source_order = len(records) + 1
 
-                node_stack.append((elem, current_path, current_ctx, spec, has_record, rec_idx, source_order, False, pushed_depth, reserved_unsupported))
+                node_stack.append(
+                    (elem, current_path, current_ctx, spec, has_record, rec_idx, source_order, False, pushed_depth, reserved_unsupported)
+                )
             else:
                 if not in_config:
                     if root_tag == "response" and path_stack:
                         path_stack.pop()
                     continue
 
-                elem_node, current_path, current_ctx, spec, has_record, rec_idx, source_order, skip_subtree, pushed_depth, reserved_unsupported = node_stack.pop()
+                (
+                    elem_node,
+                    current_path,
+                    current_ctx,
+                    spec,
+                    has_record,
+                    rec_idx,
+                    source_order,
+                    skip_subtree,
+                    pushed_depth,
+                    reserved_unsupported,
+                ) = node_stack.pop()
                 has_descendant_entry = has_entry_stack.pop()
                 child_counts.pop()
                 ctx_stack.pop()
@@ -219,13 +373,15 @@ def _build_panos_config_streaming(
                     continue
 
                 retained = False
+                record: PANSourceRecord | None = None
                 if has_record and rec_idx is not None:
                     t_san = perf_counter() if metrics is not None else 0.0
                     sanitize_panos_element(elem_node, ancestors=current_path[:-1])
                     if metrics is not None:
                         sanitize_elapsed += perf_counter() - t_san
                     builder = _inventory_record if elem_node.tag == "entry" else _inventory_unsupported_branch
-                    records[rec_idx] = builder(elem_node, current_path, current_ctx, source_order)
+                    record = builder(elem_node, current_path, current_ctx, source_order)
+                    records[rec_idx] = record
                     retained = True
                 elif spec is None:
                     if reserved_unsupported:
@@ -245,22 +401,7 @@ def _build_panos_config_streaming(
                         in_config = False
                     continue
 
-                try:
-                    result = extract_typed(elem_node, current_path, current_ctx, source_order, spec=spec)
-                except Exception as error:
-                    unknown_paths.append("/".join(current_path))
-                    extraction_issues.append(PANExtractionIssue(
-                        source_path="/".join(current_path), source_name=elem_node.get("name"), source_order=source_order,
-                        scope=current_ctx.scope, domain=spec.name if spec else None,
-                        exception_type=type(error).__name__, message=sanitize_raw_text(str(error))[:500],
-                    ))
-                    if has_record and rec_idx is not None and records[rec_idx] is not None:
-                        records[rec_idx].unsupported = True
-                else:
-                    if result is not None:
-                        collection, model = result
-                        typed[collection].append(model)
-                        typed_slots[collection].append(source_order)
+                state.dispatch_typed(elem_node, current_path, current_ctx, source_order, spec, record)
 
                 if pushed_depth:
                     active_record_depth -= 1
@@ -283,45 +424,7 @@ def _build_panos_config_streaming(
     hostname = device_hostname if device_entry_count == 1 else (
         hostname_candidates[0] if device_entry_count == 0 and len(hostname_candidates) == 1 else None
     )
-    for collection, orders in typed_slots.items():
-        if len(orders) > 1 and any(orders[i] > orders[i + 1] for i in range(len(orders) - 1)):
-            paired = sorted(zip(orders, typed[collection]), key=lambda item: item[0])
-            typed[collection] = [item[1] for item in paired]
-
-    final_records: list[PANSourceRecord] = []
-    order_remap: dict[int, int] = {}
-    has_gaps = any(r is None for r in records)
-    if has_gaps:
-        for old_idx, rec in enumerate(records, start=1):
-            if rec is not None:
-                new_order = len(final_records) + 1
-                order_remap[old_idx] = new_order
-                if rec.source_order != new_order:
-                    rec.source_order = new_order
-                final_records.append(rec)
-
-        def _remap_nested(obj: object) -> None:
-            if isinstance(obj, list):
-                for item in obj:
-                    _remap_nested(item)
-                return
-            fields = getattr(type(obj), "model_fields", None)
-            if not fields:
-                return
-            if "source_order" in fields:
-                old_so = getattr(obj, "source_order", None)
-                if old_so is not None and old_so in order_remap:
-                    object.__setattr__(obj, "source_order", order_remap[old_so])
-            for fname in fields:
-                val = getattr(obj, fname)
-                if isinstance(val, list) or getattr(type(val), "model_fields", None):
-                    _remap_nested(val)
-
-        for models in typed.values():
-            _remap_nested(models)
-        _remap_nested(extraction_issues)
-    else:
-        final_records = [r for r in records if r is not None]
+    final_records = _compact_records_and_remap(records, state)
     if metrics is not None and started_parse is not None:
         total_ms = (perf_counter() - started_parse) * 1000
         sanitize_ms = sanitize_elapsed * 1000
@@ -329,66 +432,46 @@ def _build_panos_config_streaming(
         metrics.add("source.sanitize", sanitize_ms)
         metrics.add("source.extract_inventory", max(0.0, total_ms - sanitize_ms))
 
-    return PANOSConfig(
+    return state.finalize(
         hostname=hostname,
         source_version=source_version,
         detail_version=detail_version,
-        scopes=scopes,
-        **typed,
-        panorama_scopes=extract_panorama_scopes(final_records),
-        source_inventory=final_records,
-        unknown_paths=unknown_paths,
-        extraction_issues=extraction_issues,
+        records=final_records,
     )
 
 
-def build_panos_config(
+def _build_panos_config_dom(
     content: str,
     *,
     metrics: SourceReportMetrics | None = None,
-    streaming: bool = True,
 ) -> PANOSConfig:
-    if streaming:
-        return _build_panos_config_streaming(content, metrics=metrics)
     started = perf_counter() if metrics is not None else None
     source = load_pan_source(content)
-    if metrics is not None:
+    if metrics is not None and started is not None:
         metrics.add("source.parse", (perf_counter() - started) * 1000)
         started = perf_counter()
     sanitize_panos_element(source.root)
-    if metrics is not None:
+    if metrics is not None and started is not None:
         metrics.add("source.sanitize", (perf_counter() - started) * 1000)
-    scopes: list[PANScope] = []
-    seen_scope_ids: set[str] = set()
-    previous_scope: PANScope | None = None
+
+    state = _ExtractionState()
     records: list[PANSourceRecord] = []
-    unknown_paths: list[str] = []
-    extraction_issues: list[PANExtractionIssue] = []
-    typed: dict[str, list[object]] = {collection: [] for collection in registered_typed_collections()}
     preserved_branch_paths: set[tuple[str, ...]] = set()
-    typed_domains = registered_typed_domains()
     started = perf_counter() if metrics is not None else None
+
     for element, path, context in walk_pan_source(source.root):
-        scope = context.scope
-        if scope is not previous_scope:
-            previous_scope = scope
-            if scope is not None:
-                scope_id = pan_scope_identity(scope)
-                if scope_id not in seen_scope_ids:
-                    seen_scope_ids.add(scope_id)
-                    scopes.append(scope)
+        state.record_scope(context.scope)
         if preserved_branch_paths and any(path[:i] in preserved_branch_paths for i in range(1, len(path))):
             continue
-        spec = match_path_spec(path)
-        has_record = element.tag == "entry" or (spec is not None and spec.name in typed_domains)
+        spec = match_section_spec(path)
+        has_record = element.tag == "entry" or (spec is not None and spec.section_id in state.typed_domains)
+        record: PANSourceRecord | None = None
         if has_record:
             record_builder = _inventory_record if element.tag == "entry" else _inventory_unsupported_branch
-            records.append(record_builder(element, path, context, len(records) + 1))
+            record = record_builder(element, path, context, len(records) + 1)
+            records.append(record)
             source_order = len(records)
         elif spec is None:
-            # Keep maximal unsupported branches that are outside an inventoried
-            # entry. Their descendants cannot contain separate entry records, so
-            # one source-only record preserves their path and sanitized evidence.
             if (
                 path[-1] not in _EXCLUDED_UNSUPPORTED_ROOTS
                 and "entry" not in path[:-1]
@@ -399,24 +482,27 @@ def build_panos_config(
             continue
         else:
             source_order = len(records) + 1
-        try:
-            result = extract_typed(element, path, context, source_order, spec=spec)
-        except Exception as error:
-            # Inventory is source evidence; a typed-model defect must not make
-            # the source disappear or prevent the remaining tree from loading.
-            unknown_paths.append("/".join(path))
-            extraction_issues.append(PANExtractionIssue(
-                source_path="/".join(path), source_name=element.get("name"), source_order=source_order,
-                scope=context.scope, domain=spec.name if spec else None,
-                exception_type=type(error).__name__, message=sanitize_raw_text(str(error))[:500],
-            ))
-            if has_record:
-                records[-1].unsupported = True
-            continue
-        if result is not None:
-            collection, model = result
-            typed[collection].append(model)
-    config = PANOSConfig(hostname=source.hostname, source_version=source.source_version, detail_version=source.detail_version, scopes=scopes, **typed, panorama_scopes=extract_panorama_scopes(records), source_inventory=records, unknown_paths=unknown_paths, extraction_issues=extraction_issues)
-    if metrics is not None:
+
+        state.dispatch_typed(element, path, context, source_order, spec, record)
+
+    config = state.finalize(
+        hostname=source.hostname,
+        source_version=source.source_version,
+        detail_version=source.detail_version,
+        records=records,
+    )
+    if metrics is not None and started is not None:
         metrics.add("source.extract_inventory", (perf_counter() - started) * 1000)
     return config
+
+
+def build_panos_config(
+    content: str,
+    *,
+    metrics: SourceReportMetrics | None = None,
+    streaming: bool = True,
+) -> PANOSConfig:
+    """Parse, sanitize, inventory, and extract a PAN-OS XML configuration."""
+    if streaming:
+        return _build_panos_config_streaming(content, metrics=metrics)
+    return _build_panos_config_dom(content, metrics=metrics)

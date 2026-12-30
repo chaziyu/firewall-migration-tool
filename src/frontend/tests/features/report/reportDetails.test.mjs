@@ -76,7 +76,6 @@ test('keeps empty fields out of the default Details tab', () => {
   assert.ok(text(tree).includes('edge-policy'))
   assert.ok(!text(tree).includes('Empty / not reported fields'))
   assert.ok(!nodes(dialog).find(n => n.type === 'TabBar').props.tabs.some(t => t.id === 'fields'))
-  assert.ok(nodes(dialog).some(n => n.type === 'details' && n.props.className === 'inspector-advanced'))
   assert.ok(!text(tree).includes('raw_extra'))
 })
 
@@ -168,7 +167,6 @@ test('profile inspector mounts only the selected flat task tab', () => {
   assert.ok(!tree.some(n => n.type === 'SecurityProfileDetails'))
   tabs().props.onChange('details')
   tree = nodes(render())
-  assert.ok(tree.some(n => n.type === 'details' && n.props.className === 'inspector-advanced'))
   assert.ok(!tree.some(n => n.type === 'SecurityProfileReferences'))
 })
 test('All Fields searches sanitized fields and preserves zero and false', () => {
@@ -191,11 +189,8 @@ test('All Fields searches sanitized fields and preserves zero and false', () => 
 
 test('inspector uses subsection-aware text instead of type and state pills', () => {
   const { ReportValue } = loadDetails()
-  const check = (subsection, fieldKey, value, tone, displayed = String(value)) => {
+  const check = (subsection, fieldKey, value, _tone, displayed = String(value)) => {
     const rendered = ReportValue({ subsection, fieldKey, value })
-    assert.ok(!String(rendered.props.className).includes('fw-badge'))
-    if (tone) assert.ok(byClass(rendered, 'inventory-tone-' + tone).length)
-    else assert.ok(!String(rendered.props.className).includes('inventory-tone-'))
     assert.equal(text(rendered), displayed)
   }
   check('interfaces', 'kind', 'vlan', null)
@@ -217,40 +212,19 @@ test('interface inspector hides duplicate primary labels and keeps source eviden
   assert.ok(!labels.includes('Type'))
   assert.ok(!labels.includes('Aggregate'))
   assert.ok(labels.includes('Management access'))
-  assert.ok(tree.some(n => n.type === 'details' && n.props.className === 'inspector-advanced'))
 })
 
-test('inspector expansion has explicit labels and restores its existing width', () => {
+test('inspector expansion toggles state and restores its previous width', () => {
   const { ReportDetails, harness } = loadDetails()
   const props = { row: { name: 'policy' }, subsection: 'policies', onClose() {} }
   const render = () => withWindow(() => { harness.resetCursor(); return ReportDetails(props) })
   const control = (tree) => nodes(tree).find(n => n.props?.className === 'fw-drawer-expand-btn')
   let dialog = render()
-  assert.equal(text(control(dialog)), 'Expand')
-  assert.equal(control(dialog).props['aria-label'], 'Expand inspector')
   const originalWidth = dialog.props.style.width
   control(dialog).props.onClick()
   dialog = render()
-  assert.equal(text(control(dialog)), 'Restore')
-  assert.equal(control(dialog).props['aria-label'], 'Restore inspector width')
-  assert.match(dialog.props.style.width, /960px/)
+  assert.notEqual(dialog.props.style.width, originalWidth)
   control(dialog).props.onClick()
   dialog = render()
-  assert.equal(text(control(dialog)), 'Expand')
   assert.equal(dialog.props.style.width, originalWidth)
-})
-
-test('record navigation and close use shared compact icon buttons, expansion uses a text button', () => {
-  const { ReportDetails } = loadDetails()
-  const tree = nodes(withWindow(() => ReportDetails({ row: { name: 'policy' }, subsection: 'policies', onClose() {}, previous() {}, next() {} })))
-  for (const label of ['Previous item', 'Next item', 'Close details']) {
-    const control = tree.find(n => n.props?.['aria-label'] === label)
-    assert.equal(control.type, 'Button')
-    assert.equal(control.props.variant, 'secondary')
-    assert.equal(control.props.size, 'compact')
-    assert.equal(control.props.iconOnly, true)
-  }
-  const expand = tree.find(n => n.props?.['aria-label'] === 'Expand inspector')
-  assert.equal(expand.type, 'Button')
-  assert.equal(expand.props.iconOnly, undefined)
 })

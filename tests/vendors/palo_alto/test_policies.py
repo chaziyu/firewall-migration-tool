@@ -1,14 +1,14 @@
 from tests.support.analysis import read_fixture
 
-from fwmigrate.vendors.palo_alto.model import PANDefaultSecurityRule, PANSecurityRule
-from fwmigrate.vendors.palo_alto.native import build_derived_views
+from fwmigrate.vendors.palo_alto.model.firewall.security_rule import PANDefaultSecurityRule, PANSecurityRule
+from fwmigrate.vendors.palo_alto.pipeline import build_derived_views
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
-from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
 
 
 def test_security_and_default_policy_values_are_extracted_from_source():
     config = build_panos_config(read_fixture("palo_alto/policies.xml"))
-    rules = {item.name: item for item in config.security_rules}
+    rules = {item.name: item for item in config.firewall.security_rules}
 
     assert rules["Allow-Basic"].action == "allow"
     assert rules["Explicit-Any"].source == ["any"]
@@ -16,7 +16,7 @@ def test_security_and_default_policy_values_are_extracted_from_source():
     assert rules["Missing-Action"].action is None
     assert rules["Unknown-Field"].raw_extra["future-setting"] == {"nested": "retain-me"}
 
-    defaults = build_panos_config(read_fixture("palo_alto/default_security_rules.xml")).default_security_rules
+    defaults = build_panos_config(read_fixture("palo_alto/default_security_rules.xml")).firewall.default_security_rules
     assert defaults
     assert all(isinstance(rule, PANDefaultSecurityRule) for rule in defaults)
 
@@ -29,7 +29,7 @@ def test_policy_contract_preserves_explicit_state_scope_inventory_and_redaction(
           <entry name='missing'/>
         </rules></security></rulebase></shared></config>"""
     )
-    explicit, missing = config.security_rules
+    explicit, missing = config.firewall.security_rules
 
     assert isinstance(explicit, PANSecurityRule)
     assert explicit.action == "allow"
@@ -48,13 +48,13 @@ def test_icmp_unreachable_is_extracted_for_ordinary_security_rules():
     config = build_panos_config("""<config><shared><rulebase><security><rules><entry name='allow-web'>
       <action>allow</action><icmp-unreachable>yes</icmp-unreachable>
     </entry></rules></security></rulebase></shared></config>""")
-    rule, = config.security_rules
+    rule, = config.firewall.security_rules
     assert rule.icmp_unreachable == "yes"
     assert "icmp_unreachable" in rule.explicit_fields
 
 
 def test_security_rule_order_is_retained_per_source_rulebase():
-    rules = build_panos_config(read_fixture("palo_alto/policies.xml")).security_rules
+    rules = build_panos_config(read_fixture("palo_alto/policies.xml")).firewall.security_rules
     assert [rule.name for rule in rules[:5]] == ["Pre-First", "Same-Name", "Allow-Basic", "Deny-Basic", "Drop-Rule"]
 
 
@@ -62,14 +62,14 @@ def test_nat_rule_source_order_is_preserved():
     config = build_panos_config("""<config><shared><rulebase><nat><rules>
       <entry name='nat-first'/><entry name='nat-second'/>
     </rules></nat></rulebase></shared></config>""")
-    assert [rule.name for rule in config.nat_rules] == ["nat-first", "nat-second"]
+    assert [rule.name for rule in config.nat.rules] == ["nat-first", "nat-second"]
 
 
 def test_sdwan_rule_source_order_is_preserved():
     config = build_panos_config("""<config><shared><network><sdwan><rules>
       <entry name='sdwan-first'/><entry name='sdwan-second'/>
     </rules></sdwan></network></shared></config>""")
-    assert [rule.name for rule in config.sdwan_rules] == ["sdwan-first", "sdwan-second"]
+    assert [rule.name for rule in config.network.sdwan_rules] == ["sdwan-first", "sdwan-second"]
 
 
 def test_panorama_effective_pre_and_post_rule_order_follows_device_group_hierarchy():

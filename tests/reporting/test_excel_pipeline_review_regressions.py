@@ -152,7 +152,7 @@ def test_pan_scalar_nat_distribution_survives_with_accurate_coverage(distributio
 <translated-address><member>192.0.2.1</member></translated-address><distribution>{distribution}</distribution>
 </dynamic-destination-translation></entry></rules></nat></rulebase></shared></config>'''
     analysis, workbook = export(PAN, source)
-    assert analysis.config.nat_rules[0].dynamic_destination_translation.distribution == distribution
+    assert analysis.config.nat.rules[0].dynamic_destination_translation.distribution == distribution
     assert rows(workbook, "NAT Rules")[0]["Dynamic Destination Distribution"] == distribution
     status = next(row["Extraction Status"] for row in rows(workbook, "Source Inventory") if row["Object"] == "N")
     assert status == ("Partial" if distribution == "future-choice" else "Extracted")

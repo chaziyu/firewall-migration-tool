@@ -59,9 +59,21 @@ class ValidationIssueIndex:
         wanted_domains = set(domains or ())
 
         if not wanted_names:
-            candidates = self._issues_by_vdom.get(vdom, ())
-        elif wanted_domains:
-            candidates = tuple(
+            entries = self._issues_by_vdom.get(vdom, ())
+            if not wanted_domains:
+                return [issue for _, issue in entries]
+            return [issue for _, issue in entries if issue.domain in wanted_domains]
+
+        if len(wanted_names) == 1:
+            name = wanted_names[0]
+            if not wanted_domains:
+                return [issue for _, issue in self._issues_by_object.get((vdom, name), ())]
+            if len(wanted_domains) == 1:
+                domain = next(iter(wanted_domains))
+                return [issue for _, issue in self._issues_by_domain_object.get((domain, vdom, name), ())]
+
+        if wanted_domains:
+            candidates = [
                 indexed
                 for name in wanted_names
                 for domain in wanted_domains
@@ -69,16 +81,13 @@ class ValidationIssueIndex:
                     (domain, vdom, name),
                     (),
                 )
-            )
+            ]
         else:
-            candidates = tuple(
+            candidates = [
                 indexed
                 for name in wanted_names
                 for indexed in self._issues_by_object.get((vdom, name), ())
-            )
+            ]
 
-        return [
-            issue
-            for _, issue in sorted(candidates, key=lambda item: item[0])
-            if not wanted_domains or issue.domain in wanted_domains
-        ]
+        candidates.sort(key=lambda item: item[0])
+        return [issue for _, issue in candidates]

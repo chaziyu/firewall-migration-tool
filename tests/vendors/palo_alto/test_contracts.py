@@ -21,7 +21,7 @@ def test_nat_translation_branches_keep_source_type_and_report_values():
       <entry name='persistent'><source-translation><persistent-dynamic-ip-and-port><translated-address><member>pool-b</member></translated-address></persistent-dynamic-ip-and-port></source-translation></entry>
       <entry name='static'><source-translation><static-ip><translated-address>203.0.113.7</translated-address></static-ip></source-translation></entry>
     </rules></nat></rulebase></shared></config>""")
-    dynamic, persistent, static = analysis.config.nat_rules
+    dynamic, persistent, static = analysis.config.nat.rules
     assert (dynamic.nat_type, dynamic.to_interface) == ("nat64", "ethernet1/1")
     assert (dynamic.source_translation.translation_type, persistent.source_translation.translation_type, static.source_translation.translation_type) == ("dynamic-ip", "persistent-dynamic-ip-and-port", "static-ip")
     assert dynamic.source_translation.fallback["interface-address"]["interface"] == "ethernet1/2"
@@ -71,10 +71,10 @@ def test_nested_ike_and_sdwan_hierarchies_are_typed_without_secret_values():
       <network><ike><gateway><entry name='gw'><protocol><version>ikev2</version><ikev2><ike-crypto-profile>crypto</ike-crypto-profile></ikev2></protocol><authentication><pre-shared-key><key>{secret}</key></pre-shared-key></authentication></entry></gateway></ike></network>
     </shared></config>""")
     config = analysis.config
-    assert config.sdwan_interface_profiles[0].link_tag == "WAN"
-    assert (config.sdwan_path_quality_profiles[0].latency_threshold, config.sdwan_path_quality_profiles[0].packet_loss_sensitivity) == ("30", "high")
-    assert config.sdwan_rules[0].traffic_distribution_profile == "dist"
-    gateway = config.ike_gateways[0]
+    assert config.network.sdwan_interface_profiles[0].link_tag == "WAN"
+    assert (config.network.sdwan_path_quality_profiles[0].latency_threshold, config.network.sdwan_path_quality_profiles[0].packet_loss_sensitivity) == ("30", "high")
+    assert config.network.sdwan_rules[0].traffic_distribution_profile == "dist"
+    gateway = config.vpn.ike_gateways[0]
     assert (gateway.ike_version, gateway.ikev2_crypto_profile, gateway.pre_shared_key_configured) == ("ikev2", "crypto", True)
     assert secret not in str(config.model_dump())
     assert secret not in str(_sheet(analysis, "IKE Gateways").values)
@@ -95,9 +95,9 @@ def test_inventory_and_workbook_show_source_only_records_without_invalid_sheet_n
 from hashlib import sha256
 from pathlib import Path
 
-from fwmigrate.vendors.palo_alto.native import build_derived_views, validate_panos_config
+from fwmigrate.vendors.palo_alto.pipeline import build_derived_views, validate_panos_config
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
-from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
 
 
 FIXTURE = Path(__file__).parents[2] / "fixtures" / "palo_alto" / "all_targets_explicit.xml"
@@ -109,14 +109,14 @@ def test_all_target_fixture_has_explicit_native_policy_and_topology_evidence():
     config = analysis.config
 
     assert config.source_version == "11.1.0"
-    assert {item.name for item in config.interfaces} >= {"ethernet1/1", "ethernet1/2"}
-    assert {item.name for item in config.zones} >= {"inside", "outside"}
-    assert {item.name for item in config.addresses} >= {"inside-net", "app-server"}
-    assert any(item.name == "inside-hosts" for item in config.address_groups)
-    assert {item.name for item in config.services} >= {"tcp-range", "udp-range"}
-    assert any(item.name == "approved-services" for item in config.service_groups)
+    assert {item.name for item in config.network.interfaces} >= {"ethernet1/1", "ethernet1/2"}
+    assert {item.name for item in config.network.zones} >= {"inside", "outside"}
+    assert {item.name for item in config.objects.addresses} >= {"inside-net", "app-server"}
+    assert any(item.name == "inside-hosts" for item in config.objects.address_groups)
+    assert {item.name for item in config.objects.services} >= {"tcp-range", "udp-range"}
+    assert any(item.name == "approved-services" for item in config.objects.service_groups)
 
-    policies = {item.name: item for item in config.security_rules}
+    policies = {item.name: item for item in config.firewall.security_rules}
     assert list(policies).index("deny-app-before-allow") < list(policies).index("allow-inside-services")
     assert policies["deny-app-before-allow"].application == ["custom-business-app"]
     assert policies["deny-app-before-allow"].action == "deny"
@@ -126,15 +126,15 @@ def test_all_target_fixture_has_explicit_native_policy_and_topology_evidence():
     assert unrestricted.from_zones == ["any"] and unrestricted.to_zones == ["any"]
     assert unrestricted.action == "allow" and unrestricted.disabled == "no"
 
-    route = next(route for router in config.virtual_routers for route in router.static_routes or ())
+    route = next(route for router in config.routing.virtual_routers for route in router.static_routes or ())
     assert route.destination == "0.0.0.0/0"
     assert route.nexthop_ip_address == "198.51.100.254"
     assert route.nexthop_ip_address != "198.51.100.1"
-    nat = next(item for item in config.nat_rules if item.name == "disabled-unsupported-nat")
+    nat = next(item for item in config.nat.rules if item.name == "disabled-unsupported-nat")
     assert nat.disabled == "yes"
     assert "future-translation-mode" in nat.raw_extra
 
-    assert not any(item.disabled != "yes" for item in config.nat_rules)
+    assert not any(item.disabled != "yes" for item in config.nat.rules)
     assert analysis.validation is not None
     assert analysis.derived is not None
 
@@ -154,12 +154,12 @@ def test_source_contract_preserves_scope_order_missing_values_unknown_xml_and_re
     config = build_panos_config(source)
     identities = {pan_scope_identity(scope) for scope in config.scopes if scope.kind == "vsys"}
     assert len(identities) == 2
-    assert len({pan_scope_identity(item.scope) for item in config.addresses}) == 3
-    assert {item.name: item.rulebase_position for item in config.security_rules} == {
+    assert len({pan_scope_identity(item.scope) for item in config.objects.addresses}) == 3
+    assert {item.name: item.rulebase_position for item in config.firewall.security_rules} == {
         "before": "pre", "omitted-fields": "local", "malformed": "local", "after": "post"
     }
-    assert config.security_rules[1].action is None
-    assert config.security_rules[2].action == "maybe"
+    assert config.firewall.security_rules[1].action is None
+    assert config.firewall.security_rules[2].action == "maybe"
     assert "never-export-this" not in repr(config.model_dump())
     assert any("[REDACTED]" in item.raw_xml for item in config.source_inventory)
     assert any("future-settings" in item.source_path for item in config.source_inventory)
@@ -175,7 +175,7 @@ def test_active_nat_variants_are_distinct_source_evidence():
       <entry name='active-dnat'><destination-translation><translated-address>10.0.0.20</translated-address><translated-port>8443</translated-port></destination-translation></entry>
     </rules></nat></rulebase></entry></vsys></entry></devices></config>"""
     config = build_panos_config(source)
-    nat = {item.name: item for item in config.nat_rules}
+    nat = {item.name: item for item in config.nat.rules}
     assert nat["active-snat"].disabled is None
     assert nat["active-snat"].source_translation is not None
     assert nat["active-dnat"].disabled is None

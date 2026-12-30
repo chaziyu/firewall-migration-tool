@@ -16,7 +16,7 @@ from fwmigrate.analysis.security.certificates import (
 from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind
 from fwmigrate.vendors.fortigate.relationships.references.resolver import resolve_scoped_reference
 from fwmigrate.vendors.palo_alto.identity import source_identity
-from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
 
 from .address_presentation import address_object_id
 
@@ -292,9 +292,10 @@ def _pan_mfa(profile):
 
 
 def _palo_alto(config, derived):
-    collections = {section: getattr(config, section) for section in _PAN_SECTIONS.values()}
+    from fwmigrate.vendors.palo_alto.model.config import get_panos_collection
+    collections = {section: get_panos_collection(config, section) for section in _PAN_SECTIONS.values()}
     for section in ("user_id_agents", "user_id_settings", "password_profiles", "password_complexities"):
-        collections[section] = getattr(config, section)
+        collections[section] = get_panos_collection(config, section)
     projection = _IdentityProjection(collections)
     scope_key = lambda scope: pan_scope_identity(scope) if scope is not None else None
     identities = defaultdict(list)
@@ -311,7 +312,7 @@ def _palo_alto(config, derived):
     # External consumers are not identity inventory rows. Link only the
     # exact policy identity already used by the policy report.
     policy_owners = defaultdict(list)
-    for policy in config.security_rules:
+    for policy in config.firewall.security_rules:
         policy_owners[source_identity(policy)].append(policy)
     resolved = {}
     for ref in derived.reference_resolutions:
@@ -340,7 +341,7 @@ def _palo_alto(config, derived):
         return status
 
     profiles = {}
-    for profile in config.authentication_profiles:
+    for profile in config.identity.authentication_profiles:
         label, method, server = _pan_method(profile)
         families = {"tacacs": "tacplus", "saml": "saml-idp"}
         if server and method:
@@ -354,20 +355,20 @@ def _palo_alto(config, derived):
         projection.items[id(profile)].update(authentication_summary=label, auth_server_profile=server, mfa_summary=mfa,
                                              mfa_configuration=_pan_mfa_configuration(profile),
                                              mfa_server_profile=mfa_profile if isinstance(mfa_profile, str) else None)
-    for sequence in config.authentication_sequences:
+    for sequence in config.identity.authentication_sequences:
         for name in sequence.authentication_profiles or ():
             pan_edge(sequence, "authentication_sequences", "authentication_profiles", name, "authentication-profile")
-    for mapping in config.group_mappings:
+    for mapping in config.identity.group_mappings:
         pan_edge(mapping, "group_mappings", "server_profile", mapping.server_profile, "ldap-server-profile")
-    for local in config.local_users:
+    for local in config.identity.local_users:
         projection.items[id(local)].update(authentication_summary="Local Password" if local.password_configured else "Unverified",
                                             account_status=_switch(local.disabled, inverse=True))
-    for role in config.admin_roles:
+    for role in config.system.admin_roles:
         permissions = [{"area": setting.permission_path, "channel": setting.channel, "configured_access": setting.value or setting.setting}
                        for setting in role.permissions or ()]
         projection.items[id(role)].update(configured_permissions=permissions,
                                           access_summary=f"{len(permissions)} configured permissions" if permissions else "Unverified")
-    for admin in config.administrators:
+    for admin in config.system.administrators:
         role = resolved.get((id(admin), "custom_admin_role"))
         profile = resolved.get((id(admin), "authentication_profile"))
         label, mfa = profiles.get(id(profile), ("Authentication Profile · Unresolved" if admin.authentication_profile

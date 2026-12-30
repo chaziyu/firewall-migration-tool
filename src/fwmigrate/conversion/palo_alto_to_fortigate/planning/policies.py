@@ -59,12 +59,12 @@ def policy_manual_reasons(obj, derived, *, default_rules=False, source=None, sco
 
 
 def plan_policies(ctx):
-    rules = [r for r in ctx.source.security_rules if in_scope(r, ctx.scope)]
+    rules = [r for r in ctx.source.firewall.security_rules if in_scope(r, ctx.scope)]
     rules.sort(key=lambda r: (r.source_order if r.source_order is not None else -1, r.source_path))
     names = allocate_plan_names(rules, "policy", limit=35)
     result = []
     active_preceding = []
-    default_rules = any(in_scope(r, ctx.scope) for r in ctx.source.default_security_rules)
+    default_rules = any(in_scope(r, ctx.scope) for r in ctx.source.firewall.default_security_rules)
     for number, obj in enumerate(rules, 1):
         reasons = policy_manual_reasons(obj, ctx.derived, default_rules=default_rules, source=ctx.source, scope=ctx.scope, options=ctx.options)
         for field in ("source_user", "category"):
@@ -127,7 +127,7 @@ def plan_default_policies(ctx, zones, policies, *, start_index=1):
     """Generate conservative same-zone fallback policies when intrazone_fallback='generate'."""
     from ..models import FGPlannedItem
 
-    defaults = [r for r in ctx.source.default_security_rules if in_scope(r, ctx.scope)]
+    defaults = [r for r in ctx.source.firewall.default_security_rules if in_scope(r, ctx.scope)]
     blocking_reasons = []
     for rule in defaults:
         if rule.raw_extra or not is_verified_empty_profile_setting(getattr(rule, "profile_setting", None)):
@@ -142,7 +142,7 @@ def plan_default_policies(ctx, zones, policies, *, start_index=1):
             "Default security and intrazone behavior", "", "default_behavior", ctx.options.vdom, "",
             reasons=tuple(dict.fromkeys(blocking_reasons)), disposition="BLOCK",
         )]
-    active_rules = [r for r in ctx.source.security_rules if in_scope(r, ctx.scope) and r.disabled != "yes"]
+    active_rules = [r for r in ctx.source.firewall.security_rules if in_scope(r, ctx.scope) and r.disabled != "yes"]
     active_rules.sort(key=lambda r: (r.source_order if r.source_order is not None else -1, r.source_path))
     policies_by_name = {p.source_name: p for p in policies}
     generated = []

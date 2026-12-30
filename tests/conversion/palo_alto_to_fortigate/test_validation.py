@@ -17,8 +17,8 @@ from fwmigrate.conversion.palo_alto_to_fortigate.rendering.renderer import FGCLI
 from fwmigrate.conversion.palo_alto_to_fortigate.validation import validate_plan
 from fwmigrate.source_reporting import source_reporters
 from fwmigrate.source_reporting.builtin import register_builtin_source_reporters
-from fwmigrate.vendors.palo_alto.model.source import PANExtractionIssue
-from fwmigrate.vendors.palo_alto.source_model import PANScope, pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.common.source_identity import PANExtractionIssue
+from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope, pan_scope_identity
 from fwmigrate.vendors.palo_alto.validation.models import PANOSValidationIssue, PANOSValidationResult
 
 
@@ -36,7 +36,7 @@ def _options(analysis, *, include_interfaces: bool = True) -> dict:
     scope = next(s for s in analysis.config.scopes if s.kind == "vsys" and s.name == "vsys1")
     policy_settings = {
         identity(rule, "policy"): {"schedule": "always"}
-        for rule in analysis.config.security_rules
+        for rule in analysis.config.firewall.security_rules
         if rule.scope and rule.scope.name == "vsys1"
     }
     opts = {
@@ -202,7 +202,7 @@ def test_out_of_scope_validation_error_does_not_block_selected_vsys():
 
 def test_scoped_extraction_issue_blocks_traffic_while_unbounded_remains_global_fatal():
     analysis = _analyze(_base_xml())
-    device_scope = PANScope(kind="device", name="fw1", device_name="fw1")
+    device_scope = PANSourceScope(kind="device", name="fw1", device_name="fw1")
     scoped_broken = replace(
         analysis,
         config=analysis.config.model_copy(

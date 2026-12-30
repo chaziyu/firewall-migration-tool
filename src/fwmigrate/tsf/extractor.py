@@ -17,13 +17,12 @@ from __future__ import annotations
 
 import gzip
 import io
+import logging
 import os
 import re
-import shutil
 import stat
 import tarfile
 import tempfile
-import time
 import uuid
 import zipfile
 import zlib
@@ -32,7 +31,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import BinaryIO, Callable
 
+from fwmigrate.storage.cleanup import recover_orphaned_entries, safe_delete_path
 from .archive_storage import ZipArchiveStorage, zip_directory_within_limits
+
+_LOGGER = logging.getLogger(__name__)
+_UPLOAD_STAGING_PREFIX = "_upload_"
 
 DEFAULT_SESSIONS_ROOT = Path(
     os.environ.get("TSF_SESSIONS_DIR") or Path(tempfile.gettempdir()) / "fwmigrate_tsf_sessions"
@@ -126,6 +129,11 @@ def _clean_tar_member_name(name: str) -> str | None:
     if not cleaned or Path(cleaned).is_absolute():
         return None
     return cleaned
+
+
+def _remove_session_dir(session_path: Path, root_base: Path) -> bool:
+    """Safely delete a session directory inside root_base without following links."""
+    return safe_delete_path(session_path, allowed_root=root_base)
 
 
 def _has_blocked_signature(header: bytes) -> bool:
@@ -289,21 +297,21 @@ def _extract_tar_archive(
                 while bounded.read(EXTRACT_CHUNK_BYTES):
                     pass
     except _ArchiveLimitError as exc:
-        shutil.rmtree(session_path, ignore_errors=True)
+        _remove_session_dir(session_path, root_base)
         return ExtractionResult(success=False, error=str(exc))
     except (tarfile.TarError, gzip.BadGzipFile, EOFError, OSError):
-        shutil.rmtree(session_path, ignore_errors=True)
+        _remove_session_dir(session_path, root_base)
         return ExtractionResult(
             success=False,
             error="The file is not a valid TAR/TGZ archive.",
         )
 
     if member_count == 0:
-        shutil.rmtree(session_path, ignore_errors=True)
+        _remove_session_dir(session_path, root_base)
         return ExtractionResult(success=False, error="The TAR/TGZ archive is empty.")
 
     if extracted_count == 0:
-        shutil.rmtree(session_path, ignore_errors=True)
+        _remove_session_dir(session_path, root_base)
         return ExtractionResult(
             success=False,
             error="No extractable files found after security screening.",
@@ -489,7 +497,7 @@ def validate_and_extract(
 
             if projected_size + info.file_size > max_extract_bytes:
                 if member_filter or strict_total_limit:
-                    shutil.rmtree(session_path, ignore_errors=True)
+                    _remove_session_dir(session_path, root_base)
                     return ExtractionResult(success=False, error="TSF selected files exceed the browser extraction limit.")
                 skipped.append(f"[total-size-exceeded] {name}")
                 continue
@@ -498,7 +506,7 @@ def validate_and_extract(
             safe_members.append(info)
 
         if not safe_members:
-            shutil.rmtree(session_path, ignore_errors=True)
+            _remove_session_dir(session_path, root_base)
             return ExtractionResult(
                 success=False,
                 error="No extractable files found after security screening.",
@@ -533,7 +541,7 @@ def validate_and_extract(
                 files.add(relative)
                 directories.update(parents)
             if not catalog:
-                shutil.rmtree(session_path, ignore_errors=True)
+                _remove_session_dir(session_path, root_base)
                 return ExtractionResult(success=False, error="No readable files found after security screening.", skipped=skipped)
             storage = ZipArchiveStorage(zip_source, session_path, zf, catalog, max_extract_bytes, max_single_bytes)
             _p(1.0, f"Done — {len(catalog):,} files indexed.")
@@ -570,7 +578,7 @@ def validate_and_extract(
                 continue
             if reason:
                 if strict_total_limit and reason == 'total-size-exceeded':
-                    shutil.rmtree(session_path, ignore_errors=True)
+                    _remove_session_dir(session_path, root_base)
                     return ExtractionResult(success=False, error='TSF extracted data exceeds the browser budget.')
                 skipped.append(f"[{reason}] {info.filename}")
                 continue
@@ -578,7 +586,7 @@ def validate_and_extract(
             extracted_bytes += size
 
     if extracted_count == 0:
-        shutil.rmtree(session_path, ignore_errors=True)
+        _remove_session_dir(session_path, root_base)
         return ExtractionResult(
             success=False,
             error="No extractable files found after security screening.",
@@ -598,37 +606,45 @@ def validate_and_extract(
 
 
 def cleanup_session(session_id: str, *, sessions_root: Path | None = None) -> None:
-    """Remove a validated session directory and all its contents."""
+    """Remove a validated session directory and all its contents safely."""
     if not is_valid_session_id(session_id):
         return
     root_base = _resolve_sessions_root(sessions_root)
     path = root_base / session_id
-    if path.exists():
-        shutil.rmtree(path, ignore_errors=True)
+    if not _remove_session_dir(path, root_base):
+        _LOGGER.warning("TSF session directory could not be completely removed: %s", session_id)
+
+
+def _is_recoverable_tsf_entry(entry: os.DirEntry[str]) -> bool:
+    name = entry.name
+    if is_valid_session_id(name):
+        return entry.is_dir(follow_symlinks=False)
+    if name.startswith(_UPLOAD_STAGING_PREFIX):
+        return entry.is_file(follow_symlinks=False)
+    return False
 
 
 def cleanup_old_sessions(
     max_age_hours: float = 6.0,
     *,
     sessions_root: Path | None = None,
+    exclude_ids: frozenset[str] = frozenset(),
 ) -> int:
-    """Delete session directories older than max_age_hours. Returns count removed."""
+    """Delete unowned/abandoned TSF sessions and stale _upload_* staging files.
+
+    Skips entries protected by an active OS-backed owner lock or symlinks/junctions.
+    """
     root_base = _resolve_sessions_root(sessions_root)
-    if not root_base.exists():
-        return 0
-    removed = 0
-    now = time.time()
-    for child in root_base.iterdir():
-        if not child.is_dir():
-            continue
-        try:
-            age_hours = (now - child.stat().st_mtime) / 3600
-        except OSError:
-            continue
-        if age_hours > max_age_hours:
-            shutil.rmtree(child, ignore_errors=True)
-            removed += 1
-    return removed
+    report = recover_orphaned_entries(
+        root_base,
+        matcher=_is_recoverable_tsf_entry,
+        max_age_seconds=max(0.0, max_age_hours * 3600.0),
+        exclude_names=exclude_ids,
+        skip_if_locked=True,
+    )
+    if report.failed:
+        _LOGGER.warning("Failed to remove %d orphaned TSF entries under %s", len(report.failed), root_base.name)
+    return len(report.removed)
 
 
 def get_session_path(session_id: str, *, sessions_root: Path | None = None) -> Path | None:

@@ -41,7 +41,7 @@ test('single target is static, multiple targets use one shared compact selector'
   assert.doesNotMatch(single, /11\.1/)
   assert.doesNotMatch(single, /aria-label="Target"/)
   assert.doesNotMatch(single, /aria-label="Scope"/)
-  assert.doesNotMatch(single, /Convert|button-compact/)
+  assert.doesNotMatch(single, /\bConvert\b/)
   const multiple = renderToStaticMarkup(createElement(TargetSelector, { ...selectorProps, pairs: [pair, { ...pair, pair_id: 'second', target_vendor: 'fortigate', target_version: '7.4.6' }] }))
   assert.match(multiple, /aria-label="Target"/)
   assert.match(multiple, /FortiGate/)

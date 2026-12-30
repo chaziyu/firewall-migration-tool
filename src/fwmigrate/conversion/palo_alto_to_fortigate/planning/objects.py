@@ -13,7 +13,7 @@ def sanitize_comment(text: str) -> str:
 
 def plan_addresses(ctx):
     result = []
-    for obj in ctx.source.addresses:
+    for obj in ctx.source.objects.addresses:
         if not in_scope(obj, ctx.scope):
             continue
         reasons = unsupported_fields(obj, {"ip_netmask", "ip_range", "fqdn"})
@@ -40,7 +40,7 @@ def plan_addresses(ctx):
             if comment:
                 settings["comment"] = comment
         result.append(ctx.item(obj, "address", "firewall address", settings, reasons=reasons))
-    for obj in ctx.source.address_groups:
+    for obj in ctx.source.objects.address_groups:
         if not in_scope(obj, ctx.scope):
             continue
         values, deps, errors = ctx.resolve(obj, "static_members", obj.static_members, ("address", "address_group"))
@@ -67,7 +67,7 @@ def ports(value):
 
 def plan_services(ctx):
     result = []
-    for obj in ctx.source.services:
+    for obj in ctx.source.objects.services:
         if not in_scope(obj, ctx.scope):
             continue
         reasons = unsupported_fields(obj, {"tcp", "udp"})
@@ -94,7 +94,7 @@ def plan_services(ctx):
             except ValueError as exc:
                 reasons.append(str(exc))
         result.append(ctx.item(obj, "service", "firewall service custom", settings, reasons=reasons))
-    for obj in ctx.source.service_groups:
+    for obj in ctx.source.objects.service_groups:
         if not in_scope(obj, ctx.scope):
             continue
         values, deps, errors = ctx.resolve(obj, "members", obj.members, ("service", "service_group"))
@@ -105,7 +105,7 @@ def plan_services(ctx):
 
 def plan_schedules(ctx):
     result = []
-    for obj in ctx.source.schedules:
+    for obj in ctx.source.objects.schedules:
         if not in_scope(obj, ctx.scope):
             continue
         reasons = unsupported_fields(obj, {"recurring", "non_recurring"})

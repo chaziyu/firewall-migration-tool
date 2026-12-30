@@ -10,18 +10,25 @@ from fwmigrate.vendors.palo_alto.export.excel import export_panos_excel
 from fwmigrate.vendors.palo_alto.export.excel_rows import ROW_BUILDERS, _PANExcelContext, _TYPED_COUNT_FIELDS, _typed_counts
 from fwmigrate.vendors.palo_alto.export.excel_schema import SHEET_HEADERS, SHEET_ORDER
 from fwmigrate.vendors.palo_alto.extraction.common import source_fields
-from fwmigrate.vendors.palo_alto.extraction.extractor import _EXTRACTORS, extract_typed, registered_typed_collections
-from fwmigrate.vendors.palo_alto.model.source import PANOSConfig
-from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
-from fwmigrate.vendors.palo_alto.schema_registry import (
-    PANPathSpec,
-    get_path_spec,
-    match_path_spec,
-    register_path,
-    registered_paths,
+from fwmigrate.vendors.palo_alto.extraction.context import PANWalkContext
+from fwmigrate.vendors.palo_alto.extraction.extractor import extract_typed, registered_typed_collections
+from fwmigrate.vendors.palo_alto.extraction.registry import (
+    PANSectionSpec,
+    get_section_spec,
+    match_section_spec,
+    register_section,
+    registered_section_ids,
+    registered_section_specs,
 )
-from fwmigrate.vendors.palo_alto.source_context import PANWalkContext
+from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
+from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
 from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceReporter
+
+PANPathSpec = PANSectionSpec
+get_path_spec = get_section_spec
+match_path_spec = match_section_spec
+register_path = register_section
+registered_paths = registered_section_ids
 
 
 EXPECTED_PATHS = {
@@ -97,9 +104,9 @@ def test_duplicate_registration_is_rejected_without_mutating_the_registry():
     before = registered_paths()
 
     with pytest.raises(ValueError, match="already registered"):
-        register_path(PANPathSpec("address", ("new-address", "entry")))
-    with pytest.raises(ValueError, match="suffix already registered"):
-        register_path(PANPathSpec("new-address", ("address", "entry")))
+        register_path(PANPathSpec("address", (("new-address", "entry"),), "objects.addresses"))
+    with pytest.raises(ValueError, match="already registered"):
+        register_path(PANPathSpec("new-address", (("address", "entry"),), "objects.addresses"))
 
     assert registered_paths() == before
 
@@ -119,7 +126,7 @@ def test_field_category_overlap_is_rejected(left, right):
     fields = {left: frozenset({"duplicate"}), right: frozenset({"duplicate"})}
 
     with pytest.raises(ValueError, match="incompatible categories"):
-        PANPathSpec("invalid", ("invalid", "entry"), **fields)
+        PANPathSpec("invalid", (("invalid", "entry"),), "objects.invalid", **fields)
 
 
 def test_field_mapping_is_deterministic_and_immutable():
@@ -167,14 +174,19 @@ def test_interface_import_matches_without_an_entry_element():
 
 
 def test_registry_contains_only_source_shape_metadata():
-    assert set(PANPathSpec.__dataclass_fields__) == {
-        "name",
-        "path_suffix",
+    assert set(PANSectionSpec.__dataclass_fields__) == {
+        "section_id",
+        "xml_paths",
+        "collection_path",
+        "model_type",
         "scalar_fields",
         "member_list_fields",
         "entry_list_fields",
         "nested_fields",
         "field_map",
+        "extractor",
+        "classification",
+        "collection_key",
     }
 
 
@@ -394,7 +406,15 @@ def test_representative_source_paths_reach_typed_collections(xml, collection, ob
 def test_registered_typed_collections_are_unique_and_deterministic():
     collections = registered_typed_collections()
     assert collections == tuple(sorted(set(collections)))
-    assert collections == tuple(sorted({collection for collection, _ in _EXTRACTORS.values()}))
+    assert collections == tuple(
+        sorted(
+            {
+                spec.resolved_collection_key
+                for spec in registered_section_specs()
+                if spec.classification == "typed" and spec.resolved_collection_key is not None
+            }
+        )
+    )
 
 
 def test_extractor_destinations_are_list_fields_on_panos_config():

@@ -15,7 +15,7 @@ from fwmigrate.source_reporting.pm_excel import export_pm_checklist_excel
 from fwmigrate.vendors.fortigate.derived import build_derived_views as build_fg_derived
 from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
-from fwmigrate.vendors.palo_alto.native import build_derived_views as build_pa_derived
+from fwmigrate.vendors.palo_alto.pipeline import build_derived_views as build_pa_derived
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
 from tests.support.analysis import FG_PM_PASS_CONF as _FG_PM_PASS_CONF
 from tests.support.analysis import PA_PM_PASS_XML as _PA_PM_PASS_XML

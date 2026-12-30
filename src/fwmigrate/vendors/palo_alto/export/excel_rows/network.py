@@ -19,7 +19,7 @@ from .shared import (
 def _virtual_router_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
     fields = {"Interfaces": "interfaces", "BGP": "bgp", "OSPF": "ospf", "OSPFv3": "ospfv3", "RIP": "rip",
               "ECMP": "ecmp", "Admin Distances": "admin_dists"}
-    for item in context.config.virtual_routers:
+    for item in context.config.routing.virtual_routers:
         row = _base(context, item, "virtual-router")
         row.update({header: _text(getattr(item, attribute, None)) for header, attribute in fields.items()})
         profiles = item.redistribution_profiles or ()
@@ -33,7 +33,7 @@ def _virtual_router_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
 
 def _sdwan_interface_binding_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
     fields = ("sdwan_enabled", "ipv6_sdwan_enabled", "sdwan_interface_profile", "upstream_nat")
-    for item in (*context.config.interfaces, *context.config.interface_units):
+    for item in (*context.config.network.interfaces, *context.config.network.interface_units):
         if not any(getattr(item, field) is not None for field in fields):
             continue
         row = _base(context, item, "sdwan-interface-binding")
@@ -56,10 +56,10 @@ def _interface_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
         if edge.target_id:
             relationships_by_id[edge.target_id].append(payload)
     units_by_parent = defaultdict(list)
-    parents = {(_scope_key(item.scope), item.name) for item in context.config.interfaces}
-    for unit in context.config.interface_units:
+    parents = {(_scope_key(item.scope), item.name) for item in context.config.network.interfaces}
+    for unit in context.config.network.interface_units:
         units_by_parent[(_scope_key(unit.scope), unit.parent)].append(unit)
-    for item in context.config.interfaces:
+    for item in context.config.network.interfaces:
         view = topology.get(pan_topology_object_id("interface", item))
         row = _base(context, item, "interface")
         row.update({"Device": item.scope.device_name if item.scope else None,
@@ -107,7 +107,7 @@ def _interface_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
                                  "NDP Proxy Enabled": unit.ndp_proxy_enabled, "LLDP Enabled": unit.lldp_enable, "Upstream NAT Static IP": unit.upstream_nat_static_ip})
                 unit_row.update(_interface_feature_columns(unit))
                 yield unit_row
-    for unit in context.config.interface_units:
+    for unit in context.config.network.interface_units:
         if unit.parent and (_scope_key(unit.scope), unit.parent) in parents:
             continue
         unit_view = topology.get(pan_topology_object_id("interface", unit))
@@ -151,7 +151,7 @@ def _topology_relationship_rows(context: _PANExcelContext) -> Iterator[dict[str,
                "Target Path": edge.target_path, "Reason": edge.reason}
 
 def _route_rows(context: _PANExcelContext, logical: bool) -> Iterator[dict[str, Any]]:
-    for router in context.config.logical_routers if logical else context.config.virtual_routers:
+    for router in context.config.routing.logical_routers if logical else context.config.routing.virtual_routers:
         groups = ((vrf.name, vrf.static_routes or ()) for vrf in router.vrfs or ()) if logical else ((None, router.static_routes or ()),)
         for vrf, routes in groups:
             for item in routes:
@@ -167,7 +167,7 @@ def _route_rows(context: _PANExcelContext, logical: bool) -> Iterator[dict[str, 
                 yield row
 
 def _route_path_monitor_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
-    for logical, routers in ((False, context.config.virtual_routers), (True, context.config.logical_routers)):
+    for logical, routers in ((False, context.config.routing.virtual_routers), (True, context.config.routing.logical_routers)):
         for router in routers:
             groups = ((vrf.name, vrf.static_routes or ()) for vrf in router.vrfs or ()) if logical else ((None, router.static_routes or ()),)
             for vrf, routes in groups:

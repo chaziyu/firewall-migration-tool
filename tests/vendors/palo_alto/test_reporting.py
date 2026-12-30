@@ -106,7 +106,7 @@ def test_palo_alto_redacts_typed_inventory_preview_excel_and_validation():
     reporter = PaloAltoSourceReporter()
     analysis = reporter.analyze_source(source)
 
-    address = analysis.config.addresses[0]
+    address = analysis.config.objects.addresses[0]
     record = analysis.config.source_inventory[0]
     assert secret not in str(address.raw_extra)
     assert secret not in str(record.values)
@@ -498,18 +498,22 @@ def test_preview_resolves_interface_management_access_in_own_scope():
 
 
 def test_pan_compact_report_addresses_protocols_and_excel_parity():
-    from fwmigrate.vendors.palo_alto.model import PANAddress, PANOSConfig
-    from fwmigrate.vendors.palo_alto.model.service import PANService, PANServiceProtocol
+    from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
+    from fwmigrate.vendors.palo_alto.model.objects.address import PANAddress
+    from fwmigrate.vendors.palo_alto.model.objects.service import PANService, PANServiceProtocol
     from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceResult
     from fwmigrate.vendors.palo_alto.source_model import PANOSDerivedViews
     from fwmigrate.vendors.palo_alto.validation.models import PANOSValidationResult
 
+    from fwmigrate.vendors.palo_alto.model.objects.config import PANObjectConfig
     config = PANOSConfig(
-        addresses=[PANAddress(name="ambiguous", source_path="addresses/ambiguous",
-                              ip_netmask="192.0.2.1", fqdn="example.invalid")],
-        services=[PANService(name="multi", source_path="services/multi",
-                             tcp=PANServiceProtocol(port="443"), udp=PANServiceProtocol(port="53"),
-                             sctp=PANServiceProtocol(port="2905"))],
+        objects=PANObjectConfig(
+            addresses=[PANAddress(name="ambiguous", source_path="addresses/ambiguous",
+                                  ip_netmask="192.0.2.1", fqdn="example.invalid")],
+            services=[PANService(name="multi", source_path="services/multi",
+                                 tcp=PANServiceProtocol(port="443"), udp=PANServiceProtocol(port="53"),
+                                 sctp=PANServiceProtocol(port="2905"))],
+        ),
     )
     analysis = PaloAltoSourceResult(config, PANOSDerivedViews(), PANOSValidationResult(()))
     reporter = PaloAltoSourceReporter()

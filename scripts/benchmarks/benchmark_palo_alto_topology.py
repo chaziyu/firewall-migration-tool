@@ -11,7 +11,7 @@ from time import perf_counter
 import tracemalloc
 import xml.etree.ElementTree as ET
 
-from fwmigrate.vendors.palo_alto.native import build_derived_views
+from fwmigrate.vendors.palo_alto.pipeline import build_derived_views
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
 from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceReporter
 

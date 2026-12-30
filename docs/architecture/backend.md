@@ -98,7 +98,7 @@ for command context.
 
 ## Backend Consolidation Standards
 
-See [backend refactor baseline](../baselines/backend_refactor.md) for evidence and audit commands.
+Run `python -m scripts.audits.audit_backend_structure` and `python -m pytest tests/tooling/test_audit_backend_structure.py tests/architecture -q` for structural checks; use `scripts/benchmarks/` for comparable performance measurements.
 
 - Keep the modular monolith, top-level packages and entry points. Do not add layers for symmetry.
 - Vendor reference layout: model/, extraction/, transform/, relationships/, validation/, export/, web_report/ as needed. Keep cohesive small modules as files; preserve CLI, XML and API ingestion differences.
@@ -128,8 +128,7 @@ See [backend refactor baseline](../baselines/backend_refactor.md) for evidence a
 
 ### FortiGate source scope
 
-See [FortiGate source model domains](fortigate_model_domains.md) for dependency
-direction and [model architecture](fortigate_model_architecture.md) for collection ownership.
+See [FortiGate architecture](vendors/fortigate.md) for domain ownership, source scope, extraction, relationships, and transformation boundaries.
 
 FortiGate extraction retains lexical scope, native edit keys and parent context alongside the existing compatibility fields. A globally defined interface has VDOM ownership only when its configuration explicitly assigns a VDOM. Unknown and global scope are distinct from the root VDOM.
 

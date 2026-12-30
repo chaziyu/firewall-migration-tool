@@ -17,7 +17,7 @@ from fwmigrate.vendors.fortigate.model.switching.managed_switch import (
 )
 from fwmigrate.vendors.fortigate.model.vpn.ipsec import FGIPsecPhase1
 from fwmigrate.vendors.fortigate.relationships.topology.sdwan import resolve_sdwan_service_sla
-from fwmigrate.vendors.fortigate.report_values import sdwan_member_values
+from fwmigrate.vendors.fortigate.reporting.network import sdwan_member_values
 
 
 def test_shared_topology_indexes_preserve_scoped_parent_and_cycle_evidence(monkeypatch):

@@ -40,11 +40,10 @@ Follow the [browser runtime guide](../../browser-runtime/README.md) and use synt
 
 ## Baselines and benchmarks
 
-- [Active backend baseline](../baselines/backend_refactor.md) contains advisory static checks and benchmark commands.
+- Run `python -m scripts.audits.audit_backend_structure` and `python -m pytest tests/tooling/test_audit_backend_structure.py tests/architecture -q` for structural checks.
 - Reuse `scripts/benchmarks/` for E2E, Excel, desktop startup and HTTP measurements.
 - Run `python scripts/benchmarks/benchmark_conversion_phases.py` for six-pair synthetic conversion timings, invocation counts, retained memory estimates and traced allocation peaks. Workspace switching is measured separately in browser acceptance. Timings depend on the host and tracing overhead.
-- Compare identical workload, native mode, machine and build settings; report only executed results.
-- [Historical records](../archive/README.md) retain test removals and previous performance results.
+- Compare identical workload, native mode, machine and build settings; report only executed results. Baseline JSON snapshots live under `scripts/benchmarks/baselines/`.
 
 ## UI and cache regression scenarios
 

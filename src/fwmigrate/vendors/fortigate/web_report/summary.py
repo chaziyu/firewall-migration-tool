@@ -10,7 +10,7 @@ from fwmigrate.vendors.fortigate.transform.address_families import (
     ipv6_dhcp_servers,
 )
 from ..model.config import FortiGateConfig
-from ..report_values import fctems_inventory_counts
+from ..reporting.system import fctems_inventory_counts
 
 
 

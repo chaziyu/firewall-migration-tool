@@ -181,7 +181,7 @@ def test_fortigate_vrf_contexts_are_not_ranked_together():
 
 def test_paloalto_no_install_and_multicast_are_not_unicast_candidates():
     cfg = build_panos_config(_PA_ROUTE_XML)
-    routes = cfg.virtual_routers[0].static_routes
+    routes = cfg.routing.virtual_routers[0].static_routes
     routes.append(routes[0].model_copy(update={"name": "not-installed", "destination": "10.50.1.0/24", "route_table": "no-install"}))
     routes.append(routes[0].model_copy(update={"name": "multicast", "destination": "10.50.1.0/24", "route_table": "multicast"}))
     assert lookup_paloalto_route(cfg, "10.50.1.2")["winner"]["route_name"] == "corp_b"
@@ -189,7 +189,7 @@ def test_paloalto_no_install_and_multicast_are_not_unicast_candidates():
 
 def test_paloalto_multiple_routers_do_not_produce_global_winner():
     cfg = build_panos_config(_PA_ROUTE_XML)
-    cfg.virtual_routers.append(cfg.virtual_routers[0].model_copy(update={"name": "isolated"}))
+    cfg.routing.virtual_routers.append(cfg.routing.virtual_routers[0].model_copy(update={"name": "isolated"}))
     result = lookup_paloalto_route(cfg, "10.50.1.2")
     assert result["winner"] is None
     assert result["multiple_contexts"]

@@ -1,5 +1,5 @@
 """Scope-aware classification for PAN-OS extraction and validation issues."""
-from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
 
 from ..models import FGScopedFinding
 

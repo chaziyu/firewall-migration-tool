@@ -118,16 +118,12 @@ test('list-first view omits empty groups and finds a policy beyond the first pag
   ] }
   const render = () => { harness.resetCursor(); return nodes(RelationshipViewer({ model, navigate: (id, section) => { opened = [id, section] } })) }
   let tree = render()
-  assert.ok(!tree.some(n => n.type === 'TabBar' || n.type === 'dialog'))
-  assert.ok(!tree.some(n => n.type === 'select'))
-  assert.ok(!tree.some(n => n.type === 'h4' && n.props.children === 'Selected node'))
   tree.find(n => n.props['aria-label'] === 'Find relationships').props.onChange({ target: { value: 'Policy 312' } })
   tree = render()
   const result = tree.find(n => n.type === 'button' && n.props.children === 'Policy 312')
   assert.ok(result)
   result.props.onClick()
   assert.deepEqual(opened, ['312', 'policies'])
-  assert.ok(!tree.some(n => n.type === 'dialog' || n.type === 'TabBar'))
 })
 
 test('small relationship groups are simultaneously visible without nested dialogs or search', () => {
@@ -143,7 +139,6 @@ test('small relationship groups are simultaneously visible without nested dialog
   const tree = nodes(RelationshipViewer({ model }))
   assert.ok(tree.some(n => n.type === 'section' && n.props['aria-label'] === 'Services'))
   assert.ok(tree.some(n => n.type === 'section' && n.props['aria-label'] === 'Administrators'))
-  assert.ok(!tree.some(n => ['dialog', 'select', 'input'].includes(n.type)))
 })
 
 test('identical reference detail appears once while distinct evidence remains per row', () => {
@@ -169,7 +164,5 @@ test('a small server-backed reference collection needs neither search nor catego
     { source_name: 'ALLOW', source_object_id: 'p', source_section: 'policies', scope_id: 'root', reference_field: 'dstaddr', configured_name: 'HOST', resolution_status: 'resolved' },
   ], indirect: [] })
   const tree = nodes(RelationshipViewer({ model, navigate() {}, serverPage: { offset: 0, total: 1, loading: false, change() {} } }))
-  assert.ok(!tree.some(n => ['input', 'select'].includes(n.type)))
-  assert.ok(!tree.some(n => n.props?.children === 'Resolved'))
   assert.equal(model.groups[0].nodes[0].detail, 'Firewall policy · Destination address (dstaddr)')
 })

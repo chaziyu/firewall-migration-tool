@@ -46,7 +46,7 @@ def _write_summary(
     serial_numbers = list(dict.fromkeys(
         serial.strip()
         for serial in (
-            *(item.scope.device_serial if item.scope else None for item in context.config.system_settings),
+            *(item.scope.device_serial if item.scope else None for item in context.config.system.system_settings),
             *(scope.device_serial for scope in context.config.scopes),
         )
         if isinstance(serial, str) and serial.strip()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 from functools import lru_cache
 import hashlib
 import os
@@ -58,15 +59,36 @@ def _python_lib_dir() -> Path:
     return Path(sysconfig.get_config_var("LIBDIR") or base)
 
 
-_EXTENSIONS: tuple[tuple[str, tuple[Path, ...]], ...] = (
-    ("_tsf_native", (ROOT / "src/fwmigrate/tsf/_tsf_native.cpp",)),
-    ("_fast_xlsx_native", (ROOT / "src/fwmigrate/source_reporting/_fast_xlsx_native.cpp",)),
-    ("_ip_native", (ROOT / "src/fwmigrate/analysis/objects/_ip_native.cpp",)),
-    ("_reference_graph_native", (ROOT / "src/fwmigrate/analysis/objects/_reference_graph_native.cpp",)),
-    ("_sanitize_native", (ROOT / "src/fwmigrate/sanitization/_sanitize_native.cpp",)),
-    ("_fortigate_native", (ROOT / "src/fwmigrate/vendors/fortigate/_fortigate_native.cpp",)),
-    ("_juniper_native", (ROOT / "src/fwmigrate/vendors/juniper_srx/_juniper_native.cpp",)),
-    ("_checkpoint_native", (ROOT / "src/fwmigrate/collection/checkpoint/_checkpoint_native.cpp",)),
+@dataclass(frozen=True)
+class NativeExtensionSpec:
+    module: str
+    sources: tuple[Path, ...]
+
+    @property
+    def short_name(self) -> str:
+        return self.module.rsplit(".", 1)[-1]
+
+
+_EXTENSIONS: tuple[NativeExtensionSpec, ...] = (
+    NativeExtensionSpec("fwmigrate.tsf._tsf_native", (ROOT / "src/fwmigrate/tsf/_tsf_native.cpp",)),
+    NativeExtensionSpec("fwmigrate.source_reporting._fast_xlsx_native", (ROOT / "src/fwmigrate/source_reporting/_fast_xlsx_native.cpp",)),
+    NativeExtensionSpec("fwmigrate.analysis.objects._ip_native", (ROOT / "src/fwmigrate/analysis/objects/_ip_native.cpp",)),
+    NativeExtensionSpec("fwmigrate.analysis.objects._reference_graph_native", (ROOT / "src/fwmigrate/analysis/objects/_reference_graph_native.cpp",)),
+    NativeExtensionSpec("fwmigrate.sanitization._sanitize_native", (ROOT / "src/fwmigrate/sanitization/_sanitize_native.cpp",)),
+    NativeExtensionSpec(
+        "fwmigrate.vendors.fortigate._fortigate_native",
+        (
+            ROOT / "src/fwmigrate/vendors/fortigate/native/module.cpp",
+            ROOT / "src/fwmigrate/vendors/fortigate/native/parsing/tokenizer.cpp",
+            ROOT / "src/fwmigrate/vendors/fortigate/native/parsing/object_parser.cpp",
+            ROOT / "src/fwmigrate/vendors/fortigate/native/parsing/compact_ast.cpp",
+            ROOT / "src/fwmigrate/vendors/fortigate/native/parsing/compact_parser.cpp",
+            ROOT / "src/fwmigrate/vendors/fortigate/native/bindings/compact_ast_bindings.cpp",
+            ROOT / "src/fwmigrate/vendors/fortigate/native/extraction/command_evaluator.cpp",
+        ),
+    ),
+    NativeExtensionSpec("fwmigrate.vendors.juniper_srx._juniper_native", (ROOT / "src/fwmigrate/vendors/juniper_srx/_juniper_native.cpp",)),
+    NativeExtensionSpec("fwmigrate.collection.checkpoint._checkpoint_native", (ROOT / "src/fwmigrate/collection/checkpoint/_checkpoint_native.cpp",)),
 )
 
 
@@ -94,26 +116,30 @@ def _compiler_identity() -> str:
 
 def native_extension_sources() -> tuple[tuple[str, tuple[Path, ...]], ...]:
     """Shared compiler-independent extension manifest."""
-    return tuple(
-        (".".join((*sources[0].parent.relative_to(ROOT / "src").parts, name)), sources)
-        for name, sources in _EXTENSIONS
-    )
+    return tuple((spec.module, spec.sources) for spec in _EXTENSIONS)
 
 
 def native_extension_modules() -> tuple[str, ...]:
     """Return the import names represented by the native build manifest."""
-    return tuple(
-        ".".join((*source.parent.relative_to(ROOT / "src").parts, name))
-        for name, sources in _EXTENSIONS
-        for source in sources[:1]
-    )
+    return tuple(spec.module for spec in _EXTENSIONS)
 
 
-def _extension_output_path(name: str, source: Path, suffix: str, output_root: Path | None) -> Path:
+def _resolve_module_name(name_or_module: str) -> str:
+    if "." in name_or_module:
+        return name_or_module
+    for spec in _EXTENSIONS:
+        if spec.short_name == name_or_module:
+            return spec.module
+    raise ValueError(f"Unknown native extension: {name_or_module}")
+
+
+def _extension_output_path(module: str, suffix: str, output_root: Path | None) -> Path:
+    resolved_module = _resolve_module_name(module)
+    parts = resolved_module.split(".")
     if output_root is None:
-        return source.with_name(f"{name}{suffix}")
-    package_path = source.parent.relative_to(ROOT / "src" / "fwmigrate")
-    return output_root / package_path / f"{name}{suffix}"
+        return ROOT / "src" / Path(*parts[:-1]) / f"{parts[-1]}{suffix}"
+    package_parts = parts[1:-1] if parts[0] == "fwmigrate" else parts[:-1]
+    return output_root / Path(*package_parts) / f"{parts[-1]}{suffix}"
 
 
 def _local_dependencies(sources: tuple[Path, ...]) -> tuple[Path, ...]:
@@ -125,16 +151,22 @@ def _local_dependencies(sources: tuple[Path, ...]) -> tuple[Path, ...]:
         if source in dependencies:
             continue
         dependencies.add(source)
-        for include in re.findall(r'^\s*#\s*include\s+"([^"]+)"', source.read_text(encoding="utf-8", errors="replace"), re.MULTILINE):
+        text = source.read_text(encoding="utf-8", errors="replace")
+        for include in re.findall(r'^\s*#\s*include\s+"([^"]+)"', text, re.MULTILINE):
             candidates = (source.parent / include, ROOT / include)
             dependency = next((path.resolve() for path in candidates if path.is_file()), None)
-            if dependency is not None and dependency not in dependencies:
+            if dependency is None:
+                raise FileNotFoundError(f"Unresolved local include '{include}' in {source}")
+            if dependency not in dependencies:
                 pending.append(dependency)
     return tuple(sorted(dependencies))
 
 
-def _build_fingerprint(sources: tuple[Path, ...]) -> str:
+def _build_fingerprint(sources: tuple[Path, ...], *, module: str = "") -> str:
     digest = hashlib.sha256()
+    if module:
+        digest.update(module.encode("utf-8"))
+        digest.update(b"\0")
     digest.update(_compiler_identity().encode("utf-8"))
     digest.update(b"\0")
     digest.update(sys.version.encode("utf-8"))
@@ -158,6 +190,12 @@ def _build_fingerprint(sources: tuple[Path, ...]) -> str:
     return digest.hexdigest()
 
 
+def _validate_unique_object_basenames(name: str, sources: tuple[Path, ...]) -> None:
+    stems = [src.stem.lower() for src in sources]
+    if len(stems) != len(set(stems)):
+        raise ValueError(f"Duplicate C++ object basename in native extension {name}: {stems}")
+
+
 def build_extension(
     name: str,
     src: Path | tuple[Path, ...],
@@ -168,14 +206,16 @@ def build_extension(
     sources = (src,) if isinstance(src, Path) else tuple(src)
     if not sources:
         raise ValueError(f"Native extension {name} requires at least one source file")
+    module = _resolve_module_name(name)
+    short_name = module.rsplit(".", 1)[-1]
+    _validate_unique_object_basenames(short_name, sources)
     ext_suffix = sysconfig.get_config_var("EXT_SUFFIX") or (".pyd" if os.name == "nt" else ".so")
-    out = _extension_output_path(name, sources[0], ext_suffix, output_root)
-    if output_root is not None:
-        out.parent.mkdir(parents=True, exist_ok=True)
-    obj_dir = obj_root / name
+    out = _extension_output_path(module, ext_suffix, output_root)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    obj_dir = obj_root / short_name
     obj_dir.mkdir(parents=True, exist_ok=True)
     fingerprint_path = obj_dir / "build.fingerprint"
-    fingerprint = _build_fingerprint(sources)
+    fingerprint = _build_fingerprint(sources, module=module)
     if not force and out.is_file() and fingerprint_path.is_file() and fingerprint_path.read_text(encoding="ascii") == fingerprint:
         return out
     include_dir = Path(sysconfig.get_path("include"))
@@ -191,7 +231,7 @@ def build_extension(
             f'/I "{include_dir}" /Fo"{obj_dir}\\\\" '
             + " ".join(f'"{source}"' for source in sources)
             + ' '
-            f'/link /DLL /IMPLIB:"{obj_dir}\\{name}.lib" /OUT:"{out}" "{py_lib}"'
+            f'/link /DLL /IMPLIB:"{obj_dir}\\{short_name}.lib" /OUT:"{out}" "{py_lib}"'
         )
         if shutil.which("cl.exe") is None:
             vcvars = _find_vcvars64()
@@ -202,7 +242,7 @@ def build_extension(
         else:
             proc = subprocess.run(cl_cmd, cwd=ROOT, shell=True, check=False)
         if proc.returncode != 0:
-            raise RuntimeError(f"cl.exe failed for {name} with exit code {proc.returncode}")
+            raise RuntimeError(f"cl.exe failed for {short_name} with exit code {proc.returncode}")
         fingerprint_path.write_text(fingerprint, encoding="ascii")
         return out
 
@@ -241,15 +281,15 @@ def main(argv: list[str] | None = None) -> int:
         help="Optional fwmigrate package root for extension outputs (for isolated installs).",
     )
     parser.add_argument("--force", action="store_true", help="Recompile extensions even when fingerprints match.")
-    parser.add_argument("--extension", choices=[name for name, _ in _EXTENSIONS], action="append",
+    parser.add_argument("--extension", choices=[spec.short_name for spec in _EXTENSIONS], action="append",
                         help="Build only the selected extension(s); default builds all.")
     args = parser.parse_args(argv)
     obj_root = args.obj_dir if args.obj_dir.is_absolute() else (ROOT / args.obj_dir)
     output_root = args.output_root.resolve() if args.output_root else None
-    for name, sources in _EXTENSIONS:
-        if args.extension and name not in args.extension:
+    for spec in _EXTENSIONS:
+        if args.extension and spec.short_name not in args.extension:
             continue
-        out = build_extension(name, sources, obj_root=obj_root, output_root=output_root, force=args.force)
+        out = build_extension(spec.module, spec.sources, obj_root=obj_root, output_root=output_root, force=args.force)
         try:
             display_path = out.relative_to(ROOT)
         except ValueError:

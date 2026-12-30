@@ -1,4 +1,4 @@
-﻿"""Tests for Phase 2 Security Audit, Certificate Inspector, Exposure Probe, Posture, Hygiene, and HTML Report."""
+"""Tests for Phase 2 Security Audit, Certificate Inspector, Exposure Probe, Posture, Hygiene, and HTML Report."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from fwmigrate.vendors.fortigate.derived import build_derived_views as build_fg_
 from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.vendors.fortigate.security_audit import build_fortigate_security_audit
-from fwmigrate.vendors.palo_alto.native import build_derived_views as build_pa_derived
+from fwmigrate.vendors.palo_alto.pipeline import build_derived_views as build_pa_derived
 from fwmigrate.vendors.palo_alto.security_audit import build_paloalto_security_audit
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
 

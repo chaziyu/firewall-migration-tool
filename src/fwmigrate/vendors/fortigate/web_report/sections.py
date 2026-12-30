@@ -6,7 +6,7 @@ from collections import defaultdict
 from typing import Any
 
 
-from ..report_values import address_report_records
+from ..reporting.objects import address_report_records
 from ..derived import DerivedViews
 from ..relationships.topology.managed_switches import port_identity
 from ..model.config import FortiGateConfig

@@ -18,14 +18,14 @@ def _omitted_effective_source():
 
 def test_explicit_fields_distinguish_missing_empty_and_explicit_no():
     config = build_panos_config(read_fixture("palo_alto/policies.xml"))
-    rules = {item.name: item for item in config.security_rules if item.name}
+    rules = {item.name: item for item in config.firewall.security_rules if item.name}
 
     assert rules["Absent-Flags"].disabled is None
     assert "disabled" not in rules["Absent-Flags"].explicit_fields
     assert rules["Explicit-No"].disabled == "no"
     assert "disabled" in rules["Explicit-No"].explicit_fields
 
-    addresses = build_panos_config(read_fixture("palo_alto/objects.xml")).addresses
+    addresses = build_panos_config(read_fixture("palo_alto/objects.xml")).objects.addresses
     missing = next(item for item in addresses if item.name == "Missing-Type")
     assert missing.ip_netmask is None
     assert "ip_netmask" not in missing.explicit_fields
@@ -33,8 +33,8 @@ def test_explicit_fields_distinguish_missing_empty_and_explicit_no():
 
 def test_address_variants_preserve_explicit_forms_and_unknown_content():
     config = build_panos_config(read_fixture("palo_alto/objects.xml"))
-    addresses = {item.name: item for item in config.addresses}
-    groups = {item.name: item for item in config.address_groups}
+    addresses = {item.name: item for item in config.objects.addresses}
+    groups = {item.name: item for item in config.objects.address_groups}
 
     assert addresses["Missing-Type"].ip_netmask is None
     assert addresses["Missing-Type"].fqdn is None
@@ -51,7 +51,7 @@ def test_address_variants_preserve_explicit_forms_and_unknown_content():
 
 def test_service_variants_preserve_missing_ports_both_protocols_and_unknowns():
     config = build_panos_config(read_fixture("palo_alto/services.xml"))
-    services = {item.name: item for item in config.services}
+    services = {item.name: item for item in config.objects.services}
 
     assert services["Missing-Port"].tcp.port is None
     assert "port" not in services["Missing-Port"].tcp.explicit_fields
@@ -63,7 +63,7 @@ def test_service_variants_preserve_missing_ports_both_protocols_and_unknowns():
 
 def test_policy_unknown_and_missing_values_remain_source_explicit():
     config = build_panos_config(read_fixture("palo_alto/policies.xml"))
-    rules = {item.name: item for item in config.security_rules}
+    rules = {item.name: item for item in config.firewall.security_rules}
 
     assert rules["Explicit-No"].disabled == "no"
     assert "disabled" in rules["Explicit-No"].explicit_fields
@@ -77,7 +77,7 @@ def test_policy_unknown_and_missing_values_remain_source_explicit():
 
 def test_nat_without_translation_does_not_fabricate_translation():
     config = build_panos_config(read_fixture("palo_alto/nat_pipeline_conformance.xml"))
-    rule = next(item for item in config.nat_rules if item.name == "disabled-no-translation")
+    rule = next(item for item in config.nat.rules if item.name == "disabled-no-translation")
 
     assert rule.disabled == "yes"
     assert rule.source_translation is None
@@ -87,7 +87,7 @@ def test_nat_without_translation_does_not_fabricate_translation():
 
 def test_routing_missing_values_remain_missing():
     config = build_panos_config(read_fixture("palo_alto/dynamic_routing.xml"))
-    router = next(item for item in config.virtual_routers if item.name == "vr-a")
+    router = next(item for item in config.routing.virtual_routers if item.name == "vr-a")
     peer = router.bgp.peer_groups[0].peers[1]
     ospfv3_interface = router.ospfv3.areas[0].interfaces[0]
 
@@ -102,22 +102,22 @@ def test_unsupported_policy_family_remains_inventory_evidence():
     config = build_panos_config(read_fixture("palo_alto/policy_families.xml"))
 
     assert any("future-policy" in item.source_path for item in config.source_inventory)
-    assert all(item.source_path.find("future-policy") < 0 for item in config.security_rules)
+    assert all(item.source_path.find("future-policy") < 0 for item in config.firewall.security_rules)
 
 
 def test_panorama_typed_objects_do_not_inherit_parent_or_shared_objects():
     config = build_panos_config(read_fixture("palo_alto/integrated_panorama.xml"))
-    addresses = {(item.scope.kind, item.scope.device_group, item.name) for item in config.addresses if item.scope}
+    addresses = {(item.scope.kind, item.scope.device_group, item.name) for item in config.objects.addresses if item.scope}
 
     assert ("shared", None, "shared-net") in addresses
     assert ("device-group", "parent", "shadowed") in addresses
     assert ("device-group", "child", "shadowed") in addresses
-    assert len([item for item in config.addresses if item.name == "shared-net"]) == 1
+    assert len([item for item in config.objects.addresses if item.name == "shared-net"]) == 1
 
-    scoped_objects = {(item.scope.kind, item.scope.device_group, item.name) for item in config.services if item.scope}
+    scoped_objects = {(item.scope.kind, item.scope.device_group, item.name) for item in config.objects.services if item.scope}
     assert ("shared", None, "shared-https") in scoped_objects
     assert all(not (kind == "device-group" and group == "child" and name == "shared-https") for kind, group, name in scoped_objects)
-    assert len(config.addresses) == len([record for record in config.source_inventory if "/address/entry" in record.source_path])
+    assert len(config.objects.addresses) == len([record for record in config.source_inventory if "/address/entry" in record.source_path])
 
 
 def test_typed_unknown_values_are_redacted():
@@ -132,7 +132,7 @@ def test_typed_unknown_values_are_redacted():
 
 def test_documented_effective_values_do_not_become_explicit_source():
     analysis = PaloAltoSourceReporter().analyze_source(_omitted_effective_source())
-    rule = analysis.config.security_rules[0]
+    rule = analysis.config.firewall.security_rules[0]
     before = analysis.config.model_dump()
     assert effective_value(analysis.derived, rule, "rule_type") == "universal"
     assert effective_value(analysis.derived, rule, "log_start") == "no"
@@ -154,7 +154,7 @@ def test_unknown_versions_have_no_effective_values(version):
 def test_explicit_values_and_managed_sources_are_not_defaulted():
     reporter = PaloAltoSourceReporter()
     analysis = reporter.analyze_source(EFFECTIVE_VALUES_SOURCE)
-    assert effective_value(analysis.derived, analysis.config.security_rules[0], "log_end") is None
+    assert effective_value(analysis.derived, analysis.config.firewall.security_rules[0], "log_end") is None
     managed = reporter.analyze_source(_omitted_effective_source().replace("<devices>", '<template><entry name="managed"/></template><devices>'))
     assert not managed.derived.effective_values
 
@@ -162,6 +162,6 @@ def test_explicit_values_and_managed_sources_are_not_defaulted():
 def test_explicit_unparsed_leaf_is_not_treated_as_an_omission():
     analysis = PaloAltoSourceReporter().analyze_source(EFFECTIVE_VALUES_SOURCE)
     source = analysis.config.model_copy(deep=True)
-    source.security_rules[0].log_end = None
-    assert "log_end" in source.security_rules[0].explicit_fields
+    source.firewall.security_rules[0].log_end = None
+    assert "log_end" in source.firewall.security_rules[0].explicit_fields
     assert not any(row.field == "log_end" for row in derive_effective_values(source))

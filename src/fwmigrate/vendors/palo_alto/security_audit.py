@@ -20,15 +20,16 @@ from fwmigrate.analysis.security.exposure import (
 )
 from fwmigrate.analysis.objects.ip_match import weak_crypto_findings
 from .exposure_context import ExposureContext
-from .model.source import PANOSConfig
-from .source_model import PANOSDerivedViews, PANScope, pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
+from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope, pan_scope_identity
+from fwmigrate.vendors.palo_alto.source_model import PANOSDerivedViews
 from .vpn_inspector import build_paloalto_vpn_inspector
 
 _MGMT_PROTOCOLS = ("HTTP", "HTTPS", "SSH")
 _PA_PORT_MAP = {"HTTP": 80, "HTTPS": 443, "SSH": 22}
 
 
-def _scope_label(scope: PANScope | None) -> str:
+def _scope_label(scope: PANSourceScope | None) -> str:
     return pan_scope_identity(scope) if scope else "shared"
 
 
@@ -52,7 +53,7 @@ def inspect_paloalto_certificates(
     """Inspect public X.509 PEM certificates and XML validity metadata from PANOSConfig."""
     now_dt = now or datetime.now(timezone.utc)
     rows: list[dict[str, Any]] = []
-    for cert in config.certificates:
+    for cert in config.certificates.certificates:
         scope_text = _scope_label(cert.scope)
         if cert.public_key:
             parsed = parse_pem_certificate(cert.public_key, now=now_dt)
@@ -113,7 +114,7 @@ def find_paloalto_exposure(
     """Detect public management interface (MGT) and dataplane interface exposures."""
     findings: list[dict[str, Any]] = []
 
-    for sys_cfg in config.system_settings:
+    for sys_cfg in config.system.system_settings:
         mgt_ips = [bare_ip(ip) for ip in (sys_cfg.ip_address, sys_cfg.ipv6_address) if is_public_ip(ip)]
         if not mgt_ips:
             continue
@@ -145,7 +146,7 @@ def find_paloalto_exposure(
 
     # Resolve profiles within their actual source scope, including disabled profiles.
     profile_map: dict[tuple[str, str], list[Any]] = {}
-    for prof in config.management_profiles:
+    for prof in config.network.management_profiles:
         if prof.name:
             profile_map.setdefault((_scope_label(prof.scope), prof.name), []).append(prof)
     if not profile_map:
@@ -221,11 +222,11 @@ def evaluate_paloalto_posture(
     )
     has_bgp = any(
         _is_yes(vr.bgp.enable)
-        for vr in config.virtual_routers
+        for vr in config.routing.virtual_routers
         if vr.bgp is not None
     ) or any(
         _is_yes(bgp.get("enable"))
-        for lr in config.logical_routers
+        for lr in config.routing.logical_routers
         for vrf in (lr.vrfs or ())
         if isinstance(bgp := (vrf.routing_protocol or {}).get("bgp"), dict)
     )
@@ -237,17 +238,17 @@ def evaluate_paloalto_posture(
         for topo in derived.interface_topology
     ) or any(
         is_public_ip(sys_cfg.ip_address) or is_public_ip(sys_cfg.ipv6_address)
-        for sys_cfg in config.system_settings
+        for sys_cfg in config.system.system_settings
     )
 
     has_public_vpn = any(
         is_public_ip(gw.peer_address)
-        for gw in config.ike_gateways
+        for gw in config.vpn.ike_gateways
     )
 
     has_outbound_nat = any(
         not _is_yes(rule.disabled) and rule.source_translation is not None
-        for rule in config.nat_rules
+        for rule in config.nat.rules
     )
 
     signals: list[str] = []
@@ -272,7 +273,7 @@ def evaluate_paloalto_posture(
         internet = "Internal / Air-Gapped"
 
     internet_sub = ", ".join(signals[:4]) if signals else "No default route, public interface IP, or source NAT"
-    syslog_count = len(config.syslog_server_profiles)
+    syslog_count = len(config.logging.syslog_server_profiles)
     disk = "Yes (PAN-OS Local Disk)"
     disk_sub = (
         f"Local disk + {syslog_count} Syslog profile(s)"
@@ -319,7 +320,7 @@ def analyze_paloalto_hygiene(
             if cleaned:
                 referenced.add(cleaned)
 
-    for rule in config.security_rules:
+    for rule in config.firewall.security_rules:
         _ref_many(rule.source)
         _ref_many(rule.destination)
         _ref_many(rule.service)
@@ -328,7 +329,7 @@ def analyze_paloalto_hygiene(
             referenced.add(sched)
             used_schedules.add(sched)
 
-    for nat in config.nat_rules:
+    for nat in config.nat.rules:
         _ref_many(nat.source)
         _ref_many(nat.destination)
         if nat.service:
@@ -342,38 +343,38 @@ def analyze_paloalto_hygiene(
         if nat.dynamic_destination_translation is not None:
             _ref_many(nat.dynamic_destination_translation.translated_addresses)
 
-    for rule in (*config.pbf_rules, *config.decryption_rules, *config.qos_rules, *config.authentication_rules, *config.dos_rules):
+    for rule in (*config.routing.pbf_rules, *config.firewall.decryption_rules, *config.firewall.qos_rules, *config.firewall.authentication_rules, *config.firewall.dos_rules):
         _ref_many(getattr(rule, "source", None))
         _ref_many(getattr(rule, "destination", None))
         _ref_many(getattr(rule, "service", None))
         if getattr(rule, "schedule", None):
             referenced.add(rule.schedule.strip())
 
-    for rule in config.app_override_rules:
+    for rule in config.firewall.app_override_rules:
         _ref_many(rule.source)
         _ref_many(rule.destination)
 
-    for grp in config.address_groups:
+    for grp in config.objects.address_groups:
         _ref_many(grp.static_members)
-    for sgrp in config.service_groups:
+    for sgrp in config.objects.service_groups:
         _ref_many(sgrp.members)
 
     unused_objects: list[dict[str, str]] = []
-    for addr in config.addresses:
+    for addr in config.objects.addresses:
         if not addr.name or addr.name in referenced:
             continue
         kind = "IP Netmask" if addr.ip_netmask else ("IP Range" if addr.ip_range else ("FQDN" if addr.fqdn else "Address"))
         val = addr.ip_netmask or addr.ip_range or addr.fqdn or addr.ip_wildcard or "-"
         unused_objects.append({"category": f"Address ({kind})", "name": addr.name, "scope": _scope_label(addr.scope), "value": val})
 
-    for grp in config.address_groups:
+    for grp in config.objects.address_groups:
         if not grp.name or grp.name in referenced:
             continue
         kind = "Dynamic" if grp.dynamic_filter else "Static"
         val = grp.dynamic_filter or ", ".join(grp.static_members or ()) or "-"
         unused_objects.append({"category": f"Address Group ({kind})", "name": grp.name, "scope": _scope_label(grp.scope), "value": val})
 
-    for svc in config.services:
+    for svc in config.objects.services:
         if not svc.name or svc.name.lower() in {"any", "application-default"} or svc.name in referenced:
             continue
         proto_parts = []
@@ -385,7 +386,7 @@ def analyze_paloalto_hygiene(
             proto_parts.append(f"sctp/{svc.sctp.port}")
         unused_objects.append({"category": "Custom Service", "name": svc.name, "scope": _scope_label(svc.scope), "value": ", ".join(proto_parts) or "-"})
 
-    for sgrp in config.service_groups:
+    for sgrp in config.objects.service_groups:
         if not sgrp.name or sgrp.name in referenced:
             continue
         unused_objects.append({"category": "Service Group", "name": sgrp.name, "scope": _scope_label(sgrp.scope), "value": ", ".join(sgrp.members or ()) or "-"})
@@ -393,7 +394,7 @@ def analyze_paloalto_hygiene(
     hygiene_issues: list[dict[str, str]] = []
     disabled_count = broad_count = extra_count = 0
 
-    for rule in config.security_rules:
+    for rule in config.firewall.security_rules:
         rname = f"{rule.name or '-'} ({_scope_label(rule.scope)})"
         zones_detail = f"{', '.join(rule.from_zones or ())} → {', '.join(rule.to_zones or ())}"
         if _is_yes(rule.disabled):
@@ -426,7 +427,7 @@ def analyze_paloalto_hygiene(
                     }
                 )
 
-    for sched in config.schedules:
+    for sched in config.objects.schedules:
         if not sched.non_recurring:
             continue
         end_dt = _parse_pa_onetime_end(sched.non_recurring)
@@ -465,7 +466,7 @@ def run_paloalto_quick_audit(
     no_profile: list[str] = []
     disabled_rules: list[str] = []
 
-    for rule in config.security_rules:
+    for rule in config.firewall.security_rules:
         rname = rule.name or "-"
         if _is_yes(rule.disabled):
             disabled_rules.append(rname)
@@ -484,17 +485,17 @@ def run_paloalto_quick_audit(
 
     weak_vpn_high: list[str] = []
     weak_vpn_med: list[str] = []
-    for gw in config.ike_gateways:
+    for gw in config.vpn.ike_gateways:
         if str(gw.ike_version or "").strip().lower() == "ikev1":
             weak_vpn_med.append(f"GW {gw.name or '-'} (IKEv1)")
-    for prof in config.ike_crypto_profiles:
+    for prof in config.vpn.ike_crypto_profiles:
         weak_algos = weak_crypto_findings([*(prof.encryption_algorithms or ()), *(prof.authentication_algorithms or ())])
         if weak_algos:
             weak_vpn_high.append(f"IKE {prof.name or '-'} ({', '.join(weak_algos)})")
         weak_dh = weak_crypto_findings((), prof.dh_groups or ())
         if weak_dh:
             weak_vpn_med.append(f"IKE {prof.name or '-'} ({', '.join(weak_dh)})")
-    for prof in config.ipsec_crypto_profiles:
+    for prof in config.vpn.ipsec_crypto_profiles:
         weak_algos = weak_crypto_findings([*(prof.esp_encryption or ()), *(prof.esp_authentication or ()), *(prof.ah_authentication or ())])
         if weak_algos:
             weak_vpn_high.append(f"IPSec {prof.name or '-'} ({', '.join(weak_algos)})")
@@ -511,15 +512,15 @@ def run_paloalto_quick_audit(
     mgt_unrestricted = any(
         bool(sys_cfg.ip_address and str(sys_cfg.ip_address).strip() not in {"-", "Unknown"})
         and not _permitted_is_restricted(sys_cfg.permitted_ip)
-        for sys_cfg in config.system_settings
+        for sys_cfg in config.system.system_settings
     )
-    pwd_comp_disabled = bool(config.password_complexities) and any(
+    pwd_comp_disabled = bool(config.system.password_complexities) and any(
         not _is_yes(pc.enabled) and str(pc.enabled or "").strip().lower() != "enable"
-        for pc in config.password_complexities
+        for pc in config.system.password_complexities
     )
 
     has_global_lockout = False
-    for setup in config.device_setup_settings:
+    for setup in config.system.device_setup_settings:
         mgmt = setup.management if isinstance(setup.management, dict) else {}
         lockout_cfg = mgmt.get("admin-lockout") if isinstance(mgmt, dict) else None
         if isinstance(lockout_cfg, dict):
@@ -530,13 +531,13 @@ def run_paloalto_quick_audit(
 
     has_prof_lockout = any(
         str((prof.lockout or {}).get("failed-attempts") or "").strip() not in {"", "-", "0"}
-        for prof in config.authentication_profiles
+        for prof in config.identity.authentication_profiles
     )
-    lockout_missing = bool(config.device_setup_settings or config.administrators) and not has_global_lockout and not has_prof_lockout
+    lockout_missing = bool(config.system.device_setup_settings or config.system.administrators) and not has_global_lockout and not has_prof_lockout
 
     super_local_no_auth = [
         admin.name or "-"
-        for admin in config.administrators
+        for admin in config.system.administrators
         if str(admin.built_in_role or "").strip().lower() == "superuser"
         and not str(admin.authentication_profile or "").strip()
     ]

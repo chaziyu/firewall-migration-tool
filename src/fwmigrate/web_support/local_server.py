@@ -32,9 +32,12 @@ class LocalServer:
         self,
         primary: BaseWSGIServer,
         companion: BaseWSGIServer | None = None,
+        *,
+        on_shutdown: Any = None,
     ) -> None:
         self._primary = primary
         self._companion = companion
+        self._on_shutdown = on_shutdown
         self._lock = threading.Lock()
         self._closed = False
 
@@ -62,6 +65,11 @@ class LocalServer:
             if self._closed:
                 return
             self._closed = True
+        if callable(self._on_shutdown):
+            try:
+                self._on_shutdown()
+            except Exception:
+                pass
         for srv in (self._primary, self._companion):
             if srv is None:
                 continue
@@ -73,6 +81,40 @@ class LocalServer:
                 srv.server_close()
             except Exception:
                 pass
+
+
+def _start_maintenance_timer(app: Any, stop: threading.Event, interval_seconds: float = 300.0) -> threading.Thread:
+    """Periodically reclaim expired/orphaned temporary resources while Local Web stays open."""
+
+    def _run() -> None:
+        from fwmigrate.application.source.cisco_ftd.fmc.backup.workspace import cleanup_stale_upload_dirs
+        from fwmigrate.web_support.update_service import cleanup_update_staging
+
+        ttl_hours = float(app.config.get("TSF_SESSION_TTL_HOURS", 6)) if hasattr(app, "config") else 6.0
+        # Initial bounded recovery on startup without blocking bind.
+        try:
+            tsf_manager = app.extensions.get("tsf_session_manager") if hasattr(app, "extensions") else None
+            if tsf_manager is not None:
+                tsf_manager.recover_orphans(max_age_hours=0.0)
+            cleanup_stale_upload_dirs(max_age_seconds=0)
+            cleanup_update_staging()
+        except Exception:
+            pass
+        while not stop.wait(interval_seconds):
+            try:
+                tsf_manager = app.extensions.get("tsf_session_manager") if hasattr(app, "extensions") else None
+                if tsf_manager is not None:
+                    tsf_manager.recover_orphans(max_age_hours=ttl_hours)
+                backup_workspace = app.extensions.get("fmc_backup_workspace") if hasattr(app, "extensions") else None
+                if backup_workspace is not None:
+                    backup_workspace.expire_if_needed()
+                cleanup_stale_upload_dirs()
+            except Exception:
+                pass
+
+    thread = threading.Thread(target=_run, name="fwmigrate-temp-maintenance", daemon=True)
+    thread.start()
+    return thread
 
 
 def create_local_server(
@@ -103,17 +145,29 @@ def create_local_server(
             )
         except OSError:
             companion = None
-    return LocalServer(primary, companion)
+
+    def _cleanup_on_shutdown() -> None:
+        try:
+            from fwmigrate.web import clear_app_temporary_state
+
+            clear_app_temporary_state(app)
+        except Exception:
+            pass
+
+    return LocalServer(primary, companion, on_shutdown=_cleanup_on_shutdown)
 
 
 def run_local_server(app: Any, host: str = "127.0.0.1", port: int = 5000) -> None:
     """Create and run the local HTTP/1.1 server until interrupted."""
+    stop = threading.Event()
     server = create_local_server(app, host=host, port=port)
+    _start_maintenance_timer(app, stop)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        stop.set()
         server.shutdown()
 
 

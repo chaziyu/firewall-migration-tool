@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Iterator, Sequence
 
 
-from ...report_values import credential_presence
+from ...reporting.vpn import credential_presence
 from ..excel_common import (
     _add_analysis_status,
     _additional_settings,
@@ -229,9 +229,12 @@ def _policy_vpn_phase2_rows(context: _ExcelContext, headers: Sequence[str]) -> I
     return
 
 def _ssl_settings_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    from ...transform.ssl_vpn import build_ssl_vpn_observations
+    from ...transform.vpn.ssl_vpn import build_ssl_vpn_observations
 
-    analysis, _ = build_ssl_vpn_observations(context.config, context.extracted.source_metadata.fortios_version)
+    analysis, _ = build_ssl_vpn_observations(
+        context.config, context.extracted.source_metadata.fortios_version,
+        context=context.derived.transformation_context,
+    )
     rows = _model_rows(
         context,
         context.config.vpn.ssl_vpn_settings,
@@ -300,9 +303,12 @@ def _ssl_client_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator
     }, domains=("ssl_vpn_client",))
 
 def _ssl_portal_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    from ...transform.ssl_vpn import build_ssl_vpn_observations
+    from ...transform.vpn.ssl_vpn import build_ssl_vpn_observations
 
-    _, analysis = build_ssl_vpn_observations(context.config, context.extracted.source_metadata.fortios_version)
+    _, analysis = build_ssl_vpn_observations(
+        context.config, context.extracted.source_metadata.fortios_version,
+        context=context.derived.transformation_context,
+    )
     rows = _model_rows(
         context,
         context.config.vpn.ssl_vpn_portals,

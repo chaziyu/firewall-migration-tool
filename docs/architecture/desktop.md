@@ -10,7 +10,7 @@
   - Windows installer: `scripts/installer/FirewallMigrationTool.iss`
 - Startup benchmark and trace utilities live in `scripts/benchmarks/benchmark_desktop_startup.py` and `scripts/startup_trace.py`.
 
-See [desktop release procedure](../deployment/desktop_release.md) for build and signing details. Historical measurements and unresolved packaged-runtime acceptance work are recorded in [desktop performance](../archive/desktop_performance.md).
+See [desktop release procedure](../deployment/desktop_release.md) for build and signing details, and [current limitations](../limitations.md#desktop-runtime-and-packaging) for unresolved packaged-runtime acceptance work.
 
 ## Native desktop acceptance
 
@@ -35,7 +35,6 @@ See [desktop release procedure](../deployment/desktop_release.md) for build and 
 - Native bridge names remain in `scripts/native_launcher/webview/` and the
   frontend desktop bridge and its tests.
 - Architecture and tooling tests guard the server entry point and desktop boundaries.
-  Historical performance records remain under `docs/archive/`.
 
 
 ## Selective Nuitka compilation

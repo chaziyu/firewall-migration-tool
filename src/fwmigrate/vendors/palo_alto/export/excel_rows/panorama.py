@@ -9,7 +9,7 @@ from .shared import _PANExcelContext, _base, _text
 
 
 def _panorama_scope_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
-    for item in context.config.panorama_scopes:
+    for item in context.config.panorama.scopes:
         row = _base(context, item, "panorama-scope")
         devices = [device.model_dump(mode="json", exclude_none=True) for device in item.devices] if item.devices is not None else None
         row.update({

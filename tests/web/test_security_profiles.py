@@ -1,4 +1,4 @@
-﻿"""Synthetic source-to-drawer contracts for configured profile usage."""
+"""Synthetic source-to-drawer contracts for configured profile usage."""
 
 import io
 
@@ -140,21 +140,27 @@ def test_fortigate_duplicate_and_vdom_scope_do_not_cross_link():
 
 def test_pan_device_group_direct_and_dos_rule():
     from fwmigrate.source_reporting.security_profiles import profile_projection
-    from fwmigrate.vendors.palo_alto.model.extended_sections import PANDoSProtectionProfile, PANDoSRule
-    from fwmigrate.vendors.palo_alto.model.policy import PANProfileSetting, PANSecurityRule
-    from fwmigrate.vendors.palo_alto.model.security_profile import PANVulnerabilityProfile
-    from fwmigrate.vendors.palo_alto.model.source import PANOSConfig
-    from fwmigrate.vendors.palo_alto.native import build_derived_views
-    from fwmigrate.vendors.palo_alto.source_model import PANScope
+    from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope
+    from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
+    from fwmigrate.vendors.palo_alto.model.firewall.config import PANFirewallConfig
+    from fwmigrate.vendors.palo_alto.model.firewall.dos import PANDoSRule
+    from fwmigrate.vendors.palo_alto.model.firewall.security_rule import PANProfileSetting, PANSecurityRule
+    from fwmigrate.vendors.palo_alto.model.security.config import PANSecurityConfig
+    from fwmigrate.vendors.palo_alto.model.security.profiles import PANDoSProtectionProfile, PANVulnerabilityProfile
+    from fwmigrate.vendors.palo_alto.pipeline import build_derived_views
 
-    scopes = [PANScope(kind="device-group", name=name) for name in ("office", "other")]
+    scopes = [PANSourceScope(kind="device-group", name=name) for name in ("office", "other")]
     config = PANOSConfig(
         scopes=scopes,
-        vulnerability_profiles=[PANVulnerabilityProfile(name="same", scope=s, source_path="profiles/vulnerability") for s in scopes],
-        security_rules=[PANSecurityRule(name="one", scope=scopes[0], source_path="security",
-                                        profile_setting=PANProfileSetting(profiles={"vulnerability": ["same"]}))],
-        dos_protection_profiles=[PANDoSProtectionProfile(name="protect", scope=scopes[0], source_path="profiles/dos")],
-        dos_rules=[PANDoSRule(name="two", protection={"aggregate": {"profile": "protect"}}, scope=scopes[0], source_path="dos")],
+        security=PANSecurityConfig(
+            vulnerability_profiles=[PANVulnerabilityProfile(name="same", scope=s, source_path="profiles/vulnerability") for s in scopes],
+            dos_protection_profiles=[PANDoSProtectionProfile(name="protect", scope=scopes[0], source_path="profiles/dos")],
+        ),
+        firewall=PANFirewallConfig(
+            security_rules=[PANSecurityRule(name="one", scope=scopes[0], source_path="security",
+                                            profile_setting=PANProfileSetting(profiles={"vulnerability": ["same"]}))],
+            dos_rules=[PANDoSRule(name="two", protection={"aggregate": {"profile": "protect"}}, scope=scopes[0], source_path="dos")],
+        ),
     )
     derived = build_derived_views(config)
     rows = profile_projection("palo_alto", config, derived)

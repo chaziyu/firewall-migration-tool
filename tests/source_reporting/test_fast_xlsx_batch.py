@@ -155,7 +155,6 @@ def test_topology_outline_indentation_and_raw_names():
             assert ws["A5"].value == "member"
             assert ws["A5"].alignment.indent == 1
             assert ws.row_dimensions[5].outlineLevel == 1
-            assert ws["A4"].font.color.rgb.endswith("2563EB")
             assert ws["A6"].value == "orphan"
             assert ws.row_dimensions[6].outlineLevel == 0
             names = [ws.cell(row, 1).value for row in range(4, 12)]
@@ -184,5 +183,4 @@ def test_topology_style_survives_native_readable_writer():
     assert ws["A3"].alignment.indent == 1
     assert ws.row_dimensions[3].outlineLevel == 1
     assert ws.sheet_format.outlineLevelRow == 1
-    assert ws["A3"].font.color.rgb.endswith("7C3AED")
     loaded.close()

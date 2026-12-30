@@ -12,10 +12,10 @@ def test_vpn_xml_reaches_typed_gateways_profiles_and_tunnels():
       </ipsec>
     </network></shared></config>""")
 
-    gateway = config.ike_gateways[0]
-    ike_profile = config.ike_crypto_profiles[0]
-    ipsec_profile = config.ipsec_crypto_profiles[0]
-    tunnel = config.ipsec_tunnels[0]
+    gateway = config.vpn.ike_gateways[0]
+    ike_profile = config.vpn.ike_crypto_profiles[0]
+    ipsec_profile = config.vpn.ipsec_crypto_profiles[0]
+    tunnel = config.vpn.ipsec_tunnels[0]
     assert gateway.name == "gw1"
     assert gateway.peer_address == "198.51.100.1"
     assert ike_profile.name == "ike-strong"
@@ -41,7 +41,7 @@ def test_disabled_ipsec_interface_reference_is_warning_for_exact_scoped_owner():
     issues = [issue for issue in analysis.validation.issues if issue.domain == "reference" and issue.field == "tunnel_interface"]
     severities = {issue.source_name: issue.severity for issue in issues}
 
-    assert [item.disabled for item in analysis.config.ipsec_tunnels] == ["yes", "no", None]
+    assert [item.disabled for item in analysis.config.vpn.ipsec_tunnels] == ["yes", "no", None]
     assert severities == {"shared-name": "error", "omitted": "error"}
     assert next(issue for issue in issues if issue.source_scope.device_name == "fw-a").severity == "warning"
     assert next(issue for issue in issues if issue.source_scope.device_name == "fw-b" and issue.source_name == "shared-name").severity == "error"
@@ -54,7 +54,7 @@ def test_ike_crypto_hash_alias_keeps_authentication_compatibility_and_conflicts(
       <entry name='empty'><authentication/></entry>
       <entry name='conflict'><authentication><member>sha256</member></authentication><hash><member>sha1</member></hash></entry>
     </ike-crypto-profiles></crypto-profiles></ike></network></shared></config>"""
-    profiles = {item.name: item for item in build_panos_config(source).ike_crypto_profiles}
+    profiles = {item.name: item for item in build_panos_config(source).vpn.ike_crypto_profiles}
 
     assert profiles["hash-only"].authentication_algorithms == ["sha256", "sha384"]
     assert "authentication_algorithms" in profiles["hash-only"].explicit_fields
@@ -75,7 +75,7 @@ def test_ipsec_proxy_ids_extract_both_auto_key_families_without_manual_secrets()
     </entry></ipsec></network></shared></config>"""
     config = build_panos_config(source)
 
-    tunnel = config.ipsec_tunnels[0]
+    tunnel = config.vpn.ipsec_tunnels[0]
     v4, v6 = tunnel.proxy_ids
     assert tunnel.manual_key_configured is True
     assert (v4.address_family, v4.local, v4.remote, v4.protocol, v4.protocol_number, v4.local_port, v4.remote_port) == ("ipv4", "10.0.0.0/24", "10.1.0.0/24", "tcp", "6", "443", "8443")
@@ -85,14 +85,14 @@ def test_ipsec_proxy_ids_extract_both_auto_key_families_without_manual_secrets()
 
 def test_vpn_unknown_source_is_retained_separately():
     config = build_panos_config("<config><shared><network><ipsec><entry name='vpn'><future-setting>retain-me</future-setting></entry></ipsec></network></shared></config>")
-    assert config.ipsec_tunnels[0].raw_extra["future-setting"] == "retain-me"
+    assert config.vpn.ipsec_tunnels[0].raw_extra["future-setting"] == "retain-me"
 
 
 def test_missing_manual_key_stays_unconfigured_and_proxy_family_is_structural():
     config = build_panos_config("""<config><shared><network><ipsec><entry name='vpn'>
       <auto-key><proxy-id><entry name='v4'/></proxy-id><proxy-id-v6><entry name='v6'/></proxy-id-v6></auto-key>
     </entry></ipsec></network></shared></config>""")
-    tunnel = config.ipsec_tunnels[0]
+    tunnel = config.vpn.ipsec_tunnels[0]
     assert tunnel.manual_key_configured is None
     assert "manual_key_configured" not in tunnel.explicit_fields
     assert [(item.address_family, "address_family" in item.explicit_fields) for item in tunnel.proxy_ids] == [("ipv4", False), ("ipv6", False)]
@@ -106,7 +106,7 @@ def test_reference_shaped_nested_proxy_protocol_and_auto_key_profile():
           <entry name='any'><protocol><any/></protocol></entry>
           <entry name='number'><protocol><number>47</number></protocol></entry></proxy-id>
       </auto-key></entry></ipsec></network></shared></config>""")
-    tunnel = config.ipsec_tunnels[0]
+    tunnel = config.vpn.ipsec_tunnels[0]
     assert tunnel.ipsec_crypto_profile == "ipsec-strong"
     assert "ipsec_crypto_profile" in tunnel.explicit_fields
     assert [(item.protocol, item.protocol_number, item.local_port, item.remote_port) for item in tunnel.proxy_ids] == [
@@ -122,7 +122,7 @@ def test_malformed_proxy_extraction_is_visible_and_does_not_hide_failure():
     config = build_panos_config("""<config><shared><network><ipsec><entry name='vpn'>
       <auto-key><proxy-id><entry name='proxy'><protocol><tcp><local-port><member>443</member></local-port></tcp></protocol></entry></proxy-id></auto-key>
     </entry></ipsec></network></shared></config>""")
-    assert config.ipsec_tunnels == []
+    assert config.vpn.ipsec_tunnels == []
     assert any(issue.source_name == "vpn" and issue.domain == "ipsec_tunnel" for issue in config.extraction_issues)
 
 
@@ -131,7 +131,7 @@ def test_ike_id_scalar_compatibility_and_unverified_subtree_preservation():
       <entry name='scalar'><local-id>vpn-id</local-id><peer-id>peer-id</peer-id></entry>
       <entry name='structured'><local-id><future-identifier-leaf>retain-id</future-identifier-leaf></local-id></entry>
     </gateway></ike></network></shared></config>""")
-    scalar, structured = config.ike_gateways
+    scalar, structured = config.vpn.ike_gateways
     assert scalar.local_id == "vpn-id" and scalar.peer_id == "peer-id"
     assert structured.local_id is None
     assert structured.raw_extra["local-id"]["future-identifier-leaf"] == "retain-id"
@@ -141,7 +141,7 @@ def test_manual_key_container_without_key_material_does_not_claim_configured():
     config = build_panos_config("""<config><shared><network><ipsec><entry name='vpn'>
       <manual-key><esp><encryption><algorithm>aes-256-cbc</algorithm></encryption></esp></manual-key>
     </entry></ipsec></network></shared></config>""")
-    tunnel = config.ipsec_tunnels[0]
+    tunnel = config.vpn.ipsec_tunnels[0]
     assert tunnel.manual_key_configured is None
     assert "manual_key_configured" not in tunnel.explicit_fields
 
@@ -155,8 +155,8 @@ def test_globalprotect_xml_reaches_typed_portal_and_gateway():
       <gateway><entry name='gateway-main'><tunnel-mode>yes</tunnel-mode><local-interface>ethernet1/1</local-interface><local-address>192.0.2.1</local-address><client-authentication><entry name='users'><operating-system>Windows</operating-system><authentication-profile>ldap</authentication-profile><auto-retrieve-passcode>yes</auto-retrieve-passcode><password>gateway-password</password></entry></client-authentication><remote-user-tunnel><entry name='tunnel'><ip-pools><member>pool-a</member></ip-pools><authentication-server-ip-pools><member>auth-pool</member></authentication-server-ip-pools><split-tunneling><include-domains><member>example.com</member></include-domains></split-tunneling><no-direct-access-to-local-network>yes</no-direct-access-to-local-network><retrieve-framed-ip>no</retrieve-framed-ip></entry></remote-user-tunnel></entry></gateway>
     </global-protect></network></shared></config>""")
 
-    portal = config.globalprotect_portals[0]
-    gateway = config.globalprotect_gateways[0]
+    portal = config.vpn.globalprotect_portals[0]
+    gateway = config.vpn.globalprotect_gateways[0]
     assert portal.name == "portal-main"
     assert portal.ssl_tls_service_profile == "ssl-profile"
     assert portal.certificate_profile == "portal-cert"
@@ -189,8 +189,8 @@ def test_selected_globalprotect_roots_and_nested_shapes_are_typed():
         <remote-user-tunnel-configs><entry name='remote'><authentication-server-ip-pool><member>auth-pool</member></authentication-server-ip-pool><retrieve-framed-ip-address>yes</retrieve-framed-ip-address><no-direct-access-to-local-network>no</no-direct-access-to-local-network><split-tunneling><include-domains><member>example.com</member></include-domains></split-tunneling></entry></remote-user-tunnel-configs>
       </entry></global-protect-gateway>
     </global-protect></shared></config>""")
-    portal, = config.globalprotect_portals
-    gateway, = config.globalprotect_gateways
+    portal, = config.vpn.globalprotect_portals
+    gateway, = config.vpn.globalprotect_gateways
     client = portal.client_configs[0]
     assert client.name == "managed" and client.internal_host_detection_ip == "10.0.0.20"
     assert client.agent_ui_settings["show-logout"] == "yes"
@@ -217,7 +217,7 @@ def test_globalprotect_explicit_empty_pool_lists_remain_empty():
         <ip-pools/><authentication-server-ip-pools/>
       </entry></remote-user-tunnel-configs>
     </entry></global-protect-gateway></global-protect></shared></config>""")
-    tunnel = config.globalprotect_gateways[0].remote_user_tunnels[0]
+    tunnel = config.vpn.globalprotect_gateways[0].remote_user_tunnels[0]
     assert tunnel.ip_pools == []
     assert tunnel.authentication_server_ip_pools == []
     assert {"ip_pools", "authentication_server_ip_pools"} <= tunnel.explicit_fields
@@ -235,11 +235,11 @@ def test_portal_nested_auth_binding_ssl_and_split_tunnel_include_domains_are_typ
       </entry></global-protect-gateway></global-protect>
       <authentication-sequence><entry name='auth-sequence'/></authentication-sequence>
     </shared></config>""")
-    portal = config.globalprotect_portals[0]
+    portal = config.vpn.globalprotect_portals[0]
     assert (portal.local_interface, portal.local_ip, portal.ssl_tls_service_profile) == ("ethernet1/1", "192.0.2.10", "portal-tls")
     assert portal.client_authentication[0].authentication_profile == "auth-sequence"
     assert portal.client_authentication[0].operating_system == "Windows"
     assert portal.raw_extra["portal-config"]["future-portal-setting"] == "retain"
-    tunnel = config.globalprotect_gateways[0].remote_user_tunnels[0]
+    tunnel = config.vpn.globalprotect_gateways[0].remote_user_tunnels[0]
     assert tunnel.split_tunnel_include_domains == ["corp.example", "apps.example"]
     assert tunnel.split_tunneling["include-domains"]["list"]["entry"][0]["@attributes"]["name"] == "corp.example"

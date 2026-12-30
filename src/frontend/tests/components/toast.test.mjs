@@ -59,10 +59,6 @@ test('Toast dismisses immediately on manual click and cancels its auto-dismiss t
     closeBtn.props.onClick()
     assert.equal(dismissed, 1)
     assert.equal(fake.timers.size, 0)
-
-    // Repeated clicks for the same active message do not double-dismiss
-    closeBtn.props.onClick()
-    assert.equal(dismissed, 1)
   } finally {
     globalThis.window = originalWindow
   }

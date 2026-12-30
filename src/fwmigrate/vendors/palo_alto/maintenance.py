@@ -8,7 +8,7 @@ from typing import Any
 from fwmigrate.analysis.maintenance.contracts import PM_LEGEND, PMChecklistRow
 from fwmigrate.analysis.maintenance.lifecycle import evaluate_paloalto_lifecycle
 from fwmigrate.analysis.maintenance.shared import is_yes, make_pm_row, summarize_pm_rows
-from .model.source import PANOSConfig
+from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
 from .security_audit import evaluate_paloalto_posture, find_paloalto_exposure
 from .source_model import PANOSDerivedViews
 
@@ -56,8 +56,8 @@ def evaluate_paloalto_pm_checklist(
     today: date | None = None,
 ) -> dict[str, Any]:
     """Evaluate the 10 config-verifiable Preventive Maintenance checks for Palo Alto."""
-    sys_cfg = config.system_settings[0] if config.system_settings else None
-    ha = config.ha_configs[0] if config.ha_configs else None
+    sys_cfg = config.system.system_settings[0] if config.system.system_settings else None
+    ha = config.system.ha_configs[0] if config.system.ha_configs else None
     hostname = str((sys_cfg.hostname if sys_cfg and sys_cfg.hostname else config.hostname) or "Unknown")
     sw_version = str(config.detail_version or config.source_version or "Unknown")
     timezone = str((sys_cfg.timezone if sys_cfg and sys_cfg.timezone else None) or "-")
@@ -90,8 +90,8 @@ def evaluate_paloalto_pm_checklist(
     )
 
     # 1.4 Firewall Port Monitoring
-    eth_ifs = [i for i in config.interfaces if i.interface_family == "ethernet"]
-    ae_ifs = [i for i in config.interfaces if i.interface_family == "aggregate-ethernet"]
+    eth_ifs = [i for i in config.network.interfaces if i.interface_family == "ethernet"]
+    ae_ifs = [i for i in config.network.interfaces if i.interface_family == "aggregate-ethernet"]
     active_eth = [i for i in eth_ifs if str(i.link_state or "").strip().lower() != "down"]
     rows.append(
         make_pm_row(
@@ -101,7 +101,7 @@ def evaluate_paloalto_pm_checklist(
             "Pass" if active_eth else "Warn",
             (
                 f"{len(active_eth)} active Ethernet interface(s) ({len(eth_ifs) - len(active_eth)} disabled), "
-                f"{len(ae_ifs)} AE interface(s), {len(config.zones)} zone(s)."
+                f"{len(ae_ifs)} AE interface(s), {len(config.network.zones)} zone(s)."
             ),
             "Verify physical link state in Network > Interfaces > Ethernet.",
         )
@@ -253,8 +253,8 @@ def evaluate_paloalto_pm_checklist(
         f"(receive_time geq '{three_months_ago} 00:00:00') and "
         "((severity eq critical) or (severity eq high) or (severity eq medium))"
     )
-    syslog_count = len(config.syslog_server_profiles)
-    log_fwd_count = len(config.log_forwarding_profiles)
+    syslog_count = len(config.logging.syslog_server_profiles)
+    log_fwd_count = len(config.logging.log_forwarding_profiles)
     rows.append(
         make_pm_row(
             "4.8",

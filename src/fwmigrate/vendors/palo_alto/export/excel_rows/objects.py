@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Iterator
 
 from ...identity import source_identity
-from ...address_semantics import address_report_values
+from ...transform.objects.address import address_report_values
 from fwmigrate.source_reporting.address_presentation import address_object_id
 
 from .shared import (
@@ -17,10 +17,10 @@ from .shared import (
 
 
 def _address_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
-    from ...relationships.address_interfaces import address_interface_associations
+    from ...relationships.associations import address_interface_associations
 
     interfaces = address_interface_associations(context.config)
-    for item in context.config.addresses:
+    for item in context.config.objects.addresses:
         metadata = address_report_values(item)
         row = _base(context, item, "address")
         row.update({"Type": metadata["type"], "Value": metadata["value"],
@@ -32,7 +32,7 @@ def _address_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
         yield row
 
 def _address_group_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
-    for item in context.config.address_groups:
+    for item in context.config.objects.address_groups:
         row = _base(context, item, "address-group")
         row["Object ID"] = address_object_id(("palo_alto", *source_identity(item)))
         row.update({"Group Type": "static" if item.static_members is not None else "dynamic" if item.dynamic_filter is not None else None,
@@ -40,7 +40,7 @@ def _address_group_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
         yield row
 
 def _service_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
-    for item in context.config.services:
+    for item in context.config.objects.services:
         protocols = [(name, value) for name, value in (("tcp", item.tcp), ("udp", item.udp), ("sctp", item.sctp)) if value is not None] or [(None, None)]
         for protocol, value in protocols:
             override = value.override if value else None
@@ -57,7 +57,7 @@ def _service_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
             yield row
 
 def _schedule_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
-    for item in context.config.schedules:
+    for item in context.config.objects.schedules:
         recurring = item.recurring
         row = _base(context, item, "schedule")
         row.update({"Schedule Type": "recurring" if recurring is not None else "non-recurring" if item.non_recurring is not None else None,

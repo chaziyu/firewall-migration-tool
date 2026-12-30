@@ -14,7 +14,8 @@ from ..relationships.references import ReferenceKind
 from ..relationships.references.internet_service import resolve_internet_service_name
 from ..relationships.references.resolver import resolve_scoped_reference
 from ..relationships.references.rules.firewall import resolve_proxy_address_refs
-from ..report_values import policy_decision, policy_nat_entries, policy_nat_review, policy_positions
+from ..reporting.firewall import policy_decision, policy_positions
+from ..reporting.nat import policy_nat_entries, policy_nat_review
 from ..transform.nat import nat_modes
 from ..validation.index import ValidationIssueIndex
 from .shared import _messages, _review, _source_details, _source_rows
@@ -93,7 +94,8 @@ def build_firewall_policy_rows(
     policies: list[dict[str, Any]] = []
     policy_details = _source_rows(config.firewall.firewall_policies, _POLICY_DETAIL_FIELDS)
     references = derived.references
-    modes = nat_modes(config, derived.effective_values)
+    modes = (derived.transformation_context.nat_modes
+             if derived.transformation_context is not None else nat_modes(config, derived.effective_values))
     for (item, position), row in zip(policy_positions(config.firewall.firewall_policies), policy_details):
         scope = item.vdom or "root"
         row["rule_order"] = position
@@ -133,7 +135,7 @@ def build_firewall_policy_rows(
         row["profile_protocol_options"] = item.profile_protocol_options
         row["per_ip_shaper"] = item.per_ip_shaper
         row["action"] = item.action
-        row.update(policy_decision(item))
+        row.update(policy_decision(item, derived.effective_values))
         row["nat"] = item.nat
         row["nat_mode"] = modes.get(scope, "Unverified")
         row["status"] = item.status
@@ -167,9 +169,10 @@ def build_policy_sections(
     issue_index: ValidationIssueIndex,
     *,
     defer_details: bool = False,
+    nat_data: tuple[Any, Any] | None = None,
 ) -> dict[str, Any]:
     """Build policy, security policy, NAT, shaping, DoS, and proxy policy sections."""
-    nat_data = policy_nat_entries(config, derived)
+    nat_data = nat_data if nat_data is not None else policy_nat_entries(config, derived)
     nat_counts, _ = nat_data
     policies = [] if defer_details else build_firewall_policy_rows(config, derived, issue_index, nat_data=nat_data)
 

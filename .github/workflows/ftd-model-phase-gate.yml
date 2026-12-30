@@ -59,7 +59,7 @@ jobs:
         run: |
           result=0
           for plane in rest tar fdm cli; do
-            python -m scripts.benchmarks.cisco_ftd_model_baseline --plane "$plane" --output "phase-a-evidence/$plane.json" --compare "docs/baselines/cisco_ftd_phase_a/$plane.json" || result=1
+            python -m scripts.benchmarks.cisco_ftd_model_baseline --plane "$plane" --output "phase-a-evidence/$plane.json" --compare "scripts/benchmarks/baselines/cisco_ftd_phase_a/$plane.json" || result=1
           done
           exit "$result"
       - name: Compare historical cross-vendor reporting baseline (diagnostic)

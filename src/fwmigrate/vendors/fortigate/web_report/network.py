@@ -25,7 +25,8 @@ from ..relationships.references.internet_service import resolve_internet_service
 from ..relationships.references.resolver import resolve_scoped_reference
 from ..relationships.references.rules.switching import resolve_switch_8021x_refs
 from ..relationships.topology.sdwan import resolve_sdwan_service_sla
-from ..report_values import sdwan_health_values, sdwan_member_values, sdwan_rule_values, sdwan_topology_rows
+from ..reporting.network import sdwan_health_values, sdwan_member_values, sdwan_rule_values
+from ..reporting.topology import sdwan_topology_rows
 from ..relationships.vip_consumers import vip_policy_references
 from ..transform.nat import nat_modes
 from ..validation.index import ValidationIssueIndex
@@ -222,7 +223,8 @@ def build_network_sections(
         ),
     )
     vip_references = vip_policy_references(config, derived.references)
-    modes = nat_modes(config, derived.effective_values)
+    modes = (derived.transformation_context.nat_modes
+             if derived.transformation_context is not None else nat_modes(config, derived.effective_values))
     for i, (item, row) in enumerate(zip(vip_items, vip_rows)):
         row["object_id"] = fortigate_owner_id("vips", item, i)
         scope = item.vdom or "root"

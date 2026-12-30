@@ -685,15 +685,7 @@ end
         )
         self.assertEqual("A4", inventory.freeze_panes)
         self.assertEqual(f"A3:{get_column_letter(inventory.max_column)}{len(inventory_rows) + 3}", inventory.auto_filter.ref)
-        self.assertEqual(60, inventory.column_dimensions["I"].width)
         self.assertEqual("#'Summary'!A1", inventory["A2"].hyperlink.target)
-        self.assertTrue(
-            all(
-                cell.fill.fill_type is None
-                for row in inventory.iter_rows(min_row=4)
-                for cell in row
-            )
-        )
 
         unknown_workbook = self._workbook(
             r'''

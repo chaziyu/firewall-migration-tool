@@ -1,23 +1,23 @@
 from tests.support.analysis import read_fixture
 
-from fwmigrate.vendors.palo_alto.model import PANVirtualRouter
-from fwmigrate.vendors.palo_alto.native import build_derived_views
+from fwmigrate.vendors.palo_alto.model.routing.virtual_router import PANVirtualRouter
+from fwmigrate.vendors.palo_alto.pipeline import build_derived_views
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
 
 
 def test_virtual_logical_and_dynamic_routing_are_extracted_from_source():
     config = build_panos_config(read_fixture("palo_alto/dynamic_routing.xml"))
-    routers = {item.name: item for item in config.virtual_routers}
+    routers = {item.name: item for item in config.routing.virtual_routers}
 
     assert routers["vr-a"].bgp.router_id == "10.0.0.1"
     assert routers["vr-a"].bgp.peer_groups[0].peers[0].peer_as == "65002"
     assert routers["vr-a"].ospf.areas[0].interfaces[0].metric == "10"
     assert routers["vr-a"].rip.interfaces[0].name == "ethernet1/4"
     assert routers["vr-b"].bgp.enable is None
-    assert config.logical_routers[0].vrfs[0].routing_protocol["bgp"]["router-id"] == "10.255.0.1"
+    assert config.routing.logical_routers[0].vrfs[0].routing_protocol["bgp"]["router-id"] == "10.255.0.1"
 
     integrated = build_panos_config(read_fixture("palo_alto/integrated_firewall.xml"))
-    assert integrated.virtual_routers[0].static_routes[0].destination == "0.0.0.0/0"
+    assert integrated.routing.virtual_routers[0].static_routes[0].destination == "0.0.0.0/0"
 
 
 def test_routing_contract_preserves_explicit_state_scope_inventory_and_redaction(assert_source_contract):
@@ -28,7 +28,7 @@ def test_routing_contract_preserves_explicit_state_scope_inventory_and_redaction
           <entry name='missing'/>
         </virtual-router></network></entry></devices></config>"""
     )
-    explicit, missing = config.virtual_routers
+    explicit, missing = config.routing.virtual_routers
     peer = explicit.bgp.peer_groups[0].peers[0]
 
     assert isinstance(explicit, PANVirtualRouter)
@@ -57,7 +57,7 @@ def test_bgp_policy_prefixes_and_redistribution_filters_are_typed_in_source_orde
         <export><rules/></export>
       </policy></bgp><redist-profile><entry name='redist'><filter><type><member>connect</member></type><interface><member>ethernet1/1</member></interface><destination><member>198.51.100.0/24</member></destination><future-filter>retain-filter</future-filter></filter><priority>10</priority><action>redist</action></entry></redist-profile></protocol>
     </entry></virtual-router></network></shared></config>""")
-    router = config.virtual_routers[0]
+    router = config.routing.virtual_routers[0]
     first, second = router.bgp.import_rules
 
     assert [item.name for item in router.bgp.import_rules] == ["import-first", "import-second"]
@@ -91,7 +91,7 @@ def test_ospf_ranges_defaults_and_export_rules_preserve_state_for_ospf_and_ospfv
         </ospf>
         <ospfv3><area><entry name='0.0.0.1'><range/></entry></area><export-rules/></ospfv3>
       </protocol></entry></virtual-router></network></entry></devices></config>""")
-    ospf, ospfv3 = config.virtual_routers[0].ospf, config.virtual_routers[0].ospfv3
+    ospf, ospfv3 = config.routing.virtual_routers[0].ospf, config.routing.virtual_routers[0].ospfv3
 
     assert [(item.prefix, item.advertise) for item in ospf.areas[0].ranges] == [
         ("10.0.0.0/8", "yes"), ("172.16.0.0/12", "no")]
@@ -105,7 +105,7 @@ def test_ospf_ranges_defaults_and_export_rules_preserve_state_for_ospf_and_ospfv
     assert ospfv3.export_rules == []
     absent = build_panos_config("""<config><shared><network><virtual-router><entry name='vr'>
       <protocol><ospf><area><entry name='0.0.0.0'/></area></ospf></protocol>
-    </entry></virtual-router></network></shared></config>""").virtual_routers[0].ospf
+    </entry></virtual-router></network></shared></config>""").routing.virtual_routers[0].ospf
     assert absent.areas[0].ranges is None and absent.export_rules is None
 
 
@@ -119,8 +119,8 @@ def test_router_kind_route_fields_and_missing_values_are_source_faithful():
       </static-route></ip></routing-table></entry></vrf></entry></logical-router>
     </network></shared></config>""")
 
-    virtual_router = config.virtual_routers[0]
-    logical_router = config.logical_routers[0]
+    virtual_router = config.routing.virtual_routers[0]
+    logical_router = config.routing.logical_routers[0]
     vr_route = virtual_router.static_routes[0]
     lr_route = logical_router.vrfs[0].static_routes[0]
     assert virtual_router.name == "vr-main" and logical_router.name == "lr-main"
@@ -150,8 +150,8 @@ def test_ipv6_static_routes_are_typed_with_inventory_order_and_without_duplicate
       </static-route></ipv6></routing-table></entry></vrf></entry></logical-router>
     </network></shared></config>""")
 
-    vr = config.virtual_routers[0]
-    lr = config.logical_routers[0]
+    vr = config.routing.virtual_routers[0]
+    lr = config.routing.logical_routers[0]
     assert [(route.name, route.address_family) for route in vr.static_routes] == [
         ("v4-route", "ipv4"), ("v6-route", "ipv6")
     ]
@@ -175,7 +175,7 @@ def test_bgp_redistribution_rules_and_profile_filters_preserve_nested_source():
       <redist-profile><entry name='profile-a'><priority>1</priority><action> redist </action><filter><routing-table><unicast><match><entry name='path'><community><member>65100:1</member></community></entry></match></unicast></routing-table></filter></entry></redist-profile>
     </entry></virtual-router></network></entry></devices></config>""")
 
-    router = config.virtual_routers[0]
+    router = config.routing.virtual_routers[0]
     assert router.bgp.redistribution_rules == ["static", "connected"]
     rules = router.bgp.raw_extra["redist-rules"]["entry"]
     assert [item["@attributes"]["name"] for item in rules] == ["static", "connected"]
@@ -195,8 +195,8 @@ def test_sdwan_xml_reaches_typed_profiles_and_rules():
       </entry></rules>
     </sdwan></network></shared></config>""")
 
-    profile = config.sdwan_interface_profiles[0]
-    rule = config.sdwan_rules[0]
+    profile = config.network.sdwan_interface_profiles[0]
+    rule = config.network.sdwan_rules[0]
     assert profile.name == "wan-primary"
     assert profile.link_tag == "primary"
     assert profile.link_type == "ethernet"
@@ -211,9 +211,9 @@ def test_sdwan_links_and_interface_bindings_reach_existing_typed_models():
     </sdwan></network></shared><devices><entry name='fw'><network><interface><ethernet><entry name='ethernet1/1'><layer3><sdwan-link-settings><enable>yes</enable><ipv6-enable>no</ipv6-enable><sdwan-interface-profile>wan-primary</sdwan-interface-profile><upstream-nat><enable>yes</enable></upstream-nat></sdwan-link-settings><units><entry name='ethernet1/1.10'><sdwan-link-settings><enable>yes</enable><ipv6-enable>yes</ipv6-enable><sdwan-interface-profile>wan-sub</sdwan-interface-profile><upstream-nat>no</upstream-nat></sdwan-link-settings></entry></units></layer3></entry></ethernet></interface></network></entry></devices></config>"""
     config = build_panos_config(source)
 
-    profile = config.sdwan_traffic_distribution_profiles[0]
-    interface = config.interfaces[0]
-    unit = config.interface_units[0]
+    profile = config.network.sdwan_traffic_distribution_profiles[0]
+    interface = config.network.interfaces[0]
+    unit = config.network.interface_units[0]
     assert profile.distribution_mode == "weighted"
     assert [(link.link_tag, link.weight) for link in profile.links] == [("primary", "80"), ("backup", "20")]
     assert profile.links[1].raw_extra["future-link-field"] == "retain-me"
@@ -227,7 +227,7 @@ def test_sdwan_missing_and_empty_links_preserve_source_presence():
     </traffic-distribution-profile>
     </sdwan></network></shared></config>""")
 
-    missing, empty = config.sdwan_traffic_distribution_profiles
+    missing, empty = config.network.sdwan_traffic_distribution_profiles
     assert missing.links is None
     assert "links" not in missing.explicit_fields
     assert empty.links == []
@@ -236,4 +236,4 @@ def test_sdwan_missing_and_empty_links_preserve_source_presence():
 
 def test_sdwan_unknown_source_is_retained_separately():
     config = build_panos_config("<config><shared><network><sdwan><rules><entry name='r'><future-setting>retain-me</future-setting></entry></rules></sdwan></network></shared></config>")
-    assert config.sdwan_rules[0].raw_extra["future-setting"] == "retain-me"
+    assert config.network.sdwan_rules[0].raw_extra["future-setting"] == "retain-me"

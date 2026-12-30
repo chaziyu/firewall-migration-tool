@@ -182,7 +182,7 @@ def test_source_appendix_does_not_repeat_nested_entry_evidence():
 def test_source_appendix_element_rows_match_legacy_xml_with_tail_and_carriage_return():
     from dataclasses import replace
     from fwmigrate.vendors.palo_alto.export.excel_rows import _PANExcelContext, _source_appendix_rows
-    from fwmigrate.vendors.palo_alto.source_model import PANSourceRecord
+    from fwmigrate.vendors.palo_alto.model.common.source_identity import PANSourceRecord
 
     source = """<config><shared><profiles><vulnerability>
       <entry name="same"><description>first&#13;second</description><empty/><rules><entry name="nested"><severity>high</severity></entry></rules></entry>

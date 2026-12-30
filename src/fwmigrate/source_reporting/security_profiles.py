@@ -103,13 +103,14 @@ def _fg_edges(index, owners):
 
 
 def _pan_edges(config, resolutions):
+    from fwmigrate.vendors.palo_alto.model.config import get_panos_collection
     targets = defaultdict(list)
     owners = defaultdict(list)
     for family, section in PAN_OWNERS.items():
-        for item in getattr(config, "security_rules" if section == "policies" else section):
+        for item in get_panos_collection(config, "security_rules" if section == "policies" else section):
             owners[family, source_identity_key(item)].append(item)
     for section in PAN_FAMILIES.values():
-        for item in getattr(config, section):
+        for item in get_panos_collection(config, section):
             targets[section, item.source_path, pan_scope_key(item.scope), item.name].append(item)
     for ref in resolutions:
         section = PAN_FAMILIES.get(ref.expected_family)
@@ -135,8 +136,9 @@ def profile_projection(vendor, config, derived, *, complete=True):
     nodes = {}
     owners = []
     for section in (*PROFILE_KEYS[vendor], *policies):
+        from fwmigrate.vendors.palo_alto.model.config import get_panos_collection
         items = (fortigate_profile_collection(config, section) if fg else
-                 getattr(config, "security_rules" if section == "policies" else section))
+                 get_panos_collection(config, "security_rules" if section == "policies" else section))
         for i, item in enumerate(items):
             scope = item.vdom if fg else pan_scope_key(item.scope)
             if section == "policies":

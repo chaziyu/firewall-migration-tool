@@ -1,0 +1,746 @@
+{
+  "callers": [
+    "src/fwmigrate/vendors/fortigate/source_report.py",
+    "tests/vendors/fortigate",
+    "src/fwmigrate/vendors/fortigate/web_report/builder.py",
+    "src/fwmigrate/vendors/fortigate/export/excel.py"
+  ],
+  "other_operations": [
+    "validate_cli_constraints",
+    "_duplicate_object_issue",
+    "_broken_reference_issue",
+    "_deduplicate_issues",
+    "ValidationIssueIndex.issues_for"
+  ],
+  "public_entry": "validate_config",
+  "schema_version": 1,
+  "sites": [
+    {
+      "arguments": {
+        "domain": "domain",
+        "field": "field",
+        "message": "f\"FortiOS 7.4.6: {field.replace('_', '-')} must be {minimum}–{maximum}; explicit value is {value}.\"",
+        "object_name": "item.name",
+        "severity": "ValidationSeverity.WARNING",
+        "vdom": "item.vdom"
+      },
+      "conditions": [
+        "for: (objects, domain, constraints) in ((ipv4_ip_pools(config), 'ip_pool', (('startport', 5117, 65533), ('endport', 5117, 65533))), (config.objects.one_time_schedules, 'schedule_onetime', (('expiration_days', 0, 100),)))",
+        "for: item in objects",
+        "for: (field, minimum, maximum) in constraints",
+        "condition: field in item.explicit_fields and value is not None and (not minimum <= value <= maximum)"
+      ],
+      "consumers": [
+        "source_report.validation",
+        "web_report",
+        "excel",
+        "analysis"
+      ],
+      "evidence": "explicit CLI field values and release bounds",
+      "file": "src/fwmigrate/vendors/fortigate/validation/cli_constraints.py",
+      "function": "validate_cli_constraints",
+      "line": 18,
+      "owner": "objects",
+      "representative_test": "tests/vendors/fortigate/test_schedule_semantics.py",
+      "source_evidence_path": "ipv4_ip_pools(config) / config.objects.one_time_schedules"
+    },
+    {
+      "arguments": {
+        "domain": "'schedule_recurring'",
+        "field": "'day'",
+        "message": "f\"FortiOS 7.4.6: invalid recurring schedule day values: {', '.join(invalid)}.\"",
+        "object_name": "item.name",
+        "severity": "ValidationSeverity.WARNING",
+        "vdom": "item.vdom"
+      },
+      "conditions": [
+        "for: item in config.objects.recurring_schedules",
+        "condition: 'days' in item.explicit_fields and invalid"
+      ],
+      "consumers": [
+        "source_report.validation",
+        "web_report",
+        "excel",
+        "analysis"
+      ],
+      "evidence": "explicit CLI field values and release bounds",
+      "file": "src/fwmigrate/vendors/fortigate/validation/cli_constraints.py",
+      "function": "validate_cli_constraints",
+      "line": 28,
+      "owner": "objects",
+      "representative_test": "tests/vendors/fortigate/test_schedule_semantics.py",
+      "source_evidence_path": "config.objects.recurring_schedules"
+    },
+    {
+      "arguments": {
+        "domain": "'interface'",
+        "field": "'ip'",
+        "message": "'Explicit interface IPv4 address/mask is invalid; source value is preserved. Correct the source configuration before relying on this address.'",
+        "object_name": "interface.name",
+        "severity": "ValidationSeverity.ERROR",
+        "vdom": "interface.vdom"
+      },
+      "conditions": [
+        "for: interface in config.network.interfaces",
+        "condition: interface.ip is not None"
+      ],
+      "consumers": [
+        "source_report.validation",
+        "web_report",
+        "excel",
+        "analysis"
+      ],
+      "evidence": "interface config, derived interface topology and references",
+      "file": "src/fwmigrate/vendors/fortigate/validation/validator.py",
+      "function": "validate_config",
+      "line": 84,
+      "owner": "network",
+      "representative_test": "tests/vendors/fortigate/test_fortilink_topology.py",
+      "source_evidence_path": "config.network.interfaces"
+    },
+    {
+      "arguments": {
+        "domain": "'interface'",
+        "field": "'vdom'",
+        "message": "'Interface VDOM ownership is unresolved; source ownership is missing or explicitly unset.'",
+        "object_name": "interface.name",
+        "severity": "ValidationSeverity.WARNING",
+        "vdom": "None"
+      },
+      "conditions": [
+        "for: interface in config.network.interfaces",
+        "condition: interface.vdom is None"
+      ],
+      "consumers": [
+        "source_report.validation",
+        "web_report",
+        "excel",
+        "analysis"
+      ],
+      "evidence": "interface config, derived interface topology and references",
+      "file": "src/fwmigrate/vendors/fortigate/validation/validator.py",
+      "function": "validate_config",
+      "line": 90,
+      "owner": "network",
+      "representative_test": "tests/vendors/fortigate/test_fortilink_topology.py",
+      "source_evidence_path": "config.network.interfaces"
+    },
+    {
+      "arguments": {
+        "domain": "'interface'",
+        "field": "'allowaccess'",
+        "message": "f\"Public-facing interface {interface.name!r} exposes management access ({', '.join(exposed)}); verify trusthosts or local-in-policy restrictions.\"",
+        "object_name": "interface.name",
+        "severity": "ValidationSeverity.WARNING",
+        "vdom": "interface.vdom"
+      },
+      "conditions": [
+        "for: interface in config.network.interfaces",
+        "condition: exposed and ((interface.role or '').strip().lower() == 'wan' or _is_public_ipv4(interface.ip) or any((_is_public_ipv4(sec.ip) for sec in interface.secondary_ips)))"
+      ],
+      "consumers": [
+        "source_report.validation",
+        "web_report",
+        "excel",
+        "analysis"
+      ],
+      "evidence": "interface config, derived interface topology and references",
+      "file": "src/fwmigrate/vendors/fortigate/validation/validator.py",
+      "function": "validate_config",
+      "line": 108,
+      "owner": "network",
+      "representative_test": "tests/vendors/fortigate/test_fortilink_topology.py",
+      "source_evidence_path": "config.network.interfaces"
+    },
+    {
+      "arguments": {
+        "domain": "'policy'",
+        "field": "'policy_match'",
+        "message": "f\"Migration review required for {', '.join((key.replace('_', '-') for key in selectors))}. Verify target rule selection before deployment.\"",
+        "object_name": "policy.name or (str(policy.policy_id) if policy.policy_id is not None else None)",
+        "severity": "ValidationSeverity.INFO",
+        "vdom": "policy.vdom"
+      },
+      "conditions": [
+        "for: policy in config.firewall.firewall_policies",
+        "condition: selectors"
+      ],
+      "consumers": [
+        "source_report.validation",
+        "web_report",
+        "excel",
+        "analysis"
+      ],
+      "evidence": "explicit policy match selectors",
+      "file": "src/fwmigrate/vendors/fortigate/validation/validator.py",
+      "function": "validate_config",
+      "line": 124,
+      "owner": "firewall",
+      "representative_test": "tests/vendors/fortigate/test_policies_and_profiles.py",
+      "source_evidence_path": "config.firewall.firewall_policies"
+    },
+    {
+      "arguments": {
+        "domain": "'ipsec_phase1'",
+        "field": "'remote_access'",
+        "message": "'Migration review required for remote access. Verify authentication, client addressing and split routes on the target.'",
+        "object_name": "tunnel.name",
+        "severity": "ValidationSeverity.INFO",
+        "vdom": "tunnel.vdom"
+      },
+      "conditions": [
+        "for: tunnel in config.vpn.ipsec_phase1",
+        "condition: tunnel.mode_cfg == 'enable' or tunnel.eap == 'enable' or tunnel.authusrgrp"
+      ],
+      "consumers": [
+        "source_report.validation",
+        "web_report",
+        "excel",
+        "analysis"
+      ],
+      "evidence": "VPN source and canonical topology/selector findings",
+      "file": "src/fwmigrate/vendors/fortigate/validation/validator.py",
+      "function": "validate_config",
+      "line": 133,
+      "owner": "vpn",
+      "representative_test": "tests/vendors/fortigate/test_vpn.py",
+      "source_evidence_path": "config.vpn.ipsec_phase1"
+    },
+    {
+      "arguments": {
+        "domain": "'source_identity'",
+        "field": "identity.source_path",
+        "message": "'Multiple typed objects share this source identity; coverage is unverified.'",
+        "object_name": "identity.object_name",
+        "severity": "ValidationSeverity.WARNING",
+        "vdom": "identity.scope.vdom"
+      },
+      "conditions": [
+        "for: (identity, candidates) in build_typed_source_identity_index(typed_inventory).items()",
+        "condition: len(candidates) > 1"
+      ],
+      "consumers": [
+        "source_report.validation",
+        "web_report",
+        "excel",
+        "analysis"
+      ],
+      "evidence": "typed inventory identity and raw_extra keys",
+      "file": "src/fwmigrate/vendors/fortigate/validation/validator.py",
+      "function": "validate_config",
+      "line": 142,
+      "owner": "source",
+      "representative_test": "tests/vendors/fortigate/test_source_pipeline_correctness.py",
+      "source_evidence_path": "typed_inventory.identity"
+    },
+    {
+      "arguments": {
+        "domain": "'source_value'",
+        "field": "key.removeprefix('unparsed_')",
+        "message": "f'Malformed primitive source value in {source_path}; complete evidence is retained in Source Inventory and raw_extra.'",
+        "object_name": "item.identity.object_name",
+        "severity": "ValidationSeverity.WARNING",
+        "vdom": "item.identity.scope.vdom"
+      },
+      "conditions": [
+        "for: (source_path, objects) in typed_inventory.items()",
+        "for: item in objects",
+        "for: key in getattr(item.model, 'raw_extra', {})",
+        "condition: key.startswith('unparsed_')"
+      ],
+      "consumers": [
+        "source_report.validation",
+        "web_report",
+        "excel",
+        "analysis"
+      ],
+      "evidence": "typed inventory identity and raw_extra keys",
+      "file": "src/fwmigrate/vendors/fortigate/validation/validator.py",
+      "function": "validate_config",
+      "line": 152,
+      "owner": "source",
+      "representative_test": "tests/vendors/fortigate/test_source_pipeline_correctness.py",
+      "source_evidence_path": "typed_inventory[identity.source_path].model.raw_extra"
+    },
+    {
+      "arguments": {
+        "domain": "'administrator'",
+        "field": "'remote_group'",
+        "message": "f'Missing from source: administrator {administrator.name!r} references remote user group {administrator.remote_group!r}. The backup may be incomplete.'",
+        "object_name": "administrator.name",
+        "severity": "ValidationSeverity.WARNING",
+        "vdom": "scope"
+      },
+      "conditions": [
+        "for: administrator in config.system.administrators",
+        "condition: resolution is not None and resolution.status == 'missing'"
+      ],
+      "consumers": [
+        "source_report.validation",
+        "web_report",
+        "excel",
+        "analysis"
+      ],
+      "evidence": "duplicate, administrator and broken-reference resolution",
+      "file": "src/fwmigrate/vendors/fortigate/validation/validator.py",
+      "function": "validate_config",
+      "line": 176,
+      "owner": "references",
+      "representative_test": "tests/vendors/fortigate/test_reference_semantics.py",
+      "source_evidence_path": "config.system.administrators / derived.administrator_remote_groups"
+    },
+    {
+      "arguments": {
+        "domain": "'interface_topology'",
+        "field": "'interface'",
+        "message": "message",
+        "object_name": "interface.name",
+        "severity": "ValidationSeverity.WARNING",
+        "vdom": "interface.vdom"
+      },
+      "conditions": [
+        "for: interface in derived.topology.interfaces",
+        "for: message in interface.issues"
+      ],
+      "consumers": [
+        "source_report.validation",
+        "web_report",
+        "excel",
+        "analysis"
+      ],
+      "evidence": "interface config, derived interface topology and references",
+      "file": "src/fwmigrate/vendors/fortigate/validation/validator.py",
+      "function": "validate_config",
+      "line": 206,
+      "owner": "network",
+      "representative_test": "tests/vendors/fortigate/test_fortilink_topology.py",
+      "source_evidence_path": "derived.topology.interfaces / config.network.interfaces"
+    },
+    {
+      "arguments": {
+        "domain": "'managed_switch_topology'",
+        "field": "finding.field",
+        "message": "f'[{finding.code}] {finding.message}'",
+        "object_name": "f'{finding.switch_id}/{finding.port_name}'",
+        "severity": "ValidationSeverity.WARNING",
+        "vdom": "finding.vdom"
+      },
+      "conditions": [
+        "for: finding in derived.managed_switch_topology.findings"
+      ],
+      "consumers": [
+        "source_report.validation",
+        "web_report",
+        "excel",
+        "analysis"
+      ],
+      "evidence": "managed-switch topology findings",
+      "file": "src/fwmigrate/vendors/fortigate/validation/validator.py",
+      "function": "validate_config",
+      "line": 219,
+      "owner": "switching",
+      "representative_test": "tests/vendors/fortigate/test_interface_topology.py",
+      "source_evidence_path": "derived.managed_switch_topology.findings"
+    },
+    {
+      "arguments": {
+        "domain": "'interface_topology'",
+        "field": "'fortilink-split-interface'",
+        "message": "'[FG-FORTILINK-INTERFACE-IDENTITY-AMBIGUOUS] config system interface: duplicate source identities prevent version-aware split validation; no interface definition was selected.'",
+        "object_name": "entry.name",
+        "severity": "ValidationSeverity.WARNING",
+        "vdom": "entry.vdom"
+      },
+      "conditions": [
+        "for: entry in derived.topology.interfaces",
+        "condition: len(matching_interfaces) != 1",
+        "condition: len(matching_interfaces) > 1 and any(((item.fortilink or '').casefold() == 'enable' and (item.fortilink_split_interface or '').casefold() == 'enable' for item in matching_interfaces))"
+      ],
+      "consumers": [
+        "source_report.validation",
+        "web_report",
+        "excel",
+        "analysis"
+      ],
+      "evidence": "interface config, derived interface topology and references",
+      "file": "src/fwmigrate/vendors/fortigate/validation/validator.py",
+      "function": "validate_config",
+      "line": 244,
+      "owner": "network",
+      "representative_test": "tests/vendors/fortigate/test_fortilink_topology.py",
+      "source_evidence_path": "derived.topology.interfaces / config.network.interfaces"
+    },
+    {
+      "arguments": {
+        "domain": "'interface_topology'",
+        "field": "'min-links'",
+        "message": "f'[FG-LAG-MIN-LINKS-EXCEEDS-MEMBERS] config system interface: min-links {interface.min_links} exceeds {len(interface.members)} explicitly configured members.'",
+        "object_name": "entry.name",
+        "severity": "ValidationSeverity.WARNING",
+        "vdom": "entry.vdom"
+      },
+      "conditions": [
+        "for: entry in derived.topology.interfaces",
+        "condition: interface.min_links is not None and interface.members and (interface.min_links > len(interface.members))"
+      ],
+      "consumers": [
+        "source_report.validation",
+        "web_report",
+        "excel",
+        "analysis"
+      ],
+      "evidence": "interface config, derived interface topology and references",
+      "file": "src/fwmigrate/vendors/fortigate/validation/validator.py",
+      "function": "validate_config",
+      "line": 255,
+      "owner": "network",
+      "representative_test": "tests/vendors/fortigate/test_fortilink_topology.py",
+      "source_evidence_path": "derived.topology.interfaces / config.network.interfaces"
+    },
+    {
+      "arguments": {
+        "domain": "'interface_topology'",
+        "field": "'fortilink-split-interface'",
+        "message": "'[FG-FORTILINK-SPLIT-UNKNOWN] config system interface: FortiLink is explicitly enabled, but split-interface is unset or unknown; split topology and port-count rule were not inferred.'",
+        "object_name": "entry.name",
+        "severity": "ValidationSeverity.WARNING",
+        "vdom": "entry.vdom"
+      },
+      "conditions": [
+        "for: entry in derived.topology.interfaces",
+        "condition: split != 'enable'"
+      ],
+      "consumers": [
+        "source_report.validation",
+        "web_report",
+        "excel",
+        "analysis"
+      ],
+      "evidence": "interface config, derived interface topology and references",
+      "file": "src/fwmigrate/vendors/fortigate/validation/validator.py",
+      "function": "validate_config",
+      "line": 271,
+      "owner": "network",
+      "representative_test": "tests/vendors/fortigate/test_fortilink_topology.py",
+      "source_evidence_path": "derived.topology.interfaces / config.network.interfaces"
+    },
+    {
+      "arguments": {
+        "domain": "'interface_topology'",
+        "field": "'fortilink-split-interface'",
+        "message": "'[FG-FORTILINK-SPLIT-VERSION-UNKNOWN] config system interface: explicit split-interface is enabled, but the source FortiOS version is unavailable or outside the verified 7.2/7.4/7.6 releases.'",
+        "object_name": "entry.name",
+        "severity": "ValidationSeverity.WARNING",
+        "vdom": "entry.vdom"
+      },
+      "conditions": [
+        "for: entry in derived.topology.interfaces",
+        "condition: not split_rule_version_known"
+      ],
+      "consumers": [
+        "source_report.validation",
+        "web_report",
+        "excel",
+        "analysis"
+      ],
+      "evidence": "interface config, derived interface topology and references",
+      "file": "src/fwmigrate/vendors/fortigate/validation/validator.py",
+      "function": "validate_config",
+      "line": 279,
+      "owner": "network",
+      "representative_test": "tests/vendors/fortigate/test_fortilink_topology.py",
+      "source_evidence_path": "derived.topology.interfaces / config.network.interfaces"
+    },
+    {
+      "arguments": {
+        "domain": "'interface_topology'",
+        "field": "'fortilink-split-interface'",
+        "message": "'[FG-FORTILINK-SPLIT-NONAGGREGATE] config system interface: split-interface is explicitly enabled on a non-aggregate FortiLink; review the platform-specific configuration.'",
+        "object_name": "entry.name",
+        "severity": "ValidationSeverity.WARNING",
+        "vdom": "entry.vdom"
+      },
+      "conditions": [
+        "for: entry in derived.topology.interfaces",
+        "condition: (interface.type or '').casefold() != 'aggregate'"
+      ],
+      "consumers": [
+        "source_report.validation",
+        "web_report",
+        "excel",
+        "analysis"
+      ],
+      "evidence": "interface config, derived interface topology and references",
+      "file": "src/fwmigrate/vendors/fortigate/validation/validator.py",
+      "function": "validate_config",
+      "line": 287,
+      "owner": "network",
+      "representative_test": "tests/vendors/fortigate/test_fortilink_topology.py",
+      "source_evidence_path": "derived.topology.interfaces / config.network.interfaces"
+    },
+    {
+      "arguments": {
+        "domain": "'interface_topology'",
+        "field": "'fortilink-split-interface'",
+        "message": "f'[FG-FORTILINK-SPLIT-MEMBER-COUNT] config system interface: enabled classic split FortiLink has {len(member_names)} configured aggregate members; the verified topology requires exactly two distinct physical members. This is a configuration review finding, not an operational link-state claim.'",
+        "object_name": "entry.name",
+        "severity": "ValidationSeverity.WARNING",
+        "vdom": "entry.vdom"
+      },
+      "conditions": [
+        "for: entry in derived.topology.interfaces",
+        "condition: len(set(member_names)) != len(member_names) or len(member_names) != 2"
+      ],
+      "consumers": [
+        "source_report.validation",
+        "web_report",
+        "excel",
+        "analysis"
+      ],
+      "evidence": "interface config, derived interface topology and references",
+      "file": "src/fwmigrate/vendors/fortigate/validation/validator.py",
+      "function": "validate_config",
+      "line": 296,
+      "owner": "network",
+      "representative_test": "tests/vendors/fortigate/test_fortilink_topology.py",
+      "source_evidence_path": "derived.topology.interfaces / config.network.interfaces"
+    },
+    {
+      "arguments": {
+        "domain": "'interface_topology'",
+        "field": "'member'",
+        "message": "f\"[FG-FORTILINK-SPLIT-MEMBER-UNRESOLVED] config system interface: split members {', '.join((repr(name) for name in nonphysical))} are missing, ambiguous, or not explicitly physical in VDOM {entry.vdom!r}; no physical ports were inferred.\"",
+        "object_name": "entry.name",
+        "severity": "ValidationSeverity.WARNING",
+        "vdom": "entry.vdom"
+      },
+      "conditions": [
+        "for: entry in derived.topology.interfaces",
+        "condition: nonphysical"
+      ],
+      "consumers": [
+        "source_report.validation",
+        "web_report",
+        "excel",
+        "analysis"
+      ],
+      "evidence": "interface config, derived interface topology and references",
+      "file": "src/fwmigrate/vendors/fortigate/validation/validator.py",
+      "function": "validate_config",
+      "line": 309,
+      "owner": "network",
+      "representative_test": "tests/vendors/fortigate/test_fortilink_topology.py",
+      "source_evidence_path": "derived.topology.interfaces / config.network.interfaces"
+    },
+    {
+      "arguments": {
+        "domain": "'vpn_topology'",
+        "field": "'interface'",
+        "message": "message",
+        "object_name": "vpn.name",
+        "severity": "ValidationSeverity.WARNING",
+        "vdom": "vpn.vdom"
+      },
+      "conditions": [
+        "for: vpn in derived.topology.vpns",
+        "for: message in vpn.issues"
+      ],
+      "consumers": [
+        "source_report.validation",
+        "web_report",
+        "excel",
+        "analysis"
+      ],
+      "evidence": "VPN source and canonical topology/selector findings",
+      "file": "src/fwmigrate/vendors/fortigate/validation/validator.py",
+      "function": "validate_config",
+      "line": 324,
+      "owner": "vpn",
+      "representative_test": "tests/vendors/fortigate/test_vpn.py",
+      "source_evidence_path": "derived.topology.vpns"
+    },
+    {
+      "arguments": {
+        "domain": "'service'",
+        "field": "None",
+        "message": "issue.message",
+        "object_name": "issue.service",
+        "severity": "ValidationSeverity.WARNING",
+        "vdom": "issue.vdom"
+      },
+      "conditions": [
+        "for: issue in derived.services.issues"
+      ],
+      "consumers": [
+        "source_report.validation",
+        "web_report",
+        "excel",
+        "analysis"
+      ],
+      "evidence": "canonical service transformation issues",
+      "file": "src/fwmigrate/vendors/fortigate/validation/validator.py",
+      "function": "validate_config",
+      "line": 342,
+      "owner": "services",
+      "representative_test": "tests/vendors/fortigate/test_service_semantics.py",
+      "source_evidence_path": "derived.services.issues"
+    },
+    {
+      "arguments": {
+        "domain": "'nat'",
+        "field": "'nat'",
+        "message": "'Migration consideration: source policy is disabled; keep its NAT inactive on the target.' if message == 'Source firewall policy is explicitly disabled; activating its NAT is unsafe.' else 'Modeling limitation: ' + message if 'unsupported translation-affecting settings' in message else message",
+        "object_name": "object_name",
+        "severity": "ValidationSeverity.INFO if message == 'Source firewall policy is explicitly disabled; activating its NAT is unsafe.' else ValidationSeverity.WARNING",
+        "vdom": "nat.vdom"
+      },
+      "conditions": [
+        "for: nat in derived.nat",
+        "for: message in nat.issues"
+      ],
+      "consumers": [
+        "source_report.validation",
+        "web_report",
+        "excel",
+        "analysis"
+      ],
+      "evidence": "canonical NAT issues or VIP backend presence",
+      "file": "src/fwmigrate/vendors/fortigate/validation/validator.py",
+      "function": "validate_config",
+      "line": 378,
+      "owner": "nat",
+      "representative_test": "tests/vendors/fortigate/test_nat.py",
+      "source_evidence_path": "derived.nat.issues"
+    },
+    {
+      "arguments": {
+        "domain": "'vip'",
+        "field": "'realservers'",
+        "message": "'Load-balancing VIP has no configured real-server backend with an IP or address.'",
+        "object_name": "vip.name",
+        "severity": "ValidationSeverity.WARNING",
+        "vdom": "vip.vdom"
+      },
+      "conditions": [
+        "for: vip in ipv4_vips(config)"
+      ],
+      "consumers": [
+        "source_report.validation",
+        "web_report",
+        "excel",
+        "analysis"
+      ],
+      "evidence": "canonical NAT issues or VIP backend presence",
+      "file": "src/fwmigrate/vendors/fortigate/validation/validator.py",
+      "function": "validate_config",
+      "line": 407,
+      "owner": "nat",
+      "representative_test": "tests/vendors/fortigate/test_nat.py",
+      "source_evidence_path": "ipv4_vips(config).realservers"
+    },
+    {
+      "arguments": {
+        "domain": "'vpn_phase2'",
+        "field": "issue.selector",
+        "message": "issue.message",
+        "object_name": "issue.phase2",
+        "severity": "ValidationSeverity.WARNING",
+        "vdom": "issue.vdom"
+      },
+      "conditions": [
+        "for: issue in derived.vpn.issues"
+      ],
+      "consumers": [
+        "source_report.validation",
+        "web_report",
+        "excel",
+        "analysis"
+      ],
+      "evidence": "VPN source and canonical topology/selector findings",
+      "file": "src/fwmigrate/vendors/fortigate/validation/validator.py",
+      "function": "validate_config",
+      "line": 426,
+      "owner": "vpn",
+      "representative_test": "tests/vendors/fortigate/test_vpn.py",
+      "source_evidence_path": "derived.vpn.issues"
+    },
+    {
+      "arguments": {
+        "domain": "duplicate.kind.value",
+        "field": "'name'",
+        "message": "'Multiple explicit objects with this name were extracted in the same VDOM and object type; source identity is ambiguous.'",
+        "object_name": "duplicate.name",
+        "severity": "ValidationSeverity.ERROR",
+        "vdom": "duplicate.vdom"
+      },
+      "conditions": [
+        "called by _duplicate_object_issue"
+      ],
+      "consumers": [
+        "source_report.validation",
+        "web_report",
+        "excel",
+        "analysis"
+      ],
+      "evidence": "duplicate, administrator and broken-reference resolution",
+      "file": "src/fwmigrate/vendors/fortigate/validation/validator.py",
+      "function": "_duplicate_object_issue",
+      "line": 448,
+      "owner": "references",
+      "representative_test": "tests/vendors/fortigate/test_reference_semantics.py",
+      "source_evidence_path": "derived.references.iter_duplicates()"
+    },
+    {
+      "arguments": {
+        "domain": "broken.source_kind",
+        "field": "broken.source_field",
+        "message": "f'Reference {broken.reference!r}: {broken.resolution_status}. Expected: {expected}.'",
+        "object_name": "broken.source_name",
+        "severity": "ValidationSeverity.WARNING",
+        "vdom": "broken.source_vdom"
+      },
+      "conditions": [
+        "condition: broken.resolution_status != 'Missing'"
+      ],
+      "consumers": [
+        "source_report.validation",
+        "web_report",
+        "excel",
+        "analysis"
+      ],
+      "evidence": "duplicate, administrator and broken-reference resolution",
+      "file": "src/fwmigrate/vendors/fortigate/validation/validator.py",
+      "function": "_broken_reference_issue",
+      "line": 470,
+      "owner": "references",
+      "representative_test": "tests/vendors/fortigate/test_reference_semantics.py",
+      "source_evidence_path": "derived.broken_references"
+    },
+    {
+      "arguments": {
+        "domain": "broken.source_kind",
+        "field": "broken.source_field",
+        "message": "f'Reference {broken.reference!r} could not be resolved in the same VDOM. Expected: {expected}.'",
+        "object_name": "broken.source_name",
+        "severity": "ValidationSeverity.ERROR",
+        "vdom": "broken.source_vdom"
+      },
+      "conditions": [
+        "called by _broken_reference_issue"
+      ],
+      "consumers": [
+        "source_report.validation",
+        "web_report",
+        "excel",
+        "analysis"
+      ],
+      "evidence": "duplicate, administrator and broken-reference resolution",
+      "file": "src/fwmigrate/vendors/fortigate/validation/validator.py",
+      "function": "_broken_reference_issue",
+      "line": 479,
+      "owner": "references",
+      "representative_test": "tests/vendors/fortigate/test_reference_semantics.py",
+      "source_evidence_path": "derived.broken_references"
+    }
+  ]
+}

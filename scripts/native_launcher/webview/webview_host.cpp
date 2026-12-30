@@ -35,10 +35,48 @@ static fs::path SelectedWebViewFile(ICoreWebView2WebMessageReceivedEventArgs* ar
     return selected;
 }
 
+static bool IsWebViewOwnerAlive(DWORD pid) {
+    if (pid == 0 || pid == GetCurrentProcessId()) return true;
+    HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!proc) {
+        // Access denied or ambiguous ownership -> treat as alive (fail closed).
+        return GetLastError() != ERROR_INVALID_PARAMETER;
+    }
+    DWORD exitCode = 0;
+    const bool alive = !GetExitCodeProcess(proc, &exitCode) || exitCode == STILL_ACTIVE;
+    CloseHandle(proc);
+    return alive;
+}
+
+static void RecoverAbandonedWebViewProfiles(const fs::path& base) {
+    static constexpr std::wstring_view kPrefix = L"fwmigrate-wv2-";
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(base, fs::directory_options::skip_permission_denied, ec)) {
+        if (ec) break;
+        const std::wstring name = entry.path().filename().wstring();
+        if (name.compare(0, kPrefix.size(), kPrefix) != 0) continue;
+        const DWORD attrs = GetFileAttributesW(entry.path().c_str());
+        if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_REPARSE_POINT) || !(attrs & FILE_ATTRIBUTE_DIRECTORY)) {
+            continue;
+        }
+        const size_t pidEnd = name.find(L'-', kPrefix.size());
+        if (pidEnd == std::wstring::npos) continue;
+        wchar_t* endPtr = nullptr;
+        const unsigned long parsedPid = std::wcstoul(name.c_str() + kPrefix.size(), &endPtr, 10);
+        if (endPtr != name.c_str() + pidEnd || parsedPid == 0) continue;
+        if (IsWebViewOwnerAlive(static_cast<DWORD>(parsedPid))) continue;
+        std::error_code rmEc;
+        fs::remove_all(entry.path(), rmEc);
+        const bool remains = fs::exists(entry.path(), rmEc);
+        RecordStartupEvent((!rmEc && !remains) ? "webview_orphan_profile_recovered" : "webview_orphan_profile_cleanup_failed");
+    }
+}
+
 std::string MakeTempUserDataDirPath() {
     wchar_t tempPath[MAX_PATH] = {};
     DWORD len = GetTempPathW(MAX_PATH, tempPath);
     fs::path base = (len > 0) ? fs::path(tempPath) : GetAppDataDir();
+    RecoverAbandonedWebViewProfiles(base);
     std::wstring name = L"fwmigrate-wv2-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64());
     return WideToUtf8((base / name).wstring());
 }

@@ -156,6 +156,7 @@ class SimulatorsService:
                 vdom=params.get("vdom"),
                 ingress_interface=params.get("ingress_interface"),
                 effective_values=entry.analysis.derived.effective_values,
+                transformation_context=entry.analysis.derived.transformation_context,
                 source_nat=entry.analysis.derived.nat,
                 check_return=check_return_flag,
             )

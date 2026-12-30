@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import xml.etree.ElementTree as ET
 
-from .source_model import PANSourceDocument
+from fwmigrate.vendors.palo_alto.model.common.source_identity import PANSourceDocument
 
 _UNSAFE_XML_DECL_RE = re.compile(r"<!(?:doctype|entity)", re.IGNORECASE)
 

@@ -2,6 +2,7 @@
 from enum import Enum
 from ipaddress import IPv4Address, IPv4Network, summarize_address_range
 
+from fwmigrate.vendors.palo_alto.model.config import get_panos_collection
 from .source_scope import in_scope
 
 
@@ -47,7 +48,7 @@ def _scope_indexes(ctx, fields):
     indexes = []
     for field in fields:
         index = {}
-        for obj in getattr(ctx.source, field):
+        for obj in get_panos_collection(ctx.source, field):
             if in_scope(obj, ctx.scope) and obj.name:
                 index.setdefault(obj.name, []).append(obj)
         indexes.append(index)

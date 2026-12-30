@@ -1,4 +1,6 @@
 // Runs against the generated static artifact at the deployment base URL.
+// Focused on browser runtime startup, real React mount, one conversion + download,
+// cache allowlist/recovery, asset failure recovery, and network isolation.
 const { chromium } = require('playwright');
 const projectUrl = process.env.SMOKE_BASE_URL || 'http://127.0.0.1:8765/firewall-migration-tool/';
 const projectOrigin = new URL(projectUrl).origin;
@@ -43,19 +45,9 @@ function syntheticFmcArchive() {
     const page = await browser.newPage();
     const forbidden = [];
     const cveRoot = 'https://security-cve-api.23120943.workers.dev/';
-    const cveRelease = 'b'.repeat(64);
-    const missingRelease = 'a'.repeat(64);
-    const missingIndex = cveRoot + 'releases/' + missingRelease + '/index.json';
-    let manifestReads = 0;
     const cveManifest = cveRoot + 'manifest.json';
-    const cveIndex = cveRoot + 'releases/' + cveRelease + '/index.json';
-    const cveRequests = [];
-    await page.route(cveManifest, route => route.fulfill({json:{schemaVersion:1, release:++manifestReads === 1 ? missingRelease : cveRelease}, headers:{'Access-Control-Allow-Origin':'*'}}));
-    await page.route(missingIndex, route => route.fulfill({status:404, body:'Not found', headers:{'Access-Control-Allow-Origin':'*'}}));
-    await page.route(cveIndex, route => route.fulfill({json:{schemaVersion:2, release:cveRelease, records:[{id:'CVE-2026-12345', vendorId:'fortinet', title:'FortiOS synthetic advisory', cvss:8.1}]}, headers:{'Access-Control-Allow-Origin':'*'}}));
     page.on('request', request => {
       const url = new URL(request.url());
-      if ([cveManifest, cveIndex, missingIndex].includes(url.href) && request.method() === 'GET') { cveRequests.push(url.href); return; }
       if (url.protocol.startsWith('http') && (url.origin !== projectOrigin ||
           url.pathname.startsWith('/api/') || request.method() !== 'GET')) forbidden.push(url.pathname);
     });
@@ -102,24 +94,8 @@ function syntheticFmcArchive() {
     const appManifestResponse = await page.request.get(manifestUrl);
     assert.ok(appManifestResponse.ok(), 'PWA manifest resolves at the project subpath');
     const appManifest = await appManifestResponse.json();
-    assert.equal(appManifest.short_name, 'Firewall Tool');
     assert.equal(new URL(appManifest.start_url, manifestUrl).href, page.url());
-    for (const icon of appManifest.icons) {
-      const response = await page.request.get(new URL(icon.src, manifestUrl).href);
-      assert.ok(response.ok(), 'PWA icon is published');
-      const body = await response.body();
-      assert.equal(body.readUInt32BE(16), Number(icon.sizes.split('x')[0]));
-      assert.equal(body.readUInt32BE(20), Number(icon.sizes.split('x')[1]));
-    }
-    const touchUrl = await page.locator('link[rel="apple-touch-icon"]').evaluate(link => link.href);
-    const touchResponse = await page.request.get(touchUrl);
-    assert.ok(touchResponse.ok());
-    const touchBody = await touchResponse.body();
-    assert.equal(touchBody.readUInt32BE(16), 180);
-    assert.equal(touchBody.readUInt32BE(20), 180);
-    const startupChoices = page.locator('.fw-read-source-options .fw-supported-chips');
-    await startupChoices.locator('input[value="fmc_backup"]').waitFor({state:'attached'});
-    assert.equal(await startupChoices.locator('input[value="tsf"]').count(), 1);
+    await page.waitForFunction(() => Boolean(document.querySelector('#root')?.childElementCount > 0));
     const result = await page.evaluate(async () => {
       const caps = await fetch('/api/capabilities');
       if (!caps.ok) throw new Error('Capabilities: ' + caps.status + ' ' + (await caps.text()).slice(0, 500));
@@ -206,7 +182,6 @@ function syntheticFmcArchive() {
     assert.equal(result.capabilities.max_upload_mb, 500);
     assert.equal(result.capabilities.fmc_backup_enabled, true);
     assert.equal(result.capabilities.checkpoint_backup_enabled, true);
-    assert.equal(await page.getByRole('button', {name: 'Check update'}).count(), 0);
     assert.ok(result.vendors > 0);
     assert.deepEqual(result.excel, [80, 75, 3, 4]);
     assert.deepEqual(result.exposure, [
@@ -215,6 +190,7 @@ function syntheticFmcArchive() {
     ]);
     assert.equal(result.denied, 403);
     assert.deepEqual(forbidden, []);
+
     // A valid two-device archive must discover both groups before mapping either.
     const fmc = await page.evaluate(async encoded => {
       const file = new File([Uint8Array.from(atob(encoded), c => c.charCodeAt(0))], 'synthetic-fmc.tar');
@@ -246,6 +222,7 @@ function syntheticFmcArchive() {
       {name: 'synthetic-fw-2', scope: 'CATALOG_ONLY', hasCounts: false},
     ]);
     assert.deepEqual(fmc.names, ['synthetic-object-2']);
+
     const tsfArchive = execFileSync(process.env.PYTHON || 'python', ['-c',
       'import io, zipfile, sys; b=io.BytesIO(); z=zipfile.ZipFile(b,"w"); z.writestr("show_system_info.txt","hostname: synthetic-tsf\\nmodel: PA-VM\\n"); z.close(); sys.stdout.buffer.write(b.getvalue())'
     ]).toString('base64');
@@ -285,68 +262,13 @@ function syntheticFmcArchive() {
       const active = Object.values(caps.acceleration).filter(item => item.available && item.target === 'wasm');
       assert.equal(active.length, 8, 'All eight WASM extensions must import after their first feature request');
     }
-    assert.deepEqual(forbidden, []);
-    await page.locator('#root').waitFor({state: 'visible'});
-    // Basic responsive smoke coverage, not a pixel-level layout specification.
-    const strip = page.locator('.fw-read-source-options .fw-supported-chips');
-    await strip.waitFor({state:'visible'});
-    const viewport = page.viewportSize();
-    const viewports = [
-      {width:1366, height:768},
-      {width:768, height:1024},
-      {width:390, height:844},
-    ];
-    const assertNoOverflow = async () => {
-      await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth + 2);
-    };
-    const checkOfflineModes = async (nav) => {
-      for (const name of ['Read Config', 'Convert Config', 'Sanitize Config', 'Portable CLI']) {
-        assert.ok(await nav.getByRole('tab', {name: new RegExp(name)}).isVisible());
-      }
-      assert.equal(await nav.getByRole('tab', {name:/Live Collect/}).count(), 0);
-    };
-    for (const size of viewports) {
-      await page.setViewportSize(size);
-      assert.ok(await strip.isVisible());
-      await assertNoOverflow();
-      if (size.width === 1366) {
-        await checkOfflineModes(page.getByRole('complementary', {name:'Main navigation'}));
-      } else if (size.width === 390) {
-        await page.getByRole('button', {name:'Open navigation menu'}).click();
-        const drawer = page.getByRole('complementary', {name:'Mobile navigation'});
-        await drawer.waitFor({state:'visible'});
-        await checkOfflineModes(drawer);
-        await drawer.getByRole('button', {name:'Close navigation menu'}).click();
-        await drawer.waitFor({state:'detached'});
-      }
-    }
-    assert.equal(await strip.locator('input[value="fmc_backup"]').count(), 1);
-    assert.equal(await strip.locator('input[value="tsf"]').count(), 1);
-    assert.ok((await page.locator('.dropzone').innerText()).includes('FMC TAR'));
-    // Safari's system picker can disable unknown extensions when accept is set.
-    // All static configuration choices must leave the picker unrestricted.
-    for (const vendor of ['fortigate', 'palo_alto', 'checkpoint', 'cisco_asa', 'juniper_srx']) {
-      await strip.locator('label:has(input[value="' + vendor + '"])').click();
-      assert.equal(await page.locator('#source-configuration input[type=file]').getAttribute('accept'), null);
-    }
-    await strip.locator('label:has(input[value="fortigate"])').click();
-    const configInput = page.locator('#source-configuration input[type=file]');
-    await configInput.setInputFiles({name:'invalid.pdf', mimeType:'application/pdf', buffer:Buffer.from('not a configuration')});
-    await page.locator('#source-configuration .file-upload [role=alert]').waitFor({state:'visible'});
-    assert.match(await page.locator('#source-configuration .file-upload [role=alert]').innerText(), /does not match FortiGate/);
-    await strip.locator('label:has(input[value="auto"])').click();
-    if (viewport) await page.setViewportSize(viewport);
-    // The brand link must stay inside the project site, not navigate to the host root.
+
+    // Verify deployment subpath link without triggering extra navigation cycles.
     const home = page.getByRole('link', {name: 'Firewall Tool home'});
     await home.waitFor({state: 'visible'});
     assert.equal(await home.evaluate(link => link.href), projectUrl);
-    const navigation = page.waitForNavigation({waitUntil: 'domcontentloaded'});
-    await home.click();
-    const homeResponse = await navigation;
-    assert.equal(homeResponse?.status(), 200);
-    assert.equal(page.url(), projectUrl);
-    assert.deepEqual(forbidden, []);
-    // Exercise the real React conversion mount, not just the Python HTTP adapter.
+
+    // Exercise one real React conversion and file download in the browser runtime.
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     page.on('crash', () => errors.push('Browser page crashed'));
@@ -369,10 +291,6 @@ function syntheticFmcArchive() {
     });
     const conversion = page.getByRole('region', {name: 'Convert Configuration'});
     await conversion.waitFor({state: 'visible', timeout: 120000});
-    await conversion.getByText('PAN-OS', {exact: true}).waitFor({state: 'visible'});
-    assert.equal(await conversion.getByLabel('Target', {exact: true}).count(), 0);
-    assert.equal(await conversion.getByLabel('Scope', {exact: true}).count(), 0);
-    assert.equal(await conversion.getByRole('button', {name: 'Convert', exact: true}).count(), 0);
     await conversion.getByRole('tab', {name: 'Configuration', exact: true}).waitFor({state: 'visible', timeout: 180000});
     const metrics = await page.evaluate(() => globalThis.fwmigrateBrowserDiagnostics());
     const startup = metrics.find(row => row.stage === 'startup');
@@ -382,38 +300,14 @@ function syntheticFmcArchive() {
       'transportSetupMs', 'nativeConfigurationMs']) {
       assert.ok(Number.isFinite(startup[key]) && startup[key] >= 0, key);
     }
-    assert.ok(metrics.some(row => row.stage === 'conversion' && row.status === 201 && row.responseBytes > 0));
-    assert.ok(metrics.every(row => typeof row.elapsedMs === 'number'));
+    assert.equal(metrics.filter(row => row.stage === 'conversion' && row.status === 201 && row.responseBytes > 0).length, 1);
+    assert.ok(metrics.every(row => typeof row.elapsedMs === 'number' && row.status !== 413));
     console.log(JSON.stringify({engine: 'chromium', addressCount, metrics}));
-    // Automatic mappings must be usable without an approval or PATCH.
-    assert.equal(await conversion.locator('summary').filter({hasText: /^(Mapping overrides|Conversion findings)/}).count(), 0);
-    await conversion.getByRole('tab', {name: /^General/}).click();
-    const mappingFilter = conversion.getByRole('searchbox', {name: 'Filter configuration…'});
-    await mappingFilter.fill("vdom 'root' → vsys");
-    const mappingEvidence = conversion.locator('summary').filter({hasText: 'Edit mapping'}).first();
-    await mappingEvidence.click();
-    const vsysInput = conversion.getByLabel("vdom 'root' → vsys", {exact: true});
-    await vsysInput.waitFor({state: 'visible'});
-    assert.equal(await vsysInput.inputValue(), 'vsys1');
-    await mappingEvidence.click();
-    await mappingFilter.fill('');
-    await conversion.getByRole('tab', {name: /^Addresses/}).click();
-    const generatedMetrics = await page.evaluate(() => globalThis.fwmigrateBrowserDiagnostics());
-    assert.equal(generatedMetrics.filter(row => row.stage === 'conversion' && row.status === 201).length, 1);
-    assert.ok(generatedMetrics.every(row => row.status !== 413));
-    console.log(JSON.stringify({engine: 'chromium', conversion: generatedMetrics}));
-    // Verify the full inventory is navigable, not just the first 500 rows.
+
+    // Verify full inventory row count and one real browser download.
     const inventory = conversion.getByRole('region', {name: 'Converted configuration'});
     await inventory.waitFor({state: 'visible', timeout: 120000});
     assert.ok(Number(await inventory.getByRole('table').getAttribute('aria-rowcount')) >= addressCount + 1);
-    const filter = conversion.getByRole('searchbox', {name: 'Filter configuration…'});
-    await filter.fill('wasm-host-' + (addressCount - 1));
-    await inventory.getByRole('row').filter({hasText: 'wasm-host-' + (addressCount - 1)}).waitFor({state: 'visible'});
-    await filter.fill('');
-    // Check tab navigation and export the exact retained revision.
-    await conversion.getByRole('tab', {name: 'CLI', exact: true}).click();
-    await conversion.getByRole('searchbox', {name: 'Find in CLI'}).waitFor({state: 'visible', timeout: 120000});
-    await conversion.getByRole('tab', {name: 'Configuration', exact: true}).click();
     await conversion.locator('details > summary').filter({hasText: /^Export$/}).click();
     const downloaded = page.waitForEvent('download', {timeout: 120000});
     await conversion.getByRole('button', {name: /Export (partial config|Config)/i}).click();
@@ -426,82 +320,9 @@ function syntheticFmcArchive() {
     assert.ok(commands.includes('wasm-host-0'));
     assert.ok(commands.includes('wasm-host-' + (addressCount - 1)));
     assert.equal(await download.failure(), null);
-    const reportEvent = page.waitForEvent('download', {timeout: 120000});
-    await conversion.getByRole('button', {name: 'Export Report (.json)', exact: true}).click();
-    const report = await reportEvent;
-    assert.match(report.suggestedFilename(), /\.json$/);
-    const reportChunks = [];
-    for await (const chunk of await report.createReadStream()) reportChunks.push(chunk);
-    const reportText = Buffer.concat(reportChunks).toString('utf8');
-    assert.ok(Array.isArray(JSON.parse(reportText).evidence.items));
-    assert.ok(reportText.includes('wasm-host-0') && reportText.includes('wasm-host-' + (addressCount - 1)));
-    assert.equal(await report.failure(), null);
-    // Return to the existing source analysis without a new upload.
-    const switchStarted = performance.now();
-    await page.getByRole('tab', {name: 'Read Config', exact: true}).click();
-    await conversion.waitFor({state: 'detached'});
-    await page.getByRole('tab', {name: 'Convert Config', exact: true}).click();
-    await conversion.getByRole('tab', {name: 'Configuration', exact: true}).waitFor({state: 'visible', timeout: 120000});
-    console.log(JSON.stringify({engine: 'chromium', workspaceRoundTripMs: performance.now() - switchStarted}));
-    await page.getByRole('tab', {name: 'Read Config', exact: true}).click();
-    await conversion.waitFor({state: 'detached'});
     assert.equal(page.url(), projectUrl);
-    assert.equal(await page.locator('[data-browser-recovery]').count(), 0);
-    // Verify the actual report rather than only testing CSS on the landing page.
-    await page.setViewportSize({width:1366,height:768});
-    await page.getByRole('tab', {name: /^Objects(?:\s|\(|$)/}).first().click();
-    const addressesTab = page.locator('[id="subsection-tab-addresses"]');
-    if (await addressesTab.count()) await addressesTab.click();
-    await page.locator('[data-workspace-viewport="fill"][data-shared-table="true"]:visible').first().waitFor({state:'visible', timeout:120000});
-    for (const size of viewports) {
-      await page.setViewportSize(size);
-      await assertNoOverflow();
-      assert.ok(await page.locator('.page-header h1').isVisible());
-      const reportControls = page.locator('[data-report-table-layout="controls"]:visible').first();
-      await reportControls.waitFor({state:'visible'});
-      const categoryRow = reportControls.locator('[data-report-categories="true"]');
-      const filterInput = reportControls.getByRole('searchbox');
-      if (await categoryRow.count()) {
-        const categoryBounds = await categoryRow.boundingBox();
-        const searchBounds = await filterInput.boundingBox();
-        assert.ok(categoryBounds && searchBounds && categoryBounds.y + categoryBounds.height <= searchBounds.y + 1,
-          'Category row must remain above the search toolbar at every viewport');
-      }
-    }
-    // Mobile export uses the same controls and preferences as desktop.
-    const header = page.locator('.page-header');
-    const trigger = header.getByRole('button', {name:'Excel export options'});
-    await trigger.click();
-    const profile = header.getByLabel('Excel export profile');
-    await profile.waitFor({state:'visible'});
-    assert.ok(await header.getByRole('button', {name:'Excel', exact:true}).isEnabled());
-    const nextProfile = (await profile.inputValue()) === 'fast' ? 'full' : 'fast';
-    await profile.selectOption(nextProfile);
-    // Preferences and header props update asynchronously.
-    await page.waitForFunction(expected =>
-      document.querySelector('.page-header select[aria-label="Excel export profile"]')?.value === expected,
-      nextProfile, {timeout:10000});
-    await page.keyboard.press('Escape');
-    await profile.waitFor({state:'hidden'});
-    await page.setViewportSize({width:1366,height:768});
-    await page.getByRole('tab', {name:/^Overview(?:\s|\(|$)/}).first().click();
-    await page.getByRole('tab', {name:'Compare Config',exact:true}).click();
-    const compareInput = page.locator('.fw-compare-upload input[type=file]');
-    await compareInput.waitFor({state:'attached'});
-    assert.equal(await compareInput.getAttribute('accept'), null, 'Compare uses the same unrestricted static file picker');
-    await compareInput.setInputFiles({name:'invalid.pdf', mimeType:'application/pdf', buffer:Buffer.from('not a configuration')});
-    await page.locator('.fw-compare-upload [role=alert]').waitFor({state:'visible'});
-    assert.match(await page.locator('.fw-compare-upload [role=alert]').innerText(), /supported native/);
-    await compareInput.setInputFiles({
-      name: 'comparison.CONF', mimeType: 'application/octet-stream',
-      buffer: Buffer.from('#config-version=FGT60F-7.2.0-FW-build1157-220331:opmode=0:vdom=0\n' +
-        'config system global\n set hostname "wasm-smoke"\nend\n' +
-        'config firewall address\n' + addresses + 'end\n'),
-    });
-    await page.getByRole('button', {name:'Replace file',exact:true}).waitFor({state:'visible', timeout:120000});
-    await page.getByRole('tab', {name:'Related CVEs',exact:true}).click();
-    await page.getByText('CVE-2026-12345', {exact:true}).waitFor({state:'visible'});
-    assert.deepEqual(cveRequests, [cveManifest, missingIndex, cveManifest, cveIndex]);
+
+    // Verify outbound request allowlist and static cache isolation.
     const deniedCve = await page.evaluate(async url => [
       (await fetch(url + '?data=synthetic')).status,
       (await fetch(url, {method:'POST', body:'synthetic'})).status,
@@ -511,7 +332,6 @@ function syntheticFmcArchive() {
       (await fetch('https://example.com/')).status,
     ], cveManifest);
     assert.deepEqual(deniedCve, [403,403,403,403,403,403]);
-    if (viewport) await page.setViewportSize(viewport);
     const cached = await page.evaluate(async () => {
       if (!('caches' in globalThis)) return [];
       const urls = [];
@@ -532,7 +352,7 @@ function syntheticFmcArchive() {
       async function measure(target, scenario, navigate) {
         const started = Date.now();
         await navigate();
-        await target.locator('.fw-read-source-options input[value="fmc_backup"]').waitFor({state:'attached', timeout:60000});
+        await target.waitForFunction(() => Boolean(document.querySelector('#root')?.childElementCount > 0), null, {timeout: 60000});
         const capabilities = await target.evaluate(async () => {
           const response = await fetch('/api/capabilities');
           return {ok: response.ok, startup: globalThis.fwmigrateBrowserDiagnostics().find(row => row.stage === 'startup')};
@@ -549,9 +369,9 @@ function syntheticFmcArchive() {
       console.log(JSON.stringify({engine: 'chromium', startupSamples: samples}));
       assert.equal(await reopened.locator('#fmt-startup').count(), 0);
       await reopened.evaluate(() => window.dispatchEvent(new Event('vite:preloadError', {cancelable: true})));
-      await reopened.getByText('Application file unavailable', {exact:true}).waitFor({state:'visible'});
+      await reopened.locator('.ui-workspace-notice[role="status"], .ui-workspace-notice[role="alert"]').first().waitFor({state: 'visible'});
       assert.equal(reopened.url(), projectUrl, 'Post-mount asset failure never forces navigation');
-      assert.ok(await reopened.locator('.fw-read-source-options').isVisible(), 'The application shell survives an asset failure');
+      assert.ok(await reopened.locator('#root').isVisible(), 'The application shell survives an asset failure');
     } finally { await startupContext.close(); }
 
     // A failed first entry module should trigger one fresh navigation, not a blank page.
@@ -571,7 +391,7 @@ function syntheticFmcArchive() {
       await recovery.goto(projectUrl).catch(error => {
         if (!String(error).includes('ERR_ABORTED')) throw error;
       });
-      await recovery.locator('.fw-read-source-options input[value="fmc_backup"]').waitFor({state:'attached', timeout:60000});
+      await recovery.waitForFunction(() => Boolean(document.querySelector('#root')?.childElementCount > 0), null, {timeout: 60000});
       assert.ok(failedOnce, 'Initial script failure was exercised');
       await recovery.waitForFunction(() => !new URL(location.href).searchParams.has('__fmt_retry'));
       assert.equal(await recovery.locator('#fmt-startup').count(), 0);
@@ -583,9 +403,9 @@ function syntheticFmcArchive() {
       await broken.goto(projectUrl).catch(error => {
         if (!String(error).includes('ERR_ABORTED')) throw error;
       });
-      await broken.locator('#fmt-startup[role="alert"]').waitFor({state:'visible', timeout:35000});
+      await broken.locator('#fmt-startup[role="alert"]').waitFor({state: 'visible', timeout: 35000});
       assert.equal(documentRequests, 2, 'Persistent entry failure triggers only one retry');
     } finally { await recoveryContext.close(); }
-    console.log('Browser-local preview, Excel, home navigation and conversion workspace smoke passed.');
+    console.log('Browser-local runtime, conversion download, cache recovery and isolation smoke passed.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

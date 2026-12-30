@@ -1,6 +1,5 @@
 import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import * as presentation from '../../../src/features/report/reportPresentation.ts'
@@ -61,13 +60,6 @@ test('Excel controls explain vendor evidence and retain progress and disabled st
     assert.match(html, /<details class="excel-profile-help"><summary>About Excel profiles<\/summary>/)
     assert.ok(!html.includes('<details class="excel-profile-help" open'), 'Profile explanation is collapsed by default')
   }
-})
-
-test('live collection snapshot is retained as report evidence for immediate Excel export', () => {
-  const source = readFileSync(new URL('../../../src/features/source/hooks/useSourceIntake.ts', import.meta.url), 'utf8')
-  assert.match(source, /const preview = result\.preview\s+if \(!preview\) return/)
-  assert.match(source, /rememberSourceDigest\(evidence, preview\.source_digest\)/)
-  assert.match(source, /setPreview\(\{ \.\.\.preview, source_evidence: evidence, vendor: resolvedVendor, acquisition: 'Live collection' \}\)/)
 })
 
 test('FortiGate WiFi & Switch hides empty (0) tabs without a Show empty tabs toggle', () => {

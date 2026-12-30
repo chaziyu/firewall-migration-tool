@@ -13,7 +13,7 @@ from .shared import (
 
 
 def _portal_gateway_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
-    for portal in context.config.globalprotect_portals:
+    for portal in context.config.vpn.globalprotect_portals:
         for client_config in portal.client_configs or ():
             for gateway in client_config.gateways or ():
                 row = _base(context, portal, "globalprotect-portal-gateway")
@@ -23,7 +23,7 @@ def _portal_gateway_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
     return
 
 def _clientless_vpn_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
-    for portal in context.config.globalprotect_portals:
+    for portal in context.config.vpn.globalprotect_portals:
         vpn = portal.clientless_vpn
         if vpn is None:
             continue

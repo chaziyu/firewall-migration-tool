@@ -1,6 +1,6 @@
 """Source inventory coverage without exporting raw source values."""
 from ..models import FGPlannedItem, digest
-from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
 
 
 def manual_inventory(source, items, *, extra_represented=()):

@@ -12,8 +12,8 @@ from fwmigrate.analysis.traffic.policy_shared import (
     parse_port_specs,
     service_tokens_match,
 )
-from .model.source import PANOSConfig
-from .source_model import PANScope, pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
+from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope, pan_scope_identity
 
 _PAN_BUILTIN_SERVICES: dict[str, list[tuple[str, int, int]]] = {
     "SERVICE-HTTP": [("TCP", 80, 80)],
@@ -22,13 +22,13 @@ _PAN_BUILTIN_SERVICES: dict[str, list[tuple[str, int, int]]] = {
 _RULEBASE_ORDER = {"pre": 0, "local": 1, "post": 2}
 
 
-def _scope_label(scope: PANScope | None) -> str:
+def _scope_label(scope: PANSourceScope | None) -> str:
     if scope is None:
         return "shared"
     return scope.vsys or scope.device_group or scope.name or pan_scope_identity(scope)
 
 
-def _pan_scope_matches(item_scope: PANScope | None, target_scope: str | None) -> bool:
+def _pan_scope_matches(item_scope: PANSourceScope | None, target_scope: str | None) -> bool:
     if not target_scope or target_scope.lower() == "all":
         return True
     if item_scope is None or item_scope.kind == "shared":
@@ -45,17 +45,17 @@ def _pan_scope_matches(item_scope: PANScope | None, target_scope: str | None) ->
 
 def _pan_build_indexes(config: PANOSConfig, scope: str | None):
     addr_map: dict[str, list[Any]] = {}
-    for addr in config.addresses:
+    for addr in config.objects.addresses:
         if addr.name and _pan_scope_matches(addr.scope, scope):
             addr_map.setdefault(addr.name, []).append(addr)
 
     group_map: dict[str, list[str]] = {}
-    for grp in config.address_groups:
+    for grp in config.objects.address_groups:
         if grp.name and _pan_scope_matches(grp.scope, scope):
             group_map[grp.name] = [m for m in (grp.static_members or []) if m]
 
     svc_specs: dict[str, list[tuple[str, int, int]]] = {k: list(v) for k, v in _PAN_BUILTIN_SERVICES.items()}
-    for svc in config.services:
+    for svc in config.objects.services:
         if not svc.name or not _pan_scope_matches(svc.scope, scope):
             continue
         specs: list[tuple[str, int, int]] = []
@@ -69,7 +69,7 @@ def _pan_build_indexes(config: PANOSConfig, scope: str | None):
             svc_specs[svc.name.upper()] = specs
 
     svc_groups: dict[str, list[str]] = {}
-    for sg in config.service_groups:
+    for sg in config.objects.service_groups:
         if sg.name and _pan_scope_matches(sg.scope, scope):
             svc_groups[sg.name.upper()] = [m for m in (sg.members or []) if m]
 
@@ -192,8 +192,8 @@ def _pan_build_lookup_bundle(config: PANOSConfig, scope: str | None) -> dict[str
         "group_graph": ReferenceGraphIndex.build(nodes, edges),
         "known_names": known_names,
         "always_candidate_names": always_candidate_names,
-        "ordered_security": _sort_rules(config.security_rules),
-        "ordered_nat": _sort_rules(config.nat_rules),
+        "ordered_security": _sort_rules(config.firewall.security_rules),
+        "ordered_nat": _sort_rules(config.nat.rules),
     }
     cache[scope_key] = bundle
     return bundle
@@ -274,13 +274,13 @@ def evaluate_paloalto_policy_lookup(
     } if packet_trace else set()
     if packet_trace:
         unresolved_addresses.update(
-            grp.name for grp in config.address_groups
+            grp.name for grp in config.objects.address_groups
             if grp.name and grp.dynamic_filter and _pan_scope_matches(grp.scope, scope)
         )
     unresolved_services = {"APPLICATION-DEFAULT"}
     if packet_trace:
         unresolved_services.update(
-            svc.name.upper() for svc in config.services if svc.name and _pan_scope_matches(svc.scope, scope)
+            svc.name.upper() for svc in config.objects.services if svc.name and _pan_scope_matches(svc.scope, scope)
             and (svc.name.upper() not in svc_specs or any(
                 spec.source_port for spec in (svc.tcp, svc.udp, svc.sctp) if spec
             ))
@@ -415,7 +415,7 @@ def evaluate_paloalto_policy_lookup(
         default_intra = next(
             (
                 r
-                for r in config.default_security_rules
+                for r in config.firewall.default_security_rules
                 if (r.name or "").lower() == "intrazone-default" and _pan_scope_matches(r.scope, scope)
             ),
             None,

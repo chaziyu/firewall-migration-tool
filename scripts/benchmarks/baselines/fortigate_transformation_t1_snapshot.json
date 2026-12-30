@@ -1,0 +1,228 @@
+{
+  "fixtures": {
+    "identity_authentication_full.conf": {
+      "source_sha256": "991526186367282635b5a534aaca21f3bb1603790f847278c8d960246da3be2c",
+      "transformation_fingerprint": "b0e6ba51a9bc688e731beefc570e71edcc3e92b767b4169de4248937f9fe01b3",
+      "transformation_outputs": {
+        "broken_references": [],
+        "central_nat": [],
+        "effective_values": [],
+        "nat": [],
+        "services": {
+          "groups": [],
+          "issues": [],
+          "services": []
+        },
+        "vpn": {
+          "issues": [],
+          "phase2": []
+        }
+      }
+    },
+    "multi_vendor_explicit.conf": {
+      "source_sha256": "5bc255860e2ad025b0ea03aa1ed06650037398fc908e61c85d62ace3fa684843",
+      "transformation_fingerprint": "46610e2c8b89d466748f91a69e01ff2a3dd0272d5a190147692bf74643f1b702",
+      "transformation_outputs": {
+        "broken_references": [],
+        "central_nat": [],
+        "effective_values": [],
+        "nat": [],
+        "services": {
+          "groups": [
+            {
+              "comment": null,
+              "generated": false,
+              "members": [
+                "tcp-app",
+                "udp-dns"
+              ],
+              "name": "application-services",
+              "vdom": "root"
+            }
+          ],
+          "issues": [],
+          "services": [
+            {
+              "comment": null,
+              "generated": false,
+              "icmp_code": null,
+              "icmp_type": null,
+              "name": "tcp-app",
+              "port": "8443",
+              "protocol": "tcp",
+              "protocol_number": null,
+              "source_name": "tcp-app",
+              "source_port": null,
+              "vdom": "root"
+            },
+            {
+              "comment": null,
+              "generated": false,
+              "icmp_code": null,
+              "icmp_type": null,
+              "name": "udp-dns",
+              "port": "53",
+              "protocol": "udp",
+              "protocol_number": null,
+              "source_name": "udp-dns",
+              "source_port": null,
+              "vdom": "root"
+            }
+          ]
+        },
+        "vpn": {
+          "issues": [],
+          "phase2": []
+        }
+      }
+    },
+    "p0_edge_cases.conf": {
+      "source_sha256": "904dfa9c0228b66ac15f380feaa12be3f06886cb2c2272e8c03d4a95986a0411",
+      "transformation_fingerprint": "fe45667f2f9c81a820f2aec24e2956fbe73d219c319a568d9194a88d1dd5e5ad",
+      "transformation_outputs": {
+        "broken_references": [
+          {
+            "expected_kinds": [
+              "address",
+              "address_group",
+              "wildcard_fqdn",
+              "external_address",
+              "vip",
+              "vip_group"
+            ],
+            "reference": "MISSING_ADDRESS",
+            "resolution_status": "Missing",
+            "source_field": "dstaddr",
+            "source_kind": "policy",
+            "source_name": "BROKEN_REFERENCE",
+            "source_vdom": "root"
+          }
+        ],
+        "central_nat": [
+          {
+            "applicability": "Applicable",
+            "issues": [],
+            "original_port": null,
+            "policy_id": 1,
+            "pool_names": [
+              "EDGE_POOL"
+            ],
+            "port_preserve": null,
+            "source_order": 0,
+            "translated_port": null,
+            "translation_type": "ip_pool",
+            "vdom": "root"
+          }
+        ],
+        "effective_values": [],
+        "nat": [],
+        "services": {
+          "groups": [],
+          "issues": [],
+          "services": [
+            {
+              "comment": null,
+              "generated": false,
+              "icmp_code": null,
+              "icmp_type": null,
+              "name": "EDGE_SERVICE",
+              "port": "443",
+              "protocol": "tcp",
+              "protocol_number": null,
+              "source_name": "EDGE_SERVICE",
+              "source_port": null,
+              "vdom": "root"
+            }
+          ]
+        },
+        "vpn": {
+          "issues": [],
+          "phase2": []
+        }
+      }
+    },
+    "p0_migration_critical.conf": {
+      "source_sha256": "781634b06cdfaff84b53cf2d5195ded38a27678d63b7450238cf2b73a635613f",
+      "transformation_fingerprint": "41b21374bddb68e2de897dc204c578fda1ec10c97b65d30ed160e275b06a99dc",
+      "transformation_outputs": {
+        "broken_references": [],
+        "central_nat": [],
+        "effective_values": [],
+        "nat": [
+          {
+            "applicability": "Applicable",
+            "egress_interfaces": [
+              "port2"
+            ],
+            "fixedport": null,
+            "interface_address_candidates": [],
+            "issues": [],
+            "policy_disabled": false,
+            "policy_id": 10,
+            "policy_name": "OUTBOUND_WEB",
+            "pool_names": [
+              "SNAT_POOL"
+            ],
+            "pool_types": [
+              "overload"
+            ],
+            "port_preserve": null,
+            "translated_addresses": [
+              "198.51.100.100-198.51.100.110"
+            ],
+            "translation_type": "ip_pool",
+            "vdom": "root"
+          }
+        ],
+        "services": {
+          "groups": [
+            {
+              "comment": "Synthetic web service group",
+              "generated": false,
+              "members": [
+                "TCP_443",
+                "TCP_8443"
+              ],
+              "name": "WEB_SERVICES",
+              "vdom": "root"
+            }
+          ],
+          "issues": [],
+          "services": [
+            {
+              "comment": "Synthetic HTTPS service",
+              "generated": false,
+              "icmp_code": null,
+              "icmp_type": null,
+              "name": "TCP_443",
+              "port": "443",
+              "protocol": "tcp",
+              "protocol_number": null,
+              "source_name": "TCP_443",
+              "source_port": null,
+              "vdom": "root"
+            },
+            {
+              "comment": "Synthetic alternate HTTPS service",
+              "generated": false,
+              "icmp_code": null,
+              "icmp_type": null,
+              "name": "TCP_8443",
+              "port": "8443",
+              "protocol": "tcp",
+              "protocol_number": null,
+              "source_name": "TCP_8443",
+              "source_port": null,
+              "vdom": "root"
+            }
+          ]
+        },
+        "vpn": {
+          "issues": [],
+          "phase2": []
+        }
+      }
+    }
+  },
+  "schema_version": 1
+}

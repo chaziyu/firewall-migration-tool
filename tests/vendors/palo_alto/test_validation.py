@@ -1,14 +1,25 @@
-from fwmigrate.vendors.palo_alto.model import PANAddress, PANOSConfig, PANService, PANServiceProtocol, PANSecurityRule
-from fwmigrate.vendors.palo_alto.native import build_derived_views
+from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
+from fwmigrate.vendors.palo_alto.model.firewall.security_rule import PANSecurityRule
+from fwmigrate.vendors.palo_alto.model.objects.address import PANAddress
+from fwmigrate.vendors.palo_alto.model.objects.service import PANService, PANServiceProtocol
+from fwmigrate.vendors.palo_alto.pipeline import build_derived_views
 from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceReporter
 from fwmigrate.vendors.palo_alto.validation import validate_panos_config
 
 
 def _config(*items):
-    return PANOSConfig(addresses=[item for item in items if isinstance(item, PANAddress)],
-                       services=[item for item in items if isinstance(item, PANService)],
-                       security_rules=[item for item in items if isinstance(item, PANSecurityRule)],
-                       source_inventory=[])
+    from fwmigrate.vendors.palo_alto.model.firewall.config import PANFirewallConfig
+    from fwmigrate.vendors.palo_alto.model.objects.config import PANObjectConfig
+    return PANOSConfig(
+        objects=PANObjectConfig(
+            addresses=[item for item in items if isinstance(item, PANAddress)],
+            services=[item for item in items if isinstance(item, PANService)],
+        ),
+        firewall=PANFirewallConfig(
+            security_rules=[item for item in items if isinstance(item, PANSecurityRule)],
+        ),
+        source_inventory=[],
+    )
 
 
 def _messages(source):

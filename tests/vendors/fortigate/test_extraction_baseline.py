@@ -37,7 +37,7 @@ end
 
 
 def test_synthetic_snapshot_matches_native_and_python(tmp_path):
-    baseline = ROOT / "docs/baselines/fortigate_extraction_e1_snapshot.json"
+    baseline = ROOT / "scripts/benchmarks/baselines/fortigate_extraction_e1_snapshot.json"
     for mode in ("auto", "off"):
         env = {**os.environ, "PYTHONHASHSEED": "0", "FWMIGRATE_NATIVE_MODE": mode}
         subprocess.run(
@@ -48,6 +48,6 @@ def test_synthetic_snapshot_matches_native_and_python(tmp_path):
         subprocess.run(
             [sys.executable, "-m", "scripts.benchmarks.fortigate_extraction_snapshot", "--all-paths",
              "--output", str(tmp_path / f"{mode}-paths.json"), "--compare",
-             str(ROOT / "docs/baselines/fortigate_extraction_e1_paths.json")],
+             str(ROOT / "scripts/benchmarks/baselines/fortigate_extraction_e1_paths.json")],
             cwd=ROOT, env=env, check=True, capture_output=True, text=True,
         )

@@ -42,6 +42,7 @@ from .transform.vpn import (
     normalize_vpn_phase2,
 )
 from .transform.effective_values import FGEffectiveValue, derive_effective_values
+from .transform.context import TransformationContext, build_transformation_context
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +72,12 @@ class DerivedViews:
         metadata={"snapshot": False},
     )
     topology_context: TopologyBuildContext | None = dataclass_field(
+        default=None,
+        repr=False,
+        compare=False,
+        metadata={"snapshot": False},
+    )
+    transformation_context: TransformationContext | None = dataclass_field(
         default=None,
         repr=False,
         compare=False,
@@ -121,6 +128,13 @@ def build_derived_views(
     fsso_group_evidence = build_fsso_group_evidence(config, references, relationship_context)
     multicast_policy_references = _multicast_policy_references(config, references)
     effective_values = derive_effective_values(config, source_metadata)
+    transformation_context = build_transformation_context(
+        config,
+        references=references,
+        relationships=relationship_context,
+        topology=topology_context,
+        effective_values=effective_values,
+    )
 
     return DerivedViews(
         references=references,
@@ -137,7 +151,8 @@ def build_derived_views(
         fsso_group_evidence=fsso_group_evidence,
         multicast_policy_references=multicast_policy_references,
         services=transform_services(
-            config
+            config,
+            context=transformation_context,
         ),
         nat=tuple(
             transform_nat(
@@ -145,17 +160,24 @@ def build_derived_views(
                 references=references,
                 effective_values=effective_values,
                 topology_context=topology_context,
+                context=transformation_context,
             )
         ),
         vpn=normalize_vpn_phase2(
             config,
             references=references,
+            context=transformation_context,
         ),
         effective_values=effective_values,
-        central_nat=transform_central_nat(config, effective_values=effective_values),
+        central_nat=transform_central_nat(
+            config,
+            effective_values=effective_values,
+            context=transformation_context,
+        ),
         native_backup_vdoms=getattr(source_metadata, "native_backup_vdoms", ()),
         vpn_snapshot_records=getattr(source_metadata, "vpn_snapshot_records", ()),
         native_backup_rejections=getattr(source_metadata, "native_backup_rejections", ()),
         relationship_context=relationship_context,
         topology_context=topology_context,
+        transformation_context=transformation_context,
     )

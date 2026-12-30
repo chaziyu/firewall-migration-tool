@@ -31,10 +31,20 @@ class FortiGateSourceResult:
     top_level_sections: int
 
     @cached_property
-    def source_coverage(self) -> tuple[tuple[str, ...], dict[str, int]]:
-        from .web_report import classify_source_evidence
+    def report_context(self):
+        from .reporting.context import ReportContext
 
-        return classify_source_evidence(self.extracted)
+        return ReportContext(
+            config=self.extracted.config,
+            derived=self.derived,
+            validation=self.validation,
+            extracted=self.extracted,
+            top_level_sections=self.top_level_sections,
+        )
+
+    @cached_property
+    def source_coverage(self) -> tuple[tuple[str, ...], dict[str, int]]:
+        return self.report_context.source_coverage
 
 
 class FortiGateSourceReporter:
@@ -75,7 +85,7 @@ class FortiGateSourceReporter:
         derived = timed("fortigate_derived_views", lambda: build_derived_views(extracted.config, source_metadata=extracted.source_metadata))
         validation = timed(
             "fortigate_validation",
-            lambda: validate_config(extracted.config, derived=derived),
+            lambda: validate_config(extracted.config, derived=derived, source_metadata=extracted.source_metadata),
         )
         if metrics is not None:
             metrics.set_metadata("validation_issue_count", len(validation.issues))
@@ -86,6 +96,33 @@ class FortiGateSourceReporter:
             validation=validation,
             top_level_sections=top_level_sections,
         )
+
+    def deferred_section_counts(self, analysis: FortiGateSourceResult) -> dict[str, int]:
+        """Return non-empty deferred section row counts owned by FortiGate reporting."""
+        from fwmigrate.source_reporting.security_profiles import (
+            PROFILE_KEYS,
+            fortigate_profile_collection,
+        )
+
+        config = analysis.extracted.config
+        counts: dict[str, int] = {
+            "addresses": len(config.objects.addresses),
+            "policies": len(config.firewall.firewall_policies),
+        }
+        address_groups = len(config.objects.address_groups)
+        if address_groups:
+            counts["address_groups"] = address_groups
+        services = len(analysis.derived.services.services)
+        if services:
+            counts["services"] = services
+        source_inventory = len(analysis.extracted.source_objects)
+        if source_inventory:
+            counts["source_inventory"] = source_inventory
+        for key in ("certificates", *PROFILE_KEYS["fortigate"], "proxy_policies"):
+            count = len(fortigate_profile_collection(config, key))
+            if count:
+                counts[key] = count
+        return counts
 
     def build_preview(
         self,
@@ -105,6 +142,7 @@ class FortiGateSourceReporter:
             defer_details=bool(options.get("defer_details")),
             detail_section=detail_section,
             source_coverage=analysis.source_coverage if detail_section in (None, "source_inventory") else None,
+            report_context=analysis.report_context,
         )
 
     def export_excel(
@@ -128,6 +166,7 @@ class FortiGateSourceReporter:
             collection_status=options.get("collection_status"),
             collection_parts=options.get("collection_parts", ()),
             collection_warnings=options.get("collection_warnings", ()),
+            report_context=analysis.report_context,
         )
 
 

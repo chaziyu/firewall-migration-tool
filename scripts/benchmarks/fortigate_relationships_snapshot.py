@@ -29,6 +29,23 @@ DEFAULT_FIXTURES = (
 )
 
 
+def semantic_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Exclude the ABI-dependent native memory estimate from semantic parity.
+
+    The original measurement remains in the historical snapshot. The estimate
+    uses C++ container capacities and sizeof(std::string), which vary by ABI.
+    """
+    return {
+        **snapshot,
+        'fixtures': {
+            name: {**fixture, 'address_group_graph': {
+                key: value for key, value in fixture['address_group_graph'].items() if key != 'memory_bytes'
+            }}
+            for name, fixture in snapshot['fixtures'].items()
+        },
+    }
+
+
 def _plain(value: Any) -> Any:
     if isinstance(value, Enum):
         return value.value

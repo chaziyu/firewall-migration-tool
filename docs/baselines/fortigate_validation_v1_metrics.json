@@ -1,0 +1,1564 @@
+{
+  "schema_version": 1,
+  "python": "3.14.7 (main, Aug 14 2026, 15:39:58) [MSC v.1944 64 bit (AMD64)]",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "environment": {
+    "node": "v26.15.1",
+    "pyodide": "314.0.8",
+    "native_mode": "auto",
+    "hash_seed": "0",
+    "native_module_sha256": {
+      "fwmigrate.tsf._tsf_native": "f4ac60d1879d732d8553fc550bbd3f6be7ac5dd2f2ba1711817a5d507144a71e",
+      "fwmigrate.source_reporting._fast_xlsx_native": "da4d6962b13bfe275a3b447d3dbd7493285301245623a2183211959fd9ebcf40",
+      "fwmigrate.analysis.objects._ip_native": "165fc10473ec1c02fe46d9aa641f67cb2e9e722984b853981e28b4c97e9630eb",
+      "fwmigrate.analysis.objects._reference_graph_native": "4abcebac349fafbd083617eb56ac6a493472cae46bc1b0bb3bdaa6ae6773c371",
+      "fwmigrate.sanitization._sanitize_native": "e7e46ce02b393788be419f726b8f420194dca71f69e952afc944126a5fd0df80",
+      "fwmigrate.vendors.fortigate._fortigate_native": "efb77a5446e02a38d07ea74330f4dc9ed5f67a52253a20b138c4959a717240eb",
+      "fwmigrate.vendors.juniper_srx._juniper_native": "c983bafd6d18d91263fbb987f4c099632f31501288f8bd791b788b816edf2734",
+      "fwmigrate.collection.checkpoint._checkpoint_native": "d09d767c6aad8b5cc154ae60b0ca1ff56721982880b0404b5d81e79d4db4eaca"
+    }
+  },
+  "warmup": 2,
+  "repeat": 7,
+  "cases": {
+    "identity_authentication_full.conf": {
+      "source_sha256": "991526186367282635b5a534aaca21f3bb1603790f847278c8d960246da3be2c",
+      "cold_analysis_ms": 5.6906999088823795,
+      "first_analysis_ms": 6.088499911129475,
+      "issue_count": 1,
+      "work_counts": {
+        "validate_config": 1,
+        "build_derived_views": 1,
+        "build_typed_source_inventory": 1,
+        "build_typed_source_identity_index": 1,
+        "build_reference_index": 1,
+        "build_topology_context": 1,
+        "build_relationship_context": 1,
+        "build_interface_topology": 1,
+        "build_managed_switch_topology": 1,
+        "collect_broken_references": 1,
+        "build_transformation_context": 1,
+        "derive_effective_values": 1,
+        "transform_services": 1,
+        "transform_nat": 1,
+        "transform_central_nat": 1,
+        "normalize_vpn_phase2": 1
+      },
+      "validation_prepared": {
+        "median_ms": 0.8283000206574798,
+        "p95_ms": 0.848800060339272,
+        "samples_ms": [
+          0.8091999916359782,
+          0.8283000206574798,
+          0.848800060339272,
+          0.8349999552592635,
+          0.8450999157503247,
+          0.826900009997189,
+          0.8132000220939517
+        ],
+        "python_heap_peak_bytes": 56154,
+        "process_rss_bytes": 75821056
+      },
+      "analysis_repeated": {
+        "median_ms": 6.678799982182682,
+        "p95_ms": 10.043499991297722,
+        "samples_ms": [
+          6.5044000511989,
+          6.877300096675754,
+          6.678799982182682,
+          6.7934999242424965,
+          10.043499991297722,
+          6.117300014011562,
+          5.632799933664501
+        ],
+        "python_heap_peak_bytes": 149820,
+        "process_rss_bytes": 76197888
+      },
+      "index_build": {
+        "median_ms": 0.004299916326999664,
+        "p95_ms": 0.005499925464391708,
+        "samples_ms": [
+          0.005499925464391708,
+          0.004800036549568176,
+          0.004600035026669502,
+          0.004299916326999664,
+          0.00400003045797348,
+          0.004200031980872154,
+          0.004100031219422817
+        ],
+        "python_heap_peak_bytes": 1472,
+        "process_rss_bytes": 76197888
+      },
+      "index_lookup": {
+        "median_ms": 0.003600027412176132,
+        "p95_ms": 0.00600004568696022,
+        "samples_ms": [
+          0.00600004568696022,
+          0.004199915565550327,
+          0.0039000296965241432,
+          0.003600027412176132,
+          0.003300025127828121,
+          0.0033999094739556313,
+          0.003300025127828121
+        ],
+        "python_heap_peak_bytes": 784,
+        "process_rss_bytes": 76197888
+      }
+    },
+    "multi_vendor_explicit.conf": {
+      "source_sha256": "5bc255860e2ad025b0ea03aa1ed06650037398fc908e61c85d62ace3fa684843",
+      "cold_analysis_ms": 11.968999984674156,
+      "first_analysis_ms": 6.164100021123886,
+      "issue_count": 0,
+      "work_counts": {
+        "validate_config": 1,
+        "build_derived_views": 1,
+        "build_typed_source_inventory": 1,
+        "build_typed_source_identity_index": 1,
+        "build_reference_index": 1,
+        "build_topology_context": 1,
+        "build_relationship_context": 1,
+        "build_interface_topology": 1,
+        "build_managed_switch_topology": 1,
+        "collect_broken_references": 1,
+        "build_transformation_context": 1,
+        "derive_effective_values": 1,
+        "transform_services": 1,
+        "transform_nat": 1,
+        "transform_central_nat": 1,
+        "normalize_vpn_phase2": 1
+      },
+      "validation_prepared": {
+        "median_ms": 0.5348999984562397,
+        "p95_ms": 0.6297000218182802,
+        "samples_ms": [
+          0.5903999553993344,
+          0.6297000218182802,
+          0.5348999984562397,
+          0.5289999535307288,
+          0.5263000493869185,
+          0.5633999826386571,
+          0.5213000113144517
+        ],
+        "python_heap_peak_bytes": 57024,
+        "process_rss_bytes": 76447744
+      },
+      "analysis_repeated": {
+        "median_ms": 4.3929999228566885,
+        "p95_ms": 7.835500058718026,
+        "samples_ms": [
+          4.8602999886497855,
+          4.6564999502152205,
+          4.191400017589331,
+          4.258799948729575,
+          7.835500058718026,
+          4.264999995939434,
+          4.3929999228566885
+        ],
+        "python_heap_peak_bytes": 201607,
+        "process_rss_bytes": 76636160
+      },
+      "index_build": {
+        "median_ms": 0.002300017513334751,
+        "p95_ms": 0.002800021320581436,
+        "samples_ms": [
+          0.002800021320581436,
+          0.002599903382360935,
+          0.002300017513334751,
+          0.002300017513334751,
+          0.002300017513334751,
+          0.002200016751885414,
+          0.002200016751885414
+        ],
+        "python_heap_peak_bytes": 472,
+        "process_rss_bytes": 76636160
+      },
+      "index_lookup": {
+        "median_ms": 0.001900014467537403,
+        "p95_ms": 0.002600019797682762,
+        "samples_ms": [
+          0.002600019797682762,
+          0.00200001522898674,
+          0.001900014467537403,
+          0.001800013706088066,
+          0.001800013706088066,
+          0.001800013706088066,
+          0.001900014467537403
+        ],
+        "python_heap_peak_bytes": 568,
+        "process_rss_bytes": 76636160
+      }
+    },
+    "p0_edge_cases.conf": {
+      "source_sha256": "904dfa9c0228b66ac15f380feaa12be3f06886cb2c2272e8c03d4a95986a0411",
+      "cold_analysis_ms": 8.33720003720373,
+      "first_analysis_ms": 3.436199971474707,
+      "issue_count": 3,
+      "work_counts": {
+        "validate_config": 1,
+        "build_derived_views": 1,
+        "build_typed_source_inventory": 1,
+        "build_typed_source_identity_index": 1,
+        "build_reference_index": 1,
+        "build_topology_context": 1,
+        "build_relationship_context": 1,
+        "build_interface_topology": 1,
+        "build_managed_switch_topology": 1,
+        "collect_broken_references": 1,
+        "build_transformation_context": 1,
+        "derive_effective_values": 1,
+        "transform_services": 1,
+        "transform_nat": 1,
+        "transform_central_nat": 1,
+        "normalize_vpn_phase2": 1
+      },
+      "validation_prepared": {
+        "median_ms": 0.4944000393152237,
+        "p95_ms": 0.521700014360249,
+        "samples_ms": [
+          0.48919999971985817,
+          0.48749998677521944,
+          0.5102999275550246,
+          0.5193999968469143,
+          0.521700014360249,
+          0.4944000393152237,
+          0.4841999616473913
+        ],
+        "python_heap_peak_bytes": 55860,
+        "process_rss_bytes": 76660736
+      },
+      "analysis_repeated": {
+        "median_ms": 3.206999972462654,
+        "p95_ms": 3.666299977339804,
+        "samples_ms": [
+          3.1120999483391643,
+          3.3912999788299203,
+          3.18100000731647,
+          3.666299977339804,
+          3.477300051599741,
+          3.206999972462654,
+          3.1313999788835645
+        ],
+        "python_heap_peak_bytes": 148740,
+        "process_rss_bytes": 76664832
+      },
+      "index_build": {
+        "median_ms": 0.005899928510189056,
+        "p95_ms": 0.006400048732757568,
+        "samples_ms": [
+          0.006400048732757568,
+          0.005899928510189056,
+          0.006200047209858894,
+          0.006199930794537067,
+          0.005600042641162872,
+          0.005500041879713535,
+          0.005499925464391708
+        ],
+        "python_heap_peak_bytes": 1680,
+        "process_rss_bytes": 76664832
+      },
+      "index_lookup": {
+        "median_ms": 0.003100023604929447,
+        "p95_ms": 0.0038999132812023163,
+        "samples_ms": [
+          0.0037999125197529793,
+          0.003300025127828121,
+          0.003100023604929447,
+          0.00300002284348011,
+          0.0038999132812023163,
+          0.00300002284348011,
+          0.00300002284348011
+        ],
+        "python_heap_peak_bytes": 784,
+        "process_rss_bytes": 76664832
+      }
+    },
+    "p0_migration_critical.conf": {
+      "source_sha256": "781634b06cdfaff84b53cf2d5195ded38a27678d63b7450238cf2b73a635613f",
+      "cold_analysis_ms": 7.984300027601421,
+      "first_analysis_ms": 5.6522999657318,
+      "issue_count": 0,
+      "work_counts": {
+        "validate_config": 1,
+        "build_derived_views": 1,
+        "build_typed_source_inventory": 1,
+        "build_typed_source_identity_index": 1,
+        "build_reference_index": 1,
+        "build_topology_context": 1,
+        "build_relationship_context": 1,
+        "build_interface_topology": 1,
+        "build_managed_switch_topology": 1,
+        "collect_broken_references": 1,
+        "build_transformation_context": 1,
+        "derive_effective_values": 1,
+        "transform_services": 1,
+        "transform_nat": 1,
+        "transform_central_nat": 1,
+        "normalize_vpn_phase2": 1
+      },
+      "validation_prepared": {
+        "median_ms": 0.5356000037863851,
+        "p95_ms": 0.5486999871209264,
+        "samples_ms": [
+          0.5350999999791384,
+          0.5486999871209264,
+          0.546199968084693,
+          0.5356000037863851,
+          0.5308999679982662,
+          0.5395000334829092,
+          0.5286999512463808
+        ],
+        "python_heap_peak_bytes": 57618,
+        "process_rss_bytes": 76689408
+      },
+      "analysis_repeated": {
+        "median_ms": 5.9220000403001904,
+        "p95_ms": 7.600100012496114,
+        "samples_ms": [
+          5.870900000445545,
+          5.9220000403001904,
+          5.351700005121529,
+          5.997400032356381,
+          7.600100012496114,
+          5.474800011143088,
+          7.04039994161576
+        ],
+        "python_heap_peak_bytes": 222916,
+        "process_rss_bytes": 76804096
+      },
+      "index_build": {
+        "median_ms": 0.002100015990436077,
+        "p95_ms": 0.002800021320581436,
+        "samples_ms": [
+          0.002800021320581436,
+          0.002300017513334751,
+          0.00200001522898674,
+          0.001999898813664913,
+          0.002100015990436077,
+          0.00200001522898674,
+          0.002100015990436077
+        ],
+        "python_heap_peak_bytes": 424,
+        "process_rss_bytes": 76804096
+      },
+      "index_lookup": {
+        "median_ms": 0.001800013706088066,
+        "p95_ms": 0.002200016751885414,
+        "samples_ms": [
+          0.002200016751885414,
+          0.001800013706088066,
+          0.001800013706088066,
+          0.001700012944638729,
+          0.001700012944638729,
+          0.001800013706088066,
+          0.001700012944638729
+        ],
+        "python_heap_peak_bytes": 568,
+        "process_rss_bytes": 76804096
+      }
+    },
+    "r1-managed-switch-topology": {
+      "source_sha256": "b6dfaab540c3741492fe74310175d1bae98eebf007d321caf12d8873c150f383",
+      "cold_analysis_ms": 22.34719996340573,
+      "first_analysis_ms": 19.097000011242926,
+      "issue_count": 3,
+      "work_counts": {
+        "validate_config": 1,
+        "build_derived_views": 1,
+        "build_typed_source_inventory": 1,
+        "build_typed_source_identity_index": 1,
+        "build_reference_index": 1,
+        "build_topology_context": 1,
+        "build_relationship_context": 1,
+        "build_interface_topology": 1,
+        "build_managed_switch_topology": 1,
+        "collect_broken_references": 1,
+        "build_transformation_context": 1,
+        "derive_effective_values": 1,
+        "transform_services": 1,
+        "transform_nat": 1,
+        "transform_central_nat": 1,
+        "normalize_vpn_phase2": 1
+      },
+      "validation_prepared": {
+        "median_ms": 1.3018000172451138,
+        "p95_ms": 1.680999994277954,
+        "samples_ms": [
+          1.3609000016003847,
+          1.2654999736696482,
+          1.3018000172451138,
+          1.1072000488638878,
+          1.1075999354943633,
+          1.680999994277954,
+          1.4118000399321318
+        ],
+        "python_heap_peak_bytes": 67096,
+        "process_rss_bytes": 77570048
+      },
+      "analysis_repeated": {
+        "median_ms": 24.348200066015124,
+        "p95_ms": 51.23089998960495,
+        "samples_ms": [
+          20.514599978923798,
+          18.64879997447133,
+          28.29429996199906,
+          18.58069992158562,
+          24.348200066015124,
+          40.21789995022118,
+          51.23089998960495
+        ],
+        "python_heap_peak_bytes": 819380,
+        "process_rss_bytes": 79134720
+      },
+      "index_build": {
+        "median_ms": 0.007300055585801601,
+        "p95_ms": 0.008399947546422482,
+        "samples_ms": [
+          0.008100061677396297,
+          0.008399947546422482,
+          0.0075999414548277855,
+          0.00700005330145359,
+          0.006800051778554916,
+          0.007200054824352264,
+          0.007300055585801601
+        ],
+        "python_heap_peak_bytes": 1856,
+        "process_rss_bytes": 79134720
+      },
+      "index_lookup": {
+        "median_ms": 0.003500026650726795,
+        "p95_ms": 0.007300055585801601,
+        "samples_ms": [
+          0.007300055585801601,
+          0.004999921657145023,
+          0.003500026650726795,
+          0.003400025889277458,
+          0.003700028173625469,
+          0.0031999079510569572,
+          0.003300025127828121
+        ],
+        "python_heap_peak_bytes": 784,
+        "process_rss_bytes": 79134720
+      }
+    },
+    "validation-empty": {
+      "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "cold_analysis_ms": 2.5013000704348087,
+      "first_analysis_ms": 1.699300017207861,
+      "issue_count": 0,
+      "work_counts": {
+        "validate_config": 1,
+        "build_derived_views": 1,
+        "build_typed_source_inventory": 1,
+        "build_typed_source_identity_index": 1,
+        "build_reference_index": 1,
+        "build_topology_context": 1,
+        "build_relationship_context": 1,
+        "build_interface_topology": 1,
+        "build_managed_switch_topology": 1,
+        "collect_broken_references": 1,
+        "build_transformation_context": 1,
+        "derive_effective_values": 1,
+        "transform_services": 1,
+        "transform_nat": 1,
+        "transform_central_nat": 1,
+        "normalize_vpn_phase2": 1
+      },
+      "validation_prepared": {
+        "median_ms": 0.2677999436855316,
+        "p95_ms": 0.27520000003278255,
+        "samples_ms": [
+          0.27220009360462427,
+          0.26839994825422764,
+          0.2677999436855316,
+          0.2674000570550561,
+          0.2676999429240823,
+          0.27520000003278255,
+          0.26670005172491074
+        ],
+        "python_heap_peak_bytes": 54088,
+        "process_rss_bytes": 77565952
+      },
+      "analysis_repeated": {
+        "median_ms": 0.942799961194396,
+        "p95_ms": 1.6050999984145164,
+        "samples_ms": [
+          1.6050999984145164,
+          1.0506999678909779,
+          0.9853000519797206,
+          0.9266999550163746,
+          0.9080000454559922,
+          0.942799961194396,
+          0.9178000036627054
+        ],
+        "python_heap_peak_bytes": 77145,
+        "process_rss_bytes": 77615104
+      },
+      "index_build": {
+        "median_ms": 0.001900014467537403,
+        "p95_ms": 0.002100015990436077,
+        "samples_ms": [
+          0.002100015990436077,
+          0.002100015990436077,
+          0.001800013706088066,
+          0.001900014467537403,
+          0.001900014467537403,
+          0.0017998972907662392,
+          0.001800013706088066
+        ],
+        "python_heap_peak_bytes": 424,
+        "process_rss_bytes": 77615104
+      },
+      "index_lookup": {
+        "median_ms": 0.001700012944638729,
+        "p95_ms": 0.002200016751885414,
+        "samples_ms": [
+          0.001999898813664913,
+          0.001800013706088066,
+          0.001700012944638729,
+          0.001600012183189392,
+          0.001500011421740055,
+          0.002200016751885414,
+          0.001600012183189392
+        ],
+        "python_heap_peak_bytes": 568,
+        "process_rss_bytes": 77615104
+      }
+    },
+    "validation-edge-unknown": {
+      "source_sha256": "294192ae10138de7e0db1378e3e6dbde4404ada91b925d5c8d942055c3d9163c",
+      "cold_analysis_ms": 6.392900017090142,
+      "first_analysis_ms": 2.472999971359968,
+      "issue_count": 12,
+      "work_counts": {
+        "validate_config": 1,
+        "build_derived_views": 1,
+        "build_typed_source_inventory": 1,
+        "build_typed_source_identity_index": 1,
+        "build_reference_index": 1,
+        "build_topology_context": 1,
+        "build_relationship_context": 1,
+        "build_interface_topology": 1,
+        "build_managed_switch_topology": 1,
+        "collect_broken_references": 1,
+        "build_transformation_context": 1,
+        "derive_effective_values": 1,
+        "transform_services": 1,
+        "transform_nat": 1,
+        "transform_central_nat": 1,
+        "normalize_vpn_phase2": 1
+      },
+      "validation_prepared": {
+        "median_ms": 0.4428999964147806,
+        "p95_ms": 0.44959993101656437,
+        "samples_ms": [
+          0.44890004210174084,
+          0.44570001773536205,
+          0.4417999880388379,
+          0.44959993101656437,
+          0.4428999964147806,
+          0.43910008389502764,
+          0.4385000793263316
+        ],
+        "python_heap_peak_bytes": 56464,
+        "process_rss_bytes": 77733888
+      },
+      "analysis_repeated": {
+        "median_ms": 2.3154999362304807,
+        "p95_ms": 2.7151000685989857,
+        "samples_ms": [
+          2.5809999788179994,
+          2.457599970512092,
+          2.7151000685989857,
+          2.279500011354685,
+          2.2745999740436673,
+          2.273899968713522,
+          2.3154999362304807
+        ],
+        "python_heap_peak_bytes": 123116,
+        "process_rss_bytes": 77930496
+      },
+      "index_build": {
+        "median_ms": 0.010800082236528397,
+        "p95_ms": 0.012600095942616463,
+        "samples_ms": [
+          0.012600095942616463,
+          0.010800082236528397,
+          0.01079996582120657,
+          0.010599964298307896,
+          0.010800082236528397,
+          0.010899966582655907,
+          0.010599964298307896
+        ],
+        "python_heap_peak_bytes": 2536,
+        "process_rss_bytes": 77930496
+      },
+      "index_lookup": {
+        "median_ms": 0.002800021320581436,
+        "p95_ms": 0.0035999109968543053,
+        "samples_ms": [
+          0.0035999109968543053,
+          0.003100023604929447,
+          0.002800021320581436,
+          0.002700020559132099,
+          0.002800021320581436,
+          0.002699904143810272,
+          0.002700020559132099
+        ],
+        "python_heap_peak_bytes": 784,
+        "process_rss_bytes": 77930496
+      }
+    },
+    "validation-edge-746": {
+      "source_sha256": "3f26d27353618cd0f28cd92bb05e5b10c2174ebb7412643e7217eba26984f7d3",
+      "cold_analysis_ms": 6.554700084961951,
+      "first_analysis_ms": 3.2024000538513064,
+      "issue_count": 13,
+      "work_counts": {
+        "validate_config": 1,
+        "build_derived_views": 1,
+        "build_typed_source_inventory": 1,
+        "build_typed_source_identity_index": 1,
+        "build_reference_index": 1,
+        "build_topology_context": 1,
+        "build_relationship_context": 1,
+        "build_interface_topology": 1,
+        "build_managed_switch_topology": 1,
+        "collect_broken_references": 1,
+        "build_transformation_context": 1,
+        "derive_effective_values": 1,
+        "transform_services": 1,
+        "transform_nat": 1,
+        "transform_central_nat": 1,
+        "normalize_vpn_phase2": 1
+      },
+      "validation_prepared": {
+        "median_ms": 0.7545000407844782,
+        "p95_ms": 0.8641999447718263,
+        "samples_ms": [
+          0.6701999809592962,
+          0.7545000407844782,
+          0.8393999887630343,
+          0.7870999397709966,
+          0.8641999447718263,
+          0.6963000632822514,
+          0.4984999541193247
+        ],
+        "python_heap_peak_bytes": 56464,
+        "process_rss_bytes": 77938688
+      },
+      "analysis_repeated": {
+        "median_ms": 3.045800025574863,
+        "p95_ms": 4.120099940337241,
+        "samples_ms": [
+          3.3922999864444137,
+          3.3674000296741724,
+          4.120099940337241,
+          3.045800025574863,
+          3.029300016351044,
+          3.014100017026067,
+          2.938399906270206
+        ],
+        "python_heap_peak_bytes": 127544,
+        "process_rss_bytes": 78020608
+      },
+      "index_build": {
+        "median_ms": 0.010899966582655907,
+        "p95_ms": 0.011599971912801266,
+        "samples_ms": [
+          0.011599971912801266,
+          0.011300086043775082,
+          0.010899966582655907,
+          0.010999967344105244,
+          0.01079996582120657,
+          0.010800082236528397,
+          0.01079996582120657
+        ],
+        "python_heap_peak_bytes": 2568,
+        "process_rss_bytes": 78020608
+      },
+      "index_lookup": {
+        "median_ms": 0.002800021320581436,
+        "p95_ms": 0.003400025889277458,
+        "samples_ms": [
+          0.003400025889277458,
+          0.00300002284348011,
+          0.002800021320581436,
+          0.002800021320581436,
+          0.002599903382360935,
+          0.002700020559132099,
+          0.002700020559132099
+        ],
+        "python_heap_peak_bytes": 784,
+        "process_rss_bytes": 78020608
+      }
+    },
+    "validation-native-backup": {
+      "source_sha256": "d9090081a86c6c78163c4a141b2b9541a22a8ee33296a3aca48af9dff3cb2bc0",
+      "cold_analysis_ms": 5.0746999913826585,
+      "first_analysis_ms": 2.6660000439733267,
+      "issue_count": 0,
+      "work_counts": {
+        "validate_config": 1,
+        "build_derived_views": 1,
+        "build_typed_source_inventory": 1,
+        "build_typed_source_identity_index": 1,
+        "build_reference_index": 1,
+        "build_topology_context": 1,
+        "build_relationship_context": 1,
+        "build_interface_topology": 1,
+        "build_managed_switch_topology": 1,
+        "collect_broken_references": 1,
+        "build_transformation_context": 1,
+        "derive_effective_values": 1,
+        "transform_services": 1,
+        "transform_nat": 1,
+        "transform_central_nat": 1,
+        "normalize_vpn_phase2": 1
+      },
+      "validation_prepared": {
+        "median_ms": 0.34300005063414574,
+        "p95_ms": 0.48239994794130325,
+        "samples_ms": [
+          0.332699972204864,
+          0.33870001789182425,
+          0.3282000543549657,
+          0.34300005063414574,
+          0.48239994794130325,
+          0.3598000621423125,
+          0.37020002491772175
+        ],
+        "python_heap_peak_bytes": 54904,
+        "process_rss_bytes": 78028800
+      },
+      "analysis_repeated": {
+        "median_ms": 2.1516999695450068,
+        "p95_ms": 3.9440999971702695,
+        "samples_ms": [
+          2.4609999964013696,
+          2.0266000647097826,
+          1.923500094562769,
+          2.132199937477708,
+          3.5526000428944826,
+          3.9440999971702695,
+          2.1516999695450068
+        ],
+        "python_heap_peak_bytes": 110102,
+        "process_rss_bytes": 78028800
+      },
+      "index_build": {
+        "median_ms": 0.001900014467537403,
+        "p95_ms": 0.002200016751885414,
+        "samples_ms": [
+          0.002200016751885414,
+          0.002100015990436077,
+          0.001900014467537403,
+          0.001800013706088066,
+          0.001900014467537403,
+          0.001900014467537403,
+          0.001900014467537403
+        ],
+        "python_heap_peak_bytes": 424,
+        "process_rss_bytes": 78028800
+      },
+      "index_lookup": {
+        "median_ms": 0.001700012944638729,
+        "p95_ms": 0.002100015990436077,
+        "samples_ms": [
+          0.002100015990436077,
+          0.001800013706088066,
+          0.001700012944638729,
+          0.001700012944638729,
+          0.001600012183189392,
+          0.001700012944638729,
+          0.001600012183189392
+        ],
+        "python_heap_peak_bytes": 568,
+        "process_rss_bytes": 78028800
+      }
+    }
+  },
+  "additional_captures": [
+    {
+      "schema_version": 1,
+      "python": "3.14.7 (main, Aug 14 2026, 15:39:58) [MSC v.1944 64 bit (AMD64)]",
+      "platform": "Windows-11-10.0.26300-SP0",
+      "environment": {
+        "node": "v26.15.1",
+        "pyodide": "314.0.8",
+        "native_mode": "auto",
+        "hash_seed": "0",
+        "native_module_sha256": {
+          "fwmigrate.tsf._tsf_native": "f4ac60d1879d732d8553fc550bbd3f6be7ac5dd2f2ba1711817a5d507144a71e",
+          "fwmigrate.source_reporting._fast_xlsx_native": "da4d6962b13bfe275a3b447d3dbd7493285301245623a2183211959fd9ebcf40",
+          "fwmigrate.analysis.objects._ip_native": "165fc10473ec1c02fe46d9aa641f67cb2e9e722984b853981e28b4c97e9630eb",
+          "fwmigrate.analysis.objects._reference_graph_native": "4abcebac349fafbd083617eb56ac6a493472cae46bc1b0bb3bdaa6ae6773c371",
+          "fwmigrate.sanitization._sanitize_native": "e7e46ce02b393788be419f726b8f420194dca71f69e952afc944126a5fd0df80",
+          "fwmigrate.vendors.fortigate._fortigate_native": "efb77a5446e02a38d07ea74330f4dc9ed5f67a52253a20b138c4959a717240eb",
+          "fwmigrate.vendors.juniper_srx._juniper_native": "c983bafd6d18d91263fbb987f4c099632f31501288f8bd791b788b816edf2734",
+          "fwmigrate.collection.checkpoint._checkpoint_native": "d09d767c6aad8b5cc154ae60b0ca1ff56721982880b0404b5d81e79d4db4eaca"
+        }
+      },
+      "warmup": 2,
+      "repeat": 7,
+      "cases": {
+        "identity_authentication_full.conf": {
+          "source_sha256": "991526186367282635b5a534aaca21f3bb1603790f847278c8d960246da3be2c",
+          "cold_analysis_ms": 5.056999973021448,
+          "first_analysis_ms": 3.3937999978661537,
+          "issue_count": 1,
+          "work_counts": {
+            "validate_config": 1,
+            "build_derived_views": 1,
+            "build_typed_source_inventory": 1,
+            "build_typed_source_identity_index": 1,
+            "build_reference_index": 1,
+            "build_topology_context": 1,
+            "build_relationship_context": 1,
+            "build_interface_topology": 1,
+            "build_managed_switch_topology": 1,
+            "collect_broken_references": 1,
+            "build_transformation_context": 1,
+            "derive_effective_values": 1,
+            "transform_services": 1,
+            "transform_nat": 1,
+            "transform_central_nat": 1,
+            "normalize_vpn_phase2": 1
+          },
+          "validation_prepared": {
+            "median_ms": 0.4094999749213457,
+            "p95_ms": 0.5776999751105905,
+            "samples_ms": [
+              0.5776999751105905,
+              0.41880004573613405,
+              0.4094999749213457,
+              0.4328999202698469,
+              0.3937000874429941,
+              0.3899999428540468,
+              0.38620003033429384
+            ],
+            "python_heap_peak_bytes": 56154,
+            "process_rss_bytes": 82202624
+          },
+          "analysis_repeated": {
+            "median_ms": 2.603999921120703,
+            "p95_ms": 2.7538000140339136,
+            "samples_ms": [
+              2.6082999538630247,
+              2.5751000503078103,
+              2.603999921120703,
+              2.7444000588729978,
+              2.577299950644374,
+              2.521199989132583,
+              2.7538000140339136
+            ],
+            "python_heap_peak_bytes": 146252,
+            "process_rss_bytes": 82309120
+          },
+          "index_build": {
+            "median_ms": 0.003300025127828121,
+            "p95_ms": 0.003700028173625469,
+            "samples_ms": [
+              0.003700028173625469,
+              0.003500026650726795,
+              0.003200024366378784,
+              0.0035999109968543053,
+              0.003200024366378784,
+              0.003300025127828121,
+              0.003200024366378784
+            ],
+            "python_heap_peak_bytes": 1328,
+            "process_rss_bytes": 82309120
+          },
+          "index_lookup": {
+            "median_ms": 0.002800021320581436,
+            "p95_ms": 0.003600027412176132,
+            "samples_ms": [
+              0.003600027412176132,
+              0.002900022082030773,
+              0.002800021320581436,
+              0.002700020559132099,
+              0.002499902620911598,
+              0.00300002284348011,
+              0.002700020559132099
+            ],
+            "python_heap_peak_bytes": 784,
+            "process_rss_bytes": 82309120
+          }
+        },
+        "multi_vendor_explicit.conf": {
+          "source_sha256": "5bc255860e2ad025b0ea03aa1ed06650037398fc908e61c85d62ace3fa684843",
+          "cold_analysis_ms": 6.940999999642372,
+          "first_analysis_ms": 4.16040001437068,
+          "issue_count": 0,
+          "work_counts": {
+            "validate_config": 1,
+            "build_derived_views": 1,
+            "build_typed_source_inventory": 1,
+            "build_typed_source_identity_index": 1,
+            "build_reference_index": 1,
+            "build_topology_context": 1,
+            "build_relationship_context": 1,
+            "build_interface_topology": 1,
+            "build_managed_switch_topology": 1,
+            "collect_broken_references": 1,
+            "build_transformation_context": 1,
+            "derive_effective_values": 1,
+            "transform_services": 1,
+            "transform_nat": 1,
+            "transform_central_nat": 1,
+            "normalize_vpn_phase2": 1
+          },
+          "validation_prepared": {
+            "median_ms": 0.47039997298270464,
+            "p95_ms": 0.4875999875366688,
+            "samples_ms": [
+              0.47039997298270464,
+              0.46989996917545795,
+              0.4875999875366688,
+              0.47259998973459005,
+              0.47880003694444895,
+              0.46490004751831293,
+              0.462499912828207
+            ],
+            "python_heap_peak_bytes": 56928,
+            "process_rss_bytes": 82481152
+          },
+          "analysis_repeated": {
+            "median_ms": 3.9124999893829226,
+            "p95_ms": 4.7509000869467854,
+            "samples_ms": [
+              3.8260999135673046,
+              4.7509000869467854,
+              3.6365999840199947,
+              3.895799978636205,
+              4.428999964147806,
+              4.255400039255619,
+              3.9124999893829226
+            ],
+            "python_heap_peak_bytes": 199831,
+            "process_rss_bytes": 82518016
+          },
+          "index_build": {
+            "median_ms": 0.00200001522898674,
+            "p95_ms": 0.002200016751885414,
+            "samples_ms": [
+              0.002200016751885414,
+              0.002200016751885414,
+              0.001900014467537403,
+              0.00200001522898674,
+              0.001999898813664913,
+              0.00200001522898674,
+              0.00200001522898674
+            ],
+            "python_heap_peak_bytes": 424,
+            "process_rss_bytes": 82518016
+          },
+          "index_lookup": {
+            "median_ms": 0.001700012944638729,
+            "p95_ms": 0.00200001522898674,
+            "samples_ms": [
+              0.00200001522898674,
+              0.001800013706088066,
+              0.001700012944638729,
+              0.001800013706088066,
+              0.001600012183189392,
+              0.001600012183189392,
+              0.0015998957678675652
+            ],
+            "python_heap_peak_bytes": 568,
+            "process_rss_bytes": 82518016
+          }
+        },
+        "p0_edge_cases.conf": {
+          "source_sha256": "904dfa9c0228b66ac15f380feaa12be3f06886cb2c2272e8c03d4a95986a0411",
+          "cold_analysis_ms": 6.3102999702095985,
+          "first_analysis_ms": 3.25960002373904,
+          "issue_count": 3,
+          "work_counts": {
+            "validate_config": 1,
+            "build_derived_views": 1,
+            "build_typed_source_inventory": 1,
+            "build_typed_source_identity_index": 1,
+            "build_reference_index": 1,
+            "build_topology_context": 1,
+            "build_relationship_context": 1,
+            "build_interface_topology": 1,
+            "build_managed_switch_topology": 1,
+            "collect_broken_references": 1,
+            "build_transformation_context": 1,
+            "derive_effective_values": 1,
+            "transform_services": 1,
+            "transform_nat": 1,
+            "transform_central_nat": 1,
+            "normalize_vpn_phase2": 1
+          },
+          "validation_prepared": {
+            "median_ms": 0.4889999981969595,
+            "p95_ms": 0.7537000346928835,
+            "samples_ms": [
+              0.5410999292507768,
+              0.6261999951675534,
+              0.7537000346928835,
+              0.4889999981969595,
+              0.46040001325309277,
+              0.4545999690890312,
+              0.45219995081424713
+            ],
+            "python_heap_peak_bytes": 55860,
+            "process_rss_bytes": 82530304
+          },
+          "analysis_repeated": {
+            "median_ms": 4.869699943810701,
+            "p95_ms": 5.466400063596666,
+            "samples_ms": [
+              4.869699943810701,
+              3.236199961975217,
+              4.159500007517636,
+              3.800499951466918,
+              5.466400063596666,
+              5.287599982693791,
+              5.112199927680194
+            ],
+            "python_heap_peak_bytes": 148260,
+            "process_rss_bytes": 82542592
+          },
+          "index_build": {
+            "median_ms": 0.005600042641162872,
+            "p95_ms": 0.006200047209858894,
+            "samples_ms": [
+              0.006200047209858894,
+              0.006199930794537067,
+              0.005500041879713535,
+              0.005399924702942371,
+              0.005600042641162872,
+              0.005600042641162872,
+              0.005299923941493034
+            ],
+            "python_heap_peak_bytes": 1680,
+            "process_rss_bytes": 82542592
+          },
+          "index_lookup": {
+            "median_ms": 0.00300002284348011,
+            "p95_ms": 0.0039000296965241432,
+            "samples_ms": [
+              0.0039000296965241432,
+              0.0031999079510569572,
+              0.00300002284348011,
+              0.002900022082030773,
+              0.00300002284348011,
+              0.002900022082030773,
+              0.0029999064281582832
+            ],
+            "python_heap_peak_bytes": 784,
+            "process_rss_bytes": 82542592
+          }
+        },
+        "p0_migration_critical.conf": {
+          "source_sha256": "781634b06cdfaff84b53cf2d5195ded38a27678d63b7450238cf2b73a635613f",
+          "cold_analysis_ms": 8.156900061294436,
+          "first_analysis_ms": 4.85090003348887,
+          "issue_count": 0,
+          "work_counts": {
+            "validate_config": 1,
+            "build_derived_views": 1,
+            "build_typed_source_inventory": 1,
+            "build_typed_source_identity_index": 1,
+            "build_reference_index": 1,
+            "build_topology_context": 1,
+            "build_relationship_context": 1,
+            "build_interface_topology": 1,
+            "build_managed_switch_topology": 1,
+            "collect_broken_references": 1,
+            "build_transformation_context": 1,
+            "derive_effective_values": 1,
+            "transform_services": 1,
+            "transform_nat": 1,
+            "transform_central_nat": 1,
+            "normalize_vpn_phase2": 1
+          },
+          "validation_prepared": {
+            "median_ms": 0.48480008263140917,
+            "p95_ms": 0.49130001571029425,
+            "samples_ms": [
+              0.4851999692618847,
+              0.48480008263140917,
+              0.49130001571029425,
+              0.48120005521923304,
+              0.47889992129057646,
+              0.4790000384673476,
+              0.4901000065729022
+            ],
+            "python_heap_peak_bytes": 57618,
+            "process_rss_bytes": 82558976
+          },
+          "analysis_repeated": {
+            "median_ms": 3.99750005453825,
+            "p95_ms": 4.332800046540797,
+            "samples_ms": [
+              3.992700017988682,
+              4.2625999776646495,
+              3.985099960118532,
+              3.99750005453825,
+              4.332800046540797,
+              3.9814000483602285,
+              4.04340005479753
+            ],
+            "python_heap_peak_bytes": 222068,
+            "process_rss_bytes": 82694144
+          },
+          "index_build": {
+            "median_ms": 0.001900014467537403,
+            "p95_ms": 0.002400018274784088,
+            "samples_ms": [
+              0.002100015990436077,
+              0.001999898813664913,
+              0.001900014467537403,
+              0.002400018274784088,
+              0.001900014467537403,
+              0.001900014467537403,
+              0.001800013706088066
+            ],
+            "python_heap_peak_bytes": 424,
+            "process_rss_bytes": 82694144
+          },
+          "index_lookup": {
+            "median_ms": 0.001600012183189392,
+            "p95_ms": 0.002200016751885414,
+            "samples_ms": [
+              0.002200016751885414,
+              0.001700012944638729,
+              0.001600012183189392,
+              0.0015998957678675652,
+              0.001500011421740055,
+              0.001600012183189392,
+              0.001600012183189392
+            ],
+            "python_heap_peak_bytes": 568,
+            "process_rss_bytes": 82694144
+          }
+        },
+        "r1-managed-switch-topology": {
+          "source_sha256": "b6dfaab540c3741492fe74310175d1bae98eebf007d321caf12d8873c150f383",
+          "cold_analysis_ms": 17.430500010959804,
+          "first_analysis_ms": 15.125199919566512,
+          "issue_count": 3,
+          "work_counts": {
+            "validate_config": 1,
+            "build_derived_views": 1,
+            "build_typed_source_inventory": 1,
+            "build_typed_source_identity_index": 1,
+            "build_reference_index": 1,
+            "build_topology_context": 1,
+            "build_relationship_context": 1,
+            "build_interface_topology": 1,
+            "build_managed_switch_topology": 1,
+            "collect_broken_references": 1,
+            "build_transformation_context": 1,
+            "derive_effective_values": 1,
+            "transform_services": 1,
+            "transform_nat": 1,
+            "transform_central_nat": 1,
+            "normalize_vpn_phase2": 1
+          },
+          "validation_prepared": {
+            "median_ms": 0.9768999880179763,
+            "p95_ms": 0.990999978967011,
+            "samples_ms": [
+              0.9768999880179763,
+              0.987800071015954,
+              0.9761999826878309,
+              0.9768999880179763,
+              0.9828999172896147,
+              0.9729000739753246,
+              0.990999978967011
+            ],
+            "python_heap_peak_bytes": 67096,
+            "process_rss_bytes": 83542016
+          },
+          "analysis_repeated": {
+            "median_ms": 13.795100036077201,
+            "p95_ms": 15.66489995457232,
+            "samples_ms": [
+              13.795100036077201,
+              15.66489995457232,
+              14.441899955272675,
+              13.78340006340295,
+              14.119200059212744,
+              13.705199933610857,
+              13.226600014604628
+            ],
+            "python_heap_peak_bytes": 819380,
+            "process_rss_bytes": 83955712
+          },
+          "index_build": {
+            "median_ms": 0.010900082997977734,
+            "p95_ms": 0.011100084520876408,
+            "samples_ms": [
+              0.01109996810555458,
+              0.010699965059757233,
+              0.010500079952180386,
+              0.011100084520876408,
+              0.010999967344105244,
+              0.010199961252510548,
+              0.010900082997977734
+            ],
+            "python_heap_peak_bytes": 1856,
+            "process_rss_bytes": 83955712
+          },
+          "index_lookup": {
+            "median_ms": 0.00500003807246685,
+            "p95_ms": 0.005599926225841045,
+            "samples_ms": [
+              0.005599926225841045,
+              0.00500003807246685,
+              0.005100038833916187,
+              0.004999921657145023,
+              0.005300040356814861,
+              0.00500003807246685,
+              0.00500003807246685
+            ],
+            "python_heap_peak_bytes": 784,
+            "process_rss_bytes": 83955712
+          }
+        },
+        "validation-empty": {
+          "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "cold_analysis_ms": 2.891100011765957,
+          "first_analysis_ms": 1.956599997356534,
+          "issue_count": 0,
+          "work_counts": {
+            "validate_config": 1,
+            "build_derived_views": 1,
+            "build_typed_source_inventory": 1,
+            "build_typed_source_identity_index": 1,
+            "build_reference_index": 1,
+            "build_topology_context": 1,
+            "build_relationship_context": 1,
+            "build_interface_topology": 1,
+            "build_managed_switch_topology": 1,
+            "collect_broken_references": 1,
+            "build_transformation_context": 1,
+            "derive_effective_values": 1,
+            "transform_services": 1,
+            "transform_nat": 1,
+            "transform_central_nat": 1,
+            "normalize_vpn_phase2": 1
+          },
+          "validation_prepared": {
+            "median_ms": 0.2874999772757292,
+            "p95_ms": 0.2948999172076583,
+            "samples_ms": [
+              0.2919000107795,
+              0.2929000183939934,
+              0.2874999772757292,
+              0.2862000837922096,
+              0.2948999172076583,
+              0.2870000898838043,
+              0.2848999574780464
+            ],
+            "python_heap_peak_bytes": 54088,
+            "process_rss_bytes": 83959808
+          },
+          "analysis_repeated": {
+            "median_ms": 1.0116000194102526,
+            "p95_ms": 1.0691999923437834,
+            "samples_ms": [
+              1.0484999511390924,
+              1.0691999923437834,
+              1.0245000012218952,
+              1.0116000194102526,
+              0.9400999406352639,
+              0.937800039537251,
+              0.9310999885201454
+            ],
+            "python_heap_peak_bytes": 77145,
+            "process_rss_bytes": 83959808
+          },
+          "index_build": {
+            "median_ms": 0.00200001522898674,
+            "p95_ms": 0.002500019036233425,
+            "samples_ms": [
+              0.002500019036233425,
+              0.002200016751885414,
+              0.002100015990436077,
+              0.00200001522898674,
+              0.001999898813664913,
+              0.00200001522898674,
+              0.001900014467537403
+            ],
+            "python_heap_peak_bytes": 424,
+            "process_rss_bytes": 83959808
+          },
+          "index_lookup": {
+            "median_ms": 0.001700012944638729,
+            "p95_ms": 0.002100015990436077,
+            "samples_ms": [
+              0.002100015990436077,
+              0.001800013706088066,
+              0.001800013706088066,
+              0.001600012183189392,
+              0.001700012944638729,
+              0.0016998965293169022,
+              0.001700012944638729
+            ],
+            "python_heap_peak_bytes": 568,
+            "process_rss_bytes": 83959808
+          }
+        },
+        "validation-edge-unknown": {
+          "source_sha256": "294192ae10138de7e0db1378e3e6dbde4404ada91b925d5c8d942055c3d9163c",
+          "cold_analysis_ms": 6.112599978223443,
+          "first_analysis_ms": 2.4251999566331506,
+          "issue_count": 12,
+          "work_counts": {
+            "validate_config": 1,
+            "build_derived_views": 1,
+            "build_typed_source_inventory": 1,
+            "build_typed_source_identity_index": 1,
+            "build_reference_index": 1,
+            "build_topology_context": 1,
+            "build_relationship_context": 1,
+            "build_interface_topology": 1,
+            "build_managed_switch_topology": 1,
+            "collect_broken_references": 1,
+            "build_transformation_context": 1,
+            "derive_effective_values": 1,
+            "transform_services": 1,
+            "transform_nat": 1,
+            "transform_central_nat": 1,
+            "normalize_vpn_phase2": 1
+          },
+          "validation_prepared": {
+            "median_ms": 0.42360008228570223,
+            "p95_ms": 0.700599979609251,
+            "samples_ms": [
+              0.41889993008226156,
+              0.42070006020367146,
+              0.700599979609251,
+              0.4794999258592725,
+              0.42360008228570223,
+              0.41999993845820427,
+              0.5522000137716532
+            ],
+            "python_heap_peak_bytes": 56464,
+            "process_rss_bytes": 83996672
+          },
+          "analysis_repeated": {
+            "median_ms": 2.475599991157651,
+            "p95_ms": 3.639000002294779,
+            "samples_ms": [
+              2.279000007547438,
+              2.200299990363419,
+              2.3880000226199627,
+              2.475599991157651,
+              3.639000002294779,
+              2.6485000271350145,
+              2.720499993301928
+            ],
+            "python_heap_peak_bytes": 123116,
+            "process_rss_bytes": 84008960
+          },
+          "index_build": {
+            "median_ms": 0.010400079190731049,
+            "p95_ms": 0.011199968867003918,
+            "samples_ms": [
+              0.011199968867003918,
+              0.010600080713629723,
+              0.01009996049106121,
+              0.01109996810555458,
+              0.010400079190731049,
+              0.010199961252510548,
+              0.009999959729611874
+            ],
+            "python_heap_peak_bytes": 2536,
+            "process_rss_bytes": 84008960
+          },
+          "index_lookup": {
+            "median_ms": 0.002900022082030773,
+            "p95_ms": 0.005999929271638393,
+            "samples_ms": [
+              0.005999929271638393,
+              0.004700035788118839,
+              0.002900022082030773,
+              0.002700020559132099,
+              0.002700020559132099,
+              0.0030999071896076202,
+              0.002700020559132099
+            ],
+            "python_heap_peak_bytes": 784,
+            "process_rss_bytes": 84008960
+          }
+        },
+        "validation-edge-746": {
+          "source_sha256": "3f26d27353618cd0f28cd92bb05e5b10c2174ebb7412643e7217eba26984f7d3",
+          "cold_analysis_ms": 5.578800104558468,
+          "first_analysis_ms": 3.101399983279407,
+          "issue_count": 13,
+          "work_counts": {
+            "validate_config": 1,
+            "build_derived_views": 1,
+            "build_typed_source_inventory": 1,
+            "build_typed_source_identity_index": 1,
+            "build_reference_index": 1,
+            "build_topology_context": 1,
+            "build_relationship_context": 1,
+            "build_interface_topology": 1,
+            "build_managed_switch_topology": 1,
+            "collect_broken_references": 1,
+            "build_transformation_context": 1,
+            "derive_effective_values": 1,
+            "transform_services": 1,
+            "transform_nat": 1,
+            "transform_central_nat": 1,
+            "normalize_vpn_phase2": 1
+          },
+          "validation_prepared": {
+            "median_ms": 0.43480005115270615,
+            "p95_ms": 0.4499000497162342,
+            "samples_ms": [
+              0.4392999690026045,
+              0.4499000497162342,
+              0.4339999286457896,
+              0.43480005115270615,
+              0.4333999240770936,
+              0.43970008846372366,
+              0.4333999240770936
+            ],
+            "python_heap_peak_bytes": 56464,
+            "process_rss_bytes": 84025344
+          },
+          "analysis_repeated": {
+            "median_ms": 2.930099959485233,
+            "p95_ms": 2.9754999559372663,
+            "samples_ms": [
+              2.948199980892241,
+              2.921000006608665,
+              2.805899945087731,
+              2.952600014396012,
+              2.9754999559372663,
+              2.885200083255768,
+              2.930099959485233
+            ],
+            "python_heap_peak_bytes": 126800,
+            "process_rss_bytes": 84021248
+          },
+          "index_build": {
+            "median_ms": 0.01070008147507906,
+            "p95_ms": 0.011699972674250603,
+            "samples_ms": [
+              0.011699972674250603,
+              0.01100008375942707,
+              0.010699965059757233,
+              0.010599964298307896,
+              0.01070008147507906,
+              0.010899966582655907,
+              0.010599964298307896
+            ],
+            "python_heap_peak_bytes": 2568,
+            "process_rss_bytes": 84021248
+          },
+          "index_lookup": {
+            "median_ms": 0.002800021320581436,
+            "p95_ms": 0.003400025889277458,
+            "samples_ms": [
+              0.003400025889277458,
+              0.0030999071896076202,
+              0.002800021320581436,
+              0.002700020559132099,
+              0.002600019797682762,
+              0.002800021320581436,
+              0.002699904143810272
+            ],
+            "python_heap_peak_bytes": 784,
+            "process_rss_bytes": 84021248
+          }
+        },
+        "validation-native-backup": {
+          "source_sha256": "d9090081a86c6c78163c4a141b2b9541a22a8ee33296a3aca48af9dff3cb2bc0",
+          "cold_analysis_ms": 6.9561999989673495,
+          "first_analysis_ms": 2.4116000859066844,
+          "issue_count": 0,
+          "work_counts": {
+            "validate_config": 1,
+            "build_derived_views": 1,
+            "build_typed_source_inventory": 1,
+            "build_typed_source_identity_index": 1,
+            "build_reference_index": 1,
+            "build_topology_context": 1,
+            "build_relationship_context": 1,
+            "build_interface_topology": 1,
+            "build_managed_switch_topology": 1,
+            "collect_broken_references": 1,
+            "build_transformation_context": 1,
+            "derive_effective_values": 1,
+            "transform_services": 1,
+            "transform_nat": 1,
+            "transform_central_nat": 1,
+            "normalize_vpn_phase2": 1
+          },
+          "validation_prepared": {
+            "median_ms": 0.3711999161168933,
+            "p95_ms": 0.41259999852627516,
+            "samples_ms": [
+              0.3711999161168933,
+              0.3773000789806247,
+              0.36669999826699495,
+              0.3826000029221177,
+              0.36589999217540026,
+              0.36509998608380556,
+              0.41259999852627516
+            ],
+            "python_heap_peak_bytes": 54904,
+            "process_rss_bytes": 84025344
+          },
+          "analysis_repeated": {
+            "median_ms": 2.54069990478456,
+            "p95_ms": 3.0722999945282936,
+            "samples_ms": [
+              2.54069990478456,
+              2.16180004645139,
+              2.171900006942451,
+              2.141100005246699,
+              3.0722999945282936,
+              2.6555999647825956,
+              2.778499969281256
+            ],
+            "python_heap_peak_bytes": 109830,
+            "process_rss_bytes": 84021248
+          },
+          "index_build": {
+            "median_ms": 0.002200016751885414,
+            "p95_ms": 0.002600019797682762,
+            "samples_ms": [
+              0.002600019797682762,
+              0.002300017513334751,
+              0.002200016751885414,
+              0.002200016751885414,
+              0.002100015990436077,
+              0.00209989957511425,
+              0.00200001522898674
+            ],
+            "python_heap_peak_bytes": 424,
+            "process_rss_bytes": 84021248
+          },
+          "index_lookup": {
+            "median_ms": 0.003200024366378784,
+            "p95_ms": 0.0035999109968543053,
+            "samples_ms": [
+              0.0035999109968543053,
+              0.003200024366378784,
+              0.003300025127828121,
+              0.003200024366378784,
+              0.0030999071896076202,
+              0.003100023604929447,
+              0.003200024366378784
+            ],
+            "python_heap_peak_bytes": 568,
+            "process_rss_bytes": 84021248
+          }
+        }
+      }
+    }
+  ]
+}

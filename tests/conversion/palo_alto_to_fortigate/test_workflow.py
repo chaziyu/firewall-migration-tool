@@ -11,7 +11,7 @@ from fwmigrate.conversion.engine import ConversionEngine
 from fwmigrate.conversion.palo_alto_to_fortigate.planning.source_scope import identity
 from fwmigrate.source_reporting import source_reporters
 from fwmigrate.source_reporting.builtin import register_builtin_source_reporters
-from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -28,7 +28,7 @@ def _base_options(analysis, **overrides) -> dict:
     scope = next(s for s in analysis.config.scopes if s.kind == "vsys")
     policy_settings = {
         identity(rule, "policy"): {"schedule": "always"}
-        for rule in analysis.config.security_rules
+        for rule in analysis.config.firewall.security_rules
     }
     opts = {
         "source_scope": pan_scope_identity(scope),

@@ -19,7 +19,7 @@ from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
-CALLBACK_BASELINE = REPOSITORY_ROOT / "docs/baselines/fortigate_relationships_r5_legacy_callbacks.json"
+CALLBACK_BASELINE = REPOSITORY_ROOT / "scripts/benchmarks/baselines/fortigate_relationships_r5_legacy_callbacks.json"
 
 
 def _fixture_source(name: str) -> str:

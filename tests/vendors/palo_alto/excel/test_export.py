@@ -13,8 +13,10 @@ from fwmigrate.source_reporting.options import ExcelExportProfile
 from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceReporter, PaloAltoSourceResult
 from fwmigrate.vendors.palo_alto.export.excel_schema import HIDDEN_COLUMNS_BY_DEFAULT, SHEET_HEADERS, SHEET_ORDER
 from fwmigrate.vendors.palo_alto.export.excel import _write_table
-from fwmigrate.vendors.palo_alto.model import PANAddress, PANOSConfig
-from fwmigrate.vendors.palo_alto.source_model import PANOSDerivedViews, PANScope
+from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
+from fwmigrate.vendors.palo_alto.model.objects.address import PANAddress
+from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope
+from fwmigrate.vendors.palo_alto.source_model import PANOSDerivedViews
 from fwmigrate.vendors.palo_alto.validation.models import PANOSValidationIssue, PANOSValidationResult
 
 
@@ -204,16 +206,17 @@ def test_row_builders_do_not_reimplement_relationships_or_transforms():
 
 
 @pytest.mark.parametrize(("scopes", "target"), [
-    ((PANScope(kind="vsys", name="vsys1", device_serial="A"), PANScope(kind="vsys", name="vsys1", device_serial="B")), 1),
-    ((PANScope(kind="shared", name="shared"), PANScope(kind="vsys", name="vsys1")), 0),
-    ((PANScope(kind="device-group", name="dg-a", device_group="dg-a"), PANScope(kind="device-group", name="dg-b", device_group="dg-b")), 1),
-    ((PANScope(kind="template", name="base"), PANScope(kind="template-stack", name="base", template_stack="base")), 0),
+    ((PANSourceScope(kind="vsys", name="vsys1", device_serial="A"), PANSourceScope(kind="vsys", name="vsys1", device_serial="B")), 1),
+    ((PANSourceScope(kind="shared", name="shared"), PANSourceScope(kind="vsys", name="vsys1")), 0),
+    ((PANSourceScope(kind="device-group", name="dg-a", device_group="dg-a"), PANSourceScope(kind="device-group", name="dg-b", device_group="dg-b")), 1),
+    ((PANSourceScope(kind="template", name="base"), PANSourceScope(kind="template-stack", name="base", template_stack="base")), 0),
 ])
 def test_validation_issues_stay_on_the_matching_native_scope(scopes, target):
     addresses = [PANAddress(name="duplicate", source_path=f"addresses/{index}", scope=scope) for index, scope in enumerate(scopes)]
     issue = PANOSValidationIssue("warning", "address", "scoped warning", source_name="duplicate",
                                  source_scope=scopes[target], scope_identity=f"{scopes[target].kind}:{scopes[target].name}", object_type="address")
-    analysis = PaloAltoSourceResult(PANOSConfig(addresses=addresses), PANOSDerivedViews(), PANOSValidationResult((issue,)))
+    from fwmigrate.vendors.palo_alto.model.objects.config import PANObjectConfig
+    analysis = PaloAltoSourceResult(PANOSConfig(objects=PANObjectConfig(addresses=addresses)), PANOSDerivedViews(), PANOSValidationResult((issue,)))
     output = BytesIO()
     PaloAltoSourceReporter().export_excel(analysis, output)
     sheet = load_workbook(BytesIO(output.getvalue()), data_only=True)["Addresses"]
@@ -261,7 +264,8 @@ def test_full_export_safely_writes_repeated_short_and_overflow_text():
         PANAddress(name="=1+1", source_path=f"addresses/{i}", description=long_description)
         for i in range(2)
     ]
-    analysis = PaloAltoSourceResult(PANOSConfig(addresses=addresses), PANOSDerivedViews(), PANOSValidationResult(()))
+    from fwmigrate.vendors.palo_alto.model.objects.config import PANObjectConfig
+    analysis = PaloAltoSourceResult(PANOSConfig(objects=PANObjectConfig(addresses=addresses)), PANOSDerivedViews(), PANOSValidationResult(()))
     output = BytesIO()
     PaloAltoSourceReporter().export_excel(analysis, output, profile=ExcelExportProfile.FULL)
     with output:

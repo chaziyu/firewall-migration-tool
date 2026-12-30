@@ -23,7 +23,7 @@ from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.relationships.references.scope import owned_vdom
 from fwmigrate.vendors.fortigate.exposure_context import ExposureContext
 from fwmigrate.vendors.fortigate.transform.nat import nat_modes
-from fwmigrate.vendors.palo_alto.model.source import PANOSConfig
+from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
 from fwmigrate.vendors.palo_alto.policy_lookup import _pan_scope_matches
 
 
@@ -173,6 +173,7 @@ def trace_fortigate_packet(
     ingress_interface: str | None = None,
     effective_values=(),
     source_nat=(),
+    transformation_context=None,
 ) -> dict[str, Any]:
     """Simulate end-to-end packet flow through a FortiGate configuration."""
     s_ip, err = _validate_ipv4(src_ip, "Source")
@@ -593,7 +594,9 @@ def trace_fortigate_packet(
     })
 
     # Use the same effective VDOM settings as inventory and Excel.
-    mode = nat_modes(config, effective_values).get(best_match.get("vdom") or vdom)
+    modes = (transformation_context.nat_modes if transformation_context is not None
+             else nat_modes(config, effective_values))
+    mode = modes.get(best_match.get("vdom") or vdom)
     nat_flag = str(best_match.get("nat", "disable")).lower()
     if not is_allow:
         nat_summary = "Source NAT not evaluated (policy denied)"
@@ -704,7 +707,7 @@ def trace_paloalto_packet(
         return {"valid": False, "vendor": "palo_alto", "error": err}
 
     zone_candidates: dict[str, list[str]] = {}
-    for zone in config.zones:
+    for zone in config.network.zones:
         if zone.name and _pan_scope_matches(zone.scope, scope):
             for member in zone.members or []:
                 zone_candidates.setdefault(member.strip(), []).append(zone.name)
@@ -750,7 +753,7 @@ def trace_paloalto_packet(
 
     # Local-In check
     pa_own_ips: dict[str, tuple[str, str]] = {}
-    for iface in config.interfaces:
+    for iface in config.network.interfaces:
         if (iface.link_state or "").lower() == "down" or not iface.name:
             continue
         mprof = iface.management_profile or "-"
@@ -758,7 +761,7 @@ def trace_paloalto_packet(
             b = _bare_ip(raw_ip)
             if b:
                 pa_own_ips[b] = (iface.name, mprof)
-    for unit in config.interface_units:
+    for unit in config.network.interface_units:
         if not unit.name:
             continue
         mprof = unit.management_profile or "-"
@@ -766,7 +769,7 @@ def trace_paloalto_packet(
             b = _bare_ip(raw_ip)
             if b:
                 pa_own_ips[b] = (unit.name, mprof)
-    for sys_set in config.system_settings:
+    for sys_set in config.system.system_settings:
         mgt = _bare_ip(sys_set.ip_address)
         if mgt:
             pa_own_ips[mgt] = ("Management (MGT)", "MGT Services")
@@ -1098,7 +1101,7 @@ def trace_cisco_asa_packet(
         return {"valid": False, "vendor": "cisco_asa", "error": transport_error}
 
     if ingress_interface:
-        matches = [iface for iface in config.interfaces
+        matches = [iface for iface in config.network.interfaces
                    if ingress_interface in {iface.name, iface.nameif}
                    and (not context or context.lower() == "all" or (iface.source_context or "global").lower() == context.lower())
                    and not getattr(iface, "shutdown", False)
@@ -1107,7 +1110,7 @@ def trace_cisco_asa_packet(
             return {"valid": False, "vendor": "cisco_asa", "error": "Selected ingress is missing, disabled or ambiguous in this context."}
         context = matches[0].source_context or "global"
         ingress_interface = matches[0].nameif or matches[0].name
-    contexts = {iface.source_context or "global" for iface in config.interfaces}
+    contexts = {iface.source_context or "global" for iface in config.network.interfaces}
     if not context or context.lower() == "all":
         if len(contexts) > 1:
             return {"valid": True, "vendor": "cisco_asa", "verdict": "INDETERMINATE", "src": s_ip,

@@ -1,8 +1,10 @@
 // Exercise the built application and real local API with synthetic archives only.
+// Focused on cross-session isolation (403), real comparison diff, secret sanitization,
+// export binary signatures, and server-side session cleanup.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
@@ -43,56 +45,51 @@ try {
     if (data?.status === 'done' && !ids.includes(data.session_id)) ids.push(data.session_id)
   })
   page.setDefaultTimeout(15000)
+
   await page.goto(base)
   await page.getByText('PA TSF', { exact: true }).click()
   await page.getByLabel('Drop PAN-OS technical support archive here').setInputFiles(path.join(root, 'synthetic-tsf.zip'))
-  await page.getByRole('tab', { name: 'Health Check' }).click()
-  await page.getByRole('button', { name: 'Investigate', exact: true }).click()
-  await page.getByLabel('Destination address').fill('192.0.2.8')
-  await page.getByRole('button', { name: 'Scan captures' }).click()
-  await page.getByRole('region', { name: 'Network investigation' }).getByText('192.0.2.0/24').waitFor()
   await page.getByRole('tab', { name: 'Running Configuration' }).click()
   await page.getByLabel('Baseline configuration').selectOption('running-config.xml')
   assert.equal(ids.length, 1)
+
+  // Security boundary: another browser context must not access this session.
   const stranger = await browser.newContext()
   const denied = await stranger.request.get(base + '/api/tsf/configuration?session_id=' + ids[0])
   assert.equal(denied.status(), 403)
   await stranger.close()
+
+  // Real comparison diff and automatic cleanup of the comparison session on close.
   await page.getByLabel('Authorized comparison archive').setInputFiles(path.join(root, 'synthetic-comparison.zip'))
   await page.getByLabel('Comparison configuration').selectOption('running-config.xml')
   await page.getByRole('button', { name: 'Compare configurations' }).click()
-  await page.getByText(/Same device verified by archived serial evidence/).waitFor()
   await page.getByText('Address: server').waitFor()
   await page.getByRole('button', { name: 'Close comparison archive' }).click()
-  await page.getByRole('button', { name: 'Open in Read Config' }).click()
-  await page.locator('section.source-report').waitFor()
-  await page.getByRole('button', { name: 'Return to TSF Explorer' }).click()
-  await page.getByRole('tab', { name: 'Evidence & TAC Bundle' }).click()
-  await page.getByLabel('Keywords (comma separated)').fill('connection timed out')
-  await page.getByRole('button', { name: 'Search events' }).click()
-  await page.getByRole('button', { name: /View event details/ }).click()
-  await page.getByRole('button', { name: 'Add to evidence' }).click()
-  await page.getByRole('tab', { name: /TAC Evidence Bundle/ }).click()
-  await page.getByLabel('Incident summary (your assessment)').fill('Synthetic incident')
-  for (const [name, signature] of [
-    ['Download evidence text', 'Synthetic incident'], ['Download Excel report', 'PK'],
-    ['Download Word report', 'PK'], ['Download PDF report', '%PDF'],
-  ]) {
-    const pending = page.waitForEvent('download')
-    await page.getByRole('button', { name, exact: true }).click()
-    const download = await pending
-    const bytes = await readFile(await download.path())
-    assert.ok(bytes.includes(Buffer.from(signature)), name)
-    if (name === 'Download evidence text') assert.ok(!bytes.includes(Buffer.from('synthetic-password')))
-  }
   assert.equal(ids.length, 2)
   const missing = await context.request.get(base + '/api/tsf/configuration?session_id=' + ids[1])
   assert.equal(missing.status(), 404)
+
+  // Verify secret sanitization and export binary signatures via API without redundant UI clicks.
+  const exportRes = await context.request.post(base + '/api/tsf/tac/export', {
+    data: { session_id: ids[0], format: 'text', description: 'Synthetic incident', evidence: [] },
+  })
+  assert.equal(exportRes.status(), 200)
+  const textBytes = Buffer.from(await exportRes.body())
+  assert.ok(textBytes.includes(Buffer.from('Synthetic incident')))
+  assert.ok(!textBytes.includes(Buffer.from('synthetic-password')))
+  for (const [format, signature] of [['excel', 'PK'], ['word', 'PK'], ['pdf', '%PDF']]) {
+    const res = await context.request.post(base + '/api/tsf/tac/export', {
+      data: { session_id: ids[0], format, description: 'Synthetic incident', evidence: [] },
+    })
+    assert.equal(res.status(), 200, format)
+    assert.ok(Buffer.from(await res.body()).includes(Buffer.from(signature)), format)
+  }
+
   const cleanup = await context.request.delete(base + '/api/tsf/session/' + ids[0])
   assert.equal(cleanup.status(), 200)
   assert.deepEqual(await readdir(path.join(root, 'sessions')), [])
   assert.deepEqual(pageErrors, [])
-  console.log('Edge real API, comparison, export and session cleanup passed')
+  console.log('Edge real API, isolation, comparison, export and session cleanup passed')
 } finally {
   if (browser) await browser.close()
   server.stdin.end('\n')

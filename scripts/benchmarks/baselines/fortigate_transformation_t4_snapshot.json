@@ -1,0 +1,611 @@
+{
+  "fixtures": {
+    "defaults-7.2.13.conf": {
+      "source_sha256": "0e5ae2ab31b0a86715d8a5529aa28710523187d2825ac33bc47c8f27dacce4c1",
+      "transformation_fingerprint": "f1c1a39823d28414483d835e7b2df4817273edcb98c90fff80359306172052de",
+      "transformation_outputs": {
+        "broken_references": [],
+        "central_nat": [],
+        "effective_values": [
+          {
+            "field": "nat",
+            "kind": "policy",
+            "name": "20",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/9b85aed5-fafc-11f0-8b43-d2943efe5b2f/FortiOS-7.2.13-CLI_Reference.pdf#page=425",
+            "value": "disable",
+            "vdom": "root",
+            "version": "7.2.13"
+          },
+          {
+            "field": "status",
+            "kind": "policy",
+            "name": "10",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/9b85aed5-fafc-11f0-8b43-d2943efe5b2f/FortiOS-7.2.13-CLI_Reference.pdf#page=425",
+            "value": "enable",
+            "vdom": "root",
+            "version": "7.2.13"
+          },
+          {
+            "field": "status",
+            "kind": "policy",
+            "name": "20",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/9b85aed5-fafc-11f0-8b43-d2943efe5b2f/FortiOS-7.2.13-CLI_Reference.pdf#page=425",
+            "value": "enable",
+            "vdom": "root",
+            "version": "7.2.13"
+          },
+          {
+            "field": "srcaddr_negate",
+            "kind": "policy",
+            "name": "10",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/9b85aed5-fafc-11f0-8b43-d2943efe5b2f/FortiOS-7.2.13-CLI_Reference.pdf#page=425",
+            "value": "disable",
+            "vdom": "root",
+            "version": "7.2.13"
+          },
+          {
+            "field": "srcaddr_negate",
+            "kind": "policy",
+            "name": "20",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/9b85aed5-fafc-11f0-8b43-d2943efe5b2f/FortiOS-7.2.13-CLI_Reference.pdf#page=425",
+            "value": "disable",
+            "vdom": "root",
+            "version": "7.2.13"
+          },
+          {
+            "field": "dstaddr_negate",
+            "kind": "policy",
+            "name": "10",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/9b85aed5-fafc-11f0-8b43-d2943efe5b2f/FortiOS-7.2.13-CLI_Reference.pdf#page=425",
+            "value": "disable",
+            "vdom": "root",
+            "version": "7.2.13"
+          },
+          {
+            "field": "dstaddr_negate",
+            "kind": "policy",
+            "name": "20",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/9b85aed5-fafc-11f0-8b43-d2943efe5b2f/FortiOS-7.2.13-CLI_Reference.pdf#page=425",
+            "value": "disable",
+            "vdom": "root",
+            "version": "7.2.13"
+          },
+          {
+            "field": "service_negate",
+            "kind": "policy",
+            "name": "10",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/9b85aed5-fafc-11f0-8b43-d2943efe5b2f/FortiOS-7.2.13-CLI_Reference.pdf#page=425",
+            "value": "disable",
+            "vdom": "root",
+            "version": "7.2.13"
+          },
+          {
+            "field": "service_negate",
+            "kind": "policy",
+            "name": "20",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/9b85aed5-fafc-11f0-8b43-d2943efe5b2f/FortiOS-7.2.13-CLI_Reference.pdf#page=425",
+            "value": "disable",
+            "vdom": "root",
+            "version": "7.2.13"
+          },
+          {
+            "field": "utm_status",
+            "kind": "policy",
+            "name": "10",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/9b85aed5-fafc-11f0-8b43-d2943efe5b2f/FortiOS-7.2.13-CLI_Reference.pdf#page=425",
+            "value": "disable",
+            "vdom": "root",
+            "version": "7.2.13"
+          },
+          {
+            "field": "utm_status",
+            "kind": "policy",
+            "name": "20",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/9b85aed5-fafc-11f0-8b43-d2943efe5b2f/FortiOS-7.2.13-CLI_Reference.pdf#page=425",
+            "value": "disable",
+            "vdom": "root",
+            "version": "7.2.13"
+          },
+          {
+            "field": "logtraffic",
+            "kind": "policy",
+            "name": "10",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/9b85aed5-fafc-11f0-8b43-d2943efe5b2f/FortiOS-7.2.13-CLI_Reference.pdf#page=425",
+            "value": "utm",
+            "vdom": "root",
+            "version": "7.2.13"
+          },
+          {
+            "field": "logtraffic",
+            "kind": "policy",
+            "name": "20",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/9b85aed5-fafc-11f0-8b43-d2943efe5b2f/FortiOS-7.2.13-CLI_Reference.pdf#page=425",
+            "value": "utm",
+            "vdom": "root",
+            "version": "7.2.13"
+          },
+          {
+            "field": "type",
+            "kind": "vip",
+            "name": "VIP_WEB",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/9b85aed5-fafc-11f0-8b43-d2943efe5b2f/FortiOS-7.2.13-CLI_Reference.pdf#page=564",
+            "value": "static-nat",
+            "vdom": "root",
+            "version": "7.2.13"
+          },
+          {
+            "field": "mode",
+            "kind": "interface",
+            "name": "port1",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/9b85aed5-fafc-11f0-8b43-d2943efe5b2f/FortiOS-7.2.13-CLI_Reference.pdf#page=1379",
+            "value": "static",
+            "vdom": "root",
+            "version": "7.2.13"
+          },
+          {
+            "field": "mode",
+            "kind": "interface",
+            "name": "port2",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/9b85aed5-fafc-11f0-8b43-d2943efe5b2f/FortiOS-7.2.13-CLI_Reference.pdf#page=1379",
+            "value": "static",
+            "vdom": "root",
+            "version": "7.2.13"
+          },
+          {
+            "field": "mode",
+            "kind": "interface",
+            "name": "vlan100",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/9b85aed5-fafc-11f0-8b43-d2943efe5b2f/FortiOS-7.2.13-CLI_Reference.pdf#page=1379",
+            "value": "static",
+            "vdom": "root",
+            "version": "7.2.13"
+          },
+          {
+            "field": "status",
+            "kind": "interface",
+            "name": "port1",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/9b85aed5-fafc-11f0-8b43-d2943efe5b2f/FortiOS-7.2.13-CLI_Reference.pdf#page=1379",
+            "value": "up",
+            "vdom": "root",
+            "version": "7.2.13"
+          },
+          {
+            "field": "status",
+            "kind": "interface",
+            "name": "port2",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/9b85aed5-fafc-11f0-8b43-d2943efe5b2f/FortiOS-7.2.13-CLI_Reference.pdf#page=1379",
+            "value": "up",
+            "vdom": "root",
+            "version": "7.2.13"
+          },
+          {
+            "field": "status",
+            "kind": "interface",
+            "name": "vlan100",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/9b85aed5-fafc-11f0-8b43-d2943efe5b2f/FortiOS-7.2.13-CLI_Reference.pdf#page=1379",
+            "value": "up",
+            "vdom": "root",
+            "version": "7.2.13"
+          },
+          {
+            "field": "status",
+            "kind": "static_route",
+            "name": "1",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/9b85aed5-fafc-11f0-8b43-d2943efe5b2f/FortiOS-7.2.13-CLI_Reference.pdf#page=1011",
+            "value": "enable",
+            "vdom": "root",
+            "version": "7.2.13"
+          },
+          {
+            "field": "priority",
+            "kind": "static_route",
+            "name": "1",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/9b85aed5-fafc-11f0-8b43-d2943efe5b2f/FortiOS-7.2.13-CLI_Reference.pdf#page=1011",
+            "value": 1,
+            "vdom": "root",
+            "version": "7.2.13"
+          }
+        ],
+        "nat": [
+          {
+            "applicability": "Applicable",
+            "egress_interfaces": [
+              "port2"
+            ],
+            "fixedport": null,
+            "interface_address_candidates": [],
+            "issues": [],
+            "policy_disabled": false,
+            "policy_id": 10,
+            "policy_name": "OUTBOUND_WEB",
+            "pool_names": [
+              "SNAT_POOL"
+            ],
+            "pool_types": [
+              "overload"
+            ],
+            "port_preserve": null,
+            "translated_addresses": [
+              "198.51.100.100-198.51.100.110"
+            ],
+            "translation_type": "ip_pool",
+            "vdom": "root"
+          }
+        ],
+        "services": {
+          "groups": [
+            {
+              "comment": "Synthetic web service group",
+              "generated": false,
+              "members": [
+                "TCP_443",
+                "TCP_8443"
+              ],
+              "name": "WEB_SERVICES",
+              "vdom": "root"
+            }
+          ],
+          "issues": [],
+          "services": [
+            {
+              "comment": "Synthetic HTTPS service",
+              "generated": false,
+              "icmp_code": null,
+              "icmp_type": null,
+              "name": "TCP_443",
+              "port": "443",
+              "protocol": "tcp",
+              "protocol_number": null,
+              "source_name": "TCP_443",
+              "source_port": null,
+              "vdom": "root"
+            },
+            {
+              "comment": "Synthetic alternate HTTPS service",
+              "generated": false,
+              "icmp_code": null,
+              "icmp_type": null,
+              "name": "TCP_8443",
+              "port": "8443",
+              "protocol": "tcp",
+              "protocol_number": null,
+              "source_name": "TCP_8443",
+              "source_port": null,
+              "vdom": "root"
+            }
+          ]
+        },
+        "vpn": {
+          "issues": [],
+          "phase2": []
+        }
+      }
+    },
+    "defaults-7.4.6.conf": {
+      "source_sha256": "5bc4a585f4421b85352302f8214e5c92bd1be56d9fd6f19dba2f42ac04c80c37",
+      "transformation_fingerprint": "2234f76f20687a83b53529a08d7e7f65c40d4cea5240935dba67483e70ab3401",
+      "transformation_outputs": {
+        "broken_references": [],
+        "central_nat": [],
+        "effective_values": [
+          {
+            "field": "nat",
+            "kind": "policy",
+            "name": "20",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/cb8d6b09-b8b3-11ef-9411-ae1fcf29f169/FortiOS-7.4.6-CLI_Reference.pdf#page=369",
+            "value": "disable",
+            "vdom": "root",
+            "version": "7.4.6"
+          },
+          {
+            "field": "status",
+            "kind": "policy",
+            "name": "10",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/cb8d6b09-b8b3-11ef-9411-ae1fcf29f169/FortiOS-7.4.6-CLI_Reference.pdf#page=369",
+            "value": "enable",
+            "vdom": "root",
+            "version": "7.4.6"
+          },
+          {
+            "field": "status",
+            "kind": "policy",
+            "name": "20",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/cb8d6b09-b8b3-11ef-9411-ae1fcf29f169/FortiOS-7.4.6-CLI_Reference.pdf#page=369",
+            "value": "enable",
+            "vdom": "root",
+            "version": "7.4.6"
+          },
+          {
+            "field": "srcaddr_negate",
+            "kind": "policy",
+            "name": "10",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/cb8d6b09-b8b3-11ef-9411-ae1fcf29f169/FortiOS-7.4.6-CLI_Reference.pdf#page=369",
+            "value": "disable",
+            "vdom": "root",
+            "version": "7.4.6"
+          },
+          {
+            "field": "srcaddr_negate",
+            "kind": "policy",
+            "name": "20",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/cb8d6b09-b8b3-11ef-9411-ae1fcf29f169/FortiOS-7.4.6-CLI_Reference.pdf#page=369",
+            "value": "disable",
+            "vdom": "root",
+            "version": "7.4.6"
+          },
+          {
+            "field": "dstaddr_negate",
+            "kind": "policy",
+            "name": "10",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/cb8d6b09-b8b3-11ef-9411-ae1fcf29f169/FortiOS-7.4.6-CLI_Reference.pdf#page=369",
+            "value": "disable",
+            "vdom": "root",
+            "version": "7.4.6"
+          },
+          {
+            "field": "dstaddr_negate",
+            "kind": "policy",
+            "name": "20",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/cb8d6b09-b8b3-11ef-9411-ae1fcf29f169/FortiOS-7.4.6-CLI_Reference.pdf#page=369",
+            "value": "disable",
+            "vdom": "root",
+            "version": "7.4.6"
+          },
+          {
+            "field": "service_negate",
+            "kind": "policy",
+            "name": "10",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/cb8d6b09-b8b3-11ef-9411-ae1fcf29f169/FortiOS-7.4.6-CLI_Reference.pdf#page=369",
+            "value": "disable",
+            "vdom": "root",
+            "version": "7.4.6"
+          },
+          {
+            "field": "service_negate",
+            "kind": "policy",
+            "name": "20",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/cb8d6b09-b8b3-11ef-9411-ae1fcf29f169/FortiOS-7.4.6-CLI_Reference.pdf#page=369",
+            "value": "disable",
+            "vdom": "root",
+            "version": "7.4.6"
+          },
+          {
+            "field": "utm_status",
+            "kind": "policy",
+            "name": "10",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/cb8d6b09-b8b3-11ef-9411-ae1fcf29f169/FortiOS-7.4.6-CLI_Reference.pdf#page=369",
+            "value": "disable",
+            "vdom": "root",
+            "version": "7.4.6"
+          },
+          {
+            "field": "utm_status",
+            "kind": "policy",
+            "name": "20",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/cb8d6b09-b8b3-11ef-9411-ae1fcf29f169/FortiOS-7.4.6-CLI_Reference.pdf#page=369",
+            "value": "disable",
+            "vdom": "root",
+            "version": "7.4.6"
+          },
+          {
+            "field": "logtraffic",
+            "kind": "policy",
+            "name": "10",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/cb8d6b09-b8b3-11ef-9411-ae1fcf29f169/FortiOS-7.4.6-CLI_Reference.pdf#page=369",
+            "value": "utm",
+            "vdom": "root",
+            "version": "7.4.6"
+          },
+          {
+            "field": "logtraffic",
+            "kind": "policy",
+            "name": "20",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/cb8d6b09-b8b3-11ef-9411-ae1fcf29f169/FortiOS-7.4.6-CLI_Reference.pdf#page=369",
+            "value": "utm",
+            "vdom": "root",
+            "version": "7.4.6"
+          },
+          {
+            "field": "type",
+            "kind": "vip",
+            "name": "VIP_WEB",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/cb8d6b09-b8b3-11ef-9411-ae1fcf29f169/FortiOS-7.4.6-CLI_Reference.pdf#page=507",
+            "value": "static-nat",
+            "vdom": "root",
+            "version": "7.4.6"
+          },
+          {
+            "field": "mode",
+            "kind": "interface",
+            "name": "port1",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/cb8d6b09-b8b3-11ef-9411-ae1fcf29f169/FortiOS-7.4.6-CLI_Reference.pdf#page=1344",
+            "value": "static",
+            "vdom": "root",
+            "version": "7.4.6"
+          },
+          {
+            "field": "mode",
+            "kind": "interface",
+            "name": "port2",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/cb8d6b09-b8b3-11ef-9411-ae1fcf29f169/FortiOS-7.4.6-CLI_Reference.pdf#page=1344",
+            "value": "static",
+            "vdom": "root",
+            "version": "7.4.6"
+          },
+          {
+            "field": "mode",
+            "kind": "interface",
+            "name": "vlan100",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/cb8d6b09-b8b3-11ef-9411-ae1fcf29f169/FortiOS-7.4.6-CLI_Reference.pdf#page=1344",
+            "value": "static",
+            "vdom": "root",
+            "version": "7.4.6"
+          },
+          {
+            "field": "status",
+            "kind": "interface",
+            "name": "port1",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/cb8d6b09-b8b3-11ef-9411-ae1fcf29f169/FortiOS-7.4.6-CLI_Reference.pdf#page=1344",
+            "value": "up",
+            "vdom": "root",
+            "version": "7.4.6"
+          },
+          {
+            "field": "status",
+            "kind": "interface",
+            "name": "port2",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/cb8d6b09-b8b3-11ef-9411-ae1fcf29f169/FortiOS-7.4.6-CLI_Reference.pdf#page=1344",
+            "value": "up",
+            "vdom": "root",
+            "version": "7.4.6"
+          },
+          {
+            "field": "status",
+            "kind": "interface",
+            "name": "vlan100",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/cb8d6b09-b8b3-11ef-9411-ae1fcf29f169/FortiOS-7.4.6-CLI_Reference.pdf#page=1344",
+            "value": "up",
+            "vdom": "root",
+            "version": "7.4.6"
+          },
+          {
+            "field": "status",
+            "kind": "static_route",
+            "name": "1",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/cb8d6b09-b8b3-11ef-9411-ae1fcf29f169/FortiOS-7.4.6-CLI_Reference.pdf#page=970",
+            "value": "enable",
+            "vdom": "root",
+            "version": "7.4.6"
+          },
+          {
+            "field": "priority",
+            "kind": "static_route",
+            "name": "1",
+            "origin": "FORTIOS_DEFAULT",
+            "reference": "https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/cb8d6b09-b8b3-11ef-9411-ae1fcf29f169/FortiOS-7.4.6-CLI_Reference.pdf#page=970",
+            "value": 1,
+            "vdom": "root",
+            "version": "7.4.6"
+          }
+        ],
+        "nat": [
+          {
+            "applicability": "Applicable",
+            "egress_interfaces": [
+              "port2"
+            ],
+            "fixedport": null,
+            "interface_address_candidates": [],
+            "issues": [],
+            "policy_disabled": false,
+            "policy_id": 10,
+            "policy_name": "OUTBOUND_WEB",
+            "pool_names": [
+              "SNAT_POOL"
+            ],
+            "pool_types": [
+              "overload"
+            ],
+            "port_preserve": null,
+            "translated_addresses": [
+              "198.51.100.100-198.51.100.110"
+            ],
+            "translation_type": "ip_pool",
+            "vdom": "root"
+          }
+        ],
+        "services": {
+          "groups": [
+            {
+              "comment": "Synthetic web service group",
+              "generated": false,
+              "members": [
+                "TCP_443",
+                "TCP_8443"
+              ],
+              "name": "WEB_SERVICES",
+              "vdom": "root"
+            }
+          ],
+          "issues": [],
+          "services": [
+            {
+              "comment": "Synthetic HTTPS service",
+              "generated": false,
+              "icmp_code": null,
+              "icmp_type": null,
+              "name": "TCP_443",
+              "port": "443",
+              "protocol": "tcp",
+              "protocol_number": null,
+              "source_name": "TCP_443",
+              "source_port": null,
+              "vdom": "root"
+            },
+            {
+              "comment": "Synthetic alternate HTTPS service",
+              "generated": false,
+              "icmp_code": null,
+              "icmp_type": null,
+              "name": "TCP_8443",
+              "port": "8443",
+              "protocol": "tcp",
+              "protocol_number": null,
+              "source_name": "TCP_8443",
+              "source_port": null,
+              "vdom": "root"
+            }
+          ]
+        },
+        "vpn": {
+          "issues": [],
+          "phase2": []
+        }
+      }
+    }
+  },
+  "schema_version": 1
+}

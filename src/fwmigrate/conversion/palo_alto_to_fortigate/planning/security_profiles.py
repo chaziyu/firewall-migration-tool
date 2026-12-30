@@ -40,7 +40,7 @@ def collect_rule_profile_refs(source, scope, obj) -> tuple[list[tuple[str, str]]
     if setting.raw_extra:
         errors.append("Unsupported security profile_setting attributes require manual review.")
     groups_by_name: dict[str, list] = {}
-    for group in getattr(source, "security_profile_groups", ()):
+    for group in source.security.security_profile_groups:
         if in_scope(group, scope) and group.name:
             groups_by_name.setdefault(group.name, []).append(group)
     for group_name in setting.groups or ():

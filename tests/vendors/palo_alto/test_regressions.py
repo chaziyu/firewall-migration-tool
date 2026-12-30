@@ -1,4 +1,4 @@
-from fwmigrate.vendors.palo_alto.native import build_derived_views
+from fwmigrate.vendors.palo_alto.pipeline import build_derived_views
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
 from fwmigrate.vendors.palo_alto.validation import validate_panos_config
 
@@ -16,7 +16,7 @@ def test_custom_threat_vulnerability_is_not_typed_as_vulnerability_profile():
       <profiles><vulnerability><entry name='profile'/></vulnerability></profiles>
     </shared></config>""")
 
-    assert [item.name for item in config.vulnerability_profiles] == ["profile"]
+    assert [item.name for item in config.security.vulnerability_profiles] == ["profile"]
     custom = next(item for item in config.source_inventory if item.name == "custom-threat")
     assert "/threats/vulnerability/entry" in custom.source_path
 
@@ -28,7 +28,7 @@ def test_unknown_nat_source_translation_is_preserved_and_reported():
       </entry>
     </rules></nat></rulebase></shared></config>""")
 
-    rule = config.nat_rules[0]
+    rule = config.nat.rules[0]
     assert rule.source_translation is None
     assert rule.raw_extra["source-translation"]["future-mode"] == {"pool": "pool-a"}
     assert any("unsupported source-translation" in issue.message for issue in validation.issues)
@@ -44,7 +44,7 @@ def test_member_lists_ignore_unknown_children_and_preserve_them_as_raw_source():
       </entry>
     </rules></security></rulebase></shared></config>""")
 
-    rule = config.security_rules[0]
+    rule = config.firewall.security_rules[0]
     assert rule.source == ["192.0.2.1"]
     assert rule.raw_extra["nested"]["source"]["future"] == "do-not-reference"
 
@@ -104,7 +104,7 @@ def test_unknown_route_nexthop_subtree_is_preserved():
       </static-route></ip></routing-table></entry></virtual-router>
     </network></entry></devices></config>""")
 
-    route = config.virtual_routers[0].static_routes[0]
+    route = config.routing.virtual_routers[0].static_routes[0]
     assert route.nexthop_type == "future-hop"
     assert route.raw_extra["nexthop"]["future-hop"] == {"target": "edge-a"}
 
@@ -148,9 +148,9 @@ def test_validation_reports_contradictory_native_choice_branches_without_repair(
     assert "address group has both static and dynamic source branches" in messages
     assert "service has both TCP and UDP protocol branches" in messages
 
-    address = config.addresses[0]
-    group = config.address_groups[0]
-    service = config.services[0]
+    address = config.objects.addresses[0]
+    group = config.objects.address_groups[0]
+    service = config.objects.services[0]
     assert (address.ip_netmask, address.fqdn) == ("192.0.2.1/32", "example.test")
     assert group.static_members == ["multi"] and group.dynamic_filter == "'tag-a'"
     assert service.tcp.port == "80" and service.udp.port == "53"
@@ -196,16 +196,16 @@ def test_vulnerability_zone_and_security_evidence_reaches_reports():
     analysis = PaloAltoSourceReporter().analyze_source(SOURCE)
     config = analysis.config
     assert not config.extraction_issues
-    profile = config.vulnerability_profiles[0]
+    profile = config.security.vulnerability_profiles[0]
     assert profile.rules[0].cves == ["any"]
     assert profile.exceptions[0].exempt_ips == ["192.0.2.1", "192.0.2.2"]
     assert "future" in str(profile.exceptions[0].raw_extra)
     assert profile.inline_models[0]["name"] == "SQL"
     ref = next(r for r in analysis.derived.reference_resolutions if r.owner_field == "zone_protection_profile")
     assert ref.status == "RESOLVED" and ref.resolved_target_scope.kind == "device"
-    assert config.custom_applications[0].default["port"]["member"] == "tcp/443"
-    assert config.antivirus_profiles[0].inline_file_models[0]["name"] == "Shell"
-    assert config.zone_protection_profiles[0].discard_ip_frag == "no"
+    assert config.objects.custom_applications[0].default["port"]["member"] == "tcp/443"
+    assert config.security.antivirus_profiles[0].inline_file_models[0]["name"] == "Shell"
+    assert config.network.zone_protection_profiles[0].discard_ip_frag == "no"
     preview = build_panos_preview(analysis)
     assert preview["sections"]["applications"][0]["default"]["port"]["member"] == "tcp/443"
     output = BytesIO()
@@ -239,7 +239,7 @@ def test_security_rule_inspection_option_preserves_conflict_and_unknowns():
       <entry name='conflict'><disable-server-response-inspection>yes</disable-server-response-inspection><option><disable-server-response-inspection>no</disable-server-response-inspection></option></entry>
     </rules></security></rulebase></entry></vsys></entry></devices></config>"""
     config = PaloAltoSourceReporter().analyze_source(source).config
-    nested, conflict = config.security_rules
+    nested, conflict = config.firewall.security_rules
     assert nested.disable_server_response_inspection == "no"
     assert "future" in str(nested.raw_extra)
     assert conflict.disable_server_response_inspection is None

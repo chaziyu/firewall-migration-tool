@@ -6,7 +6,7 @@ from fwmigrate.source_reporting.address_presentation import address_object_id
 from fwmigrate.source_reporting.cell_values import match_conditions_text
 
 from ..identity import source_identity
-from ..relationships.policy_order import effective_order_index, reported_effective_order, rule_positions
+from ..relationships.ordering import effective_order_index, reported_effective_order, rule_positions
 
 
 def rule_rows(items, *, source_row):
@@ -54,7 +54,7 @@ def _match_conditions(item):
 def build_policy_rows(*, config, rule_rows, derived) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     order = effective_order_index(derived.policy_order)
-    for item, row in zip(config.security_rules, rule_rows(config.security_rules)):
+    for item, row in zip(config.firewall.security_rules, rule_rows(config.firewall.security_rules)):
         row["object_id"] = address_object_id(
             ("palo_alto", "policy", *row["source_identity"])
         )
@@ -72,7 +72,7 @@ def build_policy_rows(*, config, rule_rows, derived) -> list[dict[str, Any]]:
 def build_nat_rows(config, rule_rows, derived):
     nat_rows = []
     order = effective_order_index(derived.nat_order)
-    for item, row in zip(config.nat_rules, rule_rows(config.nat_rules)):
+    for item, row in zip(config.nat.rules, rule_rows(config.nat.rules)):
         source_translation = item.source_translation
         translated_addresses = []
         if source_translation is not None:

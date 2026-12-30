@@ -29,7 +29,7 @@ from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.vendors.fortigate.section_registry import SECTION_REGISTRY
 
 ROOT = Path(__file__).resolve().parents[2]
-OUTPUT = ROOT / "docs/architecture/fortigate_extraction_inventory.json"
+OUTPUT = ROOT / "scripts/benchmarks/baselines/fortigate_extraction_inventory.json"
 EXCEPTIONS = {
     "system automation-action http-headers": "automation.stitch:extract_automation (presence-only child evidence)",
 }

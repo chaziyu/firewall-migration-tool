@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Iterator, Mapping, Sequence
 
 from fwmigrate.source_reporting.identity_names import directory_group_fields
 from ...security.extraction import sanitize_source_attributes
-from ...report_values import email_alert_records, replacement_message_rows
+from ...reporting.system import email_alert_records, replacement_message_rows
 from ...relationships.references.rules.identity import resolve_auth_schemes
 from ..excel_common import (
     _add_analysis_status,

@@ -46,7 +46,7 @@ SOURCE = """<config version="10.1.0"><devices><entry name="panorama">
 @pytest.mark.parametrize("streaming", [True, False])
 def test_refined_fields_and_scope_preserve_source_evidence(streaming):
     config = build_panos_config(SOURCE, streaming=streaming)
-    scopes = {(item.kind, item.name): item for item in config.panorama_scopes}
+    scopes = {(item.kind, item.name): item for item in config.panorama.scopes}
     group = scopes["device_group", "child"]
     assert group.parent_device_group == "parent"
     assert group.devices[0].name == "SERIAL"
@@ -54,21 +54,21 @@ def test_refined_fields_and_scope_preserve_source_evidence(streaming):
     assert group.reference_templates == ["T2", "T1"]
     assert group.authorization_code_configured is True
     assert scopes["template_stack", "stack"].templates == ["T2", "T1"]
-    rule = config.security_rules[0]
+    rule = config.firewall.security_rules[0]
     assert rule.target.negate == "no"
     assert rule.target.devices[0].vsys == ["vsys1"]
     assert rule.target.tags == ["tag-a"]
     assert rule.target.raw_extra == {"future-target": "retain"}
-    aggregate = next(item for item in config.interfaces if item.name == "ae1")
+    aggregate = next(item for item in config.network.interfaces if item.name == "ae1")
     assert aggregate.lacp.model_dump() == {"enable": "yes", "transmission_rate": "fast", "passive_pre_negotiation": "yes"}
-    assert config.interface_units[0].ipv6_router_advertisement_enable == "yes"
-    assert "future-ra" in str(config.interface_units[0].raw_extra)
-    assert next(item for item in config.interfaces if item.name == "ethernet1/1").lldp_enable == "no"
-    assert config.device_setup_settings[0].rematch_sessions == "yes"
-    assert (config.device_setup_settings[0].gtp, config.device_setup_settings[0].sctp) == ("no", "yes")
-    assert config.tacplus_server_profiles[0].use_single_connection == "yes"
-    assert config.administrators[0].password_configured is True
-    assert config.password_complexities and config.user_id_settings
+    assert config.network.interface_units[0].ipv6_router_advertisement_enable == "yes"
+    assert "future-ra" in str(config.network.interface_units[0].raw_extra)
+    assert next(item for item in config.network.interfaces if item.name == "ethernet1/1").lldp_enable == "no"
+    assert config.system.device_setup_settings[0].rematch_sessions == "yes"
+    assert (config.system.device_setup_settings[0].gtp, config.system.device_setup_settings[0].sctp) == ("no", "yes")
+    assert config.identity.tacplus_server_profiles[0].use_single_connection == "yes"
+    assert config.system.administrators[0].password_configured is True
+    assert config.system.password_complexities and config.identity.user_id_settings
     payload = config.model_dump_json()
     assert "synthetic-authorization-secret" not in payload
     assert "synthetic-password-hash" not in payload
@@ -123,15 +123,15 @@ def test_malformed_target_and_interface_settings_remain_in_source_evidence():
       <aggregate-ethernet><entry name="ae1"><layer3><lacp><enable><future>retain</future></enable></lacp></layer3></entry></aggregate-ethernet>
       </interface></network></entry></devices></config>"""
     config = build_panos_config(source)
-    assert "retain" in str(config.security_rules[0].target.raw_extra)
-    assert "retain" in str(config.interfaces[0].raw_extra)
-    assert config.interfaces[0].lacp is None
+    assert "retain" in str(config.firewall.security_rules[0].target.raw_extra)
+    assert "retain" in str(config.network.interfaces[0].raw_extra)
+    assert config.network.interfaces[0].lacp is None
 
 
 def test_duplicate_rematch_is_not_resolved_to_an_arbitrary_value():
     source = """<config><devices><entry name="fw"><deviceconfig><setting>
       <config><rematch>yes</rematch><rematch>no</rematch></config>
       </setting></deviceconfig></entry></devices></config>"""
-    setting = build_panos_config(source).device_setup_settings[0]
+    setting = build_panos_config(source).system.device_setup_settings[0]
     assert setting.rematch_sessions is None
     assert setting.config is not None

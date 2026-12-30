@@ -1,13 +1,13 @@
 from tests.support.analysis import read_fixture
 
-from fwmigrate.vendors.palo_alto.model import PANNATRule
-from fwmigrate.vendors.palo_alto.native import build_derived_views
+from fwmigrate.vendors.palo_alto.model.nat.rule import PANNATRule
+from fwmigrate.vendors.palo_alto.pipeline import build_derived_views
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
 
 
 def test_nat_translation_variants_are_extracted_from_source():
     config = build_panos_config(read_fixture("palo_alto/nat_pipeline_conformance.xml"))
-    rules = {item.name: item for item in config.nat_rules}
+    rules = {item.name: item for item in config.nat.rules}
 
     assert rules["dipp-pool-rule"].source_translation.translated_addresses == ["dipp-pool"]
     assert rules["dipp-interface-rule"].source_translation.interface == "ethernet1/1"
@@ -25,7 +25,7 @@ def test_nat_contract_preserves_explicit_state_scope_inventory_and_redaction(ass
           <entry name='missing'/>
         </rules></nat></rulebase></shared></config>"""
     )
-    explicit, missing = config.nat_rules
+    explicit, missing = config.nat.rules
 
     assert isinstance(explicit, PANNATRule)
     assert explicit.service == "any"
@@ -52,7 +52,7 @@ def test_dynamic_destination_translation_preserves_explicit_translated_port():
       </entry>
     </rules></nat></rulebase></shared></config>""")
 
-    translation = config.nat_rules[0].dynamic_destination_translation
+    translation = config.nat.rules[0].dynamic_destination_translation
     assert translation.translated_port == "8443"
     assert "translated_port" in translation.explicit_fields
     assert "translated-port" not in translation.raw_extra
@@ -62,7 +62,7 @@ def test_destination_translation_dns_rewrite_is_typed_without_inferred_enablemen
     config = build_panos_config("""<config><shared><rulebase><nat><rules><entry name='rewrite'>
       <destination-translation><translated-address>192.0.2.5</translated-address><dns-rewrite><direction>reverse</direction><future-rewrite>keep</future-rewrite></dns-rewrite></destination-translation>
     </entry></rules></nat></rulebase></shared></config>""")
-    destination = config.nat_rules[0].destination_translation
+    destination = config.nat.rules[0].destination_translation
     assert destination.translated_address == "192.0.2.5"
     assert destination.dns_rewrite.enabled is None
     assert destination.dns_rewrite.direction == "reverse"

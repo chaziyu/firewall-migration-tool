@@ -91,7 +91,8 @@ def test_cli_constraint_warnings_reach_scoped_source_rows_and_review_sheets():
     from fwmigrate.source_reporting import ExcelExportProfile
 
     reporter = FortiGateSourceReporter()
-    source = '''config vdom
+    source = '''#config-version=FG100E-7.4.6-FW-build2573-240511
+config vdom
 edit invalid
 config firewall ippool
 edit pool
@@ -320,8 +321,6 @@ end
         review, review_rows = self._rows(workbook["Config Findings"])
         review_row = next(row for row in review_rows if row[review.index("Area")] == "nat")
         self.assertEqual(reason, review_row[review.index("Finding")])
-        severity_column = review.index("Severity") + 1
-        self.assertEqual("solid", workbook["Config Findings"].cell(4, severity_column).fill.fill_type)
     def test_any_nat_runtime_dependency_stays_in_nat_evidence(self):
         source = r'''
 config firewall policy

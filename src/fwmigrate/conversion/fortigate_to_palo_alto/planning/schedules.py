@@ -4,7 +4,7 @@ from typing import Any
 from datetime import datetime
 
 from fwmigrate.conversion.fortigate_to_palo_alto.models import PANMigrationStatus, PlannedSchedule
-from fwmigrate.vendors.palo_alto.validation.validator import _validate_schedule_time_range
+from fwmigrate.vendors.palo_alto.validation.common.constraints import validate_schedule_time_range
 
 
 WEEKDAYS = frozenset(('sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'))
@@ -12,7 +12,7 @@ WEEKDAYS = frozenset(('sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'f
 
 def valid_time_range(start, end):
     return (isinstance(start, str) and isinstance(end, str)
-            and _validate_schedule_time_range(f'{start}-{end}') and start < end)
+            and validate_schedule_time_range(f'{start}-{end}') and start < end)
 
 
 def _one_time_range(start, end):

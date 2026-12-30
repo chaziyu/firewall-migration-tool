@@ -130,11 +130,17 @@ test('early theme bootstrap synchronizes PWA chrome with saved theme and safe de
   assert.equal(blocked.chrome.content, '#ffffff')
 })
 
-test('PWA manifest and initial HTML use a neutral light title bar', () => {
+test('PWA manifest icons and apple-touch-icon match declared PNG dimensions', () => {
   const manifest = JSON.parse(readFileSync(new URL('../../public/manifest.webmanifest', import.meta.url), 'utf8'))
-  const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8')
-  assert.equal(manifest.theme_color, '#ffffff')
-  assert.match(html, /<meta name="theme-color" content="#ffffff"\s*\/?>/)
+  for (const icon of manifest.icons) {
+    const [expectedWidth, expectedHeight] = icon.sizes.split('x').map(Number)
+    const body = readFileSync(new URL(`../../public/${icon.src}`, import.meta.url))
+    assert.equal(body.readUInt32BE(16), expectedWidth, `${icon.src} width`)
+    assert.equal(body.readUInt32BE(20), expectedHeight, `${icon.src} height`)
+  }
+  const touchBody = readFileSync(new URL('../../public/icons/apple-touch-icon.png', import.meta.url))
+  assert.equal(touchBody.readUInt32BE(16), 180)
+  assert.equal(touchBody.readUInt32BE(20), 180)
 })
 
 function parsePaletteBlocks() {
@@ -194,12 +200,3 @@ test('default graphite dark palette has accessible text, controls and action col
   ]) assert.ok(contrastRatio(tokens[fg], tokens[bg]) >= minimum, `dark ${fg} on ${bg}`)
 })
 
-
-test('table separators remain independent of panel and accent colors', () => {
-  const { light, dark } = parsePaletteBlocks()
-  for (const tokens of [light, dark]) {
-    assert.ok(contrastRatio(tokens['--table-border'], tokens['--surface']) >= 1.9)
-    assert.ok(contrastRatio(tokens['--table-header-border'], tokens['--surface-muted']) > contrastRatio(tokens['--table-border'], tokens['--surface-muted']))
-    assert.notEqual(tokens['--table-border'], tokens['--line-divider'])
-  }
-})

@@ -1,21 +1,32 @@
 
-from fwmigrate.vendors.palo_alto.model.address import PANAddress, PANAddressGroup
-from fwmigrate.vendors.palo_alto.model.globalprotect import PANGlobalProtectGateway, PANGlobalProtectGatewayClientAuth
-from fwmigrate.vendors.palo_alto.model.extended_sections import PANAuthenticationProfile, PANAuthenticationSequence
-from fwmigrate.vendors.palo_alto.model.interface import PANInterface, PANInterfaceUnit
-from fwmigrate.vendors.palo_alto.model.identity import PANLocalUser, PANLocalUserGroup
-from fwmigrate.vendors.palo_alto.model.nat import PANDestinationTranslation, PANDynamicDestinationTranslation, PANDynamicIPAndPortTranslation, PANNATRule
-from fwmigrate.vendors.palo_alto.model.sdwan import PANSDWANInterfaceProfile, PANSDWANRule
-from fwmigrate.vendors.palo_alto.model.service import PANService
-from fwmigrate.vendors.palo_alto.model.source import PANOSConfig
-from fwmigrate.vendors.palo_alto.model.tag import PANTag
-from fwmigrate.vendors.palo_alto.model.zone import PANZone
+from fwmigrate.vendors.palo_alto.model.objects.address import PANAddress, PANAddressGroup
+from fwmigrate.vendors.palo_alto.model.vpn.globalprotect import (
+    PANGlobalProtectGateway,
+    PANGlobalProtectGatewayClientAuth,
+)
+from fwmigrate.vendors.palo_alto.model.identity.authentication import (
+    PANAuthenticationProfile,
+    PANAuthenticationSequence,
+)
+from fwmigrate.vendors.palo_alto.model.network.interface import PANInterface, PANInterfaceUnit
+from fwmigrate.vendors.palo_alto.model.identity.users import PANLocalUser, PANLocalUserGroup
+from fwmigrate.vendors.palo_alto.model.nat.rule import PANNATRule
+from fwmigrate.vendors.palo_alto.model.nat.translation import (
+    PANDestinationTranslation,
+    PANDynamicDestinationTranslation,
+    PANDynamicIPAndPortTranslation,
+)
+from fwmigrate.vendors.palo_alto.model.network.sdwan import PANSDWANInterfaceProfile, PANSDWANRule
+from fwmigrate.vendors.palo_alto.model.objects.service import PANService
+from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
+from fwmigrate.vendors.palo_alto.model.objects.tag import PANTag
+from fwmigrate.vendors.palo_alto.model.network.zone import PANZone
 from fwmigrate.vendors.palo_alto.relationships.references import resolve_references
-from fwmigrate.vendors.palo_alto.source_model import PANScope
-from fwmigrate.vendors.palo_alto.source_model import PANSourceRecord
-from fwmigrate.vendors.palo_alto.model.security_profile import PANSecurityProfileGroup
+from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope
+from fwmigrate.vendors.palo_alto.model.common.source_identity import PANSourceRecord
+from fwmigrate.vendors.palo_alto.model.security.profiles import PANSecurityProfileGroup
 from fwmigrate.vendors.palo_alto.validation.validator import validate_panos_config
-from fwmigrate.vendors.palo_alto.native import build_derived_views
+from fwmigrate.vendors.palo_alto.pipeline import build_derived_views
 from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceReporter
 
 
@@ -23,12 +34,12 @@ def test_reference_resolution_reports_missing_references_without_repairing_sourc
     result = PaloAltoSourceReporter().analyze_source("""<config><shared><rulebase><security><rules>
       <entry name='missing-reference'><source><member>missing-x</member></source></entry>
     </rules></security></rulebase></shared></config>""")
-    rule = result.config.security_rules[0]
+    rule = result.config.firewall.security_rules[0]
     relationship = next(item for item in result.derived.reference_resolutions if item.reference_name == "missing-x")
     assert rule.source == ["missing-x"]
     assert relationship.status == "UNRESOLVED"
     assert any(item.severity == "error" and "missing-x" in item.message for item in result.validation.issues)
-    assert result.config.addresses == []
+    assert result.config.objects.addresses == []
     assert rule.source == ["missing-x"]
 
 
@@ -48,8 +59,8 @@ def test_predefined_edls_and_vulnerability_profiles_remain_source_only():
     assert references['panw-typo-ip-list'].status == 'UNRESOLVED'
     assert references['missing-custom-profile'].status == 'UNRESOLVED'
     assert len(analysis.validation.errors) == 2
-    assert analysis.config.vulnerability_profiles == []
-    assert analysis.config.addresses == []
+    assert analysis.config.security.vulnerability_profiles == []
+    assert analysis.config.objects.addresses == []
     explicit = source.replace('<shared>', '<shared><address><entry name="panw-bulletproof-ip-list"><ip-netmask>192.0.2.0/24</ip-netmask></entry></address><profiles><vulnerability><entry name="default"/></vulnerability></profiles>')
     analysis = PaloAltoSourceReporter().analyze_source(explicit)
     references = {item.reference_name: item for item in analysis.derived.reference_resolutions}
@@ -61,8 +72,9 @@ def test_predefined_edls_and_vulnerability_profiles_remain_source_only():
 
 
 def test_source_only_target_is_reviewed_but_missing_target_is_error():
-    shared = PANScope(kind="shared", name="shared")
-    config = PANOSConfig(scopes=[shared], security_profile_groups=[PANSecurityProfileGroup(name="group", scope=shared, vulnerability=["visible", "missing"])],
+    shared = PANSourceScope(kind="shared", name="shared")
+    from fwmigrate.vendors.palo_alto.model.security.config import PANSecurityConfig
+    config = PANOSConfig(scopes=[shared], security=PANSecurityConfig(security_profile_groups=[PANSecurityProfileGroup(name="group", scope=shared, vulnerability=["visible", "missing"])]),
                         source_inventory=[PANSourceRecord(kind="vulnerability", source_path="config/shared/profiles/vulnerability/entry", name="visible", scope=shared)])
     resolutions, _ = resolve_references(config)
     assert [(item.reference_name, item.status) for item in resolutions] == [("visible", "SOURCE_ONLY"), ("missing", "UNRESOLVED")]
@@ -74,9 +86,9 @@ def test_source_only_target_is_reviewed_but_missing_target_is_error():
 
 
 def test_sdwan_local_user_and_globalprotect_reference_semantics():
-    shared = PANScope(kind="shared", name="shared")
-    rule_scope = PANScope(kind="device-group", name="child", parent_device_group="parent")
-    parent = PANScope(kind="device-group", name="parent")
+    shared = PANSourceScope(kind="shared", name="shared")
+    rule_scope = PANSourceScope(kind="device-group", name="child", parent_device_group="parent")
+    parent = PANSourceScope(kind="device-group", name="parent")
     rule = PANSDWANRule(
         name="sdwan-rule",
         scope=rule_scope,
@@ -89,17 +101,29 @@ def test_sdwan_local_user_and_globalprotect_reference_semantics():
         source_user=["domain-user"],
         application=["web-browsing"],
     )
+    from fwmigrate.vendors.palo_alto.model.identity.config import PANIdentityConfig
+    from fwmigrate.vendors.palo_alto.model.network.config import PANNetworkConfig
+    from fwmigrate.vendors.palo_alto.model.objects.config import PANObjectConfig
+    from fwmigrate.vendors.palo_alto.model.vpn.config import PANVPNConfig
     resolutions, _ = resolve_references(PANOSConfig(
         scopes=[shared, parent, rule_scope],
-        zones=[PANZone(name="shared-zone", source_path="zone", scope=shared)],
-        addresses=[PANAddress(name="shared-address", source_path="address", scope=shared), PANAddress(name="ambiguous", source_path="address", scope=shared)],
-        address_groups=[PANAddressGroup(name="ambiguous", source_path="address-group", scope=shared)],
-        services=[PANService(name="shared-service", source_path="service", scope=shared)],
-        tags=[PANTag(name="shared-tag", scope=shared)],
-        sdwan_rules=[rule],
-        local_users=[PANLocalUser(name="local-user", scope=parent)],
-        local_user_groups=[PANLocalUserGroup(name="local-group", scope=rule_scope, members=["local-user", "external-group"])],
-        globalprotect_gateways=[PANGlobalProtectGateway(name="gateway", scope=rule_scope, certificate_profile="cert", ssl_tls_service_profile="tls", client_authentication=[PANGlobalProtectGatewayClientAuth(authentication_profile="auth")])],
+        objects=PANObjectConfig(
+            addresses=[PANAddress(name="shared-address", source_path="address", scope=shared), PANAddress(name="ambiguous", source_path="address", scope=shared)],
+            address_groups=[PANAddressGroup(name="ambiguous", source_path="address-group", scope=shared)],
+            services=[PANService(name="shared-service", source_path="service", scope=shared)],
+            tags=[PANTag(name="shared-tag", scope=shared)],
+        ),
+        network=PANNetworkConfig(
+            zones=[PANZone(name="shared-zone", source_path="zone", scope=shared)],
+            sdwan_rules=[rule],
+        ),
+        identity=PANIdentityConfig(
+            local_users=[PANLocalUser(name="local-user", scope=parent)],
+            local_user_groups=[PANLocalUserGroup(name="local-group", scope=rule_scope, members=["local-user", "external-group"])],
+        ),
+        vpn=PANVPNConfig(
+            globalprotect_gateways=[PANGlobalProtectGateway(name="gateway", scope=rule_scope, certificate_profile="cert", ssl_tls_service_profile="tls", client_authentication=[PANGlobalProtectGatewayClientAuth(authentication_profile="auth")])],
+        ),
     ))
     by_field = {(item.owner_field, item.reference_name): item for item in resolutions}
     assert by_field[("from_zones", "shared-zone")].status == "RESOLVED"
@@ -115,7 +139,7 @@ def test_sdwan_local_user_and_globalprotect_reference_semantics():
 
 
 def test_address_nat_sdwan_and_zone_references_are_in_relationships():
-    scope = PANScope(kind="shared", name="shared")
+    scope = PANSourceScope(kind="shared", name="shared")
     source = PANAddress(name="source-object", source_path="address", scope=scope)
     destination = PANAddress(name="destination-object", source_path="address-dest", scope=scope)
     profile = PANSDWANInterfaceProfile(name="wan-profile", scope=scope)
@@ -127,9 +151,14 @@ def test_address_nat_sdwan_and_zone_references_are_in_relationships():
     interface = PANInterface(name="ethernet1/1", source_path="interface", scope=scope, sdwan_interface_profile="wan-profile")
     unit = PANInterfaceUnit(name="ethernet1/1.10", source_path="unit", scope=scope, sdwan_interface_profile="missing-profile")
     zone = PANZone(name="inside", source_path="zone", scope=scope, zone_protection_profile="protection")
+    from fwmigrate.vendors.palo_alto.model.nat.config import PANNATConfig
+    from fwmigrate.vendors.palo_alto.model.network.config import PANNetworkConfig
+    from fwmigrate.vendors.palo_alto.model.objects.config import PANObjectConfig
     resolutions, _ = resolve_references(PANOSConfig(
-        scopes=[scope], addresses=[source, destination, address], tags=[], nat_rules=[nat],
-        interfaces=[interface], interface_units=[unit], sdwan_interface_profiles=[profile], zones=[zone],
+        scopes=[scope],
+        objects=PANObjectConfig(addresses=[source, destination, address], tags=[]),
+        nat=PANNATConfig(rules=[nat]),
+        network=PANNetworkConfig(interfaces=[interface], interface_units=[unit], sdwan_interface_profiles=[profile], zones=[zone]),
     ))
     found = {(item.owner_family, item.owner_name, item.owner_field, item.reference_name): item for item in resolutions}
     assert found[("address", "tagged-address", "tags", "tag-missing")].status == "UNRESOLVED"
@@ -169,9 +198,9 @@ def test_country_regions_are_source_only_and_explicit_region_source_wins():
 
 
 def test_globalprotect_authentication_accepts_profile_or_sequence_with_scope_and_ambiguity():
-    shared = PANScope(kind="shared", name="shared")
-    device = PANScope(kind="device", name="fw")
-    other_device = PANScope(kind="device", name="other-fw")
+    shared = PANSourceScope(kind="shared", name="shared")
+    device = PANSourceScope(kind="device", name="fw")
+    other_device = PANSourceScope(kind="device", name="other-fw")
     gateways = [
         PANGlobalProtectGateway(name="profile-ref", scope=device, client_authentication=[PANGlobalProtectGatewayClientAuth(authentication_profile="profile")]),
         PANGlobalProtectGateway(name="sequence-ref", scope=device, client_authentication=[PANGlobalProtectGatewayClientAuth(authentication_profile="sequence")]),
@@ -179,17 +208,22 @@ def test_globalprotect_authentication_accepts_profile_or_sequence_with_scope_and
         PANGlobalProtectGateway(name="collision-ref", scope=device, client_authentication=[PANGlobalProtectGatewayClientAuth(authentication_profile="collision")]),
         PANGlobalProtectGateway(name="scope-ref", scope=device, client_authentication=[PANGlobalProtectGatewayClientAuth(authentication_profile="hidden")]),
     ]
+    from fwmigrate.vendors.palo_alto.model.identity.config import PANIdentityConfig
+    from fwmigrate.vendors.palo_alto.model.vpn.config import PANVPNConfig
     config = PANOSConfig(
-        scopes=[shared, device, other_device], globalprotect_gateways=gateways,
-        authentication_profiles=[
-            PANAuthenticationProfile(name="profile", scope=shared),
-            PANAuthenticationProfile(name="collision", scope=shared),
-            PANAuthenticationProfile(name="hidden", scope=other_device),
-        ],
-        authentication_sequences=[
-            PANAuthenticationSequence(name="sequence", scope=shared),
-            PANAuthenticationSequence(name="collision", scope=shared),
-        ],
+        scopes=[shared, device, other_device],
+        vpn=PANVPNConfig(globalprotect_gateways=gateways),
+        identity=PANIdentityConfig(
+            authentication_profiles=[
+                PANAuthenticationProfile(name="profile", scope=shared),
+                PANAuthenticationProfile(name="collision", scope=shared),
+                PANAuthenticationProfile(name="hidden", scope=other_device),
+            ],
+            authentication_sequences=[
+                PANAuthenticationSequence(name="sequence", scope=shared),
+                PANAuthenticationSequence(name="collision", scope=shared),
+            ],
+        ),
     )
     resolutions, _ = resolve_references(config)
     by_owner = {item.owner_name: item for item in resolutions if item.owner_field == "client_authentication.authentication_profile"}
@@ -257,7 +291,7 @@ def test_relationship_views_preserve_source_and_extract_firewall_topology():
     derived = build_derived_views(config)
 
     assert config.model_dump(mode="json") == before
-    assert {zone.name for zone in config.zones} == {"trust", "untrust"}
+    assert {zone.name for zone in config.network.zones} == {"trust", "untrust"}
     assert any(item.status == "RESOLVED" and item.reference_name == "strict-profiles" for item in derived.reference_resolutions)
     ethernet = next(item for item in derived.interface_topology if item.interface == "ethernet1/1")
     assert ethernet.imported_vsys == ("vsys1",)
@@ -300,8 +334,8 @@ def test_literals_predefined_services_tags_and_interface_units_are_classified_fr
     derived = build_derived_views(config)
     status = {(item.owner_field, item.reference_name): item.status for item in derived.reference_resolutions}
 
-    assert config.tags[0].name == "production"
-    assert config.tags[0].comments == "keep"
+    assert config.objects.tags[0].name == "production"
+    assert config.objects.tags[0].comments == "keep"
     assert status[("tags", "production")] == "RESOLVED"
     assert status[("source", "72.5.65.111/32")] == "SOURCE_ONLY"
     assert status[("source", "::1")] == "SOURCE_ONLY"
@@ -402,7 +436,7 @@ def test_panorama_policy_order_uses_hierarchy_not_device_group_xml_position():
 
 from pathlib import Path
 
-from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
 
 
 def test_shared_device_group_and_nested_scopes_remain_explicit():
@@ -416,7 +450,7 @@ def test_shared_device_group_and_nested_scopes_remain_explicit():
 def test_template_and_template_stack_owners_remain_distinct():
     path = Path(__file__).parents[2] / "fixtures" / "palo_alto" / "template_scope.xml"
     config = build_panos_config(path.read_text())
-    interfaces = config.interfaces
+    interfaces = config.network.interfaces
     assert len(interfaces) == 3
     assert {(item.scope.kind, item.scope.name) for item in interfaces} == {
         ("template", "template-a"), ("template", "template-b"), ("template-stack", "stack-a")
@@ -432,7 +466,7 @@ def test_same_named_vsys_on_different_devices_have_distinct_scope_identity():
       <entry name='fw-a' serial='serial-a'><vsys><entry name='vsys1'><address><entry name='same'><ip-netmask>192.0.2.1</ip-netmask></entry></address><rulebase><security><rules><entry name='rule-a'><source><member>same</member></source></entry></rules></security></rulebase></entry></vsys></entry>
       <entry name='fw-b' serial='serial-b'><vsys><entry name='vsys1'><address><entry name='same'><ip-netmask>192.0.2.2</ip-netmask></entry></address><rulebase><security><rules><entry name='rule-b'><source><member>same</member></source></entry></rules></security></rulebase></entry></vsys></entry>
     </devices></config>""")
-    addresses = config.addresses
+    addresses = config.objects.addresses
     assert len(addresses) == 2
     assert addresses[0].scope.vsys == addresses[1].scope.vsys == "vsys1"
     assert {item.scope.device_serial for item in addresses} == {"serial-a", "serial-b"}
@@ -450,7 +484,7 @@ def test_template_vsys_scope_identity_includes_vsys():
         <entry name='vsys2'><address><entry name='same'><ip-netmask>192.0.2.2</ip-netmask></entry></address></entry>
       </vsys></entry>
     </devices></config></entry></template></entry></devices></config>""")
-    addresses = config.addresses
+    addresses = config.objects.addresses
     assert len(addresses) == 2
     assert {item.scope.vsys for item in addresses} == {"vsys1", "vsys2"}
     assert len({pan_scope_identity(item.scope) for item in addresses}) == 2

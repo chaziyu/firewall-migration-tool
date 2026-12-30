@@ -36,7 +36,7 @@ from .planning.vpn import plan_vpn
 from .rendering.renderer import FGCLIRenderer
 from .requirements import build_mapping_requirements
 from .target.profile import profile_findings
-from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
 
 INDEPENDENT_FAMILIES = frozenset({"address", "address_group", "service", "service_group", "schedule", "manual"})
 
@@ -107,7 +107,7 @@ def _resolve_context(ctx: RunContext) -> ResolvedRun:
     if requested.policy_settings:
         rules = {
             identity(rule, "policy"): rule
-            for rule in ctx.config.security_rules
+            for rule in ctx.config.firewall.security_rules
             if scope and in_scope(rule, scope)
         }
         for key, fields in requested.policy_settings.items():

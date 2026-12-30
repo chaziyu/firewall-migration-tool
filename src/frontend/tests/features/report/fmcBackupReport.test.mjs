@@ -306,7 +306,8 @@ test('FMC topology uses shared expandable rows for reference-only parents', asyn
   }))
   assert.match(html, /Collapse Ethernet1\/1; 2 direct children/)
   assert.match(html, /Referenced only/)
-  assert.match(html, /topology-connector/)
+  assert.ok(html.includes('Ethernet1/1.97'))
+  assert.ok(html.includes('Ethernet1/1.151'))
 })
 
 test('FMC canonical sidebar counts exclude derived views, generated objects, and evidence rows', async () => {

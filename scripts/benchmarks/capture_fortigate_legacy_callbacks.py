@@ -16,7 +16,7 @@ from scripts.benchmarks.fortigate_relationships_snapshot import DEFAULT_FIXTURES
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 LEGACY_SOURCE_PATH = "src/fwmigrate/vendors/fortigate/relationships/references/broken.py"
 DEFAULT_REVISION = "7ffcee807a86f9455c14f08b2f6959923e53fc6a"
-DEFAULT_OUTPUT = REPOSITORY_ROOT / "docs/baselines/fortigate_relationships_r5_legacy_callbacks.json"
+DEFAULT_OUTPUT = REPOSITORY_ROOT / "scripts/benchmarks/baselines/fortigate_relationships_r5_legacy_callbacks.json"
 
 
 def _fixture_source(name: str) -> str:

@@ -13,7 +13,7 @@ from fwmigrate.application.contracts import SourceInput
 from fwmigrate.application.errors import ValidationError
 from fwmigrate.application.source.intake import SourceIntakeService
 from fwmigrate.application.source.preview import SourcePreviewService
-from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
 
 MAX_IDENTITY_FILE = 20 * 1024 * 1024
 MAX_IDENTITY_TOTAL = 64 * 1024 * 1024
@@ -192,7 +192,7 @@ def _scope(record):
 
 def _routes(config):
     rows = []
-    for router in (*config.virtual_routers, *config.logical_routers):
+    for router in (*config.routing.virtual_routers, *config.routing.logical_routers):
         scope = _scope(router)
         tables = [(None, router.static_routes or ())] if hasattr(router, "static_routes") else [
             (vrf.name, vrf.static_routes or ()) for vrf in router.vrfs or ()]
@@ -225,10 +225,11 @@ def _compare_configs(before, after):
         return _diff_records(left, right, lambda row: row["_key"], None, [], ordered=ordered)
 
     domains = {}
+    from fwmigrate.vendors.palo_alto.model.config import get_panos_collection
     for label, attr, projection in (("Security Policies", "security_rules", _pa_sec_rows),
                                     ("NAT Policies", "nat_rules", _pa_nat_rows)):
-        domains[label] = compare(rules(before, getattr(before, attr), projection, "Rule"),
-                                 rules(after, getattr(after, attr), projection, "Rule"), True)
+        domains[label] = compare(rules(before, get_panos_collection(before, attr), projection, "Rule"),
+                                 rules(after, get_panos_collection(after, attr), projection, "Rule"), True)
     specs = {
         "Objects & Groups": (
             ("addresses", "Address", ("ip_netmask", "ip_range", "ip_wildcard", "fqdn", "description", "tags")),
@@ -258,7 +259,7 @@ def _compare_configs(before, after):
     def named_rows(config, specs):
         rows = []
         for attr, kind, fields in specs:
-            for record in getattr(config, attr, ()) or ():
+            for record in get_panos_collection(config, attr) or ():
                 scope = _scope(record)
                 parent = f"{record.parent}/" if kind == "Interface unit" and record.parent else ""
                 row = {"_key": f"[{scope}] {kind}: {parent}{record.name or '(unnamed)'}", "_scope": scope, "_type": kind}
@@ -282,7 +283,7 @@ def _compare_configs(before, after):
 
     def router_rows(config):
         rows = []
-        for kind, routers in (("Virtual router", config.virtual_routers), ("Logical router", config.logical_routers)):
+        for kind, routers in (("Virtual router", config.routing.virtual_routers), ("Logical router", config.routing.logical_routers)):
             for router in routers:
                 scope = _scope(router)
                 row = {"_key": f"[{scope}] {kind}: {router.name or '(unnamed)'}",

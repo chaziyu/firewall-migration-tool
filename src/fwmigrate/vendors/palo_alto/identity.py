@@ -2,7 +2,7 @@
 
 import json
 
-from .source_model import pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
 
 
 def source_identity(item) -> tuple:

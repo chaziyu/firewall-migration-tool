@@ -24,7 +24,26 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlparse
 
+from fwmigrate.storage.cleanup import recover_orphaned_entries, safe_delete_path
+
 ROOT_DIR = Path(__file__).resolve().parents[3]
+_PROTECTED_UPDATE_STATES = frozenset({
+    "downloading",
+    "started",
+    "installing",
+    "health_check",
+    "recovery_started",
+    "rollback_started",
+    "rollback_failed",
+})
+_TERMINAL_CLEANUP_STATES = frozenset({
+    "healthy",
+    "rollback_verified",
+    "rollback_complete",
+    "cancelled",
+    "failed_download",
+})
+_ATTEMPT_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 GITHUB_REPO = os.environ.get("FWMIGRATE_GITHUB_REPO", "chaziyu/firewall-migration-tool")
 WORKER_BASE = "https://firewall-migration-tool-cloudflare.23120943.workers.dev"
 WORKER_HOST = urlparse(WORKER_BASE).hostname
@@ -88,6 +107,83 @@ def _release_staging_lock(lock_dir: Path) -> None:
         lock_dir.rmdir()
     except OSError:
         pass
+
+
+def _read_transaction_state(attempt_dir: Path) -> str | None:
+    tx_path = attempt_dir / "transaction.json"
+    if not tx_path.is_file():
+        return None
+    try:
+        data = json.loads(tx_path.read_text(encoding="utf-8"))
+        state = data.get("state")
+        return str(state).strip().lower() if isinstance(state, str) else None
+    except (OSError, json.JSONDecodeError, ValueError):
+        return "uncertain"
+
+
+def cleanup_update_staging(
+    *,
+    updates_root: Path | None = None,
+    legacy_root: Path | None = None,
+    max_age_seconds: float = 7 * 86400,
+    legacy_max_age_seconds: float = 86400,
+) -> dict[str, list[str]]:
+    """Transaction-aware cleanup of staged updater attempts and legacy update directory.
+
+    Never removes recovery-critical or active attempts (e.g. rollback_failed).
+    """
+    removed: list[str] = []
+    protected: list[str] = []
+    failed: list[str] = []
+
+    if updates_root is None:
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        if local_app_data:
+            updates_root = Path(local_app_data) / "FirewallMigrationTool" / "updates"
+
+    if updates_root is not None and updates_root.is_dir():
+        now = time.time()
+        for entry in list(updates_root.iterdir()):
+            if not _ATTEMPT_ID_RE.fullmatch(entry.name) or not entry.is_dir():
+                continue
+            state = _read_transaction_state(entry)
+            if state in _PROTECTED_UPDATE_STATES or state == "uncertain":
+                protected.append(entry.name)
+                continue
+            if state in _TERMINAL_CLEANUP_STATES:
+                if safe_delete_path(entry, allowed_root=updates_root):
+                    removed.append(entry.name)
+                else:
+                    failed.append(entry.name)
+                continue
+            # No transaction record: only remove if aged out.
+            try:
+                age = now - entry.stat().st_mtime
+            except OSError:
+                protected.append(entry.name)
+                continue
+            if age > max_age_seconds:
+                if safe_delete_path(entry, allowed_root=updates_root):
+                    removed.append(entry.name)
+                else:
+                    failed.append(entry.name)
+            else:
+                protected.append(entry.name)
+
+    legacy = legacy_root if legacy_root is not None else Path(tempfile.gettempdir()) / "fw_migration_tool_update"
+    if legacy.is_dir():
+        report = recover_orphaned_entries(
+            legacy.parent,
+            matcher=lambda entry: entry.name == legacy.name and entry.is_dir(follow_symlinks=False),
+            max_age_seconds=legacy_max_age_seconds,
+            skip_if_locked=True,
+        )
+        removed.extend(report.removed)
+        failed.extend(report.failed)
+
+    if failed:
+        _LOGGER.warning("Failed to remove %d updater staging entries", len(failed))
+    return {"removed": removed, "protected": protected, "failed": failed}
 
 
 def get_runtime_mode(is_loopback: bool) -> str:
@@ -429,8 +525,12 @@ def download_and_trigger_install() -> dict[str, Any]:
                 ):
                     continue
                 try:
-                    if now - previous.stat().st_mtime > 7 * 86400:
-                        shutil.rmtree(previous)
+                    state = _read_transaction_state(previous)
+                    if state in _PROTECTED_UPDATE_STATES or state == "uncertain":
+                        continue
+                    if state in _TERMINAL_CLEANUP_STATES or (state is None and now - previous.stat().st_mtime > 7 * 86400):
+                        if not safe_delete_path(previous, allowed_root=update_dir):
+                            _LOGGER.warning("Could not remove obsolete update attempt: %s", previous.name)
                     elif _verify_staged_installer(previous, version, exe_name, sums_text):
                         _release_staging_lock(lock_dir)
                         return {**staged_result, "attempt_id": previous.name}
@@ -461,29 +561,21 @@ def download_and_trigger_install() -> dict[str, Any]:
             raise RuntimeError("SHA-256 checksum verification failed for downloaded update.")
         download_path.replace(exe_path)
     except Exception:
-        try:
-            download_path.unlink(missing_ok=True)
-        except OSError:
-            pass
+        if not safe_delete_path(download_path, allowed_root=update_dir):
+            _LOGGER.warning("Failed to remove partial update download: %s", download_path.name)
         if native_staging:
-            try:
-                shutil.rmtree(attempt_dir)
-            except OSError:
-                pass
+            if not safe_delete_path(attempt_dir, allowed_root=update_dir):
+                _LOGGER.warning("Failed to remove failed update attempt dir: %s", attempt_dir.name)
             _release_staging_lock(lock_dir)
         raise
     try:
         _verify_authenticode_if_required(exe_path)
     except Exception:
-        try:
-            exe_path.unlink(missing_ok=True)
-        except OSError:
-            pass
+        if not safe_delete_path(exe_path, allowed_root=update_dir):
+            _LOGGER.warning("Failed to remove unverified update executable: %s", exe_path.name)
         if native_staging:
-            try:
-                shutil.rmtree(attempt_dir)
-            except OSError:
-                pass
+            if not safe_delete_path(attempt_dir, allowed_root=update_dir):
+                _LOGGER.warning("Failed to remove rejected update attempt dir: %s", attempt_dir.name)
             _release_staging_lock(lock_dir)
         raise
     if native_staging:
@@ -498,10 +590,8 @@ def download_and_trigger_install() -> dict[str, Any]:
             (attempt_dir / "handoff.json").write_text(json.dumps(record, separators=(",", ":")), encoding="utf-8")
             return {**staged_result, "attempt_id": attempt_id}
         except Exception:
-            try:
-                shutil.rmtree(attempt_dir)
-            except OSError:
-                pass
+            if not safe_delete_path(attempt_dir, allowed_root=update_dir):
+                _LOGGER.warning("Failed to remove incomplete update attempt dir: %s", attempt_dir.name)
             raise
         finally:
             _release_staging_lock(lock_dir)

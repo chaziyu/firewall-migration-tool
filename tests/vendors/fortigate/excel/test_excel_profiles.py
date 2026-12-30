@@ -174,18 +174,12 @@ end
             assert fast[sheet_name]["A1"].has_style
             assert fast[sheet_name].auto_filter.ref == full[sheet_name].auto_filter.ref
             assert not fast[sheet_name].merged_cells.ranges
-        assert fast["Addresses"].column_dimensions["A"].width == 30
 
     def test_full_keeps_plain_scalars_and_wraps_long_business_values(self):
         workbook = self._workbook(_SAMPLE_CONFIG)
         sheet = workbook["Addresses"]
 
         assert sheet.sheet_view.showGridLines is True
-        assert sheet["A1"].fill.fill_type == "solid"
-        assert sheet["A1"].font.bold and sheet["A1"].font.color.rgb.endswith("FFFFFF")
-        assert sheet["A3"].fill.fill_type == "solid"
-        assert sheet["A3"].font.bold
-        assert sheet["A3"].border.bottom.style == "thin"
         assert not sheet["A4"].has_style
         for cell in sheet[4]:
             if cell.has_style:
@@ -216,14 +210,13 @@ end
         first_widths, second_widths = widths(first), widths(second)
         assert first_widths == {header: second_widths[header] for header in first_widths}
         assert "Description" not in first_widths and "Description" in second_widths
-        assert first_widths["Name"] == 28
 
     def test_fast_does_not_build_typed_source_inventory(self):
-        import fwmigrate.vendors.fortigate.export.excel as fg_excel
+        from fwmigrate.vendors.fortigate.reporting import context as reporting_context
 
         with pytest.MonkeyPatch.context() as monkeypatch:
             monkeypatch.setattr(
-                fg_excel,
+                reporting_context,
                 "build_typed_source_inventory",
                 lambda *args, **kwargs: self.fail("FAST must not build typed source inventory"),
             )

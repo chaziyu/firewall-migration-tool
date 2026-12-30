@@ -6,19 +6,19 @@ from openpyxl import load_workbook
 from tests.support.analysis import read_fixture
 
 from fwmigrate.vendors.palo_alto.export.excel import export_panos_excel
-from fwmigrate.vendors.palo_alto.model import PANInterface, PANInterfaceImport
-from fwmigrate.vendors.palo_alto.native import build_derived_views
+from fwmigrate.vendors.palo_alto.model.network.interface import PANInterface, PANInterfaceImport
+from fwmigrate.vendors.palo_alto.pipeline import build_derived_views
 from fwmigrate.vendors.palo_alto.relationships.topology import build_topology_relationships, pan_topology_object_id
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
-from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
 from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceReporter
 from fwmigrate.vendors.palo_alto.web_report import build_panos_preview
 
 
 def test_interface_families_units_and_imports_are_extracted_from_source():
     config = build_panos_config(read_fixture("palo_alto/interfaces_extended.xml"))
-    interfaces = {item.name: item for item in config.interfaces}
-    units = {item.name: item for item in config.interface_units}
+    interfaces = {item.name: item for item in config.network.interfaces}
+    units = {item.name: item for item in config.network.interface_units}
 
     assert interfaces["ethernet1/1"].mode == "layer3"
     assert interfaces["ethernet1/1"].ipv4_addresses == ["192.0.2.1/24", "192.0.2.10/24"]
@@ -28,7 +28,7 @@ def test_interface_families_units_and_imports_are_extracted_from_source():
     assert units["tunnel.1"].parent is None
     assert units["tunnel.1"].source_path.endswith("tunnel/units/entry")
     assert units["tunnel.1"].scope.kind == "device"
-    assert config.interface_imports[0].interfaces == ["ethernet1/1", "ethernet1/2.20"]
+    assert config.network.interface_imports[0].interfaces == ["ethernet1/1", "ethernet1/2.20"]
 
 
 def test_interface_contract_preserves_explicit_state_scope_inventory_and_redaction(assert_source_contract):
@@ -42,8 +42,8 @@ def test_interface_contract_preserves_explicit_state_scope_inventory_and_redacti
           <vsys><entry name='vsys1'><import><network><interface><member>ethernet1/1</member></interface></network></import></entry></vsys>
         </entry></devices></config>"""
     )
-    explicit, missing = config.interfaces
-    imported = config.interface_imports[0]
+    explicit, missing = config.network.interfaces
+    imported = config.network.interface_imports[0]
 
     assert isinstance(explicit, PANInterface)
     assert isinstance(imported, PANInterfaceImport)
@@ -74,9 +74,9 @@ def test_interface_topology_preserves_aggregate_units_and_ipsec_tunnel_attachmen
         if item.scope.startswith("device:")
     }
 
-    assert config.interfaces[0].aggregate_group == "ae1"
-    assert config.interface_units[-1].interface_family == "tunnel"
-    assert config.ipsec_tunnels[0].tunnel_interface == "tunnel.1"
+    assert config.network.interfaces[0].aggregate_group == "ae1"
+    assert config.network.interface_units[-1].interface_family == "tunnel"
+    assert config.vpn.ipsec_tunnels[0].tunnel_interface == "tunnel.1"
     assert by_name[("device:fw:device:fw", "ethernet1/1")].aggregate == "ae1"
     assert by_name[("device:fw:device:fw", "ethernet1/1.10")].parent == "ethernet1/1"
     assert by_name[("device:fw:device:fw", "ethernet1/1.10")].kind == "subinterface"
@@ -98,8 +98,8 @@ def test_interface_settings_survive_extraction_and_reports():
         </entry></units></layer3></entry><entry name='ethernet1/2'><layer3/></entry>
     </ethernet></interface></network></entry></devices></config>"""
     analysis = PaloAltoSourceReporter().analyze_source(source)
-    physical, absent = analysis.config.interfaces
-    unit = analysis.config.interface_units[0]
+    physical, absent = analysis.config.network.interfaces
+    unit = analysis.config.network.interface_units[0]
     assert (physical.ndp_proxy_enabled, physical.lldp_enable, physical.upstream_nat, physical.upstream_nat_static_ip) == ("no", "yes", "yes", "192.0.2.20")
     assert (unit.ndp_proxy_enabled, unit.lldp_enable, unit.upstream_nat, unit.upstream_nat_static_ip) == ("yes", "no", "no", "")
     assert absent.ndp_proxy_enabled is None and absent.lldp_enable is None and absent.upstream_nat_static_ip is None
@@ -123,7 +123,7 @@ def test_conflicting_or_ambiguous_lldp_is_retained_without_guessing():
       <entry name='ethernet1/1'><lldp><enable>yes</enable></lldp><layer3><lldp><enable>no</enable></lldp></layer3></entry>
       <entry name='ethernet1/2'><layer3><ndp-proxy><enabled>yes</enabled><enabled>no</enabled></ndp-proxy></layer3></entry>
     </ethernet></interface></network></entry></devices></config>"""
-    conflict, ambiguous = PaloAltoSourceReporter().analyze_source(source).config.interfaces
+    conflict, ambiguous = PaloAltoSourceReporter().analyze_source(source).config.network.interfaces
     assert conflict.lldp_enable is None
     assert "lldp" in conflict.raw_extra and "lldp" in conflict.raw_extra["layer3"]
     assert ambiguous.ndp_proxy_enabled is None and "ndp-proxy" in ambiguous.raw_extra["layer3"]
@@ -138,7 +138,7 @@ def test_interfaces_preserve_parent_aggregate_and_tunnel_relationships():
     config = build_panos_config(source)
     topology = build_derived_views(config).interface_topology
     by_interface = {item.interface: item for item in topology}
-    scope = config.interfaces[0].scope
+    scope = config.network.interfaces[0].scope
     assert by_interface["ethernet1/1.10"].parent == "ethernet1/1"
     assert by_interface["ethernet1/1.10"].scope == by_interface["ethernet1/1"].scope
     assert by_interface["ethernet1/1"].aggregate == "ae1"
@@ -207,7 +207,7 @@ def test_topology_without_reference_index_keeps_router_edge_targets_as_typed_int
       </network></entry></devices></config>""")
     topology, edges = build_topology_relationships(config)
 
-    interface = next(item for item in config.interfaces if item.name == "ethernet1/1")
+    interface = next(item for item in config.network.interfaces if item.name == "ethernet1/1")
     edge = next(item for item in edges if item.relation_type == "virtual-router-interface-membership")
     assert edge.status == "RESOLVED"
     assert edge.target_id == pan_topology_object_id("interface", interface)
@@ -250,7 +250,7 @@ def test_ipsec_edges_resolve_gateway_endpoint_and_logical_tunnel_independently()
     tunnel_edge = next(edge for edge in derived.topology_relationships if edge.relation_type == 'ipsec-tunnel-interface')
     assert tunnel_edge.target_id == by_name['tunnel.10'].topology_id
     gateway_edge = next(edge for edge in derived.topology_relationships if edge.relation_type == 'ipsec-ike-gateway')
-    assert gateway_edge.target_id == pan_topology_object_id('ike-gateway', config.ike_gateways[0])
+    assert gateway_edge.target_id == pan_topology_object_id('ike-gateway', config.vpn.ike_gateways[0])
     assert by_name['tunnel.10'].attached_tunnels == ('vpn-a',)
 
 
@@ -268,7 +268,7 @@ def test_manual_ipsec_and_globalprotect_tunnel_endpoints_are_explicit_scoped_edg
     derived = build_derived_views(config)
     by_relation = {(edge.relation_type, edge.status, edge.target_name) for edge in derived.topology_relationships}
 
-    manual = config.ipsec_tunnels[0]
+    manual = config.vpn.ipsec_tunnels[0]
     assert manual.key_type == "manual"
     assert manual.manual_key_interface == "ethernet1/1"
     assert manual.manual_key_local_ip == "203.0.113.1"
@@ -276,7 +276,7 @@ def test_manual_ipsec_and_globalprotect_tunnel_endpoints_are_explicit_scoped_edg
     assert ("ipsec-manual-local-interface", "RESOLVED", "ethernet1/1") in by_relation
     assert ("globalprotect-tunnel-interface", "RESOLVED", "tunnel.20") in by_relation
     assert ("globalprotect-gateway-local-interface", "RESOLVED", "ethernet1/1") in by_relation
-    assert len(config.globalprotect_tunnel_bindings) == 1
+    assert len(config.vpn.globalprotect_tunnel_bindings) == 1
     assert any(item.owner_family == "globalprotect-gateway-tunnel-binding"
                and item.status == "RESOLVED" and item.reference_name == "tunnel.20"
                for item in derived.reference_resolutions)
@@ -385,7 +385,7 @@ def test_selected_zone_nested_fields_and_members_are_source_faithful():
       <user-acl><include-list><member>alice</member></include-list><exclude-list><member>guest</member></exclude-list><future-acl>keep-acl</future-acl></user-acl>
       <device-acl><include-list><member>managed</member></include-list></device-acl>
     </entry></zone></shared></config>""")
-    zone, = config.zones
+    zone, = config.network.zones
     assert zone.user_identification == "yes" and zone.device_identification == "no"
     assert zone.network_type == "layer3" and zone.members == ["ethernet1/1"]
     assert zone.zone_protection_profile == "protect" and zone.packet_buffer_protection == "yes"
@@ -401,7 +401,7 @@ def test_selected_zone_nested_fields_and_members_are_source_faithful():
 
 def test_selected_zone_without_network_type_does_not_infer_one():
     config = build_panos_config("<config><shared><zone><entry name='empty'><network><zone-protection-profile>protect</zone-protection-profile></network></entry></zone></shared></config>")
-    zone, = config.zones
+    zone, = config.network.zones
     assert zone.network_type is None and zone.members is None
     assert zone.zone_protection_profile == "protect"
 
@@ -412,7 +412,7 @@ def test_zone_network_container_does_not_imply_explicit_membership():
         "<zone-protection-profile>protect</zone-protection-profile>"
         "</network></entry></zone></shared></config>"
     )
-    zone, = config.zones
+    zone, = config.network.zones
 
     assert zone.members is None
     assert "members" not in zone.explicit_fields
@@ -430,7 +430,7 @@ def test_dhcp_xml_reaches_typed_server_and_preserves_unknown_source():
       </entry>
     </dhcp></network></shared></config>""")
 
-    server = config.dhcp_servers[0]
+    server = config.network.dhcp_servers[0]
     assert server.name == "dhcp-main"
     assert server.interface == "ethernet1/1"
     assert server.mode == "auto"
@@ -455,7 +455,7 @@ def test_selected_interface_server_options_pools_reservations_and_unknowns():
         <user-defined><entry name='custom'><code>200</code><ascii><member>hello</member></ascii><future-option>keep-option</future-option></entry></user-defined><future-option-root>keep-root</future-option-root>
       </option><future-server>keep-server</future-server>
     </server></entry></interface></dhcp></network></shared></config>""")
-    server, = config.dhcp_servers
+    server, = config.network.dhcp_servers
     assert server.interface == "ethernet1/1" and server.mode == "enabled" and server.probe_ip == "yes"
     assert server.lease_type == "timeout" and server.lease_timeout == "720"
     assert server.inheritance_source == "ethernet1/2" and server.gateway == "192.0.2.1"
@@ -475,7 +475,7 @@ def test_selected_dhcp_missing_options_stay_unknown_and_unlimited_is_explicit():
     config = build_panos_config("""<config><shared><network><dhcp><interface><entry name='ethernet1/1'><server>
       <option><lease><unlimited/></lease></option>
     </server></entry></interface></dhcp></network></shared></config>""")
-    server, = config.dhcp_servers
+    server, = config.network.dhcp_servers
     assert server.lease_type == "unlimited" and server.lease_timeout is None
     assert server.gateway is None and server.subnet_mask is None and server.dns_primary is None
 
@@ -486,7 +486,7 @@ def test_explicit_empty_dhcp_member_lists_remain_empty_not_blank_values():
         "<interface>ethernet1/1</interface><wins/><ntp/>"
         "</entry></dhcp></network></shared></config>"
     )
-    server, = config.dhcp_servers
+    server, = config.network.dhcp_servers
 
     assert server.wins == []
     assert server.ntp == []

@@ -3,7 +3,7 @@ from ipaddress import IPv4Address, IPv4Interface, IPv4Network
 
 from .context import unsupported_fields
 from .source_scope import identity, in_scope
-from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
 
 
 def _topology_entry(ctx, obj):
@@ -22,7 +22,7 @@ def _valid_vsys_ownership(ctx, obj, topology, *, has_mapped_units=False):
 def plan_interfaces(ctx):
     result = []
     requirements = set(ctx.options.interfaces)
-    all_interfaces = (*ctx.source.interfaces, *ctx.source.interface_units)
+    all_interfaces = (*ctx.source.network.interfaces, *ctx.source.network.interface_units)
     for obj in all_interfaces:
         if obj.name not in requirements or not obj.scope or obj.scope.device_name != ctx.scope.device_name:
             continue
@@ -32,7 +32,7 @@ def plan_interfaces(ctx):
         target = ctx.options.interfaces[obj.name]
         reasons = unsupported_fields(obj, {"mode", "interface_family", "ipv4_addresses", "parent", "tag", "comment"})
         parent = getattr(obj, "parent", None)
-        mapped_units = [u for u in ctx.source.interface_units if u.parent == obj.name and u.name in requirements and u.scope == obj.scope]
+        mapped_units = [u for u in ctx.source.network.interface_units if u.parent == obj.name and u.name in requirements and u.scope == obj.scope]
         topology = _topology_entry(ctx, obj)
         if not _valid_vsys_ownership(ctx, obj, topology, has_mapped_units=bool(mapped_units)):
             reasons.append("Interface ownership/topology is incomplete or ambiguous.")
@@ -42,7 +42,7 @@ def plan_interfaces(ctx):
         if family not in {"ethernet", "aggregate-ethernet", "loopback"} or (not parent and family != "loopback" and obj.mode != "layer3" and not mapped_units):
             reasons.append("Only Layer 3 ethernet, aggregate-ethernet, VLAN units and loopback interfaces are supported.")
         if parent:
-            parents = [p for p in ctx.source.interfaces if p.name == parent and p.scope == obj.scope]
+            parents = [p for p in ctx.source.network.interfaces if p.name == parent and p.scope == obj.scope]
             if len(parents) != 1 or parent not in ctx.options.interfaces or not str(obj.tag or "").isdigit() or not 1 <= int(obj.tag) <= 4094:
                 reasons.append("Explicit VLAN parent mapping and tag are required.")
             else:
@@ -50,7 +50,7 @@ def plan_interfaces(ctx):
                 settings.update({"interface": ctx.options.interfaces[parent], "vlanid": obj.tag})
         elif family == "aggregate-ethernet":
             members = sorted(
-                (m for m in ctx.source.interfaces if m.scope == obj.scope and getattr(m, "aggregate_group", None) == obj.name),
+                (m for m in ctx.source.network.interfaces if m.scope == obj.scope and getattr(m, "aggregate_group", None) == obj.name),
                 key=lambda m: m.name or "",
             )
             allowed_ports = set(ctx.options.profile.get("ports", []))
@@ -86,7 +86,7 @@ def plan_interfaces(ctx):
 def plan_zones(ctx, interfaces, *, tunnel_to_phase1=None):
     result = []
     tunnel_map = tunnel_to_phase1 or {}
-    for obj in ctx.source.zones:
+    for obj in ctx.source.network.zones:
         if not in_scope(obj, ctx.scope):
             continue
         reasons = unsupported_fields(obj, {"network_type", "members"})
@@ -117,7 +117,7 @@ def plan_zones(ctx, interfaces, *, tunnel_to_phase1=None):
 def plan_routes(ctx, interfaces, *, tunnel_to_phase1=None):
     result = []
     tunnel_map = tunnel_to_phase1 or {}
-    routers = [r for r in ctx.source.virtual_routers if r.scope and r.scope.device_name == ctx.scope.device_name]
+    routers = [r for r in ctx.source.routing.virtual_routers if r.scope and r.scope.device_name == ctx.scope.device_name]
     for router in routers:
         if not any(i.source_name in (router.interfaces or ()) for i in interfaces) and not any(
             t in (router.interfaces or ()) for t in tunnel_map
@@ -151,7 +151,7 @@ def plan_routes(ctx, interfaces, *, tunnel_to_phase1=None):
                     if obj.nexthop_type != "ip-address":
                         raise ValueError
                     gateway = IPv4Address(obj.nexthop_ip_address)
-                    outgoing = [i for i in (*ctx.source.interfaces, *ctx.source.interface_units)
+                    outgoing = [i for i in (*ctx.source.network.interfaces, *ctx.source.network.interface_units)
                                 if i.name == obj.interface and i.scope == router.scope]
                     if any(gateway == IPv4Interface(address).ip
                            for interface in outgoing for address in interface.ipv4_addresses or ()):

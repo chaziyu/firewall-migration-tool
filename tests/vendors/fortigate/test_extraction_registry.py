@@ -52,7 +52,7 @@ def test_handlers_and_desktop_targets_use_canonical_modules():
 
 
 def test_dispatch_matches_accepted_order_and_arguments():
-    baseline = json.loads((ROOT / "docs/baselines/fortigate_extraction_e4_dispatch.json").read_text())
+    baseline = json.loads((ROOT / "scripts/benchmarks/baselines/fortigate_extraction_e4_dispatch.json").read_text())
     expected = [
         {"binding_id": binding.binding_id, "arguments": list(args)}
         for binding in BINDINGS for args in binding.invocations

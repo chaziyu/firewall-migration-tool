@@ -9,8 +9,8 @@ from itertools import chain
 import json
 
 from ...identity import source_identity
-from ...source_model import pan_scope_identity
-from ...relationships.policy_order import effective_order_index, reported_effective_order, rule_positions
+from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
+from ...relationships.ordering import effective_order_index, reported_effective_order, rule_positions
 
 from .shared import (
     _PANExcelContext,
@@ -25,7 +25,7 @@ from .shared import (
 def _anti_spyware_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
     fields = {"Cloud Inline Analysis": "cloud_inline_analysis", "Botnet Domains": "botnet_domains",
               "Rules": "rules", "Threat Exceptions": "threat_exceptions", "Description": "description"}
-    for item in context.config.anti_spyware_profiles:
+    for item in context.config.security.anti_spyware_profiles:
         row = _base(context, item, "anti-spyware-profile")
         row.update({header: _text(getattr(item, attribute, None)) for header, attribute in fields.items()})
         for header, attribute in (("DNS Security Categories", "dns_security_categories"),
@@ -42,7 +42,7 @@ def _anti_spyware_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
         yield row
 
 def _vulnerability_profile_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
-    for item in context.config.vulnerability_profiles:
+    for item in context.config.security.vulnerability_profiles:
         row = _base(context, item, "vulnerability-profile")
         row.update({"Rule Count": len(item.rules or ()), "Exception Count": len(item.exceptions or ()), "Inline Models": _text(item.inline_models)})
         yield row
@@ -50,7 +50,7 @@ def _vulnerability_profile_rows(context: _PANExcelContext) -> Iterator[dict[str,
 
 def _vulnerability_child_rows(context: _PANExcelContext, child_attr: str) -> Iterator[dict[str, Any]]:
     is_exception = child_attr == "exceptions"
-    for profile in context.config.vulnerability_profiles:
+    for profile in context.config.security.vulnerability_profiles:
         for child in getattr(profile, child_attr, None) or ():
             row = _base(context, profile, "vulnerability-exception" if is_exception else "vulnerability-rule")
             block_ip = child.block_ip
@@ -70,9 +70,9 @@ def _vulnerability_child_rows(context: _PANExcelContext, child_attr: str) -> Ite
     return
 
 def _security_policy_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
-    configured = {id(item) for item in context.config.security_rules}
+    configured = {id(item) for item in context.config.firewall.security_rules}
     order = effective_order_index(context.derived.policy_order)
-    for item, position in chain(rule_positions(context.config.security_rules), rule_positions(context.config.default_security_rules)):
+    for item, position in chain(rule_positions(context.config.firewall.security_rules), rule_positions(context.config.firewall.default_security_rules)):
         profile = item.profile_setting
         is_default = id(item) not in configured
         row = _base(context, item, "default-security-rule" if is_default else "policy")
@@ -117,7 +117,7 @@ def _nat_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
         key = (entry.source_path, entry.name, entry.source_order, pan_scope_identity(entry.source_scope) if entry.source_scope else None, entry.rulebase_position)
         derived_by_identity[key].append(entry)
     order = effective_order_index(context.derived.nat_order)
-    for item, position in rule_positions(context.config.nat_rules):
+    for item, position in rule_positions(context.config.nat.rules):
         effective = reported_effective_order(item, order, "nat")
         source, destination, dynamic = item.source_translation, item.destination_translation, item.dynamic_destination_translation
         matches = derived_by_identity.get((item.source_path, item.name, item.source_order, pan_scope_identity(item.scope) if item.scope else None, item.rulebase_position), ())

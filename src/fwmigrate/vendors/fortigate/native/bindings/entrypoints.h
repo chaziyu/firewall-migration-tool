@@ -1,0 +1,18 @@
+#pragma once
+
+#define PY_SSIZE_T_CLEAN
+#include <Python.h>
+
+namespace fwmigrate::fortigate::bindings {
+
+PyObject* PyParseFortiGateConfig(PyObject* self, PyObject* args);
+PyObject* PyParseFortiGateCompact(PyObject* self, PyObject* args);
+PyObject* PyCompactGetTopInfo(PyObject* self, PyObject* capsule);
+PyObject* PyCompactGetConfigInfo(PyObject* self, PyObject* args);
+PyObject* PyCompactGetEditInfo(PyObject* self, PyObject* args);
+PyObject* PyCompactGetCommands(PyObject* self, PyObject* args);
+PyObject* PyCompactMemoryUsageBytes(PyObject* self, PyObject* capsule);
+PyObject* PyCompactRelease(PyObject* self, PyObject* capsule);
+PyObject* PyEvaluateCommands(PyObject* self, PyObject* args);
+
+}  // namespace fwmigrate::fortigate::bindings

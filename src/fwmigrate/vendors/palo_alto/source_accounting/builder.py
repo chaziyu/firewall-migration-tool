@@ -3,14 +3,15 @@
 from collections import Counter, defaultdict
 
 from ..identity import source_identity
-from ..schema_registry import match_path_spec, registered_paths
-from ..source_model import pan_scope_identity
+from ..extraction.registry import match_section_spec as match_path_spec, registered_section_ids as registered_paths
+from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.config import get_panos_collection
 from .coverage import _accounting_domain, _has_raw_extra, _nested_child_status, _nested_owner_lookup
 from .models import PANDomainCoverage, PANSourceAccounting, _TYPED_COUNT_FIELDS
 
 
 def build_source_accounting(config, derived) -> PANSourceAccounting:
-    typed = [item for name in set(_TYPED_COUNT_FIELDS.values()) for item in getattr(config, name)]
+    typed = [item for name in set(_TYPED_COUNT_FIELDS.values()) for item in get_panos_collection(config, name)]
     typed.extend(derived.static_routes)
     by_identity = defaultdict(list)
     singleton_by_identity = defaultdict(list)
@@ -34,7 +35,7 @@ def build_source_accounting(config, derived) -> PANSourceAccounting:
     source_domains, extracted_domains = Counter(), Counter()
     nested_counts = Counter()
     panorama_children = {}
-    for owner in config.panorama_scopes:
+    for owner in config.panorama.scopes:
         for device in owner.devices or ():
             for child in (device, *(device.vsys or ())):
                 if child.source_order is not None:

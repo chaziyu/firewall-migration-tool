@@ -8,19 +8,20 @@ from typing import Any, Iterable, Iterator
 import xml.etree.ElementTree as ET
 
 from ...sanitization import sanitize_panos_attributes
-from ...source_model import PANScope, pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope, pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.config import get_panos_collection
 from ...source_report import PaloAltoSourceResult
 from ...source_accounting import _TYPED_COUNT_FIELDS
 from ...identity import source_identity, source_identity_text
-from ...relationships.management_access import InterfaceManagementAccess
+from ...relationships.associations import InterfaceManagementAccess
 from fwmigrate.source_reporting.identity import identity_projection
 from fwmigrate.source_reporting.cell_values import has_reported_value
 
 
-def _scope_id(scope: PANScope | None) -> str:
+def _scope_id(scope: PANSourceScope | None) -> str:
     return pan_scope_identity(scope) if scope else "<unscoped>"
 
-def _scope(scope: PANScope | None) -> tuple[str | None, str | None]:
+def _scope(scope: PANSourceScope | None) -> tuple[str | None, str | None]:
     return (scope.kind, scope.name) if scope else (None, None)
 
 def _text(value: Any) -> Any:
@@ -66,12 +67,12 @@ class _PANExcelContext:
             self._identity_fields = {
                 id(source): patch
                 for section, patches in sections.items()
-                for source, patch in zip(getattr(self.config, section), patches, strict=True)
+                for source, patch in zip(get_panos_collection(self.config, section), patches, strict=True)
             }
         return self._identity_fields.get(id(item), {})
 
     def __post_init__(self) -> None:
-        self.management_access = InterfaceManagementAccess(self.config.management_profiles)
+        self.management_access = InterfaceManagementAccess(self.config.network.management_profiles)
         objects, legacy, scopes = defaultdict(list), defaultdict(list), defaultdict(list)
         for issue in self.analysis.validation.issues:
             object_type = issue.object_type or issue.domain
@@ -86,7 +87,7 @@ class _PANExcelContext:
         self.legacy_owner_counts = Counter()
         self.legacy_name_counts = Counter()
         if legacy:
-            typed = [item for name in set(_TYPED_COUNT_FIELDS.values()) for item in getattr(self.config, name)]
+            typed = [item for name in set(_TYPED_COUNT_FIELDS.values()) for item in get_panos_collection(self.config, name)]
             typed.extend(self.derived.static_routes)
             for item in typed:
                 owner = (_scope_key(item.scope), getattr(item, "name", None))
@@ -120,7 +121,7 @@ class _PANExcelContext:
         fallback = self.validation_legacy.get((object_type, scope, name, None), ()) if self.legacy_name_counts[(scope, name)] == 1 else ()
         return (*exact, *legacy, *fallback)
 
-def _scope_key(scope: PANScope | None) -> tuple | str:
+def _scope_key(scope: PANSourceScope | None) -> tuple | str:
     if scope is None:
         return "<unscoped>"
     prov = tuple(sorted(scope.template_provenance.items())) if scope.template_provenance else ()

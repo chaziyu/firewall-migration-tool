@@ -533,6 +533,7 @@ def test_nat_reuses_one_sdwan_index_per_settings(monkeypatch):
     from fwmigrate.vendors.fortigate.relationships.topology.context import build_topology_context
 
     nat_module = importlib.import_module("fwmigrate.vendors.fortigate.transform.nat")
+    nat_translation = importlib.import_module("fwmigrate.vendors.fortigate.transform.nat.translation")
     sdwan = FGSDWANSettings(
         vdom="root",
         zones=[FGSDWANZone(name="wan-zone")],
@@ -540,14 +541,14 @@ def test_nat_reuses_one_sdwan_index_per_settings(monkeypatch):
     )
     config = FortiGateConfig(network={"sdwan_settings": [sdwan]})
     topology_context = build_topology_context(config)
-    original = nat_module.build_sdwan_settings_index
+    original = nat_translation.build_sdwan_settings_index
     calls = []
 
     def count_index_build(settings):
         calls.append(settings)
         return original(settings)
 
-    monkeypatch.setattr(nat_module, "build_sdwan_settings_index", count_index_build)
+    monkeypatch.setattr(nat_translation, "build_sdwan_settings_index", count_index_build)
     nat_module.transform_nat(config)
     assert calls == [sdwan]
 

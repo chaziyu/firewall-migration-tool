@@ -9,7 +9,7 @@ from fwmigrate.source_reporting.identity_names import directory_group_fields
 from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
 from ..derived import DerivedViews
 from ..model.config import FortiGateConfig
-from ..report_values import email_alert_records, fctems_configuration_state
+from ..reporting.system import email_alert_records, fctems_configuration_state
 from ..relationships.references.dns import index_dns_domain_filter_tables
 from ..relationships.references.rules.identity import resolve_auth_schemes
 from ..validation.index import ValidationIssueIndex

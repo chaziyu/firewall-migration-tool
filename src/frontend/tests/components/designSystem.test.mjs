@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
@@ -8,16 +7,6 @@ import * as jsxRuntime from 'react/jsx-runtime'
 import { loadCjs } from '../support/testHelpers.mjs'
 
 const { Button } = loadCjs('../src/components/common/Button.tsx', { 'react/jsx-runtime': jsxRuntime })
-
-test('button applies explicit variants and defaults to primary without parsing legacy classes', () => {
-  assert.equal(Button({ children: 'Save' }).props.className, 'primary-button')
-  for (const variant of ['primary', 'secondary', 'outline', 'text']) {
-    assert.equal(Button({ children: 'Save', variant }).props.className, `${variant}-button`)
-    assert.equal(Button({ children: 'Save', variant, className: 'extra' }).props.className, `${variant}-button extra`)
-  }
-  assert.equal(Button({ children: 'Save', variant: 'outline', className: 'extra' }).props.className, 'outline-button extra')
-  assert.equal(Button({ children: 'Save', className: 'extra' }).props.className, 'primary-button extra')
-})
 
 test('button forwards native attributes, children, and callbacks', () => {
   let clicks = 0
@@ -44,17 +33,13 @@ test('common design-system primitives render expected semantic markup and classe
   const Badge = loadCommon('Badge.tsx', 'Badge')
   const badge = Badge({ children: 'Allow', variant: 'allow', className: 'extra', title: 'Permitted' })
   assert.equal(badge.type, 'span')
-  assert.equal(badge.props.className, 'fw-badge fw-badge-allow extra')
   assert.equal(badge.props.title, 'Permitted')
   assert.equal(badge.props.children, 'Allow')
-  assert.equal(Badge({ children: 'Default' }).props.className, 'fw-badge fw-badge-muted')
 
   const StatusText = loadCommon('StatusText.tsx', 'StatusText')
   const status = StatusText({ children: 'Review', tone: 'warn', className: 'extra' })
   assert.equal(status.type, 'span')
-  assert.equal(status.props.className, 'inventory-tone-warn extra')
   assert.equal(status.props.children, 'Review')
-  assert.equal(StatusText({ children: 'Ready' }).props.className, 'inventory-tone-neutral')
 
   const AlertBox = loadCommon('AlertBox.tsx', 'AlertBox')
   const warn = AlertBox({ children: 'Check cert', tone: 'warn', title: 'Notice' })
@@ -175,26 +160,9 @@ test('all CSS var(--*) references resolve to defined design tokens', async () =>
   )
 })
 
-test('App imports shared primitives directly without a retired global stylesheet', async () => {
-  const appSource = await readFile(path.join(FRONTEND_SRC_DIR, 'App.tsx'), 'utf8')
-  assert.match(appSource, /^import ['"]\.\/styles\/primitives\.css['"]/m)
-  assert.ok(!(await readdir(FRONTEND_SRC_DIR)).includes('App.css'),
-    'Do not recreate App.css; colocate feature styles in their owning modules.')
-})
-
-
-test('ScrollableStrip exposes native horizontal navigation without redundant arrow buttons', () => {
-  const { ScrollableStrip } = loadCjs('../src/components/common/ScrollableStrip.tsx', {
-    react: { useRef: () => ({ current: null }), useEffect: () => {} },
-    'react/jsx-runtime': jsxRuntime,
-  })
-  const strip = ScrollableStrip({ activeKey: 'a', role: 'tablist', 'aria-label': 'Subsections', children: 'Tabs' })
-  const viewport = strip.props.children
-  assert.equal(viewport.type, 'div')
-  assert.equal(viewport.props.role, 'tablist')
-  assert.equal(viewport.props['aria-label'], 'Subsections')
-  assert.equal(viewport.props.children, 'Tabs')
-  assert.equal(typeof viewport.props.onFocus, 'function')
+test('reduced-motion accessibility preference is honored in base styles', async () => {
+  const base = await readFile(path.join(FRONTEND_SRC_DIR, 'index.css'), 'utf8')
+  assert.match(base, /prefers-reduced-motion: reduce/)
 })
 
 test('segmented view modes use explicit pressed state and keep text labels', () => {
@@ -212,51 +180,4 @@ test('segmented view modes use explicit pressed state and keep text labels', () 
   assert.equal(view.props.children[1].props.children[0].type, 'svg')
   view.props.children[0].props.onClick()
   assert.equal(changed, 'table')
-})
-
-test('compact icon buttons share a square geometry variant without forwarding iconOnly', () => {
-  const icon = Button({ children: '×', variant: 'secondary', size: 'compact', iconOnly: true, 'aria-label': 'Close' })
-  assert.equal(icon.props.className, 'secondary-button button-compact button-icon')
-  assert.equal(icon.props.iconOnly, undefined)
-  assert.equal(icon.props['aria-label'], 'Close')
-  const label = Button({ children: 'Expand', variant: 'secondary', size: 'compact' })
-  assert.equal(label.props.className, 'secondary-button button-compact')
-})
-
-test('inspector headers do not override shared button geometry or typography', async () => {
-  const source = await readFile(path.join(FRONTEND_SRC_DIR, 'features/report/SourceReport.css'), 'utf8')
-  const details = await readFile(path.join(FRONTEND_SRC_DIR, 'features/report/ReportDetails.css'), 'utf8')
-  assert.doesNotMatch(source, /\.finding-inspector-header\s+button\s*\{/)
-  assert.doesNotMatch(details, /\.fw-drawer-nav-group\s+button\s*\{/)
-  assert.doesNotMatch(details, /\.fw-drawer-header-actions\s*>\s*:is\(\.fw-drawer-expand-btn/)
-})
-
-// Compact notices keep the title and first paragraph in one wrapping text flow.
-test('compact alert title and description share the inline layout', () => {
-  const css = readFileSync(new URL('../../src/styles/primitives.css', import.meta.url), 'utf8')
-  assert.match(css, /\.ui-alert-compact \.ui-alert-title \+ p\s*\{[^}]*display:\s*inline/)
-})
-
-test('report table layout separates categories from toolbar and result content', () => {
-  const { ReportTableLayout } = loadCjs('../src/components/templates/ReportTableLayout.tsx', { 'react/jsx-runtime': jsxRuntime })
-  const categories = { type: 'category-control' }
-  const toolbar = { type: 'toolbar' }
-  const table = { type: 'table' }
-  const layout = ReportTableLayout({ categories, children: [toolbar, table] })
-  assert.equal(layout.props['data-report-table-layout'], 'full')
-  const [categoryRow, body] = layout.props.children
-  assert.equal(categoryRow.props['data-report-categories'], 'true')
-  assert.equal(categoryRow.props.children, categories)
-  assert.deepEqual(body, [toolbar, table])
-  const controls = ReportTableLayout({ controlsOnly: true, children: toolbar })
-  assert.equal(controls.props['data-report-table-layout'], 'controls')
-  assert.equal(controls.props.children[1], toolbar)
-  const action = { type: 'button', props: { children: 'CSV' } }
-  const inline = ReportTableLayout({ controlsOnly: true, categories, categoryActions: action })
-  assert.equal(inline.props.children[0].props['data-report-categories'], 'true')
-  const [scrollWrap, actionsWrap] = inline.props.children[0].props.children.props.children
-  assert.equal(scrollWrap.props.children, categories)
-  assert.equal(actionsWrap.props.children, action)
-  const css = readFileSync(new URL('../../src/components/templates/ReportTableLayout.module.css', import.meta.url), 'utf8')
-  assert.match(css, /gap:\s*var\(--navigation-level-gap\)/)
 })

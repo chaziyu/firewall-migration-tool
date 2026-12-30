@@ -5,7 +5,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Iterator, Sequence
 
 
-from ...report_values import fctems_configuration_state, policy_decision, policy_nat_entries, policy_nat_review, policy_positions
+from ...reporting.firewall import policy_decision, policy_positions
+from ...reporting.nat import policy_nat_review
+from ...reporting.system import fctems_configuration_state
 from ...relationships.references import (
     ReferenceKind,
 )
@@ -31,9 +33,9 @@ if TYPE_CHECKING:
 
 
 def _policy_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    counts, nat = policy_nat_entries(context.config, context.derived)
+    counts, nat = context.report_context.policy_nat_index
     for item, position in policy_positions(context.config.firewall.firewall_policies):
-        decision = policy_decision(item)
+        decision = policy_decision(item, context.derived.effective_values)
         key = (item.vdom, item.policy_id)
         entries = nat.get(key, ())
         reasons = policy_nat_review(key, counts, entries)
@@ -53,6 +55,10 @@ def _policy_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dic
             "Policy Order": position,
             "Action Origin": decision["action_origin"].upper().replace(" ", "_"),
             "Status Origin": decision["status_origin"].upper().replace(" ", "_"),
+            "Action Evidence": decision["action_evidence_status"],
+            "Status Evidence": decision["status_evidence_status"],
+            "Semantic State": decision["semantic_state"],
+            "Address Family": decision["address_family"],
             "Policy Name": item.name,
             "Source Interface": item.srcintf,
             "Source Addresses": item.srcaddr,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 import threading
 from typing import Any
@@ -10,6 +11,9 @@ import uuid
 from fwmigrate.application.errors import SourceLimitError, ValidationError
 from fwmigrate.application.tsf.jobs import TsfJobTracker
 from fwmigrate.application.tsf.sessions import TsfSessionManager
+from fwmigrate.storage.cleanup import try_acquire_owner_lock
+
+_LOGGER = logging.getLogger(__name__)
 
 SUPPORTED_TSF_SUFFIXES: tuple[str, ...] = (".tar.gz", ".tgz", ".zip")
 
@@ -98,6 +102,20 @@ class TsfIngestionService:
 
         job_id = uuid.uuid4().hex
         tmp_zip = sessions_root / f"_upload_{job_id}{suffix}"
+        upload_lock = None
+        if mounted_path is None and desktop_source is None:
+            upload_lock = try_acquire_owner_lock(sessions_root / f"{tmp_zip.name}.owner.lock")
+
+        def _cleanup_staging() -> None:
+            nonlocal upload_lock
+            if mounted_path is None and desktop_source is None:
+                try:
+                    tmp_zip.unlink(missing_ok=True)
+                except OSError as exc:
+                    _LOGGER.warning("Failed to remove TSF upload staging file %s: %s", tmp_zip.name, exc)
+            if upload_lock is not None:
+                upload_lock.release(remove_file=not tmp_zip.exists())
+                upload_lock = None
         if mounted_path is not None:
             # Only a caller-authorized, read-only worker mount may take this path.
             if self._threaded:
@@ -126,16 +144,16 @@ class TsfIngestionService:
                             raise SourceLimitError(f"TSF archive exceeds the {max_zip_mb} MB upload limit.")
                         out_fh.write(chunk)
             except SourceLimitError:
-                tmp_zip.unlink(missing_ok=True)
+                _cleanup_staging()
                 _release_slot()
                 raise
             except OSError as exc:
-                tmp_zip.unlink(missing_ok=True)
+                _cleanup_staging()
                 _release_slot()
                 raise RuntimeError("Failed to stage uploaded TSF archive.") from exc
 
             if total_written == 0:
-                tmp_zip.unlink(missing_ok=True)
+                _cleanup_staging()
                 _release_slot()
                 raise ValidationError("The uploaded archive is empty.")
 
@@ -170,11 +188,7 @@ class TsfIngestionService:
                     self._jobs.fail_job(job_id, error or "TSF extraction failed.")
                     return
                 finally:
-                    try:
-                        if mounted_path is None and desktop_source is None:
-                            tmp_zip.unlink(missing_ok=True)
-                    except OSError:
-                        pass
+                    _cleanup_staging()
 
                 if not result.success or result.session_path is None:
                     self._jobs.fail_job(job_id, result.error or "TSF extraction failed.")
@@ -221,8 +235,7 @@ class TsfIngestionService:
             thread.start()
         except Exception:
             try:
-                if desktop_source is None:
-                    tmp_zip.unlink(missing_ok=True)
+                _cleanup_staging()
                 self._jobs.fail_job(job_id, "Could not start TSF processing.")
             finally:
                 _release_slot()

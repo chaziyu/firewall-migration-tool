@@ -7,14 +7,11 @@ from fwmigrate.vendors.fortigate.model.objects.address import FGAddress, FGAddre
 from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
 from fwmigrate.vendors.fortigate.policy_lookup import evaluate_fortigate_policy_lookup
-from fwmigrate.vendors.palo_alto.model.source import (
-    PANAddress,
-    PANAddressGroup,
-    PANOSConfig,
-    PANSecurityRule,
-)
+from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
+from fwmigrate.vendors.palo_alto.model.firewall.security_rule import PANSecurityRule
+from fwmigrate.vendors.palo_alto.model.objects.address import PANAddress, PANAddressGroup
 from fwmigrate.vendors.palo_alto.policy_lookup import evaluate_paloalto_policy_lookup
-from fwmigrate.vendors.palo_alto.source_model import PANScope
+from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope
 
 
 def test_ip_index_v4_v6_wildcard_and_boundaries() -> None:
@@ -80,19 +77,25 @@ def test_fortigate_policy_lookup_matches_expected_rules() -> None:
 
 
 def test_palo_alto_policy_lookup_matches_expected_rules() -> None:
-    vsys1 = PANScope(kind="vsys", name="vsys1")
+    from fwmigrate.vendors.palo_alto.model.firewall.config import PANFirewallConfig
+    from fwmigrate.vendors.palo_alto.model.objects.config import PANObjectConfig
+    vsys1 = PANSourceScope(kind="vsys", name="vsys1")
     cfg = PANOSConfig(
-        addresses=[
-            PANAddress(name="srv-1", scope=vsys1, ip_netmask="10.20.0.0/24", source_path="vsys1/address"),
-            PANAddress(name="fqdn-1", scope=vsys1, fqdn="api.example.com", source_path="vsys1/address"),
-        ],
-        address_groups=[
-            PANAddressGroup(name="grp-1", scope=vsys1, static_members=["srv-1"], source_path="vsys1/address-group"),
-        ],
-        security_rules=[
-            PANSecurityRule(name="r1", scope=vsys1, source=["grp-1"], destination=["any"], action="allow", source_path="vsys1/security"),
-            PANSecurityRule(name="r2", scope=vsys1, source=["srv-1"], negate_source="yes", destination=["any"], action="deny", source_path="vsys1/security"),
-        ],
+        objects=PANObjectConfig(
+            addresses=[
+                PANAddress(name="srv-1", scope=vsys1, ip_netmask="10.20.0.0/24", source_path="vsys1/address"),
+                PANAddress(name="fqdn-1", scope=vsys1, fqdn="api.example.com", source_path="vsys1/address"),
+            ],
+            address_groups=[
+                PANAddressGroup(name="grp-1", scope=vsys1, static_members=["srv-1"], source_path="vsys1/address-group"),
+            ],
+        ),
+        firewall=PANFirewallConfig(
+            security_rules=[
+                PANSecurityRule(name="r1", scope=vsys1, source=["grp-1"], destination=["any"], action="allow", source_path="vsys1/security"),
+                PANSecurityRule(name="r2", scope=vsys1, source=["srv-1"], negate_source="yes", destination=["any"], action="deny", source_path="vsys1/security"),
+            ],
+        ),
     )
 
     expected_pa = {

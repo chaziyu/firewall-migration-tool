@@ -47,18 +47,18 @@ def test_fortigate_reporter_is_registered_and_keeps_analysis_opaque():
 
 
 def test_progressive_preview_reuses_source_coverage(monkeypatch):
-    from fwmigrate.vendors.fortigate import web_report
+    from fwmigrate.vendors.fortigate.reporting import context as reporting_context
 
     reporter = source_reporters.get("fortigate")
     analysis = reporter.analyze_source(SOURCE)
-    classify = web_report.classify_source_evidence
+    classify = reporting_context.classify_source_evidence
     classifications = []
 
-    def track(extracted):
+    def track(extracted, **kwargs):
         classifications.append(extracted)
-        return classify(extracted)
+        return classify(extracted, **kwargs)
 
-    monkeypatch.setattr(web_report, "classify_source_evidence", track)
+    monkeypatch.setattr(reporting_context, "classify_source_evidence", track)
     initial = reporter.build_preview(analysis, defer_details=True)
     inventory = reporter.build_preview(analysis, detail_section="source_inventory")
 

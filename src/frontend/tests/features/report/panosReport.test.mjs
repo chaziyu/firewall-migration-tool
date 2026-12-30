@@ -17,7 +17,7 @@ test('overview counts string references as well as structured reference rows', a
       data: { vendor: 'palo_alto', sections: { unresolved_references: refs } },
       excelProfile: 'full', onExcelProfileChange() {}, exporting: false, exportStatus: '', onExport() {},
     })).replace(/<!-- -->/g, '')
-    assert.match(html, new RegExp(`Unresolved Refs[\\s\\S]*?<strong class="fw-summary-tile-value">${refs.length}</strong>`))
+    assert.match(html, new RegExp(`Unresolved Refs[\\s\\S]*?>${refs.length}<`))
   }
 })
 
@@ -28,7 +28,7 @@ test('overview shows unresolved reference count before deferred rows are loaded'
       sections: { unresolved_references: [] } },
     exportStatus: '',
   })).replace(/<!-- -->/g, '')
-  assert.match(html, /Unresolved Refs[\s\S]*?<strong class="fw-summary-tile-value">42<\/strong>/)
+  assert.match(html, /Unresolved Refs[\s\S]*?>42</)
 })
 
 test('PAN-OS rule columns and details distinguish source order, position, UUID and disabled state', () => {
@@ -191,7 +191,7 @@ test('PAN-OS overview stays clean without repeating extraction coverage banners'
   const text = html.replace(/<!-- -->/g, '')
   assert.doesNotMatch(text, /2 source-only records|3 partial records|Review Extraction for/)
   assert.doesNotMatch(text, /report-tabs/)
-  assert.match(text, /Unsupported[\s\S]*?<strong class="fw-summary-tile-value">2<\/strong>/)
+  assert.match(text, /Unsupported[\s\S]*?>2</)
 })
 
 test('switching from scoped inventory to aggregate coverage does not filter away coverage rows', () => {

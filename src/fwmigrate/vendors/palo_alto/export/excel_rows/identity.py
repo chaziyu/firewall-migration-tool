@@ -1,5 +1,6 @@
 """Project existing identity relationships into native PAN-OS worksheets."""
 
+from fwmigrate.vendors.palo_alto.model.config import get_panos_collection
 from .shared import _base, _reference_evidence, _text
 
 
@@ -12,7 +13,7 @@ def _references(edges):
 
 
 def identity_rows(context, section, family, fields):
-    for item in getattr(context.config, section):
+    for item in get_panos_collection(context.config, section):
         row = _base(context, item, family)
         row.update({header: _text(getattr(item, attr, None)) for header, attr in fields.items()})
         if section in {"globalprotect_portals", "globalprotect_gateways"}:

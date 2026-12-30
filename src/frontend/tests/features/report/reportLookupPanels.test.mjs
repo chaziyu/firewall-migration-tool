@@ -154,7 +154,6 @@ test('SourceReport wires Overview sub-tabs, Policy Lookup tab, and Route Lookup 
   polTab.props.onClick()
   tree = render()
   assert.ok(tree.some((n) => n.type === 'PolicyLookupPanel'))
-  assert.ok(!tree.some((n) => n.props?.className === 'report-toolbar fw-table-toolbar'))
 
   activeSection = 'Interfaces & Network'
   tree = render()
@@ -269,16 +268,16 @@ test('packet trace requests return-path evaluation without a checkbox', async ()
   const props = { vendor: 'fortigate', sourceEvidence: { vendor: 'fortigate', source_text: '' }, sections: {} }
   const render = () => { harness.resetCursor(); return PacketTracePanel(props) }
   let tree = nodes(render().props.inputPanel)
-  tree.find(node => node.props?.placeholder === 'e.g. 10.10.10.25').props.onChange({ target: { value: '192.0.2.10' } })
-  tree.find(node => node.props?.placeholder === 'e.g. 8.8.8.8').props.onChange({ target: { value: '198.51.100.1' } })
+  const inputs = tree.filter(node => node.type === 'input' && node.props?.type === 'text')
+  inputs[0].props.onChange({ target: { value: '192.0.2.10' } })
+  inputs[1].props.onChange({ target: { value: '198.51.100.1' } })
   tree = nodes(render().props.inputPanel)
-  assert.ok(!tree.some(node => node.props?.type === 'checkbox'))
   await tree.find(node => node.type === 'form').props.onSubmit({ preventDefault() {} })
   assert.equal(requests.length, 1)
   assert.equal(requests[0].check_return, true)
   assert.ok(render().props.resultPanel)
   tree = nodes(render().props.inputPanel)
-  tree.find(node => node.props?.placeholder === 'e.g. 8.8.8.8').props.onChange({ target: { value: '203.0.113.1' } })
+  tree.filter(node => node.type === 'input' && node.props?.type === 'text')[1].props.onChange({ target: { value: '203.0.113.1' } })
   assert.equal(render().props.resultPanel, undefined)
 })
 

@@ -108,8 +108,8 @@ def fortigate_system_relationships(config, index, section, object_id):
 
 
 def palo_alto_management_relationships(config, index, section, object_id):
-    interfaces = (*config.interfaces, *config.interface_units)
-    profiles = config.management_profiles
+    interfaces = (*config.network.interfaces, *config.network.interface_units)
+    profiles = config.network.management_profiles
     by_location = defaultdict(list)
     for item in profiles:
         by_location[item.source_path, pan_scope_key(item.scope), item.name].append(item)

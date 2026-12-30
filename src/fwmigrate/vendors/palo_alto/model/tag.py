@@ -1,8 +1,0 @@
-from __future__ import annotations
-
-from .common import PANNamedSourceModel
-
-
-class PANTag(PANNamedSourceModel):
-    color: str | None = None
-    comments: str | None = None

@@ -7,12 +7,13 @@ from typing import Any
 
 from fwmigrate.analysis.objects.ip_match import weak_crypto_findings
 from .identity import source_identity
-from .model.source import PANOSConfig
-from .source_model import PANOSDerivedViews, PANScope, pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
+from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope, pan_scope_identity
+from fwmigrate.vendors.palo_alto.source_model import PANOSDerivedViews
 from .relationships.topology import pan_topology_object_id
 
 
-def _scope_str(scope: PANScope | None) -> str:
+def _scope_str(scope: PANSourceScope | None) -> str:
     return pan_scope_identity(scope) if scope else "<unscoped>"
 
 
@@ -38,21 +39,21 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, derived: PANOSDerivedViews
     topology_by_id = {item.topology_id: item for item in derived.interface_topology}
     interfaces_by_id = {
         pan_topology_object_id("interface", item): item
-        for item in (*config.interfaces, *config.interface_units)
+        for item in (*config.network.interfaces, *config.network.interface_units)
     }
-    gateways_by_id = {pan_topology_object_id("ike-gateway", item): item for item in config.ike_gateways}
+    gateways_by_id = {pan_topology_object_id("ike-gateway", item): item for item in config.vpn.ike_gateways}
     relationships_by_source: dict[str, list[Any]] = defaultdict(list)
     for edge in derived.topology_relationships:
         relationships_by_source[edge.source_id].append(edge)
 
     routes_by_interface_id: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for vr in config.virtual_routers:
+    for vr in config.routing.virtual_routers:
         for route in vr.static_routes or ():
             candidates = reference_index.interface_candidates(route.interface, route.scope) if route.interface and reference_index else ()
             if len(candidates) != 1:
                 continue
             target = candidates[0]
-            interface = next((item for item in (*config.interfaces, *config.interface_units)
+            interface = next((item for item in (*config.network.interfaces, *config.network.interface_units)
                               if item.name == route.interface and item.source_path == target.source_path
                               and _scope_str(item.scope) == pan_scope_identity(target.scope)), None)
             if interface is not None:
@@ -61,7 +62,7 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, derived: PANOSDerivedViews
                     "gateway": route.nexthop_ip_address or route.nexthop, "device": route.interface,
                     "distance": route.admin_distance, "scope": _scope_str(route.scope),
                 })
-    for lr in config.logical_routers:
+    for lr in config.routing.logical_routers:
         for vrf in lr.vrfs or ():
             router_label = f"{lr.name}/{vrf.name}" if vrf.name else lr.name
             for route in vrf.static_routes or ():
@@ -69,7 +70,7 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, derived: PANOSDerivedViews
                 if len(candidates) != 1:
                     continue
                 target = candidates[0]
-                interface = next((item for item in (*config.interfaces, *config.interface_units)
+                interface = next((item for item in (*config.network.interfaces, *config.network.interface_units)
                                   if item.name == route.interface and item.source_path == target.source_path
                                   and _scope_str(item.scope) == pan_scope_identity(target.scope)), None)
                 if interface is not None:
@@ -90,10 +91,10 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, derived: PANOSDerivedViews
             resolved_zone_refs_by_owner.setdefault(item.owner_identity, set()).add(
                 (_scope_str(item.resolved_target_scope), item.reference_name)
             )
-    rule_identities = [(rule, source_identity(rule)) for rule in config.security_rules]
+    rule_identities = [(rule, source_identity(rule)) for rule in config.firewall.security_rules]
 
     rows: list[dict[str, Any]] = []
-    for tunnel in config.ipsec_tunnels:
+    for tunnel in config.vpn.ipsec_tunnels:
         sc = _scope_str(tunnel.scope)
         t_intf = tunnel.tunnel_interface
         tunnel_id = pan_topology_object_id("ipsec-tunnel", tunnel)
@@ -123,7 +124,7 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, derived: PANOSDerivedViews
                 peer_addrs.append(gw.peer_address)
             crypto_name = gw.ikev2_crypto_profile if str(gw.ike_version or "").startswith("ikev2") else gw.ikev1_crypto_profile
             crypto_name = crypto_name or gw.ikev2_crypto_profile or gw.ikev1_crypto_profile
-            ike_prof = _visible_object(reference_index, "ike-crypto-profile", crypto_name, gw, config.ike_crypto_profiles)
+            ike_prof = _visible_object(reference_index, "ike-crypto-profile", crypto_name, gw, config.vpn.ike_crypto_profiles)
             if ike_prof is not None:
                 weak_algos.extend(weak_crypto_findings(
                     [*(ike_prof.encryption_algorithms or ()), *(ike_prof.authentication_algorithms or ())],
@@ -158,7 +159,7 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, derived: PANOSDerivedViews
             })
 
         ipsec_prof = _visible_object(reference_index, "ipsec-crypto-profile", tunnel.ipsec_crypto_profile,
-                                     tunnel, config.ipsec_crypto_profiles)
+                                     tunnel, config.vpn.ipsec_crypto_profiles)
         if ipsec_prof is not None:
             weak_algos.extend(weak_crypto_findings(
                 [*(ipsec_prof.esp_encryption or ()), *(ipsec_prof.esp_authentication or ()), *(ipsec_prof.ah_authentication or ())],
@@ -191,7 +192,7 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, derived: PANOSDerivedViews
         bound_zone_keys = set()
         if topo and iface_obj:
             device = (iface_obj.scope.device_serial or iface_obj.scope.device_name) if iface_obj.scope else None
-            for zone in config.zones:
+            for zone in config.network.zones:
                 zone_device = (zone.scope.device_serial or zone.scope.device_name) if zone.scope else None
                 imported_zone = bool(zone.scope and zone.scope.vsys and zone.scope.vsys in topo.imported_vsys)
                 same_scope = _scope_str(zone.scope) == topo.scope
@@ -231,7 +232,7 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, derived: PANOSDerivedViews
 
         # Accidental NAT check across PAN-OS NAT rules
         nat_exposures: list[dict[str, Any]] = []
-        for nat in config.nat_rules:
+        for nat in config.nat.rules:
             if _is_yes(nat.disabled) or nat.source_translation is None:
                 continue
             nat_interface_candidates = reference_index.interface_candidates(nat.to_interface, nat.scope) if nat.to_interface and reference_index else ()
@@ -242,7 +243,7 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, derived: PANOSDerivedViews
                     item.name == nat.to_interface and item.source_path == candidate.source_path
                     and _scope_str(item.scope) == pan_scope_identity(candidate.scope)
                     and pan_topology_object_id("interface", item) == (tunnel_interface_edge.target_id if tunnel_interface_edge else None)
-                    for item in (*config.interfaces, *config.interface_units)
+                    for item in (*config.network.interfaces, *config.network.interface_units)
                 )
             nat_zone_match = any(
                 item.owner_identity == source_identity(nat)

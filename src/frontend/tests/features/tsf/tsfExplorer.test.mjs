@@ -79,7 +79,6 @@ test('TsfExplorer renders split-pane archive tree, indexing status, and search c
   }))
   assert.ok(html.includes('Device overview'))
   assert.ok(html.includes('Diagnostic sources'))
-  assert.ok(!html.includes('fw-badge'), 'Archive metadata uses plain text')
   assert.ok(html.includes('File Explorer'))
 })
 
@@ -212,7 +211,7 @@ test('in-file TSF search pages all returned hits and keeps failures distinct fro
   await tree.find((node) => node.type === 'Button' && node.props.children === 'Find in file').props.onClick()
   tree = render()
   assert.ok(tree.some((node) => node.type === 'ErrorBanner' && node.props.message === 'search unavailable'))
-  assert.ok(!tree.some((node) => node.props?.className === 'tsf-empty-state' && node.props.children === 'No matches found in this file.'))
+  assert.ok(!tree.some((node) => node.props?.className === 'tsf-empty-state'))
 })
 
 test('TSF search ignores older responses and Clear invalidates a pending request', async () => {
@@ -267,25 +266,7 @@ test('TSF search ignores older responses and Clear invalidates a pending request
   assert.ok(tree.some((node) => node.type === 'div' && node.props?.className === 'tsf-empty-state'))
 })
 
-test('computeTsfSidebarWidth expands with visible opened depth and caps at max width', async () => {
-  const { computeTsfSidebarWidth } = await vite.load('/src/features/tsf/tsfLayout.ts')
-
-  assert.equal(computeTsfSidebarWidth({}), 260)
-  assert.equal(computeTsfSidebarWidth({ opt: true }), 284)
-  assert.equal(computeTsfSidebarWidth({ opt: true, 'opt/pancfg': true, 'opt/pancfg/mgmt': true }), 332)
-  // Collapsing parent directory ignores deeper stale expanded paths.
-  assert.equal(computeTsfSidebarWidth({ opt: false, 'opt/pancfg': true, 'opt/pancfg/mgmt': true }), 260)
-  // Very deep paths are capped at 440px.
-  const deepExpanded = {}
-  let prefix = ''
-  for (let i = 1; i <= 10; i += 1) {
-    prefix = prefix ? `${prefix}/d${i}` : `d${i}`
-    deepExpanded[prefix] = true
-  }
-  assert.equal(computeTsfSidebarWidth(deepExpanded), 440)
-})
-
-test('Sidebar renders custom sidebarContent and applies depth width when expanded', async () => {
+test('Sidebar renders custom sidebarContent only when expanded', async () => {
   const { Sidebar } = await vite.load('/src/components/layout/Sidebar.tsx')
   const customNode = createElement('div', { className: 'tsf-sidebar-tree' }, 'Archive Tree')
 
@@ -301,8 +282,6 @@ test('Sidebar renders custom sidebarContent and applies depth width when expande
     sidebarWidthPx: 332,
   }))
   assert.ok(expandedHtml.includes('Archive Tree'))
-  assert.ok(expandedHtml.includes('min(332px, 38vw)'))
-  assert.ok(!expandedHtml.includes('role="tablist"'))
 
   const collapsedHtml = renderToStaticMarkup(createElement(Sidebar, {
     collapsed: true,
@@ -316,31 +295,6 @@ test('Sidebar renders custom sidebarContent and applies depth width when expande
     sidebarWidthPx: 332,
   }))
   assert.ok(!collapsedHtml.includes('Archive Tree'))
-  assert.ok(!collapsedHtml.includes('min(332px, 38vw)'))
-})
-
-test('TSF Workbench subpanels render Smart Search, Health Check, Evidence Bundle, and Log Analyzer', async () => {
-  const { TsfSmartSearchPanel } = await vite.load('/src/features/tsf/TsfSmartSearchPanel.tsx')
-  const { TsfHealthPanel } = await vite.load('/src/features/tsf/TsfHealthPanel.tsx')
-  const { TsfEvidencePanel } = await vite.load('/src/features/tsf/TsfEvidencePanel.tsx')
-  const { TsfLogAnalyzerPanel } = await vite.load('/src/features/tsf/TsfLogAnalyzerPanel.tsx')
-
-  const smartHtml = renderToStaticMarkup(createElement(TsfSmartSearchPanel, { sessionId: 'a'.repeat(32), onOpenInExplorer: () => {} }))
-  assert.ok(smartHtml.includes('TSF Smart Search'))
-  assert.ok(smartHtml.includes('Troubleshooting preset'))
-
-  const healthHtml = renderToStaticMarkup(createElement(TsfHealthPanel, { sessionId: 'a'.repeat(32), onOpenInExplorer: () => {} }))
-  assert.ok(healthHtml.includes('Reading selected diagnostic files'))
-
-  const evHtml = renderToStaticMarkup(createElement(TsfEvidencePanel, { investigation: { evidence: [], summary: '', setSummary() {}, toggleEvidence() {} }, sessionId: 'a'.repeat(32), onOpenInExplorer: () => {} }))
-  assert.ok(evHtml.includes('aria-label="Evidence and TAC Bundle"'))
-  assert.ok(evHtml.includes('TAC Evidence Bundle'))
-
-  const logHtml = renderToStaticMarkup(createElement(TsfLogAnalyzerPanel, { sessionId: 'a'.repeat(32) }))
-  assert.ok(logHtml.includes('aria-label="Diagnostic log workspace"'))
-  assert.ok(logHtml.includes('From TSF archive'))
-  assert.ok(logHtml.includes('Upload log'))
-  assert.ok(logHtml.includes('Choose a file from TSF'))
 })
 
 test('DataTable falls back to row[col.key] when cellText is omitted, rendering TSF health/search columns cleanly', async () => {

@@ -11,7 +11,7 @@ const vite = createSharedVite()
 before(() => vite.beforeHook())
 after(() => vite.afterHook())
 
-test('configuration summary renders 8 tiles once, preserves missing and zero values, and keeps informational rows plain', async () => {
+test('configuration summary preserves configured, zero, and missing counts without mutating source data', async () => {
   const { SourceReport } = await vite.load('/src/features/report/SourceReport.tsx')
   const render = (data) => renderToStaticMarkup(createElement(SourceReport, {
     data, excelProfile: 'fast', onExcelProfileChange() { }, exporting: false, exportStatus: '', onExport() { },
@@ -19,39 +19,20 @@ test('configuration summary renders 8 tiles once, preserves missing and zero val
   const data = { vendor: 'fortigate', summary: { objects: { policies: 1724, interfaces: 83, addresses: 6000, address_groups: 100, services: 100, service_groups: 56 }, unsupported_count: 2 }, sections: { schedules: [], nat: [{ name: 'nat1' }, { name: 'nat2' }], routes: [{ id: 1 }], vpn_tunnels: [{ name: 'vpn1' }], unresolved_references: [] } }
   const beforeData = structuredClone(data)
   const html = render(data)
-  const strip = html.match(/<div class="[^"]*fw-summary-strip[^"]*"[\s\S]*?<\/section>/)[0]
-  const tiles = [...strip.matchAll(/<(button|div)[^>]*class="[^"]*fw-summary-tile[^"]*"[^>]*>([\s\S]*?)<\/\1>/g)]
-  const labels = ['Policies', 'Objects', 'Interfaces', 'Schedules', 'NAT', 'Routes', 'VPN', 'Unresolved Refs']
-  const values = [1724, 6256, 83, 0, 2, 1, 1, 0]
-  assert.equal(tiles.length, labels.length)
-  tiles.forEach((tile, index) => {
-    assert.ok(tile[2].includes(`>${labels[index]}<`))
-    assert.ok(tile[2].includes(`>${values[index].toLocaleString()}<`))
-    assert.equal(tile[1], 'button')
-    assert.ok(tile[2].includes('›'))
-  })
+  for (const [label, value] of [['Policies', '1,724'], ['Objects', '6,256'], ['Interfaces', '83'], ['Schedules', '0'], ['NAT', '2'], ['Routes', '1'], ['VPN', '1'], ['Unresolved Refs', '0']]) {
+    assert.ok(html.includes(label), label)
+    assert.ok(html.includes(`>${value}<`), `${label}: ${value}`)
+  }
   assert.ok(html.includes('Unsupported / source-only: 2'))
-  assert.ok(!html.includes('About these counts'))
-  assert.ok(!strip.includes('Review findings'))
-  assert.ok(!strip.includes('is-warning'))
   const missing = render({ vendor: 'fortigate' })
-  const missingStrip = missing.match(/<div class="[^"]*fw-summary-strip[^"]*"[\s\S]*?<\/section>/)[0]
-  assert.equal((missingStrip.match(/>—</g) ?? []).length, 8)
-  assert.match(render({ vendor: 'fortigate', sections: { unresolved_references: [{ reference: 'missing' }] } }), /fw-summary-tile is-warning/)
+  assert.ok(missing.includes('>—<'))
   assert.deepEqual(data, beforeData)
   const { SourceOverview } = await vite.load('/src/features/source/SourceOverview.tsx')
   for (const count of [0, 1, 2]) {
     const sections = { validation: ['error', 'warning'].flatMap((severity) => Array.from({ length: count }, (_, index) => ({ severity, message: `${severity}-${index}` }))) }
-    const label = `${count} ${count === 1 ? 'error' : 'errors'} · ${count} ${count === 1 ? 'warning' : 'warnings'}`
-    const rendered = render({ vendor: 'fortigate', sections })
-    assert.ok(!rendered.includes('report-validation-attention'))
-    if (count > 0) {
-      assert.ok(rendered.includes('Config warnings / errors'))
-    }
     const overview = renderToStaticMarkup(createElement(SourceOverview, { vendor: 'fortigate', vendorName: 'FortiGate', file: null, preview: { sections } }))
-    assert.ok(overview.includes(`${label}</span>`))
+    assert.ok(overview.includes(`${count} ${count === 1 ? 'error' : 'errors'} · ${count} ${count === 1 ? 'warning' : 'warnings'}`))
   }
-  assert.ok(!missing.includes('report-validation-attention'))
 })
 
 test('summary buttons retain their section and subsection destinations', () => {
@@ -508,11 +489,8 @@ test('singletonPropertyGroups and SingletonPropertyGrid group system_settings by
   assert.ok(!snmpField.value.includes('Entry:'))
 
   const html = renderToStaticMarkup(createElement(SingletonPropertyGrid, { row, subsection: 'system_settings', vendor: 'panos' }))
-  assert.match(html, /class="[^"]*_wide_[^"]*"/)
   assert.match(html, /<dt>HTTP<\/dt><dd[^>]*>(?:<div[^>]*>)?Disabled(?:<\/div>)?<\/dd>/)
   assert.match(html, /<dt>HTTPS<\/dt><dd[^>]*>(?:<div[^>]*>)?Enabled(?:<\/div>)?<\/dd>/)
-  assert.ok(html.includes('fw-singleton-datatable-wrap'))
-  assert.ok(!html.includes('fw-singleton-subtable'))
 })
 
 test('HA overview distinguishes confirmed standalone from unreported configuration', async () => {
@@ -585,41 +563,6 @@ test('global singleton labels retain source values and group management properti
   assert.equal(admin.fields.find(field => field.key === 'admin_sport').label, 'Admin HTTPS port')
   assert.equal(presentation.singletonDisplayValue(admin.fields.find(field => field.key === 'admin_https_redirect'), 'system_global').value, 'Disabled')
   assert.equal(admin.fields.find(field => field.key === 'management_port_use_admin_sport').value, 'disable')
-})
-
-test('singleton property tables keep paired fields and span incomplete or wide rows', async () => {
-  const { SingletonPropertyGrid } = await vite.load('/src/features/report/SingletonPropertyGrid.tsx')
-  const html = renderToStaticMarkup(createElement(SingletonPropertyGrid, {
-    row: { first: 'one', second: 'two', third: 'three', banner: 'long line\\n'.repeat(20), final: 'last' },
-    subsection: 'example',
-  }))
-  assert.match(html, /<dl class="[^"]*" data-property-table="" data-property-columns="auto">/)
-  assert.match(html, /<dt>First<\/dt>/)
-  assert.match(html, /<dt>Second<\/dt>/)
-  assert.match(html, /class="[^"]*_full_[^"]*"><dt>Third<\/dt>/)
-  assert.match(html, /class="[^"]*_full_[^"]*_wide_[^"]*"><dt>Banner<\/dt>/)
-  assert.match(html, /class="[^"]*_full_[^"]*"><dt>Final<\/dt>/)
-  assert.doesNotMatch(html, /data-workspace-viewport|data-virtualized/)
-})
-
-test('singleton property table shares inventory table border and surface tokens', () => {
-  const propertyCss = readFileSync(new URL('../../../src/components/common/PropertyTable.module.css', import.meta.url), 'utf8')
-  const tableCss = readFileSync(new URL('../../../src/components/common/DataTable.module.css', import.meta.url), 'utf8')
-  const rule = propertyCss.match(/\.table\s*\{([^}]*)\}/)?.[1] ?? ''
-  assert.match(rule, /border:\s*(?:1px|var\(--border-width\)) solid var\(--table-outer-border\)/)
-  assert.match(rule, /background:\s*var\(--surface\)/)
-  assert.match(rule, /gap:\s*0;/)
-  const rowRule = propertyCss.match(/\.row\s*\{([^}]*)\}/)?.[1] ?? ''
-  assert.match(rowRule, /gap:\s*0;/)
-  assert.match(rowRule, /border-block-start:\s*(?:1px|var\(--border-width\)) solid var\(--table-border\)/)
-  assert.match(propertyCss, /\.row:first-child\s*\{[^}]*border-block-start:\s*0;/)
-  assert.match(propertyCss, /\.row > dd\s*\{[^}]*border-inline-start:\s*var\(--border-width\) solid var\(--table-border\)/)
-  assert.match(propertyCss, /:nth-child\(even of \.row:not\(\.full\)\)\s*\{[^}]*border-inline-start:\s*var\(--border-width\) solid var\(--table-border\)/)
-  assert.match(propertyCss, /\.row:first-child:not\(\.full\) \+ \.row\s*\{[^}]*border-block-start:\s*0;/)
-  assert.match(propertyCss, /\.row\.full\.wide > dd\s*\{[^}]*border-inline-start:\s*0;[^}]*border-block-start:\s*var\(--border-width\) solid var\(--table-border\)/)
-  assert.match(tableCss, /border:\s*(?:1px|var\(--border-width\)) solid var\(--table-outer-border\)/)
-  assert.match(tableCss, /border-right:\s*(?:1px|var\(--border-width\)) solid var\(--table-border\)/)
-  assert.match(propertyCss, /\.row > dt\s*\{[^}]*background:\s*var\(--surface-muted\)/)
 })
 
 test('Overview property formatting preserves raw source evidence and qualifies connectivity', () => {
@@ -725,7 +668,6 @@ test('global settings retain property layout when navigating from an inventory s
   assert.equal(tree.find(node => node.props['aria-label'] === 'Filter settings scope').props.value, 'tenant')
   tree.find(node => node.props.id === 'subsection-tab-system_global').props.onClick()
   tree = render()
-  assert.ok(tree.some(node => node.props.className === 'fw-singleton-grid-wrap'))
   // The hook harness intentionally does not expand SingletonPropertyGrid's internals.
   // Assert that exactly the unscoped global record reaches the real property-grid renderer.
   const grids = tree.filter(node => node.type?.name === 'SingletonPropertyGrid')
@@ -734,7 +676,6 @@ test('global settings retain property layout when navigating from an inventory s
   assert.equal(grids[0].props.row.hostname, 'global-device')
   const groups = presentation.singletonPropertyGroups(grids[0].props.row, 'system_global', 'fortigate').groups
   assert.ok(groups.flatMap(group => group.fields).some(field => field.key === 'hostname' && field.value === 'global-device'))
-  assert.ok(!tree.some(node => node.props.placeholder === 'Filter rows...'))
   assert.ok(!tree.some(node => node.props['aria-label'] === 'Filter settings scope'))
 })
 

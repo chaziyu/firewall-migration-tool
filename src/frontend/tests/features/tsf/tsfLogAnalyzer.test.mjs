@@ -60,7 +60,6 @@ test('analyzer labels window controls and opens archive source lines', () => {
   }).TsfLogAnalyzerPanel
   harness.resetCursor()
   const tree = nodes(panel({ sessionId: 'session', onOpenInExplorer: (...args) => opened.push(args) }))
-  assert.equal(tree.filter(n => n.type === 'input' && n.props.type === 'datetime-local').length, 2)
   const table = tree.find(n => n.type === 'DataTable')
   const file = table.props.columns.find(c => c.key === 'File').renderCell({ File: 'show_log_system.txt', Line: 42 })
   file.props.onClick()

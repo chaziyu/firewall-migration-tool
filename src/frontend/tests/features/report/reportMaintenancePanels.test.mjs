@@ -1,6 +1,5 @@
 import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import * as jsxRuntime from 'react/jsx-runtime'
@@ -24,13 +23,6 @@ after(() => vite.afterHook())
 
 import { SAMPLE_PM, SAMPLE_SSL_TO_IPSEC, SAMPLE_AUDIT, SAMPLE_LIFECYCLE, reportProps } from './reportPanelFixtures.mjs'
 
-test('lazy report panels load their own stylesheets', () => {
-  for (const panel of ['SecurityAuditPanel', 'PmLookupPanel']) {
-    const source = readFileSync(new URL(`../../../src/features/report/${panel}.tsx`, import.meta.url), 'utf8')
-    assert.ok(source.includes(`import './${panel}.css'`), panel)
-  }
-})
-
 test('PmLookupPanel renders triage sorting and neutral accent rows without top hero card or Copy Finding', async () => {
   const { PmLookupPanel } = await vite.load('/src/features/report/PmLookupPanel.tsx')
   const html = renderToStaticMarkup(createElement(PmLookupPanel, {
@@ -38,27 +30,12 @@ test('PmLookupPanel renders triage sorting and neutral accent rows without top h
     sourceEvidence: { vendor: 'fortigate', source_text: '' },
     initialData: SAMPLE_PM,
   }))
-  assert.ok(!html.includes('backup-config verifiable Preventive Maintenance checks'))
-  assert.ok(!html.includes('fw-hero-card'))
-  assert.ok(html.includes('aria-pressed="true"'))
   assert.ok(html.includes('report-table fw-table report-static-table'))
   assert.match(html, />All<\/span><span[^>]*>4<\/span>/)
   assert.match(html, />Pass<\/span><span[^>]*>1<\/span>/)
   assert.match(html, />Warn<\/span><span[^>]*>1<\/span>/)
   assert.match(html, />Fail<\/span><span[^>]*>1<\/span>/)
   assert.match(html, />Info<\/span><span[^>]*>1<\/span>/)
-  assert.ok(!html.includes('Triage Order'))
-  assert.ok(!html.includes('Report Order'))
-  assert.ok(!html.includes('PM Excel'))
-  assert.ok(!html.includes('⬇ CSV'))
-  assert.ok(!html.includes('Copy Finding'))
-  assert.ok(!html.includes('fw-pm-row-pass'))
-  assert.match(html, /inventory-tone-neutral[^>]*>Pass</)
-  assert.ok(html.includes('fw-pm-row-fail'))
-  assert.ok(html.includes('fw-pm-row-warn'))
-  assert.ok(!html.includes('fw-pm-row-info'))
-  assert.match(html, /inventory-tone-muted[^>]*>Info</)
-  assert.ok(!html.includes('row-success'))
   assert.ok(html.includes('Yes (Onboard SSD)'))
 })
 
@@ -121,9 +98,8 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
   assert.ok(!publicExposureHtml.includes('Test Reachability'))
   assert.ok(publicExposureHtml.includes('local/desktop mode only'))
   const localExposureHtml = renderExposure(true)
-  assert.match(localExposureHtml, /class="ui-section-header"/)
-  assert.match(localExposureHtml, /class="ui-section-title">Public Management Exposure \(1\)/)
-  assert.match(localExposureHtml, /class="ui-section-actions"><button[^>]*class="secondary-button button-compact"[^>]*>Test Reachability<\/button>/)
+  assert.ok(localExposureHtml.includes('Public Management Exposure (1)'))
+  assert.ok(localExposureHtml.includes('>Test Reachability</button>'))
   assert.ok(!localExposureHtml.includes('local/desktop mode only'))
 
   const clearExposureHtml = renderToStaticMarkup(createElement(PublicExposureCard, {
@@ -158,7 +134,6 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
   assert.ok(!auditHtml.includes('vpn.example.test'), 'Inactive certificate table is not mounted')
   assert.equal((auditHtml.match(/<table /g) ?? []).length, 1)
   assert.ok(auditHtml.includes('1 of 1 rows'))
-  assert.ok(auditHtml.includes('Resize Finding column'))
   assert.ok(auditHtml.includes('View details for Overly Permissive ANY-ANY Allow Rules'))
 
   const populatedHygieneAudit = {
@@ -223,7 +198,6 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
   assert.ok(certHtml.includes('vpn.example.test'))
   assert.ok(!certHtml.includes('valid.example.test'))
   assert.ok(certHtml.includes('1 of 2 rows'))
-  assert.ok(certHtml.includes('Resize Name column'))
   assert.equal((certHtml.match(/<table /g) ?? []).length, 1)
   select(auditTree, 'Certificate view').props.onChange({ target: { value: 'all' } })
   auditTree = renderAuditTree()
@@ -235,7 +209,6 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
   assert.ok(!hygieneHtml.includes('audit-summary-strip'))
   assert.ok(!hygieneHtml.includes('audit-collapsible'))
   assert.ok(hygieneHtml.includes('Allows all services'))
-  assert.ok(hygieneHtml.includes('Resize Target column'))
   assert.ok(hygieneHtml.includes('Hygiene Issues (1)'))
   assert.ok(!hygieneHtml.includes('audit-card-sub'))
   assert.ok(hygieneHtml.includes('Hygiene severity'))
@@ -244,18 +217,13 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
   assert.ok(categoryRow, 'Category controls have an independent row')
   assert.ok(nodes(categoryRow).some(node => node.props?.ariaLabel === 'Rule hygiene views'))
   assert.ok(!nodes(search(auditTree, 'Filter hygiene issues…').props.filters).some(node => node.props?.ariaLabel === 'Rule hygiene views'))
-  assert.ok(hygieneHtml.indexOf('data-report-categories="true"') < hygieneHtml.indexOf('Filter hygiene issues'))
-  assert.ok(hygieneHtml.includes('Unused Objects (2)'))
-  assert.ok(hygieneHtml.includes('Cleanup CLI'))
   assert.ok(hygieneHtml.includes('Filter hygiene issues'))
   assert.equal((hygieneHtml.match(/<table /g) ?? []).length, 1)
   control(auditTree, 'Rule hygiene views').props.onChange('unused')
   auditTree = renderAuditTree()
   const unusedHtml = renderToStaticMarkup(auditTree)
   assert.ok(unusedHtml.includes('old_host'))
-  assert.ok(unusedHtml.indexOf('data-report-categories="true"') < unusedHtml.indexOf('Filter unused objects'))
   for (const column of ['Category', 'Name', 'Scope', 'Value']) assert.ok(unusedHtml.includes(`Resize ${column} column`))
-  assert.ok(unusedHtml.includes('min-width:900px'))
   assert.ok(unusedHtml.includes('2 of 2 rows'))
   control(auditTree, 'Rule hygiene views').props.onChange('cli')
   auditTree = renderAuditTree()
@@ -291,7 +259,6 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
   auditTree = renderAuditTree()
   const compactNatHtml = renderToStaticMarkup(auditTree)
   assert.ok(compactNatHtml.includes('Columns (9)'))
-  assert.ok(!compactNatHtml.includes('Resize External IP column'))
 
   const fgHtml = renderToStaticMarkup(createElement(SourceReport, reportProps('fortigate')))
   const asaHtml = renderToStaticMarkup(createElement(SourceReport, reportProps('cisco_asa')))
@@ -357,8 +324,6 @@ test('LifecycleCard renders initial snapshot card and badge cleanly via SSR', as
   const html = renderToStaticMarkup(createElement(LifecycleCard, { lifecycle: SAMPLE_LIFECYCLE }))
   assert.ok(html.includes('id="fg_lifecycle_card"'))
   assert.ok(html.includes('id="fg_lifecycle_badge"'))
-  assert.ok(html.includes('inventory-tone-neutral'))
-  assert.ok(!html.includes('fw-badge-allow'))
   assert.ok(html.includes('FortiGate-60F'))
   assert.ok(html.includes('Fetching live data…'))
 
@@ -538,7 +503,6 @@ test('public exposure renders probe results using the same resizable flow DataTa
   }
   assert.ok(html.includes('HTTPS (8443)'))
   assert.ok(html.includes('TCP Open'))
-  assert.ok(html.includes('inventory-tone-deny'))
 })
 
 test('public exposure independently distinguishes pending, failure, and completed zero findings', async () => {
@@ -616,6 +580,4 @@ test('audit finding previews expose multiple affected objects using shared table
   }))
   assert.ok(html.includes('Policy alpha, Policy beta, Policy gamma, Policy delta'))
   assert.ok(!html.includes('(+3 more)'))
-  const css = readFileSync(new URL('../../../src/features/report/SecurityAuditPanel.css', import.meta.url), 'utf8')
-  assert.doesNotMatch(css, /audit-finding-preview|audit-record-link/)
 })

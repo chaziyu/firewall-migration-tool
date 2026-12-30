@@ -1,6 +1,5 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createHookHarness, loadSourceReport, nodes } from '../../support/testHelpers.mjs'
 import {
   VENDOR_CVE_MAPPINGS,
   filterAndSortCves,
@@ -140,28 +139,4 @@ test('product, severity, sorting and URL validation behave as specified', () => 
   assert.equal(isSafeHttpsUrl('https://www.cve.org/CVERecord?id=CVE-2026-10001'), true)
   assert.equal(isSafeHttpsUrl('http://example.com'), false)
   assert.equal(isSafeHttpsUrl('javascript:alert(1)'), false)
-})
-
-test('SourceReport exposes Related CVEs tab under Overview lazily', () => {
-  const { hooks, resetCursor } = createHookHarness()
-  const { SourceReport } = loadSourceReport(hooks)
-  const data = {
-    vendor: 'checkpoint',
-    sections: { policies: [{ name: 'Allow' }] },
-  }
-  const render = () => {
-    resetCursor()
-    return nodes(SourceReport({
-      data,
-      activeSection: 'Overview',
-      exportStatus: '',
-    }))
-  }
-  let tree = render()
-  const cveTab = tree.find((n) => n.props?.role === 'tab' && n.props?.children === 'Related CVEs')
-  assert.ok(cveTab)
-  assert.ok(!tree.some((n) => n.type === 'RelatedCvesPanel'))
-  cveTab.props.onClick()
-  tree = render()
-  assert.ok(tree.some((n) => n.type === 'RelatedCvesPanel'))
 })

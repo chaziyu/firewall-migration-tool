@@ -623,3 +623,49 @@ def test_fortios_72_omitted_split_default_does_not_generate_unknown_warning():
                    for item in analysis.validation.issues)
     invalid = FortiGateSourceReporter().analyze_source(source.replace('set member "p5" "p6"', 'set member "p5"'))
     assert any("FG-FORTILINK-SPLIT-MEMBER-COUNT" in item.message for item in invalid.validation.issues)
+
+
+def test_fortilink_unset_malformed_version_and_scope_stay_distinct():
+    # 1. Explicitly unset split-interface on 7.2 must not infer enable default.
+    unset_source = SOURCE.replace(
+        "        set fortilink-split-interface enable\n",
+        "        unset fortilink-split-interface\n",
+    )
+    unset_analysis = FortiGateSourceReporter().analyze_source(unset_source)
+    assert any("FG-FORTILINK-SPLIT-UNKNOWN" in item.message and item.object_name == "core-mgmt"
+               for item in unset_analysis.validation.issues)
+
+    # 2. Malformed raw_extra on 7.2 must not infer enable default.
+    config = _analysis().extracted.config.model_copy(deep=True)
+    core = next(i for i in config.network.interfaces if i.name == "core-mgmt")
+    core.fortilink_split_interface = None
+    core.raw_extra["unparsed_fortilink_split_interface"] = "maybe"
+    derived = build_derived_views(config)
+    from fwmigrate.vendors.fortigate.validation.validator import validate_config
+    malformed_result = validate_config(config, derived=derived)
+    assert any("FG-FORTILINK-SPLIT-UNKNOWN" in item.message and item.object_name == "core-mgmt"
+               for item in malformed_result.issues)
+
+    # 3. FortiOS 7.4 with omitted split-interface does not guess 7.2 default.
+    source_74 = SOURCE.replace("FG6H0E-7.2.9-", "FG6H0E-7.4.6-").replace(
+        "        set fortilink-split-interface enable\n", ""
+    )
+    analysis_74 = FortiGateSourceReporter().analyze_source(source_74)
+    assert any("FG-FORTILINK-SPLIT-UNKNOWN" in item.message and item.object_name == "core-mgmt"
+               for item in analysis_74.validation.issues)
+
+    # 4. Unknown version with explicit split-interface reports version-unknown.
+    source_unknown = SOURCE.replace("#config-version=FG6H0E-7.2.9-FW-build1688-240813\n", "")
+    analysis_unknown = FortiGateSourceReporter().analyze_source(source_unknown)
+    assert any("FG-FORTILINK-SPLIT-VERSION-UNKNOWN" in item.message and item.object_name == "core-mgmt"
+               for item in analysis_unknown.validation.issues)
+
+    # 5. Same-name physical interface in another VDOM does not satisfy member resolution.
+    base_analysis = _analysis()
+    cross_vdom_config = base_analysis.extracted.config.model_copy(deep=True)
+    p6 = next(i for i in cross_vdom_config.network.interfaces if i.name == "p6")
+    p6.vdom = "other"
+    cross_derived = build_derived_views(cross_vdom_config, source_metadata=base_analysis.extracted.source_metadata)
+    cross_result = validate_config(cross_vdom_config, derived=cross_derived)
+    assert any("FG-FORTILINK-SPLIT-MEMBER-UNRESOLVED" in item.message and item.object_name == "core-mgmt"
+               for item in cross_result.issues)

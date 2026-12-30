@@ -15,7 +15,7 @@ from urllib.parse import quote
 import uuid
 import zipfile
 
-from scripts.build.build_native_exts import ROOT, native_extension_sources
+from scripts.build.build_native_exts import ROOT, _local_dependencies, native_extension_sources
 from scripts.build.build_wasm_exts import (
     DEFAULT_OUT, GROUPS, PYODIDE_BUILD_VERSION, PYODIDE_VERSION, WASM_ABI,
     validate_wheel, verify_split, wheel_group,
@@ -34,12 +34,15 @@ def source_fingerprints() -> dict[str, str]:
         ROOT / "scripts/build/build_wasm_exts.py",
         ROOT / "scripts/build/build_native_exts.py",
     ]
-    for suffix in ("*.h", "*.hpp"):
-        common.extend((ROOT / "src/fwmigrate").rglob(suffix))
     result = {}
     for group, names in GROUPS.items():
-        files = common + [path for name, paths in native_extension_sources()
-                          if name.rsplit(".", 1)[-1] in names for path in paths]
+        group_sources = tuple(
+            path
+            for name, paths in native_extension_sources()
+            if name.rsplit(".", 1)[-1] in names
+            for path in paths
+        )
+        files = common + list(_local_dependencies(group_sources))
         digest = hashlib.sha256()
         digest.update(f"{PYODIDE_VERSION}:{WASM_ABI}:{PYODIDE_BUILD_VERSION}:{group}".encode())
         for path in sorted(set(files), key=lambda item: item.relative_to(ROOT).as_posix()):

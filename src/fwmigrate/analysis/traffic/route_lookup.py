@@ -11,8 +11,8 @@ from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.relationships.references.scope import owned_vdom
 from fwmigrate.vendors.fortigate.model.routing.static_route import route_has_internet_service, static_route_network, static_route_preference, static_route_zones
 from fwmigrate.vendors.fortigate.exposure_context import ExposureContext
-from fwmigrate.vendors.palo_alto.model.source import PANOSConfig
-from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
+from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
 
 
 def _parse_int(val: Any, default: int) -> int:
@@ -320,7 +320,7 @@ def lookup_fortigate_route(
 
 def _pa_interface_networks(config: PANOSConfig):
     iface_nets = {}
-    down = {(_pa_scope(row), row.name) for row in config.interfaces if (row.link_state or "").strip().lower() == "down"}
+    down = {(_pa_scope(row), row.name) for row in config.network.interfaces if (row.link_state or "").strip().lower() == "down"}
 
     def _add(scope: str, name: str | None, ip_str: str | None) -> None:
         if not name:
@@ -329,7 +329,7 @@ def _pa_interface_networks(config: PANOSConfig):
         if net is not None and net.prefixlen:
             iface_nets.setdefault((scope, name.strip()), []).append(net)
 
-    for iface in config.interfaces:
+    for iface in config.network.interfaces:
         if (iface.link_state or "").strip().lower() == "down":
             continue
         for ip_str in iface.ipv4_addresses or []:
@@ -338,7 +338,7 @@ def _pa_interface_networks(config: PANOSConfig):
             if (ip6.enable or "yes").lower() != "no":
                 _add(_pa_scope(iface), iface.name, ip6.address)
 
-    for unit in config.interface_units:
+    for unit in config.network.interface_units:
         if (_pa_scope(unit), unit.parent) in down:
             continue
         for ip_str in unit.ipv4_addresses or []:
@@ -422,7 +422,7 @@ def lookup_paloalto_route(
                 table = str(sr.route_table or "").strip().lower().replace("_", "-").replace(" ", "-")
                 if table in {"no-install", "noinstall", "multicast"}:
                     continue
-                if sr.interface and any(_pa_scope(iface) == router_scope and iface.name == sr.interface and (iface.link_state or "").lower() == "down" for iface in config.interfaces):
+                if sr.interface and any(_pa_scope(iface) == router_scope and iface.name == sr.interface and (iface.link_state or "").lower() == "down" for iface in config.network.interfaces):
                     continue
                 ad = _parse_int(sr.admin_distance, static_ad)
                 metric = _parse_int(sr.metric, 10)
@@ -451,14 +451,14 @@ def lookup_paloalto_route(
                     }
                 )
 
-    for vr in config.virtual_routers:
+    for vr in config.routing.virtual_routers:
         vr_name = vr.name or "default"
         ad_map = vr.admin_dists or {}
         static_ad = _parse_int(ad_map.get("static"), 10)
         _eval_router(vr_name, _pa_scope(vr), vr.interfaces or [], vr.static_routes or [], static_ad,
                      any(proto is not None and (proto.enable or "").lower() != "no" for proto in (vr.bgp, vr.ospf, vr.ospfv3, vr.rip)))
 
-    for lr in config.logical_routers:
+    for lr in config.routing.logical_routers:
         lr_name = lr.name or "default"
         for vrf in lr.vrfs or []:
             vrf_label = f"{lr_name}/{vrf.name}" if vrf.name else lr_name
@@ -570,7 +570,7 @@ def lookup_cisco_asa_route(
                 # A separate default used by traffic from a terminating VPN.
                 # Destination-only input cannot establish that applicability.
                 unresolved.append(f"Context {ctx_label}: tunneled VPN default is conditional")
-            matching = [iface for iface in config.interfaces if (iface.source_context or "global") == ctx_label and route.interface in {iface.name, iface.nameif}]
+            matching = [iface for iface in config.network.interfaces if (iface.source_context or "global") == ctx_label and route.interface in {iface.name, iface.nameif}]
             if matching and all(iface.shutdown or (iface.administrative_state or "").lower() == "down" for iface in matching):
                 continue
             if not matching or route.track_id is not None:

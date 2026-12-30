@@ -66,8 +66,8 @@ def test_pan_management_profile_forward_and_reverse_reference():
     </layer3></entry></ethernet></interface>
     <profiles><interface-management-profile><entry name="mgmt"><https>yes</https></entry></interface-management-profile></profiles>
     </network></entry></devices></config>""")
-    iface = config.interfaces[0]
-    profile = config.management_profiles[0]
+    iface = config.network.interfaces[0]
+    profile = config.network.management_profiles[0]
     index = pan_index(config)
     edge, = palo_alto_management_relationships(config, index, "interface_topology", pan_interface_id(iface))
     assert edge["target"] == {"id": pan_management_id(profile), "section": "management_profiles"}

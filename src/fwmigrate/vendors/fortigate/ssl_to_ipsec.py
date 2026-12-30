@@ -271,7 +271,7 @@ def analyze_fortigate_ssl_to_ipsec(
     dns1 = (settings.dns_server1 or "-").strip() if settings and settings.dns_server1 else "-"
     dns2 = (settings.dns_server2 or "-").strip() if settings and settings.dns_server2 else "-"
 
-    from .transform.ssl_vpn import build_ssl_vpn_observations
+    from .transform.vpn.ssl_vpn import build_ssl_vpn_observations
 
     warnings: list[str] = []
     infos: list[str] = []

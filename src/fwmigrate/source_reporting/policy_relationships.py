@@ -195,24 +195,25 @@ def _pan_category(field):
 
 def palo_alto_relationships(config, resolutions, section, object_id):
     family = "policy" if section == "policies" else "nat"
-    items = config.security_rules if family == "policy" else config.nat_rules
+    items = config.firewall.security_rules if family == "policy" else config.nat.rules
     owners = [item for item in items if address_object_id(("palo_alto", family, *source_identity_key(item))) == object_id]
     if len(owners) != 1:
         raise ValueError("Relationship owner is unavailable or ambiguous")
     identity = source_identity_key(owners[0])
     targets = defaultdict(list)
     for name, objects in (
-        ("addresses", config.addresses), ("address_groups", config.address_groups),
-        ("services", config.services), ("service_groups", config.service_groups),
-        ("zones", config.zones), ("schedules", config.schedules),
-        ("applications", config.custom_applications), ("application_groups", config.application_groups),
+        ("addresses", config.objects.addresses), ("address_groups", config.objects.address_groups),
+        ("services", config.objects.services), ("service_groups", config.objects.service_groups),
+        ("zones", config.network.zones), ("schedules", config.objects.schedules),
+        ("applications", config.objects.custom_applications), ("application_groups", config.objects.application_groups),
     ):
         for item in objects:
             targets[item.source_path, pan_scope_key(item.scope), item.name].append(
                 dict(id=address_object_id(("palo_alto", *source_identity_key(item))), section=name)
             )
+    from fwmigrate.vendors.palo_alto.model.config import get_panos_collection
     for name in PAN_FAMILIES.values():
-        for i, item in enumerate(getattr(config, name, ())):
+        for i, item in enumerate(get_panos_collection(config, name)):
             scope = pan_scope_key(item.scope)
             targets[item.source_path, scope, item.name].append(
                 dict(id=address_object_id(("palo_alto", scope, name, item.name, i)), section=name)

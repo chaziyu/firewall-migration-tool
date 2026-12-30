@@ -5,7 +5,7 @@ from fwmigrate.conversion.palo_alto_to_fortigate.planner import PaloAltoToFortiG
 from fwmigrate.conversion.palo_alto_to_fortigate.planning.source_scope import identity
 from fwmigrate.conversion.palo_alto_to_fortigate.rendering.renderer import FGCLIRenderer
 from fwmigrate.source_reporting import source_reporters
-from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
 
 
 def _analyze(xml_text: str):
@@ -22,7 +22,7 @@ def _options(analysis, *, pool_return_routing="confirmed", vip_arp_reply="disabl
             "negate_destination": "no",
             "category": "any",
         }
-        for rule in analysis.config.security_rules
+        for rule in analysis.config.firewall.security_rules
     }
     return {
         "source_scope": pan_scope_identity(scope),

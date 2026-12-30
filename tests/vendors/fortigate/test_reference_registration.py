@@ -12,8 +12,8 @@ from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind, 
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
-BASELINE_PATH = REPOSITORY_ROOT / "docs/baselines/fortigate_relationships_r1_snapshot.json"
-INVENTORY_PATH = REPOSITORY_ROOT / "docs/baselines/fortigate_relationships_r1_inventory.json"
+BASELINE_PATH = REPOSITORY_ROOT / "scripts/benchmarks/baselines/fortigate_relationships_r1_snapshot.json"
+INVENTORY_PATH = REPOSITORY_ROOT / "scripts/benchmarks/baselines/fortigate_relationships_r1_inventory.json"
 
 
 def _fixture_source(name: str) -> str:

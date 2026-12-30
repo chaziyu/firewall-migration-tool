@@ -55,7 +55,7 @@ def test_duplicate_reference_is_reported_as_ambiguous():
     from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
     from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
     from fwmigrate.vendors.fortigate.relationships.references import collect_broken_references
-    from fwmigrate.vendors.fortigate.validation.validator import _broken_reference_issue
+    from fwmigrate.vendors.fortigate.validation.rules.references import _broken_reference_issue
 
     config = extract_fortigate_config(parse_fortigate_config(SOURCE)).config
     index = build_reference_index(config)
@@ -63,4 +63,4 @@ def test_duplicate_reference_is_reported_as_ambiguous():
     config = FortiGateConfig(firewall={"firewall_policies": [FGFirewallPolicy(policy_id=1, vdom="red", srcaddr=["shared-name"])]})
     broken = collect_broken_references(config, index=index)
     assert any(item.resolution_status == "Ambiguous" for item in broken)
-    assert any("Ambiguous" in _broken_reference_issue(item).message for item in broken)
+    assert any("Ambiguous" in _broken_reference_issue(item).issue.message for item in broken)

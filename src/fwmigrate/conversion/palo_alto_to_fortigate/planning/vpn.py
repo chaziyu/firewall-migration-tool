@@ -148,11 +148,11 @@ def plan_vpn(ctx, interfaces):
     tunnel_to_phase1: dict[str, tuple[str, str]] = {}
     consumed_sources: set[tuple[str, str]] = set()
 
-    ike_profiles = {p.name: p for p in getattr(ctx.source, "ike_crypto_profiles", ()) if _in_device_scope(p, ctx.scope)}
-    ipsec_profiles = {p.name: p for p in getattr(ctx.source, "ipsec_crypto_profiles", ()) if _in_device_scope(p, ctx.scope)}
-    gateways = {g.name: g for g in getattr(ctx.source, "ike_gateways", ()) if _in_device_scope(g, ctx.scope)}
+    ike_profiles = {p.name: p for p in ctx.source.vpn.ike_crypto_profiles if _in_device_scope(p, ctx.scope)}
+    ipsec_profiles = {p.name: p for p in ctx.source.vpn.ipsec_crypto_profiles if _in_device_scope(p, ctx.scope)}
+    gateways = {g.name: g for g in ctx.source.vpn.ike_gateways if _in_device_scope(g, ctx.scope)}
     iface_by_source = {i.source_name: i for i in interfaces}
-    tunnels = [t for t in getattr(ctx.source, "ipsec_tunnels", ()) if _in_device_scope(t, ctx.scope)]
+    tunnels = [t for t in ctx.source.vpn.ipsec_tunnels if _in_device_scope(t, ctx.scope)]
 
     used_p1_names: set[str] = set()
     for t_idx, tunnel in enumerate(tunnels):

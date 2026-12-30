@@ -4,7 +4,7 @@ from collections import defaultdict
 from ipaddress import ip_address, ip_network
 
 from fwmigrate.analysis.security.exposure import is_public_ip
-from .source_model import pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
 
 
 def _scope(scope):
@@ -31,7 +31,7 @@ class ExposureContext:
     """Index explicit same-device, imported VSYS associations."""
 
     def __init__(self, config, derived):
-        self.scopes = {_scope(row.scope): row.scope for row in (*config.interfaces, *config.interface_units)}
+        self.scopes = {_scope(row.scope): row.scope for row in (*config.network.interfaces, *config.network.interface_units)}
         self.vsys = defaultdict(set)
         self.zones = defaultdict(set)
         self.rules = defaultdict(list)
@@ -40,11 +40,11 @@ class ExposureContext:
         self.addresses = defaultdict(list)
         self.external = defaultdict(set)
         default_egress = set()
-        for router in config.virtual_routers:
+        for router in config.routing.virtual_routers:
             for route in router.static_routes or ():
                 if route.destination in {"0.0.0.0/0", "::/0"} and route.interface:
                     default_egress.add((_scope(router.scope), route.interface))
-        for router in config.logical_routers:
+        for router in config.routing.logical_routers:
             for vrf in router.vrfs or ():
                 for route in vrf.static_routes or ():
                     if route.destination in {"0.0.0.0/0", "::/0"} and route.interface:
@@ -52,21 +52,21 @@ class ExposureContext:
         for row in config.scopes:
             if row.kind == "vsys" and _device(row):
                 self.vsys[(_device(row), row.vsys or row.name)].add(_scope(row))
-        for zone in config.zones:
+        for zone in config.network.zones:
             if zone.scope and zone.scope.kind == "vsys":
                 for member in zone.members or ():
                     self.zones[(_scope(zone.scope), member)].add(zone.name)
-        for rule in config.security_rules:
+        for rule in config.firewall.security_rules:
             if rule.scope and rule.scope.kind == "vsys" and _enabled(rule):
                 self.rules[_scope(rule.scope)].append(rule)
-        for rule in config.nat_rules:
+        for rule in config.nat.rules:
             if rule.scope and rule.scope.kind == "vsys":
                 self.nat[_scope(rule.scope)].append(rule)
-        for kind, rows in (("portal", config.globalprotect_portals), ("gateway", config.globalprotect_gateways)):
+        for kind, rows in (("portal", config.vpn.globalprotect_portals), ("gateway", config.vpn.globalprotect_gateways)):
             for row in rows:
                 if row.scope and row.scope.kind == "vsys" and row.local_interface:
                     self.gp[(_scope(row.scope), row.local_interface)].append(f"{kind} {row.name or 'unnamed'}")
-        for row in config.addresses:
+        for row in config.objects.addresses:
             if row.name:
                 self.addresses[(_scope(row.scope), row.name)].append(row.ip_netmask)
         for topo in derived.interface_topology:

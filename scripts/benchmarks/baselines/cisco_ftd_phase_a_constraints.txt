@@ -1,5 +1,5 @@
 # Exact third-party package versions from the accepted Phase A GitHub Actions run.
-# Keep this aligned with docs/baselines/cisco_ftd_phase_a/*.json.
+# Keep this aligned with scripts/benchmarks/baselines/cisco_ftd_phase_a/*.json.
 annotated-types==0.9.0
 bcrypt==5.1.0
 blinker==1.9.0

@@ -2,7 +2,8 @@
 from ..models import FGPlannedItem
 from .naming import allocate_plan_names
 from .source_scope import identity, in_scope
-from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.config import get_panos_collection
 from fwmigrate.vendors.palo_alto.transform.effective_values import SERVICE_REFERENCE, predefined_service_ports
 
 
@@ -18,16 +19,16 @@ class PlanningContext:
         families = {"address": "addresses", "address_group": "address_groups", "service": "services",
                     "service_group": "service_groups", "schedule": "schedules", "zone": "zones"}
         self.objects = {(family, identity(obj, family)): obj for family, field in families.items()
-                        for obj in getattr(source, field) if in_scope(obj, scope)}
+                        for obj in get_panos_collection(source, field) if in_scope(obj, scope)}
         self.names = allocate_plan_names(self.objects.values(), "name")
         self.references = {}
         group_owners = None
         if planning_scope != "full":
             groups = ()
             if planning_scope in {"addresses", "objects"}:
-                groups += tuple(source.address_groups)
+                groups += tuple(source.objects.address_groups)
             if planning_scope in {"services", "objects"}:
-                groups += tuple(source.service_groups)
+                groups += tuple(source.objects.service_groups)
             group_owners = {(obj.source_path, obj.name, pan_scope_identity(obj.scope))
                             for obj in groups if in_scope(obj, scope)}
         for reference in derived.reference_resolutions:

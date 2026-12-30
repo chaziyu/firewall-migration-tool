@@ -6,7 +6,7 @@ from openpyxl import load_workbook
 
 from fwmigrate.source_reporting import source_reporters
 from fwmigrate.source_reporting.builtin import register_builtin_source_reporters
-from fwmigrate.vendors.palo_alto.native import build_derived_views
+from fwmigrate.vendors.palo_alto.pipeline import build_derived_views
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
 from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceReporter
 
@@ -61,19 +61,19 @@ def _analyze(xml: str):
 def test_paloalto_phase2_parity_system_ha_and_device_setup_fields():
     cfg = build_panos_config(_PA_PARITY_XML)
 
-    assert len(cfg.system_settings) == 1
-    sys_cfg = cfg.system_settings[0]
+    assert len(cfg.system.system_settings) == 1
+    sys_cfg = cfg.system.system_settings[0]
     assert sys_cfg.speed_duplex == "auto"
     assert sys_cfg.ipv6_link_local_address == "fe80::1/64"
     assert sys_cfg.route is not None
 
-    assert len(cfg.device_setup_settings) == 1
-    setup = cfg.device_setup_settings[0]
+    assert len(cfg.system.device_setup_settings) == 1
+    setup = cfg.system.device_setup_settings[0]
     assert setup.advanced_routing == {"enable": "yes"}
     assert setup.management is not None
 
-    assert len(cfg.ha_configs) == 1
-    ha = cfg.ha_configs[0]
+    assert len(cfg.system.ha_configs) == 1
+    ha = cfg.system.ha_configs[0]
     assert ha.enabled == "yes"
     assert ha.group is not None and ha.group.get("group-id") == "5"
     assert ha.monitoring == {"link-monitoring": {"enabled": "yes"}}
@@ -96,7 +96,7 @@ def test_virtual_router_empty_admin_dists_and_bgp_ospf_accounting():
     </entry></virtual-router></network></entry></devices></config>"""
     res = _analyze(xml)
     assert res.config.extraction_issues == []
-    vr = res.config.virtual_routers[0]
+    vr = res.config.routing.virtual_routers[0]
     assert vr.admin_dists == {}
     assert vr.ecmp == {}
     assert vr.bgp.routing_options == {"graceful-restart": {"enable": "yes"}}
@@ -130,16 +130,16 @@ def test_ike_gateway_and_rules_and_interfaces_promote_raw_extra():
       </rulebase></entry></vsys>
     </entry></devices></config>"""
     res = _analyze(xml)
-    gw = res.config.ike_gateways[0]
+    gw = res.config.vpn.ike_gateways[0]
     assert gw.disabled == "yes"
     assert gw.ike_version == "ikev2"
     assert gw.raw_extra == {}
-    unit = res.config.interface_units[0]
+    unit = res.config.network.interface_units[0]
     assert unit.comment == "dmz"
     assert unit.adjust_tcp_mss == {"enable": "no"}
     assert unit.raw_extra == {}
-    assert res.config.security_rules[0].hip_profiles == ["any"]
-    assert res.config.nat_rules[0].group_tag == "gt1"
+    assert res.config.firewall.security_rules[0].hip_profiles == ["any"]
+    assert res.config.nat.rules[0].group_tag == "gt1"
     app_rec = next(r for r in res.config.source_inventory if r.name == "a1")
     assert res.accounting.inventory_status(app_rec) == "EXTRACTED"
     lb_ip = next(r for r in res.config.source_inventory if r.name == "10.1.1.1/32")
@@ -158,10 +158,10 @@ def test_ssl_decrypt_cert_profile_gp_app_crypto_and_ha_active_active():
       </entry></devices>
     </config>"""
     res = _analyze(xml)
-    assert len(res.config.ssl_decrypt_settings) == 1
-    assert res.config.ssl_decrypt_settings[0].trusted_root_ca == ["root1"]
-    assert len(res.config.certificate_profiles) == 1
-    assert len(res.config.gp_app_crypto_profiles) == 1
+    assert len(res.config.security.ssl_decrypt_settings) == 1
+    assert res.config.security.ssl_decrypt_settings[0].trusted_root_ca == ["root1"]
+    assert len(res.config.certificates.certificate_profiles) == 1
+    assert len(res.config.vpn.globalprotect_app_crypto_profiles) == 1
     for rec in res.config.source_inventory:
         if rec.source_path != "config/devices/entry":
             assert res.accounting.inventory_status(rec) in {"EXTRACTED", "PARTIAL"}, f"{rec.source_path}: {res.accounting.inventory_status(rec)}"
@@ -171,9 +171,9 @@ def test_phase1_extracts_typed_references_and_secret_presence_only():
     config = build_panos_config(_SECRET_PRESENCE_SOURCE)
     derived = build_derived_views(config)
     assert not config.unknown_paths
-    assert config.administrators[0].password_configured is True
-    assert config.ike_gateways[0].pre_shared_key_configured is True
-    assert config.ipsec_tunnels[0].manual_key_configured is True
+    assert config.system.administrators[0].password_configured is True
+    assert config.vpn.ike_gateways[0].pre_shared_key_configured is True
+    assert config.vpn.ipsec_tunnels[0].manual_key_configured is True
     assert "secret" not in config.model_dump_json()
     assert {item.status for item in derived.reference_resolutions} == {"RESOLVED"}
 
@@ -200,10 +200,10 @@ def test_server_profile_compat_paths_extract_to_typed_collections():
     </shared></config>"""
     analysis = PaloAltoSourceReporter().analyze_source(xml)
     config = analysis.config
-    assert [x.name for x in config.syslog_server_profiles] == ["sys-1"]
-    assert [x.name for x in config.email_server_profiles] == ["mail-1"]
-    assert [x.name for x in config.snmptrap_server_profiles] == ["snmp-1"]
-    assert [x.name for x in config.http_server_profiles] == ["http-1"]
+    assert [x.name for x in config.logging.syslog_server_profiles] == ["sys-1"]
+    assert [x.name for x in config.logging.email_server_profiles] == ["mail-1"]
+    assert [x.name for x in config.logging.snmp_trap_server_profiles] == ["snmp-1"]
+    assert [x.name for x in config.logging.http_server_profiles] == ["http-1"]
     assert analysis.accounting.source_domains["syslog_server_profile_compat"] == 1
     assert analysis.accounting.extracted_domains["syslog_server_profile_compat"] == 1
 
@@ -214,12 +214,12 @@ def test_external_zone_and_sctp_service_are_extracted():
       <service><entry name='diam'><protocol><sctp><port>3868</port><source-port>1024-65535</source-port></sctp></protocol></entry></service>
     </shared></config>"""
     config = build_panos_config(xml)
-    zone = config.zones[0]
+    zone = config.network.zones[0]
     assert zone.network_type == "external"
     assert zone.members == ["ethernet1/1"]
     assert {"network_type", "members"} <= zone.explicit_fields
 
-    svc = config.services[0]
+    svc = config.objects.services[0]
     assert svc.sctp is not None
     assert svc.sctp.port == "3868"
     assert svc.sctp.source_port == "1024-65535"
@@ -259,17 +259,17 @@ def test_qos_action_class_and_dos_nested_from_to_and_interface_mgmt_fallback():
     config = build_panos_config(xml)
     derived = build_derived_views(config)
 
-    assert config.qos_rules[0].qos_class == "5"
-    assert "qos_class" in config.qos_rules[0].explicit_fields
+    assert config.firewall.qos_rules[0].qos_class == "5"
+    assert "qos_class" in config.firewall.qos_rules[0].explicit_fields
 
-    dos = config.dos_rules[0]
+    dos = config.firewall.dos_rules[0]
     assert dos.from_zones == ["untrust"]
     assert dos.from_interfaces == ["ethernet1/1"]
     assert dos.to_interfaces == ["ethernet1/2"]
     assert dos.to_zones is None
     assert "to_zones" not in dos.explicit_fields
 
-    eth2 = next(i for i in config.interfaces if i.name == "ethernet1/2")
+    eth2 = next(i for i in config.network.interfaces if i.name == "ethernet1/2")
     assert eth2.management_profile == "mgmt-https"
     assert "management_profile" in eth2.explicit_fields
 

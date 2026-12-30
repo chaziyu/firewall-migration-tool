@@ -146,6 +146,51 @@ class _LocalFlask(Flask):
         super().run(host=host, port=port, debug=debug, load_dotenv=load_dotenv, **options)
 
 
+def clear_app_temporary_state(app) -> None:
+    """Release all session-scoped in-memory and temporary filesystem resources for app."""
+    if app is None:
+        return
+    coordinator = app.extensions.get('source_session_coordinator')
+    if coordinator is not None:
+        coordinator.clear_all()
+    else:
+        for key in ('analysis_cache', 'sealed_source_store', 'source_session_store'):
+            store = app.extensions.get(key)
+            if store is not None:
+                store.clear()
+    backup_workspace = app.extensions.get('fmc_backup_workspace')
+    if backup_workspace is not None:
+        backup_workspace.clear()
+    conversion_engine = app.extensions.get('conversion_engine')
+    if conversion_engine is not None:
+        conversion_engine.clear_all()
+    tsf_cleanup = app.extensions.get('tsf_cleanup_all')
+    if callable(tsf_cleanup):
+        tsf_cleanup()
+
+
+def recover_app_orphans(app) -> None:
+    """Best-effort bounded orphan recovery for managed temporary roots."""
+    if app is None or bool(app.config.get('BROWSER_RUNTIME')):
+        return
+    try:
+        from fwmigrate.application.source.cisco_ftd.fmc.backup.workspace import cleanup_stale_upload_dirs
+        cleanup_stale_upload_dirs(max_age_seconds=0)
+    except Exception:
+        _LOGGER.warning('FMC orphan recovery failed')
+    try:
+        tsf_manager = app.extensions.get('tsf_session_manager')
+        if tsf_manager is not None:
+            tsf_manager.recover_orphans(max_age_hours=0.0)
+    except Exception:
+        _LOGGER.warning('TSF orphan recovery failed')
+    try:
+        from fwmigrate.web_support.update_service import cleanup_update_staging
+        cleanup_update_staging()
+    except Exception:
+        _LOGGER.warning('Update staging orphan recovery failed')
+
+
 def create_app(test_config=None):
     base_dir = os.path.dirname(os.path.abspath(__file__))
     frontend_dist = os.path.join(os.path.dirname(base_dir), 'frontend', 'dist')
@@ -333,28 +378,14 @@ def create_app(test_config=None):
     def reset_local_session():
         if not live_device_access_allowed(app):
             return jsonify({'success': False, 'error': 'Session reset is only allowed in local/desktop mode.'}), 403
-        coordinator = app.extensions.get('source_session_coordinator')
-        if coordinator is not None:
-            coordinator.clear_all()
-        else:
-            analysis_cache = app.extensions.get('analysis_cache')
-            if analysis_cache is not None:
-                analysis_cache.clear()
-            sealed_store = app.extensions.get('sealed_source_store')
-            if sealed_store is not None:
-                sealed_store.clear()
-            source_sessions = app.extensions.get('source_session_store')
-            if source_sessions is not None:
-                source_sessions.clear()
-        backup_workspace = app.extensions.get('fmc_backup_workspace')
-        if backup_workspace is not None:
-            backup_workspace.clear()
-        conversion_engine = app.extensions.get('conversion_engine')
-        if conversion_engine is not None:
-            conversion_engine.clear_all()
-        tsf_cleanup = app.extensions.get('tsf_cleanup_all')
-        if callable(tsf_cleanup):
-            tsf_cleanup()
+        clear_app_temporary_state(app)
+        return jsonify({'success': True})
+
+    @app.route('/api/session/close', methods=['POST'])
+    def close_local_session():
+        if not live_device_access_allowed(app):
+            return jsonify({'success': False, 'error': 'Session close is only allowed in local/desktop mode.'}), 403
+        clear_app_temporary_state(app)
         return jsonify({'success': True})
 
     return app

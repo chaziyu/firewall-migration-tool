@@ -5,8 +5,8 @@ from openpyxl import load_workbook
 
 from tests.support.analysis import read_fixture
 
-from fwmigrate.vendors.palo_alto.model import PANAddress, PANAddressGroup
-from fwmigrate.vendors.palo_alto.native import build_derived_views
+from fwmigrate.vendors.palo_alto.model.objects.address import PANAddress, PANAddressGroup
+from fwmigrate.vendors.palo_alto.pipeline import build_derived_views
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
 from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceReporter
 from fwmigrate.vendors.palo_alto.validation.validator import validate_panos_config
@@ -39,8 +39,8 @@ NETWORK_REFERENCE_SOURCE = """<config><shared><address>
 
 def test_address_and_group_variants_are_extracted_from_source():
     config = build_panos_config(read_fixture("palo_alto/objects.xml"))
-    addresses = {item.name: item for item in config.addresses}
-    groups = {item.name: item for item in config.address_groups}
+    addresses = {item.name: item for item in config.objects.addresses}
+    groups = {item.name: item for item in config.objects.address_groups}
 
     assert addresses["IPv4-Host"].ip_netmask == "10.10.10.50/32"
     assert addresses["External-FQDN"].fqdn == "Api.Example.test"
@@ -61,8 +61,8 @@ def test_address_contract_preserves_explicit_state_scope_inventory_and_redaction
           <address-group><entry name='group'><static><member>explicit</member><future-nested>keep-nested</future-nested></static><future-toggle>no</future-toggle></entry></address-group>
         </shared></config>"""
     )
-    explicit, missing = config.addresses
-    group = config.address_groups[0]
+    explicit, missing = config.objects.addresses
+    group = config.objects.address_groups[0]
 
     assert isinstance(explicit, PANAddress)
     assert isinstance(group, PANAddressGroup)
@@ -138,8 +138,8 @@ def test_named_network_addresses_remain_source_only_review_without_mutating_sour
     assert not validation.errors
     assert len(validation.warnings) == 3
     assert all("named network address" in item.message for item in validation.warnings)
-    assert config.interface_units[0].ipv4_addresses == ["interface-address"]
-    assert config.virtual_routers[0].static_routes[0].destination == "route-network"
+    assert config.network.interface_units[0].ipv4_addresses == ["interface-address"]
+    assert config.routing.virtual_routers[0].static_routes[0].destination == "route-network"
     preview = reporter.build_preview(analysis)
     assert preview["sections"]["routes"][0]["destination"] == "route-network"
     assert all(item["severity"] == "warning" for item in preview["sections"]["validation"])

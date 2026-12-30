@@ -3,7 +3,8 @@
 from collections import defaultdict
 from pydantic import BaseModel
 
-from ..source_model import pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.config import get_panos_collection
 
 
 
@@ -15,7 +16,7 @@ def _has_raw_extra(value, *, ignore_rule_uuid: bool = False) -> bool:
                 continue
             if name == "raw_extra":
                 attributes = child.get("@attributes", {}) if isinstance(child, dict) else {}
-                if (ignore_rule_uuid and type(value).__name__ in {"PANSecurityRule", "PANNATRule", "PANPBFRule", "PANDefaultSecurityRule", "PANAppOverrideRule"}
+                if (ignore_rule_uuid and type(value).__name__ in {"PANSecurityRule", "PANNATRule", "PANPolicyBasedForwardingRule", "PANDefaultSecurityRule", "PANApplicationOverrideRule"}
                         and set(child) == {"@attributes"} and set(attributes) <= {"uuid"}):
                     continue
                 if child:
@@ -165,9 +166,9 @@ def _accounting_domain(record, spec, parts) -> str:
 
 def _nested_owner_lookup(config):
     lookup = defaultdict(list)
-    for field in ("virtual_routers", "globalprotect_gateways", "globalprotect_portals", "system_settings", "interfaces", "interface_units", "log_forwarding_profiles", "ha_configs", "syslog_server_profiles", "snmptrap_server_profiles", "netflow_server_profiles", "email_server_profiles", "radius_server_profiles", "ldap_server_profiles", "tacplus_server_profiles", "kerberos_server_profiles", "log_setting_categories", "ssl_decrypt_settings", "certificate_profiles",
+    for field in ("virtual_routers", "globalprotect_gateways", "globalprotect_portals", "system_settings", "interfaces", "interface_units", "log_forwarding_profiles", "ha_configs", "syslog_server_profiles", "snmp_trap_server_profiles", "netflow_server_profiles", "email_server_profiles", "radius_server_profiles", "ldap_server_profiles", "tacplus_server_profiles", "kerberos_server_profiles", "log_setting_categories", "ssl_decrypt_settings", "certificate_profiles",
                   "vulnerability_profiles", "anti_spyware_profiles", "antivirus_profiles", "file_blocking_profiles", "wildfire_profiles", "zone_protection_profiles", "qos_profiles", "ipsec_tunnels"):
-        for item in getattr(config, field):
+        for item in get_panos_collection(config, field):
             lookup[(item.source_path, item.name, pan_scope_identity(item.scope) if item.scope else None)].append(item)
     for items in lookup.values():
         items.sort(key=lambda item: item.source_order or 0)

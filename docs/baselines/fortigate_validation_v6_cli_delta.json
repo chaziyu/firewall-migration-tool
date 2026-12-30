@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "reason": "Unknown firmware cannot certify FortiOS 7.4.6 CLI bounds.",
+  "cases": {
+    "validation-edge-unknown": {
+      "removed_issues": [
+        [
+          "warning",
+          "schedule_recurring",
+          "root",
+          "bad-days",
+          "day",
+          "FortiOS 7.4.6: invalid recurring schedule day values: invalid."
+        ]
+      ],
+      "changed_fields": {
+        "deferred_web": {
+          "before": "9da75b8e13008a7c7d66f25f91ac7978d42e93abab398e2db580cdd7477ca908",
+          "after": "0307313e2007163434a08038b15c77621674c3af969639cd41b5356aa4f4094b"
+        },
+        "excel": {
+          "before": "80a08d1bcde873358dd4cffec533d3bc0ef802f92432fbf8e3d61f40ce5457e1",
+          "after": "dc6b54368283d4ceae8519830a7341236e01601ed0139d7c2968d0cf145592af"
+        },
+        "issues": {
+          "before": "61c85ab1b8f2cc040388a41c30521dfb415369ce92f0b1779a238a7aa4dbcea9",
+          "after": "e77b617bd312303f56ac49ab9fe07268bbd8ccd1bc70ec578e69fec3e831d9fe"
+        },
+        "warnings": {
+          "before": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683",
+          "after": "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d"
+        }
+      }
+    }
+  }
+}

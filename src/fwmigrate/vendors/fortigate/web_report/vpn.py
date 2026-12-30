@@ -9,7 +9,7 @@ from ..derived import DerivedViews
 from ..model.config import FortiGateConfig
 from ..validation.index import ValidationIssueIndex
 from ..vpn_inspector import build_fortigate_vpn_inspector
-from ..transform.ssl_vpn import build_ssl_vpn_observations
+from ..transform.vpn.ssl_vpn import build_ssl_vpn_observations
 from .shared import _messages, _review, _source_details, _source_rows
 
 
@@ -166,7 +166,9 @@ def build_vpn_sections(
         for bookmark in owner.bookmarks
     ]
 
-    settings_analysis, portal_analysis = build_ssl_vpn_observations(config, version)
+    settings_analysis, portal_analysis = build_ssl_vpn_observations(
+        config, version, context=derived.transformation_context,
+    )
     sections = {
         "system_ike": [_source_details(item) for item in config.vpn.ike_settings],
         "vpn_inspector": build_fortigate_vpn_inspector(config, derived),

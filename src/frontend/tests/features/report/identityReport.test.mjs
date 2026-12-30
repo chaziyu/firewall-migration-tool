@@ -69,7 +69,6 @@ test('Users & Auth two-level navigation groups categories, hides single-tab row,
   assert.equal(tab('subsection-tab-user_groups').props['aria-selected'], true)
 
   // No empty-tabs toggle is offered
-  assert.ok(!render().some((node) => node.props.className === 'fw-empty-tabs-toggle'))
   assert.ok(!tab('subsection-tab-guest_users'))
 
   // Loading a new configuration resets remembered selections

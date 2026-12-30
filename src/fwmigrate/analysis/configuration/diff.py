@@ -10,8 +10,8 @@ from fwmigrate.vendors.fortigate.transform.address_families import (
 )
 from fwmigrate.vendors.cisco_asa.model.source import CiscoASAConfig
 from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
-from fwmigrate.vendors.palo_alto.model.source import PANOSConfig
-from fwmigrate.vendors.palo_alto.source_model import PANScope, pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
+from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope, pan_scope_identity
 
 
 def _join(values: list[Any] | None, default: str = "-") -> str:
@@ -371,7 +371,7 @@ def diff_fortigate_configs(
     return _finalize_diff("fortigate", domain_map, before_name, after_name)
 
 
-def _pa_scope_tag(scope: PANScope | None) -> str:
+def _pa_scope_tag(scope: PANSourceScope | None) -> str:
     if scope is None:
         return "shared"
     return pan_scope_identity(scope)
@@ -379,7 +379,7 @@ def _pa_scope_tag(scope: PANScope | None) -> str:
 
 def _pa_sec_rows(cfg: PANOSConfig) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for r in cfg.security_rules:
+    for r in cfg.firewall.security_rules:
         sc = _pa_scope_tag(r.scope)
         pos = r.rulebase_position or "local"
         rows.append({
@@ -402,7 +402,7 @@ def _pa_sec_rows(cfg: PANOSConfig) -> list[dict[str, Any]]:
 
 def _pa_nat_rows(cfg: PANOSConfig) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for r in cfg.nat_rules:
+    for r in cfg.nat.rules:
         sc = _pa_scope_tag(r.scope)
         pos = r.rulebase_position or "local"
         src_t = "None"
@@ -439,7 +439,7 @@ def _pa_nat_rows(cfg: PANOSConfig) -> list[dict[str, Any]]:
 
 def _pa_route_rows(cfg: PANOSConfig) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for vr in cfg.virtual_routers:
+    for vr in cfg.routing.virtual_routers:
         vr_name = vr.name or "default"
         for rt in vr.static_routes or []:
             rows.append({
@@ -451,7 +451,7 @@ def _pa_route_rows(cfg: PANOSConfig) -> list[dict[str, Any]]:
                 "Metric": _val(rt.metric, "10"),
                 "AD": _val(rt.admin_distance, "10"),
             })
-    for lr in cfg.logical_routers:
+    for lr in cfg.routing.logical_routers:
         lr_name = lr.name or "default"
         for vrf in lr.vrfs or []:
             vrf_label = f"{lr_name}/{vrf.name}" if vrf.name else lr_name
@@ -469,9 +469,9 @@ def _pa_route_rows(cfg: PANOSConfig) -> list[dict[str, Any]]:
 
 
 def _pa_vpn_rows(cfg: PANOSConfig) -> list[dict[str, Any]]:
-    gw_by_name = {gw.name: gw for gw in cfg.ike_gateways if gw.name}
+    gw_by_name = {gw.name: gw for gw in cfg.vpn.ike_gateways if gw.name}
     rows: list[dict[str, Any]] = []
-    for tun in cfg.ipsec_tunnels:
+    for tun in cfg.vpn.ipsec_tunnels:
         gws = tun.ike_gateways or []
         gw_obj = gw_by_name.get(gws[0]) if gws else None
         # Explicitly exclude secret/credential fields (e.g. pre_shared_key_configured).
@@ -488,19 +488,19 @@ def _pa_vpn_rows(cfg: PANOSConfig) -> list[dict[str, Any]]:
 
 def _pa_iface_rows(cfg: PANOSConfig) -> list[dict[str, Any]]:
     zone_by_iface: dict[str, str] = {}
-    for z in cfg.zones:
+    for z in cfg.network.zones:
         if z.name:
             for m in z.members or []:
                 zone_by_iface[m.strip()] = z.name
 
     vr_by_iface: dict[str, str] = {}
-    for vr in cfg.virtual_routers:
+    for vr in cfg.routing.virtual_routers:
         if vr.name:
             for m in vr.interfaces or []:
                 vr_by_iface[m.strip()] = vr.name
 
     rows: list[dict[str, Any]] = []
-    for iface in cfg.interfaces:
+    for iface in cfg.network.interfaces:
         name = _val(iface.name)
         rows.append({
             "_key": name,
@@ -511,7 +511,7 @@ def _pa_iface_rows(cfg: PANOSConfig) -> list[dict[str, Any]]:
             "Mgmt Profile": _val(iface.management_profile),
             "Link State": _val(iface.link_state, "auto"),
         })
-    for unit in cfg.interface_units:
+    for unit in cfg.network.interface_units:
         name = _val(unit.name)
         rows.append({
             "_key": name,
@@ -573,13 +573,13 @@ def diff_paloalto_configs(
         ),
     }
     domain_map["Objects & Groups"] = (
-        _named_diff(before.addresses, after.addresses, "Address", ("ip_netmask", "ip_range", "ip_wildcard", "fqdn", "description", "tags"), pan=True, unordered=("tags",))
-        + _named_diff(before.address_groups, after.address_groups, "Address group", ("static_members", "dynamic_filter", "description", "tags"), pan=True, unordered=("static_members", "tags"))
-        + _named_diff(before.services, after.services, "Service", ("tcp.port", "tcp.source_port", "udp.port", "udp.source_port", "sctp.port", "sctp.source_port", "description", "tags"), pan=True, unordered=("tags",))
-        + _named_diff(before.service_groups, after.service_groups, "Service group", ("members", "description", "tags", "disable_override"), pan=True, unordered=("members", "tags"))
+        _named_diff(before.objects.addresses, after.objects.addresses, "Address", ("ip_netmask", "ip_range", "ip_wildcard", "fqdn", "description", "tags"), pan=True, unordered=("tags",))
+        + _named_diff(before.objects.address_groups, after.objects.address_groups, "Address group", ("static_members", "dynamic_filter", "description", "tags"), pan=True, unordered=("static_members", "tags"))
+        + _named_diff(before.objects.services, after.objects.services, "Service", ("tcp.port", "tcp.source_port", "udp.port", "udp.source_port", "sctp.port", "sctp.source_port", "description", "tags"), pan=True, unordered=("tags",))
+        + _named_diff(before.objects.service_groups, after.objects.service_groups, "Service group", ("members", "description", "tags", "disable_override"), pan=True, unordered=("members", "tags"))
     )
     profile_fields = ("antivirus", "anti_spyware", "vulnerability", "url_filtering", "file_blocking", "wildfire_analysis", "data_filtering", "gtp", "sctp", "ai_security")
-    domain_map["Security Profile Groups"] = _named_diff(before.security_profile_groups, after.security_profile_groups,
+    domain_map["Security Profile Groups"] = _named_diff(before.security.security_profile_groups, after.security.security_profile_groups,
         "Profile group", profile_fields + ("disable_override",), pan=True, unordered=profile_fields)
     return _finalize_diff("palo_alto", domain_map, before_name, after_name)
 

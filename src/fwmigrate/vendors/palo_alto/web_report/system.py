@@ -14,5 +14,5 @@ def vulnerability_rows(*, config, source_row) -> list[dict[str, Any]]:
                 rule.model_dump(mode="json") for rule in item.exceptions or ()
             ],
         }
-        for item in config.vulnerability_profiles
+        for item in config.security.vulnerability_profiles
     ]

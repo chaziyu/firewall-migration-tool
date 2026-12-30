@@ -156,3 +156,16 @@ test('download progress and cancellation use only the native bridge', async () =
     assert.equal(httpCalls, 0)
   } finally { ctx.close() }
 })
+
+test('updater is unavailable without a native desktop bridge', async () => {
+  const ctx = setup(undefined)
+  let httpCalls = 0
+  globalThis.fetch = async () => { httpCalls++; throw new Error('Unexpected HTTP request') }
+  try {
+    await ctx.render().check()
+    const state = ctx.render().state
+    assert.equal(state.phase, 'error')
+    assert.equal(ctx.render().canCancel, false)
+    assert.equal(httpCalls, 0)
+  } finally { ctx.close() }
+})

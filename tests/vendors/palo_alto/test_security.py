@@ -51,9 +51,9 @@ def test_known_secret_classes_never_reach_source_or_report_surfaces():
         str(result.derived), str(result.validation), str(preview), workbook_values,
     )
     assert all(secret not in " ".join(surfaces) for secret in secrets)
-    assert result.config.local_users[0].password_configured is True
-    assert result.config.administrators[0].password_configured is True
-    assert result.config.ipsec_tunnels[0].manual_key_configured is True
+    assert result.config.identity.local_users[0].password_configured is True
+    assert result.config.system.administrators[0].password_configured is True
+    assert result.config.vpn.ipsec_tunnels[0].manual_key_configured is True
 
 
 def test_unknown_password_leaf_is_redacted_end_to_end():
@@ -142,8 +142,8 @@ def test_security_profile_xml_reaches_typed_profile_group_and_rule():
       <rulebase><security><rules><entry name='allow-web'><profile-setting><group><member>strict-profiles</member></group></profile-setting><action>allow</action></entry></rules></security></rulebase>
     </shared></config>""")
 
-    profile_group = config.security_profile_groups[0]
-    rule = config.security_rules[0]
+    profile_group = config.security.security_profile_groups[0]
+    rule = config.firewall.security_rules[0]
     assert profile_group.name == "strict-profiles"
     assert profile_group.antivirus == ["av-default"]
     assert rule.name == "allow-web"
@@ -153,7 +153,7 @@ def test_security_profile_xml_reaches_typed_profile_group_and_rule():
 
 def test_security_profile_unknown_source_is_retained_separately():
     config = build_panos_config("<config><shared><profile-group><entry name='strict'><future-setting>retain-me</future-setting></entry></profile-group></shared></config>")
-    assert config.security_profile_groups[0].raw_extra["future-setting"] == "retain-me"
+    assert config.security.security_profile_groups[0].raw_extra["future-setting"] == "retain-me"
 
 
 def test_vulnerability_block_ip_and_exempt_ips_are_extracted_explicitly():
@@ -162,7 +162,7 @@ def test_vulnerability_block_ip_and_exempt_ips_are_extracted_explicitly():
       <exceptions><entry name='allow-known'><action><block-ip><track-by>source-and-destination</track-by><duration>60</duration></block-ip></action><exempt-ips><member>192.0.2.10</member><member>192.0.2.11</member></exempt-ips></entry></exceptions>
     </entry></vulnerability></profiles></shared></config>""")
 
-    profile = config.vulnerability_profiles[0]
+    profile = config.security.vulnerability_profiles[0]
     rule = profile.rules[0]
     exception = profile.exceptions[0]
     assert (rule.block_ip.track_by, rule.block_ip.duration) == ("source", "3600")
@@ -180,7 +180,7 @@ def test_vulnerability_missing_and_empty_nested_sections_preserve_source_presenc
       <entry name='missing'/><entry name='empty'><rules/><exceptions/></entry>
     </vulnerability></profiles></shared></config>""")
 
-    missing, empty = config.vulnerability_profiles
+    missing, empty = config.security.vulnerability_profiles
     assert missing.rules is None
     assert missing.exceptions is None
     assert "rules" not in missing.explicit_fields
@@ -196,7 +196,7 @@ def test_url_filtering_inline_categories_are_typed_and_registered_as_scalars():
       <entry name='cloud'><cloud-inline-cat>cloud-category</cloud-inline-cat></entry>
       <entry name='missing'/>
     </url-filtering></profiles></shared></config>""")
-    local, cloud, missing = config.url_filtering_profiles
+    local, cloud, missing = config.security.url_filtering_profiles
 
     assert local.local_inline_cat == "local-category"
     assert "local_inline_cat" in local.explicit_fields
@@ -212,7 +212,7 @@ def test_selected_threat_exception_time_attribute_and_exempt_ip_are_extracted():
         <exempt-ip><member>192.0.2.10</member></exempt-ip><future-exception>keep-exception</future-exception>
       </entry></threat-exception>
     </entry></vulnerability></profiles></shared></config>""")
-    profile, = config.vulnerability_profiles
+    profile, = config.security.vulnerability_profiles
     exception, = profile.exceptions
     assert (exception.action, exception.time_interval, exception.time_threshold, exception.time_track_by) == ("alert", "60", "10", "source-and-destination")
     assert exception.exempt_ips == ["192.0.2.10"]
@@ -236,7 +236,7 @@ def test_inline_cloud_and_signature_exceptions_report_and_account_by_scope():
     </entry></spyware></profiles></entry></vsys></entry></devices></config>"""
     reporter = PaloAltoSourceReporter()
     analysis = reporter.analyze_source(source)
-    first, second = analysis.config.anti_spyware_profiles
+    first, second = analysis.config.security.anti_spyware_profiles
     assert first.inline_cloud_models[0].inline_policy_action == "reset-both"
     assert first.inline_cloud_models[0].local_deep_learning == "yes"
     assert first.inline_cloud_models[1].raw_extra["future"] == "keep"
@@ -287,7 +287,7 @@ def test_dns_categories_extract_and_report_with_scoped_accounting():
     </vsys></entry></devices></config>"""
     reporter = PaloAltoSourceReporter()
     analysis = reporter.analyze_source(source)
-    first, second = analysis.config.anti_spyware_profiles
+    first, second = analysis.config.security.anti_spyware_profiles
     assert first.botnet_domains and first.dns_security_categories[0].packet_capture == "single-packet"
     assert first.dns_security_categories[1].raw_extra["future-field"] == "keep"
     assert first.advanced_dns_security_categories[0].packet_capture is None
@@ -336,7 +336,7 @@ def test_dns_lists_exceptions_and_sinkhole_are_scoped_and_reported():
     </vsys></entry></devices></config>"""
     reporter = PaloAltoSourceReporter()
     analysis = reporter.analyze_source(source)
-    first, second = analysis.config.anti_spyware_profiles
+    first, second = analysis.config.security.anti_spyware_profiles
     assert first.dns_signature_lists[0].action == "sinkhole"
     assert first.dns_signature_lists[1].action is None
     assert "action" in first.dns_signature_lists[1].raw_extra

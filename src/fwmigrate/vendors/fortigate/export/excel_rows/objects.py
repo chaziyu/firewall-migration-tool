@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, Iterator, Sequence
 
 
 from ...security.extraction import sanitize_source_attributes
-from ...report_values import address_report_records
+from ...reporting.objects import address_report_records
 from fwmigrate.source_reporting.address_presentation import address_object_id
 from ...relationships.references.internet_service import resolve_internet_service_name
 from ..excel_common import (

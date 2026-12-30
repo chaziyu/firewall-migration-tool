@@ -11,29 +11,19 @@ def test_declared_sheets_have_headers_and_row_builders():
     assert all(SHEET_HEADERS[name] for name in SHEET_ORDER if name != "Summary")
 
 
-from fwmigrate.vendors.palo_alto.model import (
-    PANAdministrator,
-    PANAdminRole,
-    PANDHCPServer,
-    PANDestinationTranslation,
-    PANDynamicIPTranslation,
-    PANGlobalProtectGateway,
-    PANGlobalProtectPortal,
-    PANGroupMapping,
-    PANIKEGateway,
-    PANIPsecTunnel,
-    PANLocalUser,
-    PANNATRule,
-    PANRoutePathMonitor,
-    PANStaticRoute,
-    PANInterface,
-    PANSDWANInterfaceProfile,
-    PANSDWANRule,
-    PANSecurityProfileGroup,
-    PANVulnerabilityProfile,
-    PANZone,
-)
-from fwmigrate.vendors.palo_alto.model.source import PANOSConfig
+from fwmigrate.vendors.palo_alto.model.identity.users import PANGroupMapping, PANLocalUser
+from fwmigrate.vendors.palo_alto.model.nat.rule import PANNATRule
+from fwmigrate.vendors.palo_alto.model.nat.translation import PANDestinationTranslation, PANDynamicIPTranslation
+from fwmigrate.vendors.palo_alto.model.network.dhcp import PANDHCPServer
+from fwmigrate.vendors.palo_alto.model.network.interface import PANInterface
+from fwmigrate.vendors.palo_alto.model.network.sdwan import PANSDWANInterfaceProfile, PANSDWANRule
+from fwmigrate.vendors.palo_alto.model.network.zone import PANZone
+from fwmigrate.vendors.palo_alto.model.routing.static_route import PANRoutePathMonitor, PANStaticRoute
+from fwmigrate.vendors.palo_alto.model.security.profiles import PANSecurityProfileGroup, PANVulnerabilityProfile
+from fwmigrate.vendors.palo_alto.model.system.administration import PANAdministrator, PANAdminRole
+from fwmigrate.vendors.palo_alto.model.vpn.globalprotect import PANGlobalProtectGateway, PANGlobalProtectPortal
+from fwmigrate.vendors.palo_alto.model.vpn.ike import PANIKEGateway
+from fwmigrate.vendors.palo_alto.model.vpn.ipsec import PANIPsecTunnel
 
 
 def test_excel_schema_order_and_headers_have_the_same_unique_sheets():
@@ -77,7 +67,8 @@ def test_source_model_has_native_roots_for_excel_domain_sheets():
         "globalprotect_gateways",
     }
 
-    assert expected <= PANOSConfig.model_fields.keys()
+    from fwmigrate.vendors.palo_alto.model.config import COLLECTION_FIELD_OWNERS
+    assert expected <= set(COLLECTION_FIELD_OWNERS.keys())
 
 
 def test_nested_source_models_cover_excel_detail_sheets_without_report_fields():

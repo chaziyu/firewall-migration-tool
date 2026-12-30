@@ -13,7 +13,7 @@ import subprocess
 import tempfile
 import zipfile
 
-from scripts.build.build_native_exts import ROOT, native_extension_sources
+from scripts.build.build_native_exts import ROOT, _local_dependencies, native_extension_sources
 
 PYODIDE_BUILD_VERSION = "0.39.4"
 PYODIDE_VERSION = "314.0.8"
@@ -69,6 +69,24 @@ def validate_wheel(path: Path, expected_modules=None):
     return sorted(modules)
 
 
+def stage_extension_sources(stage: Path, selected: list[tuple[str, tuple[Path, ...]]]) -> list[tuple[str, list[str]]]:
+    """Copy translation units and transitive local headers preserving repo-relative paths."""
+    extensions = []
+    for module, sources in selected:
+        deps = _local_dependencies(sources)
+        source_set = {path.resolve() for path in sources}
+        paths = []
+        for dep in deps:
+            relative = dep.relative_to(ROOT)
+            target = stage / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(dep, target)
+            if dep in source_set:
+                paths.append(relative.as_posix())
+        extensions.append((module, sorted(paths)))
+    return extensions
+
+
 def build(out: Path, modules: list[str] | None = None, *, group='all', install_env=True) -> Path:
     manifest = native_extension_sources()
     selected = [(name, paths) for name, paths in manifest if not modules or name in modules or name.split(".")[-1] in modules]
@@ -83,16 +101,7 @@ def build(out: Path, modules: list[str] | None = None, *, group='all', install_e
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="fwmigrate-wasm-") as directory:
         stage = Path(directory)
-        extensions = []
-        for module, sources in selected:
-            paths = []
-            for source in sources:
-                relative = source.relative_to(ROOT)
-                target = stage / relative
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(source, target)
-                paths.append(relative.as_posix())
-            extensions.append((module, paths))
+        extensions = stage_extension_sources(stage, selected)
         (stage / "pyproject.toml").write_text(
             '[build-system]\nrequires = ["setuptools>=70", "wheel"]\nbuild-backend = "setuptools.build_meta"\n',
             encoding="utf-8",

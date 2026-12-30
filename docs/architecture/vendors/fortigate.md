@@ -1,0 +1,124 @@
+# FortiGate Architecture
+
+This guide documents the current FortiGate source pipeline: extraction, immutable source model, relationships, transformations, and reporting boundaries. For official FortiOS CLI syntax and version-specific semantic evidence, see [FortiGate technical references](../../references/vendor/fortigate.md).
+
+## Pipeline Overview
+
+```text
+source text + metadata
+          │
+          ▼
+   extraction / model ──► relationships / topology
+          │                        │
+          └──────────┬─────────────┘
+                     ▼
+           derived.py + context
+        ┌────────┬────────┬────────┐
+        ▼        ▼        ▼        ▼
+   effective   NAT      VPN    services/policy
+        └────────┴────────┴────────┘
+                     ▼
+       validation / Web / Excel / planners
+```
+
+- `FortiGateSourceReporter.analyze_source()` / `build_derived_views()` compose the full source analysis.
+- Source models are immutable after extraction; relationships, transforms, and validation never mutate source state.
+- `DerivedViews.transformation_context` and `DerivedViews.references` are analysis-scoped and shared by downstream consumers.
+
+## Source Model and Domain Ownership
+
+`fwmigrate.vendors.fortigate.model.config.FortiGateConfig` owns 14 domain aggregates. Each source collection has one authoritative owner; the mapping is defined in [`model/_collections.py`](../../../src/fwmigrate/vendors/fortigate/model/_collections.py).
+
+| Domain | Collections |
+| --- | --- |
+| `system` | `global_settings`, `system_settings`, `dns_settings`, `dns_databases`, `ntp_settings`, `ha_settings`, `administrators`, `admin_profiles`, `snmp_sysinfo`, `snmp_communities`, `snmp_users`, `fortiguard`, `email_alert_settings`, `email_servers`, `session_ttl_ports`, `on_demand_sniffers`, `affinity_interrupts`, `serial_ports`, `system_storage_entries` |
+| `network` | `interfaces`, `zones`, `dhcp_servers`, `sdwan_settings`, `virtual_wan_links`, `ipam_settings`, `sdn_proxies`, `fortiextenders`, `per_ip_shapers`, `shaping_policies`, `shaping_profiles`, `traffic_classes`, `traffic_shapers` |
+| `routing` | `static_routes`, `router_access_lists`, `router_settings`, `bgp_settings`, `ospf_settings`, `ospf_ipv6_settings`, `rip_settings`, `policy_routes`, `prefix_lists`, `route_maps`, `as_path_lists`, `community_lists`, `router_multicast` |
+| `firewall` | `firewall_policies`, `security_policies`, `proxy_policies`, `local_in_policies`, `dos_policies`, `multicast_policies`, `session_helpers` |
+| `objects` | `addresses`, `address_groups`, `wildcard_fqdns`, `multicast_addresses`, `services`, `service_groups`, `service_categories`, `schedule_groups`, `one_time_schedules`, `recurring_schedules`, `internet_service_names`, `custom_internet_services`, `external_resources`, `proxy_addresses`, `address_templates_ipv6`, `firewall_regions`, `vendor_macs` |
+| `nat` | `vips`, `vip_groups`, `ip_pools`, `central_snat_rules`, `ldb_monitors` |
+| `vpn` | `ipsec_phase1`, `ipsec_phase2`, `ipsec_policy_phase1`, `ipsec_policy_phase2`, `ike_settings`, `ssl_vpn_settings`, `ssl_vpn_realms`, `ssl_vpn_clients`, `ssl_vpn_user_bookmarks`, `ssl_vpn_user_group_bookmarks`, `ssl_vpn_portals`, `ssl_vpn_host_check_software` |
+| `security` | `ips_sensors`, `ips_settings`, `ips_dos_profiles`, `profile_groups`, `protocol_options_profiles`, `antivirus_profiles`, `antivirus_settings`, `web_filter_profiles`, `web_filter_search_engines`, `url_filter_tables`, `web_filter_local_categories`, `web_filter_local_ratings`, `web_filter_overrides`, `dns_filter_profiles`, `dns_domain_filter_tables`, `application_lists`, `file_filter_profiles`, `email_filter_profiles`, `voip_profiles`, `waf_profiles`, `ssl_ssh_profiles`, `dlp_profiles`, `dlp_dependencies`, `icap_profiles`, `virtual_patch_profiles` |
+| `identity` | `local_users`, `user_groups`, `fsso_groups`, `guest_users`, `authentication_rules`, `authentication_schemes`, `auth_policies`, `ldap_servers`, `radius_servers`, `tacacs_servers`, `fsso_servers`, `fsso_polling_entries`, `fortitokens`, `user_settings`, `password_policies`, `system_password_policies`, `nac_policies`, `saml_servers`, `forticlient_ems_entries` |
+| `switching` | `software_switches`, `virtual_switches`, `physical_switches`, `managed_switches`, `fortilink_settings`, `switch_port_policies`, `switch_8021x_policies`, `switch_local_access_policies`, `switch_lldp_profiles`, `switch_qos_policies`, `switch_vlan_policies` |
+| `wireless` | `wireless_vaps`, `wireless_wtps`, `wtp_profiles`, `wids_profiles` |
+| `logging` | `syslog_settings`, `log_memory_settings`, `log_disk_settings`, `log_settings`, `log_threat_weights`, `fortianalyzer_settings`, `log_fortiguard_settings`, `netflow_settings` |
+| `certificates` | `certificates`, `kmip_servers`, `ssh_settings`, `ssh_local_cas`, `ssh_local_keys`, `kerberos_keytabs` |
+| `automation` | `automation_triggers`, `automation_actions`, `automation_stitches` |
+
+- `model/config.py` defines `FortiGateConfig`; `fwmigrate.vendors.fortigate.FGConfig` remains as a public package alias.
+- Domain models may reference `common/` contracts and required field models. `common/` never depends on domain models. Models never import extraction, relationships, transforms, validation, or presentation code.
+- VIPs, VIP groups, IP pools, and DHCP servers each use one collection with distinct IPv4 and IPv6 variants discriminated by address family. Family-specific readers use [`transform/address_families.py`](../../../src/fwmigrate/vendors/fortigate/transform/address_families.py).
+- Collection snapshots (`fwmigrate-collection-snapshot-v1`) store sanitized source text and re-parse on import. Report section IDs and Excel headers are independent of model field names.
+
+## Source Scope, Identity, and Extraction
+
+- The parser builds the syntax tree; `SectionIndex` indexes it once; `extraction/evaluation.py` applies primitive commands in source order with a run-scoped `CommandEvaluationCache` (released in `finally`).
+- Domain handlers live under `extraction/<domain>/` and use `extract_<objects>(index, config)` or `extract_<feature>_settings`. Shared helpers live in `extraction/primitives.py` and `extraction/common.py`.
+- `extraction/bindings/` owns executable handlers and typed coverage projections; `extraction/registry.py` validates and orders them once.
+- `FGSourceIdentity` tracks `(scope, native path, object key, parent keys)`. Global, named VDOM (`root` is a named VDOM), and unknown scope remain distinct. Interface ownership can differ from lexical scope.
+- `source_model_kwargs` retains explicit/unset fields and sanitized `raw_extra`; unknown paths remain source-only via `capture_source_objects`. Inventory redaction applies independently, including to unknown sections.
+- Public entry points: `extract_fortigate_config(tree, *, metrics=None)` and `ExtractionResult`.
+- Verify the extraction inventory against [`scripts/benchmarks/baselines/fortigate_extraction_inventory.json`](../../../scripts/benchmarks/baselines/fortigate_extraction_inventory.json) with:
+
+```sh
+python -m scripts.audits.audit_fortigate_extraction --check
+```
+
+## Relationships and Topology
+
+Relationship results describe configured source state and evidence; they do not establish traffic reachability or policy permission.
+
+| Responsibility | Canonical module |
+| --- | --- |
+| Reference contracts | `relationships/references/models.py` |
+| Scoped candidate index | `relationships/references/index.py` |
+| Ownership and visibility | `relationships/references/scope.py` |
+| Typed resolution | `relationships/references/resolver.py` |
+| Predefined selectors | `relationships/references/predefined.py` |
+| Candidate registration | `relationships/references/registration.py` |
+| Feature-specific selectors | `relationships/references/ipam.py`, `dns.py`, `internet_service.py`, `rules/` |
+| Ordered reference occurrences | `relationships/references/occurrences.py`, `references/rules/common.py` |
+| Analysis-scoped context | `relationships/dependencies.py` |
+| Shared topology indexes | `relationships/topology/context.py` |
+| Interface and VPN topology | `relationships/topology/interfaces.py` |
+| Managed-switch topology | `relationships/topology/managed_switches.py` |
+| SD-WAN topology and SLA | `relationships/topology/sdwan.py` |
+| Broken-reference projection | `relationships/references/broken.py` |
+| FSSO and admin group evidence | `relationships/identity.py` |
+| SD-WAN display projections | `report_values.py` |
+| Derived-view orchestration | `derived.py` |
+
+- `ReferenceKey` separates visibility scope from optional `FGSourceIdentity` parent identity.
+- Duplicate candidates and unknown ownership remain unresolved/ambiguous rather than falling back to `root` or first-match selection.
+- `where_used.py` and `policy_lookup.py` retain separate raw-group selector semantics distinct from the resolved-only dependency graph.
+- Import direction: `model/` + `common/` → relationship contracts and rules → topology and derived projections → report consumers.
+
+## Transformation Ownership
+
+| Package or module | Owns | Does not own |
+| --- | --- | --- |
+| `fortios/` | Exact-release facts and native CLI references | Evidence selection or report formatting |
+| `model/`, `extraction/` | Parsed source values, scope, identity, explicit/unset/raw evidence | Effective defaults or target policy |
+| `relationships/` | Scope-aware reference and topology resolution, duplicate ambiguity | Source defaults or target-name mapping |
+| `transform/effective_values/` | Evidence classification, versioned effective values, analysis index | Source mutation or migration proof |
+| `transform/nat/` | Source policy SNAT, Central SNAT, and mode semantics | Live allocation, egress selection, or target precedence |
+| `transform/vpn/` | Source IPsec selectors and SSL VPN observations | Tunnel reachability or target tunnel decisions |
+| `transform/services/` | Native service protocol, port, and configured group semantics | Target naming or capability decisions |
+| `transform/policies.py` | Typed source action/status evidence and conservative display semantics | Packet evaluation or migration planning |
+| `transform/context.py` | Analysis-scoped indexes, modes, bounded memo, and counters | Cross-session/global cache state |
+| `derived.py` | Canonical composition of domain transforms | Report rows or target CLI |
+| `report_values.py`, `web_report/`, `export/` | Presentation of canonical derived/source values | Independent source default resolution |
+| `conversion/fortigate_to_palo_alto/planning/` | Target capability, mapping, blocker, and target-rule decisions | Reimplementation of source transforms |
+
+## Verification
+
+Regression baselines live under `scripts/benchmarks/baselines/` and are exercised by `tests/vendors/fortigate/`:
+
+- `test_extraction_baseline.py`, `test_extraction_registry.py`
+- `test_reference_registration.py`, `test_relationship_baseline.py`, `test_relationship_dependencies.py`
+- `test_transformation_baseline.py`
+
+## Native C++ Extension
+
+The optional C++17 extension `fwmigrate.vendors.fortigate._fortigate_native` is organised under `src/fwmigrate/vendors/fortigate/native/`. See [FortiGate native C++ extension architecture](../fortigate_native.md) for layout, build manifest, and export contracts.

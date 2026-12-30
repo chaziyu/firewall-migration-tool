@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from pathlib import Path
-import shutil
 import threading
 from typing import TYPE_CHECKING, Any, Callable
 
+from fwmigrate.storage.cleanup import OwnerLock, safe_delete_path, try_acquire_owner_lock
 from fwmigrate.tsf.archive_storage import entry_path
 
 from fwmigrate.application.errors import AccessDeniedError, NotFoundError, ValidationError
@@ -30,6 +30,7 @@ class TsfSessionManager:
         self.lock = lock or threading.Lock()
         self.active_sessions: set[str] = set()
         self._session_bytes: dict[str, int] = {}
+        self._session_locks: dict[str, OwnerLock] = {}
         self._on_session_deleted = on_session_deleted
         self._on_cleanup_all = on_cleanup_all
 
@@ -70,9 +71,27 @@ class TsfSessionManager:
         return idx
 
     def mark_active(self, session_id: str, total_bytes: int = 0) -> None:
+        lock_path = self.sessions_root() / f"{session_id}.owner.lock"
+        owner_lock = try_acquire_owner_lock(lock_path)
         with self.lock:
             self.active_sessions.add(session_id)
             self._session_bytes[session_id] = total_bytes
+            if owner_lock is not None:
+                prev = self._session_locks.pop(session_id, None)
+                if prev is not None:
+                    prev.release()
+                self._session_locks[session_id] = owner_lock
+
+    def recover_orphans(self, *, max_age_hours: float = 0.0) -> int:
+        from fwmigrate.tsf.extractor import cleanup_old_sessions
+
+        with self.lock:
+            active = frozenset(self.active_sessions)
+        return cleanup_old_sessions(
+            max_age_hours=max_age_hours,
+            sessions_root=self.sessions_root(),
+            exclude_ids=active,
+        )
 
     def prune_missing_sessions(self):
         for sid in tuple(self.active_sessions):
@@ -97,25 +116,31 @@ class TsfSessionManager:
 
         self.validate_session_id(session_id)
         drop_index(session_id)
-        cleanup_session(session_id, sessions_root=self.sessions_root())
-        # Fallback: remove directly if sessions_root came from os.environ
+        root = self.sessions_root()
+        cleanup_session(session_id, sessions_root=root)
+        # Fallback: remove directly if sessions_root resolved differently
         session_dir = self.resolve_session_dir(session_id)
         if session_dir is not None and session_dir.exists():
-            shutil.rmtree(session_dir, ignore_errors=True)
+            safe_delete_path(session_dir, allowed_root=root)
         with self.lock:
             self.active_sessions.discard(session_id)
             self._session_bytes.pop(session_id, None)
+            lock = self._session_locks.pop(session_id, None)
+        if lock is not None:
+            lock.release(remove_file=True)
         if self._on_session_deleted is not None:
             self._on_session_deleted(session_id)
 
     def cleanup_all(self) -> None:
         with self.lock:
             session_ids = list(self.active_sessions)
+            locks = dict(self._session_locks)
             self.active_sessions.clear()
             self._session_bytes.clear()
+            self._session_locks.clear()
         if self._on_cleanup_all is not None:
             self._on_cleanup_all()
-        if not session_ids:
+        if not session_ids and not locks:
             return
         from fwmigrate.tsf.extractor import cleanup_session
         from fwmigrate.tsf.indexer import drop_index
@@ -124,6 +149,11 @@ class TsfSessionManager:
         for sid in session_ids:
             drop_index(sid)
             cleanup_session(sid, sessions_root=root)
+            lock = locks.pop(sid, None)
+            if lock is not None:
+                lock.release(remove_file=True)
+        for lock in locks.values():
+            lock.release(remove_file=True)
 
     def get_status(self, session_id: str) -> dict[str, Any]:
         idx = self.require_index(session_id)

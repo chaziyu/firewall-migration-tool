@@ -94,7 +94,7 @@ class SourcePreviewService:
             analysis = entry.analysis
             config = analysis.extracted.config if vendor == "fortigate" else analysis.config
             if certificates:
-                return certificate_metadata(vendor, config.certificates.certificates if vendor == "fortigate" else config.certificates)
+                return certificate_metadata(vendor, config.certificates.certificates if vendor in ("fortigate", "palo_alto") else config.certificates)
             version = analysis.extracted.source_metadata.fortios_version if vendor == "fortigate" else None
             return identity_projection(vendor, config, analysis.derived, version)
 
@@ -204,50 +204,55 @@ class SourcePreviewService:
             if vendor in {"juniper_srx", "checkpoint"}:
                 report["deferred_sections"] = report.pop("deferred_sections", {})
             else:
-                summary = report["summary"]
-                deferred_sections: dict[str, int] = {}
-                for key in deferred_keys:
-                    if key == "addresses":
-                        deferred_sections["addresses"] = summary["objects"]["addresses"]
-                    elif key == "address_groups":
-                        count = (
-                            summary["objects"].get("address_groups")
-                            if "address_groups" in summary.get("objects", {})
-                            else len(entry.analysis.extracted.config.objects.address_groups) if vendor == "fortigate"
-                            else len(entry.analysis.extracted.config.address_groups)
-                        )
-                        if count:
+                vendor_counts_fn = getattr(reporter, "deferred_section_counts", None)
+                vendor_counts = vendor_counts_fn(entry.analysis) if callable(vendor_counts_fn) else None
+                if vendor_counts is not None:
+                    report["deferred_sections"] = vendor_counts
+                else:
+                    summary = report["summary"]
+                    deferred_sections: dict[str, int] = {}
+                    for key in deferred_keys:
+                        if key == "addresses":
+                            deferred_sections["addresses"] = summary["objects"]["addresses"]
+                        elif key == "address_groups":
+                            count = (
+                                summary["objects"].get("address_groups")
+                                if "address_groups" in summary.get("objects", {})
+                                else len(entry.analysis.extracted.config.objects.address_groups) if vendor in ("fortigate", "palo_alto")
+                                else len(entry.analysis.extracted.config.address_groups)
+                            )
+                            if count:
+                                deferred_sections[key] = count
+                        elif key == "services":
+                            count = len(entry.analysis.derived.services.services)
+                            if count:
+                                deferred_sections[key] = count
+                        elif key == "unresolved_references":
+                            count = summary["unresolved_references"]
+                            if count:
+                                deferred_sections[key] = count
+                        elif key == "source_inventory":
+                            count = summary.get("records", summary.get("source_inventory_count", summary.get("backup_section_counts", {}).get("source_inventory", 0)))
+                            if count:
+                                deferred_sections["source_inventory"] = count
+                        elif key == "extraction_coverage":
+                            count = summary.get("diagnostic_coverage_count", summary.get("source_sections", summary.get("backup_section_counts", {}).get(key, 0)))
+                            if count:
+                                deferred_sections[key] = count
+                        elif key == "policies":
+                            deferred_sections["policies"] = summary["objects"]["policies"]
+                        elif key == "generated_objects" and summary.get("generated_objects"):
+                            deferred_sections[key] = summary["generated_objects"]
+                        elif count := summary.get("backup_section_counts", {}).get(key):
                             deferred_sections[key] = count
-                    elif key == "services":
-                        count = len(entry.analysis.derived.services.services)
-                        if count:
-                            deferred_sections[key] = count
-                    elif key == "unresolved_references":
-                        count = summary["unresolved_references"]
-                        if count:
-                            deferred_sections[key] = count
-                    elif key == "source_inventory":
-                        count = summary.get("records", summary.get("source_inventory_count", summary.get("backup_section_counts", {}).get("source_inventory", 0)))
-                        if count:
-                            deferred_sections["source_inventory"] = count
-                    elif key == "extraction_coverage":
-                        count = summary.get("diagnostic_coverage_count", summary.get("source_sections", summary.get("backup_section_counts", {}).get(key, 0)))
-                        if count:
-                            deferred_sections[key] = count
-                    elif key == "policies":
-                        deferred_sections["policies"] = summary["objects"]["policies"]
-                    elif key == "generated_objects" and summary.get("generated_objects"):
-                        deferred_sections[key] = summary["generated_objects"]
-                    elif count := summary.get("backup_section_counts", {}).get(key):
-                        deferred_sections[key] = count
-                if vendor in PROFILE_SECTIONS:
-                    config = entry.analysis.extracted.config if vendor == "fortigate" else entry.analysis.config
-                    for key in ("certificates", *PROFILE_SECTIONS[vendor]):
-                        count = len(fortigate_profile_collection(config, key) if vendor == "fortigate"
-                                    else getattr(config, key))
-                        if count:
-                            deferred_sections[key] = count
-                report["deferred_sections"] = deferred_sections
+                    if vendor in PROFILE_SECTIONS:
+                        config = entry.analysis.extracted.config if vendor == "fortigate" else entry.analysis.config
+                        for key in ("certificates", *PROFILE_SECTIONS[vendor]):
+                            count = len(fortigate_profile_collection(config, key) if vendor == "fortigate"
+                                        else getattr(config, key))
+                            if count:
+                                deferred_sections[key] = count
+                    report["deferred_sections"] = deferred_sections
         return {
             "success": True,
             **report,

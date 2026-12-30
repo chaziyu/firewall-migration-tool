@@ -38,13 +38,9 @@ GlobalProtect and Configuration Changes scan their respective CLI log tables on 
 
 The field interpretation follows the [PAN-OS 11.1 log help](https://docs.paloaltonetworks.com/ngfw/help/11-1/monitor/monitor-logs/log-types), [GlobalProtect field reference](https://docs.paloaltonetworks.com/pan-os/11-1/pan-os-admin/monitoring/use-syslog-for-monitoring/syslog-field-descriptions/globalprotect-log-fields) and [Config field reference](https://docs.paloaltonetworks.com/pan-os/11-1/pan-os-admin/monitoring/use-syslog-for-monitoring/syslog-field-descriptions/config-log-fields). The vendor redirects the field references to its current documentation. Syslog field definitions do not establish CLI table layout. Only recognized table headers supply fields.
 
-## Synthetic browser check
-
-From `src/frontend`, run `node tests/browser/tsfWorkflow.mjs` with `TSF_EDGE_PATH` set to the Edge executable. The script requires `playwright-core`. Set `TSF_PLAYWRIGHT_MODULE` to its installed `index.mjs` path when it is installed outside the frontend. The check starts a loopback Vite server with synthetic API responses and exercises navigation, focus, session reset, evidence, timeline and scenario views.
-
 ## TAC investigation reports
 
-For a full application check, build the frontend and run `node tests/browser/tsfLiveWorkflow.mjs` from `src/frontend` with the same Edge and Playwright settings. It starts an isolated loopback Flask server, uploads synthetic archives, tests session ownership and cleanup, opens Read Config, compares configurations and inspects downloaded report files. Set `TSF_PYTHON` to the project Python executable if it is not at `.venv/Scripts/python.exe`.
+For a live browser-to-backend integration check, build the frontend and run `node tests/browser/tsfLiveWorkflow.mjs` from `src/frontend` with `TSF_EDGE_PATH` set to the Edge executable (and `TSF_PLAYWRIGHT_MODULE` if `playwright-core` is installed outside the frontend). It starts an isolated loopback Flask server, uploads synthetic archives, verifies cross-session 403 isolation, compares configurations, checks export sanitization and binary signatures, and verifies session cleanup. Set `TSF_PYTHON` to the project Python executable if it is not at `.venv/Scripts/python.exe`.
 
 The evidence bundle exports text, Excel, Word and PDF. Enter the incident assessment, source-local period, findings and verification steps. The server re-reads selected file and line ranges from the authorized session. Reported patterns are observations and do not establish a cause.
 
@@ -55,5 +51,3 @@ Preflight verifies selected evidence before export. Each request is limited to 6
 Diagnostic exports can contain findings, filtered structured events, grouped observations or an investigation timeline. Selected evidence is exported from the evidence basket. Structured reports retain source references and source times where available. Diagnostic reports include at most 2,000 rows and disclose omissions.
 
 Run `python -m scripts.benchmarks.benchmark_tsf_investigation --mib 32 128` from the repository root with the project environment. The benchmark generates temporary synthetic archives, measures extraction, verification and rendering, samples process memory and checks session cleanup.
-
-On Windows, set `TSF_WEBVIEW2_HOST=1` when running the browser workflow to use an isolated WebView2 WinForms host. The host uses a temporary profile and loopback debugging. The process monitor reports peak working set and checks its owned processes after shutdown. Browser download checks run in Edge. Actual report file contents are checked in the API tests. This host does not validate the packaged desktop launcher.

@@ -83,23 +83,24 @@ def test_validation_links_to_unique_scoped_row_or_sheet():
 
 
 def test_pan_nat_order_is_separate_from_security_and_uses_panorama_hierarchy():
-    from fwmigrate.vendors.palo_alto.model.nat import PANNATRule
-    from fwmigrate.vendors.palo_alto.model.source import PANOSConfig
-    from fwmigrate.vendors.palo_alto.relationships.policy_order import build_nat_order
+    from fwmigrate.vendors.palo_alto.model.nat.rule import PANNATRule
+    from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
+    from fwmigrate.vendors.palo_alto.relationships.ordering import build_nat_order
     from fwmigrate.vendors.palo_alto.relationships.scopes import build_scope_hierarchy
-    from fwmigrate.vendors.palo_alto.source_model import PANScope
+    from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope
 
-    shared = PANScope(kind="shared", name="shared")
-    parent = PANScope(kind="device-group", name="parent")
-    child = PANScope(kind="device-group", name="child", parent_device_group="parent")
-    config = PANOSConfig(scopes=[shared, parent, child], nat_rules=[
+    shared = PANSourceScope(kind="shared", name="shared")
+    parent = PANSourceScope(kind="device-group", name="parent")
+    child = PANSourceScope(kind="device-group", name="child", parent_device_group="parent")
+    from fwmigrate.vendors.palo_alto.model.nat.config import PANNATConfig
+    config = PANOSConfig(scopes=[shared, parent, child], nat=PANNATConfig(rules=[
         PANNATRule(name=name, scope=scope, source_path=f"nat/{name}", source_order=order, rulebase_position=position)
         for order, (name, scope, position) in enumerate([
             ("shared-pre", shared, "pre"), ("parent-pre", parent, "pre"),
             ("child-pre", child, "pre"), ("child-post", child, "post"),
             ("parent-post", parent, "post"), ("shared-post", shared, "post"),
         ], 1)
-    ])
+    ]))
     rows = [entry for entry in build_nat_order(config, build_scope_hierarchy(config.scopes))
             if entry.target_scope == "device-group:child"]
     assert [entry.rule_name for entry in rows] == ["shared-pre", "parent-pre", "child-pre",

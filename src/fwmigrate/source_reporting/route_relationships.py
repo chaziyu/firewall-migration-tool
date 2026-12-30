@@ -122,7 +122,7 @@ def palo_alto_route_relationships(config, resolutions, topology_edges, object_id
 
     owners = []
     identity_counts = {}
-    for section, routers in (("virtual_routers", config.virtual_routers), ("logical_routers", config.logical_routers)):
+    for section, routers in (("virtual_routers", config.routing.virtual_routers), ("logical_routers", config.routing.logical_routers)):
         for ri, router in enumerate(routers):
             contexts = [(None, router)] if section == "virtual_routers" else list(enumerate(router.vrfs or ()))
             for vi, context in contexts:
@@ -144,9 +144,9 @@ def palo_alto_route_relationships(config, resolutions, topology_edges, object_id
         edges.append(_edge(object_id, "Reference coverage", "source_identity", route.name or "Static route", "ambiguous",
                            reason="Duplicate source identity prevents safe association with reference resolutions", scope=scope))
         return edges
-    interfaces = (*config.interfaces, *config.interface_units)
+    interfaces = (*config.network.interfaces, *config.network.interface_units)
     address_targets = defaultdict(list)
-    for name, items in (("addresses", config.addresses), ("address_groups", config.address_groups)):
+    for name, items in (("addresses", config.objects.addresses), ("address_groups", config.objects.address_groups)):
         for item in items:
             address_targets[item.source_path, pan_scope_key(item.scope), item.name].append(
                 dict(id=address_object_id(("palo_alto", *source_identity_key(item))), section=name)
@@ -187,7 +187,7 @@ def palo_alto_route_relationships(config, resolutions, topology_edges, object_id
                 status = "ambiguous"
         elif status == "resolved" and ref.owner_field == "nexthop":
             next_section = "virtual_routers" if route.nexthop_type == "next-vr" else "logical_routers"
-            candidates = config.virtual_routers if next_section == "virtual_routers" else config.logical_routers
+            candidates = config.routing.virtual_routers if next_section == "virtual_routers" else config.routing.logical_routers
             matches = [(i, item) for i, item in enumerate(candidates) if item.name == ref.reference_name
                        and item.source_path == ref.target_source_path and pan_scope_key(item.scope) == target_scope]
             if len(matches) == 1:

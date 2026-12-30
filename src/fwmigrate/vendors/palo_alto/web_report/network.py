@@ -6,7 +6,17 @@ from fwmigrate.source_reporting.address_presentation import address_object_id
 from fwmigrate.source_reporting.route_relationships import pan_router_id
 from fwmigrate.source_reporting.system_relationships import pan_management_id
 
+from fwmigrate.vendors.palo_alto.model.config import get_panos_collection
 from ..relationships.topology import pan_topology_object_id
+
+
+_REPORT_SECTION_TO_COLLECTION = {
+    "gp_clientless_apps": "globalprotect_clientless_apps",
+    "gp_clientless_app_groups": "globalprotect_clientless_app_groups",
+    "gp_mdms": "globalprotect_mdms",
+    "gp_app_crypto_profiles": "globalprotect_app_crypto_profiles",
+    "snmptrap_server_profiles": "snmp_trap_server_profiles",
+}
 
 
 def source_rows_with_relationships(
@@ -18,8 +28,9 @@ def source_rows_with_relationships(
     source_row,
 ) -> list[dict[str, Any]]:
     family = relationship_section_families.get(section_name)
+    collection_name = _REPORT_SECTION_TO_COLLECTION.get(section_name, section_name)
     result = []
-    for i, item in enumerate(getattr(config, section_name)):
+    for i, item in enumerate(get_panos_collection(config, collection_name)):
         row = source_row(item)
         if section_name == "management_profiles":
             row["object_id"] = pan_management_id(item)
@@ -55,14 +66,14 @@ from fwmigrate.source_reporting.route_relationships import (
 )
 
 from ..identity import source_identity
-from ..relationships.management_access import InterfaceManagementAccess
+from ..relationships.associations import InterfaceManagementAccess
 from .scopes import _scope_id
 
 
 def build_network_rows(config, analysis, source_row, scope_fields):
     interface_by_identity = {
         source_identity(item): item
-        for item in [*config.interfaces, *config.interface_units]
+        for item in [*config.network.interfaces, *config.network.interface_units]
         if item.name
     }
     topology_relationships = analysis.derived.topology_relationships
@@ -72,7 +83,7 @@ def build_network_rows(config, analysis, source_row, scope_fields):
         relationships_by_id[edge.source_id].append(edge_row)
         if edge.target_id:
             relationships_by_id[edge.target_id].append(edge_row)
-    management_access = InterfaceManagementAccess(config.management_profiles)
+    management_access = InterfaceManagementAccess(config.network.management_profiles)
 
     interface_rows: list[dict[str, Any]] = []
     interface_depths: dict[str, int] = {}
@@ -116,7 +127,7 @@ def build_network_rows(config, analysis, source_row, scope_fields):
     }
     vpn_tunnels = []
     topology_rows_by_id = {row["topology_id"]: row for row in interface_rows}
-    for item in config.ipsec_tunnels:
+    for item in config.vpn.ipsec_tunnels:
         topology = topology_by_key.get((_scope_id(item.scope), item.tunnel_interface))
         tunnel_id = pan_topology_object_id("ipsec-tunnel", item)
         binding = next(
@@ -183,7 +194,7 @@ def build_network_rows(config, analysis, source_row, scope_fields):
                 "topology_relationships": relationships_by_id.get(tunnel_id, []),
             }
         )
-    for gateway in config.globalprotect_gateways:
+    for gateway in config.vpn.globalprotect_gateways:
         gateway_id = pan_topology_object_id("globalprotect-gateway", gateway)
         gateway_edges = [
             edge for edge in topology_relationships if edge.source_id == gateway_id
@@ -239,7 +250,7 @@ def build_network_rows(config, analysis, source_row, scope_fields):
         if parent_id in topology_rows_by_id:
             topology_rows_by_id[parent_id]["topology_child_count"] += 1
     routes = []
-    for ri, router in enumerate(config.virtual_routers):
+    for ri, router in enumerate(config.routing.virtual_routers):
         for si, item in enumerate(router.static_routes or ()):
             routes.append(
                 {
@@ -257,7 +268,7 @@ def build_network_rows(config, analysis, source_row, scope_fields):
                     "vrf": None,
                 }
             )
-    for ri, router in enumerate(config.logical_routers):
+    for ri, router in enumerate(config.routing.logical_routers):
         for vi, vrf in enumerate(router.vrfs or ()):
             for si, item in enumerate(vrf.static_routes or ()):
                 routes.append(

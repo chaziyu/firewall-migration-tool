@@ -1,8 +1,9 @@
 from pathlib import Path
 
-from fwmigrate.vendors.palo_alto.native import build_derived_views, validate_panos_config
+from fwmigrate.vendors.palo_alto.pipeline import build_derived_views, validate_panos_config
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
-from fwmigrate.vendors.palo_alto.source_model import PANScope, PANSourceRecord, pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope, pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.common.source_identity import PANSourceRecord
 from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceReporter
 
 
@@ -71,7 +72,7 @@ def test_sibling_devices_do_not_leak_vsys_context_or_scope_identity():
 
 
 def test_scope_identity_prefers_serial_without_encoding_parent_hierarchy():
-    scope = PANScope(
+    scope = PANSourceScope(
         kind="vsys",
         name="vsys1",
         device_name="panorama",
@@ -94,13 +95,13 @@ def test_failed_typed_extraction_preserves_inventory_and_later_objects():
     records = {item.name: item for item in config.source_inventory}
     assert {"malformed", "valid", "later-address"} <= records.keys()
     assert records["malformed"].source_path.endswith("traffic-distribution-profile/entry")
-    assert records["malformed"].scope == config.sdwan_traffic_distribution_profiles[0].scope
+    assert records["malformed"].scope == config.network.sdwan_traffic_distribution_profiles[0].scope
     assert records["malformed"].source_order is not None
     assert records["malformed"].source_order < records["valid"].source_order < records["later-address"].source_order
     assert config.unknown_paths and any("traffic-distribution-profile/entry" in path for path in config.unknown_paths)
-    assert [item.name for item in config.sdwan_traffic_distribution_profiles] == ["valid"]
-    assert [item.name for item in config.addresses] == ["later-address"]
-    assert config.addresses[0].raw_extra["future-leaf"] == "retain-me"
+    assert [item.name for item in config.network.sdwan_traffic_distribution_profiles] == ["valid"]
+    assert [item.name for item in config.objects.addresses] == ["later-address"]
+    assert config.objects.addresses[0].raw_extra["future-leaf"] == "retain-me"
 
     issue = next(item for item in config.extraction_issues if item.source_name == "malformed")
     assert (issue.domain, issue.exception_type, issue.scope) == (

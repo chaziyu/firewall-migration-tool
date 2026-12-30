@@ -34,12 +34,12 @@ def build_target_proposals(source, derived, options, *, planning_scope='full'):
                                     "Proposed supported command baseline; device modes are not changed.")
     if planning_scope != "full":
         return FGMigrationOptions(**values), proposals
-    names = {name for zone in source.zones if in_scope(zone, scope) for name in zone.members or ()}
-    names.update(name for item in source.interface_imports if in_scope(item, scope) for name in item.interfaces or ())
-    interfaces = [item for item in (*source.interfaces, *source.interface_units)
+    names = {name for zone in source.network.zones if in_scope(zone, scope) for name in zone.members or ()}
+    names.update(name for item in source.network.interface_imports if in_scope(item, scope) for name in item.interfaces or ())
+    interfaces = [item for item in (*source.network.interfaces, *source.network.interface_units)
                   if item.scope and item.scope.device_name == scope.device_name]
     names.update(item.parent for item in interfaces if item.name in names and getattr(item, "parent", None))
-    names.update(item.name for item in source.interfaces
+    names.update(item.name for item in source.network.interfaces
                  if item.scope and item.scope.device_name == scope.device_name and getattr(item, "aggregate_group", None) in names)
     selected = sorted((item for item in interfaces if item.name in names), key=lambda item: item.name)
     assumed_layout = "ports" not in profile
@@ -101,13 +101,13 @@ def build_target_proposals(source, derived, options, *, planning_scope='full'):
         candidate = sanitized if sanitized and sanitized not in used and sanitized not in ports else allocate_plan_names([item], "interface", reserved=used | set(ports) | {"any"}, limit=15)[identity(item, "interface")]
         values["interfaces"][item.name] = propose("interfaces:" + item.name, candidate, "Proposed loopback interface name from source.")
         used.add(candidate)
-    zones = [item for item in source.zones if in_scope(item, scope) and item.network_type == "layer3"]
+    zones = [item for item in source.network.zones if in_scope(item, scope) and item.network_type == "layer3"]
     reserved = {zone.name for zone in zones if zone.name and zone.name.casefold() in {"any", "all"}}
     zone_names = allocate_plan_names(zones, "zone", reserved=used | set(ports) | reserved, limit=35)
     for zone in zones:
         if zone.name not in values["zones"]:
             values["zones"][zone.name] = propose("zones:" + zone.name, zone_names[identity(zone, "zone")], "Proposed target name from the explicit source zone.", "SOURCE")
-    routers = [r for r in source.virtual_routers if r.scope and r.scope.device_name == scope.device_name]
+    routers = [r for r in source.routing.virtual_routers if r.scope and r.scope.device_name == scope.device_name]
     if len(routers) == 1 and routers[0].name not in values["routers"]:
         values["routers"][routers[0].name] = propose("routers:" + routers[0].name, 0, "Proposed VRF 0 for the sole source virtual router; no routing domains are merged.")
     return FGMigrationOptions(**values), proposals

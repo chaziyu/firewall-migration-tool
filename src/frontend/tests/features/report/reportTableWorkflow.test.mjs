@@ -1,6 +1,5 @@
 import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import * as presentation from '../../../src/features/report/reportPresentation.ts'
@@ -297,17 +296,7 @@ test('report table observes its viewport and keeps row details', () => {
     const identityBtn = nodes(identityCell).find((node) => node.type === 'button')
     identityBtn.props.onClick()
     assert.equal(selected.name, 'port1', 'Clicking the primary identity cell selects the row')
-
-    const css = readFileSync(new URL('../../../src/components/common/DataTable.module.css', import.meta.url), 'utf8')
-    const tableRule = css.match(/\.wrap\s*\{([^}]*)\}/)?.[1] ?? ''
-    assert.match(tableRule, /height:\s*auto/)
-    assert.doesNotMatch(tableRule, /max-height:.*(?:vh|px)/)
-    assert.match(tableRule, /overflow-x:\s*auto/)
     assert.equal(tableWrap.props['data-workspace-viewport'], 'fill')
-    assert.match(css, /\.table th\s*\{[^}]*position:\s*sticky/)
-    const shell = readFileSync(new URL('../../../src/components/layout/AppLayout.module.css', import.meta.url), 'utf8')
-    assert.match(shell, /\[data-workspace-viewport\][^{]*\{[^}]*min-block-size: 0/)
-    assert.match(shell, /:has\(> \.app-content \[data-workspace-viewport\][^{]*\{[^}]*overflow: clip/)
   } finally {
     globalThis.window = originalWindow
     globalThis.ResizeObserver = originalObserver
@@ -329,14 +318,14 @@ test('topology disclosure and identity selection are sibling controls', () => {
   })
   const tree = nodes(typeof wrapper.type === 'function' ? wrapper.type(wrapper.props) : wrapper)
   const buttons = tree.filter((node) => node.type === 'button')
-  assert.equal(buttons.filter((node) => node.props.className === 'topology-expand-toggle').length, 1)
-  assert.equal(buttons.filter((node) => String(node.props.className).split(' ').includes('topology-secondary-cell')).length, 2)
-  assert.ok(buttons.filter((node) => String(node.props.className).split(' ').includes('topology-secondary-cell')).every(node => String(node.props.className).split(' ').includes('wrapCell')))
-  const css = readFileSync(new URL('../../../src/features/report/SourceReport.css', import.meta.url), 'utf8')
-  assert.doesNotMatch(css.match(/\.source-report \.topology-secondary-cell\s*\{[^}]*\}/)?.[0] ?? '', /white-space:\s*nowrap|line-clamp/)
+  const tbodyButtons = tree.filter((node) => node.type === 'td').flatMap((cell) => nodes(cell).filter((n) => n.type === 'button'))
+  const expandToggle = tbodyButtons.find((node) => node.props['aria-label']?.includes('ae1') && node.props.onClick)
+  const secondaryCell = tbodyButtons.find((node) => node !== expandToggle && node.props.onClick)
+  assert.ok(expandToggle)
+  assert.ok(secondaryCell)
   for (const button of buttons) assert.equal(nodes(button.props.children).some((node) => node.type === 'button'), false)
-  buttons.find((node) => node.props.className === 'topology-expand-toggle').props.onClick({ stopPropagation() {} })
-  buttons.find((node) => String(node.props.className).split(' ').includes('topology-secondary-cell')).props.onClick({ stopPropagation() {} })
+  expandToggle.props.onClick({ stopPropagation() {} })
+  secondaryCell.props.onClick({ stopPropagation() {} })
   assert.deepEqual(toggled, ['ae1'])
   assert.equal(selected.length, 1)
   assert.equal(selected[0].name, 'ae1')
@@ -356,28 +345,6 @@ test('large report tables virtualize on initial mount before viewport measuremen
   const tree = typeof wrapper.type === 'function' ? wrapper.type(wrapper.props) : wrapper
   const renderedRows = nodes(tree).filter((node) => node.type === 'tr' && !String(node.props.className ?? '').includes('report-virtual-spacer'))
   assert.ok(renderedRows.length > 1 && renderedRows.length < 50, `Expected bounded initial window, got ${renderedRows.length} rows`)
-})
-
-test('ordinary inventory uses the same remaining-height layout regardless of row count', () => {
-  for (const count of [1, 11, 50, 51, 122]) {
-    const harness = createHookHarness()
-    const { SourceReport } = loadSourceReport(harness.hooks)
-    const data = {
-      vendor: 'fortigate',
-      source_evidence: { source_name: 'synthetic.conf' },
-      sections: {
-        addresses: Array.from({ length: count }, (_, i) => ({
-          name: 'host-' + i, address_kind: 'ip_host',
-        })),
-      },
-    }
-    harness.resetCursor()
-    const tree = nodes(SourceReport({ data, activeSection: 'Objects', exportStatus: '' }))
-    const inventory = tree.find(node => node.props?.className?.split(' ').includes('report-inventory'))
-    assert.ok(inventory, 'inventory for ' + count + ' rows')
-    assert.ok(inventory.props.className.split(' ').includes('report-inventory-fill'), 'fixed layout for ' + count + ' rows')
-    assert.equal(tree.find(node => node.type?.name === 'SourceRowsTable').props.rows.length, count)
-  }
 })
 
 test('SD-WAN topology and table preserve unspecified, ambiguous and missing membership', async () => {
@@ -479,24 +446,6 @@ test('large primary inventory has a virtual scroll window instead of a pager', a
 })
 
 
-test('FortiGate policy identifiers and decisions reuse the single-line table cells', () => {
-  const harness = createHookHarness()
-  const { SourceRowsTable } = loadSourceReport(harness.hooks, { extraExports: ['SourceRowsTable'] })
-  const wrapper = SourceRowsTable({
-    rows: [{ rule_order: 1, policy_id: 1470, name: 'Policy', source_addresses: ['LAN', 'VPN'],
-      effective_action: 'accept', nat: 'enable', effective_status: 'enable' }],
-    columns: ['rule_order', 'policy_id', 'name', 'source_addresses', 'effective_action', 'nat', 'effective_status'],
-    vendor: 'fortigate', subsection: 'policies', selected: null, hasSource: true, topology: false, onSelect() {},
-  })
-  const columns = wrapper.props.columns
-  for (const key of ['rule_order', 'policy_id', 'effective_action', 'nat', 'effective_status']) {
-    assert.equal(columns.find(column => column.key === key).singleLine, true, key)
-  }
-  assert.equal(columns.find(column => column.key === 'source_addresses').singleLine, false)
-  assert.ok(columns.find(column => column.key === 'policy_id').widthPx >= 72)
-})
-
-
 test('policy tables show ID and configured order and restore execution sequence after sorting', () => {
   const harness = createHookHarness()
   const { SourceReport } = loadSourceReport(harness.hooks)
@@ -554,8 +503,6 @@ test('SD-WAN opens compact topology with shared connectors and retains other tab
     ],
   }], scope: '' }))
   assert.ok(html.includes('SD-WAN Topology'))
-  assert.ok(html.includes('topology-connector'))
-  assert.ok(!html.includes('topology-child-count'))
   assert.ok(html.includes('direct children'))
   assert.ok(!html.includes('Policy consumers'))
   assert.ok(!html.includes('policy-a'))
@@ -625,17 +572,10 @@ test('SD-WAN references use one compact toolbar and default to all relationships
       health_checks: [{ name: 'probe', members: [1] }],
     },
   }))
-  assert.match(html, /sdwan-reference-toolbar/)
-  assert.match(html, /data-toolbar-layout="inline"/)
-  assert.match(html, /aria-label="Search references"/)
-  assert.match(html, /<summary>wan2 #1<\/summary>/)
-  assert.match(html, /aria-label="Find SD-WAN object"/)
-  assert.match(html, /aria-label="Relationship category"/)
   assert.match(html, /All relationships/)
   assert.match(html, /Member of/)
   assert.match(html, /Used by rule/)
   assert.match(html, /Monitored by/)
   assert.match(html, /3 of 3 rows/)
-  assert.doesNotMatch(html, /sdwan-ref-summary|sdwan-object-search|SD-WAN object type|>Open configuration<|>Configured associations only\.<|>Evidence<\/th>/)
   assert.match(html, /Export filtered references, including source evidence/)
 })

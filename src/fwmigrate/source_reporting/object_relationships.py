@@ -164,10 +164,10 @@ def pan_reference_owner_id(resolution) -> str:
 
 def palo_alto_address_references(config, resolutions) -> dict[str, list[dict]]:
     """Project direct policy and NAT address edges from existing scoped resolutions."""
-    address_ids = {id(item) for item in config.addresses}
-    group_ids = {id(item) for item in config.address_groups}
+    address_ids = {id(item) for item in config.objects.addresses}
+    group_ids = {id(item) for item in config.objects.address_groups}
     targets: dict[tuple[str, str, str], list] = {}
-    objects = (*config.addresses, *config.address_groups)
+    objects = (*config.objects.addresses, *config.objects.address_groups)
     for item in objects:
         targets.setdefault((item.source_path, pan_scope_key(item.scope), item.name), []).append(item)
     output: dict[str, list[dict]] = {}
@@ -204,10 +204,10 @@ def palo_alto_address_references(config, resolutions) -> dict[str, list[dict]]:
 def palo_alto_group_references(config, resolutions) -> dict[tuple[str, str], list[dict]]:
     """Project PAN-OS group edges from its scope-aware reference resolution output."""
     by_group: dict[tuple[str, str], list[dict]] = {}
-    groups = {source_identity_key(group): group for group in config.address_groups}
-    group_ids = {id(group) for group in config.address_groups}
+    groups = {source_identity_key(group): group for group in config.objects.address_groups}
+    group_ids = {id(group) for group in config.objects.address_groups}
     targets_by_key: dict[tuple[str, str, str], list] = {}
-    objects = (*config.addresses, *config.address_groups)
+    objects = (*config.objects.addresses, *config.objects.address_groups)
     for item in objects:
         targets_by_key.setdefault((item.source_path, pan_scope_key(item.scope), item.name), []).append(item)
     for resolution in resolutions:
@@ -247,7 +247,7 @@ def source_identity_key(item) -> tuple:
 
 
 def pan_scope_key(scope) -> str:
-    from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
+    from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
 
     return pan_scope_identity(scope) if scope else "<unscoped>"
 

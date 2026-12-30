@@ -90,7 +90,7 @@ jobs:
         uses: actions/cache@v6.1.0
         with:
           path: ${{ runner.temp }}/fmt-wasm/fwmigrate_wasm_core-*.whl
-          key: wasm-core-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build/build_wasm_exts.py', 'scripts/build/build_native_exts.py', '.python-version', '.github/workflows/build-static-web.yml', 'src/fwmigrate/**/*.h', 'src/fwmigrate/**/*.hpp', 'src/fwmigrate/analysis/objects/*_native.cpp', 'src/fwmigrate/sanitization/_sanitize_native.cpp', 'src/fwmigrate/vendors/fortigate/_fortigate_native.cpp', 'src/fwmigrate/vendors/juniper_srx/_juniper_native.cpp', 'src/fwmigrate/collection/checkpoint/_checkpoint_native.cpp') }}
+          key: wasm-core-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build/build_wasm_exts.py', 'scripts/build/build_native_exts.py', '.python-version', '.github/workflows/build-static-web.yml', 'src/fwmigrate/**/*.h', 'src/fwmigrate/**/*.hpp', 'src/fwmigrate/analysis/objects/*_native.cpp', 'src/fwmigrate/sanitization/_sanitize_native.cpp', 'src/fwmigrate/vendors/fortigate/native/**/*.cpp', 'src/fwmigrate/vendors/juniper_srx/_juniper_native.cpp', 'src/fwmigrate/collection/checkpoint/_checkpoint_native.cpp') }}
 
       - name: Cross-build missing WASM extensions
         if: steps.wasm-tsf.outputs.cache-hit != 'true' || steps.wasm-excel.outputs.cache-hit != 'true' || steps.wasm-core.outputs.cache-hit != 'true'
@@ -213,7 +213,7 @@ jobs:
         uses: actions/cache@v6.1.0
         with:
           path: ${{ runner.temp }}/fmt-wasm/fwmigrate_wasm_core-*.whl
-          key: wasm-core-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build/build_wasm_exts.py', 'scripts/build/build_native_exts.py', '.python-version', '.github/workflows/build-static-web.yml', 'src/fwmigrate/**/*.h', 'src/fwmigrate/**/*.hpp', 'src/fwmigrate/analysis/objects/*_native.cpp', 'src/fwmigrate/sanitization/_sanitize_native.cpp', 'src/fwmigrate/vendors/fortigate/_fortigate_native.cpp', 'src/fwmigrate/vendors/juniper_srx/_juniper_native.cpp', 'src/fwmigrate/collection/checkpoint/_checkpoint_native.cpp') }}
+          key: wasm-core-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build/build_wasm_exts.py', 'scripts/build/build_native_exts.py', '.python-version', '.github/workflows/build-static-web.yml', 'src/fwmigrate/**/*.h', 'src/fwmigrate/**/*.hpp', 'src/fwmigrate/analysis/objects/*_native.cpp', 'src/fwmigrate/sanitization/_sanitize_native.cpp', 'src/fwmigrate/vendors/fortigate/native/**/*.cpp', 'src/fwmigrate/vendors/juniper_srx/_juniper_native.cpp', 'src/fwmigrate/collection/checkpoint/_checkpoint_native.cpp') }}
 
       - name: Cross-build missing WASM extensions
         if: steps.wasm-tsf.outputs.cache-hit != 'true' || steps.wasm-excel.outputs.cache-hit != 'true' || steps.wasm-core.outputs.cache-hit != 'true'

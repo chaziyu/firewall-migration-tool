@@ -23,9 +23,9 @@ from fwmigrate.source_reporting.address_presentation import (
 )
 from fwmigrate.source_reporting.object_relationships import palo_alto_address_references
 
-from ..address_semantics import address_report_values, classify_address
+from ..transform.objects.address import address_report_values, classify_address
 from ..identity import source_identity
-from ..relationships.address_interfaces import address_interface_associations
+from ..relationships.associations import address_interface_associations
 from .scopes import _scope_id
 
 
@@ -34,7 +34,7 @@ def build_address_rows(config, analysis, defer_details, source_row):
     address_scope_counts = defaultdict(int)
     if defer_details:
         addresses = []
-        for item in config.addresses:
+        for item in config.objects.addresses:
             address_kind_counts[classify_address(item).address_kind.value] += 1
             address_scope_counts[_scope_id(item.scope)] += 1
     else:
@@ -43,7 +43,7 @@ def build_address_rows(config, analysis, defer_details, source_row):
             config, analysis.derived.reference_resolutions
         )
         addresses = []
-        for item in config.addresses:
+        for item in config.objects.addresses:
             identity = source_identity(item)
             metadata = address_report_values(item)
             obj_id = metadata["object_id"]
@@ -69,7 +69,7 @@ def build_group_service_rows(config, analysis, source_row):
         config, analysis.derived.reference_resolutions
     )
     address_groups = []
-    for item in config.address_groups:
+    for item in config.objects.address_groups:
         edges = group_references.get((_scope_id(item.scope), item.name or ""), [])
         dynamic = item.dynamic_filter is not None
         row = source_row(item)
@@ -97,7 +97,7 @@ def build_group_service_rows(config, analysis, source_row):
         )
         address_groups.append(row)
     services = []
-    for item in config.services:
+    for item in config.objects.services:
         protocols = [(name, getattr(item, name)) for name in ("tcp", "udp", "sctp") if getattr(item, name) is not None]
         row = source_row(item)
         row["object_id"] = address_object_id(("palo_alto", *row["source_identity"]))
@@ -111,7 +111,7 @@ def build_group_service_rows(config, analysis, source_row):
         row["generated"] = False
         services.append(row)
     service_groups = []
-    for item in config.service_groups:
+    for item in config.objects.service_groups:
         row = source_row(item)
         row["generated"] = False
         row["object_id"] = address_object_id(("palo_alto", *row["source_identity"]))

@@ -16,8 +16,8 @@ def test_application_search_navigates_to_report_identity_and_finds_policy_use():
     app = categories["applications"]["rows"][0]
     assert app["navigation"] == {
         "section": "applications",
-        "id": address_object_id(("palo_alto", *source_identity(config.custom_applications[0]))),
+        "id": address_object_id(("palo_alto", *source_identity(config.objects.custom_applications[0]))),
     }
     policy = categories["policies"]["rows"][0]
     assert "application 'custom-chat'" in policy["match_reason"]
-    assert policy["navigation"]["id"] == address_object_id(("palo_alto", "policy", *source_identity(config.security_rules[0])))
+    assert policy["navigation"]["id"] == address_object_id(("palo_alto", "policy", *source_identity(config.firewall.security_rules[0])))

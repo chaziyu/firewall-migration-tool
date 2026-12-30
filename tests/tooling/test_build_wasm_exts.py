@@ -139,3 +139,35 @@ def test_remote_build_rejects_unpushed_head(monkeypatch):
     monkeypatch.setattr(prepare_wasm.subprocess, "run", lambda *_a, **_k: pytest.fail("unexpected dispatch"))
     with pytest.raises(RuntimeError, match="does not match"):
         prepare_wasm.trigger_remote_wasm_build()
+
+
+def test_stage_extension_sources_copies_local_headers_without_compiling_them(tmp_path, monkeypatch):
+    from scripts.build import build_native_exts, build_wasm_exts
+
+    repo = tmp_path / "repo"
+    hdr_dir = repo / "src/fwmigrate/vendors/fortigate/native/common"
+    src_dir = repo / "src/fwmigrate/vendors/fortigate/native/parsing"
+    hdr_dir.mkdir(parents=True)
+    src_dir.mkdir(parents=True)
+    header = hdr_dir / "python_ref.h"
+    header.write_text("#pragma once\n", encoding="utf-8")
+    cpp = src_dir / "tokenizer.cpp"
+    cpp.write_text('#include "../common/python_ref.h"\n', encoding="utf-8")
+    stage = tmp_path / "stage"
+    stage.mkdir()
+
+    monkeypatch.setattr(build_native_exts, "ROOT", repo)
+    monkeypatch.setattr(build_wasm_exts, "ROOT", repo)
+
+    extensions = build_wasm_exts.stage_extension_sources(
+        stage,
+        [("fwmigrate.vendors.fortigate._fortigate_native", (cpp,))],
+    )
+    assert extensions == [
+        (
+            "fwmigrate.vendors.fortigate._fortigate_native",
+            ["src/fwmigrate/vendors/fortigate/native/parsing/tokenizer.cpp"],
+        )
+    ]
+    assert (stage / "src/fwmigrate/vendors/fortigate/native/common/python_ref.h").is_file()
+    assert (stage / "src/fwmigrate/vendors/fortigate/native/parsing/tokenizer.cpp").is_file()

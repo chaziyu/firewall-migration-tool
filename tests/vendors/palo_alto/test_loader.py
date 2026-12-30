@@ -1,9 +1,9 @@
 import pytest
 from pathlib import Path
 
-from fwmigrate.vendors.palo_alto.native import load_pan_source as native_load_pan_source
-from fwmigrate.vendors.palo_alto.native import build_panos_config
-from fwmigrate.vendors.palo_alto.source_model import PANScope, pan_scope_identity
+from fwmigrate.vendors.palo_alto.pipeline import load_pan_source as native_load_pan_source
+from fwmigrate.vendors.palo_alto.pipeline import build_panos_config
+from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope, pan_scope_identity
 from fwmigrate.vendors.palo_alto.xml_loader import load_pan_source
 
 
@@ -11,15 +11,15 @@ PANORAMA_FIXTURE = Path(__file__).parents[2] / "fixtures" / "palo_alto" / "integ
 
 
 def test_scope_identity_qualifies_vsys_by_device_and_serial():
-    first = PANScope(kind="vsys", name="vsys1", device_name="fw-a", vsys="vsys1")
-    second = PANScope(kind="vsys", name="vsys1", device_name="fw-b", vsys="vsys1")
-    managed = PANScope(
+    first = PANSourceScope(kind="vsys", name="vsys1", device_name="fw-a", vsys="vsys1")
+    second = PANSourceScope(kind="vsys", name="vsys1", device_name="fw-b", vsys="vsys1")
+    managed = PANSourceScope(
         kind="vsys", name="vsys1", device_name="panorama", device_serial="SERIAL-1", vsys="vsys1"
     )
 
     assert pan_scope_identity(first) != pan_scope_identity(second)
     assert pan_scope_identity(managed) == "vsys:vsys1:device:SERIAL-1"
-    assert pan_scope_identity(PANScope(kind="shared", name="shared")) == "shared:shared"
+    assert pan_scope_identity(PANSourceScope(kind="shared", name="shared")) == "shared:shared"
 
 
 def test_rulebase_position_belongs_to_each_record():
@@ -85,13 +85,13 @@ def test_typed_source_models_preserve_absent_and_explicit_empty_values():
         </rules></security></rulebase></shared></config>"""
     )
 
-    absent, empty = config.addresses
+    absent, empty = config.objects.addresses
     assert absent.ip_netmask is None
     assert "ip_netmask" not in absent.explicit_fields
     assert empty.tags == []
     assert "tags" in empty.explicit_fields
-    assert config.security_rules[0].disabled == "no"
-    assert "disabled" in config.security_rules[0].explicit_fields
+    assert config.firewall.security_rules[0].disabled == "no"
+    assert "disabled" in config.firewall.security_rules[0].explicit_fields
     assert config.source_inventory
 
 
@@ -102,9 +102,9 @@ def test_typed_collections_are_authoritative_and_inventory_is_evidence():
         """<config><shared><address><entry name='a'><ip-netmask>10.0.0.1/32</ip-netmask></entry></address></shared></config>"""
     )
 
-    assert config.addresses[0].name == "a"
+    assert config.objects.addresses[0].name == "a"
     assert config.source_inventory[0].values["ip-netmask"] == "10.0.0.1/32"
-    assert config.addresses[0].source_order == config.source_inventory[0].source_order
+    assert config.objects.addresses[0].source_order == config.source_inventory[0].source_order
 
 
 def test_typed_source_keeps_malformed_names_and_nested_unmodeled_xml():
@@ -116,7 +116,7 @@ def test_typed_source_keeps_malformed_names_and_nested_unmodeled_xml():
         </address></shared></config>"""
     )
 
-    address = config.addresses[0]
+    address = config.objects.addresses[0]
     assert address.name is None
     assert address.raw_extra["future"] == {"nested": "keep"}
     assert "ip-netmask" not in address.raw_extra
@@ -127,7 +127,7 @@ def test_address_models_preserve_object_variants_and_scope():
 
     fixture = Path(__file__).parents[2] / "fixtures" / "palo_alto" / "objects.xml"
     config = build_panos_config(fixture.read_text())
-    addresses = {item.name: item for item in config.addresses if item.name}
+    addresses = {item.name: item for item in config.objects.addresses if item.name}
 
     assert addresses["IPv4-Host"].ip_netmask == "10.10.10.50/32"
     assert addresses["IPv6-Net"].ip_netmask == "2001:db8:10::/64"
@@ -155,7 +155,7 @@ def test_address_groups_preserve_static_dynamic_and_both_forms():
 
     fixture = Path(__file__).parents[2] / "fixtures" / "palo_alto" / "objects.xml"
     config = build_panos_config(fixture.read_text())
-    groups = {item.name: item for item in config.address_groups if item.name}
+    groups = {item.name: item for item in config.objects.address_groups if item.name}
 
     assert groups["Static-Group"].static_members == ["IPv4-Host"]
     assert groups["Dynamic-Group"].dynamic_filter == "'production' and 'internet-facing'"
@@ -176,7 +176,7 @@ def test_services_preserve_independent_protocol_branches_and_source_strings():
     config = build_panos_config(fixture.read_text())
     services = {
         item.name: item
-        for item in config.services
+        for item in config.objects.services
         if item.name and item.scope and item.scope.name == "vsys1"
     }
 
@@ -205,15 +205,15 @@ def test_service_groups_and_names_remain_scoped_source_references():
 
     fixture = Path(__file__).parents[2] / "fixtures" / "palo_alto" / "services.xml"
     config = build_panos_config(fixture.read_text())
-    scoped_services = [item for item in config.services if item.name == "Scoped-Service"]
-    scoped_groups = [item for item in config.service_groups if item.name == "Scoped-Group"]
+    scoped_services = [item for item in config.objects.services if item.name == "Scoped-Service"]
+    scoped_groups = [item for item in config.objects.service_groups if item.name == "Scoped-Group"]
 
     assert {item.scope.name for item in scoped_services} == {"shared", "vsys1", "vsys2"}
     assert {item.scope.name for item in scoped_groups} == {"vsys1", "vsys2"}
-    assert any(item.name == "Collision" for item in config.services)
-    assert any(item.name == "Collision" for item in config.service_groups)
-    assert config.service_groups[0].members
-    assert config.service_groups[0].members[0] in {"TCP-443", "UDP-53"}
+    assert any(item.name == "Collision" for item in config.objects.services)
+    assert any(item.name == "Collision" for item in config.objects.service_groups)
+    assert config.objects.service_groups[0].members
+    assert config.objects.service_groups[0].members[0] in {"TCP-443", "UDP-53"}
 
 
 def test_schedules_preserve_recurring_and_non_recurring_structure():
@@ -223,7 +223,7 @@ def test_schedules_preserve_recurring_and_non_recurring_structure():
     config = build_panos_config(fixture.read_text())
     schedules = {
         item.name: item
-        for item in config.schedules
+        for item in config.objects.schedules
         if item.name and item.scope and item.scope.name == "vsys1"
     }
 
@@ -255,7 +255,7 @@ def test_schedules_remain_scoped_by_source_context():
 
     fixture = Path(__file__).parents[2] / "fixtures" / "palo_alto" / "schedules.xml"
     config = build_panos_config(fixture.read_text())
-    scoped = [item for item in config.schedules if item.name == "Scoped-Schedule"]
+    scoped = [item for item in config.objects.schedules if item.name == "Scoped-Schedule"]
 
     assert {item.scope.name for item in scoped} == {"shared", "vsys1", "vsys2"}
     assert {item.recurring.daily[0] for item in scoped} == {
@@ -268,7 +268,7 @@ def test_security_rules_preserve_absent_flags_selectors_and_profiles():
 
     fixture = Path(__file__).parents[2] / "fixtures" / "palo_alto" / "policies.xml"
     config = build_panos_config(fixture.read_text())
-    rules = {item.name: item for item in config.security_rules if item.name}
+    rules = {item.name: item for item in config.firewall.security_rules if item.name}
 
     absent = rules["Absent-Flags"]
     explicit = rules["Explicit-No"]
@@ -299,7 +299,7 @@ def test_default_security_rules_remain_separate_and_incomplete_entries_stay_empt
     config = build_panos_config(fixture.read_text())
     rules = {
         (item.scope.kind if item.scope else "", item.scope.name if item.scope else "", item.name): item
-        for item in config.default_security_rules
+        for item in config.firewall.default_security_rules
     }
 
     shared = rules[("shared", "shared", "intrazone-default")]
@@ -318,7 +318,7 @@ def test_security_rules_preserve_panorama_scope_and_rulebase_position():
 
     fixture = Path(__file__).parents[2] / "fixtures" / "palo_alto" / "integrated_panorama.xml"
     config = build_panos_config(fixture.read_text())
-    rules = {item.name: item for item in config.security_rules if item.name}
+    rules = {item.name: item for item in config.firewall.security_rules if item.name}
 
     assert rules["shared-pre"].scope.kind == "shared"
     assert rules["shared-pre"].rulebase_position == "pre"
@@ -332,8 +332,8 @@ def test_interfaces_preserve_device_structure_units_and_import_evidence():
 
     fixture = Path(__file__).parents[2] / "fixtures" / "palo_alto" / "interfaces_extended.xml"
     config = build_panos_config(fixture.read_text())
-    interfaces = {item.name: item for item in config.interfaces if item.name}
-    units = {item.name: item for item in config.interface_units if item.name}
+    interfaces = {item.name: item for item in config.network.interfaces if item.name}
+    units = {item.name: item for item in config.network.interface_units if item.name}
 
     assert interfaces["ethernet1/1"].interface_family == "ethernet"
     assert interfaces["ethernet1/1"].mode == "layer3"
@@ -349,8 +349,8 @@ def test_interfaces_preserve_device_structure_units_and_import_evidence():
     assert units["ethernet1/1.10"].tag == "10"
     assert units["ethernet1/1.10"].ipv4_addresses == ["10.10.10.1/24"]
     assert units["ethernet1/2.20"].raw_extra == {"future-l2": "keep-l2"}
-    assert config.interface_imports[0].scope.name == "vsys1"
-    assert config.interface_imports[0].interfaces == ["ethernet1/1", "ethernet1/2.20"]
+    assert config.network.interface_imports[0].scope.name == "vsys1"
+    assert config.network.interface_imports[0].interfaces == ["ethernet1/1", "ethernet1/2.20"]
 
 
 def test_interfaces_preserve_integrated_firewall_scope_and_families():
@@ -358,11 +358,11 @@ def test_interfaces_preserve_integrated_firewall_scope_and_families():
 
     fixture = Path(__file__).parents[2] / "fixtures" / "palo_alto" / "integrated_firewall.xml"
     config = build_panos_config(fixture.read_text())
-    by_name = {item.name: item for item in config.interfaces if item.name}
+    by_name = {item.name: item for item in config.network.interfaces if item.name}
 
     assert by_name["ae1"].interface_family == "aggregate-ethernet"
     assert by_name["ethernet1/1"].scope.kind == "device"
-    assert config.interface_imports[0].interfaces == ["ethernet1/1", "ae1"]
+    assert config.network.interface_imports[0].interfaces == ["ethernet1/1", "ae1"]
 
 
 def test_nat_models_preserve_nested_translation_variants():
@@ -370,7 +370,7 @@ def test_nat_models_preserve_nested_translation_variants():
 
     fixture = Path(__file__).parents[2] / "fixtures" / "palo_alto" / "nat_pipeline_conformance.xml"
     config = build_panos_config(fixture.read_text())
-    rules = {item.name: item for item in config.nat_rules if item.name}
+    rules = {item.name: item for item in config.nat.rules if item.name}
 
     assert rules["dipp-pool-rule"].source_translation.translated_addresses == ["dipp-pool"]
     assert rules["dipp-interface-rule"].source_translation.interface == "ethernet1/1"
@@ -393,7 +393,7 @@ def test_routing_models_preserve_virtual_router_hierarchy():
 
     fixture = Path(__file__).parents[2] / "fixtures" / "palo_alto" / "dynamic_routing.xml"
     config = build_panos_config(fixture.read_text())
-    routers = {item.name: item for item in config.virtual_routers if item.name}
+    routers = {item.name: item for item in config.routing.virtual_routers if item.name}
 
     assert routers["vr-a"].bgp.router_id == "10.0.0.1"
     assert routers["vr-a"].bgp.local_as == "65001"
@@ -412,17 +412,17 @@ def test_routing_models_preserve_static_routes_and_logical_router_vrfs():
 
     fixture = Path(__file__).parents[2] / "fixtures" / "palo_alto" / "integrated_firewall.xml"
     config = build_panos_config(fixture.read_text())
-    router = config.virtual_routers[0]
+    router = config.routing.virtual_routers[0]
     route = router.static_routes[0]
 
     assert route.destination == "0.0.0.0/0"
     assert route.nexthop_ip_address == "192.0.2.2"
     assert route.metric == "10"
-    assert config.virtual_routers[0].interfaces == ["ethernet1/1", "ae1"]
+    assert config.routing.virtual_routers[0].interfaces == ["ethernet1/1", "ae1"]
 
     dynamic = build_panos_config((Path(__file__).parents[2] / "fixtures" / "palo_alto" / "dynamic_routing.xml").read_text())
-    assert dynamic.logical_routers[0].vrfs[0].name == "vrf-a"
-    assert dynamic.logical_routers[0].vrfs[0].routing_protocol["bgp"]["router-id"] == "10.255.0.1"
+    assert dynamic.routing.logical_routers[0].vrfs[0].name == "vrf-a"
+    assert dynamic.routing.logical_routers[0].vrfs[0].routing_protocol["bgp"]["router-id"] == "10.255.0.1"
 
 
 def test_hostname_uses_only_unambiguous_device_owned_source_path():

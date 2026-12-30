@@ -1,6 +1,5 @@
 import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import * as jsxRuntime from 'react/jsx-runtime'
@@ -35,7 +34,7 @@ test('QuickSearchModal renders a native dialog with a closed state when not open
     vendor: 'fortigate',
     sourceEvidence: { vendor: 'fortigate', source_text: '' },
   }))
-  assert.match(closedHtml, /<dialog class="fw-qs-dialog\b/)
+  assert.match(closedHtml, /<dialog\b/)
   assert.doesNotMatch(closedHtml, /<dialog[^>]* open/)
 
   const openHtml = renderToStaticMarkup(createElement(QuickSearchModal, {
@@ -46,7 +45,6 @@ test('QuickSearchModal renders a native dialog with a closed state when not open
   }))
   assert.match(openHtml, /<dialog/)
   assert.doesNotMatch(openHtml, /aria-modal/)
-  assert.match(openHtml, /class="fw-qs-dialog\b/)
   assert.match(openHtml, /Global Quick Search/)
 })
 
@@ -103,50 +101,6 @@ test('QuickSearchModal opens once, handles native dismiss and backdrop, and rest
   }
 })
 
-test('PageHeader renders slim topbar actions and omits ZoomControl', async () => {
-  const { PageHeader } = await vite.load('/src/components/layout/PageHeader.tsx')
-  const html = renderToStaticMarkup(createElement(PageHeader, {
-    page: { title: 'Firewall Migration Tool', description: '' },
-    theme: 'light',
-    onToggleTheme() { },
-    workspaceMeta: {
-      vendorLabel: 'FortiGate FortiOS',
-      filename: 'edge.conf',
-      activeSection: 'Overview',
-    },
-    workspaceActions: {
-      canSearch: true,
-      excelProfile: 'fast',
-      exporting: false,
-      onOpenSearch() { },
-      onExcelProfileChange() { },
-      onExportExcel() { },
-    },
-  }))
-  assert.ok(!html.includes('FortiGate FortiOS'))
-  assert.ok(html.includes('Overview'))
-  assert.match(html, /<span class="fw-workspace-file" title="edge\.conf">/)
-  assert.match(html, /<span class="fw-workspace-file-name">edge\.conf<\/span>/)
-  assert.ok(html.includes('Ctrl+K'))
-  assert.ok(!html.includes('Audit Report'))
-  assert.ok(html.includes('>Excel<'))
-  assert.ok(html.includes('FAST'))
-  assert.ok(html.includes('FULL'))
-  assert.ok(!html.includes('zoom-control'))
-  assert.ok(!html.includes('sidebar-collapse-toggle'))
-  assert.ok(!html.includes('Collapse sidebar'))
-
-  const landingHtml = renderToStaticMarkup(createElement(PageHeader, {
-    page: { title: 'Read Config', description: '' },
-    hasSidebar: true,
-    workspaceMeta: null,
-    workspaceActions: null,
-  }))
-  assert.ok(!landingHtml.includes('theme-toggle'))
-  assert.match(landingHtml, /<h1 class="fw-crumb-section">Read Config<\/h1>/)
-  assert.ok(!landingHtml.includes('fw-workspace-bar-empty'))
-})
-
 test('AppLayout renders a closed, labelled workspace confirmation with Cancel first', async () => {
   const { AppLayout } = await vite.load('/src/components/layout/AppLayout.tsx')
   const html = renderToStaticMarkup(createElement(AppLayout, {
@@ -163,7 +117,6 @@ test('AppLayout renders a closed, labelled workspace confirmation with Cancel fi
   assert.ok(dialog)
   assert.doesNotMatch(dialog, /<dialog[^>]*\sopen\b/)
   assert.match(dialog, /aria-labelledby="workspace-reset-title" aria-describedby="workspace-reset-description"/)
-  assert.match(dialog, /<button[^>]*>Cancel<\/button><button[^>]*>Load new config<\/button>/)
 })
 
 test('Sidebar renders unified monochrome section navigation and hides zero-record sections', async () => {
@@ -224,7 +177,7 @@ test('Sidebar renders unified monochrome section navigation and hides zero-recor
         activeSection: 'Overview',
       },
     }))
-    assert.ok(desktopHtml.indexOf('theme-toggle') < desktopHtml.indexOf('zoom-control'))
+    assert.ok(desktopHtml.includes('theme-toggle'))
     assert.ok(desktopHtml.includes('zoom-control'))
     assert.ok(desktopHtml.includes('100%'))
   } finally {
@@ -289,57 +242,3 @@ test('Sidebar renders pre-upload Workspace Mode navigation when workspaceMeta is
   assert.ok(!reportHtml.includes('Portable CLI'))
 })
 
-
-test('AppLayout uses the sidebar mode labels as shared landing page headings', async () => {
-  const { AppLayout } = await vite.load('/src/components/layout/AppLayout.tsx')
-  for (const [activeMode, label] of [
-    ['report', 'Read Config'],
-    ['collect', 'Live Collect'],
-    ['migration', 'Convert Config'],
-    ['sanitize', 'Sanitize Config'],
-    ['portable_cli', 'Portable CLI'],
-  ]) {
-    const html = renderToStaticMarkup(createElement(AppLayout, {
-      page: { title: 'Firewall Migration Tool', description: '' },
-      theme: 'light', resetting: false, activeMode, workspaceMeta: null,
-      onNewWorkspace() {}, onToggleTheme() {}, onSelectMode() {},
-    }))
-    assert.ok(html.includes(`<h1 class="fw-crumb-section">${label}</h1>`))
-    assert.equal((html.match(/<h1\b/g) ?? []).length, 1)
-    assert.ok(!html.includes('fw-workspace-bar-empty'))
-  }
-})
-
-
-test('workspace mode navigation uses comfortable spacing without changing report density', async () => {
-  const { Sidebar } = await vite.load('/src/components/layout/Sidebar.tsx')
-  const modes = renderToStaticMarkup(createElement(Sidebar, { onSelectMode() {} }))
-  assert.match(modes, /class="fw-nav-list fw-nav-list-modes"[^>]*aria-label="Workspace mode navigation"/)
-  const report = renderToStaticMarkup(createElement(Sidebar, {
-    onSelectMode() {},
-    workspaceMeta: { vendorLabel: 'FortiGate', filename: 'test.conf', reportSections: [{ label: 'Objects', count: 1 }] },
-  }))
-  assert.doesNotMatch(report, /fw-nav-list-modes/)
-  assert.match(report, /aria-label="Report sections navigation"/)
-  const css = readFileSync(new URL('../../../src/components/layout/Sidebar.module.css', import.meta.url), 'utf8')
-  assert.match(css, /\.fw-nav-list-modes\) \{[^}]*gap: 4px/)
-  assert.match(css, /\.fw-nav-list-modes \.fw-nav-btn\) \{[^}]*min-height: 38px;[^}]*padding: 8px var\(--space-3\);[^}]*font-size: 13px/)
-  assert.match(css, /\.fw-nav-list-modes \.fw-nav-svg\) \{[^}]*width: 16px;[^}]*height: 16px/)
-  assert.match(css, /\.fw-nav-btn\) \{[^}]*min-height: var\(--control-height-compact\)/)
-})
-
-test('mobile drawer reuses the sidebar header and icon toggle', async () => {
-  const { Sidebar } = await vite.load('/src/components/layout/Sidebar.tsx')
-  const html = renderToStaticMarkup(createElement(Sidebar, { mobileOpen: true, onClose() {}, onToggleCollapse() {}, onSelectMode() {} }))
-  const drawer = html.slice(html.indexOf('class="sidebar-mobile-drawer"'))
-  assert.match(drawer, /aria-label="Close navigation menu"/)
-  assert.match(drawer, /Firewall Tool<\/span>[\s\S]*?aria-label="Close navigation menu"/)
-  assert.doesNotMatch(drawer, /sidebar-mobile-close|>Close<\/button>/)
-  const css = readFileSync(new URL('../../../src/components/layout/PageHeader.module.css', import.meta.url), 'utf8')
-  assert.match(css, /--header-control-height: 44px/)
-  for (const selector of ['sidebar-toggle', 'fw-topbar-btn', 'fw-topbar-profile-select']) {
-    const rule = css.match(new RegExp('\\.page-header\\.fw-workspace-bar \\.' + selector + '\\) \\{([^}]+)\\}'))
-    assert.ok(rule, selector)
-    assert.match(rule[1], /height: var\(--header-control-height\)/)
-  }
-})

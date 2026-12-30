@@ -1,0 +1,2692 @@
+{
+  "cases": {
+    "identity_authentication_full.conf": {
+      "conversion": {
+        "commands": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "plan": "d0b75804d46aa88d5132cecc419897981945f61db441a02af2852504154678b8",
+        "report": "29a43063432d6c064ced46394ca0f85cee52ac661daded3113659f33338e1ea0"
+      },
+      "deferred_no_commands": "bd5a539ed87c827ae44872294169f7deef98ccc9a97b5fa41ba7a4a65e86056d",
+      "deferred_web": "bd5a539ed87c827ae44872294169f7deef98ccc9a97b5fa41ba7a4a65e86056d",
+      "detail_web": {
+        "address_groups": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "addresses": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "antivirus_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "application_lists": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "certificates": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "dlp_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "dnsfilter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "emailfilter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "file_filter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "ips_sensors": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "policies": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "profile_groups": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "proxy_policies": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "services": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "source_inventory": "06e6d452d04521ca69d565fed32841e2260d98ceef0d26f045ba3deef6a7a787",
+        "source_inventory:no_commands": "64beb7393f309008f8a829598eddc00db11fea3b75a0f205fae1a1e1dcfd8435",
+        "ssl_ssh_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "voip_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "waf_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "webfilter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655"
+      },
+      "excel": {
+        "fast": {
+          "sheet_count": 8,
+          "sheet_order": [
+            "Summary",
+            "Config Findings",
+            "Review Summary",
+            "Address Analysis",
+            "Local Users",
+            "User Groups",
+            "Remote Group Matches",
+            "FSSO Groups"
+          ],
+          "sheets": [
+            {
+              "cell_fingerprint": "46189aa56043056d0b82361e0845444a3e495633a93a83134733881f8537cf84",
+              "dimensions": "A1:D101",
+              "header_count": 4,
+              "name": "Summary",
+              "populated_cells": 357
+            },
+            {
+              "cell_fingerprint": "1ec5fc2ab126829478298e526aa31b77db801419d441855cd6b02a7eab48fe9b",
+              "dimensions": "A1:H4",
+              "header_count": 8,
+              "name": "Config Findings",
+              "populated_cells": 18
+            },
+            {
+              "cell_fingerprint": "2c4727d95e171435063f030fa03af1210b23b99dac34812de0e7051c73cb4540",
+              "dimensions": "A1:J4",
+              "header_count": 10,
+              "name": "Review Summary",
+              "populated_cells": 22
+            },
+            {
+              "cell_fingerprint": "1c5725283606bd5734ce2a60d688f1060d49673de8b259e9eedc06dbc327d9d1",
+              "dimensions": "A1:H4",
+              "header_count": 8,
+              "name": "Address Analysis",
+              "populated_cells": 14
+            },
+            {
+              "cell_fingerprint": "27e1fbaebd2bd755ad4689354d970c46e1bc978272757116cbbcbb238eb02cfa",
+              "dimensions": "A1:G5",
+              "header_count": 7,
+              "name": "Local Users",
+              "populated_cells": 23
+            },
+            {
+              "cell_fingerprint": "f06f3d9c054ef2333fe2c70f891d09ba0ab361c242e3d3f94e6e31beed10aadd",
+              "dimensions": "A1:F8",
+              "header_count": 6,
+              "name": "User Groups",
+              "populated_cells": 34
+            },
+            {
+              "cell_fingerprint": "b258cf3e151477b36923c2636dfe80360b3488215fb6bff244597703859a6a23",
+              "dimensions": "A1:F4",
+              "header_count": 6,
+              "name": "Remote Group Matches",
+              "populated_cells": 14
+            },
+            {
+              "cell_fingerprint": "cd9501c2a5e9d9800fcb93c0a1dd750058378feda6754d86f5bf56747a56548f",
+              "dimensions": "A1:G4",
+              "header_count": 7,
+              "name": "FSSO Groups",
+              "populated_cells": 16
+            }
+          ]
+        },
+        "full": {
+          "sheet_count": 12,
+          "sheet_order": [
+            "Summary",
+            "Config Findings",
+            "Review Summary",
+            "Address Analysis",
+            "Local Users",
+            "User Groups",
+            "Remote Group Matches",
+            "FSSO Groups",
+            "Source Inventory",
+            "Extraction Coverage",
+            "Diagnostic Coverage",
+            "Diagnostic Inventory"
+          ],
+          "sheets": [
+            {
+              "cell_fingerprint": "c5534b0df5bd5a6e7b5ff650ba43053e48563b1e517b497ead4ef128c65fcd1c",
+              "dimensions": "A1:D105",
+              "header_count": 4,
+              "name": "Summary",
+              "populated_cells": 373
+            },
+            {
+              "cell_fingerprint": "d31ddc7616ee9e16eaa235ea939b42f21d6e199301ce30548fd3e6fac0fb71ef",
+              "dimensions": "A1:H4",
+              "header_count": 8,
+              "name": "Config Findings",
+              "populated_cells": 19
+            },
+            {
+              "cell_fingerprint": "008185a939c7a18c5db48e866e8b351f20e35914ec0b559d7ff5d0af54490f62",
+              "dimensions": "A1:J4",
+              "header_count": 10,
+              "name": "Review Summary",
+              "populated_cells": 23
+            },
+            {
+              "cell_fingerprint": "9745cff2c937c443dc77e036f79ff7aa16e3bdd21e5d6fcdc62d06090dba5451",
+              "dimensions": "A1:H4",
+              "header_count": 8,
+              "name": "Address Analysis",
+              "populated_cells": 14
+            },
+            {
+              "cell_fingerprint": "8a849564acb4187f34d81f0721d9d952c28ba0aefb7d0f5ee34558507f6022db",
+              "dimensions": "A1:G5",
+              "header_count": 7,
+              "name": "Local Users",
+              "populated_cells": 24
+            },
+            {
+              "cell_fingerprint": "92625269fc1ed1ea2b5476ca482e489509e97bb748b37d42c3e3fcc18823feb7",
+              "dimensions": "A1:F8",
+              "header_count": 6,
+              "name": "User Groups",
+              "populated_cells": 35
+            },
+            {
+              "cell_fingerprint": "044412b2d6b3f3a399271f05c52274dc0a2d946a3190e96ac72536f2b55fcb6e",
+              "dimensions": "A1:F4",
+              "header_count": 6,
+              "name": "Remote Group Matches",
+              "populated_cells": 15
+            },
+            {
+              "cell_fingerprint": "f382a79cacf025cbc17e31e567cdf722712058308cc7a7579cbe17eca1fef048",
+              "dimensions": "A1:G4",
+              "header_count": 7,
+              "name": "FSSO Groups",
+              "populated_cells": 17
+            },
+            {
+              "cell_fingerprint": "42d3a7a0c256bcaa5b1bb7578f205eed9d9475071a6308264a219b62c156c751",
+              "dimensions": "A1:P25",
+              "header_count": 16,
+              "name": "Source Inventory",
+              "populated_cells": 351
+            },
+            {
+              "cell_fingerprint": "fc2ff1c6bf14d336b1e3587e5e6097a144601a6ed81d8da237badab8b683150b",
+              "dimensions": "A1:M13",
+              "header_count": 13,
+              "name": "Extraction Coverage",
+              "populated_cells": 146
+            },
+            {
+              "cell_fingerprint": "c5bbc466a167cb02215fd458dc7bd9c142a3fa4834bc95f8a35945b79d71fb9e",
+              "dimensions": "A1:R13",
+              "header_count": 18,
+              "name": "Diagnostic Coverage",
+              "populated_cells": 110
+            },
+            {
+              "cell_fingerprint": "dec00ac2516aa8b4d8d9271db6f27a8aeaab13127a45274278adda0446d649ed",
+              "dimensions": "A1:K18",
+              "header_count": 11,
+              "name": "Diagnostic Inventory",
+              "populated_cells": 118
+            }
+          ]
+        }
+      },
+      "full_web": "e792d905f5c5b18ce3a53b2d4ffb8891343aa4262b16cd60e3701574c4c94072",
+      "source_sha256": "991526186367282635b5a534aaca21f3bb1603790f847278c8d960246da3be2c",
+      "validation": {
+        "errors": 0,
+        "issue_count": 1,
+        "issues_fingerprint": "a24a8455a6dd8af36d8c2e9ef60f9295104733febf180d52b0d187913713f83d",
+        "warnings": 1
+      }
+    },
+    "multi_vendor_explicit.conf": {
+      "conversion": {
+        "commands": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "plan": "955b3c31176f2d4dd4d8ef2b43522d60372a703ca85febd8bf0f245621c96599",
+        "report": "9ca347e39ec3dc20c42d3895dff7e10043b289510c6da2946b62029dd7e4e953"
+      },
+      "deferred_no_commands": "f7936720748a5f7e4ff655c76abe037510831c6db87ae155120e60db1183ae28",
+      "deferred_web": "f7936720748a5f7e4ff655c76abe037510831c6db87ae155120e60db1183ae28",
+      "detail_web": {
+        "address_groups": "d4827ef1826f8b14e1a0633dac9dc1ac7080bdbb53c08000593331fd6e67a404",
+        "addresses": "3d24211ffc7ee5fc6e273e8eb505b7bfe96bc292a10579718ca01b146786ae60",
+        "antivirus_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "application_lists": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "certificates": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "dlp_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "dnsfilter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "emailfilter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "file_filter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "ips_sensors": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "policies": "13b1849de665978ebc88a76bac092fb8b5fe92cafb2a277d59cda81fde2763b9",
+        "profile_groups": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "proxy_policies": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "services": "26a8761d60409059e38b1baef2f11b354bef9500feeb6ac0be0aab9049b186b5",
+        "source_inventory": "36696ba7e26113f8c5d53895a80e5527ad9a950fcd414b4afab052be7af9108a",
+        "source_inventory:no_commands": "b317e34763fb7262a4295f06ba2bfc2a111ebfadb52f8eb426a7aa9e1c5f7af5",
+        "ssl_ssh_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "voip_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "waf_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "webfilter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655"
+      },
+      "excel": {
+        "fast": {
+          "sheet_count": 18,
+          "sheet_order": [
+            "Summary",
+            "Config Findings",
+            "Review Summary",
+            "Security Findings",
+            "Object Hygiene",
+            "Policy Hygiene",
+            "Address Analysis",
+            "Policies",
+            "Addresses",
+            "Address Groups",
+            "Services",
+            "Service Groups",
+            "Derived Service Expansions",
+            "One-Time Schedules",
+            "Recurring Schedules",
+            "Interfaces",
+            "Zones",
+            "Static Routes"
+          ],
+          "sheets": [
+            {
+              "cell_fingerprint": "f97d179bde4500c1cad445d0d3fae39b59018e9b8891851ffc05626f54792b1a",
+              "dimensions": "A1:D99",
+              "header_count": 4,
+              "name": "Summary",
+              "populated_cells": 349
+            },
+            {
+              "cell_fingerprint": "971f81581cd42a73b5b68a2d58d6eb15c8dc637e1714d2729407c1d076745e08",
+              "dimensions": "A1:H3",
+              "header_count": 8,
+              "name": "Config Findings",
+              "populated_cells": 10
+            },
+            {
+              "cell_fingerprint": "6f489c549fbcef85f23419c3b6156a589973731475436269894b018f5e9f3b8e",
+              "dimensions": "A1:J3",
+              "header_count": 10,
+              "name": "Review Summary",
+              "populated_cells": 12
+            },
+            {
+              "cell_fingerprint": "54c3de93a590c6ffc9dfd403260c6a04f92c6347cdfb93ba18421ada8138b712",
+              "dimensions": "A1:D5",
+              "header_count": 4,
+              "name": "Security Findings",
+              "populated_cells": 15
+            },
+            {
+              "cell_fingerprint": "aa6826f0c0e47bd1f8e503fc427e857834e19269293bcc42c50b46dbd20a21ed",
+              "dimensions": "A1:E5",
+              "header_count": 5,
+              "name": "Object Hygiene",
+              "populated_cells": 18
+            },
+            {
+              "cell_fingerprint": "141228b03bb9edb9202577d202139ec450a36f35ad0305f3cd35f9de4cd87f1f",
+              "dimensions": "A1:D4",
+              "header_count": 4,
+              "name": "Policy Hygiene",
+              "populated_cells": 11
+            },
+            {
+              "cell_fingerprint": "be7562044846e37063937683ffc981757c8a7721f5e482b5f3e672f70f2a146a",
+              "dimensions": "A1:H4",
+              "header_count": 8,
+              "name": "Address Analysis",
+              "populated_cells": 14
+            },
+            {
+              "cell_fingerprint": "0fe2850a1a9be31a0e274508edff9334449afc91578fb73d587872045644703a",
+              "dimensions": "A1:V5",
+              "header_count": 22,
+              "name": "Policies",
+              "populated_cells": 68
+            },
+            {
+              "cell_fingerprint": "0b914a6a20ec82c0342b0169b04a697b476d5cd996aab2ccd7fc38f52c5c8aed",
+              "dimensions": "A1:P7",
+              "header_count": 16,
+              "name": "Addresses",
+              "populated_cells": 76
+            },
+            {
+              "cell_fingerprint": "6cac5e609cc81bfdcd05a6ca622b986bab84158ec8af0bb0f80f681c2b634ea5",
+              "dimensions": "A1:F4",
+              "header_count": 6,
+              "name": "Address Groups",
+              "populated_cells": 14
+            },
+            {
+              "cell_fingerprint": "ac5d0e3cd9e9632a9a87bafb8df11edcb4460944b2b9cd9bc1f07e694bd7f967",
+              "dimensions": "A1:G5",
+              "header_count": 7,
+              "name": "Services",
+              "populated_cells": 19
+            },
+            {
+              "cell_fingerprint": "39c84dcc931740f5f859ac3d4707dd8b0197c5a51f3871189089a7f2202748e2",
+              "dimensions": "A1:E4",
+              "header_count": 5,
+              "name": "Service Groups",
+              "populated_cells": 12
+            },
+            {
+              "cell_fingerprint": "8b11fa1a14dbdb6cad06765d1bcbc03a6dce65e02ff55150599e4967c2714217",
+              "dimensions": "A1:J6",
+              "header_count": 10,
+              "name": "Derived Service Expansions",
+              "populated_cells": 37
+            },
+            {
+              "cell_fingerprint": "8d61ecf931f44a3d0f670df104647b21fc4902a69b9cab212c7c619e2e585a6a",
+              "dimensions": "A1:F4",
+              "header_count": 6,
+              "name": "One-Time Schedules",
+              "populated_cells": 14
+            },
+            {
+              "cell_fingerprint": "653f4f344336a9db84e315c4c30d0a231ac97f06a82ab4b8a111e08cfae5ff39",
+              "dimensions": "A1:G4",
+              "header_count": 7,
+              "name": "Recurring Schedules",
+              "populated_cells": 16
+            },
+            {
+              "cell_fingerprint": "d1de24332af85628b4b80272f0aa3b24e299147a90f276e681e3974405aaa1ce",
+              "dimensions": "A1:P6",
+              "header_count": 16,
+              "name": "Interfaces",
+              "populated_cells": 58
+            },
+            {
+              "cell_fingerprint": "5908e3dc9e890f0e8fab7eda20203c757d3dd3e7b28f50c258bc23c8d615842a",
+              "dimensions": "A1:E5",
+              "header_count": 5,
+              "name": "Zones",
+              "populated_cells": 16
+            },
+            {
+              "cell_fingerprint": "2cb4ae98c59cb0fd35458d609fb39d81d606a02bbd0c25f71a9e08eb81ab3394",
+              "dimensions": "A1:J5",
+              "header_count": 10,
+              "name": "Static Routes",
+              "populated_cells": 32
+            }
+          ]
+        },
+        "full": {
+          "sheet_count": 22,
+          "sheet_order": [
+            "Summary",
+            "Config Findings",
+            "Review Summary",
+            "Security Findings",
+            "Object Hygiene",
+            "Policy Hygiene",
+            "Address Analysis",
+            "Policies",
+            "Addresses",
+            "Address Groups",
+            "Services",
+            "Service Groups",
+            "Derived Service Expansions",
+            "One-Time Schedules",
+            "Recurring Schedules",
+            "Interfaces",
+            "Zones",
+            "Static Routes",
+            "Source Inventory",
+            "Extraction Coverage",
+            "Diagnostic Coverage",
+            "Diagnostic Inventory"
+          ],
+          "sheets": [
+            {
+              "cell_fingerprint": "b85fc6a23e54c93bc73f760c52f66251ca2a722ff0edf10e3787359c80605d00",
+              "dimensions": "A1:D103",
+              "header_count": 4,
+              "name": "Summary",
+              "populated_cells": 365
+            },
+            {
+              "cell_fingerprint": "9411c89eb86d2cd1cbf1dc039a82089d53423a853aa28e5deab104e89c0082ec",
+              "dimensions": "A1:H3",
+              "header_count": 8,
+              "name": "Config Findings",
+              "populated_cells": 11
+            },
+            {
+              "cell_fingerprint": "bbcae5385952488e7e579e946a87220b1911ad784cc30f50d5678216b04b7484",
+              "dimensions": "A1:J3",
+              "header_count": 10,
+              "name": "Review Summary",
+              "populated_cells": 13
+            },
+            {
+              "cell_fingerprint": "7dc4ae2a0e9abfe6eb401ea004d931cda0a5c3ea9b88d762639acedf16ffee96",
+              "dimensions": "A1:D5",
+              "header_count": 4,
+              "name": "Security Findings",
+              "populated_cells": 15
+            },
+            {
+              "cell_fingerprint": "83783777c5ac99430b338f3befe02df9c3e9dd690b0655d51f1966630462aa05",
+              "dimensions": "A1:E5",
+              "header_count": 5,
+              "name": "Object Hygiene",
+              "populated_cells": 18
+            },
+            {
+              "cell_fingerprint": "37176f92db0a3626b75f02e5ed33b5f1a16c1e8c520f2c07def8c05d0761b59f",
+              "dimensions": "A1:D4",
+              "header_count": 4,
+              "name": "Policy Hygiene",
+              "populated_cells": 11
+            },
+            {
+              "cell_fingerprint": "2c930780ec60dfaabdb6ddbfdafedec7ec92237b7c3cb23f8a542d35bdd8deb9",
+              "dimensions": "A1:H4",
+              "header_count": 8,
+              "name": "Address Analysis",
+              "populated_cells": 14
+            },
+            {
+              "cell_fingerprint": "51ab978151c234df1694d8b83c04678867cdc132c8fb7cfc1f50ad1d63a0f5d3",
+              "dimensions": "A1:V5",
+              "header_count": 22,
+              "name": "Policies",
+              "populated_cells": 69
+            },
+            {
+              "cell_fingerprint": "2830297bf8b909edf79307f02aeac61c63e92106974b6e8c790ec2e0cc8dd929",
+              "dimensions": "A1:P7",
+              "header_count": 16,
+              "name": "Addresses",
+              "populated_cells": 77
+            },
+            {
+              "cell_fingerprint": "d6b4e5806cde0543f5cbb0c6bf409282a758fe1a9a70d0dabcb2177ea35a63d1",
+              "dimensions": "A1:F4",
+              "header_count": 6,
+              "name": "Address Groups",
+              "populated_cells": 15
+            },
+            {
+              "cell_fingerprint": "0e789e69eea5f808f591a08ffd488a59e363c3caf94ff706a74e1fd34e567a7b",
+              "dimensions": "A1:G5",
+              "header_count": 7,
+              "name": "Services",
+              "populated_cells": 20
+            },
+            {
+              "cell_fingerprint": "8d7c953d107aa723d017dda1756fd243afb9136dc617eada806d58271c1ff031",
+              "dimensions": "A1:E4",
+              "header_count": 5,
+              "name": "Service Groups",
+              "populated_cells": 13
+            },
+            {
+              "cell_fingerprint": "4e4b3e018783c7a9179515c101a31026355a9886d8e10ba4432d39e04b0a2a00",
+              "dimensions": "A1:J6",
+              "header_count": 10,
+              "name": "Derived Service Expansions",
+              "populated_cells": 38
+            },
+            {
+              "cell_fingerprint": "fb07cbd80b8793daf91a0063c0fee86b9754a4dcd315f6628961d030034d845f",
+              "dimensions": "A1:F4",
+              "header_count": 6,
+              "name": "One-Time Schedules",
+              "populated_cells": 15
+            },
+            {
+              "cell_fingerprint": "c88805789135008b7c0551653ff7d744f66638d8df7615b648b96f6fcad9b6d5",
+              "dimensions": "A1:G4",
+              "header_count": 7,
+              "name": "Recurring Schedules",
+              "populated_cells": 17
+            },
+            {
+              "cell_fingerprint": "10ffca56d4fe4dca682246a84b35da3c840e317d1d44c00266eccd8ca8f8ddcd",
+              "dimensions": "A1:P6",
+              "header_count": 16,
+              "name": "Interfaces",
+              "populated_cells": 59
+            },
+            {
+              "cell_fingerprint": "e0bea466a4a892f106e774d8bcd7ba11e8c3aa7e7f9ee3e335bc68bb961b6dd9",
+              "dimensions": "A1:E5",
+              "header_count": 5,
+              "name": "Zones",
+              "populated_cells": 17
+            },
+            {
+              "cell_fingerprint": "622caa2c01803c18f03ad2a22b07501c5a61f10ce216d3b6bafb7e790ff6f882",
+              "dimensions": "A1:J5",
+              "header_count": 10,
+              "name": "Static Routes",
+              "populated_cells": 33
+            },
+            {
+              "cell_fingerprint": "a14fdea5bbf5e2a82b01cff8ef8ac21008a495489c7e29ac75944b1f04665bb3",
+              "dimensions": "A1:P78",
+              "header_count": 16,
+              "name": "Source Inventory",
+              "populated_cells": 1144
+            },
+            {
+              "cell_fingerprint": "74126a4632f02deece4786a5e09791eb85d8b86b95ba1385b77285b375ffc85d",
+              "dimensions": "A1:M13",
+              "header_count": 13,
+              "name": "Extraction Coverage",
+              "populated_cells": 146
+            },
+            {
+              "cell_fingerprint": "c8673545aed7dbb866ae4377dc0ee3d9a895e52063f22c676b02d96abd8834f3",
+              "dimensions": "A1:R13",
+              "header_count": 18,
+              "name": "Diagnostic Coverage",
+              "populated_cells": 110
+            },
+            {
+              "cell_fingerprint": "93f861687ca28bd9978810367713cfad250f886c3aca369262be2545e6c0f68b",
+              "dimensions": "A1:K22",
+              "header_count": 11,
+              "name": "Diagnostic Inventory",
+              "populated_cells": 146
+            }
+          ]
+        }
+      },
+      "full_web": "4018fc2eacd66aae6ecc83fe7abaae0b5e7aff90419d0b50b8852d08c4f97cf5",
+      "source_sha256": "5bc255860e2ad025b0ea03aa1ed06650037398fc908e61c85d62ace3fa684843",
+      "validation": {
+        "errors": 0,
+        "issue_count": 0,
+        "issues_fingerprint": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "warnings": 0
+      }
+    },
+    "p0_edge_cases.conf": {
+      "conversion": {
+        "commands": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "plan": "a37aa675f5ae9e5fa9a281d913280798197375810c24c67c62b3093e48529bcf",
+        "report": "965b76ccdaf3a31ccb9c050f5224b2ca384a31bd7a74853f504916b02a13162b"
+      },
+      "deferred_no_commands": "d1863ccd9a826cd76d869330d74f15478af75bfbe86fbac67f3945b762442411",
+      "deferred_web": "d1863ccd9a826cd76d869330d74f15478af75bfbe86fbac67f3945b762442411",
+      "detail_web": {
+        "address_groups": "9a7db1a9ca2beea819677d14c1dd41c8e81ff9759f5d4c899f97185e27b3ab36",
+        "addresses": "d52097ff7de41a0d8982ba896c3ff5aad4f06dc09c9d157d880480c43415b77c",
+        "antivirus_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "application_lists": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "certificates": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "dlp_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "dnsfilter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "emailfilter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "file_filter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "ips_sensors": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "policies": "fddacd81d62333ff091ec083ec7fb74aed9d888ba76b873cec7985c922ff12db",
+        "profile_groups": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "proxy_policies": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "services": "e2eb13360d25f3aaa25c1bdb662615d85ce3d9ddd2d2b37ec0e5a00bd0268496",
+        "source_inventory": "1557a8d838e3ac7b3bf4658448fdd67dee4e7b8dfd095943e733494426ee54eb",
+        "source_inventory:no_commands": "d16cd0a00b9cb6f56c12dfe86dd03f89b96586b83636ca2506545af9a6162603",
+        "ssl_ssh_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "voip_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "waf_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "webfilter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655"
+      },
+      "excel": {
+        "fast": {
+          "sheet_count": 17,
+          "sheet_order": [
+            "Summary",
+            "Config Findings",
+            "Review Summary",
+            "Security Findings",
+            "Object Hygiene",
+            "Address Analysis",
+            "Policies",
+            "Central SNAT",
+            "IP Pools",
+            "Addresses",
+            "Address Groups",
+            "Services",
+            "Derived Service Expansions",
+            "Interfaces",
+            "VDOM Operating Settings",
+            "Unresolved References",
+            "Unsupported Source"
+          ],
+          "sheets": [
+            {
+              "cell_fingerprint": "1f5ab9ff38663c641adacf1d4583b345d4fa46997ef8888b707780d9106ac5af",
+              "dimensions": "A1:D100",
+              "header_count": 4,
+              "name": "Summary",
+              "populated_cells": 355
+            },
+            {
+              "cell_fingerprint": "693b1113a226e9f5a8edc226394e2e97619492fc7db9c0144165a3632ab4b970",
+              "dimensions": "A1:H6",
+              "header_count": 8,
+              "name": "Config Findings",
+              "populated_cells": 34
+            },
+            {
+              "cell_fingerprint": "8e746e2c38b1eb7f74f73526ae15c861574ee8c70017d4a41b404257e328f83a",
+              "dimensions": "A1:J6",
+              "header_count": 10,
+              "name": "Review Summary",
+              "populated_cells": 42
+            },
+            {
+              "cell_fingerprint": "a4cbc42c95164a4bfc03d064e611762610657b832b01a20afd694205dc606df9",
+              "dimensions": "A1:D4",
+              "header_count": 4,
+              "name": "Security Findings",
+              "populated_cells": 11
+            },
+            {
+              "cell_fingerprint": "43e23b2c80c27eb7e00ab83e531ca5c8b3d44e0d562b89f388535d899f8da29d",
+              "dimensions": "A1:E4",
+              "header_count": 5,
+              "name": "Object Hygiene",
+              "populated_cells": 13
+            },
+            {
+              "cell_fingerprint": "95cad36232730f50465de07f14eba521e15aba47b5acaf6ad44ea7c0b61bc221",
+              "dimensions": "A1:H4",
+              "header_count": 8,
+              "name": "Address Analysis",
+              "populated_cells": 14
+            },
+            {
+              "cell_fingerprint": "f0e4406ba9d34018ecc5eabce7d38aba85ea1ee048e657967a217aebe1aa7d94",
+              "dimensions": "A1:S4",
+              "header_count": 19,
+              "name": "Policies",
+              "populated_cells": 39
+            },
+            {
+              "cell_fingerprint": "0a7d13f8e8f3749446947ce99ceae50f4a14bd56d2cd7bd6b1338c828398a18d",
+              "dimensions": "A1:N4",
+              "header_count": 14,
+              "name": "Central SNAT",
+              "populated_cells": 31
+            },
+            {
+              "cell_fingerprint": "99d1a5f9b30e4b1317cd326edc18c8eba76c07389ad311283d57a0121bf50431",
+              "dimensions": "A1:G4",
+              "header_count": 7,
+              "name": "IP Pools",
+              "populated_cells": 16
+            },
+            {
+              "cell_fingerprint": "44a77cfc2e5eb37df7c13f07bfae018f4aea29fec82a8f9161480b5592a93cff",
+              "dimensions": "A1:O5",
+              "header_count": 15,
+              "name": "Addresses",
+              "populated_cells": 46
+            },
+            {
+              "cell_fingerprint": "10c73644a507d7242f6832774a0f0920f91840421a3f7ff95c9c2baf006dd30a",
+              "dimensions": "A1:F4",
+              "header_count": 6,
+              "name": "Address Groups",
+              "populated_cells": 14
+            },
+            {
+              "cell_fingerprint": "3cf246a9a5b75e7205db89b3dfecc29a37a29c56008c10efcca9e71b86e493f4",
+              "dimensions": "A1:G4",
+              "header_count": 7,
+              "name": "Services",
+              "populated_cells": 15
+            },
+            {
+              "cell_fingerprint": "456c719a5347ff073001fe300cee323412729b55acaf6cbcc9ec374268c794a6",
+              "dimensions": "A1:I4",
+              "header_count": 9,
+              "name": "Derived Service Expansions",
+              "populated_cells": 20
+            },
+            {
+              "cell_fingerprint": "fa7345652ed0a62f8d1312e26905ce5c718abda662af9e36370dc5e4e2161274",
+              "dimensions": "A1:K5",
+              "header_count": 11,
+              "name": "Interfaces",
+              "populated_cells": 33
+            },
+            {
+              "cell_fingerprint": "ffbbc33a468a6f45f4b7b9668fc6c896720d3092f283548e7f3f096ba59bbafb",
+              "dimensions": "A1:E4",
+              "header_count": 5,
+              "name": "VDOM Operating Settings",
+              "populated_cells": 12
+            },
+            {
+              "cell_fingerprint": "22982e28589370fecc5d57a1be37d9fcc33b84045caa4a0151fddb302cfe58d5",
+              "dimensions": "A1:G4",
+              "header_count": 7,
+              "name": "Unresolved References",
+              "populated_cells": 16
+            },
+            {
+              "cell_fingerprint": "eb123d02710cbfb69118d1713723667bb01952612449605d71b5dd80b27661c2",
+              "dimensions": "A1:H4",
+              "header_count": 8,
+              "name": "Unsupported Source",
+              "populated_cells": 18
+            }
+          ]
+        },
+        "full": {
+          "sheet_count": 21,
+          "sheet_order": [
+            "Summary",
+            "Config Findings",
+            "Review Summary",
+            "Security Findings",
+            "Object Hygiene",
+            "Address Analysis",
+            "Policies",
+            "Central SNAT",
+            "IP Pools",
+            "Addresses",
+            "Address Groups",
+            "Services",
+            "Derived Service Expansions",
+            "Interfaces",
+            "VDOM Operating Settings",
+            "Unresolved References",
+            "Unsupported Source",
+            "Source Inventory",
+            "Extraction Coverage",
+            "Diagnostic Coverage",
+            "Diagnostic Inventory"
+          ],
+          "sheets": [
+            {
+              "cell_fingerprint": "8dba8c5d12ff55e4c3dc4b77701dba4a6d24494d68596ee8b63a3d9b8c498160",
+              "dimensions": "A1:D104",
+              "header_count": 4,
+              "name": "Summary",
+              "populated_cells": 371
+            },
+            {
+              "cell_fingerprint": "fd03839ed6d9ff32fce692dab962f6e768f551a7a91a256c6bc15f3bcc0511f9",
+              "dimensions": "A1:H6",
+              "header_count": 8,
+              "name": "Config Findings",
+              "populated_cells": 35
+            },
+            {
+              "cell_fingerprint": "a57b5eb3466916fc526de2434d535b2845284853c99efdf7edb793aa5d2edb33",
+              "dimensions": "A1:J6",
+              "header_count": 10,
+              "name": "Review Summary",
+              "populated_cells": 43
+            },
+            {
+              "cell_fingerprint": "8cbee563a568d758956e1e189be3270530e525a75ac230bc6b794e29e7573924",
+              "dimensions": "A1:D4",
+              "header_count": 4,
+              "name": "Security Findings",
+              "populated_cells": 11
+            },
+            {
+              "cell_fingerprint": "e005af291387dbaaee87603044aeefa247614cbf2e1434b9771952c33b2d94a4",
+              "dimensions": "A1:E4",
+              "header_count": 5,
+              "name": "Object Hygiene",
+              "populated_cells": 13
+            },
+            {
+              "cell_fingerprint": "45d593b5d6d3e6a2826f9a6e18c80c48730554c557be2139d4a58bc0c1071141",
+              "dimensions": "A1:H4",
+              "header_count": 8,
+              "name": "Address Analysis",
+              "populated_cells": 14
+            },
+            {
+              "cell_fingerprint": "f05c997adb97764464c948193f1c7f06ebb30431bff5526013d93bc36d9ac973",
+              "dimensions": "A1:S4",
+              "header_count": 19,
+              "name": "Policies",
+              "populated_cells": 40
+            },
+            {
+              "cell_fingerprint": "5b7208054a8dcd67dc15602af330ad2627aac6e64c69b837826e5eee905780a4",
+              "dimensions": "A1:N4",
+              "header_count": 14,
+              "name": "Central SNAT",
+              "populated_cells": 31
+            },
+            {
+              "cell_fingerprint": "9cdba3001223e9542ab91b60d477a6812e294151384438d72f0961ad5b065f0c",
+              "dimensions": "A1:G4",
+              "header_count": 7,
+              "name": "IP Pools",
+              "populated_cells": 17
+            },
+            {
+              "cell_fingerprint": "19cc6ed53fa669e3d427f6f290b3e696b7135439821ef27fbcf67e27f30cbddf",
+              "dimensions": "A1:O5",
+              "header_count": 15,
+              "name": "Addresses",
+              "populated_cells": 47
+            },
+            {
+              "cell_fingerprint": "81eec9cc6a4951283cb34602eed643d29fbd5313ad578781a4018f293341be43",
+              "dimensions": "A1:F4",
+              "header_count": 6,
+              "name": "Address Groups",
+              "populated_cells": 15
+            },
+            {
+              "cell_fingerprint": "671839602b2f9ed2112cb9e79eb37e4c3a9aad34f0857246c56300aa2d4cd099",
+              "dimensions": "A1:G4",
+              "header_count": 7,
+              "name": "Services",
+              "populated_cells": 16
+            },
+            {
+              "cell_fingerprint": "135bf9df94864441042f2ef97c4129bb444df257d0754aa28ae55622706a204f",
+              "dimensions": "A1:I4",
+              "header_count": 9,
+              "name": "Derived Service Expansions",
+              "populated_cells": 21
+            },
+            {
+              "cell_fingerprint": "0b9565d14443ad6e6014cda5592ccd435c20ca4309575f666991349ad9fea79a",
+              "dimensions": "A1:K5",
+              "header_count": 11,
+              "name": "Interfaces",
+              "populated_cells": 34
+            },
+            {
+              "cell_fingerprint": "a2b322f38222ed10a8a05c5483194e51282781929e54e9fcfb5a47b305881293",
+              "dimensions": "A1:E4",
+              "header_count": 5,
+              "name": "VDOM Operating Settings",
+              "populated_cells": 13
+            },
+            {
+              "cell_fingerprint": "61eccc2f019cd62a991b213c4622ee1ef4cdf3c92b1db512e1ce5a1586d6fbde",
+              "dimensions": "A1:G4",
+              "header_count": 7,
+              "name": "Unresolved References",
+              "populated_cells": 17
+            },
+            {
+              "cell_fingerprint": "8d0558024b220b1ef170f6046b2969a774c9f47ef5fb7609ae77ba7c2371b1dc",
+              "dimensions": "A1:H4",
+              "header_count": 8,
+              "name": "Unsupported Source",
+              "populated_cells": 19
+            },
+            {
+              "cell_fingerprint": "cacd09a1d992762034b0373c47d681a2d515a8be5435a24f1017d59ef0755949",
+              "dimensions": "A1:P51",
+              "header_count": 16,
+              "name": "Source Inventory",
+              "populated_cells": 732
+            },
+            {
+              "cell_fingerprint": "698fe4d546d6ddaf92be13ea3b8ae733c525b2da394b9d9817e3972324939c8c",
+              "dimensions": "A1:M12",
+              "header_count": 13,
+              "name": "Extraction Coverage",
+              "populated_cells": 133
+            },
+            {
+              "cell_fingerprint": "a39a6bde577805d499ade9082d26baa4cd5e650d97630ccfcd9f7844476e215c",
+              "dimensions": "A1:R12",
+              "header_count": 18,
+              "name": "Diagnostic Coverage",
+              "populated_cells": 101
+            },
+            {
+              "cell_fingerprint": "3d32f0c14570e9d92f6ddce1d5e055f35e0799bf0cda5d1c5abd6551f22630a7",
+              "dimensions": "A1:K14",
+              "header_count": 11,
+              "name": "Diagnostic Inventory",
+              "populated_cells": 89
+            }
+          ]
+        }
+      },
+      "full_web": "2069406a63c64d2487a2a8069236abdcabc69070c9965d6c4fb2c7092ddcc6df",
+      "source_sha256": "904dfa9c0228b66ac15f380feaa12be3f06886cb2c2272e8c03d4a95986a0411",
+      "validation": {
+        "errors": 1,
+        "issue_count": 3,
+        "issues_fingerprint": "3db08caa59eaaba74ad7da7f570ed0e54044aaccc7cbb8e78e9c465059554a89",
+        "warnings": 2
+      }
+    },
+    "p0_migration_critical.conf": {
+      "conversion": {
+        "commands": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "plan": "10f85f9c0b6d99529e6d28b2c71e290bf34d998b81004931690ef6129d907603",
+        "report": "ac597c53c1f369db8ae0bfc9e96d06523dbb84d3bc7d4847d55322ffd0816570"
+      },
+      "deferred_no_commands": "1464f13e10bbcf19f1a1485cff1ecb43eec25d880159b708ca04763f9655b888",
+      "deferred_web": "1464f13e10bbcf19f1a1485cff1ecb43eec25d880159b708ca04763f9655b888",
+      "detail_web": {
+        "address_groups": "46e92e168726282aab801ac88035b024b9c815e4fef9b7245bb10f7df06294ff",
+        "addresses": "3c1aa52d4fccb67c39e96f66201d75c0c5c4190b61a611c7dad33f214bdf74b1",
+        "antivirus_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "application_lists": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "certificates": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "dlp_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "dnsfilter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "emailfilter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "file_filter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "ips_sensors": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "policies": "cd693f746bacc63fa5a5b9d0729db41b8773f46158d3473998c7fcc80db12202",
+        "profile_groups": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "proxy_policies": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "services": "8bab79fbb07dbaa049ef430984c0a3bedc34cbec0568b79dadf0a36e8ca60c84",
+        "source_inventory": "897e833230c9a0997bc9de11ce77486fa91d81a337aafb484c4ea8f7d317ae7a",
+        "source_inventory:no_commands": "cf8f70bd8406c8c3d59bc18292212dc1d5d9f454931287db981a436b81753238",
+        "ssl_ssh_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "voip_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "waf_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "webfilter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655"
+      },
+      "excel": {
+        "fast": {
+          "sheet_count": 25,
+          "sheet_order": [
+            "Summary",
+            "Config Findings",
+            "Review Summary",
+            "Security Findings",
+            "Object Hygiene",
+            "Policy Hygiene",
+            "Address Analysis",
+            "Policies",
+            "Source NAT",
+            "IP Pools",
+            "Virtual IPs",
+            "VIP Groups",
+            "Addresses",
+            "Address Groups",
+            "Services",
+            "Service Groups",
+            "Derived Service Expansions",
+            "One-Time Schedules",
+            "Recurring Schedules",
+            "Schedule Groups",
+            "Interfaces",
+            "Zones",
+            "Static Routes",
+            "System Global",
+            "VDOM Operating Settings"
+          ],
+          "sheets": [
+            {
+              "cell_fingerprint": "cf54d03f91e199697d718693cd2a02e1196212544d5513d6345fa8a2cfd1d22d",
+              "dimensions": "A1:D102",
+              "header_count": 4,
+              "name": "Summary",
+              "populated_cells": 361
+            },
+            {
+              "cell_fingerprint": "971f81581cd42a73b5b68a2d58d6eb15c8dc637e1714d2729407c1d076745e08",
+              "dimensions": "A1:H3",
+              "header_count": 8,
+              "name": "Config Findings",
+              "populated_cells": 10
+            },
+            {
+              "cell_fingerprint": "6f489c549fbcef85f23419c3b6156a589973731475436269894b018f5e9f3b8e",
+              "dimensions": "A1:J3",
+              "header_count": 10,
+              "name": "Review Summary",
+              "populated_cells": 12
+            },
+            {
+              "cell_fingerprint": "26071f3fb43423ac2c781f17086f20199ff547bfbfb6313a956fd53c9e94592f",
+              "dimensions": "A1:D5",
+              "header_count": 4,
+              "name": "Security Findings",
+              "populated_cells": 15
+            },
+            {
+              "cell_fingerprint": "3983ea687f6fe56fdb03ebd346f56bd38f088c43030a95738c4706072e7da81e",
+              "dimensions": "A1:E4",
+              "header_count": 5,
+              "name": "Object Hygiene",
+              "populated_cells": 13
+            },
+            {
+              "cell_fingerprint": "c9f06356252f3e40d1ac24aa9ff6f2e98d84cf9f311f9e08fd14acdf960fc0c3",
+              "dimensions": "A1:D4",
+              "header_count": 4,
+              "name": "Policy Hygiene",
+              "populated_cells": 11
+            },
+            {
+              "cell_fingerprint": "b1a176f4114de2f87bc4842c74a04cea69d1994abd704afa0ac95fc98524955e",
+              "dimensions": "A1:H4",
+              "header_count": 8,
+              "name": "Address Analysis",
+              "populated_cells": 14
+            },
+            {
+              "cell_fingerprint": "1508779a0e30a5b76ce18942eba9a08f514d490929be44c52a9c95b2c31a2253",
+              "dimensions": "A1:W5",
+              "header_count": 23,
+              "name": "Policies",
+              "populated_cells": 65
+            },
+            {
+              "cell_fingerprint": "ead48e1c044554756adca8767150ffd2e75b8db73b58aa01dc581de85f9113c7",
+              "dimensions": "A1:P4",
+              "header_count": 16,
+              "name": "Source NAT",
+              "populated_cells": 34
+            },
+            {
+              "cell_fingerprint": "b132917dbe2388fd30ca389755ecc5b6d25bdc3d8d8a5637ab2a90b733ae15ca",
+              "dimensions": "A1:H5",
+              "header_count": 8,
+              "name": "IP Pools",
+              "populated_cells": 25
+            },
+            {
+              "cell_fingerprint": "da099b8f981d05ca2ff4b959de97fb1779f021bc1813f0e6080e98c781ecb4f3",
+              "dimensions": "A1:N4",
+              "header_count": 14,
+              "name": "Virtual IPs",
+              "populated_cells": 29
+            },
+            {
+              "cell_fingerprint": "84fed21420d4d71f79e6b3ae5c2437c20397dbf36ae98d0a54234c848170bd64",
+              "dimensions": "A1:G4",
+              "header_count": 7,
+              "name": "VIP Groups",
+              "populated_cells": 16
+            },
+            {
+              "cell_fingerprint": "df052b64c87ca3766642478cdf704c64dcca80a737e199007e914290e96c7a8f",
+              "dimensions": "A1:O6",
+              "header_count": 15,
+              "name": "Addresses",
+              "populated_cells": 62
+            },
+            {
+              "cell_fingerprint": "1a2f5a3312858e763de25c9f4fe4bf43809e305d4d76bec355af57271b92aca0",
+              "dimensions": "A1:G5",
+              "header_count": 7,
+              "name": "Address Groups",
+              "populated_cells": 23
+            },
+            {
+              "cell_fingerprint": "6e37988ad99f5910c968c8dc8115f0befcc4ea47c3c1c218abab8c18c640a2c1",
+              "dimensions": "A1:G5",
+              "header_count": 7,
+              "name": "Services",
+              "populated_cells": 21
+            },
+            {
+              "cell_fingerprint": "18cbda47a72c350efe68fa706bac359d9793d5e07d84795a9346659c32cdf4eb",
+              "dimensions": "A1:F4",
+              "header_count": 6,
+              "name": "Service Groups",
+              "populated_cells": 14
+            },
+            {
+              "cell_fingerprint": "e7c3efe015437611035e755e974a841344dc66b3237b5771460b12662f65ee55",
+              "dimensions": "A1:K6",
+              "header_count": 11,
+              "name": "Derived Service Expansions",
+              "populated_cells": 41
+            },
+            {
+              "cell_fingerprint": "49172e72d507d3577bc78e5659843d3595bdd3ea20994e791c4156976531fa27",
+              "dimensions": "A1:F4",
+              "header_count": 6,
+              "name": "One-Time Schedules",
+              "populated_cells": 14
+            },
+            {
+              "cell_fingerprint": "3543b3f2d4f14c7d6edcf88101e0478c2de8de62459e1f451694ee75ad43f79d",
+              "dimensions": "A1:G4",
+              "header_count": 7,
+              "name": "Recurring Schedules",
+              "populated_cells": 16
+            },
+            {
+              "cell_fingerprint": "40826458beeceb3ed6175a79d22d24f75b7a115d7bb25b7cc3f9d16772653f5f",
+              "dimensions": "A1:E4",
+              "header_count": 5,
+              "name": "Schedule Groups",
+              "populated_cells": 12
+            },
+            {
+              "cell_fingerprint": "66be0e350247710120c1e130ad752752ed063aa1094fde75f0b03d59f0e90bc5",
+              "dimensions": "A1:Q6",
+              "header_count": 17,
+              "name": "Interfaces",
+              "populated_cells": 56
+            },
+            {
+              "cell_fingerprint": "95c1c1c4720558ff3bb47bfb146a6b54acaa317dde23d20a1bdfc26214172fc7",
+              "dimensions": "A1:E4",
+              "header_count": 5,
+              "name": "Zones",
+              "populated_cells": 12
+            },
+            {
+              "cell_fingerprint": "3129f30ac66057aa4a4abdcf6ed3c90174258caedeeda4ebd5703c6046dbfec1",
+              "dimensions": "A1:K4",
+              "header_count": 11,
+              "name": "Static Routes",
+              "populated_cells": 24
+            },
+            {
+              "cell_fingerprint": "c1e2eb6b48fe13bc029fc9aca3a2d344cbf20d95aabb91194f9b044c85c0967d",
+              "dimensions": "A1:B4",
+              "header_count": 2,
+              "name": "System Global",
+              "populated_cells": 6
+            },
+            {
+              "cell_fingerprint": "44d6a9aa75a7febf75a522bae0aa0112a1eb76ea10fc66ecbf57288355ce0312",
+              "dimensions": "A1:E4",
+              "header_count": 5,
+              "name": "VDOM Operating Settings",
+              "populated_cells": 12
+            }
+          ]
+        },
+        "full": {
+          "sheet_count": 29,
+          "sheet_order": [
+            "Summary",
+            "Config Findings",
+            "Review Summary",
+            "Security Findings",
+            "Object Hygiene",
+            "Policy Hygiene",
+            "Address Analysis",
+            "Policies",
+            "Source NAT",
+            "IP Pools",
+            "Virtual IPs",
+            "VIP Groups",
+            "Addresses",
+            "Address Groups",
+            "Services",
+            "Service Groups",
+            "Derived Service Expansions",
+            "One-Time Schedules",
+            "Recurring Schedules",
+            "Schedule Groups",
+            "Interfaces",
+            "Zones",
+            "Static Routes",
+            "System Global",
+            "VDOM Operating Settings",
+            "Source Inventory",
+            "Extraction Coverage",
+            "Diagnostic Coverage",
+            "Diagnostic Inventory"
+          ],
+          "sheets": [
+            {
+              "cell_fingerprint": "a580aa4576b210ec73c14e218f6102ecd42dec262a6eb4de5c1d86d7bc97d02f",
+              "dimensions": "A1:D106",
+              "header_count": 4,
+              "name": "Summary",
+              "populated_cells": 377
+            },
+            {
+              "cell_fingerprint": "9411c89eb86d2cd1cbf1dc039a82089d53423a853aa28e5deab104e89c0082ec",
+              "dimensions": "A1:H3",
+              "header_count": 8,
+              "name": "Config Findings",
+              "populated_cells": 11
+            },
+            {
+              "cell_fingerprint": "bbcae5385952488e7e579e946a87220b1911ad784cc30f50d5678216b04b7484",
+              "dimensions": "A1:J3",
+              "header_count": 10,
+              "name": "Review Summary",
+              "populated_cells": 13
+            },
+            {
+              "cell_fingerprint": "60809e876a1606b1d309df4ec7991c601d985fa859d04b848ea9a38f5761c242",
+              "dimensions": "A1:D5",
+              "header_count": 4,
+              "name": "Security Findings",
+              "populated_cells": 15
+            },
+            {
+              "cell_fingerprint": "3221c7f9188e3eece24b9723698505952dde554810328bb20e690e54c90b341c",
+              "dimensions": "A1:E4",
+              "header_count": 5,
+              "name": "Object Hygiene",
+              "populated_cells": 13
+            },
+            {
+              "cell_fingerprint": "7c2f902cb21091cb640a47e34b515f27e9ada8cc128fd64237ba65b2e7acbb4f",
+              "dimensions": "A1:D4",
+              "header_count": 4,
+              "name": "Policy Hygiene",
+              "populated_cells": 11
+            },
+            {
+              "cell_fingerprint": "d4aad669232bd012312152f3b04fa5dca2600a676c0c61967104d3688b96387a",
+              "dimensions": "A1:H4",
+              "header_count": 8,
+              "name": "Address Analysis",
+              "populated_cells": 14
+            },
+            {
+              "cell_fingerprint": "4cfe00ebd9927dbb75655ccc4fe6383ec829f929cbd2a2bb58ca11836bf19287",
+              "dimensions": "A1:W5",
+              "header_count": 23,
+              "name": "Policies",
+              "populated_cells": 66
+            },
+            {
+              "cell_fingerprint": "d2b9226695f5c9b4fb645bfc939c045c18af7309f8eab7ccd040235a071dd413",
+              "dimensions": "A1:P4",
+              "header_count": 16,
+              "name": "Source NAT",
+              "populated_cells": 35
+            },
+            {
+              "cell_fingerprint": "484b1eae4b268466a476d1e94ada6da2343a7f53a7fbaec698d211a3ee158217",
+              "dimensions": "A1:H5",
+              "header_count": 8,
+              "name": "IP Pools",
+              "populated_cells": 26
+            },
+            {
+              "cell_fingerprint": "31019e2f46e67627756335e6ca30c0047060bf611823d0c62e5d224cb11f3377",
+              "dimensions": "A1:N4",
+              "header_count": 14,
+              "name": "Virtual IPs",
+              "populated_cells": 30
+            },
+            {
+              "cell_fingerprint": "eae9b4d703f7ac79e82c935035a1eeba0894f60c14c88b1781b9598bba2b9837",
+              "dimensions": "A1:G4",
+              "header_count": 7,
+              "name": "VIP Groups",
+              "populated_cells": 17
+            },
+            {
+              "cell_fingerprint": "82a4f8b13ad431c1edd8a19e00be0505ec0c78e700e6195c119de2f152ef6fe1",
+              "dimensions": "A1:O6",
+              "header_count": 15,
+              "name": "Addresses",
+              "populated_cells": 63
+            },
+            {
+              "cell_fingerprint": "9f0a30288acf1d2c732c027567c68fc496dc6142e120330d7cb081a502c7ae73",
+              "dimensions": "A1:G5",
+              "header_count": 7,
+              "name": "Address Groups",
+              "populated_cells": 24
+            },
+            {
+              "cell_fingerprint": "d48e93028d856467a58e2c2497e0d4ced0a328e07620344351d69057c477a1ad",
+              "dimensions": "A1:G5",
+              "header_count": 7,
+              "name": "Services",
+              "populated_cells": 22
+            },
+            {
+              "cell_fingerprint": "d4dd18ab0a02b3bb8566f021d68ae16271fb08a03e46e0323b3bc0d9c188f352",
+              "dimensions": "A1:F4",
+              "header_count": 6,
+              "name": "Service Groups",
+              "populated_cells": 15
+            },
+            {
+              "cell_fingerprint": "192af3789a4bc73fe12595b5033d141801159b0f3d6bd9fbc6237232d7620c44",
+              "dimensions": "A1:K6",
+              "header_count": 11,
+              "name": "Derived Service Expansions",
+              "populated_cells": 42
+            },
+            {
+              "cell_fingerprint": "32dd08e3ab89efd71e973adf89666ae7512d973307bf6c219f0bccc0fcf44638",
+              "dimensions": "A1:F4",
+              "header_count": 6,
+              "name": "One-Time Schedules",
+              "populated_cells": 15
+            },
+            {
+              "cell_fingerprint": "9d0f6f5762f2315cef207ce406051f927ea6eae7d350d3cfcf858446168d35f2",
+              "dimensions": "A1:G4",
+              "header_count": 7,
+              "name": "Recurring Schedules",
+              "populated_cells": 17
+            },
+            {
+              "cell_fingerprint": "a1b1e5df48d7e81d454ed1fd14bec1589a66c596fb9970ba3031edf612d40f66",
+              "dimensions": "A1:E4",
+              "header_count": 5,
+              "name": "Schedule Groups",
+              "populated_cells": 13
+            },
+            {
+              "cell_fingerprint": "8ac52644170d37a1369d00e5e6e08c1a2e8f512beb7b05af440e467bb8a925e3",
+              "dimensions": "A1:Q6",
+              "header_count": 17,
+              "name": "Interfaces",
+              "populated_cells": 57
+            },
+            {
+              "cell_fingerprint": "9c559db8ff0d8d751b3bf7edc16bedd63d2dbce7ea6271a599b33e3fb76849d6",
+              "dimensions": "A1:E4",
+              "header_count": 5,
+              "name": "Zones",
+              "populated_cells": 13
+            },
+            {
+              "cell_fingerprint": "cd64e2b1012e528dd134274650a788fe6a5a3d94739fc95db5e4498bf1a7f223",
+              "dimensions": "A1:K4",
+              "header_count": 11,
+              "name": "Static Routes",
+              "populated_cells": 25
+            },
+            {
+              "cell_fingerprint": "e94f865d8cf1c73abcc1acf61e61340f0d5044495359f345924e85a634184f28",
+              "dimensions": "A1:B4",
+              "header_count": 2,
+              "name": "System Global",
+              "populated_cells": 7
+            },
+            {
+              "cell_fingerprint": "7c32ec2379a018ef9b223f49a5a759a65c4ce9b9308fb229dad36f21b2e4a8fc",
+              "dimensions": "A1:E4",
+              "header_count": 5,
+              "name": "VDOM Operating Settings",
+              "populated_cells": 13
+            },
+            {
+              "cell_fingerprint": "0d7d8951f1b7d59d9ba1b513114e1fcedec21a27e809c437d570f2c7ac4842dd",
+              "dimensions": "A1:P94",
+              "header_count": 16,
+              "name": "Source Inventory",
+              "populated_cells": 1380
+            },
+            {
+              "cell_fingerprint": "cd77bb34376ca849d6cff172dabd9fc544645b1ba0c4bf70ae58216dda49ce5e",
+              "dimensions": "A1:M22",
+              "header_count": 13,
+              "name": "Extraction Coverage",
+              "populated_cells": 263
+            },
+            {
+              "cell_fingerprint": "301f88bf92877b54a711ca9980f2231b9e36a1d53461376852af9851cc356bcc",
+              "dimensions": "A1:R22",
+              "header_count": 18,
+              "name": "Diagnostic Coverage",
+              "populated_cells": 191
+            },
+            {
+              "cell_fingerprint": "62b6f027fedf906deb2c49020412c21bc29c2537a345d1707f1c3f3d39b888fe",
+              "dimensions": "A1:K27",
+              "header_count": 11,
+              "name": "Diagnostic Inventory",
+              "populated_cells": 179
+            }
+          ]
+        }
+      },
+      "full_web": "d83b9d104535a802af047f160ac72a82f157ba82f74d5361116e32fd27fa615b",
+      "source_sha256": "781634b06cdfaff84b53cf2d5195ded38a27678d63b7450238cf2b73a635613f",
+      "validation": {
+        "errors": 0,
+        "issue_count": 0,
+        "issues_fingerprint": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "warnings": 0
+      }
+    },
+    "r1-managed-switch-topology": {
+      "conversion": {
+        "commands": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "plan": "835a78f85c87156715fc5f935bb5276dc9789fae724b78b0181113411b6c0de7",
+        "report": "31dc8300ca3eaa651a90ead7776263538410772d8f395b437da97db4a2e6a5c0"
+      },
+      "deferred_no_commands": "e891a5ce39c52bdc865530195b3f354f4fefb2f4c20ae7e8f39d8913f5cb95de",
+      "deferred_web": "e891a5ce39c52bdc865530195b3f354f4fefb2f4c20ae7e8f39d8913f5cb95de",
+      "detail_web": {
+        "address_groups": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "addresses": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "antivirus_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "application_lists": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "certificates": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "dlp_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "dnsfilter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "emailfilter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "file_filter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "ips_sensors": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "policies": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "profile_groups": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "proxy_policies": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "services": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "source_inventory": "3299d565a7da127ef7083fc6b919fe6eb275534fc4a51d81c1066e29c61dc016",
+        "source_inventory:no_commands": "561ee660a8cd559f3248ff861e0d258068d53be06e7b353d7ab593877bf7c280",
+        "ssl_ssh_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "voip_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "waf_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "webfilter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655"
+      },
+      "excel": {
+        "fast": {
+          "sheet_count": 9,
+          "sheet_order": [
+            "Summary",
+            "Config Findings",
+            "Review Summary",
+            "Address Analysis",
+            "Interfaces",
+            "Managed FortiSwitches",
+            "Managed Switch Ports",
+            "Managed Switch Relationships",
+            "FortiLink Settings"
+          ],
+          "sheets": [
+            {
+              "cell_fingerprint": "f9921c602d20cc230db94c2c28fbf368a1112239850c185369dd91180e257a3a",
+              "dimensions": "A1:D102",
+              "header_count": 4,
+              "name": "Summary",
+              "populated_cells": 361
+            },
+            {
+              "cell_fingerprint": "02b671cab858ea3ffd92c319ba6c65c33d094b54e15b2f3f578c3f65c07758f6",
+              "dimensions": "A1:H6",
+              "header_count": 8,
+              "name": "Config Findings",
+              "populated_cells": 34
+            },
+            {
+              "cell_fingerprint": "b1bb81c43fc111dd08874b0c69bc08a644d42d903b55de82b1858667c2317460",
+              "dimensions": "A1:J6",
+              "header_count": 10,
+              "name": "Review Summary",
+              "populated_cells": 42
+            },
+            {
+              "cell_fingerprint": "1c5725283606bd5734ce2a60d688f1060d49673de8b259e9eedc06dbc327d9d1",
+              "dimensions": "A1:H4",
+              "header_count": 8,
+              "name": "Address Analysis",
+              "populated_cells": 14
+            },
+            {
+              "cell_fingerprint": "5ea06df81d86ff04bf27f8764e909f684601eb3b813d61f1651195a854df8c08",
+              "dimensions": "A1:T47",
+              "header_count": 20,
+              "name": "Interfaces",
+              "populated_cells": 574
+            },
+            {
+              "cell_fingerprint": "f785571ce28a3d6748d403126f4db6eb40c566455478c658025636b37612eabb",
+              "dimensions": "A1:H8",
+              "header_count": 8,
+              "name": "Managed FortiSwitches",
+              "populated_cells": 50
+            },
+            {
+              "cell_fingerprint": "098d28856dd0747eb0eaf3393a69f447d7e09ea80ac28b068260465c3363c368",
+              "dimensions": "A1:U53",
+              "header_count": 21,
+              "name": "Managed Switch Ports",
+              "populated_cells": 624
+            },
+            {
+              "cell_fingerprint": "8848e02409a1da87170b2432968488c47fb4ebe2cbb1b3805c28b2db68324df1",
+              "dimensions": "A1:J220",
+              "header_count": 10,
+              "name": "Managed Switch Relationships",
+              "populated_cells": 2085
+            },
+            {
+              "cell_fingerprint": "614882761eaff8954c7f624ecd552bbcd56c88b99912dceca2925d6d95334302",
+              "dimensions": "A1:F7",
+              "header_count": 6,
+              "name": "FortiLink Settings",
+              "populated_cells": 32
+            }
+          ]
+        },
+        "full": {
+          "sheet_count": 13,
+          "sheet_order": [
+            "Summary",
+            "Config Findings",
+            "Review Summary",
+            "Address Analysis",
+            "Interfaces",
+            "Managed FortiSwitches",
+            "Managed Switch Ports",
+            "Managed Switch Relationships",
+            "FortiLink Settings",
+            "Source Inventory",
+            "Extraction Coverage",
+            "Diagnostic Coverage",
+            "Diagnostic Inventory"
+          ],
+          "sheets": [
+            {
+              "cell_fingerprint": "05562ab06f032c260d5eae33bed5369cfba992979c6bfc8a8482ac157a2e5a10",
+              "dimensions": "A1:D106",
+              "header_count": 4,
+              "name": "Summary",
+              "populated_cells": 377
+            },
+            {
+              "cell_fingerprint": "a5698df1c3aa06d1d3294120b3607796c02694ec94e5cf910bba94a52ae2007f",
+              "dimensions": "A1:H6",
+              "header_count": 8,
+              "name": "Config Findings",
+              "populated_cells": 35
+            },
+            {
+              "cell_fingerprint": "5ac1b85fdc407f8027aa94fa0341bad7bb59a810a8bf314c9171f968c247f0e2",
+              "dimensions": "A1:J6",
+              "header_count": 10,
+              "name": "Review Summary",
+              "populated_cells": 43
+            },
+            {
+              "cell_fingerprint": "9745cff2c937c443dc77e036f79ff7aa16e3bdd21e5d6fcdc62d06090dba5451",
+              "dimensions": "A1:H4",
+              "header_count": 8,
+              "name": "Address Analysis",
+              "populated_cells": 14
+            },
+            {
+              "cell_fingerprint": "4108cde32f3c7b73e3a096621907ce0b22379d6d9b8fc93734f11920117cc6d3",
+              "dimensions": "A1:T47",
+              "header_count": 20,
+              "name": "Interfaces",
+              "populated_cells": 575
+            },
+            {
+              "cell_fingerprint": "01018e6cde2670df948ee7609fd0af250f3a2154967664e55942886ca51b7572",
+              "dimensions": "A1:H8",
+              "header_count": 8,
+              "name": "Managed FortiSwitches",
+              "populated_cells": 51
+            },
+            {
+              "cell_fingerprint": "569bed0944c008cdaa0b974798c7f14a3921a029b026c8ca26c6ad203b0704bd",
+              "dimensions": "A1:U53",
+              "header_count": 21,
+              "name": "Managed Switch Ports",
+              "populated_cells": 625
+            },
+            {
+              "cell_fingerprint": "295209dae2e1aeb88f95237ca9c17f9906288c7c2e4965773957d2da1c1689f9",
+              "dimensions": "A1:J220",
+              "header_count": 10,
+              "name": "Managed Switch Relationships",
+              "populated_cells": 2086
+            },
+            {
+              "cell_fingerprint": "786d7ce87374657dcbc72e53e06d61cbae40e91c1243dd1e2cfe85f9b97c9864",
+              "dimensions": "A1:F7",
+              "header_count": 6,
+              "name": "FortiLink Settings",
+              "populated_cells": 33
+            },
+            {
+              "cell_fingerprint": "c3a4ac846a4870d5ec4d55a69568bc39efc04113bf0763f13b27be4e36f81fd1",
+              "dimensions": "A1:P416",
+              "header_count": 16,
+              "name": "Source Inventory",
+              "populated_cells": 6440
+            },
+            {
+              "cell_fingerprint": "343a0a3382faf483b5ce88fe13fae38330548b6c049d39d6a3e674ce3fa9e718",
+              "dimensions": "A1:M7",
+              "header_count": 13,
+              "name": "Extraction Coverage",
+              "populated_cells": 68
+            },
+            {
+              "cell_fingerprint": "dbb1a351163fc13f7c60bcdc2322edf4f1f942e19b1700f73b9170093f12b7ac",
+              "dimensions": "A1:R7",
+              "header_count": 18,
+              "name": "Diagnostic Coverage",
+              "populated_cells": 56
+            },
+            {
+              "cell_fingerprint": "f4d7bbf8764369c323ffd1e7cf455f6de94750c30bf56540979a6a79c80c2471",
+              "dimensions": "A1:K106",
+              "header_count": 11,
+              "name": "Diagnostic Inventory",
+              "populated_cells": 734
+            }
+          ]
+        }
+      },
+      "full_web": "9e7618ce4a65b76be4f54121d4f9e2f80f5516829e2ecbe8e9d299e97f65ce68",
+      "source_sha256": "b6dfaab540c3741492fe74310175d1bae98eebf007d321caf12d8873c150f383",
+      "validation": {
+        "errors": 0,
+        "issue_count": 3,
+        "issues_fingerprint": "bf940283e4f0a24a4c6a66bdd26acff017d026cdb6e38ad3d8d5258754bf85b4",
+        "warnings": 3
+      }
+    },
+    "validation-edge-746": {
+      "conversion": {
+        "commands": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "plan": "b75879f606964517d7ebab63f39acc49f6790c0640e2ddbacf29486a06fc002b",
+        "report": "c4f307c0fc8c49c0db70013245fe489467f538510b5dcfe9ee9ec21da8026437"
+      },
+      "deferred_no_commands": "4e285032eab35cf99e8a8a12427d6efc6a85ec25384cb10c5ca029879675820e",
+      "deferred_web": "4e285032eab35cf99e8a8a12427d6efc6a85ec25384cb10c5ca029879675820e",
+      "detail_web": {
+        "address_groups": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "addresses": "6887ded4fd9e812ebb768c20194149705c90f0e4ce1f97690f1c5d957fdeb1e8",
+        "antivirus_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "application_lists": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "certificates": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "dlp_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "dnsfilter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "emailfilter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "file_filter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "ips_sensors": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "policies": "2dc1bfc41314d6dc1c6ce5e670e2c081d850bccc9070675193e972677cae2400",
+        "profile_groups": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "proxy_policies": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "services": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "source_inventory": "6c14c9d2e7660d5da6b6cd189c129f10c3920459cd03d4f9611b63251376acf9",
+        "source_inventory:no_commands": "a92029d03a58781f847f3802ac2735de963d94c9504cf4175fe76502451a42b7",
+        "ssl_ssh_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "voip_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "waf_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "webfilter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655"
+      },
+      "excel": {
+        "fast": {
+          "sheet_count": 13,
+          "sheet_order": [
+            "Summary",
+            "Config Findings",
+            "Review Summary",
+            "Security Findings",
+            "Object Hygiene",
+            "Policy Hygiene",
+            "Address Analysis",
+            "Policies",
+            "Source NAT",
+            "Addresses",
+            "Recurring Schedules",
+            "Interfaces",
+            "Unresolved References"
+          ],
+          "sheets": [
+            {
+              "cell_fingerprint": "fe0caacc4843a617f6cb1596f2d968eb0082a1ae353f829dc9cfecc5ddbf86fe",
+              "dimensions": "A1:D100",
+              "header_count": 4,
+              "name": "Summary",
+              "populated_cells": 354
+            },
+            {
+              "cell_fingerprint": "126df6a9769fee36fcc6ea7a0700bb5aa61aca17b0317495d65b9f8f8744343e",
+              "dimensions": "A1:H16",
+              "header_count": 8,
+              "name": "Config Findings",
+              "populated_cells": 114
+            },
+            {
+              "cell_fingerprint": "94c54051dd2209b93d92b01f0975e1d328eedd67285d15e110781bfc10316a19",
+              "dimensions": "A1:J16",
+              "header_count": 10,
+              "name": "Review Summary",
+              "populated_cells": 142
+            },
+            {
+              "cell_fingerprint": "4eab16e9f481caa13987f7f8714bab8cfcfb86a4e4172511e8f279c1c6e02598",
+              "dimensions": "A1:D5",
+              "header_count": 4,
+              "name": "Security Findings",
+              "populated_cells": 15
+            },
+            {
+              "cell_fingerprint": "86e2c640b2eef545b839e297528a93c862b6d949ada2426ba730a96d17f49691",
+              "dimensions": "A1:E4",
+              "header_count": 5,
+              "name": "Object Hygiene",
+              "populated_cells": 13
+            },
+            {
+              "cell_fingerprint": "cce2914aaaa7f8ba6398bec1b27b918813860d56bf40450be09cca37e7b00ec9",
+              "dimensions": "A1:D4",
+              "header_count": 4,
+              "name": "Policy Hygiene",
+              "populated_cells": 11
+            },
+            {
+              "cell_fingerprint": "95cad36232730f50465de07f14eba521e15aba47b5acaf6ad44ea7c0b61bc221",
+              "dimensions": "A1:H4",
+              "header_count": 8,
+              "name": "Address Analysis",
+              "populated_cells": 14
+            },
+            {
+              "cell_fingerprint": "ae320d6489847105bd100914858132e8b49c3ed9727342367b7fbee2382ecda0",
+              "dimensions": "A1:T4",
+              "header_count": 20,
+              "name": "Policies",
+              "populated_cells": 42
+            },
+            {
+              "cell_fingerprint": "f5b6c905f319d182a9c8a217ffeedff4712db1a84d0f3ab413f7f8b70334500f",
+              "dimensions": "A1:P4",
+              "header_count": 16,
+              "name": "Source NAT",
+              "populated_cells": 34
+            },
+            {
+              "cell_fingerprint": "dae7b8335a1723bd5b2d1a1da313cd100763c563c4db37d06fa60f1844a723ba",
+              "dimensions": "A1:O5",
+              "header_count": 15,
+              "name": "Addresses",
+              "populated_cells": 45
+            },
+            {
+              "cell_fingerprint": "5b26064fbe713a170e682fe4416466d68f2d1c0125950704595b06741242e71a",
+              "dimensions": "A1:F4",
+              "header_count": 6,
+              "name": "Recurring Schedules",
+              "populated_cells": 14
+            },
+            {
+              "cell_fingerprint": "7977cab7398b24ab178be42491149967bf28958862bd0ff0faa4a8ee65c4d420",
+              "dimensions": "A1:V5",
+              "header_count": 22,
+              "name": "Interfaces",
+              "populated_cells": 54
+            },
+            {
+              "cell_fingerprint": "f4ada9a499b6215b40e9582172480ea01539d641cbef71af11dce2ebc03003bb",
+              "dimensions": "A1:G8",
+              "header_count": 7,
+              "name": "Unresolved References",
+              "populated_cells": 44
+            }
+          ]
+        },
+        "full": {
+          "sheet_count": 17,
+          "sheet_order": [
+            "Summary",
+            "Config Findings",
+            "Review Summary",
+            "Security Findings",
+            "Object Hygiene",
+            "Policy Hygiene",
+            "Address Analysis",
+            "Policies",
+            "Source NAT",
+            "Addresses",
+            "Recurring Schedules",
+            "Interfaces",
+            "Unresolved References",
+            "Source Inventory",
+            "Extraction Coverage",
+            "Diagnostic Coverage",
+            "Diagnostic Inventory"
+          ],
+          "sheets": [
+            {
+              "cell_fingerprint": "0748695f00ff75a2ae7cc4503a18494079862aa8b5ce46de934ae416e7c8e3bc",
+              "dimensions": "A1:D104",
+              "header_count": 4,
+              "name": "Summary",
+              "populated_cells": 370
+            },
+            {
+              "cell_fingerprint": "4066e31d715b2ade8fdbffb1fa6cdeab48362042ff29c579202a4aa1d50ec8e5",
+              "dimensions": "A1:H16",
+              "header_count": 8,
+              "name": "Config Findings",
+              "populated_cells": 115
+            },
+            {
+              "cell_fingerprint": "473f62aad47a20f9be4f3e4d2e70654d5875ad6e779ec556c6e3b08ce8d7d75a",
+              "dimensions": "A1:J16",
+              "header_count": 10,
+              "name": "Review Summary",
+              "populated_cells": 143
+            },
+            {
+              "cell_fingerprint": "5d59e7e1c567b3216cdeac880316ee7b981fb4ccf722531a0152217ce85e0011",
+              "dimensions": "A1:D5",
+              "header_count": 4,
+              "name": "Security Findings",
+              "populated_cells": 15
+            },
+            {
+              "cell_fingerprint": "fc6f15883a6e3c552a3f387ef4cb1e99907f69cc096acfc896887127c71b1099",
+              "dimensions": "A1:E4",
+              "header_count": 5,
+              "name": "Object Hygiene",
+              "populated_cells": 13
+            },
+            {
+              "cell_fingerprint": "fe2b928fb894e81bbc68876db9e2b2eeb3af87840108927fafd8f42dd5fa6c91",
+              "dimensions": "A1:D4",
+              "header_count": 4,
+              "name": "Policy Hygiene",
+              "populated_cells": 11
+            },
+            {
+              "cell_fingerprint": "45d593b5d6d3e6a2826f9a6e18c80c48730554c557be2139d4a58bc0c1071141",
+              "dimensions": "A1:H4",
+              "header_count": 8,
+              "name": "Address Analysis",
+              "populated_cells": 14
+            },
+            {
+              "cell_fingerprint": "087143fc838d501ff3f7ae92bef05460368ede51e964baf6bfefd05e6363f9c8",
+              "dimensions": "A1:T4",
+              "header_count": 20,
+              "name": "Policies",
+              "populated_cells": 43
+            },
+            {
+              "cell_fingerprint": "357adcb434a0d930d1a68acd889aafd04efb6da18e06de247723085d2d9098ac",
+              "dimensions": "A1:P4",
+              "header_count": 16,
+              "name": "Source NAT",
+              "populated_cells": 35
+            },
+            {
+              "cell_fingerprint": "e666b75b792b25b5c8a27fb1643f66dda9d12c1aaa5db673a3e4e2149f203070",
+              "dimensions": "A1:O5",
+              "header_count": 15,
+              "name": "Addresses",
+              "populated_cells": 46
+            },
+            {
+              "cell_fingerprint": "13b4adc7848b8291ecf9bf79393f4a2bb31878dd642cd5c0d8e07dec299c269f",
+              "dimensions": "A1:F4",
+              "header_count": 6,
+              "name": "Recurring Schedules",
+              "populated_cells": 15
+            },
+            {
+              "cell_fingerprint": "7a998aa2646ce43f85cbf1e239798d19ca56f89f61c7e08141d73f23a7b1861c",
+              "dimensions": "A1:V5",
+              "header_count": 22,
+              "name": "Interfaces",
+              "populated_cells": 55
+            },
+            {
+              "cell_fingerprint": "d8910164b956079ed79e67969b8c649185ad61f390fafa37e023fcd66fa4ab88",
+              "dimensions": "A1:G8",
+              "header_count": 7,
+              "name": "Unresolved References",
+              "populated_cells": 45
+            },
+            {
+              "cell_fingerprint": "9d96c35846929f9f5706dc7946f7549fa7b2f9aaa26c779439c54d37b4945014",
+              "dimensions": "A1:P23",
+              "header_count": 16,
+              "name": "Source Inventory",
+              "populated_cells": 319
+            },
+            {
+              "cell_fingerprint": "f034f4b879e2f12814ef05aaf5ec4c3278fe47fcdcfd8e86a8b6fb03e94d3296",
+              "dimensions": "A1:M7",
+              "header_count": 13,
+              "name": "Extraction Coverage",
+              "populated_cells": 68
+            },
+            {
+              "cell_fingerprint": "5241e172cc088d482df644465de044c2c427d5417dd4741f200cbf40f6daffb9",
+              "dimensions": "A1:R7",
+              "header_count": 18,
+              "name": "Diagnostic Coverage",
+              "populated_cells": 56
+            },
+            {
+              "cell_fingerprint": "4b69e1072e3617c2a5320d93af6e1276467fac03724fdf5b367560a7e718a19f",
+              "dimensions": "A1:K10",
+              "header_count": 11,
+              "name": "Diagnostic Inventory",
+              "populated_cells": 62
+            }
+          ]
+        }
+      },
+      "full_web": "9b663908c53e053e7e7911a97f37f1cc4378da26e069c58ffdfb4de827a07651",
+      "source_sha256": "3f26d27353618cd0f28cd92bb05e5b10c2174ebb7412643e7217eba26984f7d3",
+      "validation": {
+        "errors": 5,
+        "issue_count": 13,
+        "issues_fingerprint": "d5f2a142aa64529c9d51474ce70d1874d04cc9cf42fe598bf05970dc7a2de852",
+        "warnings": 7
+      }
+    },
+    "validation-edge-unknown": {
+      "conversion": {
+        "commands": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "plan": "ac2951fa3bea2ac2feebaf685549d619d5ac81fbeb515c927886049b096588b2",
+        "report": "85777202e42a3a9a2e6fd6a226328c95577082f8accbcbe7c1ef3dbeb76d72b8"
+      },
+      "deferred_no_commands": "632553e4865638acc45587cba1a5557da507f7e070e61486848a259aca717ce0",
+      "deferred_web": "632553e4865638acc45587cba1a5557da507f7e070e61486848a259aca717ce0",
+      "detail_web": {
+        "address_groups": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "addresses": "6887ded4fd9e812ebb768c20194149705c90f0e4ce1f97690f1c5d957fdeb1e8",
+        "antivirus_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "application_lists": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "certificates": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "dlp_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "dnsfilter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "emailfilter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "file_filter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "ips_sensors": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "policies": "3b8ab6bb7a8e88fae823d346e69ad3362ba88f1e7a6c55f5963550daf9d169f1",
+        "profile_groups": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "proxy_policies": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "services": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "source_inventory": "21d43ace077f0905daacf9cb3113f78fa3f6772c2da08aa161161870e0f5fb86",
+        "source_inventory:no_commands": "8cb15d025169aac36b5a791ec61bf3626b45b58a25965cca9eeba154f3d89596",
+        "ssl_ssh_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "voip_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "waf_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "webfilter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655"
+      },
+      "excel": {
+        "fast": {
+          "sheet_count": 13,
+          "sheet_order": [
+            "Summary",
+            "Config Findings",
+            "Review Summary",
+            "Security Findings",
+            "Object Hygiene",
+            "Policy Hygiene",
+            "Address Analysis",
+            "Policies",
+            "Source NAT",
+            "Addresses",
+            "Recurring Schedules",
+            "Interfaces",
+            "Unresolved References"
+          ],
+          "sheets": [
+            {
+              "cell_fingerprint": "0ed6b82f362c8bf86cdd176d7e2020eac902639ad96d70bbe6888eddd1ac944d",
+              "dimensions": "A1:D100",
+              "header_count": 4,
+              "name": "Summary",
+              "populated_cells": 354
+            },
+            {
+              "cell_fingerprint": "7a9d55422b33fd1355dfbe2124516c017c64f885df8eb7447c45e649c6afe0ad",
+              "dimensions": "A1:H14",
+              "header_count": 8,
+              "name": "Config Findings",
+              "populated_cells": 98
+            },
+            {
+              "cell_fingerprint": "470001b051d45ac48317df1d05bb749a0b0ecbaa92a911dd39f904c169e590b9",
+              "dimensions": "A1:J14",
+              "header_count": 10,
+              "name": "Review Summary",
+              "populated_cells": 122
+            },
+            {
+              "cell_fingerprint": "4eab16e9f481caa13987f7f8714bab8cfcfb86a4e4172511e8f279c1c6e02598",
+              "dimensions": "A1:D5",
+              "header_count": 4,
+              "name": "Security Findings",
+              "populated_cells": 15
+            },
+            {
+              "cell_fingerprint": "86e2c640b2eef545b839e297528a93c862b6d949ada2426ba730a96d17f49691",
+              "dimensions": "A1:E4",
+              "header_count": 5,
+              "name": "Object Hygiene",
+              "populated_cells": 13
+            },
+            {
+              "cell_fingerprint": "cce2914aaaa7f8ba6398bec1b27b918813860d56bf40450be09cca37e7b00ec9",
+              "dimensions": "A1:D4",
+              "header_count": 4,
+              "name": "Policy Hygiene",
+              "populated_cells": 11
+            },
+            {
+              "cell_fingerprint": "95cad36232730f50465de07f14eba521e15aba47b5acaf6ad44ea7c0b61bc221",
+              "dimensions": "A1:H4",
+              "header_count": 8,
+              "name": "Address Analysis",
+              "populated_cells": 14
+            },
+            {
+              "cell_fingerprint": "4209de23008b677b323d32acf9dcc2cc5ff2722c435e22d8d8b601a872e9c82a",
+              "dimensions": "A1:T4",
+              "header_count": 20,
+              "name": "Policies",
+              "populated_cells": 42
+            },
+            {
+              "cell_fingerprint": "f5b6c905f319d182a9c8a217ffeedff4712db1a84d0f3ab413f7f8b70334500f",
+              "dimensions": "A1:P4",
+              "header_count": 16,
+              "name": "Source NAT",
+              "populated_cells": 34
+            },
+            {
+              "cell_fingerprint": "dae7b8335a1723bd5b2d1a1da313cd100763c563c4db37d06fa60f1844a723ba",
+              "dimensions": "A1:O5",
+              "header_count": 15,
+              "name": "Addresses",
+              "populated_cells": 45
+            },
+            {
+              "cell_fingerprint": "5297206e1aac6eabc0d6be8051e64f90f22f7940c8955aeb70c2d3272f4e7ebb",
+              "dimensions": "A1:E4",
+              "header_count": 5,
+              "name": "Recurring Schedules",
+              "populated_cells": 12
+            },
+            {
+              "cell_fingerprint": "6979dd323d5e9817fe6bfadf4d6e48256deeacf181cd74b952b586fd66494e4e",
+              "dimensions": "A1:V5",
+              "header_count": 22,
+              "name": "Interfaces",
+              "populated_cells": 54
+            },
+            {
+              "cell_fingerprint": "f4ada9a499b6215b40e9582172480ea01539d641cbef71af11dce2ebc03003bb",
+              "dimensions": "A1:G8",
+              "header_count": 7,
+              "name": "Unresolved References",
+              "populated_cells": 44
+            }
+          ]
+        },
+        "full": {
+          "sheet_count": 17,
+          "sheet_order": [
+            "Summary",
+            "Config Findings",
+            "Review Summary",
+            "Security Findings",
+            "Object Hygiene",
+            "Policy Hygiene",
+            "Address Analysis",
+            "Policies",
+            "Source NAT",
+            "Addresses",
+            "Recurring Schedules",
+            "Interfaces",
+            "Unresolved References",
+            "Source Inventory",
+            "Extraction Coverage",
+            "Diagnostic Coverage",
+            "Diagnostic Inventory"
+          ],
+          "sheets": [
+            {
+              "cell_fingerprint": "0706ffa254f606fd9e47765ed9897cc24ed20bd6517c698c1bb61569624f56ce",
+              "dimensions": "A1:D104",
+              "header_count": 4,
+              "name": "Summary",
+              "populated_cells": 370
+            },
+            {
+              "cell_fingerprint": "ee577ee1ee2600b9982a7f3eca6ac43efb12feb19856fc96c0fbfd796ccaf2ee",
+              "dimensions": "A1:H14",
+              "header_count": 8,
+              "name": "Config Findings",
+              "populated_cells": 99
+            },
+            {
+              "cell_fingerprint": "3f0a68888cca94cedbb695dc83293371cfe07a913bced7a558542741fa92b983",
+              "dimensions": "A1:J14",
+              "header_count": 10,
+              "name": "Review Summary",
+              "populated_cells": 123
+            },
+            {
+              "cell_fingerprint": "5d59e7e1c567b3216cdeac880316ee7b981fb4ccf722531a0152217ce85e0011",
+              "dimensions": "A1:D5",
+              "header_count": 4,
+              "name": "Security Findings",
+              "populated_cells": 15
+            },
+            {
+              "cell_fingerprint": "fc6f15883a6e3c552a3f387ef4cb1e99907f69cc096acfc896887127c71b1099",
+              "dimensions": "A1:E4",
+              "header_count": 5,
+              "name": "Object Hygiene",
+              "populated_cells": 13
+            },
+            {
+              "cell_fingerprint": "fe2b928fb894e81bbc68876db9e2b2eeb3af87840108927fafd8f42dd5fa6c91",
+              "dimensions": "A1:D4",
+              "header_count": 4,
+              "name": "Policy Hygiene",
+              "populated_cells": 11
+            },
+            {
+              "cell_fingerprint": "45d593b5d6d3e6a2826f9a6e18c80c48730554c557be2139d4a58bc0c1071141",
+              "dimensions": "A1:H4",
+              "header_count": 8,
+              "name": "Address Analysis",
+              "populated_cells": 14
+            },
+            {
+              "cell_fingerprint": "03f2732fc44c0477ddfd9866fc97f76987458b356309f3e436c14cfd1d8bc2ef",
+              "dimensions": "A1:T4",
+              "header_count": 20,
+              "name": "Policies",
+              "populated_cells": 43
+            },
+            {
+              "cell_fingerprint": "357adcb434a0d930d1a68acd889aafd04efb6da18e06de247723085d2d9098ac",
+              "dimensions": "A1:P4",
+              "header_count": 16,
+              "name": "Source NAT",
+              "populated_cells": 35
+            },
+            {
+              "cell_fingerprint": "e666b75b792b25b5c8a27fb1643f66dda9d12c1aaa5db673a3e4e2149f203070",
+              "dimensions": "A1:O5",
+              "header_count": 15,
+              "name": "Addresses",
+              "populated_cells": 46
+            },
+            {
+              "cell_fingerprint": "31447f5d1f31492190899b3d784fbc3541ce50318bccf57a517c3c3954a43728",
+              "dimensions": "A1:E4",
+              "header_count": 5,
+              "name": "Recurring Schedules",
+              "populated_cells": 13
+            },
+            {
+              "cell_fingerprint": "276ad07175c445b17c023eb6acee616d20be3ae55e07f08cc8f45577aba9dcdf",
+              "dimensions": "A1:V5",
+              "header_count": 22,
+              "name": "Interfaces",
+              "populated_cells": 55
+            },
+            {
+              "cell_fingerprint": "d8910164b956079ed79e67969b8c649185ad61f390fafa37e023fcd66fa4ab88",
+              "dimensions": "A1:G8",
+              "header_count": 7,
+              "name": "Unresolved References",
+              "populated_cells": 45
+            },
+            {
+              "cell_fingerprint": "208013a8d9da17bd281dc08dfd5e60eb060dadad50fd16ade41a48fc2a7c0385",
+              "dimensions": "A1:P23",
+              "header_count": 16,
+              "name": "Source Inventory",
+              "populated_cells": 319
+            },
+            {
+              "cell_fingerprint": "1f4ce7dbc709b07ca5f301cd3db89394b022f5e9ca15f30de29560dd856efa1c",
+              "dimensions": "A1:M7",
+              "header_count": 13,
+              "name": "Extraction Coverage",
+              "populated_cells": 68
+            },
+            {
+              "cell_fingerprint": "5241e172cc088d482df644465de044c2c427d5417dd4741f200cbf40f6daffb9",
+              "dimensions": "A1:R7",
+              "header_count": 18,
+              "name": "Diagnostic Coverage",
+              "populated_cells": 56
+            },
+            {
+              "cell_fingerprint": "52a696b02e09ce392fcccbdc3628445e36a6641c86d0196fd9915bd1c6911fc5",
+              "dimensions": "A1:K10",
+              "header_count": 11,
+              "name": "Diagnostic Inventory",
+              "populated_cells": 62
+            }
+          ]
+        }
+      },
+      "full_web": "dc5dcc9cc17e299a5d61cb6a26cf731aae53e882f2134ed12ec1e082d0170f57",
+      "source_sha256": "294192ae10138de7e0db1378e3e6dbde4404ada91b925d5c8d942055c3d9163c",
+      "validation": {
+        "errors": 5,
+        "issue_count": 11,
+        "issues_fingerprint": "e77b617bd312303f56ac49ab9fe07268bbd8ccd1bc70ec578e69fec3e831d9fe",
+        "warnings": 5
+      }
+    },
+    "validation-empty": {
+      "conversion": {
+        "commands": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "plan": "d0b75804d46aa88d5132cecc419897981945f61db441a02af2852504154678b8",
+        "report": "29a43063432d6c064ced46394ca0f85cee52ac661daded3113659f33338e1ea0"
+      },
+      "deferred_no_commands": "070f821156465de3864f4c8285f666d198f4d382634a75ed82400c64e7749119",
+      "deferred_web": "070f821156465de3864f4c8285f666d198f4d382634a75ed82400c64e7749119",
+      "detail_web": {
+        "address_groups": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "addresses": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "antivirus_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "application_lists": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "certificates": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "dlp_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "dnsfilter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "emailfilter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "file_filter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "ips_sensors": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "policies": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "profile_groups": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "proxy_policies": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "services": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "source_inventory": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "source_inventory:no_commands": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "ssl_ssh_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "voip_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "waf_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "webfilter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655"
+      },
+      "excel": {
+        "fast": {
+          "sheet_count": 4,
+          "sheet_order": [
+            "Summary",
+            "Config Findings",
+            "Review Summary",
+            "Address Analysis"
+          ],
+          "sheets": [
+            {
+              "cell_fingerprint": "909a11475b0ee8d8727a4bf6d7d980116e16073ab6aea5ba4484249aed79f8b5",
+              "dimensions": "A1:D98",
+              "header_count": 4,
+              "name": "Summary",
+              "populated_cells": 345
+            },
+            {
+              "cell_fingerprint": "971f81581cd42a73b5b68a2d58d6eb15c8dc637e1714d2729407c1d076745e08",
+              "dimensions": "A1:H3",
+              "header_count": 8,
+              "name": "Config Findings",
+              "populated_cells": 10
+            },
+            {
+              "cell_fingerprint": "6f489c549fbcef85f23419c3b6156a589973731475436269894b018f5e9f3b8e",
+              "dimensions": "A1:J3",
+              "header_count": 10,
+              "name": "Review Summary",
+              "populated_cells": 12
+            },
+            {
+              "cell_fingerprint": "1c5725283606bd5734ce2a60d688f1060d49673de8b259e9eedc06dbc327d9d1",
+              "dimensions": "A1:H4",
+              "header_count": 8,
+              "name": "Address Analysis",
+              "populated_cells": 14
+            }
+          ]
+        },
+        "full": {
+          "sheet_count": 8,
+          "sheet_order": [
+            "Summary",
+            "Config Findings",
+            "Review Summary",
+            "Address Analysis",
+            "Source Inventory",
+            "Extraction Coverage",
+            "Diagnostic Coverage",
+            "Diagnostic Inventory"
+          ],
+          "sheets": [
+            {
+              "cell_fingerprint": "4d9f7a256e8631693f0862e2416cc6a35e1fca3046994df9f8e3261775f70351",
+              "dimensions": "A1:D102",
+              "header_count": 4,
+              "name": "Summary",
+              "populated_cells": 361
+            },
+            {
+              "cell_fingerprint": "9411c89eb86d2cd1cbf1dc039a82089d53423a853aa28e5deab104e89c0082ec",
+              "dimensions": "A1:H3",
+              "header_count": 8,
+              "name": "Config Findings",
+              "populated_cells": 11
+            },
+            {
+              "cell_fingerprint": "bbcae5385952488e7e579e946a87220b1911ad784cc30f50d5678216b04b7484",
+              "dimensions": "A1:J3",
+              "header_count": 10,
+              "name": "Review Summary",
+              "populated_cells": 13
+            },
+            {
+              "cell_fingerprint": "9745cff2c937c443dc77e036f79ff7aa16e3bdd21e5d6fcdc62d06090dba5451",
+              "dimensions": "A1:H4",
+              "header_count": 8,
+              "name": "Address Analysis",
+              "populated_cells": 14
+            },
+            {
+              "cell_fingerprint": "f47976f61f87645159a2243aec6a04e15563c2f0a7e86f33abfcb882ffc35a35",
+              "dimensions": "A1:P3",
+              "header_count": 16,
+              "name": "Source Inventory",
+              "populated_cells": 19
+            },
+            {
+              "cell_fingerprint": "329044d7018f51d4eb374ec119f98a9ae62fcf49b9ff8fc02c824a7455b6fb04",
+              "dimensions": "A1:M3",
+              "header_count": 13,
+              "name": "Extraction Coverage",
+              "populated_cells": 16
+            },
+            {
+              "cell_fingerprint": "61131423c31896aaec918b552400ed65fa2826625499abf31ca4985f39b19166",
+              "dimensions": "A1:R3",
+              "header_count": 18,
+              "name": "Diagnostic Coverage",
+              "populated_cells": 20
+            },
+            {
+              "cell_fingerprint": "e9d59a68ab2cc0db142d5cd6042ac45a53619aad42c8771e0500cf10c69f5aba",
+              "dimensions": "A1:K3",
+              "header_count": 11,
+              "name": "Diagnostic Inventory",
+              "populated_cells": 13
+            }
+          ]
+        }
+      },
+      "full_web": "070f821156465de3864f4c8285f666d198f4d382634a75ed82400c64e7749119",
+      "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "validation": {
+        "errors": 0,
+        "issue_count": 0,
+        "issues_fingerprint": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "warnings": 0
+      }
+    },
+    "validation-native-backup": {
+      "conversion": {
+        "commands": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "plan": "7ba6214d0aa9fb5972f0d446ee2f859fc642be23b5fbcabd42cc841ab868755e",
+        "report": "c7b829d34c4e248dd7821b1381f3f587305f6163c709689cdcde537c120d499b"
+      },
+      "deferred_no_commands": "83c6c7ad198bf681c4529d11fc524ec4fa03577c2c3217bf2505686c7e1d3449",
+      "deferred_web": "83c6c7ad198bf681c4529d11fc524ec4fa03577c2c3217bf2505686c7e1d3449",
+      "detail_web": {
+        "address_groups": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "addresses": "00accab4808a740fcc398cd2949d7c87357245d36debe3ec3177079907ecbb52",
+        "antivirus_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "application_lists": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "certificates": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "dlp_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "dnsfilter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "emailfilter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "file_filter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "ips_sensors": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "policies": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "profile_groups": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "proxy_policies": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "services": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "source_inventory": "3a46abdf177cf37db630b316437e08eba4c612c4ceb1e9c24c54603ef1b7999c",
+        "source_inventory:no_commands": "e285983209664aa39eace900756c53e635490503230a28f30514e5fc7b188ab9",
+        "ssl_ssh_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "voip_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "waf_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        "webfilter_profiles": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655"
+      },
+      "excel": {
+        "fast": {
+          "sheet_count": 12,
+          "sheet_order": [
+            "Summary",
+            "Config Findings",
+            "Review Summary",
+            "Security Findings",
+            "Object Hygiene",
+            "Address Analysis",
+            "Addresses",
+            "Interfaces",
+            "VPN Overview",
+            "VPN Phase 1",
+            "VPN Phase 2",
+            "System Global"
+          ],
+          "sheets": [
+            {
+              "cell_fingerprint": "bfce03312f2693201586d10890439f117fcf589b6dd11adcefae351e059878b6",
+              "dimensions": "A1:D99",
+              "header_count": 4,
+              "name": "Summary",
+              "populated_cells": 349
+            },
+            {
+              "cell_fingerprint": "971f81581cd42a73b5b68a2d58d6eb15c8dc637e1714d2729407c1d076745e08",
+              "dimensions": "A1:H3",
+              "header_count": 8,
+              "name": "Config Findings",
+              "populated_cells": 10
+            },
+            {
+              "cell_fingerprint": "6f489c549fbcef85f23419c3b6156a589973731475436269894b018f5e9f3b8e",
+              "dimensions": "A1:J3",
+              "header_count": 10,
+              "name": "Review Summary",
+              "populated_cells": 12
+            },
+            {
+              "cell_fingerprint": "de91bd505b80d41c178f4938e8b9b335e95d73828f9e386aac8365759f3bbf8b",
+              "dimensions": "A1:D5",
+              "header_count": 4,
+              "name": "Security Findings",
+              "populated_cells": 15
+            },
+            {
+              "cell_fingerprint": "ecf452c76d9f91686cb40f3c9f0bad81971dcfa8118cdeddc10561e76c8fd03d",
+              "dimensions": "A1:E4",
+              "header_count": 5,
+              "name": "Object Hygiene",
+              "populated_cells": 13
+            },
+            {
+              "cell_fingerprint": "c4921e62325ed9c2acdd039d43a0b8420a19ffd47a333eb7541f1a78ab29bfe6",
+              "dimensions": "A1:H4",
+              "header_count": 8,
+              "name": "Address Analysis",
+              "populated_cells": 14
+            },
+            {
+              "cell_fingerprint": "f6513b65aed43b94056e78a50410651088b2dec69f5da867e7053502a56c616a",
+              "dimensions": "A1:O4",
+              "header_count": 15,
+              "name": "Addresses",
+              "populated_cells": 31
+            },
+            {
+              "cell_fingerprint": "80e84d018fc93b3f65f47841c3830158fc63b4680c7a71f3657231a79cde242d",
+              "dimensions": "A1:K5",
+              "header_count": 11,
+              "name": "Interfaces",
+              "populated_cells": 29
+            },
+            {
+              "cell_fingerprint": "6cfb99ef67bc621321cc0d3288be458dd012578b34c9e6b2debcde26e9817e51",
+              "dimensions": "A1:R4",
+              "header_count": 18,
+              "name": "VPN Overview",
+              "populated_cells": 33
+            },
+            {
+              "cell_fingerprint": "5a37b1193350c7e0ff56ff7d23667b3d2a9e3ec4d8048ab20966ce8fe249610b",
+              "dimensions": "A1:O4",
+              "header_count": 15,
+              "name": "VPN Phase 1",
+              "populated_cells": 28
+            },
+            {
+              "cell_fingerprint": "740f9eb149427e802eb3fad23d075f3b230532f0cc7ba659f29703598c7a46f6",
+              "dimensions": "A1:G4",
+              "header_count": 7,
+              "name": "VPN Phase 2",
+              "populated_cells": 14
+            },
+            {
+              "cell_fingerprint": "65b6e3ccb6787ac543a3623ecaf1eb8cd198ed98c7a9d3b269ef6e69fffad3ee",
+              "dimensions": "A1:B4",
+              "header_count": 2,
+              "name": "System Global",
+              "populated_cells": 6
+            }
+          ]
+        },
+        "full": {
+          "sheet_count": 16,
+          "sheet_order": [
+            "Summary",
+            "Config Findings",
+            "Review Summary",
+            "Security Findings",
+            "Object Hygiene",
+            "Address Analysis",
+            "Addresses",
+            "Interfaces",
+            "VPN Overview",
+            "VPN Phase 1",
+            "VPN Phase 2",
+            "System Global",
+            "Source Inventory",
+            "Extraction Coverage",
+            "Diagnostic Coverage",
+            "Diagnostic Inventory"
+          ],
+          "sheets": [
+            {
+              "cell_fingerprint": "b74fb5692ac0c4b96210ec29f94d4b8249b5376babd769792ef00329e13462ba",
+              "dimensions": "A1:D103",
+              "header_count": 4,
+              "name": "Summary",
+              "populated_cells": 365
+            },
+            {
+              "cell_fingerprint": "9411c89eb86d2cd1cbf1dc039a82089d53423a853aa28e5deab104e89c0082ec",
+              "dimensions": "A1:H3",
+              "header_count": 8,
+              "name": "Config Findings",
+              "populated_cells": 11
+            },
+            {
+              "cell_fingerprint": "bbcae5385952488e7e579e946a87220b1911ad784cc30f50d5678216b04b7484",
+              "dimensions": "A1:J3",
+              "header_count": 10,
+              "name": "Review Summary",
+              "populated_cells": 13
+            },
+            {
+              "cell_fingerprint": "7fda4fe908eafa9a7313f52044adc6cc76abef38836a096f6c1d97093f3e01a1",
+              "dimensions": "A1:D5",
+              "header_count": 4,
+              "name": "Security Findings",
+              "populated_cells": 15
+            },
+            {
+              "cell_fingerprint": "54daca75da2e6f30981c02460460808a4ac8fb684bd5b4dae52c0c5f911afdab",
+              "dimensions": "A1:E4",
+              "header_count": 5,
+              "name": "Object Hygiene",
+              "populated_cells": 13
+            },
+            {
+              "cell_fingerprint": "81f131a86416231cff2ed73399febe17f1f7a1252dcbfe7a88f331d09339d91a",
+              "dimensions": "A1:H4",
+              "header_count": 8,
+              "name": "Address Analysis",
+              "populated_cells": 14
+            },
+            {
+              "cell_fingerprint": "b6e81cf4b519121b777187450fc92fe2740ba8055c81df73fb2387433b7e65ab",
+              "dimensions": "A1:O4",
+              "header_count": 15,
+              "name": "Addresses",
+              "populated_cells": 32
+            },
+            {
+              "cell_fingerprint": "db28543853b44b4aa6f8458d9da554f5cb143ca624d4f06ca0b7c6496a15577f",
+              "dimensions": "A1:K5",
+              "header_count": 11,
+              "name": "Interfaces",
+              "populated_cells": 30
+            },
+            {
+              "cell_fingerprint": "6fabea39d0bf6ed098464e79854fef809e1dbb6e034c5d8d423754a833bb8794",
+              "dimensions": "A1:R4",
+              "header_count": 18,
+              "name": "VPN Overview",
+              "populated_cells": 33
+            },
+            {
+              "cell_fingerprint": "05b62b9510a367ec4451e3dabb9060a43a0cf17a54a5ef6487a3a1111231442c",
+              "dimensions": "A1:O4",
+              "header_count": 15,
+              "name": "VPN Phase 1",
+              "populated_cells": 29
+            },
+            {
+              "cell_fingerprint": "5da20458aba21f761eab7479a76968f4e541ccdae76306471f01c1ed60c440d3",
+              "dimensions": "A1:G4",
+              "header_count": 7,
+              "name": "VPN Phase 2",
+              "populated_cells": 15
+            },
+            {
+              "cell_fingerprint": "19f09c2b66b13fcad692769deaf69238b63680e169f7be7ebe4b082aa1ea799a",
+              "dimensions": "A1:B4",
+              "header_count": 2,
+              "name": "System Global",
+              "populated_cells": 7
+            },
+            {
+              "cell_fingerprint": "df0e0530c2ff03822472ea2bc48f5c0f6976566e8e58b8f87810a2d023ba037b",
+              "dimensions": "A1:P11",
+              "header_count": 16,
+              "name": "Source Inventory",
+              "populated_cells": 133
+            },
+            {
+              "cell_fingerprint": "e084b498775352c225af5a8fe506bc7d8bf4974676398cee961ae835ef56c16f",
+              "dimensions": "A1:M9",
+              "header_count": 13,
+              "name": "Extraction Coverage",
+              "populated_cells": 94
+            },
+            {
+              "cell_fingerprint": "520876a11873dd4e19a376564c431265ecd94fc967b87f1a8281812b8c3d3c77",
+              "dimensions": "A1:R9",
+              "header_count": 18,
+              "name": "Diagnostic Coverage",
+              "populated_cells": 74
+            },
+            {
+              "cell_fingerprint": "229899e4f29d7d600659c29347a0149d4ac5141194a072005a98e1b4826ca20c",
+              "dimensions": "A1:K9",
+              "header_count": 11,
+              "name": "Diagnostic Inventory",
+              "populated_cells": 53
+            }
+          ]
+        }
+      },
+      "full_web": "a0288429d929beef34b9d8903b29aebf656fee5b12ad64d6d523b9b3e329979b",
+      "source_sha256": "d9090081a86c6c78163c4a141b2b9541a22a8ee33296a3aca48af9dff3cb2bc0",
+      "validation": {
+        "errors": 0,
+        "issue_count": 0,
+        "issues_fingerprint": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "warnings": 0
+      }
+    }
+  },
+  "schema_version": 1
+}

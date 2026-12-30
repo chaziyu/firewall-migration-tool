@@ -30,6 +30,11 @@ class _LazySourceReporter:
     def build_preview(self, analysis, **options):
         return self._load().build_preview(analysis, **options)
 
+    def deferred_section_counts(self, analysis):
+        reporter = self._load()
+        fn = getattr(reporter, "deferred_section_counts", None)
+        return fn(analysis) if callable(fn) else None
+
     def export_excel(self, analysis, output, **options):
         return self._load().export_excel(analysis, output, **options)
 

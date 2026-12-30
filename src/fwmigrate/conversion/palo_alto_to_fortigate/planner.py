@@ -13,7 +13,7 @@ from .planning.policies import plan_default_policies, plan_policies
 from .planning.nat import link_nat_and_policies, plan_nat
 from .recommendations.support_guidance import manual_inventory
 from .target.profile import profile_findings
-from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
 
 
 INDEPENDENT_FAMILIES = frozenset({"address", "address_group", "service", "service_group", "schedule", "manual"})

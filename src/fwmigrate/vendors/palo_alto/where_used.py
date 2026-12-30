@@ -14,12 +14,12 @@ from fwmigrate.analysis.objects.ip_match import (
     query_matches_ip_text,
     query_matches_name,
 )
-from .model.source import PANOSConfig
+from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
 from .identity import source_identity
-from .source_model import PANScope, pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope, pan_scope_identity
 
 
-def _scope_str(scope: PANScope | None) -> str:
+def _scope_str(scope: PANSourceScope | None) -> str:
     return pan_scope_identity(scope) if scope else "<unscoped>"
 
 
@@ -27,7 +27,7 @@ def _get_pa_ip_index(config: PANOSConfig, derived_cache=None, cache_key=None) ->
     def _build() -> tuple[IPIntervalIndex, list[tuple[int, str, str]]]:
         records: list[tuple[int, str]] = []
         meta: list[tuple[int, str, str]] = []
-        for idx, addr in enumerate(config.addresses):
+        for idx, addr in enumerate(config.objects.addresses):
             if addr.ip_netmask:
                 records.append((idx, addr.ip_netmask))
             if addr.ip_range:
@@ -55,7 +55,7 @@ def _get_pa_group_graph(config: PANOSConfig, derived_cache=None, cache_key=None)
     def _build() -> ReferenceGraphIndex:
         nodes: list[tuple[str, str, str, str, bool]] = []
         edges: list[tuple[str, str, str, str, str]] = []
-        for grp in config.address_groups:
+        for grp in config.objects.address_groups:
             if not grp.name:
                 continue
             sc = _scope_str(grp.scope)
@@ -75,7 +75,7 @@ def _get_pa_group_graph(config: PANOSConfig, derived_cache=None, cache_key=None)
     return _build()
 
 
-def _is_inheritable_scope(scope: PANScope | None) -> bool:
+def _is_inheritable_scope(scope: PANSourceScope | None) -> bool:
     if scope is None:
         return True
     return scope.kind in {"shared", "device-group"}
@@ -128,7 +128,7 @@ def search_paloalto_where_used(config: PANOSConfig, query_text: str, *, derived_
     matched_by_scope: dict[str, dict[str, str]] = defaultdict(dict)
     matched_shared: dict[str, str] = {}
 
-    def record_match(scope_obj: PANScope | None, name: str | None, reason: str) -> None:
+    def record_match(scope_obj: PANSourceScope | None, name: str | None, reason: str) -> None:
         if not name:
             return
         sc = _scope_str(scope_obj)
@@ -146,9 +146,9 @@ def search_paloalto_where_used(config: PANOSConfig, query_text: str, *, derived_
             idx for idx, name_low, fqdn_low in addr_meta
             if idx in ip_hits or (needle and (needle in name_low or needle in fqdn_low))
         )
-        candidate_addrs = [config.addresses[idx] for idx in candidate_indices]
+        candidate_addrs = [config.objects.addresses[idx] for idx in candidate_indices]
     else:
-        candidate_addrs = config.addresses
+        candidate_addrs = config.objects.addresses
 
     for addr in candidate_addrs:
         sc = _scope_str(addr.scope)
@@ -179,7 +179,7 @@ def search_paloalto_where_used(config: PANOSConfig, query_text: str, *, derived_
     # 2. Recursive upward address-group expansion (cycle-safe)
     group_graph = _get_pa_group_graph(config, derived_cache, cache_key)
     group_reasons: dict[tuple[str, str], list[str]] = defaultdict(list)
-    for grp in config.address_groups:
+    for grp in config.objects.address_groups:
         sc = _scope_str(grp.scope)
         if grp.name and (r := query_matches_name(query, grp.name)):
             group_reasons[(sc, grp.name)].append(r)
@@ -205,7 +205,7 @@ def search_paloalto_where_used(config: PANOSConfig, query_text: str, *, derived_
                     reachable_groups.add((sc_dep, name_dep))
         if reachable_groups:
             candidate_groups = [
-                grp for grp in config.address_groups
+                grp for grp in config.objects.address_groups
                 if grp.name and (_scope_str(grp.scope), grp.name) in reachable_groups
             ]
             changed = True
@@ -223,7 +223,7 @@ def search_paloalto_where_used(config: PANOSConfig, query_text: str, *, derived_
                                 record_match(grp.scope, grp.name, msg)
                                 changed = True
 
-    for grp in config.address_groups:
+    for grp in config.objects.address_groups:
         sc = _scope_str(grp.scope)
         if grp.name and (sc, grp.name) in group_reasons:
             addr_rows.append({
@@ -237,7 +237,7 @@ def search_paloalto_where_used(config: PANOSConfig, query_text: str, *, derived_
 
     # 3. NAT Rules
     nat_rows: list[dict[str, Any]] = []
-    for nat in config.nat_rules:
+    for nat in config.nat.rules:
         sc = _scope_str(nat.scope)
         reasons = []
         if nat.name and (r := query_matches_name(query, nat.name)):
@@ -272,8 +272,8 @@ def search_paloalto_where_used(config: PANOSConfig, query_text: str, *, derived_
 
     application_rows: list[dict[str, Any]] = []
     for section, kind, objects in (
-        ("applications", "Application", config.custom_applications),
-        ("application_groups", "Application group", config.application_groups),
+        ("applications", "Application", config.objects.custom_applications),
+        ("application_groups", "Application group", config.objects.application_groups),
     ):
         for item in objects:
             if item.name and (reason := query_matches_name(query, item.name)):
@@ -285,7 +285,7 @@ def search_paloalto_where_used(config: PANOSConfig, query_text: str, *, derived_
 
     # 4. Security Policies
     policy_rows: list[dict[str, Any]] = []
-    for rule in config.security_rules:
+    for rule in config.firewall.security_rules:
         sc = _scope_str(rule.scope)
         reasons = []
         if rule.name and (r := query_matches_name(query, rule.name)):
@@ -313,7 +313,7 @@ def search_paloalto_where_used(config: PANOSConfig, query_text: str, *, derived_
     # 5. Static Routes (Virtual Routers & Logical Routers)
     route_rows: list[dict[str, Any]] = []
 
-    def check_routes(router_name: str | None, router_scope: PANScope | None, routes: list[Any] | None) -> None:
+    def check_routes(router_name: str | None, router_scope: PANSourceScope | None, routes: list[Any] | None) -> None:
         sc = _scope_str(router_scope)
         for route in routes or ():
             reasons = []
@@ -337,15 +337,15 @@ def search_paloalto_where_used(config: PANOSConfig, query_text: str, *, derived_
                     "match_reason": "; ".join(dict.fromkeys(reasons)),
                 })
 
-    for vr in config.virtual_routers:
+    for vr in config.routing.virtual_routers:
         check_routes(vr.name, vr.scope, vr.static_routes)
-    for lr in config.logical_routers:
+    for lr in config.routing.logical_routers:
         for vrf in lr.vrfs or ():
             check_routes(f"{lr.name}/{vrf.name}" if vrf.name else lr.name, lr.scope, vrf.static_routes)
 
     # 6. VPN & Interfaces
     vpn_iface_rows: list[dict[str, Any]] = []
-    for iface in (*config.interfaces, *config.interface_units):
+    for iface in (*config.network.interfaces, *config.network.interface_units):
         sc = _scope_str(iface.scope)
         reasons = []
         if iface.name and (r := query_matches_name(query, iface.name)):
@@ -363,7 +363,7 @@ def search_paloalto_where_used(config: PANOSConfig, query_text: str, *, derived_
                 "match_reason": "; ".join(dict.fromkeys(reasons)),
             })
 
-    for gw in config.ike_gateways:
+    for gw in config.vpn.ike_gateways:
         sc = _scope_str(gw.scope)
         reasons = []
         if gw.name and (r := query_matches_name(query, gw.name)):
@@ -384,7 +384,7 @@ def search_paloalto_where_used(config: PANOSConfig, query_text: str, *, derived_
                 "match_reason": "; ".join(dict.fromkeys(reasons)),
             })
 
-    for tunnel in config.ipsec_tunnels:
+    for tunnel in config.vpn.ipsec_tunnels:
         sc = _scope_str(tunnel.scope)
         reasons = []
         if tunnel.name and (r := query_matches_name(query, tunnel.name)):
@@ -410,7 +410,7 @@ def search_paloalto_where_used(config: PANOSConfig, query_text: str, *, derived_
                 "match_reason": "; ".join(dict.fromkeys(reasons)),
             })
 
-    for gre in config.gre_tunnels:
+    for gre in config.network.gre_tunnels:
         sc = _scope_str(gre.scope)
         reasons = []
         if gre.name and (r := query_matches_name(query, gre.name)):

@@ -160,6 +160,21 @@ def main(argv: list[str] | None = None) -> int:
     server_thread.start()
     start_flask_boot_thread(flask_ready, flask_state, record_event=record_startup_event)
 
+    def _startup_recovery() -> None:
+        if not flask_ready.wait(timeout=30.0) or stop_event.is_set():
+            return
+        app = flask_state.get("app")
+        if app is None:
+            return
+        try:
+            from fwmigrate.web import recover_app_orphans
+
+            recover_app_orphans(app)
+        except Exception:
+            pass
+
+    threading.Thread(target=_startup_recovery, name="fwmigrate-startup-recovery", daemon=True).start()
+
     url = f"http://127.0.0.1:{server.server_port}/"
     if args.ready_stdout and not args.browser_mode:
         index_path = dist_dir / "index.html"
@@ -204,9 +219,10 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         try:
             app = flask_state.get("app")
-            backup_workspace = app.extensions.get("fmc_backup_workspace") if app is not None else None
-            if backup_workspace is not None:
-                backup_workspace.clear()
+            if app is not None:
+                from fwmigrate.web import clear_app_temporary_state
+
+                clear_app_temporary_state(app)
         except Exception:
             pass
         try:

@@ -162,16 +162,7 @@ if TYPE_CHECKING:
     from ..excel import _ExcelContext
 
 
-def rows_for_sheet(
-    sheet_name: str,
-    context: _ExcelContext,
-    headers: Sequence[str],
-) -> Iterable[Mapping[str, Any]]:
-    if sheet_name == "Address Analysis":
-        return address_analysis_rows(_address_rows(context, SHEET_HEADERS["Addresses"]))
-    if sheet_name in ENGINEER_HEADERS:
-        return audit_rows(context.engineer_audit, sheet_name)
-    builders = {
+_SHEET_BUILDERS = {
         "Central SNAT": _central_snat_rows,
         "Config Findings": _review_rows,
         "Review Summary": _review_summary_rows,
@@ -314,8 +305,19 @@ def rows_for_sheet(
         "Extraction Coverage": _coverage_rows,
     }
 
-    assert builders.keys() <= set(SHEET_ORDER)
-    builder = builders.get(sheet_name)
+assert _SHEET_BUILDERS.keys() <= set(SHEET_ORDER)
+
+
+def rows_for_sheet(
+    sheet_name: str,
+    context: _ExcelContext,
+    headers: Sequence[str],
+) -> Iterable[Mapping[str, Any]]:
+    if sheet_name == "Address Analysis":
+        return address_analysis_rows(_address_rows(context, SHEET_HEADERS["Addresses"]))
+    if sheet_name in ENGINEER_HEADERS:
+        return audit_rows(context.engineer_audit, sheet_name)
+    builder = _SHEET_BUILDERS.get(sheet_name)
 
     if builder is not None:
         return builder(context, headers)

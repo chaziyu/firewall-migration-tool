@@ -245,7 +245,8 @@ SHEET_ORDER = order_engineer_sheets(SHEET_ORDER)
 REQUIRED_COLUMNS_BY_SHEET = {
     "Policies": ("Rule #", "Policy Order", "Policy Name", "Source Interface",
                  "Source Addresses", "Destination Interface", "Destination Addresses",
-                 "Services", "Action", "Status", "NAT Enabled"),
+                 "Services", "Action", "Status", "Action Evidence", "Status Evidence",
+                 "Semantic State", "Address Family", "NAT Enabled"),
     "Source NAT": ("Rule #", "Policy Order", "Policy Name", "Source Interface",
                   "Destination Interface", "Source Addresses", "Destination Addresses",
                   "Services", "NAT Enabled", "SNAT Type", "NAT Applicability"),

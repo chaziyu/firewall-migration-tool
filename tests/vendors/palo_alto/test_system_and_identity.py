@@ -30,9 +30,9 @@ def test_identity_xml_reaches_typed_users_groups_and_mappings():
       <group-mapping><entry name='ldap-groups'><server-profile>ldap-main</server-profile><disabled>no</disabled></entry></group-mapping>
     </shared></config>""")
 
-    user = config.local_users[0]
-    group = config.local_user_groups[0]
-    mapping = config.group_mappings[0]
+    user = config.identity.local_users[0]
+    group = config.identity.local_user_groups[0]
+    mapping = config.identity.group_mappings[0]
     assert user.name == "alice"
     assert user.password_configured is True
     assert group.name == "admins"
@@ -48,7 +48,7 @@ def test_group_mapping_alternate_usernames_preserve_scalar_and_member_list_shape
       <entry name='empty'><alternate-username-2/></entry>
     </group-mapping></shared></config>""")
 
-    scalar, listed, empty = config.group_mappings
+    scalar, listed, empty = config.identity.group_mappings
     assert scalar.alternate_username_1 == "uid"
     assert listed.alternate_username_1 == ["mail", "uid"]
     assert empty.alternate_username_2 is None
@@ -61,8 +61,8 @@ def test_admin_xml_reaches_typed_administrators_and_roles():
       <admin-role><entry name='operator'><role-scope>device</role-scope><permissions><entry><channel>web</channel><permission-path>network</permission-path><setting>read</setting></entry></permissions></entry></admin-role>
     </shared></config>""")
 
-    administrator = config.administrators[0]
-    role = config.admin_roles[0]
+    administrator = config.system.administrators[0]
+    role = config.system.admin_roles[0]
     assert administrator.name == "admin"
     assert administrator.role_type == "custom"
     assert administrator.custom_admin_role == "operator"
@@ -77,7 +77,7 @@ def test_admin_role_missing_and_empty_permissions_preserve_source_presence():
       <entry name='missing'/><entry name='empty'><permissions/></entry>
     </admin-role></shared></config>""")
 
-    missing, empty = config.admin_roles
+    missing, empty = config.system.admin_roles
     assert missing.permissions is None
     assert "permissions" not in missing.explicit_fields
     assert empty.permissions == []
@@ -86,7 +86,7 @@ def test_admin_role_missing_and_empty_permissions_preserve_source_presence():
 
 def test_identity_admin_unknown_source_is_retained_separately():
     config = build_panos_config("<config><shared><administrators><entry name='admin'><future-setting>retain-me</future-setting></entry></administrators></shared></config>")
-    assert config.administrators[0].raw_extra["future-setting"] == "retain-me"
+    assert config.system.administrators[0].raw_extra["future-setting"] == "retain-me"
 
 
 def test_selected_identity_roots_group_mapping_names_and_phash_redaction():
@@ -101,10 +101,10 @@ def test_selected_identity_roots_group_mapping_names_and_phash_redaction():
         <container-object><member>organizationalUnit</member></container-object><last-modify-attr>modifyTimestamp</last-modify-attr><group-include-list><member>CN=NetOps</member></group-include-list>
       </entry></group-mapping>
     </shared></config>""")
-    admin, = config.administrators
-    user, = config.local_users
-    group, = config.local_user_groups
-    mapping, = config.group_mappings
+    admin, = config.system.administrators
+    user, = config.identity.local_users
+    group, = config.identity.local_user_groups
+    mapping, = config.identity.group_mappings
     assert (admin.role_type, admin.built_in_role, admin.password_configured) == ("built-in", "deviceadmin", True)
     assert user.password_configured is True
     assert group.members == ["alice"]
@@ -126,7 +126,7 @@ def test_admin_custom_role_subtree_is_preserved_without_guessing_profile_leaf():
     config = build_panos_config("""<config><shared><mgt-config><users><entry name='ops'>
       <permissions><role-based><custom><role-profile>ops-profile</role-profile></custom></role-based></permissions>
     </entry></users></mgt-config></shared></config>""")
-    admin, = config.administrators
+    admin, = config.system.administrators
     assert admin.role_type == "custom"
     assert admin.custom_admin_role is None
     assert admin.raw_extra["permissions"]["role-based"]["custom"]["role-profile"] == "ops-profile"
@@ -139,7 +139,7 @@ def test_selected_admin_role_nested_channel_permissions_keep_order_and_values():
       <restapi><network><interfaces>disable</interfaces></network></restapi>
       <cli><config>read-only</config></cli>
     </device></role></entry></admin-role></shared></config>""")
-    role, = config.admin_roles
+    role, = config.system.admin_roles
     assert role.role_scope == "device"
     assert [(item.channel, item.permission_path, item.setting, item.value) for item in role.permissions] == [
         ("webui", "policies", "security", "read-only"),
@@ -176,7 +176,7 @@ def test_nested_accounting_and_reports_preserve_occurrence_and_secrets():
     header = next(row for row in rows if "NetFlow Profile" in row)
     assert any(len(row) > header.index("NetFlow Profile") and row[header.index("NetFlow Profile")] == "flow" for row in rows)
     assert "do-not-leak" not in str(list(book["SNMP Trap Profiles"].values))
-    analysis.config.ha_configs[0].group["monitoring"]["link-monitoring"]["link-group"]["entry"].pop()
+    analysis.config.system.ha_configs[0].group["monitoring"]["link-monitoring"]["link-group"]["entry"].pop()
     accounting = build_source_accounting(analysis.config, analysis.derived)
     records = [row for row in analysis.config.source_inventory if row.source_path.endswith("link-group/entry")]
     assert [accounting.inventory_status(row) for row in records] == ["EXTRACTED", "SOURCE_ONLY"]

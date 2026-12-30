@@ -59,7 +59,7 @@ def test_panos_route_parent_and_interface_evidence():
       <interface>ethernet1/1</interface><nexthop><ip-address>192.0.2.1</ip-address></nexthop>
       </entry></static-route></ip></routing-table></entry></virtual-router>
       </network></entry></devices></config>""")
-    router = config.virtual_routers[0]
+    router = config.routing.virtual_routers[0]
     route = router.static_routes[0]
     refs, _ = resolve_references(config)
     _, topology = build_topology_relationships(config)

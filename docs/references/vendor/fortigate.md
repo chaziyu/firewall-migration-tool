@@ -13847,6 +13847,15 @@ References: [FortiOS 7.4 Central SNAT](https://docs.fortinet.com/document/fortig
 ### Source model ownership
 
 FortiGate source records are grouped in the 14 domains documented in the
-[model architecture](../../architecture/fortigate_model_architecture.md).
+[FortiGate architecture](../../architecture/vendors/fortigate.md).
 Source scope and native identity remain distinct from derived reference
 resolution. Report keys and Excel columns retain their published names.
+
+### FortiLink split-interface applicability
+
+- Default-value proof is separate from topology constraint proof.
+- For FortiOS 7.2 aggregate FortiLink interfaces, an omitted `fortilink-split-interface` value is treated as `enable` only when the field is neither explicitly `unset` nor retained as malformed syntax in `raw_extra`, and the source backup is not marked partial.
+- For other releases (including 7.4 and 7.6) or unknown versions, omitted `fortilink-split-interface` remains unknown (`FG-FORTILINK-SPLIT-UNKNOWN`).
+- Explicit `fortilink-split-interface enable` is checked against the verified 7.2/7.4/7.6 classic two-member aggregate topology rule; other or unknown versions report `FG-FORTILINK-SPLIT-VERSION-UNKNOWN`.
+- Exact major/minor matching does not certify every patch or platform variant. These findings are configuration reviews, not operational link-state claims.
+- References: [FortiOS 7.2 CLI reference — config system interface](https://docs.fortinet.com/document/fortigate/7.2.0/cli-reference/367620/config-system-interface), [FortiOS 7.4 FortiSwitchOS managed switch topology](https://docs.fortinet.com/document/fortiswitch/7.4.0/fortilink-guide/801182/single-fortigate-unit-managing-a-stack-of-several-fortiswitch-units).

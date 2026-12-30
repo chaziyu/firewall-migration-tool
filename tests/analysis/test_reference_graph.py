@@ -8,13 +8,10 @@ from fwmigrate.vendors.fortigate.model.objects.address import FGAddress, FGAddre
 from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
 from fwmigrate.vendors.fortigate.where_used import search_fortigate_where_used
-from fwmigrate.vendors.palo_alto.model.source import (
-    PANAddress,
-    PANAddressGroup,
-    PANOSConfig,
-    PANSecurityRule,
-)
-from fwmigrate.vendors.palo_alto.source_model import PANScope
+from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
+from fwmigrate.vendors.palo_alto.model.firewall.security_rule import PANSecurityRule
+from fwmigrate.vendors.palo_alto.model.objects.address import PANAddress, PANAddressGroup
+from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope
 from fwmigrate.vendors.palo_alto.where_used import search_paloalto_where_used
 
 
@@ -137,22 +134,28 @@ def test_fortigate_where_used_with_nested_and_cyclic_groups() -> None:
 
 
 def test_palo_alto_where_used_with_shared_and_vsys_scope() -> None:
-    shared_scope = PANScope(kind="shared", name="shared")
-    vsys1 = PANScope(kind="vsys", name="vsys1")
-    vsys2 = PANScope(kind="vsys", name="vsys2")
+    from fwmigrate.vendors.palo_alto.model.firewall.config import PANFirewallConfig
+    from fwmigrate.vendors.palo_alto.model.objects.config import PANObjectConfig
+    shared_scope = PANSourceScope(kind="shared", name="shared")
+    vsys1 = PANSourceScope(kind="vsys", name="vsys1")
+    vsys2 = PANSourceScope(kind="vsys", name="vsys2")
     cfg = PANOSConfig(
-        addresses=[
-            PANAddress(name="shared-srv", scope=shared_scope, ip_netmask="10.50.0.10/32", source_path="shared/address"),
-            PANAddress(name="vsys2-srv", scope=vsys2, ip_netmask="10.50.0.20/32", source_path="vsys2/address"),
-        ],
-        address_groups=[
-            PANAddressGroup(name="grp-v1", scope=vsys1, static_members=["shared-srv"], source_path="vsys1/address-group"),
-            PANAddressGroup(name="grp-v2", scope=vsys2, static_members=["vsys2-srv"], source_path="vsys2/address-group"),
-        ],
-        security_rules=[
-            PANSecurityRule(name="allow-v1", scope=vsys1, source=["grp-v1"], destination=["any"], source_path="vsys1/security"),
-            PANSecurityRule(name="allow-v2", scope=vsys2, source=["grp-v2"], destination=["any"], source_path="vsys2/security"),
-        ],
+        objects=PANObjectConfig(
+            addresses=[
+                PANAddress(name="shared-srv", scope=shared_scope, ip_netmask="10.50.0.10/32", source_path="shared/address"),
+                PANAddress(name="vsys2-srv", scope=vsys2, ip_netmask="10.50.0.20/32", source_path="vsys2/address"),
+            ],
+            address_groups=[
+                PANAddressGroup(name="grp-v1", scope=vsys1, static_members=["shared-srv"], source_path="vsys1/address-group"),
+                PANAddressGroup(name="grp-v2", scope=vsys2, static_members=["vsys2-srv"], source_path="vsys2/address-group"),
+            ],
+        ),
+        firewall=PANFirewallConfig(
+            security_rules=[
+                PANSecurityRule(name="allow-v1", scope=vsys1, source=["grp-v1"], destination=["any"], source_path="vsys1/security"),
+                PANSecurityRule(name="allow-v2", scope=vsys2, source=["grp-v2"], destination=["any"], source_path="vsys2/security"),
+            ],
+        ),
     )
 
     res = search_paloalto_where_used(cfg, "10.50.0.10")

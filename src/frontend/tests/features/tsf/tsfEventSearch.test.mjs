@@ -49,8 +49,6 @@ test('event search applies filters on submit and exports all collected rows', as
   tree = render()
   const table = tree.find(n => n.type === 'DataTable')
   assert.equal(table.props.rows.length, 120)
-  assert.equal(table.props.flowPageSize, 50)
-  assert.ok(table.props.resetKey)
   const buttonText = n => Array.isArray(n.props.children) ? n.props.children.join('') : n.props.children
   tree.find(n => n.type === 'Button' && buttonText(n) === 'Export CSV (120)').props.onClick()
   assert.equal(exports[0][1], events)

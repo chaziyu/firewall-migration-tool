@@ -82,10 +82,6 @@ test('selection reads clicked revision and keeps evidence columns optional', asy
   const props = { catalog, onChange: next => { selection = next }, onSelect: async (...args) => { reads.push(args) }, loading: false }
   const render = () => { harness.resetCursor(); return nodes(FmcBackupSelection({ ...props, selection })) }
   const initial = render()
-  assert.ok(initial.some(node => node.type === 'FilterToolbar'))
-  assert.ok(initial.some(node => node.type === 'ToolbarDisclosure' || node.props?.filters?.type === 'ToolbarDisclosure'))
-  assert.ok(initial.some(node => node.type === Button && node.props.children === 'Read Config' && node.props.size === 'compact'))
-  assert.ok(!JSON.stringify(initial).includes('Archived identities and deployment state'))
   let table = initial.find(node => node.type === Table)
   assert.equal(table.props.columns.some(col => col.key === 'objects'), false)
   table.props.onRowClick(catalog.revisions[0])

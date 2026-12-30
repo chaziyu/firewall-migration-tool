@@ -12,7 +12,7 @@ from .planning.services import PAN_BUILTIN_SERVICES
 from .planning.schedules import WEEKDAYS, valid_time_range
 from .target.name_validation import object_description_issue, zone_name_issue
 from .target.profile import VPN_CIPHERS, VPN_ESP_CIPHERS, VPN_ESP_AEAD_CIPHERS, VPN_HASHES, VPN_IKE_GROUPS, VPN_ESP_GROUPS, VPN_LEGACY_GROUPS, VPN_LEGACY_CIPHERS, vpn_lifetime_unit
-from fwmigrate.vendors.palo_alto.validation.validator import _validate_ip_wildcard, _validate_non_recurring_range, _validate_ports
+from fwmigrate.vendors.palo_alto.validation.common.constraints import validate_ip_wildcard, validate_non_recurring_range, validate_ports
 
 
 ItemKey = tuple[str | None, str | None, str | None]
@@ -226,7 +226,7 @@ def validate_plan(plan: PANMigrationPlan, *, predecessors=None) -> MigrationVali
             for field in ("destination_port", "source_port"):
                 value = getattr(item, field, None)
                 try:
-                    valid = isinstance(value, str) and _validate_ports(value, minimum=0)
+                    valid = isinstance(value, str) and validate_ports(value, minimum=0)
                 except ValueError:
                     valid = False
                 if value is not None and not valid:
@@ -237,7 +237,7 @@ def validate_plan(plan: PANMigrationPlan, *, predecessors=None) -> MigrationVali
                          and all(day in WEEKDAYS and valid_time_range(start, end) for day, start, end in item.weekly))
             elif item.schedule_type == 'one-time':
                 valid = (item.non_recurring and not item.weekly and not item.daily
-                         and all(_validate_non_recurring_range(f'{start}-{end}') and start < end
+                         and all(validate_non_recurring_range(f'{start}-{end}') and start < end
                                  for start, end in item.non_recurring))
             else:
                 valid = False
@@ -605,7 +605,7 @@ def _valid_address(kind, value):
     if kind == "ip-range":
         return _valid_pool(value)
     if kind == "ip-wildcard":
-        return _validate_ip_wildcard(value)
+        return validate_ip_wildcard(value)
     if kind == "fqdn":
         return len(value) <= 253 and all(re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
             for label in value.removesuffix(".").split("."))

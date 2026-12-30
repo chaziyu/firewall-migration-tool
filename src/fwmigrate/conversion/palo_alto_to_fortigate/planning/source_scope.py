@@ -1,5 +1,5 @@
 """Select source ownership without collapsing managed/inherited configuration."""
-from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
 
 
 def source_scopes(source):
