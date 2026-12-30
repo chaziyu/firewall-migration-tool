@@ -251,6 +251,12 @@ test('report table layout separates categories from toolbar and result content',
   const controls = ReportTableLayout({ controlsOnly: true, children: toolbar })
   assert.equal(controls.props['data-report-table-layout'], 'controls')
   assert.equal(controls.props.children[1], toolbar)
+  const action = { type: 'button', props: { children: 'CSV' } }
+  const inline = ReportTableLayout({ controlsOnly: true, categories, categoryActions: action })
+  assert.equal(inline.props.children[0].props['data-report-categories'], 'true')
+  const [scrollWrap, actionsWrap] = inline.props.children[0].props.children.props.children
+  assert.equal(scrollWrap.props.children, categories)
+  assert.equal(actionsWrap.props.children, action)
   const css = readFileSync(new URL('../../src/components/templates/ReportTableLayout.module.css', import.meta.url), 'utf8')
   assert.match(css, /gap:\s*var\(--navigation-level-gap\)/)
 })

@@ -112,7 +112,12 @@
   margin: var(--space-1) 0;
 }
 
-.report-action-bar label {
+.report-action-bar > .fw-csv-btn {
+  margin-inline-start: auto;
+}
+
+.report-action-bar label,
+.report-scope-filter {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
@@ -120,7 +125,8 @@
   color: var(--text-muted);
 }
 
-.report-action-bar select {
+.report-action-bar select,
+.report-scope-filter select {
   box-sizing: border-box;
   height: var(--control-height-compact);
   min-height: var(--control-height-compact);
@@ -133,7 +139,8 @@
   font-size: var(--font-size-small);
 }
 
-.report-action-bar select:focus-visible {
+.report-action-bar select:focus-visible,
+.report-scope-filter select:focus-visible {
   outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: 1px;
   border-color: var(--color-primary);
