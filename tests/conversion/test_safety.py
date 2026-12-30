@@ -15,6 +15,7 @@ from fwmigrate.conversion.cisco_asa_to_fortigate.design.dependencies import (
 from fwmigrate.conversion.cisco_asa_to_fortigate.models import PlannedItem, PlanningStatus, ValidationStatus
 from fwmigrate.conversion.engine import ConversionEngine
 from fwmigrate.conversion.interval_partition import compare_ordered
+from fwmigrate.conversion.registry import conversion_pairs
 from fwmigrate.source_reporting.builtin import register_builtin_source_reporters
 from tests.support.conversion import conversion_entry, cp_bundle
 
@@ -87,3 +88,8 @@ def test_conversion_work_limits():
     rules = ((((1, 2),), "allow"),)
     assert compare_ordered(domain, rules, rules, left_default="deny", right_default="deny",
                            complete=True, max_operations=1).status == "unknown"
+
+def test_unknown_conversion_pair_fails_closed():
+    register_builtin_conversion_pairs()
+    with pytest.raises(KeyError, match="not supported"):
+        conversion_pairs.get_pair("unsupported_to_unsupported")

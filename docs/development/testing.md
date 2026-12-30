@@ -17,7 +17,7 @@ TypeScript 7 provides project type checking, Oxlint provides native TypeScript a
 
 ## Test organization
 
-- Architecture boundaries: six domain suites in `tests/architecture/`, using `tests/support/architecture.py`.
+- Architecture boundaries: three dependency guardrails in `tests/architecture/test_dependencies.py`, using `tests/support/architecture.py`. Structural conventions belong in documentation and code review; runtime contracts belong in domain suites.
 - Backend: domain-organized suites under `tests/`; use shared fixtures and prefer DI. Source API tests separate preview, Excel, identity and security; conversion tests cover scoped execution, mappings and export integrity. FortiGate Excel tests separate export profiles, source values, network evidence and cross-surface fidelity.
 - Pytest markers: native, fallback, parity, integration, slow, packaging. See `pyproject.toml` for authoritative configuration.
 - Frontend: Node tests under `src/frontend/tests/`, grouped by feature. Report tests separate overview, topology, inventory, deferred loading, navigation, table workflows and specialized panels. Conversion tests cover the shared workspace and API contracts. Shared synthetic fixtures stay in their feature directories. Use `npm test` to discover every `*.test.mjs` suite, or `node --test tests/features/report/reportTopology.test.mjs` for a focused check from `src/frontend`.

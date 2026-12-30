@@ -1,6 +1,7 @@
 """Shared reporting runtime contracts: failures, capacity and workbook limits."""
 
 from io import BytesIO
+import json
 from pathlib import Path
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile
@@ -12,6 +13,7 @@ from openpyxl.worksheet._writer import ALL_TEMP_FILES
 from fwmigrate.source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
 from fwmigrate.source_reporting.excel_style import append_readable_report_row, check_report_dimensions
 from fwmigrate.source_reporting.options import ExcelReportLimitError
+from fwmigrate.source_reporting.web_report import REPORT_SECTIONS, normalize_web_report
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 from fwmigrate.web import create_app
 
@@ -183,3 +185,14 @@ def test_streaming_memory_bounds(native):
         assert sum(1 for _ in restored.active.values) == count
     finally:
         restored.close()
+
+def test_web_report_runtime_contract():
+    source = {"summary": {}, "interface_topology": [{"name": "wan"}], "source_digest": "a" * 64}
+    report = normalize_web_report(source, "fortigate")
+    assert report["schema_version"] == 2
+    assert report["vendor"] == "fortigate"
+    assert report["source_digest"] == source["source_digest"]
+    assert report["sections"]["interfaces"] == source["interface_topology"]
+    assert all(isinstance(report["sections"][name], list) for name in REPORT_SECTIONS)
+    assert json.loads(json.dumps(report)) == report
+    assert source["summary"] == {} and "sections" not in source
