@@ -17,6 +17,7 @@ from pathlib import Path
 import statistics
 import subprocess
 import sys
+import tracemalloc
 from time import perf_counter
 from typing import Any
 
@@ -329,6 +330,14 @@ def _worker(
             for name in names:
                 samples[name].append(measurements[name])
 
+    tracemalloc.start()
+    try:
+        memory_analysis = reporter.analyze_source(source)
+        reporter.build_preview(memory_analysis)
+        python_current_bytes, python_peak_bytes = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
     return {
         "scale": scale,
         "group_shape": group_shape,
@@ -349,6 +358,8 @@ def _worker(
         "native_graph_memory_bytes": int(
             statistics.median(samples["graph_memory_bytes"])
         ),
+        "python_current_traced_bytes": python_current_bytes,
+        "python_peak_traced_bytes": python_peak_bytes,
         "peak_process_rss_bytes": _peak_rss_bytes(),
         "counts": counts,
         "native_runtime": native_status(),
